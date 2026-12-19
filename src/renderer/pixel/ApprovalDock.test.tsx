@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { render } from 'preact'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ApprovalDock } from './ApprovalDock'
 import { buildControlModel, buildDockModel } from './approvals'
 
@@ -471,6 +471,18 @@ describe('ApprovalDock > 只读宿主', () => {
 // 待处理卡聚焦契约（electron-office-scene-hit-targets，design 决策 approval-dock-focus-contract）：
 // 点击场景里的小人热区时，PixelShell 请求聚焦该 Bot 的首张待处理卡；卡片靠 data-bot-id 标明归属、靠 tabIndex={-1} 可被程序聚焦。
 describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-targets）', () => {
+  // 【适配理由：test-stability-fixes t4】消费聚焦请求并回调 onFocusHandled 的是被动 effect（Preact 在 afterPaint 定时器里冲洗），
+  // 原来每步只等 10ms 真实时间：空闲时勉强够，并行负载下 effect 还没冲洗就断言（负载下复现：onFocusHandled 尚未被调用，handled 为 []）。
+  // 组内改用假时钟、每步推进到 effect 冲洗之后；焦点契约断言不变。
+  beforeEach(() => {
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+  const settle = async (): Promise<void> => {
+    await vi.advanceTimersByTimeAsync(120)
+  }
   const sessionBots = new Map([
     ['sess-1', 'bot-1'],
     ['sess-2', 'bot-2'],
@@ -530,7 +542,7 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
 
   it('每张待处理卡带 data-bot-id 与 tabIndex={-1}：提问卡经 sessionBots 从 sessionId 反查 Bot，其余卡取各自的 botId', async () => {
     mountFocus(null)
-    await flush()
+    await settle()
     const tagged = cards()
     expect(tagged.length).toBeGreaterThan(5)
     for (const card of tagged) {
@@ -548,16 +560,16 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
     // 管控卡跟随当前会话目标：Bot 私聊里该 Bot 有在途工作时管控卡归该 Bot，群会话的管控卡不归属任何 Bot
     const privateWork = { ...team, work: { ...team.work, bots: { 'bot-1': { since: 1, tool: 'bash' } } } }
     mountFocus(null, botTarget, privateWork)
-    await flush()
+    await settle()
     expect(q('control-actions-card').dataset.botId).toBe('bot-1')
     mountFocus(null, roomTarget)
-    await flush()
+    await settle()
     expect(q('control-actions-card').hasAttribute('data-bot-id')).toBe(false)
   })
 
   it('聚焦请求把焦点落到目标 Bot 在文档顺序里的首张待处理卡，不落到其他 Bot 的卡；同一请求只处理一次，新请求再次聚焦；该 Bot 没有待处理卡时不聚焦任何卡', async () => {
     mountFocus({ botId: 'bot-2', seq: 1 })
-    await flush()
+    await settle()
     const focused = document.activeElement as HTMLElement
     const firstOfBot2 = cards().find((card) => card.dataset.botId === 'bot-2') as HTMLElement
     expect(focused).toBe(firstOfBot2)
@@ -565,19 +577,19 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
     // 用户把焦点移走后，同一请求不再把焦点抢回
     const other = q('question-group-uq-1')
     other.focus()
-    await flush()
+    await settle()
     mountFocus({ botId: 'bot-2', seq: 1 })
-    await flush()
+    await settle()
     expect(document.activeElement).toBe(other)
     // 新请求（seq 递增）聚焦另一个 Bot 的首张卡
     mountFocus({ botId: 'bot-1', seq: 2 })
-    await flush()
+    await settle()
     const firstOfBot1 = cards().find((card) => card.dataset.botId === 'bot-1') as HTMLElement
     expect(document.activeElement).toBe(firstOfBot1)
     expect(firstOfBot1.dataset.testid).toBe('question-group-uq-1')
     // 该 Bot 没有待处理卡：焦点原地不动，不落到任何别的 Bot 的卡
     mountFocus({ botId: 'bot-9', seq: 3 })
-    await flush()
+    await settle()
     expect(document.activeElement).toBe(firstOfBot1)
   })
 
@@ -587,18 +599,18 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
     const after = { ...before, work: { ...team.work, approvals: [...team.work.approvals, { id: 'ap-late', sessionId: 'sess-4', botId: 'bot-4', tool: 'bash', reason: 'late', answerable: true }] } }
     const handled: number[] = []
     render(<DockHost shown request={null} source={before} handled={handled} />, document.body)
-    await flush()
+    await settle()
     expect(cards().some((card) => card.dataset.botId === 'bot-4')).toBe(false)
     q('question-group-uq-2').focus()
     expect(document.activeElement).toBe(q('question-group-uq-2'))
     // 发出请求：bot-4 没有待处理卡 → 不聚焦任何别的 Bot 的卡，但请求当场算已消费
     render(<DockHost shown request={{ botId: 'bot-4', seq: 1 }} source={before} handled={handled} />, document.body)
-    await flush()
+    await settle()
     expect(document.activeElement).toBe(q('question-group-uq-2'))
     expect(handled).toEqual([1])
     // 卡片后到：父组件里仍是同一次请求（seq 未变，已被清空），焦点留在原卡，onFocusHandled 不再被调用
     render(<DockHost shown request={{ botId: 'bot-4', seq: 1 }} source={after} handled={handled} />, document.body)
-    await flush()
+    await settle()
     expect(q('approval-ap-late').dataset.botId).toBe('bot-4')
     expect(document.activeElement).toBe(q('question-group-uq-2'))
     expect(handled).toEqual([1])
@@ -608,7 +620,7 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
     const handled: number[] = []
     const request = { botId: 'bot-2', seq: 1 }
     render(<DockHost shown request={request} handled={handled} />, document.body)
-    await flush()
+    await settle()
     expect(document.activeElement).toBe(q('question-group-uq-2'))
     expect(handled).toEqual([1])
     // 用户把焦点移到 Writer 另一张提问卡里的自由作答输入框
@@ -617,10 +629,10 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
     expect(document.activeElement).toBe(input)
     // 停靠区卸载（对应打开房间对象面板）再重新挂载（关闭面板）：请求已消费清空，焦点不再跳回卡片
     render(<DockHost shown={false} request={request} handled={handled} />, document.body)
-    await flush()
+    await settle()
     expect(maybe('approval-dock')).toBeNull()
     render(<DockHost shown request={request} handled={handled} />, document.body)
-    await flush()
+    await settle()
     expect(maybe('approval-dock')).not.toBeNull()
     expect(q('question-group-uq-2').tabIndex).toBe(-1)
     expect(cards().includes(document.activeElement as HTMLElement)).toBe(false)
@@ -642,7 +654,7 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
     }
     const handled: number[] = []
     mountFocus(null, botTarget, statusOnly)
-    await flush()
+    await settle()
     expect(cards().map((card) => card.dataset.testid)).toEqual(['control-actions-card', 'computer-active-bot-1'])
     for (const testid of ['control-actions-card', 'computer-active-bot-1']) {
       expect(q(testid).dataset.botId, testid).toBe('bot-1')
@@ -650,7 +662,7 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
     }
     // 其余卡片都不是运行状态卡：没有 data-focus-role
     mountFocus(null, botTarget, team)
-    await flush()
+    await settle()
     for (const card of cards()) {
       if (card.dataset.testid === 'control-actions-card' || (card.dataset.testid ?? '').startsWith('computer-active-')) continue
       expect(card.hasAttribute('data-focus-role'), card.dataset.testid ?? '').toBe(false)
@@ -661,7 +673,7 @@ describe('ApprovalDock > 待处理卡聚焦契约（electron-office-scene-hit-ta
     outside.focus()
     expect(document.activeElement).toBe(outside)
     mountFocus({ botId: 'bot-1', seq: 1 }, botTarget, statusOnly, handled)
-    await flush()
+    await settle()
     expect(q('control-actions-card').dataset.botId).toBe('bot-1')
     expect(q('computer-active-bot-1').dataset.botId).toBe('bot-1')
     expect(document.activeElement).toBe(outside)
