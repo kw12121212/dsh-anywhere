@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: pixel-town-ledger
   milestone: pixel-town-growth
-status: planned
+status: complete
 summary: 本机账本：主进程从完成的任务与协作往来确定性推算收成与往来，带版本公式，按主机存 userData，可整体重算且只会少不会多；经 tech delta 把 usage 登记为像素页只读来源
 details: 来源按里程碑 intake ledger-sources 的拍板结论：① rooms[].tasks 中 status 为 done 的任务按 task id 去重，记 botId、roomId 与完成日期（updatedAt 按本机时区折算），本机缓存见过的已完成条目，远端清理后仍计入；② usage 端点（已在像素页 IPC 白名单，经既有 pixel:call 调用，请求带本机时区）的 rows 全部历史：owner 的 kind 为 bot 且 id 为该 Bot、kind 下标指向 chat 或 group、calls 大于 0 的小时，按 hour 的日期部分折算为该 Bot 的「往来日」并去重，远端返回 bot/not-found 或失败时该来源记为缺失、只按完成任务计（与 tech/dsbot-api 的 usage 降级一致）。本变更在渲染侧新增账本模块 src/renderer/pixel/town-ledger.ts（纯函数推算加本机存取）：输出全镇累计完成任务数、按 Bot 的完成数与往来天数、按天的收成；已完成任务缓存与公式版本按主机隔离存在像素页 localStorage（沿用 PixelShell 的本机偏好做法，键名含主机标识的哈希，不含 URL 明文）；不新增 IPC 通道、不改 preload 的封闭 19 键；公式带版本号，版本变化或文件损坏时整体重算；只存 id、计数与日期，不存任务目标、结果与聊天正文；不上传、不进诊断上报与离线 sqlite。跨端对齐：新增 testdata/pixel-office/ledger/ 的输入夹具（tasks、usage rows、时区、缓存）与期望账本，并入 scripts/pixel-scene.mts 断言，Android core 在 android-pixel-farm-growth 断言同一份期望。规格落点：tech/pixel-endpoints 的 delta 登记 usage 为像素页只读来源；pixel-office 经 ADD delta 新增成长数据条款（只在本机、可重算、只会少不会多、不存正文）；处置表登记。验收：单测用夹具断言同一输入两次推算结果相同、删除缓存后重算不多于原结果、公式版本变化触发重算、主机隔离不串账；单测断言 localStorage 里只有 id、计数与日期，没有任务正文；e2e 断言 usage 降级时账本仍可用。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：本变更无界面，不新增文案。新增需求先在 docs/pixel-office-must-disposition.md 落行。
 depends_on:

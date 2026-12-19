@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: import-type-node-06b9f2
+  title: 被渲染层 import type 的共享主进程模块只能依赖无 node 内置的纯模块
+category: architecture
+status: active
+created_at: '2026-12-19T17:00:32.110Z'
+updated_at: '2026-12-19T17:00:32.110Z'
+context: pixel-town-ledger t2 在 src/main/dsbot/connection.ts 里新增 import { hostId } from ../pixel-readonly（pixel-readonly 使用 node:fs/node:crypto/node:path），用于在 ConnectionSnapshot 增加 hostId。
+observation: '根 tsconfig 与 e2e tsconfig 通过，但渲染层 tsconfig（types: []）报 pixel-readonly.ts 的 node:crypto/node:fs/node:path 找不到（TS2591）。tsc --explainFiles 证实： status.ts、env.d.ts、PixelShell.tsx、main.tsx 的 import type { ConnectionSnapshot } 会把 connection.ts 及其依赖纳入渲染层 program 做类型检查。'
+takeaway: 凡是会被渲染层 import type 间接引用的主进程模块（connection.ts 等共享类型/纯逻辑），只能依赖无 node 内置模块的纯逻辑文件；需要 node:crypto 等能力时把纯算法拆到独立纯模块（如 host-id.ts：hostKey + 纯 JS SHA-256），由原带 node 依赖的模块转出包装，共享模块只导入纯模块。改这类共享模块后必须跑 npm run typecheck 的三份 tsconfig，不能只看根配置。
+applies_when: 修改渲染层会 import type 的主进程共享模块（如 dsbot/connection.ts、state.ts、api.ts）的 imports，或往这些模块引入新的主进程工具/存储/加密依赖时。
+occurrences:
+  - origin: pixel-town-ledger
+    date: '2026-12-19'
+    evidence: commit 1a537d52（拆出 src/main/host-id.ts）；t2 原方案补丁 ~/.local/share/dsh-handoff/pixel-town-ledger/evidence/t2-wip-original-approach.patch；渲染层 tsc TS2591 日志 /tmp/ledger-fix/t2-tsc.log（首轮）

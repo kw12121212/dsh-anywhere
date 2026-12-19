@@ -135,6 +135,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/effect-d7be7d.yaml
+    import-type-node-06b9f2:
+      title: 被渲染层 import type 的共享主进程模块只能依赖无 node 内置的纯模块
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/import-type-node-06b9f2.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
