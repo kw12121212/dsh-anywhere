@@ -20,7 +20,7 @@ import { bulletinBoardCells, bulletinBoardTiles } from './bulletin-board'
 import { calendarBoardCells } from './town-calendar'
 import { type AmbientSprite, type Atlas, type AtlasImage, readImageIndices, tileImage, type CharacterFrame } from '../../main/scene/atlas'
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
-import { type Cell, CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type FloorLayout, type RoomBox } from '../../main/scene/layout'
+import { type Cell, CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
 import { type Scene, type SceneBot } from '../../main/scene/scene'
 import { frameIndexFor } from './animation-clock'
 import { blitRect, createBuffer, type PixelBuffer, type Rgba } from './blit'
@@ -43,6 +43,7 @@ import { firstFrame, frameCountOf, placeOpenAreaFurniture, resolvePart, selectFr
 import { buildingIndexMap, townAlertCell } from './town'
 import { farmSignCell } from './farm-map'
 import { projectBoardCell, resolveProjectTiles, type TownProject } from './town-development'
+import { openAreaFriendshipDecorations } from './town-friendship'
 
 export interface DrawTownInput {
   scene: Scene
@@ -84,8 +85,12 @@ export interface DrawTownInput {
   /**
    * 小镇发展（pixel-town-development）：项目表与账本累计数。缺省（或空表）不画任何项目瓦片，只有静态的社区告示牌
    * town-project-board 仍按布局绘制；已解锁项目按 town-development.ts 的位置规则替换瓦片（不改布局 / 格子 / golden）。
+   * 可选 friendship（pixel-town-friendship）：botId → 心数，按开放区固定家工位（model.openMembers 的索引 → openAreaSeat）画工位旁装饰；
+   * 缺省 / 空表 / 0 心时一笔不画，缓冲与不传时逐字节一致。
    */
   projects?: readonly TownProject[]
+  /** 好感度心数（pixel-town-friendship）：botId → 0..10 颗心；缺省 / 空表 / 0 心时不画任何装饰。 */
+  friendship?: ReadonlyMap<string, number>
   totalCompleted?: number
 }
 
@@ -265,6 +270,16 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   //         日历牌重叠时不画；视口外跳过；不画在建筑内部（drawFloor）。
   const projectBoard = projectBoardCell(layout)
   if (projectBoard !== null && onScreen(projectBoard.x, projectBoard.y)) paintTileAt('town-project-board', projectBoard.x, projectBoard.y, scenePalette)
+
+  // 2b'''''. 好感装饰（pixel-town-friendship）：社区告示牌之后、环境生物之前——按开放区固定家工位（scene.model.openMembers 的索引 →
+  //           openAreaSeat）取 town-friendship.ts 的 openAreaFriendshipDecorations（已裁到 openArea 内），与地面一起按 daylight 预混合
+  //           （scenePalette）；不读 scene.bots 的当前格 / 楼层，Bot 被委派到别处时装饰仍留在家的工位旁；Agent 不在 openMembers 不画；
+  //           缺 friendship / 0 心时零绘制、基线逐字节不变；视口外跳过；房间内的装饰由 drawFloor 画。
+  if (input.friendship !== undefined && input.friendship !== null) {
+    for (const item of openAreaFriendshipDecorations(layout, scene.model.openMembers, input.friendship, (area, index) => openAreaSeat(area as FloorLayout, index))) {
+      if (onScreen(item.x, item.y)) paintTileAt(item.tile, item.x, item.y, scenePalette)
+    }
+  }
 
   // 2c. 环境生物（pixel-office-ambient-actors）：地面、广场家具与长椅之后，建筑与村民之前——画在建筑与村民之下，
   //     不遮挡 Bot/Agent 与状态图标，也不进建筑包围盒。每条在当前格画 16x16 母版帧：站立基点与小人同一约定

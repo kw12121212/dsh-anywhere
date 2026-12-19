@@ -2,7 +2,7 @@
  * 好感度纯逻辑（pixel-town-friendship）：只读账本 byBot 推算每个 Bot 的心数与已解锁的工位旁装饰。
  * 无 DOM / node / Electron / 墙钟 / 随机 / 日志 / 可见中文；不另存状态、不衰减。
  */
-import type { Rect, RoomBox, Seat } from '../../main/scene/layout'
+import type { Cell, Rect, RoomBox, Seat } from '../../main/scene/layout'
 
 /** 每完成一个任务加的点数。 */
 export const FRIENDSHIP_POINTS_PER_TASK = 2
@@ -139,11 +139,12 @@ export function openAreaFriendshipDecorations(
   layout: { readonly openArea: Rect },
   openMembers: readonly string[],
   hearts: ReadonlyMap<string, number> | null | undefined,
-  openAreaSeat: (layout: { readonly openArea: Rect }, index: number) => Seat
+  openAreaSeat: (layout: { readonly openArea: Rect }, index: number) => Seat | Cell | null
 ): FriendshipTileAt[] {
   const out: FriendshipTileAt[] = []
   openMembers.forEach((botId, index) => {
     const seat = openAreaSeat(layout, index)
+    if (seat === null) return // 该索引没有家工位（超出开放区座位数）：不画
     out.push(...decorationsAt({ botId, x: seat.x, y: seat.y }, hearts?.get(botId), (x, y) => inside(layout.openArea, x, y)))
   })
   return out

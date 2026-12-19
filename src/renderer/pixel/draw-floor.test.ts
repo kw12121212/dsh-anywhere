@@ -4,12 +4,13 @@
  * 减少动态效果或 quiet 取首帧并直接画在目标格；移动中按进度从上一格插值到目标格。图集与规格取仓库根真实文件。
  */
 import { describe, expect, it } from 'vitest'
-import { type Atlas, parseAtlas } from '../../main/scene/atlas'
+import { type Atlas, parseAtlas, readImageIndices, tileImage } from '../../main/scene/atlas'
 import { avatarAppearance, type Appearance } from '../../main/scene/appearance'
 import { buildScene, type Scene } from '../../main/scene/scene'
 import { parseSceneSpec, type SceneSpec } from '../../main/scene/spec'
 import { avatarFacingOverride, TILE_PX, drawFloor, firstFrame, frameCountOf, selectFrame, type AvatarDrawState } from './draw-floor'
 import { doneEffectFor } from './done-effect'
+import { roomFriendshipDecorations } from './town-friendship'
 import type { PixelBuffer, Rgba } from './blit'
 
 /** 渲染层 tsconfig 不带 node 类型，也不引用 main 侧的夹具工具：经非字面量的动态 import 读仓库根文件。 */
@@ -291,5 +292,75 @@ describe('drawFloor 的村民互动（electron-office-actor-interaction）：举
     // 没有完成态 Bot 时输出不变：状态不是 done 的同一个小人画面与基线逐字节一致
     const settled = render({ scene: patchBot('bot-a', { doneSeen: new Map([['d-1', 0]]) }) })
     expect(settled.data.every((byte, index) => byte === baseline.data[index])).toBe(true)
+  })
+})
+
+describe('drawFloor 的好感装饰（pixel-town-friendship）', () => {
+  const seat = room.seats[0]!
+  const ten = new Map([[seat.botId, 10]])
+  const four = new Map([[seat.botId, 4]])
+  /** 缓冲里格 (gx, gy) 的像素必须逐像素等于瓦片的不透明像素（装饰画在家具之上）。 */
+  const tilePixels = (buffer: PixelBuffer, tileId: string, gx: number, gy: number): void => {
+    const image = tileImage(atlas, tileId)
+    if (image === null) throw new Error(`图集缺瓦片 ${tileId}`)
+    const indices = readImageIndices(atlas, image)
+    for (let ty = 0; ty < 16; ty++) {
+      for (let tx = 0; tx < 16; tx++) {
+        const want = atlas.palette[indices[ty * 16 + tx] as number]?.rgba
+        if (want === undefined || want.a === 0) continue
+        const o = ((gy * TILE_PX + ty - floorView.scrollY) * buffer.width + gx * TILE_PX + tx - floorView.scrollX) * 4
+        expect([buffer.data[o], buffer.data[o + 1], buffer.data[o + 2]], `${tileId} @${gx},${gy} +${tx},${ty}`).toEqual([want.r, want.g, want.b])
+      }
+    }
+  }
+  /** 两幅画面有差异像素的格（去重、排序）。 */
+  const diffCells = (a: PixelBuffer, b: PixelBuffer): string[] => {
+    const cells = new Set<string>()
+    for (let y = 0; y < a.height; y++) for (let x = 0; x < a.width; x++) {
+      const o = (y * a.width + x) * 4
+      if (a.data[o] !== b.data[o] || a.data[o + 1] !== b.data[o + 1] || a.data[o + 2] !== b.data[o + 2] || a.data[o + 3] !== b.data[o + 3]) cells.add(`${Math.floor((x + floorView.scrollX) / TILE_PX)},${Math.floor((y + floorView.scrollY) / TILE_PX)}`)
+    }
+    return [...cells].sort()
+  }
+  const cellsKey = (items: readonly { x: number; y: number }[]): string[] => items.map((item) => `${item.x},${item.y}`).sort()
+
+  it('不传 friendship、传 undefined / null / 空表 / 0 心：与基线逐字节相同', () => {
+    const base = render()
+    for (const extra of [{}, { friendship: undefined }, { friendship: null }, { friendship: new Map() }, { friendship: new Map([[seat.botId, 0]]) }]) {
+      expect(framesEqual(base, render(extra as never)), JSON.stringify([...(extra.friendship as Map<string, number> | undefined)?.entries() ?? []])).toBe(true)
+    }
+  })
+
+  it('10 心：家的工位旁五片装饰按固定偏移画出（每格像素等于瓦片不透明像素），差异只落在装饰格；4 心只画盆栽与相框；都不画到房间外', () => {
+    const base = render()
+    const full = render({ friendship: ten })
+    expect(framesEqual(base, full)).toBe(false)
+    const expected = roomFriendshipDecorations(room, ten)
+    expect(expected.map((item) => item.tile)).toEqual(['friend-plant', 'friend-frame', 'friend-lamp', 'friend-trophy', 'friend-rug'])
+    // 地毯在工位本格、画在坐着的村民帧之下（村民帧透明处露出地毯），像素在下面「Bot 不在家」用例里核对
+    for (const item of expected) if (item.tile !== 'friend-rug') tilePixels(full, item.tile, item.x, item.y)
+    expect(diffCells(base, full)).toEqual(cellsKey(expected))
+    for (const item of expected) expect(item.x >= room.interior.x && item.x < room.interior.x + room.interior.width && item.y >= room.interior.y && item.y < room.interior.y + room.interior.height, `${item.tile} 在房间内`).toBe(true)
+    const partial = render({ friendship: four })
+    expect(diffCells(base, partial)).toEqual(cellsKey(roomFriendshipDecorations(room, four)))
+    expect(roomFriendshipDecorations(room, four).map((item) => item.tile)).toEqual(['friend-plant', 'friend-frame'])
+  })
+
+  it('Bot 被委派到别的楼层、不在本房间的 scene.bots 里，装饰仍画在家的工位旁；只给 Agent / 非本房间工位的 Bot 心数时不画', () => {
+    const away = { ...scene, bots: scene.bots.map((bot) => (bot.botId === seat.botId ? { ...bot, floorId: 'elsewhere', cell: null } : bot)) } as Scene
+    const baseAway = drawFloor({ scene: away, floorId, atlas, view: floorView, background: BACKGROUND })
+    const awayWithHearts = drawFloor({ scene: away, floorId, atlas, view: floorView, background: BACKGROUND, friendship: ten })
+    expect(framesEqual(baseAway, awayWithHearts)).toBe(false)
+    for (const item of roomFriendshipDecorations(room, ten)) tilePixels(awayWithHearts, item.tile, item.x, item.y)
+    expect(diffCells(baseAway, awayWithHearts)).toEqual(cellsKey(roomFriendshipDecorations(room, ten)))
+    expect(framesEqual(render(), render({ friendship: new Map([['agent-dsh', 10], ['not-a-seat', 10]]) }))).toBe(true)
+  })
+
+  it('装饰不改布局与格子：绘制前后 layout 的格子种类、座位与可走格一致', () => {
+    const before = [...layout.cells]
+    render({ friendship: ten })
+    expect([...layout.cells]).toEqual(before)
+    expect(room.seats).toEqual([seat])
+    expect(roomFriendshipDecorations(room, ten).every((item) => item.x !== seat.x || item.y !== seat.y || item.tile === 'friend-rug')).toBe(true) // 工位本格只允许地毯
   })
 })

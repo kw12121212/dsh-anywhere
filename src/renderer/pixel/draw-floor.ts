@@ -20,6 +20,7 @@ import {
 import { type Appearance, paletteFor } from '../../main/scene/appearance'
 import { directionToward } from '../../main/scene/interaction'
 import { CELL_CORRIDOR, CELL_DOOR, CELL_FLOOR, CELL_OPEN_FLOOR, CELL_WALL, type Cell, cellKind, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
+import { roomFriendshipDecorations } from './town-friendship'
 import { type Scene, type SceneBot } from '../../main/scene/scene'
 import { INWORLD_PALETTE_SLOTS, type InworldDrawLayer } from './inworld-info'
 import { frameIndexFor, stepOffset } from './animation-clock'
@@ -174,6 +175,11 @@ export interface DrawFloorInput {
   /** 悬停高亮（electron-office-scene-hit-targets）：给目标房间包围盒或小人身体框在最上层画高亮框；缺省不画。 */
   highlight?: Highlight | null
   /**
+   * 好感度心数（pixel-town-friendship）：botId → 0..10 颗心。按固定家工位（RoomBox.seats）在工位旁画装饰瓦片，
+   * 画在家具层之上、信息面板与小人层之下；缺省 / 空表 / 0 心时一笔不画，缓冲与不传时逐字节一致。
+   */
+  friendship?: ReadonlyMap<string, number>
+  /**
    * 建筑内部场景内只读信息面板的图形层（electron-office-inworld-info）：面板底、边框、状态形状、勾选框、进度分段与工具标记，
    * 画在家具层之上、小人层之下；缺省（或 null）时一笔不画，缓冲与不传时逐字节一致。
    */
@@ -308,6 +314,22 @@ export function drawFloor(input: DrawFloorInput): PixelBuffer {
       // 图集缺该瓦片时跳过这一件，不报错，其余家具照常
       if (image === null) continue
       paintTile(image, item.x, item.y)
+    }
+  }
+
+  // 2a'. 好感装饰层（pixel-town-friendship）：家具之上、信息面板与小人之下。只按固定家工位（RoomBox.seats 的 botId）取 town-friendship.ts
+  //      的 roomFriendshipDecorations（已裁到 room.interior 内），不读 scene.bots 的当前格 / 楼层——Bot 被委派到别处时装饰仍留在家的工位旁。
+  //      视口外整格跳过；缺 friendship 时零记录。
+  if (input.friendship !== undefined && input.friendship !== null) {
+    for (const room of layout.rooms) {
+      for (const item of roomFriendshipDecorations(room, input.friendship)) {
+        const px = ox + item.x * cell
+        const py = oy + item.y * cell
+        if (px >= view.width || py >= view.height || px + cell <= 0 || py + cell <= 0) continue
+        const image = tileImage(atlas, item.tile)
+        if (image === null) continue
+        paintTile(image, item.x, item.y)
+      }
     }
   }
 

@@ -4,7 +4,7 @@
 // 跨街区首拍插值、减少动态效果、建筑高亮框与整数倍放大。
 import { describe, expect, it } from 'vitest'
 import { type Atlas, parseAtlas, readImageIndices, tileImage } from '../../main/scene/atlas'
-import { CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type Cell, type FloorLayout, type RoomBox } from '../../main/scene/layout'
+import { CELL_CORRIDOR, CELL_OPEN_FLOOR, cellKind, type Cell, type FloorLayout, openAreaSeat, type RoomBox } from '../../main/scene/layout'
 import { buildScene, type Scene } from '../../main/scene/scene'
 // 环境生物（electron-office-ambient-actors）：渲染层与场景逻辑共用同一组长椅 / 锚点纯函数，测试可跨层 import 做一致性核对
 import { benchCells, type SceneAmbient } from '../../main/scene/ambient'
@@ -21,6 +21,7 @@ import { buildingIndexMap, townAlertCell, workingRoomIds } from './town'
 import { farmSignCell } from './farm-map'
 import { townBuildingTile, townRoofTile } from './draw-town'
 import { parseTownProjects, projectBoardCell, resolveProjectTiles, type TownProject } from './town-development'
+import { openAreaFriendshipDecorations } from './town-friendship'
 import {
   DAYLIGHT_COLORS,
   type DayPhase,
@@ -1626,5 +1627,55 @@ describe('draw-town > 小镇发展（pixel-town-development）', () => {
       const withProjects = drawFloor({ scene, floorId, atlas, view: floorView, background: BACKGROUND, projects: PROJECTS, totalCompleted: 250 } as unknown as Parameters<typeof drawFloor>[0])
       expect(bytesEqual(base, withProjects), floorId).toBe(true)
     }
+  })
+})
+
+describe('draw-town > 好感装饰（pixel-town-friendship）', () => {
+  const full = withoutCreatures(makeScene({ ...TWO_BLOCKS, open: ['bot-o1', 'bot-o2'] }))
+  const layout = layoutOf(full)
+  const ten = new Map([['bot-o1', 10]])
+  const cellsKey = (items: readonly { x: number; y: number }[]): string[] => items.map((item) => `${item.x},${item.y}`).sort()
+  /** 家工位回调：与 openAreaSeat 同算法（函数参数按结构类型收窄）。 */
+  const seatAt = (area: Parameters<typeof openAreaFriendshipDecorations>[0], index: number): Cell | null => openAreaSeat(area as FloorLayout, index)
+
+  it('不传 friendship、传 undefined / null / 空表 / 0 心：与基线逐字节相同；Agent 与房间 Bot 的心数不在开放区画任何东西', () => {
+    const base = render(full)
+    for (const extra of [{}, { friendship: undefined }, { friendship: null }, { friendship: new Map() }, { friendship: new Map([['bot-o1', 0]]) }, { friendship: new Map([['bot-a1a', 10]]) }]) {
+      expect(bytesEqual(base, render(full, extra as never)), JSON.stringify([...(extra.friendship as Map<string, number> | undefined)?.entries() ?? []])).toBe(true)
+    }
+  })
+
+  it('开放区 Bot 10 心：按固定家工位画出五片装饰（逐像素为对应瓦片、全部落在 openArea 内），差异只落在装饰格；4 心只画盆栽与相框', () => {
+    const base = render(full)
+    const lit = render(full, { friendship: ten })
+    expect(bytesEqual(base, lit)).toBe(false)
+    const expected = openAreaFriendshipDecorations(layout, full.model.openMembers, ten, seatAt)
+    expect(expected.map((item) => item.tile)).toEqual(['friend-plant', 'friend-frame', 'friend-lamp', 'friend-trophy', 'friend-rug'])
+    // 地毯在工位本格、画在坐在工位上的村民帧之下（村民帧透明处露出地毯）：像素在下面「Bot 被委派进建筑」用例里核对
+    for (const item of expected) {
+      if (item.tile !== 'friend-rug') tileAt(lit, item.tile, item.x, item.y)
+      expect(item.x >= layout.openArea.x && item.x < layout.openArea.x + layout.openArea.width && item.y >= layout.openArea.y && item.y < layout.openArea.y + layout.openArea.height, `${item.tile} 在开放区内`).toBe(true)
+    }
+    expect([...new Set(diffCells(base, lit))].sort()).toEqual(cellsKey(expected))
+    const seat = openAreaSeat(layout, full.model.openMembers.indexOf('bot-o1'))
+    expect(seat).not.toBeNull()
+    expect(expected[0]).toMatchObject({ x: seat!.x, y: seat!.y + 2 })
+    const four = new Map([['bot-o1', 4]])
+    const partial = render(full, { friendship: four })
+    expect([...new Set(diffCells(base, partial))].sort()).toEqual(cellsKey(openAreaFriendshipDecorations(layout, full.model.openMembers, four, seatAt)))
+    expect(openAreaFriendshipDecorations(layout, full.model.openMembers, four, seatAt).map((item) => item.tile)).toEqual(['friend-plant', 'friend-frame'])
+  })
+
+  it('Bot 被委派进建筑（scene.bots 在别的房间）时装饰仍留在开放区家的工位旁；装饰参与昼夜预混合（傍晚像素等于预混合后的瓦片）', () => {
+    const delegated = { ...full, bots: full.bots.map((bot) => (bot.botId === 'bot-o1' ? { ...bot, floorId: 'room-a1', cell: { x: 3, y: 2 } } : bot)) } as typeof full
+    const base = render(delegated)
+    const lit = render(delegated, { friendship: ten })
+    const expected = openAreaFriendshipDecorations(layout, full.model.openMembers, ten, seatAt)
+    for (const item of expected) tileAt(lit, item.tile, item.x, item.y)
+    expect([...new Set(diffCells(base, lit))].sort()).toEqual(cellsKey(expected))
+    const duskTint = hexToRgba(DAYLIGHT_COLORS.dusk)
+    // 傍晚预混合在委派场景核对：工位上没有村民帧，五片装饰的像素都能比对
+    const dusk = renderAt(delegated, 'dusk', 'spring', { friendship: ten })
+    for (const item of expected) expect(mixedMismatches(dusk, item.tile, item.x, item.y, duskTint, 0.28), `${item.tile}@${item.x},${item.y}`).toBe(0)
   })
 })
