@@ -205,10 +205,14 @@ const rectKey = (r: CssRect | null): string => JSON.stringify(r)
 async function sampleRect(page: Page, id: string, kind: string, everyMs: number, forMs: number): Promise<{ t: number; rect: CssRect | null }[]> {
   const samples: { t: number; rect: CssRect | null }[] = []
   const startedAt = Date.now()
+  // 【适配理由：test-stability-fixes t3】时间戳在测量完成时取、窗口是否用尽看墙钟：慢环境（大窗口软件渲染、负载）里单次测量
+  // 本身可能拖到上百毫秒，原来在循环顶取时间戳，最后一次测量拖长后末样本的 t 停在测量开始处，下一次循环顶已超时长就退出，
+  // 被「采样窗口确实覆盖到 900 毫秒」的前置检查误判为没覆盖到（实测 758）。采样内容与过渡断言都不变。
   for (;;) {
+    const rect = await hitRect(page, id, kind)
     const t = Date.now() - startedAt
+    samples.push({ t, rect })
     if (t > forMs) break
-    samples.push({ t, rect: await hitRect(page, id, kind) })
     await page.waitForTimeout(Math.max(0, t + everyMs - (Date.now() - startedAt)))
   }
   return samples
