@@ -620,6 +620,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-9cd38c.yaml
+    lesson-8cf028:
+      title: 补推页面初始快照会暴露靠数据未到碰巧通过的测试：无中文断言须区分界面模板与数据名
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-8cf028.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
