@@ -41,6 +41,7 @@ import {
 } from './daylight'
 import { firstFrame, frameCountOf, placeOpenAreaFurniture, resolvePart, selectFrame, type AvatarDrawState, type Highlight, TILE_PX, type Viewport } from './draw-floor'
 import { buildingIndexMap, townAlertCell } from './town'
+import { farmSignCell } from './farm-map'
 
 export interface DrawTownInput {
   scene: Scene
@@ -235,6 +236,11 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   for (const board of calendarBoardCells(layout)) {
     if (onScreen(board.x, board.y)) paintTileAt('town-calendar-board', board.x, board.y, scenePalette)
   }
+
+  // 2b'''. 农场路牌（pixel-town-farm-map）：小镇全景东侧主路行最东格，日历牌之后——单片瓦片 town-farm-sign，与场景瓦片一样参与昼夜预混合；
+  //        位置只读布局（farm-map.ts 的 farmSignCell），没有走廊行或该格越界时不画；视口外跳过；不画在建筑内部（drawFloor）。
+  const farmSign = farmSignCell(layout)
+  if (farmSign !== null && onScreen(farmSign.x, farmSign.y)) paintTileAt('town-farm-sign', farmSign.x, farmSign.y, scenePalette)
 
   // 2c. 环境生物（pixel-office-ambient-actors）：地面、广场家具与长椅之后，建筑与村民之前——画在建筑与村民之下，
   //     不遮挡 Bot/Agent 与状态图标，也不进建筑包围盒。每条在当前格画 16x16 母版帧：站立基点与小人同一约定

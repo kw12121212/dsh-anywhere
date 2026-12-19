@@ -63,6 +63,13 @@ vi.mock('./draw-town', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./draw-town')>()
   return { ...actual, drawTown: drawCalls }
 })
+// draw-farm（农场画布，pixel-town-farm-map）同样换成记录入参的桩：组件测试只验接线（农场视图、取景、昼夜、隔离），
+// 真实绘制由 node 侧的 draw-farm.test 用真实图集覆盖
+const farmDraws = vi.hoisted(() => vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })))
+vi.mock('./draw-farm', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./draw-farm')>()
+  return { ...actual, drawFarm: farmDraws }
+})
 
 // 音效宿主换成可观测的假宿主（happy-dom 没有 AudioContext）：记录每次实际发声的音序；hidden 可切到「窗口隐藏」。
 const soundLog = vi.hoisted(() => ({ notes: [] as unknown[], hidden: false }))
@@ -77,6 +84,10 @@ vi.mock('./sound', async (importOriginal) => {
 import { SHELL_STRINGS } from './i18n' // 文案表加载时注入双语名称
 import { paint } from './canvas-painter'
 import { drawFloor, TILE_PX, type AvatarDrawState, type DrawFloorInput, type Viewport } from './draw-floor'
+import { drawFarm, type DrawFarmInput } from './draw-farm'
+import { BEAT_MS } from './animation-clock'
+import { fnv1a32 } from '../../main/scene/appearance'
+import { CROP_SPECIES } from './farm-crops'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
 import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl } from './PixelShell'
@@ -4595,5 +4606,361 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     await wait(350)
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).not.toBe('查看日历')
+  })
+})
+
+describe('Shell > 农场视图（pixel-town-farm-map）', () => {
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  /** 注入时钟的起点：作物形态与任务时间都相对它写。 */
+  const T0 = Date.UTC(2026, 11, 19, 2, 0, 0)
+  const HOUR = 3_600_000
+  const fixed = (offsetMs: number): number => T0 + offsetMs
+  const zh = SHELL_STRINGS.zh
+  const en = SHELL_STRINGS.en
+  let realSpec: SceneSpec
+  let realAtlas: Atlas
+  let realBuild: typeof import('../../main/scene/scene').buildScene
+  beforeAll(async () => {
+    // 与「玩家化身」分组同一套真实场景管线（团队快照 → 带走廊行的小镇布局），农场路牌与作物热区都要真实布局
+    const fs = (await import('node:fs' as string)) as { readFileSync(path: string): Uint8Array }
+    const text = (path: string): string => new TextDecoder().decode(fs.readFileSync(path))
+    realSpec = parseSceneSpec(text('testdata/pixel-office/scene-spec.json'))
+    realAtlas = parseAtlas(JSON.parse(text('assets/pixel/generated/frames.json')) as unknown, fs.readFileSync('assets/pixel/generated/atlas.bin'))
+    realBuild = (await vi.importActual<typeof import('../../main/scene/scene')>('../../main/scene/scene')).buildScene
+  })
+  const api = {
+    getAvatarState: vi.fn<() => Promise<unknown>>(),
+    saveAvatarState: vi.fn<(state: unknown) => Promise<boolean>>(),
+    markRead: vi.fn<(chatId: string) => Promise<void>>()
+  }
+  beforeEach(() => {
+    api.getAvatarState.mockReset().mockResolvedValue(null)
+    api.saveAvatarState.mockReset().mockResolvedValue(true)
+    api.markRead.mockReset().mockResolvedValue()
+    window.dshPixel = api as unknown as typeof window.dshPixel
+    stubStageSize(1280, 720)
+    drawCalls.mockClear()
+    farmDraws.mockClear()
+  })
+  afterEach(() => {
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+  /** 带群任务与群目标、私聊任务的团队快照：room-1 两株（待复核 t-2、进行中 2 小时 t-1）与一棵开花果树，room-2 一株受阻；菜园两条私聊任务。 */
+  const farmTeam = (): Record<string, unknown> => ({
+    ...team,
+    rooms: [
+      {
+        ...(team.rooms[0] as Record<string, unknown>),
+        tasks: {
+          't-1': { id: 't-1', status: 'active', startedAt: fixed(-2 * HOUR), updatedAt: fixed(0), goal: '迁移数据库' },
+          't-2': { id: 't-2', status: 'review', startedAt: fixed(-8 * HOUR), goal: '补验收测试' }
+        },
+        goal: {
+          title: '发布 v2',
+          stages: [
+            { id: 's1', title: '一', status: 'done' },
+            { id: 's2', title: '二', status: 'active' },
+            { id: 's3', title: '三', status: 'pending' },
+            { id: 's4', title: '四', status: 'pending' }
+          ]
+        }
+      },
+      {
+        ...(team.rooms[1] as Record<string, unknown>),
+        tasks: { 't-3': { id: 't-3', status: 'blocked', startedAt: fixed(-HOUR) } }
+      }
+    ],
+    bots: [
+      { ...(team.bots[0] as Record<string, unknown>), tasks: [{ id: 'p-1', title: '整理周报', status: 'running', startedAt: fixed(-30 * 60_000), updatedAt: fixed(-5 * 60_000) }] },
+      { ...(team.bots[1] as Record<string, unknown>), tasks: [{ id: 'p-2', title: '', status: 'completed' }] }
+    ]
+  })
+  const q = <T extends Element = HTMLElement>(host: HTMLElement, testid: string): T => host.querySelector(`[data-testid="${testid}"]`) as T
+  const all = <T extends Element = HTMLElement>(host: HTMLElement, testid: string): T[] => [...host.querySelectorAll<T>(`[data-testid="${testid}"]`)]
+  const click = async (host: HTMLElement, testid: string): Promise<void> => {
+    q(host, testid).click()
+    await flush()
+    await wait(40)
+  }
+  const key = (code: string): void => {
+    window.dispatchEvent(new KeyboardEvent('keydown', { code, key: code, bubbles: true, cancelable: true }))
+  }
+  const useRealScene = (payload: unknown): void => {
+    sceneStub.impl = (previous, tick) => realBuild(realSpec, realAtlas, payload, null, previous as never, tick)
+  }
+  const mountFarm = (payload: unknown, extra: Record<string, unknown> = {}): HTMLElement => {
+    useRealScene(payload)
+    return mount({ team: payload, atlas: realAtlas, spec: realSpec, now: () => T0, ...extra })
+  }
+  const farmInputs = (): DrawFarmInput[] => vi.mocked(drawFarm).mock.calls.map((c) => c[0])
+  const lastFarm = (): DrawFarmInput | undefined => farmInputs().at(-1)
+  const lastTownAvatar = (): { cell: Cell | null; facing: string } | null | undefined => {
+    const townDraws = (drawCalls.mock.calls as unknown as [DrawFloorInput][]).map((c) => c[0]).filter((draw) => draw.floorId === undefined)
+    return (townDraws.at(-1) as (DrawFloorInput & { avatar?: { cell: Cell | null; facing: string } | null }) | undefined)?.avatar
+  }
+  /** 卡片上时间的期望：本地时区的「YYYY-MM-DD HH:mm」（与实现的格式约定一致，独立拼出）。 */
+  const fmt = (ms: number): string => {
+    const d = new Date(ms)
+    const p = (n: number): string => String(n).padStart(2, '0')
+    return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+  }
+  const speciesOf = (id: string): string => CROP_SPECIES[fnv1a32(id) % CROP_SPECIES.length]
+
+  it('总览列表始终有「进入农场」；进入后主区域只渲染农场（画布、热区、侧栏），面包屑为「小镇 › 农场」，点「小镇」回全景', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await wait(40)
+    expect(q(host, 'open-farm')?.textContent).toBe(zh.farmEntry)
+    const drawsBefore = drawCalls.mock.calls.length
+    await click(host, 'open-farm')
+    expect(host.querySelector('main')?.getAttribute('data-level')).toBe('farm')
+    expect(q(host, 'farm-view')).not.toBeNull()
+    expect(q(host, 'farm-canvas')?.getAttribute('aria-label')).toBe(zh.farmViewLabel)
+    expect(q(host, 'town-canvas')).toBeNull()
+    expect(q(host, 'block-list')).toBeNull()
+    expect(q(host, 'town-signs')).toBeNull()
+    expect(all(host, 'scene-hit-target')).toHaveLength(0)
+    expect(q(host, 'crumb-farm')?.textContent).toBe(zh.farmCrumb)
+    expect(q(host, 'crumb-farm')?.getAttribute('aria-current')).toBe('page')
+    expect(q(host, 'crumb-overview')?.getAttribute('aria-current')).toBeNull()
+    expect(q(host, 'crumb-room')).toBeNull()
+    // 农场画布由 drawFarm 画：吃作物模型与建筑顺序，带昼夜；不再画小镇
+    const input = lastFarm()
+    expect(input?.farm.plots.map((plot) => plot.roomId)).toEqual(['room-1', 'room-2'])
+    expect(input?.order).toEqual(['room-1', 'room-2'])
+    expect(input?.daylight).toEqual(daylightStateAt(T0))
+    expect(drawCalls.mock.calls.length).toBe(drawsBefore)
+    await click(host, 'crumb-overview')
+    expect(q(host, 'farm-view')).toBeNull()
+    expect(q(host, 'overview')).not.toBeNull()
+    expect(q(host, 'town-canvas')).not.toBeNull()
+    expect(drawCalls.mock.calls.length).toBeGreaterThan(drawsBefore)
+  })
+
+  it('小镇全景在主路行最东格有农场路牌热区，点它与点入口按钮是同一动作', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await wait(60)
+    const sign = host.querySelector<HTMLButtonElement>('[data-testid="scene-hit-target"][data-hit-kind="farm-sign"][data-target-id="farm-sign"]')
+    expect(sign).not.toBeNull()
+    expect(sign?.getAttribute('aria-label')).toBe(zh.farmSignLabel)
+    sign?.click()
+    await flush()
+    await wait(40)
+    expect(q(host, 'farm-view')).not.toBeNull()
+    expect(all(host, 'scene-hit-target')).toHaveLength(0)
+  })
+
+  it('没有任何任务与目标时是空农场：显示提示，固定景物照画，每群一块群名标签且已按镜头定位，没有作物行与作物热区', async () => {
+    const host = mountFarm(team)
+    await flush()
+    await wait(40)
+    await click(host, 'open-farm')
+    expect(q(host, 'farm-empty')?.textContent).toBe(zh.farmEmpty)
+    expect(all(host, 'farm-crop-item')).toHaveLength(0)
+    expect(all(host, 'farm-garden-item')).toHaveLength(0)
+    expect(all(host, 'farm-crop-hit')).toHaveLength(0)
+    const signs = all(host, 'farm-plot-sign')
+    expect(signs.map((el) => el.textContent)).toEqual(['平台组', '客服组'])
+    for (const sign of signs) expect(sign.style.left).toMatch(/^-?[\d.]+px$/)
+    expect(lastFarm()?.farm).toEqual({
+      plots: [
+        { roomId: 'room-1', crops: [], tree: null },
+        { roomId: 'room-2', crops: [], tree: null }
+      ],
+      garden: []
+    })
+  })
+
+  it('列表按建筑顺序每群一垄：作物行带 task / room / form / status / species，可见文字含群名、形态、状态与目标数据，不出现计数或百分比', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await wait(40)
+    await click(host, 'open-farm')
+    expect(q(host, 'farm-empty')).toBeNull()
+    const plots = all(host, 'farm-plot')
+    expect(plots.map((el) => el.getAttribute('data-room-id'))).toEqual(['room-1', 'room-2'])
+    // room-1 的目标走到第 2 / 4 阶段：开花；room-2 没有目标：省略果树
+    expect(plots[0]?.querySelector('h2')?.textContent).toBe(`${zh.farmPlotLabel('平台组')} · ${zh.farmTreeLabel('平台组', zh.farmTreeBlossom)}`)
+    expect(plots[1]?.querySelector('h2')?.textContent).toBe(zh.farmPlotLabel('客服组'))
+    const items = all(host, 'farm-crop-item')
+    expect(items.map((el) => [el.dataset.taskId, el.dataset.roomId, el.dataset.form, el.dataset.status, el.dataset.species])).toEqual([
+      ['t-2', 'room-1', 'heading', 'review', speciesOf('t-2')],
+      ['t-1', 'room-1', 'sprout', 'active', speciesOf('t-1')],
+      ['t-3', 'room-2', 'yellowing', 'blocked', speciesOf('t-3')]
+    ])
+    const first = items[0]
+    expect(first?.getAttribute('aria-label')).toBe(zh.farmCropAria('平台组', zh.farmCropHeading, '补验收测试'))
+    for (const text of ['平台组', zh.farmCropHeading, '待复核', '补验收测试']) expect(first?.textContent).toContain(text)
+    // 目标缺失时回退任务 id
+    expect(items[2]?.textContent).toContain('t-3')
+    expect(q(host, 'farm-view')?.textContent ?? '').not.toMatch(/完成率|\d+\s*%/)
+    // 每株作物一个热区（群垄 3 株 + 菜园 2 株），与列表同 data-task-id，按镜头定位
+    const hits = all(host, 'farm-crop-hit')
+    // 空间顺序：菜园行（y=1）在前，再是各垄（y 升序），同行按 x 升序
+    expect(hits.map((el) => [el.dataset.hitKind, el.dataset.taskId])).toEqual([
+      ['farm-crop', 'p-1'],
+      ['farm-crop', 'p-2'],
+      ['farm-crop', 't-2'],
+      ['farm-crop', 't-1'],
+      ['farm-crop', 't-3']
+    ])
+    expect(hits[0]?.getAttribute('aria-label')).toBe(zh.farmCropAria(zh.farmGardenLabel, '进行中', '整理周报'))
+    for (const hit of hits) expect(hit.style.transform).toMatch(/^translate\(/)
+    expect(all(host, 'scene-hit-target')).toHaveLength(0)
+    expect(all(host, 'farm-plot-sign').map((el) => el.textContent)).toEqual(['平台组', '客服组'])
+  })
+
+  it('点群垄上的作物打开该群任务面板的白板页签并聚焦到那一行；Escape 关面板但留在农场', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await wait(40)
+    await click(host, 'open-farm')
+    all(host, 'farm-crop-item')
+      .find((el) => el.dataset.taskId === 't-2')
+      ?.click()
+    await flush()
+    expect(q(host, 'room-objects-panel')).not.toBeNull()
+    expect(q(host, 'tab-board')).not.toBeNull()
+    const row = host.querySelector<HTMLElement>('[data-testid="room-task-row"][data-task-id="t-2"]')
+    expect(row).not.toBeNull()
+    expect(document.activeElement).toBe(row)
+    key('Escape')
+    await flush()
+    expect(q(host, 'room-objects-panel')).toBeNull()
+    expect(q(host, 'farm-view')).not.toBeNull()
+  })
+
+  it('点私聊菜园的作物打开只读任务卡：标题、状态、原始时间（本地时区）与 Bot 可读名；焦点进卡，Escape 关闭后焦点回触发作物；不写任何端点', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await wait(40)
+    await click(host, 'open-farm')
+    const garden = all(host, 'farm-garden-item')
+    expect(garden.map((el) => [el.dataset.taskId, el.dataset.status])).toEqual([
+      ['p-1', 'active'],
+      ['p-2', 'done']
+    ])
+    expect(garden[0]?.textContent).toContain('整理周报')
+    garden[0]?.focus()
+    garden[0]?.click()
+    await flush()
+    const card = q(host, 'farm-private-task-card')
+    expect(card).not.toBeNull()
+    expect(q(host, 'farm-private-card-title')?.textContent).toBe('整理周报')
+    expect(q(host, 'farm-private-card-status')?.textContent).toBe('进行中')
+    expect(q(host, 'farm-private-card-started')?.textContent).toBe(fmt(fixed(-30 * 60_000)))
+    expect(q(host, 'farm-private-card-updated')?.textContent).toBe(fmt(fixed(-5 * 60_000)))
+    expect(q(host, 'farm-private-card-bot')?.textContent).toBe('Alice')
+    expect(card?.contains(document.activeElement)).toBe(true)
+    expect(api.saveAvatarState).not.toHaveBeenCalled()
+    expect(api.markRead).not.toHaveBeenCalled()
+    key('Escape')
+    await flush()
+    expect(q(host, 'farm-private-task-card')).toBeNull()
+    expect(q(host, 'farm-view')).not.toBeNull()
+    expect(document.activeElement).toBe(garden[0])
+  })
+
+  it('两个时间字段都缺的私聊任务：卡上显示占位与 Bot 名，不出现按当前时间伪造的时间', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await wait(40)
+    await click(host, 'open-farm')
+    all(host, 'farm-garden-item')[1]?.click()
+    await flush()
+    expect(q(host, 'farm-private-card-title')?.textContent).toBe(zh.farmPrivateUntitled)
+    expect(q(host, 'farm-private-card-status')?.textContent).toBe('已完成')
+    expect(q(host, 'farm-private-card-started')?.textContent).toBe(zh.farmTimeUnknown)
+    expect(q(host, 'farm-private-card-updated')?.textContent).toBe(zh.farmTimeUnknown)
+    expect(q(host, 'farm-private-card-bot')?.textContent).toBe('Bob')
+    expect(q(host, 'farm-private-task-card')?.textContent ?? '').not.toContain(fmt(T0))
+  })
+
+  it('任务卡「打开私聊」复用既有聊天跳转：关闭任务卡与农场，进入该 Bot 的聊天', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await wait(40)
+    await click(host, 'open-farm')
+    await click(host, 'farm-garden-item')
+    await click(host, 'farm-private-card-open-chat')
+    expect(q(host, 'farm-private-task-card')).toBeNull()
+    expect(q(host, 'farm-view')).toBeNull()
+    expect(host.querySelector('main')?.getAttribute('data-level')).toBe('room')
+    expect(q(host, 'crumb-room')?.textContent).toBe('Alice')
+    expect(api.markRead).toHaveBeenCalledWith('bot-alice')
+  })
+
+  it('进入农场后不处理化身方向键 / WASD / Enter：不移动、不保存位置、不打开相邻交互物、不显示化身提示条；回小镇后化身格与朝向不变', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await wait(40)
+    // 先证明按键在小镇里有效：按一次方向键走一步并保存位置
+    key('ArrowRight')
+    await flush()
+    await wait(500)
+    expect(api.saveAvatarState.mock.calls.length).toBeGreaterThan(0)
+    const before = lastTownAvatar()
+    expect(before).not.toBeNull()
+    await click(host, 'open-farm')
+    const savedBeforeFarm = api.saveAvatarState.mock.calls.length
+    key('ArrowRight')
+    key('KeyW')
+    key('KeyA')
+    key('Enter')
+    const canvas = host.querySelector('canvas') as HTMLCanvasElement
+    canvas.dispatchEvent(new MouseEvent('click', { clientX: 200, clientY: 200, button: 0, bubbles: true, cancelable: true }))
+    await flush()
+    await wait(200)
+    expect(api.saveAvatarState.mock.calls.length).toBe(savedBeforeFarm)
+    expect(host.querySelector('.pixel-panel')).toBeNull()
+    expect(q(host, 'avatar-prompt')).toBeNull()
+    expect(lastFarm()).toBeDefined()
+    await click(host, 'crumb-overview')
+    await wait(60)
+    const after = lastTownAvatar()
+    expect(after?.cell).toEqual(before?.cell)
+    expect(after?.facing).toEqual(before?.facing)
+    expect(api.saveAvatarState.mock.calls.length).toBe(savedBeforeFarm)
+  })
+
+  it('作物模型页面可见时最多每分钟重算一次：同一分钟内团队数据变化不立即反映，过一分钟后随动画时钟补算', async () => {
+    const clock = { now: T0 }
+    const base = farmTeam()
+    useRealScene(base)
+    const host = mount({ team: base, atlas: realAtlas, spec: realSpec, now: () => clock.now })
+    await flush()
+    await wait(40)
+    await click(host, 'open-farm')
+    const has = (): boolean => all(host, 'farm-crop-item').some((el) => el.dataset.taskId === 't-9')
+    expect(has()).toBe(false)
+    const rooms = base['rooms'] as { tasks?: Record<string, unknown> }[]
+    const next = { ...base, rooms: [rooms[0], { ...rooms[1], tasks: { ...rooms[1]?.tasks, 't-9': { id: 't-9', status: 'active', startedAt: T0, goal: '新增任务' } } }] }
+    useRealScene(next)
+    render(<Shell lang="zh" platform="linux" team={next} online={true} atlas={realAtlas} spec={realSpec} now={() => clock.now} />, host)
+    await flush()
+    await wait(40)
+    // 同一分钟：团队数据变了也不重算（最多每分钟一次）
+    expect(has()).toBe(false)
+    clock.now = T0 + DAYLIGHT_MINUTE_MS + 1000
+    await wait(BEAT_MS * 4)
+    await flush()
+    expect(has()).toBe(true)
+  })
+
+  it('English：农场界面文案是英文（群名与任务目标是数据，原样显示）', async () => {
+    const host = mountFarm(farmTeam(), { lang: 'en' })
+    await flush()
+    await wait(40)
+    expect(q(host, 'open-farm')?.textContent).toBe(en.farmEntry)
+    await click(host, 'open-farm')
+    expect(q(host, 'crumb-farm')?.textContent).toBe(en.farmCrumb)
+    expect(q(host, 'farm-canvas')?.getAttribute('aria-label')).toBe(en.farmViewLabel)
+    expect(q(host, 'farm-garden')?.querySelector('h2')?.textContent).toBe(en.farmGardenLabel)
+    const items = all(host, 'farm-crop-item')
+    expect(items[0]?.querySelector('.pixel-farm__crop-form')?.textContent).toBe(en.farmCropHeading)
+    expect(items[0]?.querySelector('.pixel-farm__crop-status')?.textContent).toBe('Review')
+    expect(items[0]?.querySelector('.pixel-farm__crop-goal')?.textContent).toBe('补验收测试')
+    expect(q(host, 'farm-empty')).toBeNull()
   })
 })

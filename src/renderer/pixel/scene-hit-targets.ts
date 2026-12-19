@@ -5,17 +5,31 @@
 // 不遮挡白板、目标条、便签墙；白板、便签墙、目标条、成员名牌各一个热区；随镜头与场景实时对齐；Tab 顺序按空间顺序稳定）；
 // pixel-office-bulletin-board（小镇全景另有一个两格宽的公告栏热区，按同一裁剪与空间顺序排入 Tab 顺序，建筑内部不生成）；
 // pixel-office-town-calendar（广场顶行最右一格的日历牌也是一个单格热区，同一口径）。
+// pixel-town-farm-map（小镇全景东侧主路行最东格的农场路牌是一个单格热区，同一口径；农场视图里每株作物一个单格热区，
+// 由 computeFarmHitTargets 按农场几何算出）。
 
 import type { FloorLayout, RoomBox } from '../../main/scene/layout'
 import type { Scene } from '../../main/scene/scene'
 import { codepointCompare } from '../../main/scene/spec'
+import type { FarmCrops, FarmCrop, FarmPlot } from './farm-crops'
+import { farmSignCell, type FarmLayout } from './farm-map'
 import type { CameraFrame } from './camera'
 import { SPRITE_BODY, spriteWorldOrigin, TILE_PX } from './draw-floor'
 import { bulletinBoardRect } from './bulletin-board'
 import { calendarBoardRect } from './town-calendar'
 
-/** 热区类别：小镇全景里的建筑（kind 为 room，进入建筑内部）与公告栏；建筑内部的小人与四类对象。 */
-export type HitKind = 'room' | 'bot' | 'whiteboard' | 'sticky-wall' | 'goal-bar' | 'member-nameplate' | 'bulletin-board' | 'calendar-board'
+/** 热区类别：小镇全景里的建筑（kind 为 room，进入建筑内部）、公告栏、日历牌与农场路牌；建筑内部的小人与四类对象；农场里的作物。 */
+export type HitKind =
+  | 'room'
+  | 'bot'
+  | 'whiteboard'
+  | 'sticky-wall'
+  | 'goal-bar'
+  | 'member-nameplate'
+  | 'bulletin-board'
+  | 'calendar-board'
+  | 'farm-sign'
+  | 'farm-crop'
 
 /** 相对 stage 左上角的 CSS 像素矩形。 */
 export interface CssRect {
@@ -32,6 +46,9 @@ export type HitAction =
   | { readonly type: 'room-object'; readonly tab: 'board' | 'todos' | 'goal' | 'members' }
   | { readonly type: 'open-bulletin' }
   | { readonly type: 'open-calendar' }
+  | { readonly type: 'open-farm' }
+  /** 农场作物（pixel-town-farm-map）：roomId 为 null 是私聊菜园的作物，否则是某群垄上的任务。 */
+  | { readonly type: 'farm-task'; readonly taskId: string; readonly roomId: string | null }
 
 export interface HitTarget {
   readonly kind: HitKind
@@ -136,6 +153,9 @@ export function computeHitTargets(input: HitInput): HitTarget[] {
     // 小镇日历牌（pixel-town-calendar）：广场开放区顶行最右一格的单格热区，同一裁剪与空间排序；缺 openArea 或宽小于 3 时不生成
     const calendar = calendarBoardRect(layout)
     if (calendar !== null) raw.push({ kind: 'calendar-board', id: 'calendar-board', rect: calendar, action: { type: 'open-calendar' } })
+    // 农场路牌（pixel-town-farm-map）：小镇全景东侧主路行最东格的单格热区，同一裁剪与空间排序；没有走廊行或该格越界时不生成
+    const sign = farmSignCellOf(layout)
+    if (sign !== null) raw.push({ kind: 'farm-sign', id: 'farm-sign', rect: cellRect(sign.x, sign.y), action: { type: 'open-farm' } })
   } else {
     for (const bot of scene.bots) {
       if (bot.floorId !== layout.floorId || bot.cell === null || !inBox(bot.cell, room)) continue
@@ -151,6 +171,18 @@ export function computeHitTargets(input: HitInput): HitTarget[] {
     }
     for (const target of roomObjectTargets(room)) raw.push(target)
   }
+  return clipAndSort(raw, camera, view)
+}
+
+/** 楼层替身可以没有走廊行（镜头与热区测试的最小布局）：按没有路牌处理。 */
+function farmSignCellOf(layout: FloorLayout): { x: number; y: number } | null {
+  const rows = (layout as { corridorRows?: unknown }).corridorRows
+  if (!Array.isArray(rows)) return null
+  return farmSignCell(layout as Pick<FloorLayout, 'corridorRows' | 'width' | 'height'>)
+}
+
+/** 把世界源像素矩形换算成 CSS 像素并裁剪到视口，不足 1 CSS 像素的丢弃；按 y 升序、x 升序、id 码点序排列。 */
+function clipAndSort(raw: readonly HitTarget[], camera: CameraFrame, view: HitView): HitTarget[] {
   const k = camera.scale / (view.dpr > 0 ? view.dpr : 1)
   const clipped: HitTarget[] = []
   for (const target of raw) {
@@ -169,6 +201,59 @@ export function computeHitTargets(input: HitInput): HitTarget[] {
   return clipped.sort(
     (a, b) => a.rect.y - b.rect.y || a.rect.x - b.rect.x || codepointCompare(hitTargetKey(a), hitTargetKey(b))
   )
+}
+
+/** 农场热区的输入：农场几何、与 farmLayout.plots 同序的各群作物（orderedFarmPlots 的结果）、作物模型、镜头帧与视口。 */
+export interface FarmHitInput {
+  readonly farmLayout: FarmLayout
+  readonly plots: readonly FarmPlot[]
+  readonly farm: FarmCrops
+  readonly camera: CameraFrame
+  readonly view: HitView
+}
+
+/** 农场里一株作物在热区与 DOM 里的身份：id 在全部作物热区里唯一（同 task id 出现在多个 Bot 的私聊任务里时不撞）。 */
+export interface FarmCropAnchor {
+  readonly crop: FarmCrop
+  /** 私聊菜园的作物为 null，否则是所在群的 roomId。 */
+  readonly roomId: string | null
+  readonly world: { readonly x: number; readonly y: number }
+  readonly id: string
+}
+
+/**
+ * 农场每株作物的身份与格坐标（纯逻辑）：私聊菜园的作物沿菜园行、各群作物沿各自的垄，几何来自 buildFarmLayout，
+ * 作物按 orderedFarmPlots 的同一顺序对位（第 i 垄的第 j 格是第 i 群的第 j 株）。
+ */
+export function farmCropAnchors(farmLayout: FarmLayout, plots: readonly FarmPlot[], farm: FarmCrops): FarmCropAnchor[] {
+  const out: FarmCropAnchor[] = []
+  farm.garden.forEach((crop, index) => {
+    const at = farmLayout.garden.crops[index]
+    if (at !== undefined) out.push({ crop, roomId: null, world: at, id: `garden/${index}/${crop.id}` })
+  })
+  farmLayout.plots.forEach((row, index) => {
+    const plot = plots[index]
+    if (plot === undefined) return
+    plot.crops.forEach((crop, cropIndex) => {
+      const at = row.crops[cropIndex]
+      if (at !== undefined) out.push({ crop, roomId: plot.roomId, world: at, id: `plot/${plot.roomId}/${crop.id}` })
+    })
+  })
+  return out
+}
+
+/**
+ * 农场视图的热区：每株作物一个单格热区（像素画布本身不承载语义，读屏信息由农场 DOM 列表承载），
+ * 坐标换算、视口裁剪与空间顺序和 computeHitTargets 同一口径。
+ */
+export function computeFarmHitTargets(input: FarmHitInput): HitTarget[] {
+  const raw: HitTarget[] = farmCropAnchors(input.farmLayout, input.plots, input.farm).map((anchor) => ({
+    kind: 'farm-crop',
+    id: anchor.id,
+    rect: cellRect(anchor.world.x, anchor.world.y),
+    action: { type: 'farm-task', taskId: anchor.crop.id, roomId: anchor.roomId }
+  }))
+  return clipAndSort(raw, input.camera, input.view)
 }
 
 /** 小人身体框在世界源像素里的矩形：帧左上角加身体偏移，走动中跟随小人层的落点规则。 */

@@ -18,6 +18,7 @@ import { drawTown } from './draw-town'
 import { bulletinBoardCells, bulletinBoardTiles } from './bulletin-board'
 import { CALENDAR_BOARD_TILE, calendarBoardCells } from './town-calendar'
 import { buildingIndexMap, townAlertCell, workingRoomIds } from './town'
+import { farmSignCell } from './farm-map'
 import {
   DAYLIGHT_COLORS,
   type DayPhase,
@@ -220,6 +221,12 @@ describe('draw-town > 地面与广场', () => {
         if (boxes.some((r) => gx >= r.x && gx < r.x + r.width && gy >= r.y && gy < r.y + r.height)) continue
         const kind = cellKind(layout, gx, gy)
         if (kind === CELL_CORRIDOR) {
+          // 【适配理由：pixel-town-farm-map 起主路行最东格画着农场路牌（叠在 town-path 之上），这一格改核对路牌瓦片；地面规则不变】
+          if (isFarmSignCell(layout, gx, gy)) {
+            tileAt(buffer, 'town-farm-sign', gx, gy)
+            roads++
+            continue
+          }
           if (creatureShownAt(scene, gx, gy) !== null) {
             tileAt(bare, 'town-path', gx, gy)
             roads++
@@ -562,6 +569,15 @@ if (CALENDAR_CELL !== undefined) GROUND_BLOCKED.add(`${CALENDAR_CELL.x},${CALEND
 /** 该格若画着日历牌，返回瓦片 id，否则 null。 */
 const calendarTileAt = (layout: FloorLayout, gx: number, gy: number): string | null =>
   calendarBoardCells(layout).some((at) => at.x === gx && at.y === gy) ? CALENDAR_BOARD_TILE : null
+// 【适配理由：pixel-town-farm-map 起小镇全景东侧主路行最东格画着农场路牌（单片 town-farm-sign，画在 town-path 之上、参与昼夜预混合），
+//   这一格不再是裸地面取样对象，与公告栏、日历牌一样排除；另由「地面与广场」用例核对路牌瓦片、由 PixelShell 与 e2e 核对入口】
+const FARM_SIGN_CELL = farmSignCell(DAY_LAYOUT)
+if (FARM_SIGN_CELL !== null) GROUND_BLOCKED.add(`${FARM_SIGN_CELL.x},${FARM_SIGN_CELL.y}`)
+/** 该格是否画着农场路牌（位置只读布局：主路行最东格）。 */
+const isFarmSignCell = (layout: FloorLayout, gx: number, gy: number): boolean => {
+  const at = farmSignCell(layout)
+  return at !== null && at.x === gx && at.y === gy
+}
 const renderAt = (scene: Scene, phase: DayPhase, season: Season, extra: Partial<Parameters<typeof drawTown>[0]> = {}): PixelBuffer =>
   render(scene, { ...extra, daylight: { phase, season } })
 
@@ -1416,5 +1432,23 @@ describe('draw-town > 小镇日历（pixel-town-calendar）', () => {
   it('放大两档仍对齐格子：日历牌瓦片在 2 倍视口里逐像素正确', () => {
     const zoomed = render(scene, {}, 2)
     expect(mismatches(zoomed, CALENDAR_BOARD_TILE, board.x, board.y, 2)).toBe(0)
+  })
+})
+
+describe('draw-town > 农场路牌（pixel-town-farm-map）', () => {
+  it('画在主路行最东格、叠在 town-path 之上，与场景瓦片一样参与夜晚预混合；放大两档仍对齐格子', () => {
+    const sign = farmSignCell(DAY_LAYOUT)
+    expect(sign).not.toBeNull()
+    const at = sign as Cell
+    expect(cellKind(DAY_LAYOUT, at.x, at.y)).toBe(CELL_CORRIDOR)
+    const day = render(DAY_SCENE)
+    tileAt(day, 'town-farm-sign', at.x, at.y)
+    // 路牌透明处露出下层的道路瓦片：这一格既不是完整的路牌底色，也仍有 town-path 的不透明像素
+    expect(mismatches(day, 'town-path', at.x, at.y)).toBeGreaterThan(0)
+    const night = renderAt(DAY_SCENE, 'night', 'spring')
+    expect(mixedMismatches(night, 'town-farm-sign', at.x, at.y, hexToRgba(DAYLIGHT_COLORS.night), 0.52)).toBe(0)
+    expect(mismatches(night, 'town-farm-sign', at.x, at.y)).toBeGreaterThan(0)
+    const zoomed = render(DAY_SCENE, {}, 2)
+    expect(mismatches(zoomed, 'town-farm-sign', at.x, at.y, 2)).toBe(0)
   })
 })

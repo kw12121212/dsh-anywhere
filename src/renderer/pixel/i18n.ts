@@ -165,6 +165,12 @@ export interface ShellStrings {
   farmPrivateUntitled: string
   farmTimeUnknown: string
   farmUnknownBot: string
+  /** 只读私聊任务卡的字段名与关闭按钮（pixel-town-farm-map）。 */
+  farmStatusLabel: string
+  farmTimeStarted: string
+  farmTimeUpdated: string
+  farmOwnerBot: string
+  farmCloseCard: string
   calendarClose: string
   calendarPrevMonth: string
   calendarNextMonth: string
@@ -328,6 +334,11 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     farmPrivateUntitled: '未命名任务',
     farmTimeUnknown: '时间未知',
     farmUnknownBot: '某个 Bot',
+    farmStatusLabel: '状态',
+    farmTimeStarted: '开始时间',
+    farmTimeUpdated: '更新时间',
+    farmOwnerBot: '所属 Bot',
+    farmCloseCard: '关闭任务卡',
     calendarClose: '关闭',
     calendarPrevMonth: '上个月',
     calendarNextMonth: '下个月',
@@ -486,6 +497,11 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     farmPrivateUntitled: 'Untitled task',
     farmTimeUnknown: 'Time unknown',
     farmUnknownBot: 'A Bot',
+    farmStatusLabel: 'Status',
+    farmTimeStarted: 'Started',
+    farmTimeUpdated: 'Updated',
+    farmOwnerBot: 'Bot',
+    farmCloseCard: 'Close task card',
     calendarClose: 'Close',
     calendarPrevMonth: 'Previous month',
     calendarNextMonth: 'Next month',

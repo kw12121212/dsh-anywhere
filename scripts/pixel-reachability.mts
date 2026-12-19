@@ -11,10 +11,10 @@ export const EXEMPT_TEST_HELPERS: readonly string[] = [
 ]
 
 /**
- * 待接线名单：尚未轮到的 3 个孤儿模块（pixel-town-crop-model 的作物模型、pixel-town-farm-map 的农场几何与农场画布绘制，都由农场视图接线）。
+ * 待接线名单：当前为空（0 个孤儿模块）——pixel-town-farm-map 已把作物模型、农场几何与农场画布绘制接进农场视图。
  * 后续每条 change 归档时必须删掉自己接通的文件；已可达仍在名单内必报红。
  */
-export const PENDING_WIRING: readonly string[] = ['src/renderer/pixel/farm-crops.ts', 'src/renderer/pixel/farm-map.ts', 'src/renderer/pixel/draw-farm.ts']
+export const PENDING_WIRING: readonly string[] = []
 
 function toPosix(p: string): string {
   return p.replace(/\\/g, '/')

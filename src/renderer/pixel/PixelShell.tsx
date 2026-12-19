@@ -14,7 +14,7 @@ import { buildControlModel, buildDockModel } from './approvals'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
 import { canSteerWhenBusy, decodeImageLimits } from './chat-interaction'
-import { APPROVAL_STRINGS, INWORLD_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SETTINGS_STRINGS, SHELL_STRINGS, TOOLS_STRINGS, type InworldStrings } from './i18n'
+import { APPROVAL_STRINGS, INWORLD_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SETTINGS_STRINGS, SHELL_STRINGS, TOOLS_STRINGS, type InworldStrings, type ShellStrings } from './i18n'
 import { ManageAgentsPanel } from './ManageAgentsPanel'
 import { ManageBotsPanel } from './ManageBotsPanel'
 import { ManageBrowserPanel } from './ManageBrowserPanel'
@@ -41,8 +41,11 @@ import type { AvatarSaved } from '../../main/pixel-channels'
 import { type DaylightState, phaseAtHour, seasonAtMonth } from './daylight'
 import { drawTown, isIndoors } from './draw-town'
 import { bubbleKey, computeSceneBubbles, sceneBubblesSignature, type SceneBubbleOverlay } from './scene-bubbles'
-import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitAction, type HitTarget } from './scene-hit-targets'
+import { computeFarmHitTargets, computeHitTargets, farmCropAnchors, hitTargetKey, hitTargetsSignature, isDragPast, type FarmCropAnchor, type HitAction, type HitTarget } from './scene-hit-targets'
 import { computeInworldPanels, INWORLD_BORDER, inworldPanelsSignature, toInworldDrawLayer, type InworldPanel, type InworldRow } from './inworld-info'
+import { buildFarmCrops, type FarmCrop, type FarmCrops, type FarmPlot } from './farm-crops'
+import { buildFarmLayout, farmBuildingOrder, farmFramingPx, orderedFarmPlots, type FarmLayout, type FarmPlotRow } from './farm-map'
+import { drawFarm } from './draw-farm'
 import {
   MAX_SCALE,
   clampFrame,
@@ -322,6 +325,82 @@ export function createDaylightTracker(
 }
 
 type Panel = 'none' | 'search' | 'needsyou' | 'bulletin' | 'calendar' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
+
+// ── 农场视图（pixel-town-farm-map）：模块级纯函数 ──────────────────────────────
+type UnknownRecord = Record<string, unknown>
+function farmRecord(value: unknown): UnknownRecord | null {
+  return typeof value === 'object' && value !== null && !Array.isArray(value) ? (value as UnknownRecord) : null
+}
+function farmFinite(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) ? value : null
+}
+function farmText(value: unknown): string | null {
+  return typeof value === 'string' && value !== '' ? value : null
+}
+/**
+ * 只读私聊任务卡的数据：只取 bots[].tasks[] 里不带 roomId（缺失或空串）且 id 匹配的条目，同 id 出现在多个 Bot 时取输入顺序第一个。
+ * 两个时间只取原始有限值（开始时间：有限的 startedAt，否则有限的 createdAt），缺失为 null——卡上显示占位，不回退 now；
+ * 不读 summary / error / result 与正文。
+ */
+interface FarmPrivateTask {
+  readonly botId: string | null
+  /** 所属 Bot 的可读名（取所在 bots[] 条目的 name，缺失为 null）。 */
+  readonly botName: string | null
+  readonly title: string | null
+  readonly startedAt: number | null
+  readonly updatedAt: number | null
+}
+function findFarmPrivateTask(team: { bots?: unknown } | null, taskId: string): FarmPrivateTask | null {
+  for (const rawBot of Array.isArray(team?.bots) ? team.bots : []) {
+    const bot = farmRecord(rawBot)
+    if (bot === null || !Array.isArray(bot['tasks'])) continue
+    for (const rawTask of bot['tasks'] as unknown[]) {
+      const task = farmRecord(rawTask)
+      if (task === null || task['id'] !== taskId) continue
+      if (typeof task['roomId'] === 'string' && task['roomId'] !== '') continue
+      return {
+        botId: farmText(bot['id']),
+        botName: farmText(bot['name']),
+        title: farmText(task['title']),
+        startedAt: farmFinite(task['startedAt']) ?? farmFinite(task['createdAt']),
+        updatedAt: farmFinite(task['updatedAt'])
+      }
+    }
+  }
+  return null
+}
+/** 本地时区的「YYYY-MM-DD HH:mm」：用本地时间字段拼出，输出不随宿主 locale 变。 */
+function formatFarmTime(ms: number): string {
+  const d = new Date(ms)
+  const pad = (n: number): string => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+}
+/** 群任务的目标文本（数据，原样显示）：按 roomId 与任务 id 从 rooms[].tasks 取 goal。 */
+function farmGoalMap(team: { rooms?: unknown } | null): ReadonlyMap<string, string> {
+  const out = new Map<string, string>()
+  for (const rawRoom of Array.isArray(team?.rooms) ? team.rooms : []) {
+    const room = farmRecord(rawRoom)
+    const roomId = farmText(room?.['id'])
+    const tasks = farmRecord(room?.['tasks'])
+    if (room === null || roomId === null || tasks === null) continue
+    for (const [key, rawTask] of Object.entries(tasks)) {
+      const task = farmRecord(rawTask)
+      if (task === null) continue
+      out.set(`${roomId}\u0000${farmText(task['id']) ?? key}`, farmText(task['goal']) ?? '')
+    }
+  }
+  return out
+}
+/** 小镇布局还没到（或替身场景没有布局）时农场几何用的空布局：农场只读 rooms 的 roomId。 */
+const FARM_BASE_LAYOUT: { readonly rooms: readonly [] } = { rooms: [] }
+const FARM_EMPTY_CROPS: FarmCrops = { plots: [], garden: [] }
+/** 作物模型还没算出来时取景用的空农场几何。 */
+const FARM_EMPTY_LAYOUT: FarmLayout = buildFarmLayout(FARM_BASE_LAYOUT, FARM_EMPTY_CROPS, [])
+/** 作物形态的可读名称：labelKey 是 ShellStrings 里的键（farmCrop* / farmTree*），缺键时回退通用占位。 */
+function farmFormLabel(s: ShellStrings, labelKey: string, fallback: string): string {
+  const label = (s as unknown as Record<string, unknown>)[labelKey]
+  return typeof label === 'string' && label !== '' ? label : fallback
+}
 
 type ChatTarget = { readonly kind: 'room'; readonly id: string } | { readonly kind: 'bot'; readonly id: string }
 
@@ -611,6 +690,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const daylightRef = useRef(daylight)
   daylightRef.current = daylight
   const daylightTickRef = useRef<(() => void) | null>(null)
+  /** 农场作物模型的每分钟节流触发（pixel-town-farm-map）：动画时钟每拍调用，同一分钟最多放行一次重算。 */
+  const farmTickRef = useRef<(() => void) | null>(null)
   if (daylightTickRef.current === null) {
     const tracker = createDaylightTracker(daylightNowRef.current, daylight)
     daylightTickRef.current = () => {
@@ -633,7 +714,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const floorId = shownFloorRef.current
       const mounted = canvasRef.current !== null
       const layout = townLayoutRef.current
-      const visible = townVisibleRef.current
+      // 农场视图没有逐拍动画：不推进相位（只在导航、镜头与作物模型变化时重绘）
+      const visible = farmViewRef.current ? false : townVisibleRef.current
         ? layout !== undefined && hasVisibleTownAnimation(current, beatOptsRef.current.frameCountOf, (who) => who.cell === null || !isIndoors(layout, who.cell), mounted)
         : floorId !== undefined && hasVisibleAnimation(current, floorId, beatOptsRef.current.frameCountOf, mounted)
       if (!staticRef.current && visible) {
@@ -641,6 +723,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       }
       // ③ 昼夜与四季：每拍读注入时钟，同一分钟最多重算一次；档位或季节变化才更新 state
       daylightTickRef.current?.()
+      // ④ 农场作物模型：农场可见时同一分钟最多重算一次（作物形态随注入时钟演进，与团队数据是否变化无关）
+      farmTickRef.current?.()
     })
   }
   useEffect(() => {
@@ -649,6 +733,103 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     clock.start()
     return () => clock.pause()
   }, [])
+
+  // ── 农场视图（pixel-town-farm-map）──────────────────────────────────────────
+  // 农场是独立于小镇的另一张地图：farmView 不改 Level 语义（导航仍是小镇全景）。为真时同一个常驻画布改画农场（drawFarm）、
+  // 取景改农场矩形、热区换成作物热区；化身一律当作不在取景里（不画、不处理方向键 / WASD / Enter、不显示提示条），
+  // 回到小镇后化身的格子与朝向不变。农场不进 scene-spec / Scene / golden，不改小镇布局、可走性与寻路。
+  const [farmView, setFarmView] = useState(false)
+  const farmViewRef = useRef(farmView)
+  farmViewRef.current = farmView
+  /** 作物模型（buildFarmCrops 的输出）：页面可见时最多每分钟重算一次；null 表示还没算过。 */
+  const [farmCrops, setFarmCrops] = useState<FarmCrops | null>(null)
+  const farmCropsRef = useRef<FarmCrops | null>(null)
+  farmCropsRef.current = farmCrops
+  /** 群任务面板：点群垄上的作物打开该群任务面板的 board 页签并聚焦到那一行；roomId 为 null 表示没开。 */
+  const [farmPanelRoomId, setFarmPanelRoomId] = useState<string | null>(null)
+  const [farmFocusTaskId, setFarmFocusTaskId] = useState<string | null>(null)
+  const farmFocusTaskIdRef = useRef<string | null>(null)
+  farmFocusTaskIdRef.current = farmFocusTaskId
+  /** 只读私聊任务卡：打开的私聊任务 id；null 表示没开。 */
+  const [farmPrivateTaskId, setFarmPrivateTaskId] = useState<string | null>(null)
+  const farmPrivateTaskIdRef = useRef<string | null>(null)
+  farmPrivateTaskIdRef.current = farmPrivateTaskId
+  const farmPrivatePrevRef = useRef<string | null>(null)
+  const farmPrivateTriggerRef = useRef<HTMLElement | null>(null)
+  const farmCardRef = useRef<HTMLDivElement | null>(null)
+  /** 垄头群名标签层（DOM 叠层，每帧按镜头写 left / top）。 */
+  const farmSignsRef = useRef<HTMLDivElement | null>(null)
+  const farmComputedAtRef = useRef<number | null>(null)
+  const [farmVisTick, setFarmVisTick] = useState(0)
+  /** 建筑顺序（与 town.ts 的 buildingIndexMap 同一口径）：垄序按它排。 */
+  const farmOrder = useMemo(() => farmBuildingOrder(scene.model), [scene.model])
+  const farmOrderRef = useRef(farmOrder)
+  farmOrderRef.current = farmOrder
+  const farmLayout = useMemo(
+    () => (farmCrops === null ? null : buildFarmLayout(townLayout ?? FARM_BASE_LAYOUT, farmCrops, farmOrder)),
+    [farmCrops, townLayout, farmOrder]
+  )
+  const farmLayoutRef = useRef<FarmLayout | null>(null)
+  farmLayoutRef.current = farmLayout
+  const farmPlots = useMemo(
+    () => (farmCrops === null ? [] : orderedFarmPlots(townLayout ?? FARM_BASE_LAYOUT, farmCrops, farmOrder)),
+    [farmCrops, townLayout, farmOrder]
+  )
+  const farmPlotsRef = useRef<readonly FarmPlot[]>(farmPlots)
+  farmPlotsRef.current = farmPlots
+  /** 每株作物的身份与格坐标（几何与作物按同一顺序对位）。 */
+  const farmAnchors = useMemo(
+    () => (farmLayout === null || farmCrops === null ? [] : farmCropAnchors(farmLayout, farmPlots, farmCrops)),
+    [farmLayout, farmPlots, farmCrops]
+  )
+  const farmAnchorMap = useMemo(() => new Map(farmAnchors.map((anchor) => [anchor.id, anchor])), [farmAnchors])
+  const farmGoals = useMemo(() => farmGoalMap(team), [team])
+  farmTickRef.current = () => {
+    if (!farmViewRef.current || document.hidden || farmComputedAtRef.current === null) return
+    if (daylightNowRef.current() - farmComputedAtRef.current < DAYLIGHT_MINUTE_MS) return
+    setFarmVisTick((t) => t + 1)
+  }
+  // 作物模型重算：页面可见时最多每分钟一次（同一注入时钟）。首次进入立即算；分钟内团队数据再变则排到满一分钟时算一次；
+  // 隐藏期间不算，恢复可见且已过一分钟时补算一次。算法本身是纯函数（farm-crops.ts），这里只管节流。
+  useEffect(() => {
+    if (!farmView || team === null || document.hidden) return
+    const compute = (): void => {
+      const now = daylightNowRef.current()
+      farmComputedAtRef.current = now
+      setFarmCrops(buildFarmCrops({ rooms: team.rooms, bots: team.bots, now }))
+    }
+    const last = farmComputedAtRef.current
+    if (last === null || daylightNowRef.current() - last >= DAYLIGHT_MINUTE_MS) {
+      compute()
+      return
+    }
+    const timer = window.setTimeout(() => {
+      if (!document.hidden) compute()
+    }, Math.max(0, DAYLIGHT_MINUTE_MS - (daylightNowRef.current() - last)))
+    return () => window.clearTimeout(timer)
+  }, [team, farmView, farmVisTick])
+  useEffect(() => {
+    const onVisible = (): void => {
+      if (document.hidden || !farmViewRef.current) return
+      const last = farmComputedAtRef.current
+      if (last !== null && daylightNowRef.current() - last >= DAYLIGHT_MINUTE_MS) setFarmVisTick((t) => t + 1)
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [])
+  // 只读私聊任务卡的焦点：打开时记下触发作物并聚焦卡内首个控件；关闭后焦点回到触发作物（它已不在文档里则不动）
+  useEffect(() => {
+    const prev = farmPrivatePrevRef.current
+    farmPrivatePrevRef.current = farmPrivateTaskId
+    if (farmPrivateTaskId !== null) {
+      if (prev === null) farmCardRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+      return
+    }
+    if (prev === null) return
+    const trigger = farmPrivateTriggerRef.current
+    farmPrivateTriggerRef.current = null
+    if (trigger !== null && trigger.isConnected) trigger.focus()
+  }, [farmPrivateTaskId])
 
   // ── 镜头（pixel-office-camera）─────────────────────────────────────────────
   // 相机帧、当前目标与过渡进度都放 ref：数据刷新（街区列表重算、场景 tick）不重置用户的平移与缩放，只有导航目标改变
@@ -727,6 +908,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   /** 当前导航目标的取景矩形：建筑内部推近到该建筑包围盒（目标不是布局里的建筑、例如 Bot 私聊时画面仍是小镇全景，取整镇）；
    *  小镇全景按取景街区取广场 / 街区（街区没有建筑时退回整镇），否则整镇（顶部留一行给建筑上方的「!」）。 */
   const cameraTarget = (state: NavState, current: Scene, layout: FloorLayout): { key: string; rect: FramingRect } => {
+    // 农场视图：取景矩形是农场几何的取景框（含 1 格边距），与小镇的取景街区无关
+    if (farmViewRef.current) return { key: 'farm', rect: farmFramingPx(farmLayoutRef.current ?? FARM_EMPTY_LAYOUT) }
     // room 级把对话框展开状态并进目标 key：收起/展开即导航目标改变、重新取景（播过渡，减少动态效果或 quiet 直接切）；数据更新 key 不变、不重播
     const dialog = state.level === 'room' && state.roomId !== null ? (dialogCollapsedRef.current ? (dockShownRef.current ? '|dialog-collapsed|dock' : '|dialog-collapsed') : '|dialog-open') : ''
     if (state.level === 'room' && state.roomId !== null) {
@@ -969,6 +1152,20 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       if (room === undefined) continue
       el.style.left = `${((room.x + room.width / 2) * 16 - frame.x) * k}px`
       el.style.top = `${((room.y + room.height - 2) * 16 - frame.y) * k}px`
+    }
+  }
+  /** 把垄头群名标签写到已挂载的元素上：横跨垄头木牌那一格居中、底边贴木牌格顶边；只改 left / top。 */
+  const positionFarmSigns = (): void => {
+    const layer = farmSignsRef.current
+    const frame = cameraRef.current
+    const geom = farmLayoutRef.current
+    if (layer === null || frame === null || geom === null) return
+    const k = frame.scale / (window.devicePixelRatio || 1)
+    for (const el of layer.querySelectorAll<HTMLElement>('[data-room-id]')) {
+      const row = geom.plots.find((plot) => plot.roomId === el.dataset.roomId)
+      if (row === undefined) continue
+      el.style.left = `${((row.sign.x + 0.5) * TILE_PX - frame.x) * k}px`
+      el.style.top = `${(row.sign.y * TILE_PX - frame.y) * k}px`
     }
   }
   /** 每帧同步叠层：内容签名变了才重建元素，否则只更新位置。 */
@@ -1322,6 +1519,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
         setPanel('settings')
       } else if (e.key === 'Escape') {
         // 先关最上层的浮层（搜索 / 需要你 / 管理 / 设置面板），其次是房间对象面板；关闭后焦点回到触发元素
+        // 农场里（pixel-town-farm-map）最优先关只读私聊任务卡（焦点回触发作物）；任何一步都不离开农场
+        if (farmViewRef.current && farmPrivateTaskIdRef.current !== null) {
+          setFarmPrivateTaskId(null)
+          return
+        }
         if (panelRef.current !== 'none') setPanel('none')
         else if (roomObjectTabRef.current !== null) setRoomObjectTab(null)
       }
@@ -1394,21 +1596,42 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (canvas === null) return // canvas 尚未挂载：挂载后 canvasTick 变化会重跑
     const scheduler = createScheduler(browserEnv(), () => {
       const current = sceneRef.current
-      const layout = townLayoutRef.current
-      if (current === null || layout === undefined) return
-      const state = navRef.current
+        const layout = townLayoutRef.current
+        // 农场视图不依赖小镇布局（替身场景可以没有布局）；小镇全景与建筑内部没有布局就画不了
+        if (current === null || (layout === undefined && !farmViewRef.current)) return
+        // 取景目标：农场分支不读布局，没有小镇布局时用只含空 rooms 的占位；下方的农场分支返回后 layout 必已定义
+        const navLayout = layout ?? (FARM_BASE_LAYOUT as unknown as FloorLayout)
+        const state = navRef.current
       const room = state.level === 'room' && state.roomId !== null ? roomsOf(layout).find((box) => box.roomId === state.roomId) : undefined
       // 镜头：导航目标改变（或首次拿到小镇布局）时重新取景；目标没变（数据刷新、场景 tick）时保持用户的平移与缩放
-      const target = cameraTarget(state, current, layout)
+      const target = cameraTarget(state, current, navLayout)
       if (cameraTargetRef.current?.key === target.key) {
         cameraTargetRef.current.rect = target.rect // 布局随数据变化时只刷新尺标与下次过渡的起点，相机帧不动
         if (lastRectRef.current !== null) lastRectRef.current = target.rect
       } else {
-        retargetCamera(state, current, layout)
+        retargetCamera(state, current, navLayout)
       }
       if (cameraRef.current === null) cameraRef.current = settleFrame(target.rect)
       const { cssW, cssH, dpr, viewW, viewH } = measureView(canvas.parentElement)
       const view = frameViewport(cameraRef.current, viewW, viewH)
+      // 农场视图（pixel-town-farm-map）：同一画布改画农场，热区换成作物热区；气泡、信息面板与化身提示一律清空（化身不在取景里）
+      if (farmViewRef.current) {
+        const farm = farmCropsRef.current
+        const geom = farmLayoutRef.current
+        if (farm !== null && geom !== null) {
+          syncHits(computeFarmHitTargets({ farmLayout: geom, plots: farmPlotsRef.current, farm, camera: cameraRef.current, view: { cssW, cssH, dpr } }))
+          paint(
+            createSurface(canvas, cssW, cssH, dpr),
+            drawFarm({ layout: layout ?? FARM_BASE_LAYOUT, farm, order: farmOrderRef.current, atlas, view, background: SCENE_BACKGROUND, daylight: daylightRef.current })
+          )
+        }
+        syncBubbles([])
+        syncInworld([])
+        syncAvatarPrompt(null, null)
+        positionFarmSigns()
+        return
+      }
+      if (layout === undefined) return
       // 小镇全景（导航在全景，或建筑内部的目标不是布局里的建筑）：每栋建筑一个热区；建筑内部：小人与四类对象热区
       const level = room === undefined ? 'overview' : 'room'
       const common = { roomId: state.roomId, layout, scene: current, camera: cameraRef.current, view: { cssW, cssH, dpr } }
@@ -1466,9 +1689,37 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       scheduler.dispose()
       schedulerRef.current = null
     }
-  }, [nav, atlas, canvasTick])
+  }, [nav, atlas, canvasTick, farmView, farmCrops])
 
+  /** 进入农场（路牌热区、键盘激活或总览列表的入口按钮）：不改导航，回到小镇时仍在原来的取景。 */
+  const enterFarm = (): void => {
+    setFarmView(true)
+  }
+  /** 离开农场回到小镇：私聊任务卡、群任务面板与聚焦请求一并收起（面板开着离开时不抢焦点）。 */
+  const exitFarm = (): void => {
+    setFarmPrivateTaskId(null)
+    setFarmPanelRoomId(null)
+    setFarmFocusTaskId(null)
+    if (roomObjectTabRef.current !== null) {
+      skipObjectsRestoreRef.current = true
+      setRoomObjectTab(null)
+    }
+    setFarmView(false)
+  }
+  /** 点群垄上的作物（热区或列表按钮）：打开该群任务面板的 board 页签并聚焦到这一行。 */
+  const openFarmBoard = (roomId: string, taskId: string): void => {
+    setFarmFocusTaskId(taskId)
+    setFarmPanelRoomId(roomId)
+    setRoomObjectTab('board')
+  }
+  /** 点私聊菜园的作物：打开只读私聊任务卡，记下触发作物供关闭后回焦。 */
+  const openFarmPrivateCard = (taskId: string, trigger: HTMLElement | null): void => {
+    farmPrivateTriggerRef.current = trigger
+    setFarmPrivateTaskId(taskId)
+  }
   const enterRoom = (roomId: string, floorId: string | null): void => {
+    // 从农场里跳转聊天（任务卡的「打开私聊」、提醒横幅、搜索结果）：先回到小镇，再进目标
+    if (farmViewRef.current) exitFarm()
     const withFloor: NavState = { ...nav, floorId: floorId ?? nav.floorId }
     // 进入房间音（规格 pixel-office-sound-engine）：导航确实切到另一个房间级目标（房间或 Bot 私聊）才响；已在同一目标里重复进入不响
     if (nav.level !== 'room' || nav.roomId !== roomId || nav.floorId !== withFloor.floorId) soundRef.current.play('enter')
@@ -1484,9 +1735,20 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     enterRoom(targetId, floorId)
   }
   /** 场景热区的动作：与总览房间格、成员列表、侧栏按钮走同一套导航与面板状态（electron-office-scene-hit-targets）。 */
-  const activateHit = (action: HitAction): void => {
+  const activateHit = (action: HitAction, trigger: HTMLElement | null = null): void => {
     // 执行热区动作即结束这次悬停：目标可能被导航或面板替换，指针不动也不会再有 pointerleave
     setHover(null)
+    if (action.type === 'open-farm') {
+      // 农场路牌（pixel-town-farm-map）：进入农场视图，不改导航
+      enterFarm()
+      return
+    }
+    if (action.type === 'farm-task') {
+      // 农场作物：群垄上的打开该群任务面板的 board 页签并聚焦到那一行；私聊菜园的打开只读私聊任务卡
+      if (action.roomId === null) openFarmPrivateCard(action.taskId, trigger)
+      else openFarmBoard(action.roomId, action.taskId)
+      return
+    }
     if (action.type === 'open-bulletin') {
       // 公告栏（pixel-town-bulletin-board）：打开浮层，不改导航
       setPanel('bulletin')
@@ -1521,6 +1783,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // ── 玩家化身的输入、步进、镜头跟随与保存（electron-office-player-avatar）──────────────────────────
   /** 化身是否画在当前取景里：小镇全景（含 Bot 私聊仍画全景的情形）要求化身在室外；建筑内部要求化身就在当前房间。 */
   const avatarInCurrentView = (runtime: AvatarRuntime): boolean => {
+    // 农场视图里化身一律不在取景里：不画、不挂提示条；方向键 / WASD / Enter 与画布短按都先过这一道，所以也都不响应
+    if (farmViewRef.current) return false
     const state = navRef.current
     const layout = townLayoutRef.current
     if (!avatarLayoutUsable(layout)) return false
@@ -1657,6 +1921,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   /** 画布短按（拖拽之后的 click 在捕获阶段已拦下；热区 / 叠层是画布的兄弟节点，点它们不会落到这里）：反投影到格调 planClickMove；
    *  不可走、化身不在当前取景都忽略——不移动化身、不切导航、不动镜头。 */
   const onCanvasClick = (event: MouseEvent): void => {
+    if (farmViewRef.current) return // 农场画布不承接化身穿行
     const runtime = avatarRuntimeRef.current
     const layout = townLayoutRef.current
     const frame = cameraRef.current
@@ -1804,8 +2069,49 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (hit.kind === 'goal-bar') return s.hitGoalBar
     if (hit.kind === 'bulletin-board') return s.bulletinBoardLabel(needsYou.total)
     if (hit.kind === 'calendar-board') return s.calendarBoardLabel
+    if (hit.kind === 'farm-sign') return s.farmSignLabel
+    if (hit.kind === 'farm-crop') {
+      const anchor = farmAnchorMap.get(hit.id)
+      if (anchor === undefined) return s.roomFallback
+      // 私聊菜园的作物与它在列表里的行同一名称（状态 + 标题）；群垄上的作物是形态 + 目标
+      return anchor.roomId === null
+        ? s.farmCropAria(s.farmGardenLabel, farmStatusLabel(anchor.crop.status), farmGoalText(anchor))
+        : s.farmCropAria(farmRoomName(anchor.roomId), farmCropFormLabel(anchor.crop), farmGoalText(anchor))
+    }
     return s.hitNameplate
   }
+
+  /** 群的可读名称（农场列表、群名标签与作物可读名称共用）：缺失或空串用双语通用占位，不显示原始 id；私聊菜园用自己的名称。 */
+  const farmRoomName = (roomId: string | null): string => {
+    if (roomId === null) return s.farmGardenLabel
+    const name = roomFacts.names.get(roomId)
+    return name === undefined || name === '' ? s.roomFallback : name
+  }
+  /** 作物形态的可读名称：labelKey 经 I18n（farmCrop* 11 键之一）。 */
+  const farmCropFormLabel = (crop: FarmCrop): string => farmFormLabel(s, crop.labelKey, s.roomFallback)
+  /** 作物行显示的目标文本（数据，原样显示）：群任务取 goal，缺失回退任务 id；私聊任务取 title，缺失用占位。 */
+  const farmGoalText = (anchor: FarmCropAnchor): string => {
+    if (anchor.roomId === null) return findFarmPrivateTask(team, anchor.crop.id)?.title ?? s.farmPrivateUntitled
+    return farmGoalOf(anchor.roomId, anchor.crop.id)
+  }
+  /** 群任务的目标文本（数据，原样显示）：缺失回退任务 id。 */
+  const farmGoalOf = (roomId: string, taskId: string): string => farmGoals.get(`${roomId}\u0000${taskId}`) || taskId
+  /** 任务状态的可读名称：复用房间对象面板的双语状态表。 */
+  const farmStatusLabel = (status: string): string => ROOM_OBJECTS_STRINGS[lang].taskStatus[status] ?? status
+  /** 农场列表的行：垄（buildFarmLayout）与该群的作物（orderedFarmPlots）按同一顺序对位。 */
+  const farmRows: readonly { row: FarmPlotRow; plot: FarmPlot | null }[] =
+    farmLayout === null ? [] : farmLayout.plots.map((row, index) => ({ row, plot: farmPlots[index] ?? null }))
+  /** 私聊菜园的作物行。 */
+  const farmGarden = farmAnchors.filter((anchor) => anchor.roomId === null)
+  /** 空农场：没有任何作物、果树与私聊任务——显示「Bot 接到任务后这里会长出作物」。 */
+  const farmEmpty = farmCrops !== null && farmCrops.garden.length === 0 && farmCrops.plots.every((plot) => plot.crops.length === 0 && plot.tree === null)
+  /** 群任务面板所在的房间条目（团队数据原样，面板自己解码）。 */
+  const farmRoomRaw =
+    farmPanelRoomId === null ? undefined : (team?.rooms as { id: string }[] | undefined)?.find((room) => room.id === farmPanelRoomId)
+  /** 只读私聊任务卡的数据：只取 bots[].tasks[] 里不带 roomId 且 id 匹配的条目。 */
+  const farmPrivate = farmPrivateTaskId === null ? null : findFarmPrivateTask(team, farmPrivateTaskId)
+  /** 卡片对应的菜园作物（归一化状态取自作物模型）。 */
+  const farmPrivateCrop = farmPrivateTaskId === null ? undefined : farmGarden.find((anchor) => anchor.crop.id === farmPrivateTaskId)?.crop
 
   // ── 聊天对话框的动作与焦点（electron-office-fullscreen-scene，规格 focus-and-a11y）──
   /** 写回偏好并返回同一份：内存里的表与 localStorage 始终一致（存储不可用时只在本次会话生效）。 */
@@ -1871,7 +2177,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (roomObjectTab !== null) {
       if (prev !== null) return // 面板开着切页签：焦点留在用户点的那一页
       objectsTriggerRef.current = document.activeElement as HTMLElement | null
-      objectsPanelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus()
+      // 农场里带聚焦任务打开群任务面板（pixel-town-farm-map）：焦点由 RoomObjectsPanel 落到那一行，这里不再抢到首个控件
+      if (!(farmViewRef.current && farmFocusTaskIdRef.current !== null)) objectsPanelRef.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus()
       return
     }
     if (prev === null) return
@@ -1906,18 +2213,33 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     <div class="pixel-shell" ref={shellRef} onClick={onShellClick} onPointerOver={onShellPointerOver} onPointerMove={onShellPointerMove}>
       <header class="pixel-shell__bar">
         <nav class="pixel-shell__crumbs" aria-label={s.breadcrumb}>
-          <button type="button" class="pixel-shell__crumb" aria-current={nav.level === 'overview' ? 'page' : undefined} onClick={() => setNav(initialNav())} data-testid="crumb-overview">
+          <button
+            type="button"
+            class="pixel-shell__crumb"
+            aria-current={nav.level === 'overview' && !farmView ? 'page' : undefined}
+            onClick={() => {
+              // 农场视图里面包屑「小镇」可点回全景（pixel-town-farm-map）：先离开农场，再回整镇取景
+              if (farmViewRef.current) exitFarm()
+              setNav(initialNav())
+            }}
+            data-testid="crumb-overview"
+          >
             {s.townCrumb}
           </button>
-          {/* 两级导航：建筑内部显示「小镇 › 建筑名」，分隔符是独立的视觉元素，对读屏隐藏 */}
-          {nav.level === 'room' && (
+          {/* 两级导航：建筑内部显示「小镇 › 建筑名」；农场视图显示「小镇 › 农场」（pixel-town-farm-map），分隔符是独立的视觉元素，对读屏隐藏 */}
+          {(nav.level === 'room' || farmView) && (
             <span class="pixel-shell__crumb-sep" aria-hidden="true" data-testid="crumb-sep">
               {s.crumbSeparator}
             </span>
           )}
-          {nav.level === 'room' && (
+          {nav.level === 'room' && !farmView && (
             <span class="pixel-shell__crumb" aria-current="page" data-testid="crumb-room">
               {roomCrumb}
+            </span>
+          )}
+          {farmView && (
+            <span class="pixel-shell__crumb" aria-current="page" data-testid="crumb-farm">
+              {s.farmCrumb}
             </span>
           )}
           {!online && (
@@ -2113,20 +2435,21 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
 
       {/* 同一个 <main> 与同一个常驻画布：小镇全景（class pixel-overview / data-testid overview，画布 town-canvas）与建筑内部
           （class pixel-floor / data-testid floor-view / data-level room，画布 floor-canvas）之间只换属性与侧栏，不卸载画布，镜头 ref 不丢 */}
-      <main class={nav.level === 'overview' ? 'pixel-overview' : 'pixel-floor'} data-testid={nav.level === 'overview' ? 'overview' : 'floor-view'} data-level={nav.level}>
+      {/* 农场视图（pixel-town-farm-map）：同一个常驻画布改画农场、热区换成作物热区、侧栏换成农场列表；小镇招牌、总览列表与房间面板都不渲染 */}
+      <main class={farmView ? 'pixel-farm' : nav.level === 'overview' ? 'pixel-overview' : 'pixel-floor'} data-testid={farmView ? 'farm-view' : nav.level === 'overview' ? 'overview' : 'floor-view'} data-level={farmView ? 'farm' : nav.level}>
           <div class="pixel-floor__stage" ref={stageRef}>
             <canvas
               ref={canvasCallback}
               class="pixel-floor__canvas"
               role="img"
-              aria-label={townVisible ? s.townViewLabel : s.roomViewLabel(roomCrumb)}
-              data-testid={nav.level === 'overview' ? 'town-canvas' : 'floor-canvas'}
+              aria-label={farmView ? s.farmViewLabel : townVisible ? s.townViewLabel : s.roomViewLabel(roomCrumb)}
+              data-testid={farmView ? 'farm-canvas' : nav.level === 'overview' ? 'town-canvas' : 'floor-canvas'}
               style={{ touchAction: 'none' }}
               onClick={onCanvasClick}
             />
             {/* 玩家化身的交互提示（electron-office-player-avatar）：站在村民旁边时显示「对话」，Enter 确认；不接收指针事件、不进 Tab 顺序，
                 位置由重绘回调按镜头帧写入（拖拽后的 click 在捕获阶段已被拦下，不会触发化身穿行） */}
-            {avatarPrompt !== null && (
+            {avatarPrompt !== null && !farmView && (
               <div class="pixel-avatar-prompt" data-testid="avatar-prompt" ref={avatarPromptRef} aria-hidden="true">
                 {avatarPrompt.label}
               </div>
@@ -2145,23 +2468,39 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                   key={hitTargetKey(hit)}
                   type="button"
                   class="pixel-hit-target"
-                  data-testid="scene-hit-target"
+                  data-testid={hit.kind === 'farm-crop' ? 'farm-crop-hit' : 'scene-hit-target'}
                   data-hit-kind={hit.kind}
                   data-target-id={hit.id}
+                  data-task-id={hit.kind === 'farm-crop' ? farmAnchorMap.get(hit.id)?.crop.id : undefined}
+                  data-room-id={hit.kind === 'farm-crop' ? (farmAnchorMap.get(hit.id)?.roomId ?? '') : undefined}
+                  data-form={hit.kind === 'farm-crop' ? farmAnchorMap.get(hit.id)?.crop.form : undefined}
+                  data-status={hit.kind === 'farm-crop' ? farmAnchorMap.get(hit.id)?.crop.status : undefined}
+                  data-species={hit.kind === 'farm-crop' ? farmAnchorMap.get(hit.id)?.crop.species : undefined}
                   aria-label={hitLabel(hit)}
-                  onClick={() => activateHit(hit.action)}
+                  onClick={(e) => activateHit(hit.action, e.currentTarget as HTMLElement)}
                   onPointerEnter={hoverTargetOf(hit) === null ? undefined : () => setHover(hoverTargetOf(hit))}
                   onPointerLeave={() => setHover(null)}
                 />
               ))}
             </div>
             {/* 建筑招牌（pixel-town-map）：每栋建筑一块，显示群名与成员数；只作视觉呈现，不接收指针事件、不进 Tab 顺序，读屏信息由下方 DOM 列表承载 */}
-            {nav.level === 'overview' && (
+            {nav.level === 'overview' && !farmView && (
               <div class="pixel-town-signs" ref={signsRef} aria-hidden="true" data-testid="town-signs">
                 {town.blocks.flatMap((block) => block.buildings).map((building) => (
                   <div key={building.roomId} class="pixel-town-sign" data-testid="town-sign" data-room-id={building.roomId}>
                     <span class="pixel-town-sign__name">{building.name ?? s.roomFallback}</span>
                     <span class="pixel-town-sign__count">{s.members(building.memberCount)}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+            {/* 垄头群名标签（pixel-town-farm-map）：每条垄一块，显示群名（缺名用双语占位，不显示原始 id）；随镜头对齐、与画布同坐标投影，
+                只作视觉呈现，不接收指针事件、不进 Tab 顺序，读屏信息由农场 DOM 列表承载 */}
+            {farmView && (
+              <div class="pixel-farm__signs" ref={farmSignsRef} aria-hidden="true" data-testid="farm-signs">
+                {farmLayout?.plots.map((row) => (
+                  <div key={row.roomId} class="pixel-farm__sign" data-testid="farm-plot-sign" data-room-id={row.roomId}>
+                    {farmRoomName(row.roomId)}
                   </div>
                 ))}
               </div>
@@ -2200,9 +2539,15 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               )}
             </div>
           </div>
-          {nav.level === 'overview' && (
+          {!farmView && nav.level === 'overview' && (
             <section class="pixel-overview__list" data-testid="block-list">
               <h1>{s.overviewTitle}</h1>
+              {/* 农场入口（pixel-town-farm-map）：小镇全景列表始终提供，与东侧主路行最东格的路牌热区是同一动作 */}
+              <div class="pixel-overview__farm">
+                <button type="button" class="pixel-farm-entry" data-testid="open-farm" onClick={enterFarm}>
+                  {s.farmEntry}
+                </button>
+              </div>
               {/* 街区跳转：整镇 / 广场 / 各街区；选中只移镜头，仍在小镇全景内 */}
               <div class="pixel-overview__jump">
                 <select
@@ -2269,7 +2614,150 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               </div>
             </section>
           )}
-          {nav.level === 'room' && nav.roomId !== null && (
+          {farmView && (
+            <>
+              {/* 农场列表（pixel-town-farm-map）：按 orderedFarmPlots 每群一垄。可见文字只有群名、形态、状态与任务目标数据——
+                  农场画布与农场自身 DOM 不显示任务计数、完成率 / 百分比、数量或产出等数值指标（目标等数据文本按原样显示） */}
+              <section class="pixel-farm__list" data-testid="farm-crop-list" aria-label={s.farmCropListLabel}>
+                <h1>{s.farmViewLabel}</h1>
+                {farmEmpty ? (
+                  <p class="pixel-farm__empty" data-testid="farm-empty">
+                    {s.farmEmpty}
+                  </p>
+                ) : (
+                  <ul class="pixel-farm__plots">
+                    {farmRows.map(({ row, plot }) => {
+                      const name = farmRoomName(row.roomId)
+                      return (
+                        <li key={row.roomId} class="pixel-farm__plot" data-testid="farm-plot" data-room-id={row.roomId}>
+                          <h2>
+                            {s.farmPlotLabel(name)}
+                            {plot?.tree != null ? ` · ${s.farmTreeLabel(name, farmFormLabel(s, plot.tree.labelKey, s.roomFallback))}` : ''}
+                          </h2>
+                          <ul class="pixel-farm__crops">
+                            {(plot?.crops ?? []).map((crop) => (
+                              <li key={crop.id}>
+                                <button
+                                  type="button"
+                                  class="pixel-farm__crop"
+                                  data-testid="farm-crop-item"
+                                  data-task-id={crop.id}
+                                  data-room-id={row.roomId}
+                                  data-form={crop.form}
+                                  data-status={crop.status}
+                                  data-species={crop.species}
+                                  aria-label={s.farmCropAria(name, farmCropFormLabel(crop), farmGoalOf(row.roomId, crop.id))}
+                                  onClick={() => openFarmBoard(row.roomId, crop.id)}
+                                >
+                                  <span class="pixel-farm__crop-name">{name}</span>
+                                  <span class="pixel-farm__crop-form">{farmCropFormLabel(crop)}</span>
+                                  <span class="pixel-farm__crop-status">{farmStatusLabel(crop.status)}</span>
+                                  <span class="pixel-farm__crop-goal">{farmGoalOf(row.roomId, crop.id)}</span>
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        </li>
+                      )
+                    })}
+                  </ul>
+                )}
+              </section>
+              {/* 私聊菜园：全团队的私聊任务一行一株（标题是数据、状态经 I18n）；点行打开只读私聊任务卡 */}
+              <section class="pixel-farm__garden" data-testid="farm-garden" aria-label={s.farmGardenLabel}>
+                <h2>{s.farmGardenLabel}</h2>
+                {farmGarden.length > 0 && (
+                  <ul class="pixel-farm__crops">
+                    {farmGarden.map((anchor) => (
+                      <li key={anchor.id}>
+                        <button
+                          type="button"
+                          class="pixel-farm__crop"
+                          data-testid="farm-garden-item"
+                          data-task-id={anchor.crop.id}
+                          data-status={anchor.crop.status}
+                          aria-label={s.farmCropAria(s.farmGardenLabel, farmStatusLabel(anchor.crop.status), farmGoalText(anchor))}
+                          onClick={(e) => openFarmPrivateCard(anchor.crop.id, e.currentTarget as HTMLElement)}
+                        >
+                          <span class="pixel-farm__crop-name">{farmGoalText(anchor)}</span>
+                          <span class="pixel-farm__crop-status">{farmStatusLabel(anchor.crop.status)}</span>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </section>
+              {/* 群任务面板：点群垄上的作物打开该群的 board 页签（只读宿主的写控件禁用，备注 / 取消走既有端点）并聚焦到那一行 */}
+              {farmPanelRoomId !== null && roomObjectTab !== null && farmRoomRaw !== undefined && (
+                <div class="pixel-floating-panel pixel-floating-panel--center" ref={objectsPanelRef}>
+                  <RoomObjectsPanel
+                    lang={lang}
+                    roomId={farmPanelRoomId}
+                    roomRaw={farmRoomRaw as Record<string, unknown>}
+                    members={((farmRoomRaw as { members?: string[] }).members ?? []).map((botId) => {
+                      const bot = (team?.bots as { id: string; name?: string }[] | undefined)?.find((b) => b.id === botId)
+                      const sb = scene.bots.find((b) => b.botId === botId)
+                      return { id: botId, name: bot?.name ?? botId, status: sb?.status ?? 'idle' }
+                    })}
+                    readOnly={readOnly}
+                    activeTab={roomObjectTab}
+                    onSelectTab={setRoomObjectTab}
+                    onClose={() => setRoomObjectTab(null)}
+                    focusTaskId={farmFocusTaskId}
+                    onOpenBot={(botId) => {
+                      setRoomObjectTab(null)
+                      exitFarm()
+                      openChatTarget(botId, null)
+                    }}
+                  />
+                </div>
+              )}
+              {/* 只读私聊任务卡：只显示标题、归一化状态、原始开始 / 更新时间（缺失占位，不回退 now，本地时区）与所属 Bot 可读名；
+                  不显示 summary / error / result 与正文，不写日志、不调写端点；「打开私聊」复用既有 openChatTarget 并关闭浮层与农场 */}
+              {farmPrivate !== null && (
+                <div class="pixel-floating-panel pixel-farm-card" role="dialog" aria-label={s.farmPrivateCardTitle} data-testid="farm-private-task-card" ref={farmCardRef}>
+                  <h2>{s.farmPrivateCardTitle}</h2>
+                  <p class="pixel-farm-card__title" data-testid="farm-private-card-title">
+                    {farmPrivate.title ?? s.farmPrivateUntitled}
+                  </p>
+                  <dl class="pixel-farm-card__facts">
+                    {farmPrivateCrop !== undefined && (
+                      <>
+                        <dt>{s.farmStatusLabel}</dt>
+                        <dd data-testid="farm-private-card-status">{farmStatusLabel(farmPrivateCrop.status)}</dd>
+                      </>
+                    )}
+                    <dt>{s.farmTimeStarted}</dt>
+                    <dd data-testid="farm-private-card-started">{farmPrivate.startedAt === null ? s.farmTimeUnknown : formatFarmTime(farmPrivate.startedAt)}</dd>
+                    <dt>{s.farmTimeUpdated}</dt>
+                    <dd data-testid="farm-private-card-updated">{farmPrivate.updatedAt === null ? s.farmTimeUnknown : formatFarmTime(farmPrivate.updatedAt)}</dd>
+                    <dt>{s.farmOwnerBot}</dt>
+                    <dd data-testid="farm-private-card-bot">{farmPrivate.botName ?? s.farmUnknownBot}</dd>
+                  </dl>
+                  <div class="pixel-farm-card__actions">
+                    <button
+                      type="button"
+                      class="pixel-farm-card__open"
+                      data-testid="farm-private-card-open-chat"
+                      disabled={farmPrivate.botId === null}
+                      onClick={() => {
+                        const botId = farmPrivate.botId
+                        setFarmPrivateTaskId(null)
+                        exitFarm()
+                        if (botId !== null) openChatTarget(botId, null)
+                      }}
+                    >
+                      {s.farmOpenChat}
+                    </button>
+                    <button type="button" class="pixel-farm-card__close" data-testid="farm-private-card-close" onClick={() => setFarmPrivateTaskId(null)}>
+                      {s.farmCloseCard}
+                    </button>
+                  </div>
+                </div>
+              )}
+            </>
+          )}
+          {!farmView && nav.level === 'room' && nav.roomId !== null && (
             <>
               {/* 房间对象面板（白板 / 待办 / 目标 / 成员页签）：场景上方的居中浮层（electron-office-fullscreen-scene），打开时场景在周围仍可见、不挤压 stage；
                   关闭后焦点回到触发元素 */}

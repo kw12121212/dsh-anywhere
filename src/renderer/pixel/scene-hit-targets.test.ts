@@ -5,7 +5,9 @@ import type { FloorLayout, RoomBox } from '../../main/scene/layout'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
 import { fitFrame, roomFraming, townFraming, transitionFrame } from './camera'
 import { SPRITE_BODY } from './draw-floor'
-import { computeHitTargets, hitTargetKey, hitTargetsSignature, isDragPast, type HitInput, type HitTarget } from './scene-hit-targets'
+import { computeFarmHitTargets, computeHitTargets, farmCropAnchors, hitTargetKey, hitTargetsSignature, isDragPast, type HitInput, type HitTarget } from './scene-hit-targets'
+import { buildFarmLayout, orderedFarmPlots } from './farm-map'
+import type { FarmCrop, FarmCrops } from './farm-crops'
 
 // 标准双人房（simple-packing 的 session-room-a）：包围盒 (1,0) 7×8、内部 (2,1) 5×6、门 (4,7)、工位 (3,2) 与 (5,2)
 const ROOM_A: RoomBox = {
@@ -270,5 +272,61 @@ describe('scene-hit-targets > 拖拽阈值与稳定标识', () => {
     const targets = computeHitTargets(base())
     expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b')
     expect(hitTargetsSignature([])).toBe('')
+  })
+})
+
+describe('scene-hit-targets > 农场路牌与农场作物（pixel-town-farm-map）', () => {
+  const withRoad = { ...layout, corridorRows: [{ xFrom: 1, xTo: 15, y: 8 }] } as unknown as FloorLayout
+
+  it('小镇全景在主路行最东格追加一个单格路牌热区（动作 open-farm），走同一坐标换算并排进空间顺序末尾；没有走廊行时不生成', () => {
+    const targets = computeHitTargets(base({ layout: withRoad }))
+    expect(targets.find((target) => target.kind === 'farm-sign')).toEqual({
+      kind: 'farm-sign',
+      id: 'farm-sign',
+      rect: { x: 15 * 16 * 3, y: 8 * 16 * 3, width: 48, height: 48 },
+      action: { type: 'open-farm' }
+    })
+    expect(targets.map(hitTargetKey)).toEqual(['room:room-a', 'room:room-b', 'farm-sign:farm-sign'])
+    // 路牌滚出视口（镜头右移到路牌左侧之外）时不留脱离画面的热区
+    const gone = computeHitTargets(base({ layout: withRoad, camera: { x: 16 * 16, y: 0, scale: 3 } }))
+    expect(gone.some((target) => target.kind === 'farm-sign')).toBe(false)
+    expect(computeHitTargets(base()).some((target) => target.kind === 'farm-sign')).toBe(false)
+  })
+
+  it('农场作物热区：每株作物一格，身份在全部作物里唯一（同 task id 的私聊任务不撞键），视口裁剪与空间顺序和场景热区同一口径', () => {
+    const crop = (id: string): FarmCrop => ({ id, species: 'wheat', status: 'active', form: 'seedling', marker: null, labelKey: 'farmCropSeedling', updatedAt: 0 })
+    const farm: FarmCrops = { plots: [{ roomId: 'room-a', crops: [crop('t-1'), crop('t-2')], tree: null }], garden: [crop('p-1'), crop('p-1'), crop('p-3'), crop('p-4')] }
+    const order = ['room-a']
+    const farmLayout = buildFarmLayout(layout, farm, order)
+    const plots = orderedFarmPlots(layout, farm, order)
+    expect(farmCropAnchors(farmLayout, plots, farm).map((anchor) => [anchor.id, anchor.roomId, anchor.world])).toEqual([
+      ['garden/0/p-1', null, { x: 0, y: 1 }],
+      ['garden/1/p-1', null, { x: 1, y: 1 }],
+      ['garden/2/p-3', null, { x: 2, y: 1 }],
+      ['garden/3/p-4', null, { x: 3, y: 1 }],
+      ['plot/room-a/t-1', 'room-a', { x: 1, y: 3 }],
+      ['plot/room-a/t-2', 'room-a', { x: 2, y: 3 }]
+    ])
+    const targets = computeFarmHitTargets({ farmLayout, plots, farm, camera: { x: 0, y: 0, scale: 3 }, view: view(200, 500) })
+    expect(targets.map((target) => [hitTargetKey(target), target.rect, target.action])).toEqual([
+      ['farm-crop:garden/0/p-1', { x: 0, y: 48, width: 48, height: 48 }, { type: 'farm-task', taskId: 'p-1', roomId: null }],
+      ['farm-crop:garden/1/p-1', { x: 48, y: 48, width: 48, height: 48 }, { type: 'farm-task', taskId: 'p-1', roomId: null }],
+      ['farm-crop:garden/2/p-3', { x: 96, y: 48, width: 48, height: 48 }, { type: 'farm-task', taskId: 'p-3', roomId: null }],
+      // 第 4 株 144–192，仍在 200 宽的视口里，不裁
+      ['farm-crop:garden/3/p-4', { x: 144, y: 48, width: 48, height: 48 }, { type: 'farm-task', taskId: 'p-4', roomId: null }],
+      ['farm-crop:plot/room-a/t-1', { x: 48, y: 144, width: 48, height: 48 }, { type: 'farm-task', taskId: 't-1', roomId: 'room-a' }],
+      ['farm-crop:plot/room-a/t-2', { x: 96, y: 144, width: 48, height: 48 }, { type: 'farm-task', taskId: 't-2', roomId: 'room-a' }]
+    ])
+    // 整格落在视口外的作物不生成热区
+    const narrow = computeFarmHitTargets({ farmLayout, plots, farm, camera: { x: 0, y: 0, scale: 3 }, view: view(140, 500) })
+    expect(narrow.map((target) => [hitTargetKey(target), target.rect.width])).toEqual([
+      ['farm-crop:garden/0/p-1', 48],
+      ['farm-crop:garden/1/p-1', 48],
+      ['farm-crop:garden/2/p-3', 44],
+      ['farm-crop:plot/room-a/t-1', 48],
+      ['farm-crop:plot/room-a/t-2', 44]
+    ])
+    const short = computeFarmHitTargets({ farmLayout, plots, farm, camera: { x: 0, y: 0, scale: 3 }, view: view(800, 100) })
+    expect(short.map(hitTargetKey)).toEqual(['farm-crop:garden/0/p-1', 'farm-crop:garden/1/p-1', 'farm-crop:garden/2/p-3', 'farm-crop:garden/3/p-4'])
   })
 })
