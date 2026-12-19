@@ -83,7 +83,7 @@ sections:
         echo T4_LEDGER_DOCS_OK
     fix-usage-model-and-runtime:
       text: 修复评审发现：usage 解码 model 下标与账本运行时机（t5b）：① `src/renderer/pixel/town-ledger.ts` 的 usage 行解析补 `models` 校验以符合 `dsbot-api/usage-endpoints` MUST：定义 `USAGE_MODEL_INDEX = 2`，取 `models = value['models']`，非数组按空数组（所有行 model 下标非法跳过多按 0 往来日、任务收成照常）；每行在现有长度≥9、hour 匹配、owner/kind 下标校验之外，要求 `row[2]` 为非负整数且 `< models.length`，否则跳过该行（calls 仍须正整数；数值非法按 0 语义不变）。② `PixelShell.tsx` 运行时改为按任务签名触发而非 team 引用：从 `roomTaskList(team?.rooms)` 派生稳定的 `ledgerTasksSignature`（覆盖 id/botId/roomId/status/updatedAt 的码点串），账本 effect 依赖 `[ledgerHostId, ledgerTasksSignature, ledgerUsage]`，团队对象变化但五字段签名不变时不重读缓存/不重解析 usage 历史；写缓存仍仅在序列化未变时跳过。③ 测试与夹具：`town-ledger.test.ts` 的 `usageOf` 补 `models`（至少一项）；新增/扩展用例断言 row[2] 越界/负数/小数/非整数被跳过、`models` 缺失或非数组时全部 rows 跳过且只按完成任务计；`testdata/pixel-office/ledger/cases.json` 的 `usage-days-and-invalid-rows` 增加一条 model 下标非法（如 99）的 row（期望 interactionDays 不变、仍是 3），不改其它期望；`scripts/pixel-scene.mts` 的 `checkLedgerUsage` 若 usage 为对象则校验 `models` 为数组（不再忽略该字段），`scripts/pixel-scene.test.mts` 补对应正反例。④ `e2e/pixel-town-ledger.spec.ts` usage 降级用例在 `waitLedger` 前先 `expect.poll` 等到 `usageCalls()` 增加（确认请求已发出/失败路径已走到），避免先读到任务-only 缓存造成时序抖动；`e2e/pixel-office.spec.ts` 不再改动。⑤ `docs/pixel-office-design.md` §5.9：usage 口径补「按 usage-endpoints 校验 owners/models/kinds/rows 与 hour/owner/model/kind 下标」，并把「注入 now 与时区」改为「注入时区与任务 updatedAt」。门命令：源码断言 `USAGE_MODEL_INDEX`/`ledgerTasksSignature` + town-ledger 与 PixelShell 单测 all passed + pixel-scene 校验通过 + typecheck + build + 新 e2e 3 passed/0 failed。 门/验证命令指纹：1047 字节、sha16 2ab97baf184367de。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-1
