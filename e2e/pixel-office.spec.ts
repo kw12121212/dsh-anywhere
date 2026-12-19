@@ -171,7 +171,10 @@ test.describe('像素办公室主窗口入口', () => {
       'call',
       'fetchFile',
       'getAvatarState',
+      // 【适配理由：pixel-town-harvest 新增 2 个本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23】
+      'getHarvested',
       'getSnapshot',
+      'markHarvested',
       'markRead',
       'officeAboutInfo',
       'officeCheckUpdate',

@@ -333,10 +333,13 @@ test.describe('农场地图（pixel-town-farm-map）', () => {
     await expect(page.getByTestId('farm-garden')).not.toContainText('带 roomId 的不属于菜园')
     // 每株作物一个热区（群垄 8 株 + 菜园 5 株），已按镜头定位
     await expect(page.locator('[data-testid="farm-crop-hit"]')).toHaveCount(13)
-    // 镜头按适配倍数放大：过渡落定后一格不小于 2 倍（16 源像素 → 至少 32 CSS 像素）
+    // 【适配理由：pixel-town-harvest 每垄占两行留走道，三垄农场高 9 格、取景 11 格，1280×720 下适配倍数从 2 降到 1；
+    //  断言改为整格正方形且不小于 1 倍（16 源像素 → 16 CSS 像素），「按镜头定位、整数倍」的原意不变】
+    // 镜头按适配倍数放大：过渡落定后一格是整数倍的整格正方形（16 源像素 → 至少 16 CSS 像素）
     const hitBox = (await page.locator('[data-testid="farm-crop-hit"][data-task-id="t-review"]').boundingBox()) as { width: number; height: number } | null
     expect(hitBox).not.toBeNull()
-    expect((hitBox as { width: number }).width).toBeGreaterThanOrEqual(32)
+    expect((hitBox as { width: number }).width).toBeGreaterThanOrEqual(16)
+    expect((hitBox as { width: number }).width % 16).toBe(0)
     expect((hitBox as { width: number }).width).toBeCloseTo((hitBox as { height: number }).height, 5)
     // 农场不显示计数、完成率 / 百分比、数量或产出；任务正文不进 DOM
     const text = (await farm(page).textContent()) ?? ''
@@ -470,9 +473,11 @@ test.describe('农场地图（pixel-town-farm-map）', () => {
     await expect(cropItem(page, first)).toBeFocused()
     // 继续用 Tab 走完作物列表：每按一次都落在下一株作物上，直到 8 株全部经过（焦点若被拽回已走过的作物，就会凑不齐 8 株）
     const visited = new Set<string>([first])
-    for (let step = 0; step < 40 && visited.size < 8; step++) {
+    // 【适配理由：pixel-town-harvest 可收获的成熟作物旁多一个独立的收获按钮 farm-harvest-btn，Tab 会先落在它上面再到下一株；它不是作物，跳过继续】
+    for (let step = 0; step < 60 && visited.size < 8; step++) {
       await page.keyboard.press('Tab')
       const at = await focusedCrop(page)
+      if (at === null && (await activeDesc(page)).startsWith('farm-harvest-btn')) continue
       if (at === null) throw new Error(`第 ${step + 1} 次 Tab 后焦点应仍在作物上，此刻在 ${await activeDesc(page)}`)
       visited.add(at)
     }
