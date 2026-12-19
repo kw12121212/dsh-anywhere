@@ -100,9 +100,25 @@ sections:
         grep -qE '[0-9]+ passed' /tmp/hv-fix/t5-e2e.log
         test "$(grep -cE '[0-9]+ failed' /tmp/hv-fix/t5-e2e.log)" = 0
         echo T5_HARVEST_E2E_OK
+    adapt-mode-switcher-preload-key-count:
+      text: '既有 e2e `mode-switcher` 的 preload 键数适配（t5b）：本变更按方案将 preload 封闭清单由 21 扩至 23 键（新增 `getHarvested`/`markHarvested`），`e2e/mode-switcher.spec.ts:390` 的 `expect(surface).toEqual({ hasDsh: false, pixelKeys: 21 })` 因此确定性过时（实测 received `pixelKeys: 23`；全仓仅此一处 `pixelKeys` 断言）。只把该断言 `pixelKeys: 21` 改为 `pixelKeys: 23`，并把该用例标题「19 键不变」与紧邻注释「精确 19 键」同步为「23 键」，写【适配理由】说明 preload 封闭清单 21→23；不改其它断言、不触碰任何产品代码、其它 e2e 或文档。门命令：grep 断言 23 且无 21 + build + `xvfb-run -a npx playwright test e2e/mode-switcher.spec.ts` 5 passed/0 failed。 门/验证命令指纹：581 字节、sha16 f03ca6891eeae278。'
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-harvest-1
+        mkdir -p /tmp/hv-fix
+        grep -qF 'pixelKeys: 23' e2e/mode-switcher.spec.ts
+        test "$(grep -cE 'pixelKeys: 21' e2e/mode-switcher.spec.ts)" = 0
+        grep -qF '23 键不变' e2e/mode-switcher.spec.ts
+        grep -qF '精确 23 键' e2e/mode-switcher.spec.ts
+        npm run build > /tmp/hv-fix/t5b-build.log 2>&1
+        xvfb-run -a npx playwright test e2e/mode-switcher.spec.ts > /tmp/hv-fix/t5b-e2e.log 2>&1
+        grep -qE '^ +5 passed' /tmp/hv-fix/t5b-e2e.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/hv-fix/t5b-e2e.log)" = 0
+        echo T5B_MODE_SWITCHER_OK
   Verification:
     final-regression-and-gates:
-      text: 最终回归与范围/红线门（t6）：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T6_REGRESSION_EXIT=0`、`T6_ANDROID_ONLY_KNOWN_GAP`、`T6_GUARD_ZERO`、`T6_SCOPE_OK`、`T6_REDLINE_ZERO`、`T6_CLEAN_TREE_OK`；范围白名单：`src/renderer/pixel/**`、`src/main/{index.ts,pixel-ipc(.test)?.ts,pixel-channels(.test)?.ts,pixel-harvest(.test)?.ts}`、`src/preload/pixel.ts`、`e2e/pixel-*.spec.ts`、docs 两文件、本变更目录；红线：android、testdata、package*、tools、.github/workflows、scripts、assets、其它 preload、src/main 其它文件、src/renderer 非 pixel、e2e 其它文件、其它 docs 全部零改动；无未跟踪、树干净。过门后 apply 并提交状态；未 archive/未 push。 门/验证命令指纹：3530 字节、sha16 dd77f8f66c85f150。
+      text: 最终回归与范围/红线门（t6）：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T6_REGRESSION_EXIT=0`、`T6_ANDROID_ONLY_KNOWN_GAP`、`T6_GUARD_ZERO`、`T6_SCOPE_OK`、`T6_REDLINE_ZERO`、`T6_CLEAN_TREE_OK`；范围白名单：`src/renderer/pixel/**`、`src/main/{index.ts,pixel-ipc(.test)?.ts,pixel-channels(.test)?.ts,pixel-harvest(.test)?.ts}`、`src/preload/pixel.ts`、`e2e/pixel-*.spec.ts`、`e2e/mode-switcher.spec.ts`（仅 preload 21→23 键数适配）、docs 两文件、本变更目录；红线：android、testdata、package*、tools、.github/workflows、scripts、assets、其它 preload、src/main 其它文件、src/renderer 非 pixel、e2e 其它文件、其它 docs 全部零改动；无未跟踪、树干净。过门后 apply 并提交状态；未 archive/未 push。 门/验证命令指纹：3582 字节、sha16 ab2b5e12c75ed0fc。
       status: pending
       command: |-
         set -e
@@ -145,14 +161,14 @@ sections:
         node scripts/native-retirement.mts > /tmp/hv-fix/t6-guard.out 2>&1
         grep -qxF 'NATIVE_REFERENCES=0' /tmp/hv-fix/t6-guard.out
         echo T6_GUARD_ZERO
-        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/.*|src/main/(index\.ts|pixel-ipc(\.test)?\.ts|pixel-channels(\.test)?\.ts|pixel-harvest(\.test)?\.ts)|src/preload/pixel\.ts|e2e/pixel-.*\.spec\.ts|docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/pixel-town-harvest/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/.*|src/main/(index\.ts|pixel-ipc(\.test)?\.ts|pixel-channels(\.test)?\.ts|pixel-harvest(\.test)?\.ts)|src/preload/pixel\.ts|e2e/(pixel-.*\.spec\.ts|mode-switcher\.spec\.ts)|docs/pixel-office-design\.md|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/pixel-town-harvest/.*)$' | wc -l)" = 0
         echo T6_SCOPE_OK
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android testdata package-lock.json package.json tools .github/workflows | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload | grep -vE '^src/preload/pixel\.ts$' | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- scripts | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- assets | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- docs | grep -vE '^docs/pixel-office-(design|must-disposition)\.md$' | wc -l)" = 0
-        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- e2e | grep -vE '^e2e/pixel-.*\.spec\.ts$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- e2e | grep -vE '^e2e/(pixel-.*\.spec\.ts|mode-switcher\.spec\.ts)$' | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/renderer | grep -vE '^src/renderer/pixel/' | wc -l)" = 0
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(index\.ts|pixel-ipc(\.test)?\.ts|pixel-channels(\.test)?\.ts|pixel-harvest(\.test)?\.ts)$' | wc -l)" = 0
         test "$(git ls-files --others --exclude-standard | wc -l)" = 0
