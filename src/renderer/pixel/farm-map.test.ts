@@ -10,6 +10,7 @@ import {
   FARM_FIRST_PLOT_ROW,
   FARM_GARDEN_MIN_LENGTH,
   FARM_MIN_WIDTH,
+  FARM_PLOT_STRIDE,
   buildFarmLayout,
   cropTileId,
   farmBuildingOrder,
@@ -175,15 +176,18 @@ describe('垄序同建筑顺序（farm-map-plots-layout-and-order）', () => {
 })
 
 describe('农场几何（确定性）', () => {
-  it('农舍、出货箱与私聊菜园位置固定，不随群数变化；群垄从第 3 行起每群一行', () => {
+  // 【适配理由：pixel-town-harvest 把每条群垄改为占两行——垄行之后（含最后一条）各留一行可通行草地走道，空田在全部垄与走道之后；
+  //  宽度仍只随最长垄、高度随垄数与走道增长。垄序、木牌 / 作物 / 果树的相对位置、固定景物与最小宽度断言不变，只换行号与高度期望。】
+  it('农舍、出货箱与私聊菜园位置固定，不随群数变化；群垄从第 3 行起每群一垄、每垄占两行', () => {
     const few = buildFarmLayout({ rooms: [] }, farmOf([plot('r-1', 2), plot('r-2', 0, tree()), plot('r-3', 3)]), ['r-1', 'r-2', 'r-3'])
     const many = buildFarmLayout({ rooms: [] }, farmOf([plot('r-1', 1), plot('r-2', 1), plot('r-3', 1), plot('r-4', 1), plot('r-5', 1)]), ['r-1', 'r-2', 'r-3', 'r-4', 'r-5'])
+    expect(FARM_PLOT_STRIDE).toBe(2)
     expect(at(few.house)).toBe('0,0')
     expect(at(many.house)).toBe('0,0')
     expect(at(few.bin)).toBe('2,0')
     expect(at(many.bin)).toBe('2,0')
     expect(few.garden.y).toBe(1)
-    expect(few.plots.map((row) => row.y)).toEqual([FARM_FIRST_PLOT_ROW, 4, 5])
+    expect(few.plots.map((row) => row.y)).toEqual([FARM_FIRST_PLOT_ROW, 5, 7])
     expect(FARM_FIRST_PLOT_ROW).toBe(3)
     // 第 1 垄：木牌在垄头，2 株作物连续在 x=1、2，没有树，垄长 3
     expect(at(few.plots[0].sign)).toBe('0,3')
@@ -191,13 +195,13 @@ describe('农场几何（确定性）', () => {
     expect(few.plots[0].tree).toBeNull()
     expect(cellsOf(few.plots[0].soil)).toEqual(['1,3', '2,3'])
     expect(few.plots[0].length).toBe(3)
-    // 第 2 垄：空 tasks 但有果树——果树在垄末 x=1，垄长 2
+    // 第 2 垄（第 5 行，第 4 行是走道）：空 tasks 但有果树——果树在垄末 x=1，垄长 2
     expect(cellsOf(few.plots[1].crops)).toEqual([])
-    expect(at(few.plots[1].tree)).toBe('1,4')
-    expect(cellsOf(few.plots[1].soil)).toEqual(['1,4'])
+    expect(at(few.plots[1].tree)).toBe('1,5')
+    expect(cellsOf(few.plots[1].soil)).toEqual(['1,5'])
     expect(few.plots[1].length).toBe(2)
-    // 第 3 垄：3 株
-    expect(cellsOf(few.plots[2].crops)).toEqual(['1,5', '2,5', '3,5'])
+    // 第 3 垄（第 7 行，第 6 行是走道）：3 株
+    expect(cellsOf(few.plots[2].crops)).toEqual(['1,7', '2,7', '3,7'])
     expect(few.plots[2].length).toBe(4)
     expect(few.emptyField).toBeNull()
   })
@@ -220,21 +224,22 @@ describe('农场几何（确定性）', () => {
     expect(layout.plots[0].length).toBe(6)
   })
 
-  it('垄长随作物数增长并撑宽地图；高度按垄数增长；最短保持 8 格宽', () => {
+  it('垄长随作物数增长并撑宽地图；宽度只随最长垄、高度随垄数与走道增长；最短保持 8 格宽', () => {
     expect(FARM_MIN_WIDTH).toBe(8)
     const short = buildFarmLayout({ rooms: [] }, farmOf([plot('r', 2)]), ['r'])
     expect(short.width).toBe(8)
-    expect(short.height).toBe(4)
+    // 一垄：农舍行、菜园行、走道行、垄行、垄后走道行 = 5
+    expect(short.height).toBe(5)
     const twenty = buildFarmLayout({ rooms: [] }, farmOf([plot('r', 20)]), ['r'])
     expect(twenty.plots[0].length).toBe(21)
     expect(twenty.width).toBe(22)
-    expect(twenty.height).toBe(4)
+    expect(twenty.height).toBe(5)
     const thirty = buildFarmLayout({ rooms: [] }, farmOf([plot('r', 30)]), ['r'])
     expect(thirty.width).toBe(32)
     const fiveRows = buildFarmLayout({ rooms: [] }, farmOf([plot('r-1', 1), plot('r-2', 1), plot('r-3', 1), plot('r-4', 1), plot('r-5', 1)]), ['r-1', 'r-2', 'r-3', 'r-4', 'r-5'])
-    expect(fiveRows.height).toBe(8)
+    expect(fiveRows.height).toBe(13)
     // 取景矩形向四周多留 1 格
-    expect(thirty.framing).toEqual({ x: -1, y: -1, width: 34, height: 6 })
+    expect(thirty.framing).toEqual({ x: -1, y: -1, width: 34, height: 7 })
   })
 
   it('空农场：没有任何作物与果树时画一条空田土垄，固定景物照旧', () => {
@@ -250,9 +255,10 @@ describe('农场几何（确定性）', () => {
     // 有群但都空 tasks、也没有树：仍是空农场，空群保留一条只有木牌的垄
     const bare = buildFarmLayout({ rooms: [] }, farmOf([plot('r-1', 0), plot('r-2', 0)]), ['r-1', 'r-2'])
     expect(bare.emptyField).not.toBeNull()
-    expect(at(bare.emptyField?.[0] ?? null)).toBe('0,5')
+    // 空田在两条垄（第 3、5 行）及其走道（第 4、6 行）之后
+    expect(at(bare.emptyField?.[0] ?? null)).toBe('0,7')
     expect(bare.plots.map((row) => row.length)).toEqual([1, 1])
-    expect(bare.height).toBe(6)
+    expect(bare.height).toBe(8)
     // 只要有果树或菜园作物就不算空农场
     expect(buildFarmLayout({ rooms: [] }, farmOf([plot('r-1', 0, tree())]), ['r-1']).emptyField).toBeNull()
     expect(buildFarmLayout({ rooms: [] }, farmOf([], [crop('g-0')]), []).emptyField).toBeNull()
@@ -266,7 +272,7 @@ describe('农场几何（确定性）', () => {
     const second = buildFarmLayout(layout, farm, order)
     expect(JSON.stringify(first)).toBe(JSON.stringify(second))
     expect(first.plots.map((row) => row.roomId)).toEqual(['room-a', 'room-c', 'room-b', 'room-d'])
-    expect(at(first.plots[2].tree)).toBe('2,5')
+    expect(at(first.plots[2].tree)).toBe('2,7')
   })
 })
 
@@ -322,14 +328,15 @@ describe('取景与宽地图的相机（平移边界）', () => {
   it('长垄撑宽地图：适配倍数降到 1，可左右平移且钳在取景边界内，放大后仍可平移', () => {
     const layout = buildFarmLayout({ rooms: [] }, farmOf([plot('r', 30)]), ['r'])
     const bounds = farmFramingPx(layout)
-    expect(bounds).toEqual({ x: -16, y: -16, width: 544, height: 96 })
+    // 一垄占两行（垄行 + 走道）：地图高 5 格、取景高 7 格 = 112 像素
+    expect(bounds).toEqual({ x: -16, y: -16, width: 544, height: 112 })
     expect(fitScale(bounds, VIEW_W, VIEW_H)).toBe(1)
     const frame = clampFrame(fitFrame(bounds, VIEW_W, VIEW_H), bounds, VIEW_W, VIEW_H, 1)
-    // 水平：内容 544 宽于视口 320，可平移范围是 [-16, 208]；垂直：96 矮于视口 240，居中
+    // 水平：内容 544 宽于视口 320，可平移范围是 [-16, 208]；垂直：112 矮于视口 240，居中
     expect(frame.scale).toBe(1)
     expect(frame.x).toBeGreaterThanOrEqual(-16)
     expect(frame.x).toBeLessThanOrEqual(208)
-    expect(frame.y).toBe(-88)
+    expect(frame.y).toBe(-80)
     const farLeft = panBy(frame, bounds, VIEW_W, VIEW_H, 1, 100000, 0)
     expect(farLeft.x).toBe(-16)
     const farRight = panBy(frame, bounds, VIEW_W, VIEW_H, 1, -100000, 0)

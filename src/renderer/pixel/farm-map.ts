@@ -103,6 +103,11 @@ export const FARM_GARDEN_ROW = 1
 export const FARM_WALK_ROWS = 1
 /** 第一条群垄所在的行：农舍行、菜园行、走道之后。 */
 export const FARM_FIRST_PLOT_ROW = FARM_GARDEN_ROW + FARM_WALK_ROWS + 1
+/**
+ * 每条群垄占的行数（pixel-town-harvest）：垄行本身加其后一行可通行草地走道，最后一条垄后也留；
+ * 走道让任一作物上方都有可站立的相邻格，农场化身才能走到成熟作物旁收获。
+ */
+export const FARM_PLOT_STRIDE = 2
 /** 地图至少 8 格宽、菜园土垄至少 4 格长：空农场也画得出固定景物。 */
 export const FARM_MIN_WIDTH = 8
 export const FARM_GARDEN_MIN_LENGTH = 4
@@ -153,8 +158,9 @@ export interface FarmLayout {
 
 /**
  * 农场的确定性几何。垄序由 order 给定（farmBuildingOrder → orderedFarmPlots），与 orderedFarmPlots 用同一组参数：
- * 农舍在 (0,0)、出货箱在 (2,0)，私聊菜园固定在第 1 行，群垄从第 3 行起每群一行——垄头木牌、作物连续一格一株、有果树时在垄末。
- * 垄长随作物数增长并撑宽地图，高度按垄数增长；没有任何作物与果树时画一条空田土垄，固定景物照旧。
+ * 农舍在 (0,0)、出货箱在 (2,0)，私聊菜园固定在第 1 行，群垄从第 3 行起每群一垄、每垄占两行——垄头木牌、作物连续一格一株、
+ * 有果树时在垄末；垄行之后（包括最后一条垄之后）各留一行可通行草地走道，空田位于全部垄与走道之后。
+ * 垄长随作物数增长并撑宽地图（宽度只随最长垄），高度随垄数与走道增长；没有任何作物与果树时画一条空田土垄，固定景物照旧。
  */
 export function buildFarmLayout(layout: Pick<FloorLayout, 'rooms'>, farm: FarmCrops, order: readonly string[]): FarmLayout {
   const plots = orderedFarmPlots(layout, farm, order)
@@ -168,7 +174,7 @@ export function buildFarmLayout(layout: Pick<FloorLayout, 'rooms'>, farm: FarmCr
   }
 
   const rows: FarmPlotRow[] = plots.map((plot, index) => {
-    const y = firstPlotRow + index
+    const y = firstPlotRow + index * FARM_PLOT_STRIDE
     const crops = plot.crops.map((_, i) => ({ x: 1 + i, y }))
     const tree = plot.tree === null ? null : { x: 1 + plot.crops.length, y }
     const soil = tree === null ? crops : [...crops, tree]
@@ -176,13 +182,13 @@ export function buildFarmLayout(layout: Pick<FloorLayout, 'rooms'>, farm: FarmCr
   })
 
   const empty = farm.plots.every((plot) => plot.crops.length === 0 && plot.tree === null) && farm.garden.length === 0
-  // 空田画在全部群垄之后，不与空群的垄重叠。
-  const emptyFieldRow = firstPlotRow + rows.length
+  // 空田画在全部群垄及其走道之后，不与空群的垄重叠。
+  const emptyFieldRow = firstPlotRow + rows.length * FARM_PLOT_STRIDE
   const emptyField = empty ? Array.from({ length: FARM_EMPTY_FIELD_LENGTH }, (_, i) => ({ x: i, y: emptyFieldRow })) : null
 
   const longest = Math.max(gardenLength, ...rows.map((row) => row.length), emptyField?.length ?? 0)
   const width = Math.max(FARM_MIN_WIDTH, longest + 1)
-  const height = firstPlotRow + rows.length + (emptyField === null ? 0 : 1)
+  const height = firstPlotRow + rows.length * FARM_PLOT_STRIDE + (emptyField === null ? 0 : 1)
   return {
     width,
     height,
