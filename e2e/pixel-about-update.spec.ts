@@ -116,7 +116,7 @@ async function launchOffice(
 }
 
 test.describe('关于 DSH Office 与自更新（本地临时更新源）', () => {
-  test('19 键精确暴露面、零 cookie、流式下载校验通过弹确认框取消、篡改包拒绝并删临时文件、English 无中文', async () => {
+  test('21 键精确暴露面、零 cookie、流式下载校验通过弹确认框取消、篡改包拒绝并删临时文件、English 无中文', async () => {
     const fake = new FakeDsh()
     await fake.start()
     const srv = await startUpdateServer()

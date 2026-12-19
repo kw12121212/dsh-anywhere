@@ -606,6 +606,18 @@ function wirePixelWindow(window: BrowserWindow): void {
   local.loadURL(pixelURL).catch(() => {
     console.error('failed to load pixel page')
   })
+  // 页面就绪时补推当前快照（test-stability-fixes t1）：团队与连接状态是只推不拉的订阅，预加载的订阅在页面注册监听之前
+  // 收到的推送会被丢弃；harness 很快时初始 state 会在页面加载完成前就推完，总览一直空到下一次推送。
+  // did-finish-load 时页面顶层脚本已执行（监听已注册），此时补推一次即可对齐；只发快照，不触发离线队列补发。
+  local.on('did-finish-load', () => {
+    const team = connection.team()
+    if (team !== null) {
+      pushTeam(team)
+    }
+    if (!local.isDestroyed()) {
+      local.send(PIXEL_CHANNELS.snapshot, connection.snapshot())
+    }
+  })
   void connection.start()
 }
 
