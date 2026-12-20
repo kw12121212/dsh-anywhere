@@ -33,56 +33,67 @@ import work.keepwriting.core.PixelFontScale
  * Android 像素界面主题（android-pixel-scene-alive）：只在像素界面套用（PixelOfficeScreen 及其像素面板），经典界面不引用。
  * - 字体：Electron 同款 Fusion Pixel 12px 的 GB2312 + ASCII + 常用标点子集；字号取 12 的整数倍个设备像素（不受系统字体缩放影响）；
  *   缺字由系统字体回退，不改任何文案。
- * - 配色：底色 / 面板 / 边框 / 强调色取自 Electron 像素调色板（pixel.css 的 --px-*），状态色取自 DesignTokens.PixelTokens.STATUS。
+ * - 配色：底色、面板、边框、强调色与状态色全部取自共享设计令牌 DesignTokens.PixelTokens（像素源码不出现令牌外的色值字面量）。
  * - 皮肤：0 圆角、1dp 像素边框、无阴影；字重一律常规（像素字体不做合成粗体）。
  */
 
 /** 像素字体：Fusion Pixel 12px 子集（res/font/pixel_fusion.ttf）。 */
 val PixelFontFamily = FontFamily(Font(R.font.pixel_fusion))
 
-/** 像素调色板。 */
+/**
+ * 像素配色：夜间叠加色做底、描边墨色做卡片、傍晚叠加色与走廊暗阶做面板、墙面亮阶 / 暗阶做正文与次要文字、
+ * 工作中状态蓝做强调色、各材质暗阶做容器色，状态色直接取状态令牌。
+ */
 object PixelHudColors {
-    private fun hex(value: String): Color = Color(android.graphics.Color.parseColor(value))
+    private fun token(value: String): Color = Color(android.graphics.Color.parseColor(value))
 
-    /** 画布与界面底色。 */
-    val background = hex("#141414")
+    /** 界面底色：夜间叠加色（场景色板里最暗的一档）。 */
+    val background = token(PixelTokens.DAYLIGHT_NIGHT)
 
-    /** 卡片底色。 */
-    val card = hex("#1f1f1f")
+    /** 卡片底色：描边墨色。 */
+    val card = token(PixelTokens.OUTLINE_INK)
 
-    /** 面板底色。 */
-    val panel = hex("#262626")
-    val panelRaised = hex("#333333")
-    val ink = hex("#f2f2f2")
-    val inkMuted = hex("#afafaf")
-    val accent = hex("#5b7bff")
-    val accentInk = hex("#000000")
-    val border = hex("#545454")
-    val info = hex("#60a5fa")
-    val infoContainer = hex("#162a4a")
-    val linkContainer = hex("#192647")
-    val warnContainer = hex("#3a280c")
-    val dangerContainer = hex("#3b1518")
+    /** 面板底色：傍晚叠加色；再抬一层用走廊暗阶。 */
+    val panel = token(PixelTokens.DAYLIGHT_DUSK)
+    val panelRaised = token(PixelTokens.CORRIDOR.dark)
+
+    /** 正文用墙面亮阶（暖白），次要文字用墙面暗阶。 */
+    val ink = token(PixelTokens.WALL.light)
+    val inkMuted = token(PixelTokens.WALL.dark)
+
+    /** 强调色：工作中状态蓝；压在亮黄警示色上的文字用夜间叠加色。 */
+    val accent = status("working")
+    val accentInk = token(PixelTokens.DAYLIGHT_NIGHT)
+
+    /** 边框：走廊基阶。 */
+    val border = token(PixelTokens.CORRIDOR.base)
+
+    /** 信息色与各类容器色：门的基阶 / 暗阶、屋顶备用暗阶、家具暗阶、屋顶暗阶。 */
+    val info = token(PixelTokens.DOOR.base)
+    val infoContainer = token(PixelTokens.DOOR.dark)
+    val linkContainer = token(PixelTokens.ROOF_ALT.dark)
+    val warnContainer = token(PixelTokens.FURNITURE.dark)
+    val dangerContainer = token(PixelTokens.ROOF.dark)
 
     /** 状态色（working / waiting / error / done / paused / offline）与描边墨色取自共享设计令牌。 */
-    private fun status(key: String): Color = hex(PixelTokens.STATUS.getValue(key))
+    private fun status(key: String): Color = token(PixelTokens.STATUS.getValue(key))
     val working = status("working")
     val warn = status("waiting")
     val danger = status("error")
     val ok = status("done")
     val paused = status("paused")
     val offline = status("offline")
-    val outlineInk = hex(PixelTokens.OUTLINE_INK)
+    val outlineInk = token(PixelTokens.OUTLINE_INK)
 }
 
 /** 像素界面的暗色配色。 */
 val PixelColorScheme: ColorScheme = darkColorScheme(
     primary = PixelHudColors.accent,
-    onPrimary = PixelHudColors.accentInk,
+    onPrimary = PixelHudColors.ink,
     primaryContainer = PixelHudColors.linkContainer,
     onPrimaryContainer = PixelHudColors.ink,
     secondary = PixelHudColors.info,
-    onSecondary = PixelHudColors.accentInk,
+    onSecondary = PixelHudColors.ink,
     secondaryContainer = PixelHudColors.infoContainer,
     onSecondaryContainer = PixelHudColors.ink,
     tertiary = PixelHudColors.warn,
@@ -90,7 +101,7 @@ val PixelColorScheme: ColorScheme = darkColorScheme(
     tertiaryContainer = PixelHudColors.warnContainer,
     onTertiaryContainer = PixelHudColors.ink,
     error = PixelHudColors.danger,
-    onError = PixelHudColors.accentInk,
+    onError = PixelHudColors.ink,
     errorContainer = PixelHudColors.dangerContainer,
     onErrorContainer = PixelHudColors.ink,
     background = PixelHudColors.background,
