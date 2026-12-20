@@ -99,7 +99,7 @@ sections:
         ③ 文字层：Compose 叠层显示任务目标与状态、待办正文与完成/未完成、群目标标题/已完成数与总数/当前阶段、工具名与溢出数量；`role=group`/`role=note` 语义、经 I18n 的双语可读名、不拦截指针、不进 Tab 顺序、位于气泡与名字标签之下；与任一可见小人体或状态图标框相交时该面板只保留图形不显示文字；镜头 CSS 缩放 <3 时每面板只显示摘要单行（任务 N 项、待办 x/y 项未完成、目标 已完成/总数、显示器工具名）并省略截断；数据按签名重建、位置随镜头与小人位移更新；只读、缺字段/空集合/畸形不显示且不报错；减少动态效果静态显示。
         ④ 新增文案经 I18n 中英双语，数据（任务目标/待办正文/目标标题/阶段标题/工具名）不翻译；English 模式无未本地化中文。
         门：锚点（computeInworldPanels/inworldPanelsSignature 在 app 接入、PixelInworldInfo 引用）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T5_ANDROID_BUILDING_INWORLD_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && grep -rqF 'computeInworldPanels' android/app/src/main && grep -rqF 'toInworldDrawLayer' android/app/src/main && grep -rqF 'inworldPanelsSignature' android/app/src/main && grep -rqF 'PixelInworldInfo' android/app/src/main && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t5-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
