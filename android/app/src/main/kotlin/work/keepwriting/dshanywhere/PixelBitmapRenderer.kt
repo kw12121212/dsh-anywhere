@@ -62,6 +62,7 @@ import work.keepwriting.core.townAlertCell
 import work.keepwriting.core.townBuildingTile
 import work.keepwriting.core.townGroundTile
 import work.keepwriting.core.townRoofTile
+import work.keepwriting.core.FriendshipTileAt
 import work.keepwriting.core.bulletinBoardCells
 import work.keepwriting.core.calendarBoardCells
 import kotlin.math.min
@@ -337,7 +338,9 @@ fun DrawScope.drawPixelFloorScene(
     sprites: List<PixelSpriteDraw>,
     viewport: PixelViewport,
     /** 建筑内部场景内只读信息面板的图形（core toInworldDrawLayer）；小镇全景与 Bot 私聊不传，一笔不画。 */
-    inworld: InworldDrawLayer? = null
+    inworld: InworldDrawLayer? = null,
+    /** 建筑内部工位旁的好感度装饰（android-pixel-farm-growth t5，core roomFriendshipDecorations）：家具之上、小人之下；不传不画。 */
+    decorations: List<FriendshipTileAt> = emptyList()
 ) {
     val s = max(1, viewport.scale.toInt())
     val tilePx = PIXEL_CAMERA_CELL_PX * s
@@ -374,6 +377,11 @@ fun DrawScope.drawPixelFloorScene(
     furniture.addAll(PixelFurniturePlacer.placeOpenArea(layout))
     for (item in furniture) {
         val rect = manifest.frames[furnitureTileId(item.tile) ?: continue] ?: continue
+        drawPixelFrameCrisp(atlasBitmap, rect, ox + item.x * tilePx, oy + item.y * tilePx, s)
+    }
+    // 2a. 工位旁的好感度装饰（android-pixel-farm-growth t5）：家具之上、小人之下；图集缺瓦片时跳过那一格
+    for (item in decorations) {
+        val rect = manifest.frames["tile.${item.tile}"] ?: continue
         drawPixelFrameCrisp(atlasBitmap, rect, ox + item.x * tilePx, oy + item.y * tilePx, s)
     }
 
@@ -478,7 +486,9 @@ fun DrawScope.drawPixelTownScene(
     /** 公告栏与日历牌的瓦片（android-pixel-avatar t5）：广场开放区顶行居中两格与最右一格，随场景预混合；不传一块不画。 */
     boards: PixelTownBoardsPaint? = null,
     /** 农场路牌的格（android-pixel-farm-growth t4：core farmSignCell，主路行最东格）：画 tile.town-farm-sign，随场景预混合；不传不画。 */
-    farmSign: PixelGridPoint? = null
+    farmSign: PixelGridPoint? = null,
+    /** 小镇成长（android-pixel-farm-growth t5）：已解锁项目的瓦片、社区告示牌与开放区工位旁的好感度装饰；随场景预混合；不传不画。 */
+    growth: PixelTownGrowthPaint? = null
 ) {
     val s = max(1, viewport.scale.toInt())
     val tilePx = PIXEL_CAMERA_CELL_PX * s
@@ -555,6 +565,14 @@ fun DrawScope.drawPixelTownScene(
 
     // 2b''. 农场路牌（主路行最东格）：与广场家具同层、随场景预混合；位置只由布局决定，没有主路行时没有
     if (farmSign != null) paintTile(TOWN_TILE_FARM_SIGN, farmSign.x, farmSign.y, sceneVariant)
+
+    // 2b''. 小镇成长（android-pixel-farm-growth t5）：项目瓦片按表顺序覆盖（后解锁的盖在先解锁的之上，透明处透出下层）、社区告示牌
+    //      （core projectBoardCell，缺省不画）、开放区工位旁的好感度装饰（地面 / 家具之上、小人之下）；0 心不画；不改布局 / 寻路 / 占用
+    if (growth != null) {
+        for (tile in growth.tiles) paintImage("tile.${tile.tile}", tile.x, tile.y, sceneVariant)
+        growth.projectBoard?.let { paintTile(growth.projectBoardTile, it.x, it.y, sceneVariant) }
+        for (item in growth.decorations) paintTile(item.tile, item.x, item.y, sceneVariant)
+    }
 
     // 2c. 环境生物：地面、广场家具与长椅之后，建筑与村民之前；原调色板，不参与昼夜预混合
     for (sprite in sprites) {

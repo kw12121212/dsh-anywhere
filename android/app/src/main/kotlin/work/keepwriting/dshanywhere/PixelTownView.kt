@@ -88,7 +88,12 @@ import work.keepwriting.core.bulletinBoardRect
 import work.keepwriting.core.calendarBoardInteractables
 import work.keepwriting.core.calendarBoardRect
 import work.keepwriting.core.Cell
+import work.keepwriting.core.TownProject
 import work.keepwriting.core.farmSignCell
+import work.keepwriting.core.openAreaFriendshipDecorations
+import work.keepwriting.core.openAreaSeat
+import work.keepwriting.core.projectBoardCell
+import work.keepwriting.core.projectBoardInteractables
 import work.keepwriting.core.PixelGridPoint
 import java.util.Calendar
 import kotlinx.coroutines.delay
@@ -167,7 +172,17 @@ internal fun ColumnScope.PixelTownView(
     onOpenSettings: () -> Unit,
     onExitPixel: () -> Unit,
     /** 进农场（android-pixel-farm-growth t4）：主路行最东格的农场路牌热区与标题行「农场」入口；农场由 PixelOfficeScreen 的内部视图态承载。 */
-    onOpenFarm: () -> Unit
+    onOpenFarm: () -> Unit,
+    /** 小镇成长（android-pixel-farm-growth t5）：项目表与账本总数，视图按布局算出项目瓦片、社区告示牌与开放区装饰（townGrowthPaint）。 */
+    projects: List<TownProject> = emptyList(),
+    totalCompleted: Int = 0,
+    /** 好感度心数（botId → 心）：null 表示账本不可用（离线 / 主机不符），不串账。 */
+    hearts: Map<String, Int>? = null,
+    /** 点社区告示牌热区 / 相邻提示：打开社区告示面板。 */
+    onOpenProjects: () -> Unit = {},
+    /** 首次解锁项目的烟花爆心格（正常动效且当前为小镇全景时播一次）。 */
+    fireworks: List<Cell> = emptyList(),
+    onFireworksDone: () -> Unit = {}
 ) {
     val wide = PixelChatPolicy.layoutModeForWidthDp(LocalConfiguration.current.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
     // 街区跳转：只换取景目标，不离开小镇全景；取景一变，画布从上一次取景过渡过去
@@ -225,6 +240,17 @@ internal fun ColumnScope.PixelTownView(
         if (atlas != null && manifest != null && sceneAtlas != null && townLayout != null && target != null && town != null) {
             // 昼夜与四季（android-pixel-building t6）：按本机时钟每一拍检查、同一分钟最多重算一次，档位或季节变化才更新并重绘
             val daylight = rememberPixelDaylight(walkController)
+    // 成长绘制数据（android-pixel-farm-growth t5）：按布局与账本总数算项目瓦片与社区告示牌；心数可用时加开放区工位旁的装饰（0 心不画）
+    val growth = remember(layout, projects, totalCompleted, hearts, scene) {
+        layout?.let { map ->
+            townGrowthPaint(
+                projects = projects,
+                layout = map,
+                totalCompleted = totalCompleted,
+                decorations = if (hearts == null) emptyList() else openAreaFriendshipDecorations(map, scene?.model?.openMembers ?: emptyList(), hearts, ::openAreaSeat)
+            )
+        }
+    }
             // 走动插值：有走动中的小人且非静态态时逐帧重绘
             val frameNanos = walkRepaintFrames(walkController)
             // 玩家小人只在其在室外时出现（读到的是可观察状态，进出建筑时重组）
@@ -282,7 +308,7 @@ internal fun ColumnScope.PixelTownView(
                         modifier = Modifier.fillMaxSize(),
                         memory = cameraMemory,
                         painter = { _, viewport ->
-                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight, boards = townBoardsPaint(townLayout, inbox), farmSign = farmSignCell(townLayout)?.let { PixelGridPoint(it.x, it.y) })
+                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight, boards = townBoardsPaint(townLayout, inbox), farmSign = farmSignCell(townLayout)?.let { PixelGridPoint(it.x, it.y) }, growth = growth)
                         },
                         // 叠层：建筑招牌（只显示）在下，透明建筑热区在上
                         overlay = { frame, canvasSize ->
@@ -296,7 +322,7 @@ internal fun ColumnScope.PixelTownView(
                                             sceneNow,
                                             townLayout,
                                             AvatarView(AvatarViewLevel.OVERVIEW, null),
-                                            bulletinBoardInteractables(townLayout) + calendarBoardInteractables(townLayout)
+                                            bulletinBoardInteractables(townLayout) + calendarBoardInteractables(townLayout) + projectBoardInteractables(townLayout)
                                         )
                                     )
                                 } else {
@@ -315,8 +341,13 @@ internal fun ColumnScope.PixelTownView(
                                     },
                                     inboxCount = inbox?.count ?: 0,
                                     prompt = adjacent,
-                                    onOpenFarm = onOpenFarm
+                                    onOpenFarm = onOpenFarm,
+                                    onOpenProjects = onOpenProjects
                                 )
+                                // 烟花（android-pixel-farm-growth t5）：正常动效且在小镇全景时播一次；无焦点元素、不接收指针
+                                if (fireworks.isNotEmpty() && !walkController.reducedMotion) {
+                                    PixelTownFireworks(anchors = fireworks, frame = frame, density = density, onDone = onFireworksDone)
+                                }
                             }
                         },
                         onTapCell = { x, y -> if (avatar.roomId == null) onAvatarTap(x, y) },
@@ -608,7 +639,9 @@ private fun PixelTownOverlay(
     /** 相邻提示要指的交互物（化身上下左右相邻时 core 选中的那一项）；null 不出提示。 */
     prompt: AvatarInteractable? = null,
     /** 点农场路牌热区（android-pixel-farm-growth t4）。 */
-    onOpenFarm: () -> Unit = {}
+    onOpenFarm: () -> Unit = {},
+    /** 点社区告示牌热区（android-pixel-farm-growth t5）。 */
+    onOpenProjects: () -> Unit = {}
 ) {
     val view = PixelView(
         cssW = canvasSize.width / density.toDouble(),
@@ -685,6 +718,21 @@ private fun PixelTownOverlay(
             )
         }
         // 农场路牌：主路行最东格（core farmSignCell），单格热区；没有主路行时没有
+        // 社区告示牌（android-pixel-farm-growth t5）：广场最左上角（core projectBoardCell），单格热区；缺省不画不点
+        val board: Cell? = projectBoardCell(layout)
+        if (board != null) {
+            val px = PIXEL_CAMERA_CELL_PX
+            zones.add(
+                TownZone(
+                    row = board.y,
+                    column = board.x,
+                    rect = worldRect(PixelRect(board.x * px, board.y * px, px, px)),
+                    label = tr("社区告示", "Community board"),
+                    action = tr("查看社区告示", "View community board"),
+                    onClick = onOpenProjects
+                )
+            )
+        }
         val farmSign: Cell? = farmSignCell(layout)
         if (farmSign != null) {
             val px = PIXEL_CAMERA_CELL_PX

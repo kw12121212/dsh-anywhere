@@ -123,6 +123,20 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.mutableIntStateOf
 import work.keepwriting.core.PendingDock
 import work.keepwriting.core.Json
+import work.keepwriting.core.FriendshipState
+import work.keepwriting.core.TownProject
+import work.keepwriting.core.Usage
+import work.keepwriting.core.DsbotApi
+import work.keepwriting.core.computeTownLedger
+import work.keepwriting.core.friendshipHearts
+import work.keepwriting.core.friendshipOf
+import work.keepwriting.core.ledgerValue
+import work.keepwriting.core.newlyUnlockedProjects
+import work.keepwriting.core.parseTownProjects
+import work.keepwriting.core.resolveProjectTiles
+import work.keepwriting.core.roomFriendshipDecorations
+import work.keepwriting.core.roomTaskList
+import java.time.ZoneId
 import work.keepwriting.core.InworldInput
 import work.keepwriting.core.InworldPanel
 import work.keepwriting.core.computeInworldPanels
@@ -391,6 +405,61 @@ private fun PixelOfficeContent(
         }
     }
 
+    // 小镇账本与成长（android-pixel-farm-growth t5）：在线且主机键有效时按团队任务变化重算；换主机或恢复在线时只读一次 usage
+    // （既有 ManageApi read，按主机丢弃旧应答，失败 / 畸形按 usage=null 降级）；core computeTownLedger 合并缓存并写回本机；
+    // 离线或主机不符 totalCompleted=0、好感度为空（不串账）。只存 id / 计数 / 日期，不写正文、不上传、不进日志。
+    val hostKey = connection.readHost
+    val ledgerOnline = !isOffline && !hostKey.isNullOrEmpty()
+    val prefs = PhonePrefsStore.current
+    val projectsTable: List<TownProject> = remember(assetsBundle?.townProjectsJson) {
+        // 项目表随像素资产进 APK；缺失 / 畸形按空表降级，不阻断其余资产
+        parseTownProjects(assetsBundle?.townProjectsJson?.let { runCatching { Json.parse(it) }.getOrNull() })
+    }
+    var usageRaw by remember(hostKey) { mutableStateOf<Json.Value?>(null) }
+    var usageHost by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(hostKey, ledgerOnline) {
+        if (!ledgerOnline) return@LaunchedEffect
+        val host = hostKey ?: return@LaunchedEffect
+        runCatching {
+            connection.manageApi.read("usage", Usage.Requests.view(ZoneId.systemDefault())) { result ->
+                // 只接受成功应答；失败 / 畸形按 usage=null 降级（core computeTownLedger 走「无 usage」口径）
+                usageHost = host
+                usageRaw = (result as? DsbotApi.Result.Ok)?.value
+            }
+        }
+    }
+    val roomsJson = rawState?.members?.get("rooms")
+    val ledgerOutput = remember(roomsJson, usageRaw, usageHost, hostKey, ledgerOnline) {
+        if (!ledgerOnline || hostKey == null) null
+        else computeTownLedger(roomTaskList(roomsJson), if (usageHost == hostKey) usageRaw else null, prefs?.loadTownLedger(hostKey), ZoneId.systemDefault())
+    }
+    SideEffect {
+        val host = hostKey
+        if (ledgerOutput != null && !host.isNullOrEmpty()) prefs?.saveTownLedger(host, ledgerOutput.cache)
+    }
+    val totalCompleted = if (ledgerOnline) ledgerOutput?.ledger?.totalCompleted ?: 0 else 0
+    val ledgerJson = remember(ledgerOutput, ledgerOnline) { if (ledgerOnline) ledgerOutput?.let { ledgerValue(it.ledger) } else null }
+    val hearts: Map<String, Int>? = remember(ledgerJson) { ledgerJson?.let { friendshipHearts(it) } }
+    val friendshipOfBot: (String) -> FriendshipState? = { botId -> ledgerJson?.let { friendshipOf(it, botId) } }
+    // 已庆祝项目按主机存本机；首次解锁在小镇全景播一次烟花（减少动态效果 / 非全景不播但仍记为已庆祝）
+    var projectsOpen by remember { mutableStateOf(false) }
+    var celebrated by remember(hostKey) { mutableStateOf(prefs?.loadTownCelebrated(hostKey) ?: emptyList()) }
+    var fireworksAnchors by remember { mutableStateOf<List<Cell>>(emptyList()) }
+    val newlyUnlocked = remember(projectsTable, totalCompleted, celebrated, ledgerOnline) {
+        if (ledgerOnline) newlyUnlockedProjects(projectsTable, totalCompleted, celebrated) else emptyList()
+    }
+    LaunchedEffect(newlyUnlocked, navLevel) {
+        if (newlyUnlocked.isEmpty()) return@LaunchedEffect
+        val ids = celebrated + newlyUnlocked.map { it.id }
+        celebrated = ids
+        if (!hostKey.isNullOrEmpty()) prefs?.saveTownCelebrated(hostKey, ids)
+        if (navLevel == PixelNavLevel.Overview && !farmOpen && !walkController.reducedMotion) {
+            fireworksAnchors = newlyUnlocked.mapNotNull { project ->
+                activeFloorLayout?.let { layout -> resolveProjectTiles(listOf(project), layout, totalCompleted).firstOrNull() }?.let { Cell(it.x, it.y) }
+            }
+        }
+    }
+
     // 镜头记忆：楼层与房间视图共用，进入房间推近、返回拉远时从上一次取景过渡
     val cameraMemory = remember { PixelCameraMemory() }
 
@@ -412,6 +481,9 @@ private fun PixelOfficeContent(
     }
 
     BackHandler(enabled = true) { handleBack() }
+    if (projectsOpen) {
+        PixelProjectsDialog(totalCompleted = totalCompleted, projects = projectsTable, onClose = { projectsOpen = false })
+    }
 
     val pendingCount = remember(allEntries) { allEntries.count { it.pendingKinds.isNotEmpty() } }
     val unreadCount = allEntries.count { connection.isUnread(it, open = false) }
@@ -639,7 +711,9 @@ private fun PixelOfficeContent(
                     botId = botChatId,
                     entry = botEntry,
                     onBack = { activePixelBotId = null },
-                    onOpenBot = { targetBotId -> activePixelBotId = targetBotId }
+                    onOpenBot = { targetBotId -> activePixelBotId = targetBotId },
+                    // 像素内 Bot 私聊标题区的心数（android-pixel-farm-growth t5）：只读账本
+                    friendship = if (botEntry?.kind == TeamHome.Entry.Kind.BOT) friendshipOfBot(botChatId) else null
                 )
             } else if (farmOpen) {
                 // 农场（android-pixel-farm-growth t4）：只渲染农场画布、读屏等价作物列表与热区；小镇化身位置与朝向不变
@@ -714,7 +788,16 @@ private fun PixelOfficeContent(
                         onOpenFarm = {
                             playSound(PixelSoundKind.CLICK)
                             farmOpen = true
-                        }
+                        },
+                        projects = projectsTable,
+                        totalCompleted = totalCompleted,
+                        hearts = hearts,
+                        onOpenProjects = {
+                            playSound(PixelSoundKind.CLICK)
+                            projectsOpen = true
+                        },
+                        fireworks = fireworksAnchors,
+                        onFireworksDone = { fireworksAnchors = emptyList() }
                     )
                 }
                 is PixelNavLevel.Room -> {
@@ -771,7 +854,9 @@ private fun PixelOfficeContent(
                         avatar = avatar,
                         avatarAppearance = avatarAppearance,
                         avatarFollow = avatarFollow,
-                        onAvatarTap = moveAvatar
+                        onAvatarTap = moveAvatar,
+                        hearts = hearts,
+                        friendshipOf = friendshipOfBot
                     )
                 }
                 PixelNavLevel.Classic -> {
@@ -850,7 +935,10 @@ private fun ColumnScope.PixelRoomView(
     avatarAppearance: PixelAppearance?,
     avatarFollow: PixelCameraFollow,
     /** 点按可走格寻路移动：化身在本房间时才由视图转交。 */
-    onAvatarTap: (Int, Int) -> Unit
+    onAvatarTap: (Int, Int) -> Unit,
+    /** 好感度（android-pixel-farm-growth t5）：工位旁装饰与成员名片的心数；null 表示账本不可用。 */
+    hearts: Map<String, Int>? = null,
+    friendshipOf: (String) -> FriendshipState? = { null }
 ) {
     val configuration = LocalConfiguration.current
     val wide = PixelChatPolicy.layoutModeForWidthDp(configuration.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
@@ -915,6 +1003,7 @@ private fun ColumnScope.PixelRoomView(
             roomId = roomId,
             members = members,
             selectedTab = boardTab,
+            friendshipOf = friendshipOf,
             onSelectTab = {
                 onSound()
                 boardTab = it
@@ -1053,7 +1142,9 @@ private fun ColumnScope.PixelRoomView(
                                 town,
                                 roomSprites(viewport),
                                 viewport,
-                                inworld = toInworldDrawLayer(inworldFor(camera, pxView))
+                                inworld = toInworldDrawLayer(inworldFor(camera, pxView)),
+                                // 工位旁的好感度装饰（android-pixel-farm-growth t5）：家具之上、小人之下；0 心不画
+                                decorations = roomBox?.let { roomFriendshipDecorations(it, hearts) } ?: emptyList()
                             )
                         },
                         // 叠层（只在房间视图）：名字标签与说话气泡（不拦截手势）在下，透明热区在上；热区点按优先于画布的拖拽 / 点按
@@ -1159,6 +1250,7 @@ private fun ColumnScope.PixelRoomView(
             PixelRoomObjectSheet(
                 tab = tab,
                 connection = connection,
+                friendshipOf = friendshipOf,
                 roomId = roomId,
                 members = members,
                 onSelectTab = {
@@ -1187,7 +1279,9 @@ private fun BoxScope.PixelRoomObjectSheet(
     members: List<TeamHome.Entry>,
     onSelectTab: (PixelBoardTab) -> Unit,
     onOpenBot: (String) -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    /** 好感度（android-pixel-farm-growth t5）：成员页签名片的心数。 */
+    friendshipOf: (String) -> FriendshipState? = { null }
 ) {
     val title = when (tab) {
         PixelBoardTab.BOARD -> tr("白板·看板", "Whiteboard")
@@ -1234,6 +1328,7 @@ private fun BoxScope.PixelRoomObjectSheet(
                     members = members,
                     selectedTab = tab,
                     onSelectTab = onSelectTab,
+                    friendshipOf = friendshipOf,
                     onOpenBot = onOpenBot
                 )
             }

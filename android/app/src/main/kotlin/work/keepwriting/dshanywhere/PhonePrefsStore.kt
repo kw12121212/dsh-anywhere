@@ -13,7 +13,11 @@ import work.keepwriting.core.Json
 import work.keepwriting.core.PhonePrefs
 import work.keepwriting.core.sanitizeAvatarSaved
 import work.keepwriting.core.sanitizeAvatarSeed
+import work.keepwriting.core.TownLedgerCache
 import work.keepwriting.core.parseHarvestMarks
+import work.keepwriting.core.parseTownCelebrated
+import work.keepwriting.core.serializeTownCelebrated
+import work.keepwriting.core.serializeTownLedgerCache
 import work.keepwriting.core.serializeHarvestMarks
 
 /**
@@ -150,6 +154,35 @@ class PhonePrefsStore(context: Context) {
         }
     }
 
+    /**
+     * 按主机读回小镇账本缓存：没有主机不读；读不到、损坏或版本 / 形状不合法回 null（core computeTownLedger 按空缓存重算）。
+     * 读取失败静默，不抛、不记日志。
+     */
+    fun loadTownLedger(host: String?): Json.Value? {
+        if (host.isNullOrEmpty()) return null
+        val raw = runCatching { prefs.getString(KEY_TOWN_LEDGER + host, null) }.getOrNull() ?: return null
+        return runCatching { Json.parse(raw) }.getOrNull()
+    }
+
+    /** 按主机记下小镇账本缓存（core serializeTownLedgerCache 的形态）。没有主机或写入失败静默：只存本机，不写 DS-Bot、不上传、不进日志。 */
+    fun saveTownLedger(host: String?, cache: TownLedgerCache) {
+        if (host.isNullOrEmpty()) return
+        runCatching { prefs.edit().putString(KEY_TOWN_LEDGER + host, serializeTownLedgerCache(cache)).apply() }
+    }
+
+    /** 按主机读回已庆祝的项目 id：没有主机不读；读不到、损坏或不合法回空表。 */
+    fun loadTownCelebrated(host: String?): List<String> {
+        if (host.isNullOrEmpty()) return emptyList()
+        val raw = runCatching { prefs.getString(KEY_TOWN_CELEBRATED + host, null) }.getOrNull() ?: return emptyList()
+        return runCatching { parseTownCelebrated(Json.parse(raw)) }.getOrNull() ?: emptyList()
+    }
+
+    /** 按主机记下已庆祝的项目 id（去重、码点序）。没有主机或写入失败静默。 */
+    fun saveTownCelebrated(host: String?, ids: List<String>) {
+        if (host.isNullOrEmpty()) return
+        runCatching { prefs.edit().putString(KEY_TOWN_CELEBRATED + host, serializeTownCelebrated(ids)).apply() }
+    }
+
     private fun resolve(language: PhonePrefs.Language): ChatBars.Lang =
         PhonePrefs.resolve(language, java.util.Locale.getDefault().toLanguageTag())
 
@@ -170,6 +203,12 @@ class PhonePrefsStore(context: Context) {
 
         /** 农场收获标记的前缀（后接主机键 connection.readHost；值只含 task id → 更新时间戳，不含任务正文）。 */
         private const val KEY_PIXEL_HARVEST = "pixel_harvest."
+
+        /** 小镇账本缓存的前缀（后接主机键；值只含任务 id / 计数 / 日期，不含正文）。 */
+        private const val KEY_TOWN_LEDGER = "pixel_town_ledger."
+
+        /** 已庆祝项目 id 的前缀（后接主机键；值只含项目 id）。 */
+        private const val KEY_TOWN_CELEBRATED = "pixel_town_celebrated."
 
         /** 当前存储实例（AppGraph 创建）；tr() 经它读取可观察的语言状态。 */
         @Volatile

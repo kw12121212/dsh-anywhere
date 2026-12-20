@@ -112,6 +112,8 @@ val syncPixelAssets = tasks.register<Copy>("syncPixelAssets") {
     from(repoRoot.resolve("assets/pixel/generated/atlas.bin"))
     from(repoRoot.resolve("assets/pixel/generated/frames.json"))
     from(repoRoot.resolve("testdata/pixel-office/scene-spec.json"))
+    // 小镇项目表（android-pixel-farm-growth t5）：随其它像素资产复制进 APK，app 用 core parseTownProjects 解析
+    from(repoRoot.resolve("assets/pixel/town-projects.json"))
     into(layout.buildDirectory.dir("generated/pixelAssets/pixel"))
 }
 

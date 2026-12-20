@@ -24,6 +24,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.PixelChatPolicy
+import work.keepwriting.core.FriendshipState
 import work.keepwriting.core.TeamHome
 
 /**
@@ -43,6 +44,8 @@ fun PixelBotChatView(
     entry: TeamHome.Entry?,
     onBack: () -> Unit,
     onOpenBot: (String) -> Unit,
+    /** 好感度（android-pixel-farm-growth t5）：像素内 Bot 私聊标题区显示同款心数；群聊不传（不显示单个心数）。 */
+    friendship: FriendshipState? = null,
 ) {
     var showSidePanel by remember(botId) { mutableStateOf(false) }
     var openPartsSignal by remember(botId) { mutableStateOf(0) }
@@ -83,6 +86,7 @@ fun PixelBotChatView(
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f)
                     )
+                    FriendshipHearts(state = friendship)
                     TextButton(
                         onClick = { openPartsSignal++ },
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
