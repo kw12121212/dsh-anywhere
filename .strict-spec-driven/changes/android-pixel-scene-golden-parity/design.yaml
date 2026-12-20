@@ -32,8 +32,8 @@ decisions:
     decision: core 七态（error/offline/paused/waiting/working/done/idle）由场景输出驱动，状态图标按 frames.json statusIcons 渲染；新增 core `PixelStatusLabels`（经 I18n.tr 提供七个状态图标的中英双语可读名，中英各自互不相同；waiting 英文对齐 Electron i18n.ts 用 "Needs you"，其余与 frames.json/Electron 对齐），在 PixelOfficeScreen 的 Bot 热区 contentDescription 等处接入；不新增其它界面文案。
     rationale: 计划变更的无障碍与中英双语验收（a11y-i18n-accepted-per-change）；七个状态图标对读屏有独立名称、英文口径与 Electron 一致，English 模式无未本地化中文。
   tests-tightened-zero-failures:
-    decision: 修复 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden；core 测试门断言总数 >0 且失败集为空（android/gradlew -p android/core test EXIT=0）；config.yaml 回归命令不改（仍只跑 core test、不含 :app 构建），t9 按 config.yaml 的 497 字节命令原样执行（不再把 core 段重写成 || true），同时解析 test-results 断言 core 总数 >0 且失败集为空；handoff 侧 dev-regression.sh 的期望失败集由架构师在验收阶段收紧为空（脚本不在仓库，不属变更改动）。
-    rationale: golden-parity 的目标就是补齐两份旧失败；完成后不再豁免，回归口径相应收紧（Chief 派单口径）；原样执行 497 字节回归命令可同时锁死 Gradle 退出码。
+    decision: 修复 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden；core 测试门断言总数 >0 且失败集为空（android/gradlew -p android/core test EXIT=0）；本变更不改 config.yaml 全局回归命令（仍只跑 core test、不含 :app 构建）；因 release-gate-known-golden-gap 已把 config.yaml 命令临时改为带两条已登记缺口的 JUnit 允许集（豁免期至本变更归档），t9 改为读取当前 config.yaml 的全局回归命令原样执行（不再硬编码 497 字节），并由 t9 自己清空/解析 android/core JUnit XML 断言总数 >0 且失败集为空（不依赖 config 里的临时允许集）；本变更收口时须经 /strict-spec-modify 把 config.yaml 命令恢复严格形态（去掉 Android 段的 || true、断言失败集为空，方式为该变更经 /strict-spec-modify 登记范围并由实现用 config-edit 更新）；handoff 侧 dev-regression.sh 的期望失败集由架构师在验收阶段收紧为空（脚本不在仓库，不属变更改动）。
+    rationale: golden-parity 的目标就是补齐两份旧失败，完成后不再豁免；config 命令的 497 字节依赖已被 release-gate-known-golden-gap 这一正式变更打破，故 t9 改为动态读取当前命令并保留自己的空失败集断言，即使 config 仍处于临时允许集也能证明两份缺口已修复；归档/收口前再经 /strict-spec-modify 恢复严格命令并保留登记。
   app-build-outside-regression:
     decision: 沿用 android-client 口径：:app:compileDebugKotlin 与 assembleDebug 只作任务门并记录 APK/字体证据，不加入 config.yaml 全局回归；真机视觉验收归老板侧（交接列待核对项），不在门内。
     rationale: tech android-client 的 android-build-outside-gate；与 android-pixel-scene-alive 先例一致。

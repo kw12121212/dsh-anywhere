@@ -192,9 +192,9 @@ sections:
   Verification:
     final-regression-and-gates:
       text: |-
-        在最终实现状态（干净树）上跑完整回归与门：按 config.yaml 的 497 字节全局回归命令原样执行（不再把 android core 段改写成 || true，Gradle 退出码一并锁死），并断言：
+        在最终实现状态（干净树）上跑完整回归与门：读取当前 config.yaml 的全局回归命令原样执行（命令由 config.yaml 单一来源决定，本任务不改写或放宽；该命令此前因 release-gate-known-golden-gap 临时含 Android core JUnit 允许集，本门仍按更严口径自行断言失败集为空），并断言：
         ① 回归命令整体 EXIT=0（打印 `T9_REGRESSION_EXIT=0`）；
-        ② android/core test-results 总数 >0 且失败集为空（不再豁免两份旧失败，打印 `T9_ANDROID_CORE_OK`）；
+        ② 本任务清空并解析本次 android/core test-results 的 JUnit XML：总数 >0 且失败集为空（不依赖 config 命令里的临时允许集，证明 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden 两份旧失败已修复；打印 `T9_ANDROID_CORE_OK`）；
         ③ 守卫 `node scripts/native-retirement.mts` 输出 `NATIVE_REFERENCES=0`（`T9_GUARD_ZERO`）；
         ④ 范围门：相对 `git merge-base HEAD dev` 的改动只在 `android/**`、`docs/pixel-office-must-disposition.md`、变更目录（`T9_SCOPE_OK`）；
         ⑤ 红线门：`src/`、`testdata/`、`assets/`、`scripts/`、`package*.json`、`tools/`、`.github/workflows`、`docs/pixel-office-design.md` 零改动，无未跟踪残留（`T9_REDLINE_ZERO`）；
@@ -205,7 +205,7 @@ sections:
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneSpec.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelModel.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAtlas.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelIdleStroll.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAmbient.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelInteraction.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStates.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAppearance.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStatusLabels.kt && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF '### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）' docs/pixel-office-must-disposition.md && for id in actor-interaction agent-sprite ambient-actors cross-block-delegation degrade-missing-fields home-resolution idle-stroll main-bot-outfit over-12-rooms removed-from-room same-cell-conflict shortest-path simple-packing
         do
           grep -rqF "expected/$id.json" android/core/src/test/kotlin/work/keepwriting/core || exit 1
-        done && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-android-parity/t9-base-cmd.txt && test "$(wc -c < /tmp/dnr-android-parity/t9-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-android-parity/t9-base-cmd.txt && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-android-parity/t9-base-cmd.txt)" > /tmp/dnr-android-parity/t9-regression.log 2>&1 && echo T9_REGRESSION_EXIT=0 && python3 -c "
+        done && python3 -c "import sys,yaml; sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])" > /tmp/dnr-android-parity/t9-base-cmd.txt && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-android-parity/t9-base-cmd.txt && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-android-parity/t9-base-cmd.txt)" > /tmp/dnr-android-parity/t9-regression.log 2>&1 && echo T9_REGRESSION_EXIT=0 && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
         fails=[]
         total=0
