@@ -31,10 +31,10 @@ scope:
     - 真机视觉验收与截图（老板侧，不在门内；交接列待核对项）。
     - 主规格 delta-spec / delta-tech（沿用 no-delta-spec，不另立 Android 口径）。
 unchanged_behavior:
-  - android/core 既有非像素测试与既有像素能力（字体/家具/镜头/气泡/热区/音效）的行为与结果不变；PixelFramesManifest 解析不变。
   - config.yaml 的全局回归命令不变（仍只跑 core test，不把 :app 构建加入回归）；app 侧以 :app:compileDebugKotlin 与 assembleDebug 作任务门。
   - Electron 像素版行为、testdata/pixel-office 冻结快照与 scene-spec.json 逐字节不变；两端共用同一份规格与夹具。
   - 既有楼层/房间导航结构、画布交互（镜头、热区、气泡）保持不变；除七态图标朗读名外不新增其它界面文案。
+  - android/core 既有非像素测试与既有像素能力（字体/家具/镜头/气泡/热区/音效）的行为与结果不变；PixelFramesManifest 精简为画布、调色板与图像矩形摘要（PixelFramesManifestTest 相应改写），角色帧、布局槽位、外观派生与状态图标解析统一由 PixelAtlas 承接（对齐 Electron atlas.ts）。
 roadmap:
   milestone: android-pixel-parity
   planned_change: android-pixel-scene-golden-parity

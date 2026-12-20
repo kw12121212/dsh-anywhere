@@ -17,8 +17,8 @@ decisions:
     decision: core PixelSceneSpec 解析 scene-spec.json 的 11 个分区并只从规格读取规则 id 与参数；assertSupported 对实现不支持的取值抛 SceneSpecError 不静默降级，并校验结构约束（如 maxPerStreet == 2*maxPerSide、街道行/支路列/主路行宽各为 1）。
     rationale: tech pixel-scene 的 scene-spec-single-source 与 scene-supported-values-asserted；Electron spec.ts 同形，参数写死会让共享规格失去意义。
   core-module-split-aligned-electron:
-    decision: android/core 新增/改造模块按 Electron src/main/scene 文件边界拆分（Spec、Model、Layout、Pathfinding、States、Appearance、SceneBuild、IdleStroll、Ambient、Interaction），另新增独立 `PixelAtlas.kt`（对齐 Electron atlas.ts 的 parseAtlas 与 AtlasError：frames images、derivation 的 hash/dimensions/outfit/prop/mainBot/avatar、ramps 与调色板，对不支持取值抛错），`PixelFramesManifest.parse` 保持既有解析不变，`PixelAppearance` 使用 PixelAtlas；纯 JVM 零 android.* 零 javax.imageio；旧 PixelFloorPacker/PixelPathfinder/PixelHomeResolver/PixelAppearanceResolver/PixelStatusMapper 调用点同步迁移，不留与场景输出不一致的死实现。
-    rationale: 逐段对照 Electron 源码便于核对移植细节，也便于 JUnit 纯 JVM 测试；PixelFramesManifest 现有解析只含 stateAnims/statusIcons 不足以支撑外观派生，独立 PixelAtlas 可保住既有解析不变并覆盖 appearance.ts 所需全部派生规则；像素资源与帧清单既有约束（零 javax.imageio）不变。
+    decision: android/core 新增/改造模块按 Electron src/main/scene 文件边界拆分（Spec、Model、Layout、Pathfinding、States、Appearance、SceneBuild、IdleStroll、Ambient、Interaction），另新增独立 `PixelAtlas.kt`（对齐 Electron atlas.ts 的 parseAtlas 与 AtlasError：frames images、character 布局/帧、derivation 的 hash/dimensions/outfit/prop/mainBot/avatar、ramps 与调色板，对不支持取值抛错）；`PixelFramesManifest` 精简为画布、调色板与图像矩形摘要（供画布/图集装载与 app 渲染，`PixelFramesManifestTest` 相应改写），角色帧、布局槽位、外观派生与状态图标解析统一由 PixelAtlas 承接，不再保留第二套取帧与部件解析；`PixelAppearance` 使用 PixelAtlas；纯 JVM 零 android.* 零 javax.imageio；旧 PixelFloorPacker/PixelPathfinder/PixelHomeResolver/PixelAppearanceResolver/PixelStatusMapper 调用点同步迁移，不留与场景输出不一致的死实现。
+    rationale: 逐段对照 Electron 源码便于核对移植细节，也便于 JUnit 纯 JVM 测试；PixelFramesManifest 现有解析只含 stateAnims/statusIcons 不足以支撑外观派生，而角色帧/布局/派生规则解析统一由 PixelAtlas（对齐 atlas.ts）承接后，PixelFramesManifest 若继续保留旧角色解析会成为第二套取帧来源；因此精简为画布/调色板/图像矩形摘要并如实登记（实现评审 B2 拍板方案 A），像素资源与帧清单既有约束（零 javax.imageio）不变。
   golden-snapshots-all-asserted-normalized:
     decision: 测试读取 testdata/pixel-office/expected 全部 13 份快照断言：比较前按 Unicode 码点键序规范化后逐项比对；simple-packing 走 encodeLayout、shortest-path 走 findPath、home-resolution 走模型家判定、10 份 encodeScene 走 buildScene（输入取 fixtures-manifest 的 state/live/previousScene，envelope 取 value，tick 取 manifest 登记；多 tick 从上一场景逐 tick 推进）；实现与快照冲突时改实现、不改快照。
     rationale: 计划变更明确要求全部快照被断言、键序按 Unicode 码点、实现冲突改实现（lesson golden-golden-213a41）；快照是两端共用冻结真相源。
@@ -44,8 +44,11 @@ decisions:
     decision: core 布局为一张小镇地图（广场、全部街区与道路共用同一坐标网格），layouts 映射为每个 floorId 各一份仅 floorId 标签不同的副本（town-single-map-layout）；测试与 app 均按此形态消费。
     rationale: Electron scene.ts 的 layouts 构造与 pixel-office-floor-semantics 的「一张小镇地图」口径；避免 Android 继续按楼层各自装箱。
   legacy-module-migration-and-tests:
-    decision: 既有依赖旧简化实现的单测同步迁移并保留原意图（均在任务文本注明）：PixelFurnitureTest 两处 PixelFloorPacker.layoutFloor 用例改走核心 layoutTown 与对应期望；PixelAnimationTest 的旧七态优先级（done > waiting）改为按 scene-spec 的 states-priority（error,offline,paused,waiting,working,done,idle）评估，删除/改写旧优先级断言；PixelWriteTest 中 PixelAppearanceResolver 与 PixelHomeResolver 断言迁到 PixelAppearance/PixelModel 家判定；PixelFramesManifestTest 保持解析不变。旧的对象若被移除须同步清理调用点，不留死代码。
-    rationale: 副脑预审 B5：4 份既有单测直接引用旧对象，直接删旧类会编译红、不删又与清理目标冲突；迁移后单测仍锁真实行为且不掩盖新优先级变化。
+    decision: 既有依赖旧简化实现的单测同步迁移并保留原意图（均在任务文本注明）：PixelFurnitureTest 两处 PixelFloorPacker.layoutFloor 用例改走核心 layoutTown 与对应期望；PixelAnimationTest 的旧七态优先级（done > waiting）改为按 scene-spec 的 states-priority（error,offline,paused,waiting,working,done,idle）评估，删除/改写旧优先级断言；PixelWriteTest 中 PixelAppearanceResolver 与 PixelHomeResolver 断言迁到 PixelAppearance/PixelModel 家判定；PixelFramesManifestTest 按精简后的画布/调色板/图像矩形摘要解析改写，原角色帧/布局断言迁到 PixelAtlasTest。旧的对象若被移除须同步清理调用点，不留死代码。
+    rationale: 副脑预审 B5：4 份既有单测直接引用旧对象，直接删旧类会编译红、不删又与清理目标冲突；迁移后单测仍锁真实行为且不掩盖新优先级变化；PixelFramesManifest 精简后测试随之改写，角色帧断言在 PixelAtlasTest 保留。
+  review-rework-ungrouped-floor-and-frames-manifest:
+    decision: '实现评审返工拍板：①PixelOfficeScreen 不得把未分组 Section.id == null 映射为 "default"——改为取 core scene.model.openFloorId（缺省 "open-floor"），所有 sec.id ?: openFloorId 的楼层键与 activeFloorLayout 回退到 openFloorId，保证总览缩略图、未分组楼层画布与未分组房间画布命中 scene.layouts；并在 android/core 补纯 JVM 单测 PixelModelTest.nullSectionIdMapsToOpenFloorIdInSceneLayouts 锁定 null section id → openFloorId 命中布局。②PixelFramesManifest 精简为画布/调色板/图像矩形摘要、角色帧解析归 PixelAtlas 作为方案 A 如实登记（改 proposal/design/tasks 对应文字，docs 新小节补一句说明）。③顺手修两条非阻塞 NIT：PixelWalkController 音效加 lastSoundTick 去重（同 tick 数据刷新不重播 STEP/DONE）；房间视图 memberNamesById/bubbleTexts 用 allEntries 里的 Bot 建表（访客 Bot 也有真实名字与气泡文本）。'
+    rationale: 副脑实现评审第 1 轮阻塞 B1（未分组 "default" 键查不到 scene.layouts 导致画布空白）与 B2（实现删减 PixelFramesManifest 与方案不变承诺矛盾）；B2 取方案 A 保持单一取帧来源（PixelAtlas 对齐 Electron atlas.ts）并把 YAML 改成与实现一致；NIT 修复成本低且随返工一并重跑回归。
 alternatives:
   - option: 只修两份旧失败测试、其余 11 份快照不实现
     reason: 无法满足计划变更「全部快照被断言」与两端共用同一份场景逻辑的目标；串门、同格冲突、环境生物与互动都在其余快照里，缺了场景仍是两套实现。

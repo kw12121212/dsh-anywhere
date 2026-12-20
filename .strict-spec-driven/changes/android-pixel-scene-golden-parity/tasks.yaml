@@ -77,7 +77,7 @@ sections:
       text: |-
         android/core 新增七态评估、外观派生与图集派生规则解析（对齐 Electron src/main/scene/states.ts、appearance.ts、atlas.ts）：
         ① `PixelStates.kt`：BOT_STATUSES 七态与 AGENT_STATUSES；`StatusContext(spec, state, live, rooms)` 提供 `evaluate(botId, sessions, currentRoomId, doneSeen, tick)`（状态优先级按 scene-spec `states-priority` 读取并校验为 error,offline,paused,waiting,working,done,idle 的排列；`states-done` 的 doneStatus=done、doneTicks=4 从规格读；含 error/offline/paused/waiting/working/done/idle 判定、doneSeen、delegation、hasPending、speaking）、`activeDelegation`、`isSpeaking`、`delegatedRoomId/workRoomId/currentRoomId`、`agentStatus`；states/visiting/degrade 分区参数只读规格并 assertSupported。
-        ② 新增独立 `PixelAtlas.kt`（对齐 Electron atlas.ts 的 parseAtlas 与 AtlasError：解析 frames.json 的 images、character.derivation（hash algorithm/encoding/offsetUnit、dimensions、outfit、prop、mainBot/from/match、avatar）、ramps 与调色板；对实现不支持的取值抛 AtlasError；保持 `PixelFramesManifest.parse` 既有解析不变）。
+        ② 新增独立 `PixelAtlas.kt`（对齐 Electron atlas.ts 的 parseAtlas 与 AtlasError：解析 frames.json 的 images、character.derivation（hash algorithm/encoding/offsetUnit、dimensions、outfit、prop、mainBot/from/match、avatar）、ramps 与调色板；对实现不支持的取值抛 AtlasError；`PixelFramesManifest` 精简为画布/调色板/图像矩形摘要，角色帧与派生解析统一由 PixelAtlas 承接）。
         ③ `PixelAppearance.kt`：fnv1a32（UTF-8 字节）、`botAppearance(atlas, botId, role, capabilities, isMainBot)`、`agentAppearance(atlas, agentId)`、`avatarAppearance`、`mainColorRampName`，使用 PixelAtlas 的派生规则与支持取值断言（同 appearance.ts）。
         ④ 新增 `PixelStatesTest.kt`、`PixelAtlasTest.kt`、`PixelAppearanceTest.kt`：覆盖七态各分支与优先级（按 states-priority：waiting 高于 working 与 done）、doneSeen、delegation 选取、speaking、agent 状态、主 Bot 造型、fnv1a32 已知向量、PixelAtlas 解析与不支持取值抛错、非法规则快速失败；不读墙钟/随机数。
         ⑤ 迁移既有单测（[适配理由] 旧简化实现被 core 场景评估取代）：`PixelAnimationTest.statusMapperPriorityIsErrorOfflinePausedDoneWaitingWorkingIdle` 改写为按 states-priority 的断言（error→offline→paused→waiting→working→done→idle），保留七态图标键与向后兼容映射语义的等价断言；`PixelWriteTest` 中 PixelAppearanceResolver 与 PixelHomeResolver 断言迁到 PixelAppearance/PixelModel 家判定；旧对象 PixelAppearanceResolver/PixelHomeResolver/PixelStatusMapper/PixelHomeResolver 若移除须同步清理调用点，不留死代码。
@@ -196,6 +196,28 @@ sections:
         if '收口时恢复严格命令' not in docs:
             sys.exit(1)
         " && npx vitest run scripts/workflows.test.mts > /tmp/dnr-android-parity/t8-workflows.log 2>&1 && echo T8_ANDROID_GOLDEN_STRICT_GATE_OK
+    fix-ungrouped-open-floor-and-review-nits:
+      text: |-
+        实现评审返工（副脑第 1 轮「需改」）：
+        ① **B1 阻塞修复**：`PixelOfficeScreen.kt` 不得把未分组 `Section.id == null` 映射为 `"default"`（`scene.layouts` 键是 `state.sections[].id` 与 `openFloorId`，不含 `"default"`，会导致总览缩略图、未分组楼层画布与未分组房间画布全部空白）。改为 `val openFloorId = scene?.model?.openFloorId ?: "open-floor"`，把 L241、L527、L621、L626、L651、L707、L708 等所有 `sec.id ?: "default"` / `it.id ?: "default"` / `sections.firstOrNull()?.id ?: "default"` 统一映射为 `openFloorId`（LazyColumn key 用 `it.id ?: openFloorId`），`activeFloorLayout = scene?.layouts?.get(activeFloorId) ?: scene?.layouts?.get(openFloorId)`；楼层视图按 `it.floorId == town.floorId` 过滤开放区小人/Agent 时也用对齐后的 floorId。
+        ② **B1 回归测试**：在 `android/core` 的 `PixelModelTest.kt` 新增纯 JVM 测试 `nullSectionIdMapsToOpenFloorIdInSceneLayouts`：用 TeamHome 形态（未分组 Section.id=null，含 Main Bot/未分组条目）断言 `buildSceneModel` 的 floors 使用 `openFloorId`、`buildScene` 的 `layouts` 含 `openFloorId` 键且取到布局（可用 PixelSceneTestkit 的 spec/atlas/fixtures）。
+        ③ **B2 文档同步**：在 `docs/pixel-office-must-disposition.md` 的「### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）」小节补一句：`PixelFramesManifest` 精简为画布、调色板与图像矩形摘要（`PixelFramesManifestTest` 相应改写），角色帧、布局槽位、外观派生与状态图标由 `PixelAtlas` 承接（对齐 Electron atlas.ts）；方案 YAML 已由架构师经 /strict-spec-modify 如实登记。
+        ④ **顺手修 NIT**：`PixelWalkController.kt` 音效加 `lastSoundTick` 去重（同 tick 数据刷新不重播 STEP/DONE 音效）；`PixelOfficeScreen.kt` 房间视图 `memberNamesById` 与 `bubbleTexts` 改用 `allEntries` 里的 Bot 建表（访客 Bot 也有真实名字与气泡文本）。
+        ⑤ 门：锚点（openFloorId 接入、无 `?: "default"` 映射、新测试方法存在、docs 含 PixelFramesManifest、lastSoundTick 存在）+ core 测试 0 失败 + `:app:compileDebugKotlin`（JAVA_HOME/ANDROID_HOME/ANDROID_SDK_ROOT）。期望 EXIT=0 且输出 `T_REWORK_ANDROID_GOLDEN_OK`。返工后须重跑 t9 docs/assembleDebug 与 t10 完整回归。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && grep -qF 'openFloorId' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && test "$(grep -c '?: "default"' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && grep -qF 'nullSectionIdMapsToOpenFloorIdInSceneLayouts' android/core/src/test/kotlin/work/keepwriting/core/PixelModelTest.kt && grep -qF 'PixelFramesManifest' docs/pixel-office-must-disposition.md && grep -qF 'lastSoundTick' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelWalkController.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/rework-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/rework-app.log 2>&1) && echo T_REWORK_ANDROID_GOLDEN_OK
   Testing:
     docs-disposition-and-assemble-evidence:
       text: |-
@@ -203,7 +225,7 @@ sections:
         ① `docs/pixel-office-must-disposition.md` 在「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节内追加三级标题原样为「### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）」的新小节（本变更是追加新小节，不改上文行）：登记已知过渡缺口 ①②（PixelSceneLayoutTest.simplePacking… 与 PixelSceneTest.astar…）由本变更收口、不再豁免；写明对齐落点（android/core 场景规格解析、模型与家判定、小镇布局与编码、寻路、七态、外观与 PixelAtlas、场景构建与推进、踱步/环境生物/互动；13 份 expected 快照全部被断言；app PixelWalkController 消费 core 场景输出与七态图标双语可读名）；并注明 release-gate-known-golden-gap 的临时 Android core 允许集豁免已在本变更收口时恢复严格命令（与「收口时恢复严格命令」登记一致）；不修改既有 Electron 需求登记行、旧 Android 缺口行与其它无关内容；真机待核对项（跨街区委派、被移出群、同格冲突、完成态与 Electron 证据对照）列入该条。
         ② 运行 `android/gradlew -p android assembleDebug`（统一设 JAVA_HOME、ANDROID_HOME、ANDROID_SDK_ROOT）产出 APK，验证 APK 含 `res/font/pixel_fusion.ttf` 与 4 份许可证（`assets/pixel/fonts/OFL.txt`、`assets/pixel/fonts/LICENSES/ark-pixel/OFL.txt`、`assets/pixel/fonts/LICENSES/cubic-11/OFL.txt`、`assets/pixel/fonts/LICENSES/galmuri/LICENSE.txt`），把 APK 字节数、字体字节数与时间记入交接 evidence。
         ③ 门：docs grep + assembleDebug + APK 内字体与 4 份许可证断言。期望 EXIT=0 且输出 `T8_ANDROID_GOLDEN_DOCS_APK_OK`。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）' docs/pixel-office-must-disposition.md && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-scene-golden-parity' docs/pixel-office-must-disposition.md && rm -f android/app/build/outputs/apk/debug/app-debug.apk && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android assembleDebug > /tmp/dnr-android-parity/t8-assemble.log 2>&1) && test -s android/app/build/outputs/apk/debug/app-debug.apk && python3 -c "
         import zipfile, glob, sys
@@ -226,7 +248,7 @@ sections:
         ⑤ 红线门：`src/`、`testdata/`、`assets/`、`scripts/`、`package*.json`、`tools/`、`.github/workflows`、`docs/pixel-office-design.md` 零改动，无未跟踪残留（`T9_REDLINE_ZERO`）；
         ⑥ 树干净（`T9_CLEAN_TREE_OK`）。
         跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneSpec.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelModel.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAtlas.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelIdleStroll.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAmbient.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelInteraction.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStates.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAppearance.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStatusLabels.kt && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF '### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）' docs/pixel-office-must-disposition.md && grep -qF '收口时恢复严格命令' docs/pixel-office-must-disposition.md && python3 -c "
         import yaml, hashlib, sys
