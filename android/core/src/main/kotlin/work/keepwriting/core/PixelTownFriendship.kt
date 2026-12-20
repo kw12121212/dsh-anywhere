@@ -52,6 +52,12 @@ fun heartCount(completed: Json.Value?, interactionDays: Json.Value?): Int {
     return minOf(FRIENDSHIP_MAX_HEARTS, points / FRIENDSHIP_POINTS_PER_HEART)
 }
 
+/** 同上，强类型计数入口（日报按日重算心数用）：负数同样按 0。 */
+fun heartCount(completed: Int, interactionDays: Int): Int {
+    val points = maxOf(completed, 0).toLong() * FRIENDSHIP_POINTS_PER_TASK + maxOf(interactionDays, 0).toLong() * FRIENDSHIP_POINTS_PER_INTERACTION_DAY
+    return minOf(FRIENDSHIP_MAX_HEARTS.toLong(), points / FRIENDSHIP_POINTS_PER_HEART).toInt()
+}
+
 /** 达到某档心数时累计解锁的全部装饰 tile id（按档位升序）。 */
 fun unlockedDecorations(hearts: Int): List<String> = FRIENDSHIP_DECORATIONS.mapNotNull { d -> d.tile.takeIf { d.hearts <= hearts } }
 

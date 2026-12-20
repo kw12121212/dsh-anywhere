@@ -54,11 +54,15 @@ class AvatarRuntime(
     var stepStartedAt: Long? = null
 )
 
-/** 化身相邻格可交互物要做的动作（与热区同一套）：打开某个 Bot，或打开公告栏 / 日历面板。 */
+/** 化身相邻格可交互物要做的动作（与热区同一套）：打开某个 Bot，或打开公告栏 / 日历 / 社区告示 / 小镇日报面板。 */
 sealed interface AvatarAction {
     data class OpenBot(val botId: String) : AvatarAction
     data object OpenBulletin : AvatarAction
     data object OpenCalendar : AvatarAction
+    /** 社区告示牌（pixel-town-development）：打开项目进度面板。 */
+    data object OpenProjects : AvatarAction
+    /** 信箱（pixel-town-daily-news）：打开小镇日报。 */
+    data object OpenMailbox : AvatarAction
 }
 
 /** 相邻格可交互物：提示词条 id 与确认时要执行的、与热区相同的动作。 */
