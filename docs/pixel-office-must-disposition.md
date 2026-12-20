@@ -300,3 +300,24 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | 像素皮肤 | `PixelTheme.kt` 的 `PixelHudTheme` 只套在像素界面入口（经典界面不引用）：像素配色全部取自共享设计令牌（夜间叠加色做底、描边墨色做卡片、墙面亮阶做文字、工作中状态蓝做强调色，状态色取状态令牌；像素源码不出现令牌外的色值），0 圆角、1dp 像素边框、无阴影、字重一律常规（像素字体不做合成粗体）；聊天、看板、写操作停靠区等像素面板随之切换 | 暗色像素面板皮肤的口径对应 Electron hud-skin，但色值不是 Electron 像素调色板的同一组（那组色值不在本仓的令牌集合里）；主题跟随、状态灯、像素图标按钮等其余项不在本变更 | 暗色像素皮肤下的对比度、按钮与卡片的像素边框 |
 | 音效 | `PixelSoundKind` 九类（STEP / ENTER / HOVER / CLICK / NOTICE / DONE / APPROVAL / ERROR / HARVEST），音序与 Electron sound.ts 逐音相同，16kHz 8-bit 方波 PCM；接线：每走一步 STEP、进入楼层或房间 ENTER、按钮 / 热区 / 列表点击 CLICK、应用内提醒 NOTICE、working 由真变假 DONE、待处理项数增加 APPROVAL、切到离线 ERROR；触屏不接 HOVER，HARVEST 预留给农场变更；静音沿用既有偏好，后台不发声 | 音序表与 Electron 一致；触感沿用既有口径（APPROVAL / ERROR 长按，其余轻触） | 九类音效是否可分辨、静音开关是否生效、退后台是否静音 |
 | 后续分工 | 小镇布局与 golden 归 `android-pixel-scene-golden-parity`；场景内只读信息面板与建筑外观归 `android-pixel-building`；玩家化身、村民互动、公告栏、日历、环境生物归 `android-pixel-avatar`；农场与收获归 `android-pixel-farm-growth` | 不在本变更范围 | — |
+
+### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）
+
+本变更把 Electron `src/main/scene` 的场景纯逻辑逐模块移植到 `android/core`（纯 JVM、零 android.*、不读墙钟与随机数），与 Electron 共用同一份 `testdata/pixel-office/scene-spec.json` 场景规格、来源清单、夹具与 `expected/` 快照：比较前按 Unicode 码点键序规范化后逐项一致，实现与快照冲突时改实现、不改快照。13 份 expected 快照（home-resolution、simple-packing、shortest-path、removed-from-room、same-cell-conflict、cross-block-delegation、over-12-rooms、main-bot-outfit、degrade-missing-fields、agent-sprite、idle-stroll、ambient-actors、actor-interaction）全部由 `android/core` 的 JUnit 测试断言，Electron 各模块单测的用例口径随实现一并移植。本小节只追加，不改上文的 Electron 需求登记行与旧 Android 缺口行。
+
+| 项 | 对齐落点（android/core） | 与 Electron 的口径 |
+|---|---|---|
+| 场景规格解析 | `PixelSceneSpec.kt`（`parseSceneSpec`、码点序比较与排序、JSON 助手）：只认实现支持的取值，不支持的取值抛 `SceneSpecError` 并点名分区、规则与参数 | 同 Electron spec.ts：规格是单源，参数敏感性逐条有测试 |
+| 模型与家判定 | `PixelModel.kt`（`buildSceneModel`：楼层、房间、名册、会话、家的 `appliedStep`、名册外成员、Agent） | home-resolution 快照逐字段一致 |
+| 小镇布局与编码 | `PixelSceneLayout.kt`（`readLayoutRules`、`measure`、`layoutTown`：镇中心广场、街区沿街上下交替、门朝街、12 栋以上的支路；`encodeLayout` 的键序按码点） | simple-packing 快照全字段一致；旧的逐层装箱 `PixelFloorPacker` 与 `PixelRoomInput` 已删除 |
+| 寻路 | `PixelScene.kt` 的 `readPathfindingRules` / `findPath`（网格 A 星，格键与方向表同 Electron） | shortest-path 快照一致；跨街区在同一张镇图上沿道路逐格走，不跳入口格 |
+| 七态 | `PixelStates.kt`（`BOT_STATUSES`、`StatusContext` 按 states-priority 评估、doneSeen / doneTicks、Agent 两态） | 同 Electron states.ts；旧 `PixelStatusMapper` 的固定优先级与规格不符，已删除 |
+| 外观与图集 | `PixelAtlas.kt`（`parseAtlas` 直读 atlas.bin、取帧与部件解析）与 `PixelAppearance.kt`（fnv1a32、`botAppearance` / `agentAppearance`、按外观换肤色与服装主色） | main-bot-outfit、agent-sprite 快照一致 |
+| 场景构建与推进 | `PixelSceneBuild.kt`（`buildScene` / `encodeScene` / `parsePreviousScene`：目标房间判定、举手格、访客位、三遍逐 tick 结算、冲突等待与错位、朝向优先级） | removed-from-room、same-cell-conflict、cross-block-delegation、degrade-missing-fields、actor-interaction 快照一致；多 tick 推进（跨街区到达、被移出群走回家、同格冲突不同格且都到达）另有断言 |
+| 踱步 / 环境生物 / 互动 | `PixelIdleStroll.kt`、`PixelAmbient.kt`、`PixelInteraction.kt` | idle-stroll、ambient-actors 快照一致；从首帧模拟到 tick 59 等于登记的上一场景、到 tick 60 等于冻结快照 |
+| 状态可读名 | `PixelStatusLabels.kt`（七态中英双语，waiting 的英文为 Needs you，与 Electron i18n.ts 的 STATUS_NAMES 逐字一致） | 接入 app 小人热区的 contentDescription |
+| app 接线 | `PixelOfficeScreen.kt` 以 sceneTick 为键调 core `buildScene`（state 取 `stateSnapshot?.raw`，含 live，不新增 DS-Bot 端点），当前 floorId 的小镇地图取自 core layouts；`PixelWalkController` 经 `syncScene` 消费 `PixelBuiltScene`（格、朝向、走动、状态、外观、Agent、环境生物），保留 150 毫秒节拍、ON_RESUME / ON_PAUSE、减少动态效果、九类音效与触感；`PixelBitmapRenderer` 按核心外观逐部件调色 | 对齐 Electron PixelShell / draw-floor 的数据源与筛选（楼层视图只画 floorId 等于当前楼层的小人与户外的环境生物） |
+
+- 已知过渡缺口收口：上文「pixel-town-scene-spec」一节的已知过渡缺口 ①（`PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields`）与 ②（`PixelSceneTest.astarMatchesFrozenShortestPathGolden`）已由本变更补齐，两份测试改为按小镇布局与场景规格读取断言，完整回归不再豁免。
+- 回归门：`release-gate-known-golden-gap` 给 Android core 段的临时豁免（`|| true` 与 JUnit 允许集）已在本变更收口时恢复严格命令（与上文「收口时恢复严格命令」登记一致）。
+- 待真机核对项（老板侧，与 Electron 证据对照）：跨街区委派的走动（第一拍只走一格、floorId 指向目标街区、沿道路走到目标工位）、被移出群的小人走回家、两个委派去同一栋建筑时的同格冲突与错位、完成态图标按 doneTicks 显示四拍后回到常态；楼层视图里只出现本街区的小人与户外的环境生物。
