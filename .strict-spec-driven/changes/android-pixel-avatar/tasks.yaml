@@ -170,7 +170,7 @@ sections:
         ⑤ 红线门：`src/`、`testdata/`、`assets/`、`scripts/`、`package*.json`、`tools/`、`.github/workflows`、`docs/pixel-office-design.md`、`config.yaml`、`AGENTS.md` 零改动，无未跟踪残留（`T9_REDLINE_ZERO`）；
         ⑥ 树干净（`T9_CLEAN_TREE_OK`）。
         跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelBulletinBoard.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && grep -qF '### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-avatar' docs/pixel-office-must-disposition.md && python3 -c "
         import sys, yaml
