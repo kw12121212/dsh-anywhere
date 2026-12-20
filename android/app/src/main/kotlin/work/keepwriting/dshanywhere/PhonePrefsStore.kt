@@ -13,6 +13,8 @@ import work.keepwriting.core.Json
 import work.keepwriting.core.PhonePrefs
 import work.keepwriting.core.sanitizeAvatarSaved
 import work.keepwriting.core.sanitizeAvatarSeed
+import work.keepwriting.core.parseHarvestMarks
+import work.keepwriting.core.serializeHarvestMarks
 
 /**
  * 手机本机外观与语言（dsbot-phone-prefs）：独立偏好文件 phone（键 appearance/language），可观察状态供界面
@@ -128,6 +130,26 @@ class PhonePrefsStore(context: Context) {
         }
     }
 
+    /**
+     * 按主机读回农场的收获标记（task id → updatedAt）：没有主机不读；读不到、损坏或形状不合法回空表，读取失败静默。
+     * 只存 id 与时间戳，不存任务正文；超过 [HARVEST_KEEP_MS] 的旧标记由 core 淘汰。
+     */
+    fun loadPixelHarvest(host: String?, now: Long): Map<String, Long> {
+        if (host.isNullOrEmpty()) return emptyMap()
+        val raw = runCatching { prefs.getString(KEY_PIXEL_HARVEST + host, null) }.getOrNull() ?: return emptyMap()
+        return runCatching { parseHarvestMarks(Json.parse(raw), now) }.getOrNull() ?: emptyMap()
+    }
+
+    /**
+     * 按主机记下农场的收获标记（去重、键码点序、只含 id 与时间戳）。没有主机或写入失败静默：只存本机，不写 DS-Bot、不上传、不进日志。
+     */
+    fun savePixelHarvest(host: String?, marks: Map<String, Long>) {
+        if (host.isNullOrEmpty()) return
+        runCatching {
+            prefs.edit().putString(KEY_PIXEL_HARVEST + host, Json.encode(serializeHarvestMarks(marks))).apply()
+        }
+    }
+
     private fun resolve(language: PhonePrefs.Language): ChatBars.Lang =
         PhonePrefs.resolve(language, java.util.Locale.getDefault().toLanguageTag())
 
@@ -145,6 +167,9 @@ class PhonePrefsStore(context: Context) {
 
         /** 玩家化身位置的前缀（后接主机键 connection.readHost；键名只在存储内部使用，不暴露给界面）。 */
         private const val KEY_PIXEL_AVATAR = "pixel_avatar."
+
+        /** 农场收获标记的前缀（后接主机键 connection.readHost；值只含 task id → 更新时间戳，不含任务正文）。 */
+        private const val KEY_PIXEL_HARVEST = "pixel_harvest."
 
         /** 当前存储实例（AppGraph 创建）；tr() 经它读取可观察的语言状态。 */
         @Volatile

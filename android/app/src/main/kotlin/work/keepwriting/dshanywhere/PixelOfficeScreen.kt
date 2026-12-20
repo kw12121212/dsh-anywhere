@@ -201,6 +201,8 @@ private fun PixelOfficeContent(
     var navLevel by remember { mutableStateOf<PixelNavLevel>(PixelNavLevel.Overview) }
     var activePixelBotId by remember { mutableStateOf<String?>(null) }
     var showWriteDock by remember { mutableStateOf(false) }
+    // 农场视图（android-pixel-farm-growth t4）：内部视图态承载，不扩 PixelNavLevel；从全景路牌 / 「农场」入口进入，返回先关农场
+    var farmOpen by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     val soundMuted = PhonePrefsStore.current?.pixelSoundMuted == true
     val haptics = LocalHapticFeedback.current
@@ -397,6 +399,8 @@ private fun PixelOfficeContent(
             showWriteDock = false
         } else if (activePixelBotId != null) {
             activePixelBotId = null
+        } else if (farmOpen) {
+            farmOpen = false
         } else {
             val next = PixelNavReducer.back(navLevel)
             if (next is PixelNavLevel.Classic) {
@@ -477,7 +481,7 @@ private fun PixelOfficeContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = breadcrumbText(navLevel, allEntries) + if (isOffline) tr(" · 离线", " · Offline") else "",
+                                text = (if (farmOpen) tr("小镇 › 农场", "Town › Farm") else breadcrumbText(navLevel, allEntries)) + if (isOffline) tr(" · 离线", " · Offline") else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isOffline) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -637,6 +641,37 @@ private fun PixelOfficeContent(
                     onBack = { activePixelBotId = null },
                     onOpenBot = { targetBotId -> activePixelBotId = targetBotId }
                 )
+            } else if (farmOpen) {
+                // 农场（android-pixel-farm-growth t4）：只渲染农场画布、读屏等价作物列表与热区；小镇化身位置与朝向不变
+                PixelFarmView(
+                    scope = this,
+                    atlas = atlasBitmap,
+                    manifest = assetsBundle?.manifest,
+                    sceneAtlas = atlas,
+                    layout = activeFloorLayout,
+                    scene = scene,
+                    rooms = rawState?.members?.get("rooms"),
+                    bots = rawState?.members?.get("bots"),
+                    entries = allEntries,
+                    host = connection.readHost,
+                    now = System.currentTimeMillis(),
+                    walkController = walkController,
+                    cameraMemory = cameraMemory,
+                    avatarAppearance = avatarAppearance,
+                    onSound = { playSound(PixelSoundKind.CLICK) },
+                    onHarvestSound = { playSound(PixelSoundKind.HARVEST) },
+                    onBackToTown = { farmOpen = false },
+                    onOpenBot = { botId ->
+                        // 私聊菜园任务卡的「打开私聊」：走既有像素 Bot 私聊入口；私聊返回后仍回农场
+                        playSound(PixelSoundKind.CLICK)
+                        activePixelBotId = botId
+                    },
+                    // 点群垄作物 / 列表行：打开既有经典任务面板（PixelRoomBoardPanel，经 PixelRoomView 承载）
+                    onOpenRoomBoard = { floorId, roomId ->
+                        farmOpen = false
+                        navLevel = PixelNavLevel.Room(floorId, roomId)
+                    }
+                )
             } else when (val level = navLevel) {
                 PixelNavLevel.Overview -> {
                     PixelTownView(
@@ -675,7 +710,11 @@ private fun PixelOfficeContent(
                         readOnlyReason = readOnlyReason,
                         onOpenInboxTarget = openInboxTarget,
                         onOpenSettings = onOpenSettings,
-                        onExitPixel = onExitPixel
+                        onExitPixel = onExitPixel,
+                        onOpenFarm = {
+                            playSound(PixelSoundKind.CLICK)
+                            farmOpen = true
+                        }
                     )
                 }
                 is PixelNavLevel.Room -> {

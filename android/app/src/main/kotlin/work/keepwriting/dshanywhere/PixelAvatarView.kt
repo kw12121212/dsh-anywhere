@@ -307,6 +307,9 @@ internal fun avatarPromptText(prompt: String): String = when (prompt) {
     "avatarTalk" -> tr("对话", "Talk")
     "avatarBulletin" -> tr("查看公告栏", "Bulletin board")
     "avatarCalendar" -> tr("查看日历", "View calendar")
+    // android-pixel-farm-growth：社区告示牌（t5 接线）与信箱（t6 接线）的相邻提示，先于实现登记文案
+    "avatarProjects" -> tr("查看社区告示", "Community board")
+    "avatarMailbox" -> tr("查看小镇日报", "Open town daily news")
     else -> prompt
 }
 

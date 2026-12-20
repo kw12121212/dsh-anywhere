@@ -423,10 +423,13 @@ data class PixelTownSigns(
 private class TownPainterItem(val base: Int, val x: Int, val draw: () -> Unit)
 
 /** 小镇全景瓦片用的调色板变体：原色（直接画图集位图）、场景预混合（傍晚 / 夜晚）、路灯（草地槽位置透明）。 */
-private enum class TownPalette { ORIGINAL, SCENE, LAMP }
+internal enum class TownPalette { ORIGINAL, SCENE, LAMP }
 
 /** 小镇全景里路灯的瓦片 id（自带草地底色的全不透明瓦片）。 */
 private const val TOWN_TILE_LAMP = "town-lamp"
+
+/** 小镇全景里农场路牌的瓦片 id（android-pixel-farm-growth t4）。 */
+internal const val TOWN_TILE_FARM_SIGN = "town-farm-sign"
 
 /** 路灯瓦片自带底色所用的色槽前缀（grass.light / base / dark）：对路灯置透明，让季节 / 预混合的草地透出来。 */
 private const val LAMP_GROUND_SLOT_PREFIX = "grass."
@@ -438,7 +441,7 @@ private const val LAMP_GROUND_SLOT_PREFIX = "grass."
  *   （约 0.28 / 0.52，色值只取共享设计令牌 PixelTokens.DAYLIGHT_*；场景外底色不参与）；
  * - 路灯：grass.* 槽位置透明（底色让给季节 / 预混合草地），灯柱与灯头保持原色、傍晚 / 夜晚不被压暗。
  */
-private class TownPalettes(atlas: Atlas, daylight: DaylightState?) {
+internal class TownPalettes(atlas: Atlas, daylight: DaylightState?) {
     val tilePalette = atlas.palette.map { it.rgba }
     private val overlay = if (daylight == null) null else daylightOverlay(daylight.phase)
     val scene: List<Rgba>? = overlay?.let { mixPalette(tilePalette, it.color, it.alpha) }
@@ -473,7 +476,9 @@ fun DrawScope.drawPixelTownScene(
     /** 昼夜与季节（android-pixel-building t6）：传了才换季节草地、种装饰树与路灯、按时段预混合场景瓦片；不传保持无季节的基线。 */
     daylight: DaylightState? = null,
     /** 公告栏与日历牌的瓦片（android-pixel-avatar t5）：广场开放区顶行居中两格与最右一格，随场景预混合；不传一块不画。 */
-    boards: PixelTownBoardsPaint? = null
+    boards: PixelTownBoardsPaint? = null,
+    /** 农场路牌的格（android-pixel-farm-growth t4：core farmSignCell，主路行最东格）：画 tile.town-farm-sign，随场景预混合；不传不画。 */
+    farmSign: PixelGridPoint? = null
 ) {
     val s = max(1, viewport.scale.toInt())
     val tilePx = PIXEL_CAMERA_CELL_PX * s
@@ -547,6 +552,9 @@ fun DrawScope.drawPixelTownScene(
         }
         for (cell in calendarBoardCells(layout)) paintTile(boards.calendarTile, cell.x, cell.y, sceneVariant)
     }
+
+    // 2b''. 农场路牌（主路行最东格）：与广场家具同层、随场景预混合；位置只由布局决定，没有主路行时没有
+    if (farmSign != null) paintTile(TOWN_TILE_FARM_SIGN, farmSign.x, farmSign.y, sceneVariant)
 
     // 2c. 环境生物：地面、广场家具与长椅之后，建筑与村民之前；原调色板，不参与昼夜预混合
     for (sprite in sprites) {

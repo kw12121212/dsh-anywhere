@@ -87,6 +87,9 @@ import work.keepwriting.core.bulletinBoardInteractables
 import work.keepwriting.core.bulletinBoardRect
 import work.keepwriting.core.calendarBoardInteractables
 import work.keepwriting.core.calendarBoardRect
+import work.keepwriting.core.Cell
+import work.keepwriting.core.farmSignCell
+import work.keepwriting.core.PixelGridPoint
 import java.util.Calendar
 import kotlinx.coroutines.delay
 
@@ -162,7 +165,9 @@ internal fun ColumnScope.PixelTownView(
     onOpenInboxTarget: (TeamInbox.Target) -> Unit,
     /** 日历点日程：关闭日历后打开设置（不新增路由）。 */
     onOpenSettings: () -> Unit,
-    onExitPixel: () -> Unit
+    onExitPixel: () -> Unit,
+    /** 进农场（android-pixel-farm-growth t4）：主路行最东格的农场路牌热区与标题行「农场」入口；农场由 PixelOfficeScreen 的内部视图态承载。 */
+    onOpenFarm: () -> Unit
 ) {
     val wide = PixelChatPolicy.layoutModeForWidthDp(LocalConfiguration.current.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
     // 街区跳转：只换取景目标，不离开小镇全景；取景一变，画布从上一次取景过渡过去
@@ -192,11 +197,19 @@ internal fun ColumnScope.PixelTownView(
             text = tr("小镇全景", "Town"),
             style = MaterialTheme.typography.titleSmall,
         )
+        Row {
+        TextButton(
+            onClick = { onSound(); onOpenFarm() },
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        ) {
+            Text(tr("农场", "Farm"))
+        }
         TextButton(
             onClick = onExitPixel,
             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
         ) {
             Text(tr("返回经典界面", "Classic View"))
+        }
         }
     }
 
@@ -269,7 +282,7 @@ internal fun ColumnScope.PixelTownView(
                         modifier = Modifier.fillMaxSize(),
                         memory = cameraMemory,
                         painter = { _, viewport ->
-                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight, boards = townBoardsPaint(townLayout, inbox))
+                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight, boards = townBoardsPaint(townLayout, inbox), farmSign = farmSignCell(townLayout)?.let { PixelGridPoint(it.x, it.y) })
                         },
                         // 叠层：建筑招牌（只显示）在下，透明建筑热区在上
                         overlay = { frame, canvasSize ->
@@ -301,7 +314,8 @@ internal fun ColumnScope.PixelTownView(
                                         board = target
                                     },
                                     inboxCount = inbox?.count ?: 0,
-                                    prompt = adjacent
+                                    prompt = adjacent,
+                                    onOpenFarm = onOpenFarm
                                 )
                             }
                         },
@@ -592,7 +606,9 @@ private fun PixelTownOverlay(
     /** 公告栏待处理总数（与面板列表同源），进热区的可读名称。 */
     inboxCount: Int = 0,
     /** 相邻提示要指的交互物（化身上下左右相邻时 core 选中的那一项）；null 不出提示。 */
-    prompt: AvatarInteractable? = null
+    prompt: AvatarInteractable? = null,
+    /** 点农场路牌热区（android-pixel-farm-growth t4）。 */
+    onOpenFarm: () -> Unit = {}
 ) {
     val view = PixelView(
         cssW = canvasSize.width / density.toDouble(),
@@ -666,6 +682,21 @@ private fun PixelTownOverlay(
                     label = calendarBoardLabel(),
                     action = tr("打开日历", "Open calendar")
                 ) { onOpenBoard(PixelTownBoard.CALENDAR) }
+            )
+        }
+        // 农场路牌：主路行最东格（core farmSignCell），单格热区；没有主路行时没有
+        val farmSign: Cell? = farmSignCell(layout)
+        if (farmSign != null) {
+            val px = PIXEL_CAMERA_CELL_PX
+            zones.add(
+                TownZone(
+                    row = farmSign.y,
+                    column = farmSign.x,
+                    rect = worldRect(PixelRect(farmSign.x * px, farmSign.y * px, px, px)),
+                    label = tr("农场路牌", "Farm sign"),
+                    action = tr("进入农场", "Open farm"),
+                    onClick = onOpenFarm
+                )
             )
         }
         for (zone in zones.sortedWith(compareBy({ it.row }, { it.column }))) {
