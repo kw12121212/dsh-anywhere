@@ -112,6 +112,30 @@ sections:
                     fails.append(tc.get('classname','')+'.'+tc.get('name',''))
         sys.exit(0 if total>0 and len(fails)==0 else 1)
         " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/t5-app.log 2>&1) && echo T5_ANDROID_AVATAR_BOARD_CAL_OK
+    fix-impl-review-r1:
+      text: |-
+        实现评审返工（副脑第 1 轮「需改」，B1–B3；顺带 NIT 1–3）：
+        ① B1 阻塞：`PixelAvatarView.kt` 的 `avatarSpriteDraw(...)` 入口显式读取 `avatar.revision`（例如 `val revision = avatar.revision`，必须真正读取该状态，可加 @Suppress 消除未用变量告警），使全景与建筑内部 `Canvas` 绘制 lambda 订阅化身状态、每帧推进/恢复/直达都重绘；Bot 静止或镜头不动时玩家化身走动仍逐帧插值。
+        ② B2 阻塞：`PixelTownBoards.kt` 的 `shiftMonth` 切月后同步更新 `selectedKey` 为目标月 1 日（`selectedKey = String.format(Locale.ROOT, "%04d-%02d-01", y, m)`），使新月视图有选中格且日列表跟随目标月 1 日（主规格 pixel-office-town-calendar 要求）。
+        ③ B3a 阻塞：公告栏详情不再保存 `TeamInbox.Item` 对象：`PixelTownBoards.kt` 改存 `selectedId: String?`，从最新 `inbox?.items?.firstOrNull { it.id == selectedId }` 派生 `current`（服务端推送解决该条目后自动退回纸条列表；「返回纸条列表」清 `selectedId`）；`remember(state, current.id, answered.size, I18n.lang)` 补齐 `readOnlyHost` 与 `entries` 键（运行中切只读宿主时已展开的 `DockArea` 撤销）。
+        ④ B3b 阻塞：`PixelAvatarView.kt` 的 `restoredSignature` 按主机隔离：改为 `remember(host) { mutableStateOf<String?>(null) }`；切换 `connection.readHost`（含从 null 就绪为真实主机）时不把旧主机坐标带入新主机或回写新主机存储，恢复分支的存盘与 `currentOnRoomChanged` 沿用现有写法。
+        ⑤ 顺手 NIT（不阻塞）：月历前导空格 Box 补 `.padding(1.dp)`；`nowMs` 改 `mutableLongStateOf` 并在点「刷新」时同步刷新；`"$base：$reason"` 与 `.joinToString("，")` 在 English 下按 `tr` 区分全角标点。
+        不变项：红线不变（不改 Electron src/testdata/config/AGENTS/assets/tokens，不新增端点/写调用），docs 处置表与 core 测试口径不改。
+        门：期望 EXIT=0 且输出 `T_REWORK_ANDROID_AVATAR_OK`。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF 'avatar.revision' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelAvatarView.kt && grep -qF 'remember(host)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelAvatarView.kt && grep -qF '%04d-%02d-01' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'selectedId' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && test "$(grep -c 'mutableStateOf<TeamInbox.Item?>' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt)" = 0 && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/rework-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/rework-app.log 2>&1) && echo T_REWORK_ANDROID_AVATAR_OK
   Testing:
     docs-disposition-and-requirements:
       text: |-
@@ -123,7 +147,7 @@ sections:
       text: |-
         打包证据：运行 `android/gradlew -p android assembleDebug`（统一设 JAVA_HOME、ANDROID_HOME、ANDROID_SDK_ROOT）产出 APK，验证 APK 含 `res/font/pixel_fusion.ttf` 与 4 份许可证（OFL、ark-pixel、cubic-11、galmuri），把 APK 字节数、字体字节数、sha256 与时间记入交接 evidence；不修改任何源码。
         门：期望 EXIT=0 且输出 `T7_ANDROID_AVATAR_APK_OK`。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）' docs/pixel-office-must-disposition.md && rm -f android/app/build/outputs/apk/debug/app-debug.apk && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android assembleDebug > /tmp/dnr-android-parity/t7-assemble.log 2>&1) && test -s android/app/build/outputs/apk/debug/app-debug.apk && python3 -c "
         import zipfile, glob, sys
@@ -146,7 +170,7 @@ sections:
         ⑤ 红线门：`src/`、`testdata/`、`assets/`、`scripts/`、`package*.json`、`tools/`、`.github/workflows`、`docs/pixel-office-design.md`、`config.yaml`、`AGENTS.md` 零改动，无未跟踪残留（`T9_REDLINE_ZERO`）；
         ⑥ 树干净（`T9_CLEAN_TREE_OK`）。
         跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelBulletinBoard.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && grep -qF '### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-avatar' docs/pixel-office-must-disposition.md && python3 -c "
         import sys, yaml
