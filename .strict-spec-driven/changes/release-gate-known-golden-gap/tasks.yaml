@@ -26,12 +26,12 @@ sections:
   Testing:
     targeted-tests:
       text: 定向绿门：在 worktree 内 npm ci 安装依赖后 npx vitest run scripts/workflows.test.mts scripts/release.test.mts 必须退出 0、Test Files 2 passed (2)、Tests 171 passed (171)（workflows.test 断言 AGENTS.md 副本逐字包含 config.yaml 命令、config 保留全工具链与尾部像素步骤；release.test 覆盖发版回归调用）；命令输出 T3_TARGETED_OK。贴退出码与 Test Files/Tests 汇总行；失败即停手回报，不改测试或断言。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && npm ci > /tmp/relgate-t3-npmci.log 2>&1 && npx vitest run scripts/workflows.test.mts scripts/release.test.mts > /tmp/relgate-t3-vitest.log 2>&1 && grep -qE 'Test Files +2 passed \(2\)' /tmp/relgate-t3-vitest.log && grep -qE 'Tests +171 passed \(171\)' /tmp/relgate-t3-vitest.log && echo T3_TARGETED_OK
   Verification:
     gate-mutation-matrix:
       text: JUnit 门与变异矩阵（不改仓库，以 stub 替换 gradle 的变体段验证 config 内 Android 段正反行为）：运行下方 command：读取 config.yaml 新命令，断言包含清空 test-results、mktemp 标记、trap 清理、(android/gradlew -p android/core test || true)、python3 新鲜度/总数/失败集断言与两条精确完整名（且不含拼错名 astarMatchesShortestPathGolden）；抽出 Android 段并用 stub 替换 gradle，场景 good/empty 必须退出 0（KNOWN_GAP_ONLY=True），third/missing/stale 必须退出 1（分别命中 OtherTest.extra()、no JUnit XML、stale JUnit XML），每次 marker 无残留；输出 T4_MUTATION_MATRIX_OK good=0 empty=0 third=1 missing=1 stale=1。贴退出码与输出。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && python3 - <<'PY'
         import glob
@@ -123,7 +123,7 @@ sections:
         PY
     real-android-gate:
       text: 真实 Android core 门（新 Android 段）：运行下方 command 读取 config 新命令、抽出 Android 段原样运行；必须退出 0，输出 ANDROID_CORE_TOTAL=<n>（n>0）且 FAILS 恰为两条已登记完整名、KNOWN_GAP_ONLY=True，且 /tmp/dsh-regression-android.* 无残留；脚本输出 T5_REAL_ANDROID_GATE_OK。贴退出码、最后输出行与关键计数；若真实失败集与登记不符或多出失败，停手回报不放宽。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && mkdir -p /tmp/relgate-t5 && python3 -c "import sys,yaml; sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])" > /tmp/relgate-t5/cmd.txt && python3 -c "s=open('/tmp/relgate-t5/cmd.txt').read(); assert s.count('(android/gradlew -p android/core test || true)')==1; a=s.index('(export JAVA_HOME'); b=s.index(' && (cd tools/diagfix'); open('/tmp/relgate-t5/android.sh','w').write(s[a:b])" && bash -n /tmp/relgate-t5/android.sh && bash /tmp/relgate-t5/android.sh > /tmp/relgate-t5/real.log 2>&1 && grep -qE '^ANDROID_CORE_TOTAL=[1-9][0-9]* FAILS=.*KNOWN_GAP_ONLY=True' /tmp/relgate-t5/real.log && grep -qF 'simplePackingMatchesFrozenGoldenSnapshotFullFields()' /tmp/relgate-t5/real.log && grep -qF 'astarMatchesFrozenShortestPathGolden()' /tmp/relgate-t5/real.log && test -z "$(ls /tmp/dsh-regression-android.* 2>/dev/null)" && echo T5_REAL_ANDROID_GATE_OK
     full-regression-verbatim:
       text: 完整回归原样门：在已提交干净的 worktree 上（先提交 T2 实现与 T5 证据；本任务开始前 porcelain 0），下方 command 读取 config.yaml 新命令（1468 字节）原样 bash -c 执行（包含 npm ci/typecheck/build/test:coverage/e2e/新 Android 段/diagfix/diagserve/6 项像素校验，不再人工包装或豁免），整条必须退出 0 并打印 T6_REGRESSION_EXIT=0 与 T6_MARKERS_OK；日志保存到 /tmp/relgate-t6/regression.log。之后把日志与摘要复制到 change 的 evidence/verification/（t6-regression.log + t6-regression-summary.md，记录退出码、vitest Test Files/Tests 与 % Lines、e2e passed、ANDROID_CORE_TOTAL/FAILS/KNOWN_GAP_ONLY、diagfix/diagserve ok、6 项像素校验；摘要不含凭据或真实主机），按路径暂存并提交（只暂存本 change 路径与 evidence，禁用 git add -A）。贴命令退出码、日志关键计数与证据文件路径。
