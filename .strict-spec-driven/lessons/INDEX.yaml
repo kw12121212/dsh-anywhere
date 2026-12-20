@@ -261,6 +261,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/key-feed-b2be59.yaml
+    compose-9d5627:
+      title: Compose 过渡起点要单独保存：被同一副作用覆盖的记忆值不能再当插值起点，首次裁决前不按默认值渲染
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-9d5627.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -640,6 +645,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/preload-e2e-1052fd.yaml
+    lesson-85b6c6:
+      title: 跨端表现层对齐以源平台的实际渲染代码为准：资产清单登记的字段与任务文本的转述都只是线索
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-85b6c6.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
