@@ -266,6 +266,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/compose-9d5627.yaml
+    android-scene-model-ec47d3:
+      title: Android 壳层查共享场景产物的回退键须取自 scene.model，不得自造默认键字面量
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/android-scene-model-ec47d3.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
