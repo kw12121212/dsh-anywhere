@@ -12,7 +12,9 @@ import work.keepwriting.core.PixelSoundSynth
  * 像素办公室 8-bit 合成音效与触感反馈播放器（零外部音频资产，遵守静音开关）。
  */
 object PixelSoundPlayer {
-    fun play(kind: PixelSoundKind, muted: Boolean, haptics: HapticFeedback? = null) {
+    /** foreground 为 false（界面已退到后台）时不发声，触感照常。
+     */
+    fun play(kind: PixelSoundKind, muted: Boolean, haptics: HapticFeedback? = null, foreground: Boolean = true) {
         // 触感：待处理与异常用长按，其余事件（含预留的 HARVEST）轻触
         when (kind) {
             PixelSoundKind.APPROVAL, PixelSoundKind.ERROR ->
@@ -20,7 +22,8 @@ object PixelSoundPlayer {
             else ->
                 haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
-        if (muted) return
+        // 静音或后台不发声
+        if (muted || !foreground) return
         val pcm = PixelSoundSynth.synthesize(kind)
         runCatching {
             val track = AudioTrack.Builder()

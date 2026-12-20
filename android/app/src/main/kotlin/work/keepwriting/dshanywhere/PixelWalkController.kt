@@ -3,6 +3,7 @@ package work.keepwriting.dshanywhere
 import android.content.Context
 import android.os.SystemClock
 import android.provider.Settings
+import androidx.compose.ui.hapticfeedback.HapticFeedback
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +21,7 @@ import work.keepwriting.core.PixelFloorLayout
 import work.keepwriting.core.PixelFramesManifest
 import work.keepwriting.core.PixelGridPoint
 import work.keepwriting.core.PixelPathfinder
+import work.keepwriting.core.PixelSoundKind
 import work.keepwriting.core.PixelStatusMapper
 import work.keepwriting.core.TeamHome
 
@@ -67,6 +69,10 @@ class PixelWalkController(
 
     private var clock: Job? = null
     private val doneTicksLeft = HashMap<String, Int>()
+    /** 音效与触感（由界面同步）：每走一步 STEP，完成瞬态 DONE；静音沿用 PhonePrefsStore.pixelSoundMuted，后台不发声。 */
+    var soundMuted: Boolean = false
+    var soundForeground: Boolean = true
+    var haptics: HapticFeedback? = null
 
     val hasMovingActors: Boolean get() = actors.any { it.moving }
 
@@ -110,6 +116,7 @@ class PixelWalkController(
             // working 由真变假：打勾瞬态两拍（减少动态效果时不做瞬态）
             if (prev != null && prev.baseStatus == PixelActorStatus.WORKING && base != PixelActorStatus.WORKING && !reducedMotion) {
                 doneTicksLeft[entry.id] = DONE_TRANSIENT_TICKS
+                PixelSoundPlayer.play(PixelSoundKind.DONE, soundMuted, haptics, foreground = soundForeground)
             }
             val shown = if ((doneTicksLeft[entry.id] ?: 0) > 0) PixelActorStatus.DONE else base
             val start = prev?.pos?.takeIf { layout.isWalkable(it.x, it.y) } ?: seat
@@ -182,6 +189,8 @@ class PixelWalkController(
             }
             next
         }
+        // 每拍只要有小人在走就放一步脚步声（不是每个小人一声）
+        if (moved) PixelSoundPlayer.play(PixelSoundKind.STEP, soundMuted, haptics, foreground = soundForeground)
         return moved
     }
 
