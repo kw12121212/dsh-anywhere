@@ -6,8 +6,8 @@ import { isRecord, type ApiResult } from './api'
 export const CLIENT_API = 1
 export const HELLO_PAYLOAD = { api: [CLIENT_API] } as const
 
-// 已测基准（tech/dsbot-api 的 version-baseline-and-degrade；0.4.12 复验见 android/core/src/spike/FINDINGS.md「DS-Bot 0.4.12 基线复验」节）。
-export const BASELINE_DS_BOT = '0.4.12'
+// 已测基准（tech/dsbot-api 的 version-baseline-and-degrade；0.4.14 复验见 android/core/src/spike/FINDINGS.md「DS-Bot 0.4.14 基线复验」节）。
+export const BASELINE_DS_BOT = '0.4.14'
 export const BASELINE_DSH = '0.3.0-rc.1'
 
 // DECLARED：握手成功且协商出共同 api，只认名单内能力；LEGACY：远端无 hello 或读取失败，

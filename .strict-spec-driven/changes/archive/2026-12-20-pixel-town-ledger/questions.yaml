@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-town-ledger
+open: []
+resolved:
+  - id: requirement-problem
+    question: 农场账本要解决什么现状问题？
+    context: pixel-town-growth 需要一份只在本机、可重算、不可刷的成长底数，供后续好感度、小镇发展与小镇日报统一读取；现有像素页只展示实时任务/农场，没有历史收成或往来记录。
+    answer: roadmap pixel-town-growth/planned-change pixel-town-ledger：需要本机账本从完成的任务与协作往来确定性推算收成与往来；成长数据只存本机、不能刷、可整体重算且删除缓存后只会少不会多；不存任务正文，不上传、不进日志/诊断/离线 sqlite。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要把账本来源、输出、缓存与公式版本、主机隔离和降级口径落成可测试的模块、夹具与文档。
+    answer: roadmap 验收：渲染侧新增 `town-ledger.ts` 输出全镇累计完成任务数、按 Bot 的完成数与往来天数、按天的收成；输出测试夹具断言同一输入两次结果相同、删除缓存重算不多于原结果、公式版本变化或缓存损坏触发整体重算、主机隔离不串账、localStorage 只含 id/计数/日期无任务正文；e2e 断言 usage 降级时账本仍可用；无界面、不新增文案；新增需求在处置表落行并在设计文档登记。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 账本何时计算、读哪些来源、如何处理 usage 缺失，以及与既有 preload/IPC 边界的关系。
+    answer: 'roadmap depends_on: pixel-town-crop-model（已归档）。触发：像素页收到主进程快照中的不透明 hostId 且有团队数据时自动计算并写入当前主机 localStorage；团队数据或 usage 结果变化时重算。来源：① `rooms[].tasks` 的 done 任务（按 task id 去重，本机缓存已见条目，远端清理后仍计入）；② 既有白名单只读端点 `usage`（经 `pixel:call`，请求带本机 IANA 时区，只计 bot owner 的 chat/group 且 calls>0 的 hour 日期为往来日）。usage 失败、bot/not-found 或畸形时按缺失降级只按完成任务计。不新增 IPC/preload 键，不改 preload 23 接口，不写远端。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确本变更不做界面与后续成长功能，也不动既有存储/端点/场景边界。
+    answer: roadmap out 与里程碑边界：不做任何界面/文案/新 DOM；不做好感度、小镇发展、日报/信箱；不新增或修改 DS-Bot 端点、不调用写端点、不写日志/诊断/上传/离线 sqlite；不缓存任务标题/目标/正文/结果/备注/聊天正文/cookie/令牌；不改 preload 23 接口与 IPC 白名单、不改 scene-spec/Scene/encodeScene/golden/布局/寻路/既有夹具/图集/令牌/Android；不改既有像素页面 UI、设置页 usage 展示与本地偏好；不碰 main/tag/发版。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定去重/日期/缺失字段、usage 行解析、输出形状、缓存与版本、主机隔离键、性能与测试口径。
+    answer: 架构师设计口径：① 任务：仅 `rooms[].tasks` 中 `status` 恰为 `done` 的条目；task id 取 `task.id` 否则 map key，空/非法跳过；`botId` 非空字符串否则记 null（仍计 totalCompleted 与 byDay，不入 byBot）；`roomId` 取房间 id（空/非法跳过）；完成时间只取有限 `updatedAt` 并按注入 IANA 时区折算本地日历日 `YYYY-MM-DD`，`updatedAt` 缺失/非有限跳过；同 id 多条目在单次输入里按 (id, roomId, botId, date) 码点序确定性取一，与缓存合并时同 id 以已见缓存为准。② usage：仅 `owners[ownerIdx]` 为对象且 `kind==='bot'`、`id` 非空字符串，`kinds[kindIdx]` 为 `chat`/`group`，row 为长度≥9 数组、hour 为 `YYYY-MM-DD HH` 字符串，calls 经整数非负校验且 >0；按 hour 前 10 位日期计入该 bot 往来日集合并去重；非法行跳过；usage 为 null/非对象/owners/kinds/rows 非数组时来源缺失（往来天数按 0 处理，完成任务仍计）。③ 输出：`totalCompleted` 为合并后唯一 done task 数；`byBot` 仅列 `completed>0` 或 `interactionDays>0` 的 botId（键码点升序），每项 `{completed, interactionDays}`；`byDay` 仅列计数>0 的日期键（YYYY-MM-DD 码点升序）；`version` 存缓存顶层，当前 1；同一输入两次结果深度相等。④ 缓存：`TownLedgerCache` 形状 `{version, tasks:{id:{botId,roomId,date}}, ledger:{totalCompleted,byBot,byDay}}`，只存这些 id/计数/日期字段；JSON 解析失败、顶层/版本/形状或任一条目字段非法即整体视为空缓存重算；localStorage 键 `dsh.pixel.townLedger.<hostId>`，hostId 来自主进程快照的不透明 SHA-256（有效 http/https base 的 hostKey 哈希，缺失/非法 hostId 时本页不读写账本）；localStorage 抛错静默忽略。⑤ 主机与接线：`hostId(base)` 由主进程生成，`ConnectionSnapshot.hostId?` 随 getSnapshot/onSnapshot 下发；PixelShell effect 在 hostId+online 时调 `usage` 一次（每次主机变化/恢复在线重读）并带上 `{timeZone}`，team/usage 变化时重算写入；无新增 DOM/文案/日志/诊断/写端点。⑥ 夹具：`testdata/pixel-office/ledger/cases.json` 用归一化 `tasks` 数组（id/botId/roomId/status/updatedAt）、`usage`（完整 usage value 或 null）、`timeZone`、`cache`（输入缓存对象或 null），`expected.json` 给每例 ledger；`roomTaskList(rooms)` 提取逻辑另由单测覆盖；Android 后续在 `android-pixel-farm-growth` 对齐同一期望。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

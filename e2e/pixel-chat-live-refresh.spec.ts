@@ -155,8 +155,9 @@ test('打开 ChatPanel 后收到 feed revision 推送，无需离开再重进聊
   expect(realpathSync(await launched.evaluate(({ app }) => app.getPath('userData')))).toBe(realpathSync(userDataDir))
 
   const page = await findPage(launched, (u) => u.startsWith(PIXEL_URL))
-  await page.waitForSelector('text=LiveRoom', { timeout: 10000 })
-  await page.locator('text=LiveRoom').first().click()
+  // 【适配理由：pixel-town-map】小镇全景在画布上给每栋建筑加了 DOM 招牌，按文本取第一个命中的会是不可点的招牌；改点列表里的建筑按钮
+  await page.waitForSelector('[data-testid="room-cell"]', { timeout: 10000 })
+  await page.locator('[data-testid="room-cell"]', { hasText: 'LiveRoom' }).click()
 
   const chatList = page.locator('[data-testid="chat-list"]')
   await expect(chatList).toContainText('initial-room-msg', { timeout: 10000 })

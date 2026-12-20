@@ -1,37 +1,34 @@
 // 像素办公室只读骨架的视图模型（纯逻辑，不依赖 DOM 与 Preact）：
-// 导航状态机、缩略总览房间格、「需要你」分节、搜索索引、未读派生、整数倍缩放与可见区域。
+// 两级导航状态机、「需要你」分节、搜索索引、未读派生、整数倍缩放与可见区域。
+// 小镇全景的 DOM 街区与建筑列表视图模型在 town.ts（buildTownBlocks），这里只提供它要用的等待处理房间集合。
 // 输入是主进程推送的团队数据快照（scene-read-fields 的只读字段）；本模块不发起任何请求、不含任何写调用。
 
 import { shellText } from './shell-text'
 
-export type Level = 'overview' | 'floor' | 'room'
+/** 导航两级（pixel-office-three-level-navigation）：小镇全景与建筑内部；街区不是独立层级，只是全景里的一个取景目标。 */
+export type Level = 'overview' | 'room'
 
 export interface NavState {
   level: Level
+  /** 建筑内部：该建筑所在的街区（楼层键），供场景查询；从成员列表等入口进入时沿用当前值。 */
   floorId: string | null
   roomId: string | null
-  /** 面包屑：从总览到当前层级依次经过的层级 id（不含总览）。 */
+  /** 小镇全景里的取景街区：null 为整镇，'plaza' 为广场，其余为街区（楼层）id。 */
+  blockId: string | null
+  /** 面包屑：从小镇全景到当前层级依次经过的层级 id（不含小镇全景）。 */
   trail: { level: Level; id: string }[]
-}
-
-export interface RoomCell {
-  roomId: string
-  name: string
-  memberCount: number
-  /** 该房间有等待用户处理的项（提问、审批、卡片或收件箱条目）时为真。 */
-  pending: boolean
-}
-
-export interface FloorRow {
-  floorId: string
-  name: string
-  rooms: RoomCell[]
-  /** 单层房间数超过 12：该行横向滚动，不分页。 */
-  scrolls: boolean
 }
 
 export interface PendingItem {
   kind: string
+  /** 发起村民的 Bot id：只供公告栏的头像位展示（pixel-town-bulletin-board）；群会话条目或解析不到 Bot 时为 null。不改种类、计数、顺序与跳转。 */
+  botId: string | null
+  /**
+   * 该待处理项的时间戳（epoch 毫秒）：只供小镇日报「等你处理」算最早一条的等待时长（pixel-town-daily-news）。
+   * 审批取条目的 at，提问取条目或其分组的 askedAt / at，密钥与连接器请求取 askedAt；learning / browser 没有时间戳为 null；
+   * 非有限或不大于 0 的值按 null。不改种类、计数、顺序与跳转，也不进任何端点或请求参数。
+   */
+  at: number | null
   /** 跳转目标：chatKind 为 room 时是群 id，为 bot 时是 Bot id。 */
   chatId: string
   chatKind: 'room' | 'bot'
@@ -56,34 +53,32 @@ export interface UnreadView {
   total: number
 }
 
-// —— 导航 ——
+// —— 导航（两级）——
 
-export const initialNav = (): NavState => ({ level: 'overview', floorId: null, roomId: null, trail: [] })
+/** 小镇全景（默认视图）：整镇取景。 */
+export const initialNav = (): NavState => ({ level: 'overview', floorId: null, roomId: null, blockId: null, trail: [] })
 
+/** 前进一级：overview 回到小镇全景（整镇取景）；room 进入建筑内部（楼层键由调用方先给到 state.floorId）。 */
 export function navOpen(state: NavState, level: Level, id: string): NavState {
   if (level === 'overview') {
     return initialNav()
   }
-  if (level === 'floor') {
-    return { level: 'floor', floorId: id, roomId: null, trail: [{ level: 'floor', id }] }
-  }
-  // room：保留当前楼层（从总览直接进房间时楼层未知，由调用方先给楼层）
   return {
+    ...state,
     level: 'room',
-    floorId: state.floorId,
     roomId: id,
-    trail: [...state.trail, { level: 'room', id }]
+    trail: [{ level: 'room', id }],
   }
 }
 
+/** 返回：建筑内部经面包屑回到小镇全景（取景复位为整镇）；已在小镇全景时原样返回。 */
 export function navBack(state: NavState): NavState {
-  if (state.level === 'room') {
-    return { level: 'floor', floorId: state.floorId, roomId: null, trail: state.trail.slice(0, 1) }
-  }
-  if (state.level === 'floor') {
-    return initialNav()
-  }
-  return state
+  return state.level === 'room' ? initialNav() : state
+}
+
+/** 街区跳转：仍在小镇全景内，只把取景换成整镇（null）、广场（'plaza'）或某个街区；面包屑仍为「小镇」。 */
+export function jumpToBlock(_state: NavState, blockId: string | null): NavState {
+  return { ...initialNav(), blockId }
 }
 
 // —— 团队数据的最小读取（缺失一律不显示、不报错）——
@@ -112,8 +107,8 @@ function readTeam(state: unknown): Team {
 // pendingRoomIds：有等待用户处理项的房间。来源按 scene-read-fields：live.work.approvals（含 roomId）、
 // state.userQuestions（0.4.3+ 数组形态与旧 Record 形态）与 state.questions（Bot ask_user 映射，并存不互斥）、
 // live.inbox（含 roomId）、state.views（会话 id）。
-// 本阶段只做「是否有」的布尔派生，具体条目的分节归 buildNeedsYou。
-function pendingByRoom(state: unknown, live: Record<string, unknown> | null): Set<string> {
+// 这里只做「是否有」的派生（小镇全景的等待处理建筑与 DOM 列表徽标共用这一份判定），具体条目的分节归 buildNeedsYou。
+export function pendingRoomIds(state: unknown, live: Record<string, unknown> | null): Set<string> {
   const out = new Set<string>()
   const merged = mergedView(state, live)
   const work = merged['work']
@@ -146,6 +141,18 @@ function pendingByRoom(state: unknown, live: Record<string, unknown> | null): Se
 interface QuestionEntry {
   readonly sessionId: string
   readonly text: string
+  /** 提问的时间戳（askedAt 或 at）；解析不到为 null。 */
+  readonly at: number | null
+}
+
+/** 合法的时间戳：有限且大于 0 的数字（epoch 毫秒）；其余为 null。 */
+export function pendingItemAt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+/** 提问条目或分组上的时间戳：askedAt 优先，其次 at；都没有合法值时为 null。 */
+function askedAtOf(record: Record<string, unknown>): number | null {
+  return pendingItemAt(record['askedAt']) ?? pendingItemAt(record['at'])
 }
 
 /**
@@ -154,20 +161,21 @@ interface QuestionEntry {
  */
 function collectQuestionEntries(merged: Record<string, unknown>): QuestionEntry[] {
   const out: QuestionEntry[] = []
-  const pushFromValue = (sessionId: string, val: unknown): void => {
+  // 分组（questions 数组所在的对象）自己的时间戳作为组内条目的回落值：条目没有 askedAt / at 时用分组的
+  const pushFromValue = (sessionId: string, val: unknown, inheritedAt: number | null = null): void => {
     if (sessionId.trim().length === 0) return
     if (Array.isArray(val)) {
       for (const q of val) {
         if (!isRecord(q) || typeof q['question'] !== 'string') continue
-        out.push({ sessionId, text: q['question'] })
+        out.push({ sessionId, text: q['question'], at: askedAtOf(q) ?? inheritedAt })
       }
       return
     }
     if (isRecord(val)) {
       if (Array.isArray(val['questions'])) {
-        pushFromValue(sessionId, val['questions'])
+        pushFromValue(sessionId, val['questions'], askedAtOf(val))
       } else if (typeof val['question'] === 'string') {
-        out.push({ sessionId, text: val['question'] })
+        out.push({ sessionId, text: val['question'], at: askedAtOf(val) })
       }
     }
   }
@@ -179,9 +187,9 @@ function collectQuestionEntries(merged: Record<string, unknown>): QuestionEntry[
       const sessionId = typeof entry['sessionId'] === 'string' ? entry['sessionId'].trim() : ''
       if (sessionId.length === 0) continue
       if (Array.isArray(entry['questions'])) {
-        pushFromValue(sessionId, entry['questions'])
+        pushFromValue(sessionId, entry['questions'], askedAtOf(entry))
       } else if (typeof entry['question'] === 'string') {
-        out.push({ sessionId, text: entry['question'] })
+        out.push({ sessionId, text: entry['question'], at: askedAtOf(entry) })
       }
     }
   } else if (isRecord(userQuestions)) {
@@ -224,56 +232,14 @@ function isRecord(v: unknown): v is Record<string, unknown> {
   return typeof v === 'object' && v !== null && !Array.isArray(v)
 }
 
-// —— 缩略总览 ——
+// —— 小镇全景的 DOM 街区与建筑列表 ——
 
+/** 单街区超过 12 栋：该行横向滚动，不分页（pixel-office-overview-display 的 large-floor）。 */
 export const SCROLL_THRESHOLD = 12
-/** 开放工位区的楼层 id（model-floors-from-sections 的 openFloorId 登记值）。 */
-export const OPEN_FLOOR_ID = 'open-floor'
 
-export function buildOverview(state: unknown, live: Record<string, unknown> | null, lang: 'zh' | 'en' = 'zh'): FloorRow[] {
-  const team = readTeam(state)
-  const pending = pendingByRoom(state, live)
-  // 未归组的房间归入开放工位区：用楼层 id 作键，未归组用 OPEN_FLOOR_ID
-  const inSection = new Map<string, Team['rooms']>()
-  for (const room of team.rooms) {
-    const sid = room.sectionId ?? OPEN_FLOOR_ID
-    const list = inSection.get(sid) ?? []
-    list.push(room)
-    inSection.set(sid, list)
-  }
-  const rows: FloorRow[] = team.sections.map((sec) => {
-    const rooms = inSection.get(sec.id) ?? []
-    inSection.delete(sec.id)
-    return {
-      floorId: sec.id,
-      name: sec.name ?? sec.id,
-      rooms: rooms.map((r) => ({
-        roomId: r.id,
-        name: r.name ?? r.id,
-        memberCount: Array.isArray(r.members) ? r.members.length : 0,
-        pending: pending.has(r.id)
-      })),
-      scrolls: rooms.length > SCROLL_THRESHOLD
-    }
-  })
-  // 未归组与不属于任何群的 Bot 所在的一层：「开放工位区」
-  // 未归组与不属于任何群的 Bot 所在的一层：「开放工位区」。该层在模型里恒存在
-  //（需求方 2026-12-12 代定：模型层少一个条件分支，显示与否交给视图层判断）
-  const openRooms = [...inSection.values()].flat()
-  {
-    rows.push({
-      floorId: OPEN_FLOOR_ID,
-      name: shellText().open[lang],
-      rooms: openRooms.map((r) => ({
-        roomId: r.id,
-        name: r.name ?? r.id,
-        memberCount: Array.isArray(r.members) ? r.members.length : 0,
-        pending: pending.has(r.id)
-      })),
-      scrolls: openRooms.length > SCROLL_THRESHOLD
-    })
-  }
-  return rows
+/** 某街区在 DOM 列表里是否横向滚动：建筑数超过阈值才滚动，但列表始终列出全部建筑。 */
+export function blockScrolls(buildingCount: number): boolean {
+  return buildingCount > SCROLL_THRESHOLD
 }
 
 // —— 「需要你」汇总（只展示与跳转，不含任何写调用）——
@@ -294,9 +260,9 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     if (typeof sid === 'string') botOfSession.set(sid, b.id)
   }
   const sections = new Map<string, PendingItem[]>()
-  const push = (kind: string, chatId: string, chatKind: 'room' | 'bot', title: string, summary: string): void => {
+  const push = (kind: string, botId: string | null, chatId: string, chatKind: 'room' | 'bot', title: string, summary: string, at: unknown = null): void => {
     const list = sections.get(kind) ?? []
-    list.push({ kind, chatId, chatKind, title, summary })
+    list.push({ kind, botId, chatId, chatKind, title, summary, at: pendingItemAt(at) })
     sections.set(kind, list)
   }
 
@@ -309,12 +275,12 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     const tool = typeof a['tool'] === 'string' ? a['tool'] : ''
     const chatId = roomId ?? (botId !== null ? roomOfBot(botId) ?? botId : null)
     if (chatId === null) continue
-    push('approval', chatId, roomId !== null || chatId !== botId ? 'room' : 'bot', botId !== null ? botName.get(botId) ?? botId : chatId, tool)
+    push('approval', botId, chatId, roomId !== null || chatId !== botId ? 'room' : 'bot', botId !== null ? botName.get(botId) ?? botId : chatId, tool, a['at'])
   }
   for (const q of collectQuestionEntries(merged)) {
     const botId = botOfSession.get(q.sessionId) ?? q.sessionId
     const roomId = roomOfBot(botId)
-    push('question', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, q.text)
+    push('question', botOfSession.get(q.sessionId) ?? null, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, q.text, q.at)
   }
   const secret = merged['secretRequests']
   if (isRecord(secret)) {
@@ -324,7 +290,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
         if (!isRecord(r)) continue
         const name = typeof r['name'] === 'string' ? r['name'] : ''
         const roomId = roomOfBot(botId)
-        push('secret', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name)
+        push('secret', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name, r['askedAt'])
       }
     }
   }
@@ -336,7 +302,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
         if (!isRecord(r)) continue
         const name = typeof r['name'] === 'string' ? r['name'] : ''
         const roomId = roomOfBot(botId)
-        push('connector', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name)
+        push('connector', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name, r['askedAt'])
       }
     }
   }
@@ -346,7 +312,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
       if (!Array.isArray(list)) continue
       const roomId = roomOfBot(botId)
       for (let i = 0; i < list.length; i++) {
-        push('learning', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, String(i + 1))
+        push('learning', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, String(i + 1))
       }
     }
   }
@@ -355,7 +321,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     for (const [botId, hold] of Object.entries(browser)) {
       if (!isRecord(hold) || hold['by'] !== 'bot') continue
       const roomId = roomOfBot(botId)
-      push('browser', roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, '')
+      push('browser', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, '')
     }
   }
 

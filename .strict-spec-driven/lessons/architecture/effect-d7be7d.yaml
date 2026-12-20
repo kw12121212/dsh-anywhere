@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: effect-d7be7d
+  title: 只推不拉的订阅只在页面就绪事件补推不够：页面被动 effect 注册监听可能晚于推送，应以主动请求为确定性锚点
+category: architecture
+status: active
+created_at: '2026-12-19T10:13:05.035Z'
+updated_at: '2026-12-19T10:13:05.035Z'
+context: pixel-town-farm-map 合并 test-stability-fixes 后 t5 完整回归中 e2e pixel-office English 用例偶发失败
+observation: 主进程只在 did-finish-load 向像素页面推一次 pixel:team；页面在被动 effect 中先调 getSnapshot() 再同步注册 onTeam。PixelShell 首渲染变重后 effect 冲洗晚于推送，pixel:team 在监听注册前到达被 preload readonlySubscription 丢弃；farm 分支 English 用例 12 次 4 败、dev 基线 8/8 过，但 dev 在慢首渲染下同样会丢数据。
+takeaway: 「只推不拉」的只读订阅仅靠页面加载完成事件补推仍有渲染层 effect 注册时序窗口；应在页面主动发出的请求（如 getSnapshot IPC）中顺带补推最新数据，或让订阅层缓存并在新监听注册时回放——用确定的握手点而非定时事件保证投递。
+applies_when: 主进程向渲染页推送只读初始数据（团队/通知/快照），页面在 effect 中注册监听时；或修复页面加载完成事件补推后仍偶发数据丢失时
+occurrences:
+  - origin: pixel-town-farm-map
+    date: '2026-12-19'
+    evidence: farm 分支 English 目标用例 8 次 2 败（累计 12 次 4 败），dev 6230cde 基线 8/8 过；修法 src/main/pixel-ipc.ts getSnapshot onGetSnapshot + src/main/index.ts pixelTeamPush，pixel-ipc 单测 32 passed、English 10/10、t7 完整回归 e2e 188 passed/0 failed。

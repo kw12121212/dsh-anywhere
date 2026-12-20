@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-9d5627
+  title: Compose 过渡起点要单独保存：被同一副作用覆盖的记忆值不能再当插值起点，首次裁决前不按默认值渲染
+category: coding
+status: active
+created_at: '2026-12-20T05:10:30.732Z'
+updated_at: '2026-12-20T05:10:30.732Z'
+context: android-pixel-scene-alive 给 Android 像素办公室的镜头画布（PixelOfficeScreen.kt 的 PixelCameraCanvas）加推近与拉远过渡：取景目标变化时约 250 毫秒内从上一次取景插值到新取景
+observation: 首版 LaunchedEffect 先把共享记忆 memory.lastFraming 覆盖成新目标，渲染处再读它当过渡起点，from != target 的分支永不成立，过渡是死代码、实际直接跳切，而编译与锚点门全绿。改为独立状态后首帧又会闪一下终点：LaunchedEffect 在重组之后才启动，画布尺寸刚就绪的那一帧按终点画了一帧，下一帧才回到起点。两处都是评审逐行读状态流才发现的。
+takeaway: 用副作用驱动过渡时，起点要在更新记忆之前读出并存进独立状态，插值只读这个状态。LaunchedEffect 总在重组之后才启动：靠它首次裁决的状态，裁决前不要按默认值渲染（否则会先画一帧终点再回到起点），用一个未裁决标记让首帧不画。app 层这类状态流没有测试拦截，评审要直接读它，不能只看门绿。
+applies_when: 在 Compose 里用 LaunchedEffect 等副作用驱动过渡或动画，且插值起点取自会在同一副作用里被更新的记忆值，或渲染依赖该副作用首次裁决的状态时
+occurrences:
+  - origin: android-pixel-scene-alive
+    date: '2026-12-20'
+    evidence: PixelOfficeScreen.kt 的 PixelCameraCanvas：修改前 memory.lastFraming 先被赋成 target，frame 计算里的 from != target 恒假；返工提交 61efd691 改为 val transitionFrom = remember(target) { mutableStateOf<PixelFramingRect?>(null) } 与可空的 transitionProgress（null 表示未裁决、不画），评审记录 ARCHITECT_REVIEW.md 第 2 节第 2 条逐行复核了状态流

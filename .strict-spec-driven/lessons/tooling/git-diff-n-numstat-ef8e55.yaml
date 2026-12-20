@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: git-diff-n-numstat-ef8e55
+  title: 用 git diff 写「恰改 N 行」门：按 numstat 计数并与固定基点比
+category: tooling
+status: active
+created_at: '2026-12-16T16:44:07.616Z'
+updated_at: '2026-12-16T16:44:07.616Z'
+context: pixel-town-tileset 的返工任务 fix-roof-color-rule-wording：门要断言 docs/pixel-office-design.md 相对 HEAD 恰好只有 1 行增、1 行删，且旧句消失、新句三处关键短语齐全。
+observation: 第一版门用 git diff -U0 HEAD 管道接 grep -cE '^[-+][^-+]' 数正文行并与 2 比较。要改的那行是 Markdown 列表项，diff 正文以「-- 」「+- 」开头，被这个用来跳过文件头的正则一并排除；按任务原文改完后该子句恒为 0，门退出 1、零输出，其余 6 个子句全绿。改成 git diff --numstat 后过门。另外整条门以工作区相对 HEAD 的未提交 diff 判定，提交后原样重放恒为退出 1（复审 N1），通过记录只剩提交前那一次。
+takeaway: 数改动行数用 git diff --numstat <基点> -- <文件>（取出增删两列）比较，不要用依赖行首字符的 grep；只改一句话的门与固定基点（任务起始提交）比较而不是 HEAD，使提交前后都能重放；改前只演练了「红」、没演练「改后绿」，所以写门时要在同构样例上把改后结果也跑一遍。
+applies_when: 任务命令或评审门要用 git diff 断言某文件改动的行数或文件数（尤其改的是 Markdown 列表项等正文以 - 或 + 开头的行），或门依赖「改动尚未提交」的工作区状态时。
+occurrences:
+  - origin: pixel-town-tileset
+    date: '2026-12-16'
+    evidence: /tmp/dnr-tile/evidence/t4-clauses.out（逐子句实测：grep_count=0 而 numstat 为 1 1）；修门提交 ba3bf73（805B/f8038f24ef8a4922 改为 817B/24ad70886483938c）；/tmp/dnr-review-town-tileset-impl-r2/report.md（提交后原样重放 EXIT=1）。

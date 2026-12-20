@@ -17,7 +17,14 @@ import {
   DEFAULT_SOUND_VOLUME,
   loadLocalSoundPrefs,
   saveLocalSoundPrefs,
-  type StorageAdapter
+  AVATAR_SEED_MAX_LENGTH,
+  DEFAULT_AVATAR_SEED,
+  LOCAL_AVATAR_SEED_KEY,
+  loadLocalAvatarSeed,
+  sanitizeAvatarSeed,
+  saveLocalAvatarSeed,
+  type StorageAdapter,
+  type TeamPrefsSnapshot
 } from './settings-prefs'
 
 function memStorage(): StorageAdapter {
@@ -129,5 +136,40 @@ describe('settings-prefs', () => {
     const cur = { theme: 'paper' }
     expect(buildPrefsPatch(cur, { ...cur, muted: true, volume: 10 } as never)).toBeNull()
     expect(buildPrefsPatch(cur, { ...cur, theme: 'mono', muted: true, volume: 10 } as never)).toEqual({ theme: 'mono' })
+  })
+})
+
+describe('玩家化身的本机种子（pixel-office-player-avatar）', () => {
+  it('缺失、非字符串、空串或超过 64 字符都回退 pixel-avatar；合法种子原样读回并写在本机 localStorage 键上', () => {
+    const storage = memStorage()
+    expect(DEFAULT_AVATAR_SEED).toBe('pixel-avatar')
+    expect(LOCAL_AVATAR_SEED_KEY).toBe('dsh.pixel.avatarSeed')
+    expect(AVATAR_SEED_MAX_LENGTH).toBe(64)
+    expect(loadLocalAvatarSeed(storage)).toBe('pixel-avatar')
+    expect(sanitizeAvatarSeed(undefined)).toBe('pixel-avatar')
+    expect(sanitizeAvatarSeed(42)).toBe('pixel-avatar')
+    expect(sanitizeAvatarSeed('')).toBe('pixel-avatar')
+    expect(sanitizeAvatarSeed('x'.repeat(65))).toBe('pixel-avatar')
+    expect(sanitizeAvatarSeed('x'.repeat(64))).toBe('x'.repeat(64))
+    expect(sanitizeAvatarSeed('seed-7')).toBe('seed-7')
+    saveLocalAvatarSeed(storage, 'seed-7')
+    expect(storage.getItem(LOCAL_AVATAR_SEED_KEY)).toBe('seed-7')
+    expect(loadLocalAvatarSeed(storage)).toBe('seed-7')
+    // 非法种子不落盘：存进去的仍是上一次的合法值
+    saveLocalAvatarSeed(storage, '')
+    saveLocalAvatarSeed(storage, 'y'.repeat(65))
+    expect(storage.getItem(LOCAL_AVATAR_SEED_KEY)).toBe('seed-7')
+    // 存储里被写坏时读取回退默认
+    storage.setItem(LOCAL_AVATAR_SEED_KEY, '')
+    expect(loadLocalAvatarSeed(storage)).toBe('pixel-avatar')
+    storage.setItem(LOCAL_AVATAR_SEED_KEY, 'z'.repeat(65))
+    expect(loadLocalAvatarSeed(storage)).toBe('pixel-avatar')
+  })
+
+  it('化身种子不进团队 set-prefs 补丁', () => {
+    const storage = memStorage()
+    saveLocalAvatarSeed(storage, 'seed-7')
+    const prefs: TeamPrefsSnapshot = { theme: 'deepseek', motion: 'normal' }
+    expect(JSON.stringify(buildPrefsPatch(prefs, prefs) ?? {})).not.toContain('avatar')
   })
 })

@@ -127,7 +127,19 @@ export interface AtlasDerivation {
   readonly outfit: { readonly from: string; readonly match: string; readonly rules: readonly KeywordRule[]; readonly fallback: string }
   readonly prop: { readonly from: string; readonly match: string; readonly rules: readonly KeywordRule[]; readonly fallback: string | null }
   readonly mainBot: { readonly from: string; readonly match: string; readonly outfit: string; readonly prop: string | null }
+  /** 玩家化身的固定专属造型（pixel-office-player-avatar）：发型/肤色/体型以本机种子派生，服装与道具取固定值。 */
+  readonly avatar: { readonly seedFrom: string; readonly outfit: string; readonly prop: string | null }
   readonly stateAnims: Readonly<Record<string, string>>
+}
+
+/** 环境生物母版（pixel-office-ambient-actors）：一个物种的帧尺寸、站立基点与两帧图像的 id。 */
+export interface AmbientSprite {
+  readonly id: string
+  readonly name: string
+  readonly width: number
+  readonly height: number
+  readonly anchor: Point
+  readonly frames: readonly string[]
 }
 
 export interface Atlas {
@@ -136,6 +148,8 @@ export interface Atlas {
   readonly paletteByName: ReadonlyMap<string, PaletteEntry>
   readonly images: ReadonlyMap<string, AtlasImage>
   readonly tiles: readonly Tile[]
+  /** 环境生物帧表（frames.json 的 ambient），按物种 id 升序。 */
+  readonly ambient: readonly AmbientSprite[]
   readonly statusIcons: readonly StatusIcon[]
   readonly badges: readonly Badge[]
   /** 小人帧的尺寸与锚点。 */
@@ -243,6 +257,7 @@ function parseDerivation(raw: unknown): AtlasDerivation {
   const outfit = child(root, 'outfit', `${what}.outfit`)
   const prop = child(root, 'prop', `${what}.prop`)
   const mainBot = child(root, 'mainBot', `${what}.mainBot`)
+  const avatar = child(root, 'avatar', `${what}.avatar`)
   const stateAnimsValue = child(root, 'stateAnims', `${what}.stateAnims`)
   const stateAnims: Record<string, string> = {}
   for (const status of Object.keys(stateAnimsValue)) stateAnims[status] = text(stateAnimsValue, status, `${what}.stateAnims.${status}`)
@@ -270,6 +285,11 @@ function parseDerivation(raw: unknown): AtlasDerivation {
       match: text(mainBot, 'match', `${what}.mainBot.match`),
       outfit: text(mainBot, 'outfit', `${what}.mainBot.outfit`),
       prop: optionalText(mainBot, 'prop', `${what}.mainBot.prop`)
+    },
+    avatar: {
+      seedFrom: text(avatar, 'seedFrom', `${what}.avatar.seedFrom`),
+      outfit: text(avatar, 'outfit', `${what}.avatar.outfit`),
+      prop: optionalText(avatar, 'prop', `${what}.avatar.prop`)
     },
     stateAnims
   }
@@ -418,6 +438,23 @@ export function parseAtlas(frames: unknown, atlasBin: Uint8Array): Atlas {
     state: text(item, 'state', `${label}.state`)
   }))
   const badges = parseList<Badge>(arrayField(root, 'badges', 'badges'), 'badges', (item, label) => colored(item, label, '角标'))
+  const ambient = parseList<AmbientSprite>(arrayField(root, 'ambient', 'ambient'), 'ambient', (item, label) => {
+    const rawFrames = item['frames']
+    if (!Array.isArray(rawFrames)) throw new AtlasError(`帧清单的环境生物 ${label} 缺少 frames 数组`)
+    const frames = rawFrames.map((frame, index) => {
+      if (typeof frame !== 'string') throw new AtlasError(`帧清单的环境生物 ${label} 第 ${index} 帧不是字符串`)
+      if (!images.has(frame)) throw new AtlasError(`帧清单的环境生物 ${label} 引用了没有登记的图像 ${frame}`)
+      return frame
+    })
+    return {
+      id: text(item, 'id', `${label}.id`),
+      name: text(item, 'name', `${label}.name`),
+      width: integer(item, 'width', `${label}.width`, 1),
+      height: integer(item, 'height', `${label}.height`, 1),
+      anchor: point(child(item, 'anchor', `${label}.anchor`), `${label}.anchor`),
+      frames
+    }
+  })
 
   const character = child(root, 'character', 'character')
   const frame = child(character, 'frame', 'character.frame')
@@ -475,6 +512,12 @@ export function parseAtlas(frames: unknown, atlasBin: Uint8Array): Atlas {
   supported(derivation.prop.match, 'keyword-contains', 'character.derivation.prop.match')
   supported(derivation.mainBot.from, 'state.mainBotIds', 'character.derivation.mainBot.from')
   supported(derivation.mainBot.match, 'id-equals', 'character.derivation.mainBot.match')
+  // 玩家化身的固定专属造型：种子只认本机 avatarSeed；服装与道具只取登记过的变体（或不变道具）。
+  supported(derivation.avatar.seedFrom, 'local.avatarSeed', 'character.derivation.avatar.seedFrom')
+  const outfitVariants = [...derivation.outfit.rules.map((rule) => rule.variant), derivation.outfit.fallback, derivation.mainBot.outfit]
+  if (!outfitVariants.includes(derivation.avatar.outfit)) throw new AtlasError(`帧清单的 character.derivation.avatar.outfit 取值为 ${derivation.avatar.outfit}，不在登记的服装变体里`)
+  const propVariants = [...derivation.prop.rules.map((rule) => rule.variant), ...(derivation.mainBot.prop === null ? [] : [derivation.mainBot.prop])]
+  if (derivation.avatar.prop !== null && !propVariants.includes(derivation.avatar.prop)) throw new AtlasError(`帧清单的 character.derivation.avatar.prop 取值为 ${derivation.avatar.prop}，不是登记的道具变体也不是 null`)
   const anims = new Set(characterFrames.map((item) => item.anim))
   for (const [status, anim] of Object.entries(derivation.stateAnims)) {
     if (!anims.has(anim)) throw new AtlasError(`帧清单的 stateAnims 把 ${status} 映射到没有姿态帧的动作 ${anim}`)
@@ -487,6 +530,7 @@ export function parseAtlas(frames: unknown, atlasBin: Uint8Array): Atlas {
     paletteByName,
     images,
     tiles,
+    ambient,
     statusIcons,
     badges,
     characterFrame,

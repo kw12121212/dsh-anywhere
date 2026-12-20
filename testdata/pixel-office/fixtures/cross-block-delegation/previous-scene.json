@@ -1,0 +1,69 @@
+{
+  "bots": [
+    {
+      "botId": "session-bot-a",
+      "cell": {
+        "x": 8,
+        "y": 2
+      },
+      "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-alpha",
+      "homeRoomId": "session-room-1",
+      "memberRoomIds": [
+        "session-room-1"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": null,
+      "waitTicks": 0
+    },
+    {
+      "botId": "session-bot-b",
+      "cell": {
+        "x": 16,
+        "y": 2
+      },
+      "currentRoomId": "session-room-2",
+      "delegationStartedAt": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-beta",
+      "homeRoomId": "session-room-2",
+      "memberRoomIds": [
+        "session-room-2"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": null,
+      "waitTicks": 0
+    },
+    {
+      "botId": "session-bot-c",
+      "cell": {
+        "x": 18,
+        "y": 2
+      },
+      "currentRoomId": "session-room-2",
+      "delegationStartedAt": null,
+      "doneSeen": {},
+      "facing": "down",
+      "floorId": "sec-beta",
+      "homeRoomId": "session-room-2",
+      "memberRoomIds": [
+        "session-room-2"
+      ],
+      "moving": false,
+      "speaking": false,
+      "status": "idle",
+      "targetCell": null,
+      "waitTicks": 0
+    }
+  ],
+  "schema": "dsh-anywhere/pixel-scene-previous/v1",
+  "tick": 0
+}

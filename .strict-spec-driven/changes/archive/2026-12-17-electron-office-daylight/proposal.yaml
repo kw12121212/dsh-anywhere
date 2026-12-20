@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-office-daylight
+  status: proposed
+summary:
+  what:
+    - '令牌与镜像：testdata/design/tokens.json 的 pixel.scene 新增 daylight{dusk,night,lamp} 三个合法小写 #rrggbb（场景色板 25→28，≤32；day 用无叠加）；scripts/pixel-tokens.mts 校验新增键与颜色；src/main/scene/tokens.ts 解析 daylight；android/core 的 DesignTokens.kt 与 DesignTokensTest.kt 同步镜像常量并逐项断言；palette.json 与既有瓦片/图集产物不改（四季草地/树变体瓦片 pixel-town-tileset 已入库）。'
+    - 渲染与时钟：新增纯逻辑模块 daylight.ts（phaseAt(hour)、seasonAt(month)、seasonGroundTile、seasonTreeTile、daylightOverlay、lampLit 与确定性路灯/树位次）并把季节与灯光接入 draw-town.ts（季节草地与松树变体、确定性装饰树/路灯、dusk/night 叠加层在瓦片与建筑之后、小人之前，工作亮窗与灯光用 tokens 颜色；建筑内部 drawFloor 保持固定配色）；PixelShell 在页面可见的动画时钟上每分钟最多重算一次（注入时钟以便单测，不进场景逻辑与 golden），系统减少动态效果或 quiet 时直接切档不播过渡；不新增界面文案与可点元素。
+    - 验收与规格同步：单测注入时钟断言三档与四季取色全部来自 tokens、场景输出不受时钟影响，draw-town 单测断言各季节地面/树瓦片与叠加层/窗/路灯颜色、人物与状态图标不被染色；新增 e2e/pixel-daylight.spec.ts 模拟时钟遍历三档×四季（12 张截图/画布指纹断言差异与状态图标可辨）；MODIFIED delta 修订 pixel-office-palette-fixed（放行按时段的灯光叠加层与按月份的季节瓦片变体、仍不随主题切换）；docs §5.2/§8/新增 §7.5 与修订 16、处置表既有行措辞同步；Android 能力缺口登记到 proposal（归 android-pixel-parity / android-pixel-building）。
+    - Android 能力缺口登记：本变更只在 Electron 渲染层实现昼夜三档叠加层与四季瓦片切换（令牌仅同步 android/core DesignTokens.kt/DesignTokensTest.kt 镜像）；Android 像素办公室仍无对应昼夜灯光与四季渲染能力，缺口归里程碑 android-pixel-parity 的 android-pixel-building 计划变更对齐。
+    - 昼夜与四季气氛层：小镇全景按本机时钟的小时分白天 / 傍晚 / 夜晚三档、按本机日期月份分春（3–5 月）/ 夏（6–8 月）/ 秋（9–11 月）/ 冬（12–2 月）四季；三档灯光以同一套 tokens 颜色叠加层画在瓦片层之上、小人层之下，只影响窗户、路灯与天空色调，不调暗小人与状态图标；四季切换草地与树木瓦片变体（冬季为静态积雪），不做动态天气。
+  why:
+    - 里程碑 electron-office-building 的路线图计划变更 electron-office-daylight 要求画面随本机时段与真实月份呈现昼夜与四季：像素小镇全景（pixel-town-map）与定稿小镇瓦片（pixel-town-tileset，含四季草地与树变体）已落地，但渲染层尚未读取时钟与季节，也缺少昼夜叠加层与灯光令牌；本变更补齐令牌、纯逻辑、渲染与外壳时钟接线、测试与规格文档。
+scope:
+  in:
+    - 令牌与镜像：tokens.json pixel.scene 新增 daylight{dusk,night,lamp}（场景色板 25→28 ≤32），scripts/pixel-tokens.mts 与 pixel-tokens.test.mts 校验同步；src/main/scene/tokens.ts 解析；android/core DesignTokens.kt/DesignTokensTest.kt 镜像；palette.json、tiles.json、assets/pixel/generated 不改。
+    - daylight.ts 与 draw-town.ts：三档时段（day 6–17、dusk 18–20、night 21–5，按本机小时）与四季（3–5 春、6–8 夏、9–11 秋、12–2 冬）；四季草地用 town-grass-spring/summer/autumn/winter（春季/夏季哈希 0/1 仍可使用既有杂草变体，秋/冬用季节草地），确定性装饰树用 town-tree-b-<season> 置于非可走草地格（确定性格位，不进走位/布局），沿途确定性路灯用 town-lamp；dusk/night 叠加层用 daylight.dusk/night 颜色（固定透明度）画在瓦片与建筑之后、小人之前，工作亮窗与路灯在叠加层后按 tokens 亮色重绘；不调暗小人与状态图标、不改场景逻辑/golden、不改建筑内部 drawFloor 配色。
+    - PixelShell 时钟接线：动画时钟每拍检查当前本机时间（注入时钟以便单测），同一分钟最多重算一次 phase/season，变化时请求重绘；页面隐藏不读时钟/不重绘，恢复可见按当前时间刷新；系统减少动态效果或 quiet 时切档即时生效、不播过渡（不新增动画/过渡）；不新增文案、热区、按钮或设置。
+    - 测试与文档：新增 daylight.test.ts 与 draw-town.test.ts 扩展、tokens/mirror 测试；新增 e2e/pixel-daylight.spec.ts 用页面时钟模拟 12 种（3 档×4 季）并留截图/画布指纹断言；MODIFIED delta 修订 pixel-office-palette-fixed（保留既有 2 场景并新增按时段与季节场景）；docs/pixel-office-design.md 补 §7.5 昼夜与四季、§5.2/§8 与修订 16（2026-12-17），docs/pixel-office-must-disposition.md 同步既有场景色板相关行措辞；proposal 登记 Android 能力缺口。
+  out:
+    - 不改主进程/preload、聊天/待处理/审批/面板能力、既有热区与导航；不新增 DS-Bot 端点或写调用；不新增界面文案；不改 palette.json/tiles.json/图集产物（四季瓦片已由 pixel-town-tileset 入库）；不碰 main/tag、不发版。
+    - 不做动态天气（雨、雪花飘落等）、不做天气音效/动画、不做时段自定义或设置页开关、不做秒级连续渐变（只按小时/月份整档切换）；不调暗小人与状态图标、不改变状态判定/优先级、寻路/家判定/A 星与场景逻辑；不改建筑内部配色；不做后续里程碑（pixel-town-farm、pixel-town-growth、android-pixel-parity 对齐）。
+unchanged_behavior:
+  - 场景纯逻辑（buildScene/layoutTown/寻路/状态/家判定/冲突）、golden/fixtures 与 scene-spec.json 不改（模型场景纯度：不读墙钟）；既有 50 片瓦片像素、palette 字符与索引、图集产物与 prototype 16 张已通过图零改动；既有主题/强调色/明暗切换下像素场景配色仍不随主题变化。
+  - 既有小镇全景导航/镜头/热区/列表/招牌/活动迹象、建筑内部视图/家具/气泡/聊天/审批、HUD/音效/i18n/可达性行为不变；不新增界面文案与可点元素；状态图标与人物颜色不随昼夜变暗、可辨性保持；Android 除两镜像文件外零改动。
+roadmap:
+  milestone: electron-office-building
+  planned_change: electron-office-daylight

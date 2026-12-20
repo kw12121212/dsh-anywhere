@@ -45,6 +45,36 @@ describe('像素页入口', () => {
     expect(api.retry).toHaveBeenCalled()
   })
 
+  it('loadShellAssets 并行加载项目表 ./pixel/town-projects.json：合法表解析为项目；缺失、畸形或请求失败时降级为空项目表，不阻断其余资产（pixel-town-development）', async () => {
+    vi.doMock('../../main/scene/atlas', () => ({ parseAtlas: () => ({ mockedAtlas: true }) }))
+    vi.doMock('../../main/scene/spec', () => ({ parseSceneSpec: () => ({ mockedSpec: true }) }))
+    const { loadShellAssets } = await import('./main')
+    const table = { schema: 'pixel-office-town-projects/v1', projects: [{ id: 'fountain', nameKey: 'townProjectFountain', placement: 'plaza-bottom-center', threshold: 10, tiles: ['town-fountain'] }] }
+    const fetcherFor = (mode: 'ok' | 'malformed' | 'missing' | 'reject') =>
+      vi.fn(async (url: string) => {
+        if (url.endsWith('frames.json')) return { json: async () => ({}) }
+        if (url.endsWith('scene-spec.json')) return { text: async () => '' }
+        if (url.endsWith('atlas.bin')) return { arrayBuffer: async () => new ArrayBuffer(0) }
+        if (url.endsWith('town-projects.json')) {
+          if (mode === 'reject') throw new Error('network down')
+          if (mode === 'missing') return { json: async () => Promise.reject(new Error('404')) }
+          if (mode === 'malformed') return { json: async () => ({ schema: 'other/v1', projects: [] }) }
+          return { json: async () => table }
+        }
+        throw new Error(`unexpected url ${url}`)
+      })
+    const ok = fetcherFor('ok')
+    const assets = await loadShellAssets(ok as unknown as typeof fetch)
+    expect(assets).not.toBeNull()
+    expect(assets?.projects.map((project) => project.id)).toEqual(['fountain'])
+    expect(ok.mock.calls.map((call) => call[0]).sort()).toEqual(['./pixel/atlas.bin', './pixel/frames.json', './pixel/scene-spec.json', './pixel/town-projects.json'])
+    for (const mode of ['malformed', 'missing', 'reject'] as const) {
+      const degraded = await loadShellAssets(fetcherFor(mode) as unknown as typeof fetch)
+      expect(degraded, mode).not.toBeNull()
+      expect(degraded?.projects, mode).toEqual([])
+    }
+  })
+
   it('没有挂载点时不渲染', async () => {
     Object.assign(window, { dshPixel: { onSnapshot: vi.fn(), getSnapshot: vi.fn(), onTeam: vi.fn(() => ({ close: vi.fn() })), onNotices: vi.fn(() => ({ close: vi.fn() })) } })
     const module = await import('./main')
@@ -66,8 +96,16 @@ describe('像素页入口', () => {
       agentAppearanceOf: () => ({ hair: 'a', skin: 'light', body: 'narrow', outfit: 'default', prop: null })
     }
     const frame = (anim: string, index: number): Record<string, unknown> => ({ id: `${anim}-down-${index}`, anim, dir: 'down', index, layout: 'down', flip: false, showProp: false, bob: 0, resolvedDir: 'down' })
+    // 【适配理由】玩家化身的外观由帧清单登记的 avatar / hash / dimensions 派生（electron-office-player-avatar），外壳挂载时会算一次；
+    // 图集替身按真实帧清单的形态补一份最小的派生登记，既有断言不变。
+    const dimension = (offset: number, variants: string[]): Record<string, unknown> => ({ reduce: 'modulo', bits: 4, offset, variants })
     const atlas = {
-      derivation: { stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' } },
+      derivation: {
+        stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' },
+        hash: { algorithm: 'fnv1a32', encoding: 'utf8', offsetUnit: 'bit' },
+        dimensions: { hair: dimension(0, ['a', 'b']), skin: dimension(4, ['light', 'tan']), body: dimension(8, ['narrow', 'wide']) },
+        avatar: { seedFrom: 'local.avatarSeed', outfit: 'default', prop: null }
+      },
       frames: [frame('idle', 0), frame('idle', 1), frame('work', 0), frame('work', 1), frame('work', 2), frame('work', 3), frame('raise', 0), frame('raise', 1), frame('walk', 0), frame('walk', 1), frame('error', 0), frame('done', 0)]
     }
     const mocked = ['./canvas-painter', './sound', './draw-floor', '../../main/scene/scene', '../../main/scene/atlas', '../../main/scene/spec']
@@ -120,7 +158,8 @@ describe('像素页入口', () => {
       // 在线：完整状态面板不显示（无面板根节点、无「DSH Office 连接状态」标题、无计数），状态灯与版本提示条在外壳顶栏
       expect(document.querySelector('.pixel-status')).toBeNull()
       expect(document.body.textContent).not.toContain('DSH Office 连接状态')
-      expect([...document.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['整栋楼'])
+      // 页面标题是小镇全景（pixel-town-map：缩略总览与楼层视图收为两级导航，标题由「整栋楼」改为「小镇全景」）
+      expect([...document.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['小镇全景'])
       expect(document.querySelector('[data-testid="team-counts"]')).toBeNull()
       expect(document.querySelector('[data-testid="connection-status"]')?.getAttribute('role')).toBe('status')
       expect(document.querySelector('[data-testid="version-hint"]')?.textContent).toContain('0.4.3')

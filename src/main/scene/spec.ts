@@ -9,8 +9,10 @@
 import { asArray, asObject, nonEmptyString } from './json'
 
 export const SCENE_SPEC_PARTITION_NAMES = [
+  'ambient',
   'conflict',
   'degrade',
+  'interaction',
   'layout',
   'model',
   'pathfinding',
@@ -38,7 +40,7 @@ export class SceneSpecError extends Error {
 }
 
 export interface SceneSpec {
-  /** 九个分区各自的规则，保持规格文件里的顺序。 */
+  /** 十一个分区各自的规则，保持规格文件里的顺序。 */
   readonly partitions: Readonly<Record<string, readonly SceneRule[]>>
   /** 取一条规则；分区或规则不存在时抛错。 */
   rule(partition: string, id: string): SceneRule
@@ -91,7 +93,7 @@ function partitionOf(spec: SceneSpec, partition: string): readonly SceneRule[] {
   return rules
 }
 
-/** 解析场景规格 JSON 文本：九个分区必须齐备，每条规则必须带非空字符串 id。 */
+/** 解析场景规格 JSON 文本：十一个分区必须齐备，每条规则必须带非空字符串 id。 */
 export function parseSceneSpec(raw: string): SceneSpec {
   let parsed: unknown
   try {

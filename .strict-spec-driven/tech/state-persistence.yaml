@@ -119,3 +119,27 @@ rules:
         - src/main/pixel-readonly.ts 读写 pixel-unread.json，键为 harness 主机，换主机后读不到上一台主机的已读记录
       bad:
         - 把未读已读写进 config.json 与 harness 地址共用文件，或未读记录里存消息正文
+  pixel-avatar-host-isolated:
+    strength: SHOULD
+    statement: 'Electron 像素版的玩家化身位置（格坐标）与所在建筑按 harness 主机（协议、主机与端口）隔离，存放在应用配置目录 userData 下的独立文件 pixel-avatar.json，不含 cookie、令牌、消息、任务或对话正文；文件形态为 { "<主机键>": { cell: {x, y}, roomId: string|null } }；写入读改写保留其他主机键、仅更新当前主机的合法值，并以 0600 临时文件加重命名的原子替换完成；读取把文件缺失、无法读取、JSON 内容损坏、主机键形态不符与单条值非法（非整数坐标、坐标越界 0..10000、roomId 非字符串|null、含多余键）一律当作没有保存状态回退为 null，不阻断启动、不清除其他状态，也不使 harness 配置等其他状态被判定为无效；该状态的读写只在主进程一处，渲染页经两条受控 IPC 通道 pixel:avatar-get（无参）与 pixel:avatar-save（单个严格形状参数）读取与保存，来源与参数由主进程校验，渲染页不直接读写该文件；这两条通道不触发任何 DS-Bot 请求、不上传位置、不写日志或诊断。'
+    rationale: 沿用 pixel-unread-host-isolated 与 atomic-tolerant-state-read 的主机隔离、独立文件与容错口径：像素渲染页拿不到 harness 地址，只有主进程能按 hostKey 隔离；化身位置是本机偏好而非团队状态，不得写入 Scene、encodeScene、DS-Bot 或日志；独立文件与原子写保证损坏或单主机非法值只回退该状态，不拖垮其他配置。
+    enforcement:
+      method: test
+      detail: 单测覆盖 pixel-avatar 存储缺失、读取失败、JSON 损坏、主机键不符、单条值非法/坐标越界/多余键、多主机互不可见、读改写保留其他主机键与临时文件+rename 原子写；pixel-ipc 单测覆盖 pixel:avatar-get/pixel:avatar-save 的 sender 来源校验、参数形状/多余键/越界/非整数拒绝且不触发端点调用；e2e 断言精确 21 接口与重启恢复、旧布局回退（多主机隔离与回退由单测覆盖）。
+    examples:
+      good:
+        - src/main/pixel-avatar.ts 按 hostKey 读写 userData/pixel-avatar.json，缺失或损坏回退 null，渲染页只经 getAvatarState/saveAvatarState 访问
+      bad:
+        - 把化身位置写进 config.json 与 harness 地址共用文件、存进 Scene/golden 或写入日志/上传端点；在渲染页用 localStorage 或全局单文件不按主机隔离
+  pixel-harvest-host-isolated:
+    strength: SHOULD
+    statement: 'Electron 像素版的本机已收获 task id 按 harness 主机（协议、主机与端口）隔离，存放在应用配置目录 userData 下的独立文件 pixel-harvest.json，不含 cookie、令牌、消息、任务标题、任务目标、正文、结果或备注；文件形态为 { "<主机键>": { "<taskId>": <updatedAt 毫秒非负有限整数> } }，只存 task id 与数字 updatedAt；写入读改写保留其它主机键、仅更新当前主机的合法值，并以 0600 临时文件加重命名的原子替换完成；读取把文件缺失、无法读取、JSON 内容损坏、主机键形态不符与单条值非法（task id 非字符串/空串/超过 512 字符、updatedAt 非非负有限整数、含多余嵌套）一律当作该主机没有已收获记录回退为空，不阻断启动、不清除其他主机或其他状态，也不使 harness 配置等其他状态被判定为无效；读取与标记时以当前时钟（单测可注入 now）淘汰 updatedAt 距当前满 30 天（now - updatedAt >= 30*86400000）的记录，30 天内保留；该状态的读写只在主进程一处，渲染页经两条新增受控本地 IPC 通道 pixel:harvest-get（无参，返回当前主机保留的 task id 数组，码点升序）与 pixel:harvest-mark（单个恰含 {id, updatedAt} 的参数）经 preload 的 getHarvested/markHarvested 访问，来源与参数由主进程校验、非法以固定哨兵拒绝；这两条通道不触发任何 DS-Bot 请求、不上传、不写日志或诊断。'
+    rationale: 沿用 pixel-unread-host-isolated、pixel-avatar-host-isolated 与 atomic-tolerant-state-read 的主机隔离、独立文件与容错口径：像素渲染页拿不到 harness 地址，只有主进程能按 hostKey 隔离；已收获标记是本机表现偏好而非团队状态，不得写入 Scene、encodeScene、DS-Bot 或日志；计划要求只存 task id 与必要的时间戳（用于 30 天淘汰与 3 天自动入箱显示），不存任务正文；独立文件与原子写保证损坏或单主机非法值只回退该状态，不拖垮其他配置。
+    enforcement:
+      method: test
+      detail: 单测覆盖 pixel-harvest 存储缺失、读取失败、JSON 损坏、主机键不符、单条值非法/id 超长/updatedAt 非法/多余键、多主机互不可见、读改写保留其他主机键、30 天边界淘汰（now-updatedAt 恰为 30 天淘汰、前 1 毫秒保留）、临时文件+rename 原子写与仅存 id+updatedAt；pixel-ipc 单测覆盖 pixel:harvest-get/pixel:harvest-mark 的 sender 来源校验、无参/单参形状/多余键/类型/超长/越界拒绝、非法不触发回调且不触发端点点调用；e2e 断言恰 23 个 preload 接口与收获跨重启保持、删除本机文件后恢复。
+    examples:
+      good:
+        - src/main/pixel-harvest.ts 按 hostKey 读写 userData/pixel-harvest.json，缺失或损坏回退空，渲染页只经 getHarvested/markHarvested 访问
+      bad:
+        - 把已收获标记写进 config.json 或 Scene/golden、存任务标题/正文、在渲染页用 localStorage 不按主机隔离，或写入日志/上传端点

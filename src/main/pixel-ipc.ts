@@ -7,7 +7,9 @@ import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import { isTrustedSender } from './ipc'
 import { PIXEL_CHANNELS } from './pixel-channels'
-import type { PixelCallResult, PixelFileResult } from './pixel-channels'
+import type { HarvestMark, PixelCallResult, PixelFileResult } from './pixel-channels'
+import { validAvatarState, type AvatarSaved } from './pixel-avatar'
+import { validHarvestMark } from './pixel-harvest'
 import { isAllowedApiFilePath } from './pixel-file'
 import type { IpcEvent, IpcRegistrar } from './ipc'
 
@@ -22,6 +24,12 @@ export interface PixelIpcDeps {
   retry(): void
   openSettings(): void
   markRead?(chatId: string): boolean
+  /** 玩家化身状态（pixel-office-player-avatar）：只读写本机文件，不触发 DS-Bot 调用。 */
+  getAvatarState?(): AvatarSaved | null
+  saveAvatarState?(state: AvatarSaved): boolean
+  /** 已收获标记（pixel-town-harvest）：只读写本机文件，不触发 DS-Bot 调用；参数形状由处理器先校验。 */
+  getHarvested?(): string[]
+  markHarvested?(mark: HarvestMark): boolean
   fetchFile?(filePath: string): Promise<PixelFileResult>
   offlineEnqueue?(item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): boolean
   offlineListQueue?(): unknown[]
@@ -32,6 +40,8 @@ export interface PixelIpcDeps {
   onStale?(): void
   /** 管理写端点或 models {} 调用成功后的回调：由主进程静默补一次带 since/models 的 state，渲染层不自发 state。 */
   onWriteSuccess?(endpoint: string, value: unknown): void
+  /** 页面取连接快照后的回调：装配处用它补推一次当前团队快照（团队订阅只推不拉，页面注册监听前的推送会被丢弃）。 */
+  onGetSnapshot?(): void
 }
 
 // 参数值只允许 JSON 原始值或原始值数组，常规端点序列化后不超过 4096 字节；
@@ -465,7 +475,9 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
   })
   ipc.handle(PIXEL_CHANNELS.getSnapshot, (event, ...args) => {
     guard(event, args, 0)
-    return deps.getSnapshot()
+    const snapshot = deps.getSnapshot()
+    deps.onGetSnapshot?.()
+    return snapshot
   })
   ipc.handle(PIXEL_CHANNELS.retry, (event, ...args) => {
     guard(event, args, 0)
@@ -481,6 +493,33 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
     if (typeof chatId !== 'string' || chatId === '' || !(deps.markRead?.(chatId) ?? false)) {
       throw new Error(REJECTED)
     }
+  })
+  // 玩家化身：0 参读当前主机的保存值（没有为 null）；保存恰 1 参且严格形状，非法/多余键/越界一律拒绝，两条都不触发端点调用。
+  ipc.handle(PIXEL_CHANNELS.avatarGet, (event, ...args): AvatarSaved | null => {
+    guard(event, args, 0)
+    return deps.getAvatarState?.() ?? null
+  })
+  ipc.handle(PIXEL_CHANNELS.avatarSave, (event, ...args): boolean => {
+    guard(event, args, 1)
+    const [state] = args
+    if (!validAvatarState(state) || !(deps.saveAvatarState?.(state) ?? false)) {
+      throw new Error(REJECTED)
+    }
+    return true
+  })
+  // 已收获标记（pixel-town-harvest）：get 无参返回当前主机保留的 task id 数组；mark 恰 1 参且严格形状 {id, updatedAt}，
+  // 非法 / 多余键 / 超长 / 负数一律以固定哨兵拒绝；两者都不触发端点调用。
+  ipc.handle(PIXEL_CHANNELS.harvestGet, (event, ...args): string[] => {
+    guard(event, args, 0)
+    return deps.getHarvested?.() ?? []
+  })
+  ipc.handle(PIXEL_CHANNELS.harvestMark, (event, ...args): boolean => {
+    guard(event, args, 1)
+    const [mark] = args
+    if (!validHarvestMark(mark) || !(deps.markHarvested?.(mark) ?? false)) {
+      throw new Error(REJECTED)
+    }
+    return true
   })
   ipc.handle(PIXEL_CHANNELS.fetchFile, async (event, ...args): Promise<PixelFileResult> => {
     guard(event, args, 1)

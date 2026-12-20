@@ -1,0 +1,199 @@
+{
+  "schema": "dsh-pixel-definition/v1",
+  "kind": "ambient",
+  "frame": {
+    "width": 16,
+    "height": 16,
+    "anchor": {
+      "x": 8,
+      "y": 15
+    }
+  },
+  "notes": "环境生物母版帧（pixel-office-ambient-actors）：每只 16x16、两帧，每行一个字符串、每字符一个 palette.json 的槽位索引；只用既有槽位（g 描边、h/i/j 发色三阶、A/B 与 C/D/E 屋顶两套），不用 status 色与小人的保留槽位（r–v 肤色与主色按外观替换）。anchor 是脚底的站立基点。",
+  "species": [
+    {
+      "id": "cat",
+      "name": "猫",
+      "frames": [
+        {
+          "rows": [
+            "0000000000000000",
+            "00000000g000g000",
+            "0000000gigggig00",
+            "0000000gjiiijg00",
+            "0000000giiiiig00",
+            "000000giigigiig0",
+            "0000000giijiig00",
+            "000000ggiiiiig00",
+            "0000ggiiiiigg000",
+            "000gihhhiiiiig00",
+            "00gihhiiiiiiig00",
+            "0giiiiiiiiiiiig0",
+            "0gigiiiiiiiiig00",
+            "00giiiiiiiiiig00",
+            "000gggiiiiigg000",
+            "000000ggggg00000"
+          ]
+        },
+        {
+          "rows": [
+            "0000000000000000",
+            "00000000g000g000",
+            "0000000gigggig00",
+            "0000000gjiiijg00",
+            "0000000giiiiig00",
+            "000000giigigiig0",
+            "0000000giijiig00",
+            "000000ggiiiiig00",
+            "0000ggiiiiigg000",
+            "00ggihhhiiiiig00",
+            "0gighhiiiiiiig00",
+            "gigiiiiiiiiiiig0",
+            "giggiiiiiiiiig00",
+            "0gigiiiiiiiiig00",
+            "00g0ggiiiiigg000",
+            "000000ggggg00000"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dog",
+      "name": "狗",
+      "frames": [
+        {
+          "rows": [
+            "0000000000000000",
+            "0000000000000000",
+            "00000000000g0g00",
+            "0000000000ghghg0",
+            "0000000000ghjhg0",
+            "0000ggggggjjgjjg",
+            "00ggjjjjjjjjjjjg",
+            "0gjjjjjjjjjjjjgg",
+            "gjjjhhjjjjjjjjg0",
+            "0ggjjjjjjjjjgg00",
+            "000gjjjjjjjg0000",
+            "0000gjgjjgjg0000",
+            "0000gjgjjgjg0000",
+            "0000gjgjjgjg0000",
+            "00000g0gg0g00000",
+            "0000000000000000"
+          ]
+        },
+        {
+          "rows": [
+            "0000000000000000",
+            "0000000000000000",
+            "00000000000g0g00",
+            "0000000000ghghg0",
+            "00g0000000ghjhg0",
+            "0gjgggggggjjgjjg",
+            "gjggjjjjjjjjjjjg",
+            "0ggjjjjjjjjjjjgg",
+            "0gjjhhjjjjjjjjg0",
+            "00gjjjjjjjjjgg00",
+            "000gjjjjjjjgg000",
+            "000gjgjggjggjg00",
+            "000gjgjggjggjg00",
+            "000gjgjggjggjg00",
+            "0000g0g00g00g000",
+            "0000000000000000"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bird",
+      "name": "鸟",
+      "frames": [
+        {
+          "rows": [
+            "0000000000000000",
+            "0000000000000000",
+            "000000000ggg0000",
+            "00000000gDDDg000",
+            "0000000gDDgDDg00",
+            "000000ggDDDDDjg0",
+            "0000ggDDDDDDDjg0",
+            "00ggDDDDDDDDgg00",
+            "0gEgDDEEDDDg0000",
+            "00gEDDEEDDDDg000",
+            "000gDDEEDDDg0000",
+            "000gDDDDDDDg0000",
+            "0000ggDDDgg00000",
+            "00000gjgjg000000",
+            "000000g0g0000000",
+            "0000000000000000"
+          ]
+        },
+        {
+          "rows": [
+            "0000000000000000",
+            "0000000000000000",
+            "000000000ggg0000",
+            "00000000gDDDg000",
+            "0000000gDDgDDg00",
+            "0000ggggDDDDDjg0",
+            "000gEEEDDDDDDjg0",
+            "00ggEEEDDDDDgg00",
+            "0gEgDDDDDDDg0000",
+            "00gEDDDDDDDDg000",
+            "000gDDDDDDDg0000",
+            "000gDDDDDDDg0000",
+            "0000ggDDDgg00000",
+            "00000gjgjg000000",
+            "000000g0g0000000",
+            "0000000000000000"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "butterfly",
+      "name": "蝴蝶",
+      "frames": [
+        {
+          "rows": [
+            "0000000000000000",
+            "0000000000000000",
+            "0000000g0g000000",
+            "000000ggggg00000",
+            "000ggggggggggg00",
+            "00gzzzzzhzzzzzg0",
+            "00gzzzzzhzzzzzg0",
+            "0gzzgzzzzzzzgzzg",
+            "00gzzzzzhzzzzzg0",
+            "00gzzAzzhzzAzzg0",
+            "00gAAAAAhAAAAAg0",
+            "00gAAAAAhAAAAAg0",
+            "00gAAAAAgAAAAAg0",
+            "000ggAgg0ggAgg00",
+            "00000g00000g0000",
+            "0000000000000000"
+          ]
+        },
+        {
+          "rows": [
+            "0000000000000000",
+            "0000000000000000",
+            "0000000g0g000000",
+            "000000ggggg00000",
+            "00000gzgggzg0000",
+            "0000gzzzhzzzg000",
+            "0000gzzzhzzzg000",
+            "000gzzzzzzzzzg00",
+            "0000gzzzhzzzg000",
+            "0000gzzzhzzzg000",
+            "0000gAAAhAAAg000",
+            "0000gAAAhAAAg000",
+            "0000gAAAgAAAg000",
+            "00000ggg0ggg0000",
+            "0000000000000000",
+            "0000000000000000"
+          ]
+        }
+      ]
+    }
+  ]
+}

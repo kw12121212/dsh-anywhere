@@ -1,0 +1,56 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-town-harvest
+approach:
+  - 农场布局、纯逻辑与化身：`farm-map.ts` 群垄改为每条占两行（垄后留一行可通行草地走道，最后一条后也留；空田在全部垄与走道后；宽度只随最长垄、高度随垄数与走道增长），农舍/出货箱/菜园/垄序/树/空田规则与 97 片瓦片不变；新增 `src/renderer/pixel/farm-harvest.ts` 纯逻辑（不依赖 DOM/node/Electron，注入 now，不读 Date.now/随机/网络，不出现中文或任务正文）：`farmWalkable`/`farmSpawnCell`/`farmHarvestView`（已收获与自动入箱隐藏集合、可收获 id、3 天 `>=updatedAt+3*86400000` 自动入箱、30 天 `now-updatedAt<30*86400000` 保留）、`farmBinCounts`（按本地日历日今天/昨天统计 done 作物 species，固定顺序 CROP_SPECIES）、`farmAdjacentInteractables`（成熟可收获作物与 bin 格，按 y/x/id 码点序）。农场视图增独立农场化身状态（每次进入 (1,2) 朝下；方向键/WASD 在可通行格逐格移动；不点击寻路、不持久化、不读写 pixel-avatar.json、不动小镇化身；小镇画布/热区/提示不渲染，回小镇小镇化身格朝向不变）。
+  - '主进程本机标记存储、IPC 与 preload：新增 `src/main/pixel-harvest.ts`（纯逻辑+fs 注入 + Node 实现）：`userData/pixel-harvest.json` 形状 `{hostKey:{taskId:updatedAt}}`，只存 id 与非负有限整数 updatedAt，不存任务正文/cookie/令牌；按 hostKey（协议//主机[:端口]）隔离，读改写保留其它主机，0600 临时文件+rename 原子写；缺失/无法读取/JSON 损坏/主机键或值非法按空降级且不影响其它主机；读取与标记以注入 now 淘汰 `now-updatedAt>=30d` 的记录；`pixel:harvest-get` 无参返回当前主机保留 id 数组（码点排序），`pixel:harvest-mark` 单参数严格 `{id: 非空字符串≤512, updatedAt: 非负有限整数}`，未认证来源/非法参数固定哨兵拒绝；接线 `pixel-channels.ts`/`pixel-ipc.ts`/`index.ts`（wirePixelWindow 按 connection.baseUrl() hostKey 读写，cleanup 清理）/`preload/pixel.ts`/`env.d.ts`，preload 封闭清单 21→23；更新 e2e `pixel-about-update.spec.ts` 23 键与键列表；delta-tech 同步 `electron-layout-security/pixel-renderer-preload-separate`（23 接口）与 `state-persistence/pixel-harvest-host-isolated`（新增 SHOULD）。'
+  - 渲染层收获、动画、音效与出货箱：`draw-farm.ts` 输入可带 `avatar`（复用既有玩家化身母版帧/原调色板，不被昼夜压暗，位于作物之上）与隐藏 task id 集合（隐藏已收获/自动入箱作物但保留土垄/几何）；`scene-hit-targets.ts` 的农场热区增 `farm-harvest`（可收获作物右下角子热区，id `harvest/<anchor.id>`）与 `farm-bin`（bin 格），动作 `farm-harvest`/`open-farm-bin`，沿用裁剪与 y/x/key 排序，隐藏作物不生成热区；`PixelShell.tsx` 农场视图加农场化身输入/提示（复用非聚焦 `.pixel-avatar-prompt`，沿用小地图同风格）、点击/Enter 收获、加载 `getHarvested` 与乐观 `markHarvested`（失败仅会话生效）、`farm-harvest-hit`/`farm-harvest-btn`、`farm-bin-hit`/`farm-bin-button`、`farm-bin-panel`（今天/昨天按种类计数、空态、无金额、Escape 焦点归还）、DOM 收获动画 `farm-harvest-effect` 与出货箱提示 `farm-bin-cue`（减少动态效果/quiet 直接消失）、`soundRef.play(harvest)`；`sound.ts` 增 `harvest` 事件与固定 3 音可区分音序；`i18n.ts` 增 6 作物名与收获/出货箱/提示/可读名称中英；`pixel.css` 仅主题变量与可见焦点。
+  - 规格、技术标准与文档：delta-spec MODIFIED `pixel-office-farm-map`（修订走道行距、农场化身/输入/提示/Escape 优先级、出货箱计数例外与收获/出货箱/本机标记完整条款，更新受影响既有场景并新增收获/化身/本机标记/出货箱计数/无障碍场景）与 `pixel-office-sound-engine`（新增 harvest→harvest 映射与收获音效场景）；delta-tech MODIFIED `electron-layout-security/pixel-renderer-preload-separate` 与 ADDED `state-persistence/pixel-harvest-host-isolated`；`docs/pixel-office-design.md` 更新 §5.8、§9 音效表、修订 27 行（无新瓦片/令牌/Android）、§7.4 仍 97 片；`docs/pixel-office-must-disposition.md` 更新 `pixel-office-farm-map` 行登记 `pixel-town-harvest` 收获扩展与 Android 缺口（android-pixel-farm-growth）。
+  - 测试与验证：新增/更新单测（`farm-harvest.test.ts`、`farm-map.test.ts`、`draw-farm.test.ts`、`scene-hit-targets.test.ts`、`sound.test.ts`、`PixelShell.test.tsx`、`pixel-harvest.test.ts`、`pixel-ipc.test.ts`、`pixel-channels.test.ts`）覆盖走道/可通行/化身/收获/自动入箱/30 天淘汰/计数/存储/IPC/preload 23 键/动画/音效；新增 `e2e/pixel-farm-harvest.spec.ts`（冻结像素时钟，覆盖化身走近 Enter 收获、点击按钮、重启保持、清除本机标记恢复、3 天自动入箱、出货箱今日/昨日计数无金额、只读宿主、键盘与 English、截图 `/tmp/dnr-harvest/farm-harvest*.png`）并按【适配理由】适配 `e2e/pixel-farm-map.spec.ts`、`e2e/pixel-about-update.spec.ts` 等受影响既有 e2e；完整回归（config.yaml 命令不变，Android 段口径照旧，JUnit 恰两份既有缺口）与范围/红线门通过。
+decisions:
+  farm-harvest-checked-in-layout-walkways:
+    decision: '`buildFarmLayout` 群垄改为每条占两行（垄行后留一行可通行草地走道，最后一条后也留，空田在全部垄与走道后；宽度只随最长垄、高度随垄数与走道增长）；农场化身出生格固定 (1,2) 朝下，可通行格为地界内除 house/bin/所有 sign/plot soil（作物与树）/garden soil/emptyField 之外的格子；农场化身不持久化、不改小镇化身与 pixel-avatar.json；进农场后小镇画布/热区/提示不渲染，回小镇小镇化身格与朝向不变。'
+    rationale: roadmap 要求化身走到成熟作物相邻格按确认收获；现有 farm-map 每垄紧邻、密集长垄内部作物可能没有可站立相邻格；每条垄后留一行走道使任一作物上方有可通行格，同时保留固定景物/宽只随最长垄/farm-map 既有 DOM 与 task panel；不进入 scene-spec/golden。既有 farm-map 几何测试、draw-farm 坐标与 e2e 截图按【适配理由】适配。
+  farm-harvest-marker-model-and-autobin:
+    decision: 本机已收获集合按 task id 记录并关联作物有效 updatedAt（只存 id+数字 updatedAt，按 host 隔离）；done 作物若 id 在集合中或 `now >= updatedAt + 3*86400000`（自动入箱）则从农场画布/DOM/热区隐藏且不可收获，土垄格与几何保留；否则可收获（成熟形态+可收获提示+收获入口）；记录读取/写入时淘汰 `now - updatedAt >= 30*86400000`；清除本机记录后未被自动入箱的作物恢复可收获、已自动入箱不恢复；非 done 作物不受收获/隐藏逻辑影响且无收获入口。
+    rationale: roadmap 明确收获只是本机表现与本机标记，未收获成熟 3 天后自动入箱、已收获 id 按主机只保留 updatedAt 30 天内；隐藏而不重排几何避免收获时热点/布局跳动；30 天后淘汰标记不改变显示因为作物已过 3 天自动入箱；非 done 不可收获避免伪造进度/操作未完成作物。
+  farm-harvest-host-isolated-store-and-ipc:
+    decision: 主进程 `src/main/pixel-harvest.ts` 读写 `userData/pixel-harvest.json`：形状 `{hostKey:{taskId:updatedAt}}`，只存非空 id 字符串与非负有限整数 updatedAt，无任务正文/cookie/令牌；按 hostKey（协议//主机[:端口]）隔离、读改写保留其它主机、0600 临时文件+rename 原子写、缺失/损坏/非法主机键或值按空降级不影响其它主机且不阻断启动；读/标记以注入 now 淘汰满 30 天记录；经两条本地 IPC `pixel:harvest-get`（无参→当前主机保留 id 数组）与 `pixel:harvest-mark`（单参数恰含 {id,updatedAt} 严格校验）暴露，未认证来源/非法参数固定哨兵拒绝；preload 新增 `getHarvested`/`markHarvested`（封闭清单 21→23），不触发 DS-Bot 请求/不上传/不写日志。
+    rationale: 沿用 `pixel-unread-host-isolated`/`pixel-avatar-host-isolated` 口径：渲染页拿不到 harness 地址，只有主进程能按 hostKey 隔离；计划要求「沿用未读存储的主机隔离口径，只存 id 不存任务正文」；localStorage 无法主机隔离且在渲染页写；新增两条受控本地 IPC 遵循既有 preload 封闭清单先例（avatar 曾 19→21），必须用 delta-tech 修订 `electron-layout-security` 与新增 `state-persistence` 规则，并更新 about-update 23 键断言。
+  farm-harvest-avatar-interaction:
+    decision: 农场视图启用独立农场化身：进入时从 (1,2) 朝下；方向键/WASD 每次移动一格到可通行格（不可通行/越界不动；不点击寻路；不响应时焦点在按钮/输入/面板/浮层中）；相邻可收获成熟作物提示「收获」（avatar-prompt 非聚焦、pointer-events none、不进 Tab），Enter 执行收获；相邻 bin 提示「看出货箱」，Enter 打开 bin 面板；多个候选按 y 升序、x 升序、id 码点序选定；取消农场旧隔离条款并同步更新既有测试。
+    rationale: roadmap 明确化身走到相邻格按确认键收获；既有 player-avatar 相邻交互为通用登记机制（当前村民/公告栏/日历），收获沿用同套提示与确认语义；走道布局保证候选可达；不复用小镇化身位置避免串图与保存污染；交互候选与排序可确定性单测。
+  farm-harvest-buttons-and-animation:
+    decision: 可收获作物在画布热区右下角叠原生可聚焦 `farm-harvest-hit`（源像素约 8×8 子区，随镜头投影/裁剪；其余区域仍是打开任务面板/私聊卡的热区）与 DOM 列表 `farm-harvest-btn`（每行独立原生按钮、可见焦点、aria-label 含群名与种类；`farm-crop-item`/`farm-garden-item` 标 `data-harvestable=true` 并显示「可收获」）；收获时立即隐藏作物并乐观更新本机标记（`markHarvested` 失败仅本次会话生效），正常动态效果显示 DOM `farm-harvest-effect`（约 450ms，aria-hidden、pointer-events none、主题变量，播完移除）与 `farm-bin-cue` 出货箱新增物提示；减少动态效果/quiet 直接消失不播动画；点击/Enter 均可收获，只读宿主也可用；不调用任何 DS-Bot 写端点。
+    rationale: roadmap 要求「点作物热区上的收获按钮」与减少动态效果直接消失并存；不能破坏既有作物热区点击打开任务面板/私聊卡；用独立子热区+独立列表按钮保证点击区域不冲突与键盘可达；DOM 动画避免新增瓦片/修改 canvas 逐帧调度与资产，减少动态效果无动画。
+  farm-bin-panel-and-counts:
+    decision: 农场出货箱格新增 `farm-bin-hit` 热区（kind/id farm-bin、action open-farm-bin）与 DOM `farm-bin-button`，相邻化身提示 Enter 打开 `farm-bin-panel`（复用浮层样式，role dialog 带可读名称）：分「今天」「昨天」（相对注入 now 的本地日历日）按固定种类顺序（wheat/carrot/tomato/corn/pumpkin/radish）列出 count>0 的作物计数（`farm-bin-today`/`farm-bin-yesterday`，每行 data-species/data-count 与可见/可读文字含种类名与计数；空日显示空态），不显示金额/货币/其它数值；计数只由任务数据（done 作物的 species 与有效 updatedAt 的本地日历日）推导、不依赖本机收获标记（清除标记不变）；面板外农场画布/DOM 仍不显示计数/百分比/数量/产出（修订 farm-map 条款例外）；Escape 关闭焦点回触发控件/画布。
+    rationale: roadmap 明确出货箱点开显示今天与昨天入箱作物计数（按种类）、不显示金额，验收明确清除本机标记后计数类展示只依赖任务数据；因此计数按 done 任务 updatedAt 本地日推导，保证成长/产出不可通过本机标记操纵；种类与计数显示是 farm-map 无计数条款的必要例外，写进 MODIFIED delta 与测试。
+  farm-harvest-sound-event:
+    decision: '`sound.ts` 新增 `SoundEvent「harvest」` 与 `SOUND_PATTERNS.harvest`（固定 3 音、与既有 8 事件可区分）；收获成功调用 `soundRef.current.play(harvest)`，遵循既有静音/音量/隐藏语义；非可收获/失败点击不播；`sound.test.ts` 与 `PixelShell.test.tsx` 断言 9 事件集合、音序、静音与收获触发；音效规格经 MODIFIED delta 增补 harvest 映射与场景。'
+    rationale: roadmap 明确收获音效经 sound.ts 新增 harvest 映射并遵循静音设置（sound-engine 映射表 MODIFIED）；沿用既有单例 AudioContext/8-bit 合成与静音/隐藏规则，不新增音频文件；视觉提示（作物消失/动画/出货箱计数）并存使声音非唯一线索。
+  farm-harvest-i18n-a11y-and-doc:
+    decision: '`ShellStrings` 新增 6 种作物名称与收获提示/按钮/可读名称/出货箱标题/今日昨日/空态/计数行等中英文（English 无未本地化中文，群名/任务目标/标题数据不译）；收获按钮与出货箱按钮/面板可键盘到达、可读名称与可见焦点，形态/收获状态不只靠颜色；docs §5.8/§9/修订 27 与处置表更新（§7.4 仍 97 片无新资产；Android 缺口仍在 android-pixel-farm-growth）；`pixel-scene`/golden/既有夹具与 Android 不动。'
+    rationale: a11y-i18n-accepted-per-change 要求新增文案双语、English 无中文、键盘可达与可读名称；roadmap 要求先落处置表与文档；不新增瓦片/色值/令牌/Android 镜像以免扩大范围与触碰像素资源校验。
+  no-new-asset-or-scene-change:
+    decision: 不新增/修改任何瓦片、图标、调色板槽位、令牌、原型 PNG 或 Android DesignTokens.kt；收获动画/出货箱提示用 DOM+CSS 主题变量；`farm-crops.ts`、`testdata/pixel-office` 夹具、scene-spec/Scene/encodeScene/golden 与既有农场图集校验语义不变。
+    rationale: 既入库存 97 片已含 farm-bin/farm-crop-*/farm-tree-*，收获/出货箱不需要新美术；避免像素令牌/图集/Android 镜像与 scene/golden 回归；DOM 动画在减少动态效果可直接不渲染。
+alternatives:
+  - option: 把已收获标记存渲染层 localStorage，不增加 preload/IPC 接口
+    reason: 渲染页拿不到 harness 地址，localStorage 无法按主机隔离，违背「沿用未读存储的主机隔离口径」；也不符合未读/化身「读写只在主进程、渲染页不直接读写本机文件」的既有技术方向；改为主进程独立 pixel-harvest.json + 两条本地受控 IPC，并用 delta-tech 同步 preload 封闭清单与 state-persistence 标准。
+  - option: 保持农场化身隔离/不显示化身，只保留点击收获按钮
+    reason: 违背计划「化身走到相邻格按确认键或点按钮收获」的验收与里程碑交互设计；改为农场独立化身 + 走道行距 + 相邻提示/Enter，同时保持小镇化身位置/持久化不变。
+  - option: 把出货箱计数按「收获时刻/本机标记」统计
+    reason: 清除本机标记会改变计数，违背验收「清除本机标记后作物恢复成熟而计数类展示只依赖任务数据」且会让本机点击可影响产出显示；改为按 done 作物有效 updatedAt 的本地日历日推导，独立于本机收获标记；收获仅隐藏显示与记录本机标记。
+  - option: 在 canvas 像素缓冲里画收获动画并新增收获/箱子状态瓦片
+    reason: 需要新增瓦片/令牌或逐帧动画调度，扩大像素资源/Android/性能回归；已入库存 97 片足以画作物/箱子，改为 DOM/CSS 收获动画与出货箱提示（减少动态效果不渲染），canvas 只画静态已收获后的空土垄与化身。
+risks:
+  - preload 封闭清单 21→23 与 `electron-layout-security` MUST 规则冲突：必须通过 delta-tech MODIFIED `pixel-renderer-preload-separate` 与 ADDED `state-persistence/pixel-harvest-host-isolated` 同步，更新 `e2e/pixel-about-update.spec.ts` 的 23 键列表/标题与 `pixel-ipc.test.ts`/`pixel-channels.test.ts` 校验；不得泄漏其他接口槽位或忘记同步技术标准（完整回归与 verify 会暴露）。
+  - 走道行距改变 farm-map 几何（每条垄占两行、高度/空田位置/热点 y 与截图变化）：必须适配 `farm-map.test.ts`、`draw-farm.test.ts`、`scene-hit-targets.test.ts`、`PixelShell.test.tsx`、`e2e/pixel-farm-map.spec.ts` 的预期并写【适配理由】，不得弱化垄序/宽度/作物形态/热区/可访问断言；守 97 片图集零改动。
+  - 主进程标记存储的边界与隐私：30 天/3 天边界（>= vs <）、hostKey 规范化、多主机保留、损坏/非法值降级、原子写 0600、只存 id+updatedAt 不存任务正文、IPC 严格对象校验与来源 guard 都要单测覆盖；否则会有跨主机串标记或任务正文泄漏风险。
+  - 农场化身输入与既有键盘/焦点/浮层/Escape 冲突：方向键/WASD/Enter 只能在农场视图、无面板/卡片/输入焦点时处理，面板打开时不得移动；Escape 优先级（私聊任务卡→出货箱面板→RoomObjectsPanel→留在农场）与回小镇后小镇化身格/朝向不变要单测并更新既有隔离测试（原隔离断言按 MODIFIED delta 改）。
+  - 收获/自动入箱隐藏与出货箱计数口径容易混淆：隐藏只依据本机标记或 3 天自动入箱；计数只依据 done 任务 updatedAt 本地日；清除本机标记只恢复未自动入箱作物且计数不变；本地时区日界（本地年月日）、缺失/畸形 updatedAt（farm-crops 已回退为有限数）与空日空态都要单测/ e2e 覆盖，避免用错时间基准。
+  - 动画/音效/只读宿主行为：正常动态效果播 DOM 收获动画与出货箱新增物提示，减少动态效果/quiet 直接消失不播动画；音效遵循静音/音量/隐藏且不新增音频文件；只读宿主仍可收获但不得调用任何 DS-Bot 写端点或队列（用 fake apiRequests 断言）；否则违反只读/无障碍/性能要求。
+  - e2e 与既有回归：新增 e2e 依赖冻结时钟/时区、重启保持与删除本机文件恢复、自动入箱 4 天前 fixture、点击画布/按钮/键盘三种入口与 English 无中文；既有 e2e 因走道/新控件/23 键可能失败，须逐项按【适配理由】适配；完整回归已知偶发（像素/聊天等）须保留改前改后证据与基线对照。

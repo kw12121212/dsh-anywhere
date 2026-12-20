@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-8c14cf
+  title: 字符地图样例的图例键按首字母推导会撞键，只查「字符出现过」的断言拦不住
+category: testing
+status: active
+created_at: '2026-12-16T13:23:04.576Z'
+updated_at: '2026-12-16T13:23:04.576Z'
+context: pixel-town-mockup-review 的四季效果图样例：一张 48×28 的字符地图里同时有建筑（屋顶、外墙、招牌、暗窗、门）与四季草地、树冠，legend 是字符到瓦片 id 的单一映射。
+observation: 树冠按首字母取了 S/W，覆盖了招牌与外墙的映射，四格房子的外墙和招牌被画成树；返工时春夏首字母又都是 s，春季草地被夏季覆盖。两次旧断言（只查季节字符在地图里出现过）都是绿的；补了「四格建筑格逐一映射到建筑瓦片、建筑格字符不得是季节草地/树冠」的断言后才先红后绿。
+takeaway: 给样例新增瓦片或对象时逐键显式枚举并与既有键互斥，不按名字首字母推导；对有功能分区的样例，断言关键格映射到预期瓦片，而不是只断言某字符出现过。
+applies_when: 在原型样例的字符地图里新增瓦片或对象、或给既有 legend 加键时；为样例的映射关系写断言时。
+occurrences:
+  - origin: pixel-town-mockup-review
+    date: '2026-12-16'
+    evidence: '改前红日志 town-wall @(3,3): expected ''town-leaves-winter'' to be ''town-wall''；修复提交 b38417c（任务 season-sample-legend-fix）；scripts/pixel-prototype.test.mts 的四季样例用例。'

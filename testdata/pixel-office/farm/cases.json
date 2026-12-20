@@ -1,0 +1,761 @@
+{
+  "cases": [
+    {
+      "bots": [],
+      "id": "room-statuses-and-durations",
+      "now": 1760000000000,
+      "rooms": [
+        {
+          "goal": {
+            "current": "plan",
+            "objective": "SENTINEL-FARM-PRIVATE-5c1e",
+            "stages": [
+              {
+                "status": "pending",
+                "title": "plan"
+              }
+            ],
+            "status": "active",
+            "title": "SENTINEL-FARM-PRIVATE-5c1e"
+          },
+          "id": "room-field",
+          "tasks": {
+            "": {
+              "status": "done"
+            },
+            "alias": {
+              "id": "real-id",
+              "status": "review"
+            },
+            "at-1h": {
+              "startedAt": 1759996400000,
+              "status": "active"
+            },
+            "at-6h": {
+              "startedAt": 1759978400000,
+              "status": "active"
+            },
+            "blocked-task": {
+              "blocked": {
+                "cause": "SENTINEL-FARM-PRIVATE-5c1e"
+              },
+              "startedAt": 1759985600000,
+              "status": "blocked"
+            },
+            "both": {
+              "status": "active",
+              "title": "SENTINEL-FARM-PRIVATE-5c1e"
+            },
+            "broken": null,
+            "created-only": {
+              "createdAt": 1759992800000,
+              "status": "active",
+              "updatedAt": 1759996400000
+            },
+            "days-old": {
+              "startedAt": 1759740800000,
+              "status": "active"
+            },
+            "done-task": {
+              "result": "SENTINEL-FARM-PRIVATE-5c1e",
+              "startedAt": 1759967600000,
+              "status": "done",
+              "title": "SENTINEL-FARM-PRIVATE-5c1e",
+              "updatedAt": 1759996400000
+            },
+            "gone-at-24h": {
+              "startedAt": 1759568000000,
+              "status": "cancelled",
+              "updatedAt": 1759913600000
+            },
+            "key-only": {
+              "status": "done"
+            },
+            "no-status": {
+              "startedAt": 1759974800000
+            },
+            "review": {
+              "goal": "SENTINEL-FARM-PRIVATE-5c1e",
+              "progress": "SENTINEL-FARM-PRIVATE-5c1e",
+              "startedAt": 1759992800000,
+              "status": "review"
+            },
+            "under-1h": {
+              "goal": "SENTINEL-FARM-PRIVATE-5c1e",
+              "startedAt": 1759996400001,
+              "status": "active"
+            },
+            "under-6h": {
+              "startedAt": 1759978400001,
+              "status": "active"
+            },
+            "unknown": {
+              "startedAt": 1759996400001,
+              "status": "paused"
+            },
+            "withering": {
+              "startedAt": 1759568000000,
+              "status": "cancelled",
+              "updatedAt": 1759913600001
+            }
+          }
+        },
+        {
+          "id": "room-empty",
+          "tasks": {}
+        },
+        {
+          "id": "room-no-tasks"
+        }
+      ]
+    },
+    {
+      "bots": [
+        {
+          "tasks": []
+        }
+      ],
+      "id": "species-and-ordering",
+      "now": 1760000000000,
+      "rooms": [
+        {
+          "id": "room-beta",
+          "tasks": {
+            "a-10": {
+              "startedAt": 1759996400000,
+              "status": "active"
+            },
+            "a-2": {
+              "startedAt": 1759996400000,
+              "status": "active"
+            },
+            "aB": {
+              "startedAt": 1759996400000,
+              "status": "active"
+            },
+            "ab": {
+              "startedAt": 1759996400000,
+              "status": "active"
+            }
+          }
+        },
+        {
+          "id": "room-alpha",
+          "tasks": {
+            "task-0": {
+              "startedAt": 1759996400000,
+              "status": "active"
+            },
+            "task-1": {
+              "status": "done"
+            },
+            "task-2": {
+              "startedAt": 1759992800000,
+              "status": "active"
+            },
+            "task-3": {
+              "startedAt": 1759996400000,
+              "status": "active"
+            },
+            "task-6": {
+              "createdAt": 1759964000000,
+              "status": "active"
+            },
+            "task-7": {
+              "startedAt": 1759996400001,
+              "status": "active"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "bots": [
+        {
+          "botId": "bot-a",
+          "tasks": [
+            {
+              "id": "p-cancelled",
+              "status": "cancelled",
+              "updatedAt": 1759827200000
+            },
+            {
+              "id": "p-completed",
+              "result": "SENTINEL-FARM-PRIVATE-5c1e",
+              "startedAt": 1759992800000,
+              "status": "completed",
+              "updatedAt": 1759996400000
+            },
+            {
+              "id": "p-done",
+              "status": "done"
+            },
+            {
+              "id": "p-failed",
+              "startedAt": 1759989200000,
+              "status": "failed",
+              "updatedAt": 1759996400000
+            },
+            {
+              "id": "p-group",
+              "roomId": "room-main",
+              "startedAt": 1759996400000,
+              "status": "running"
+            },
+            {
+              "id": "p-interrupted",
+              "status": "interrupted",
+              "updatedAt": 1759913600000
+            },
+            {
+              "id": "p-just-queued",
+              "status": "running",
+              "title": "SENTINEL-FARM-PRIVATE-5c1e"
+            },
+            null,
+            {
+              "createdAt": 1759964000000,
+              "id": "p-queued",
+              "status": "waiting_work"
+            },
+            {
+              "id": "p-running",
+              "startedAt": 1759996400001,
+              "status": "running",
+              "title": "SENTINEL-FARM-PRIVATE-5c1e"
+            },
+            {
+              "id": "p-stopped",
+              "status": "stopped",
+              "updatedAt": 1759913600001
+            },
+            {
+              "id": "p-unknown",
+              "startedAt": 1759996400000,
+              "status": "sleeping"
+            },
+            {
+              "id": "p-waiting-approval",
+              "startedAt": 1759971200000,
+              "status": "waiting_approval"
+            },
+            {
+              "id": "p-waiting-work",
+              "startedAt": 1759989200000,
+              "status": "waiting_work"
+            },
+            "text",
+            {
+              "id": "",
+              "status": "running"
+            },
+            {
+              "id": "p-blank-room",
+              "roomId": "",
+              "status": "running"
+            },
+            {
+              "id": "p-null-room",
+              "roomId": null,
+              "status": "running"
+            },
+            {
+              "status": "running"
+            }
+          ]
+        },
+        {
+          "botId": "bot-b",
+          "tasks": [
+            {
+              "id": "p-second-bot",
+              "startedAt": 1759996400000,
+              "status": "done"
+            }
+          ]
+        }
+      ],
+      "id": "private-garden",
+      "now": 1760000000000,
+      "rooms": [
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "s1",
+                "status": "done",
+                "title": "pick"
+              },
+              {
+                "id": "s2",
+                "status": "active",
+                "title": "water"
+              },
+              {
+                "id": "s3",
+                "status": "pending",
+                "title": "harvest"
+              }
+            ],
+            "status": "active",
+            "title": "SENTINEL-FARM-PRIVATE-5c1e"
+          },
+          "id": "room-main",
+          "tasks": {
+            "group-running": {
+              "roomId": "room-main",
+              "startedAt": 1759992800000,
+              "status": "active"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "bots": [],
+      "id": "goal-trees",
+      "now": 1760000000000,
+      "rooms": [
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "a",
+                "status": "done",
+                "title": "a"
+              },
+              {
+                "id": "b",
+                "status": "pending",
+                "title": "b"
+              },
+              {
+                "id": "c",
+                "status": "pending",
+                "title": "c"
+              },
+              {
+                "id": "d",
+                "status": "pending",
+                "title": "d"
+              }
+            ],
+            "status": "active",
+            "title": "by done count"
+          },
+          "id": "goal-by-done-count",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "current": "s1",
+            "stages": [
+              {
+                "id": "s1",
+                "status": "active",
+                "title": "first"
+              },
+              {
+                "id": "s2",
+                "status": "pending",
+                "title": "second"
+              }
+            ],
+            "status": "active",
+            "title": "by id"
+          },
+          "id": "goal-by-id",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "current": "third step",
+            "stages": [
+              {
+                "id": "s1",
+                "status": "pending",
+                "title": "first"
+              },
+              {
+                "id": "s2",
+                "status": "passed",
+                "title": "second"
+              },
+              {
+                "id": "s3",
+                "status": "active",
+                "title": "third step"
+              }
+            ],
+            "status": "active",
+            "title": "by title"
+          },
+          "id": "goal-by-title",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "a",
+                "status": "done",
+                "title": "a"
+              },
+              {
+                "id": "b",
+                "status": "done",
+                "title": "b"
+              }
+            ],
+            "status": "active",
+            "title": "all passed"
+          },
+          "id": "goal-all-passed",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "a",
+                "status": "done",
+                "title": "a"
+              },
+              {
+                "id": "b",
+                "status": "pending",
+                "title": "b"
+              },
+              {
+                "id": "c",
+                "status": "pending",
+                "title": "c"
+              },
+              {
+                "id": "d",
+                "status": "pending",
+                "title": "d"
+              },
+              {
+                "id": "e",
+                "status": "pending",
+                "title": "e"
+              }
+            ],
+            "status": "drafting",
+            "title": "drafting"
+          },
+          "id": "goal-drafting",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "a",
+                "status": "pending",
+                "title": "a"
+              },
+              {
+                "id": "b",
+                "status": "active",
+                "title": "b"
+              },
+              {
+                "id": "c",
+                "status": "active",
+                "title": "c"
+              },
+              {
+                "id": "d",
+                "status": "pending",
+                "title": "d"
+              }
+            ],
+            "status": "active",
+            "title": "first active"
+          },
+          "id": "goal-first-active",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "a",
+                "status": "done",
+                "title": "a"
+              },
+              {
+                "id": "b",
+                "status": "pending",
+                "title": "b"
+              },
+              {
+                "id": "c",
+                "status": "pending",
+                "title": "c"
+              },
+              {
+                "id": "d",
+                "status": "pending",
+                "title": "d"
+              }
+            ],
+            "status": "paused",
+            "title": "paused"
+          },
+          "id": "goal-paused",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "a",
+                "status": "pending",
+                "title": "a"
+              },
+              {
+                "id": "b",
+                "status": "pending",
+                "title": "b"
+              },
+              {
+                "id": "c",
+                "status": "pending",
+                "title": "c"
+              },
+              {
+                "id": "d",
+                "status": "pending",
+                "title": "d"
+              }
+            ],
+            "status": "active",
+            "title": "ratio zero"
+          },
+          "id": "goal-ratio-0",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "current": "s0",
+            "stages": [
+              {
+                "id": "s0",
+                "status": "pending",
+                "title": "a"
+              },
+              {
+                "id": "s1",
+                "status": "pending",
+                "title": "b"
+              },
+              {
+                "id": "s2",
+                "status": "pending",
+                "title": "c"
+              },
+              {
+                "id": "s3",
+                "status": "pending",
+                "title": "d"
+              }
+            ],
+            "status": "active",
+            "title": "ratio a quarter"
+          },
+          "id": "goal-ratio-leafy",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "current": "s0",
+            "stages": [
+              {
+                "id": "s0",
+                "status": "pending",
+                "title": "a"
+              },
+              {
+                "id": "s1",
+                "status": "pending",
+                "title": "b"
+              },
+              {
+                "id": "s2",
+                "status": "pending",
+                "title": "c"
+              },
+              {
+                "id": "s3",
+                "status": "pending",
+                "title": "d"
+              },
+              {
+                "id": "s4",
+                "status": "pending",
+                "title": "e"
+              }
+            ],
+            "status": "active",
+            "title": "ratio a fifth"
+          },
+          "id": "goal-ratio-sapling",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "only",
+                "status": "active",
+                "title": "only"
+              }
+            ],
+            "status": "active",
+            "title": "single active"
+          },
+          "id": "goal-single-active",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "a",
+                "status": "done",
+                "title": "a"
+              },
+              {
+                "id": "b",
+                "status": "pending",
+                "title": "b"
+              }
+            ],
+            "status": "stopped",
+            "title": "stopped"
+          },
+          "id": "goal-stopped",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "id": "a",
+                "status": "pending",
+                "title": "a"
+              },
+              {
+                "id": "b",
+                "status": "pending",
+                "title": "b"
+              }
+            ],
+            "status": "complete",
+            "title": "complete"
+          },
+          "id": "goal-status-complete",
+          "tasks": {}
+        },
+        {
+          "id": "goal-untitled",
+          "tasks": {}
+        },
+        {
+          "goal": {
+            "stages": [
+              {
+                "status": "active",
+                "title": ""
+              }
+            ],
+            "title": ""
+          },
+          "id": "goal-without-title",
+          "tasks": {}
+        }
+      ]
+    },
+    {
+      "bots": [
+        null,
+        "bot",
+        {
+          "tasks": null
+        },
+        {
+          "tasks": [
+            {
+              "status": "running"
+            }
+          ]
+        },
+        {
+          "tasks": [
+            {
+              "id": "p-ok",
+              "status": "done"
+            }
+          ]
+        }
+      ],
+      "id": "missing-and-malformed",
+      "now": 1760000000000,
+      "rooms": [
+        null,
+        7,
+        {
+          "tasks": {}
+        },
+        {
+          "id": "",
+          "tasks": {}
+        },
+        {
+          "goal": [],
+          "id": "room-bad-goal",
+          "tasks": {}
+        },
+        {
+          "id": "room-bad-times",
+          "tasks": {
+            "t": {
+              "startedAt": "2026-01-01T00:00:00.000Z",
+              "status": "active",
+              "updatedAt": "x"
+            }
+          }
+        },
+        {
+          "goal": {
+            "stages": [
+              null,
+              {
+                "title": ""
+              },
+              1
+            ],
+            "title": "g"
+          },
+          "id": "room-goal-empty",
+          "tasks": {}
+        },
+        {
+          "id": "room-list",
+          "tasks": [
+            "x",
+            3
+          ]
+        },
+        {
+          "id": "room-ok",
+          "tasks": null
+        }
+      ]
+    }
+  ],
+  "schema": "pixel-office-farm-cases/v1"
+}

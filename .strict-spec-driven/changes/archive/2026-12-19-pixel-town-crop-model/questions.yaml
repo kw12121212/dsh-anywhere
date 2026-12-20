@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-town-crop-model
+open: []
+resolved:
+  - id: requirement-problem
+    question: 农场作物模型要解决什么问题？
+    context: 里程碑 pixel-town-farm 要把群任务看板上的每张任务卡变成一株作物、群目标变成一棵果树，并把私聊任务摆在农舍旁菜园；需要跨端一致的确定性映射模块与冻结对齐夹具，后续农场地图、任务卡与收获只读它。
+    answer: 'roadmap planned change pixel-town-crop-model details：rooms[].tasks 为 taskId 到 {id, botId, goal, status: active、review、blocked、done、cancelled, startedAt, updatedAt, progress, result?, blocked?} 的映射，rooms[].goal 为 {title, status, stages, current}，两者已在 tech/pixel-endpoints 的 scene-read-fields 登记且只在首次用到后才出现（字段缺失按远端不支持处理，degrade-missing-field）；私聊任务不带 roomId。里程碑 goal：把 Bot 的真实任务变成会生长的作物：群任务看板上的每张任务卡是一株作物，新建即播种，进行中按规则长大，等你验收时结穗，受阻时缺水发黄，完成后成熟可收获，取消则枯萎；群目标是一棵果树，阶段推进就结果。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 渲染层纯逻辑 farm-crops.ts（输入 {rooms,bots,now}，输出每群一垄作物与果树、私聊菜园作物）；单测覆盖全部映射与边界并做敏感性测试；testdata/pixel-office/farm 输入/期望夹具入库，pixel-scene.mts 校验，期望可供 Android 断言同一份；文档与处置表落地。
+    answer: roadmap planned change details 验收：单测覆盖全部映射与边界，敏感性测试（改分档或哈希输入即失败）；夹具校验通过。跨端对齐：testdata/pixel-office/farm/ 输入夹具（覆盖五种状态、时长边界、缺字段、私聊任务、goal 的各阶段）与期望输出，node 侧并入 scripts/pixel-scene.mts 断言（不改 config.yaml 回归命令），Android core 在 android-pixel-farm-growth 断言同一份期望。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：模块为每株作物给出状态的可读名称键（经 I18n），任务目标等正文不进日志。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 依赖 pixel-town-scene-spec 已归档；纯模块由 farm 页面/动画时钟在页面可见时每分钟最多重算一次调用（本变更只提供纯函数）；数据由 rooms[].tasks、rooms[].goal、bots[].tasks[] 驱动；字段缺失/畸形按空降级不报错。
+    answer: 'roadmap planned change depends_on: pixel-town-scene-spec（已归档）。details：渲染层新增纯逻辑模块 src/renderer/pixel/farm-crops.ts（不进 src/main/scene 与 encodeScene，不影响 golden；渲染层在页面可见时随动画时钟每分钟最多重算一次）：输入为 state 的 rooms 与注入的当前时间（经 Chief 确认扩为 {rooms, bots, now}，私聊取自 bots[].tasks[] 不带 roomId 的条目），输出每个群一垄的作物列表与果树；映射规则按里程碑 intake crop-stage-rule 的拍板结论写成唯一参数（状态到形态、active 的时长分档、cancelled 的消失时限、种类哈希与种类表、果树分档）；排序确定（同一垄内按 startedAt、再按 id）；不读随机数，哈希用 appearance.ts 已有的 FNV-1a。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 不新增/修改端点与 scene-read-fields；不改场景规格、Scene/encodeScene、golden 与既有夹具；不做地图/瓦片/热区/任务面板/收获/出货箱；不做改变数值或伪造进度玩法；不改 Android、不写任务正文到输出/日志/诊断；不改 config.yaml 回归命令。
+    answer: roadmap 里程碑 out 与计划变更边界：不新增或修改任务与任何写端点（作物只读，备注与取消仍走既有任务面板与端点）；不做浇水、施肥、催熟、买种子等改变数值或伪造进度的玩法；不做产出账本、好感度与小镇发展（pixel-town-growth，后续）；不做农场地图、瓦片、热区与收获（后续 farm-map/harvest 变更）；不改场景规格、golden、Android（android-pixel-farm-growth 对齐同一份夹具）；不改既有 testdata/pixel-office 其他夹具、不改 config.yaml 的完整回归命令；任务目标、title、progress、result 等正文不进日志与诊断。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？（含 Chief 确认的私聊作物口径）
+    context: 输入 {rooms,bots,now}；群任务五态与 active 时长三档、cancelled 24h 消失；私聊 bots[].tasks[] 无 roomId 进菜园及状态映射；FNV-1a 取 6 种作物；果树 current 比例四档与 complete 满树；排序 startedAt 升序再 id 码点升序；labelKey 映射、缺字段降级、夹具结构、pixel-scene 校验分工与隐私。
+    answer: 架构师设计口径（经 Chief 明确确认私聊口径，answered_by human）：①输入 { rooms, bots, now } 纯逻辑，只读既有 state 字段；now 非有限数按 0；不读 Date.now/Math.random/网络；缺 rooms/bots/字段或畸形一律按空降级不出错。②群任务取 rooms[].tasks 映射：条目非对象跳过，id 取非空 obj.id 否则 map key；status 缺失或不在五态按 active（与既有 decodeRoomTasks 一致）；startedAt/createdAt/updatedAt 非有限视作缺失，有效开始时间=有限 startedAt 否则有限 createdAt 否则 now，有效更新时间=有限 updatedAt 否则有效开始时间；active 年龄 = now - 有效开始时间（<3600000 seedling、<21600000 sprout、否则 large）；排序用有效开始时间；review heading+marker question；blocked yellowing+marker water；done mature+marker null；cancelled withered 且 now >= 有效更新时间+86400000 时消失（相等即消失）；作物输出含 updatedAt=有效更新时间。③私聊取 bots[].tasks[]（按 bots 输入顺序收集）中 roomId 缺失或非字符串/空串的条目；带非空 roomId 属于群不进菜园；status 映射 running/waiting_work/waiting_approval→active（同三档时长）、completed/done→done、failed/stopped/interrupted/cancelled→cancelled（有效更新时间+24h 消失）、其余跳过；id 缺失跳过；标题不输出。④种类：fnv1a32(taskId) % 6，固定表 [wheat,carrot,tomato,corn,pumpkin,radish]；作物输出 {id,species,status,form,marker,labelKey,updatedAt}，status 为归一化五态，form ∈ seedling/sprout/large/heading/mature/yellowing/withered，marker ∈ question/water/null，labelKey 固定映射 form→farmCropSeedling/farmCropSprout/farmCropLarge/farmCropHeading/farmCropMature/farmCropYellowing/farmCropWithered；plots 按输入 rooms 数组顺序（跳过非对象或缺非空 id 的己项），每 plot {roomId,crops,tree}；菜园输出 garden 为 crop 数组。⑤排序：垄内 crops 与 garden 都按有效开始时间升序、再按 id 的 UTF-16 码元升序（< / >，与 decodeRoomTasks 一致；模型不去重 id）；plots 顺序按输入 rooms 数组仅为确定性，农场显示顺序按建筑顺序由 pixel-town-farm-map 负责。⑥果树：goal 非对象或无 title/objective 非空串→null；stages 仅保留有非空 title 的项（status 缺省 pending；passed/done→done、active→active、其余 pending；id 非空串或 null）；goal.status 字符串缺省 active；total=stages.length，doneCount=state done 个数；complete = goal.status=="complete" || (total>0 && doneCount===total)；current 解析顺序：匹配 stage.id、匹配 stage.title、首个 state=="active" 的阶段；complete 或 ratio>=1→fruiting；否则 total===0→ratio 0；否则若 current 解析到下标 i→ratio=(i+1)/total，否则 ratio=doneCount/total；档位 ratio<0.25 sapling、<0.5 leafy、<0.75 blossom、>=0.75 fruiting；tree 输出 {form,labelKey,complete}（complete 为布尔：goal.status 为 complete 或全部阶段 done；goal.status 为 stopped/paused/drafting 仍按同规则计算），labelKey 固定 farmTreeSapling/farmTreeLeafy/farmTreeBlossom/farmTreeFruiting。⑦隐私与 I18n：输出与日志绝不含任务 goal/title/progress/result/备注等正文（fixtures 用哨兵自证），模块只给 labelKey 字符串（不硬编码可见文案，后续 UI 经 I18n）；summary 与夹具不落正文。⑧夹具：testdata/pixel-office/farm/cases.json（schema pixel-office-farm-cases/v1，cases[{id,now,rooms,bots}]，必备用例 id：room-statuses-and-durations、species-and-ordering、private-garden、goal-trees、missing-and-malformed）与 expected.json（schema pixel-office-farm-expected/v1，results[{id,plots,garden}] 与 cases 一一对应）；scripts/pixel-scene.mts 新增 checkFarmFixtures 结构性校验（文件存在/解析、schema、id 唯一 kebab、cases↔expected 双向一一对应、必备用例 id、输出字段域与 labelKey 枚举、覆盖 7 种作物 form、4 种果树 form、6 种 species、五种 status 与 question/water 标记、隐私：只允许白名单字段），不重算映射（避免第四份实现）；参考实现与期望相等由 farm-crops.test.ts 逐例断言；测试命令跑 node scripts/pixel-scene.mts 与 scripts/pixel-scene.test.mts。⑨文档：docs §5.7 农场作物模型、修订 25 行、处置表 pixel-office-farm-crops 行；不改 android/roadmap/scene/golden。 ⑩实现与准入：因 farm-map 才接线，farm-crops.ts 登记进 scripts/pixel-reachability.mts 的 PENDING_WIRING（同步注释个数，由 farm-map 接线时删除）；farm 夹具 JSON 键序码点升序；模型不去重 id、校验不要求唯一；模块不含中文字面量，11 个 labelKey 的中英文案由 farm-map 补；t1 门验证出现 main/scene/appearance 导入。
+    status: resolved
+    kind: requirement
+    answered_by: human

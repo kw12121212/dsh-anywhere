@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-bulletin-board
+  milestone: electron-office-avatar
+status: complete
+summary: 公告栏求助：镇中心广场立一块可点的公告栏，把全部等待处理项汇成求助委托（村民头像位、种类图标、一句摘要），点委托打开对应作答卡；与 HUD「需要你」同一选择器、同一计数与排序
+details: 现状：pixel-office-shell-parity 的「需要你」汇总入口在 HUD，显示待处理总数并可跳转；pixel-office-pending-parity 规定提问、工具审批、密钥请求、连接器请求、学习审批、浏览器交接、展示卡片、电脑操作请求、模型失败修复与待发邮件确认都在像素办公室内直接作答。本变更在小镇全景的广场放一块公告栏（新瓦片，有委托时贴纸张、无委托时空板），经 scene-hit-targets 的做法叠可聚焦 DOM 热区；点击、键盘激活热区，或化身走近后确认（经 electron-office-player-avatar 的通用相邻格交互，化身未交付时只有点击与键盘）打开公告栏浮层：每条委托一张纸条，显示发起村民（名字与头像位）、种类图标与一句摘要，点纸条打开与「需要你」完全相同的作答卡；数据按里程碑 intake bulletin-board-scope 的拍板结论复用「需要你」的同一选择器，计数、排序与过滤规则不另起口径；作答后以服务端推送的最新状态为准（不做本地乐观改写）；只读宿主时作答入口禁用并提示「此 DSH 为只读」（pixel-office-readonly-host）；密钥请求的摘要不含值（pixel-office-pending-parity）。规格落点：pixel-office-shell-parity 的 MODIFIED 或 ADD delta（「需要你」在小镇里多一个公告栏入口，两入口同源），处置表登记。验收：单测断言公告栏与「需要你」用同一选择器、计数一致；e2e 用含提问、审批与密钥请求的夹具点公告栏作答并断言卡片按推送更新。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：公告栏热区与每张纸条都有可读名称，种类图标带文字；新增文案经 I18n，English 模式无未本地化中文；摘要是数据。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on:
+  - pixel-town-map

@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-town-scene-spec
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 把 testdata/pixel-office/scene-spec.json 的 layout 与 pathfinding 分区改为一张小镇地图：开放工位区是镇中心广场，分组是街区（按 state.sections 顺序从广场沿主路向右依次排开），群是街区内沿街道上下两侧交替排列的建筑（每侧最多 6 栋，超过 12 栋的街区向下延长支路），建筑门开在朝向街道的一侧外墙；可走格为建筑内部、门、主路/街道/支路与广场开放区；跨街区移动在小镇同一坐标网格上沿道路用既有 A 星逐 tick 寻路，删去跨层瞬移。
+    - 更新参考实现与测试：src/main/scene/layout.ts 按规格参数构建小镇布局（广场、街区、街道、支路、建筑盒子/工位/门/访客位）；pathfinding.ts 去掉跨层入口参数并读取跨街区规则；scene.ts 把所有街区与广场放进同一张小镇布局逐 tick 沿道路移动（floorId 仍作为街区/开放区标识）；layout/pathfinding/walk/agent/model/spec/golden/draw-floor 测试同步更新。
+    - 由参考实现重冻 golden：按新规格重冻 testdata/pixel-office/expected 下全部快照，把 cross-floor-delegation 改为 cross-block-delegation（跨街区沿道路逐步走），over-12-rooms 改为超 12 栋街区覆盖支路扩展，更新 testdata/pixel-office/fixtures 与 fixtures-manifest.json 的来源与 coversRules；scripts/pixel-scene.mts 校验新规则 id/参数。
+    - 登记 Android 能力缺口：Android 像素办公室暂无小镇布局与跨街区沿道路寻路能力，缺口由里程碑 android-pixel-parity 对齐；本变更不改 android/、src/preload/pixel.ts。
+    - 渲染层最小适配与文档：draw-floor/PixelShell 等按新布局坐标渲染（道路/广场暂用既有走廊与地板瓦片），现有总览、楼层、房间导航与热区/气泡/e2e 保持可用；新增 e2e/pixel-town-scene-spec.spec.ts 用一个两分组加开放工位区的夹具断言委派跨街区时小人沿道路逐格移动、无瞬移；docs/pixel-office-design.md 场景章节改写为小镇布局并记修订 12。
+  why:
+    - 最新 roadmap 已把像素办公室重新设计为像素小镇（里程碑 electron-office-building / 计划变更 pixel-town-scene-spec）：场景必须从多楼层装箱切换为广场、街区、道路与建筑门格组成的一张小镇地图，跨街区走动必须沿道路逐格进行而不是跨层瞬移；后续 pixel-town-tileset、pixel-town-map 依赖唯一的小镇布局参数与重冻后的 golden。
+    - 现有 scene-spec 的 layout 是每分组一层楼、每群一间房的行装箱与跨层入口瞬移，既有 MUST pixel-office-floor-semantics 与 pixel-office-data-driven-walk 也按楼层/跨层措辞，必须经 MODIFIED delta 修订为街区/建筑/广场与沿道路走，渲染层做最小适配保证既有导航与 e2e 不回归。
+scope:
+  in:
+    - testdata/pixel-office/scene-spec.json 的 layout 与 pathfinding 分区：新小镇规则（广场与主路、街区顺序、街道上下两侧交替、每侧最多 6 栋、超过 12 栋延长支路、门朝街、访客溢出沿街排队、小镇边界归一化、跨街区沿同一小镇地图寻路）与参数。
+    - scripts/pixel-scene.mts：REQUIRED_RULE_IDS 与 REQUIRED_RULE_PARAMS 同步新规则与参数，保留结构/键序/敏感字段等既有校验。
+    - src/main/scene/layout.ts、pathfinding.ts、scene.ts 及对应测试：小镇布局生成、共享小镇坐标、逐 tick 沿道路寻路、工位/访客位/门/可走性/边界，以及家判定/七态/冲突/串门规则保持不变。
+    - testdata/pixel-office/expected 全部冻结快照、testdata/pixel-office/fixtures 与 fixtures-manifest.json：按参考实现重冻；cross-floor-delegation 改名 cross-block-delegation 并断言沿道路逐格移动；超过 12 栋街区的超-12 夹具覆盖支路扩展。
+    - 渲染层最小适配（draw-floor/PixelShell/scene-hit-targets 等按需）与新增 e2e/pixel-town-scene-spec.spec.ts：现有总览/楼层/房间导航、热区、气泡与既有 e2e 全绿，新 e2e 断言两分组加广场夹具下跨街区委派沿道路逐格移动、无瞬移。
+    - 文档：docs/pixel-office-design.md 场景章节改写为小镇布局并追加修订 12；设计决策与风险记录进 design.yaml。
+  out:
+    - 不做完整小镇外观与瓦片（pixel-town-tileset）、小镇全景渲染与 DOM 街区/建筑列表（pixel-town-map）、全屏场景与可收起对话框（electron-office-fullscreen-scene）、建筑内部信息进场景（electron-office-inworld-info）、昼夜与四季（electron-office-daylight）。
+    - 不做玩家化身、村民踱步与互动、公告栏与日历（electron-office-avatar）；不做农场作物（pixel-town-farm）与成长（pixel-town-growth）；不做动态天气、不做新端点/写能力。
+    - 不改 Android 客户端与 android/core（缺口登记到 android-pixel-parity）；不改 src/preload/pixel.ts、package-lock.json、tools、.github/workflows、testdata/design/tokens.json、assets/pixel 与字体、testdata/pixel-office/prototype、src/main/pixel-readonly.ts。
+    - 按 Chief 2026-12-16 裁定 B：仍不改 android/ 与 src/preload/pixel.ts；android/core 中两份直接读取共享 testdata/pixel-office/scene-spec.json 与 expected/simple-packing.json、expected/shortest-path.json 的既有测试（PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden）在本变更重冻规格与 golden 后预期失败，记为已知过渡缺口，将在 android-pixel-parity 的 android-pixel-scene-golden-parity 中按重冻快照补齐；完整回归对 android/core 仅允许这两份既有测试失败（android/core 其余测试仍须通过），其余全部步骤必须 EXIT=0。后续 Electron 变更沿用同一过渡豁免直到 parity 里程碑。
+    - 不改模型分区的家判定/当前房间/Agent 建模规则、七态优先级（states-priority）、串门优先级（visiting-priority）、冲突结算顺序与错位规则（仅将 conflict-occupancy-scope 改为 town）、场景纯度（model-scene-purity）；不改规格 pixel-office 的既有三级导航/总览显示/楼层显示/房间布局/家具/热区/气泡/音效等条款。
+unchanged_behavior:
+  - 场景是 state、live、上一场景与 tick 的纯函数（不读墙钟/随机数/环境）；家判定三步、当前房间判定、成员名册与 Agent 建模规则不变；七态优先级、串门优先级与冲突结算顺序/错位规则不变，既有工位分配（botId 码点升序、座位公式）与访客位容量规则（先占内部最上一行、超出沿街排队）不变。
+  - 既有总览、楼层视图与房间内部导航、面包屑、镜头取景平移缩放、热区可点/键盘顺序、气泡与名字标签、家具层、音效、聊天与审批、离线存储与 i18n/可达性扫描行为不变；既有 e2e 全绿；Android、preload、端点与依赖均不改；只读展示、不写日志/落盘。
+roadmap:
+  milestone: electron-office-building
+  planned_change: pixel-town-scene-spec

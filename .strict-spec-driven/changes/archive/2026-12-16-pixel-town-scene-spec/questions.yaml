@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-town-scene-spec
+open: []
+resolved:
+  - id: requirement-problem
+    question: 像素小镇场景规格要解决什么现状问题、要达到什么结果？
+    context: 明确要替换的现状（多楼层装箱、跨层瞬移、既有 MUST 按楼层措辞）与目标（一张小镇地图、广场/街区/建筑/道路、沿道路寻路）；答案来自 roadmap 计划变更与里程碑 details。
+    answer: roadmap 计划变更 pixel-town-scene-spec details 原文：现状 testdata/pixel-office/scene-spec.json 的 layout 分区把每个分组装箱为一层楼、每个群为一个房间，pathfinding-cross-floor 在同一 tick 把小人换层并放到入口格（0,0）。本变更把场景从「多楼层」改为「一张小镇地图」：镇中心广场容纳开放工位区工位（Agent 小人坐在开放区 Bot 之后的工位），分组街区与建筑的排布、道路网与建筑门格、建筑内部格按 intake town-layout 拍板写成唯一参数；跨街区移动沿道路的 A 星路径（四邻接，复用 findPath），删去跨层瞬移；家判定按 intake bot-home 维持不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后小镇怎么排布、验收怎么判？
+    context: 锁定广场位置、街区顺序、建筑在街道两侧交替、每侧最多 6 栋、超过 12 栋支路扩展、门与访客位、边界与跨街区沿道路走的判定口径。
+    answer: roadmap 计划变更与里程碑 intake town-layout 原文：镇中心广场居中放开放工位区（含 Agent 小人工位）；分组街区按 state.sections 顺序从广场沿主路向右依次排开，街区内建筑按 rooms 顺序沿街道上下两侧交替排列，每侧最多 6 栋，超过 12 栋的街区向下延长一条支路，不分页、不随机。验收：node scripts/pixel-scene.mts 通过；golden 全绿；敏感性测试（改道路或街区排布参数即失败）；e2e 用两个分组加开放工位区的夹具断言委派跨街区时小人沿道路移动且无瞬移。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候走哪条路径、跨街区移动怎么触发？
+    context: 明确数据触发（委派、工作目标房间变化、群成员变化、被移出群）与跨街区逐 tick 沿道路走的规则；不改串门优先级、状态与家判定。
+    answer: roadmap 计划变更 details 原文：跨街区移动沿道路的 A 星路径（四邻接，复用 findPath），删去跨层瞬移；家判定按 intake bot-home（维持不变）；串门、冲突结算顺序、七态优先级、degrade 规则不变。像素办公室规格 pixel-office-data-driven-walk 原文：Bot 被委派到别的群、工作目标房间变化或群成员变化时小人沿可通行路径走到目标房间，被移出群时走回它的家。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定不在本变更范围的内容与不能回归的既有行为。
+    answer: roadmap 计划变更 pixel-town-scene-spec details 原文：渲染层只做最小适配：draw-floor.ts 按新布局的坐标绘制，道路与广场暂用现有走廊与地板瓦片，现有总览、楼层视图与房间内部的导航保持可用，使既有 e2e 在本变更后仍全绿；完整小镇外观在 pixel-town-tileset 与 pixel-town-map；Android：android/core 的场景对齐在 android-pixel-scene-golden-parity，本变更 proposal 登记能力缺口；只改场景逻辑，不新增界面文案；减少动态效果时小人直接出现在目标格。不改家判定、七态优先级、串门/冲突、端点、preload、依赖、Android。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一小镇地图的唯一坐标、门与访客位朝向、四邻接 A 星与不动点：所有街区与广场共享同一张小镇地图坐标，跨街区寻路用同一套确定性规则。
+    answer: roadmap 计划变更与里程碑 intake 原文：按里程碑 intake town-layout 的拍板结论写成唯一参数（广场居中、街区按 state.sections 顺序从广场沿主路向右、建筑沿街道上下两侧交替、每侧最多 6 栋、超过 12 栋向下延长支路、不分页不随机）；删去跨层瞬移，复用 findPath 沿道路的 A 星路径；家判定按 intake bot-home 维持不变；七态优先级、串门、冲突与 degrade 规则不变；按 scene-reference-impl-electron 先修订规格，再由参考实现产出新快照并更新 expected 与 fixtures-manifest.json 来源清单。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: android-shared-fixture-exemption
+    question: 改 scene-spec 与重冻 golden 后 android/core 两份读共享夹具的既有测试必红，而本变更不改 android/，怎么处理？
+    context: 完整回归包含 android/gradlew -p android/core test；PixelSceneLayoutTest 直接按旧行装箱断言 expected/simple-packing.json，PixelSceneTest 按旧路径 23 步硬断言 expected/shortest-path.json。若坚持 android/ 零改动，完整回归与红线数学互斥。
+    answer: Chief 2026-12-16 裁定 B：保留 android/ 与 src/preload/pixel.ts 零改动；t5 仍跑 config.yaml 完整回归命令，其中允许 android/core 仅上述两份读取共享夹具的既有测试失败（android/core 其余测试仍须通过），降级为已知过渡缺口记录，任何其它失败照常 FAIL，其余步骤（typecheck/build/vitest/e2e/Go/pixel 校验）必须 EXIT=0；缺口登记到 android-pixel-parity 的 android-pixel-scene-golden-parity，后续 Electron 变更沿用同一豁免直到 parity 里程碑。
+    status: resolved
+    kind: technical
+    answered_by: human

@@ -23,17 +23,127 @@ export const TILE_SIZE = 16
 export const ICON_SIZE = 16
 export const BADGE_SIZE = 8
 export const BUBBLE_HEIGHT = 16
-export const EXPECTED_FRAME_COUNT = 26
-export const EXPECTED_TILE_COUNT = 11
+export const EXPECTED_FRAME_COUNT = 32
+/** 环境生物母版帧的边长（像素）。 */
+export const AMBIENT_SIZE = 16
+/**
+ * 定稿瓦片共 50 片：11 个室内瓦片 + 39 个小镇瓦片（pixel-town-mockup-review 的 19 片草稿瓦片保持 id 与像素不变
+ * 提升为定稿，pixel-town-tileset 补齐 20 片）；小镇瓦片只供原型效果图与后续 pixel-town-map 渲染，当前渲染层不引用。
+ */
+/**
+ * 11 片室内 + 53 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片与 pixel-town-development 的小镇发展 7 片）+ 40 片农场
+ * + 5 片好感装饰（pixel-town-friendship）+ 2 片信箱（pixel-town-daily-news）。
+ */
+export const EXPECTED_TILE_COUNT = 111
+/** 环境生物母版（pixel-office-ambient-actors）：四个物种、各两帧 16x16。 */
+export const EXPECTED_AMBIENT_SPECIES = ['cat', 'dog', 'bird', 'butterfly'] as const
+export const EXPECTED_AMBIENT_FRAMES_PER_SPECIES = 2
 export const EXPECTED_STATUS_ICON_COUNT = 7
 /** 设计要求的 7 个状态：状态图标与状态到动作的映射都必须覆盖全部。 */
 export const STATUS_STATES = ['idle', 'working', 'waiting', 'paused', 'error', 'offline', 'done'] as const
-/** 设计要求的 11 个瓦片标识：数量对不代表集合对。 */
-export const REQUIRED_TILE_IDS = ['floor', 'wall', 'door', 'corridor', 'desk', 'monitor', 'whiteboard', 'sticky-wall', 'goal-bar', 'sofa', 'plant'] as const
+/** 设计要求的 11 个正式瓦片标识：数量对不代表集合对。 */
+export const INTERIOR_TILE_IDS = ['floor', 'wall', 'door', 'corridor', 'desk', 'monitor', 'whiteboard', 'sticky-wall', 'goal-bar', 'sofa', 'plant'] as const
+/**
+ * 定稿小镇瓦片 53 片：末尾 7 片是 pixel-town-development 的小镇发展瓦片（46→53，全部透明底、只用固定槽位）：
+ * town-fountain 喷泉、town-lamp-lit 点亮路灯、town-flowerbed 花坛、town-sign-gold 金色招牌、town-arch-left / town-arch-right 镇口拱门、
+ * town-project-board 社区告示牌；此前 46 片：pixel-town-farm-map 的小镇农场路牌 town-farm-sign（45→46）。
+ * 再此前 39 片：pixel-town-mockup-review 的 19 片草稿（户外 11 片 + 四季草地与树冠 8 片）保持 id 与像素不变，
+ * 加 pixel-town-tileset 新增的 20 片（杂草草地 2、土路弯/丁字/十字、石板路直/弯/丁字/十字、围栏、松树、灌木、
+ * 水面、岸边、路灯、蓝灰屋顶、松树四季 4 片）。
+ */
+export const TOWN_TILE_IDS = [
+  'town-grass',
+  'town-path',
+  'town-plaza',
+  'town-tree',
+  'town-roof',
+  'town-wall',
+  'town-door',
+  'town-window-dark',
+  'town-window-lit',
+  'town-sign',
+  'town-alert',
+  'town-grass-spring',
+  'town-grass-summer',
+  'town-grass-autumn',
+  'town-grass-winter',
+  'town-leaves-spring',
+  'town-leaves-summer',
+  'town-leaves-autumn',
+  'town-leaves-winter',
+  'town-grass-weeds-a',
+  'town-grass-weeds-b',
+  'town-path-bend',
+  'town-path-t',
+  'town-path-cross',
+  'town-slab-straight',
+  'town-slab-bend',
+  'town-slab-t',
+  'town-slab-cross',
+  'town-fence',
+  'town-tree-b',
+  'town-bush',
+  'town-water',
+  'town-shore',
+  'town-lamp',
+  'town-roof-alt',
+  'town-tree-b-spring',
+  'town-tree-b-summer',
+  'town-tree-b-autumn',
+  'town-tree-b-winter',
+  'town-bench',
+  'town-bulletin-left',
+  'town-bulletin-right',
+  'town-bulletin-papers-left',
+  'town-bulletin-papers-right',
+  'town-calendar-board',
+  'town-farm-sign',
+  'town-fountain',
+  'town-lamp-lit',
+  'town-flowerbed',
+  'town-sign-gold',
+  'town-arch-left',
+  'town-arch-right',
+  'town-project-board',
+] as const
+/**
+ * 农场瓦片 40 片（pixel-town-farm-map）：6 种作物 wheat/carrot/tomato/corn/pumpkin/radish × 5 形态
+ * seedling/sprout/large/heading/mature 共 30 片，通用发黄与枯萎 2 片，果树四档 4 片，土垄、垄头木牌、农舍、出货箱 4 片。
+ * 顺序即 assets/pixel/tiles.json 的追加顺序。
+ */
+export const FARM_TILE_IDS = [
+  'farm-crop-wheat-seedling', 'farm-crop-wheat-sprout', 'farm-crop-wheat-large', 'farm-crop-wheat-heading', 'farm-crop-wheat-mature',
+  'farm-crop-carrot-seedling', 'farm-crop-carrot-sprout', 'farm-crop-carrot-large', 'farm-crop-carrot-heading', 'farm-crop-carrot-mature',
+  'farm-crop-tomato-seedling', 'farm-crop-tomato-sprout', 'farm-crop-tomato-large', 'farm-crop-tomato-heading', 'farm-crop-tomato-mature',
+  'farm-crop-corn-seedling', 'farm-crop-corn-sprout', 'farm-crop-corn-large', 'farm-crop-corn-heading', 'farm-crop-corn-mature',
+  'farm-crop-pumpkin-seedling', 'farm-crop-pumpkin-sprout', 'farm-crop-pumpkin-large', 'farm-crop-pumpkin-heading', 'farm-crop-pumpkin-mature',
+  'farm-crop-radish-seedling', 'farm-crop-radish-sprout', 'farm-crop-radish-large', 'farm-crop-radish-heading', 'farm-crop-radish-mature',
+  'farm-crop-yellowing', 'farm-crop-withered',
+  'farm-tree-sapling', 'farm-tree-leafy', 'farm-tree-blossom', 'farm-tree-fruiting',
+  'farm-soil', 'farm-sign', 'farm-house', 'farm-bin',
+] as const
+/** 设计要求的全部瓦片标识：数量对不代表集合对。 */
+/**
+ * 好感装饰瓦片（pixel-town-friendship）：村民工位旁按心数解锁的纯装饰 5 片，透明底、只用既有固定槽位。
+ * 2 心 friend-plant 盆栽、4 心 friend-frame 相框、6 心 friend-lamp 台灯、8 心 friend-trophy 奖杯、10 心 friend-rug 地毯。
+ */
+export const FRIENDSHIP_TILE_IDS = [
+  'friend-plant',
+  'friend-frame',
+  'friend-lamp',
+  'friend-trophy',
+  'friend-rug'
+] as const
+/**
+ * 信箱瓦片（pixel-town-daily-news）：广场开放区顶行倒数第二格的小镇日报信箱 2 片，透明底、只用既有固定槽位。
+ * town-mailbox 普通信箱、town-mailbox-flag 未读红旗（同箱体右上加红旗帜）。
+ */
+export const MAILBOX_TILE_IDS = ['town-mailbox', 'town-mailbox-flag'] as const
+export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS, ...FRIENDSHIP_TILE_IDS, ...MAILBOX_TILE_IDS] as const
 /** 违规列表的展示上限：超出时补一条「另有 N 处同类违例未列出」，不静默截断。 */
 const VIOLATION_DISPLAY_LIMIT = 20
 
-export const DEFINITION_FILES = ['palette.json', 'tiles.json', 'character.json', 'icons.json'] as const
+export const DEFINITION_FILES = ['palette.json', 'tiles.json', 'character.json', 'icons.json', 'ambient.json'] as const
 export const GENERATED_FILES = ['atlas.png', 'atlas.bin', 'frames.json'] as const
 export const GENERATED_DIR = join('assets', 'pixel', 'generated')
 
@@ -58,7 +168,7 @@ export interface PaletteEntry {
 
 export interface ImageSpec {
   id: string
-  kind: 'tile' | 'part' | 'icon' | 'badge' | 'bubble'
+  kind: 'tile' | 'part' | 'icon' | 'badge' | 'bubble' | 'ambient'
   width: number
   height: number
   rows: string[]
@@ -279,6 +389,8 @@ export interface Definitions {
     frameAnchor?: { x: number; y: number }
   }
   tiles: { id: string; name: string; image: string }[]
+  /** 环境生物帧表：每个物种的母版尺寸、站立基点与两帧图像的 id（按帧序）。 */
+  ambient: { id: string; name: string; width: number; height: number; anchor: { x: number; y: number }; frames: string[] }[]
   statusIcons: { id: string; name: string; state: string; colorSlot: string; image: string }[]
   badges: { id: string; name: string; colorSlot: string; image: string }[]
   bubble: { name: string; height: number; segments: { id: string; image: string }[] }
@@ -305,6 +417,7 @@ export function loadDefinitions(repoRoot: string): Definitions {
   const tilesDef = parseDef('tiles.json')
   const characterDef = parseDef('character.json')
   const iconsDef = parseDef('icons.json')
+  const ambientDef = parseDef('ambient.json')
 
   if (!isRecord(paletteDef) || !Array.isArray(paletteDef.slots)) fail('palette.json 缺少 slots 数组')
   const slots = paletteDef.slots as PaletteSlot[]
@@ -332,6 +445,31 @@ export function loadDefinitions(repoRoot: string): Definitions {
   if (!isRecord(characterDef) || !Array.isArray(characterDef.parts)) fail('character.json 缺少 parts 数组')
   for (const part of characterDef.parts as Record<string, unknown>[]) {
     images.push(imageFrom(`part.${part.id}`, 'part', part, definedChars, errors))
+  }
+
+  const ambient: Definitions['ambient'] = []
+  if (!isRecord(ambientDef) || !isRecord(ambientDef.frame) || !Array.isArray(ambientDef.species)) fail('ambient.json 缺少 frame 或 species 数组')
+  const ambientFrame = ambientDef.frame as { width?: unknown; height?: unknown; anchor?: unknown }
+  const ambientAnchor = isRecord(ambientFrame.anchor) ? { x: Number(ambientFrame.anchor.x), y: Number(ambientFrame.anchor.y) } : { x: 0, y: 0 }
+  for (const species of ambientDef.species as Record<string, unknown>[]) {
+    const frames: string[] = []
+    for (const [index, frame] of (species.frames as Record<string, unknown>[]).entries()) {
+      const image = imageFrom(`ambient.${String(species.id)}.${index}`, 'ambient', { ...frame, width: frame.width ?? ambientFrame.width, height: frame.height ?? ambientFrame.height, anchor: ambientAnchor }, definedChars, errors)
+      if (image.width !== AMBIENT_SIZE || image.height !== AMBIENT_SIZE) errors.push(`${image.id} 必须是 ${AMBIENT_SIZE}x${AMBIENT_SIZE}`)
+      images.push(image)
+      frames.push(image.id)
+    }
+    ambient.push({ id: String(species.id), name: String(species.name ?? species.id), width: AMBIENT_SIZE, height: AMBIENT_SIZE, anchor: ambientAnchor, frames })
+  }
+  // 环境生物母版帧（kind=ambient）不得引用小人的保留槽位（palette 的 reserved：肤色与主色按外观替换）或 status.* 状态色：
+  // 生物是纯装饰，不随小人外观变色，也不借状态色表意（pixel-office-design §7.1 与 electron-office-ambient-actors 的红线）。
+  const forbiddenForAmbient = new Set(slots.filter((slot) => slot.reserved !== undefined || String(slot.name).startsWith('status.')).map((slot) => slot.char))
+  for (const image of images) {
+    if (image.kind !== 'ambient') continue
+    for (const row of image.rows) {
+      const hit = [...row].find((ch) => forbiddenForAmbient.has(ch))
+      if (hit !== undefined) errors.push(`${image.id} 是环境生物母版帧，不得引用保留槽位或 status 槽位 ${hit}`)
+    }
   }
 
   const statusIcons: Definitions['statusIcons'] = []
@@ -390,6 +528,7 @@ export function loadDefinitions(repoRoot: string): Definitions {
       frameAnchor,
     },
     tiles,
+    ambient,
     statusIcons,
     badges,
     bubble,
@@ -532,6 +671,7 @@ export async function compile(repoRoot: string): Promise<Compiled> {
       ]),
     ),
     tiles: defs.tiles,
+    ambient: defs.ambient,
     statusIcons: defs.statusIcons,
     badges: defs.badges,
     bubblePlate: defs.bubble,
@@ -739,6 +879,22 @@ export function checkDerivation(derivation: Record<string, unknown>, variants: R
     }
   }
 
+  // 玩家化身的固定专属造型（pixel-office-player-avatar）：种子来源固定，服装与道具只取登记过的变体。
+  const avatar = derivation.avatar
+  if (!isRecord(avatar)) {
+    violations.push('derivation.avatar 缺失：玩家化身的专属造型必须随清单入库')
+  } else {
+    if (avatar.seedFrom !== 'local.avatarSeed') violations.push(`derivation.avatar.seedFrom 必须是 local.avatarSeed：${String(avatar.seedFrom)}`)
+    const outfit = avatar.outfit
+    if (typeof outfit !== 'string' || !(variants.outfit ?? []).includes(outfit)) {
+      violations.push(`derivation.avatar.outfit 必须是 variants.outfit 里的取值：${String(outfit)}`)
+    }
+    const prop = avatar.prop
+    if (prop !== null && (typeof prop !== 'string' || !(variants.prop ?? []).includes(prop))) {
+      violations.push(`derivation.avatar.prop 必须是 variants.prop 里的取值或 null：${String(prop)}`)
+    }
+  }
+
   for (const key of ['outfit', 'prop'] as const) {
     const rule = derivation[key]
     if (!isRecord(rule)) {
@@ -833,6 +989,10 @@ export async function validate(repoRoot: string): Promise<string[]> {
   }
   for (const id of tileIds) {
     if (!REQUIRED_TILE_IDS.includes(id as (typeof REQUIRED_TILE_IDS)[number])) violations.push(`出现设计未要求的瓦片 ${id}`)
+  }
+  if (defs.ambient.map((item) => item.id).join(',') !== EXPECTED_AMBIENT_SPECIES.join(',')) violations.push(`环境生物物种是 ${defs.ambient.map((item) => item.id).join(',')}，应为 ${EXPECTED_AMBIENT_SPECIES.join(',')}`)
+  for (const species of defs.ambient) {
+    if (species.frames.length !== EXPECTED_AMBIENT_FRAMES_PER_SPECIES) violations.push(`环境生物 ${species.id} 的帧数是 ${species.frames.length}，应为 ${EXPECTED_AMBIENT_FRAMES_PER_SPECIES}`)
   }
   if (defs.statusIcons.length !== EXPECTED_STATUS_ICON_COUNT) violations.push(`状态图标数是 ${defs.statusIcons.length}，应为 ${EXPECTED_STATUS_ICON_COUNT}`)
   if (defs.character.frames.length !== EXPECTED_FRAME_COUNT) violations.push(`姿态帧数是 ${defs.character.frames.length}，应为 ${EXPECTED_FRAME_COUNT}`)

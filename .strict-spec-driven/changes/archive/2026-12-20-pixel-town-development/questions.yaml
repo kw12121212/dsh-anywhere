@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-town-development
+open: []
+resolved:
+  - id: requirement-problem
+    question: 小镇发展要解决什么现状问题？
+    context: pixel-town-growth 需要把本机账本的全镇累计完成任务数转成可见的小镇成长；现状账本只算数，没有装饰解锁与进度入口。
+    answer: roadmap pixel-town-growth/planned-change pixel-town-development：按已拍板 intake town-projects 的 6 个门槛项目（喷泉 10、石板 30、路灯 60、花坛 100、招牌 150、拱门 250）把累计完成任务数转成纯装饰瓦片解锁；解锁只由账本推算、不另存状态；只做正反馈、只在本机，不新增端点或写入口。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要把项目表、解锁规则、装饰瓦片、社区告示面板与烟火行为落成可测试的模块、夹具、文档与 e2e。
+    answer: roadmap 验收：项目表 assets/pixel/town-projects.json 入库并经校验脚本检查门槛严格递增、瓦片键存在于图集、新增只追加；解锁只由账本 totalCompleted 推算并依次替换喷泉/主路石板/路灯/花坛/招牌/拱门瓦片（不改布局与 golden）；广场新增社区告示热区，点开显示已完成项目与下一个项目进度条；首次解锁在小镇全景播一次像素烟花、已庆祝 id 按主机存 localStorage、减少动态效果不播；单测断言门槛解锁与项目表校验（门槛不递增或瓦片键缺失即失败）；e2e 用不同累计数夹具截图小镇全景；告示可键盘打开并带可读名称、进度有文字、项目名经 I18n、English 无未本地化中文；处置表与设计文档登记。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 解锁何时计算、读取什么数据、如何与既有账本/资产加载配合，以及依赖是否满足。
+    answer: 'roadmap depends_on: pixel-town-ledger 与 pixel-town-map（均已归档）。触发：像素页在线并收到主进程快照 hostId 后账本算出 totalCompleted，渲染层据此推算已解锁项目并重绘小镇；项目表经像素页入口同源加载（缺失或畸形按无项目降级不报错）。所有装饰只是渲染层瓦片替换，不改布局、可走格、寻路/占用、ambient、Scene/encodeScene 与 golden；不新增 IPC/preload 键、端点或写调用；不做货币、商店或改变 Bot 行为。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确不做好感度与日报、不改既有场景/资产/存储/Android，也不借解锁改变游戏逻辑。
+    answer: roadmap out 与里程碑边界：不做好感度、信箱与日报（后续 planned changes）；不新增或修改 DS-Bot 端点、不调用写端点、不上传、不写日志/诊断、不进离线 sqlite；不改 preload 23 接口、不新增 IPC 与主进程处理；不改场景规格、Scene/encodeScene、golden、布局、可走性、寻路、ambient、既有 97 片瓦片像素、原型 PNG、调色板/令牌、Android、roadmap、package 配置与 testdata/pixel-office 夹具；项目表缺失/畸形按空降级；已庆祝键只存项目 id，缺失/损坏/版本不符按空且存储抛错不抛异常；清除已庆祝键重播一次烟花但不影响解锁状态与账本缓存。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定项目表字段与基准六项、位置规则与冲突处理、面板内容、烟花与已庆祝存储、静态签名及测试口径。
+    answer: 架构师设计口径：① 项目表 schema pixel-office-town-projects/v1，projects 为对象数组，每项恰含 id（kebab-case 唯一）、threshold（正整数，严格递增）、nameKey（ShellStrings 键，唯一）、placement（受支持规则且唯一）、tiles（非空瓦片 id 数组；仅 main-road-entry 恰 2 片，其余恰 1 片）；基准六项按顺序为 fountain:10、slabs:30、lamps:60、flowerbeds:100、signs:150、arch:250，顺序/id/门槛/placement/tiles 锁定，新增只允许末尾追加且门槛继续严格递增。② 解锁：threshold ≤ sanitize(totalCompleted)（非有限或负数按 0、向下取整）即为已解锁；不存解锁状态；nextProject 为第一个未达门槛项目，进度 current = min(totalCompleted, threshold)、threshold。③ 位置规则：fountain 在广场底行中央格（openArea.x + floor((width-1)/2), bottom），与公告栏/日历牌/社区告示/长椅/开放工位/家具冲突则省略；slabs 替换 corridorRows[0] 的全部道路格为 town-slab-straight；lamps 在 townLampCells 的既有路灯格把 town-lamp 换成 town-lamp-lit（不改灯位、不增灯格，仍原调色板、保留光晕）；flowerbeds 在广场底行左右两角（与既有物件/喷泉冲突的角省略）；signs 在每个建筑门列正上方屋顶行（x=room.door.x, y=room.y+room.height-3，行须在包围盒内）把屋顶换成 town-sign-gold；arch 在主路行最西端连续两格（corridorRows[0].xFrom 与 xFrom+1；不足 3 个道路格或与农场路牌重叠时不画），用 town-arch-left/right；项目装饰按表顺序覆盖（拱门盖在石板之上），全部参与昼夜预混合（路灯保持原调色板与光晕）。社区告示牌 town-project-board 固定立在广场顶行最左一格（x=openArea.x,y=openArea.y；与公告栏/日历牌重叠则省略），热区 kind/id 为 project-board、动作 open-projects，建筑内部不生成，化身相邻提示 avatarProjects 且 Enter 同动作；浮层 projects-panel role=dialog 显示总数、已完成项目列表与门槛、下一个项目进度条（aria-valuenow/max 与可见文字 当前/门槛）与全完成文案，关闭按钮可关闭、Escape 由既有 keydown 关闭、焦点按既有面板规则进入与回焦。④ 烟花：newlyUnlockedProjects = 门槛已到且未出现在已庆祝集合中的项目（表顺序）；检测到后先把 ids 合并写入按主机键 dsh.pixel.townCelebrated.<hostId>（{version:1, projects:[...]}，id 去重码点序）再在当前为小镇全景且非减少动态效果/quiet 时启动 1.2 秒覆盖层 town-fireworks（aria-hidden、pointer-events none，排在 floor-overlays 之前）；减少动态效果/quiet 只标记不渲染；不在小镇全景只标记不补播；主持久化失败时内存集合仍防重复；清除该键后同一累计数只重播一次。⑤ 静态签名：将已解锁项目 id 列表纳入 staticSignature，使静态态下累计数跨门槛时恰好请求一帧；烟花不进静态签名。⑥ 测试：town-development.test.ts 用真实项目表与多种布局锁定解析/门槛/位置/冲突/主机隔离存储；draw-town.test.ts 锁定各项目瓦片与社区告示绘制及未解锁基线像素；PixelShell.test.tsx 锁定面板内容、进度、烟花/减少动态效果/清除重播、只读零写、English 无未中文化、静态签名重绘；e2e 以 FakeDsh setTeam 推送 0/10/30/60/100/150/250 个 done 任务并截图；既有取样/计数按【适配理由】调整。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

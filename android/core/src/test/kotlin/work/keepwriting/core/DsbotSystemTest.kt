@@ -49,23 +49,29 @@ class DsbotSystemTest {
         assertFalse(u.bot.available)
         assertEquals("0.2.2-rc.3", u.dsh?.current)
         assertTrue(DsbotSystem.showsDsh(u.dsh))
-        // 上一上基准 0.3.10 的真实应答：与当前基准 0.4.12 不一致
+        // 更早基准 0.3.10 的真实应答：与当前基准 0.4.14 不一致
         assertEquals(DsbotSystem.Baseline.MISMATCHED, DsbotSystem.baseline(u))
         val previous = DsbotSystem.decodeUpdate((Json.parse(javaClass.getResource("/dsbot/update-check-043.json")!!.readText()) as Json.Value.Object).members["value"])
         assertNotNull(previous)
         assertEquals("0.4.3", previous.bot.current)
         assertEquals("https://github.com/Fei-Craft/DS-Bot", previous.bot.repoUrl)
         assertEquals(DsbotSystem.Baseline.MISMATCHED, DsbotSystem.baseline(previous))
-        // 上一基准 0.4.7 的真实应答：升基线到 0.4.12 后不再匹配
+        // 更早基准 0.4.7 的真实应答：升基线到 0.4.14 后不再匹配
         val previous047 = DsbotSystem.decodeUpdate((Json.parse(javaClass.getResource("/dsbot/update-check-047.json")!!.readText()) as Json.Value.Object).members["value"])
         assertNotNull(previous047)
         assertEquals("0.4.7", previous047.bot.current)
         assertEquals("https://github.com/Fei-Craft/DS-Bot", previous047.bot.repoUrl)
         assertEquals(DsbotSystem.Baseline.MISMATCHED, DsbotSystem.baseline(previous047))
-        // 当前基准 0.4.12 的真实应答（dsbot-baseline-0412）
-        val current = DsbotSystem.decodeUpdate((Json.parse(javaClass.getResource("/dsbot/update-check-0412.json")!!.readText()) as Json.Value.Object).members["value"])
+        // 上一基准 0.4.12 的真实应答（dsbot-baseline-0412）：与当前基准 0.4.14 不一致
+        val previous0412 = DsbotSystem.decodeUpdate((Json.parse(javaClass.getResource("/dsbot/update-check-0412.json")!!.readText()) as Json.Value.Object).members["value"])
+        assertNotNull(previous0412)
+        assertEquals("0.4.12", previous0412.bot.current)
+        assertEquals("0.3.0-rc.1", previous0412.dsh?.current)
+        assertEquals(DsbotSystem.Baseline.MISMATCHED, DsbotSystem.baseline(previous0412))
+        // 当前基准 0.4.14 的真实应答（dsbot-baseline-0414）
+        val current = DsbotSystem.decodeUpdate((Json.parse(javaClass.getResource("/dsbot/update-check-0414.json")!!.readText()) as Json.Value.Object).members["value"])
         assertNotNull(current)
-        assertEquals("0.4.12", current.bot.current)
+        assertEquals("0.4.14", current.bot.current)
         assertEquals("0.3.0-rc.1", current.dsh?.current)
         assertEquals(DsbotSystem.Baseline.MATCHED, DsbotSystem.baseline(current))
         assertFalse(DsbotSystem.installing(u))

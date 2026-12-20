@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-town-tileset
+approach:
+  - 屋顶与道路规范：屋顶按建筑序号在 roof/roofAlt 中确定性取色（全小镇建筑按街区顺序 + 街区内 roomId 码点升序从 0 编号，偶数 town-roof、奇数 town-roof-alt）；道路瓦片定义规范朝向（直=东西向、弯=北+东、丁字=北+东+西、十字=四向），后续渲染按需 90° 倍数旋转绘制；本变更只入库瓦片/令牌并在 docs 写死规则，不改渲染层。
+  - 效果图零偏离与文档：19 片草稿瓦片保持 id/像素不变并提升为定稿，8 份已通过样例与 16 张 PNG 不改；node scripts/pixel-prototype.mts 重跑校验通过且 git diff 显示 testdata/pixel-office/prototype 相对 dev 零变化；docs/pixel-office-design.md 新增「定稿小镇户外瓦片」小节（目录、roofAlt 与屋顶取色规则、规范朝向、草稿提升与零偏离）并追加修订 14（当前最新 13）。
+  - 定稿小镇瓦片与色值：保留已入库的 19 片草稿小镇瓦片 id 与像素作为定稿基础，在 assets/pixel/tiles.json 新增 20 片瓦片（town-grass-weeds-a/b、town-path-bend/t/cross、town-slab-straight/bend/t/cross、town-fence、town-tree-b、town-bush、town-water、town-shore、town-lamp、town-roof-alt、town-tree-b-spring/summer/autumn/winter），总计 50 片（11 室内 + 39 小镇）；palette.json 末尾追加 3 个 roofAlt 槽位（字符 C/D/E，既有 38 槽位不动）；testdata/design/tokens.json pixel.scene 新增 roofAlt{light,base,dark}（场景色板 22→25，≤32）；scripts/pixel-tokens.mts 的 MATERIALS 加 roofAlt，scripts/pixel-atlas.mts 的 EXPECTED_TILE_COUNT=50、TOWN_TILE_IDS 列出 39 片并纳入 REQUIRED_TILE_IDS，`node scripts/pixel-atlas.mts --write` 重生成 assets/pixel/generated；src/main/scene/tokens.ts 同步解析 roofAlt（其它 scene 文件不改）；android/core DesignTokens.kt 新增 ROOF_ALT Ramp 与 DesignTokensTest.kt 断言（t1 单跑 DesignTokensTest 镜像测试；全量 android/core 由 t3 按 Chief 裁定 B 核验）；相关脚本/场景测试同步。
+decisions:
+  final-town-tiles-catalog:
+    decision: 最终瓦片共 50 片：保留既有 11 片室内瓦片与 19 片草稿小镇瓦片（id 与像素不变、提升为定稿），新增 20 片 town-* 瓦片（town-grass-weeds-a、town-grass-weeds-b、town-path-bend、town-path-t、town-path-cross、town-slab-straight、town-slab-bend、town-slab-t、town-slab-cross、town-fence、town-tree-b、town-bush、town-water、town-shore、town-lamp、town-roof-alt、town-tree-b-spring/summer/autumn/winter）；scripts/pixel-atlas.mts EXPECTED_TILE_COUNT=50 且 TOWN_TILE_IDS 39 片纳入 REQUIRED_TILE_IDS；新增瓦片只使用调色板既有槽位或新增 roofAlt 槽位；四季变体位只覆盖草地（已有 town-grass-spring/summer/autumn/winter）与两种树（已有 town-leaves-* 与新增 town-tree-b-*），供 electron-office-daylight 使用。
+    rationale: 计划列出需补齐的瓦片种类与四季变体位范围；以不改变已通过效果图为前提，保留既有 id 与像素并增量补齐缺失种类，50 片集合可机检覆盖计划清单且工作量可控。
+  roof-alt-and-road-orientation:
+    decision: pixel.scene 新增 roofAlt{light,base,dark} 作为第二个屋顶色阶（场景色板 22→25，≤32），palette 末尾追加 C/D/E 三槽位（保持既有槽位 0..37 字符/索引不变）；屋顶确定性取色规则写死为：全小镇建筑按街区顺序（layout-block-order，含未归组房间首街区）与街区内 roomId 码点升序从 0 编号，偶数号用 town-roof、奇数号用 town-roof-alt；道路瓦片规范朝向：直=东西向、弯=连接北与东、丁字=北+东+西、十字=四向，后续渲染可按需 90° 倍数旋转。
+    rationale: 计划要求屋顶按建筑序号在 tokens 登记的若干屋顶色中确定性取色、土路与石板路各有直/弯/丁字/十字；固定编号与取色规则、规范朝向与追加槽位，避免渲染层与 Android 自定，同时不改变既有 16 张评审图（样例仍用 town-roof 与原有道路瓦片）。
+  mockup-zero-deviation:
+    decision: 19 片草稿瓦片保持 id 与像素不变并提升为定稿，8 份样例与 16 张评审通过 PNG 不改动；验收用 node scripts/pixel-prototype.mts 校验通过 + git diff 相对 dev 在 testdata/pixel-office/prototype 为空，保证定稿外观不偏离评审通过的效果图；如未来评审要求偏离须回需求方重新评审。
+    rationale: 计划明确定稿后的外观不得偏离评审通过的效果图，16 张图已由需求方 2026-12-16 全部确认；零偏离门比重新目视更可机检且防止无意改图。
+  tokens-mirror-and-scene-parser:
+    decision: tokens.json pixel.scene 加 roofAlt 三阶；scripts/pixel-tokens.mts MATERIALS 加 roofAlt；src/main/scene/tokens.ts 同步解析 roofAlt（scene 目录只此一个文件改动，现有动态断言 tokens.test 无需改）；android/core DesignTokens.kt 增 ROOF_ALT Ramp、DesignTokensTest.kt 逐项断言；其余 scene 逻辑/android 文件不动；Android 未同步场景 golden 的已知过渡缺口照 Chief 2026-12-16 裁定 B 保持。
+    rationale: 计划要求色值镜像与 android/core test 通过；tokens.test 的 toEqual(raw.pixel) 强制场景解析覆盖新材质，DesignTokensTest 锁镜像一致，限两个 Android 文件符合最小范围。
+  no-delta-spec:
+    decision: 本变更不新增或修改 main spec MUST、不新增或修改场景（不生成 delta-spec/delta-scene），也不改 tech 标准；理由是本变更只是把已评审通过的瓦片资产定稿、补色值/镜像与文档，不改变用户可观察行为、不新增界面文案。
+    rationale: 计划未要求新增 MUST 或场景；规则与视觉资产已有 mockup-review 记录与本变更文档承载，避免把瓦片名称固化成规格约束。
+alternatives:
+  - option: 把 19 片草稿瓦片重命名为新定稿 id 并改样例引用
+    reason: 会改动已评审通过的样例与输出，存在 16 张 PNG 像素/字节偏离风险，违反「定稿外观不得偏离评审通过效果图」的可机检口径；保留 id 并提升为定稿可做到零偏离。
+  - option: 新屋顶色不新增 roofAlt 令牌而复用现有 furniture/door 色阶
+    reason: 计划要求屋顶按建筑序号在 tokens 登记的若干屋顶色中取色；复用不相关材质会让 tokens 语义混乱且无法在主题/文档中区分屋顶色，新增 3 色仍在 32 色余量内。
+  - option: 在本次就把像素小镇全景/道路朝向旋转/屋顶取色接线进渲染层
+    reason: 计划验收只到 assets/pixel、图集流水线、原型样例与 Android 色值镜像；渲染层接线属于 pixel-town-map 与 electron-office-daylight，提前改会扩大范围并可能与场景渲染方案冲突。
+risks:
+  - 新增 20 片瓦片若字节/像素不符合调色板规范或瓦片数与 REQUIRED_TILE_IDS 不一致，pixel-atlas.mts 会红；t1 门检查 20 个新 id、总常量 50、令牌与调色板、测试与 Android 镜像同步。
+  - 新 roofAlt 三阶色若超过 32 色上限或 Android 镜像不同步，pixel-tokens.mts/DesignTokensTest 会红；场景色板 22→25，t1 门运行 tokens/atlas 脚本与 android/core test。
+  - 若无意修改样例或重写 PNG，会破坏已通过效果图零偏离；本变更不改 prototype 目录，t2/t3 门在 testdata/pixel-office/prototype 上做零改动检查。
+  - palette 槽位字符是单字符（C/D/E 接在 38 个之后），误改既有槽位会改变既有图像索引与像素漂移；明确只追加末尾并由 pixel-atlas 校验/测试锁定既有槽位与前 32 字符。
+  - 路面规范朝向与屋顶取色规则若只写在文档、后续渲染自行理解，可能实现不一致；本变更把规则写进 design 与文档，后续 pixel-town-map 以其为准并在测试里锁定取色函数。

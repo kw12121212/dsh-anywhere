@@ -1,0 +1,60 @@
+{
+  "projects": [
+    {
+      "id": "fountain",
+      "nameKey": "townProjectFountain",
+      "placement": "plaza-bottom-center",
+      "threshold": 10,
+      "tiles": [
+        "town-fountain"
+      ]
+    },
+    {
+      "id": "slabs",
+      "nameKey": "townProjectSlabs",
+      "placement": "main-road-row",
+      "threshold": 30,
+      "tiles": [
+        "town-slab-straight"
+      ]
+    },
+    {
+      "id": "lamps",
+      "nameKey": "townProjectLamps",
+      "placement": "lamp-cells",
+      "threshold": 60,
+      "tiles": [
+        "town-lamp-lit"
+      ]
+    },
+    {
+      "id": "flowerbeds",
+      "nameKey": "townProjectFlowerbeds",
+      "placement": "plaza-bottom-corners",
+      "threshold": 100,
+      "tiles": [
+        "town-flowerbed"
+      ]
+    },
+    {
+      "id": "signs",
+      "nameKey": "townProjectSigns",
+      "placement": "building-sign-rows",
+      "threshold": 150,
+      "tiles": [
+        "town-sign-gold"
+      ]
+    },
+    {
+      "id": "arch",
+      "nameKey": "townProjectArch",
+      "placement": "main-road-entry",
+      "threshold": 250,
+      "tiles": [
+        "town-arch-left",
+        "town-arch-right"
+      ]
+    }
+  ],
+  "schema": "pixel-office-town-projects/v1"
+}

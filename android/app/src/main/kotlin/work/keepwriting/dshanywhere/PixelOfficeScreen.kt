@@ -22,14 +22,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -48,16 +46,59 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.floor
+import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
+import work.keepwriting.core.PixelCamera
+import work.keepwriting.core.PixelCameraFrame
+import work.keepwriting.core.PixelFramingRect
+import work.keepwriting.core.PixelViewport
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.hapticfeedback.HapticFeedback
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.unit.IntOffset
+import kotlin.math.roundToInt
+import work.keepwriting.core.PixelBubbleInput
+import work.keepwriting.core.PixelBubbleKind
+import work.keepwriting.core.PixelBubblePlacement
+import work.keepwriting.core.PixelBubbleTexts
+import work.keepwriting.core.PixelBubbles
+import work.keepwriting.core.PixelHitAction
+import work.keepwriting.core.PixelHitActionType
+import work.keepwriting.core.PixelHitInput
+import work.keepwriting.core.PixelHitTarget
+import work.keepwriting.core.PixelHitTargets
+import work.keepwriting.core.PixelRoomBox
+import work.keepwriting.core.PixelSceneBubble
+import work.keepwriting.core.PixelSoundKind
+import work.keepwriting.core.PixelSprite
+import work.keepwriting.core.PixelView
+import work.keepwriting.core.PixelViewLevel
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -89,6 +130,26 @@ fun PixelOfficeScreen(
     onExitPixel: () -> Unit,
     onOpenConnectionDetails: () -> Unit,
 ) {
+    // 【适配理由：android-pixel-scene-alive t3 像素字体与外壳皮肤——入口套 PixelHudTheme，只有像素界面换成像素皮肤；内容原样移入 PixelOfficeContent】
+    PixelHudTheme {
+        PixelOfficeContent(
+            connection = connection,
+            snackbarHostState = snackbarHostState,
+            onOpenSettings = onOpenSettings,
+            onExitPixel = onExitPixel,
+            onOpenConnectionDetails = onOpenConnectionDetails
+        )
+    }
+}
+
+@Composable
+private fun PixelOfficeContent(
+    connection: NativeShellConnection,
+    snackbarHostState: androidx.compose.material3.SnackbarHostState,
+    onOpenSettings: () -> Unit,
+    onExitPixel: () -> Unit,
+    onOpenConnectionDetails: () -> Unit,
+) {
     val context = LocalContext.current
     val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
     val assetsBundle = remember(context) {
@@ -108,6 +169,17 @@ fun PixelOfficeScreen(
     var showWriteDock by remember { mutableStateOf(false) }
     var searchOpen by remember { mutableStateOf(false) }
     val soundMuted = PhonePrefsStore.current?.pixelSoundMuted == true
+    val haptics = LocalHapticFeedback.current
+    // 九类音效接线：静音沿用 PhonePrefsStore.pixelSoundMuted；界面退到后台（走动时钟已停）时不发声；触屏不接 HOVER，HARVEST 预留给农场变更
+    val soundForeground = !walkController.paused
+    SideEffect {
+        walkController.soundMuted = soundMuted
+        walkController.soundForeground = soundForeground
+        walkController.haptics = haptics
+    }
+    fun playSound(kind: PixelSoundKind) {
+        PixelSoundPlayer.play(kind, soundMuted, haptics, foreground = soundForeground)
+    }
     val isOffline = connection.team == null || connection.chatController.offlineHint != null
 
     DisposableEffect(lifecycleOwner) {
@@ -117,15 +189,21 @@ fun PixelOfficeScreen(
                 Lifecycle.Event.ON_RESUME -> {
                     walkController.paused = false
                     walkController.refreshReducedMotion(context)
+                    // 常驻动画时钟：ON_RESUME 启动，每 PIXEL_BEAT_MS 一拍（减少动态效果时不启动）
+                    walkController.resume()
                 }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     walkController.paused = true
+                    walkController.pause()
                 }
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            walkController.dispose()
+        }
     }
 
     val team = connection.team
@@ -162,12 +240,12 @@ fun PixelOfficeScreen(
         buildFloorLayout(activeFloorId, activeFloorEntries)
     }
 
-    LaunchedEffect(activeFloorLayout, activeFloorEntries, walkController.reducedMotion) {
-        walkController.syncFloor(activeFloorLayout, activeFloorEntries)
-        while (!walkController.paused && !walkController.reducedMotion) {
-            if (!walkController.stepOnce()) break
-            delay(220L)
-        }
+    // 镜头记忆：楼层与房间视图共用，进入房间推近、返回拉远时从上一次取景过渡
+    val cameraMemory = remember { PixelCameraMemory() }
+
+    LaunchedEffect(activeFloorLayout, activeFloorEntries, walkController.reducedMotion, isOffline) {
+        // 小人同步由数据驱动；节拍推进交给 PixelWalkController 自己的常驻时钟
+        walkController.syncFloor(activeFloorLayout, activeFloorEntries, offline = isOffline)
     }
 
     val handleBack = {
@@ -198,6 +276,37 @@ fun PixelOfficeScreen(
     }
     val pendingCount = remember(allEntries) { allEntries.count { it.pendingKinds.isNotEmpty() } }
     val unreadCount = allEntries.count { connection.isUnread(it, open = false) }
+
+    // 进入楼层 / 房间（导航加深）：上行进入音 ENTER
+    val navDepth = when (val lv = navLevel) {
+        is PixelNavLevel.Room -> 2
+        is PixelNavLevel.Floor -> 1
+        else -> 0
+    }
+    var lastNavDepth by remember { mutableStateOf(navDepth) }
+    LaunchedEffect(navDepth) {
+        if (navDepth > lastNavDepth) playSound(PixelSoundKind.ENTER)
+        lastNavDepth = navDepth
+    }
+    // 应用内提醒 NOTICE（只在提醒条换新时响一次，进入界面时的既有提醒不响）
+    var lastNoticeId by remember { mutableStateOf(connection.noticeBanner?.id) }
+    LaunchedEffect(connection.noticeBanner?.id) {
+        val noticeId = connection.noticeBanner?.id
+        if (noticeId != null && noticeId != lastNoticeId) playSound(PixelSoundKind.NOTICE)
+        lastNoticeId = noticeId
+    }
+    // 待处理项数增加 APPROVAL
+    var lastPendingCount by remember { mutableStateOf(pendingCount) }
+    LaunchedEffect(pendingCount) {
+        if (pendingCount > lastPendingCount) playSound(PixelSoundKind.APPROVAL)
+        lastPendingCount = pendingCount
+    }
+    // 由在线切到离线 ERROR
+    var wasOnline by remember { mutableStateOf(!isOffline) }
+    LaunchedEffect(isOffline) {
+        if (isOffline && wasOnline) playSound(PixelSoundKind.ERROR)
+        wasOnline = !isOffline
+    }
 
     val activeNotice = connection.noticeBanner
     activeNotice?.let { notice ->
@@ -230,7 +339,6 @@ fun PixelOfficeScreen(
                             Text(
                                 text = tr("像素办公室", "Pixel Office"),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -247,7 +355,7 @@ fun PixelOfficeScreen(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RectangleShape)
                                     .clickable {
                                         showWriteDock = !showWriteDock
                                     }
@@ -317,7 +425,7 @@ fun PixelOfficeScreen(
                     activeNotice?.let { banner ->
                         Surface(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RectangleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 6.dp)
@@ -349,7 +457,7 @@ fun PixelOfficeScreen(
             if (atlasBitmap == null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RectangleShape,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -363,7 +471,7 @@ fun PixelOfficeScreen(
             if (isOffline) {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RectangleShape,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -405,8 +513,15 @@ fun PixelOfficeScreen(
                         sections = sections,
                         entries = filteredEntries,
                         connection = connection,
-                        onOpenFloor = { floorId -> navLevel = PixelNavLevel.Floor(floorId) },
-                        onOpenRoom = { floorId, roomId -> navLevel = PixelNavLevel.Room(floorId, roomId) },
+                        onSound = { playSound(PixelSoundKind.CLICK) },
+                        onOpenFloor = { floorId ->
+                            playSound(PixelSoundKind.CLICK)
+                            navLevel = PixelNavLevel.Floor(floorId)
+                        },
+                        onOpenRoom = { floorId, roomId ->
+                            playSound(PixelSoundKind.CLICK)
+                            navLevel = PixelNavLevel.Room(floorId, roomId)
+                        },
                         onExitPixel = onExitPixel
                     )
                 }
@@ -423,9 +538,17 @@ fun PixelOfficeScreen(
                         entries = floorEntries,
                         walkController = walkController,
                         connection = connection,
+                        cameraMemory = cameraMemory,
                         onBackToOverview = { navLevel = PixelNavLevel.Overview },
-                        onOpenRoom = { roomId -> navLevel = PixelNavLevel.Room(level.floorId, roomId) },
-                        onOpenBotChat = { botId -> activePixelBotId = botId }
+                        onSound = { playSound(PixelSoundKind.CLICK) },
+                        onOpenRoom = { roomId ->
+                            playSound(PixelSoundKind.CLICK)
+                            navLevel = PixelNavLevel.Room(level.floorId, roomId)
+                        },
+                        onOpenBotChat = { botId ->
+                            playSound(PixelSoundKind.CLICK)
+                            activePixelBotId = botId
+                        },
                     )
                 }
                 is PixelNavLevel.Room -> {
@@ -443,39 +566,26 @@ fun PixelOfficeScreen(
                             rooms = listOf(PixelRoomInput(level.roomId, members.map { it.id }.ifEmpty { listOf(level.roomId) })),
                             openSeatCount = 0
                         ).rooms.first()
-                    val walkById = walkController.actors.associateBy { it.id }
-                    val memberById = members.associateBy { it.id }
-                    val roomActors = roomBox.seats.map { seat ->
-                        val existing = walkById[seat.botId]
-                        if (existing != null) {
-                            existing
-                        } else {
-                            val m = memberById[seat.botId]
-                            PixelActorState(
-                                id = seat.botId,
-                                name = m?.name ?: seat.botId,
-                                pos = work.keepwriting.core.PixelGridPoint(seat.x, seat.y),
-                                path = emptyList(),
-                                status = work.keepwriting.core.PixelStatusMapper.map(
-                                    hasPending = m?.pendingKinds?.isNotEmpty() == true,
-                                    busy = m?.working == true
-                                )
-                            )
-                        }
-                    }
                     PixelRoomView(
                         navLevel = level,
                         atlas = atlasBitmap,
                         manifest = assetsBundle?.manifest,
+                        layout = activeFloorLayout,
                         roomBox = roomBox,
-                        roomActors = roomActors,
+                        walkController = walkController,
+                        cameraMemory = cameraMemory,
+                        onSound = { playSound(PixelSoundKind.CLICK) },
                         roomId = level.roomId,
                         roomEntry = roomEntry,
                         roomName = roomEntry?.name ?: level.roomId,
                         members = members,
                         connection = connection,
                         onBackToFloor = { navLevel = PixelNavLevel.Floor(level.floorId) },
-                        onOpenBot = { botId -> activePixelBotId = botId }
+                        onOpenBot = { botId ->
+                            // 列表 / 热区打开小人：点击音
+                            playSound(PixelSoundKind.CLICK)
+                            activePixelBotId = botId
+                        }
                     )
                 }
                 PixelNavLevel.Classic -> {
@@ -517,6 +627,7 @@ private fun ColumnScope.PixelOverviewView(
     sections: List<TeamHome.Section>,
     entries: List<TeamHome.Entry>,
     connection: NativeShellConnection,
+    onSound: () -> Unit,
     onOpenFloor: (String) -> Unit,
     onOpenRoom: (String, String) -> Unit,
     onExitPixel: () -> Unit
@@ -526,28 +637,23 @@ private fun ColumnScope.PixelOverviewView(
         val previewFloorName = sections.firstOrNull { (it.id ?: "default") == previewLayout.floorId }?.name
             ?.ifBlank { tr("开放工位区", "Open Floor") }
             ?: tr("开放工位区", "Open Floor")
-        Card(modifier = Modifier.fillMaxWidth()) {
+        PixelCard(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(160.dp)
-                    .horizontalScroll(rememberScrollState())
                     .background(Color(0xFF23222A))
             ) {
-                val scale = 2
-                val canvasW = maxOf(360, previewLayout.width * 16 * scale + 32).dp
-                Canvas(modifier = Modifier.width(canvasW).height(160.dp)) {
-                    drawPixelFloorScene(
-                        atlas = atlas,
-                        manifest = manifest,
-                        layout = previewLayout,
-                        actors = emptyList(),
-                        originX = 12,
-                        originY = 16,
-                        scale = scale,
-                        drawActors = false
-                    )
-                }
+                // 【适配理由：android-pixel-scene-alive t4 镜头——总览缩略图去掉横向滚动与固定倍率，整层按 PixelCamera 适配倍数居中；仍不画小人与状态图标】
+                PixelCameraCanvas(
+                    atlas = atlas,
+                    manifest = manifest,
+                    layout = previewLayout,
+                    target = PixelCamera.floorFraming(previewLayout),
+                    reducedMotion = false,
+                    sprites = { emptyList() },
+                    modifier = Modifier.fillMaxSize()
+                )
                 Text(
                     text = tr("楼层布局缩略图：$previewFloorName（${previewLayout.rooms.size} 房间）", "Floor Layout Preview: $previewFloorName (${previewLayout.rooms.size} rooms)"),
                     style = MaterialTheme.typography.labelMedium,
@@ -569,7 +675,6 @@ private fun ColumnScope.PixelOverviewView(
         Text(
             text = tr("楼层与房间格（读屏等价入口）", "Floors & Rooms (Screen-Reader Equivalent)"),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
         )
         TextButton(
             onClick = onExitPixel,
@@ -589,7 +694,7 @@ private fun ColumnScope.PixelOverviewView(
             val floorUnread = sec.entries.count { connection.isUnread(it, open = false) }
             val floorWorking = sec.entries.count { it.working }
             val floorRooms = sec.entries.filter { it.kind == TeamHome.Entry.Kind.ROOM }
-            Card(
+            PixelCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp),
@@ -605,7 +710,6 @@ private fun ColumnScope.PixelOverviewView(
                             Text(
                                 text = sec.name.ifBlank { tr("开放工位区", "Open Floor") },
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = tr("${floorRooms.size} 房间 · ${sec.entries.size} 项 · $floorUnread 未读", "${floorRooms.size} rooms · ${sec.entries.size} items · $floorUnread unread"),
@@ -629,7 +733,7 @@ private fun ColumnScope.PixelOverviewView(
                             for (room in floorRooms) {
                                 val roomPending = room.pendingKinds.size
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RectangleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
                                         .defaultMinSize(minWidth = 112.dp, minHeight = 48.dp)
@@ -637,7 +741,7 @@ private fun ColumnScope.PixelOverviewView(
                                 ) {
                                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(room.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                                            Text(room.name, style = MaterialTheme.typography.labelLarge)
                                             if (roomPending > 0) {
                                                 Badge { Text("$roomPending") }
                                             }
@@ -667,11 +771,12 @@ private fun ColumnScope.PixelFloorView(
     entries: List<TeamHome.Entry>,
     walkController: PixelWalkController,
     connection: NativeShellConnection,
+    cameraMemory: PixelCameraMemory,
+    onSound: () -> Unit,
     onBackToOverview: () -> Unit,
     onOpenRoom: (String) -> Unit,
     onOpenBotChat: (String) -> Unit
 ) {
-    val hScroll = rememberScrollState()
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -681,7 +786,6 @@ private fun ColumnScope.PixelFloorView(
         Text(
             text = tr("楼层：$floorName", "Floor: $floorName"),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
         )
         TextButton(
             onClick = onBackToOverview,
@@ -692,29 +796,40 @@ private fun ColumnScope.PixelFloorView(
     }
 
     // 真实楼层像素场景画布（房间/外墙/门/走廊/家具/走动角色精灵/头顶状态图标，FilterQuality.None + 视口裁剪）
-    Card(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(240.dp)
-                .horizontalScroll(hScroll)
-                .background(Color(0xFF23222A))
-        ) {
-            val scale = 2
-            val canvasWidthDp = maxOf(380, layout.width * 16 * scale + 48).dp
-            Canvas(modifier = Modifier.width(canvasWidthDp).height(240.dp)) {
-                if (atlas != null && manifest != null) {
-                    drawPixelFloorScene(
-                        atlas = atlas,
-                        manifest = manifest,
-                        layout = layout,
-                        actors = walkController.actors,
-                        originX = 16,
-                        originY = 32,
-                        scale = scale
-                    )
-                }
+    if (atlas != null && manifest != null) {
+        // 走动插值：有走动中的小人且非静态态时逐帧重绘；小人的动作与帧序号由控制器按帧清单给出
+        val frameNanos = walkRepaintFrames(walkController)
+        val floorSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
+            frameNanos.value
+            val stepProgress = walkController.beatProgress()
+            walkController.actors.mapNotNull { actor ->
+                actor.toSpriteDraw(
+                    manifest,
+                    viewport,
+                    walkController.animFor(actor, manifest),
+                    walkController.frameIndexFor(actor, manifest),
+                    walkController.reducedMotion,
+                    stepProgress
+                )
             }
+        }
+        // 【适配理由：android-pixel-scene-alive t4 镜头——楼层画布去掉横向滚动与固定 2 倍，由 PixelCamera 驱动：点房间推近进入、拖拽平移、双指整数倍缩放】
+        PixelCard(modifier = Modifier.fillMaxWidth()) {
+            PixelCameraCanvas(
+                atlas = atlas,
+                manifest = manifest,
+                layout = layout,
+                target = PixelCamera.floorFraming(layout),
+                reducedMotion = walkController.reducedMotion,
+                sprites = floorSprites,
+                memory = cameraMemory,
+                modifier = Modifier.fillMaxWidth().height(240.dp),
+                onTapCell = { cellX, cellY ->
+                    layout.rooms
+                        .firstOrNull { cellX >= it.x && cellX < it.x + it.width && cellY >= it.y && cellY < it.y + it.height }
+                        ?.let { onOpenRoom(it.roomId) }
+                }
+            )
         }
     }
 
@@ -728,7 +843,7 @@ private fun ColumnScope.PixelFloorView(
             val onClickEntry = {
                 if (isRoom) onOpenRoom(entry.id) else onOpenBotChat(entry.id)
             }
-            Card(
+            PixelCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
@@ -741,7 +856,7 @@ private fun ColumnScope.PixelFloorView(
                 ) {
                     StatusShapeDot(working = entry.working, hasPending = entry.pendingKinds.isNotEmpty())
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(entry.name, style = MaterialTheme.typography.bodyMedium)
                         val sub = when {
                             entry.pendingKinds.isNotEmpty() -> tr("有待处理事项", "Action needed")
                             entry.working -> tr("工作中", "Working")
@@ -767,8 +882,11 @@ private fun ColumnScope.PixelRoomView(
     navLevel: PixelNavLevel.Room,
     atlas: androidx.compose.ui.graphics.ImageBitmap?,
     manifest: PixelFramesManifest?,
+    layout: PixelFloorLayout,
     roomBox: work.keepwriting.core.PixelRoomBox,
-    roomActors: List<PixelActorState>,
+    walkController: PixelWalkController,
+    cameraMemory: PixelCameraMemory,
+    onSound: () -> Unit,
     roomId: String,
     roomEntry: TeamHome.Entry?,
     roomName: String,
@@ -784,6 +902,7 @@ private fun ColumnScope.PixelRoomView(
     var boardTab by remember(roomId) { mutableStateOf(PixelBoardTab.BOARD) }
 
     val openObjectTab: (PixelBoardTab) -> Unit = { tab ->
+        onSound()
         boardTab = tab
         compactPane = "board"
     }
@@ -796,12 +915,14 @@ private fun ColumnScope.PixelRoomView(
         Text(
             text = tr("房间：$roomName", "Room: $roomName"),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (layoutMode == PixelRoomLayoutMode.COMPACT_STACK) {
                 TextButton(
-                    onClick = { compactPane = if (compactPane == "chat") "board" else "chat" },
+                    onClick = {
+                        onSound()
+                        compactPane = if (compactPane == "chat") "board" else "chat"
+                    },
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Text(if (compactPane == "chat") tr("看板对象", "Board") else tr("群聊", "Chat"))
@@ -818,34 +939,71 @@ private fun ColumnScope.PixelRoomView(
 
     // 房间像素场景 + 4 个可点对象（白板、便签墙、目标条、成员名牌，各 >=48dp 带双语朗读名）
     if (atlas != null && manifest != null) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        // 房间内的小人取自楼层走动控制器（落在房间包围盒内的）；走动插值时逐帧重绘
+        val roomActors = walkController.actors.filter { a ->
+            a.pos.x >= roomBox.x && a.pos.x < roomBox.x + roomBox.width &&
+                a.pos.y >= roomBox.y && a.pos.y < roomBox.y + roomBox.height
+        }
+        val frameNanos = walkRepaintFrames(walkController)
+        // 气泡与名字标签（文本只在内存，不落盘不写日志）：工作发言取 lastSummary，预览取 preview.text；空白按缺失（不出气泡）
+        val overlayDensity = LocalDensity.current.density
+        val memberNamesById = members.associate { it.id to it.name }
+        val bubbleTexts = PixelBubbleTexts(
+            botSaid = members.associate { it.id to (it.lastSummary ?: "") },
+            previews = members.mapNotNull { m -> m.preview?.let { m.id to it.text } }.toMap()
+        )
+        val roomSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
+            frameNanos.value
+            val stepProgress = walkController.beatProgress()
+            roomActors.mapNotNull { actor ->
+                actor.toSpriteDraw(
+                    manifest,
+                    viewport,
+                    walkController.animFor(actor, manifest),
+                    walkController.frameIndexFor(actor, manifest),
+                    walkController.reducedMotion,
+                    stepProgress
+                )
+            }
+        }
+        PixelCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 val roomCanvasH = if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) 72.dp else 188.dp
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(roomCanvasH)
-                        .horizontalScroll(rememberScrollState())
-                        .background(Color(0xFF1F242D))
-                ) {
-                    val scale = if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) 1 else 2
-                    val canvasW = maxOf(260, roomBox.width * 16 * scale + 32).dp
-                    Canvas(modifier = Modifier.width(canvasW).height(roomCanvasH)) {
-                        // 跨层成员归属核验（PixelHomeResolver）
-                        val _resolvedHome = work.keepwriting.core.PixelHomeResolver.resolveHomeFloor(
-                            botId = roomActors.firstOrNull()?.id ?: "",
-                            botSectionId = roomEntry?.sectionId,
-                            roomFloorByMember = emptyMap()
-                        )
-                        drawPixelRoomScene(
-                            atlas = atlas,
-                            manifest = manifest,
-                            room = roomBox,
-                            actors = roomActors,
-                            scale = scale
-                        )
+                // 【适配理由：android-pixel-scene-alive t4 镜头——房间画布去掉横向滚动与固定倍率，由 PixelCamera 取景房间并从楼层取景推近进入】
+                PixelCameraCanvas(
+                    atlas = atlas,
+                    manifest = manifest,
+                    layout = layout,
+                    target = PixelCamera.roomFraming(roomBox),
+                    reducedMotion = walkController.reducedMotion,
+                    sprites = roomSprites,
+                    memory = cameraMemory,
+                    background = Color(0xFF1F242D),
+                    modifier = Modifier.fillMaxWidth().height(roomCanvasH),
+                    // 叠层（只在房间视图）：名字标签与说话气泡（不拦截手势）在下，透明热区在上；热区点按优先于画布的拖拽 / 点按
+                    overlay = { frame, canvasSize ->
+                        if (frame != null && canvasSize != IntSize.Zero) {
+                            PixelRoomOverlay(
+                                frame = frame,
+                                canvasSize = canvasSize,
+                                density = overlayDensity,
+                                layout = layout,
+                                roomBox = roomBox,
+                                actors = roomActors,
+                                names = memberNamesById,
+                                texts = bubbleTexts,
+                                reducedMotion = walkController.reducedMotion,
+                                stepProgress = walkController.beatProgress(),
+                                onAction = { action ->
+                                    when (action.type) {
+                                        PixelHitActionType.ROOM_OBJECT -> action.tab?.let { openObjectTab(PixelBoardTab.valueOf(it.name)) }
+                                        PixelHitActionType.OPEN_BOT -> action.botId?.let(onOpenBot)
+                                    }
+                                }
+                            )
+                        }
                     }
-                }
+                )
                 if (showTaskProgress) {
                     Row(
                         modifier = Modifier
@@ -862,7 +1020,7 @@ private fun ColumnScope.PixelRoomView(
                         )
                         for ((tab, label, desc) in objects) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = RectangleShape,
                                 color = if (compactPane == "board" && boardTab == tab) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -870,7 +1028,7 @@ private fun ColumnScope.PixelRoomView(
                                     .semantics { contentDescription = desc }
                             ) {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                                    Text(label, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }
@@ -970,6 +1128,342 @@ internal fun StatusShapeDot(working: Boolean, hasPending: Boolean) {
             }
             working -> drawRect(color = color)
             else -> drawCircle(color = color)
+        }
+    }
+}
+
+/** 镜头过渡时长（毫秒）：进入房间推近、返回拉远。 */
+private const val PIXEL_CAMERA_TRANSITION_MS = 250
+
+/** 双指缩放的累计倍率达到它才前进 / 后退一个整数倍。 */
+private const val PIXEL_ZOOM_STEP_RATIO = 1.25f
+
+/**
+ * 镜头记忆（楼层视图与房间视图共用）：只记上一次的取景目标，
+ * 切换视图（进入房间、返回楼层）时新画布从它过渡到新取景目标，而不是直接跳切。
+ * 过渡的起点与进度不放在这里：它们是每个画布自己的播放状态，与「上一次取景」分开存；
+ * 拿记忆本身当起点的话，目标一变就先把记忆覆盖成新目标，起点恒等于终点，过渡永远播不出来。
+ */
+private class PixelCameraMemory {
+    var lastFraming by mutableStateOf<PixelFramingRect?>(null)
+}
+
+/** 有走动中的小人、非静态态且未暂停时按帧重绘（走动插值每帧重算落点）；返回用于订阅重绘的状态。 */
+@Composable
+private fun walkRepaintFrames(walkController: PixelWalkController): State<Long> {
+    val frameNanos = remember { mutableStateOf(0L) }
+    LaunchedEffect(walkController.hasMovingActors, walkController.reducedMotion, walkController.paused) {
+        while (walkController.hasMovingActors && !walkController.reducedMotion && !walkController.paused) {
+            withFrameNanos { frameNanos.value = it }
+        }
+    }
+    return frameNanos
+}
+
+/**
+ * 镜头驱动的像素画布（android-pixel-scene-alive）：去掉横向滚动与固定倍率，画布填满给定区域，
+ * 按 PixelCamera 视口（源像素偏移 + 整数倍、FilterQuality.None）绘制楼层场景，落在视口外的瓦片与小人不画。
+ * - 取景目标变化时按 PixelCamera.transitionFrame 从上一次取景过渡约 250 毫秒（起点与进度由本画布自己的状态保存），减少动态效果直接切；
+ *   过渡中拖拽 / 缩放会立即结束过渡落到用户帧，点按按画布此刻显示的帧换算世界格
+ * - 手势：拖拽平移（panBy）、双指整数倍缩放（zoomBy，clampFrame 钳在取景目标内）；点按回调给出点中的世界格
+ * - 手势只挂在画布上，不影响既有按钮、列表与返回入口
+ */
+@Composable
+private fun PixelCameraCanvas(
+    atlas: androidx.compose.ui.graphics.ImageBitmap,
+    manifest: PixelFramesManifest,
+    layout: PixelFloorLayout,
+    target: PixelFramingRect,
+    reducedMotion: Boolean,
+    sprites: (PixelViewport) -> List<PixelSpriteDraw>,
+    modifier: Modifier = Modifier,
+    memory: PixelCameraMemory = remember { PixelCameraMemory() },
+    background: Color = Color(0xFF23222A),
+    onTapCell: ((Int, Int) -> Unit)? = null,
+    /** 叠在画布之上的层（房间视图的名字标签、气泡与热区），拿到与画布同一帧的镜头帧与画布尺寸。 */
+    overlay: (@Composable (frame: PixelCameraFrame?, size: IntSize) -> Unit)? = null
+) {
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    // 平移 / 缩放后的镜头帧；取景目标变化（进入房间、返回、切层）时清空，从上一次取景过渡到新目标。
+    // 用 MutableState 本身而不是委托：手势协程只认这个对象，重组不会换掉它
+    val userFrame = remember(target) { mutableStateOf<PixelCameraFrame?>(null) }
+    // 过渡起点与进度是本画布自己的播放状态，随取景目标重建。进度为 null 表示本次目标还没裁决过要不要过渡：裁决前不画，
+    // 否则画布尺寸刚就绪的那一帧会先按终点画一帧，下一帧才回到起点开始推近（LaunchedEffect 总是在重组之后才启动）
+    val transitionFrom = remember(target) { mutableStateOf<PixelFramingRect?>(null) }
+    val transitionProgress = remember(target) { mutableStateOf<Float?>(null) }
+
+    LaunchedEffect(target, canvasSize, reducedMotion) {
+        if (canvasSize == IntSize.Zero) return@LaunchedEffect
+        // 先把上一次取景留作起点，再把记忆更新成本次目标；直接拿记忆当起点的话它此刻已经等于目标，过渡分支永不成立
+        val from = memory.lastFraming
+        memory.lastFraming = target
+        if (from == null || from == target || reducedMotion) {
+            transitionFrom.value = null
+            transitionProgress.value = 1f
+            return@LaunchedEffect
+        }
+        transitionFrom.value = from
+        val startNanos = System.nanoTime()
+        transitionProgress.value = 0f
+        // 进度到 1、或起点被手势清空（过渡中拖拽 / 缩放）就停
+        while ((transitionProgress.value ?: 1f) < 1f && transitionFrom.value != null) {
+            withFrameNanos { now ->
+                transitionProgress.value = ((now - startNanos) / 1_000_000f / PIXEL_CAMERA_TRANSITION_MS).coerceAtMost(1f)
+            }
+        }
+        transitionFrom.value = null
+    }
+
+    val viewW = canvasSize.width
+    val viewH = canvasSize.height
+    val minScale = if (viewW > 0 && viewH > 0) PixelCamera.fitScale(target, viewW, viewH).toInt() else 1
+    val fitted = if (viewW > 0 && viewH > 0) PixelCamera.fitFrame(target, viewW, viewH) else null
+
+    // 当前镜头帧：本次目标还没裁决过要不要过渡时先不画；过渡中（起点非空）按 PixelCamera.transitionFrame 从起点插值到取景目标并取整数倍；
+    // 否则取平移 / 缩放后钳过的帧，没动过就是适配取景
+    val frame: PixelCameraFrame? = run {
+        val progress = transitionProgress.value ?: return@run null
+        val from = transitionFrom.value
+        if (from == null) {
+            userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) } ?: fitted
+        } else {
+            // 起点以 transitionFrom 为准：与上一行同步读到的是同一个值，`?: from` 只为去掉可空
+            fitted?.let { PixelCamera.transitionFrame(transitionFrom.value ?: from, target, progress.toDouble(), viewW, viewH) }
+        }
+    }
+
+    // 手势用的上下文与点按回调都经 rememberUpdatedState 持有：动画时钟每拍都会重组本函数，
+    // pointerInput 不能以每次重组都变的值为键（那样手势协程每拍被重启、进行中的点按会被丢），所以一律以 Unit 为键、在协程里读最新值
+    val gesture = rememberUpdatedState(PixelGestureState(target, viewW, viewH, minScale, fitted, userFrame, transitionFrom, frame))
+    val onTap = rememberUpdatedState(onTapCell)
+
+    Box(
+        modifier = modifier
+            .onSizeChanged { canvasSize = it }
+            .background(background)
+    ) {
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        val callback = onTap.value ?: return@detectTapGestures
+                        val g = gesture.value
+                        // 过渡中画布显示的是过渡帧：按它换算世界格，所见即所点
+                        val f = g.shown ?: g.current()
+                        val cellX = floor((f.x + offset.x / f.scale) / PIXEL_CAMERA_CELL_PX).toInt()
+                        val cellY = floor((f.y + offset.y / f.scale) / PIXEL_CAMERA_CELL_PX).toInt()
+                        callback(cellX, cellY)
+                    }
+                }
+                .pointerInput(Unit) {
+                    var zoomAccum = 1f
+                    detectTransformGestures { centroid, pan, zoom, _ ->
+                        val g = gesture.value
+                        if (zoom != 1f) {
+                            zoomAccum *= zoom
+                            if (zoomAccum >= PIXEL_ZOOM_STEP_RATIO) {
+                                g.moveTo(PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, 1, centroid.x.toDouble(), centroid.y.toDouble()))
+                                zoomAccum = 1f
+                            } else if (zoomAccum <= 1f / PIXEL_ZOOM_STEP_RATIO) {
+                                g.moveTo(PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, -1, centroid.x.toDouble(), centroid.y.toDouble()))
+                                zoomAccum = 1f
+                            }
+                        }
+                        if (pan != Offset.Zero) {
+                            g.moveTo(PixelCamera.panBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, pan.x.toDouble(), pan.y.toDouble()))
+                        }
+                    }
+                }
+        ) {
+            val f = frame ?: return@Canvas
+            val viewport = PixelCamera.frameViewport(f, size.width.toInt(), size.height.toInt())
+            drawPixelFloorScene(atlas, manifest, layout, sprites(viewport), viewport)
+        }
+        overlay?.invoke(frame, canvasSize)
+    }
+}
+
+/**
+ * 镜头画布手势要用的上下文（随组合更新，手势协程里读最新值）：取景目标、画布尺寸、适配取景与平移 / 缩放后的帧。
+ * 过渡中 [shown] 是画布此刻显示的过渡帧；手势一改镜头帧就清空 [transitionFrom]，过渡立即结束、落到用户帧（不等播完）。
+ */
+private class PixelGestureState(
+    val target: PixelFramingRect,
+    val viewW: Int,
+    val viewH: Int,
+    val minScale: Int,
+    val fitted: PixelCameraFrame?,
+    val userFrame: MutableState<PixelCameraFrame?>,
+    /** 本画布的过渡起点（非空即正在过渡）。 */
+    val transitionFrom: MutableState<PixelFramingRect?>,
+    /** 画布此刻实际显示的帧（过渡中是过渡帧）；本次目标还没裁决过要不要过渡时为 null。 */
+    val shown: PixelCameraFrame?
+) {
+    /** 当前镜头帧：平移 / 缩放后的帧钳在取景目标内，没动过就是适配取景。 */
+    fun current(): PixelCameraFrame =
+        userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) }
+            ?: fitted
+            ?: PixelCameraFrame(x = 0.0, y = 0.0, scale = 1.0)
+
+    /** 手势改镜头帧：同时结束过渡。 */
+    fun moveTo(frame: PixelCameraFrame) {
+        userFrame.value = frame
+        transitionFrom.value = null
+    }
+}
+
+/** 房间视图叠层里透明热区的最小触控边长（dp）。 */
+private const val PIXEL_HOT_ZONE_MIN_DP = 48.0f
+
+/**
+ * 把元素的一个锚点放到画布上的 (left, top)（单位 dp）：锚点在元素内的相对位置由 (anchorX, anchorY) 给出，
+ * 例如名字标签是底边中点 (0.5, 1)、上方气泡是底边中点、右侧气泡是左边中点 (0, 0.5)、左侧气泡是右边中点 (1, 0.5)。
+ */
+private fun Modifier.placeAnchor(left: Float, top: Float, anchorX: Float, anchorY: Float): Modifier = layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    layout(placeable.width, placeable.height) {
+        placeable.place(
+            left.dp.roundToPx() - (placeable.width * anchorX).roundToInt(),
+            top.dp.roundToPx() - (placeable.height * anchorY).roundToInt()
+        )
+    }
+}
+
+/** 像素气泡 / 名字标签底板：面板底色 + 1dp 像素边框，像素字体；只显示，不拦截指针（触控落到下层画布与热区）。 */
+@Composable
+private fun PixelBubblePlate(
+    text: String,
+    maxWidth: Float,
+    isBubble: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .pixelPanel()
+            .widthIn(max = maxWidth.dp)
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+    ) {
+        Text(
+            text = text,
+            style = if (isBubble) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
+            color = PixelHudColors.ink,
+            maxLines = if (isBubble) 3 else 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
+ * 房间视图叠层（android-pixel-scene-alive）：
+ * - 名字标签：每个房间内小人一个（像素底板 + 像素字体，跟随小人的落点）；说话气泡：有文本的小人一个（没有文本不画），
+ *   文本超长按最大宽度截断；两者都只显示，不拦截底层手势
+ * - 热区：按 core PixelHitTargets 叠透明可点 Box（白板 / 便签墙 / 目标条 / 成员名牌 / 每个小人身体），触控区不小于 48dp
+ *   并钳在画布内，按空间顺序排列；contentDescription 用 tr() 双语；画布下方的四个等价按钮保留给读屏与键盘
+ */
+@Composable
+private fun PixelRoomOverlay(
+    frame: PixelCameraFrame,
+    canvasSize: IntSize,
+    density: Float,
+    layout: PixelFloorLayout,
+    roomBox: PixelRoomBox,
+    actors: List<PixelActorState>,
+    names: Map<String, String>,
+    texts: PixelBubbleTexts,
+    reducedMotion: Boolean,
+    stepProgress: Float,
+    onAction: (PixelHitAction) -> Unit
+) {
+    val view = PixelView(
+        cssW = canvasSize.width / density.toDouble(),
+        cssH = canvasSize.height / density.toDouble(),
+        dpr = density.toDouble()
+    )
+    val fallbackName = tr("成员", "Member")
+    fun hasText(id: String): Boolean =
+        texts.botSaid[id]?.trim()?.isNotEmpty() == true || texts.previews[id]?.trim()?.isNotEmpty() == true
+    val sprites = actors.map { a ->
+        PixelSprite(id = a.id, floorId = a.floorId, cell = a.pos, moving = a.moving, targetCell = a.pos, speaking = hasText(a.id))
+    }
+    val previous = actors.mapNotNull { a -> a.fromPos?.let { PixelSprite(id = a.id, floorId = a.floorId, cell = it) } }
+    val bubbles = PixelBubbles.compute(
+        PixelBubbleInput(
+            level = PixelViewLevel.ROOM,
+            roomId = roomBox.roomId,
+            layout = layout,
+            sprites = sprites,
+            camera = frame,
+            view = view,
+            names = names,
+            texts = texts,
+            previous = previous,
+            staticFrames = reducedMotion,
+            stepProgress = stepProgress,
+            fallbackName = fallbackName
+        )
+    )
+    val targets = PixelHitTargets.compute(
+        PixelHitInput(
+            room = roomBox,
+            floorId = layout.floorId,
+            sprites = sprites,
+            camera = frame,
+            view = view,
+            previous = previous,
+            staticFrames = reducedMotion,
+            stepProgress = stepProgress
+        ),
+        minTouchPx = PIXEL_HOT_ZONE_MIN_DP.toDouble()
+    )
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        for (bubble in bubbles) {
+            when (bubble.kind) {
+                PixelBubbleKind.NAME_TAG -> PixelBubblePlate(
+                    text = bubble.name,
+                    maxWidth = bubble.maxWidth.toFloat(),
+                    isBubble = false,
+                    modifier = Modifier.placeAnchor(
+                        bubble.anchor.left.toFloat(),
+                        bubble.anchor.top.toFloat(),
+                        anchorX = 0.5f,
+                        anchorY = 1f
+                    )
+                )
+                PixelBubbleKind.BUBBLE -> if (bubble.text.isNotEmpty()) {
+                    val (anchorX, anchorY) = when (bubble.placement) {
+                        PixelBubblePlacement.RIGHT -> 0f to 0.5f
+                        PixelBubblePlacement.LEFT -> 1f to 0.5f
+                        else -> 0.5f to 1f
+                    }
+                    PixelBubblePlate(
+                        text = bubble.text,
+                        maxWidth = bubble.maxWidth.toFloat(),
+                        isBubble = true,
+                        modifier = Modifier.placeAnchor(bubble.anchor.left.toFloat(), bubble.anchor.top.toFloat(), anchorX, anchorY)
+                    )
+                }
+            }
+        }
+        for (target in targets) {
+            val description = when (target.kind) {
+                work.keepwriting.core.PixelHitKind.WHITEBOARD -> tr("点击白板打开任务看板", "Open task board from whiteboard")
+                work.keepwriting.core.PixelHitKind.STICKY_WALL -> tr("点击便签墙打开群待办", "Open group todos from sticky wall")
+                work.keepwriting.core.PixelHitKind.GOAL_BAR -> tr("点击目标条查看群目标与进度", "Open group goal and progress from goal bar")
+                work.keepwriting.core.PixelHitKind.MEMBER_NAMEPLATE -> tr("点击成员名牌查看成员列表", "Open member list from nameplate")
+                work.keepwriting.core.PixelHitKind.BOT -> {
+                    val who = target.action.botId?.let { names[it] ?: fallbackName } ?: fallbackName
+                    tr("打开与${who}的聊天", "Open chat with ${who}")
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(target.rect.x.dp.roundToPx(), target.rect.y.dp.roundToPx()) }
+                    .size(target.rect.width.dp, target.rect.height.dp)
+                    .clickable(onClickLabel = description) { onAction(target.action) }
+                    .semantics { contentDescription = description }
+            )
         }
     }
 }

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: must-b1d3e8
+  title: 改受本地校验 MUST 约束的既有文件前，先在基点跑一次校验：既有文件可能从未通过
+category: tooling
+status: active
+created_at: '2026-12-17T05:29:19.414Z'
+updated_at: '2026-12-17T05:29:19.414Z'
+context: L1 fix-artifact-cleanup-workflow 修 .github/workflows/artifact-cleanup.yml 的 gh api 路径。tech MUST ci-workflow-lint 要求每次改工作流在提交前通过 actionlint，但该变更 t1、t2 的门命令里都没有 actionlint。
+observation: 实现提交前自己跑了 actionlint，报 shellcheck SC2015（A && B || true 不是 if-then-else）；把同一命令作用于基点版本同样退出 1——这份工作流自 1ab30da 入库起就没有通过过 actionlint。任务文本按原写法要求「仍保留 … && … || true」，照字面实现就满足不了 MUST；改成等价的 if/then/fi（单个删除失败仍不中断）后 HEAD 退出 0。评审的 6 组变异都被 vitest 桩抓到，actionlint 这一项不跑就无人发现。
+takeaway: 改 .github/workflows（或其它受本地校验 MUST 约束的文件）的变更：把对应校验（如 actionlint）写进门命令，并在实施第一步对基点文件跑一次，以区分「既有违规」与「本次引入」；任务文本指定的具体代码写法若与 tech MUST 冲突，以 MUST 为准并保持原意图，在回报里注明偏离。
+applies_when: 修改受某条 MUST 要求本地校验（如 actionlint）的既有文件时；或任务文本指定了具体代码写法、而该写法与 tech 标准冲突时。
+occurrences:
+  - origin: fix-artifact-cleanup-workflow
+    date: '2026-12-17'
+    evidence: 基点版本的 .github/workflows/artifact-cleanup.yml 跑 actionlint 退出 1（SC2015，run 块第 19 行），HEAD 4ab2bb9 退出 0；MUST 见 .strict-spec-driven/tech/ci-regression.yaml 的 ci-workflow-lint；实现证据 /tmp/dnr-clean/，评审报告 /tmp/dnr-review-artifact-cleanup/report.md。

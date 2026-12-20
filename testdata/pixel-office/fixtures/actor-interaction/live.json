@@ -1,0 +1,56 @@
+{
+  "ok": true,
+  "value": {
+    "work": {
+      "activeRooms": [],
+      "approvals": [],
+      "bots": {
+        "bot-a-speaker": {},
+        "bot-b-listener": {},
+        "bot-c-listener": {},
+        "bot-visitor": {},
+        "bot-waiter-a": {},
+        "bot-waiter-b": {},
+        "bot-x-delegate-new": {},
+        "bot-y-delegate-old": {}
+      },
+      "delegations": {
+        "room-2": [
+          {
+            "botId": "bot-visitor",
+            "id": "d-visit",
+            "startedAt": 50,
+            "status": "running"
+          }
+        ],
+        "room-3": [
+          {
+            "botId": "bot-x-delegate-new",
+            "id": "d-new",
+            "startedAt": 200,
+            "status": "running"
+          },
+          {
+            "botId": "bot-y-delegate-old",
+            "id": "d-old",
+            "startedAt": 200,
+            "status": "running"
+          }
+        ]
+      },
+      "paused": [],
+      "rooms": {
+        "room-1": [
+          {
+            "botId": "bot-a-speaker",
+            "said": "大家好",
+            "speaking": true
+          }
+        ]
+      },
+      "steered": {},
+      "turns": {},
+      "waiting": {}
+    }
+  }
+}

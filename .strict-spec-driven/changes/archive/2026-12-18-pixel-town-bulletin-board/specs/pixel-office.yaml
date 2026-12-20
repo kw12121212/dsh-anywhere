@@ -1,0 +1,53 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-bulletin-board:
+      strength: MUST
+      statement: 像素办公室在小镇全景的镇中心广场设一块公告栏：在广场开放区顶行居中两格画 16×16 小镇瓦片，无待处理项时为空白公告板、存在任意待处理项时贴纸张（只换公告栏瓦片像素，不修改布局、可走性、寻路/占用、ambient、场景输出与 golden）；公告栏瓦片只用既有固定调色板槽位，不引用保留槽位或状态槽位，不新增令牌/调色板槽位。公告栏两格上叠一个随镜头对齐、按既有热区空间顺序排入 Tab 顺序的原生可聚焦按钮热区（建筑内部不生成、布局缺广场开放区时不生成），带经 I18n 的中英双语可读名称并含待处理总数；点击或键盘激活热区打开公告栏浮层。玩家化身在小镇全景与公告栏任一格上下左右相邻时显示经 I18n 的非聚焦提示，按 Enter 确认等效于激活公告栏热区；不新增全局快捷键，不扩大像素场景的键盘遍历豁免。公告栏浮层沿用像素面板样式（role=dialog，Escape 可关闭、焦点进入与既有面板一致），按与 HUD「需要你」相同的选择器（同一来源、过滤、计数、排序与分节顺序，不另建查询或数据口径）显示全部待处理项：每条委托为一张纸条，显示发起村民名字与头像位（按既有头像规则，缺图/失败回退既有像素头部或占位）、种类图标与可见种类文字、以及摘要（空摘要用种类文字；密钥请求摘要只显示请求名、不含值）；无待处理项时显示空状态与总数 0。点纸条执行与「需要你」条目相同的跳转并打开对应作答卡，不做本地乐观改写，作答后以服务端推送的最新状态为准更新卡片与公告栏计数/纸条。只读宿主仍可打开查看并显示「此 DSH 为只读」；纸条照常可点击并执行与「需要你」相同的跳转到对应聊天/作答卡，作答卡内的写入口由既有只读逻辑禁用，全程不调用写端点。新增界面文案经 I18n，English 模式无未本地化中文；全部既有场景快照、Android core 测试口径与既有热区/面板语义不变；像素办公室公告栏的 Android 缺口登记在里程碑 android-pixel-parity 的 android-pixel-avatar details ③，本变更不改 Android。
+      scenarios:
+        bulletin-board-plaza-render:
+          - GIVEN: 小镇全景有广场开放区与至少一栋建筑，分别无待处理项与存在待处理项（含无房间归属的开放区等待项），并覆盖关键布局（简单装配与多房间）
+          - WHEN: 绘制小镇全景并推进昼夜档位；核对公告栏两格与广场其他物件
+          - THEN: 广场开放区顶行居中两格画公告栏：无待处理项为空白公告板瓦片、任一待处理项存在时换贴纸张瓦片，两格不落在开放工位、广场家具、长椅、装饰树/路灯、道路或建筑上；绘制参与昼夜预混合、不改变地面其他像素与布局/可走性/ambient/寻路，drawFloor 不画公告栏；既有场景快照与 golden 零差异
+        bulletin-board-papers-same-selector:
+          - GIVEN: 团队数据同时含提问、工具审批、密钥请求、连接器请求、学习审批与浏览器交接等待处理项（含密钥值哨兵字段），并存在无待处理项的场景
+          - WHEN: 打开公告栏浮层，与 HUD「需要你」面板对照，并在中英文两种语言下检查 DOM 与可读名称
+          - THEN: 公告栏浮层标题、总数、空状态与每张纸条全部经 I18n；纸条按与「需要你」相同的选择器、相同分节顺序与条目顺序显示，总数、种类集合与条目顺序和「需要你」逐项一致；每张纸条显示发起村民名字、头像位、种类图标与可见种类文字以及摘要（空摘要用种类文字）；密钥请求摘要只含请求名且密钥值哨兵不出现在 DOM、日志或诊断；无待处理项时显示总数 0 与空状态；English 模式无未本地化中文
+        bulletin-board-paper-opens-answer-card-and-push:
+          - GIVEN: 公告栏含提问、审批与密钥请求纸条，服务端推送的团队快照可随后移除已作答项
+          - WHEN: 点每类纸条打开作答卡并提交一次作答，观察端点负载、卡片与公告栏在推送前后的变化
+          - THEN: 点纸条与点「需要你」对应条目执行相同跳转并打开相同作答卡（提交到相同既有端点与参数形态），面板自身不发起写调用；作答提交后不本地乐观改写列表，以服务端推送的最新 team 快照更新：推送前/后公告栏总数与纸条随快照增减，对应卡片按推送出现或消失；密钥请求输入不回显值、值不写入日志与诊断
+        bulletin-board-static-and-reduced-motion:
+          - GIVEN: 系统开启减少动态效果或团队 motion 为 quiet，团队待处理项的从无变有或从有变无、场景其他字段不变；并设正常动效对照
+          - WHEN: 观察静态态公告栏瓦片与重绘次数；再切回正常动效
+          - THEN: 静态态下公告栏从空白板换贴纸张（或反向）会请求一次重绘并按当前状态显示；同一状态重建不重复请求；正常动效下待处理状态变化同样反映在公告栏瓦片与浮层；公告栏浮层、热区与牌子不影响既有朝向/环境生物/完成粒子签名与动画时钟
+        bulletin-board-a11y-i18n-and-no-scene-impact:
+          - GIVEN: 中文与 English 两种语言、只读与正常宿主、键盘用户与画布用户
+          - WHEN: 仅用键盘 Tab/Enter/Escape 遍历公告栏热区、纸条与关闭动作；比较变更前后场景 golden 与图集/原型校验
+          - THEN: 公告栏热区、每张纸条与面板标题均有可读名称与可见焦点样式，图标对读屏隐藏但旁有可见种类文字；不新增全局快捷键、不使像素场景内房间/小人可聚焦；新文案全部中英双语、English 模式无未本地化中文；新瓦片只用既有固定槽位（无保留槽位、无状态槽位、无新令牌），既有瓦片像素与已评审原型 PNG 零漂移，图集/原型/场景 golden 校验通过
+        no-scene-golden-or-android-change:
+          - GIVEN: 既有全部场景夹具与 Android core 测试、以及本变更完整回归
+          - WHEN: 构建并逐项比较场景输出、完整回归（含 Android core 与守卫）
+          - THEN: 布局、可走性、寻路/冲突/串门、SceneBot/Agent/ambient 与全部既有 expected 场景快照逐项不变（公告栏环境状态不进 Scene/encodeScene）；完整回归通过且 Android core 仍 950 条测试、恰两份既有旧失败，`NATIVE_REFERENCES=0`；Android 像素办公室公告栏缺口保持在里程碑 android-pixel-parity 的 android-pixel-avatar details ③，本变更不改 android/ 与 roadmap
+        bulletin-board-hotspot-and-avatar:
+          - GIVEN: 小镇全景（含 Bot 私聊仍画小镇全景的情形）含公告栏与待处理项；玩家分别点击公告栏热区、用键盘 Tab 聚焦后按 Enter、或化身位于公告栏任一格相邻格按 Enter；另有建筑内部与非相邻格对照
+          - WHEN: 激活公告栏热区或化身相邻确认；平移/缩放镜头；进入建筑内部
+          - THEN: 小镇全景（含 Bot 私聊仍画小镇全景）存在一个覆盖公告栏两格宽的原生可聚焦按钮热区，随镜头对齐且在视口裁剪与空间排序中稳定，带经 I18n 的可读名称（含待处理总数）；点击/Enter 打开公告栏浮层，关闭后焦点按既有面板规则回到可用触发器；化身在公告栏任一格上下左右相邻时显示非聚焦 I18n 提示，按 Enter 等效打开浮层；建筑内部与不相邻的化身不提示、不生成公告栏热区，既有建筑/小人/四类对象热区动作不变
+        bulletin-board-readonly-host:
+          - GIVEN: 远端为只读宿主且存在待处理项
+          - WHEN: 打开公告栏浮层并尝试激活任意纸条
+          - THEN: 公告栏仍可打开并查看全部纸条与总数，显示「此 DSH 为只读」；纸条照常可点击并执行与「需要你」相同的跳转打开对应聊天与作答卡，作答卡内的作答/写入口由既有只读逻辑禁用并提示「此 DSH 为只读」，全程不发起任何写端点调用；查看与关闭/Escape 不受影响，行为与「需要你」条目一致
+  MODIFIED:
+    pixel-office-shell-parity:
+      strength: MUST
+      statement: 像素办公室保留与对等基线（Android 为同平台的经典界面，Electron 像素版为 Windows 原生经典版）等价的外壳能力：搜索房间与 Bot、「需要你」汇总入口（显示待处理总数并可跳转）、本机未读已读状态、应用内提醒横幅，以及既有桌面命令与快捷键在像素办公室下的等价入口；Electron 像素版的快捷键在 Windows 与 Linux 上用 Ctrl，在 macOS 上以 Cmd 代替 Ctrl（Ctrl/Cmd 双写）。Electron 像素版的等价入口映射表：搜索对应 Ctrl/Cmd+K，「需要你」汇总对应 Ctrl/Cmd+1，Bot 与群管理面板对应 Ctrl/Cmd+Shift+B，Agent 管理面板对应 Ctrl/Cmd+Shift+A，记忆管理面板对应 Ctrl/Cmd+Shift+M，Bot 浏览器查看器对应 Ctrl/Cmd+Shift+J，系统设置面板对应 Ctrl/Cmd+Shift+S（均不与现有快捷键及菜单加速键冲突），重新加载对应既有视图菜单的重新加载项并在像素办公室下接到连接重试，设置对应既有文件菜单的设置项，关于对应既有帮助菜单的关于项；映射表里每一项都在像素办公室下可达。 此外，小镇全景广场的公告栏作为「需要你」在小镇里的第二个同源入口：与 HUD「需要你」使用同一选择器、同一计数与排序，逐条显示发起村民、种类与摘要，点纸条打开相同作答卡（详见 pixel-office-bulletin-board）。
+      scenarios:
+        electron-equivalent-entries:
+          - GIVEN: 用户在 Electron 像素版的像素办公室任意一级
+          - WHEN: 用户按 Ctrl/Cmd+K、Ctrl/Cmd+1、Ctrl/Cmd+Shift+B、Ctrl/Cmd+Shift+A、Ctrl/Cmd+Shift+M、Ctrl/Cmd+Shift+J、Ctrl/Cmd+Shift+S，或使用应用菜单的重新加载、设置与关于
+          - THEN: 分别打开搜索、「需要你」汇总、Bot 与群管理面板、Agent 管理面板、记忆管理面板、Bot 浏览器查看器、系统设置面板，重新加载触发连接重试，设置与关于按既有行为打开；十项均无缺失且无快捷键冲突
+  REMOVED: {}

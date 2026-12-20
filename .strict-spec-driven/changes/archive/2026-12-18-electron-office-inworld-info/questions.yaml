@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-inworld-info
+open: []
+resolved:
+  - id: requirement-problem
+    question: 建筑内部白板、便签墙、目标条与显示器为什么要在场景里直接显示信息？
+    context: 明确现状只有装饰家具瓦片、进度需点击面板才能看到的差距。
+    answer: roadmap 计划变更 details 原文：信息画进建筑内部：白板显示任务卡、便签墙显示待办、目标条显示阶段进度、显示器显示 Bot 正在使用的工具；小镇全景仍然不显示进度。数据都在已下发的字段里：rooms[].tasks、rooms[].todos、rooms[].goal（title、status、stages、current）、work.bots[botId].tool 与 work.rooms 条目的 tool。本变更在建筑内部取景下，把白板、便签墙、目标条与显示器从单块瓦片扩成带内容的小面板：任务卡的目标与状态、待办的勾选状态、阶段进度条、正在使用的工具名；图形画进位图缓冲，文字用带可读名称的 DOM 叠层（里程碑 electron-office-scene-alive 的 intake bubble-text-rendering 已拍板）；只读展示，编辑仍走点击打开的完整面板（room-todo、task-note 等写端点不变）；小镇全景不显示任何进度（pixel-town-map 修订后的 pixel-office-overview-display 与 pixel-office-floor-display）；字段缺失时不显示不报错（degrade-missing-field 与 degrade-lazy-fields）；待办正文与任务目标等文本不写日志（degrade-no-text-in-logs）。与农场的分工：任务在建筑内部白板上是卡片，在 pixel-town-farm 的农场里是作物，两处读同一份 rooms[].tasks，不各存一份。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 锁定数据一致、全景无进度、只读、无障碍与中英双语验收。
+    answer: roadmap 计划变更 details 原文：验收：单测断言小镇全景缓冲里没有进度像素；e2e 用夹具断言建筑内部四类对象显示的数据与面板一致。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：状态不只靠颜色表达（任务状态、待办勾选与阶段都有形状或文字）；任务状态与阶段名这类界面文案经 I18n，English 模式无未本地化中文；任务与待办正文是数据。新增需求先在 docs/pixel-office-must-disposition.md 落行。设计文档 §5.3 与修订记录同步，完整回归通过。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 确认依赖已归档、只在建筑内部取景生效、小镇全景与私聊不显示。
+    answer: roadmap 计划变更 depends_on electron-office-camera、electron-office-scene-furniture、pixel-town-map（均已归档）。只有在建筑内部取景（room 级且目标为布局里的真实房间）时显示四类只读信息面板；小镇全景（含广场）与 Bot 私聊视图不显示任何进度像素、信息面板与相关文案；不改场景逻辑/布局/寻路/镜头/热区/昼夜四季/对话框与审批。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定只读、不改写端点、不改场景与全景、不碰 Android。
+    answer: roadmap 计划变更：只读展示，编辑仍走点击打开的完整面板（room-todo、task-note 等写端点不变）；小镇全景不显示任何进度；字段缺失时不显示不报错；待办正文与任务目标等文本不写日志；不新增端点或写调用。既有场景规格/golden/布局/工位/可走性/家具摆放、热区与悬停、镜头、对话框与审批、聊天与待处理、管理/设置/搜索/需要你不变；不做农场作物实现（只共用 rooms[].tasks 口径）；不改 Android、src/preload/pixel.ts、src/main 与资产/令牌。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一面板内容上限排序、阶段进度、工具来源、面板几何、防遮挡与叠层口径。
+    answer: 按 roadmap 计划变更 details 与设计决策：白板显示开放任务卡（按 startedAt 升序最多 3 条，目标+经 I18n 的状态标签，溢出 +N），便签墙显示待办（未完成在前再按 createdAt 升序最多 4 条，勾选形状+完成/未完成文字，溢出 +N）；目标条显示 goal.title（数据）与阶段进度（passed/done 计已完成、active 为当前、其余待开始，current 优先匹配阶段，显示已完成/总数与当前阶段标题及阶段状态文字）；显示器显示该座位成员在 work.rooms[roomId] 首个非空 tool、缺失回退 work.bots[botId].tool，仅工具非空且该工位显示器已落定时显示；白板/便签墙/目标条也只在对应家具瓦片已摆放时显示；字段缺失/空集合/畸形不显示对应面板且不报错。面板横向各 16 源像素（与家具同列），白板/便签墙/目标条高 32 源像素占内部顶两行、显示器面板 16×12 源像素位于显示器下一行，不覆盖工位桌/显示器/其它家具；DOM 文字层位于气泡与名字标签之下，且用纯函数对可见小人身体框与状态图标框避让（相交时该面板只保留图形不显示文字）；文字单行省略、超过条数上限显示 +N，镜头 CSS 倍数 <3 时每面板只显示摘要单行；图形画在瓦片与家具之上、小人之下（色槽常量 INWORLD_PALETTE_SLOTS 定义在 inworld-info.ts，drawTown 不接收信息层参数）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

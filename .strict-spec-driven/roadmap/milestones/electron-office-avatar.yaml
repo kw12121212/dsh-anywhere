@@ -4,30 +4,35 @@ artifact_type: roadmap_milestone
 schema_file: ../schemas/roadmap-milestone.yaml
 milestone:
   electron-office-avatar:
-    title: Electron 像素版（DSH Office）游戏化三：玩家化身与角色自主行为——化身、空闲踱步、角色互动、电梯与环境角色
+    title: 像素小镇二：玩家与村民——化身、村民踱步与互动、公告栏求助、小镇日历、环境生物
 order: 3800
-goal: 给玩家一个自己在楼里的化身，并让 Bot 有不依赖远端事件的自主行为：玩家小人可以在楼里走动并与 Bot、房间互动；空闲 Bot 偶尔踱步；Bot 之间与对玩家有姿态互动；跨层走动经电梯或楼梯。这些会改变场景输出，必须修订场景规格、重冻 golden，并由 Android core 对齐或登记缺口。
+goal: 让玩家以化身住进小镇，让 Bot 成为有生活感的村民：玩家小人在道路与建筑里走动，走近村民就能对话；空闲村民偶尔踱步，有人说话时转身，有事找你时头顶「!」并走到你面前举手；镇中心的公告栏把所有等待处理项汇成求助委托，广场日历把定时任务显示为村民日程；猫、鸟等环境生物让小镇有人气。所有村民行为都由真实数据或确定性规则驱动，不伪造 Bot 的工作；改变场景输出的规则必须修订场景规格、重冻 golden，并由 Android core 对齐或登记缺口。
 scope:
   in:
-    - 玩家化身：外观、输入（点击寻路与方向键）、碰撞、与 Bot 和房间的互动、位置本机记忆、减少动态效果回退
-    - 空闲踱步：落实 scene-spec 的 states-idle，确定性
-    - 角色互动：同房间有人发言时面向说话者，收到新委派时转向目标房间的门，等你处理的 Bot 走到化身或门口举手，完成时打勾动效
-    - 电梯或楼梯替代跨层瞬移（pathfinding-cross-floor 的入口格）
-    - 纯装饰的环境角色（前台、保洁、猫）与新母版帧、新瓦片
-    - 修订场景规格并重冻完整 golden；Android core 对齐或登记缺口
+    - 玩家化身：外观、输入（点击寻路为主、方向键与 WASD 为辅）、碰撞、在道路与建筑内部走动、走近村民打开对话、走进建筑门进入建筑内部、位置本机记忆、减少动态效果回退
+    - 村民空闲踱步：落实 scene-spec 的 states-idle，确定性，只在所在建筑内部或广场工位附近的可走格
+    - 公告栏：镇中心广场的公告栏把全部等待处理项汇成求助委托，点委托打开对应作答卡；与 HUD「需要你」同一来源、同一计数
+    - 小镇日历：广场日历把定时任务显示为村民日程，可按天与按村民查看，读取沿用像素页既有的 schedules 读视图
+    - 环境生物（猫、狗、鸟、蝴蝶）与新母版帧、新瓦片；全部确定性，不参与 Bot 的家判定、串门与冲突结算
+    - 改变场景输出的规则修订场景规格并重冻 golden；Android core 对齐或登记缺口
+    - 村民互动：同建筑有人发言时面向说话者，收到新委派时转向目标建筑的门，等你处理的村民走到建筑门口内侧举手（化身在场时面向化身，只改表现层朝向），完成时打勾动效
   out:
     - 不把玩家化身或任何本地行为写入 DS-Bot：不新增端点、不上传位置
     - 不手动拖拽或指定 Bot 的目标（pixel-office-data-driven-walk 与 visiting-no-manual 不变）
     - 不改状态判定与优先级（states-priority 七态不变）
-    - 不做成就、等级等元层
     - Android 像素办公室的实现不在本里程碑：另立里程碑对齐并在每条变更的 proposal 登记能力缺口
     - 不做「被 @ 时转身」：场景只读的字段里没有提及事件（里程碑 intake mention-reaction 已拍板首版不做）
+    - 公告栏与日历只读展示与跳转：不新增或修改定时任务的写入口以外的能力，日程的新建、暂停、删除仍走既有定时任务面板
+    - 不做农场、好感度、小镇发展、信箱与日报（pixel-town-farm、pixel-town-growth）
 done_criteria:
-  - 玩家能用点击或方向键在任意楼层走动，走到 Bot 面前能打开聊天，走进房间能进入房间内部；化身的移动不改变任何 Bot 的场景输出
   - 空闲 Bot 按规格写明的节拍间隔在所在房间内踱步；工作、等待、暂停等状态出现时下一 tick 回工位；踱步不改变 currentRoomId 与目标格
   - 场景规格新增规则都有唯一参数与 statement，不出现实现自定；完整 golden 集按 scene-reference-impl-electron 重冻并入库，Android core 断言与同一份快照一致或已登记缺口
   - 减少动态效果时化身点击直达，不播走路与互动动画
   - 完整回归 EXIT=0
+  - 玩家能用点击或方向键在小镇道路与任意建筑内部走动，走到村民面前能打开对话，走进建筑门能进入建筑内部；化身的移动不改变任何 Bot 的场景输出
+  - 小镇日历显示的日程与定时任务面板一致；schedules 应答为 available:false 或 bot/not-found 时日历按既有降级显示，不报错
+  - 有等待处理项的村民走到建筑门口内侧举手，作答后回工位，场景输出与化身位置无关；公告栏的委托数与 HUD「需要你」计数一致，点委托打开对应作答卡
+  - 环境生物按确定性规则在道路、广场与草地活动，不进建筑、不与村民同格、不进 DOM；golden 覆盖环境生物数组
 intake_questions:
   - id: avatar-controls
     question: 化身怎么操控，镜头跟不跟？
@@ -46,14 +51,24 @@ intake_questions:
     recommendation: 【已拍板 2026-12-14】化身放在渲染层的独立状态里，不进 Scene 与 encodeScene，位置只存本机；只有「Bot 走到化身面前」这类互动进入场景规格
   - id: stroll-rule
     question: 空闲踱步的规则参数怎么定？
-    context: scene-spec 的 states-idle 写了 idle-occasionally-stroll 但没有参数，场景逻辑没有实现；model-scene-purity 禁随机数与墙钟
+    context: scene-spec 的 states-idle 写了 idle-occasionally-stroll 但没有参数，场景逻辑没有实现；model-scene-purity 禁随机数与墙钟；2026-12-16 场景改为小镇后开放工位区在广场上
     impact: 决定 electron-office-idle-stroll 的规格修订内容与 golden 重冻范围
-    recommendation: 【已拍板 2026-12-14】每 40 个 tick 为一段（约 6 秒），由 botId 与段序号的 FNV-1a 哈希决定是否起步与方向；只在所在房间的内部可走格里走一到三步，不进走廊、不占他人工位与访客位；任何非空闲状态成立时下一 tick 回工位
+    recommendation: 【已拍板 2026-12-14，2026-12-16 按小镇改写】每 40 个 tick 为一段（约 6 秒），由 botId 与段序号的 FNV-1a 哈希决定是否起步与方向；只在所在建筑内部（开放工位区的 Bot 为广场工位周边）的可走格里走一到三步，不上道路、不占他人工位与访客位；任何非空闲状态成立时下一 tick 回工位
   - id: mention-reaction
     question: 「被 @ 时转身」要不要做？
     context: 场景只读 tech/pixel-endpoints 的 scene-read-fields 登记的字段；提及信息（mentionRefs）只在聊天条目上，live.work 与 botTails 没有提及事件
     impact: 决定要不要给 scene-read-fields 立 delta 登记新的数据来源，以及 electron-office-actor-interaction 的范围
     recommendation: 【已拍板 2026-12-14】首版不做：转身触发只用已登记的发言（speaking）与新委派（delegations）；以后要做就先经 delta 登记数据来源再实现
+  - id: bulletin-board-scope
+    question: 公告栏放哪些内容，和「需要你」怎么分工？
+    context: pixel-office-shell-parity 已有「需要你」汇总入口（显示待处理总数并可跳转）；pixel-office-pending-parity 列出全部待处理种类
+    impact: 决定 pixel-town-bulletin-board 是新增数据口径还是复用既有选择器
+    recommendation: 【已拍板 2026-12-16】公告栏只是「需要你」在小镇里的实体入口：同一选择器、同一计数与排序，每条委托显示村民头像位、种类图标与一句摘要；不新增数据口径，HUD 入口保留
+  - id: calendar-source
+    question: 小镇日历的数据从哪里来？
+    context: 定时任务读视图为 schedules 端点（{available, canPause, tasks[{id, title, kind, scheduledAt, botId?, roomId?, status}]}），像素页已有 scheduler.ts 读取；它不在场景只读字段清单里
+    impact: 决定日历是否需要 tech delta、是否影响场景输出
+    recommendation: 【已拍板 2026-12-16】日历是 HUD 浮层，沿用 scheduler.ts 的读取与降级，不进场景只读字段、不影响场景输出；日程只显示标题与时间，prompt 不显示也不写日志
 planned_changes: {}
 dependencies:
   - electron-office-building
@@ -61,13 +76,17 @@ risks:
   - 踱步与互动改变 SceneBot 的 cell 与 facing，冻结快照必须重冻；Android core 若不同步，两端场景会不一致
   - 化身的输入会与房间热区、镜头拖拽抢事件，需要明确事件优先级
   - 无障碍：引入键盘操控后，不能让键盘用户被迫走化身才能完成任务
-  - 电梯或楼梯改变 pathfinding-cross-floor，Android 的跨层实现要同步
-  - 环境角色与新瓦片要经图集流水线入库；32 色上限只约束 pixel.scene 且现用 16 色，电梯与楼梯瓦片要与楼体外壳合计用在余量内；校验脚本与夹具同步更新
-status: proposed
+  - 公告栏与「需要你」是同一份数据的两个入口，计数或排序不一致会让用户困惑；必须复用同一选择器
+  - 环境生物与新母版帧要经图集流水线入库，色值与 pixel-town-tileset、electron-office-daylight 合计用在色板上限内；校验脚本与夹具同步更新
+status: complete
 notes:
   - 2026-12-14 需求方确认需要玩家化身。本里程碑每条变更都会改动场景输出，按 scene-reference-impl-electron，冻结后的快照只经修订场景规格的变更改动。
   - 2026-12-14 需求方接受全部建议并拍板：① 化身点击寻路为主、方向键与 WASD 为辅，镜头柔跟；② 首版固定一套专属造型、不做换装；③ 化身状态放渲染层，不进 Scene 与 encodeScene；④ 踱步每 40 个 tick 一段，由 botId 与段序号的 FNV-1a 哈希决定
   - 2026-12-14 strict-roadmap-review：4 条计划变更补了无障碍与中英双语验收；electron-office-actor-interaction 的转身触发收窄为已登记的数据来源（发言与新委派），「被 @ 时转身」登记为 intake mention-reaction；按实测色板余量更正了风险
   - 2026-12-14 需求方接受评审建议并拍板：「被 @ 时转身」首版不做，转身触发只用发言与新委派
   - 2026-12-14 需求方决定建立 Android 对齐里程碑 android-pixel-parity：本里程碑每条变更在 proposal 登记的 Android 能力缺口，追加到它的 android-pixel-avatar 计划变更的 details
-details: 顺序：先玩家化身（只动渲染层，golden 不变），再空闲踱步（第一次重冻），然后角色互动与环境角色及电梯（各自重冻）。每条变更都新增覆盖它的规则夹具并更新 testdata/pixel-office 的来源清单；Android core 的对齐方式在每条提案里写明：同变更交付，或登记能力缺口并指向对齐里程碑。
+  - 2026-12-16 需求方决定按星露谷式小镇重新设计：本里程碑由「玩家化身与角色自主行为」改写为「玩家与村民」，电梯与楼梯随大楼一起取消（跨街区沿道路走，见 pixel-town-scene-spec），新增公告栏与小镇日历
+  - 2026-12-16 需求方「全部接受」本里程碑全部待拍板 intake 的推荐方案
+  - 2026-12-16 strict-roadmap-review：举手位置改为建筑门口内侧的固定格，化身只影响表现层朝向（与 avatar-state 拍板一致，场景输出不依赖化身）；相邻格交互做成化身的通用机制；环境生物依赖昼夜与四季的季节档位；stroll-rule 按小镇改写；补环境生物的完成标准
+  - 2026-12-16 需求方决定效果图评审只在 electron-office-building 做一次（pixel-town-mockup-review）：本里程碑的画面方向以该评审通过的概念草图（concept-later）为准，不再单设评审；实现明显偏离概念草图时先回到需求方确认
+details: 顺序：先玩家化身（只动渲染层，golden 不变）与公告栏、日历（HUD 与场景叠层，golden 不变），再村民空闲踱步（重冻），然后村民互动与环境生物（各自重冻）。化身状态放在渲染层的独立状态里，不进 Scene 与 encodeScene（intake avatar-state 已拍板）。每条改变场景输出的变更都新增覆盖它的规则夹具并更新 testdata/pixel-office 的来源清单；Android core 的对齐方式在每条提案里写明：同变更交付，或登记能力缺口并追加到 android-pixel-avatar。

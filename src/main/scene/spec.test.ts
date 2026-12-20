@@ -32,7 +32,11 @@ describe('parseSceneSpec（scene-spec-single-source）', () => {
       expect(new Set(ids).size, name).toBe(ids?.length)
       for (const id of ids ?? []) expect(id, name).toMatch(/^[a-z0-9]+(-[a-z0-9]+)*$/)
     }
-    expect(SCENE_SPEC_PARTITION_NAMES.length).toBe(9)
+    // 【适配理由：electron-office-ambient-actors 新增 ambient 分区（场景规格单一来源：PARTITIONS 首项加 ambient），分区数 9 → 10；
+    //   本条锁定「分区齐备、规则 id 在分区内互异且数量固定」的意图不变】
+    // 【适配理由：electron-office-actor-interaction 新增 interaction 分区（村民互动朝向与举手格规则），分区数 10 → 11；
+    //   锁定的意图同上一条适配理由，不变】
+    expect(SCENE_SPEC_PARTITION_NAMES.length).toBe(11)
   })
 
   it('缺分区时报错并点名分区', () => {
@@ -72,7 +76,7 @@ describe('parseSceneSpec（scene-spec-single-source）', () => {
     const arrayForm = copy()
     ruleOf(arrayForm, 'model', 'model-tick').params.listParam = ['b', 'a', '', 3, ' a ']
     expect(parseSceneSpec(JSON.stringify(arrayForm)).list('model', 'model-tick', 'listParam')).toEqual(['b', 'a', 'a'])
-    expect(spec.rule('layout', 'layout-door').statement).toContain('门开在房间底边外墙上')
+    expect(spec.rule('layout', 'layout-door').statement).toContain('门开在朝向所在街道的一侧外墙正中')
   })
 
   it('参数缺失或类型不符、规则不存在时报错', () => {
@@ -92,9 +96,9 @@ describe('parseSceneSpec（scene-spec-single-source）', () => {
 
   it('assertSupported：取值相等通过，不等时抛错并点名两侧取值', () => {
     const spec = loadSceneSpec()
-    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'bottom')).not.toThrow()
-    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'top')).toThrow('bottom')
-    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'top')).toThrow('top')
+    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'street-facing')).not.toThrow()
+    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'bottom')).toThrow('street-facing')
+    expect(() => spec.assertSupported('layout', 'layout-door', 'wall', 'bottom')).toThrow('bottom')
   })
 })
 

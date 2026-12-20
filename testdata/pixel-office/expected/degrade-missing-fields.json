@@ -5,7 +5,7 @@
     "degrade-missing-field",
     "degrade-member-fallback"
   ],
-  "derivation": "由 electron-office-walk TS 参考实现冻结：缺失 sections/mainBotIds/name/color/live 子字段时的降级首帧场景快照。",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：缺失 sections/mainBotIds/name/color/live 子字段时的降级首帧场景快照；唯一房间归入首个街区（未归组房间组成的街区），小人在工位 (8,2) 与 (10,2)。 electron-office-actor-interaction 由参考实现 buildScene + encodeScene 重冻：每个 Bot 新增 delegationStartedAt 字段（两名 Bot 的 delegationStartedAt 均为 null（没有委派））；除新增字段外，格子、朝向、目标格、状态与环境生物与重冻前逐项相同（夹具里没有发言与等你处理的数据，举手格规则不触发）。",
   "id": "degrade-missing-fields",
   "inputs": [
     "testdata/pixel-office/fixtures/degrade-missing-fields/live.json",
@@ -13,14 +13,37 @@
   ],
   "result": {
     "agents": [],
+    "ambient": [
+      {
+        "cell": {
+          "x": 10,
+          "y": 9
+        },
+        "facing": "down",
+        "id": "ambient-plaza-bird",
+        "moving": false,
+        "species": "bird"
+      },
+      {
+        "cell": {
+          "x": 2,
+          "y": 11
+        },
+        "facing": "down",
+        "id": "ambient-plaza-cat",
+        "moving": false,
+        "species": "cat"
+      }
+    ],
     "bots": [
       {
         "botId": "session-bot-a",
         "cell": {
-          "x": 3,
+          "x": 8,
           "y": 2
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "open-floor",
@@ -32,7 +55,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 3,
+          "x": 8,
           "y": 2
         },
         "waitTicks": 0
@@ -40,10 +63,11 @@
       {
         "botId": "session-bot-b",
         "cell": {
-          "x": 5,
+          "x": 10,
           "y": 2
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "open-floor",
@@ -55,7 +79,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 5,
+          "x": 10,
           "y": 2
         },
         "waitTicks": 0

@@ -5,6 +5,7 @@
 // 边界：只读、单向、无参数、不触发任何端点调用；写能力一律不得经此暴露。
 // payload 在这里按白名单字段构造——凭据与地址不是「过滤掉」而是「从不放入」。
 
+import { hostId as pureHostId, hostKey } from './host-id'
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 
@@ -182,21 +183,13 @@ export function createSubscriptionRegistry(): SubscriptionRegistry {
 
 // —— 未读存储（文件实现） ——
 
-// hostKey：主机隔离键。只接受 http/https 绝对地址的「协议//主机[:端口]」，其余返回 null（不落盘）。
-export function hostKey(base: string | null | undefined): string | null {
-  if (base === undefined || base === null || base === '') {
-    return null
-  }
-  let url: URL
-  try {
-    url = new URL(base)
-  } catch {
-    return null
-  }
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    return null
-  }
-  return `${url.protocol}//${url.host}`
+// hostKey / hostId：逻辑已迁入纯模块 ./host-id（pixel-town-ledger；渲染层经 import type 检查 connection.ts，
+// 它只能依赖不带 node 类型的纯模块）。这里转出 hostKey 供既有导入方（index / pixel-harvest / pixel-avatar）
+// 与下文的未读存储复用；hostId 保留包装以维持本文件的公开入口。
+export { hostKey }
+
+export function hostId(base: string | null | undefined): string | null {
+  return pureHostId(base)
 }
 
 // normalizeUnread：把读回的 JSON 规范化为主机 → 已读集合；非对象整体回退空，

@@ -147,6 +147,8 @@ test.describe('electron-office-manage-tools-ui', () => {
       await s.page.keyboard.press('Escape')
 
       await s.page.getByTestId('room-cell').first().click()
+      // 【适配理由：electron-office-fullscreen-scene 起成员列表及其管理入口在聊天对话框的「成员」页签里，先切页签；入口仍在的意图不变】
+      await s.page.getByTestId('chat-dialog-tab-members').click()
       await s.page.getByTestId('member-manage-memory').click()
       await expect(s.page.getByTestId('manage-memory-panel')).toBeVisible()
       await s.page.getByTestId('manage-memory-close').click()

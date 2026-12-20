@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-25ecd5
+  title: 异步读取本机持久化状态的组件要测「读取尚未返回」的窗口：同步替身会让单测全绿
+category: testing
+status: active
+created_at: '2026-12-18T05:31:40.493Z'
+updated_at: '2026-12-18T05:31:40.493Z'
+context: electron-office-player-avatar 里渲染层外壳挂载时经异步 IPC 读取本机玩家化身位置，并据此恢复位置与导航取景
+observation: 单测替身的读取同步返回，化身用例全绿；真实应用首次读取是异步的，返回前组件已按空团队布局的广场中心重校验并保存，违反「恢复前不保存广场中心」，直到 e2e 持久化用例才暴露
+takeaway: 凡是挂载时异步读取持久化状态再恢复界面的组件，用例要让替身返回未决 Promise，并断言读取挂起期间不重校验、不保存、不响应输入
+applies_when: 渲染层组件挂载时经异步 IPC 或网络读取本机持久化状态并据此恢复界面
+occurrences:
+  - origin: electron-office-player-avatar
+    date: '2026-12-18'
+    evidence: e2e/pixel-player-avatar.spec.ts 持久化用例暴露；修复提交 eb43201：PixelShell.tsx 加 avatarRestoringRef，PixelShell.test.tsx 补读取挂起用例

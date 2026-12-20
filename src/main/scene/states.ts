@@ -25,7 +25,8 @@ export interface StatusEvaluation {
   readonly doneSeen: ReadonlyMap<string, number>
 }
 
-interface Delegation {
+/** live.work.delegations[roomId][] 里的一条委派登记。 */
+export interface Delegation {
   readonly id: string
   readonly roomId: string
   readonly botId: string
@@ -211,10 +212,17 @@ export class StatusContext {
 
   /** 活动委派的目标房间（visiting-delegation）：startedAt 最大，并列取 roomId 码点最小。 */
   delegatedRoomId(botId: string, roomIds: ReadonlySet<string>): string | null {
+    return this.activeDelegation(botId, roomIds)?.roomId ?? null
+  }
+
+  /**
+   * 该 Bot 的有效活动委派：status 不在 terminalStatuses 内且目标房间有效，startedAt 最大，并列取 roomId 码点最小。
+   * 目标房间的判定（visiting-delegation）与 delegationStartedAt（interaction-delegation-turn）同用这一次挑选。
+   */
+  activeDelegation(botId: string, roomIds: ReadonlySet<string>): Delegation | null {
     const active = this.delegationsOf(botId).filter((delegation) => delegation.status === null || !this.terminal.has(delegation.status))
     active.sort((a, b) => b.startedAt - a.startedAt || codepointCompare(a.roomId, b.roomId))
-    const delegated = active.find((delegation) => roomIds.has(delegation.roomId))
-    return delegated?.roomId ?? null
+    return active.find((delegation) => roomIds.has(delegation.roomId)) ?? null
   }
 
   /** live.work.bots[botId].roomId 指向的有效房间。 */

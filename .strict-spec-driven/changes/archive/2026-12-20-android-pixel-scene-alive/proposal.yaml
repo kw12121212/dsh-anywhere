@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-pixel-scene-alive
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 核心纯逻辑（android/core，零 android.* 依赖，JUnit 锁定）：新增 PixelFurniture.kt（房内七种家具按 Electron 优先级 plant→sofa→goal-bar→sticky-wall→seat-desk 成对→whiteboard 分配，组内全可用才落定、越 interior 或压门省略；开放区每个 openAreaSeat 一对 desk(seat.x,seat.y+1)+monitor(seat.x+1,seat.y+1) 须在 openArea 内）；PixelCamera.kt（移植 Electron camera.ts：floorFraming/roomFraming、fitScale/fitFrame/clampFrame/zoomBy/panBy/frameViewport/interpolateFraming/transitionFrame，MAX_SCALE=16）；PixelAnimation.kt（PIXEL_BEAT_MS=150、frameIndexFor、stepOffset、staticFrames）；PixelStatusMapper 扩为七态（ERROR/OFFLINE/PAUSED/WAITING/WORKING/DONE/IDLE，默认参数兼容旧调用）；PixelBubbles.kt（移植 Electron scene-bubbles 几何：房间内小人名字标签与气泡锚点/放置侧 above|right|left/最大宽度/视口钳制/文本来源优先级）；PixelHitTargets.kt（房间视图白板/便签墙/目标条/成员名牌与小人身体的可点矩形 + 48dp 最小触控区外扩）；PixelFontScale.kt（12×N 设备像素字号换算 sp=12×N×level/(density×fontScale)，N=max(1,round(density))）；PixelSoundKind/PixelSoundSynth 改为 Electron 九类事件（STEP/ENTER/HOVER/CLICK/NOTICE/DONE/APPROVAL/ERROR/HARVEST）与 SOUND_PATTERNS 频率/时长合成、DEFAULT_VOLUME=70/clampVolume。配套 JUnit 测试（PixelFurnitureTest/PixelCameraTest/PixelAnimationTest/PixelBubblesTest/PixelHitTargetsTest/PixelFontScaleTest/PixelWriteTest 更新）。
+    - app 像素字体与外壳皮肤：用 fontTools 把 assets/pixel/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2 解压为 TTF 并按 GB2312 + ASCII + 常用标点子集（约 1.48MB）放 android/app/src/main/res/font/pixel_fusion.ttf，OFL.txt 与 LICENSES/ 随包进 android/app/src/main/assets/pixel/fonts/；新增 app 侧 PixelTheme（Compose MaterialTheme 包装：FontFamily(Font(R.font.pixel_fusion))、按 PixelFontScale 的 12×N 字号 sp 与像素字号体系、DesignTokens.PixelTokens / hud 语义色的像素配色、无圆角/像素边框的面板与按钮皮肤）并套在 PixelOfficeScreen 与其像素面板上（经典界面不受影响；缺字回退系统字体）；PixelOfficeScreen/PixelChatPanel/PixelRoomBoardPanel/PixelWriteDock 的 Material 默认字体与组件换成像素主题皮肤。
+    - app 渲染与动画时钟与镜头：PixelFramesManifest 扩展解析 character.layouts（down/up/left，right 用 left 水平镜像）、character.frames（anim/dir/layout/flip/bob/deltas）、derivation.stateAnims 与 statusIcons 名称；PixelBitmapRenderer 改用 PixelFurniturePlacer 画全七种家具与按 camera 视口裁剪/缩放（整数倍 FilterQuality.None），角色帧按 anim/朝向/bob/walk 帧轮播；PixelWalkController 改为常驻 150ms 节拍（ON_RESUME 启动、ON_PAUSE/ON_STOP 停止不排队；减少动态效果 staticFrames 取首帧不启动时钟），每拍推进走动一格并设朝向（移动方向），按 frames.json 轮播待机/工作/举手帧，working 真→假显示完成打勾瞬态并按时消失；PixelOfficeScreen 的楼层与房间视图改为 camera 驱动 Canvas（替换固定 2 倍 + horizontalScroll），接入拖拽平移、双指缩放（整数倍、clampFrame）、点房间推近进入与返回拉远过渡（减少动态效果直接切）。
+    - app 气泡、场景可点热区与音效：房间视图按 PixelBubbles 画名字标签与说话气泡（TeamHome entry.lastSummary/preview.text 清洗文本，缺失为空；只在房间视图，楼层/总览不画；文本只在内存）；按 PixelHitTargets 在房间视图画布上叠透明可点区域（四类对象与小人身体，≥48dp、双语 contentDescription，点小人打开私聊/点对象打开对应面板，既有画布下方四个按钮保留为读屏等价入口）；PixelSoundPlayer 按九类事件播放与触感映射（静音沿用 PhonePrefsStore.pixelSoundMuted，后台不发声），PixelOfficeScreen/PixelWriteDock/PixelWalkController 接上脚步、进入房间、点击、提醒、完成、待审批、错误触发（hover 触屏不触发、harvest 留给农场变更）。
+    - 文档与处置：docs/pixel-office-must-disposition.md 追加「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节，逐项登记 android-pixel-scene-alive 的对齐落点（家具、动画时钟、镜头、气泡、场景可点热区、像素字体与外壳皮肤、音效）与遗留（真机视觉验收归老板侧；golden 与场景构建归 golden-parity；玩家/日历/农场/成长归后续 planned changes）；不改 Electron 像素版代码、不改 testdata/pixel-office 冻结快照、不新增 DS-Bot 端点、不为 Android 另立规格口径（no-delta-spec/no-delta-tech）。
+    - 测试与验证：core 侧 JUnit 锁家具摆放优先级/省略/开放区成对、camera 取景与 clamp/zoom/pan/transition 数值、animation frameIndexFor/stepOffset/staticFrames、bubbles 锚点与放置侧与视口钳制、hit targets 矩形与 48dp 外扩、font scale 数值、nine sound patterns 频率/时长与 PCM 长度；app 侧用 :app:compileDebugKotlin 与 assembleDebug 拦截编译错误并记录 APK 体积增量（字体子集约 1.48MB）；真机逐项与 Electron 归档证据截图对照列出待真机核对项；完整回归 EXIT=0（android-pixel-scene-golden-parity 完成前 android/core 仍恰两份既有旧失败，任何新测试失败即视为门红）。
+  why:
+    - 里程碑 android-pixel-parity 的第一条对齐变更（roadmap-recommend 选出 android-pixel-scene-alive，依赖 Electron 游戏化一 8 条均已归档）：先让 Android 像素办公室在画面、动画、镜头、气泡、场景可点、像素字体与外壳皮肤、音效七项与 Electron 游戏化一基线一致。
+    - Android 当前仅五分支状态、固定倍率不可平移缩放、五种家具且摆放与 Electron 不同、无气泡与场景内热区、Material 默认字体、三种音效；本变更以共享场景规格与归档行为为基线补齐，不另立口径、不改 Electron 与冻结快照。
+scope:
+  in:
+    - android/core/src/main/kotlin/work/keepwriting/core/ 新增 PixelFurniture.kt、PixelCamera.kt、PixelAnimation.kt、PixelBubbles.kt、PixelHitTargets.kt、PixelFontScale.kt，修改 PixelSceneLayout.kt（PixelStatusMapper 七态）与 PixelWrite.kt（PixelSoundKind/PixelSoundSynth 九事件）；android/core/src/test/kotlin/work/keepwriting/core/ 新增对应 JUnit 测试并更新 PixelWriteTest。
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/ 新增 PixelTheme.kt（或等价像素主题/皮肤文件），修改 PixelOfficeScreen.kt、PixelBitmapRenderer.kt、PixelWalkController.kt、PixelSoundPlayer.kt、PixelWriteDock.kt、PixelChatPanel.kt、PixelRoomBoardPanel.kt 等像素界面文件；android/app/src/main/res/font/pixel_fusion.ttf 与 android/app/src/main/assets/pixel/fonts/ 许可证；android/core 的 PixelFramesManifest/PixelScene.kt 解析扩展；scripts 如需字体生成脚本可新增并说明。
+    - docs/pixel-office-must-disposition.md 追加 android-pixel-parity 对齐进展小节；变更目录 delta 制品按 no-delta-spec/no-delta-tech 决策不新增。
+  out:
+    - 不改 Electron 像素版（src/renderer/pixel/** 与 src/main/** 零改动）、不改 testdata/pixel-office 冻结快照或测试数据、不新增或修改 DS-Bot 端点、不为 Android 另立规格口径、不做 Electron 没有的功能。
+    - 不把 android assembleDebug 或 :app 构建放进 config.yaml 全局回归（全局回归只跑 android/gradlew -p android/core test）；真机视觉验收（截图对照）属老板侧、不在门内，但接线与待真机核对项写清交接。
+    - 不实现 android-pixel-scene-golden-parity 的场景构建与全部快照、不实现 android-pixel-building/avatar/farm-growth 的小镇全景/昼夜/化身/公告栏/日历/农场/成长能力（各自后续 planned change）；不复制业务逻辑到像素视图层。
+    - 不改经典界面与既有像素聊天/房间对象/写操作行为（仅按【适配理由】适配既有计数或取样）；不改 roadmap、package.json/package-lock.json、tools、.github/workflows、Electron 令牌与图集产物。
+unchanged_behavior:
+  - Electron 像素版与经典界面行为不变：src/、assets/、testdata/、scripts/ 零改动；testdata/pixel-office 冻结快照与画面基线零差异；既有 Electron 单测/e2e 与像素校验全部通过。
+  - Android 经典界面（Material 默认外观与既有交互）行为不变；像素界面的三级导航、聊天、房间对象面板、写操作、读屏等价入口（房间列表/成员列表/画布下方四个按钮）、既有 48dp 触控区与静音偏好口径不变（只在其上新增像素字体/皮肤/热区/音效/镜头增强）。
+  - android/core 保持纯 JVM、零 android.* 与零 javax.imageio 依赖；既有两个旧缺口测试（PixelSceneLayoutTest.simplePacking… 与 PixelSceneTest.astar…）保持原样，由 android-pixel-scene-golden-parity 补齐；既有 core 测试除【适配理由】外全部通过。
+  - 完整回归口径不变（npm ci + typecheck + build + test:coverage + e2e + android/core test + Go 两模块 + 像素校验）；不新增全局回归步骤；main/tag 不动、只推 dev。
+roadmap:
+  milestone: android-pixel-parity
+  planned_change: android-pixel-scene-alive

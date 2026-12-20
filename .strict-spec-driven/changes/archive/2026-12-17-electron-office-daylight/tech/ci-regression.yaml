@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: ci-regression
+operations:
+  ADDED:
+    pixel-e2e-clock-frozen:
+      strength: MUST
+      statement: 像素场景的昼夜档位与四季按本机时钟计算（PixelShell 每拍读钟、同一分钟最多重算一次），因此凡是进入像素场景并读取或断言画布像素、画布指纹的 e2e（含经 pixelPage() 进入在线入口的 spec），拿到页面后必须安装 e2e/pixel-daylight-clock.ts 的冻结时钟（默认 2026-04-15T12:00:00，春季白天）并 reload，不得让画面跟随真实时间；需要其他时段或季节的用例用同一 helper 的 setPixelClock 显式拨钟并在用例内断言，不得另写第二套假时钟，也不得用 page.clock.install 替代。
+      rationale: electron-office-daylight 让场景渲染依赖本机时钟后，未冻结时钟的画布断言会随运行时刻变化：中午全绿，入夜后地面与建筑被压暗即转红，完整回归在一天内时过时败且无法逐字复跑。该变更因此给 5 个既有画布类 e2e 统一补装冻结时钟（t3 门），新 spec pixel-daylight 自带拨钟断言。
+      enforcement:
+        method: review
+        detail: 评审时在仓库根执行 grep -LE "pixel-daylight-clock" 再接 grep -lE "getImageData|pixelPage\(" e2e/*.spec.ts 的文件清单，输出必须为空（-L 按输出判断，不看退出码）；当前读画布的 spec 全部已安装：pixel-office、pixel-town-map、pixel-town-scene-spec、pixel-scene-furniture、pixel-scene-hit-targets、pixel-daylight。helper 的按真实流逝前进与 reload 后重设由 e2e/pixel-daylight.spec.ts 的「切换只有前后两帧」断言覆盖。
+      examples:
+        good:
+          - e2e/pixel-town-map.spec.ts：import { installPixelDaylightClock } from ./pixel-daylight-clock，拿到 page 后 await installPixelDaylightClock(page) 再继续原流程（electron-office-daylight 的写法）
+        bad:
+          - 新写一个读 sceneCanvas 像素的 spec 不装时钟，靠「运行时正好是白天」通过——同一用例 21:00 后在本地或完整回归里转红
+  MODIFIED: {}
+  REMOVED: {}

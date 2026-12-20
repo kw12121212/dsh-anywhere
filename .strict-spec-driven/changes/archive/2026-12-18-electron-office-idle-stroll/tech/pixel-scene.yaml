@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: pixel-scene
+operations:
+  ADDED:
+    scene-rule-dual-implementation-consistency-test:
+      strength: SHOULD
+      statement: 同一条规格规则由场景逻辑（src/main/scene）与渲染层（src/renderer/pixel）各实现一份时（如家具摆放格），两边都只读规格参数；一致性由一条测试断言「规格推出的结果等于另一层的实际结果」，该测试可以跨层 import 另一层的纯函数，正式代码不得跨层 import
+      rationale: 两份实现各自忠实于规格文字也可能在边界上分叉（成对家具落定、已被占用省略一类）；让正式代码互相引用会把与 DOM 无关的纯逻辑和渲染模块耦合，而单测里的一次性跨层 import 没有运行时代价，却能把分叉钉在回归里
+      enforcement:
+        method: test
+        detail: 场景逻辑单测 import 渲染层的纯摆放函数（如 placeRoomFurniture、placeOpenAreaFurniture），对多份夹具的全部房间与广场逐格断言与规格推出的结果相同，计划变更的任务门 grep 该测试文件含两层的函数名；正式代码不跨层由方案与实现评审按本条核对（场景纯逻辑保持不依赖 DOM 与渲染模块）
+      examples:
+        good:
+          - idle-stroll.test.ts 只在测试里 import draw-floor 的 placeRoomFurniture，断言 roomFurnitureCells(room) 与其实摆格一致；idle-stroll.ts 自行按规格参数推出
+        bad:
+          - scene.ts 或 idle-stroll.ts import src/renderer/pixel/draw-floor 复用摆放函数，让主进程场景逻辑依赖渲染模块
+  MODIFIED: {}
+  REMOVED: {}

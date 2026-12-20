@@ -3,7 +3,7 @@
     "model-main-bot",
     "model-appearance-from-atlas"
   ],
-  "derivation": "由 electron-office-walk TS 参考实现冻结：双主 Bot 场景首帧快照，覆盖 state.mainBotIds 命中与外观派生。",
+  "derivation": "由 pixel-town-scene-spec 按小镇布局重冻（原由 electron-office-walk 冻结）：双主 Bot 场景首帧快照，覆盖 state.mainBotIds 命中与外观派生；小人落在各自建筑（sec-alpha 北侧）的工位上。 electron-office-actor-interaction 由参考实现 buildScene + encodeScene 重冻：每个 Bot 新增 delegationStartedAt 字段（三名 Bot 的 delegationStartedAt 均为 null（没有委派））；除新增字段外，格子、朝向、目标格、状态与环境生物与重冻前逐项相同（夹具里没有发言与等你处理的数据，举手格规则不触发）。",
   "id": "main-bot-outfit",
   "inputs": [
     "testdata/pixel-office/fixtures/main-bot-outfit/live.json",
@@ -11,14 +11,47 @@
   ],
   "result": {
     "agents": [],
+    "ambient": [
+      {
+        "cell": {
+          "x": 5,
+          "y": 13
+        },
+        "facing": "down",
+        "id": "ambient-block-0-dog",
+        "moving": false,
+        "species": "dog"
+      },
+      {
+        "cell": {
+          "x": 8,
+          "y": 14
+        },
+        "facing": "down",
+        "id": "ambient-plaza-bird",
+        "moving": false,
+        "species": "bird"
+      },
+      {
+        "cell": {
+          "x": 2,
+          "y": 16
+        },
+        "facing": "down",
+        "id": "ambient-plaza-cat",
+        "moving": false,
+        "species": "cat"
+      }
+    ],
     "bots": [
       {
         "botId": "session-bot-main-1",
         "cell": {
-          "x": 3,
+          "x": 8,
           "y": 2
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -30,7 +63,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 3,
+          "x": 8,
           "y": 2
         },
         "waitTicks": 0
@@ -38,10 +71,11 @@
       {
         "botId": "session-bot-main-2",
         "cell": {
-          "x": 5,
+          "x": 10,
           "y": 2
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -53,7 +87,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 5,
+          "x": 10,
           "y": 2
         },
         "waitTicks": 0
@@ -61,10 +95,11 @@
       {
         "botId": "session-bot-plain",
         "cell": {
-          "x": 3,
+          "x": 8,
           "y": 7
         },
         "currentRoomId": "session-room-1",
+        "delegationStartedAt": null,
         "doneSeen": {},
         "facing": "down",
         "floorId": "sec-alpha",
@@ -76,7 +111,7 @@
         "speaking": false,
         "status": "idle",
         "targetCell": {
-          "x": 3,
+          "x": 8,
           "y": 7
         },
         "waitTicks": 0

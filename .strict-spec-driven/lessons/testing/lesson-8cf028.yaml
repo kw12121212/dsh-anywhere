@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-8cf028
+  title: 补推页面初始快照会暴露靠数据未到碰巧通过的测试：无中文断言须区分界面模板与数据名
+category: testing
+status: active
+created_at: '2026-12-19T09:05:41.921Z'
+updated_at: '2026-12-19T09:05:41.921Z'
+context: test-stability-fixes t1 修复像素窗口在页面就绪前丢失团队/连接初始快照的真实竞态（did-finish-load 补推）后重跑完整回归
+observation: e2e/pixel-office.spec.ts 的「English 模式下骨架的可见文案无中文」此前因重载后团队数据尚未到达、按块分组的列表为空而碰巧通过；补推后数据立即到达，blockListLabel 模板把中文团队数据块名（研发/运营）带入 aria-label，整串无中文断言稳定失败（含修复 3/3 失败、dev 5f89ff6 基线 3/3 通过）。
+takeaway: 测试等待页面就绪时不能依赖「数据未到」让断言碰巧通过；English 无中文断言必须把界面模板与数据分开：列表可读名称只断言英文模板（^Buildings in 且非中文模板），中文团队数据名视为数据不译；数据就绪后应重复验证相关断言。
+applies_when: 修复页面或连接初始数据推送/加载时序后，既有 e2e 中依赖数据尚未到达才通过的「无中文」或空态断言失败时；或编写 English 无中文断言涉及团队、会话名称等数据时
+occurrences:
+  - origin: test-stability-fixes
+    date: '2026-12-19'
+    evidence: e2e/pixel-office.spec.ts:379-405；t6 第一轮失败串 Town✓Online / Buildings in 研发 / Buildings in 运营；对照含修复 3/3 失败、dev 5f89ff6 基线 3/3 通过；修复 2ea3918，t6 最终回归 180 passed / 0 failed。

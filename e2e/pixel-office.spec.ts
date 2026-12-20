@@ -5,6 +5,7 @@ import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
+import { installPixelDaylightClock } from './pixel-daylight-clock'
 
 // 像素办公室开发期入口（electron-layout-security：pixel-dev-entry-gated、dsbot-requests-main-process-only、
 // dsbot-ipc-generated-whitelist、pixel-renderer-preload-separate）。每个测试使用独立的临时 userData。
@@ -66,7 +67,10 @@ async function findPage(match: (url: string) => boolean): Promise<Page> {
 
 async function pixelPage(): Promise<Page> {
   await launch([])
-  return findPage((url) => url === PIXEL_URL)
+  const page = await findPage((url) => url === PIXEL_URL)
+  // 昼夜与四季（electron-office-daylight）：像素断言前把页面时钟冻结到春季白天并 reload
+  await installPixelDaylightClock(page)
+  return page
 }
 
 const status = (page: Page) => page.getByTestId('connection-status')
@@ -161,12 +165,16 @@ test.describe('像素办公室主窗口入口', () => {
     })
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
-    // 暴露面是排序后的精确数组（不用包含断言）：19 个正式接口（含 fetchFile、4 个离线通道与 6 个关于/自更新受控通道，均已登记于 electron-layout-security）；
+    // 暴露面是排序后的精确数组（不用包含断言）：21 个正式接口（含 fetchFile、4 个离线通道与 6 个关于/自更新受控通道，均已登记于 electron-layout-security）；
     // 测试专用 offlineSetSimulated 仅在显式携带 --dsh-test-offline-sim 时暴露，默认运行不得出现。
     expect(probe.keys).toEqual([
       'call',
       'fetchFile',
+      'getAvatarState',
+      // 【适配理由：pixel-town-harvest 新增 2 个本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23】
+      'getHarvested',
       'getSnapshot',
+      'markHarvested',
       'markRead',
       'officeAboutInfo',
       'officeCheckUpdate',
@@ -182,7 +190,8 @@ test.describe('像素办公室主窗口入口', () => {
       'onSnapshot',
       'onTeam',
       'openSettings',
-      'retry'
+      'retry',
+      'saveAvatarState'
     ])
     expect(probe.updateCheckOk).toBe(true)
     expect(probe.hasCapabilities).toBe(true)
@@ -292,20 +301,27 @@ test.describe('像素办公室主窗口入口', () => {
     await settings.locator('#save').click()
     await expect(status(page)).toHaveAttribute('data-status', 'online')
     await expect(page.getByTestId('overview')).toBeVisible()
+    // 【适配理由：pixel-town-ledger 让像素页在线后自动经既有只读端点 usage 记一笔成长账本（每次恢复在线只读一次）；
+    // 下方「基线后零新增」与「新增仅房间只读」两处断言以 online 后的请求数为基线，这里先等这一次只读 usage 落进基线，
+    // 断言本身不变、写端点边界不弱化】
+    await expect.poll(() => fake.apiRequests.filter((r) => r.endpoint === 'usage').length).toBeGreaterThan(0)
     return page
   }
 
-  test('三级导航：总览→房间→面包屑返回楼层→返回总览', async () => {
+  // 【适配理由：pixel-town-map 把三级导航收成两级——楼层视图取消，面包屑首项「小镇」直接从小镇全景点建筑进入，再回小镇全景】
+  test('两级导航：小镇全景→建筑内部→面包屑「小镇」回到小镇全景', async () => {
     const page = await shellOnline()
     await expect(page.getByTestId('room-cell').first()).toBeVisible()
+    await expect(page.getByTestId('town-canvas')).toBeVisible()
     await page.getByTestId('room-cell').first().click()
     await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
     await expect(page.getByTestId('crumb-room')).toContainText('平台组')
+    await expect(page.getByTestId('crumb-sep')).toHaveText('›')
     await expect(page.getByTestId('chat-placeholder')).toBeVisible()
-    await page.getByTestId('crumb-floor').click()
-    await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'floor')
     await page.getByTestId('crumb-overview').click()
     await expect(page.getByTestId('overview')).toBeVisible()
+    await expect(page.getByTestId('floor-view')).toHaveCount(0)
+    await expect(page.getByTestId('crumb-floor')).toHaveCount(0)
   })
 
   test('等待处理角标：只有带审批的房间亮角标', async () => {
@@ -377,15 +393,23 @@ test.describe('像素办公室主窗口入口', () => {
     await expect(status(page)).toHaveAttribute('data-status', 'online')
     await expect(status(page)).toHaveAttribute('data-status', 'online')
     await expect(page.getByTestId('overview')).toBeVisible()
-    // 夹具里的团队数据本身是中文（群名「平台组」等），只断言界面文案：标题、操作与列表名称
+    // 夹具里的团队数据本身是中文（群名「平台组」等），只断言界面文案：标题、操作，以及列表可读名称的模板
+    // 【适配理由：开放工位区不再单列为一个楼层，English 下改为断言页面标题「Town」】
+    // 【适配理由：按块分组列表的可读名称由模板拼上团队数据的块名（研发/运营），块名是数据不译；
+    //  列表不再并入「整串无中文」，改为只断言英文模板（且不是中文模板）；团队数据在页面就绪时即到达】
     const chrome = await page.evaluate(() => {
       const bar = document.querySelector('.pixel-shell__bar')?.textContent ?? ''
-      const lists = [...document.querySelectorAll('.pixel-overview__rooms')].map((ul) => ul.getAttribute('aria-label') ?? '')
       const heading = document.querySelector('.pixel-overview h1')?.textContent ?? ''
-      return [bar, ...lists, heading].join('\n')
+      return [bar, heading].join('\n')
     })
     expect(chrome).not.toMatch(/[\u4e00-\u9fff]/)
-    expect(chrome).toContain('Open desks')
+    expect(chrome).toContain('Town')
+    await expect(page.locator('.pixel-overview__rooms').first()).toBeVisible()
+    const listLabels = await page.locator('.pixel-overview__rooms').evaluateAll((uls) => uls.map((ul) => ul.getAttribute('aria-label') ?? ''))
+    for (const label of listLabels) {
+      expect(label).toMatch(/^Buildings in /)
+      expect(label).not.toContain('的建筑列表')
+    }
     await page.getByTestId('open-needsyou').click()
     await expect(page.getByTestId('needsyou-panel')).toBeVisible()
     expect(await page.getByTestId('needsyou-panel').locator('h2').textContent()).toBe('Needs you')
@@ -643,8 +667,9 @@ test.describe('像素办公室主窗口入口', () => {
   })
 
   // —— 镜头（electron-office-camera t4）——
-  // 夹具：在 TEAM 基础上给 sec-a 再加两间同层空房间（与 room-1 同排，roomId 保持码点序）；sec-a 没有开放区
-  //（bot-bob 在 open-floor），整层 24×9 格（384×144 源像素）：1280×720 下楼层适配 3 倍、房间 4 倍；2560×1440 下楼层 6 倍。
+  // 夹具：在 TEAM 基础上给 sec-a 再加两间空房间（roomId 保持码点序）；sec-a 没有开放区（bot-bob 在 open-floor）。
+  // 像素小镇地图（pixel-town-scene-spec）下这四间房排成 29×17 格的小镇（464×272 源像素）：平台组是槽位 1 的南侧建筑、贴着小镇底边；
+  // 1280×720 下楼层适配 2 倍、房间 4 倍；2560×1440 下楼层 5 倍、房间 8 倍。
   const CAMERA_TEAM = {
     ...TEAM,
     rooms: [
@@ -654,6 +679,8 @@ test.describe('像素办公室主窗口入口', () => {
       ...TEAM.rooms.slice(1)
     ]
   }
+  /** CAMERA_TEAM 的小镇尺寸（格）：29 列 × 17 行，由场景布局定；列数在用例里用包围盒宽度核对，行数决定整镇取景的高（含顶部「!」行）。 */
+  const CAMERA_TOWN = { columns: 29, rows: 17 }
   const CAMERA_SIZES = [
     { width: 1280, height: 720, tag: '1280x720' },
     { width: 2560, height: 1440, tag: '2560x1440' }
@@ -676,10 +703,10 @@ test.describe('像素办公室主窗口入口', () => {
     await expect.poll(() => page.evaluate(() => [window.innerWidth, window.innerHeight]), { timeout: 5000 }).toEqual([size.width, size.height])
     await page.waitForTimeout(150)
   }
-  /** floor-canvas 里非背景像素（背景约 r=6、g=7、b=15）的包围盒与画布物理尺寸。 */
+  /** 场景画布（小镇全景 town-canvas / 建筑内部 floor-canvas）里非背景像素（背景约 r=6、g=7、b=15）的包围盒与画布物理尺寸。 */
   async function canvasBox(page: Page): Promise<CanvasBox> {
     return page.evaluate(() => {
-      const canvas = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement
+      const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
       const ctx = canvas.getContext('2d') as CanvasRenderingContext2D
       const { width, height } = canvas
       const data = ctx.getImageData(0, 0, width, height).data
@@ -702,11 +729,11 @@ test.describe('像素办公室主窗口入口', () => {
       return { width, height, minX, minY, maxX, maxY, bboxW: maxX - minX + 1, bboxH: maxY - minY + 1 }
     })
   }
-  /** 证据截图：只在设了 DSH_CAMERA_EVIDENCE_AFTER 时写 floor-canvas 元素图。 */
+  /** 证据截图：只在设了 DSH_CAMERA_EVIDENCE_AFTER 时写场景画布元素图。 */
   async function cameraShot(page: Page, name: string): Promise<void> {
     const dir = process.env.DSH_CAMERA_EVIDENCE_AFTER
     if (dir === undefined || dir === '') return
-    await page.getByTestId('floor-canvas').screenshot({ path: join(dir, `${name}.png`) })
+    await page.locator('[data-testid="town-canvas"], [data-testid="floor-canvas"]').first().screenshot({ path: join(dir, `${name}.png`) })
   }
   /** 进入「平台组」（房间内部）并等画布稳定。 */
   async function enterPlatformRoom(page: Page): Promise<void> {
@@ -715,37 +742,72 @@ test.describe('像素办公室主窗口入口', () => {
     await page.waitForTimeout(400)
   }
   const coverage = (box: CanvasBox): number => Math.max(box.bboxW / box.width, box.bboxH / box.height)
+  /** 当前视图里某个场景热区的「每源像素边长」（CSS 像素）：热区的内联宽度 ÷ 它在世界源像素里的宽度（热区没被视口裁剪时成立）。 */
+  async function hitPxPerSource(page: Page, kind: string, id: string, sourceWidth: number): Promise<number> {
+    const width = await page.evaluate(
+      ([k, i]) => {
+        const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="${k}"][data-target-id="${i}"]`) as HTMLElement | null
+        return el === null ? 0 : Number.parseFloat(el.style.width) || 0
+      },
+      [kind, id] as const
+    )
+    expect(width, `${kind}:${id} 热区应存在且有宽度`).toBeGreaterThan(0)
+    return width / sourceWidth
+  }
 
-  test('镜头 ① 楼层居中与房间推近：1280×720 与 2560×1440 下房间内部占满主区域的受限轴并推近，楼层整层水平居中且上下留白', async () => {
+  // 【适配理由：楼层视图取消——「楼层整层居中」改为「小镇全景整镇居中」；全景取景在小镇上方多留一行给「!」，
+  //   整镇取景 =（布局行数 + 1）× 16 源像素，画面内容（地面）的中心因此比视口中心低半行（8 源像素 × 倍数）。
+  //   垂直方向两档统一断言「可见取景完整包含顶部保留行与整张小镇」：由热区反推每源像素边长，按已知布局宽高核对地面包围盒，
+  //   再核对保留行完整在画面内、取景上下居中与只低半行。缩放倍数的比较方式不变】
+  test('镜头 ① 小镇全景居中与房间推近：1280×720 与 2560×1440 下房间内部占满主区域的受限轴并推近，小镇全景整镇水平居中、取景完整包含顶部保留行与整张小镇、内容只低半行', async () => {
     const page = await shellOnline(CAMERA_TEAM)
     for (const size of CAMERA_SIZES) {
       await resizeWindow(page, size)
-      await enterPlatformRoom(page) // 总览首次进入房间：直接切到房间取景
+      await enterPlatformRoom(page) // 全景首次进入建筑：直接切到房间取景
       const room = await canvasBox(page)
+      // 房间内部的每源像素边长：bot-alice 的身体热区宽 16 源像素
+      const roomPx = await hitPxPerSource(page, 'bot', 'bot-alice', 16)
       await cameraShot(page, `camera-${size.tag}-room`)
-      await page.getByTestId('crumb-floor').click()
-      await page.waitForTimeout(400) // 房间 → 楼层的过渡约 250 毫秒
+      await page.getByTestId('crumb-overview').click()
+      await expect(page.getByTestId('overview')).toBeVisible()
+      await page.waitForTimeout(400) // 建筑内部 → 小镇全景的过渡约 250 毫秒
       const floor = await canvasBox(page)
+      // 小镇全景的每源像素边长：平台组建筑热区宽 7 格 × 16 源像素
+      const floorPx = await hitPxPerSource(page, 'room', 'room-1', 7 * 16)
       await cameraShot(page, `camera-${size.tag}-floor`)
       console.log(
-        `${size.tag} canvas ${room.width}x${room.height} | room bbox ${room.bboxW}x${room.bboxH} cover=${coverage(room).toFixed(3)} v=${(room.bboxH / room.height).toFixed(3)}` +
-          ` | floor bbox ${floor.bboxW}x${floor.bboxH} dx=${((floor.minX + floor.maxX) / 2 - floor.width / 2).toFixed(1)} minY=${floor.minY} maxY=${floor.maxY} v=${(floor.bboxH / floor.height).toFixed(3)}`
+        `${size.tag} room canvas ${room.width}x${room.height} | room bbox ${room.bboxW}x${room.bboxH} cover=${coverage(room).toFixed(3)} v=${(room.bboxH / room.height).toFixed(3)}` +
+          ` | town canvas ${floor.width}x${floor.height} bbox ${floor.bboxW}x${floor.bboxH} dx=${((floor.minX + floor.maxX) / 2 - floor.width / 2).toFixed(1)} minY=${floor.minY} maxY=${floor.maxY} v=${(floor.bboxH / floor.height).toFixed(3)}` +
+          ` | px/源像素 room=${roomPx.toFixed(2)} town=${floorPx.toFixed(2)}`
       )
       // 房间内部占满主区域的受限轴：均匀整数倍缩放只保证受限轴满屏，不断言整幅包围盒的中心
       expect(coverage(room), `${size.tag} 房间内部受限轴覆盖率`).toBeGreaterThanOrEqual(0.8)
-      // 推近：进入房间后画布垂直非背景占比严格高于楼层视图
-      expect(room.bboxH / room.height, `${size.tag} 房间内部垂直占比应高于楼层视图`).toBeGreaterThan(floor.bboxH / floor.height)
-      // 楼层整层居中：X 轴包围盒中心偏差不超过 2 物理像素；Y 轴只断言上下均有底色留白
-      expect(Math.abs((floor.minX + floor.maxX) / 2 - floor.width / 2), `${size.tag} 楼层水平居中`).toBeLessThanOrEqual(2)
-      expect(floor.minY, `${size.tag} 楼层上方留白`).toBeGreaterThan(0)
-      expect(floor.maxY, `${size.tag} 楼层下方留白`).toBeLessThan(floor.height - 1)
-      await page.getByTestId('crumb-overview').click()
-      await expect(page.getByTestId('overview')).toBeVisible()
+      // 推近：进入建筑后每个源像素的边长严格大于小镇全景（直接比较缩放倍数）。
+      // 小镇全景是整张又高又窄的小镇、按高度适配、垂直方向几乎占满，平台组又是贴着小镇底边的南侧建筑，
+      // 原先「房间内部垂直非背景占比更高」的代理不再成立，改为用两边热区的实宽直接换算缩放倍数。
+      expect(roomPx, `${size.tag} 房间内部每源像素边长应大于小镇全景（推近）`).toBeGreaterThan(floorPx)
+      // 整镇水平居中：X 轴包围盒中心偏差不超过 2 物理像素
+      expect(Math.abs((floor.minX + floor.maxX) / 2 - floor.width / 2), `${size.tag} 小镇全景水平居中`).toBeLessThanOrEqual(2)
+      // 垂直：整镇取景（含顶部留给「!」的一行）=（行数 + 1）× 16 源像素 × 倍数。两档窗口统一断言「可见取景完整包含顶部保留行与整张小镇」：
+      //   地面包围盒的高、宽恰等于布局的 17 行 × 16、29 列 × 16 源像素（任何一边被裁都会变小）；首个非背景行不高于保留行的下沿
+      //   （minY ≥ 16 × 倍数：顶部那一行完整在画面内）；取景上下居中（留白均分，±1 物理像素）；内容中心比视口中心低半行
+      //   （顶部留给「!」的一行 = 16 源像素，居中后上下各差 8 源像素）。不用「贴边即绿」的 maxY < height - 1，
+      //   也不用对扫描下标恒真的 minY ≥ 0。实跑：1280×720 全景画布 1248×315、倍数 1、取景 288；2560×1440 全景画布 2528×1030、倍数 3、取景 864。
+      const framingH = (CAMERA_TOWN.rows + 1) * 16 * floorPx
+      expect(floorPx, `${size.tag} 小镇全景倍数是整数`).toBe(Math.round(floorPx))
+      expect(floor.bboxW, `${size.tag} 小镇全景整张宽度在画面内`).toBe(CAMERA_TOWN.columns * 16 * floorPx)
+      expect(floor.bboxH, `${size.tag} 小镇全景整张高度在画面内（上下不裁切）`).toBe(CAMERA_TOWN.rows * 16 * floorPx)
+      expect(floor.minY, `${size.tag} 顶部保留行完整在画面内`).toBeGreaterThanOrEqual(16 * floorPx)
+      expect(Math.abs(floor.minY - (16 * floorPx + (floor.height - framingH) / 2)), `${size.tag} 小镇全景取景上下居中`).toBeLessThanOrEqual(1)
+      expect(Math.abs((floor.minY + floor.maxY) / 2 - (floor.height / 2 + 8 * floorPx)), `${size.tag} 小镇全景内容只低半行`).toBeLessThanOrEqual(2)
     }
   })
 
   test('镜头 ② 减少动态效果：进入房间直接切到目标取景——受限轴覆盖率不低于 0.8，稳定后相隔两帧画布相同', async () => {
     const page = await shellOnline(CAMERA_TEAM)
+    // 【适配理由：electron-office-idle-stroll 起空闲小人会踱步；本条验证的是减少动态效果下镜头不播过渡、稳定后画面不变，
+    //   房间里唯一的小人 Alice 处于工作中（不空闲）即可保住「稳定后画面不变」的前提，断言原样保留】
+    fake.setLive({ work: { bots: { 'bot-alice': {} } } })
     await page.emulateMedia({ reducedMotion: 'reduce' })
     for (const size of CAMERA_SIZES) {
       await resizeWindow(page, size)

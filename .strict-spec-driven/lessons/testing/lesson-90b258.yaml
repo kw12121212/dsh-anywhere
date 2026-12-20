@@ -1,0 +1,25 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-90b258
+  title: 按「与基线做差」解格的走动探针：小人只有一两列落在观察窗边缘时会被解到相邻行
+category: testing
+status: active
+created_at: '2026-12-17T04:58:27.128Z'
+updated_at: '2026-12-18T18:44:23.545Z'
+context: electron-office-daylight 的 t3 门与 t5 完整回归跑 Electron e2e 时，e2e/pixel-town-scene-spec.spec.ts「跨街区委派」用例偶发失败；该用例不在本变更的改动范围内。
+observation: 5 轮 3 过 2 败，挂法相同：采样序列多出一格 (14,6)。抓到的现场是差异框 14,6 x 238.0..240.0 y 112.0..113.0——观察窗右缘 2 像素宽、1 行高的切片：小人走到 (15,8) 时只有最左两列落在观察窗内，且只有遮罩行下第一行有像素，按底边公式解出 (14,6)。实现评审做 A/B：基点 3eaa250 单跑该用例 10 次挂 4 次，HEAD 12af3c6 6 次挂 1 次，挂法一致，确认是 dev 既有问题而非本变更引入。
+takeaway: 用「当前帧与基线做差」的差异包围盒反推小人格位的探针，要排除贴着观察窗边缘的极窄差异（宽度小于 4 源像素），或把观察窗边缘收进 8 源像素再解格。e2e 偶发失败先在基点与 HEAD 各多轮重跑做 A/B 定性，不以单轮通过当瞬态，也不以单轮失败归咎当前变更。
+applies_when: e2e 用「与基线做差」从差异包围盒反推场景内对象的格位，且对象会在观察窗边缘进出时；或要判定一条不在本次改动范围内的 e2e 偶发失败是否由本次变更引入时。
+occurrences:
+  - origin: electron-office-daylight
+    date: '2026-12-17'
+    evidence: e2e/pixel-town-scene-spec.spec.ts「跨街区委派」；现场日志 /tmp/dnr-daylight-impl/walk-debug-3.log；实现评审 A/B 报告 /tmp/dnr-review-daylight-impl/report.md（基点 10 次挂 4、HEAD 6 次挂 1）
+  - origin: electron-office-fullscreen-scene
+    date: '2026-12-17'
+    evidence: t7 stabilize-walk-probe-edge-sampling 提交 a0448dc（e2e/pixel-town-scene-spec.spec.ts：包络宽度小于 4 源像素的帧不采样，原断言未动）；采样日志 /tmp/dnr-fs/t7-debug-e2e.log（出窗段宽度 4 时底边 139 解出 y=8，宽度 2 时底边 113 解出 (14,6)）；门内 3 次 + 门外 9 次单跑全绿
+  - origin: pixel-town-crop-model
+    date: '2026-12-19'
+    evidence: t4 完整回归第 1 次（02:03:03–02:10:57，EXIT=1）唯一失败是 e2e/pixel-chat-live-refresh.spec.ts:61（等 [data-testid="room-cell"] 出现 10 秒超时，179 passed / 1 failed）；本变更未改 e2e/ 与界面代码。单跑该规格 1 passed（1.1 秒），随后原样重跑完整回归通过（02:11:43–02:20:59，e2e 180 passed）。该用例是纯等待型超时，不在既有负载偶发清单内；本次只单跑一次并重跑全量一轮，没有在基点与 HEAD 各多轮做 A/B。日志 /tmp/dnr-crops/logs/t4-gate.log、t4-gate-2.log、e2e-chat-live-refresh-solo.log。

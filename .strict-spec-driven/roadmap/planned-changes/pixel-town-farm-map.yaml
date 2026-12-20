@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-farm-map
+  milestone: pixel-town-farm
+status: complete
+summary: 农场地图：小镇东侧道路尽头的独立农场，按群分垄画出作物与果树、木牌、农舍与出货箱，镜头与热区沿用小镇，点作物打开对应任务卡，DOM 作物列表为键盘与读屏等价入口
+details: 本变更新增农场视图：位置与导航按里程碑 intake farm-location 的拍板结论（推荐独立地图、面包屑「小镇 › 农场」，从小镇全景东侧路牌热区或 DOM 入口进入）；农场布局是渲染侧的确定性规则（不进 scene-spec 与 golden）：每个群一垄，垄序同 pixel-town-scene-spec 的建筑顺序，垄头木牌显示群名，垄长随任务数延伸、超出视口时镜头平移，不分页；果树种在对应垄的末端；农舍、出货箱与私聊菜园位置固定。新瓦片：6 种作物各 5 个形态（幼苗、抽枝、大株、结穗、成熟）加通用的发黄与枯萎形态、果树 4 档、田垄、木牌、农舍、出货箱，经 assets/pixel 与 scripts/pixel-atlas.mts 入库，色值在色板上限内并同步 DesignTokens.kt 镜像。作物头顶的「?」（review）与水滴（blocked）沿用状态图标的形状加颜色做法。每株作物一个可聚焦 DOM 热区，点击打开与建筑内部白板相同的任务面板（只读展示，备注与取消仍按既有面板与端点，只读宿主时禁用）。镜头、整数倍缩放与减少动态效果沿用 electron-office-camera；昼夜与四季叠加层沿用 electron-office-daylight（若已交付）。空农场显示空田与一句说明（Bot 接到任务后这里会长出作物）。规格落点：pixel-office 经 ADD delta 新增农场条款（导航入口、分垄、五种形态、点作物打开任务卡、不显示进度条以外的数值），处置表登记，设计文档新增农场章节。验收：e2e 用含五种状态与一个群目标的夹具截图农场，点作物打开对应任务面板；键盘走查 DOM 作物列表；单测断言垄序与建筑顺序一致。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：作物形态不只靠颜色（形状不同并带可读名称），DOM 作物列表读出群名、任务状态与任务目标；界面文案经 I18n，English 模式无未本地化中文；任务目标是数据。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+depends_on:
+  - pixel-town-crop-model
+  - pixel-town-map
+  - pixel-town-tileset

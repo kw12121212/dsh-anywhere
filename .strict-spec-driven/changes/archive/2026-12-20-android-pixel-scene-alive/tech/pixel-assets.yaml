@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: pixel-assets
+operations:
+  ADDED:
+    third-party-font-assets-licensed-and-reproducible:
+      strength: SHOULD
+      statement: 引入或再分发第三方字体等授权资产时，许可证全文应随该资产的每一份分发产物入库（Electron 的 assets 与 Android 的 app assets 各自携带），不以另一端的副本或仓库外链接代替；由源资产派生的产物（字体子集、格式转换）的生成脚本或可逐字节复现的命令与子集字符范围应登记在仓库内或该变更的 evidence，使派生产物可重新生成并比对
+      rationale: android-pixel-scene-alive 的归档 tech sync 发现 pixel-assets 既有规则只管图集与原型图，没有任何字体或许可证条款，而仓库已有一致做法：Electron 的 assets/pixel/fonts 与 Android 的 app assets 两处都按 OFL-1.1 随包，只靠任务门断言文件存在。OFL-1.1 要求随字体副本分发时附上许可证全文，Android APK 是独立的一份分发物，漏带即属违规分发且没有任何自动校验会报；子集 TTF 若无复现登记，升级源字体或调整子集范围时无法证明入库产物对应哪份源与哪组字符。生成脚本因个别变更的范围红线可能进不了 scripts/，故规则留出登记在变更 evidence 的路径。
+      enforcement:
+        method: review
+        detail: 评审引入或再分发第三方字体的变更时核对两件事：其一，unzip -l 列出 APK（或对应平台的安装包）内的许可证文件，并与各端资产目录（assets/pixel/fonts 与 android/app/src/main/assets/pixel/fonts）逐一比对为同一组文件；其二，派生字体的生成脚本或复现命令与子集字符范围在仓库内或变更 evidence 可找到，按其重跑能与入库产物逐字节一致。assembleDebug 不进完整回归命令（android-build-outside-gate），故本条不上 test。
+      examples:
+        good:
+          - android-pixel-scene-alive：assets/pixel/fonts/OFL.txt 与 LICENSES/ 同组复制到 android/app/src/main/assets/pixel/fonts/ 随 APK 打包，打包门以 unzip -l 核对包内 4 份许可证；子集脚本与命令、子集字符范围（GB2312 + ASCII + 常用标点加 7 个符号，共 7483 字形）与字体 sha256 记在该变更 evidence
+        bad:
+          - 只在 Electron 的 assets/pixel/fonts 留一份 OFL.txt，Android 的 res/font 下直接放入子集 TTF 而 app assets 不带许可证；或子集 TTF 由人工用字体工具导出后入库，仓库与 evidence 都没有生成命令，升级源字体后无法复现
+  MODIFIED: {}
+  REMOVED: {}

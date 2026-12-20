@@ -24,6 +24,8 @@ export interface SettingsIntegrationsTabProps {
   team: PixelTeamPayload | null
   readOnly: boolean
   initialSection?: 'im' | 'schedules' | 'usage' | 'secrets' | 'connectors' | 'mail'
+  /** 小镇日历点日程跳转的目标行：该行带 data-target、高亮并在 schedules 加载后滚动到可视区且聚焦一次。 */
+  focusScheduleId?: string | null
   call: (endpoint: string, payload: Record<string, unknown>) => Promise<PixelCallResult>
   clipboard?: ClipboardAdapter
   onLogSummary?(summary: string): void
@@ -113,6 +115,7 @@ export function SettingsIntegrationsTab({
   readOnly,
   call,
   clipboard = defaultClipboard,
+  focusScheduleId = null,
   onLogSummary
 }: SettingsIntegrationsTabProps): preact.JSX.Element {
   const t = SETTINGS_STRINGS[lang]
@@ -138,6 +141,9 @@ export function SettingsIntegrationsTab({
   const [schedAt, setSchedAt] = useState('2026-12-31T09:00:00Z')
   const [schedTime, setSchedTime] = useState('09:00')
   const [schedTz, setSchedTz] = useState(defaultTz)
+  /** 小镇日历点日程跳转的目标行（pixel-town-calendar）：schedules 加载后滚动到可视区并聚焦一次；目标行缺失时面板照常打开。 */
+  const targetRowRef = useRef<HTMLLIElement | null>(null)
+  const focusedTargetRef = useRef<string | null>(null)
   const [schedWeekdays, setSchedWeekdays] = useState('1,3,5')
   const [schedMinutes, setSchedMinutes] = useState('60')
 
@@ -201,6 +207,16 @@ export function SettingsIntegrationsTab({
     void loadSchedules()
     void loadUsage()
   }, [])
+
+  useEffect(() => {
+    if (focusScheduleId === null || focusScheduleId === undefined) return
+    if (focusedTargetRef.current === focusScheduleId) return // 只聚焦一次
+    const row = targetRowRef.current
+    if (row === null) return // 尚未加载到、或目标行不在返回列表里
+    row.scrollIntoView?.({ block: 'nearest' })
+    row.focus({ preventScroll: true })
+    focusedTargetRef.current = focusScheduleId
+  }, [focusScheduleId, schedules])
 
   const metrics = computeUsageMetrics(usageTotals)
   const barMax = Math.max(metrics.totalTokens, 1)
@@ -429,8 +445,16 @@ export function SettingsIntegrationsTab({
             const isActive = sc.active !== undefined ? sc.active : !sc.paused
             const sessionId = typeof sc.sessionId === 'string' ? sc.sessionId.trim() : ''
             const hasSession = sessionId.length > 0
+            const isTarget = focusScheduleId !== null && focusScheduleId !== undefined && sc.id === focusScheduleId
             return (
-              <li key={sc.id} data-testid={`schedule-row-${sc.id}`}>
+              <li
+                key={sc.id}
+                data-testid={`schedule-row-${sc.id}`}
+                data-target={isTarget ? 'true' : undefined}
+                class={isTarget ? 'pixel-manage-panel__item--target' : undefined}
+                tabIndex={isTarget ? -1 : undefined}
+                ref={isTarget ? targetRowRef : undefined}
+              >
                 <span class="pixel-manage-panel__item-name">{sc.title ?? sc.id}</span>
                 <div class="pixel-manage-panel__item-actions">
                   {sc.canPause !== false && (

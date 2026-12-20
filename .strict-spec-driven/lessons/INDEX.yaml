@@ -130,6 +130,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/android-fb4210.yaml
+    effect-d7be7d:
+      title: 只推不拉的订阅只在页面就绪事件补推不够：页面被动 effect 注册监听可能晚于推送，应以主动请求为确定性锚点
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/effect-d7be7d.yaml
+    import-type-node-06b9f2:
+      title: 被渲染层 import type 的共享主进程模块只能依赖无 node 内置的纯模块
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/import-type-node-06b9f2.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
@@ -246,6 +256,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/effect-c53d9c.yaml
+    key-feed-b2be59:
+      title: 像素办公室渲染层按目标拉取的资源要按值派生稳定 key，不能把 feed 推送的对象当记忆化依赖
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/key-feed-b2be59.yaml
+    compose-9d5627:
+      title: Compose 过渡起点要单独保存：被同一副作用覆盖的记忆值不能再当插值起点，首次裁决前不按默认值渲染
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-9d5627.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -257,6 +277,26 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/details-196539.yaml
+    tmp-dnr-scene-archive-l3-title-txt-72c03c:
+      title: 规格里的位置措辞要与 design 闭式公式和效果图并排核对，不凭「镇中心」这类名字顺手写位置
+      status: obsolete
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/tmp-dnr-scene-archive-l3-title-txt-72c03c.yaml
+    design-fe4b23:
+      title: 规格里的位置措辞要与 design 闭式公式和效果图并排核对，不凭「镇中心」这类名字顺手写位置
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/design-fe4b23.yaml
+    lesson-c9a975:
+      title: 由编号或取模规则推写文档结论前，用跨分组边界的最小反例验算
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/lesson-c9a975.yaml
+    delta-21d5c0:
+      title: 全景或缩略类视图要在设计与 delta 里写明每个对象的可见性与代表方式
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/delta-21d5c0.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -428,7 +468,7 @@ categories:
     lesson-7da5da:
       title: 图层遮挡靠看图评审会反复打回：先写两两求交的机检断言再评审
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/lesson-7da5da.yaml
     evidence-656914:
       title: 真实屏幕像素的验收截图会带入个人信息：存入 evidence 前必须涂掉
@@ -518,8 +558,98 @@ categories:
     e2e-a5a69a:
       title: 同一容器里的多个叠层元素各自坐标全对也会互相遮挡：e2e 要加中心点命中自身的断言，夹具要用拥挤布局
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-a5a69a.yaml
+    lesson-8c14cf:
+      title: 字符地图样例的图例键按首字母推导会撞键，只查「字符出现过」的断言拦不住
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-8c14cf.yaml
+    tmp-dnr-scene-archive-l1-title-txt-5db301:
+      title: 布局或缩放口径变更会推翻既有 e2e 里写死的几何代理，方案阶段要先实算
+      status: obsolete
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tmp-dnr-scene-archive-l1-title-txt-5db301.yaml
+    e2e-d6b8c5:
+      title: 布局或缩放口径变更会推翻既有 e2e 里写死的几何代理，方案阶段要先实算
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-d6b8c5.yaml
+    e2e-189224:
+      title: 对扫描下标写的边界断言会恒真：取景类 e2e 要用已知尺寸乘实测倍数核对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-189224.yaml
+    lesson-90b258:
+      title: 按「与基线做差」解格的走动探针：小人只有一两列落在观察窗边缘时会被解到相邻行
+      status: active
+      occurrences: 3
+      path: .strict-spec-driven/lessons/testing/lesson-90b258.yaml
+    lesson-5fe5c1:
+      title: 位图里「某调色板色零像素或新增像素」的断言先数基线：目标色常已存在于家具与精灵瓦片
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-5fe5c1.yaml
+    e2e-da6990:
+      title: e2e 逐个点场景热区前先关掉上一个居中浮层，否则下一次点击被浮层拦截
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-da6990.yaml
+    tick-da4e8b:
+      title: 场景 tick 推进口径一变，既有「静止」类断言就会受波及：方案阶段先找宿主文件并定白名单与处置
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tick-da4e8b.yaml
+    lesson-06748f:
+      title: 抑制性规则（某条件下不做某事）的用例要选「条件不成立时那件事会发生」的样本，并用去掉规则的变异验证会红
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-06748f.yaml
+    lesson-b7185a:
+      title: 带上一拍状态的场景逻辑要测「输入变了」的过渡：单一布局的单测与冻结快照查不出沿用旧格
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-b7185a.yaml
+    lesson-25ecd5:
+      title: 异步读取本机持久化状态的组件要测「读取尚未返回」的窗口：同步替身会让单测全绿
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-25ecd5.yaml
+    lesson-9b8f29:
+      title: 方案预审写明的已知限制要逐条映射到测试设计：别用画面上看不出差别的载体写像素断言
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-9b8f29.yaml
+    1-dd8423:
+      title: 由计数阈值派生的布尔表现要有恰 1 项的最小正例并用阈值变异自证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/1-dd8423.yaml
+    lesson-dc2971:
+      title: 测「按本地时区算今天与按日分组」的组件行为：固定测试进程时区、取样跨日界，并变异组件下传的时区
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-dc2971.yaml
+    lesson-9cd38c:
+      title: 一致性或过滤断言变异不红时，先查被滤掉的无效值落在哪里：它可能落在取样范围之外
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-9cd38c.yaml
+    lesson-8cf028:
+      title: 补推页面初始快照会暴露靠数据未到碰巧通过的测试：无中文断言须区分界面模板与数据名
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-8cf028.yaml
+    preload-e2e-1052fd:
+      title: 扩 preload 封闭清单先全仓搜键数断言：漏掉范围外 e2e 会让完整回归确定性失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/preload-e2e-1052fd.yaml
+    lesson-85b6c6:
+      title: 跨端表现层对齐以源平台的实际渲染代码为准：资产清单登记的字段与任务文本的转述都只是线索
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-85b6c6.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -756,6 +886,26 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/git-grep-git-grep-5f2984.yaml
+    tmp-dnr-scene-archive-l2-title-txt-32511e:
+      title: 门里写死的文档修订号会被并行变更占用：方案阶段取现场最新号顺延，实施前再复核
+      status: obsolete
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/tmp-dnr-scene-archive-l2-title-txt-32511e.yaml
+    lesson-cb36dd:
+      title: 门里写死的文档修订号会被并行变更占用：方案阶段取现场最新号顺延，实施前再复核
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-cb36dd.yaml
+    git-diff-n-numstat-ef8e55:
+      title: 用 git diff 写「恰改 N 行」门：按 numstat 计数并与固定基点比
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/git-diff-n-numstat-ef8e55.yaml
+    must-b1d3e8:
+      title: 改受本地校验 MUST 约束的既有文件前，先在基点跑一次校验：既有文件可能从未通过
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/must-b1d3e8.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
@@ -815,5 +965,15 @@ categories:
     lesson-65d461:
       title: 相对位置的摆放规则，提案阶段就要拿角色帧尺寸与原型几何实算遮挡
       status: active
-      occurrences: 1
+      occurrences: 3
       path: .strict-spec-driven/lessons/ui/lesson-65d461.yaml
+    lesson-c064c3:
+      title: 改了地面瓦片主色后，叠在它上面的对象瓦片底色不同步，图上会露出一圈方框
+      status: promoted
+      occurrences: 2
+      path: .strict-spec-driven/lessons/ui/lesson-c064c3.yaml
+    lesson-9e6f66:
+      title: 自绘画布的高度不能跟着数据驱动的内容走：视口一变，按视口算的镜头倍数就跳
+      status: promoted
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lesson-9e6f66.yaml

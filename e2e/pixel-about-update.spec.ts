@@ -116,7 +116,7 @@ async function launchOffice(
 }
 
 test.describe('关于 DSH Office 与自更新（本地临时更新源）', () => {
-  test('19 键精确暴露面、零 cookie、流式下载校验通过弹确认框取消、篡改包拒绝并删临时文件、English 无中文', async () => {
+  test('23 键精确暴露面、零 cookie、流式下载校验通过弹确认框取消、篡改包拒绝并删临时文件、English 无中文', async () => {
     const fake = new FakeDsh()
     await fake.start()
     const srv = await startUpdateServer()
@@ -126,12 +126,16 @@ test.describe('关于 DSH Office 与自更新（本地临时更新源）', () =>
       mkdirSync(EVIDENCE_DIR, { recursive: true })
     }
     try {
-      // ① 精确 19 个正式接口（无 --dsh-test-offline-sim）
+      // ① 精确 23 个正式接口（无 --dsh-test-offline-sim）
+      // 【适配理由：pixel-town-harvest 新增 2 个本机收获标记接口 getHarvested / markHarvested，封闭清单 21→23】
       const keys = await ctx.page.evaluate(() => Object.keys(window.dshPixel ?? {}).sort())
       expect(keys).toEqual([
         'call',
         'fetchFile',
+        'getAvatarState',
+        'getHarvested',
         'getSnapshot',
+        'markHarvested',
         'markRead',
         'officeAboutInfo',
         'officeCheckUpdate',
@@ -147,7 +151,8 @@ test.describe('关于 DSH Office 与自更新（本地临时更新源）', () =>
         'onSnapshot',
         'onTeam',
         'openSettings',
-        'retry'
+        'retry',
+        'saveAvatarState'
       ])
 
       // 打开系统设置 → 第 4 页签「关于 DSH Office」

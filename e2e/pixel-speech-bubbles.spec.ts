@@ -398,7 +398,8 @@ test.describe('房间内部的名字标签与说话气泡', () => {
     }
   })
 
-  test('气泡 ② 楼层视图、缩略总览与 Bot 私聊视图不显示任何气泡与名字标签', async () => {
+  // 【适配理由：楼层视图与缩略总览合并为小镇全景（画布常驻），叠层层也常驻但为空】
+  test('气泡 ② 小镇全景与 Bot 私聊视图不显示任何气泡与名字标签', async () => {
     const fake = new FakeDsh()
     await fake.start()
     const session = await onlineSession(fake, makeTeam('quiet'))
@@ -407,20 +408,19 @@ test.describe('房间内部的名字标签与说话气泡', () => {
       await enterRoom(page)
       await expect(page.getByTestId('speech-bubble')).toHaveCount(4)
       await expect(page.getByTestId('name-tag')).toHaveCount(5)
-      // 楼层视图：只保留状态图标与房间热区
-      await page.getByTestId('crumb-floor').click()
-      await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'floor')
+      // 小镇全景：面包屑「小镇」回来，只有状态图标与建筑热区，叠层层为空
+      await page.getByTestId('crumb-overview').click()
+      await expect(page.getByTestId('overview')).toBeVisible()
       await expect(page.getByTestId('speech-bubble')).toHaveCount(0)
       await expect(page.getByTestId('name-tag')).toHaveCount(0)
       await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="room"]')).toHaveCount(1)
+      await expect(page.getByTestId('floor-overlays')).toBeEmpty()
       await shot(page, 'speech-bubbles-floor.png')
-      // 缩略总览：没有楼层视图容器，也就没有叠层
-      await page.getByTestId('crumb-overview').click()
-      await expect(page.getByTestId('overview')).toBeVisible()
-      await expect(page.getByTestId('floor-overlays')).toHaveCount(0)
       // Bot 私聊：从成员列表进 Alice 的聊天，仍是房间级视图但不出叠层
       await enterRoom(page)
       await expect(page.getByTestId('speech-bubble')).toHaveCount(4)
+      // 【适配理由：electron-office-fullscreen-scene 起成员列表在聊天对话框的「成员」页签里，先切页签再点成员名；进入私聊的意图不变】
+      await page.getByTestId('chat-dialog-tab-members').click()
       await page.locator('.pixel-floor__members button').first().click()
       await expect(page.getByTestId('crumb-room')).toContainText('Alice')
       await expect(page.getByTestId('speech-bubble')).toHaveCount(0)

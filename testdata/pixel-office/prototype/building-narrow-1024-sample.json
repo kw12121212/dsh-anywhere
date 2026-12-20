@@ -1,0 +1,425 @@
+{
+  "allowedThemeColors": [
+    "accent",
+    "bg",
+    "bubble",
+    "card",
+    "text",
+    "user"
+  ],
+  "background": "outline.ink",
+  "blocks": [
+    {
+      "height": 16,
+      "themeColor": "bg",
+      "width": 512,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 56,
+      "x": 8,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 40,
+      "x": 72,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 56,
+      "x": 448,
+      "y": 4
+    },
+    {
+      "height": 72,
+      "themeColor": "card",
+      "width": 144,
+      "x": 360,
+      "y": 64
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 96,
+      "x": 368,
+      "y": 72
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 120,
+      "x": 368,
+      "y": 88
+    },
+    {
+      "height": 72,
+      "themeColor": "card",
+      "width": 144,
+      "x": 360,
+      "y": 152
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 72,
+      "x": 368,
+      "y": 160
+    },
+    {
+      "height": 8,
+      "themeColor": "bubble",
+      "width": 112,
+      "x": 368,
+      "y": 176
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 144,
+      "x": 360,
+      "y": 240
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 96,
+      "x": 360,
+      "y": 240
+    },
+    {
+      "height": 144,
+      "themeColor": "bg",
+      "width": 496,
+      "x": 8,
+      "y": 320
+    },
+    {
+      "height": 32,
+      "themeColor": "accent",
+      "width": 32,
+      "x": 16,
+      "y": 328
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 96,
+      "x": 56,
+      "y": 328
+    },
+    {
+      "height": 16,
+      "themeColor": "bubble",
+      "width": 296,
+      "x": 56,
+      "y": 344
+    },
+    {
+      "height": 16,
+      "themeColor": "bubble",
+      "width": 232,
+      "x": 56,
+      "y": 368
+    },
+    {
+      "height": 16,
+      "themeColor": "user",
+      "width": 176,
+      "x": 320,
+      "y": 392
+    },
+    {
+      "height": 16,
+      "themeColor": "card",
+      "width": 480,
+      "x": 16,
+      "y": 440
+    }
+  ],
+  "bubbles": [],
+  "canvas": {
+    "height": 480,
+    "width": 512
+  },
+  "characters": [
+    {
+      "botId": "bot-n0",
+      "capabilities": [
+        "code"
+      ],
+      "color": "blue",
+      "frame": "work-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 72,
+      "y": 143
+    },
+    {
+      "botId": "bot-n1",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "orange",
+      "frame": "raise-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 152,
+      "y": 143
+    },
+    {
+      "botId": "bot-n2",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "green",
+      "frame": "done-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 232,
+      "y": 143
+    },
+    {
+      "botId": "bot-n3",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "violet",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 312,
+      "y": 143
+    },
+    {
+      "botId": "bot-n4",
+      "capabilities": [
+        "code"
+      ],
+      "color": "cyan",
+      "frame": "work-1",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 392,
+      "y": 143
+    },
+    {
+      "botId": "bot-k0",
+      "capabilities": [
+        "code"
+      ],
+      "color": "blue",
+      "frame": "work-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 72,
+      "y": 239
+    },
+    {
+      "botId": "bot-k1",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "orange",
+      "frame": "raise-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 152,
+      "y": 239
+    },
+    {
+      "botId": "bot-k2",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "green",
+      "frame": "done-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 232,
+      "y": 239
+    },
+    {
+      "botId": "bot-k3",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "violet",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 312,
+      "y": 239
+    },
+    {
+      "botId": "bot-k4",
+      "capabilities": [
+        "code"
+      ],
+      "color": "cyan",
+      "frame": "work-1",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 392,
+      "y": 239
+    }
+  ],
+  "icons": [
+    {
+      "state": "working",
+      "x": 64,
+      "y": 80
+    },
+    {
+      "state": "waiting",
+      "x": 144,
+      "y": 80
+    },
+    {
+      "state": "done",
+      "x": 224,
+      "y": 80
+    },
+    {
+      "state": "idle",
+      "x": 304,
+      "y": 80
+    },
+    {
+      "state": "working",
+      "x": 384,
+      "y": 80
+    },
+    {
+      "state": "working",
+      "x": 64,
+      "y": 176
+    },
+    {
+      "state": "waiting",
+      "x": 144,
+      "y": 176
+    },
+    {
+      "state": "done",
+      "x": 224,
+      "y": 176
+    },
+    {
+      "state": "idle",
+      "x": 304,
+      "y": 176
+    },
+    {
+      "state": "working",
+      "x": 384,
+      "y": 176
+    }
+  ],
+  "id": "building-narrow-1024",
+  "legend": {
+    "#": "wall",
+    ".": "floor",
+    "D": "door",
+    "G": "goal-bar",
+    "S": "sticky-wall",
+    "W": "whiteboard",
+    "d": "desk",
+    "f": "sofa",
+    "m": "monitor",
+    "p": "plant"
+  },
+  "legendIcons": [
+    {
+      "state": "working",
+      "x": 8,
+      "y": 448
+    },
+    {
+      "state": "waiting",
+      "x": 32,
+      "y": 448
+    },
+    {
+      "state": "paused",
+      "x": 56,
+      "y": 448
+    },
+    {
+      "state": "error",
+      "x": 80,
+      "y": 448
+    },
+    {
+      "state": "idle",
+      "x": 104,
+      "y": 448
+    },
+    {
+      "state": "offline",
+      "x": 128,
+      "y": 448
+    },
+    {
+      "state": "done",
+      "x": 152,
+      "y": 448
+    }
+  ],
+  "origin": "手工摆放：画布 512x480、放大 2 倍，输出宽 1024（canvas.width × scale = 1024）表达窄窗。同一间建筑内部收窄到 30 格宽：上墙挂白板/便签墙/目标条，两排工位各 5 个 Agent；底部对话框展开，右侧任务卡 / 待办 / 目标条进度三块只能叠在房间右上，盖住第 4、5 个工位——用来评审窄窗下浮层对场景的遮挡。",
+  "rows": [
+    "                                ",
+    "                                ",
+    "                                ",
+    " ############################## ",
+    " ###WW###SS###GG############### ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #..dm...dm...dm...dm...dm....# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #..dm...dm...dm...dm...dm....# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " #............................# ",
+    " ##############DD############## ",
+    "                                ",
+    "                                ",
+    "                                ",
+    "                                "
+  ],
+  "scale": 2,
+  "schema": "dsh-anywhere/pixel-prototype-sample/v1",
+  "theme": {
+    "id": "deepseek",
+    "variants": [
+      "dark",
+      "light"
+    ]
+  },
+  "title": "建筑内部 · 1024 窄窗",
+  "unoccludableTiles": [
+    "desk",
+    "monitor",
+    "whiteboard",
+    "goal-bar"
+  ],
+  "voidChar": " "
+}

@@ -2,13 +2,17 @@
 // 断言 delta-tech 登记的边界：pixel:team 与 pixel:notices 的 payload 不含凭据与地址、
 // 订阅幂等可取消、未读存储按主机隔离且损坏回退。
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
+import { hostId as pureHostId, hostKey as pureHostKey, sha256Hex } from './host-id'
 import {
   createSubscriptionRegistry,
   createUnreadStore,
   createUnreadStoreWith,
+  hostId,
+  hostKey,
   knownChatIds,
   noticePayload,
   teamPayload
@@ -244,5 +248,56 @@ describe('unread-store > 损坏与主机键不符都回退为全部未读，写�
     const ids = knownChatIds({ rooms: [{ id: 'r1' }, { id: '' }], bots: [{ id: 'b1' }, {}] })
     expect([...ids].sort()).toEqual(['b1', 'r1'])
     expect(knownChatIds(null).size).toBe(0)
+  })
+})
+
+describe('hostId > 主机不透明标识（pixel-town-ledger）', () => {
+  it('是 hostKey 规范主机键的 SHA-256 小写十六进制：默认端口、路径、大小写与查询串都归一到同一值', () => {
+    expect(hostId('https://dsh.example.test/')).toBe('be3647a503534ca662e5fa55665005aac09a9ed8367851cbaadd1c4e00e5139b')
+    expect(hostId('https://dsh.example.test:443/some/path?x=1#frag')).toBe(hostId('https://dsh.example.test/'))
+    expect(hostId('https://DSH.Example.Test/')).toBe(hostId('https://dsh.example.test/'))
+    expect(hostId('https://user:pw@dsh.example.test/')).toBe(hostId('https://dsh.example.test/'))
+  })
+
+  it('不同协议或端口即不同主机；输出恰 64 位小写十六进制且不含主机名、协议或端口明文', () => {
+    const https = hostId('https://dsh.example.test/') as string
+    const http = hostId('http://dsh.example.test/') as string
+    const other = hostId('http://other.example.test:8080/') as string
+    expect(http).toBe('b47cdd778e33b8ad07a99aaadfaee06cce9660cf6497f9afdbf158de1aed5724')
+    expect(other).toBe('bd2f380035d82b27a7657e4b01cfd65ecbed8a54e0f54c05208252fd40e7de7e')
+    expect(new Set([https, http, other]).size).toBe(3)
+    for (const id of [https, http, other]) {
+      expect(id).toMatch(/^[0-9a-f]{64}$/)
+      expect(id).not.toContain('example')
+      expect(id).not.toMatch(/https?|443|8080/)
+    }
+  })
+
+  it('非 http/https、非法或空 base 返回 null，不抛错', () => {
+    for (const bad of ['', '   ', 'not a url', 'ftp://dsh.example.test/', 'file:///tmp/x', 'wss://x.y', null, undefined]) expect(hostId(bad)).toBeNull()
+  })
+})
+
+describe('host-id 纯模块 > sha256Hex 与 node:crypto 逐位一致（pixel-town-ledger t2）', () => {
+  const nodeHex = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex')
+
+  it('已知向量：空串与 abc', () => {
+    expect(sha256Hex('')).toBe('e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855')
+    expect(sha256Hex('abc')).toBe('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad')
+  })
+
+  it('覆盖填充边界（55/56/63/64/119/120 字节）、多字节 UTF-8 与长消息时与 node:crypto 一致', () => {
+    const samples = ['a'.repeat(55), 'a'.repeat(56), 'a'.repeat(63), 'a'.repeat(64), 'a'.repeat(119), 'a'.repeat(120), '中文与 émoji 混排 🧪', 'x'.repeat(100_000), 'https://dsh.example.test']
+    for (const text of samples) expect(sha256Hex(text)).toBe(nodeHex(text))
+  })
+
+  it('hostId 是规范 hostKey 的 SHA-256（与 node:crypto 一致）；pixel-readonly 的 hostId 包装与 hostKey 转出同源', () => {
+    for (const base of ['https://dsh.example.test/', 'http://other.example.test:8080/', 'https://DSH.Example.Test:443/p']) {
+      expect(pureHostId(base)).toBe(nodeHex(pureHostKey(base) as string))
+      expect(hostId(base)).toBe(pureHostId(base))
+      expect(hostKey(base)).toBe(pureHostKey(base))
+    }
+    expect(hostKey('ftp://x/')).toBeNull()
+    expect(hostId('ftp://x/')).toBeNull()
   })
 })

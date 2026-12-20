@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-office-ambient-actors
+open: []
+resolved:
+  - id: requirement-problem
+    question: 环境生物要解决什么现状问题？
+    context: 明确小镇街道只有 Bot 与家具装饰，没有猫狗鸟蝶等纯装饰生物。
+    answer: roadmap 计划变更 details 原文：本变更只做环境生物：记录在场景的新数组里（做法同 agents：独立数组、不参与家的确定、串门与冲突），每只生物按生物 id 与 tick 的确定性 FNV-1a 哈希在道路、广场与草地的可走格上走固定巡游路线或原地停留（猫在广场长椅附近打盹、鸟在树旁起落、蝴蝶只在春夏出现，由渲染层按 electron-office-daylight 的季节档位决定显隐，季节不进场景逻辑），不进入建筑内部、不与村民同格（让行规则写成唯一参数）；数量与种类由小镇规模确定性派生（例如每个街区一只），不读随机数与墙钟；新母版帧与瓦片经 assets/pixel 与 scripts/pixel-atlas.mts 入库并校验，色值与 pixel-town-tileset、electron-office-daylight 合计在色板上限内。重冻 golden；Android core 对齐或登记缺口。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 锁定场景数组、golden 重冻、图集校验、截图与无障碍/双语验收。
+    answer: roadmap 计划变更 details 原文：验收：golden 全绿；图集校验通过；截图。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：环境生物是纯装饰，不进 DOM、不新增可聚焦元素与文案；减少动态效果时静止。新增需求先在 docs/pixel-office-must-disposition.md 落行。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 确认依赖已归档、只在 town 场景数组与小镇全景渲染；不进房间、不参与 Bot 结算。
+    answer: roadmap 计划变更 depends_on electron-office-idle-stroll、pixel-town-tileset、electron-office-daylight（均已归档）。只在场景 new ambient 数组与 drawTown 小镇全景渲染出现；Bot 的房间/家判定/串门/冲突/占用不感知环境生物；环境生物不进建筑内部与房间取景；季节只影响蝴蝶在渲染层的显隐。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定纯装饰、不改 Bot 逻辑/不改令牌资产上限/不碰 Android 与后续里程碑。
+    answer: roadmap 计划变更与里程碑 out：不把环境生物或本地行为写入 DS-Bot、不新增端点；不改状态判定、Bot 家/串门/冲突/寻路/占用规则；不新增设计令牌或超出场景色板上限；不改 Android（缺口在 android-pixel-parity 的 android-pixel-avatar details ④ 已登记）；不做玩家化身、村民互动、公告栏、日历；不读墙钟与随机数；不新增 DOM/可聚焦元素/界面文案；不改既有图集图像/瓦片像素与 id。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一 ambient 分区规则、B1 让位、B2 静态签名、B3 树/路灯公式、图集与渲染口径。
+    answer: 按 roadmap 计划变更与设计决策：scene-spec 新增 ambient 分区 4 规则（ambient-spawn、ambient-anchors、ambient-behavior、ambient-collision），参数全为整数/字符串并写死唯一算法；重点：①树格与路灯格公式写进 ambient-anchors 参数（树：镇内 CELL_VOID 且 (x*13+y*29)%17==0 且非「!」格（room.x+floor((room.width-1)/2), room.y-1）；路灯：遍历 corridorRows、side=-1 后 +1、y=row.y+side、x0=row.xFrom..row.xTo 步长 6，段内取第一个镇内草地且非「!」、非树、未被先前路灯占用的格），场景只读规格、不引用渲染层；一致性单测断言场景 treeCells/lampCells == 渲染层 townTreeCells/townLampCells（测试可跨层 import）。②让位 B1：Bot/Agent 结算后若某生物当前格被任一 Bot/Agent 占用，该生物立即按 up,right,down,left 找第一个合法相邻格挪过去（地形、半径、非长椅/树/路灯、无任何 Bot/Agent、无其他生物本 tick 已结算格或尚未结算生物上一拍格；不受步长与同 tick 守卫限制，猫鸟同样适用）；四邻不行则按曼哈顿距离、y、x 序找半径内最近合法格；全无则本 tick cell=null，下 tick 锚点合法且未占用则回锚点；任何 tick 生物不与任何 Bot/Agent 同格（单测跨街区全程断言）。③常规步进排除长椅、树、路灯；同 tick 重建沿用、首帧落锚点。④B2：PixelShell.tsx 静态签名 staticSignature 加入环境生物 id 与 cell（静态模式下生物换格也请求重绘），加入白名单。⑤蝴蝶秋冬渲染层隐藏（daylight 缺省按春），场景保留；母版帧随 animPhase 2 帧轮换，全景存在环境生物时 hasVisibleTownAnimation=true（每拍重绘代价接受）。⑥golden 重冻全部受影响快照+新增夹具与敏感性；文档 §5.2/修订 20、处置表新增 pixel-office-ambient-actors 行；Android 缺口在 android-pixel-avatar details ④ 登记。⑦R2-B1：ambient-behavior 补猫/鸟允许地形与半径参数（cat terrain=open-floor radius=2、bird terrain=meadow radius=2；各物种半径均以各自锚点为中心），statement 与 delta 场景同步；生物互斥统一为「其他生物本 tick 已结算格、尚未结算生物上一拍格」；字段说明补 cell 可为 null 表示本 tick 不显示，draw-town 绘制、staticSignature 与 hasVisibleTownAnimation 跳过 cell=null 的生物。⑧R4 规格补充（t4 e2e 发现）：ambient-collision 新增参数 staleCell=return-to-anchor-if-not-allowed——上一拍 cell 在当前布局下既非允许格也不等于当前锚点时视同没有上一拍落回当前锚点不动（facing=facingDefault、moving=false），随后按既有让位规则结算；检查先于同 tick 守卫与常规步进；新增场景 ambient-stale-cell-reanchors-on-layout-change。⑨评审返工口径（实现评审 B1/B2）：上一场景无 ambient 数组、ambient 为 [] 或缺少某只生物记录时与过期格同一路径——视同没有上一拍落在当前锚点后按既有让位规则结算（锚点被 Bot/Agent 占用即立即让位），新增场景 ambient-missing-record-yields-to-villager；ambient 母版帧不得引用保留槽位（reserved）或状态槽位（status.*），pixel-atlas 校验拒绝并配命中反例。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

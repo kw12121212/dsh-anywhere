@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { agentAppearance, botAppearance, fnv1a32, mainColorRampName, paletteFor, type Appearance } from './appearance'
+import { agentAppearance, avatarAppearance, botAppearance, fnv1a32, mainColorRampName, paletteFor, type Appearance } from './appearance'
 import type { Atlas, Rgba } from './atlas'
 import { buildScene } from './scene'
 import { envelopeValue, fixturePath, loadAtlas, loadSceneSpec } from './testkit'
@@ -87,6 +87,33 @@ describe('Bot 的外观派生（model-appearance-from-atlas）', () => {
     expect([...hairs].sort()).toEqual([...(atlas.derivation.dimensions.hair?.variants ?? [])].sort())
     expect([...skins].sort()).toEqual([...(atlas.derivation.dimensions.skin?.variants ?? [])].sort())
     expect([...bodies].sort()).toEqual([...(atlas.derivation.dimensions.body?.variants ?? [])].sort())
+  })
+})
+
+describe('玩家化身的外观（pixel-office-player-avatar）', () => {
+  it('同一种子两次派生逐项相同；服装固定为帧清单登记的 main、不持道具', () => {
+    const first = avatarAppearance(atlas, 'pixel-avatar')
+    expect(avatarAppearance(atlas, 'pixel-avatar')).toEqual(first)
+    expect(first).toMatchObject({ outfit: 'main', prop: null })
+    expect(Object.keys(first).sort()).toEqual(['body', 'hair', 'outfit', 'prop', 'skin'])
+  })
+
+  it('发型、肤色与体型以本机种子派生：换种子会改变派生维度，各维度的取值都在登记的变体里', () => {
+    const seeds = ['pixel-avatar', 'a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    const looks = seeds.map((seed) => avatarAppearance(atlas, seed))
+    expect(new Set(looks.map((look) => `${look.hair}/${look.skin}/${look.body}`)).size).toBeGreaterThan(1)
+    expect(new Set(looks.map((look) => look.hair)).size).toBeGreaterThan(1)
+    for (const look of looks) {
+      expect(atlas.derivation.dimensions.hair?.variants, look.hair).toContain(look.hair)
+      expect(atlas.derivation.dimensions.skin?.variants, look.skin).toContain(look.skin)
+      expect(atlas.derivation.dimensions.body?.variants, look.body).toContain(look.body)
+    }
+  })
+
+  it('化身的维度派生与同输入的 Bot 一致（走同一套哈希位段），服装与道具不随 role 与 capabilities 变化', () => {
+    const avatar = avatarAppearance(atlas, 'seed-7')
+    const bot = botAppearance(atlas, 'seed-7', '财务', ['code'], false)
+    expect(avatar).toEqual({ hair: bot.hair, skin: bot.skin, body: bot.body, outfit: 'main', prop: null })
   })
 })
 

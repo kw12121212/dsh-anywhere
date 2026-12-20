@@ -21,6 +21,8 @@ export interface SettingsPanelProps {
   readOnly: boolean
   initialTab?: SettingsTab
   initialIntegrationSection?: 'im' | 'schedules' | 'usage' | 'secrets' | 'connectors' | 'mail'
+  /** 定时日程里要定位并聚焦的目标行（小镇日历点日程跳转时携带）；其它入口不带。 */
+  focusScheduleId?: string | null
   onClose(): void
   call?: (endpoint: string, payload: Record<string, unknown>) => Promise<PixelCallResult>
   storage?: StorageAdapter
@@ -39,6 +41,7 @@ export function SettingsPanel({
   readOnly,
   initialTab = 'models',
   initialIntegrationSection,
+  focusScheduleId,
   onClose,
   call = defaultCall,
   storage,
@@ -118,6 +121,7 @@ export function SettingsPanel({
             team={team}
             readOnly={readOnly}
             initialSection={initialIntegrationSection}
+            focusScheduleId={focusScheduleId}
             call={call}
             clipboard={clipboard}
             onLogSummary={onLogSummary}

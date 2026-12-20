@@ -1,5 +1,74 @@
 {
   "partitions": {
+    "ambient": {
+      "rules": [
+        {
+          "id": "ambient-spawn",
+          "params": {
+            "array": "ambient",
+            "arrayOrder": "codepoint-asc",
+            "blockScope": "blocks-with-rooms",
+            "blockSpeciesCycle": "dog,butterfly",
+            "plazaCreatures": "cat,bird"
+          },
+          "statement": "环境生物记录在场景的 ambient 数组（字段 id、species、cell、facing、moving，按 id 码点升序；cell 可为 null 表示本 tick 不显示）：广场固定派生 plazaCreatures 各一只（id 为 ambient-plaza- 加物种名），每个含房间的街区（不含开放区，按楼层顺序）按 blockSpeciesCycle 循环各派生一只（id 为 ambient-block- 加街区序号- 加物种名）；重复构建同一 state、live 与 tick 输出逐项相同，不读随机数与墙钟"
+        },
+        {
+          "id": "ambient-anchors",
+          "params": {
+            "alertCell": "room.x+floor((room.width-1)/2),room.y-1",
+            "benchCells": "openArea.x+1,openArea.bottom;openArea.x+width-2,openArea.bottom",
+            "birdAnchor": "nearest-tree-to-plaza-centre-tie-y-x-else-plaza-centre",
+            "blockAnchor": "corridorColumns[i].x,corridorRows[0].y",
+            "butterflyAnchor": "nearest-meadow-to-block-anchor-tie-y-x-else-none",
+            "catAnchor": "bench0-right-if-inside-open-area-else-plaza-centre",
+            "lampCells": "corridor-rows-both-sides-first-meadow-not-alert-not-tree",
+            "lampColumnStride": 6,
+            "treeCells": "town-cell-void-and-(x*treeHashX+y*treeHashY)%treeHashModulus==0-not-alert",
+            "treeHashModulus": 17,
+            "treeHashX": 13,
+            "treeHashY": 29
+          },
+          "statement": "长椅格是广场开放区底行的 (openArea.x+1, 底行) 与 (openArea.x+width-2, 底行) 两处；猫的锚点是第一张长椅右侧一格，该格在广场开放区内才合法，否则取广场中心；鸟的锚点是距广场中心曼哈顿距离最近的树格（平局取 y 小者、再取 x 小者），没有树时取广场中心；第 i 个街区的锚点是其左侧支路列 corridorColumns[i] 与主路行 corridorRows[0] 的交点；蝴蝶的锚点是距街区锚点最近的草地格（平局取 y 小者、再取 x 小者），没有草地时不派生；树格是镇内草地（CELL_VOID）里满足 (x 乘 treeHashX 加 y 乘 treeHashY) 对 treeHashModulus 取模为 0、且不是任何建筑上方感叹号格（房间包围盒顶行正中一格，x 为 room.x 加 floor((room.width-1) 除以 2)、y 为 room.y 减 1）的格；路灯格沿每条道路行两侧紧邻的一行、从 xFrom 起每 lampColumnStride 列为一段，每段取第一块不是感叹号格、不是树格且未被先前路灯占用的草地；场景逻辑只读这些参数计算，渲染层的树格与路灯格实现须与之一致"
+        },
+        {
+          "id": "ambient-behavior",
+          "params": {
+            "birdRadius": 2,
+            "birdTerrain": "meadow",
+            "butterflyRadius": 4,
+            "butterflyTerrain": "meadow",
+            "catRadius": 2,
+            "catTerrain": "open-floor",
+            "directionOrder": "up,right,down,left",
+            "dogRadius": 6,
+            "dogTerrain": "corridor,open-floor,meadow",
+            "encoding": "utf8",
+            "facingDefault": "down",
+            "hash": "fnv1a32",
+            "hashInput": "ambientId:stepIndex",
+            "patrol": "dog,butterfly",
+            "stationary": "cat,bird",
+            "stepIntervalTicks": 20
+          },
+          "statement": "猫与鸟原地停留（moving 恒为假）；狗在道路、广场开放区与草地巡游、蝴蝶在草地巡游：各物种的允许地形与半径以各自锚点为中心（猫广场开放区半径 2、鸟草地半径 2、狗半径 6、蝴蝶半径 4），允许格是地形允许且距锚点曼哈顿距离不超过半径的格；巡游类每 stepIntervalTicks 步进一次，步序号是 tick 除以 stepIntervalTicks 的整数商，按 hashInput 把生物 id 与步序号用中间的分隔符拼起来（先后顺序照参数写法）、按 encoding 编码后计算 hash（FNV-1a 32 位），对 directionOrder 的表长取模得到方向；步进成功时 moving 为真、facing 取该方向，否则留在原格 moving 为假；没有上一拍的生物 facing 取 facingDefault"
+        },
+        {
+          "id": "ambient-collision",
+          "params": {
+            "order": "ambient-id-codepoint-asc",
+            "previousMissing": "place-at-anchor-no-move",
+            "relocateFallback": "cell-null-then-return-to-anchor-if-free",
+            "relocateOrder": "up,right,down,left",
+            "relocateSearch": "allowed-cells-by-manhattan-then-y-then-x-asc",
+            "sameTickGuard": "prev.tick<tick-else-copy-prev",
+            "staleCell": "return-to-anchor-if-not-allowed",
+            "yield": "stay-if-target-occupied-by-bot-agent-ambient-bench-tree-lamp-or-out-of-terrain"
+          },
+          "statement": "环境生物按 id 码点升序结算，在全部 Bot 与 Agent 结算完成之后进行，不进入 Bot 的占用表、不阻塞 Bot；没有上一场景或上一场景没有该生物时落在各自锚点不动；上一场景存在该生物但其上一拍 cell 在当前布局下既不是该生物的允许格（地形与半径允许且非长椅、树、路灯格）也不等于其当前锚点（团队规模变化后小镇重排导致旧格过期，staleCell=return-to-anchor-if-not-allowed）时，同样视同没有上一拍：落在当前锚点不动（facing 为 facingDefault、moving 为假），该检查先于同 tick 守卫与常规步进，随后照常按让位规则结算；上一拍 cell 仍为当前允许格或等于当前锚点时行为不变；上一场景 tick 不小于本 tick 时原样沿用上一拍的 cell、facing 与 moving；巡游的目标格若被任一 Bot 或 Agent 本 tick 的结算格、其他生物本 tick 已结算的格、尚未结算生物上一拍所在的格、长椅格、树格或路灯格占用，或超出允许地形与半径，则留在原格；Bot 与 Agent 结算后若某生物当前格被占用，它立即按 relocateOrder 找第一个合法的相邻格挪过去（不受步长与同 tick 守卫限制，猫与鸟同样适用），四邻都不可用时按距当前格曼哈顿距离升序、再 y 升序、再 x 升序在允许格内找第一个合法格，全无则本 tick 的 cell 置 null；cell 为 null 的生物下一 tick 若锚点未被任何 Bot、Agent 或其他生物占用就回到锚点（回锚点只看锚点有没有被占，不套用树格与长椅排除，因为鸟的锚点本身就是树格），否则仍为 null；因此任何 tick 任何环境生物都不与任何 Bot 或 Agent 同格"
+        }
+      ]
+    },
     "conflict": {
       "rules": [
         {
@@ -34,9 +103,9 @@
         {
           "id": "conflict-occupancy-scope",
           "params": {
-            "scope": "per-floor"
+            "scope": "town"
           },
-          "statement": "占用表按楼层分别维护；不同楼层的小人互不构成同格冲突"
+          "statement": "占用表全镇只有一张：同一张小镇地图上全部街区与广场的小人与 Agent 共用同一张占用表，floorId 不同（街区或开放区标识）的小人与 Agent 在同一格同样互斥，不存在按楼层分开的占用表"
         }
       ]
     },
@@ -127,6 +196,58 @@
         }
       ]
     },
+    "interaction": {
+      "rules": [
+        {
+          "id": "interaction-facing-priority",
+          "params": {
+            "noPrevious": "default-facing",
+            "priority": "displacement,speaking,new-delegation,retain-previous"
+          },
+          "statement": "小人每 tick 的朝向按 priority 的顺序取第一个成立且有有效方向的结果：displacement 是本 tick 的 cell 与上一场景不同（寻路前进一格、冲突错位或空闲踱步一格），取该位移结算给出的朝向——寻路一步取上一格指向本格的方向，冲突错位取上一格指向错位格的方向，不相邻时取原下一格指向错位格的方向，仍无定义时沿用上一拍，空闲踱步取踱步方向；speaking 是同建筑有人发言，按 interaction-speaking-turn 转向；new-delegation 是本 tick 出现新委派，按 interaction-delegation-turn 转向；retain-previous 是沿用上一场景的 facing。上一场景不存在或没有该小人的记录时取 states-moving 的 defaultFacing 且不应用 speaking 与 new-delegation（noPrevious）；Agent 小人的朝向保持既有规则"
+        },
+        {
+          "id": "interaction-speaking-turn",
+          "params": {
+            "directionOrder": "up,right,down,left",
+            "directionToward": "dominant-axis-x-first",
+            "listenerFacing": "toward-speaker",
+            "multipleSpeakers": "bot-id-codepoint-asc",
+            "noTarget": "next-priority",
+            "sameBuilding": "current-room-id-and-cell-in-room",
+            "speakerFacing": "majority-of-other-bots"
+          },
+          "statement": "同建筑指小人的 currentRoomId 非 null 且它的 cell 在该房间的内部或门格（sameBuilding）。同建筑内有人 speaking 时：非说话的小人面向同建筑中 botId 码点字典序最小的说话者（listenerFacing、multipleSpeakers）；说话者面向同建筑其他小人中人数最多的方向（speakerFacing），每个其他小人给出一个方向——dx 与 dy 均非 0 时取绝对值较大的轴，两轴绝对值相等时取水平轴（directionToward），人数并列时按 directionOrder 取先出现的方向。目标与自身同格、没有其他小人或方向无定义时，该小人不按本规则转向而落到 interaction-facing-priority 的 priority 的下一项（noTarget）"
+        },
+        {
+          "id": "interaction-delegation-turn",
+          "params": {
+            "directionToward": "dominant-axis-x-first",
+            "newWhen": "startedAt-greater-than-previous",
+            "pick": "active-startedAt-max-tie-room-id-codepoint-asc",
+            "previousField": "SceneBot.delegationStartedAt",
+            "previousMissing": "zero",
+            "source": "live.work.delegations",
+            "target": "target-room-door",
+            "terminalStatuses": "done,failed,stopped"
+          },
+          "statement": "小人的 delegationStartedAt 取 source 中该 Bot 的活动委派（status 不在 terminalStatuses 内且目标房间存在于 state.rooms）中 startedAt 最大、并列时 roomId 码点字典序最小者的 startedAt（pick），startedAt 缺失按 0，没有有效活动委派为 null。本 tick 的 delegationStartedAt 严格大于上一场景该小人的同名字段（previousField）时视为出现新委派（newWhen），上一场景缺失或为 null 时按 0（previousMissing）。出现新委派且本 tick 未位移、未按说话规则转向的小人把朝向转向该委派目标房间门格的方向（target），方向按主导轴 x 优先计算（directionToward）；已站在门格或方向无定义时不转向而落到 interaction-facing-priority 的 priority 的下一项"
+        },
+        {
+          "id": "interaction-waiting-raise",
+          "params": {
+            "assignment": "waiting-bot-id-codepoint-asc",
+            "exclude": "interior-excluding-top-visitor-row-room-seats-and-placed-furniture",
+            "noRoom": "keep-normal-target",
+            "order": "manhattan-to-door-asc-then-y-asc-then-x-asc",
+            "overflow": "keep-normal-target",
+            "source": "states-waiting",
+            "targetRoom": "current-room-id"
+          },
+          "statement": "处于等你处理状态（source）的小人，目标格改为所在建筑门口内侧的举手格：候选格是该房间（targetRoom 取 currentRoomId）内部除最上一行（访客位所在行）、房间全部成员工位与按 states-idle-stroll 的 furnitureOrder、furniturePlacement、furnitureFit 推出的已摆放家具格以外的格（exclude），按到门格的曼哈顿距离升序、再 y 升序、再 x 升序排列（order）；同一房间处于等你处理状态的小人按 botId 码点字典序升序依次取第 1、2、3……个候选格（assignment）。候选不足（overflow）或没有所在房间（noRoom）的小人沿用原目标格。小人沿既有寻路走到举手格，状态保持等你处理；等你处理不再成立后目标格回到原工位或访客位并走回去。状态判定、优先级、数据来源与等待判定不变"
+        }
+      ]
+    },
     "layout": {
       "rules": [
         {
@@ -157,49 +278,57 @@
           "statement": "房间按 roomId 的码点字典序升序处理；装箱、换行与工位分配都按这个顺序推进，不依赖 rooms 数组的原始顺序"
         },
         {
-          "id": "layout-row-packing",
+          "id": "layout-block-order",
           "params": {
-            "corridorWidth": 1,
-            "leftCorridorX": 0,
-            "rowWidth": 48
+            "emptyBlock": "no-width",
+            "order": "section-array-order",
+            "roomOrder": "room-id-codepoint-asc"
           },
-          "statement": "房间按 layout-room-order 依次放入当前行，行内已用宽度 used 初始为 0；放入房间 j 前若 used 大于 0 且 leftCorridorX 加 1 加 used 加 corridorWidth 加 bw(j) 大于 rowWidth，则另起一行且 used 归零；房间 j 的包围盒左边界 x 等于 leftCorridorX 加 1 加 used，used 随后加上 bw(j) 加 corridorWidth"
+          "statement": "街区序列按以下顺序确定：先取未归组的房间（floorId 等于开放工位区标识 openFloorId 的房间），有这样的房间时它们组成首个街区（b 等于 0）；随后按 state.sections 数组顺序逐个取分组（order 为 section-array-order），分组内的全部房间组成一个街区；没有房间的分组不占宽度、不产生街道（emptyBlock 为 no-width），直接跳过；非空街区按先后次序编号 b，从 0 起；街区内房间的处理顺序取 layout-room-order（roomOrder 为 room-id-codepoint-asc）"
         },
         {
-          "id": "layout-row-height",
+          "id": "layout-block-street",
           "params": {
-            "align": "top"
+            "gapWidth": 1,
+            "maxPerSide": 6,
+            "maxPerStreet": 12,
+            "sideOrder": "north-south"
           },
-          "statement": "行高 rowHeight 等于该行所有房间 bh 的最大值；行内每个房间的包围盒高度一律取 rowHeight，顶部对齐，房间内部高度等于 rowHeight 减 2 乘 wallThickness，工位行按 layout-seat-assignment 排在内部顶部，多出的内部行留作空地板"
+          "statement": "街区内的建筑沿水平街道上下两侧交替排列：街区内的房间按 roomId 码点字典序升序编号 j（从 0 起），所在街道序号 g 等于 floor(j / maxPerStreet)，槽位 slot 等于 j mod maxPerStreet；slot 为偶数的建筑在北侧、奇数的在南侧（sideOrder 为 north-south），每条街道每侧最多 maxPerSide 栋；同一条街道同一侧的建筑按 j 升序自左向右依次排开，相邻建筑之间留 gapWidth 列，建筑左边界 x 等于该街区左边界 blockLeft 加上同街同侧中 j 更小的各建筑（bw 加 gapWidth）之和；建筑包围盒宽高取 layout-room-size 的 bw 与 bh，不拉伸；北侧建筑的底边行是街道行的上一行（包围盒顶边 y 等于 streetY 减 bh），南侧建筑的顶边行是街道行的下一行（包围盒顶边 y 等于 streetY 加 1）；每条街道两侧各自的宽度等于该侧最右建筑右边界减 blockLeft 加 1（末尾不额外加 gapWidth），该侧没有建筑时为 0；街区宽度 blockWidth 等于该街区各街道两侧宽度中的最大值，街区右边界 blockRight 等于 blockLeft 加 blockWidth 减 1"
         },
         {
-          "id": "layout-row-top",
+          "id": "layout-block-streets",
           "params": {
-            "firstRowTop": 0
+            "branchRoadWidth": 1,
+            "streetGapRows": 1,
+            "streetWidth": 1
           },
-          "statement": "第 r 行的顶边 y 等于前 r-1 行的 rowHeight 与 corridorWidth 之和的累加，第 0 行顶边为 firstRowTop"
+          "statement": "街区第一条街道（g 等于 0）的街道行 y 记为 streetY_0，等于主路行 mainRoadY，与主路行合并；第 g 加 1 条街道的街道行 y 等于 streetY_g 加 maxSouthHeight_g 加 streetGapRows 加 1 再加 maxNorthHeight_{g+1}，其中 maxSouthHeight_g 是第 g 条街道南侧建筑 bh 的最大值（没有南侧建筑时为 0），maxNorthHeight_{g+1} 是第 g 加 1 条街道北侧建筑 bh 的最大值（没有北侧建筑时为 0）；相邻两条街道之间隔着 streetGapRows 行街间隔行，街间隔行上除支路列以外都不可走；街道行宽 streetWidth 行，行上从街区左边界 blockLeft 到右边界 blockRight 的格全是道路格；每个街区左侧紧邻的 branchRoadWidth 列是该街区的竖向支路，x 等于 blockLeft 减 1，从主路行 mainRoadY 起连续铺到该街区最后一条街道行，列上的格全是道路格"
+        },
+        {
+          "id": "layout-plaza-and-roads",
+          "params": {
+            "mainRoadRow": "plaza-middle-row",
+            "mainRoadWidth": 1,
+            "plazaGapWidth": 1
+          },
+          "statement": "主路是一条水平道路：主路行 y（记为 mainRoadY）等于广场顶边 openAreaY 加 floor((ih 减 1) / 2)，ih 是广场的内部高，即主路以广场的中轴行穿过广场、广场相对主路上下居中（mainRoadRow 为 plaza-middle-row）；主路宽 mainRoadWidth 行；广场右边界与首个街区之间留 plazaGapWidth 列（x 等于 openAreaX 加 iw，iw 是广场的内部宽），这一列就是首个街区的支路，因此首个街区（b 等于 0）的左边界 blockLeft_0 等于 openAreaX 加 iw 加 plazaGapWidth；其余街区（b 大于 0）的左边界 blockLeft_b 等于前一街区的右边界 blockRight_{b-1} 加 1 加 gapWidth，其左侧紧邻的一列是该街区的支路；主路行上从 x 等于 openAreaX 加 iw 到小镇最右列 townRight 减 1 的格全是道路格，townRight 是小镇宽度；主路把广场与全部街区的第一条街道连成一条直线"
         },
         {
           "id": "layout-door",
           "params": {
-            "wall": "bottom"
+            "wall": "street-facing"
           },
-          "statement": "门开在房间底边外墙上，格坐标为（包围盒左边界加 wallThickness 加 floor((iw 减 1) / 2)，包围盒顶边加 rowHeight 减 1）；每间房恰好一个门"
-        },
-        {
-          "id": "layout-corridor",
-          "params": {
-            "corridorWidth": 1
-          },
-          "statement": "走廊格由三部分组成且全部可走：左走廊列（x 等于 leftCorridorX，y 覆盖整个楼层高度）、行内相邻房间之间宽 corridorWidth 的列（y 覆盖该行的行高）、每行下方的走廊行（y 等于该行顶边加 rowHeight，x 从 leftCorridorX 到该行最右房间包围盒的右边界）"
+          "statement": "每栋建筑的门开在朝向所在街道的一侧外墙正中，恰好一个门（wall 为 street-facing）：门格 x 等于包围盒左边界加 wallThickness 加 floor((iw 减 1) / 2)，iw 是内部宽；北侧建筑（在街道行上方）的门在底边外墙，y 等于包围盒顶边加 bh 减 1；南侧建筑（在街道行下方）的门在顶边外墙，y 等于包围盒顶边"
         },
         {
           "id": "layout-walkable",
           "params": {
             "furniture": "decorative",
-            "walkable": "room-interior,door,corridor,open-area"
+            "stroll": "exclude-placed-furniture-cells",
+            "walkable": "room-interior,door,road,open-area"
           },
-          "statement": "可走格是房间内部格、门格、走廊格与开放工位区的开放区格；房间外墙与楼层范围外的格不可走；家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）只作装饰，不改变可走性"
+          "statement": "可走格是建筑内部格、门格、道路格（主路行、街道行与支路列）与广场开放区格；建筑外墙、街间隔行上除支路列以外的格与小镇范围外的格不可走；家具瓦片（工位桌、显示器、白板、便签墙、目标条、沙发、绿植）只作装饰，不改变寻路可走性；空闲踱步的允许格另按 states-idle-stroll 排除已摆放家具格"
         },
         {
           "id": "layout-seat-assignment",
@@ -215,24 +344,23 @@
             "openAreaY": 0,
             "wallThickness": 0
           },
-          "statement": "开放工位区楼层没有房间；其成员是不属于任何房间的 Bot，按 layout-seat-assignment 的同一套座位规则排布在一个无外墙的开放区里，开放区左上角为（openAreaX，openAreaY），宽高按 layout-room-size 的 iw 与 ih 计算，开放区内全部格可走"
+          "statement": "开放工位区是镇中心广场：广场是一个没有外墙的开放区（wallThickness 为 0），永远存在——不属于任何房间的 Bot 数加 Agent 数为 0 时也按 layout-room-size 以成员数 0 计算宽高占位；广场的成员是不属于任何房间的 Bot，按 layout-seat-assignment 的同一套座位规则排布；广场相对坐标的左上角为（openAreaX，openAreaY），宽高按 layout-room-size 的 iw 与 ih 以成员数 m 取开放区 Bot 数加 Agent 数计算；主路行是广场的中轴行（layout-plaza-and-roads），广场内全部格可走；广场与全部街区、道路共用同一张小镇地图，整体按 layout-town-bounds 归一化"
         },
         {
-          "id": "layout-floor-bounds",
+          "id": "layout-town-bounds",
           "params": {
-            "heightFormula": "sum(rowHeight+corridorWidth)",
-            "widthFormula": "maxRowRight+1"
+            "origin": "normalize-min-to-zero"
           },
-          "statement": "楼层宽等于各行最右房间包围盒右边界加 1 的最大值，楼层高等于各行 rowHeight 加 corridorWidth 之和；楼层范围外的格一律不可走"
+          "statement": "全部建筑、广场、主路行、街道行与支路列的相对坐标算完后整体平移归一化（origin 为 normalize-min-to-zero）：取全部对象中最小的 x 与最小的 y，把所有坐标减去它们，使最小的 x 与 y 都等于 0，归一化后原点在小镇左上角；小镇宽度等于全部对象右边界（x 加宽度）的最大值，小镇高度等于全部对象下边界（y 加高度）的最大值；小镇范围外的格不可走"
         },
         {
           "id": "layout-visitor-seats",
           "params": {
             "capacity": "interior-width",
             "order": "bot-id-codepoint-asc",
-            "overflow": "queue-below-door"
+            "overflow": "queue-outside-door-along-street"
           },
-          "statement": "访客是不属于目标房间但本 tick 目标房间为该房间的 Bot；访客位是房间内部最上一行（内部 y 最小的一行），访客按 botId 码点字典序升序依次占用 x 等于内部左边界加序号的格，访客位不占用成员工位格；访客数超过内部宽时，超出部分按 botId 码点字典序升序在走廊行上从门格正下方格开始按 x 递增依次排队等待"
+          "statement": "访客是不属于目标房间但本 tick 目标房间为该房间的 Bot；访客位是建筑内部最上一行（内部 y 最小的一行），访客按 botId 码点字典序升序依次占用 x 等于内部左边界加序号的格，访客位不占用成员工位格；访客数超过内部宽时，超出部分按 botId 码点字典序升序在街道行上沿街排队等待（overflow 为 queue-outside-door-along-street）：第 k 个超出者（k 从 0 起）的格是门外朝向街道的那一格向右数 k 格——北侧建筑是门格正下方一格、南侧建筑是门格正上方一格（y 都等于街道行），x 等于门格 x 加 k；该格不可走时不给格"
         },
         {
           "id": "layout-agent-seat",
@@ -410,12 +538,13 @@
           "statement": "目标格不可走或从起点不可达时本次寻路失败，小人停在原格等待并在下一 tick 重试；不抛错、不改目标"
         },
         {
-          "id": "pathfinding-cross-floor",
+          "id": "pathfinding-cross-block",
           "params": {
-            "entranceX": 0,
-            "entranceY": 0
+            "floorSwitch": "target-block",
+            "movement": "town-map-step",
+            "teleport": "none"
           },
-          "statement": "跨层移动不做网格寻路：同一 tick 内把 floorId 改为目标楼层、cell 设为该楼层的入口格（entranceX，entranceY），随后按 A 星逐 tick 走向目标工位；原楼层从该 tick 起不再包含该小人"
+          "statement": "跨街区移动在同一张小镇地图上寻路：全部街区与广场共用同一张小镇地图坐标（每个楼层标识对应同一张小镇布局）；上一 tick 的 floorId 与目标街区不同时，不瞬移、不跳到任何入口格（teleport 为 none），而是从当前位置用既有 A 星寻路到目标格，每 tick 最多移动一格并遵守 conflict-occupied-cell、conflict-sidestep 的等待与错位规则（movement 为 town-map-step）；跨街区移动开始的那一 tick 就把 floorId 置为目标街区（floorSwitch 为 target-block），而 cell 从当前格接续逐格前进，原街区从该 tick 起不再包含该小人；目标不可达时按 pathfinding-goal-unreachable 停在原格等待并在下一 tick 重试"
         },
         {
           "id": "pathfinding-parent-update",
@@ -551,7 +680,28 @@
           "params": {
             "behavior": "idle-occasionally-stroll"
           },
-          "statement": "空闲：以上判定都不成立；空闲小人在原地待机，偶尔踱步，踱步不改变当前所在房间与目标"
+          "statement": "空闲：以上判定都不成立；空闲小人在原地待机，偶尔按 states-idle-stroll 踱步，踱步不改变当前所在房间与目标"
+        },
+        {
+          "id": "states-idle-stroll",
+          "params": {
+            "directionOrder": "up,right,down,left",
+            "directionShift": 1,
+            "furnitureEffect": "exclude-placed-furniture-cells-from-stroll-only",
+            "furnitureFit": "inside-room-interior-not-door;priority-first-come;already-occupied-omitted;seat-desk-pair-both-or-none",
+            "furnitureOrder": "plant,sofa,goal-bar,sticky-wall,seat-desk,whiteboard",
+            "furniturePlacement": "plant@interior.bottom-right;sofa@interior.bottom-left;goal-bar@door.x,interior.top;sticky-wall@interior.top-right;seat-desk@seat(seat.x,seat.y+1)+monitor(seat.x+1,seat.y+1);whiteboard@interior.top-left",
+            "hash": "fnv1a32",
+            "hashEncoding": "utf8",
+            "hashInput": "botId:segmentIndex",
+            "intervalTicks": 40,
+            "maxSteps": 3,
+            "minSteps": 1,
+            "openAreaRadius": 2,
+            "startParity": "even",
+            "stepsShift": 3
+          },
+          "statement": "空闲踱步是无状态的确定性规则：段序号 segment 等于 tick 除以 intervalTicks 的整数商；按 hashInput 把 botId 与段序号拼成 botId:segment，按 hashEncoding 编码后计算 hash（FNV-1a 32 位），结果 h 满足 startParity（偶数）才在本段起步；方向取 directionOrder 中第 (h 右移 directionShift 位) 对 4 取模的方向；步数取 minSteps 加 (h 右移 stepsShift 位) 对 (maxSteps 减 minSteps 加 1) 取模；仅在 tick 除以 intervalTicks 的余数小于步数的 tick 每帧最多沿该方向直行一格，走完或遇阻即留在原地等下一段。踱步资格：状态空闲，currentRoomId、homeRoomId、targetCell 与 memberRoomIds 与上一场景一致，且上一拍在目标工位，或上一拍在允许格且 moving 为假、waitTicks 为 0；上一场景 tick 不小于本 tick 时原样沿用上一拍的 cell、facing、moving 与 waitTicks，不转寻路也不被拉回工位。允许格：建筑内是目标房间内部的地板格，排除该房间全部工位、访客位所在的内部顶行与按 furnitureOrder、furniturePlacement、furnitureFit 推出的已摆放家具格；广场是开放区内距自己工位曼哈顿距离不超过 openAreaRadius 的格，排除全部开放工位（Bot 与 Agent）与广场已摆放的家具格；不进入门格与道路格，不进入其他 Bot 上一拍的站位，下一格被占则本 tick 不动、waitTicks 不增加、不触发错位。踱步时 moving 为假，不改 currentRoomId、homeRoomId、targetCell 与 memberRoomIds；非空闲状态成立时下一 tick 由寻路走回工位或访客位。结算顺序固定为静止者、新出现的小人与 Agent 先占格并记录上一拍位置，再踱步者，再寻路者；踱步不读墙钟与随机数。家具格按 furnitureOrder 的优先级依次放置：绿植在内部右下、沙发在内部左下、目标条在门同列的内部顶行、便签墙在内部右上、每个工位正下方一格工位桌与桌右侧一格显示器成对、白板在内部左上；目标格须在房间内部且不是门格，已被更高优先级家具占用的省略，工位桌与显示器两格都可用才落定；广场每个开放工位正下方一格工位桌与桌右侧一格显示器成对，两格都须在开放区内；furnitureEffect 规定家具格只从踱步允许格中排除，不改变寻路可走性"
         },
         {
           "id": "states-moving",
@@ -559,7 +709,7 @@
             "defaultFacing": "down",
             "facings": "up,right,down,left"
           },
-          "statement": "moving 表示本 tick 该小人发生了位移（沿路径前进一格、错开一格或跨层切换）；facing 取本 tick 的位移方向，不移动时保留上一场景的 facing，没有上一场景时取 defaultFacing；moving 为真时姿态用行走帧，否则用状态对应的姿态"
+          "statement": "moving 表示本 tick 该小人发生了寻路位移（沿路径前进一格、错开一格或跨层切换）；facing 取本 tick 的位移方向，不移动时保留上一场景的 facing，但互动朝向（同建筑有人发言、出现新委派）按 interaction-facing-priority 的 priority 先于保留上一场景 facing，没有上一场景时取 defaultFacing；moving 为真时姿态用行走帧，否则用状态对应的姿态；空闲踱步（states-idle-stroll）是例外：每走一格 moving 为假、不播走路帧，姿态用状态对应的姿态，朝向取踱步方向"
         },
         {
           "id": "states-speaking",
@@ -585,9 +735,9 @@
         {
           "id": "states-scene-bot-shape",
           "params": {
-            "fields": "botId,cell,currentRoomId,doneSeen,facing,floorId,homeRoomId,memberRoomIds,moving,speaking,status,targetCell,waitTicks"
+            "fields": "botId,cell,currentRoomId,delegationStartedAt,doneSeen,facing,floorId,homeRoomId,memberRoomIds,moving,speaking,status,targetCell,waitTicks"
           },
-          "statement": "场景中每个小人的记录字段为 botId、floorId、cell、facing、status、moving、speaking、targetCell、waitTicks、doneSeen、homeRoomId、currentRoomId 与 memberRoomIds；cell 与 targetCell 为格坐标或 null，waitTicks 为非负整数，doneSeen 为委派 id 到 tick 的映射，homeRoomId 与 currentRoomId 为房间 id 或 null，memberRoomIds 为该 Bot 所属房间 id 按码点字典序升序的数组"
+          "statement": "场景中每个小人的记录字段为 botId、floorId、cell、facing、status、moving、speaking、targetCell、waitTicks、doneSeen、homeRoomId、currentRoomId、memberRoomIds 与 delegationStartedAt；delegationStartedAt 是该 Bot 当前有效活动委派的 startedAt（整数）或 null，按 interaction-delegation-turn 计算；cell 与 targetCell 为格坐标或 null，waitTicks 为非负整数，doneSeen 为委派 id 到 tick 的映射，homeRoomId 与 currentRoomId 为房间 id 或 null，memberRoomIds 为该 Bot 所属房间 id 按码点字典序升序的数组"
         },
         {
           "id": "states-agent",

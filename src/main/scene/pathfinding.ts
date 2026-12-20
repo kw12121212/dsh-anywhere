@@ -1,5 +1,6 @@
 /**
- * 网格 A 星寻路（scene-spec 的 pathfinding 分区）。
+ * 网格 A 星寻路（scene-spec 的 pathfinding 分区）：全部街区与广场共用一张小镇地图，
+ * 跨街区移动也在同一张地图上逐 tick 沿道路走（pathfinding-cross-block），没有跨层入口格。
  *
  * 全部参数从场景规格读取，实现只支持的取值用 assertSupported 锁定（scene-spec-single-source、scene-supported-values-asserted）。
  */
@@ -23,7 +24,6 @@ export interface PathfindingRules {
   readonly stepCost: number
   readonly neighborOrder: readonly Direction[]
   readonly firstInsertion: number
-  readonly entrance: Cell
 }
 
 export function parseDirectionList(raw: readonly string[], label: string): readonly Direction[] {
@@ -44,14 +44,13 @@ export function readPathfindingRules(spec: SceneSpec): PathfindingRules {
   spec.assertSupported('pathfinding', 'pathfinding-path-form', 'includesStart', 'true')
   spec.assertSupported('pathfinding', 'pathfinding-path-form', 'includesGoal', 'true')
   spec.assertSupported('pathfinding', 'pathfinding-goal-unreachable', 'behavior', 'wait-and-retry')
+  spec.assertSupported('pathfinding', 'pathfinding-cross-block', 'movement', 'town-map-step')
+  spec.assertSupported('pathfinding', 'pathfinding-cross-block', 'floorSwitch', 'target-block')
+  spec.assertSupported('pathfinding', 'pathfinding-cross-block', 'teleport', 'none')
   return {
     stepCost: spec.int('pathfinding', 'pathfinding-astar', 'stepCost'),
     neighborOrder: parseDirectionList(spec.list('pathfinding', 'pathfinding-neighbor-order', 'neighborOrder'), 'pathfinding-neighbor-order.neighborOrder'),
-    firstInsertion: spec.int('pathfinding', 'pathfinding-insertion-order', 'firstInsertion'),
-    entrance: {
-      x: spec.int('pathfinding', 'pathfinding-cross-floor', 'entranceX'),
-      y: spec.int('pathfinding', 'pathfinding-cross-floor', 'entranceY')
-    }
+    firstInsertion: spec.int('pathfinding', 'pathfinding-insertion-order', 'firstInsertion')
   }
 }
 

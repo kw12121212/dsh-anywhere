@@ -1,0 +1,56 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: electron-pixel-town-scene-spec
+  title: 像素小镇场景规格：小镇地图（广场、街区、建筑与道路）、跨街区沿道路寻路与超 12 栋支路扩展
+area: electron
+status: draft
+actors:
+  - name: 用户
+    role: 查看像素办公室的小镇地图与建筑内部，查看小人按数据走动
+  - name: 像素办公室场景
+    role: 按唯一小镇规格生成广场、街区、街道、支路与建筑门格，并按 tick 沿道路逐格推进小人
+preconditions:
+  - 团队 state 含分组、群与成员，场景规格与参考实现已按小镇规则重冻
+main_flow:
+  town-layout:
+    action: 开放工位区是镇中心广场；分组按 state.sections 顺序作为街区从广场沿主路向右排开；每个群是建筑，按 roomId 码点序沿街道上下两侧交替排列，门开在朝街外墙
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-floor-semantics
+  cross-block-walk:
+    action: Bot 被委派或换群到另一街区时，在同一张小镇地图上沿主路、街道与支路按四邻接 A 星逐 tick 逐格走过去，不瞬移
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-data-driven-walk
+      - spec_id: pixel-office
+        requirement_id: pixel-office-floor-semantics
+  over-12-branch:
+    action: 街区超过 12 栋建筑时向下延长竖向支路并新增街道继续交替排布，不分页不随机
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-floor-semantics
+  plaza-agents:
+    action: 不属于任何群的 Bot 与 DSH Agent 坐在广场开放区工位上，Agent 不走动不串门
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-floor-semantics
+exception_flows:
+  unreachable-goal:
+    trigger: 目标格不可走或从当前格不可达
+    steps:
+      wait-and-retry:
+        action: 小人停在原格等待并在下一 tick 重试，不抛错、不改目标、不瞬移
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-data-driven-walk
+  empty-block:
+    trigger: 某个分组没有房间（街区为空）
+    steps:
+      no-width-no-street:
+        action: 空分组不占宽度、不产生街道，其余街区仍按顺序排布
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-floor-semantics

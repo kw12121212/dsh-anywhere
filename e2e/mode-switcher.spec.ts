@@ -324,7 +324,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
     }
   })
 
-  test('4. 经设置窗口 #ui-mode-block 切回像素办公室：19 键不变、无 dsh、免重登录且保留配置与离线队列', async () => {
+  test('4. 经设置窗口 #ui-mode-block 切回像素办公室：23 键不变、无 dsh、免重登录且保留配置与离线队列', async () => {
     const fake = new FakeDsh()
     await fake.start()
     const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-ems-4-'))
@@ -380,14 +380,15 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await pixelPage2.waitForLoadState('domcontentloaded')
       await expect(pixelPage2.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
 
-      // 校验 pixel preload 正式暴露面精确 19 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
+      // 校验 pixel preload 正式暴露面精确 23 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
+      // 【适配理由：pixel-town-harvest 新增本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23；断言仍要求键数精确】
       const surface = await pixelPage2.evaluate(() => ({
         hasDsh: 'dsh' in window,
         pixelKeys: Object.keys((window as unknown as { dshPixel?: Record<string, unknown> }).dshPixel ?? {}).filter(
           (k) => k !== 'offlineSetSimulated'
         ).length
       }))
-      expect(surface).toEqual({ hasDsh: false, pixelKeys: 19 })
+      expect(surface).toEqual({ hasDsh: false, pixelKeys: 23 })
 
       // config.json 未被污染且仅含 harnessURL
       expect(JSON.parse(readFileSync(join(userDataDir, 'config.json'), 'utf8'))).toEqual({ harnessURL: fake.baseURL })

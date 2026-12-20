@@ -1,0 +1,5 @@
+T6_REGRESSION_EXIT=0
+T6_ANDROID_JUNIT 1014 ['work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()', 'work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()']
+T6_KNOWN_GAP_OK
+T6_SCOPE_OK
+T6_SCRIPT_EXIT=0

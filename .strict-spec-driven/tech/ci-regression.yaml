@@ -46,3 +46,46 @@ rules:
         - 新增像素校验时追加在回归命令尾部并同步 AGENTS.md 副本
       bad:
         - 把像素校验从回归命令里移到单独的脚本，或为像素办公室在回归命令里加入任何端的构建步骤
+  pixel-e2e-clock-frozen:
+    strength: MUST
+    statement: 像素场景的昼夜档位与四季按本机时钟计算（PixelShell 每拍读钟、同一分钟最多重算一次），因此凡是进入像素场景并读取或断言画布像素、画布指纹的 e2e（含经 pixelPage() 进入在线入口的 spec），拿到页面后必须安装 e2e/pixel-daylight-clock.ts 的冻结时钟（默认 2026-04-15T12:00:00，春季白天）并 reload，不得让画面跟随真实时间；需要其他时段或季节的用例用同一 helper 的 setPixelClock 显式拨钟并在用例内断言，不得另写第二套假时钟，也不得用 page.clock.install 替代。
+    rationale: electron-office-daylight 让场景渲染依赖本机时钟后，未冻结时钟的画布断言会随运行时刻变化：中午全绿，入夜后地面与建筑被压暗即转红，完整回归在一天内时过时败且无法逐字复跑。该变更因此给 5 个既有画布类 e2e 统一补装冻结时钟（t3 门），新 spec pixel-daylight 自带拨钟断言。
+    enforcement:
+      method: review
+      detail: 评审时在仓库根执行 grep -LE "pixel-daylight-clock" 再接 grep -lE "getImageData|pixelPage\(" e2e/*.spec.ts 的文件清单，输出必须为空（-L 按输出判断，不看退出码）；当前读画布的 spec 全部已安装：pixel-office、pixel-town-map、pixel-town-scene-spec、pixel-scene-furniture、pixel-scene-hit-targets、pixel-daylight。helper 的按真实流逝前进与 reload 后重设由 e2e/pixel-daylight.spec.ts 的「切换只有前后两帧」断言覆盖。
+    examples:
+      good:
+        - e2e/pixel-town-map.spec.ts：import { installPixelDaylightClock } from ./pixel-daylight-clock，拿到 page 后 await installPixelDaylightClock(page) 再继续原流程（electron-office-daylight 的写法）
+      bad:
+        - 新写一个读 sceneCanvas 像素的 spec 不装时钟，靠「运行时正好是白天」通过——同一用例 21:00 后在本地或完整回归里转红
+  pixel-e2e-waiting-through-team-inbox:
+    strength: SHOULD
+    statement: 像素 e2e 里要让小人进入等你处理（waiting），把 inbox.items 随团队数据经 FakeDsh.setTeam 下发，不得用 setLive 推 inbox：inbox 是团队数据（state）键，setLive 只替换随 state 应答下发的实时字段，推 inbox 不会改变状态判定。
+    rationale: electron-office-actor-interaction 的举手格与化身朝向用例最初用 setLive 推 inbox，小人始终不动；探针对比两条路径后确认只有团队数据路径生效。
+    enforcement:
+      method: review
+      detail: 评审像素 e2e 时核对：凡夹具要让小人 waiting，代码里是 fake.setTeam 带 inbox，而不是 fake.setLive。
+    examples:
+      good:
+        - 'fake.setTeam({ ...TEAM, inbox: { items: [{ botId: "bot-b" }] } })：下一拍小人以举手格为目标格'
+      bad:
+        - 'fake.setLive({ inbox: { items: [{ botId: "bot-b" }] } })：气泡层与实时字段更新了，场景里的小人却仍按原目标格走'
+  pixel-e2e-facing-pixels-use-four-way-frames:
+    strength: SHOULD
+    statement: 断言画布上小人朝向变化的 e2e 与渲染层像素对照，必须让被观察的小人处于四个朝向各有帧的姿态（举手 raise、行走 walk）；待机与工作只有朝下帧，朝左、朝右、朝上时取帧回退到同一幅朝下首帧，用它们断言「转身后像素变化」必然徒劳。
+    rationale: 同上一次变更：工作姿态的小人发言后朝向确实变了，但取帧回退到同一幅朝下首帧，帧签名不变，探针连续两轮才确认这是方案预审已写明的既定限制而不是缺陷。
+    enforcement:
+      method: review
+      detail: 评审像素 e2e 时核对：断言朝向像素的用例里，被观察的小人是 waiting（raise）或 moving（walk），不是 working 或 idle。
+    examples:
+      good:
+        - e2e/pixel-actor-interaction.spec.ts 发言 ①：让听者先进入等你处理站到举手格，再让同建筑的小人发言，断言举手格的帧签名变化且发言结束后保持
+      bad:
+        - 对坐在工位上工作的小人断言「发言后朝向像素变化」：朝向从 down 变为 right，取帧却回退到同一幅朝下待机首帧，断言永远不成立
+  pixel-pending-wiring-registered:
+    strength: SHOULD
+    statement: 像素办公室新增暂不接入任何入口的渲染层纯逻辑模块（例如只由后续变更接线的模型文件）时，把它的仓库相对路径登记进 scripts/pixel-reachability.mts 的 PENDING_WIRING，并把该文件注释里的待接线个数同步成数组长度；这条登记由接入它的那个变更删除，不提前删，也不在接入后遗留。
+    rationale: pixel-town-crop-model 方案预审 R1 的阻塞 B1：farm-crops.ts 只由后续变更 pixel-town-farm-map 接线，方案初稿没有登记，入口可达性扫描会把它判成未登记的孤儿模块而使完整回归失败。此前名单从 14 个清空时注释没有同步，测试标题里也残留旧个数，说明这条登记惯例既没有写进标准也没有检查兜底。
+    enforcement:
+      method: test
+      detail: 完整回归命令末尾的 node scripts/pixel-reachability.mts：入口不可达且未登记的模块、已可达却仍留在 PENDING_WIRING 的模块（stalePending）、名单里登记但不存在的文件，三者任一出现即扫描失败；注释里的个数没有自动检查，由评审目视核对与数组长度一致。

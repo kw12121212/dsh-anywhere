@@ -75,16 +75,23 @@ export function createAnimationClock(env: AnimationClockEnv, onBeat: () => void)
 }
 
 /**
- * 场景 tick 是否需要加一：有 Bot 在走动，或某 Bot 的 doneSeen 里存在「当前 tick 减首次观察 tick 小于 doneTicks」
- * 的委派（完成态未满）。四种输入：有走动、完成态未满、完成态已满、两者皆无。减少动态效果与 quiet 下条件不变
- * （场景规格 states-reduced-motion 的 affectsScene=false）。
+ * 场景 tick 是否需要加一：有 Bot 在走动，或场景里存在处于空闲状态（idle）的 Bot，或某 Bot 的 doneSeen 里存在
+ * 「当前 tick 减首次观察 tick 小于 doneTicks」的委派（完成态未满）。空闲 Bot 让 tick 持续推进，以便按场景规格
+ * states-idle-stroll 踱步（electron-office-idle-stroll）；Agent 不踱步，只有 Agent 时不推进。
+ * 场景里有巡游类环境生物（species 为 dog 或 butterfly）时同样推进，生物才能按步长巡游（pixel-office-ambient-actors）：
+ * 按物种是否存在判定，与 cell 是否为 null 无关，被挤走的生物下一 tick 才能回到锚点。
+ * 减少动态效果与 quiet 下条件不变（场景规格 states-reduced-motion 的 affectsScene=false）。
  */
 export function needsSceneTick(scene: Scene, doneTicks: number): boolean {
   for (const bot of scene.bots) {
-    if (bot.moving) return true
+    if (bot.moving || bot.status === 'idle') return true
     for (const firstSeen of bot.doneSeen.values()) {
       if (scene.tick - firstSeen < doneTicks) return true
     }
+  }
+  // 单测里的替身场景按最小字段手拼、可能没有 ambient：缺省按没有环境生物处理。
+  for (const creature of scene.ambient ?? []) {
+    if (creature.species === 'dog' || creature.species === 'butterfly') return true
   }
   return false
 }
@@ -141,6 +148,35 @@ export function hasVisibleAnimation(
     if (agent.floorId !== floorId) continue
     if (agent.moving) return true
     if (frameCountOf(agent.status, agent.facing) > 1) return true
+  }
+  return false
+}
+
+/**
+ * 小镇全景里是否有可见动画：全镇所有小人都画在同一张小镇地图上（不按 floorId 过滤），所以有任何一个画在全景里的小人在走动、
+ * 或处于多帧状态动画就返回 true。drawn 由调用方给出「这个小人是否画在全景里」（在建筑里的小人在屋顶之下，不画，不计入）；
+ * 画布未挂载时同样没有可见动画。
+ */
+export function hasVisibleTownAnimation(
+  scene: Scene,
+  frameCountOf: (status: string, facing: string) => number,
+  drawn: (who: { readonly cell: { readonly x: number; readonly y: number } | null }) => boolean = () => true,
+  viewMounted = true
+): boolean {
+  if (!viewMounted) return false
+  for (const bot of scene.bots) {
+    if (!drawn(bot)) continue
+    if (bot.moving) return true
+    if (frameCountOf(bot.status, bot.facing) > 1) return true
+  }
+  for (const agent of scene.agents) {
+    if (!drawn(agent)) continue
+    if (agent.moving) return true
+    if (frameCountOf(agent.status, agent.facing) > 1) return true
+  }
+  // 环境生物（pixel-office-ambient-actors）两帧轮换：全景只要画着一只生物就有可见动画；cell 为 null 的不画，不计入
+  for (const creature of scene.ambient ?? []) {
+    if (creature.cell !== null && drawn(creature)) return true
   }
   return false
 }

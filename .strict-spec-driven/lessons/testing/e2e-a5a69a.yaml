@@ -8,7 +8,7 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-16T05:58:29.416Z'
-updated_at: '2026-12-16T05:58:29.416Z'
+updated_at: '2026-12-17T16:19:12.154Z'
 context: 像素办公室房间内的名字标签与说话气泡（electron-office-speech-bubbles）是画在同一个叠层容器里的 DOM 元素：每个房间内小人一个名字标签，发言的小人再加一个气泡；元素本身 pointer-events:none，按 Bot id 排序依次插入，位置每帧按镜头换算写出。
 observation: 单测与 e2e 只断言了数量、文本和每个元素自己的包围盒（相对小人热区的位置），门全部通过；实现评审看证据图才发现 1 倍房间视图里后画的第二排气泡盖住了上一排的名字标签，第一排相邻两个气泡互相截断，违反「每个房间内小人显示名字标签」与「气泡保持可见」两条 MUST。原因两处：叠层的绘制顺序就是 DOM 顺序，没有显式层叠；上方气泡的宽度只按视口边距算，没考虑同排邻座的间距，也不避让上一排的标签盒。返工经 modify 新增任务并重跑 e2e 证据与完整回归。
 takeaway: 多个叠层元素画进同一容器时，逐个元素的坐标断言证明不了「看得见」：(1) 显式规定层叠次序（必须恒可见的放上层），不依赖 DOM 顺序；(2) e2e 加一条遮挡断言：临时把叠层容器与其下元素设为 pointer-events:auto（测完还原），对每个元素包围盒中心点取 document.elementFromPoint，最上层必须是它自己或自身后代；(3) 摆放规则要按相邻元素的间距限制宽度并避让别的元素盒；(4) 夹具必须包含拥挤条件（多排、同排多个发言者、最低缩放倍数），单个或单排元素的夹具暴露不了互相遮挡。相关：原型图的图层遮挡先写两两求交的机检断言（testing/lesson-7da5da）、提案阶段拿帧尺寸实算遮挡（ui/lesson-65d461）。
@@ -17,3 +17,6 @@ occurrences:
   - origin: electron-office-speech-bubbles
     date: '2026-12-16'
     evidence: 2026-12-16 铁匠实现评审 B1：当时的房间证据图 speech-bubbles-room.png（sha16 3fa1b0786a8828bf）里 Alice、Bob 的名字标签被第二排气泡盖住。返工提交 4dd2983：pixel.css 给气泡 z-index:1、名字标签 z-index:2；scene-bubbles.ts 加同排邻座宽度上限与名字标签盒避让；e2e pixel-speech-bubbles.spec.ts 的 expectNoOcclusion 在未修实现上先红（三处被盖住：两个名字标签被第二排气泡盖住、第一排一个气泡被邻座盖住），修后通过，新证据图 sha16 0f965df408cff4ee。
+  - origin: electron-office-inworld-info
+    date: '2026-12-17'
+    evidence: e2e/pixel-inworld-info.spec.ts「信息面板 ⑧」：把 floor-overlays、inworld-layer 及其子元素临时设 pointer-events:auto 后，断言两个名字标签与两个气泡的中心点最上层元素仍是自身；夹具两名成员都发言、四块信息面板夹在小人之间。

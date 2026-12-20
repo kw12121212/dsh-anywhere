@@ -1,0 +1,89 @@
+{
+  "results": [
+    {
+      "byBot": {
+        "bot-alice": {
+          "completed": 1,
+          "interactionDays": 0
+        },
+        "bot-bob": {
+          "completed": 1,
+          "interactionDays": 0
+        }
+      },
+      "byDay": {
+        "2026-03-20": 1,
+        "2026-04-01": 1
+      },
+      "id": "cache-preserves-cleaned-tasks",
+      "totalCompleted": 2
+    },
+    {
+      "byBot": {
+        "bot-alice": {
+          "completed": 1,
+          "interactionDays": 0
+        }
+      },
+      "byDay": {
+        "2026-04-02": 1
+      },
+      "id": "corrupt-cache-recompute",
+      "totalCompleted": 1
+    },
+    {
+      "byBot": {
+        "bot-alice": {
+          "completed": 1,
+          "interactionDays": 0
+        }
+      },
+      "byDay": {
+        "2026-04-01": 1,
+        "2026-04-03": 1
+      },
+      "id": "done-dedupe-and-timezone",
+      "totalCompleted": 2
+    },
+    {
+      "byBot": {
+        "bot-alice": {
+          "completed": 1,
+          "interactionDays": 0
+        }
+      },
+      "byDay": {
+        "2026-04-05": 1
+      },
+      "id": "stale-version-recompute",
+      "totalCompleted": 1
+    },
+    {
+      "byBot": {
+        "bot-alice": {
+          "completed": 1,
+          "interactionDays": 3
+        }
+      },
+      "byDay": {
+        "2026-04-06": 1
+      },
+      "id": "usage-days-and-invalid-rows",
+      "totalCompleted": 1
+    },
+    {
+      "byBot": {
+        "bot-alice": {
+          "completed": 1,
+          "interactionDays": 0
+        }
+      },
+      "byDay": {
+        "2026-04-09": 1
+      },
+      "id": "usage-missing-degrade",
+      "totalCompleted": 1
+    }
+  ],
+  "schema": "pixel-office-ledger-expected/v1"
+}

@@ -6,11 +6,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
 import {
   DEFINITION_FILES,
+  EXPECTED_AMBIENT_FRAMES_PER_SPECIES,
+  EXPECTED_AMBIENT_SPECIES,
   EXPECTED_FRAME_COUNT,
   EXPECTED_STATUS_ICON_COUNT,
   EXPECTED_TILE_COUNT,
+  FARM_TILE_IDS,
+  FRIENDSHIP_TILE_IDS,
+  INTERIOR_TILE_IDS,
+  MAILBOX_TILE_IDS,
   REQUIRED_TILE_IDS,
   STATUS_STATES,
+  TOWN_TILE_IDS,
   buildRamps,
   checkDerivation,
   checkManifestPartIds,
@@ -104,11 +111,38 @@ describe('resolvePalette', () => {
   const palette = resolvePalette(defs.slots, tokens, ramps)
 
   it('0 号槽位固定为透明，其余槽位解析自 tokens.pixel 或 ramps', () => {
-    expect(palette).toHaveLength(32)
+    // 32 个既有槽位 + grass/roof/roofAlt 三组三阶（追加在末尾，既有槽位的字符与索引不变）。
+    expect(palette).toHaveLength(41)
     expect(palette[0]).toMatchObject({ index: 0, name: 'transparent', rgba: [0, 0, 0, 0] })
     expect(palette.find((entry) => entry.name === 'floor.light')?.rgba).toEqual([216, 195, 154, 255])
     expect(palette.find((entry) => entry.name === 'status.paused')?.rgba).toEqual([122, 92, 196, 255])
     expect(palette.find((entry) => entry.name === 'status.offline')?.rgba).toEqual([74, 79, 88, 255])
+    expect(palette.find((entry) => entry.name === 'grass.base')?.rgba).toEqual([116, 178, 62, 255])
+    expect(palette.find((entry) => entry.name === 'roof.base')?.rgba).toEqual([182, 90, 59, 255])
+    expect(palette.find((entry) => entry.name === 'roofAlt.base')?.rgba).toEqual([107, 135, 189, 255])
+  })
+
+  it('既有 38 个槽位的字符与索引不变，小镇瓦片的新槽位只追加在末尾', () => {
+    const legacyNames = [
+      'transparent', 'floor.light', 'floor.base', 'floor.dark', 'wall.light', 'wall.base', 'wall.dark',
+      'door.light', 'door.base', 'door.dark', 'corridor.light', 'corridor.base', 'corridor.dark',
+      'furniture.light', 'furniture.base', 'furniture.dark', 'outline.ink', 'hair.dark', 'hair.mid', 'hair.light',
+      'status.idle', 'status.working', 'status.waiting', 'status.error', 'status.done', 'status.paused', 'status.offline',
+      'skin', 'skinShade', 'main', 'mainShade', 'mainLight',
+    ]
+    // 0-9 加 a-v：10 + 22 = 32 个字符，逐项对应修订前的 32 个槽位。
+    const legacyChars = '0123456789abcdefghijklmnopqrstuv'.split('')
+    expect(legacyChars).toHaveLength(32)
+    expect(palette.slice(0, 32).map((entry) => entry.name)).toEqual(legacyNames)
+    expect(palette.slice(0, 32).map((entry) => entry.char)).toEqual(legacyChars)
+    expect(palette.slice(0, 32).map((entry) => entry.index)).toEqual(Array.from({ length: 32 }, (_, index) => index))
+    // 调色板现为 38 + 3 = 41 槽：mockup-review 的 6 槽在前（字符 w..B），pixel-town-tileset 的 roofAlt 三槽在后（C/D/E）。
+    expect(palette.slice(0, 38).map((entry) => entry.index)).toEqual(Array.from({ length: 38 }, (_, index) => index))
+    expect(palette.slice(32).map((entry) => entry.name)).toEqual([
+      'grass.light', 'grass.base', 'grass.dark', 'roof.light', 'roof.base', 'roof.dark',
+      'roofAlt.light', 'roofAlt.base', 'roofAlt.dark',
+    ])
+    expect(palette.slice(32).map((entry) => entry.char)).toEqual(['w', 'x', 'y', 'z', 'A', 'B', 'C', 'D', 'E'])
   })
 
   it('保留槽位带 reserved 标记并取 ramps 默认项', () => {
@@ -143,6 +177,169 @@ describe('loadDefinitions', () => {
   it('仓库根定义满足数量与尺寸约定', () => {
     const defs = loadDefinitions(repoRoot)
     expect(defs.tiles).toHaveLength(EXPECTED_TILE_COUNT)
+    // 环境生物（pixel-office-ambient-actors）：四个物种各两帧 16x16，帧图像都在图集里，且不使用 status 色与小人的保留槽位
+    expect(defs.ambient.map((item) => item.id)).toEqual([...EXPECTED_AMBIENT_SPECIES])
+    for (const species of defs.ambient) {
+      expect(species.frames).toHaveLength(EXPECTED_AMBIENT_FRAMES_PER_SPECIES)
+      expect(species).toMatchObject({ width: 16, height: 16 })
+      for (const imageId of species.frames) {
+        const image = defs.images.find((item) => item.id === imageId)!
+        expect(image.kind).toBe('ambient')
+        expect(image.rows.join('')).not.toMatch(/[k-q]/)
+      }
+    }
+    expect(defs.tiles.some((tile) => tile.id === 'town-bench')).toBe(true)
+    // 【适配理由】electron-office-pixel-town-bulletin-board：小镇瓦片 40→44 片（末尾追加公告栏空白板与贴纸张左右半 4 片）、总数 51→55；
+    // 既有前 40 片顺序不动。此前是定稿 39 片加 electron-office-ambient-actors 的长椅 town-bench。
+    // 【适配理由】pixel-town-calendar：小镇瓦片 44→45 片（末尾追加日历牌 town-calendar-board 1 片）、总数 55→56；此前 44 片顺序不动。
+    // 【适配理由】pixel-town-farm-map：小镇瓦片 45→46 片（末尾追加农场路牌 town-farm-sign 1 片）、总数 56→97（另在末尾追加农场瓦片 40 片）；此前 45 片顺序不动。
+    // 【适配理由】pixel-town-development：小镇瓦片 46→53 片（末尾追加小镇发展 7 片：喷泉 / 点亮路灯 / 花坛 / 金色招牌 / 拱门左右 / 社区告示牌）、总数 97→104；此前 46 片与 40 片农场顺序不动。
+    expect(TOWN_TILE_IDS).toHaveLength(53)
+    expect([...TOWN_TILE_IDS].every((id) => id.startsWith('town-'))).toBe(true)
+    // 【适配理由】pixel-town-daily-news：末尾另有 2 片信箱瓦片 town-mailbox / town-mailbox-flag，id 以 town- 开头但登记在
+    // MAILBOX_TILE_IDS（不是小镇地面 / 建筑瓦片），所以按前缀取清单时排除它们；原断言意图（TOWN_TILE_IDS 与库内小镇瓦片一一对应）不变。
+    expect(defs.tiles.filter((tile) => tile.id.startsWith('town-') && !(MAILBOX_TILE_IDS as readonly string[]).includes(tile.id)).map((tile) => tile.id)).toEqual([...TOWN_TILE_IDS])
+    // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；接着 21 片是 pixel-town-tileset 按任务清单补齐的与环境生物的长椅；末尾 4 片是公告栏，再是小镇日历牌与农场路牌。
+    expect(TOWN_TILE_IDS.slice(0, 19)).toEqual([
+      'town-grass', 'town-path', 'town-plaza', 'town-tree', 'town-roof', 'town-wall', 'town-door',
+      'town-window-dark', 'town-window-lit', 'town-sign', 'town-alert',
+      'town-grass-spring', 'town-grass-summer', 'town-grass-autumn', 'town-grass-winter',
+      'town-leaves-spring', 'town-leaves-summer', 'town-leaves-autumn', 'town-leaves-winter',
+    ])
+    expect(TOWN_TILE_IDS.slice(19)).toEqual([
+      'town-grass-weeds-a', 'town-grass-weeds-b', 'town-path-bend', 'town-path-t', 'town-path-cross',
+      'town-slab-straight', 'town-slab-bend', 'town-slab-t', 'town-slab-cross', 'town-fence', 'town-tree-b',
+      'town-bush', 'town-water', 'town-shore', 'town-lamp', 'town-roof-alt',
+      'town-tree-b-spring', 'town-tree-b-summer', 'town-tree-b-autumn', 'town-tree-b-winter',
+      'town-bench',
+      'town-bulletin-left', 'town-bulletin-right', 'town-bulletin-papers-left', 'town-bulletin-papers-right',
+      'town-calendar-board',
+      'town-farm-sign',
+      'town-fountain', 'town-lamp-lit', 'town-flowerbed', 'town-sign-gold', 'town-arch-left', 'town-arch-right', 'town-project-board',
+    ])
+    for (const tile of defs.tiles.filter((item) => item.id.startsWith('town-'))) {
+      const image = defs.images.find((item) => item.id === tile.image)
+      expect(image, tile.id).toMatchObject({ width: 16, height: 16 })
+    }
+    // 小镇瓦片不得引用保留槽位（肤色与主色按外观替换，画在场景瓦片上会跟着小人变色）。
+    for (const tile of defs.tiles.filter((item) => item.id.startsWith('town-'))) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      for (const row of image.rows) expect(row, tile.id).not.toMatch(/[rstuv]/)
+    }
+    // 公告栏 4 片（pixel-town-bulletin-board）与日历牌 1 片（pixel-town-calendar）既不得引用保留槽位 r–v，也不得引用状态槽位 k–q。
+    // 只对新增 4 片断言 k–q：既有 town-window-lit / town-lamp / town-alert 早已使用状态色 m / n，属既有问题，另开 tech 措辞修订，本变更不改既有瓦片。
+    const bulletinTileIds = ['town-bulletin-left', 'town-bulletin-right', 'town-bulletin-papers-left', 'town-bulletin-papers-right', 'town-calendar-board']
+    const forbiddenSlotRefs = (rows: readonly string[]): string[] => [...new Set(rows.join('').match(/[rstuvk-q]/g) ?? [])]
+    for (const tileId of bulletinTileIds) {
+      const tile = defs.tiles.find((item) => item.id === tileId)!
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image.rows.every((row) => row.length === 16 && /^[0456dge]+$/.test(row)), tileId).toBe(true) // 透明底，只用墙浅色 / 墙基色 / 墙暗色 / 家具木色 / 轮廓
+      expect(forbiddenSlotRefs(image.rows), tileId).toEqual([])
+    }
+    // 反例：同一检查必须抓到——把 town-bulletin-papers-left 的一行分别改成状态色 m 与保留槽位 r
+    const papersLeft = defs.tiles.find((item) => item.id === 'town-bulletin-papers-left')!
+    const papersImage = defs.images.find((item) => item.id === papersLeft.image)!
+    const paperRow = papersImage.rows.findIndex((row) => row.includes('4'))
+    expect(paperRow).toBeGreaterThanOrEqual(0)
+    const withSlot = (slot: string): string[] => forbiddenSlotRefs(papersImage.rows.map((row, index) => (index === paperRow ? row.replace('4', slot) : row)))
+    expect(withSlot('m')).toEqual(['m'])
+    expect(withSlot('r')).toEqual(['r'])
+    // 【适配理由】pixel-town-farm-map：农场瓦片 40 片与小镇农场路牌——清单、入库顺序、数量与槽位。
+    expect(FARM_TILE_IDS).toHaveLength(40)
+    expect([...FARM_TILE_IDS].every((id) => id.startsWith('farm-'))).toBe(true)
+    expect(defs.tiles.filter((tile) => tile.id.startsWith('farm-')).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS])
+    // 【适配理由】pixel-town-daily-news：定稿共 109→111 片（末尾追加 2 片信箱）= 11 室内 + 53 小镇 + 40 农场 + 5 好感装饰 + 2 信箱；
+    // 入库顺序与设计清单一致（室内 → 小镇 → 农场 → 小镇后续追加 → 好感装饰 → 信箱）。
+    expect([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS, ...FRIENDSHIP_TILE_IDS, ...MAILBOX_TILE_IDS]).toHaveLength(111)
+    expect([...REQUIRED_TILE_IDS]).toHaveLength(111)
+    expect(EXPECTED_TILE_COUNT).toBe(111)
+    // 入库顺序：既有 56 片（11 室内 + 45 小镇）不动，末尾依次是 40 片农场瓦片、小镇农场路牌、pixel-town-development 的 7 片小镇发展瓦片、
+    // pixel-town-friendship 的 5 片好感装饰与 pixel-town-daily-news 的 2 片信箱。
+    expect(defs.tiles.slice(0, 56).map((tile) => tile.id)).toEqual([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS.slice(0, 45)])
+    expect(defs.tiles.slice(56, 104).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS, ...TOWN_TILE_IDS.slice(45)])
+    expect(defs.tiles.slice(104, 109).map((tile) => tile.id)).toEqual([...FRIENDSHIP_TILE_IDS])
+    expect(defs.tiles.slice(109).map((tile) => tile.id)).toEqual([...MAILBOX_TILE_IDS])
+    // 【适配理由】pixel-town-development：小镇发展 7 片（喷泉 / 点亮路灯 / 花坛 / 金色招牌 / 拱门左右 / 社区告示牌）——
+    // 16×16、全部透明底（含 0 槽）、只用固定槽位：既不引用保留槽位 r–v，也不引用状态槽位 k–q；拱门右半是左半的逐行镜像。
+    const developmentTileIds = ['town-fountain', 'town-lamp-lit', 'town-flowerbed', 'town-sign-gold', 'town-arch-left', 'town-arch-right', 'town-project-board']
+    const developmentTiles = developmentTileIds.map((tileId) => defs.tiles.find((item) => item.id === tileId)!)
+    expect(developmentTiles.every((tile) => tile !== undefined)).toBe(true)
+    for (const tile of developmentTiles) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image, tile.id).toMatchObject({ width: 16, height: 16 })
+      expect(image.rows.every((row) => row.length === 16), tile.id).toBe(true)
+      expect(image.rows.join('').includes('0'), tile.id).toBe(true)
+      expect(forbiddenSlotRefs(image.rows), tile.id).toEqual([])
+    }
+    const archLeft = defs.images.find((item) => item.id === 'tile.town-arch-left')!
+    const archRight = defs.images.find((item) => item.id === 'tile.town-arch-right')!
+    expect(archRight.rows).toEqual(archLeft.rows.map((row) => [...row].reverse().join('')))
+    // 反例：同一检查必须抓到——把 town-fountain 的一行分别改成状态色 m 与保留槽位 r
+    const fountain = defs.images.find((item) => item.id === 'tile.town-fountain')!
+    const fountainRow = fountain.rows.findIndex((row) => row.includes('7'))
+    expect(fountainRow).toBeGreaterThanOrEqual(0)
+    const fountainWithSlot = (slot: string): string[] => forbiddenSlotRefs(fountain.rows.map((row, index) => (index === fountainRow ? row.replace('7', slot) : row)))
+    expect(fountainWithSlot('m')).toEqual(['m'])
+    expect(fountainWithSlot('r')).toEqual(['r'])
+    // 【适配理由】pixel-town-friendship：好感装饰 5 片（盆栽 / 相框 / 台灯 / 奖杯 / 地毯）在末尾追加——
+    // 16×16、全部透明底（含 0 槽）、只用固定槽位：既不引用保留槽位 r–v，也不引用状态槽位 k–q。
+    expect(FRIENDSHIP_TILE_IDS).toEqual(['friend-plant', 'friend-frame', 'friend-lamp', 'friend-trophy', 'friend-rug'])
+    for (const tileId of FRIENDSHIP_TILE_IDS) {
+      const tile = defs.tiles.find((item) => item.id === tileId)!
+      expect(tile, tileId).not.toBeUndefined()
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image, tileId).toMatchObject({ width: 16, height: 16 })
+      expect(image.rows.every((row) => row.length === 16), tileId).toBe(true)
+      expect(image.rows.join('').includes('0'), tileId).toBe(true)
+      expect(forbiddenSlotRefs(image.rows), tileId).toEqual([])
+    }
+    // 【适配理由】pixel-town-daily-news：信箱 2 片（普通信箱 / 未读红旗）在末尾追加——16×16、全部透明底（含 0 槽）、
+    // 只用固定槽位：既不引用保留槽位 r–v，也不引用状态槽位 k–q；红旗版与普通版只在右上角的旗杆与旗帜不同，箱体逐行相同。
+    expect(MAILBOX_TILE_IDS).toEqual(['town-mailbox', 'town-mailbox-flag'])
+    for (const tileId of MAILBOX_TILE_IDS) {
+      const tile = defs.tiles.find((item) => item.id === tileId)!
+      expect(tile, tileId).not.toBeUndefined()
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image, tileId).toMatchObject({ width: 16, height: 16 })
+      expect(image.rows.every((row) => row.length === 16), tileId).toBe(true)
+      expect(image.rows.join('').includes('0'), tileId).toBe(true)
+      expect(forbiddenSlotRefs(image.rows), tileId).toEqual([])
+    }
+    const mailboxImage = defs.images.find((item) => item.id === 'tile.town-mailbox')!
+    const mailboxFlagImage = defs.images.find((item) => item.id === 'tile.town-mailbox-flag')!
+    expect(mailboxImage.rows.slice(5)).toEqual(mailboxFlagImage.rows.slice(5))
+    expect(mailboxImage.rows.slice(0, 5)).not.toEqual(mailboxFlagImage.rows.slice(0, 5))
+    expect(mailboxFlagImage.rows.join('')).toMatch(/[zA]/)
+    expect(mailboxImage.rows.join('')).not.toMatch(/[zA]/)
+    // 农场瓦片与农场路牌：16×16，只用固定色槽——既不引用保留槽位 r–v，也不引用状态槽位 k–q。
+    const farmTiles = defs.tiles.filter((item) => item.id.startsWith('farm-') || item.id === 'town-farm-sign')
+    expect(farmTiles).toHaveLength(41)
+    for (const tile of farmTiles) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image, tile.id).toMatchObject({ width: 16, height: 16 })
+      expect(image.rows.every((row) => row.length === 16), tile.id).toBe(true)
+      expect(forbiddenSlotRefs(image.rows), tile.id).toEqual([])
+    }
+    // 透明底：除整格铺满的土垄外，农场瓦片与路牌都留有透明像素，不把整格画满。
+    for (const tile of farmTiles.filter((item) => item.id !== 'farm-soil')) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image.rows.join('').includes('0'), tile.id).toBe(true)
+    }
+    // 反例：同一检查必须抓到——把 farm-crop-wheat-mature 的一行分别改成状态色 m 与保留槽位 r
+    const wheatMature = defs.tiles.find((item) => item.id === 'farm-crop-wheat-mature')!
+    const wheatImage = defs.images.find((item) => item.id === wheatMature.image)!
+    const wheatRow = wheatImage.rows.findIndex((row) => row.includes('j'))
+    expect(wheatRow).toBeGreaterThanOrEqual(0)
+    const wheatWithSlot = (slot: string): string[] => forbiddenSlotRefs(wheatImage.rows.map((row, index) => (index === wheatRow ? row.replace('j', slot) : row)))
+    expect(wheatWithSlot('m')).toEqual(['m'])
+    expect(wheatWithSlot('r')).toEqual(['r'])
+    // 土路弯/丁字/十字路面占满整格：四边都是路面，才能与整格的 town-path 无缝相接。
+    for (const tile of defs.tiles.filter((item) => /^town-path-(bend|t|cross)$/.test(item.id))) {
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image.rows[0], tile.id).not.toMatch(/[xwyz]/)
+      expect(image.rows[15], tile.id).not.toMatch(/[xwyz]/)
+      for (const row of image.rows) expect(`${row[0]}${row[15]}`, tile.id).not.toMatch(/[xwyz]/)
+    }
     expect(defs.statusIcons).toHaveLength(EXPECTED_STATUS_ICON_COUNT)
     expect(defs.character.frames).toHaveLength(EXPECTED_FRAME_COUNT)
     expect(defs.definitionVersion).toMatch(/^sha256:[0-9a-f]{64}$/)
@@ -168,6 +365,26 @@ describe('loadDefinitions', () => {
       })
     })
     expect(() => loadDefinitions(root)).toThrow(/调色板之外的索引字符 Z/)
+  })
+
+  // 实现评审 B2（electron-office-ambient-actors）：猫、鸟母版帧曾误用小人的保留槽位 r（skin.base），既有断言只查 status 色 k–q。
+  it('ambient 图像引用保留槽位（palette 的 reserved）或 status 槽位时报违例：换成肤色 r 或 status 色 k 都被抓到，仓库根的帧不引用 r–v', () => {
+    const withSkin = fixtureRepo((dir) => {
+      editJson(join(dir, 'assets', 'pixel', 'ambient.json'), (value) => {
+        value.species[0].frames[0].rows[5] = value.species[0].frames[0].rows[5].replace('i', 'r')
+      })
+    })
+    expect(() => loadDefinitions(withSkin)).toThrow(/ambient\.cat\.0 是环境生物母版帧，不得引用保留槽位或 status 槽位 r/)
+    const withStatus = fixtureRepo((dir) => {
+      editJson(join(dir, 'assets', 'pixel', 'ambient.json'), (value) => {
+        value.species[0].frames[0].rows[5] = value.species[0].frames[0].rows[5].replace('i', 'k')
+      })
+    })
+    expect(() => loadDefinitions(withStatus)).toThrow(/ambient\.cat\.0 是环境生物母版帧，不得引用保留槽位或 status 槽位 k/)
+    const defs = loadDefinitions(repoRoot)
+    for (const image of defs.images.filter((item) => item.kind === 'ambient')) {
+      for (const row of image.rows) expect(row, image.id).not.toMatch(/[k-v]/)
+    }
   })
 })
 
@@ -245,6 +462,7 @@ describe('checkDerivation', () => {
         prop: { from: 'capabilities', match: 'keyword-contains', rules: [{ keywords: ['code'], variant: 'keyboard' }], fallback: null },
         stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' },
         mainBot: { from: 'state.mainBotIds', match: 'id-equals', outfit: 'main', prop: 'book' },
+        avatar: { seedFrom: 'local.avatarSeed', outfit: 'main', prop: null },
       }),
     )
 
@@ -285,6 +503,25 @@ describe('checkDerivation', () => {
     expect(checkDerivation(unknown, variants, anims)).toEqual([expect.stringContaining('mainBot.outfit 必须是 variants.outfit 里的取值')])
   })
 
+  // 玩家化身的固定专属造型（pixel-office-player-avatar）：字段随清单入库，校验有牙。
+  it('avatar 专属造型缺失、种子来源不是本机种子或服装未登记时报违例；仓库根清单登记 local.avatarSeed + main + null 且无违例', () => {
+    const missing = good()
+    delete missing.avatar
+    expect(checkDerivation(missing, variants, anims)).toEqual([expect.stringContaining('derivation.avatar 缺失')])
+    const foreignSeed = good()
+    ;(foreignSeed.avatar as Record<string, unknown>).seedFrom = 'state.mainBotIds'
+    expect(checkDerivation(foreignSeed, variants, anims)).toEqual([expect.stringContaining('avatar.seedFrom 必须是 local.avatarSeed')])
+    const unknownOutfit = good()
+    ;(unknownOutfit.avatar as Record<string, unknown>).outfit = 'cape'
+    expect(checkDerivation(unknownOutfit, variants, anims)).toEqual([expect.stringContaining('avatar.outfit 必须是 variants.outfit 里的取值')])
+    const unknownProp = good()
+    ;(unknownProp.avatar as Record<string, unknown>).prop = 'sword'
+    expect(checkDerivation(unknownProp, variants, anims)).toEqual([expect.stringContaining('avatar.prop 必须是 variants.prop 里的取值或 null')])
+    const defs = loadDefinitions(repoRoot)
+    expect(defs.character.derivation.avatar).toEqual({ seedFrom: 'local.avatarSeed', outfit: 'main', prop: null })
+    expect(checkDerivation(defs.character.derivation as unknown as Record<string, unknown>, variants, anims)).toEqual([])
+  })
+
   it('角色规则指向未知变体时报违例', () => {
     const value = good()
     ;((value.outfit as { rules: Record<string, unknown>[] }).rules)[0].variant = 'cape'
@@ -306,6 +543,8 @@ describe('frameSignature', () => {
   })
 
   it('仓库根 26 帧签名两两不同', () => {
+    // 【适配理由：electron-office-actor-interaction 新增 raise-up/left/right 各 2 帧共 6 帧（姿态帧 26 → 32）；
+    //   标题里的「26 帧」是历史文案，本条锁定「全部姿态帧的签名两两不同且数量等于登记值」的意图不变】
     const defs = loadDefinitions(repoRoot)
     const signatures = new Set(defs.character.frames.map((frame) => frameSignature(frame)))
     expect(signatures.size).toBe(EXPECTED_FRAME_COUNT)

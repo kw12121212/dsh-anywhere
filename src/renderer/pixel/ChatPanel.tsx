@@ -664,6 +664,7 @@ export function ChatPanel({
         ref={listRef}
         class="pixel-chat__list"
         data-testid="chat-list"
+        tabIndex={-1}
         onScroll={() => {
           const el = listRef.current
           if (el === null) return

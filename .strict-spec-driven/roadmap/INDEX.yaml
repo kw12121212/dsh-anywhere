@@ -8,14 +8,22 @@ milestones:
     path: roadmap/milestones/electron-office-scene-alive.yaml
     status: complete
   electron-office-building:
-    title: Electron 像素版（DSH Office）游戏化二：整幢大楼——楼体总览、全屏场景与对话窗、信息进场景、昼夜灯光
+    title: 像素小镇一：小镇地图——小镇取代大楼、全屏场景与对话框、建筑内部信息、昼夜与四季
     path: roadmap/milestones/electron-office-building.yaml
-    status: proposed
+    status: complete
   electron-office-avatar:
-    title: Electron 像素版（DSH Office）游戏化三：玩家化身与角色自主行为——化身、空闲踱步、角色互动、电梯与环境角色
+    title: 像素小镇二：玩家与村民——化身、村民踱步与互动、公告栏求助、小镇日历、环境生物
     path: roadmap/milestones/electron-office-avatar.yaml
-    status: proposed
+    status: complete
+  pixel-town-farm:
+    title: 像素小镇三：农场——任务即作物、果树与收获
+    path: roadmap/milestones/pixel-town-farm.yaml
+    status: complete
+  pixel-town-growth:
+    title: 像素小镇四：成长——本机账本、村民好感度、小镇发展、信箱与日报
+    path: roadmap/milestones/pixel-town-growth.yaml
+    status: complete
   android-pixel-parity:
-    title: Android 像素办公室对齐 Electron 游戏化并补齐场景逻辑与 golden
+    title: Android 像素版对齐像素小镇（小镇地图、玩家与村民、农场、成长）并补齐场景逻辑与 golden
     path: roadmap/milestones/android-pixel-parity.yaml
     status: proposed

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-85b6c6
+  title: 跨端表现层对齐以源平台的实际渲染代码为准：资产清单登记的字段与任务文本的转述都只是线索
+category: testing
+status: active
+created_at: '2026-12-20T05:10:30.533Z'
+updated_at: '2026-12-20T05:10:30.533Z'
+context: android-pixel-scene-alive 把 Electron 像素版的小人帧渲染对齐到 Android（android/app 的 PixelBitmapRenderer），方案的任务文本与设计写的是按帧清单应用 flip 水平镜像、bob 与各槽位 deltas
+observation: 首轮实现照任务文本与设计应用了 frames.json 登记的 flip 与 deltas；core 的 JUnit 只断言解析结果，app 门的编译与锚点也全绿。而 Electron 的 drawSprite（src/renderer/pixel/draw-floor.ts）实际只画布局槽位的 dx/dy 加 bob、按 resolvedDir 取部件，不读 deltas 也不做镜像（朝右画的是未镜像的左向帧）。两端画面因此不一致，直到独立验收去读 Electron 的渲染代码才发现；返工改为与 Electron 现状一致，并新增设计决策 animation-frame-parity-baseline-electron。
+takeaway: 对齐类任务的基线是源平台实际运行的渲染或计算代码，不是资产清单登记了哪些字段，也不是任务文本对这些字段的转述。实施表现层对齐前先打开源平台的渲染代码，逐项核对它到底怎么用这些字段，并与任务描述比对；不一致先回报再写，不按文本想当然实现。解析类测试只能证明清单读对了，证明不了画出来与源平台一致。
+applies_when: 把一端已实现的表现层行为（渲染、动画、镜头、手势）移植或对齐到另一端，且方案或任务文本按资产清单字段描述了实现方式时
+occurrences:
+  - origin: android-pixel-scene-alive
+    date: '2026-12-20'
+    evidence: src/renderer/pixel/draw-floor.ts 的 drawSprite：destX 取 origin.x + slot.dx * scale，destY 取 origin.y + (slot.dy + frame.bob) * scale，部件经 resolvePart(slot, frame.resolvedDir, appearance)，全文不读 frame.deltas 与 frame.flip；返工提交 61efd691（PixelBitmapRenderer.kt 改为只取 slot.dx 与 slot.dy + frame.bob），评审记录 ARCHITECT_REVIEW.md 第 2 节第 1 条

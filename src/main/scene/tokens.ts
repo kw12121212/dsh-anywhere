@@ -24,6 +24,13 @@ export interface PixelTokens {
     readonly door: SceneMaterialTokens
     readonly corridor: SceneMaterialTokens
     readonly furniture: SceneMaterialTokens
+    /** 小镇瓦片的草地与屋顶色（pixel-town-mockup-review）；渲染层暂不引用。 */
+    readonly grass: SceneMaterialTokens
+    readonly roof: SceneMaterialTokens
+    /** 第二屋顶色 roofAlt（pixel-town-tileset）：小镇建筑按序号偶奇在 roof / roofAlt 间确定性取色。 */
+    readonly roofAlt: SceneMaterialTokens
+    /** 昼夜灯光三色（electron-office-daylight）：傍晚 / 夜晚叠加色与路灯暖色；渲染层经 daylight.ts 内嵌常量零漂移锁定。 */
+    readonly daylight: { readonly dusk: HexColor; readonly night: HexColor; readonly lamp: HexColor }
     readonly outline: { readonly ink: HexColor }
   }
   readonly character: {
@@ -97,6 +104,8 @@ export function parsePixelTokens(raw: unknown): PixelTokens {
   const hair = group(character.hair, 'pixel.character.hair')
   const status = group(character.status, 'pixel.character.status')
   const botMainColors = group(pixel.botMainColors, 'pixel.botMainColors')
+  // 放在既有的全部分组之后：既有缺键场景报出的第一个错误路径保持不变
+  const daylight = group(scene.daylight, 'pixel.scene.daylight')
   const path = 'pixel.botMainColors'
   return freeze({
     scene: {
@@ -105,6 +114,14 @@ export function parsePixelTokens(raw: unknown): PixelTokens {
       door: material(scene.door, 'pixel.scene.door'),
       corridor: material(scene.corridor, 'pixel.scene.corridor'),
       furniture: material(scene.furniture, 'pixel.scene.furniture'),
+      grass: material(scene.grass, 'pixel.scene.grass'),
+      roof: material(scene.roof, 'pixel.scene.roof'),
+      roofAlt: material(scene.roofAlt, 'pixel.scene.roofAlt'),
+      daylight: {
+        dusk: hex(daylight, 'dusk', 'pixel.scene.daylight'),
+        night: hex(daylight, 'night', 'pixel.scene.daylight'),
+        lamp: hex(daylight, 'lamp', 'pixel.scene.daylight')
+      },
       outline: { ink: hex(group(scene.outline, 'pixel.scene.outline'), 'ink', 'pixel.scene.outline') }
     },
     character: {

@@ -502,34 +502,41 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
   })
 
   it('不在底部时收到实时新消息累加 newBadge', async () => {
-    let step = 0
-    const mockCall = vi.fn(async (endpoint: string) => {
-      if (endpoint === 'chat') {
-        step += 1
-        const items = step === 1
-          ? [{ id: 'm1', kind: 'user', text: 'first', seq: 1 }]
-          : [
-              { id: 'm1', kind: 'user', text: 'first', seq: 1 },
-              { id: 'm2', kind: 'bot', text: 'arrived while scrolled up', seq: 2 }
-            ]
-        return { ok: true, value: { sessionId: 's1', items, cursor: null } }
-      }
-      return { ok: true, value: {} }
-    })
-    ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
-
-    render(<ChatPanel lang="en" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
-    await flush()
-    const list = document.body.querySelector('[data-testid="chat-list"]') as HTMLDivElement
-    Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true })
-    Object.defineProperty(list, 'clientHeight', { value: 300, configurable: true })
-    Object.defineProperty(list, 'scrollTop', { value: 0, configurable: true })
-    list.dispatchEvent(new Event('scroll'))
-    await flush()
-
-    render(<ChatPanel lang="en" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
-    await flush()
-    expect(document.body.textContent).toContain('1 new')
+    // 【适配理由：test-stability-fixes t2】Preact 的被动效果要等 afterPaint（定时器）才冲洗，原来三步各只等 10ms 真实时间，
+    // 合计压在冲洗阈值边缘：空闲时勉强过，全套并行负载下效果还没冲洗就断言，角标尚未出现。改用假时钟推进并等到角标出现，断言不变。
+    vi.useFakeTimers()
+    try {
+      let step = 0
+      const mockCall = vi.fn(async (endpoint: string) => {
+        if (endpoint === 'chat') {
+          step += 1
+          const items = step === 1
+            ? [{ id: 'm1', kind: 'user', text: 'first', seq: 1 }]
+            : [
+                { id: 'm1', kind: 'user', text: 'first', seq: 1 },
+                { id: 'm2', kind: 'bot', text: 'arrived while scrolled up', seq: 2 }
+              ]
+          return { ok: true, value: { sessionId: 's1', items, cursor: null } }
+        }
+        return { ok: true, value: {} }
+      })
+      ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
+  
+      render(<ChatPanel lang="en" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
+      await vi.advanceTimersByTimeAsync(120)
+      const list = document.body.querySelector('[data-testid="chat-list"]') as HTMLDivElement
+      Object.defineProperty(list, 'scrollHeight', { value: 1000, configurable: true })
+      Object.defineProperty(list, 'clientHeight', { value: 300, configurable: true })
+      Object.defineProperty(list, 'scrollTop', { value: 0, configurable: true })
+      list.dispatchEvent(new Event('scroll'))
+      await vi.advanceTimersByTimeAsync(120)
+  
+      render(<ChatPanel lang="en" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
+      await vi.advanceTimersByTimeAsync(120)
+      await vi.waitFor(() => expect(document.body.textContent).toContain('1 new'))
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

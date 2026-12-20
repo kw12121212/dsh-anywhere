@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: release-gate-known-golden-gap
+open: []
+resolved:
+  - id: requirement-problem
+    question: 这次回归门禁调整要解决什么问题，对谁有影响？
+    context: 说明触发本次改动的具体阻断、受影响范围与当前行为。
+    answer: 2026-12-20 基线匹配 change dsbot-baseline-0414 已归档合 dev（31bd3336）；老板要求匹配后直接发布 1.23.0，但 scripts/release.mts 的 regression 步骤原样执行 config.yaml 的 497 字节回归命令，当前 dev 上 android/core 稳定有恰两条已登记 golden 过渡失败（Chief 亲自实跑 1014 tests, 2 failed，登记于 docs/pixel-office-must-disposition.md 的 pixel-town-scene-spec 小节第 282–283 行），直接发版会在 dev 上 bump 出 1.23.0 提交后在 regression 步骤失败停住，影响 1.23.0 发布。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 改完后怎样算完成，验收看到什么？
+    context: 给出可判定的门禁行为、文档/副本一致与发布结果。
+    answer: 全局回归命令在 android/core 恰为两条已登记缺口时退出 0 并继续跑完后续段；JUnit 断言要求 XML 新鲜且 total>0、失败集必须全部落在两条精确完整名 work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields() 与 work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden() 之内（允许空集）；出现第三条失败/改名、陈旧或缺失 XML、total=0、解析异常均非零退出；config.yaml 与 AGENTS.md 副本逐字一致、docs 登记临时豁免与恢复条件；真实 Android core、变异矩阵、完整回归命令原样实跑、scripts/workflows.test.mts 与 scripts/release.test.mts、strict verify 全通过；归档合 dev 后码农按固定入口发布 1.23.0 并核验 Release 资产、latest.json、verify-cross、run 与分支/tag 状态。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 为什么必须现在做？
+    context: 说明触发时限与紧迫性来源。
+    answer: Chief 2026-12-20 裁定 B 明确要求今天把 1.23.0 发出去：基线 change 已合 dev，而 release.mts 的 regression 步骤没有跳过参数，且 android-pixel-scene-golden-parity 目前只在 propose 阶段、尚无在途 golden 修复可合 dev，故今天发版前必须先经正式小 change 写入门禁临时豁免；同时必须在 android-pixel-scene-golden-parity 18:10 续跑前更新其 t9。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些不做，哪些行为/文件必须保持不变？
+    context: 锁定红线与不变式，避免顺带修缺口或放宽其它门禁。
+    answer: 不改 android/ 源码/测试/golden/期望，不修两条已登记缺口；不改 scripts/release.mts、package.json 版本、发版流程，不改其它 scripts/src/tools/.github/workflows；完整回归其余步骤（npm ci、typecheck、build、test:coverage 80%、e2e、diagfix、diagserve、6 项像素校验）与顺序/退出码逐字不变；不改主规范、场景或技术标准（无 delta-spec/tech/scene）；不动 main/tag、本 change 不执行发布；不把临时豁免写成永久放宽或新增处罚口径；不改既有缺陷测试断言。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 关键口径怎么理解（豁免范围、恢复责任、副本与 t9）？
+    context: 统一对临时豁免、严格命令恢复、AGENTS 副本和关联 t9 的理解。
+    answer: 按 Chief 裁定 B：只在 config.yaml 全局回归命令的 Android 段临时放入两条已登记缺口的精确 JUnit 允许集，豁免期到 android-pixel-scene-golden-parity 归档；该变更收口时须经 /strict-spec-modify 把命令改回严格形态（去掉 || true、断言失败集为空）；docs 的登记与既有缺口行一致、不另立口径。改命令必须同步 AGENTS.md 逐字副本，并保持命令为单行 plain scalar 以兼容 scripts/workflows.test.mts 的行读取。允许空集意味着缺口修好后仍通过。android-pixel-scene-golden-parity 的 t9 更新是另行经 /strict-spec-modify 的跟进，并须在其 18:10 续跑前完成，不属于本 change 文件范围。
+    status: resolved
+    kind: requirement
+    answered_by: human

@@ -144,6 +144,28 @@ export function saveLocalSoundPrefs(storage: StorageAdapter, prefs: LocalSoundPr
   storage.setItem(LOCAL_SOUND_VOLUME_KEY, String(clampSoundVolume(prefs.volume)))
 }
 
+/**
+ * 玩家化身的本机种子（pixel-office-player-avatar）：只存本机 localStorage，不进团队 prefs、不上传、不写日志。
+ * 合法种子为非空且长度不超过 64 字符的字符串；缺失、非字符串、空串或超长一律回退 DEFAULT_AVATAR_SEED。
+ */
+export const DEFAULT_AVATAR_SEED = 'pixel-avatar'
+export const LOCAL_AVATAR_SEED_KEY = 'dsh.pixel.avatarSeed'
+export const AVATAR_SEED_MAX_LENGTH = 64
+
+export function sanitizeAvatarSeed(raw: unknown): string {
+  return typeof raw === 'string' && raw.length > 0 && raw.length <= AVATAR_SEED_MAX_LENGTH ? raw : DEFAULT_AVATAR_SEED
+}
+
+export function loadLocalAvatarSeed(storage: StorageAdapter): string {
+  return sanitizeAvatarSeed(storage.getItem(LOCAL_AVATAR_SEED_KEY))
+}
+
+/** 只写合法种子：非法值不落盘（读回仍是默认值）。 */
+export function saveLocalAvatarSeed(storage: StorageAdapter, seed: string): void {
+  if (sanitizeAvatarSeed(seed) !== seed) return
+  storage.setItem(LOCAL_AVATAR_SEED_KEY, seed)
+}
+
 /** 不可逆操作（section-delete / update-install / dsh-update-install / diagnostics-clear）二次确认。 */
 export function requireSystemConfirm(
   confirmed: boolean

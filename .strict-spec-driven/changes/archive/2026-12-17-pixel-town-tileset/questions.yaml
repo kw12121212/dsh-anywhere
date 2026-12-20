@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-town-tileset
+open: []
+resolved:
+  - id: requirement-problem
+    question: 小镇定稿瓦片变更要解决什么现状问题、达到什么结果？
+    context: 明确从评审通过的草稿瓦片到定稿小镇瓦片目录的差距与目标：户外瓦片经 assets/pixel 与图集流水线入库校验，色值进 tokens.pixel 并在上限内，后续全景渲染与昼夜四季依赖定稿瓦片。
+    answer: roadmap 计划变更 pixel-town-tileset details 原文：现状 assets/pixel/ 的瓦片定义只有室内地板、墙、门、走廊与七种家具，scripts/pixel-atlas.mts 校验并生成入库的 atlas.png、atlas.bin 与 frames.json；scripts/pixel-tokens.mts 的 SCENE_COLOR_LIMIT=32 只约束 pixel.scene，现用 16 色；pixel-town-mockup-review 已入库一批供效果图使用的草稿户外瓦片并经需求方评审通过。本变更在评审通过的草稿基础上逐条落实评审意见并补齐定稿小镇户外瓦片，定稿后的外观不得偏离评审通过的效果图（偏离须回到需求方重新评审）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后要交付哪些瓦片、怎么验收？
+    context: 锁定草地/道路/围栏/树/灌木/水面/广场/建筑外观/路灯与四季变体位，色值镜像与验收命令。
+    answer: roadmap 计划变更 details 原文：草地（含 2 种杂草纹理）、土路与石板路（直、弯、丁字、十字）、围栏、树（两种）、灌木、水面与岸边、广场地砖、建筑外观（屋顶按建筑序号在 tokens 登记的若干屋顶色中确定性取色、墙、门、窗户的暗与亮两态、招牌底板）、路灯；四季变体的瓦片在 electron-office-daylight 交付，本变更只为草地与树留变体位。新色值进 testdata/design/tokens.json 的 pixel 段并同步 android/core 的 DesignTokens.kt 镜像常量（lesson tokens-pixel-core-android-core-06294d）；用量按里程碑 intake palette-cap 的拍板结论，超出上限时经 tech delta 提上限。图集坐标与帧名在 frames.json 登记，Android 读取同一份入库产物。验收：node scripts/pixel-atlas.mts 与 node scripts/pixel-tokens.mts 通过；评审过的小镇效果图样例改用定稿瓦片重新生成，node scripts/pixel-prototype.mts 通过；android/gradlew -p android/core test 通过（色值镜像）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发评审/变更范围如何界定？
+    context: 明确本变更在评审通过后实施、不改已通过外观、后续里程碑引用定稿瓦片。
+    answer: roadmap 计划变更 details 原文：在评审通过的草稿基础上逐条落实评审意见并补齐定稿小镇户外瓦片，定稿后的外观不得偏离评审通过的效果图（偏离须回到需求方重新评审）；`pixel-town-mockup-review` 已由需求方 2026-12-16 确认全部通过；`pixel-town-scene-spec` 已归档，小镇布局与场景规格重冻完成。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定不改已通过瓦片/效果图、不改渲染层与场景、不新增 MUST；Android 只同步色值镜像。
+    answer: roadmap 计划变更 details 原文：本变更只做资产/图集/令牌与镜像同步；验收包含像素校验、原型校验、android/core test（色值镜像）。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：瓦片不承载状态信息，不新增文案。不改 scene-spec/golden/fixtures、不改渲染层与界面、不新增 MUST；android 只同步 DesignTokens 色值镜像，不涉及界面。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 统一评审效果图零偏离、草稿瓦片提升、屋顶多色按建筑序号确定性取色、规范道路朝向与色板预算。
+    answer: roadmap 计划变更与里程碑 intake palette-cap：先在 32 色余量内设计（当前场景色板 22 色，新增 roofAlt 三阶后 25 色 ≤ 32）；定稿后的外观不得偏离评审通过的效果图（偏离须回需求方重新评审）；屋顶按建筑序号在 tokens 登记的若干屋顶色中确定性取色；四季变体的瓦片在 electron-office-daylight 交付，本变更只为草地与树留变体位；按里程碑 town-layout 已拍板的布局与已通过的 pixel-town-mockup-review 效果图作为样例与文档口径。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

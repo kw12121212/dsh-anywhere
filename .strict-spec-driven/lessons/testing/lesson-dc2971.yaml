@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-dc2971
+  title: 测「按本地时区算今天与按日分组」的组件行为：固定测试进程时区、取样跨日界，并变异组件下传的时区
+category: testing
+status: active
+created_at: '2026-12-18T16:21:32.556Z'
+updated_at: '2026-12-18T16:21:32.556Z'
+context: pixel-town-calendar 实现评审（铁匠阻塞 B1）：日历面板的今天、月份标记与按天分组按本地时区计算，纯函数 town-calendar.ts 已有跨时区用例，评审对组件下传的时区做变异。
+observation: 把 CalendarPanel.tsx 下传给 todayKey 的时区改成 UTC 或洛杉矶，或把 monthDayCounts/tasksOnDay 的时区改成 UTC，相关单测 274 条与 e2e 全部照样通过。纯函数层的跨时区用例锁不住组件传了什么；组件用例的当前时刻都是正午（单测 UTC 中午、e2e 上海中午），日程都排在前后 90 分钟内，任何时区下都是同一天。实际后果：东八区 00:00–08:00 的日程落到前一天，凌晨打开日历默认选中昨天。
+takeaway: 被测行为依赖本地时区时，只给纯函数配跨时区用例不够：组件层用例要把测试进程时区固定（beforeAll 设 process.env.TZ、afterAll 还原），并先断言 resolvedOptions().timeZone 等于设定值（本机时区可能恰好相同，不固定也会绿）；当前时刻取在本地已过日界而 UTC 未过（如 2026-11-15T17:30Z 对上海是次日 01:30），数据排在日界两侧，期望直接写；提交前把组件下传的时区改成别的时区做变异，确认用例会红。另注意：本机时区恰好等于用例时区时全绿不代表用例有效，要用别的时区启动跑一次或靠变异证明。
+applies_when: 为「今天」「本地日期分组」「本地时刻」等依赖本机时区的组件行为写用例或评审其实现时，尤其是纯函数已显式接收时区参数、由组件决定传什么的场合。
+occurrences:
+  - origin: pixel-town-calendar 实现评审（铁匠阻塞 B1，返工任务 calendar-local-timezone-tests）
+    date: '2026-12-18'
+    evidence: 铁匠报告 /tmp/dnr-review-calendar/impl/report.md 的 B1（3 组时区变异不红）；返工用例「日历本地时区：今天、月份标记与按天分组按本地时区计算」在 6 组变异下各自变红（/tmp/dnr-calendar/tz-mut-summary.log），还原后 130 条全绿；第 2 轮复核 /tmp/dnr-review-calendar/impl-r2/report.md

@@ -1,12 +1,33 @@
 // 像素办公室只读骨架的中英双语文案（pixel-office-a11y-minimal：English 模式无未本地化中文）。
 // 所有可见文案只从这里取；键与文案一一对应，未本地化中文扫描据此判定。
 import { provideShellText } from './shell-text'
+import type { CropSpecies } from './farm-crops'
 
 export interface ShellStrings {
   appName: string
   openDesks: string
+  /** 小镇全景（两级导航：小镇全景 → 建筑内部）的页面标题；面包屑首项、画布可读名称另有专键。 */
   overviewTitle: string
-  floorTitle: (name: string) => string
+  /** 面包屑首项「小镇」。 */
+  townCrumb: string
+  /** 小镇全景画布的可读名称。 */
+  townViewLabel: string
+  /** 建筑内部画布的可读名称。 */
+  roomViewLabel: (room: string) => string
+  /** 街区跳转控件的可读名称与三个选项文案（整镇、广场、某街区的建筑数）。 */
+  blockJump: string
+  townWhole: string
+  plazaLabel: string
+  blockEntry: (name: string, count: number) => string
+  /** 街区在 DOM 列表里的标题与建筑列表的可读名称；街区缺名时的通用名称。 */
+  blockFallback: string
+  blockListLabel: (block: string) => string
+  /** 小镇全景里「有人工作」的列表徽标，与等待处理徽标并列。 */
+  workingBadge: string
+  /** 面包屑「小镇 › 建筑名」里的分隔符，只作视觉呈现（aria-hidden）。 */
+  crumbSeparator: string
+  /** 把可读名称的几段拼成一句：中文用全角逗号，English 用逗号加空格（界面代码不硬编码标点）。 */
+  joinLabels: (parts: readonly string[]) => string
   roomTitle: (name: string) => string
   back: string
   breadcrumb: string
@@ -22,9 +43,20 @@ export interface ShellStrings {
   pendingKind: Record<string, string>
   chatPlaceholder: (name: string) => string
   chatPlaceholderBody: string
+  /** 聊天对话框（electron-office-fullscreen-scene）：可读名称、收起/展开与快捷键提示、页签、头像与建筑招牌。 */
+  chatDialogAria: (name: string) => string
+  chatDialogToggle: string
+  chatDialogCollapse: string
+  chatDialogExpand: string
+  chatDialogShortcutHint: string
+  chatDialogTabsLabel: string
+  chatDialogChatTab: string
+  chatDialogMembersTab: string
+  chatDialogObjectsTab: string
+  avatarAria: (name: string) => string
+  roomSignAria: (room: string, members: number) => string
   roomListLabel: (floor: string) => string
   memberListLabel: (room: string) => string
-  floorViewLabel: (floor: string) => string
   botEntry: (name: string) => string
   /** 房间内部说话气泡的可读名称（electron-office-speech-bubbles）：读出发言者与内容；空白气泡说明正在发言。 */
   speechBubbleAria: (name: string, text: string) => string
@@ -47,8 +79,7 @@ export interface ShellStrings {
   offlineCleared: string
   shortcutSearch: string
   shortcutNeedsYou: string
-  /** 面包屑缺名时的通用名称（楼层 / 房间 / Bot），绝不回退到原始 id。 */
-  floorFallback: string
+  /** 面包屑缺名时的通用名称（房间 / Bot），绝不回退到原始 id。 */
   roomFallback: string
   chatFallback: string
   /** 顶栏「需要你」图标按钮的可读名称（有待处理项时带数量）。 */
@@ -58,14 +89,205 @@ export interface ShellStrings {
   hitStickyWall: string
   hitGoalBar: string
   hitNameplate: string
+  /** 玩家化身走到村民相邻格时的非聚焦提示（pixel-office-player-avatar）。 */
+  avatarTalk: string
+  /** 公告栏（pixel-town-bulletin-board）：小镇全景的热区可读名称（含待处理总数）、浮层标题 / 总数 / 空状态、纸条可读名称与只读提示。 */
+  bulletinTitle: string
+  bulletinBoardLabel: (n: number) => string
+  bulletinTotal: (n: number) => string
+  bulletinEmpty: string
+  bulletinPaperAria: (title: string, kindLabel: string, summary: string) => string
+  bulletinReadOnlyHint: string
+  /** 玩家化身走到公告栏相邻格时的非聚焦提示。 */
+  avatarBulletin: string
+  // 小镇发展（pixel-town-development）：社区告示牌热区与化身提示、六个项目名（项目表 nameKey）
+  avatarProjects: string
+  townProjectFountain: string
+  townProjectSlabs: string
+  townProjectLamps: string
+  townProjectFlowerbeds: string
+  townProjectSigns: string
+  townProjectArch: string
+  /** 社区告示牌热区的可读名称（pixel-town-development）。 */
+  projectBoardLabel: string
+  /** 社区告示浮层（TownProjectsPanel）：标题、关闭、累计数、已完成标题与门槛、空态、下一个项目、进度可读名与文字、全完成。 */
+  projectsTitle: string
+  projectsClose: string
+  projectsTotal: (total: number) => string
+  projectsCompletedHeading: string
+  projectsThreshold: (threshold: number) => string
+  projectsEmpty: string
+  projectsNextHeading: string
+  projectsProgressAria: (name: string) => string
+  projectsProgressText: (current: number, threshold: number) => string
+  projectsAllDone: string
+  /** 村民好感度（pixel-town-friendship）：心数的可读名称与可见文字（n/10）、成员名片的两行计数与本机推算说明。 */
+  friendshipHeartsAria: (hearts: number) => string
+  friendshipHeartsText: (hearts: number) => string
+  friendshipCompleted: (count: number) => string
+  friendshipInteractionDays: (days: number) => string
+  growthLocalNote: string
+  /** 小镇日历（pixel-town-calendar）：化身相邻提示，以及移植自 Android core Schedules.kt 的日程时间规则文案（注入 now 与时区）。 */
+  avatarCalendar: string
+  /** 日程状态：启用 / 已暂停（不只靠颜色表达）。 */
+  calendarStatusActive: string
+  calendarStatusPaused: string
+  /** 周一到周日的星期名（月视图周一起始）。 */
+  calendarWeekdays: readonly string[]
+  /** 一到十二月的短月份名（中文为「1月」形态）。 */
+  calendarMonthShort: readonly string[]
+  calendarDateLabel: (month: number, day: number) => string
+  calendarDateWithYear: (year: number, month: number, day: number) => string
+  /** 月日与时刻（网页端 dayAndTime）。 */
+  calendarDayTime: (dateLabel: string, time: string) => string
+  /** 多个名字的连接（星期名等）。 */
+  calendarJoinNames: (names: readonly string[]) => string
+  /** 任务时区与本地时区不同时的时间规则后缀。 */
+  calendarZoneSuffix: (zone: string) => string
+  calendarEveryDayAt: (time: string) => string
+  calendarEveryWeekdayAt: (time: string) => string
+  calendarEveryWeekendAt: (time: string) => string
+  calendarEveryDaysAt: (names: string, time: string) => string
+  calendarOnSchedule: (expression: string) => string
+  calendarCustomSchedule: string
+  calendarOnceAt: (time: string) => string
+  calendarOnce: string
+  calendarEveryDay: string
+  calendarEveryDays: (n: number) => string
+  calendarEveryHour: string
+  calendarEveryHours: (n: number) => string
+  calendarEveryMinute: string
+  calendarEveryMinutes: (n: number) => string
+  /** 下次运行（网页端 nextText）：已逾期 / 下次 / 已结束。 */
+  calendarOverdueAt: (time: string) => string
+  calendarNextAt: (time: string) => string
+  calendarFinished: string
+  /** 日历浮层（CalendarPanel）：标题、关闭、切月、月份、可读名称、筛选、空态与降级。 */
+  calendarTitle: string
+  /** 小镇全景日历牌热区的可读名称。 */
+  calendarBoardLabel: string
+  // 农场（pixel-town-farm-map）：11 个作物与果树形态 labelKey 的文案，以及农场视图、入口、路牌、面包屑、空态、列表、私聊任务卡文案
+  farmCropSeedling: string
+  farmCropSprout: string
+  farmCropLarge: string
+  farmCropHeading: string
+  farmCropMature: string
+  farmCropYellowing: string
+  farmCropWithered: string
+  farmTreeSapling: string
+  farmTreeLeafy: string
+  farmTreeBlossom: string
+  farmTreeFruiting: string
+  farmViewLabel: string
+  farmEntry: string
+  farmSignLabel: string
+  farmCrumb: string
+  farmEmpty: string
+  farmCropListLabel: string
+  farmPlotLabel: (roomName: string) => string
+  farmCropAria: (roomName: string, formLabel: string, goal: string) => string
+  farmTreeLabel: (roomName: string, treeLabel: string) => string
+  farmGardenLabel: string
+  farmPrivateCardTitle: string
+  farmOpenChat: string
+  farmPrivateUntitled: string
+  farmTimeUnknown: string
+  farmUnknownBot: string
+  /** 只读私聊任务卡的字段名与关闭按钮（pixel-town-farm-map）。 */
+  farmStatusLabel: string
+  farmTimeStarted: string
+  farmTimeUpdated: string
+  farmOwnerBot: string
+  farmCloseCard: string
+  // —— 收获与出货箱（pixel-town-harvest）——
+  /** 6 种作物名（键按 CROP_SPECIES）。 */
+  farmSpecies: Record<CropSpecies, string>
+  /** 可收获状态的文字（不只靠颜色）。 */
+  farmHarvestable: string
+  /** 农场化身相邻成熟作物 / 出货箱时的头顶提示（非聚焦、不进 Tab）。 */
+  farmHarvestPrompt: string
+  farmBinPrompt: string
+  /** 收获按钮的可读名称：含群名（菜园为菜园名）与作物种类。 */
+  farmHarvestAria: (roomName: string, species: string) => string
+  /** 正常动态效果下收获时的 DOM 动画文字（aria-hidden）；出货箱新增物提示。 */
+  farmHarvestEffect: string
+  farmBinCue: string
+  farmBinButton: string
+  farmBinTitle: string
+  farmBinToday: string
+  farmBinYesterday: string
+  /** 出货箱面板的一行：种类名与计数（farm-map 无计数条款的唯一例外）。 */
+  farmBinRow: (species: string, count: number) => string
+  farmBinEmpty: string
+  farmBinClose: string
+  calendarClose: string
+  calendarPrevMonth: string
+  calendarNextMonth: string
+  calendarMonthLabel: (year: number, month: number) => string
+  /** 日期按钮的可读名称：含日期与日程数（0 项也写明）。 */
+  calendarDayAria: (dateLabel: string, count: number) => string
+  calendarOwnerFilterLabel: string
+  calendarAllOwners: string
+  calendarEmptyDay: string
+  calendarLoading: string
+  calendarUnsupported: string
+  calendarDisabled: string
+  calendarLoadFailed: string
+  /** 日程按钮的可读名称：时刻、标题、所属与状态。 */
+  calendarScheduleAria: (title: string, time: string, owner: string, status: string) => string
+  calendarUnassigned: string
+  /** 带 roomId 的 Bot 任务行内注明所在群聊。 */
+  calendarBotInRoom: (botName: string, roomName: string) => string
+  /** 信箱与小镇日报（pixel-town-daily-news）：信箱热区的可读名称、化身相邻提示，以及日报浮层的标题、关闭、日期按钮、回看注记、四栏标题与内容、空态与等待时长。 */
+  mailboxLabel: string
+  avatarMailbox: string
+  dailyNewsTitle: string
+  dailyNewsClose: string
+  dailyNewsDaysLabel: string
+  dailyNewsDayTab: (dateLabel: string, isToday: boolean) => string
+  dailyNewsLookbackNote: string
+  dailyNewsHarvestHeading: string
+  dailyNewsPendingHeading: string
+  dailyNewsScheduleHeading: string
+  dailyNewsNewsHeading: string
+  dailyNewsHarvestEmpty: string
+  dailyNewsHarvestCount: (count: number) => string
+  dailyNewsUnassigned: string
+  dailyNewsPendingTotal: (total: number) => string
+  dailyNewsPendingWaiting: (duration: string) => string
+  dailyNewsDuration: (ms: number) => string
+  dailyNewsPendingNone: string
+  dailyNewsSchedulesTotal: (count: number) => string
+  dailyNewsScheduleNearest: (time: string, title: string) => string
+  dailyNewsSchedulesNone: string
+  dailyNewsUntitled: string
+  dailyNewsHeartNews: (name: string, hearts: number) => string
+  dailyNewsNewsEmpty: string
+}
+
+/** 等待时长的天 / 小时 / 分钟分解（不足一天、一小时、一分钟的段舍去；非法或负数按 0）。 */
+function durationParts(ms: number): { days: number; hours: number; minutes: number } {
+  const total = typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 60000) : 0
+  return { days: Math.floor(total / 1440), hours: Math.floor((total % 1440) / 60), minutes: total % 60 }
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
   zh: {
     appName: 'DSH Office',
     openDesks: '开放工位区',
-    overviewTitle: '整栋楼',
-    floorTitle: (name) => `${name} 楼层`,
+    overviewTitle: '小镇全景',
+    townCrumb: '小镇',
+    townViewLabel: '小镇全景',
+    roomViewLabel: (room) => `${room} 建筑内部`,
+    blockJump: '街区跳转',
+    townWhole: '整镇',
+    plazaLabel: '广场',
+    blockEntry: (name, count) => `${name}，${count} 栋建筑`,
+    blockFallback: '街区',
+    blockListLabel: (block) => `${block} 的建筑列表`,
+    workingBadge: '有人工作',
+    crumbSeparator: '›',
+    joinLabels: (parts) => parts.filter((part) => part !== '').join('，'),
     roomTitle: (name) => `${name} 房间`,
     back: '返回',
     breadcrumb: '面包屑',
@@ -88,9 +310,19 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     },
     chatPlaceholder: (name) => `${name} 的聊天面板`,
     chatPlaceholderBody: '聊天面板由后续变更承接，本阶段只预留位置。',
+    chatDialogAria: (name) => `${name} 的聊天对话框`,
+    chatDialogToggle: '收起或展开聊天对话框',
+    chatDialogCollapse: '收起聊天对话框',
+    chatDialogExpand: '展开聊天对话框',
+    chatDialogShortcutHint: '快捷键 Ctrl/Cmd+Shift+D',
+    chatDialogTabsLabel: '聊天对话框页签',
+    chatDialogChatTab: '聊天',
+    chatDialogMembersTab: '成员',
+    chatDialogObjectsTab: '房间对象',
+    avatarAria: (name) => `${name} 的头像`,
+    roomSignAria: (room, members) => `${room} 的建筑招牌，${members} 名成员`,
     roomListLabel: (floor) => `${floor} 的房间列表`,
     memberListLabel: (room) => `${room} 的成员列表`,
-    floorViewLabel: (floor) => `${floor} 楼层视图`,
     botEntry: (name) => `${name}（Bot）`,
     speechBubbleAria: (name, text) => (text === '' ? `${name} 正在发言` : `${name} 说：${text}`),
     roomEntry: (name, members) => `${name}，${members} 名成员`,
@@ -112,20 +344,181 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineCleared: '缓存已清除，离线队列不受影响',
     shortcutSearch: 'Ctrl/Cmd+K 搜索',
     shortcutNeedsYou: 'Ctrl/Cmd+1 需要你',
-    floorFallback: '楼层',
     roomFallback: '房间',
     chatFallback: 'Bot',
     needsYouButton: (n) => (n === null || n === 0 ? '需要你' : `需要你（${n}）`),
     hitWhiteboard: '白板',
     hitStickyWall: '便签墙',
     hitGoalBar: '目标条',
-    hitNameplate: '成员名牌'
+    hitNameplate: '成员名牌',
+    avatarTalk: '对话',
+    bulletinTitle: '公告栏',
+    bulletinBoardLabel: (n) => (n === 0 ? '公告栏，没有待处理项' : `公告栏，${n} 项待处理`),
+    bulletinTotal: (n) => `共 ${n} 项求助`,
+    bulletinEmpty: '公告栏上没有求助纸条',
+    bulletinPaperAria: (title, kindLabel, summary) => `${title}的${kindLabel}：${summary}`,
+    bulletinReadOnlyHint: '此 DSH 为只读',
+    avatarBulletin: '查看公告栏',
+    avatarProjects: '查看社区告示',
+    townProjectFountain: '广场喷泉',
+    townProjectSlabs: '主路石板',
+    townProjectLamps: '点亮路灯',
+    townProjectFlowerbeds: '广场花坛',
+    townProjectSigns: '金色招牌',
+    townProjectArch: '镇口拱门',
+    projectBoardLabel: '社区告示',
+    projectsTitle: '社区告示',
+    projectsClose: '关闭',
+    projectsTotal: (total) => `全镇累计完成任务 ${total} 个`,
+    projectsCompletedHeading: '已完成的项目',
+    projectsThreshold: (threshold) => `门槛 ${threshold}`,
+    projectsEmpty: '还没有完成的项目',
+    projectsNextHeading: '下一个项目',
+    projectsProgressAria: (name) => `${name} 的进度`,
+    projectsProgressText: (current, threshold) => `${current} / ${threshold}`,
+    projectsAllDone: '所有项目已完成',
+    friendshipHeartsAria: (hearts) => `好感度：${hearts}/10 颗心`,
+    friendshipHeartsText: (hearts) => `${hearts}/10`,
+    friendshipCompleted: (count) => `一起完成的任务：${count}`,
+    friendshipInteractionDays: (days) => `来往天数：${days}`,
+    growthLocalNote: '数值来自本机推算',
+    avatarCalendar: '查看日历',
+    calendarStatusActive: '启用',
+    calendarStatusPaused: '已暂停',
+    calendarWeekdays: ['周一', '周二', '周三', '周四', '周五', '周六', '周日'],
+    calendarMonthShort: ['1月', '2月', '3月', '4月', '5月', '6月', '7月', '8月', '9月', '10月', '11月', '12月'],
+    calendarDateLabel: (month, day) => `${month}月${day}日`,
+    calendarDateWithYear: (year, month, day) => `${year}年${month}月${day}日`,
+    calendarDayTime: (dateLabel, time) => `${dateLabel} ${time}`,
+    calendarJoinNames: (names) => names.join('、'),
+    calendarZoneSuffix: (zone) => `（${zone}）`,
+    calendarEveryDayAt: (time) => `每天 ${time}`,
+    calendarEveryWeekdayAt: (time) => `每个工作日 ${time}`,
+    calendarEveryWeekendAt: (time) => `每个周末 ${time}`,
+    calendarEveryDaysAt: (names, time) => `每${names} ${time}`,
+    calendarOnSchedule: (expression) => `按计划 ${expression}`,
+    calendarCustomSchedule: '自定义计划',
+    calendarOnceAt: (time) => `一次，${time}`,
+    calendarOnce: '一次',
+    calendarEveryDay: '每天',
+    calendarEveryDays: (n) => `每 ${n} 天`,
+    calendarEveryHour: '每小时',
+    calendarEveryHours: (n) => `每 ${n} 小时`,
+    calendarEveryMinute: '每分钟',
+    calendarEveryMinutes: (n) => `每 ${n} 分钟`,
+    calendarOverdueAt: (time) => `已逾期：${time}`,
+    calendarNextAt: (time) => `下次：${time}`,
+    calendarFinished: '已结束',
+    calendarTitle: '日历',
+    calendarBoardLabel: '日历牌',
+    farmCropSeedling: '幼苗',
+    farmCropSprout: '抽枝',
+    farmCropLarge: '大株',
+    farmCropHeading: '结穗',
+    farmCropMature: '成熟',
+    farmCropYellowing: '发黄',
+    farmCropWithered: '枯萎',
+    farmTreeSapling: '幼苗',
+    farmTreeLeafy: '长叶',
+    farmTreeBlossom: '开花',
+    farmTreeFruiting: '结果',
+    farmViewLabel: '农场',
+    farmEntry: '进入农场',
+    farmSignLabel: '农场路牌',
+    farmCrumb: '农场',
+    farmEmpty: 'Bot 接到任务后这里会长出作物',
+    farmCropListLabel: '农场作物',
+    farmPlotLabel: (roomName) => `${roomName}的田垄`,
+    farmCropAria: (roomName, formLabel, goal) => `${roomName}的${formLabel}作物：${goal}`,
+    farmTreeLabel: (roomName, treeLabel) => `${roomName}的果树（${treeLabel}）`,
+    farmGardenLabel: '私聊菜园',
+    farmPrivateCardTitle: '私聊任务',
+    farmOpenChat: '打开私聊',
+    farmPrivateUntitled: '未命名任务',
+    farmTimeUnknown: '时间未知',
+    farmUnknownBot: '某个 Bot',
+    farmStatusLabel: '状态',
+    farmTimeStarted: '开始时间',
+    farmTimeUpdated: '更新时间',
+    farmOwnerBot: '所属 Bot',
+    farmCloseCard: '关闭任务卡',
+    // —— 收获与出货箱（pixel-town-harvest）——
+    farmSpecies: { wheat: '小麦', carrot: '胡萝卜', tomato: '番茄', corn: '玉米', pumpkin: '南瓜', radish: '萝卜' },
+    farmHarvestable: '可收获',
+    farmHarvestPrompt: '收获',
+    farmBinPrompt: '看出货箱',
+    farmHarvestAria: (roomName, species) => `收获 ${roomName} 的${species}`,
+    farmHarvestEffect: '收获！',
+    farmBinCue: '已放进出货箱',
+    farmBinButton: '出货箱',
+    farmBinTitle: '出货箱',
+    farmBinToday: '今天',
+    farmBinYesterday: '昨天',
+    farmBinRow: (species, count) => `${species} × ${count}`,
+    farmBinEmpty: '还没有入箱的作物',
+    farmBinClose: '关闭出货箱',
+    calendarClose: '关闭',
+    calendarPrevMonth: '上个月',
+    calendarNextMonth: '下个月',
+    calendarMonthLabel: (year, month) => `${year}年${month}月`,
+    calendarDayAria: (dateLabel, count) => (count === 0 ? `${dateLabel}，没有日程` : `${dateLabel}，${count} 项日程`),
+    calendarOwnerFilterLabel: '按村民或建筑筛选',
+    calendarAllOwners: '全部',
+    calendarEmptyDay: '这一天没有日程',
+    calendarLoading: '正在读取定时日程…',
+    calendarUnsupported: '此远端不支持',
+    calendarDisabled: '需在 DSH 插件页开启 Automation tasks',
+    calendarLoadFailed: '定时日程加载失败',
+    calendarScheduleAria: (title, time, owner, status) => `${time} ${title}，${owner}，${status}`,
+    calendarUnassigned: '未归属',
+    calendarBotInRoom: (botName, roomName) => `${botName}（群聊：${roomName}）`,
+    mailboxLabel: '广场信箱',
+    avatarMailbox: '查看小镇日报',
+    dailyNewsTitle: '小镇日报',
+    dailyNewsClose: '关闭',
+    dailyNewsDaysLabel: '最近 7 天',
+    dailyNewsDayTab: (dateLabel, isToday) => (isToday ? `${dateLabel}（今天）` : dateLabel),
+    dailyNewsLookbackNote: '回看只显示昨日收成与小镇新闻',
+    dailyNewsHarvestHeading: '昨日收成',
+    dailyNewsPendingHeading: '等你处理',
+    dailyNewsScheduleHeading: '今日日程',
+    dailyNewsNewsHeading: '小镇新闻',
+    dailyNewsHarvestEmpty: '昨日没有完成任务',
+    dailyNewsHarvestCount: (count) => `完成 ${count} 个任务`,
+    dailyNewsUnassigned: '未归属',
+    dailyNewsPendingTotal: (total) => `共 ${total} 项待处理`,
+    dailyNewsPendingWaiting: (duration) => `最早一项已等待 ${duration}`,
+    dailyNewsDuration: (ms) => {
+      const { days, hours, minutes } = durationParts(ms)
+      if (days >= 1) return `${days} 天 ${hours} 小时`
+      if (hours >= 1) return `${hours} 小时 ${minutes} 分钟`
+      if (minutes >= 1) return `${minutes} 分钟`
+      return '不到 1 分钟'
+    },
+    dailyNewsPendingNone: '现在没有待处理的委托',
+    dailyNewsSchedulesTotal: (count) => `今天有 ${count} 项日程`,
+    dailyNewsScheduleNearest: (time, title) => `最近：${time} ${title}`,
+    dailyNewsSchedulesNone: '今天没有日程',
+    dailyNewsUntitled: '未命名日程',
+    dailyNewsHeartNews: (name, hearts) => `${name} 的好感度升到 ${hearts} 颗心`,
+    dailyNewsNewsEmpty: '昨日没有新解锁的好感度或小镇项目'
   },
   en: {
     appName: 'DSH Office',
     openDesks: 'Open desks',
-    overviewTitle: 'Building',
-    floorTitle: (name) => `${name} floor`,
+    overviewTitle: 'Town',
+    townCrumb: 'Town',
+    townViewLabel: 'Town panorama',
+    roomViewLabel: (room) => `${room} interior`,
+    blockJump: 'Jump to a block',
+    townWhole: 'Whole town',
+    plazaLabel: 'Plaza',
+    blockEntry: (name, count) => `${name}, ${count} ${count === 1 ? 'building' : 'buildings'}`,
+    blockFallback: 'Block',
+    blockListLabel: (block) => `Buildings in ${block}`,
+    workingBadge: 'Working',
+    crumbSeparator: '›',
+    joinLabels: (parts) => parts.filter((part) => part !== '').join(', '),
     roomTitle: (name) => `${name} room`,
     back: 'Back',
     breadcrumb: 'Breadcrumb',
@@ -148,9 +541,19 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     },
     chatPlaceholder: (name) => `${name} chat panel`,
     chatPlaceholderBody: 'The chat panel arrives in a later change; this stage only reserves the space.',
+    chatDialogAria: (name) => `${name} chat dialog`,
+    chatDialogToggle: 'Collapse or expand the chat dialog',
+    chatDialogCollapse: 'Collapse the chat dialog',
+    chatDialogExpand: 'Expand the chat dialog',
+    chatDialogShortcutHint: 'Shortcut: Ctrl/Cmd+Shift+D',
+    chatDialogTabsLabel: 'Chat dialog tabs',
+    chatDialogChatTab: 'Chat',
+    chatDialogMembersTab: 'Members',
+    chatDialogObjectsTab: 'Room objects',
+    avatarAria: (name) => `${name} avatar`,
+    roomSignAria: (room, members) => `${room} building sign, ${members} members`,
     roomListLabel: (floor) => `Rooms on ${floor}`,
     memberListLabel: (room) => `Members of ${room}`,
-    floorViewLabel: (floor) => `${floor} floor view`,
     botEntry: (name) => `${name} (bot)`,
     speechBubbleAria: (name, text) => (text === '' ? `${name} is speaking` : `${name}: ${text}`),
     roomEntry: (name, members) => `${name}, ${members} members`,
@@ -172,14 +575,164 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineCleared: 'Cache cleared; the offline queue is untouched',
     shortcutSearch: 'Ctrl/Cmd+K search',
     shortcutNeedsYou: 'Ctrl/Cmd+1 needs you',
-    floorFallback: 'Floor',
     roomFallback: 'Room',
     chatFallback: 'Bot',
     needsYouButton: (n) => (n === null || n === 0 ? 'Needs you' : `Needs you (${n})`),
     hitWhiteboard: 'Whiteboard',
     hitStickyWall: 'Sticky wall',
     hitGoalBar: 'Goal bar',
-    hitNameplate: 'Member nameplate'
+    hitNameplate: 'Member nameplate',
+    avatarTalk: 'Talk',
+    bulletinTitle: 'Bulletin board',
+    bulletinBoardLabel: (n) => (n === 0 ? 'Bulletin board, no pending items' : `Bulletin board, ${n} pending item${n === 1 ? '' : 's'}`),
+    bulletinTotal: (n) => `${n} request${n === 1 ? '' : 's'}`,
+    bulletinEmpty: 'No requests on the board',
+    bulletinPaperAria: (title, kindLabel, summary) => `${kindLabel} from ${title}: ${summary}`,
+    bulletinReadOnlyHint: 'This DSH is read-only',
+    avatarBulletin: 'Bulletin board',
+    avatarProjects: 'Community board',
+    townProjectFountain: 'Plaza fountain',
+    townProjectSlabs: 'Paved main road',
+    townProjectLamps: 'Lit street lamps',
+    townProjectFlowerbeds: 'Plaza flowerbeds',
+    townProjectSigns: 'Golden signs',
+    townProjectArch: 'Town gate arch',
+    projectBoardLabel: 'Community board',
+    projectsTitle: 'Community board',
+    projectsClose: 'Close',
+    projectsTotal: (total) => `${total} tasks completed in town`,
+    projectsCompletedHeading: 'Completed projects',
+    projectsThreshold: (threshold) => `Threshold ${threshold}`,
+    projectsEmpty: 'No projects completed yet',
+    projectsNextHeading: 'Next project',
+    projectsProgressAria: (name) => `Progress of ${name}`,
+    projectsProgressText: (current, threshold) => `${current} / ${threshold}`,
+    projectsAllDone: 'All projects completed',
+    friendshipHeartsAria: (hearts) => `Affection: ${hearts}/10 hearts`,
+    friendshipHeartsText: (hearts) => `${hearts}/10`,
+    friendshipCompleted: (count) => `Tasks completed together: ${count}`,
+    friendshipInteractionDays: (days) => `Days interacted: ${days}`,
+    growthLocalNote: 'Figures are derived on this device',
+    avatarCalendar: 'View calendar',
+    calendarStatusActive: 'Active',
+    calendarStatusPaused: 'Paused',
+    calendarWeekdays: ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'],
+    calendarMonthShort: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+    calendarDateLabel: (month, day) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1]} ${day}`,
+    calendarDateWithYear: (year, month, day) => `${['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'][month - 1]} ${day}, ${year}`,
+    calendarDayTime: (dateLabel, time) => `${dateLabel}, ${time}`,
+    calendarJoinNames: (names) => names.join(', '),
+    calendarZoneSuffix: (zone) => ` (${zone})`,
+    calendarEveryDayAt: (time) => `Every day at ${time}`,
+    calendarEveryWeekdayAt: (time) => `Every weekday at ${time}`,
+    calendarEveryWeekendAt: (time) => `Every weekend at ${time}`,
+    calendarEveryDaysAt: (names, time) => `Every ${names} at ${time}`,
+    calendarOnSchedule: (expression) => `On the schedule ${expression}`,
+    calendarCustomSchedule: 'Custom schedule',
+    calendarOnceAt: (time) => `Once, ${time}`,
+    calendarOnce: 'Once',
+    calendarEveryDay: 'Every day',
+    calendarEveryDays: (n) => `Every ${n} days`,
+    calendarEveryHour: 'Every hour',
+    calendarEveryHours: (n) => `Every ${n} hours`,
+    calendarEveryMinute: 'Every minute',
+    calendarEveryMinutes: (n) => `Every ${n} minutes`,
+    calendarOverdueAt: (time) => `Overdue: ${time}`,
+    calendarNextAt: (time) => `Next: ${time}`,
+    calendarFinished: 'Finished',
+    calendarTitle: 'Calendar',
+    calendarBoardLabel: 'Calendar board',
+    farmCropSeedling: 'Seedling',
+    farmCropSprout: 'Sprout',
+    farmCropLarge: 'Large',
+    farmCropHeading: 'Heading',
+    farmCropMature: 'Mature',
+    farmCropYellowing: 'Yellowing',
+    farmCropWithered: 'Withered',
+    farmTreeSapling: 'Sapling',
+    farmTreeLeafy: 'Leafy',
+    farmTreeBlossom: 'Blossom',
+    farmTreeFruiting: 'Fruiting',
+    farmViewLabel: 'Farm',
+    farmEntry: 'Open farm',
+    farmSignLabel: 'Farm sign',
+    farmCrumb: 'Farm',
+    farmEmpty: 'Crops will grow here once Bots get tasks',
+    farmCropListLabel: 'Farm crops',
+    farmPlotLabel: (roomName) => `${roomName} plot`,
+    farmCropAria: (roomName, formLabel, goal) => `${roomName} ${formLabel} crop: ${goal}`,
+    farmTreeLabel: (roomName, treeLabel) => `${roomName} fruit tree (${treeLabel})`,
+    farmGardenLabel: 'Private garden',
+    farmPrivateCardTitle: 'Private task',
+    farmOpenChat: 'Open chat',
+    farmPrivateUntitled: 'Untitled task',
+    farmTimeUnknown: 'Time unknown',
+    farmUnknownBot: 'A Bot',
+    farmStatusLabel: 'Status',
+    farmTimeStarted: 'Started',
+    farmTimeUpdated: 'Updated',
+    farmOwnerBot: 'Bot',
+    farmCloseCard: 'Close task card',
+    // —— Harvest and shipping bin (pixel-town-harvest) ——
+    farmSpecies: { wheat: 'wheat', carrot: 'carrot', tomato: 'tomato', corn: 'corn', pumpkin: 'pumpkin', radish: 'radish' },
+    farmHarvestable: 'Harvestable',
+    farmHarvestPrompt: 'Harvest',
+    farmBinPrompt: 'Open bin',
+    farmHarvestAria: (roomName, species) => `Harvest ${species} for ${roomName}`,
+    farmHarvestEffect: 'Harvested!',
+    farmBinCue: 'Added to the bin',
+    farmBinButton: 'Bin',
+    farmBinTitle: 'Shipping bin',
+    farmBinToday: 'Today',
+    farmBinYesterday: 'Yesterday',
+    farmBinRow: (species, count) => `${species} × ${count}`,
+    farmBinEmpty: 'Nothing in the bin yet',
+    farmBinClose: 'Close bin',
+    calendarClose: 'Close',
+    calendarPrevMonth: 'Previous month',
+    calendarNextMonth: 'Next month',
+    calendarMonthLabel: (year, month) => `${['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'][month - 1]} ${year}`,
+    calendarDayAria: (dateLabel, count) => (count === 0 ? `${dateLabel}, no schedules` : `${dateLabel}, ${count} schedule${count === 1 ? '' : 's'}`),
+    calendarOwnerFilterLabel: 'Filter by villager or building',
+    calendarAllOwners: 'All',
+    calendarEmptyDay: 'No schedules on this day',
+    calendarLoading: 'Loading schedules…',
+    calendarUnsupported: 'Not supported by this remote',
+    calendarDisabled: 'Enable Automation tasks on the DSH plugins page',
+    calendarLoadFailed: 'Failed to load schedules',
+    calendarScheduleAria: (title, time, owner, status) => `${time} ${title}, ${owner}, ${status}`,
+    calendarUnassigned: 'Unassigned',
+    calendarBotInRoom: (botName, roomName) => `${botName} (room: ${roomName})`,
+    mailboxLabel: 'Town mailbox',
+    avatarMailbox: 'Open town daily news',
+    dailyNewsTitle: 'Town Daily News',
+    dailyNewsClose: 'Close',
+    dailyNewsDaysLabel: 'Last 7 days',
+    dailyNewsDayTab: (dateLabel, isToday) => (isToday ? `${dateLabel} (Today)` : dateLabel),
+    dailyNewsLookbackNote: 'Looking back shows only yesterday\'s harvest and town news',
+    dailyNewsHarvestHeading: 'Yesterday\'s harvest',
+    dailyNewsPendingHeading: 'Waiting for you',
+    dailyNewsScheduleHeading: 'Today\'s schedule',
+    dailyNewsNewsHeading: 'Town news',
+    dailyNewsHarvestEmpty: 'No tasks were completed yesterday',
+    dailyNewsHarvestCount: (count) => `${count} task${count === 1 ? '' : 's'} completed`,
+    dailyNewsUnassigned: 'Unassigned',
+    dailyNewsPendingTotal: (total) => `${total} item${total === 1 ? '' : 's'} waiting`,
+    dailyNewsPendingWaiting: (duration) => `The oldest has been waiting ${duration}`,
+    dailyNewsDuration: (ms) => {
+      const { days, hours, minutes } = durationParts(ms)
+      if (days >= 1) return `${days}d ${hours}h`
+      if (hours >= 1) return `${hours}h ${minutes}m`
+      if (minutes >= 1) return `${minutes}m`
+      return '<1m'
+    },
+    dailyNewsPendingNone: 'Nothing is waiting for you',
+    dailyNewsSchedulesTotal: (count) => `${count} schedule${count === 1 ? '' : 's'} today`,
+    dailyNewsScheduleNearest: (time, title) => `Next: ${time} ${title}`,
+    dailyNewsSchedulesNone: 'No schedules today',
+    dailyNewsUntitled: 'Untitled schedule',
+    dailyNewsHeartNews: (name, hearts) => `${name} reached ${hearts} heart${hearts === 1 ? '' : 's'}`,
+    dailyNewsNewsEmpty: 'No new hearts or town projects yesterday'
   }
 }
 
@@ -456,6 +1009,74 @@ export const ROOM_OBJECTS_STRINGS: Record<'zh' | 'en', RoomObjectsStrings> = {
     noticeTitle: 'Group notice',
     noticeEmpty: 'No notice',
     taskStatus: { active: 'Active', review: 'Review', blocked: 'Blocked', done: 'Done', cancelled: 'Cancelled' }
+  }
+}
+
+/**
+ * 建筑内部只读信息面板（electron-office-inworld-info，规格 pixel-office-inworld-info）的可读名称与状态文字。
+ * 任务目标、待办正文、群目标与阶段标题、工具名是数据，不经这里翻译；任务状态标签复用 ROOM_OBJECTS_STRINGS.taskStatus。
+ */
+export interface InworldStrings {
+  /** 四类面板的可读名称（role=group 的 aria-label）。 */
+  panelAria: Record<'whiteboard' | 'sticky-wall' | 'goal-bar' | 'monitor', string>
+  /** 任务卡条目的可读名称：任务目标与状态标签。 */
+  taskAria: (goal: string, statusLabel: string) => string
+  /** 待办条目的可读名称：待办正文与完成 / 未完成。 */
+  todoAria: (text: string, stateLabel: string) => string
+  todoDone: string
+  todoOpen: string
+  /** 溢出数量的可读文本。 */
+  moreTasks: (count: number) => string
+  moreTodos: (count: number) => string
+  /** 群目标标题的可读名称。 */
+  goalTitle: (title: string) => string
+  /** 目标条进度文字的可读名称：已完成阶段数 / 总阶段数。 */
+  goalProgress: (done: number, total: number) => string
+  /** 当前阶段的可读名称：阶段标题与阶段状态。 */
+  goalCurrent: (title: string, stateLabel: string) => string
+  stageState: Record<'pending' | 'active' | 'done', string>
+  /** 显示器工具条目的可读名称。 */
+  toolAria: (tool: string) => string
+  /** 缩放较小时每个面板的摘要单行。 */
+  summaryTasks: (count: number) => string
+  summaryTodos: (open: number, total: number) => string
+  summaryGoal: (done: number, total: number) => string
+}
+
+export const INWORLD_STRINGS: Record<'zh' | 'en', InworldStrings> = {
+  zh: {
+    panelAria: { 'whiteboard': '白板任务', 'sticky-wall': '便签墙待办', 'goal-bar': '目标条进度', monitor: '显示器工具' },
+    taskAria: (goal, statusLabel) => `任务：${goal}（${statusLabel}）`,
+    todoAria: (text, stateLabel) => `待办：${text}（${stateLabel}）`,
+    todoDone: '已完成',
+    todoOpen: '未完成',
+    moreTasks: (count) => `还有 ${count} 项任务`,
+    moreTodos: (count) => `还有 ${count} 项待办`,
+    goalTitle: (title) => `群目标：${title}`,
+    goalProgress: (done, total) => `已完成 ${done}/${total} 个阶段`,
+    goalCurrent: (title, stateLabel) => `当前阶段：${title}（${stateLabel}）`,
+    stageState: { pending: '待开始', active: '进行中', done: '已完成' },
+    toolAria: (tool) => `正在使用的工具：${tool}`,
+    summaryTasks: (count) => `${count} 项任务`,
+    summaryTodos: (open, total) => `${open}/${total} 项未完成`,
+    summaryGoal: (done, total) => `${done}/${total}`
+  },
+  en: {
+    panelAria: { 'whiteboard': 'Whiteboard tasks', 'sticky-wall': 'Sticky notes', 'goal-bar': 'Goal progress', monitor: 'Monitor tool' },
+    taskAria: (goal, statusLabel) => `Task: ${goal} (${statusLabel})`,
+    todoAria: (text, stateLabel) => `To-do: ${text} (${stateLabel})`,
+    todoDone: 'Done',
+    todoOpen: 'Open',
+    moreTasks: (count) => `${count} more tasks`,
+    moreTodos: (count) => `${count} more to-dos`,
+    goalTitle: (title) => `Group goal: ${title}`,
+    goalProgress: (done, total) => `${done} of ${total} stages done`,
+    goalCurrent: (title, stateLabel) => `Current stage: ${title} (${stateLabel})`,
+    stageState: { pending: 'Pending', active: 'Active', done: 'Done' },
+    toolAria: (tool) => `Tool in use: ${tool}`,
+    summaryTasks: (count) => `${count} tasks`,
+    summaryTodos: (open, total) => `${open}/${total} open`,
+    summaryGoal: (done, total) => `${done}/${total}`
   }
 }
 

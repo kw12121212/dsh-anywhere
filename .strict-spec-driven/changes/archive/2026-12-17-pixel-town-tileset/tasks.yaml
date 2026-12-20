@@ -1,0 +1,62 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: pixel-town-tileset
+sections:
+  Implementation:
+    final-town-tiles-tokens-and-atlas:
+      text: |-
+        定稿小镇户外瓦片、roofAlt 色值、图集与 Android 镜像（design 决策 final-town-tiles-catalog、roof-alt-and-road-orientation、tokens-mirror-and-scene-parser）。
+        ① assets/pixel/tiles.json 保留既有 30 片瓦片不动，新增 20 片 16×16 小镇瓦片（id 严格为 town-grass-weeds-a、town-grass-weeds-b、town-path-bend、town-path-t、town-path-cross、town-slab-straight、town-slab-bend、town-slab-t、town-slab-cross、town-fence、town-tree-b、town-bush、town-water、town-shore、town-lamp、town-roof-alt、town-tree-b-spring、town-tree-b-summer、town-tree-b-autumn、town-tree-b-winter），每片 16 行×16 字符，只用 palette.json 槽位，风格与既有 town 瓦片一致；现有 town-path 为土路东西直，弯/丁字/十字按规范朝向（直=东西、弯=北+东、丁字=北+东+西、十字=四向）。
+        ② assets/pixel/palette.json 末尾追加 roofAlt 三槽位（字符 C/D/E，name roofAlt.light/base/dark，token pixel.scene.roofAlt.*），既有 38 槽位字符与索引保持不变。
+        ③ testdata/design/tokens.json 的 pixel.scene 新增 roofAlt{light,base,dark} 三阶合法小写 #rrggbb（场景色板 22→25，≤SCENE_COLOR_LIMIT 32）；scripts/pixel-tokens.mts 的 MATERIALS 加入 roofAlt；scripts/pixel-atlas.mts 的 EXPECTED_TILE_COUNT=50，最终小镇瓦片清单（39 片，含既有 19 片与新增 20 片）纳入 REQUIRED_TILE_IDS，注释同步为定稿口径；更新 scripts/pixel-tokens.test.mts 与 scripts/pixel-atlas.test.mts 的硬编码（palette 长度 38→41、瓦片清单/长度、roofAlt 槽位与 ramp 等）。
+        ④ `node scripts/pixel-atlas.mts --write` 重生成 assets/pixel/generated/atlas.bin、atlas.png、frames.json 并入库；既有 38 个调色板槽位（0..37）与既有 30 片瓦片像素零漂移；新增 20 片瓦片追加在 tiles 序列后会使下游图像在 atlas.bin 的 y/offset 顺移、frames.json 同步更新，这是图集打包的预期现象（既有图像按行跨度像素零差异）。
+        ⑤ src/main/scene/tokens.ts 同步解析 roofAlt（src/main/scene 仅此一个文件改动；tokens.test.ts 动态断言无需改）；android/core 仅改 DesignTokens.kt（PixelTokens 新增 ROOF_ALT Ramp 常量）与 DesignTokensTest.kt（逐项断言 ROOF_ALT 与 tokens 相等），t1 只跑镜像测试 `android/gradlew -p android/core test --tests work.keepwriting.core.DesignTokensTest` 验证镜像；android/core 全量（按 Chief 裁定 B 仅允许两份读共享夹具旧测试失败、其余须通过）由 t3 核验。
+        ⑥ 不改 testdata/pixel-office/prototype 样例与 PNG、不改渲染层/场景逻辑/scene-spec/golden/fixtures、不改 docs（留给 t2）。
+        实跑证据（基点 75e50b1）：本命令改前退出 1、零输出（首个失败子句为 assets/pixel/tiles.json 中 20 个新 town 瓦片计数不为 20）；命令 1423 字节、sha16 1b0d946dd978f99e、零分号、bash -n 0。修后输出 T1_TOKENS_OK、T1_ATLAS_OK、T1_VITEST_PASS、T1_ANDROID_MIRROR_OK。
+      status: complete
+      command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-tileset && mkdir -p /tmp/dnr-tile && test "$(grep -cE ''"id": "town-(grass-weeds-[ab]|path-bend|path-t|path-cross|slab-(straight|bend|t|cross)|fence|tree-b|bush|water|shore|lamp|roof-alt|tree-b-(spring|summer|autumn|winter))"'' assets/pixel/tiles.json)" = 20 && grep -qF ''"roofAlt": {'' testdata/design/tokens.json && grep -qF "''roofAlt''" scripts/pixel-tokens.mts && grep -qF ''EXPECTED_TILE_COUNT = 50'' scripts/pixel-atlas.mts && grep -qF ''town-slab-cross'' scripts/pixel-atlas.mts && grep -qF ''roofAlt'' src/main/scene/tokens.ts && grep -qF ''ROOF_ALT'' android/core/src/main/kotlin/work/keepwriting/core/DesignTokens.kt && node scripts/pixel-tokens.mts > /tmp/dnr-tile/t1-tokens.log 2>&1 && echo T1_TOKENS_OK && node scripts/pixel-atlas.mts > /tmp/dnr-tile/t1-atlas.log 2>&1 && echo T1_ATLAS_OK && npx vitest run scripts/pixel-tokens.test.mts scripts/pixel-atlas.test.mts src/main/scene/tokens.test.ts src/main/scene/atlas.test.ts > /tmp/dnr-tile/t1-vitest.log 2>&1 && grep -qE ''^ +Tests +[0-9]+ passed'' /tmp/dnr-tile/t1-vitest.log && test "$(grep -cE ''^ +Tests .*failed'' /tmp/dnr-tile/t1-vitest.log)" = 0 && echo T1_VITEST_PASS && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests work.keepwriting.core.DesignTokensTest) > /tmp/dnr-tile/t1-android.log 2>&1 && echo T1_ANDROID_MIRROR_OK'
+    town-tileset-docs:
+      text: |-
+        定稿小镇瓦片文档与评审图零偏离校验（design 决策 mockup-zero-deviation、roof-alt-and-road-orientation）。
+        ① docs/pixel-office-design.md 新增「定稿小镇户外瓦片」小节/段落：写清定稿瓦片共 50 片（11 室内 + 39 小镇）、新增 20 片 id 清单、19 片草稿瓦片保持 id/像素不变并提升为定稿、屋顶色 roofAlt 与确定性取色规则（全小镇建筑按街区顺序 + 街区内 roomId 码点升序从 0 编号，偶数 town-roof、奇数 town-roof-alt）、道路规范朝向（直=东西、弯=北+东、丁字=北+东+西、十字=四向，后续渲染按需旋转）、四季变体位留位与场景色板 22→25（上限 32）；文档原文字必须出现字面「定稿小镇户外瓦片」「roofAlt」「town-slab-cross」；在文末修订记录表追加「| 修订 14 | 2026-12-16 | 变更 pixel-town-tileset：... |」（当前最新为修订 13，顺接 14；含字面「修订 14」与「pixel-town-tileset」），既有章节与修订行不改。
+        ② 不改 testdata/pixel-office/prototype 任何样例或 PNG；跑 node scripts/pixel-prototype.mts 校验通过，并用 `git diff --exit-code "$(git merge-base HEAD dev)" -- testdata/pixel-office/prototype` 证明相对 dev 零改动（16 张已通过小镇图 + 既有 floor/room 图零偏离）。
+        ③ 不改其它白名单外文件。
+        实跑证据（基点 75e50b1）：本命令改前退出 1、零输出（首个失败子句 grep -qF '定稿小镇户外瓦片' docs/pixel-office-design.md 0 处）；命令 654 字节、sha16 87c1b9402c5f9697、零分号、bash -n 0。修后输出 T2_DOCS_TILESET、T2_PROTOTYPE_OK、T2_APPROVED_IMAGES_INTACT。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-tileset && mkdir -p /tmp/dnr-tile && grep -qF '定稿小镇户外瓦片' docs/pixel-office-design.md && grep -qF 'roofAlt' docs/pixel-office-design.md && grep -qF 'town-slab-cross' docs/pixel-office-design.md && grep -qE '^\| 修订 14 \|.*pixel-town-tileset' docs/pixel-office-design.md && echo T2_DOCS_TILESET && node scripts/pixel-prototype.mts > /tmp/dnr-tile/t2-prototype.log 2>&1 && echo T2_PROTOTYPE_OK && git diff --exit-code "$(git merge-base HEAD dev)" -- testdata/pixel-office/prototype > /tmp/dnr-tile/t2-prototype-diff.out 2>&1 && echo T2_APPROVED_IMAGES_INTACT
+  Verification:
+    final-regression-and-gates:
+      text: |-
+        在最终 HEAD 上原样跑 config.yaml 登记的完整回归命令（497 字节，sha16 d5ed5f2bfb94c397；由 config.yaml 读出后直接 bash -c 执行，已含 xvfb-run -a npm run test:e2e，不套外层 xvfb），按 Chief 2026-12-16 裁定 B 继续对 android/core 已知过渡缺口例外：把命令里的 android/gradlew -p android/core test 包成 (… || true) 使链继续，用清理后的 JUnit XML 断言失败集合恰为 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields() 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden()（带 JUnit 5 尾部 () 的完整名匹配；android/core 其余测试必须通过、总数>0），且完整回归命令整体退出 0（即 typecheck/build/vitest/e2e/Go/像素校验全部 EXIT=0）；再过守卫 NATIVE_REFERENCES=0、范围门外 0（白名单：docs/pixel-office-design.md、testdata/design/tokens.json、assets/pixel/tiles.json、assets/pixel/palette.json、assets/pixel/generated/**、scripts/pixel-atlas.mts、scripts/pixel-atlas.test.mts、scripts/pixel-tokens.mts、scripts/pixel-tokens.test.mts、src/main/scene/tokens.ts、android/core/src/main/kotlin/work/keepwriting/core/DesignTokens.kt、android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest.kt，以及本变更目录）、红线（相对 dev merge-base）：src/preload/pixel.ts、package-lock.json、tools/diagserve、.github/workflows、testdata/pixel-office/scene-spec.json、testdata/pixel-office/expected、testdata/pixel-office/fixtures、testdata/pixel-office/fixtures-manifest.json、testdata/pixel-office/prototype、src/renderer、assets/pixel/fonts、assets/pixel/fonts.json、assets/pixel/character.json、assets/pixel/icons.json、android/app 零改动；src/main/scene 下只允许 tokens.ts 改动（其余零改动）、android/ 下只允许上述 DesignTokens.kt/DesignTokensTest.kt 两镜像文件改动且无未跟踪文件；树干净。回归日志里的 vitest 文件/用例数、覆盖率、e2e、Android、Go、像素校验、i18n 与可达性数字写进交付回报。
+        实跑证据（基点 75e50b1）：本命令在最终 HEAD 执行，改前红不要求；命令 3283 字节、sha16 1085a14439438a8e、零分号、bash -n 0。修后输出 T3_REGRESSION_EXIT=0、T3_ANDROID_ONLY_KNOWN_GAP、T3_GUARD_ZERO、T3_SCOPE_OK、T3_REDLINE_ZERO、T3_CLEAN_TREE_OK。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-tileset && mkdir -p /tmp/dnr-tile && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/dnr-tile/b3-cmd.txt && test "$(wc -c < /tmp/dnr-tile/b3-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-tile/b3-cmd.txt && node -e "
+        const fs=require('fs')
+        let s=fs.readFileSync('/tmp/dnr-tile/b3-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/dnr-tile/b3-run.txt',s)
+        " && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-tile/b3-run.txt)" > /tmp/dnr-tile/b3-regression.log 2>&1 && echo T3_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails = []
+        total = 0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root = ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total += 1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','') + '.' + tc.get('name',''))
+        expected = {'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        sys.exit(0 if total > 0 and set(fails) == expected else 1)
+        " && echo T3_ANDROID_ONLY_KNOWN_GAP && node scripts/native-retirement.mts > /tmp/dnr-tile/b3-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-tile/b3-guard.out && echo T3_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(docs/pixel-office-design\.md|testdata/design/tokens\.json|assets/pixel/tiles\.json|assets/pixel/palette\.json|assets/pixel/generated/.*|scripts/pixel-atlas\.mts|scripts/pixel-atlas\.test\.mts|scripts/pixel-tokens\.mts|scripts/pixel-tokens\.test\.mts|src/main/scene/tokens\.ts|android/core/src/main/kotlin/work/keepwriting/core/DesignTokens\.kt|android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest\.kt)$|^\.strict-spec-driven/changes/pixel-town-tileset/' | wc -l)" = 0 && echo T3_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload/pixel.ts package-lock.json tools/diagserve .github/workflows testdata/pixel-office/scene-spec.json testdata/pixel-office/expected testdata/pixel-office/fixtures testdata/pixel-office/fixtures-manifest.json testdata/pixel-office/prototype src/renderer assets/pixel/fonts assets/pixel/fonts.json assets/pixel/character.json assets/pixel/icons.json android/app | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main/scene | grep -vE '^src/main/scene/tokens\.ts$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android/ | grep -vE '^(android/core/src/main/kotlin/work/keepwriting/core/DesignTokens\.kt|android/core/src/test/kotlin/work/keepwriting/core/DesignTokensTest\.kt)$' | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard -- android/ | wc -l)" = 0 && echo T3_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T3_CLEAN_TREE_OK
+    fix-roof-color-rule-wording:
+      text: |-
+        返工：修正 §7.4 屋顶取色规则末句的错误推论（铁匠实现评审 B1）。
+        docs/pixel-office-design.md §7.4「屋顶色与确定性取色规则」一段的「……编号只取决于布局与 `roomId`，不取决于成员、状态或会话；同一条街相邻的两栋建筑因此必为不同屋顶色。」中，把分号后的「同一条街相邻的两栋建筑因此必为不同屋顶色。」整句替换为「隔街相对的两栋编号相差 1，必为不同屋顶色；同一侧并排的两栋编号相差 2、奇偶相同，故同色——即每个街区北侧一色、南侧一色，哪一侧用 `town-roof` 取决于此前各街区建筑总数的奇偶（首街区第 0 栋在北侧，故首街区北侧为 `town-roof`、南侧为 `town-roof-alt`）。」。取色规则本身、design、tasks 的既有条目、§7.4 其它文字与修订 14 行均不改；除该句外不改任何文件（包含 prototype 与图集）。改完只暂存 docs/pixel-office-design.md 提交。
+        验证命令（实跑自 HEAD 33a66c0）：本命令改前退出 1（旧句仍在、新句不存在）；改后输出 T4_ROOF_RULE_WORDING_OK，证明相对 HEAD 只有 docs/pixel-office-design.md 一个文件、该文件增 1 行删 1 行（numstat 1 1，按行数计、不受正文首字符影响）、旧句 0 处、新句三处关键短语齐全。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-office-building-pixel-town-tileset && test "$(git diff --name-only HEAD | wc -l)" = 1 && test "$(git diff --name-only HEAD -- docs/pixel-office-design.md | wc -l)" = 1 && test "$(git diff --numstat HEAD -- docs/pixel-office-design.md | cut -f1,2 | tr '\t' ' ')" = '1 1' && test "$(grep -cF '同一条街相邻的两栋建筑因此必为不同屋顶色' docs/pixel-office-design.md)" = 0 && grep -qF '隔街相对的两栋编号相差 1，必为不同屋顶色' docs/pixel-office-design.md && grep -qF '同一侧并排的两栋编号相差 2、奇偶相同，故同色——即每个街区北侧一色、南侧一色' docs/pixel-office-design.md && grep -qF '取决于此前各街区建筑总数的奇偶' docs/pixel-office-design.md && echo T4_ROOF_RULE_WORDING_OK

@@ -3,6 +3,7 @@ import type { ApiResult } from './dsbot/api'
 import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import type { IpcEvent } from './ipc'
+import type { AvatarSaved, HarvestMark } from './pixel-channels'
 import { PIXEL_CHANNELS, registerPixelIpc, validCall } from './pixel-ipc'
 
 const mainFrame = (url: string): IpcEvent => ({ senderFrame: { url, parent: null } })
@@ -20,7 +21,16 @@ const SNAPSHOT: ConnectionSnapshot = {
 function setup(answer: ApiResult = { ok: true, value: { revision: 1 } }) {
   const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
   const known = new Set(['r1', 'b1'])
-  const calls = { call: [] as [string, unknown][], retries: 0, settings: 0, marked: [] as string[] }
+  const calls = {
+    call: [] as [string, unknown][],
+    retries: 0,
+    settings: 0,
+    marked: [] as string[],
+    avatarSaved: [] as unknown[],
+    avatarState: null as AvatarSaved | null,
+    harvestedList: ['h-b', 'h-a'] as string[],
+    harvestMarks: [] as HarvestMark[]
+  }
   registerPixelIpc(
     { handle: (channel, listener) => handlers.set(channel, listener) },
     {
@@ -37,6 +47,17 @@ function setup(answer: ApiResult = { ok: true, value: { revision: 1 } }) {
           return false
         }
         calls.marked.push(chatId)
+        return true
+      },
+      getAvatarState: () => calls.avatarState,
+      saveAvatarState: (state) => {
+        calls.avatarSaved.push(state)
+        calls.avatarState = state
+        return true
+      },
+      getHarvested: () => calls.harvestedList,
+      markHarvested: (mark) => {
+        calls.harvestMarks.push(mark)
         return true
       }
     }
@@ -359,9 +380,13 @@ describe('registerPixelIpc', () => {
   it('默认仅注册全部正式像素通道（不含测试专用 offlineSetSimulated）', () => {
     expect([...setup().handlers.keys()].sort()).toEqual(
       [
+        PIXEL_CHANNELS.avatarGet,
+        PIXEL_CHANNELS.avatarSave,
         PIXEL_CHANNELS.call,
         PIXEL_CHANNELS.fetchFile,
         PIXEL_CHANNELS.getSnapshot,
+        PIXEL_CHANNELS.harvestGet,
+        PIXEL_CHANNELS.harvestMark,
         PIXEL_CHANNELS.markRead,
         PIXEL_CHANNELS.offlineClearCache,
         PIXEL_CHANNELS.offlineEnqueue,
@@ -450,6 +475,67 @@ describe('registerPixelIpc', () => {
     expect(calls.call).toHaveLength(0)
   })
 
+  it('avatarGet 0 参返回当前主机的保存值（没有为 null）；avatarSave 恰 1 参且严格形状，多余键、越界、非整数与非本地来源一律拒绝且不触发端点调用', () => {
+    const { calls, invoke } = setup()
+    expect(invoke(PIXEL_CHANNELS.avatarGet, local)).toBeNull()
+    expect(invoke(PIXEL_CHANNELS.avatarSave, local, { cell: { x: 9, y: 7 }, roomId: 'session-room-1' })).toBe(true)
+    expect(calls.avatarSaved).toEqual([{ cell: { x: 9, y: 7 }, roomId: 'session-room-1' }])
+    expect(invoke(PIXEL_CHANNELS.avatarGet, local), '读回最近一次保存的状态').toEqual({ cell: { x: 9, y: 7 }, roomId: 'session-room-1' })
+    expect(invoke(PIXEL_CHANNELS.avatarSave, local, { cell: { x: 0, y: 10000 }, roomId: null })).toBe(true)
+    for (const bad of [
+      null, 'x', {}, { cell: { x: 1, y: 2 } }, { cell: { x: 1, y: 2 }, roomId: null, extra: 1 }, { cell: { x: 1, y: 2 }, roomId: '' },
+      { cell: { x: 1.5, y: 2 }, roomId: null }, { cell: { x: -1, y: 2 }, roomId: null }, { cell: { x: 1, y: 10001 }, roomId: null }
+    ]) {
+      expect(() => invoke(PIXEL_CHANNELS.avatarSave, local, bad), JSON.stringify(bad)).toThrow()
+    }
+    expect(() => invoke(PIXEL_CHANNELS.avatarSave, local)).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.avatarSave, local, { cell: { x: 1, y: 2 }, roomId: null }, 'extra')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.avatarGet, local, 'unexpected')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.avatarGet, mainFrame('https://dsh.example.test/'))).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.avatarSave, mainFrame('https://dsh.example.test/'), { cell: { x: 1, y: 2 }, roomId: null })).toThrow()
+    expect(calls.avatarSaved).toHaveLength(2)
+    expect(calls.call).toHaveLength(0)
+  })
+
+  it('harvestGet 0 参返回当前主机的已收获 id 数组（委托装配处）；harvestMark 恰 1 参且严格 {id, updatedAt}，非法形状、多余键、超长、负数、非整数与非本地来源一律拒绝且不委托，两者都不触发端点调用', () => {
+    const { calls, invoke } = setup()
+    expect(invoke(PIXEL_CHANNELS.harvestGet, local)).toEqual(['h-b', 'h-a'])
+    expect(invoke(PIXEL_CHANNELS.harvestMark, local, { id: 'task-1', updatedAt: 1700000000000 })).toBe(true)
+    expect(calls.harvestMarks).toEqual([{ id: 'task-1', updatedAt: 1700000000000 }])
+    expect(() => invoke(PIXEL_CHANNELS.harvestGet, local, 'unexpected')).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.harvestMark, local)).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.harvestMark, local, { id: 'task-2', updatedAt: 1 }, 'extra')).toThrow()
+    for (const bad of [
+      null, 'x', [], {}, { id: 'a' }, { updatedAt: 1 }, { id: 'a', updatedAt: 1, extra: true }, { id: '', updatedAt: 1 },
+      { id: 'x'.repeat(513), updatedAt: 1 }, { id: 'a', updatedAt: -1 }, { id: 'a', updatedAt: 1.5 }, { id: 'a', updatedAt: '1' },
+      { id: 'a', updatedAt: Number.POSITIVE_INFINITY }, { id: 'a', updatedAt: Number.NaN }, { id: 7, updatedAt: 1 }
+    ]) {
+      expect(() => invoke(PIXEL_CHANNELS.harvestMark, local, bad), JSON.stringify(bad)).toThrow()
+    }
+    expect(() => invoke(PIXEL_CHANNELS.harvestGet, mainFrame('https://dsh.example.test/'))).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.harvestMark, mainFrame('https://dsh.example.test/'), { id: 'a', updatedAt: 1 })).toThrow()
+    expect(calls.harvestMarks).toEqual([{ id: 'task-1', updatedAt: 1700000000000 }])
+    expect(calls.call).toHaveLength(0)
+  })
+
+  it('未提供收获 deps 时 harvestGet 返回空数组、harvestMark 以固定哨兵拒绝，不影响其它处理器', () => {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      { allowedOrigins: ['app://local'], call: () => Promise.resolve({ ok: true, value: {} }), getSnapshot: () => SNAPSHOT, retry: () => {}, openSettings: () => {} }
+    )
+    const invoke = (channel: string, event: IpcEvent, ...args: unknown[]): unknown => {
+      const handler = handlers.get(channel)
+      if (handler === undefined) {
+        throw new Error(`no handler ${channel}`)
+      }
+      return handler(event, ...args)
+    }
+    expect(invoke(PIXEL_CHANNELS.harvestGet, local)).toEqual([])
+    expect(() => invoke(PIXEL_CHANNELS.harvestMark, local, { id: 'a', updatedAt: 1 })).toThrow()
+    expect(invoke(PIXEL_CHANNELS.getSnapshot, local)).toEqual(SNAPSHOT)
+  })
+
   it('仅透传 tech 登记的真实结构化 code，绝不透传未知 code 或原始 message', async () => {
     const known = setup({ ok: false, reason: 'refused', code: 'bot/refused' })
     await expect(known.invoke(PIXEL_CHANNELS.call, local, 'delete-bot', { id: 'b1' })).resolves.toEqual({
@@ -464,6 +550,48 @@ describe('registerPixelIpc', () => {
       reason: 'refused',
       error: 'DSH 拒绝了该请求'
     })
+  })
+})
+
+describe('getSnapshot 的 onGetSnapshot 回调（fix-initial-team-snapshot-race）', () => {
+  // 团队订阅只推不拉：页面 effect 先 getSnapshot() 再注册 onTeam，主进程借这次请求补推团队快照，时序确定。
+  function setupWithSnapshotHook(onGetSnapshot?: () => void) {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      {
+        allowedOrigins: ['app://local'],
+        call: () => Promise.resolve({ ok: true, value: {} }),
+        getSnapshot: () => SNAPSHOT,
+        retry: () => {},
+        openSettings: () => {},
+        onGetSnapshot
+      }
+    )
+    return (channel: string, event: IpcEvent, ...args: unknown[]): unknown => {
+      const handler = handlers.get(channel)
+      if (handler === undefined) {
+        throw new Error(`no handler ${channel}`)
+      }
+      return handler(event, ...args)
+    }
+  }
+  it('合法本地请求返回快照并触发回调恰一次', () => {
+    const onGetSnapshot = vi.fn()
+    const invoke = setupWithSnapshotHook(onGetSnapshot)
+    expect(invoke(PIXEL_CHANNELS.getSnapshot, local)).toEqual(SNAPSHOT)
+    expect(onGetSnapshot).toHaveBeenCalledTimes(1)
+  })
+  it('未提供回调时既有调用方行为不变', () => {
+    const invoke = setupWithSnapshotHook()
+    expect(invoke(PIXEL_CHANNELS.getSnapshot, local)).toEqual(SNAPSHOT)
+  })
+  it('非本地来源与参数个数不符被 guard 拒绝时不触发回调', () => {
+    const onGetSnapshot = vi.fn()
+    const invoke = setupWithSnapshotHook(onGetSnapshot)
+    expect(() => invoke(PIXEL_CHANNELS.getSnapshot, mainFrame('https://dsh.example.test/'))).toThrow()
+    expect(() => invoke(PIXEL_CHANNELS.getSnapshot, mainFrame('app://local/pixel.html'), 'extra')).toThrow()
+    expect(onGetSnapshot).not.toHaveBeenCalled()
   })
 })
 

@@ -4,67 +4,93 @@ artifact_type: roadmap_milestone
 schema_file: ../schemas/roadmap-milestone.yaml
 milestone:
   electron-office-building:
-    title: Electron 像素版（DSH Office）游戏化二：整幢大楼——楼体总览、全屏场景与对话窗、信息进场景、昼夜灯光
+    title: 像素小镇一：小镇地图——小镇取代大楼、全屏场景与对话框、建筑内部信息、昼夜与四季
 order: 3700
-goal: 把像素办公室做成一幢看得见的像素大楼：总览是整幢楼的剖面，场景占满主区域，聊天变成可收起的游戏式对话窗，看板与进度信息画进房间里的白板、便签墙、目标条与显示器，并带轻量昼夜灯光。需要经 MODIFIED delta 修订规格 pixel-office 的总览显示、房间布局与场景配色相关 MUST 并更新处置表；不改场景规格与冻结的 golden。
+goal: 把像素办公室重做为星露谷式的俯视像素小镇：分组是街区，群是街上的建筑，开放工位区是镇中心广场，Bot 是住在镇上的村民；导航从「总览→楼层→房间」改为「小镇全景→建筑内部」，场景占满主区域，聊天变成带村民头像的可收起对话框，建筑内部的白板、便签墙、目标条与显示器直接显示进度，画面随本机时段与真实月份呈现昼夜与四季。Bot 的真实数据是小镇唯一的内容来源：谁在工作、谁在等你、谁被委派到哪栋建筑，都只由已登记的只读字段决定。需要修订场景规格（布局、寻路、跨街区移动）并重冻 golden，经 MODIFIED delta 修订 pixel-office 的导航、楼层语义、总览与楼层显示、房间布局与场景配色相关 MUST。
 scope:
   in:
-    - 整幢大楼总览：楼体剖面画在 Canvas 上，分组是上下叠放的楼层，开放工位区是大堂层，每层一行房间格显示群名、成员数与等待处理角标，单层超过 12 间横向滚动
-    - 楼体、楼层与房间的 DOM 热区；房间列表保留为键盘与读屏等价入口
-    - 场景占满主区域；聊天面板改为可收起的游戏式对话窗；审批、房间对象、搜索与需要你改为浮层
-    - 信息进场景：房间内部的白板显示任务卡、便签墙显示待办、目标条显示阶段进度、显示器显示正在使用的工具
-    - 轻量昼夜：按本机时段切换窗户与显示器灯光
-    - 经 MODIFIED delta 修订规格 pixel-office 的总览显示、房间布局与场景配色相关 MUST，并更新处置表
-    - 为对话窗的收起展开快捷键在 pixel-office-shell-parity 经 ADD delta 登记，且不与现有快捷键及菜单加速键冲突
+    - 小镇场景规格：testdata/pixel-office/scene-spec.json 的 layout 与 pathfinding 分区改为小镇布局（镇中心广场、街区、道路、建筑门格与建筑内部），跨街区移动沿道路寻路取代跨层瞬移；由参考实现重冻完整 golden 并更新来源清单
+    - 小镇瓦片与图集：草地、道路、围栏、树、水面、建筑外观（屋顶、墙、门、招牌）与四季变体，经 assets/pixel/ 与 scripts/pixel-atlas.mts 入库并校验
+    - 小镇全景渲染：镜头取景与街区跳转，建筑招牌显示群名与成员数，有等待处理项时建筑上方亮「!」，有 Bot 工作时窗户亮灯；DOM 街区与建筑列表、热区保留为键盘与读屏等价入口
+    - 场景占满主区域；聊天改为可收起、带村民头像的游戏式对话框；审批、房间对象、搜索与需要你改为浮层
+    - 建筑内部信息进场景：白板、便签墙、目标条与显示器显示任务、待办、阶段进度与正在使用的工具
+    - 昼夜与四季：本机时段三档灯光叠加层与真实月份四季瓦片变体，色值进 tokens.pixel 并同步各端镜像常量
+    - 经 MODIFIED delta 修订 pixel-office 的三级导航、楼层语义、总览显示、楼层显示、房间布局与场景配色相关 MUST；对话框收起展开快捷键经 ADD delta 登记；docs/pixel-office-must-disposition.md 与 docs/pixel-office-design.md 同步
+    - 效果图评审闸门：正式实现前用草稿瓦片经原型合成器出小镇全景（三档昼夜、四季）、建筑内部对话框展开与收起、1024 窄窗与后续里程碑概念草图，需求方逐张评审通过后场景规格与瓦片定稿才开工；这是像素小镇路线唯一一次效果图评审
   out:
-    - 不改 testdata/pixel-office/scene-spec.json 的规则与参数，不改冻结快照：楼体只是总览与房间内部的表现，不改变楼层与房间的场景逻辑
-    - 不做玩家化身、空闲踱步、角色互动、电梯与楼梯（electron-office-avatar）
-    - 不做天气
-    - 不做成就、等级、连续打卡、经验值等元层：需求方 2026-12-14 确认元层改为整幢大楼的形态
-    - 不改聊天能力：历史分页、附件、@提及、展示卡片等与 pixel-office-chat-parity 一致
-    - Android 像素办公室的对应改动不在本里程碑：另立里程碑对齐并在每条变更的 proposal 登记能力缺口
+    - 不做玩家化身、村民踱步与互动、公告栏与日历（electron-office-avatar）
+    - 不做农场与作物（pixel-town-farm），不做好感度、小镇发展、信箱与日报（pixel-town-growth）
+    - 不做天气效果（雨、雪花飘落等动态天气）；冬季积雪只是静态瓦片变体
+    - 不改聊天与待处理作答能力：与 pixel-office-chat-parity、pixel-office-pending-parity 一致
+    - 不新增 DS-Bot 端点、不改远端；场景只读 tech/pixel-endpoints 的 scene-read-fields 登记的字段
+    - 不改状态判定与七态优先级（states-priority），不改只按数据走动（pixel-office-data-driven-walk）
+    - Android 像素办公室的对应改动不在本里程碑：在 android-pixel-parity 对齐，每条变更的 proposal 登记能力缺口
 done_criteria:
-  - 启动进入像素办公室先看到整幢大楼：每个分组是一层楼，能看到每层的房间格（群名与成员数）与等待处理角标，开放工位区显示为大堂层
-  - 单层超过 12 间时该层横向滚动且不分页；楼体高于视口时可纵向滚动，面包屑与状态灯保持可见
-  - 只用键盘能在房间列表里选中任意房间并进入；读屏能读出楼层、房间名、成员数与等待处理角标
-  - 房间内部场景占满主区域；对话窗默认展开显示聊天消息，可一键收起与展开；聊天全部能力与 pixel-office-chat-parity 一致
-  - 楼层视图与总览仍然看不到任务进度（pixel-office-floor-display 不变）；房间内部白板、便签墙、目标条与显示器显示的数据与对应面板一致
-  - 规格修订都经原规格的 MODIFIED delta 登记，处置表同步更新，每处偏离都有落点（exemption-only-via-spec-delta 与 must-disposition-table）
-  - 完整回归 EXIT=0，golden 测试不变
+  - 进入像素办公室看到小镇全景：镇中心广场是开放工位区，每个分组是以分组名命名的街区，每个群是一栋带招牌（群名与成员数）的建筑；有等待处理项的建筑上方亮「!」，有 Bot 工作的建筑窗户亮灯，全景不显示任务进度
+  - 点建筑或经 DOM 建筑列表进入建筑内部，面包屑「小镇 › 建筑名」可返回；只用键盘能选中并进入任意建筑，读屏能读出街区、建筑名、成员数与等待处理
+  - Bot 被委派到另一街区的建筑时沿道路走过去，被移出群时走回家，不出现瞬移；规则夹具覆盖跨街区委派
+  - 建筑内部场景占满主区域，对话框默认展开、带村民头像、可一键收起并按建筑记住；聊天全部能力与 pixel-office-chat-parity 一致
+  - 建筑内部白板、便签墙、目标条与显示器显示的数据与对应面板一致；小镇全景看不到任务进度
+  - 昼夜三档与四季变体的色值都来自 tokens.pixel，node scripts/pixel-tokens.mts 通过，android/core 的 DesignTokens.kt 镜像同步
+  - node scripts/pixel-scene.mts 与 node scripts/pixel-atlas.mts 通过，golden 按修订后的场景规格重冻；每处规格偏离都经 delta 并在处置表落行；完整回归 EXIT=0
+  - pixel-town-mockup-review 的每张效果图在 docs/pixel-office-design.md 的效果图评审记录里都有需求方「通过」结论与日期，且早于 pixel-town-scene-spec 开工；定稿瓦片与渲染结果不偏离评审通过的效果图
 intake_questions:
   - id: overview-activity-lights
-    question: 大楼总览要不要显示活动迹象（亮着的窗户）？
-    context: pixel-office-overview-display 规定总览不显示任务进度也不显示小人状态点；做成大楼后整幢楼全是暗窗户会显得死
-    impact: 决定 electron-office-building-overview 修订 MUST 的条款范围
-    recommendation: 【已拍板 2026-12-14】用「窗户亮灯」表示该房间当前有 Bot 在工作，不画小人不画进度条；给 pixel-office-overview-display 立 MODIFIED delta，只放行工作中亮灯这一个布尔迹象
-  - id: building-floor-order
-    question: 楼层在大楼里自上而下怎么排？
-    context: model-floors-from-sections 规定楼层按 state.sections 数组顺序、开放工位区恒排最后
-    impact: 决定楼体剖面里各层的位置，以及之后电梯或楼梯的表现方向
-    recommendation: 【已拍板 2026-12-14】首个分组在顶楼，往下依次是后续分组，开放工位区作为一层大堂放在最底部；不改场景规格的楼层顺序，只改总览的排布
+    question: 小镇全景显示哪些活动迹象？
+    context: pixel-office-overview-display 规定总览不显示任务进度与小人状态点；2026-12-14 已拍板大楼总览用窗户亮灯表示有 Bot 在工作
+    impact: 决定 pixel-town-map 修订 MUST 的条款范围
+    recommendation: 【沿用 2026-12-14 拍板并按小镇改写】有 Bot 工作时该建筑窗户亮灯；有等待处理项时建筑上方亮「!」（形状加颜色加可读名称）；不画进度条；村民小人在全景里照常显示并只带状态图标
   - id: chat-dialog-default
-    question: 对话窗默认展开还是收起，要不要按房间记住收起状态？
-    context: pixel-office-room-layout 规定房间默认显示聊天消息、聊天面板固定在右侧；需求方 2026-12-14 同意改成可收起的游戏式对话窗
+    question: 对话框默认展开还是收起，带不带头像？
+    context: pixel-office-room-layout 规定房间默认显示聊天消息、聊天面板固定在右侧；2026-12-14 已拍板改为可收起的对话窗、默认展开、按房间记住收起状态；像素聊天界面现在不显示头像，Bot 头像只在 ManageBotsPanel 读取（state.bots[].avatar 与 avatar 端点）
     impact: 决定 electron-office-fullscreen-scene 修订 MUST 的措辞与 e2e 断言
-    recommendation: 【已拍板 2026-12-14】聊天面板从固定在右侧改为可收起的游戏式对话窗；默认展开（保持房间默认显示聊天消息），按房间记住收起状态
+    recommendation: 【已拍板 2026-12-14，2026-12-16 补头像已拍板】默认展开、按建筑记住收起状态；对话框标题区显示当前聊天对象的村民头像，来源与 ManageBotsPanel 同源（state.bots[].avatar，imageRef 经 avatar 端点取图），无自定义头像时用像素小人头部帧，不进场景只读字段
   - id: daylight-scope
-    question: 昼夜做到什么程度，要不要做天气？
-    context: scene-palette-theme-independent 规定场景色板固定、色值只取 tokens.pixel；随时间改变画面颜色与色板固定有张力。色板余量：scripts/pixel-tokens.mts 的 32 色上限只约束 pixel.scene（character 与 botMainColors 不计入），现用 16 色、余 16 色
-    impact: 决定 electron-office-daylight 是否立项、要不要给 pixel-office-palette-fixed 立 delta、要不要扩色板
-    recommendation: 【已拍板 2026-12-14】只做轻量昼夜：窗户、显示器灯光与楼外天空条按本机时段在三档预设间切换，不调暗地板与小人，不做天气；灯光色值新增进 tokens.pixel 并同步各端 core 镜像常量；若评审认为色板没有余量，本条降级为不做
+    question: 昼夜与四季做到什么程度？
+    context: scene-palette-theme-independent 规定场景色值只取 tokens.pixel 且不随主题切换；2026-12-14 已拍板只做轻量昼夜、不做天气
+    impact: 决定 electron-office-daylight 的范围、pixel-office-palette-fixed 的 delta 与色板用量
+    recommendation: 【2026-12-14 拍板轻量昼夜；2026-12-16 已拍板随小镇方向扩为昼夜加四季】昼夜按本机小时分白天、傍晚、夜晚三档，只影响窗户、路灯与天空色调叠加层；四季按本机日期月份（3–5 春、6–8 夏、9–11 秋、12–2 冬）切换草地、树叶与地面瓦片变体，冬季为静态积雪；不做动态天气，不调暗小人与状态图标
+  - id: town-layout
+    question: 小镇怎么排布？
+    context: model-floors-from-sections 规定楼层按 state.sections 顺序、开放工位区恒在最后；scale-overview-scroll-threshold 规定单层超过 12 间横向滚动不分页
+    impact: 决定 pixel-town-scene-spec 的布局规则参数与重冻后的 golden
+    recommendation: 【已拍板 2026-12-16】镇中心广场居中放开放工位区（含 Agent 小人工位）；分组街区按 state.sections 顺序从广场沿主路向右依次排开，街区内建筑按 rooms 顺序沿街道上下两侧交替排列，每侧最多 6 栋，超过 12 栋的街区向下延长一条支路，不分页、不随机
+  - id: bot-home
+    question: 村民的家怎么表现？
+    context: 场景规格的家判定（home-resolution 快照）把家定为所在群的工位或开放工位区工位，Bot 被移出群时走回家
+    impact: 决定是否改家判定规则与 golden 范围
+    recommendation: 【已拍板 2026-12-16】维持现有家判定不改，家仍是工位；个人小屋留给 pixel-town-growth 作为好感度解锁的纯装饰，不进场景逻辑
+  - id: navigation-levels
+    question: 小镇的导航分几级？
+    context: pixel-office-three-level-navigation 规定总览、楼层、房间三级且每级有面包屑与返回
+    impact: 决定导航 MUST 的修订措辞、面包屑与 e2e 断言
+    recommendation: 【已拍板 2026-12-16】改为两级：小镇全景→建筑内部；街区不是独立层级，经镜头平移与 DOM 街区跳转列表到达；面包屑为「小镇 › 建筑名」
+  - id: palette-cap
+    question: 色板上限要不要提？
+    context: scripts/pixel-tokens.mts 的 SCENE_COLOR_LIMIT 为 32，只约束 pixel.scene，现用 16 色；小镇与四季需要新增草地、水面、屋顶等色值
+    impact: 决定 pixel-town-tileset 与 electron-office-daylight 能否在现有上限内完成
+    recommendation: 【已拍板 2026-12-16】先在余量内设计（小镇基础约 8 色、四季变体约 8 色）；确实超出时把上限提到 48，经 tech delta 登记并同步 android/core 的 DesignTokens.kt 镜像
 planned_changes: {}
 dependencies:
   - electron-office-scene-alive
 risks:
-  - 大楼总览把列表换成 Canvas 后，如果房间列表不再是真正的 DOM 列表，keyboard-scene-traversal-exemption 的等价入口就丢了，评审会按扩大豁免判违规
-  - 对话窗浮在场景上会遮挡房间里的白板与目标条，收起状态要能一键恢复；窄窗口下浮层的可读性要单独验收
-  - 昼夜与色板固定有张力，评审可能要求降级为不做
-  - 楼体外壳、窗户、门厅等新瓦片要经图集流水线入库；32 色上限只约束 pixel.scene 且现用 16 色，新瓦片的色值要用在余量内，并与 electron-office-avatar 的电梯楼梯瓦片合计
-status: proposed
+  - 小镇布局取代楼层会改变全部场景输出，10 份冻结快照要全部重冻；Android core 的 golden 对齐必须等小镇规格定稿，否则返工
+  - 小镇需要的草地、水面、屋顶与四季色值可能超出 pixel.scene 32 色上限的余量（现用 16 色）；提上限要经 tech delta 并同步 DesignTokens.kt 镜像（lesson tokens-pixel-core-android-core-06294d）
+  - 全景改为 Canvas 绘制后，如果 DOM 建筑列表不再是真正的列表，keyboard-scene-traversal-exemption 的等价入口就丢了，评审会按扩大豁免判违规
+  - 对话框浮在场景上会遮挡白板与目标条，收起后要能一键恢复；1024 宽窄窗口下浮层的可读性要单独验收
+  - 街区与建筑多时小镇过大：扩展规则必须确定，不能分页也不能随机，且要与原 scale-overview-scroll-threshold 的不分页约束一致
+  - 效果图评审依赖需求方答复，评审未结束时本里程碑与后续全部小镇里程碑都不能开工；草稿瓦片提前入库会先占用 pixel.scene 色板余量，评审否决的色值要在 pixel-town-tileset 前清理
+status: complete
 notes:
   - 2026-12-14 需求方就「元层做不做」答复「就做成一幢大楼的样子」：不做成就、等级、连续打卡，大楼本身就是元层。
   - 2026-12-14 需求方确认聊天面板可以从固定在右侧改成可收起的游戏式对话窗。
   - 2026-12-14 需求方接受全部建议并拍板：① 总览用窗户亮灯表示房间有 Bot 在工作，不画小人不画进度条；② 首个分组在顶楼、开放工位区为最底层大堂；③ 对话窗默认展开并按房间记住收起状态；④ 只做轻量昼夜、不做天气，色板没有余量时降级为不做
   - 2026-12-14 strict-roadmap-review：4 条计划变更补了无障碍与中英双语验收、设计文档同步与处置表登记；electron-office-fullscreen-scene 补入新增快捷键的 ADD delta；按实测色板余量（上限只约束 pixel.scene，现用 16 色）更正了风险与 daylight 的依据
   - 2026-12-14 需求方决定建立 Android 对齐里程碑 android-pixel-parity：本里程碑每条变更在 proposal 登记的 Android 能力缺口，追加到它的 android-pixel-building 计划变更的 details
-details: 大楼的形态：一幢像素写字楼的剖面。外壳、屋顶与门厅是新瓦片；每个分组是一层楼，按 state.sections 的顺序自上而下叠放，开放工位区是最底层的大堂；每层是一行房间格，房间格里是群名、成员数与等待处理角标；单层超过 12 间时该层横向滚动（scale-overview-scroll-threshold），楼体高于视口时纵向滚动。点楼层下到楼层视图，点房间直接进入房间内部，镜头沿用 electron-office-camera。房间内部铺满主区域，聊天是浮在右侧的对话窗，白板、便签墙、目标条与显示器在场景里直接显示任务、待办、阶段进度与正在使用的工具。实施顺序：楼体总览、全屏场景与对话窗、信息进场景、昼夜。
+  - 2026-12-16 需求方决定按游戏视角重新设计像素版：方向为星露谷式小镇生活，Bot 的真实工作数据作为游戏内容驱动；世界结构以小镇地图取代大楼，农场以任务为作物，成长数据在本机从真实历史推算，先做 Electron 再对齐 Android。本里程碑由「整幢大楼」改写为「小镇地图」，原 electron-office-building-overview 删除，由 pixel-town-map 取代
+  - 2026-12-16 本决定推翻 2026-12-14「不做成就、等级、连续打卡、经验值等元层」的结论：成长改在 pixel-town-growth 以本机推算的好感度与小镇发展呈现；仍不做连续打卡、排行榜与任何惩罚机制
+  - 2026-12-16 需求方「全部接受」本里程碑全部待拍板 intake 的推荐方案
+  - 2026-12-16 strict-roadmap-review：核实像素聊天界面不显示头像，更正对话框头像来源；导航级数 delta 移到 pixel-town-map 与实现同变更；pixel-town-scene-spec 的过渡渲染写成确定做法；四季变体瓦片归属 electron-office-daylight
+  - 2026-12-16 需求方决定正式开工前加人工评审效果图环节：作为本里程碑第一条计划变更 pixel-town-mockup-review，pixel-town-scene-spec 与 pixel-town-tileset 依赖它；只在本里程碑做一次，效果图附带化身、公告栏与日历、农场、日报的概念草图，后续里程碑以评审通过的概念草图为画面方向、不再单设评审
+  - 2026-12-16 需求方逐张评审 pixel-town-mockup-review 的 16 张效果图并全部确认通过（通过结论与日期见 docs/pixel-office-design.md §17 效果图评审记录）。
+details: 小镇形态：一张俯视的像素小镇。镇中心是广场，开放工位区的 Bot 与 DSH Agent 在广场的露天工位上；每个分组是一个街区，街区名取分组名；每个群是街区里的一栋建筑，招牌显示群名与成员数，建筑内部就是现有的房间内部场景（工位、白板、便签墙、目标条、家具不变）。道路连接广场与各街区，Bot 被委派或换群时沿道路走到目标建筑。导航两级：小镇全景（镜头平移、整数倍缩放、街区跳转）与建筑内部（推近取景，沿用 electron-office-camera）。全景上只显示活动迹象（窗户亮灯、「!」）与村民状态图标，不显示进度；进度只在建筑内部。实施顺序：pixel-town-mockup-review（效果图评审闸门，需求方逐张签字后才开工）→ pixel-town-scene-spec（场景规格与 golden）→ pixel-town-tileset（瓦片）→ pixel-town-map（全景渲染与等价入口）→ electron-office-fullscreen-scene（对话框）→ electron-office-inworld-info（建筑内部信息）→ electron-office-daylight（昼夜与四季）。

@@ -87,6 +87,7 @@ fun SchedulesPage(state: Json.Value.Object?, api: ManageApi, filterOwner: String
     var error by remember { mutableStateOf<String?>(null) }
     var expanded by remember { mutableStateOf(setOf<String>()) }
     var deleting by remember { mutableStateOf<Schedules.Task?>(null) }
+    var pausing by remember { mutableStateOf<Schedules.Task?>(null) }
     var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val gen = remember { intArrayOf(0) }
     val lastRefresh = remember { longArrayOf(0L) }
@@ -192,7 +193,13 @@ fun SchedulesPage(state: Json.Value.Object?, api: ManageApi, filterOwner: String
                             Row {
                                 val busy = taskInFlightKey in api.inFlight
                                 if (Schedules.canPause(view, t, now)) {
-                                    TextButton(enabled = !busy, onClick = { act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, t.status != "active")) }) {
+                                    TextButton(enabled = !busy, onClick = {
+                                        if (t.status == "active") {
+                                            pausing = t
+                                        } else {
+                                            act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, t.status != "active"))
+                                        }
+                                    }) {
                                         Text(if (t.status == "active") tr("暂停", "Pause") else tr("恢复", "Resume"))
                                     }
                                 }
@@ -209,6 +216,11 @@ fun SchedulesPage(state: Json.Value.Object?, api: ManageApi, filterOwner: String
         val taskInFlightKey = "sc:task:${t.sessionId.orEmpty()}:${t.id}"
         ConfirmDialog(tr("删除「${t.title}」？", "Delete \"${t.title}\"?"), tr("删除后不再运行，不能恢复。", "It will not run again. This cannot be undone."), tr("删除", "Delete"),
             onConfirm = { act(taskInFlightKey, "schedule-delete", Schedules.Requests.delete(t)) }, onDismiss = { deleting = null })
+    }
+    pausing?.let { t ->
+        val taskInFlightKey = "sc:task:${t.sessionId.orEmpty()}:${t.id}"
+        ConfirmDialog(tr("暂停「${t.title}」？", "Pause \"${t.title}\"?"), tr("暂停后不再自动运行，可随时恢复。", "It will not run automatically until you resume it."), tr("暂停", "Pause"),
+            onConfirm = { act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, false)) }, onDismiss = { pausing = null })
     }
 }
 

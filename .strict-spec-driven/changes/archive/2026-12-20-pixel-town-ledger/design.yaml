@@ -1,0 +1,62 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: pixel-town-ledger
+approach:
+  - '账本纯逻辑与存储（`src/renderer/pixel/town-ledger.ts`）：不依赖 DOM/node/Electron，时间日期只取注入的 IANA 时区与任务 `updatedAt`，不读 `Date.now`/`Math.random`/网络，不写日志，不出现中文文案、任务正文或任何标题/目标/结果/备注字段名；导出 `roomTaskList(rooms)`（只从 `rooms[].tasks` 提取 `id/botId/roomId/status/updatedAt` 五个字段）、`computeTownLedger({tasks, usage, cache, timeZone})`（输出 `{ledger: {totalCompleted, byBot, byDay}, cache: {version, tasks, ledger}}`）、`TOWN_LEDGER_VERSION = 1`、`LEDGER_STORAGE_PREFIX = ''dsh.pixel.townLedger.''`、`ledgerStorageKey(hostId)`、`readTownLedgerCache(storage, hostId)`、`writeTownLedgerCache(storage, hostId, cache)` 与最小存储接口。完成日期用 `Intl.DateTimeFormat` 按注入时区拼出本地 `YYYY-MM-DD`，非法时区回退 `UTC`；done 任务按 id 去重、同 id 以已见缓存优先；usage 行按 `dsbot-api/usage-endpoints` 规则逐行校验，失败/畸形/null 只降级往来天数为 0、完成任务照常；缓存 `version` 不符或任一条目非法即整体丢弃重算，存储读写异常静默忽略。'
+  - '主机标识与快照（主进程）：`src/main/pixel-readonly.ts` 导出 `hostId(base): string | null`（`hostKey(base)` 的 SHA-256 小写十六进制；非法/空 base 为 null）；`ConnectionSnapshot` 增加可选 `hostId?: string`；`DsbotConnection.snapshot()` 在 `this.base` 有效时填充 `hostId`，`getSnapshot` 与 `onSnapshot` 自动携带；不新增 preload 键（仍恰 23 接口）、不新增 IPC 通道，`pixel-channels`/`pixel-ipc.ts`/`index.ts`/`preload/pixel.ts` 不变；快照不含 URL/主机端口明文、cookie 或令牌。'
+  - 像素壳无界面接线（`PixelShell.tsx`）：当 `snapshot.hostId` 为非空字符串时作为当前主机标识。在线且 hostId 存在时，经既有 `window.dshPixel.call('usage', buildUsagePayload())` 读取一次 usage（仅 `{timeZone}`，本机 IANA 时区截断 64；hostId 变化或重新在线才重读，结果带 hostId 与组件卸载/主机变化守卫，旧应答丢弃）；当 hostId 与团队数据可用时，以「hostId + 从 `rooms[].tasks` 提取的任务签名 + usage 结果」触发账本重算，经 `computeTownLedger` 合并缓存后写入当前主机 localStorage 键（序列化结果未变则不重写）；usage 失败/畸形时传 null 仍写入只含完成任务的账本；所有读写与异常静默处理，不新增 DOM/文案/可聚焦元素、不写日志或诊断、不调用写端点与离线 sqlite；团队数据缺 `rooms` 时按空处理。
+  - 测试、夹具与文档：`testdata/pixel-office/ledger/cases.json`（`pixel-office-ledger-cases/v1`，必备用例含 done 去重/时区、缓存保留已清理任务、旧版本重算、损坏缓存重算、usage 往来日与非法行、usage 缺失降级）与 `expected.json`（`pixel-office-ledger-expected/v1`）；`scripts/pixel-scene.mts` 增加 `checkLedgerFixtures` 做 schema/必备用例/双向对应/顺序/形状/枚举覆盖校验（仅结构校验，不重算），`scripts/pixel-scene.test.mts` 覆盖正反例；`town-ledger.test.ts` 内联断言全部边界并逐例比对夹具期望；`PixelShell.test.tsx` 覆盖运行时（usage 成功/失败、host 隔离、localStorage 异常、无新增 DOM/文案）；新增 `e2e/pixel-town-ledger.spec.ts` 覆盖真实应用加载、快照 hostId、usage 正常/降级、localStorage 键与内容无正文、无新界面/23 键不变；`e2e/fake-dsh.ts` 增加 usage 应答模式（默认保持既有成功应答不变）。docs 更新 §5.9、修订记录与处置表。
+decisions:
+  ledger-renderer-pure-module:
+    decision: 账本放在渲染侧纯模块 `src/renderer/pixel/town-ledger.ts` 并用 localStorage 适配持久化；不新增主进程存储、IPC 或 preload 接口。
+    rationale: 里程碑 `pixel-town-growth` 的 2026-12-16 strict-roadmap-review 已明确把账本改在渲染侧推算并存 localStorage、避免新增 IPC 与改动封闭 preload；渲染侧纯函数可注入夹具与跨端复用，符合 `state-persistence` 对本机偏好的既有做法，也满足「不新增 IPC 通道、不改 preload 封闭 23 键」的约束。
+  host-identity-opaque-snapshot:
+    decision: 主进程在既有 `ConnectionSnapshot` 增加可选不透明 `hostId`（规范 `hostKey(base)` 的 SHA-256 小写十六进制），像素页用 `dsh.pixel.townLedger.<hostId>` 作本机账本缓存键；不新增 preload 接口或 IPC 通道。
+    rationale: 渲染页当前拿不到任何主机标识；新增 preload 接口会破坏 23 键封闭清单，暴露 baseUrl/主机端口又违反数据最小化；`ConnectionSnapshot` 已有 `getSnapshot`/`onSnapshot` 通道，加不可逆哈希即可按主机隔离 localStorage 且键名不含 URL 明文，符合里程碑「键名含主机标识的哈希，不含 URL 明文」并要求。
+  ledger-formula-and-cache:
+    decision: 公式版本常量当前为 1；输出 `totalCompleted`、`byBot{completed,interactionDays}`（只列非零）、`byDay{YYYY-MM-DD:count}`（只列 >0）；缓存 `{version 1, tasks{id:{botId,roomId,date}}, ledger}` 只含 id、计数与日期；版本不符或缓存结构/任一条目非法时整体丢弃重算；同 id 以已见缓存记录为准，单次输入内同 id 按 (id,roomId,botId,date) 码点序确定性取一；结果键按码点序输出。
+    rationale: 「只会少不会多」要求缓存只增不减（保留远端清理过的已见完成条目），删除缓存后最多丢失缓存独有条目；整体重算在版本升级/损坏时避免半可信的旧缓存；同 id 缓存优先保证历史日期与归属稳定；只存 id/计数/日期满足不存任务正文的约束。
+  usage-readonly-degrade:
+    decision: 协作往来经既有白名单只读端点 `usage`（经 `pixel:call`，请求只带 `{timeZone}`）解析：要求 owner 为对象、`kind==='bot'`、`id` 非空，`kinds[kindIdx]` 为 `chat` 或 `group`，行长度 ≥9、hour 匹配 `YYYY-MM-DD HH`、calls 按整数非负校验且 >0；按 hour 前 10 位日期计入该 Bot 往来日并去重；非法行跳过；应答失败、bot/not-found、usage 为 null 或 owners/kinds/rows 非数组时按来源缺失处理（interactionDays 记 0），完成任务账本仍输出且不报错、不重试、不写日志。
+    rationale: '`usage` 已在 IPC 白名单与 `tech/dsbot-api` 的 `usage-endpoints` 中登记，复用其解码口径与降级规则（on-demand-page-degrade）即可；只读请求不触发写端点或离线队列；请求带本机时区与设置页一致，小时日期直接来自服务端按该时区格式化的小时键。'
+  ledger-runtime-no-ui:
+    decision: '`PixelShell` 用独立 effect 读 usage 与写账本：usage 在 `hostId` 存在且 `online` 时按本机 IANA 时区读取一次（主机变化或恢复在线重读，旧应答按 hostId/取消标记丢弃）；账本在 `hostId` 非空、团队数据可用且从 `rooms[].tasks` 提取的任务签名或 usage 结果变化时重算并仅在不同时写 localStorage；不新增 DOM/文案/I18n 键或被聚焦元素，存储/调用异常静默捕获；不写日志/诊断/上传/离线 sqlite。'
+    rationale: 本变更按 planned change 无界面、不新增文案；自动计算并写缓存才能让后续好感度/发展/日报直接复用并让 e2e 观察降级行为；以任务签名而非整个 team 引用为触发避免 feed 高频推送导致 usage 全历史反复解析与 localStorage 反复写；静默容错符合本地偏好与降级口径。
+  ledger-missing-fields:
+    decision: done 任务缺少/非法 `botId` 时记 null：计入 `totalCompleted` 与 `byDay` 但不进 `byBot`；缺少/非有限 `updatedAt`、空/非法 id、空/非法 roomId 的 done 任务跳过；非 `done` 状态不计；非法时区回退 `UTC`；由 `roomTaskList` 只提取 `id/botId/roomId/status/updatedAt` 五字段，不读取 `goal/title/summary/result/notes`。
+    rationale: 不给缺失的完成时间发明日期，也不因缺 botId 丢掉全镇累计事实；缺失 updatedAt 时跳过使不同机器结果确定且可重算；只提取白名单字段从源头保证任务正文不进入模块输入/输出/缓存。
+  ledger-fixture-normalized:
+    decision: '`testdata/pixel-office/ledger/cases.json` 的每个用例用归一化 `tasks` 数组（`{id,botId?,roomId,status,updatedAt}`）、`usage`（完整 usage 应答 value 或 null）、`timeZone`、`cache`（缓存对象或 null）；`expected.json` 的 results 用 `{id,totalCompleted,byBot,byDay}`；`cases` 与 `results` 顺序与 id 一一对应且按码点序；必备用例固定为 `done-dedupe-and-timezone`、`cache-preserves-cleaned-tasks`、`stale-version-recompute`、`corrupt-cache-recompute`、`usage-days-and-invalid-rows`、`usage-missing-degrade`。`checkLedgerFixtures` 只做结构/覆盖校验，`town-ledger.test.ts` 逐例比对模块输出；`rooms[].tasks` 到 `tasks` 的提取由 `roomTaskList` 单测覆盖。'
+    rationale: 后续 Android core 在 `android-pixel-farm-growth` 要对同一份期望，归一化 tasks 数组对 Kotlin 最易解析；把 rooms 提取单独单测既覆盖真实入口又不让夹具绑定某端状态结构；必备用例覆盖去重/时区/缓存/版本/损坏/usage/降级全部验收语义。
+  ledger-docs-and-tech-route:
+    decision: delta-spec ADD `pixel-office-town-growth`（MUST，5 个场景）；delta-tech 仅 ADD `pixel-endpoints/pixel-usage-readonly-source`（MUST）；实现阶段只改 `docs/pixel-office-design.md` 新增 §5.9 与修订 28、`docs/pixel-office-must-disposition.md` 新增 `pixel-office-town-growth` 行，不直接改 live spec/tech/roadmap 文件；Android 缺口保留在 `android-pixel-parity` 的 `android-pixel-farm-growth`。
+    rationale: 成长数据行为属用户可观察需求，落 `pixel-office` 便于后续友好度/发展/日报 MODIFIED 同一成长条款；新数据来源 `usage` 必须经 `pixel-endpoints` 登记（`scene-contract-single-source`）；`hostId` 只是既有 `ConnectionSnapshot` 内新增的不透明字段，preload 23 键、IPC 通道与既有 `electron-layout-security` 接口清单不变，无需额外 tech delta；`state-persistence` 规则面向应用配置目录文件存储，本缓存按既有 localStorage 偏好口径并在需求中约束。
+  host-id-pure-module:
+    decision: 连接层只可依赖纯逻辑：新增 `src/main/host-id.ts`（`hostKey` + 纯 JS SHA-256 `sha256Hex`/`hostId`，不 import 任何 node 内置模块，仅用标准 URL/TextEncoder）；`pixel-readonly.ts` 从 `./host-id` 复用并转出 `hostKey`、保留 `export function hostId` 包装；`connection.ts` 只从 `../host-id` 导入 `hostId` 填充快照。
+    rationale: '渲染层 `types: []` 的 tsconfig 经 `import type { ConnectionSnapshot }` 把 `connection.ts` 纳入类型检查，而 connection 此前只依赖纯逻辑文件；任何对带 `node:fs`/`node:crypto` 的 `pixel-readonly.ts` 的 import 都会把 node 类型错误带进渲染层 tsc。把 hostKey/纯 JS SHA-256 拆到无 node 依赖的纯模块后，连接层保持纯逻辑、不碰 index/preload/channels/ipc 与渲染层，同时维持既有 pixel-readonly 导出与 hostId 契约。'
+  usage-models-index-validation:
+    decision: usage 行解码按 dsbot-api/usage-endpoints 标准校验 `models` 数组与 `row[2]` model 下标：`models` 非数组按空（全部行下标非法跳过）；行须长度≥9、hour 合法、owner/model/kind 下标均在各数组范围、calls 为正整数才计入该 Bot 往来日；否则跳过该行且不影响其它行。PixelShell 运行时以由 roomTaskList 派生的稳定任务签名 `ledgerTasksSignature` 触发账本重算，团队对象变化但任务五字段未变时不重复读缓存/解析 usage。
+    rationale: 评审发现 `dsbot-api` 的 `usage-endpoints` MUST 明确要求 owner/model/kind 下标非法时跳过该行，而原实现与新增 delta-tech 陈述漏了 model 下标与 models 数组，跨端 Android 解码会跳过此类行而渲染层会计入；补齐后两端口径一致。运行时机原实现依赖 team 引用导致每次推送重解析全部 usage 历史，与 design 以任务签名为触发、控制成本的决策不一致。
+alternatives:
+  - option: 在主进程 userData 存账本并新增 IPC 读写
+    reason: 旧 planned change summary 的「主进程/userData」写法；里程碑 2026-12-16 strict-roadmap-review 已改为渲染侧 localStorage 以避免新增 IPC 与改动 preload，再加通道会扩大封闭暴露面且与既定细节冲突。
+  - option: 新增 preload 接口 getHostId 或把 harness URL 传给渲染页当缓存键
+    reason: 会改变 preload 23 键封闭清单，暴露 URL 明文违反数据最小化与既有安全测试（快照不得含 host）；不透明 hostId 走既有快照通道即可。
+  - option: 用单一 localStorage 键或团队数据哈希作缓存键
+    reason: 单键会把不同 harness 主机的完成记录混在一起串账；团队数据哈希随远端数据变化导致缓存键漂移、每次丢缓存，违反主机隔离与只少不多。
+  - option: 不做本机缓存，只用远端当前 `rooms[].tasks` 重算
+    reason: 远端清理已完成任务后收成会回滚，直接违反「本机缓存见过的已完成条目，远端清理后仍计入」与删除缓存只会少不会多。
+  - option: usage 失败时沿用旧缓存里的往来天数
+    reason: 与 planned change「失败时该来源记为缺失、只按完成任务计」冲突，会把缺失来源伪装成正常数据；降级为 0 且保留任务收成是可解释的口径。
+  - option: 把账本缓存放主进程离线 sqlite 或诊断上报
+    reason: planned change 明确不上传、不进诊断上报与离线 sqlite；离线 sqlite 是只读远端应答缓存，不承载成长账本。
+risks:
+  - '`ConnectionSnapshot` 新增 hostId 触及既有快照载荷与安全断言：必须断言 JSON 中不含 token、cookie、主机名或 URL，且 hostId 稳定由 hostKey 哈希而来；hostId 为可选字段，未配置主机时账本不读写、不抛错。'
+  - usage 应答包含全部历史 rows，体积可能较大：运行时只在 usage 结果变化或任务签名变化时计算，不用整个 team 引用做触发；纯函数逐行解析 O(rows)，测试覆盖缺字段/非法下标/非数组降级；若未来历史规模显著增长再优化持久化派生值。
+  - 自动读取 usage 会在既有像素 e2e 的请求基线上多一次只读 `usage` 请求：`pixel-office.spec.ts` 两处「基线后断言零新增请求/新增仅房间只读」用例可能需要等待账本 usage 完成或把 usage 计入只读白名单，适配必须带【适配理由】且不得弱化原有写端点/零新增断言。
+  - localStorage 可能被禁用、配额耗尽或含损坏数据：读/写/解析异常一律静默降级不抛错，不影响页面与既有偏好；单测注入抛错存储与损坏 JSON 覆盖。
+  - 时区与日界：`Intl.DateTimeFormat` 按注入时区拼日期，非法时区回退 UTC；夹具固定时区并覆盖跨月日期，纯函数禁止读宿主本地 Date.now；e2e 设置 TZ=Asia/Shanghai 固定期望。
+  - 同 task id 多来源/重复条目或缓存与远端冲突：规定确定性排序与缓存优先，夹具含重复 id 用例；真实任务 id 唯一时无影响。
+  - 新增自动计算无可见 UI，若运行时报错难以察觉：效果内全部异常静默且不破坏页面，e2e 断言 pageerror 为空与 storage 结果；不新增日志避免任务正文泄漏。

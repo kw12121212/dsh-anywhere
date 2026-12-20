@@ -1,0 +1,255 @@
+{
+  "allowedThemeColors": [
+    "accent",
+    "bg",
+    "bubble",
+    "card",
+    "text",
+    "user"
+  ],
+  "background": "wall.dark",
+  "blocks": [
+    {
+      "height": 16,
+      "themeColor": "bg",
+      "width": 896,
+      "x": 0,
+      "y": 0
+    },
+    {
+      "height": 8,
+      "themeColor": "accent",
+      "width": 56,
+      "x": 8,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 40,
+      "x": 72,
+      "y": 4
+    },
+    {
+      "height": 8,
+      "themeColor": "card",
+      "width": 56,
+      "x": 832,
+      "y": 4
+    }
+  ],
+  "bubbles": [],
+  "canvas": {
+    "height": 480,
+    "width": 896
+  },
+  "characters": [
+    {
+      "botId": "bot-a1",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "blue",
+      "frame": "raise-1",
+      "mainBot": false,
+      "role": "后端工程师",
+      "x": 104,
+      "y": 207
+    },
+    {
+      "botId": "bot-a3",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "green",
+      "frame": "idle-0",
+      "mainBot": false,
+      "role": "产品经理",
+      "x": 152,
+      "y": 207
+    },
+    {
+      "botId": "bot-b3",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "yellow",
+      "frame": "idle-1",
+      "mainBot": false,
+      "role": "产品经理",
+      "x": 200,
+      "y": 207
+    },
+    {
+      "botId": "bot-b1",
+      "capabilities": [
+        "plan"
+      ],
+      "color": "violet",
+      "frame": "done-0",
+      "mainBot": false,
+      "role": "产品经理",
+      "x": 104,
+      "y": 303
+    },
+    {
+      "botId": "bot-main",
+      "capabilities": [
+        "doc"
+      ],
+      "color": "deepseek",
+      "frame": "walk-left-2",
+      "mainBot": true,
+      "role": "主助手",
+      "x": 408,
+      "y": 271
+    },
+    {
+      "botId": "bot-walk",
+      "capabilities": [
+        "ops"
+      ],
+      "color": "red",
+      "frame": "walk-left-1",
+      "mainBot": false,
+      "role": "运维工程师",
+      "x": 248,
+      "y": 367
+    }
+  ],
+  "icons": [
+    {
+      "state": "waiting",
+      "x": 96,
+      "y": 144
+    },
+    {
+      "state": "idle",
+      "x": 144,
+      "y": 144
+    },
+    {
+      "state": "paused",
+      "x": 192,
+      "y": 144
+    },
+    {
+      "state": "done",
+      "x": 96,
+      "y": 240
+    },
+    {
+      "state": "waiting",
+      "x": 400,
+      "y": 208
+    },
+    {
+      "state": "offline",
+      "x": 240,
+      "y": 304
+    }
+  ],
+  "id": "town-dusk",
+  "legend": {
+    "!": "town-alert",
+    "=": "town-path",
+    "D": "town-door",
+    "L": "town-window-lit",
+    "P": "town-plaza",
+    "R": "town-roof",
+    "S": "town-sign",
+    "W": "town-wall",
+    "X": "town-window-dark",
+    "d": "desk",
+    "g": "town-grass",
+    "m": "monitor",
+    "t": "town-tree"
+  },
+  "legendIcons": [
+    {
+      "state": "working",
+      "x": 8,
+      "y": 432
+    },
+    {
+      "state": "waiting",
+      "x": 32,
+      "y": 432
+    },
+    {
+      "state": "paused",
+      "x": 56,
+      "y": 432
+    },
+    {
+      "state": "error",
+      "x": 80,
+      "y": 432
+    },
+    {
+      "state": "idle",
+      "x": 104,
+      "y": 432
+    },
+    {
+      "state": "offline",
+      "x": 128,
+      "y": 432
+    },
+    {
+      "state": "done",
+      "x": 152,
+      "y": 432
+    }
+  ],
+  "origin": "手工摆放：广场居中放开放工位区（6 个工位带 Agent 小人与状态图标，不显示进度），主路从广场右侧向右延伸，分组 A 三栋、分组 B 两栋沿街上下交替共 5 栋建筑，每栋=屋顶一排+招牌/窗户一排+门一排，门由支路或门前小路接主路；分组 B 北侧建筑上方一格放「!」，分组 B 南侧建筑窗户在黄昏与夜晚亮灯（白天全暗，黄昏另亮 A 组北 1，夜晚再亮 A 组北 2）。昼夜用底色明暗（白天 wall.light / 黄昏 wall.dark / 夜晚 outline.ink）、亮窗数量与村民状态示意，调色板固定、不做运行时染色；顶部 HUD 条与底部 7 个状态图例为示意块。三档昼夜共用同一套瓦片坐标。",
+  "rows": [
+    "                                                        ",
+    "                                                        ",
+    "                                                        ",
+    " gggggggggggggggggggggggggggggggggggggggggggggggggggggg ",
+    " gggggggggggggggggggggggggggggggggggggggggggggggggggggg ",
+    " gggtgggggtgggggggtgggggggggggggggggggggggggtgggggtgggg ",
+    " gggggggggggggggggggggggggggggtgggggggggggggggggggggggg ",
+    " gggggggggggggggggggggggggggggggggggggggggggggggggggggg ",
+    " ggggggggggggggggggg=ggggggggggggggggg=gg!ggggggggggggg ",
+    " ggPPPPPPPPPPPPPPggg=gRRRRggggggggRRRR=gRRRRggggggggtgg ",
+    " ggPPPPPPPPPPPPPPggg=gWSLWggggggggWSXW=gWSXWggggggggggg ",
+    " ggPPPPPPPPPPPPPPggg=gWDWWggggggggWDWW=gWDWWggggggggggg ",
+    " ggPPPPPPPPPPPPPPggg=gg=ggggggggggg=gg=gg=ggggggggggggg ",
+    " ggPPPdmPdmPdmPPPggg=gg=ggggggggggg=gg=gg=ggggggggggggg ",
+    " ggPPPPPPPPPPPPPPggg=gg=ggggggggggg=gg=gg=ggggggggggggg ",
+    " ggPPPPPPPPPPPPPP====================================== ",
+    " ggPPPPPPPPPPPPPP====================================== ",
+    " ggPPPPPPPPPPPPPPggg=gggggg=gggggggggg=gggggg=ggggggggg ",
+    " ggPPPPPPPPPPPPPPggg=gggggg=gggggggggg=gggggg=ggggggggg ",
+    " ggPPPdmPdmPdmPPPggg=gggggg=gggggggggg=gggggg=ggggggggg ",
+    " ggPPPPPPPPPPPPPPggg=gggggg=RRRRgggggg=gggggg=RRRRtgggg ",
+    " ggPPPPPPPPPPPPPPggg=gggggg=WSXWgggggg=gggggg=WSLWggggg ",
+    " ggPPPPPPPPPPPPPPggg=gggggg=WDWWgggggg=gggggg=WDWWggggg ",
+    " ggggggggggggggggggg=gggggg===gggggggg=gggggg===ggggggg ",
+    " gggtgggggggtgggggggggggggggggggggggggggtgggggggggggggg ",
+    " gggggggggggggggggggggggggggggggggggggggggggggggggggggg ",
+    " gggggggggggggggggggggggggggggggggggggggggggggggggggggg ",
+    "                                                        ",
+    "                                                        ",
+    "                                                        "
+  ],
+  "scale": 2,
+  "schema": "dsh-anywhere/pixel-prototype-sample/v1",
+  "theme": {
+    "id": "deepseek",
+    "variants": [
+      "dark",
+      "light"
+    ]
+  },
+  "title": "小镇全景 · 黄昏",
+  "unoccludableTiles": [
+    "desk",
+    "monitor",
+    "town-door",
+    "town-sign"
+  ],
+  "voidChar": " "
+}

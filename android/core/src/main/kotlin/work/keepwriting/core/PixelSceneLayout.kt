@@ -258,9 +258,22 @@ enum class PixelActorStatus(val iconKey: String, val anim: String) {
 }
 
 object PixelStatusMapper {
-    fun map(hasPending: Boolean, busy: Boolean, offline: Boolean = false, error: Boolean = false): PixelActorStatus = when {
+    /**
+     * 七态映射，判定顺序 error → offline → paused → done → waiting → working → idle；
+     * 新增的 paused / done 缺省为 false，既有四参调用的结果不变。
+     */
+    fun map(
+        hasPending: Boolean,
+        busy: Boolean,
+        offline: Boolean = false,
+        error: Boolean = false,
+        paused: Boolean = false,
+        done: Boolean = false
+    ): PixelActorStatus = when {
         error -> PixelActorStatus.ERROR
         offline -> PixelActorStatus.OFFLINE
+        paused -> PixelActorStatus.PAUSED
+        done -> PixelActorStatus.DONE
         hasPending -> PixelActorStatus.WAITING
         busy -> PixelActorStatus.WORKING
         else -> PixelActorStatus.IDLE

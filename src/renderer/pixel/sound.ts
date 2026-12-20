@@ -1,18 +1,18 @@
 /**
  * Electron 像素版 8-bit 代码合成音效引擎（electron-office-polish → electron-office-sound-engine）：
  * - 纯 Web Audio 方波合成，不入库任何音频文件
- * - 八类事件与提醒 kind 的映射登记在规格 pixel-office-sound-engine 与设计文档 §9
+ * - 九类事件与提醒 kind 的映射登记在规格 pixel-office-sound-engine 与设计文档 §9（harvest 由 pixel-town-harvest 追加）
  * - 同一页面生命周期只创建一个 AudioContext 并复用；静音、音量为 0 或窗口隐藏（hidden）时绝不发声、不调用宿主
  */
 
-export type SoundEvent = 'step' | 'enter' | 'hover' | 'click' | 'notice' | 'done' | 'approval' | 'error'
+export type SoundEvent = 'step' | 'enter' | 'hover' | 'click' | 'notice' | 'done' | 'approval' | 'error' | 'harvest'
 
 export interface ToneNote {
   readonly freq: number
   readonly durationMs: number
 }
 
-/** 事件到 8-bit 音序的确定性映射（规格 pixel-office-sound-engine 的映射表；提醒 kind 经 soundEventForNotice 归到这八类）。 */
+/** 事件到 8-bit 音序的确定性映射（规格 pixel-office-sound-engine 的映射表；提醒 kind 经 soundEventForNotice 归到前八类）。 */
 export const SOUND_PATTERNS: Readonly<Record<SoundEvent, readonly ToneNote[]>> = {
   // 短促低频脚步
   step: [{ freq: 160, durationMs: 40 }],
@@ -40,7 +40,13 @@ export const SOUND_PATTERNS: Readonly<Record<SoundEvent, readonly ToneNote[]>> =
     { freq: 220, durationMs: 90 },
     { freq: 185, durationMs: 120 }
   ],
-  click: [{ freq: 880, durationMs: 25 }]
+  click: [{ freq: 880, durationMs: 25 }],
+  // 农场收获（pixel-town-harvest）：固定 3 音、比 done 更高更短促的亮丽上行，与既有 8 事件可区分
+  harvest: [
+    { freq: 659, durationMs: 55 },
+    { freq: 880, durationMs: 55 },
+    { freq: 1175, durationMs: 100 }
+  ]
 }
 
 /** 音量取 0–100 的整数；非有限数回退默认 70。 */

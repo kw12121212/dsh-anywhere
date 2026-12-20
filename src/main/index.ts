@@ -36,6 +36,9 @@ import { fetchHarnessFile } from './pixel-file'
 import { registerPixelIpc } from './pixel-ipc'
 import { chatMessagesOf, openOfflineStore, type PixelOfflineStore, type QueuedSendItem } from './pixel-offline'
 import { createUnreadStore, hostKey, knownChatIds, noticePayload, teamPayload } from './pixel-readonly'
+import { createAvatarStore } from './pixel-avatar'
+import { createHarvestStore } from './pixel-harvest'
+import type { AvatarSaved, HarvestMark } from './pixel-channels'
 import { allowedLocalOrigins, registerLocalPageIpc } from './ipc'
 import { readLegacyHarnessUrl } from './legacy-import'
 import { SESSION_PARTITION } from './session'
@@ -59,6 +62,14 @@ let pixelCleanup: (() => void) | null = null
 let legacyImportChecked = false
 const swappingWindows = new WeakSet<BrowserWindow>()
 let pixelMarkRead: ((chatId: string) => boolean) | null = null
+// 页面取连接快照时的团队补推钩子（fix-initial-team-snapshot-race）：由 wirePixelWindow 赋值、cleanup 清空，IPC 装配处经 onGetSnapshot 调用。
+let pixelTeamPush: (() => void) | null = null
+// 玩家化身状态（pixel-office-player-avatar）：按 harness 主机键读写本机 userData/pixel-avatar.json，不触发任何 DS-Bot 请求。
+let pixelAvatarGet: (() => AvatarSaved | null) | null = null
+let pixelAvatarSave: ((state: AvatarSaved) => boolean) | null = null
+// 已收获标记（pixel-town-harvest）：按 harness 主机键读写本机 userData/pixel-harvest.json，不触发任何 DS-Bot 请求、不写日志。
+let pixelHarvestGet: (() => string[]) | null = null
+let pixelHarvestMark: ((mark: HarvestMark) => boolean) | null = null
 let pixelRequestFactory: RequestFactory | null = null
 let pixelOfflineStore: PixelOfflineStore | null = null
 let pixelOfflineSimulated = false
@@ -464,6 +475,24 @@ function wirePixelWindow(window: BrowserWindow): void {
   // 未读已读按 harness 主机隔离（state-persistence 的 pixel-unread-host-isolated）：
   // 读写只在主进程一处，页面经只读订阅拿到派生结果，经 markRead(chatId) 标记本地已读（参数经主进程校验）。
   const unread = createUnreadStore(app.getPath('userData'))
+  const avatarStore = createAvatarStore(app.getPath('userData'))
+  const harvestStore = createHarvestStore(app.getPath('userData'))
+  pixelAvatarGet = () => {
+    const key = hostKey(connection.baseUrl())
+    return key === null ? null : avatarStore.read(key)
+  }
+  pixelAvatarSave = (state) => {
+    const key = hostKey(connection.baseUrl())
+    return key !== null && avatarStore.save(key, state)
+  }
+  pixelHarvestGet = () => {
+    const key = hostKey(connection.baseUrl())
+    return key === null ? [] : harvestStore.list(key, Date.now())
+  }
+  pixelHarvestMark = (mark) => {
+    const key = hostKey(connection.baseUrl())
+    return key !== null && harvestStore.mark(key, mark, Date.now())
+  }
   const pushTeam = (state: unknown): void => {
     if (!local.isDestroyed()) {
       const key = hostKey(connection.baseUrl())
@@ -554,6 +583,14 @@ function wirePixelWindow(window: BrowserWindow): void {
     pushTeam(state)
     return true
   }
+  // 页面取连接快照时补推一次当前团队快照：团队订阅只推不拉，页面在被动 effect 里注册 onTeam，与 did-finish-load 的
+  // 补推赛跑时会丢数据；effect 先调 getSnapshot() 再注册 onTeam（同一同步块），主进程处理该请求时监听必已注册。
+  pixelTeamPush = () => {
+    const team = connection.team()
+    if (team !== null) {
+      pushTeam(team)
+    }
+  }
   let cleaned = false
   const cleanup = (): void => {
     if (cleaned) {
@@ -566,6 +603,11 @@ function wirePixelWindow(window: BrowserWindow): void {
     if (pixelConnection === connection) {
       pixelConnection = null
       pixelMarkRead = null
+      pixelTeamPush = null
+      pixelAvatarGet = null
+      pixelAvatarSave = null
+      pixelHarvestGet = null
+      pixelHarvestMark = null
       pixelOfflineStore = null
       pixelSetOfflineSimulated = null
     }
@@ -589,6 +631,18 @@ function wirePixelWindow(window: BrowserWindow): void {
       : `${APP_SCHEME}://${APP_HOST}/pixel.html`
   local.loadURL(pixelURL).catch(() => {
     console.error('failed to load pixel page')
+  })
+  // 页面就绪时补推当前快照（test-stability-fixes t1）：团队与连接状态是只推不拉的订阅，预加载的订阅在页面注册监听之前
+  // 收到的推送会被丢弃；harness 很快时初始 state 会在页面加载完成前就推完，总览一直空到下一次推送。
+  // did-finish-load 时页面顶层脚本已执行（监听已注册），此时补推一次即可对齐；只发快照，不触发离线队列补发。
+  local.on('did-finish-load', () => {
+    const team = connection.team()
+    if (team !== null) {
+      pushTeam(team)
+    }
+    if (!local.isDestroyed()) {
+      local.send(PIXEL_CHANNELS.snapshot, connection.snapshot())
+    }
   })
   void connection.start()
 }
@@ -713,6 +767,11 @@ if (app.requestSingleInstanceLock()) {
         retry: () => void pixelConnection?.start(),
         openSettings,
         markRead: (chatId) => pixelMarkRead?.(chatId) ?? false,
+        onGetSnapshot: () => pixelTeamPush?.(),
+        getAvatarState: () => pixelAvatarGet?.() ?? null,
+        saveAvatarState: (state) => pixelAvatarSave?.(state) ?? false,
+        getHarvested: () => pixelHarvestGet?.() ?? [],
+        markHarvested: (mark) => pixelHarvestMark?.(mark) ?? false,
         fetchFile: async (filePath) => {
           const baseUrl = pixelConnection?.baseUrl()
           if (!baseUrl || !pixelRequestFactory) {

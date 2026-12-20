@@ -1,0 +1,113 @@
+{
+  "ok": true,
+  "value": {
+    "bots": [
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "idle-a-up-2",
+        "name": "idle-a-up-2",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "idle-a-up-2"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "idle-b-stay-0",
+        "name": "idle-b-stay-0",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "idle-b-stay-0"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "idle-c-left-2",
+        "name": "idle-c-left-2",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "idle-c-left-2"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "idle-d-desk-5",
+        "name": "idle-d-desk-5",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "idle-d-desk-5"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "idle-f-up-27",
+        "name": "idle-f-up-27",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "idle-f-up-27"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "session-bot-c",
+        "name": "session-bot-c",
+        "parts": [],
+        "role": "分析师",
+        "sessionId": "session-bot-c"
+      },
+      {
+        "capabilities": [],
+        "color": "deepseek",
+        "id": "idle-e-plaza-1",
+        "name": "idle-e-plaza-1",
+        "parts": [],
+        "role": "分析师",
+        "sectionId": null,
+        "sessionId": "idle-e-plaza-1"
+      }
+    ],
+    "mainBotId": "session-bot-c",
+    "mainBotIds": [
+      "session-bot-c"
+    ],
+    "revision": 3,
+    "rooms": [
+      {
+        "admin": "session-bot-c",
+        "id": "session-room-1",
+        "members": [
+          "idle-a-up-2",
+          "idle-b-stay-0",
+          "idle-c-left-2",
+          "idle-d-desk-5",
+          "idle-f-up-27"
+        ],
+        "mode": "admin",
+        "name": "房间一",
+        "sectionId": "sec-alpha",
+        "seq": 1,
+        "sessionId": "session-room-1"
+      },
+      {
+        "admin": "session-bot-c",
+        "id": "session-room-2",
+        "members": [
+          "session-bot-c"
+        ],
+        "mode": "admin",
+        "name": "房间二",
+        "sectionId": "sec-alpha",
+        "seq": 2,
+        "sessionId": "session-room-2"
+      }
+    ],
+    "sections": [
+      {
+        "id": "sec-alpha",
+        "name": "Alpha"
+      }
+    ],
+    "workspaceId": "workspace-pixel-office"
+  }
+}

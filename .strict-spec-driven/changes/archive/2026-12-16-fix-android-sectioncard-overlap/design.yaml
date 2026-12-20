@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-sectioncard-overlap
+approach:
+  - 把 SectionCard（ui/components/SettingsUi.kt）的 Surface content 改为 Column(Modifier.fillMaxWidth()) { content() }，在共享组件这一层一次性修正多子项叠压（只改一行容器，不改任何调用点）。新增 scripts/android-sectioncard-column.test.mts 按既有 scripts/*.test.mts 模式锁定端侧结构契约；修复前先跑出红基线，修复后复跑绿并做去掉 Column 的变异。设备侧用 Redmi 427076ea 现有 1.20.0 + 临时 mock（/tmp/spg-mock）复现并由修复 debug 包对照验证。
+decisions:
+  fix-at-shared-sectioncard:
+    decision: 根因修在共享 SectionCard（Column 包裹 content），而不是逐个调用点补 Column。理由：M3 Surface 的 content 容器是 Box，多个直接子项必然叠放；全仓 5 个多子项调用点（SchedulePages、SecretsPage、ImPages、ModelProviderPages、ConnectorPages）都已中招，修共享组件一次覆盖全部并防止后续新调用点复发；对既有 3 个自带 Column 的调用点无布局变化（它们已 fillMaxWidth）。
+    rationale: 修复最小（一处容器）且影响面与本 defect 的真实范围一致；团队红线是恢复既有 MUST，无需改规范。
+  structural-test-red-then-green:
+    decision: Android :app 没有 Compose 单测环境，采用与 android-reconnect-foreground-deadend 相同的 scripts/*.test.mts 结构断言：断言 SectionCard 的 Surface 内容由 Column 承载并直接调用 content()，修复前失败、修复后通过；变异（移除 Column）必须再失败。设备行为由真机截图与 uiautomator dump 佐证。
+    rationale: 该缺陷是共享容器子项堆叠语义错误，结构断言能在不依赖设备的情况下钉住修复不被回退；真机复现与截图锁定用户可见效果。
+alternatives:
+  - option: 逐个修 5 个调用点（各包一层 Column），不改 SectionCard
+    reason: 5 处重复修复且后续新调用点仍会踩同一 Box 语义坑；根因留在共享组件，不规范。
+  - option: 把 SectionCard 的 Surface 整体换掉（例如自定义 Layout）
+    reason: 改动过大且无必要：只缺一个 Column 容器，Surface 外观与既有多处调用都依赖它，保持最小。
+risks:
+  - 给 SectionCard 内层加 Column 对所有调用点生效：已逐一核对 8 处调用点，3 处原本自带 Column(fillMaxWidth) 不受影响，5 处 for 循环本意就是纵向堆叠；若有依赖 Box 叠放的调用点会变成纵向排列（确认不存在）。
+  - 真机验证须装 debug 包覆盖 1.20.0，测完必须装回 1.20.0 release；除 Redmi 427076ea 外不碰其它设备；如模拟器不可用则在证据里如实记录。

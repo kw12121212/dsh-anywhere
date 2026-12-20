@@ -443,4 +443,49 @@ describe('SettingsPanel', () => {
     await flush()
     expect(calls.some((c) => c.endpoint === 'schedule-pause')).toBe(false)
   })
+
+  it('小镇日历跳转的目标行（pixel-town-calendar）：focusScheduleId 对应的 schedule-row 带 data-target、高亮类与 tabIndex=-1，schedules 加载后获得焦点；其它行没有目标标记，不带 focusScheduleId 时没有目标行', async () => {
+    const call = vi.fn(async (endpoint: string): Promise<PixelCallResult> =>
+      endpoint === 'schedules'
+        ? {
+            ok: true,
+            value: {
+              available: true,
+              tasks: [
+                { id: 'sc-a', title: 'A', status: 'active', sessionId: 's1' },
+                { id: 'sc-b', title: 'B', status: 'paused', sessionId: 's1' },
+                { id: 'sc-c', title: 'C', status: 'active', sessionId: 's1' }
+              ]
+            }
+          }
+        : { ok: true, value: {} }
+    )
+    const root = mount(<SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="integrations" focusScheduleId="sc-b" onClose={() => {}} call={call} />)
+    // 有界等待异步 schedules 加载与聚焦：默认并发 + 覆盖率下固定等待会抢跑
+    const deadline = Date.now() + 3000
+    while (root.querySelector('[data-testid="schedule-row-sc-b"][data-target="true"]') === null || document.activeElement?.getAttribute('data-testid') !== 'schedule-row-sc-b') {
+      if (Date.now() > deadline) throw new Error('timed out waiting for the focused schedule-row-sc-b')
+      await flush(10)
+    }
+    const target = byId(root, 'schedule-row-sc-b') as HTMLLIElement
+    expect(target.className).toContain('pixel-manage-panel__item--target')
+    expect(target.tabIndex).toBe(-1)
+    for (const id of ['sc-a', 'sc-c']) {
+      const row = byId(root, `schedule-row-${id}`)
+      expect(row.getAttribute('data-target'), id).toBeNull()
+      expect(row.hasAttribute('tabindex'), id).toBe(false)
+    }
+    render(null, root)
+    root.remove()
+    host = null
+    // 其它入口打开设置（不带目标）：没有目标行
+    const root2 = mount(<SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="integrations" onClose={() => {}} call={call} />)
+    const deadline2 = Date.now() + 3000
+    while (root2.querySelector('[data-testid="schedule-row-sc-a"]') === null) {
+      if (Date.now() > deadline2) throw new Error('timed out waiting for schedule-row-sc-a')
+      await flush(10)
+    }
+    expect(root2.querySelector('[data-target="true"]')).toBeNull()
+    expect(call.mock.calls.filter((args) => args[0] === 'schedules').length).toBeGreaterThanOrEqual(2)
+  })
 })

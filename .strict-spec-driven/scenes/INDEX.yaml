@@ -186,6 +186,10 @@ areas:
       title: 像素办公室房间内说话气泡与名字标签：DOM 叠层、文本优先级、可读名称与隐私
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-pixel-speech-bubbles.yaml
+    electron-pixel-town-scene-spec:
+      title: 像素小镇场景规格：小镇地图（广场、街区、建筑与道路）、跨街区沿道路寻路与超 12 栋支路扩展
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-pixel-town-scene-spec.yaml
   release:
     release-new-version:
       title: 发布新版本

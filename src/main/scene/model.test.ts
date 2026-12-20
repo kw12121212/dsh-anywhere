@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { encodeLayout, layoutFloor, readLayoutRules } from './layout'
+import { encodeLayout, layoutTown, readLayoutRules } from './layout'
 import { buildSceneModel, type SceneModel } from './model'
 import { parseSceneSpec } from './spec'
 import { envelopeValue, fixturePath, loadSceneSpec, repoRoot } from './testkit'
@@ -48,39 +48,35 @@ describe('缺字段降级（degrade-missing-field、degrade-member-fallback）',
   })
 })
 
-describe('超过 12 间房的楼层装箱（layout-row-packing、layout-floor-bounds）', () => {
+describe('超过 12 间房的小镇街区（layout-block-order、layout-block-street、layout-block-streets）', () => {
   const model: SceneModel = buildSceneModel(spec, stateOf('over-12-rooms'))
-  const layout = layoutFloor(rules, 'sec-alpha', model.rooms.filter((room) => room.floorId === 'sec-alpha'), 0)
+  const floors = model.floors.map((floor) => floor.floorId)
+  const layout = layoutTown(rules, 'sec-alpha', floors, model.rooms, openFloorId, model.openMembers.length + model.agents.length)
 
-  it('13 间房排成三行，行顶依次为 0、9、18', () => {
+  it('13 栋排成一条街道 12 栋加下方第二条街道 1 栋，街道行依次在 8 与 26', () => {
     expect(layout.rooms.length).toBe(13)
-    const tops = [...new Set(layout.rooms.map((room) => room.y))]
-    expect(tops).toEqual([0, 9, 18])
-    expect(layout.rooms.filter((room) => room.y === 0).length).toBe(5)
-    expect(layout.rooms.filter((room) => room.y === 9).length).toBe(5)
-    expect(layout.rooms.filter((room) => room.y === 18).length).toBe(3)
-  })
-
-  it('楼层宽等于最右房间右边界加 1，高等于各行行高加走廊宽之和；走廊行只铺到该行最右房间', () => {
-    expect(layout.width).toBe(40)
-    expect(layout.height).toBe(27)
+    expect(layout.rooms.filter((room) => room.y === 0).length).toBe(6)
+    expect(layout.rooms.filter((room) => room.y === 9).length).toBe(6)
+    expect(layout.rooms.filter((room) => room.y === 18).length).toBe(1)
     expect(layout.corridorRows.map((row) => [row.xFrom, row.xTo, row.y])).toEqual([
-      [0, 39, 8],
-      [0, 39, 17],
-      [0, 23, 26]
+      [5, 52, 8],
+      [6, 52, 26]
     ])
-    // 每行 n 间房有 n 减 1 条间隔列（4、4、2），加左走廊列共 11 条。
-    expect(layout.corridorColumns.length).toBe(11)
-    expect(layout.corridorColumns[0]).toEqual({ x: 0, yFrom: 0, yTo: 26 })
   })
 
-  it('房间按 roomId 码点升序处理，不依赖 rooms 数组顺序', () => {
+  it('小镇宽等于最右建筑右边界加 1，高等于最下街道行加 1；支路列从主路行铺到最后一条街道行', () => {
+    expect(layout.width).toBe(53)
+    expect(layout.height).toBe(27)
+    expect(layout.corridorColumns).toEqual([{ x: 5, yFrom: 8, yTo: 26 }])
+  })
+
+  it('建筑按 roomId 码点升序处理，不依赖 rooms 数组顺序', () => {
     const ids = layout.rooms.map((room) => room.roomId)
     expect(ids[0]).toBe('session-room-01')
     expect(ids[12]).toBe('session-room-13')
     const base = stateOf('over-12-rooms') as { rooms: unknown[] }
     const shuffled = buildSceneModel(spec, { ...base, rooms: [...base.rooms].reverse() })
-    const relaid = layoutFloor(rules, 'sec-alpha', shuffled.rooms.filter((room) => room.floorId === 'sec-alpha'), 0)
+    const relaid = layoutTown(rules, 'sec-alpha', floors, shuffled.rooms, openFloorId, shuffled.openMembers.length + shuffled.agents.length)
     expect(encodeLayout(relaid)).toEqual(encodeLayout(layout))
   })
 })
@@ -147,9 +143,9 @@ describe('楼层、名册与 Agent 建模（model-floors-from-sections、model-m
 })
 
 describe('布局规则的一致性门（scene-determinism-no-impl-freedom）', () => {
-  it('两处 corridorWidth 不一致时拒绝布局', () => {
+  it('每条街道的栋数不是每侧上限的两倍时拒绝布局', () => {
     const copy = JSON.parse(readFileSync(`${repoRoot}testdata/pixel-office/scene-spec.json`, 'utf8')) as { partitions: { layout: { rules: { id: string; params: Record<string, unknown> }[] } } }
-    copy.partitions.layout.rules.find((rule) => rule.id === 'layout-corridor')!.params.corridorWidth = 2
-    expect(() => readLayoutRules(parseSceneSpec(JSON.stringify(copy)))).toThrow('corridorWidth 不一致')
+    copy.partitions.layout.rules.find((rule) => rule.id === 'layout-block-street')!.params.maxPerStreet = 14
+    expect(() => readLayoutRules(parseSceneSpec(JSON.stringify(copy)))).toThrow('maxPerStreet')
   })
 })

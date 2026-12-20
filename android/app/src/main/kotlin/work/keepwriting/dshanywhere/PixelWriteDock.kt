@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -29,7 +28,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.PixelSoundKind
@@ -77,7 +75,7 @@ fun PixelWriteDock(
             payload,
             {
                 statusMessage = okLabel
-                PixelSoundPlayer.play(PixelSoundKind.ANSWER_OK, soundMuted, haptics)
+                PixelSoundPlayer.play(PixelSoundKind.CLICK, soundMuted, haptics)
             },
             { err ->
                 // 失败绝不自动重试
@@ -105,7 +103,6 @@ fun PixelWriteDock(
                 Text(
                     text = tr("审批与写操作中心", "Approvals & Write Center"),
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(
@@ -146,12 +143,12 @@ fun PixelWriteDock(
             }
 
             // 1. 审批与电脑操作 / 邮件确认 / 模型修复快捷卡片
-            Card(
+            PixelCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(tr("工具审批 / 电脑操作 / 邮件确认", "Approvals / Computer / Mail"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(tr("工具审批 / 电脑操作 / 邮件确认", "Approvals / Computer / Mail"), style = MaterialTheme.typography.titleSmall)
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             enabled = writeAllowed,
@@ -196,7 +193,7 @@ fun PixelWriteDock(
             }
 
             // 2. 密钥安全输入（FLAG_SECURE 保护、不回显密码框、一次性凭据离开即清零）
-            Card(
+            PixelCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
@@ -205,7 +202,6 @@ fun PixelWriteDock(
                     Text(
                         text = tr("密钥请求保护（状态：$effectiveStatus · FLAG_SECURE）", "Secret Request ($effectiveStatus · FLAG_SECURE)"),
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
                     )
                     OutlinedTextField(
                         value = secretInput,
@@ -247,13 +243,13 @@ fun PixelWriteDock(
             }
 
             // 3. imWithheld 提问卡保护说明
-            Card(
+            PixelCard(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
             ) {
                 val canAnswer = PixelWritePolicy.isQuestionAnswerable(imWithheld = true)
                 Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(tr("IM 暂扣提问卡保护", "IM Withheld Question Guard"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                    Text(tr("IM 暂扣提问卡保护", "IM Withheld Question Guard"), style = MaterialTheme.typography.titleSmall)
                     Text(
                         text = if (!canAnswer) tr("imWithheld=true 时隐藏作答控件，仅展示可读原因", "Answer controls hidden when imWithheld=true") else "",
                         style = MaterialTheme.typography.bodySmall,

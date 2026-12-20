@@ -158,6 +158,21 @@ class DesignTokensTest {
         assertEquals(PixelTokens.DOOR, ramp(scene.obj("door")))
         assertEquals(PixelTokens.CORRIDOR, ramp(scene.obj("corridor")))
         assertEquals(PixelTokens.FURNITURE, ramp(scene.obj("furniture")))
+        assertEquals(PixelTokens.GRASS, ramp(scene.obj("grass")))
+        assertEquals(PixelTokens.ROOF, ramp(scene.obj("roof")))
+        // roofAlt 逐项锁定：light / base / dark 与常量一一相等，且不多不少只有这三阶。
+        val roofAlt = scene.obj("roofAlt")
+        assertEquals(PixelTokens.ROOF_ALT, ramp(roofAlt))
+        assertEquals(PixelTokens.ROOF_ALT.light, roofAlt.str("light"))
+        assertEquals(PixelTokens.ROOF_ALT.base, roofAlt.str("base"))
+        assertEquals(PixelTokens.ROOF_ALT.dark, roofAlt.str("dark"))
+        assertEquals(setOf("light", "base", "dark"), roofAlt.members.keys)
+        // daylight 逐项锁定（electron-office-daylight）：键恰为 dusk / night / lamp 三个，且与常量一一相等。
+        val daylight = scene.obj("daylight")
+        assertEquals(setOf("dusk", "night", "lamp"), daylight.members.keys)
+        assertEquals(PixelTokens.DAYLIGHT_DUSK, daylight.str("dusk"))
+        assertEquals(PixelTokens.DAYLIGHT_NIGHT, daylight.str("night"))
+        assertEquals(PixelTokens.DAYLIGHT_LAMP, daylight.str("lamp"))
         assertEquals(PixelTokens.OUTLINE_INK, scene.obj("outline").str("ink"))
 
         val character = pixel.obj("character")
@@ -185,5 +200,8 @@ class DesignTokensTest {
         }
         collect(scene)
         assertTrue(colors.distinct().size <= PixelTokens.SCENE_COLOR_LIMIT)
+        // pixel-town-mockup-review 新增 grass/roof、pixel-town-tileset 新增 roofAlt 后场景色板去重为 25 色；
+        // electron-office-daylight 新增 daylight 三色后为 28 色，余量 4 色。
+        assertEquals(28, colors.distinct().size)
     }
 }

@@ -11,16 +11,25 @@ import { fileURLToPath } from 'node:url'
 /** 场景色板（pixel.scene）去重后的色值上限；character 色与小人主色映射不计入。 */
 export const SCENE_COLOR_LIMIT = 32
 
-/** 五种材质各自必须具备的三阶。 */
-export const MATERIALS = ['floor', 'wall', 'door', 'corridor', 'furniture'] as const
+/**
+ * 八种材质各自必须具备的三阶：室内五种，加 pixel-town-mockup-review 为小镇效果图新增的
+ * grass（草地）与 roof（屋顶），以及 pixel-town-tileset 定稿的第二屋顶色 roofAlt（蓝灰屋顶）；
+ * 三组供小镇瓦片使用，渲染层暂不引用。
+ */
+export const MATERIALS = ['floor', 'wall', 'door', 'corridor', 'furniture', 'grass', 'roof', 'roofAlt'] as const
 export const MATERIAL_SHADES = ['light', 'base', 'dark'] as const
 export const SKIN_SHADES = ['light', 'dark'] as const
 export const HAIR_SHADES = ['dark', 'mid', 'light'] as const
 export const STATUS_KEYS = ['idle', 'working', 'waiting', 'error', 'done', 'paused', 'offline'] as const
+/**
+ * 昼夜灯光三色（electron-office-daylight）：dusk 傍晚叠加色、night 夜晚叠加色、lamp 路灯暖色；
+ * 与材质三阶一样键名固定，只按时段取用、不随明暗主题切换。
+ */
+export const DAYLIGHT_KEYS = ['dusk', 'night', 'lamp'] as const
 
 /** pixel 段及其子对象的固定键集：键名固定即不允许再塞入随明暗主题切换的变体。 */
 export const PIXEL_KEYS = ['scene', 'character', 'botMainColors'] as const
-export const SCENE_KEYS = [...MATERIALS, 'outline'] as const
+export const SCENE_KEYS = [...MATERIALS, 'daylight', 'outline'] as const
 export const CHARACTER_KEYS = ['skin', 'hair', 'status'] as const
 
 /** pixel 段 scene 与 character 的色值格式：小写 #rrggbb。 */
@@ -125,6 +134,7 @@ export function validatePixelTokens(tokens: unknown): string[] {
     for (const material of MATERIALS) {
       requireShades(scene[material], `pixel.scene.${material}`, MATERIAL_SHADES, violations)
     }
+    requireShades(scene.daylight, 'pixel.scene.daylight', DAYLIGHT_KEYS, violations)
     requireShades(scene.outline, 'pixel.scene.outline', ['ink'], violations)
   }
 

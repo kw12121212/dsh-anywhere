@@ -44,6 +44,8 @@ export interface ApprovalDockProps {
   onFocusHandled?: (seq: number) => void
   onSoundEvent?: (event: 'done' | 'error') => void
   onOpenSettings?: (tab: 'models' | 'integrations', section?: 'connectors') => void
+  /** 根节点附加的定位类（electron-office-fullscreen-scene）：外壳把停靠区迁为场景上方的浮层时传入 pixel-floating-panel。 */
+  containerClass?: string
 }
 
 interface DoneItem {
@@ -81,7 +83,8 @@ export function ApprovalDock({
   focusRequest = null,
   onFocusHandled,
   onSoundEvent,
-  onOpenSettings
+  onOpenSettings,
+  containerClass
 }: ApprovalDockProps): preact.JSX.Element | null {
   const rootRef = useRef<HTMLElement | null>(null)
   // 待处理卡聚焦契约（electron-office-scene-hit-targets）：聚焦请求只在挂载后首次看到它的那次 effect 里消费一次——
@@ -194,7 +197,7 @@ export function ApprovalDock({
   const roomId = target !== null && target.kind === 'room' ? target.id : null
 
   return (
-    <section class="pixel-approval-dock" data-testid="approval-dock" ref={rootRef}>
+    <section class={containerClass === undefined ? 'pixel-approval-dock' : `pixel-approval-dock ${containerClass}`} data-testid="approval-dock" ref={rootRef}>
       {readOnly && (
         <p class="pixel-approval-dock__readonly" data-testid="approval-readonly-hint">
           {s.readOnlyHint}

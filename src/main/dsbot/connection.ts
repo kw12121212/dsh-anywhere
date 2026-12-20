@@ -8,6 +8,7 @@ import { SseParser, backoffMs, isRotation, sendableEventId } from './sse'
 import type { SseFrame } from './sse'
 import { applyState, statePayload, teamCounts } from './state'
 import type { TeamCounts, TeamState } from './state'
+import { hostId } from '../host-id'
 
 export type ConnectionStatus =
   | 'unconfigured' // 尚未保存 harness 地址
@@ -28,6 +29,8 @@ export interface ConnectionSnapshot {
   lastEventAt: number | null
   /** 已保存的配置文件损坏或非法时为 true（仅 status === 'unconfigured' 时有意义）。 */
   configInvalid?: boolean
+  /** 当前 harness 主机的不透明标识（hostKey 的 SHA-256 小写十六进制，pixel-town-ledger）；未配置或 base 非法时不含。不含 URL / 端口明文、cookie 或令牌。 */
+  hostId?: string
 }
 
 export interface FeedCallbacks {
@@ -116,6 +119,7 @@ export class DsbotConnection {
   }
 
   snapshot(): ConnectionSnapshot {
+    const hid = hostId(this.base)
     return {
       status: this.status,
       capabilityMode: this.caps.mode,
@@ -124,6 +128,7 @@ export class DsbotConnection {
       counts: teamCounts(this.state),
       revision: typeof this.state?.['revision'] === 'number' || typeof this.state?.['revision'] === 'string' ? this.state['revision'] : null,
       lastEventAt: this.lastEventAt,
+      ...(hid !== null ? { hostId: hid } : {}),
       ...(this.status === 'unconfigured' && this.configInvalid ? { configInvalid: true } : {})
     }
   }

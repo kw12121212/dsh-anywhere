@@ -129,14 +129,17 @@
     },
     {
       "coversRules": [
-        "layout-room-size",
-        "layout-room-order",
-        "layout-row-packing",
-        "layout-row-height",
+        "layout-block-order",
+        "layout-block-street",
+        "layout-block-streets",
         "layout-door",
-        "layout-corridor",
+        "layout-grid-coordinates",
+        "layout-plaza-and-roads",
+        "layout-room-order",
+        "layout-room-size",
         "layout-seat-assignment",
-        "layout-floor-bounds"
+        "layout-town-bounds",
+        "layout-walkable"
       ],
       "files": {
         "live": "testdata/pixel-office/fixtures/simple-packing/live.json",
@@ -187,36 +190,44 @@
       "kind": "rule",
       "knownGaps": [],
       "origin": "source-verified",
-      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记（{[roomId]:[{id,botId,status,startedAt,finishedAt?,resultSeq?}]}）合成；state 与上一场景以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板；上一场景把 session-bot-b 的 waitTicks 预置为 maxWaitTicks 减 1，使单个 tick 就能触发 conflict-sidestep",
+      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记（{[roomId]:[{id,botId,status,startedAt,finishedAt?,resultSeq?}]}）合成；state 与上一场景以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板；上一场景把 session-bot-a 与 session-bot-b 预置在 session-room-1 门内侧相邻的两格 (8,6) 与 (10,6)（下一步同抢门前的 (9,6)），并把 session-bot-b 的 waitTicks 预置为 maxWaitTicks 减 1，使单个 tick 就能触发 conflict-sidestep",
       "tick": 1,
       "versionShape": "DS-Bot 0.4.7（合成变体）"
     },
     {
       "coversRules": [
-        "visiting-delegation",
+        "layout-door",
         "layout-visitor-seats",
-        "pathfinding-cross-floor"
+        "layout-walkable",
+        "pathfinding-astar",
+        "pathfinding-cross-block",
+        "visiting-delegation"
       ],
       "files": {
-        "live": "testdata/pixel-office/fixtures/cross-floor-delegation/live.json",
-        "previousScene": "testdata/pixel-office/fixtures/cross-floor-delegation/previous-scene.json",
-        "state": "testdata/pixel-office/fixtures/cross-floor-delegation/state.json"
+        "live": "testdata/pixel-office/fixtures/cross-block-delegation/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/cross-block-delegation/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/cross-block-delegation/state.json"
       },
-      "id": "rule-cross-floor-delegation",
+      "id": "rule-cross-block-delegation",
       "kind": "rule",
       "knownGaps": [],
       "origin": "source-verified",
-      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记合成；state 以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板并补 sectionId",
+      "originRef": "live.work.delegations 的条目形态按 .strict-spec-driven/tech/dsbot-api.yaml 的 0.4.7 登记合成；state 以 testdata/dsbot/state-full.json 的 0.3.10 形态为模板并补 sectionId；上一场景三个小人都坐在各自街区的工位上，本场景 session-bot-a 收到指向另一街区 sec-beta 的 session-room-2 的委派，在共享的小镇地图上从当前格沿道路逐 tick 走过去（pathfinding-cross-block：floorId 当 tick 指向目标街区，不跳入口格）",
       "tick": 1,
       "versionShape": "DS-Bot 0.4.7（合成变体）"
     },
     {
       "coversRules": [
-        "layout-row-packing",
-        "layout-row-height",
-        "layout-floor-bounds",
-        "scale-overview-scroll-threshold",
-        "scale-no-pagination"
+        "layout-block-order",
+        "layout-block-street",
+        "layout-block-streets",
+        "layout-door",
+        "layout-plaza-and-roads",
+        "layout-room-order",
+        "layout-room-size",
+        "layout-town-bounds",
+        "scale-no-pagination",
+        "scale-overview-scroll-threshold"
       ],
       "files": {
         "live": "testdata/pixel-office/fixtures/over-12-rooms/live.json",
@@ -226,7 +237,7 @@
       "kind": "rule",
       "knownGaps": [],
       "origin": "synthetic",
-      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；13 间房覆盖 rowWidth 换行与超过 overviewScrollThreshold 的规模分支",
+      "originRef": "以 testdata/dsbot/state-full.json 的 0.3.10 字段形态为模板合成；13 间房覆盖同一条街道 12 栋（按 roomId 码点序槽位偶数在北侧、奇数在南侧，每侧 6 栋）、第 13 栋落到第二条街道（街区左侧支路列从主路行铺到第二条街道行）的分支，以及超过 overviewScrollThreshold 的规模分支",
       "tick": 0,
       "versionShape": "DS-Bot 0.3.10（合成变体）"
     },
@@ -291,6 +302,106 @@
       "origin": "source-verified",
       "originRef": "按 tech/dsbot-api 的 dsh-agent-endpoints-0310 与 sections-0310（条目归属记在 bots/rooms/agents 各自的 sectionId）以及 android/core DshAgentsTest 的 state.agents[{id,name,sessions[],createdAt}] 与 live work.agents{agentId→{since}} 形态合成：三个未归组且不属于任何群的 Bot 加一个工作中的 Agent；Agent 带指向已有分组的 sectionId（覆盖 sectionId 不参与楼层判定），另含一条缺 id 的条目与一条重复 id 的条目（覆盖跳过与只取第一条）",
       "tick": 0,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "conflict-processing-order",
+        "layout-agent-seat",
+        "layout-open-floor",
+        "layout-seat-assignment",
+        "layout-visitor-seats",
+        "layout-walkable",
+        "model-home-resolution",
+        "states-idle",
+        "states-idle-stroll",
+        "states-moving",
+        "states-priority",
+        "states-scene-bot-shape"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/idle-stroll/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/idle-stroll/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/idle-stroll/state.json"
+      },
+      "id": "rule-idle-stroll",
+      "kind": "rule",
+      "knownGaps": [
+        "期望快照由 electron-office-idle-stroll 的参考实现冻结；Android 尚未对齐踱步（缺口登记在 android-pixel-parity 的 android-pixel-avatar）"
+      ],
+      "origin": "synthetic",
+      "originRef": "以 testdata/pixel-office/fixtures/same-cell-conflict 的 state 形态为模板合成（DS-Bot 0.3.10 字段形态）：一间五成员房间与一名开放工位区 Bot，live.work 为空使全员空闲；botId 的数字后缀用来选取 states-idle-stroll 哈希的奇偶、方向与步数，使 tick 1 同时出现奇数不起步、步数 1 首段不走、工位桌阻挡、走一步与连走数步几种情形；上一场景取首帧直接落位的记录",
+      "tick": 1,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "ambient-anchors",
+        "ambient-behavior",
+        "ambient-collision",
+        "ambient-spawn",
+        "conflict-processing-order",
+        "layout-block-order",
+        "layout-open-floor",
+        "layout-plaza-and-roads",
+        "layout-seat-assignment",
+        "layout-visitor-seats",
+        "layout-walkable",
+        "model-floors-from-sections",
+        "model-home-resolution",
+        "model-member-attribution",
+        "model-room-floor-by-section-id",
+        "states-moving",
+        "states-priority",
+        "states-scene-bot-shape",
+        "states-working"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/ambient-actors/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/ambient-actors/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/ambient-actors/state.json"
+      },
+      "id": "rule-ambient-actors",
+      "kind": "rule",
+      "knownGaps": [
+        "期望快照由 electron-office-ambient-actors 的参考实现冻结；Android 尚未对齐环境生物与长椅（缺口登记在 android-pixel-parity 的 android-pixel-avatar）"
+      ],
+      "origin": "synthetic",
+      "originRef": "以 testdata/pixel-office/fixtures/idle-stroll 的 state 形态为模板合成（DS-Bot 0.3.10 字段形态）：sec-alpha 两间房（房间一五成员、房间二 session-bot-c）与一名开放工位区 Bot，另加 sec-beta 的房间三两名成员 ambient-beta-1、ambient-beta-2，使小镇有两个街区（狗与蝴蝶各一只）；live.work.bots 列出全部九名 Bot 使全员工作中、静止在工位，村民不干扰生物；botId 沿用 idle-stroll 以保持房间一工位 (8,2)、(10,2)、(8,7)、(10,7)、(8,12)；上一场景由参考实现从首帧推进到 tick 59 的记录（含 ambient），tick 60 同时出现狗撞路灯格与外墙、蝴蝶撞主路与外墙后各走成一步的情形；手算推导见 expected/ambient-actors.json 的 derivation",
+      "tick": 60,
+      "versionShape": "DS-Bot 0.3.10（合成变体）"
+    },
+    {
+      "coversRules": [
+        "conflict-processing-order",
+        "interaction-delegation-turn",
+        "interaction-facing-priority",
+        "interaction-speaking-turn",
+        "interaction-waiting-raise",
+        "layout-seat-assignment",
+        "layout-visitor-seats",
+        "layout-walkable",
+        "model-home-resolution",
+        "pathfinding-astar",
+        "states-moving",
+        "states-priority",
+        "states-scene-bot-shape",
+        "states-waiting",
+        "visiting-delegation"
+      ],
+      "files": {
+        "live": "testdata/pixel-office/fixtures/actor-interaction/live.json",
+        "previousScene": "testdata/pixel-office/fixtures/actor-interaction/previous-scene.json",
+        "state": "testdata/pixel-office/fixtures/actor-interaction/state.json"
+      },
+      "id": "rule-actor-interaction",
+      "kind": "rule",
+      "knownGaps": [
+        "期望快照由 electron-office-actor-interaction 的参考实现冻结；Android 尚未对齐村民互动（缺口登记在 android-pixel-parity 的 android-pixel-avatar）"
+      ],
+      "origin": "synthetic",
+      "originRef": "以 testdata/pixel-office/fixtures/idle-stroll 的 state 形态为模板合成（DS-Bot 0.3.10 字段形态）：sec-alpha 三间房——平台组三名成员（两人听、一人发言，发言者的多数方向 1 比 1 平局）、客服组两名成员加一名被委派来的访客同时进入等你处理、运营组两名成员分别收到新委派与旧委派；bot-visitor 没有房间、家在开放工位区；新委派转向用例的 Bot 委派目标就是所在房间、本 tick 静止；上一场景是同一组数据在无待处理项、无发言、新委派 startedAt 为 100 时的首帧；手算推导见 expected/actor-interaction.json 的 derivation",
+      "tick": 1,
       "versionShape": "DS-Bot 0.3.10（合成变体）"
     }
   ],

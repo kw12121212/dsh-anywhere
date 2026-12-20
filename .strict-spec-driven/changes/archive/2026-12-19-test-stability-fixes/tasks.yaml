@@ -1,0 +1,141 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: test-stability-fixes
+sections:
+  Implementation:
+    fix-live-refresh-connect:
+      text: 修复实时刷新偶发/真实缺陷（最优先）：在 dev `5f89ff6` 基线收集 `e2e/pixel-chat-live-refresh.spec.ts` 的改前复现证据（既有多轮失败日志，若需再跑循环/确定性探针），定位「首连超时即判不可达并进入重连退避」的根因；若为连接层真实缺陷，只在根因处最小修复（必要时改 `src/main/dsbot/**` 或 `src/main/index.ts`，并补确定性单测/回归测试）；若根因在测试夹具/启动握手，也修根因使启动握手确定、不改产品语义。禁止用加重试、sleep、放宽断言或删用例掩盖。改后单文件至少 5 次连续通过（门槛命令含 connection 单测 + live-refresh e2e ×5），并保留改前/改后日志。 门/验证命令指纹：762 字节、sha16 ee05263e43cf42c0。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
+        mkdir -p /tmp/ts-fix
+        npm ci > /tmp/ts-fix/t1-npm.log 2>&1
+        npm run typecheck > /tmp/ts-fix/t1-tsc.log 2>&1
+        npm run build > /tmp/ts-fix/t1-build.log 2>&1
+        npx vitest run src/main/dsbot/connection.test.ts > /tmp/ts-fix/t1-conn.log 2>&1
+        grep -qE 'Test Files +1 passed' /tmp/ts-fix/t1-conn.log
+        grep -qE '^ +Tests +[0-9]+ passed' /tmp/ts-fix/t1-conn.log
+        test "$(grep -cE 'Tests .*failed' /tmp/ts-fix/t1-conn.log)" = 0
+        for i in 1 2 3 4 5
+        do
+          xvfb-run -a npx playwright test e2e/pixel-chat-live-refresh.spec.ts > /tmp/ts-fix/t1-live-$i.log 2>&1
+          grep -qE '[0-9]+ passed' /tmp/ts-fix/t1-live-$i.log
+          test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t1-live-$i.log)" = 0
+        done
+        echo T1_LIVE_REFRESH_STABLE_OK
+    fix-chatpanel-newbadge:
+      text: 修复 `ChatPanel.test.tsx › newBadge` 偶发：先在基线复现/定位根因（实时新消息到达、滚动到底部判定与 React/状态时序等），按根因修测试同步方式或最小产品竞态（若确为产品缺陷）；不得用固定 sleep/放宽断言遮盖。改后 `src/renderer/pixel/ChatPanel.test.tsx` 连续 5 次全数通过，留改前根因说明与日志。 门/验证命令指纹：426 字节、sha16 d34482bb74f5f7b4。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
+        mkdir -p /tmp/ts-fix
+        for i in 1 2 3 4 5
+        do
+          npx vitest run src/renderer/pixel/ChatPanel.test.tsx > /tmp/ts-fix/t2-chat-$i.log 2>&1
+          grep -qE 'Test Files +1 passed' /tmp/ts-fix/t2-chat-$i.log
+          grep -qE '^ +Tests +[0-9]+ passed' /tmp/ts-fix/t2-chat-$i.log
+          test "$(grep -cE 'Tests .*failed' /tmp/ts-fix/t2-chat-$i.log)" = 0
+        done
+        echo T2_CHATPANEL_STABLE_OK
+    fix-townmap-transition:
+      text: 修复 `e2e/pixel-town-map.spec.ts › 过渡次数` 采样窗口偶发：先复现/定位根因（镜头过渡计时、采样间隔/窗口覆盖前后条件、测试启动时序等），在不弱化过渡语义断言的前提下修稳（必要时最小调整应用过渡或采样算法，使其在慢环境也确定）。改后整文件 1 次 + `-g '过渡次数'` 连续 5 次通过；若修改应用代码需重 build。保留改前/改后日志与根因说明。 门/验证命令指纹：666 字节、sha16 40cc256ea02a5442。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
+        mkdir -p /tmp/ts-fix
+        npm run build > /tmp/ts-fix/t3-build.log 2>&1
+        xvfb-run -a npx playwright test e2e/pixel-town-map.spec.ts > /tmp/ts-fix/t3-townmap-once.log 2>&1
+        grep -qE '[0-9]+ passed' /tmp/ts-fix/t3-townmap-once.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t3-townmap-once.log)" = 0
+        for i in 1 2 3 4 5
+        do
+          xvfb-run -a npx playwright test e2e/pixel-town-map.spec.ts -g '过渡次数' > /tmp/ts-fix/t3-transition-$i.log 2>&1
+          grep -qE '[0-9]+ passed' /tmp/ts-fix/t3-transition-$i.log
+          test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t3-transition-$i.log)" = 0
+        done
+        echo T3_TOWNMAP_STABLE_OK
+    fix-approvaldock-timing:
+      text: 修复 `ApprovalDock.test.tsx` 计时敏感/焦点契约偶发：先复现或写确定性失败探针定位根因（计时器、focus 请求消费时序、组件/测试同步等），修根因或改测试为确定性（如显式推进/等待条件），不删/放宽焦点契约断言。改后 `src/renderer/pixel/ApprovalDock.test.tsx` 连续 5 次全过；保留根因说明与日志。 门/验证命令指纹：448 字节、sha16 162494fdfda20794。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
+        mkdir -p /tmp/ts-fix
+        for i in 1 2 3 4 5
+        do
+          npx vitest run src/renderer/pixel/ApprovalDock.test.tsx > /tmp/ts-fix/t4-approval-$i.log 2>&1
+          grep -qE 'Test Files +1 passed' /tmp/ts-fix/t4-approval-$i.log
+          grep -qE '^ +Tests +[0-9]+ passed' /tmp/ts-fix/t4-approval-$i.log
+          test "$(grep -cE 'Tests .*failed' /tmp/ts-fix/t4-approval-$i.log)" = 0
+        done
+        echo T4_APPROVALDOCK_STABLE_OK
+  Testing:
+    fix-about-update-title:
+      text: 更正 `e2e/pixel-about-update.spec.ts` 过时用例标题：把标题中的「19 键精确暴露面」改为与断言一致的「21 键精确暴露面」（不改断言、不改其它测试内容）。改后 grep 标题并实跑该目标用例通过。 门/验证命令指纹：572 字节、sha16 93bde1e6971d3f2f。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
+        mkdir -p /tmp/ts-fix
+        grep -qF '21 键精确暴露面' e2e/pixel-about-update.spec.ts
+        if grep -qF '19 键精确暴露面' e2e/pixel-about-update.spec.ts
+        then
+          echo OLD_TITLE_STILL_PRESENT
+          exit 1
+        fi
+        npm run build > /tmp/ts-fix/t5-build.log 2>&1
+        xvfb-run -a npx playwright test e2e/pixel-about-update.spec.ts -g '21 键精确暴露面' > /tmp/ts-fix/t5-about.log 2>&1
+        grep -qE '[0-9]+ passed' /tmp/ts-fix/t5-about.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t5-about.log)" = 0
+        echo T5_ABOUT_TITLE_OK
+    fix-office-english-data-names:
+      text: t1 修复连带暴露的既有测试缺陷：`e2e/pixel-office.spec.ts` 的「English 模式下骨架的可见文案无中文」用例原本把列表可读名称整串当界面文案；t1 让团队数据在页面就绪时即到达后，`blockListLabel(block)` 模板带出中文团队数据块名（研发/运营）导致断言失败。核实用例注释本就要求只断言界面文案、团队数据不译：保留顶栏/标题无中文与 Town/Needs you 断言，把列表可读名称改为断言英文模板 `^Buildings in `（以及数据块名原样显示/不出现中文模板「的建筑列表」），不改产品 `i18n.ts` 与数据；目标用例连续 3 次 + 整文件 1 次通过。改后按 t6 重跑完整回归。 门/验证命令指纹：952 字节、sha16 c16c4abbd73f2738。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1
+        mkdir -p /tmp/ts-fix
+        npm run build > /tmp/ts-fix/t5b-build.log 2>&1
+        xvfb-run -a npx playwright test e2e/pixel-office.spec.ts -g 'English 模式下骨架的可见文案无中文' > /tmp/ts-fix/t5b-target-1.log 2>&1
+        grep -qE '[0-9]+ passed' /tmp/ts-fix/t5b-target-1.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t5b-target-1.log)" = 0
+        for i in 2 3
+        do
+          xvfb-run -a npx playwright test e2e/pixel-office.spec.ts -g 'English 模式下骨架的可见文案无中文' > /tmp/ts-fix/t5b-target-$i.log 2>&1
+          grep -qE '[0-9]+ passed' /tmp/ts-fix/t5b-target-$i.log
+          test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t5b-target-$i.log)" = 0
+        done
+        xvfb-run -a npx playwright test e2e/pixel-office.spec.ts > /tmp/ts-fix/t5b-office-full.log 2>&1
+        grep -qE '[0-9]+ passed' /tmp/ts-fix/t5b-office-full.log
+        test "$(grep -cE '[0-9]+ failed' /tmp/ts-fix/t5b-office-full.log)" = 0
+        echo T5B_OFFICE_ENGLISH_OK
+  Verification:
+    final-regression-and-gates:
+      text: 最终验证与完整回归：先提交干净（门内断言树干净/无未跟踪），按 config.yaml 完整回归命令原样跑（Android 段替换为 `(… || true)` 后校验 JUnit 恰两份既有旧失败），确认 `T6_REGRESSION_EXIT=0`、`T6_ANDROID_ONLY_KNOWN_GAP`、`T6_GUARD_ZERO`、`T6_SCOPE_OK`、`T6_REDLINE_ZERO`、`T6_CLEAN_TREE_OK`；范围白名单：4 个 e2e spec、`src/renderer/pixel/**`、`src/main/dsbot/**`、`src/main/index.ts`、本变更目录；红线：android、testdata、package*、tools、.github/workflows、src/preload、scripts、docs、assets、src/main 其它文件、e2e 其它文件零改动；无未跟踪、树干净。过门后 apply 本任务并提交状态，未 archive/未 push。 门/验证命令指纹：3135 字节、sha16 2fc65259397fa76f。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-test-stability-1 && mkdir -p /tmp/ts-fix && test -f e2e/pixel-chat-live-refresh.spec.ts && test -f e2e/pixel-town-map.spec.ts && test -f e2e/pixel-about-update.spec.ts && test -f src/renderer/pixel/ChatPanel.test.tsx && test -f src/renderer/pixel/ApprovalDock.test.tsx && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/ts-fix/t6-base-cmd.txt && test "$(wc -c < /tmp/ts-fix/t6-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/ts-fix/t6-base-cmd.txt && node -e "
+        const fs=require('fs')
+        let s=fs.readFileSync('/tmp/ts-fix/t6-base-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/ts-fix/t6-run.txt',s)
+        " && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/ts-fix/t6-run.txt)" > /tmp/ts-fix/t6-regression.log 2>&1 && echo T6_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        sys.exit(0 if total>0 and set(fails)==expected else 1)
+        " && echo T6_ANDROID_ONLY_KNOWN_GAP && node scripts/native-retirement.mts > /tmp/ts-fix/t6-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/ts-fix/t6-guard.out && echo T6_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(e2e/pixel-(chat-live-refresh|town-map|about-update|office)\.spec\.ts|src/renderer/pixel/.*|src/main/dsbot/.*|src/main/index\.ts|\.strict-spec-driven/changes/test-stability-fixes/.*)$' | wc -l)" = 0 && echo T6_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- android testdata package-lock.json package.json tools .github/workflows | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/preload | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- scripts | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- docs | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- assets | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src/main | grep -vE '^src/main/(dsbot/.*|index\.ts)$' | wc -l)" = 0 && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- e2e | grep -vE '^e2e/pixel-(chat-live-refresh|town-map|about-update|office)\.spec\.ts$' | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T6_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T6_CLEAN_TREE_OK

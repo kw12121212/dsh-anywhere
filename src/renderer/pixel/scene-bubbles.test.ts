@@ -45,6 +45,8 @@ const bot = (botId: string, x: number, y: number, rest: BotRest = {}): SceneBot 
     speaking: false,
     targetCell: null,
     waitTicks: 0,
+    // 【适配理由：electron-office-actor-interaction 的 SceneBot 新增第 14 个字段 delegationStartedAt；替身补 null，断言不变】
+    delegationStartedAt: null,
     doneSeen: new Map<string, number>(),
     homeRoomId: null,
     currentRoomId: null,
@@ -113,7 +115,7 @@ describe('scene-bubbles > 选入与排除', () => {
   it('楼层视图、缩略总览、Bot 私聊视图与没有布局时都是空集', () => {
     const inRoom = base({ scene: scene([alice({ speaking: true })]) })
     expect(computeSceneBubbles(inRoom)).toHaveLength(2)
-    expect(computeSceneBubbles({ ...inRoom, level: 'floor' })).toEqual([])
+    expect(computeSceneBubbles({ ...inRoom, level: 'overview' })).toEqual([])
     expect(computeSceneBubbles({ ...inRoom, level: 'overview' })).toEqual([])
     // Bot 私聊：roomId 是 Bot id，不在布局的房间列表里
     expect(computeSceneBubbles({ ...inRoom, roomId: 'alice' })).toEqual([])

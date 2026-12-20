@@ -51,10 +51,11 @@ describe('首帧形态（visiting-first-scene、states-scene-bot-shape）', () =
 
   it('小人直接位于当前所在房间的工位，moving 为假，waitTicks 为 0，没有上一场景时朝向取默认值', () => {
     const bot = botOf(scene)
+    // 小镇布局：r1 是 s1 街区（广场右侧首个街区）的北侧建筑，工位在 (8,2)。
     expect([bot.status, bot.cell, bot.targetCell, bot.moving, bot.waitTicks, bot.speaking, bot.facing]).toEqual([
       'idle',
-      { x: 3, y: 2 },
-      { x: 3, y: 2 },
+      { x: 8, y: 2 },
+      { x: 8, y: 2 },
       false,
       0,
       false,
@@ -67,15 +68,17 @@ describe('首帧形态（visiting-first-scene、states-scene-bot-shape）', () =
 
   it('记录字段恰为十三个，小人按 botId 码点升序', () => {
     const bot = botOf(scene)
+    // 【适配理由：electron-office-actor-interaction 的 SceneBot 新增 delegationStartedAt（states-scene-bot-shape 由 13 字段改为 14），
+    //   期望列表加该字段、字段数 13 → 14；标题里的「十三个」是历史文案，「字段集合恰等于规格登记的字段」的意图不变】
     expect(Object.keys(bot).sort(codepointCompare)).toEqual(
-      ['botId', 'cell', 'currentRoomId', 'doneSeen', 'facing', 'floorId', 'homeRoomId', 'memberRoomIds', 'moving', 'speaking', 'status', 'targetCell', 'waitTicks'].sort(
+      ['botId', 'cell', 'currentRoomId', 'delegationStartedAt', 'doneSeen', 'facing', 'floorId', 'homeRoomId', 'memberRoomIds', 'moving', 'speaking', 'status', 'targetCell', 'waitTicks'].sort(
         codepointCompare
       )
     )
-    expect(Object.keys(bot).length).toBe(13)
+    expect(Object.keys(bot).length).toBe(14)
     expect(scene.bots.map((item) => item.botId)).toEqual(['b', 'x'])
-    // 名册外的成员 x 坐在 r2 的工位上。
-    expect(botOf(scene, 'x').cell).toEqual({ x: 3, y: 2 })
+    // 名册外的成员 x 坐在 r2 的工位上：r2 在下一个街区 s2（街区左边界 x 等于 14）的北侧建筑里。
+    expect(botOf(scene, 'x').cell).toEqual({ x: 16, y: 2 })
     expect(botOf(scene, 'x').floorId).toBe('s2')
   })
 
@@ -290,7 +293,8 @@ describe('当前所在房间（model-current-room、visiting-delegation）', () 
     ;(liveValue.work as Record<string, unknown>).bots = { b: { roomId: 'r2' } }
     const bot = botOf(sceneOf(baseState(), liveValue))
     expect([bot.currentRoomId, bot.floorId, bot.homeRoomId]).toEqual(['r2', 's2', 'r1'])
-    expect(bot.cell).toEqual({ x: 2, y: 1 })
+    // 访客位从建筑内部最上一行起按 x 递增：r2 的内部左上角是 (15,1)。
+    expect(bot.cell).toEqual({ x: 15, y: 1 })
   })
 
   it('roomId 指向不存在的房间时落到家', () => {
@@ -354,8 +358,8 @@ describe('当前所在房间（model-current-room、visiting-delegation）', () 
     ;(liveValue.work as Record<string, unknown>).bots = { b: { roomId: 'r2' }, a: { roomId: 'r2' } }
     const scene = sceneOf(state, liveValue)
     expect([botOf(scene, 'a').cell, botOf(scene, 'b').cell]).toEqual([
-      { x: 2, y: 1 },
-      { x: 3, y: 1 }
+      { x: 15, y: 1 },
+      { x: 16, y: 1 }
     ])
   })
 })

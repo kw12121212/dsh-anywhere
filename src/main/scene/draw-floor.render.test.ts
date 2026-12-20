@@ -8,7 +8,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { type Atlas, readImageIndices, resolveRgba, tileImage } from './atlas'
-import { encodeLayout, isWalkable, openAreaSeat, type FloorLayout, type Rect, type RoomBox } from './layout'
+import { CELL_VOID, encodeLayout, isWalkable, openAreaSeat, type FloorLayout, type Rect, type RoomBox } from './layout'
 import { buildScene, parsePreviousScene, type Scene } from './scene'
 import { envelopeValue, fixturePath, loadAtlas, loadSceneSpec } from './testkit'
 import { blitRect, chooseScale, createBuffer } from '../../renderer/pixel/blit'
@@ -80,14 +80,18 @@ describe('draw-floor > 用真实图集画楼层', () => {
   const spec = loadSceneSpec()
   const scene = buildScene(spec, atlas, envelopeValue(fixturePath('simple-packing', 'state')), envelopeValue(fixturePath('simple-packing', 'live')), null, 0)
 
-  it('画面不是空的：墙、地板与走廊瓦片都画进了缓冲', () => {
+  it('画面不是空的：外墙、内部、门、道路与广场瓦片都画进了缓冲，小镇范围外保持底色', () => {
     const layout = scene.layouts.get('sec-alpha') ?? [...scene.layouts.values()][0]
     const floorId = layout.floorId
     const cell = 16
     const buf = drawFloor({ scene, floorId, atlas, view: { width: layout.width * cell, height: layout.height * cell, scrollX: 0, scrollY: 0, scale: 1 }, background: CLEAR })
-    // 缓冲里不全是底色：瓦片层确实画上了
+    // 小镇地图（simple-packing：广场 5×6、两栋 7×8 的建筑、主路行 8 格共 150 格）上每个非范围外的格都画满 16×16，
+    // 范围外的 71 格保持底色；小人、状态图标与家具都叠在已画的格里，不改变非底色像素数。
     const drawn = countNonBackground(buf, CLEAR)
-    expect(drawn).toBeGreaterThan(buf.width * buf.height * 0.8)
+    const paintedCells = layout.cells.reduce((total, kind) => total + (kind === CELL_VOID ? 0 : 1), 0)
+    expect(paintedCells).toBe(150)
+    expect(layout.width * layout.height).toBe(221)
+    expect(drawn).toBe(paintedCells * cell * cell)
     // 墙、地板、走廊各自取到的瓦片颜色在画面里存在（不是整片单色）
     const colors = new Set<string>()
     for (let i = 0; i < buf.data.length; i += 4) {
@@ -179,9 +183,9 @@ describe('draw-floor > 动画时钟：按动画相位取帧与格间位移（ele
     expect(diff(draw({ animPhase: 1, reducedMotion: true }), quiet1)).toBe(0)
   })
 
-  /** 跨层委派夹具在带上一场景时 Bot 逐格走：取一个走动中、上一拍格与当前格不同的小人。 */
+  /** 跨街区委派夹具在带上一场景时 Bot 沿道路逐格走：取一个走动中、上一拍格与当前格不同的小人。 */
   function walkingScene() {
-    const fixture = 'cross-floor-delegation'
+    const fixture = 'cross-block-delegation'
     const previous = parsePreviousScene(JSON.parse(readFileSync(fixturePath(fixture, 'previous-scene'), 'utf8')))
     const state = envelopeValue(fixturePath(fixture, 'state'))
     const live = envelopeValue(fixturePath(fixture, 'live'))
@@ -762,5 +766,46 @@ describe('draw-floor > 悬停高亮：目标房间包围盒或小人身体框的
     expect(pixel(bigLit, x0 + 3, y0 + 3)).toEqual(bright)
     expect(pixel(bigLit, x0 + 5, y0 + 5)).toEqual(bright)
     expect(pixel(bigLit, x0 + 6, y0 + 6)).toEqual(pixel(big, x0 + 6, y0 + 6))
+  })
+})
+
+describe('draw-floor > 村民互动（electron-office-actor-interaction）：完成态的打勾跳动与四粒 status.done 色粒子', () => {
+  const atlas = loadAtlas()
+  const spec = loadSceneSpec()
+  const scene = buildScene(spec, atlas, envelopeValue(fixturePath('simple-packing', 'state')), envelopeValue(fixturePath('simple-packing', 'live')), null, 0)
+  const layout = [...scene.layouts.values()][0] as FloorLayout
+  const view = { width: layout.width * TILE, height: layout.height * TILE, scrollX: 0, scrollY: 0, scale: 1 }
+  // 南侧建筑里的小人：头顶的图标与粒子都在画面内（北侧顶行的小人图标落在视口之上）
+  const doneBot = [...scene.bots].sort((a, b) => (b.cell?.y ?? 0) - (a.cell?.y ?? 0))[0]!
+  const doneAt = (tick: number): Scene => ({ ...scene, tick, bots: scene.bots.map((bot) => (bot.botId === doneBot.botId ? { ...bot, status: 'done' as const, doneSeen: new Map([['d-1', 0]]) } : bot)) })
+  const draw = (at: Scene, extra: Partial<DrawFloorInput> = {}): Buffer => drawFloor({ scene: at, floorId: layout.floorId, atlas, view, background: CLEAR, ...extra })
+  const doneColour = atlas.paletteByName.get('status.done')!.rgba
+  const doneImage = atlas.images.get(atlas.statusIcons.find((icon) => icon.state === 'done')!.image)!
+
+  it('正常动效：相对静态的完成态恰好多出 16 个 status.done 色像素（四粒 2×2）；完成年龄越大粒子离小人越远', () => {
+    const still = draw(doneAt(0), { reducedMotion: true })
+    const age0 = draw(doneAt(0))
+    const particles0 = diffPixels(age0, still)
+    expect(particles0).toHaveLength(16)
+    for (const [x, y] of particles0) expect(pixel(age0, x, y)).toEqual(doneColour)
+    const age3 = draw(doneAt(3))
+    const particles3 = diffPixels(age3, draw(doneAt(3), { reducedMotion: true }))
+    expect(particles3).toHaveLength(16)
+    for (const [x, y] of particles3) expect(pixel(age3, x, y)).toEqual(doneColour)
+    const cell = doneBot.cell!
+    const originX = cell.x * TILE - 8 + ((32 - doneImage.width) / 2 | 0) + doneImage.width / 2
+    const originY = (cell.y + 1) * TILE - 48 - doneImage.height / 2
+    const reachOf = (points: [number, number][]): number => Math.max(...points.map(([x, y]) => Math.max(Math.abs(x + 0.5 - originX), Math.abs(y + 0.5 - originY))))
+    expect(reachOf(particles3)).toBeGreaterThan(reachOf(particles0))
+    // 头顶图标与四粒粒子都画在画面内
+    expect(Math.min(...particles0.map(([, y]) => y))).toBeGreaterThanOrEqual(0)
+  })
+
+  it('减少动态效果或团队 motion 为 quiet：只画静态打勾图标，没有粒子，两种口径画面相同', () => {
+    const reduced = draw(doneAt(1), { reducedMotion: true })
+    const quiet = draw(doneAt(1), { quiet: true })
+    expect(diffPixels(reduced, quiet)).toEqual([])
+    // 正常动效相对静态的差异里有图标位移与 16 个粒子像素
+    expect(diffPixels(draw(doneAt(1)), reduced).length).toBeGreaterThan(16)
   })
 })

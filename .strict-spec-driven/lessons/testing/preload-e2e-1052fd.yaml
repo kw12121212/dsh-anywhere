@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: preload-e2e-1052fd
+  title: 扩 preload 封闭清单先全仓搜键数断言：漏掉范围外 e2e 会让完整回归确定性失败
+category: testing
+status: active
+created_at: '2026-12-19T12:18:18.852Z'
+updated_at: '2026-12-19T12:18:18.852Z'
+context: pixel-town-harvest 新增 getHarvested/markHarvested 把像素页 preload 封闭清单从 21 扩到 23；提案只列了 pixel-about-update 与 pixel-office 的适配，完整回归 t6 首轮才在 e2e/mode-switcher.spec.ts:390 失败（expected pixelKeys 21, received 23）。
+observation: mode-switcher.spec.ts 不在 e2e/pixel-*.spec.ts 白名单内，却同样硬编码了 preload 精确键数；t6 首轮 e2e 4 passed/1 failed（该文件基线单跑同样 1 failed），需架构师 modify 放行并另立 t5b 任务修复，t6 才通过。全仓 grep 可提前发现只有这一处。
+takeaway: '变更 preload/暴露面接口数量时，方案阶段先全仓 grep 精确键数断言（如 pixelKeys: N、N 键、toHaveLength(N)、排序后的精确键数组），把所有命中的 spec/测试纳入适配范围，不要只搜白名单目录；任务里写清每个命中的文件。'
+applies_when: 变更新增、删除或调整 preload 暴露接口/封闭清单接口数量或任何跨页面精确接口枚举断言时。
+occurrences:
+  - origin: pixel-town-harvest
+    date: '2026-12-19'
+    evidence: ~/.local/share/dsh-handoff/pixel-town-harvest/evidence/t6-regression-round1.log；基线单跑 4 passed/1 failed；modify ff18f17；t5b 修复 40feb5b；任务补丁 ARCHITECT_MODIFY_2026-12-19.md

@@ -3,14 +3,16 @@
 // 以合成 id 做最小变体；断言的是纯函数输出，不渲染 DOM。
 import { describe, expect, it } from 'vitest'
 import {
+  blockScrolls,
   buildNeedsYou,
-  buildOverview,
   buildSearchIndex,
   deriveUnread,
   initialNav,
+  jumpToBlock,
   integerScale,
   navBack,
   navOpen,
+  pendingRoomIds,
   search,
   shortcutFor,
   statusShape,
@@ -41,66 +43,49 @@ function team(): Record<string, unknown> {
   }
 }
 
-describe('navigation > 三级导航状态机', () => {
-  it('总览→楼层→房间前进，面包屑逐级返回到原视图', () => {
+describe('navigation > 两级导航状态机', () => {
+  it('小镇全景 → 建筑内部前进，面包屑「小镇」返回小镇全景（整镇取景）；不设楼层视图层级', () => {
     const s0 = initialNav()
-    expect(s0.level).toBe('overview')
-    const s1 = navOpen(s0, 'floor', 'sec-a')
-    expect(s1.level).toBe('floor')
+    expect(s0).toEqual({ level: 'overview', floorId: null, roomId: null, blockId: null, trail: [] })
+    // 从全景直接进建筑时楼层（街区键）由调用方先给
+    const withFloor = { ...s0, floorId: 'sec-a' }
+    const s1 = navOpen(withFloor, 'room', 'room-2')
+    expect(s1.level).toBe('room')
+    expect(s1.roomId).toBe('room-2')
     expect(s1.floorId).toBe('sec-a')
-    const s2 = navOpen(s1, 'room', 'room-2')
-    expect(s2.level).toBe('room')
-    expect(s2.roomId).toBe('room-2')
-    expect(s2.floorId).toBe('sec-a')
-    // 返回：房间→楼层（仍是 sec-a）→总览
-    const b1 = navBack(s2)
-    expect(b1.level).toBe('floor')
-    expect(b1.floorId).toBe('sec-a')
-    const b0 = navBack(b1)
-    expect(b0.level).toBe('overview')
-    // 总览再返回不越界
-    expect(navBack(b0).level).toBe('overview')
+    expect(s1.trail).toEqual([{ level: 'room', id: 'room-2' }])
+    // 返回：回到小镇全景，取景复位为整镇
+    expect(navBack(s1)).toEqual(initialNav())
+    // 全景再返回不越界
+    expect(navBack(initialNav())).toEqual(initialNav())
+    // 在小镇全景里前进到 overview 也是整镇
+    expect(navOpen(s1, 'overview', '')).toEqual(initialNav())
+  })
+
+  it('街区跳转只换取景、仍在小镇全景内：null 整镇、plaza 广场、其余为街区 id', () => {
+    const inRoom = navOpen({ ...initialNav(), floorId: 'sec-a' }, 'room', 'room-1')
+    expect(jumpToBlock(inRoom, 'sec-b')).toEqual({ ...initialNav(), blockId: 'sec-b' })
+    expect(jumpToBlock(inRoom, 'plaza')).toEqual({ ...initialNav(), blockId: 'plaza' })
+    expect(jumpToBlock(inRoom, null)).toEqual(initialNav())
+    expect(jumpToBlock(initialNav(), 'sec-b').level).toBe('overview')
   })
 })
 
-describe('overview > 房间格显示群名与成员数', () => {
-  it('有等待处理项的房间才亮角标，总览不显示任务进度与状态点', () => {
+describe('overview > 等待处理的房间集合（小镇全景的「!」与列表徽标共用）', () => {
+  it('有等待处理项的房间才进集合；列表视图模型（town.ts 的 buildTownBlocks）据它标 pending', () => {
     const live = { work: { approvals: [{ id: 'ap-1', roomId: 'room-1' }] } }
-    const rows = buildOverview(team(), live)
-    // 三个分组行：研发、运营，以及「开放工位区」——bot-bob 不属于任何分组，
-    // 该层在模型里恒存在（需求方 2026-12-12 代定口径），显示与否交给视图层
-    expect(rows.map((r) => r.name)).toEqual(['研发', '运营', '开放工位区'])
-    const rd = rows[0]
-    const cell = rd.rooms.find((r) => r.roomId === 'room-2')
-    expect(cell?.name).toBe('发布组')
-    expect(cell?.memberCount).toBe(2)
-    // 只有 room-1 有审批 → 只有它亮角标
-    expect(rd.rooms.find((r) => r.roomId === 'room-1')?.pending).toBe(true)
-    expect(cell?.pending).toBe(false)
-    // 房间格只有这四个字段：没有任务进度与状态点
-    expect(Object.keys(cell ?? {}).sort()).toEqual(['memberCount', 'name', 'pending', 'roomId'])
+    expect([...pendingRoomIds(team(), live)]).toEqual(['room-1'])
+    expect(pendingRoomIds(team(), null).size).toBe(0)
+    // 坏数据不报错：缺 live、approvals 不是数组
+    expect(pendingRoomIds({}, { work: { approvals: 'x' } }).size).toBe(0)
   })
 })
 
-describe('overview > 单层 13 个房间时该层标记为横向滚动且不分页', () => {
-  it('12 个时不标记，13 个时标记且房间数仍为 13（不分页）', () => {
-    const mk = (n: number): Record<string, unknown> => ({
-      bots: [{ id: 'bot-x', name: 'X', sectionId: 'sec', sessionId: 's' }],
-      sections: [{ id: 'sec', name: '大层', collapsed: false }],
-      rooms: Array.from({ length: n }, (_, i) => ({
-        id: `room-${i}`,
-        name: `群 ${i}`,
-        members: ['bot-x'],
-        admin: 'bot-x',
-        mode: 'admin',
-        sectionId: 'sec'
-      })),
-      agents: []
-    })
-    expect(buildOverview(mk(12), null)[0].scrolls).toBe(false)
-    const big = buildOverview(mk(13), null)[0]
-    expect(big.scrolls).toBe(true)
-    expect(big.rooms).toHaveLength(13)
+describe('overview > 单街区 13 栋时该行横向滚动且不分页', () => {
+  it('12 栋时不标记，13 栋时标记（列表始终列出全部建筑，不分页）', () => {
+    expect(blockScrolls(12)).toBe(false)
+    expect(blockScrolls(13)).toBe(true)
+    expect(blockScrolls(0)).toBe(false)
   })
 })
 
@@ -125,11 +110,101 @@ describe('needsyou > 待处理总数与按类型分节', () => {
     expect(secret?.items[0].chatId).toBe('bot-bob')
     expect(secret?.items[0].chatKind).toBe('bot')
     // 条目只有展示与跳转所需字段：没有动作、没有参数、没有端点
+    // 【适配理由】pixel-town-bulletin-board：条目多一个只供公告栏头像位展示的 botId（解析不到时为 null），仍不含动作、参数与端点
+    // 【适配理由】pixel-town-daily-news：条目再多一个只供小镇日报算最早等待时长的 at（epoch 毫秒，解析不到为 null），
+    // 仍不含动作、参数与端点；原断言意图（条目只含展示、跳转与其派生所需的字段）不变
     for (const s of ny.sections) {
       for (const item of s.items) {
-        expect(Object.keys(item).sort()).toEqual(['chatId', 'chatKind', 'kind', 'summary', 'title'])
+        expect(Object.keys(item).sort()).toEqual(['at', 'botId', 'chatId', 'chatKind', 'kind', 'summary', 'title'])
       }
     }
+  })
+
+  it('botId 只供公告栏头像位展示（pixel-town-bulletin-board）：审批取条目的 botId（没有则 null）、提问取会话解析出的 Bot id（解析不到为 null）、其余取 map 键；计数、分节与顺序不变', () => {
+    const state = {
+      ...team(),
+      secretRequests: { 'bot-bob': [{ id: 'sr-1', sessionId: 's-b', name: 'API_KEY' }] },
+      connectorRequests: { 'bot-alice': [{ id: 'cr-1', name: 'github' }] },
+      learning: { 'bot-carol': ['材料'] },
+      browserHolds: { 'bot-bob': { by: 'bot' }, 'bot-alice': { by: 'user' } }
+    }
+    const live = {
+      work: {
+        approvals: [
+          { id: 'ap-1', roomId: 'room-1', botId: 'bot-alice', tool: 'bash' },
+          { id: 'ap-2', roomId: 'room-3', tool: 'bash' }
+        ]
+      },
+      userQuestions: { 's-c': [{ id: 'q-1', question: '继续吗？' }], 's-nobody': [{ id: 'q-2', question: '再来？' }] }
+    }
+    const ny = buildNeedsYou(state, live)
+    const by = (kind: string): (string | null)[] | undefined => ny.sections.find((s) => s.kind === kind)?.items.map((i) => i.botId)
+    expect(by('approval')).toEqual(['bot-alice', null])
+    // 提问条目按会话逐条解析：解析得到 Bot 的取 Bot id，会话对不上任何 Bot 的为 null
+    expect(by('question')?.slice().sort()).toEqual(['bot-carol', null])
+    expect(by('secret')).toEqual(['bot-bob'])
+    expect(by('connector')).toEqual(['bot-alice'])
+    expect(by('learning')).toEqual(['bot-carol'])
+    expect(by('browser')).toEqual(['bot-bob']) // by 为 user 的浏览器交接不进「需要你」
+    expect(ny.total).toBe(8)
+    expect(ny.sections.map((s) => s.kind)).toEqual(['question', 'approval', 'secret', 'connector', 'learning', 'browser'])
+  })
+
+  it('at 时间戳（pixel-town-daily-news）：审批取 at、提问取 askedAt 或 at、密钥与连接器请求取 askedAt，learning / browser 为 null；非有限或不大于 0 按 null；分节、计数与顺序不变', () => {
+    const T0 = 1_700_000_000_000
+    const state = {
+      ...team(),
+      secretRequests: {
+        'bot-bob': [
+          { id: 'sr-1', sessionId: 's-b', name: 'API_KEY', askedAt: T0 },
+          { id: 'sr-2', sessionId: 's-b', name: 'OTHER' }
+        ]
+      },
+      connectorRequests: { 'bot-alice': [{ id: 'cr-1', name: 'github', askedAt: T0 + 500 }] },
+      learning: { 'bot-carol': ['材料'] },
+      browserHolds: { 'bot-bob': { by: 'bot' } }
+    }
+    const live = {
+      work: {
+        approvals: [
+          { id: 'ap-1', roomId: 'room-1', tool: 'bash', at: T0 + 100_000 },
+          { id: 'ap-2', roomId: 'room-3', tool: 'bash', at: 0 },
+          { id: 'ap-3', roomId: 'room-3', tool: 'bash', at: Number.NaN },
+          { id: 'ap-4', roomId: 'room-3', tool: 'bash', at: -5 },
+          { id: 'ap-5', roomId: 'room-3', tool: 'bash', at: String(T0) }
+        ]
+      },
+      userQuestions: [
+        {
+          sessionId: 's-a',
+          // 分组自带时间戳：组内没有时间戳的条目回落到它
+          askedAt: T0 + 199_000,
+          questions: [
+            { id: 'q1', question: '数组形态带 askedAt', askedAt: T0 + 200_000 },
+            { id: 'q2', question: '数组形态只带 at', at: T0 + 201_000 },
+            { id: 'q3', question: 'askedAt 非法时回落到 at', askedAt: 0, at: T0 + 202_000 },
+            { id: 'q4', question: '条目没有时间戳时用分组的' }
+          ]
+        },
+        { sessionId: 's-b', question: '条目自带提问', askedAt: T0 + 203_000 }
+      ],
+      questions: {
+        's-c': { id: 'q5', question: '映射形态', at: T0 + 204_000 },
+        's-b': { questions: [{ id: 'q6', question: '映射形态的嵌套分组用分组时间戳' }], at: T0 + 205_000 }
+      }
+    }
+    const ny = buildNeedsYou(state, live)
+    const ats = (kind: string): (number | null)[] | undefined => ny.sections.find((s) => s.kind === kind)?.items.map((i) => i.at)
+    expect(ats('approval')).toEqual([T0 + 100_000, null, null, null, null])
+    expect(ats('question')).toEqual([T0 + 200_000, T0 + 201_000, T0 + 202_000, T0 + 199_000, T0 + 203_000, T0 + 204_000, T0 + 205_000])
+    expect(ats('secret')).toEqual([T0, null])
+    expect(ats('connector')).toEqual([T0 + 500])
+    expect(ats('learning')).toEqual([null])
+    expect(ats('browser')).toEqual([null])
+    // 时间戳只新增字段：分节、计数与顺序和没有时间戳时完全一样
+    expect(ny.total).toBe(17)
+    expect(ny.sections.map((s) => s.kind)).toEqual(['question', 'approval', 'secret', 'connector', 'learning', 'browser'])
+    expect(ny.sections.map((s) => s.items.length)).toEqual([7, 5, 2, 1, 1, 1])
   })
 
   it('同时解析 0.4.3+ 数组形态 userQuestions[] 与 state.questions（ask_user 映射），不互斥降级', () => {
@@ -154,10 +229,8 @@ describe('needsyou > 待处理总数与按类型分节', () => {
     ])
     expect(qSection?.items[0]).toMatchObject({ chatId: 'room-1', chatKind: 'room', title: 'Alice' })
     expect(qSection?.items[1]).toMatchObject({ chatId: 'bot-bob', chatKind: 'bot', title: 'Bob' })
-    // buildOverview 也同步点亮 Alice 所在房间的 pending
-    const overview = buildOverview(state, null)
-    const room1 = overview.flatMap((f) => f.rooms).find((r) => r.roomId === 'room-1')
-    expect(room1?.pending).toBe(true)
+    // 小镇全景的等待处理集合同样点亮 Alice 所在的房间（「!」与列表徽标共用这一份判定）
+    expect([...pendingRoomIds(state, null)]).toEqual(['room-1'])
   })
 })
 

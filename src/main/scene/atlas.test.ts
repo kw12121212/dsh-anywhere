@@ -156,6 +156,29 @@ describe('帧清单登记了实现没支持的取值时解析拒绝（pixel-mani
     rejectsWith(mutate, 'id-equals')
   })
 
+  // 玩家化身的固定专属造型（pixel-office-player-avatar）
+  it('帧清单登记 derivation.avatar：种子来源 local.avatarSeed、固定 main 服装、不持道具', () => {
+    expect(atlas.derivation.avatar).toEqual({ seedFrom: 'local.avatarSeed', outfit: 'main', prop: null })
+  })
+
+  it('化身种子来源不是本机 avatarSeed，或服装、道具不在登记的变体里时解析拒绝', () => {
+    const seedFrom = (copy: Record<string, unknown>): void => {
+      const character = copy.character as { derivation: { avatar: { seedFrom: string } } }
+      character.derivation.avatar.seedFrom = 'state.mainBotIds'
+    }
+    rejectsWith(seedFrom, 'local.avatarSeed')
+    const outfit = (copy: Record<string, unknown>): void => {
+      const character = copy.character as { derivation: { avatar: { outfit: string } } }
+      character.derivation.avatar.outfit = 'cape'
+    }
+    rejectsWith(outfit, 'avatar.outfit')
+    const prop = (copy: Record<string, unknown>): void => {
+      const character = copy.character as { derivation: { avatar: { prop: string | null } } }
+      character.derivation.avatar.prop = 'sword'
+    }
+    rejectsWith(prop, 'avatar.prop')
+  })
+
   it('叠层槽位的模板解析出没有登记的图像（pixel-manifest-part-ids-resolvable）', () => {
     const mutate = (copy: Record<string, unknown>): void => {
       const character = copy.character as { layouts: Record<string, { part: string }[]> }

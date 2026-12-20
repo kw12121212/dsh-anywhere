@@ -1,10 +1,12 @@
 // 像素办公室房间对象面板（electron-office-room-objects）：
 // 白板任务看板（加备注、二次确认取消）、便签墙群待办（勾选明确 done 值、增删、清已完成）、
 // 目标条与群进度（room-progress）、群公告与成员状态。任务进度只在房间内可见。
-import { useEffect, useState } from 'preact/hooks'
-import { ROOM_OBJECTS_STRINGS, STATUS_NAMES } from './i18n'
+import { useEffect, useRef, useState } from 'preact/hooks'
+import { FriendshipHearts, normalizeHearts } from './FriendshipHearts'
+import { ROOM_OBJECTS_STRINGS, SHELL_STRINGS, STATUS_NAMES } from './i18n'
 import { decodeRoomGoal, decodeRoomProgress, decodeRoomTasks, decodeRoomTodos, type RoomProgressRound } from './room-objects'
 import type { Lang } from './status'
+import type { FriendshipState } from './town-friendship'
 
 export type RoomObjectTab = 'board' | 'todos' | 'goal' | 'members'
 
@@ -24,6 +26,16 @@ export interface RoomObjectsPanelProps {
   onSelectTab(tab: RoomObjectTab): void
   onClose(): void
   onOpenBot(botId: string): void
+  /**
+   * 打开白板后要定位的任务 id（pixel-town-farm-map）：进行中或历史任务行滚到可视并获得焦点。
+   * 可选；不传或找不到对应行时不动焦点，其它入口的行为不变。
+   */
+  focusTaskId?: string | null
+  /**
+   * 村民好感度（pixel-town-friendship）：当前主机账本按 Bot 推算的状态映射，成员页签的村民名片据此显示心数与两行计数。
+   * 可选；不传或某位成员没有状态时，名片按 0 心与 0 计数显示，原成员按钮的行为与文字不变。
+   */
+  friendships?: ReadonlyMap<string, FriendshipState>
 }
 
 export function RoomObjectsPanel({
@@ -35,7 +47,9 @@ export function RoomObjectsPanel({
   activeTab,
   onSelectTab,
   onClose,
-  onOpenBot
+  onOpenBot,
+  focusTaskId = null,
+  friendships
 }: RoomObjectsPanelProps): preact.JSX.Element {
   const s = ROOM_OBJECTS_STRINGS[lang]
   const todos = decodeRoomTodos(roomRaw.todos)
@@ -48,6 +62,7 @@ export function RoomObjectsPanel({
   const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [progress, setProgress] = useState<readonly RoomProgressRound[]>([])
+  const panelRef = useRef<HTMLElement>(null)
 
   useEffect(() => {
     if (activeTab !== 'goal') return
@@ -57,6 +72,18 @@ export function RoomObjectsPanel({
       if (res.ok) setProgress(decodeRoomProgress(res.value))
     })
   }, [activeTab, roomId])
+
+  // 定位任务行：只认白板页签里带 data-task-id 的行（进行中与历史都算）；按 id 逐个比对，不把任务 id 拼进选择器。
+  const openCount = board.open.length
+  const historyCount = board.history.length
+  useEffect(() => {
+    if (activeTab !== 'board' || focusTaskId === null || focusTaskId === undefined) return
+    const rows = panelRef.current?.querySelectorAll('[data-task-id]') ?? []
+    const row = Array.from(rows).find((item) => (item as HTMLElement).dataset.taskId === focusTaskId) as HTMLElement | undefined
+    if (row === undefined) return
+    row.scrollIntoView?.({ block: 'nearest' })
+    row.focus({ preventScroll: true })
+  }, [activeTab, focusTaskId, openCount, historyCount])
 
   const callWrite = async (endpoint: string, payload: Record<string, unknown>): Promise<boolean> => {
     const call = window.dshPixel?.call
@@ -71,7 +98,7 @@ export function RoomObjectsPanel({
   }
 
   return (
-    <section class="pixel-room-objects" data-testid="room-objects-panel" aria-label={s.boardTab}>
+    <section ref={panelRef} class="pixel-room-objects" data-testid="room-objects-panel" aria-label={s.boardTab}>
       <div class="pixel-room-objects__tabs" role="tablist">
         <button type="button" role="tab" aria-selected={activeTab === 'board'} onClick={() => onSelectTab('board')} data-testid="tab-board">
           {s.boardTab}
@@ -102,7 +129,7 @@ export function RoomObjectsPanel({
           {board.open.length === 0 && <p>{s.noTasks}</p>}
           <ul>
             {board.open.map((task) => (
-              <li key={task.id} data-testid="room-task-row">
+              <li key={task.id} data-testid="room-task-row" data-task-id={task.id} tabIndex={-1} class="pixel-room-objects__row">
                 <div>
                   <strong>{task.goal}</strong> · {s.taskStatus[task.status] ?? task.status}
                   {task.progress && <span> ({task.progress})</span>}
@@ -163,7 +190,7 @@ export function RoomObjectsPanel({
               <h3>{s.historyTasks}</h3>
               <ul>
                 {board.history.map((task) => (
-                  <li key={task.id}>
+                  <li key={task.id} data-testid="room-task-history-row" data-task-id={task.id} tabIndex={-1} class="pixel-room-objects__row">
                     {task.goal} · {s.taskStatus[task.status] ?? task.status}
                   </li>
                 ))}
@@ -270,13 +297,22 @@ export function RoomObjectsPanel({
 
       {activeTab === 'members' && (
         <ul data-testid="room-members-view">
-          {members.map((m) => (
-            <li key={m.id}>
-              <button type="button" onClick={() => onOpenBot(m.id)}>
-                {m.name} · {STATUS_NAMES[lang][m.status] ?? m.status}
-              </button>
-            </li>
-          ))}
+          {members.map((m) => {
+            const state = friendships?.get(m.id)
+            const hearts = normalizeHearts(state?.hearts)
+            return (
+              <li key={m.id} data-testid="member-card" data-bot-id={m.id} data-hearts={hearts} class="pixel-member-card">
+                <button type="button" onClick={() => onOpenBot(m.id)}>
+                  {m.name} · {STATUS_NAMES[lang][m.status] ?? m.status}
+                </button>
+                {/* 村民名片（pixel-town-friendship）：心数与两行计数都是非交互的只读文本，数值来自本机推算；放在原按钮之外，按钮的行为与文字不变 */}
+                <FriendshipHearts lang={lang} hearts={hearts} testId="member-hearts" />
+                <p data-testid="member-completed">{SHELL_STRINGS[lang].friendshipCompleted(state?.completed ?? 0)}</p>
+                <p data-testid="member-interaction-days">{SHELL_STRINGS[lang].friendshipInteractionDays(state?.interactionDays ?? 0)}</p>
+                <p data-testid="member-local-note">{SHELL_STRINGS[lang].growthLocalNote}</p>
+              </li>
+            )
+          })}
         </ul>
       )}
     </section>

@@ -2,7 +2,7 @@ import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, write
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import sharp from 'sharp'
 import {
   BITMAP_FILE,
@@ -31,11 +31,17 @@ import {
   resolveDimensions,
   upscaleRgba,
   validate,
+  type Manifest,
+  type ManifestImage,
   type PrototypeSample,
 } from './pixel-prototype.mts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 const tempDirs: string[] = []
+
+// pixel-town-mockup-review 起样例有 10 份、输出图 20 张：一次 validate 要重新合成并解码全部图，
+// 整套并行或机器负载高时会贴近默认 5s 上限；与 pixel-atlas.test.mts 同口径统一放宽到 60s。
+vi.setConfig({ testTimeout: 60_000 })
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) rmSync(dir, { recursive: true, force: true })
@@ -99,6 +105,233 @@ describe('仓库根', () => {
         expect(existsSync(join(repoRoot, PROTOTYPE_DIR, outputFileName(sample, variant)))).toBe(true)
       }
     }
+  })
+})
+
+/** pixel-town-mockup-review 的小镇效果图样例：8 份 × dark/light = 16 张，只供需求方评审。 */
+const TOWN_SAMPLE_FILES = [
+  'town-day-sample.json',
+  'town-dusk-sample.json',
+  'town-night-sample.json',
+  'town-seasons-sample.json',
+  'building-dialog-open-sample.json',
+  'building-dialog-closed-sample.json',
+  'building-narrow-1024-sample.json',
+  'concept-later-sample.json',
+] as const
+
+function cell(col: number, row: number): { x: number; y: number; width: number; height: number } {
+  return { x: col * 16, y: row * 16, width: 16, height: 16 }
+}
+
+function covers(sample: PrototypeSample, rect: { x: number; y: number; width: number; height: number }): boolean {
+  return sample.blocks.some((block) => {
+    const width = Math.min(block.x + block.width, rect.x + rect.width) - Math.max(block.x, rect.x)
+    const height = Math.min(block.y + block.height, rect.y + rect.height) - Math.max(block.y, rect.y)
+    return width > 0 && height > 0
+  })
+}
+
+type TileDefinition = { id: string; rows: string[] }
+
+type SeasonEdge = { grassMain: string; grassReference: boolean; leavesDefinition: string; leavesAtlas: string }
+
+/** 字符地图里出现最多的字符（并列时取码点序在前的），即瓦片的底色/主色。 */
+function dominantChar(map: string): string {
+  const counts = new Map<string, number>()
+  for (const ch of map) counts.set(ch, (counts.get(ch) ?? 0) + 1)
+  return [...counts.entries()].sort((a, b) => b[1] - a[1] || (a[0] < b[0] ? -1 : 1))[0]![0]
+}
+
+function cornerChars(rows: string[]): string[] {
+  const first = rows[0]!
+  const last = rows[rows.length - 1]!
+  return [first[0]!, first[first.length - 1]!, last[0]!, last[last.length - 1]!]
+}
+
+function tileImage(manifest: Manifest, id: string): ManifestImage {
+  const tile = manifest.tiles.find((entry) => entry.id === id)
+  const image = tile === undefined ? undefined : manifest.images[tile.image]
+  if (image === undefined) throw new Error(`帧清单里没有瓦片 ${id}`)
+  return image
+}
+
+/** 图集里一张瓦片图像的四角与底色，以调色板索引表示。 */
+function atlasEdgeIndices(bitmap: Uint8Array, canvasWidth: number, image: ManifestImage): { corners: number[]; ground: number } {
+  const at = (x: number, y: number): number => bitmap[(image.y + y) * canvasWidth + (image.x + x)]!
+  const right = image.width - 1
+  const bottom = image.height - 1
+  const corners = [[0, 0], [right, 0], [0, bottom], [right, bottom]].map(([x, y]) => at(x!, y!))
+  const counts = new Map<number, number>()
+  for (let y = 0; y < image.height; y += 1) {
+    for (let x = 0; x < image.width; x += 1) counts.set(at(x, y), (counts.get(at(x, y)) ?? 0) + 1)
+  }
+  const ground = [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0] - b[0])[0]![0]
+  return { corners, ground }
+}
+
+/**
+ * seasonLeavesEdgeMatchesGrass：某一季树冠瓦片的底色与四角必须等于同季草地瓦片的主色与四角，
+ * 否则树周围会露出一圈与草地不同色的方框。分两层核对，任何一层不符都红：
+ * - 定义层：assets/pixel/tiles.json 的字符地图，底色取出现最多的字符；
+ * - 图集层：生成产物 frames.json + atlas.bin 里的调色板索引，改了定义却没重新 --write 同样会红。
+ * 草地自身的主色、四角在定义与图集里必须一致，否则参照不成立（grassReference）。
+ */
+function seasonLeavesEdgeMatchesGrass(season: string, manifest: Manifest, bitmap: Uint8Array): SeasonEdge {
+  const definitions = JSON.parse(readFileSync(join(repoRoot, 'assets', 'pixel', 'tiles.json'), 'utf8')) as { tiles: TileDefinition[] }
+  const grass = definitions.tiles.find((tile) => tile.id === `town-grass-${season}`)?.rows
+  const leaves = definitions.tiles.find((tile) => tile.id === `town-leaves-${season}`)?.rows
+  if (grass === undefined || leaves === undefined) throw new Error(`tiles.json 缺少 ${season} 的草地或树冠瓦片`)
+  const paletteChar = (index: number): string => manifest.palette.find((entry) => entry.index === index)?.char ?? `?${index}`
+  const grassAtlas = atlasEdgeIndices(bitmap, manifest.canvas.width, tileImage(manifest, `town-grass-${season}`))
+  const leavesAtlas = atlasEdgeIndices(bitmap, manifest.canvas.width, tileImage(manifest, `town-leaves-${season}`))
+  const grassMain = dominantChar(grass.join(''))
+  // 四角不全等于底色时返回一段描述，保证不会碰巧等于草地主色。
+  const edge = (main: string, corners: string[]): string => (corners.every((ch) => ch === main) ? main : `底色 ${main} 四角 ${corners.join('')}`)
+  return {
+    grassMain,
+    grassReference:
+      cornerChars(grass).every((ch) => ch === grassMain) && grassAtlas.corners.every((index) => paletteChar(index) === grassMain) && paletteChar(grassAtlas.ground) === grassMain,
+    leavesDefinition: edge(dominantChar(leaves.join('')), cornerChars(leaves)),
+    leavesAtlas: edge(paletteChar(leavesAtlas.ground), leavesAtlas.corners.map(paletteChar)),
+  }
+}
+
+describe('小镇效果图样例（pixel-town-mockup-review）', () => {
+  const manifest = loadManifest(repoRoot)
+  const bitmap = loadBitmap(repoRoot)
+  const tokens = loadTokens(repoRoot)
+
+  it('SAMPLE_FILES 登记了 8 份新样例，每份 dark/light 两个变体、非空 unoccludableTiles、两张输出图都已入库', () => {
+    for (const file of TOWN_SAMPLE_FILES) expect(SAMPLE_FILES).toContain(file)
+    expect(SAMPLE_FILES).toHaveLength(10)
+    for (const file of TOWN_SAMPLE_FILES) {
+      const sample = loadSample(file)
+      expect(sample.theme.variants, file).toEqual(['dark', 'light'])
+      expect(sample.unoccludableTiles.length, file).toBeGreaterThan(0)
+      for (const variant of sample.theme.variants) {
+        expect(existsSync(join(repoRoot, PROTOTYPE_DIR, `${sample.id}-${variant}.png`)), `${sample.id}-${variant}.png`).toBe(true)
+      }
+      expect(checkSample(sample, manifest, tokens, file), file).toEqual([])
+    }
+  })
+
+  it('三档昼夜共用同一套瓦片坐标，只靠底色、亮窗与村民状态示意', () => {
+    const day = loadSample('town-day-sample.json')
+    const dusk = loadSample('town-dusk-sample.json')
+    const night = loadSample('town-night-sample.json')
+    // 亮窗用 L、暗窗用 X：坐标相同，只有窗户的亮暗字符不同。
+    const normalize = (sample: PrototypeSample): string[] => sample.rows.map((row) => row.replaceAll('L', 'X'))
+    expect(normalize(dusk)).toEqual(day.rows)
+    expect(normalize(night)).toEqual(day.rows)
+    expect(dusk.canvas).toEqual(day.canvas)
+    expect(night.canvas).toEqual(day.canvas)
+    expect([day.background, dusk.background, night.background]).toEqual(['wall.light', 'wall.dark', 'outline.ink'])
+    // 三张图里至少各有一格亮窗（黄昏与夜晚更多），夜里在外的村民最少。
+    const litWindows = (sample: PrototypeSample): number => sample.rows.join('').split('L').length - 1
+    expect(litWindows(day)).toBe(0)
+    expect(litWindows(dusk)).toBe(2)
+    expect(litWindows(night)).toBe(3)
+    expect(night.characters.length).toBeLessThan(dusk.characters.length)
+    expect(dusk.characters.length).toBeLessThan(day.characters.length)
+    // 「!」标记只出现一次，且在分组 B 北侧建筑的屋顶上一格。
+    const alertRows = day.rows.map((row, index) => (row.includes('!') ? index : -1)).filter((index) => index >= 0)
+    expect(alertRows).toHaveLength(1)
+    expect(day.rows[alertRows[0]! + 1]!.includes('RRRR')).toBe(true)
+  })
+
+  it('四季样例四格坐标相同，每格用自己的草地与树冠季节变体，建筑格始终映射到建筑瓦片', () => {
+    const sample = loadSample('town-seasons-sample.json')
+    const tileOf = (col: number, row: number): string => sample.legend[sample.rows[row]![col]!] ?? ''
+    const legendTiles = Object.values(sample.legend)
+    // 四季草地与树冠 8 片变体齐全。
+    for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+      expect(legendTiles, season).toContain(`town-grass-${season}`)
+      expect(legendTiles, season).toContain(`town-leaves-${season}`)
+    }
+    for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+      const grassChar = Object.entries(sample.legend).find(([, tile]) => tile === `town-grass-${season}`)?.[0]
+      const leavesChar = Object.entries(sample.legend).find(([, tile]) => tile === `town-leaves-${season}`)?.[0]
+      expect(grassChar, season).toBeDefined()
+      expect(leavesChar, season).toBeDefined()
+      expect(sample.rows.join('').includes(grassChar!), `${season} 草地`).toBe(true)
+      expect(sample.rows.join('').includes(leavesChar!), `${season} 树冠`).toBe(true)
+    }
+    // 四格各 23 列 × 12 行，格间留 2 列 / 2 行空隙。
+    expect(sample.canvas).toEqual({ width: 48 * 16, height: 28 * 16 })
+    expect(sample.rows[12]).toBe(' '.repeat(48))
+    expect(sample.rows[13]).toBe(' '.repeat(48))
+    // 建筑瓦片不随季节变：四格里的屋顶、外墙、招牌、暗窗、门都映射到同一个建筑瓦片。
+    const seasonalTiles = new Set(legendTiles.filter((tile) => tile.startsWith('town-grass-') || tile.startsWith('town-leaves-')))
+    const building = [
+      ['town-roof', [[3, 2], [4, 2], [5, 2], [6, 2]]],
+      ['town-wall', [[3, 3], [6, 3], [3, 4], [5, 4], [6, 4]]],
+      ['town-sign', [[4, 3]]],
+      ['town-window-dark', [[5, 3]]],
+      ['town-door', [[4, 4]]],
+    ] as const
+    for (const [c0, r0] of [[0, 0], [25, 0], [0, 14], [25, 14]]) {
+      for (const [tile, cells] of building) {
+        for (const [dx, dy] of cells) {
+          expect(tileOf(c0 + dx, r0 + dy), `${tile} @(${c0 + dx},${r0 + dy})`).toBe(tile)
+        }
+      }
+      // 建筑格用到的字符不得同时是某个季节草地/树冠的键：树冠键与建筑键冲突时房子会被画成树。
+       for (const [dx, dy] of [[3, 2], [4, 2], [5, 2], [6, 2], [3, 3], [4, 3], [5, 3], [6, 3], [3, 4], [4, 4], [5, 4], [6, 4]]) {
+         expect(seasonalTiles.has(tileOf(c0 + dx, r0 + dy)), `建筑格 (${c0 + dx},${r0 + dy}) 不得是季节草地/树冠`).toBe(false)
+       }
+     }
+   })
+ 
+  it('seasonLeavesEdgeMatchesGrass：四季树冠瓦片的底色与四角等于同季草地瓦片的主色与四角（定义与生成图集两层核对）', () => {
+    for (const season of ['spring', 'summer', 'autumn', 'winter']) {
+      const edge = seasonLeavesEdgeMatchesGrass(season, manifest, bitmap)
+      expect(edge.grassReference, `${season} 草地主色与四角在定义与图集里一致`).toBe(true)
+      expect(edge.leavesDefinition, `${season} 树冠定义：底色/四角应为草地主色 ${edge.grassMain}`).toBe(edge.grassMain)
+      expect(edge.leavesAtlas, `${season} 树冠图集：底色/四角应为草地主色 ${edge.grassMain}`).toBe(edge.grassMain)
+    }
+  })
+  
+  it('对话框展开与收起是同一间建筑：展开盖住第三排工位、门与立式白板，收起后全部露出', () => {
+    const open = loadSample('building-dialog-open-sample.json')
+    const closed = loadSample('building-dialog-closed-sample.json')
+    expect(open.rows).toEqual(closed.rows)
+    expect(open.characters).toEqual(closed.characters)
+    expect(open.blocks.length).toBeGreaterThan(closed.blocks.length)
+    const thirdRowDesk = cell(5, 21)
+    const door = cell(23, 25)
+    const standingBoard = cell(40, 21)
+    for (const rect of [thirdRowDesk, door, standingBoard]) {
+      expect(covers(open, rect)).toBe(true)
+      expect(covers(closed, rect)).toBe(false)
+    }
+    // 展开态有村民头像位（头像方块在对话框左上角）与右侧任务卡列。
+    expect(open.blocks.some((block) => block.themeColor === 'accent' && block.width === 32 && block.height === 32 && block.x < 32 && block.y > 300)).toBe(true)
+    expect(open.blocks.filter((block) => block.x >= 592 && block.width === 160 && block.height === 72)).toHaveLength(2)
+  })
+
+  it('1024 窄窗样例的画布宽乘放大倍数恰为 1024', () => {
+    const sample = loadSample('building-narrow-1024-sample.json')
+    expect(sample.canvas.width * sample.scale).toBe(1024)
+    const narrow = renderSample(manifest, bitmap, tokens, sample, 'light')
+    expect(narrow.width).toBe(1024)
+    // 右侧任务卡列在窄窗里只能叠进房间（x 从 360 起，已压到第 22.5 列之后）。
+    expect(sample.blocks.some((block) => block.x === 360 && block.y === 64 && block.width === 144)).toBe(true)
+  })
+
+  it('概念草图：主 Bot 化身以走路姿态站在道路瓦片上，日历牌 / 作物阶段 / 日报浮层都是主题色示意块', () => {
+    const sample = loadSample('concept-later-sample.json')
+    const avatar = sample.characters.find((character) => character.mainBot)
+    expect(avatar).toBeDefined()
+    expect(avatar!.frame).toMatch(/^walk-/)
+    const col = Math.floor(avatar!.x / 16)
+    const row = Math.floor(avatar!.y / 16)
+    expect(sample.legend[sample.rows[row]![col]!]).toBe('town-path')
+    // 作物四个生长阶段：四根 8 宽、由矮到高的强调色方块。
+    const stages = sample.blocks.filter((block) => block.themeColor === 'accent' && block.width === 8).map((block) => block.height)
+    expect(stages).toEqual([4, 12, 20, 28])
+    // 日报浮层：右上一张 240x96 卡片。
+    expect(sample.blocks.some((block) => block.themeColor === 'card' && block.width === 240 && block.height === 96)).toBe(true)
   })
 })
 
@@ -533,7 +766,12 @@ describe('入库原型图校验', () => {
   })
 
   it('--write 在样例不合规时一张图都不写盘', async () => {
-    const files = ['floor-light.png', 'floor-dark.png', 'room-light.png', 'room-dark.png']
+    // 全部 10 份样例 × 各自变体的输出图都先删掉：任一违例时一张都不能回来。
+    const files = SAMPLE_FILES.flatMap((file) => {
+      const sample = loadSample(file)
+      return sample.theme.variants.map((variant) => outputFileName(sample, variant))
+    })
+    expect(files).toHaveLength(20)
     const root = fixtureRepo((dir) => {
       for (const file of files) rmSync(join(dir, PROTOTYPE_DIR, file))
       editSample(dir, 'floor-sample.json', (sample) => {

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-c064c3
+  title: 改了地面瓦片主色后，叠在它上面的对象瓦片底色不同步，图上会露出一圈方框
+category: ui
+status: promoted
+created_at: '2026-12-16T13:23:04.779Z'
+updated_at: '2026-12-17T04:58:26.906Z'
+context: 同一变更里为了区分秋季草地与土路，把 town-grass-autumn 的主色从调色板槽位 2 改成 3；树冠瓦片 town-leaves-autumn 以草地色为底。
+observation: 树冠底色仍是 2，秋季格四棵树周围各有一圈浅色方框。当时的像素探针只核了修复点（草地、土路），没有沿对象边缘取点并与邻格比较，所以没发现；实现评审第 2 轮看图才指出来。
+takeaway: 改某片地面瓦片的主色时，列出以它为底的对象瓦片一起改，并加「对象瓦片底色与四角 = 地面瓦片主色与四角」的断言（瓦片定义与生成图集两层）；像素探针要沿对象边缘取点并与相邻地面格比较，不能只核修复点。
+applies_when: 修改会被其它瓦片当作底色衔接的瓦片（地面、水面、道路等）的用色，或新增叠放在地面上的对象瓦片时。
+occurrences:
+  - origin: pixel-town-mockup-review
+    date: '2026-12-16'
+    evidence: '改前红日志 autumn 树冠定义：底色/四角应为草地主色 3: expected ''2'' to be ''3''；修复提交 9b6b832（任务 autumn-canopy-edge-fix）；scripts/pixel-prototype.test.mts 的 seasonLeavesEdgeMatchesGrass。'
+  - origin: electron-office-daylight
+    date: '2026-12-17'
+    evidence: town-lamp 是 16×16 全不透明瓦片，底色 grass.base（#74b23e，188/256 像素）只与夏季草地同色；按原方案整片原调色板绘制时，春、秋、冬与夜里每盏灯脚下是一块夏绿方块。实施中 ask_back 后架构师裁定 A：绘制时把 town-lamp 调色板的 grass.light/base/dark 置透明让季节地面透出（src/renderer/pixel/draw-town.ts；单测 draw-town.test.ts「昼夜与四季」组的路灯透明底用例，实现评审变异测试验证改回不透明即转红）。规则化为 delta tech pixel-assets / pixel-object-tile-transparent-ground-slots。
+promoted_to:
+  standard: pixel-assets
+  rule: pixel-object-tile-transparent-ground-slots

@@ -182,3 +182,65 @@ rules:
         - 清单登记 outfit.from 为 role，脚本按 role 关键词匹配，并在清单改成别的来源时报违例
       bad:
         - 脚本写死按 role 匹配，清单把来源改成 name 后原型图仍按 role 渲染
+  pixel-prototype-legend-keys-exclusive:
+    strength: SHOULD
+    statement: 原型样例的 legend 是「字符 → 瓦片 id」的单一用途表：同一张字符地图里一个字符只能承担一种含义。给样例新增瓦片或对象时必须逐键显式列出并与既有键互斥，不得按瓦片名首字母推导取键；含功能分区（建筑格、道路格等）的样例须由测试断言这些关键格逐一映射到预期瓦片，只断言「某字符在地图里出现过」不算覆盖。
+    rationale: pixel-town-mockup-review 的四季样例按首字母给树冠取键 S/W，覆盖了招牌与外墙的映射，四格房子的外墙与招牌被画成树；返工时春夏首字母又同为 s，春季草地被夏季覆盖。两次旧断言（只查季节字符出现过）都是绿的，补了「建筑格逐一映射到建筑瓦片、建筑格字符不得是季节草地/树冠」的断言后才先红后绿。
+    enforcement:
+      method: test
+      detail: scripts/pixel-prototype.test.mts 的四季样例用例：四格 12 个建筑格逐一等于 town-roof/town-wall/town-sign/town-window-dark/town-door，建筑格字符不得映射到 town-grass-*/town-leaves-*，8 片季节变体齐全。样例校验器无法判断作者意图，所以由样例测试而不是 checkSample 承担。
+    examples:
+      good:
+        - 四季样例树冠键显式取 F/T/A/N、草地键取 s/g/a/w；屋顶 R、外墙 W、招牌 S、暗窗 X、门 D 在四格都映射到同一组建筑瓦片。
+      bad:
+        - 图例写 S → town-leaves-spring、W → town-leaves-winter，而建筑行用 WSXW，于是招牌与外墙格被画成树；用例只断言 legend 含 town-grass-spring 且字符 s 在地图里出现。
+  pixel-tile-ground-paired:
+    strength: SHOULD
+    statement: 叠放在地面瓦片上的对象瓦片（如四季树冠叠在草地上）的底色与四角必须等于同一地面瓦片的主色与四角，保证拼接后不露边框；地面瓦片改主色时必须在同一变更里列出并同步全部以它为底的对象瓦片，并由测试按瓦片定义与生成图集两层逐对断言，改了定义没重新生成同样判红。
+    rationale: 秋季草地主色从槽位 2 改成 3 之后，树冠 town-leaves-autumn 的底色仍是 2，秋季格四棵树周围各出现一圈浅色方框；当时的像素探针只核了修复点（草地与土路），没有沿对象边缘与邻格比较，所以到实现评审第 2 轮看图才发现。春夏冬三季树冠底色与同季草地一致，说明问题不是画法而是改色时漏同步配对瓦片。
+    enforcement:
+      method: test
+      detail: scripts/pixel-prototype.test.mts 的 seasonLeavesEdgeMatchesGrass：对春夏秋冬逐季断言 town-leaves-<season> 的底色（字符地图众数）与四角等于 town-grass-<season> 的主色与四角，分别读 assets/pixel/tiles.json 定义与 assets/pixel/generated 的 frames.json 加 atlas.bin 调色板索引；定义已修而图集未重生成、或只改四角不改底色，都被变异验证确认会红。
+    examples:
+      good:
+        - 四季树冠 town-leaves-spring/summer/autumn/winter 的底色分别是 w/x/3/4，与 town-grass-* 的主色一致；秋季草地改主色时同一提交把树冠底色由 2 改 3。
+      bad:
+        - town-grass-autumn 主色改为 3，而 town-leaves-autumn 底色仍为 2（#c2a878），秋季格每棵树周围一圈浅色方框。
+  pixel-object-tile-transparent-ground-slots:
+    strength: SHOULD
+    statement: 叠放在多种地面（四季草地、昼夜预混合地面）上的共用对象瓦片（如 town-lamp 路灯）不得靠自带的不透明底色与某一种地面配对：绘制时在调色板映射里把该瓦片的草地色槽（grass.light、grass.base、grass.dark）置透明，让已铺好的季节与昼夜地面透出来，只保留对象本体像素（灯柱、灯头）按原调色板绘制；渲染单测须锁定该透明映射，并断言四季与各昼夜档位下对象格的地面与相邻格连续。只出现在单一地面上的对象瓦片仍按 pixel-tile-ground-paired 配对底色。
+    rationale: town-lamp 是 16×16 全不透明瓦片，底色 grass.base（#74b23e，188/256 像素）只与夏季草地同色。electron-office-daylight 初版按「整片原调色板」绘制，春、秋、冬每盏灯脚下是一块夏绿方块，夜里是一块不压暗的亮绿方块——方案预审未预见，实施中 ask_back 后由架构师裁定改为透明底。这与 lesson-c064c3（树冠底色与秋季草地不同步露方框）是同一类问题的第二次出现，而 pixel-tile-ground-paired 只约束单一地面的配对。
+    enforcement:
+      method: test
+      detail: src/renderer/pixel/draw-town.test.ts「昼夜与四季」组的路灯透明底用例：把 grass 三阶改回不透明即转红（实现评审的变异测试已验证）；src/renderer/pixel/daylight.test.ts 锁定路灯格位次（跳过装饰树格）；截图验收看雪夜路灯脚下是雪地而不是绿方块。
+    examples:
+      good:
+        - src/renderer/pixel/draw-town.ts：路灯瓦片的调色板把 grass.light/base/dark 映射为透明，灯柱灯头保持原色，1 格 daylight.lamp 光晕叠在路灯格与四周一圈（electron-office-daylight 裁定 A 的写法）
+      bad:
+        - town-lamp 整片按原调色板绘制——春、秋、冬每盏灯脚下一块夏绿方块，夜里一块不压暗的亮绿方块（electron-office-daylight t2 初版）
+    exceptions:
+      - 四季树冠（town-tree-b-* 的四个当季变体）各自带当季底色，属于单一地面上的对象瓦片，按 pixel-tile-ground-paired 处理，不在此列。
+  pixel-decor-images-no-reserved-status-slots:
+    strength: MUST
+    statement: 不随小人外观替换的像素图像——小镇瓦片（town-*）与环境生物母版（kind=ambient）等纯装饰或场景图像——只引用固定的调色板槽位，不得引用小人的保留槽位（palette.json 里带 reserved 的肤色与主色槽位 r–v）或状态槽位（status.* 的 k–q）；图集流水线在 loadDefinitions 里对每张 kind=ambient 图像逐帧校验并报违例，小镇瓦片由 pixel-atlas.test 的断言锁定，两处都带会命中的反例
+    rationale: 保留槽位按小人外观（肤色与主色坡道）替换、状态槽位承载状态语义；纯装饰图像引用它们会随村民外观悄悄变色，Android 对齐时也会照这个语义处理，而默认坡道下颜色看起来正常，肉眼评审与既有校验都发现不了——electron-office-ambient-actors 的猫、鸟母版就用了 r 皮肤，直到实现评审才被抓住
+    enforcement:
+      method: test
+      detail: scripts/pixel-atlas.mts 的 loadDefinitions 对每张 kind=ambient 图像的每一行扫描 reserved 与 status.* 槽位字符并 fail（对旧帧报 10 处违例）；scripts/pixel-atlas.test.mts 的「ambient 图像引用保留槽位」用例把猫的一行换成 r、k 各一次断言抛错，并对仓库根全部 ambient 图像断言不匹配 /[k-v]/；小镇瓦片沿用同文件对 town-* 图像的 /[rstuv]/ 断言
+    examples:
+      good:
+        - ambient.json 的猫用 g/h/i/j 描边与发色三阶、鸟用 D/E/j；frames.json 的 r/s/t/u/v 只出现在小人的 part 图像里
+      bad:
+        - 母版帧写成 0000000griiirg00（r 是 skin.base）：画面按默认肤色显示、看起来没问题，但保留槽位的语义是按外观替换
+  third-party-font-assets-licensed-and-reproducible:
+    strength: SHOULD
+    statement: 引入或再分发第三方字体等授权资产时，许可证全文应随该资产的每一份分发产物入库（Electron 的 assets 与 Android 的 app assets 各自携带），不以另一端的副本或仓库外链接代替；由源资产派生的产物（字体子集、格式转换）的生成脚本或可逐字节复现的命令与子集字符范围应登记在仓库内或该变更的 evidence，使派生产物可重新生成并比对
+    rationale: android-pixel-scene-alive 的归档 tech sync 发现 pixel-assets 既有规则只管图集与原型图，没有任何字体或许可证条款，而仓库已有一致做法：Electron 的 assets/pixel/fonts 与 Android 的 app assets 两处都按 OFL-1.1 随包，只靠任务门断言文件存在。OFL-1.1 要求随字体副本分发时附上许可证全文，Android APK 是独立的一份分发物，漏带即属违规分发且没有任何自动校验会报；子集 TTF 若无复现登记，升级源字体或调整子集范围时无法证明入库产物对应哪份源与哪组字符。生成脚本因个别变更的范围红线可能进不了 scripts/，故规则留出登记在变更 evidence 的路径。
+    enforcement:
+      method: review
+      detail: 评审引入或再分发第三方字体的变更时核对两件事：其一，unzip -l 列出 APK（或对应平台的安装包）内的许可证文件，并与各端资产目录（assets/pixel/fonts 与 android/app/src/main/assets/pixel/fonts）逐一比对为同一组文件；其二，派生字体的生成脚本或复现命令与子集字符范围在仓库内或变更 evidence 可找到，按其重跑能与入库产物逐字节一致。assembleDebug 不进完整回归命令（android-build-outside-gate），故本条不上 test。
+    examples:
+      good:
+        - android-pixel-scene-alive：assets/pixel/fonts/OFL.txt 与 LICENSES/ 同组复制到 android/app/src/main/assets/pixel/fonts/ 随 APK 打包，打包门以 unzip -l 核对包内 4 份许可证；子集脚本与命令、子集字符范围（GB2312 + ASCII + 常用标点加 7 个符号，共 7483 字形）与字体 sha256 记在该变更 evidence
+      bad:
+        - 只在 Electron 的 assets/pixel/fonts 留一份 OFL.txt，Android 的 res/font 下直接放入子集 TTF 而 app assets 不带许可证；或子集 TTF 由人工用字体工具导出后入库，仓库与 evidence 都没有生成命令，升级源字体后无法复现

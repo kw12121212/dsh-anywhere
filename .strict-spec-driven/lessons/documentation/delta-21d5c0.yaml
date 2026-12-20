@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: delta-21d5c0
+  title: 全景或缩略类视图要在设计与 delta 里写明每个对象的可见性与代表方式
+category: documentation
+status: active
+created_at: '2026-12-17T02:51:21.413Z'
+updated_at: '2026-12-17T02:51:21.413Z'
+context: pixel-town-map 设计小镇全景时，规格与 design 只写了「显示小镇、建筑与小人」，没写落在建筑包围盒内的 Bot 画不画、楼内活动由什么代表。
+observation: 实现只能自己拿主意（画家序把室内小人压在屋顶下），成了实现评审 B1 的阻塞项，最后由老板拍板（选 b：室内 Bot 由亮窗与「!」代表）；补了 design 决定 indoor-bots-visible-rule、delta 场景 indoor-bots-not-drawn、docs §5.2 的明确句子和一条返工任务才闭环。
+takeaway: 设计「一眼看全局」的视图时逐类对象写明三件事：画在哪一层（谁压住谁）、哪些不画、不画的对象由什么可见迹象代表；写进 design 决定与 delta 场景，不留给实现阶段自己拿主意。
+applies_when: 设计缩略总览、小镇全景、楼层图这类全局视图，或把既有视图改成缩略或全景时（尤其是把室内对象投影到室外的场合）。
+occurrences:
+  - origin: pixel-town-map 实现评审 B1（2026-12-17）
+    date: '2026-12-17'
+    evidence: 变更目录 design.yaml 决定 indoor-bots-visible-rule；specs/pixel-office.yaml 场景 indoor-bots-not-drawn；任务 town-map-review-followup；docs/pixel-office-design.md §5.2

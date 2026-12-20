@@ -3,7 +3,7 @@
 // 不依赖 DOM 与真实定时器：定时器、时间与可见性全部经注入的假环境控制。
 import { describe, expect, it } from 'vitest'
 import type { Scene, SceneAgentSprite, SceneBot } from '../../main/scene/scene'
-import { BEAT_MS, createAnimationClock, frameIndexFor, hasVisibleAnimation, needsSceneTick, stepOffset } from './animation-clock'
+import { BEAT_MS, createAnimationClock, frameIndexFor, hasVisibleAnimation, hasVisibleTownAnimation, needsSceneTick, stepOffset } from './animation-clock'
 
 /** 假环境：定时器按到期时间排队，advance 推进虚拟时间并触发到期的拍；可见性可切换。 */
 function fakeEnv(visible = true) {
@@ -72,6 +72,7 @@ function scene(bots: readonly SceneBot[], agents: readonly SceneAgentSprite[] = 
     tick,
     bots,
     agents,
+    ambient: [],
     layouts: new Map(),
     appearanceOf: () => {
       throw new Error('not used')
@@ -149,7 +150,7 @@ describe('createAnimationClock > 可见期间每 150 毫秒一拍，不可见不
 })
 
 describe('needsSceneTick > 场景 tick 的推进条件', () => {
-  it('四种输入：有走动为真、完成态未满为真、完成态已满为假、两者皆无为假', () => {
+  it('四种输入：有走动为真、完成态未满为真、完成态已满为假、非空闲且静止为假', () => {
     // 有走动（没有完成态）
     expect(needsSceneTick(scene([bot({ moving: true, targetCell: { x: 1, y: 0 } })]), 4)).toBe(true)
     // 完成态未满：当前 tick 6，首次观察 tick 3，差 3 < doneTicks 4
@@ -157,13 +158,35 @@ describe('needsSceneTick > 场景 tick 的推进条件', () => {
     // 完成态已满：差恰为 doneTicks（states-done：小于 doneTicks 才算完成）
     expect(needsSceneTick(scene([bot({ status: 'done', doneSeen: new Map([['d1', 2]]) })], [], 6), 4)).toBe(false)
     expect(needsSceneTick(scene([bot({ status: 'done', doneSeen: new Map([['d1', 1]]) })], [], 6), 4)).toBe(false)
-    // 两者皆无
-    expect(needsSceneTick(scene([bot()]), 4)).toBe(false)
+    // 两者皆无：取非空闲的静止小人（pixel-office-animation-clock 修订后，空闲小人本身就让 tick 推进，见下一条用例）
+    expect(needsSceneTick(scene([bot({ status: 'working' })]), 4)).toBe(false)
     expect(needsSceneTick(scene([]), 4)).toBe(false)
     // 多个 Bot 里任一满足即为真
     expect(needsSceneTick(scene([bot(), bot({ botId: 'b2', moving: true })]), 4)).toBe(true)
-    // 走动的 Agent 不推进场景 tick（Agent 不在状态机里）
-    expect(needsSceneTick(scene([bot()], [agent({ moving: true })]), 4)).toBe(false)
+    // 走动的 Agent 不推进场景 tick（Agent 不在状态机里，也不踱步）
+    expect(needsSceneTick(scene([bot({ status: 'working' })], [agent({ moving: true })]), 4)).toBe(false)
+  })
+
+  it('全员空闲也推进：场景里存在 idle 的 Bot 时为真（空闲踱步需要场景 tick 持续推进，electron-office-idle-stroll）；只有 Agent 或没有 Bot 时为假', () => {
+    expect(needsSceneTick(scene([bot()]), 4)).toBe(true)
+    expect(needsSceneTick(scene([bot(), bot({ botId: 'b2' })]), 4)).toBe(true)
+    // 完成态已满的 done 小人与工作中的静止小人都不触发；另有一个 idle 小人就推进
+    expect(needsSceneTick(scene([bot({ status: 'done', doneSeen: new Map([['d1', 1]]) })], [], 6), 4)).toBe(false)
+    expect(needsSceneTick(scene([bot({ status: 'working' }), bot({ botId: 'b2' })]), 4)).toBe(true)
+    // Agent 不踱步：只有 Agent（idle 或走动）或空场景都不推进
+    expect(needsSceneTick(scene([], [agent()]), 4)).toBe(false)
+    expect(needsSceneTick(scene([], [agent({ moving: true })]), 4)).toBe(false)
+    expect(needsSceneTick(scene([]), 4)).toBe(false)
+  })
+
+  it('巡游类环境生物让场景 tick 持续推进：有狗或蝴蝶时为真（哪怕它的 cell 为 null），只有猫、鸟或没有环境生物时不推进（pixel-office-ambient-actors）', () => {
+    const creature = (species: Scene['ambient'][number]['species'], cell: { x: number; y: number } | null = { x: 0, y: 0 }) => ({ id: `ambient-${species}`, species, cell, facing: 'down', moving: false })
+    const withAmbient = (ambient: ReturnType<typeof creature>[]): Scene => ({ ...scene([bot({ status: 'working' })]), ambient })
+    expect(needsSceneTick(withAmbient([creature('dog')]), 4)).toBe(true)
+    expect(needsSceneTick(withAmbient([creature('butterfly', null)]), 4)).toBe(true)
+    // 按物种是否存在判定，与 cell 是否为 null 无关：被挤走的生物下一 tick 才能回到锚点
+    expect(needsSceneTick(withAmbient([creature('cat'), creature('bird')]), 4)).toBe(false)
+    expect(needsSceneTick(withAmbient([]), 4)).toBe(false)
   })
 })
 
@@ -234,5 +257,44 @@ describe('hasVisibleAnimation > 画面里是否有可见动画需要推进', () 
     expect(hasVisibleAnimation(scene([bot({ status: 'error' })], [agent({ moving: true })]), 'f1', frameCountOf)).toBe(true)
     // Agent 在未显示楼层不计入
     expect(hasVisibleAnimation(scene([bot({ status: 'error' })], [agent({ floorId: 'f9', status: 'working' })]), 'f1', frameCountOf)).toBe(false)
+  })
+})
+
+describe('hasVisibleTownAnimation > 小镇全景里是否有可见动画（pixel-town-map）', () => {
+  it('全镇可见、不按 floorId 过滤：别的街区的小人走动或多帧状态都算；画在全景里的小人由 drawn 判定（在建筑里的不计）；画布未挂载为零', () => {
+    // 别的街区（f9）的工作中小人：在全景里照常轮播
+    expect(hasVisibleTownAnimation(scene([bot({ floorId: 'f9', status: 'working' })]), frameCountOf)).toBe(true)
+    expect(hasVisibleTownAnimation(scene([], [agent({ floorId: 'f9', moving: true })]), frameCountOf)).toBe(true)
+    expect(hasVisibleTownAnimation(scene([bot({ floorId: 'f9', status: 'waiting' })]), frameCountOf)).toBe(true)
+    // 只有单帧状态且无人走动：没有可见动画
+    expect(hasVisibleTownAnimation(scene([bot({ status: 'error' }), bot({ botId: 'b2', floorId: 'f9', status: 'done' })]), frameCountOf)).toBe(false)
+    // 在建筑里的小人（屋顶之下不画）不计入：drawn 按格判定，画在全景里的才算
+    const onStreet = (who: { readonly cell: { readonly x: number; readonly y: number } | null }): boolean => who.cell !== null && who.cell.x >= 9
+    expect(hasVisibleTownAnimation(scene([bot({ status: 'working', cell: { x: 2, y: 1 } })]), frameCountOf, onStreet)).toBe(false)
+    expect(hasVisibleTownAnimation(scene([bot({ status: 'working', cell: { x: 2, y: 1 } })]), frameCountOf)).toBe(true)
+    expect(hasVisibleTownAnimation(scene([bot({ moving: true, cell: { x: 9, y: 1 } })]), frameCountOf, onStreet)).toBe(true)
+    // 画布未挂载
+    expect(hasVisibleTownAnimation(scene([bot({ moving: true })]), frameCountOf, undefined, false)).toBe(false)
+  })
+
+  it('环境生物计入全景可见动画（pixel-office-ambient-actors）：cell 非 null 且画在全景里的生物算（两帧轮换要推进相位），cell 为 null 或不画的不算；没有 ambient 字段按没有生物', () => {
+    type Species = Scene['ambient'][number]['species']
+    const creature = (species: Species, cell: { x: number; y: number } | null = { x: 0, y: 0 }) => ({ id: `ambient-${species}`, species, cell, facing: 'down', moving: false })
+    const only = (ambient: ReturnType<typeof creature>[]): Scene => ({ ...scene([]), ambient })
+    // 画面里没有小人、只有静止的环境生物：也算有可见动画（猫摆尾、鸟拍翅同样是两帧轮换）
+    for (const species of ['cat', 'dog', 'bird', 'butterfly'] as const) {
+      expect(hasVisibleTownAnimation(only([creature(species)]), frameCountOf), species).toBe(true)
+      expect(hasVisibleTownAnimation(only([creature(species, null)]), frameCountOf), `${species} cell=null`).toBe(false) // 本拍不显示：不计入
+    }
+    // drawn 判定：画在全景里的才算（在建筑里的不计）
+    const onStreet = (who: { readonly cell: { readonly x: number; readonly y: number } | null }): boolean => who.cell !== null && who.cell.x >= 9
+    expect(hasVisibleTownAnimation(only([creature('dog', { x: 2, y: 1 })]), frameCountOf, onStreet)).toBe(false)
+    expect(hasVisibleTownAnimation(only([creature('dog', { x: 9, y: 1 })]), frameCountOf, onStreet)).toBe(true)
+    // 画布未挂载
+    expect(hasVisibleTownAnimation(only([creature('dog')]), frameCountOf, undefined, false)).toBe(false)
+    // 没有环境生物也没有小人：没有可见动画
+    expect(hasVisibleTownAnimation(scene([]), frameCountOf)).toBe(false)
+    // 单测替身按最小字段手拼、可能没有 ambient：按没有环境生物处理，不抛错
+    expect(hasVisibleTownAnimation({ ...scene([]), ambient: undefined } as unknown as Scene, frameCountOf)).toBe(false)
   })
 })

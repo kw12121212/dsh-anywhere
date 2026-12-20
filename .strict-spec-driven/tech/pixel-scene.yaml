@@ -115,3 +115,36 @@ rules:
         - Electron 像素版的 TS 场景逻辑读出 layout-door 的 wall 取值后断言等于 bottom，规格改成 side 时布局直接抛错
       bad:
         - 寻路实现只做了规格平局打破方式中的一种，读到别的取值时不报错、照样按自己的方式算
+  scene-golden-sensitivity-tests:
+    strength: SHOULD
+    statement: 冻结的期望快照集必须配敏感性用例：每类快照比对（编码布局、编码场景、冻结快照列表）至少有一条用例在改动被冻结的行为或规格参数后断言快照不再相等，证明比对能失败；重冻快照时同步补上覆盖本次改动维度的敏感性用例。
+    rationale: 完整 golden 集由参考实现产出并冻结（scene-reference-impl-electron），只断言「输出等于快照」会空转——实现产出什么就冻什么。pixel-town-scene-spec 重冻 10 份快照时，以改规格参数的敏感性用例（街道间隔行数、同侧建筑间隔、门朝向取值）证明冻结值确由规格参数决定。
+    enforcement:
+      method: test
+      detail: golden.test.ts（Vitest，计入完整回归）为每类快照保留至少一条敏感性用例；评审重冻快照的变更时，核对本次新增或改动的维度有对应的敏感性用例。
+  scene-rule-dual-implementation-consistency-test:
+    strength: SHOULD
+    statement: 同一条规格规则由场景逻辑（src/main/scene）与渲染层（src/renderer/pixel）各实现一份时（如家具摆放格），两边都只读规格参数；一致性由一条测试断言「规格推出的结果等于另一层的实际结果」，该测试可以跨层 import 另一层的纯函数，正式代码不得跨层 import
+    rationale: 两份实现各自忠实于规格文字也可能在边界上分叉（成对家具落定、已被占用省略一类）；让正式代码互相引用会把与 DOM 无关的纯逻辑和渲染模块耦合，而单测里的一次性跨层 import 没有运行时代价，却能把分叉钉在回归里
+    enforcement:
+      method: test
+      detail: 场景逻辑单测 import 渲染层的纯摆放函数（如 placeRoomFurniture、placeOpenAreaFurniture），对多份夹具的全部房间与广场逐格断言与规格推出的结果相同，计划变更的任务门 grep 该测试文件含两层的函数名；正式代码不跨层由方案与实现评审按本条核对（场景纯逻辑保持不依赖 DOM 与渲染模块）
+    examples:
+      good:
+        - idle-stroll.test.ts 只在测试里 import draw-floor 的 placeRoomFurniture，断言 roomFurnitureCells(room) 与其实摆格一致；idle-stroll.ts 自行按规格参数推出
+      bad:
+        - scene.ts 或 idle-stroll.ts import src/renderer/pixel/draw-floor 复用摆放函数，让主进程场景逻辑依赖渲染模块
+  scene-alignment-fixtures-independent-expected:
+    strength: SHOULD
+    statement: 场景规格与 golden 快照之外，像素办公室为一段将做跨端对齐的纯逻辑（任务到作物形态的映射一类）新增输入夹具与期望文件（testdata/pixel-office/ 下的 cases 与 expected）时：每个用例自带 now 与全部输入，被测的纯逻辑模块只从输入取当前时刻，不读系统时钟、随机数，也不写日志；期望值由按规格独立编写的复算脚本对同一输入算出，不冻结被测实现的输出，手写或转述的期望不作为一致性证据；仓库内的校验脚本对这类夹具只断言结构、枚举、双向对应、必备用例与白名单，不重算映射；映射是否正确由各端的纯逻辑单测对期望逐例深度比对来锁定。评审以第二份独立复算与期望一致为证据，并以一次故意改坏期望或实现确认比对会失败。
+    rationale: pixel-town-crop-model：作物形态映射先于两端实现定稿，没有可以把输出冻结为期望的基准实现；若直接冻结 Electron 实现的输出，实现里的分档边界、哈希输入或排序方向错了，期望会跟着错，两端单测照样全绿。实施期间期望由一份独立编写的复算（含独立 FNV-1a）产出并逐条人工核对，实现评审再用 Python 按 spec 写第二份复算，5 例与期望全部一致，34 组变异全部被单测抓到；校验脚本不重算映射，把期望改坏一株时单测变红而校验脚本仍通过，分工与设计一致。既有 upstream-client-algorithm-parity 要求复刻上游 client.js 时期望由生成脚本算出，本条把同一原则落到以规格为基准的跨端对齐夹具上。
+    enforcement:
+      method: test
+      detail: src/renderer/pixel/farm-crops.test.ts 对 testdata/pixel-office/farm/cases.json 的 5 例逐例断言 buildFarmCrops 的输出与 expected.json 深度相等；scripts/pixel-scene.mts 的 checkFarmFixtures 只校验结构、枚举、对应、必备用例与白名单。把 expected.json 里一株 sprout 改成 large，或把 farm-crops.ts 的 1 小时、6 小时、24 小时边界、哈希输入、排序方向各改一处，单测即红而校验脚本仍通过。
+    examples:
+      good:
+        - 按规格另写复算脚本对 cases.json 算出 expected.json，逐条人工核对边界用例后再提交；提交前故意改坏一株确认单测会红。
+      bad:
+        - 运行被测实现并把它的 JSON 输出直接存成 expected.json；或凭印象手写几条期望值。
+    exceptions:
+      - 场景 golden 快照集的产出、冻结与敏感性用例仍按 scene-reference-impl-electron 与 scene-golden-sensitivity-tests 执行，本规则不改变它们。

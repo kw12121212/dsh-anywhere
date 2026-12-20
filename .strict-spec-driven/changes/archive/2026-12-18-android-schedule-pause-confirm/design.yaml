@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-schedule-pause-confirm
+approach:
+  - 在 SchedulePages.kt 为暂停增加确认：新增与 deleting 独立的 pausing 状态（Schedules.Task?），进行中任务点「暂停」只设置 pausing 打开 ConfirmDialog，确认后才 act 发 schedule-pause（Schedules.Requests.pause(t, false)），取消仅清空 pausing；已暂停任务点「恢复」保持原路径直接发送、不弹确认。复用 BotManagePages.kt 的共享 ConfirmDialog（AlertDialog），中英文案走 tr()。同步以 delta-spec 更新 android-dsbot 的 scheduled-tasks 需求与场景（暂停须二次确认、恢复直发，更新 pause-resume-delete 并新增 pause-cancel）。无 Compose 单测环境，新增 scripts/android-schedule-pause-confirm.test.mts 结构回归测试锁定暂停确认路径；先提交红基线，修复后转绿并做变异演练；Redmi 427076ea 真机点按验证（取消不发请求、确认后 mock 收到 schedule-pause 且列表变已暂停、恢复直发）并装回 1.20.0 release；完整回归与 verify。
+decisions:
+  pause-only-confirm-shared-dialog:
+    decision: 仅对进行中任务的「暂停」加二次确认：t.status == "active" 时点按打开 ConfirmDialog；标题 tr("暂停「${t.title}」？", "Pause \"${t.title}\"?")，正文 tr("暂停后不再自动运行，可随时恢复。", "It will not run automatically until you resume it.")，确认按钮 tr("暂停", "Pause")，取消沿用 ConfirmDialog 的 tr("取消", "Cancel")；确认后 act(taskInFlightKey, "schedule-pause", Schedules.Requests.pause(t, false))。已暂停任务的「恢复」保持原路径直接 act（active=true），不弹确认。
+    rationale: 老板原话只点名「当点击暂停的时候要跳出确认」，恢复不是误触风险的破坏性动作，给恢复加确认会增加日常操作点击；复用既有 ConfirmDialog 与删除确认一致，符合现有交互与无障碍约定。
+  independent-pausing-state:
+    decision: 在 SchedulesPage 的 deleting 旁新增 var pausing by remember { mutableStateOf<Schedules.Task?>(null) }，暂停确认块单独 pausing?.let；ConfirmDialog 的 onDismiss 必须清空 pausing（ConfirmDialog 确认按钮会先 onDismiss 再 onConfirm，onConfirm 用 lambda 捕获的 t 发送，不依赖 pausing 仍非空）。
+    rationale: 与删除二次确认（deleting）互不干扰，避免两个对话框状态互相覆盖；沿用 deleting 的现有模式，最小改动且便于真机验证取消/确认两条路径。
+  spec-and-scene-routing:
+    decision: delta-spec 只修改 android-dsbot 的 scheduled-tasks（statement 补充暂停先弹确认/取消不发请求/确认后发送/恢复直发；更新 pause-resume-delete 场景并新增 pause-cancel 场景，其余 scenario 原样保留）。scene-status 核对无任何既有场景的步骤覆盖 scheduled-tasks 要求，且本次不改变场景入口或主流程，故不写 delta-scene；无技术标准变更（复用 ConfirmDialog 与 tr() 既有约定），不写 delta-tech。
+    rationale: scheduled-tasks 是主规范 MUST 且用户可见交互发生变化，必须用 delta-spec 记录；无既有场景覆盖它，不发明场景。
+  structural-test-and-device-evidence:
+    decision: 新增 scripts/android-schedule-pause-confirm.test.mts 结构断言（暂停按钮进行中分支只设 pausing、不直接发请求；恢复分支直发；pausing?.let 的 ConfirmDialog 标题/正文/按钮含中英文案、onConfirm 发 schedule-pause + Schedules.Requests.pause(t, false)、onDismiss 清空 pausing；SchedulesPage 内 "schedule-pause" 恰 2 处）。红基线先失败、修复后通过；变异 m1–m5 打红后复原。真机 Redmi 427076ea 用 mock --manage 验证：取消无 schedule-pause 请求、确认后请求 active=false 且列表变已暂停、恢复直发且无确认框；测完装回 1.20.0 release 并核对 firstInstallTime 不变。
+    rationale: Android :app 无 Compose 单测环境，沿用项目 scripts/*.test.mts 结构断言 + 真机 mock 证据的既有做法；此次只改 UI 文案与交互，不涉及 core 纯逻辑。
+  known-android-core-gap-exemption:
+    decision: 完整回归沿用 Chief 2026-12-16 裁定 B 在 pixel-town-scene-spec 登记的已知过渡豁免（docs/pixel-office-must-disposition.md「pixel-town-scene-spec：Android 能力缺口与已知过渡缺口」）：android/core 的 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden 因小镇布局重冻 golden 而既红（android/core 尚未实现小镇布局，登记由里程碑 android-pixel-parity 的 android-pixel-scene-golden-parity 补齐；本 change 不改 android/core 或测试）。因此 T7 按 config.yaml project_regression.command 原样运行，仅将 android/gradlew -p android/core test 段包为 ( ... || true ) 让链继续，并断言 JUnit XML 失败恰为上述两条、其余 Android core 测试通过且其余全部回归步骤退出 0；不使用 evidence-run（其原样执行 config 命令会因这两条已知失败恒退出 1，config 未设 require_cli_evidence），不改 android/core、golden 或 config.yaml。
+    rationale: 与该豁免设立时的处理及 pixel-town-scene-spec 后续变更的最终回归门一致（Android 段 || true + JUnit 精确断言两份既有失败）；本 change 范围仅 SchedulePages.kt 与测试，不应顺手修改 android/core 实现或放宽其它回归门，否则完整回归会被与本需求无关的既有过渡缺口阻断。
+alternatives:
+  - option: 给「暂停」和「恢复」都加二次确认
+    reason: 老板原话只点名暂停；恢复不是破坏性动作，确认会多一次点击；若老板后续要求成对确认再另开变更。
+  - option: 不弹确认，只在请求进行中禁用按钮或加二次点击拦截
+    reason: 不能防第一次误点；老板明确要求点击暂停时跳出确认框；既有删除已用 ConfirmDialog，沿用一致。
+  - option: 新写一个自定义确认对话框/底部 Sheet 不复用 ConfirmDialog
+    reason: 与删除确认的交互、样式、无障碍与测试约定不一致，增加维护面；共享 ConfirmDialog 已满足需求。
+risks:
+  - 确认框打开期间列表仍约每分钟刷新；pausing 持有打开时的 Task 快照，确认时按 sessionId/id 发送，若任务已被远端改动/删除则按既有写失败处理显示错误并 reload，取消/确认都会清空 pausing（与删除确认同模式）。
+  - 真机验证需要用同签名 debug 包覆盖 1.20.0 release；测完必须装回 1.20.0 release 并核对 versionName=1.20.0/versionCode=12000/firstInstallTime 2026-12-03 16:45:04 不变、无 DEBUGGABLE，且清理 mock/reverse/常亮设置；只操作 427076ea。
+  - 结构断言按源码文本匹配；实现命名/格式若偏离 design 需同步 update 测试（本方案已在任务文本给出精确函数体形态），变异演练保证断言有牙。
+  - 完整回归不是 config 原命令整条退出 0（既有已知过渡缺口使 android core 整段失败），而是按 Chief 裁定 B 用 Android 段 || true + JUnit 精确断言两份既有失败；config 未设 require_cli_evidence，verify 不要求 CLI evidence.yaml；该豁免在交付回报与评审中如实披露，且不触碰 android/core、golden 或 config.yaml。

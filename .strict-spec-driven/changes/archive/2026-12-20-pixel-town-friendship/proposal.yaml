@@ -1,0 +1,36 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: pixel-town-friendship
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 好感度纯逻辑：新增 src/renderer/pixel/town-friendship.ts（纯函数，无 DOM/node/Electron/墙钟/随机/日志/可见中文），把已拍板 friendship-formula 写成唯一参数：FRIENDSHIP_POINTS_PER_TASK=2、FRIENDSHIP_POINTS_PER_INTERACTION_DAY=1、FRIENDSHIP_POINTS_PER_HEART=10、FRIENDSHIP_MAX_HEARTS=10，装饰档位 FRIENDSHIP_DECORATIONS 为 2 心 friend-plant（绿植）、4 心 friend-frame（相框）、6 心 friend-lamp（台灯）、8 心 friend-trophy（奖杯）、10 心 friend-rug（地毯）；只读账本 TownLedger.byBot（不另存状态、不衰减、不扣减），输出每个 Bot 的 completed、interactionDays、points=completed×2+interactionDays×1、hearts=min(10, floor(points/10))，以及达到档位的全部装饰瓦片（累计、不回溯扣减）；缺失/畸形计数按 0；Agent 不参与（不进入展示与装饰）。friend-hearts 相关计算结果支持派生静态签名。
+    - 装饰瓦片与图集：assets/pixel/tiles.json 末尾追加 5 片 16×16 透明底装饰瓦片（friend-plant、friend-frame、friend-lamp、friend-trophy、friend-rug），只用既有固定调色板槽位（不引用保留槽位 r–v 与状态槽位 k–q），不新增令牌或色板槽位；scripts/pixel-atlas.mts 增加 FRIENDSHIP_TILE_IDS（5 片）并纳入 REQUIRED_TILE_IDS，TOWN_TILE_IDS 仍 53、FARM_TILE_IDS 仍 40，EXPECTED_TILE_COUNT 104→109（11 室内 + 53 小镇 + 40 农场 + 5 好感装饰），用 node scripts/pixel-atlas.mts --write 重生成图集三件套；既有 104 片 id/像素与原型 PNG 零漂移；scripts/pixel-atlas.test.mts 更新目录/数量断言并对新增 5 片断言无 [rstuv]/[k-q] 与透明底。
+    - 工位旁装饰绘制：城镇/房间渲染层叠加装饰瓦片——drawFloor 在建筑内部家具层之后、信息面板与小人之前，对当前布局每间房的 RoomBox.seats 每个 botId 按该 Bot 心数在其工位周围绘制：绿植 (seat.x, seat.y+2)、相框 (seat.x+1, seat.y+2)、台灯 (seat.x, seat.y+3)、奖杯 (seat.x+1, seat.y+3)、地毯 (seat.x, seat.y)（均须落在房间内部，不修改格子/可走性/寻路/占用/家具摆放/Scene/encodeScene/golden）；drawTown 在小镇全景对 model.openMembers（无房间的开放区 Bot，按 openFields 索引对应 openAreaSeat）在广场开放区以同一偏移规则画同类装饰（参与昼夜预混合）；装饰只按 Bot 的固定家工位（RoomBox.seats 的 botId ↔ 房间；openMembers ↔ openAreaSeat）绑定，不跟随当前 bot.cell/floorId，所以 Bot 被委派到其他建筑时装饰仍留在家的工位旁；Agent 不画；无 friendship 输入时逐字节保持既有基线。
+    - '心数展示与无障碍：PixelIcon 增加 8×8 像素心形图标 ''heart''（更新 PIXEL_ICON_NAMES 与图案互异断言）；新增共享组件 FriendshipHearts（像素心形图标 + 可见文字「n/10」，role=img + 经 I18n 的 aria-label，例如「好感度：4/10 颗心」/「Affection: 4/10 hearts」）。RoomObjectsPanel 的成员页签（成员名牌热区/侧栏入口打开）每个成员变成村民名片：保留原「名字 · 状态」按钮与 onOpenBot 行为不变，新增心数图标+文字与可读名称、''一起完成的任务：N''、''来往天数：N'' 两行、以及「数值来自本机推算」说明（data-testid: member-card/member-hearts/member-completed/member-interaction-days/member-local-note，data-bot-id/data-hearts 供断言）；PixelShell 在 Bot 私聊的对话框标题区（chat-dialog header，群聊标题不显示单个村民心数）显示同样心数（data-testid chat-hearts），成员面板与标题区均随账本重算更新、按 hostId 归属不串主机。新增文案全部进 ShellStrings 的 zh/en：friendshipHeartsAria、friendshipHeartsText、friendshipCompleted、friendshipInteractionDays、growthLocalNote；心形图标对读屏隐藏、文字可见、装饰纯视觉不新增可聚焦元素/热区/Tab；只读宿主照常查看且零写端点调用；TownProjectsPanel 也补一行 growthLocalNote「数值来自本机推算」（里程碑风险口径）。'
+    - 'PixelShell 接线与静态签名：PixelShell 从按 hostId 归属的账本快照派生 friendshipStates（缺失/离线时为空的零值状态），heart map 传给 drawTown/drawFloor 的新增可选参数 friendship?: ReadonlyMap<string, number>；staticSignature 增第四个参数 friendshipKey（所有 Bot 心数按 botId 码点序拼成 botId:hearts），重绘 effect 依赖补 friendshipKey，使减少动态效果/quiet 下心数变化也会请求一帧重绘；不新增 IPC/preload 键、端点、写调用、日志、诊断、离线 sqlite 或任务正文缓存；不改 town-ledger.ts 与 town-development.ts 既有行为。'
+    - 测试、文档与规格：town-friendship.test.ts 读取 testdata/pixel-office/ledger/expected.json 断言账本夹具每个 Bot 的心数并把 points/心数/档位边界（0/1/9/10/19/20/29/40/59/60/79/80/99/100/101/1000、封顶 10）与装饰累计覆盖；draw-floor.test.ts/draw-town.test.ts 核 5 档装饰瓦片、位置、房间/广场、Bot 不在家仍留在工位旁、无 friendship 时逐字节不变、不改变格子/占用/场景；RoomObjectsPanel.test.tsx 与 PixelShell.test.tsx 核成员名片心数+两行+可读名称、Bot 私聊标题心数、群聊无单人心数、English 无 CJK、只读零写、账本更新与主机切换、静态签名含 friendshipKey、0 心不画装饰；新增 e2e/pixel-town-friendship.spec.ts 用 FakeDsh 推送不同 done 任务数/usage 让不同 Bot 达到不同心数（如 4 心与 10 心），截图成员面板、房间工位装饰与 Bot 私聊标题区，并断言各档位、只读零写、English 无 CJK；受影响既有单测/e2e 仅按【适配理由】调整取样/计数/期望行。docs/pixel-office-design.md 新增 §5.11 村民好感度（规则参数、心数显示、成员名片、工位装饰位置与“委派不改装饰位置”、不改场景/golden/Android）、§7.4 追加 5 片 friend-* 瓦片与总数 109、修订 30；docs/pixel-office-must-disposition.md 登记 pixel-office-town-growth（村民好感度扩展）行承接 pixel-town-friendship；delta-spec MODIFIED pixel-office-town-growth 补好感度条款与场景；不改 Android/roadmap（缺口留在 android-pixel-parity 的 android-pixel-farm-growth）。
+  why:
+    - 里程碑 pixel-town-growth 的第三条 planned change（pixel-town-friendship，依赖 pixel-town-ledger 与 electron-office-fullscreen-scene 已归档）：让每个村民的好感度随你和它的真实协作增长——该 Bot 完成的任务每个 2 点、与你有对话往来的每一天 1 点，每 10 点一颗心封顶 10 颗，不衰减不扣减；心数只读本机账本，不另存、不能刷。
+    - 心数显示在成员名牌打开的成员面板（村民名片含一起完成的任务与来往天数）与 Bot 私聊对话框标题区，并按档位解锁该 Bot 工位旁的 5 种纯装饰瓦片；装饰是渲染层叠加，不改布局/可走性/寻路/Scene/golden，也不新增端点或写入口。
+scope:
+  in:
+    - src/renderer/pixel/town-friendship.ts 与 town-friendship.test.ts；assets/pixel/tiles.json 的 5 片 friend-* 装饰瓦片与 assets/pixel/generated/{atlas.bin,atlas.png,frames.json} 重生成；scripts/pixel-atlas.mts、scripts/pixel-atlas.test.mts 的 FRIENDSHIP_TILE_IDS/REQUIRED_TILE_IDS/计数与槽位断言。
+    - PixelIcon.tsx/PixelIcon.test.tsx、新增 FriendshipHearts 组件（或等价共享组件）、RoomObjectsPanel.tsx/RoomObjectsPanel.test.tsx、PixelShell.tsx/PixelShell.test.tsx、draw-floor.ts/draw-floor.test.ts、draw-town.ts/draw-town.test.ts、i18n.ts、pixel.css、TownProjectsPanel.tsx（仅补本机推算说明）与相关测试。
+    - e2e/pixel-town-friendship.spec.ts 与受影响既有 e2e 的最小【适配理由】调整；docs/pixel-office-design.md、docs/pixel-office-must-disposition.md；变更目录 delta-spec（MODIFIED pixel-office-town-growth，含既有 10 场景 + 新增好感度场景）。
+  out:
+    - 不做连续打卡、好感衰减、扣减、排行榜、惩罚或任何负反馈；不新增货币/商店/可兑换功能；心数不改变 Bot 行为、成员状态、家具摆放与场景逻辑。
+    - 不新增或修改 DS-Bot 端点、不调用写端点、不上传、不写日志/诊断、不进离线 sqlite；不改 preload（仍恰 23 接口）、不新增 IPC 或主进程处理；不新增任务正文缓存。
+    - 不改场景规格、Scene/encodeScene、golden、布局、可走格、寻路/占用、ambient、既有 104 片瓦片像素、原型 PNG、调色板/令牌、Android、roadmap、package 配置与 testdata/pixel-office 夹具；Agent 小人不参与好感度（不展示、不装饰）；不把好感度另存本地或远端状态。
+unchanged_behavior:
+  - 既有小镇全景与建筑内部绘制在不传好感度时的像素与行为逐字节不变（新增 5 片瓦片只在心数达到档位时叠加）；布局、可走性、寻路、占用、ambient、Scene/encodeScene、场景规格与任何 golden 零差异；既有 104 片瓦片与原型 PNG 零漂移。
+  - 既有像素页 preload 恰 23 接口、IPC 白名单、端点请求形态、账本计算/缓存、小镇发展与社区告示行为、农场/收获/日历/公告栏/聊天/管理/设置面板语义不变；只读宿主零写调用。
+  - RoomObjectsPanel 成员页签既有「名字 · 状态」按钮、onOpenBot 跳转、白板/待办/目标页签与焦点规则不变；对话框标题文本（h2）与既有 DialogAvatar、收起/展开及成员页签行为不变；不新增全局快捷键、不使场景内房间/小人可聚焦。
+  - Android core 仍 950 条测试且恰两份既有旧失败、NATIVE_REFERENCES=0；不改 android/、testdata/pixel-office 与 testdata/design。
+roadmap:
+  milestone: pixel-town-growth
+  planned_change: pixel-town-friendship

@@ -3,10 +3,11 @@
     {
       "botId": "session-bot-a",
       "cell": {
-        "x": 3,
-        "y": 2
+        "x": 8,
+        "y": 6
       },
       "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",
@@ -23,10 +24,11 @@
     {
       "botId": "session-bot-b",
       "cell": {
-        "x": 5,
-        "y": 2
+        "x": 10,
+        "y": 6
       },
       "currentRoomId": "session-room-1",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",
@@ -43,10 +45,11 @@
     {
       "botId": "session-bot-c",
       "cell": {
-        "x": 11,
-        "y": 2
+        "x": 8,
+        "y": 11
       },
       "currentRoomId": "session-room-2",
+      "delegationStartedAt": null,
       "doneSeen": {},
       "facing": "down",
       "floorId": "sec-alpha",

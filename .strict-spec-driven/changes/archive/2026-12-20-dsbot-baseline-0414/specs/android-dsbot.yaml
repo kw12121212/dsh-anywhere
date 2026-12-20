@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED: {}
+  MODIFIED:
+    version-banner:
+      strength: MUST
+      statement: 连接建立时读取远端 DS-Bot 与 dsh 版本（update-check 的 value.current 与 value.dsh.current）并与已测基准（DS-Bot 0.4.14 与同期实测的 dsh 0.3.0-rc.1）比对：不一致时在顶栏显示紧凑的版本不一致提示标记（不占用整行版面），点开连接详情可见远端版本与基准不一致、部分功能可能不可用的说明，并提供不再提示本次的关闭；一致或读不到版本（UNKNOWN）时不按版本提示（能力握手协商不出共同 api 版本时另按 capability-handshake 提示）；版本不一致时既有聊天功能仍尽力可用。
+      scenarios:
+        baseline-no-banner:
+          - GIVEN: 远端 DS-Bot 为 0.4.14 且 dsh 为 0.3.0-rc.1
+          - WHEN: 连接建立完成
+          - THEN: 不显示版本不一致提示标记
+        previous-baseline-banner:
+          - GIVEN: 远端 DS-Bot 为 0.4.12（上一基准）、0.4.7（旧基准）、0.4.3 或 0.3.10
+          - WHEN: 连接建立完成后进入私聊并发送消息、打开模型与服务商页
+          - THEN: 显示版本不一致提示标记，连接详情带远端版本；私聊、群聊、卡片、附件与模型服务商保存仍照常可用（0.4.12、0.4.7 与 0.4.3 的转后台与排队功能按字段存在照常，0.3.10 服务商保存按旧端点）
+        mismatch-shows-banner:
+          - GIVEN: 远端 DS-Bot 版本为 0.4.0
+          - WHEN: 连接建立完成
+          - THEN: 显示版本不一致提示标记，连接详情包含不一致说明；点「本次不再提示」后本次连接期内不再显示
+        unknown-no-banner:
+          - GIVEN: 远端版本字段缺失（读不到版本）
+          - WHEN: 连接建立完成
+          - THEN: 不显示版本不一致提示标记
+        older-banner-still-usable:
+          - GIVEN: 远端 DS-Bot 为 0.3.6
+          - WHEN: 连接建立完成后进入私聊并发送消息
+          - THEN: 显示版本不一致提示标记，私聊、群聊、交互卡片与附件仍照常可用
+  REMOVED: {}

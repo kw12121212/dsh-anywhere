@@ -1,0 +1,58 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-office-idle-stroll
+approach:
+  - 场景规格与时钟：scene-spec.json states 新增 states-idle-stroll（intervalTicks=40、minSteps=1、maxSteps=3、directionOrder="up,right,down,left"、hash="fnv1a32"、hashEncoding="utf8"、hashInput="botId:segmentIndex"、startParity="even"、directionShift=1、stepsShift=3、openAreaRadius=2，以及 R2-B4 家具格排除参数 furnitureOrder="plant,sofa,goal-bar,sticky-wall,seat-desk,whiteboard"、furniturePlacement="plant@interior.bottom-right;sofa@interior.bottom-left;goal-bar@door.x,interior.top;sticky-wall@interior.top-right;seat-desk@seat(seat.x,seat.y+1)+monitor(seat.x+1,seat.y+1);whiteboard@interior.top-left"、furnitureFit="inside-room-interior-not-door;priority-first-come;already-occupied-omitted;seat-desk-pair-both-or-none"、furnitureEffect="exclude-placed-furniture-cells-from-stroll-only"），states-idle 引用；statement 写无状态算法：segment=floor(tick/intervalTicks)，h=fnv1a32(botId+":"+segment)，h 偶数才起步，方向=directionOrder[(h>>>directionShift)%4]，步数=minSteps+(h>>>stepsShift)%(maxSteps-minSteps+1)，仅在 tick%intervalTicks=offset<步数 的 tick 每 tick 最多尝试直行一格，走完留原地；MODIFIED layout-walkable 原文：家具只作装饰、不改变寻路可走性，空闲踱步另按 states-idle-stroll 排除已摆放家具格。同时改 src/renderer/pixel/animation-clock.ts 的 needsSceneTick：任意 scene.bots 的 status==='idle' 时返回 true（全员空闲时场景 tick 持续按 150ms 推进）；隐藏仍停、无可见动画不重绘、减少动态效果仅停表现；animation-clock.test.ts 新增用例名含「全员空闲」；scripts/pixel-scene.mts 必填参数表补 states-idle-stroll。
+  - 参考实现与三遍分类：新增 src/main/scene/idle-stroll.ts（readIdleStrollRules 校验支持 hash/encoding/parity/directionOrder/家具参数，不支持抛 SceneSpecError；按规格参数推出房间家具格（按 furnitureOrder/Placement/Fit 还原摆放与省略）与广场家具格（工位下方+右侧成对）并据此排除允许格；strollAttempt 计算某 tick 候选）并接入 scene.ts。逐 tick 固定三遍（均 botId 升序）：① 静止者（含新出现 Bot 直接落目标格，即 prev 不存在/目标为空/非踱步者已在目标格）与 Agent 先 markOccupied，并记录全部 Bot 上一拍位置 prevCells；② 踱步者——资格（R2-B1）：prev 存在、当前状态 idle、目标未变，且 prev.cell 等于 goal.targetCell，或 prev.cell 为允许踱步格且 prev.moving===false 且 prev.waitTicks===0；走回家/进门途中的空闲 Bot（moving=true 或 waitTicks>0 或在道路/门格）不满足资格归入第③遍寻路并最终停在工位。满足资格者：若 prev.tick<本 tick，在 tick%intervalTicks<步数 的 tick 尝试下一格（不得为其他 Bot 上一拍站位、不得已占用、须为允许格），满足则移入（floorId 保持 prev.floorId、facing=方向、moving=false（R2-B3 选 A）、waitTicks=0、targetCell 保持 goal.targetCell、markOccupied），否则留原格（moving=false、facing=prev.facing、waitTicks=0、markOccupied）；若 prev.tick>=本 tick（R2-B2 同 tick 重建），原样沿用 prev.cell/prev.facing/prev.moving/prev.waitTicks 并 markOccupied（不转寻路、不被拉回工位）；③ 寻路者（非空闲或目标变化/在途者）走既有 findPath/冲突等待/错位不变。踱步不改 currentRoomId/homeRoomId/targetCell/memberRoomIds/states-priority，不增 SceneBot 字段（13 项）；Agent 不踱步；首帧静止；非空闲下一 tick 从踱步格走回目标工位/访客位。
+  - 允许格、家具规格与一致性：建筑内 Bot 允许格=目标房间 interior 内 CELL_FLOOR 排除全部 room.seats、访客位顶行（interior.x+0..width-1）与按 states-idle-stroll 的 furnitureOrder/furniturePlacement/furnitureFit 推出的已摆放家具格（与渲染层 placeRoomFurniture 同规则：plant 右下、sofa 左下、goal-bar 门列顶行、sticky-wall 右上、seat-desk 工位正下方与右侧一格成对、whiteboard 左上，按优先级占用，越界/门格/已占省略，seat-desk 两格都可用才落定）；广场 Bot 允许格=openArea 内 CELL_OPEN_FLOOR 排除全部 openAreaSeat（Bot 与 Agent）与按工位下方+右侧一格推出的广场家具格（与 placeOpenAreaFurniture 一致）且到该 Bot 自己工位曼哈顿距离 ≤openAreaRadius；不进入门格/道路。新增一致性单测：按规格参数推出的房间/广场家具格集合等于渲染层 placeRoomFurniture/placeOpenAreaFurniture 落定瓦片格（用多组成员数与房间布局样例），防止两边分叉。占用表全镇一张；踱步者不进入其他 Bot 上一拍站位（即使对方本 tick 离开），被占/不满足则不动、waitTicks 不变、不触发错位。
+  - golden 与夹具：用参考实现重冻全部受影响冻结场景快照（差异只来自空闲踱步，逐份核对并说明），新增 rule-idle-stroll 规则夹具（覆盖 1–3 步、家具格/座位/访客位/门/道路/广场半径/占用、空闲走回家不截停或同 tick 重建之一）与 expected/idle-stroll.json，登记 fixtures-manifest；golden.test.ts frozenFixtures 加 idle-stroll 并加敏感性（intervalTicks 40→41、directionShift/stepsShift、hashInput 分隔符变体改变快照）；scripts/pixel-scene.mts 校验新规则与夹具。
+  - 测试与文档：新增 src/main/scene/idle-stroll.test.ts 并扩展 walk/states/golden 与 src/renderer/pixel/animation-clock.test.ts：覆盖段首/非段首、方向步数确定性、同 tick 重建原样沿用（不转寻路不被拉回工位）、资格（空闲走回家进门不被截停并最终停在工位）、家具格/工位/访客位/门/道路/广场半径限制、三遍结算（①②③顺序、踱步者不进别人上一拍站位、新出现 Bot 直接落目标格）、moving=false、非空闲下一 tick 回工位、Agent 不踱步、targetCell/currentRoomId/homeRoomId/memberRoomIds/13 字段不变、reduced-motion/quiet 场景输出不变、needsSceneTick 有 idle Bot 为 true（含全员空闲用例）、无 Bot/仅 Agent false、规格推出家具格=渲染层实摆格；若既有 e2e 受影响只加行不删断言并写【适配理由】（t4 跑 8 个 spec）；docs/pixel-office-design.md §5.4/§5.5/§8 与修订 19；delta 新增 MODIFIED pixel-office-scene-furniture（原 5 场景保留 + 家具格排除一致性场景）、MODIFIED layout-walkable；处置表不新增行；Android 对齐已在 android-pixel-avatar details ② 登记（按相同 UTF-8 FNV-1a 与 hashInput 字符串），本变更不改 Android/roadmap。
+decisions:
+  idle-stroll-rule-shape:
+    decision: 'scene-spec states 新增 states-idle-stroll，params: intervalTicks=40、minSteps=1、maxSteps=3、directionOrder=up,right,down,left、hash=fnv1a32、hashEncoding=utf8、hashInput=botId:segmentIndex、startParity=even、directionShift=1、stepsShift=3、openAreaRadius=2、furnitureOrder/furniturePlacement/furnitureFit/furnitureEffect（R2-B4）；states-idle 引用；无新 SceneBot 字段（13 项不变）；layout-walkable 原文改为寻路不变、踱步另排除已摆放家具格。'
+    rationale: 按 intake stroll-rule 与老板 D2 维持 50% 落成唯一确定性规则；家具格规则写进场景规格，避免 main 引 renderer 与违反 scene-spec-single-source；无状态口径满足 model-scene-purity。
+  idle-stroll-schedule:
+    decision: segment=floor(tick/intervalTicks)，h=fnv1a32(botId+':'+segment)；h 偶数才起步，方向=directionOrder[(h>>>directionShift)%4]，步数=minSteps+(h>>>stepsShift)%(maxSteps-minSteps+1)；仅在 tick%intervalTicks=offset<步数 的 tick 每 tick 最多尝试直行一格；走完留原地（D4）；仅 prev.tick<本 tick 才走，资格成立但同 tick 重建时原样沿用上一拍 cell/facing/moving/waitTicks（R2-B2，不转寻路、不被拉回工位）。
+    rationale: 与计划变更 details 与老板 D2/D4 拍板一致；无状态重算无需额外字段；同 tick 守卫不参与资格，避免数据推送把踱步者拉回工位。
+  idle-stroll-region:
+    decision: 建筑内允许格=目标房间 interior 内 CELL_FLOOR 排除全部 seats、访客位顶行与按 states-idle-stroll 规格参数推出的家具格；广场允许格=openArea 内 CELL_OPEN_FLOOR 排除全部 openAreaSeat（Bot 与 Agent）与按规格参数推出的广场家具格且距自己工位曼哈顿≤openAreaRadius；不进门与道路。新增一致性单测断言规格推出格=渲染层 placeRoomFurniture/placeOpenAreaFurniture 实摆格；MODIFIED pixel-office-scene-furniture 保留原 5 场景并新增家具格排除场景。
+    rationale: 老板 D3 拍板排除已摆放家具格；规则写进场景规格并由一致性测试锁定，保持 scene-spec-single-source、Android 可按规格复现，且寻路可走性不变。
+  idle-stroll-occupancy-and-return:
+    decision: 固定三遍结算（botId 升序）：① 静止者（含新出现 Bot 直接落目标格）与 Agent 先占格并记录全部 Bot 上一拍位置；② 踱步者（不进入其他 Bot 上一拍站位；被占不动、不增 waitTicks、不触发错位；moving=false）；③ 寻路者走既有 findPath/等待/错位不变。踱步不改 currentRoomId/homeRoomId/targetCell/memberRoomIds/states-priority；非空闲下一 tick 回工位/访客位；Agent 不踱步；首帧静止。
+    rationale: 修 B2/B3：不改变既有静止者先占格冲突语义；踱步者不进别人上一拍站位保证不与其他小人同格；空闲走回家走第③遍寻路。
+  idle-stroll-golden-and-sensitivity:
+    decision: 重冻全部受影响的冻结场景快照并新增 rule-idle-stroll 夹具与 expected/idle-stroll.json；golden.test.ts 新增快照与敏感性（intervalTicks 40→41、directionShift/stepsShift、hashInput 分隔符变体使快照改变）；pixel-scene 校验新规则与夹具。
+    rationale: 遵守 tech pixel-scene 的 scene-spec-single-source、scene-reference-impl-electron、scene-golden-sensitivity-tests。
+  idle-stroll-renderer-and-android:
+    decision: 除 animation-clock.ts/animation-clock.test.ts 与既有测试适配 PixelShell.test.tsx（仅替换依赖旧「完成态满后 tick 停止推进」语义的用例并补完成态转 idle 继续推进入）外不改其他渲染层文件、不新增可聚焦元素或文案；踱步 moving=false，减少动态效果/quiet 只影响表现；Android core 与重冻快照对齐登记为 android-pixel-avatar details ② 缺口（按相同 UTF-8 FNV-1a 32 位与 hashInput 字符串实现），本变更不改 Android/roadmap；后续 L1 候选：同 tick 重建时寻路中 Bot 多走一步（既有）、寻路穿家具格观感（既有）。
+    rationale: 像素办公室新规格明确存在 idle Bot 时场景 tick 继续推进，既有 PixelShell.test.tsx 用例断言旧语义必然失效；只放行该测试文件做意图保留的适配，不改产品代码与其它渲染文件，符合规格变更的测试同步。
+  idle-stroll-animation-clock:
+    decision: 修改 src/renderer/pixel/animation-clock.ts 的 needsSceneTick：任意 scene.bots 的 status==='idle' 时返回 true，使全员空闲时场景 tick 仍按 150ms 节拍推进以便踱步（D1/A）；窗口隐藏仍停、无可见动画仍不重绘、减少动态效果/quiet 仅停表现；animation-clock.test.ts 新增用例名含「全员空闲」；MODIFIED pixel-office-animation-clock。
+    rationale: 老板 D1 选 A；只扩 animation-clock.ts/animation-clock.test.ts 两文件；规格先经 delta 修订再实现。
+  idle-stroll-eligibility:
+    decision: 踱步资格：prev 存在、当前状态 idle、目标未变，且上一拍在目标工位，或上一拍在允许格且 moving===false 且 waitTicks===0；否则走既有寻路，空闲 Bot 走回家/进门不被截停并最终停在工位（R2-B1）。
+    rationale: 修 B1 漏洞：只在工位或已稳定停下的允许格踱步；走回家途中（moving=true、waitTicks>0、在道路/门格）不被当成踱步者。
+  idle-stroll-moving-false:
+    decision: R2-B3 选 A（Chief 裁定/老板接受）：踱步移动时 moving=false、facing=方向、waitTicks=0；正常模式每 150ms 跳一格、不播走路动画，减少动态效果/quiet 下也直接显示当前格；同步修改 scene-spec states-moving 说明（踱步每走一格 moving=false、姿态用状态姿态、朝向取踱步方向），不扩 draw-floor/draw-town/scene-hit-targets/PixelShell 白名单；若后续要播走路动画另开 L1 做 B。
+    rationale: 现有静态画法对 moving 小人在 targetCell 绘制，踱步 targetCell 保持工位会闪回；moving=false 只改场景逻辑且让资格判断更精确，并与 states-moving 原文一致；代价（无走路动画）已获 Chief/老板接受。
+alternatives:
+  - option: 只在空闲时一次性瞬移一到三格
+    reason: 更简单，但违反 states-moving「一个 tick 内每个小人最多移动一格」与走动逐格规范，观感瞬移。
+  - option: 使用 Math.random 或墙钟决定踱步
+    reason: 实现容易，但违反 model-scene-purity 的纯函数与确定性，golden 与 Android 无法对齐。
+  - option: 把踱步位置写入 targetCell 或新增 SceneBot 字段
+    reason: 会破坏「踱步不改变 targetCell」的拍板口径或改变 states-scene-bot-shape 的 13 字段形状；按 tick 偏移重算无需额外状态。
+  - option: 本变更同步 Android core 与全部快照
+    reason: 超出里程碑 out 与当前阶段范围，Android 对齐由 android-pixel-parity 的 android-pixel-avatar 承接。
+  - option: 先拆一条只改 animation-clock 的前置变更再实施 idle-stroll
+    reason: 老板 D1 拍板选 A 扩本 change；一次交付完整，避免时钟推进而没有踱步消费的空档。
+risks:
+  - 空闲踱步改变多个冻结场景快照与 e2e 中空闲 Bot 的位置；tick<40 的旧快照多数不受影响，但段内 offset<步数 的 tick 可能变化；由参考实现重冻并逐份核对差异来源，不能只改快照不解释。
+  - 开放广场工位周边与访客位/座位排除规则若写错会占工位或跑到道路；单测覆盖房间 interior/顶行/门/道路/广场半径边界并断言占用冲突。
+  - 既有 e2e 在动画时钟推进到 40 tick 后（约 6 秒）可能看到空闲 Bot 踱步导致位置/热区断言变化；如发生只加行不删断言并写【适配理由】，必要时冻结时钟或调整采样窗口（不改产品行为）。
+  - Android core 已有两份旧 golden 测试失败（裁定 B 豁免），本变更重冻的 snapshots Android 未消费，不新增 Android 失败；不动 android/。
+  - animate-clock 持续推进使全员空闲时每 150ms 重建一次场景并可能重绘待机帧：D1/A 已拍板接受；animPhase 仍只在有可见动画且非静态时递增，隐藏仍停。
+  - 正常模式踱步 moving=false 每 150ms 跳一格、不播走路动画：R2-B3 选 A 已获老板/Chief 接受；后续要动画另开 L1 做 B。
+  - 同 tick 重建时寻路中 Bot 多走一步、寻路穿家具格观感为既有问题，记入后续 L1 清单，本变更不修。
