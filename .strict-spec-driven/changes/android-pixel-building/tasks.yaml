@@ -77,7 +77,7 @@ sections:
         ③ 镜头让位：给 `PixelCameraCanvas` 接入 PixelCamera 既有 `insetRight`（右侧列宽+间距的设备像素，不新造 roomFramingFor），展开时取景为右侧列让出宽度使建筑与热区/气泡不被遮挡，收起后 insetRight=0 回到整块主区域默认取景；收起/展开/审批浮层出现消失时播一次过渡（减少动态效果直接切）；审批浮层有内容时停在右侧列顶不随对话框收起而隐藏；数据更新不重播推近。
         ④ 布局：竖屏、横屏与宽屏分栏（PixelRoomLayoutMode.COMPACT_STACK/WIDE_SPLIT）各一套布局，对话框不挤压场景尺寸、1024 宽不横向溢出；保留既有热区（四对象+小人）、气泡、名字标签、音效与返回语义。
         门：锚点（PixelRoomDialog、insetRight、isPixelRoomDialogCollapsed/setPixelRoomDialogCollapsed）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T4_ANDROID_BUILDING_ROOM_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && grep -rqF 'PixelRoomDialog' android/app/src/main && grep -qF 'PixelRoomDialog' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -qF 'insetRight' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -qF 'isPixelRoomDialogCollapsed' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt && grep -qF 'setPixelRoomDialogCollapsed' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt && grep -qF 'isPixelRoomDialogCollapsed' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t4-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
