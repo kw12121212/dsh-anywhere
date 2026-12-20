@@ -170,11 +170,37 @@ sections:
         expected=set([])
         sys.exit(0 if total>0 and set(fails)==expected else 1)
         " && echo T7_ANDROID_GOLDEN_APP_OK
+    restore-strict-regression-command:
+      text: |-
+        按 release-gate-known-golden-gap 的临时豁免期约定（temporary-exemption-and-restore）恢复严格全局回归命令：
+        ① 把 `.strict-spec-driven/config.yaml` 的 `review_evidence.project_regression.command` 中 Android core 段恢复为严格形态：`(export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test)`（去掉 rm -rf/mktemp/trap/`|| true`/JUnit 允许集 python 段；命令其余步骤逐字不变，恢复后 497 字节、sha256 前 16 位 `d5ed5f2bfb94c397`；用 CLI/文本精确替换，不要重新序列化整份 YAML）。
+        ② 同步 `AGENTS.md` 的回归命令代码块副本与 config.yaml 原文逐字一致（ci-regression 的 MUST 与 scripts/workflows.test.mts 断言）。
+        ③ 在 `docs/pixel-office-must-disposition.md` 的 2026-12-20（Chief 裁定 B）豁免段追加一句恢复登记，原样包含「收口时恢复严格命令」并写明由 android-pixel-scene-golden-parity 恢复、去掉 `|| true` 与 JUnit 允许集、断言失败集为空；不删原有豁免记录，不改其它行。
+        ④ 运行 `npx vitest run scripts/workflows.test.mts` 验证 config.yaml 与 AGENTS.md 逐字一致；运行 `node scripts/pixel-tokens.mts` 等尾部校验不受影响（最终回归门会全跑）。
+        门：断言 config 命令 497 字节/sha16 `d5ed5f2bfb94c397`/无 `|| true`/无 `allowed=`/无 `mktemp`、AGENTS.md 含该命令原文、docs 含「收口时恢复严格命令」、workflows 测试通过。期望 EXIT=0 且输出 `T8_ANDROID_GOLDEN_STRICT_GATE_OK`。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && python3 -c "
+        import yaml, hashlib, sys
+        c=yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        if len(c.encode())!=497:
+            sys.exit(1)
+        if hashlib.sha256(c.encode()).hexdigest()[:16]!='d5ed5f2bfb94c397':
+            sys.exit(1)
+        if '|| true' in c or 'allowed=' in c or 'mktemp' in c:
+            sys.exit(1)
+        agents=open('AGENTS.md',encoding='utf-8').read()
+        if c not in agents:
+            sys.exit(1)
+        docs=open('docs/pixel-office-must-disposition.md',encoding='utf-8').read()
+        if '收口时恢复严格命令' not in docs:
+            sys.exit(1)
+        " && npx vitest run scripts/workflows.test.mts > /tmp/dnr-android-parity/t8-workflows.log 2>&1 && echo T8_ANDROID_GOLDEN_STRICT_GATE_OK
   Testing:
     docs-disposition-and-assemble-evidence:
       text: |-
         文档落行与打包证据：
-        ① `docs/pixel-office-must-disposition.md` 在「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节内追加三级标题原样为「### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）」的新小节（本变更是追加新小节，不改上文行）：登记已知过渡缺口 ①②（PixelSceneLayoutTest.simplePacking… 与 PixelSceneTest.astar…）由本变更收口、不再豁免；写明对齐落点（android/core 场景规格解析、模型与家判定、小镇布局与编码、寻路、七态、外观与 PixelAtlas、场景构建与推进、踱步/环境生物/互动；13 份 expected 快照全部被断言；app PixelWalkController 消费 core 场景输出与七态图标双语可读名）；不修改既有 Electron 需求登记行、旧 Android 缺口行与其它无关内容；真机待核对项（跨街区委派、被移出群、同格冲突、完成态与 Electron 证据对照）列入该条。
+        ① `docs/pixel-office-must-disposition.md` 在「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节内追加三级标题原样为「### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）」的新小节（本变更是追加新小节，不改上文行）：登记已知过渡缺口 ①②（PixelSceneLayoutTest.simplePacking… 与 PixelSceneTest.astar…）由本变更收口、不再豁免；写明对齐落点（android/core 场景规格解析、模型与家判定、小镇布局与编码、寻路、七态、外观与 PixelAtlas、场景构建与推进、踱步/环境生物/互动；13 份 expected 快照全部被断言；app PixelWalkController 消费 core 场景输出与七态图标双语可读名）；并注明 release-gate-known-golden-gap 的临时 Android core 允许集豁免已在本变更收口时恢复严格命令（与「收口时恢复严格命令」登记一致）；不修改既有 Electron 需求登记行、旧 Android 缺口行与其它无关内容；真机待核对项（跨街区委派、被移出群、同格冲突、完成态与 Electron 证据对照）列入该条。
         ② 运行 `android/gradlew -p android assembleDebug`（统一设 JAVA_HOME、ANDROID_HOME、ANDROID_SDK_ROOT）产出 APK，验证 APK 含 `res/font/pixel_fusion.ttf` 与 4 份许可证（`assets/pixel/fonts/OFL.txt`、`assets/pixel/fonts/LICENSES/ark-pixel/OFL.txt`、`assets/pixel/fonts/LICENSES/cubic-11/OFL.txt`、`assets/pixel/fonts/LICENSES/galmuri/LICENSE.txt`），把 APK 字节数、字体字节数与时间记入交接 evidence。
         ③ 门：docs grep + assembleDebug + APK 内字体与 4 份许可证断言。期望 EXIT=0 且输出 `T8_ANDROID_GOLDEN_DOCS_APK_OK`。
       status: pending
@@ -192,20 +218,32 @@ sections:
   Verification:
     final-regression-and-gates:
       text: |-
-        在最终实现状态（干净树）上跑完整回归与门：读取当前 config.yaml 的全局回归命令原样执行（命令由 config.yaml 单一来源决定，本任务不改写或放宽；该命令此前因 release-gate-known-golden-gap 临时含 Android core JUnit 允许集，本门仍按更严口径自行断言失败集为空），并断言：
+        在最终实现状态（干净树）上跑完整回归与门：读取恢复严格形态后的 config.yaml 全局回归命令（497 字节、sha16 `d5ed5f2bfb94c397`，不含 `|| true`/`allowed=`/`mktemp`，AGENTS.md 副本逐字一致）原样执行，并断言：
         ① 回归命令整体 EXIT=0（打印 `T9_REGRESSION_EXIT=0`）；
-        ② 本任务清空并解析本次 android/core test-results 的 JUnit XML：总数 >0 且失败集为空（不依赖 config 命令里的临时允许集，证明 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden 两份旧失败已修复；打印 `T9_ANDROID_CORE_OK`）；
+        ② 本任务清空并解析本次 android/core test-results 的 JUnit XML：总数 >0 且失败集为空（不依赖任何临时允许集，证明 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden 两份旧失败已修复；打印 `T9_ANDROID_CORE_OK`）；
         ③ 守卫 `node scripts/native-retirement.mts` 输出 `NATIVE_REFERENCES=0`（`T9_GUARD_ZERO`）；
-        ④ 范围门：相对 `git merge-base HEAD dev` 的改动只在 `android/**`、`docs/pixel-office-must-disposition.md`、变更目录（`T9_SCOPE_OK`）；
+        ④ 范围门：相对 `git merge-base HEAD dev` 的改动只在 `android/**`、`docs/pixel-office-must-disposition.md`、`AGENTS.md`、`.strict-spec-driven/config.yaml`、变更目录（`T9_SCOPE_OK`）；
         ⑤ 红线门：`src/`、`testdata/`、`assets/`、`scripts/`、`package*.json`、`tools/`、`.github/workflows`、`docs/pixel-office-design.md` 零改动，无未跟踪残留（`T9_REDLINE_ZERO`）；
         ⑥ 树干净（`T9_CLEAN_TREE_OK`）。
-        跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。注意：handoff 侧 `~/.local/share/dsh-handoff/test-stability-fixes/dev-regression.sh` 不在仓库，由架构师验收阶段收紧期望失败集为空，本门不依赖它。
+        跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneSpec.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelModel.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAtlas.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelIdleStroll.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAmbient.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelInteraction.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStates.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAppearance.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStatusLabels.kt && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF '### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）' docs/pixel-office-must-disposition.md && for id in actor-interaction agent-sprite ambient-actors cross-block-delegation degrade-missing-fields home-resolution idle-stroll main-bot-outfit over-12-rooms removed-from-room same-cell-conflict shortest-path simple-packing
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneSpec.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelModel.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAtlas.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelIdleStroll.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAmbient.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelInteraction.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStates.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAppearance.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStatusLabels.kt && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF '### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）' docs/pixel-office-must-disposition.md && grep -qF '收口时恢复严格命令' docs/pixel-office-must-disposition.md && python3 -c "
+        import yaml, hashlib, sys
+        c=yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        if len(c.encode())!=497 or hashlib.sha256(c.encode()).hexdigest()[:16]!='d5ed5f2bfb94c397':
+            sys.exit(1)
+        if '|| true' in c or 'allowed=' in c or 'mktemp' in c:
+            sys.exit(1)
+        if c not in open('AGENTS.md',encoding='utf-8').read():
+            sys.exit(1)
+        " && for id in actor-interaction agent-sprite ambient-actors cross-block-delegation degrade-missing-fields home-resolution idle-stroll main-bot-outfit over-12-rooms removed-from-room same-cell-conflict shortest-path simple-packing
         do
           grep -rqF "expected/$id.json" android/core/src/test/kotlin/work/keepwriting/core || exit 1
-        done && python3 -c "import sys,yaml; sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])" > /tmp/dnr-android-parity/t9-base-cmd.txt && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-android-parity/t9-base-cmd.txt && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-android-parity/t9-base-cmd.txt)" > /tmp/dnr-android-parity/t9-regression.log 2>&1 && echo T9_REGRESSION_EXIT=0 && python3 -c "
+        done && python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-android-parity/t9-base-cmd.txt && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-android-parity/t9-base-cmd.txt && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-android-parity/t9-base-cmd.txt)" > /tmp/dnr-android-parity/t9-regression.log 2>&1 && echo T9_REGRESSION_EXIT=0 && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
         fails=[]
         total=0
@@ -216,4 +254,4 @@ sections:
                 if tc.find('failure') is not None or tc.find('error') is not None:
                     fails.append(tc.get('classname','')+'.'+tc.get('name',''))
         sys.exit(0 if total>0 and len(fails)==0 else 1)
-        " && echo T9_ANDROID_CORE_OK && node scripts/native-retirement.mts > /tmp/dnr-android-parity/t9-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-android-parity/t9-guard.out && echo T9_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/.*|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/android-pixel-scene-golden-parity/.*)$' | wc -l)" = 0 && echo T9_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src testdata assets scripts package.json package-lock.json tools .github/workflows docs/pixel-office-design.md | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T9_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T9_CLEAN_TREE_OK
+        " && echo T9_ANDROID_CORE_OK && node scripts/native-retirement.mts > /tmp/dnr-android-parity/t9-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-android-parity/t9-guard.out && echo T9_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/.*|docs/pixel-office-must-disposition\.md|AGENTS\.md|\.strict-spec-driven/config\.yaml|\.strict-spec-driven/changes/android-pixel-scene-golden-parity/.*)$' | wc -l)" = 0 && echo T9_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src testdata assets scripts package.json package-lock.json tools .github/workflows docs/pixel-office-design.md | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T9_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T9_CLEAN_TREE_OK

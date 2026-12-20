@@ -23,6 +23,7 @@ scope:
     - android/app PixelWalkController、PixelOfficeScreen 与相关渲染/主题接线改为消费 core 场景输出；七态图标双语朗读名（I18n）。
     - docs/pixel-office-must-disposition.md 追加 golden-parity 收口小节与缺口收口行。
     - 变更目录下的方案制品与门脚本证据（不新增 scripts/ 或 assets/ 改动）。
+    - 按 release-gate-known-golden-gap 的临时豁免期约定恢复严格全局回归命令：把 .strict-spec-driven/config.yaml 的 Android core 段恢复为严格形态（去掉 || true 与 JUnit 允许集、断言失败集为空），同步 AGENTS.md 命令副本与 docs/pixel-office-must-disposition.md 的恢复登记。
   out:
     - Electron 像素版与共享场景规格/快照/fixtures（src/**、testdata/pixel-office/**、scripts/**）任何改动；实现与快照冲突时改实现、不改快照。
     - 小镇全景 UI（取代楼层总览）、建筑内部信息面板、玩家化身、公告栏/日历、农场与作物、昼夜四季（后续 planned change）。
