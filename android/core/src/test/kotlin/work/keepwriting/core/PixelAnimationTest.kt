@@ -1,6 +1,7 @@
 package work.keepwriting.core
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
@@ -73,32 +74,18 @@ class PixelAnimationTest {
     }
 
     @Test
-    fun statusMapperCoversSevenStatesWithBackwardCompatibleDefaults() {
-        // 既有四参调用的结果不变
-        assertEquals(PixelActorStatus.WAITING, PixelStatusMapper.map(hasPending = true, busy = false))
-        assertEquals(PixelActorStatus.WORKING, PixelStatusMapper.map(hasPending = false, busy = true))
-        assertEquals(PixelActorStatus.IDLE, PixelStatusMapper.map(hasPending = false, busy = false))
-        assertEquals(PixelActorStatus.ERROR, PixelStatusMapper.map(hasPending = true, busy = true, error = true))
-        assertEquals(PixelActorStatus.OFFLINE, PixelStatusMapper.map(hasPending = false, busy = false, offline = true))
-        assertEquals(PixelActorStatus.PAUSED, PixelStatusMapper.map(hasPending = false, busy = false, paused = true))
-        assertEquals(PixelActorStatus.DONE, PixelStatusMapper.map(hasPending = false, busy = false, done = true))
-    }
-
-    @Test
-    fun statusMapperPriorityIsErrorOfflinePausedDoneWaitingWorkingIdle() {
-        val all = PixelStatusMapper.map(hasPending = true, busy = true, offline = true, error = true, paused = true, done = true)
-        assertEquals(PixelActorStatus.ERROR, all)
-        assertEquals(
-            PixelActorStatus.OFFLINE,
-            PixelStatusMapper.map(hasPending = true, busy = true, offline = true, paused = true, done = true)
-        )
-        assertEquals(PixelActorStatus.PAUSED, PixelStatusMapper.map(hasPending = true, busy = true, paused = true, done = true))
-        assertEquals(PixelActorStatus.DONE, PixelStatusMapper.map(hasPending = true, busy = true, done = true))
-        assertEquals(PixelActorStatus.WAITING, PixelStatusMapper.map(hasPending = true, busy = true))
-        assertEquals(PixelActorStatus.WORKING, PixelStatusMapper.map(hasPending = false, busy = true))
-        assertEquals(PixelActorStatus.IDLE, PixelStatusMapper.map(hasPending = false, busy = false))
+    fun statusEvaluationFollowsTheSceneSpecPriority() {
+        // 【适配理由：旧 PixelStatusMapper 的固定优先级（done 高于 waiting）与 scene-spec 的 states-priority 不符，映射器已移除，
+        //   状态判定改由 StatusContext 按规格评估；七态图标键互不相同、按优先级取第一个成立的意图不变】
+        val spec = PixelSceneTestkit.loadSceneSpec()
+        assertEquals(listOf("error", "offline", "paused", "waiting", "working", "done", "idle"), spec.list("states", "states-priority", "priority"))
+        assertEquals(PixelActorStatus.values().map { it.name.lowercase() }, spec.list("states", "states-priority", "priority"))
         // 七态各有一套图标键与动作
         assertEquals(7, PixelActorStatus.values().size)
         assertEquals(7, PixelActorStatus.values().map { it.iconKey }.toSet().size)
+        for (status in PixelActorStatus.values()) {
+            assertEquals("icon.${status.name.lowercase()}", status.iconKey)
+            assertTrue(status.anim == "idle" || status.anim == "work", status.name)
+        }
     }
 }

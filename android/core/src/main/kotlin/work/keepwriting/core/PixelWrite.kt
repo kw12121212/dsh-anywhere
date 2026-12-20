@@ -50,55 +50,6 @@ object PixelWritePolicy {
         .replace(Regex("/home/[^\\s]+"), "[PATH]")
 }
 
-data class PixelAppearance(
-    val body: String,
-    val hair: String,
-    val outfit: String
-)
-
-/**
- * 对齐 Electron model-agent-appearance 与 main-bot-outfit：
- * 使用确定性 FNV-1a 32-bit 哈希（不依赖 JVM String.hashCode），主 Bot 固定 outfit="main"。
- */
-object PixelAppearanceResolver {
-    private val BODIES = arrayOf("narrow", "wide")
-    private val HAIRS = arrayOf("a", "b", "c")
-
-    private fun fnv1a32(input: String): Long {
-        var h = 0x811c9dc5L
-        for (b in input.toByteArray(Charsets.UTF_8)) {
-            h = h xor (b.toInt() and 0xFF).toLong()
-            h = (h * 0x01000193L) and 0xFFFFFFFFL
-        }
-        return h
-    }
-
-    fun resolve(botId: String, isMainBot: Boolean): PixelAppearance {
-        val h = fnv1a32(botId)
-        val body = BODIES[(h % BODIES.size).toInt()]
-        val hair = HAIRS[((h ushr 8) % HAIRS.size).toInt()]
-        val outfit = if (isMainBot) "main" else "default"
-        return PixelAppearance(body = body, hair = hair, outfit = outfit)
-    }
-}
-
-/**
- * 跨层成员归属（home-resolution）：
- * 优先取成员自身所在楼层 sectionId；若缺失则取其所属首个群的楼层；否则回退 "default"。
- */
-object PixelHomeResolver {
-    fun resolveHomeFloor(
-        botId: String,
-        botSectionId: String?,
-        roomFloorByMember: Map<String, String>
-    ): String {
-        if (!botSectionId.isNullOrBlank()) return botSectionId
-        val fromRoom = roomFloorByMember[botId]
-        if (!fromRoom.isNullOrBlank()) return fromRoom
-        return "default"
-    }
-}
-
 /**
  * 音效事件（对齐 Electron sound.ts 的九类）：STEP 走动、ENTER 进入、HOVER 悬停（触屏不接）、CLICK 点击、
  * NOTICE 应用内提醒、DONE 完成、APPROVAL 待处理、ERROR 异常、HARVEST 农场收获（预留给农场变更）。

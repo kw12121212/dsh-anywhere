@@ -48,6 +48,22 @@ object PixelSceneTestkit {
         )
     }
 
+    /** 像素图集：frames.json 加原始位图 atlas.bin（与 Electron testkit 的 loadAtlas 同源）。 */
+    fun loadAtlas(): Atlas = parseAtlas(
+        readJson("assets/pixel/generated/frames.json"),
+        readBytes("assets/pixel/generated/atlas.bin")
+    )
+
+    fun atlasBin(): ByteArray = readBytes("assets/pixel/generated/atlas.bin")
+
+    /** 改一份帧清单副本再交给 parseAtlas，断言解析拒绝它（敏感性与快速失败用例）。 */
+    fun framesWith(mutate: (MutableMap<String, Any?>) -> Unit): Json.Value.Object {
+        @Suppress("UNCHECKED_CAST")
+        val copy = toJsonAny(readJson("assets/pixel/generated/frames.json")) as MutableMap<String, Any?>
+        mutate(copy)
+        return json(copy) as Json.Value.Object
+    }
+
     /** 夹具的来源清单条目；查不到直接抛错。 */
     fun manifestEntry(fixtureId: String): ManifestEntry {
         val root = asObject(readJson("testdata/pixel-office/fixtures-manifest.json"))

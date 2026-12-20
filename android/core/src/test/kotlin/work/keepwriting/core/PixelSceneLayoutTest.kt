@@ -383,12 +383,4 @@ class PixelSceneLayoutTest {
         }
     }
 
-    @Test
-    fun statusMapperMapsToFramesJsonIconKeys() {
-        assertEquals("icon.waiting", PixelStatusMapper.map(hasPending = true, busy = false).iconKey)
-        assertEquals("icon.working", PixelStatusMapper.map(hasPending = false, busy = true).iconKey)
-        assertEquals("icon.idle", PixelStatusMapper.map(hasPending = false, busy = false).iconKey)
-        assertEquals("icon.error", PixelStatusMapper.map(hasPending = true, busy = true, error = true).iconKey)
-        assertEquals("icon.offline", PixelStatusMapper.map(hasPending = false, busy = false, offline = true).iconKey)
-    }
 }

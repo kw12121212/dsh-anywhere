@@ -34,19 +34,37 @@ class PixelWriteTest {
     }
 
     @Test
-    fun appearanceResolverIsDeterministicAndSetsMainBotOutfit() {
-        val a1 = PixelAppearanceResolver.resolve("bot-1", isMainBot = true)
-        val a2 = PixelAppearanceResolver.resolve("bot-1", isMainBot = true)
+    fun appearanceIsDeterministicAndMainBotGetsTheRegisteredOutfit() {
+        // 【适配理由：旧 PixelAppearanceResolver 的简化派生被帧清单 character.derivation 派生（PixelAppearance.botAppearance）取代；
+        //   同 id 两次派生逐项相同、主 Bot 得到专属造型的意图不变】
+        val atlas = PixelSceneTestkit.loadAtlas()
+        val a1 = botAppearance(atlas, "bot-1", null, emptyList(), isMainBot = true)
+        val a2 = botAppearance(atlas, "bot-1", null, emptyList(), isMainBot = true)
         assertEquals(a1, a2)
-        assertEquals("main", a1.outfit)
-        assertEquals("default", PixelAppearanceResolver.resolve("bot-2", isMainBot = false).outfit)
+        assertEquals(atlas.derivation.mainBot.outfit, a1.outfit)
+        assertEquals(atlas.derivation.mainBot.prop, a1.prop)
+        assertEquals(atlas.derivation.outfit.fallback, botAppearance(atlas, "bot-2", null, emptyList(), isMainBot = false).outfit)
     }
 
     @Test
-    fun homeResolverPrefersOwnSectionThenRoomFloorThenDefault() {
-        assertEquals("sec-1", PixelHomeResolver.resolveHomeFloor("bot-1", "sec-1", mapOf("bot-1" to "sec-2")))
-        assertEquals("sec-2", PixelHomeResolver.resolveHomeFloor("bot-1", null, mapOf("bot-1" to "sec-2")))
-        assertEquals("default", PixelHomeResolver.resolveHomeFloor("bot-1", null, emptyMap()))
+    fun homeResolutionHitsOwnSectionRoomThenRoomFloorThenOpenFloor() {
+        // 【适配理由：旧 PixelHomeResolver 的简化回退被场景模型的家判定（model-home-resolution 三步）取代，改测 buildSceneModel；
+        //   优先自己分组上的房间、其次房间所在楼层、最后开放工位区的意图不变】
+        val spec = PixelSceneTestkit.loadSceneSpec()
+        val openFloorId = spec.string("model", "model-floors-from-sections", "openFloorId")
+        fun modelWith(roomSection: String?, members: List<String>): SceneModel = buildSceneModel(
+            spec,
+            PixelSceneTestkit.jsonObj(
+                "sections" to listOf(PixelSceneTestkit.jsonObj("id" to "sec-1"), PixelSceneTestkit.jsonObj("id" to "sec-2")),
+                "bots" to listOf(PixelSceneTestkit.jsonObj("id" to "bot-1", "sectionId" to "sec-1")),
+                "rooms" to listOf(PixelSceneTestkit.jsonObj("id" to "room-1", "sectionId" to roomSection, "members" to members))
+            )
+        )
+        assertEquals(SceneHome("bot-1", "sec-1", "room-1", 1), modelWith("sec-1", listOf("bot-1")).homeOf["bot-1"])
+        assertEquals(SceneHome("bot-1", "sec-2", "room-1", 2), modelWith("sec-2", listOf("bot-1")).homeOf["bot-1"])
+        // 房间没有分组时归开放工位区：第二步落到房间实际所在的楼层
+        assertEquals(SceneHome("bot-1", openFloorId, "room-1", 2), modelWith(null, listOf("bot-1")).homeOf["bot-1"])
+        assertEquals(SceneHome("bot-1", openFloorId, null, 3), modelWith("sec-2", emptyList()).homeOf["bot-1"])
     }
 
     @Test

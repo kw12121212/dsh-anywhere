@@ -158,6 +158,9 @@ fun asInteger(value: Json.Value?): Long? {
 /** 取对象某个键的值；不是对象时为 null。 */
 fun memberOf(obj: Json.Value?, key: String): Json.Value? = (obj as? Json.Value.Object)?.members?.get(key)
 
+/** JSON null 与字段缺失同义：都按 Kotlin null 处理（JS 的 null / undefined 被 `??` 一并当作缺失）。 */
+fun Json.Value?.nonNil(): Json.Value? = if (this is Json.Value.NullValue) null else this
+
 // ---------- 场景编码用的 JSON 构造（键按给出顺序书写，调用方保证码点升序） ----------
 
 /** JSON 对象：键按给出顺序；Kotlin null 写成 JSON null。 */
