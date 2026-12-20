@@ -22,6 +22,7 @@ import { ManageBrowserPanel } from './ManageBrowserPanel'
 import { ManageMemoryPanel } from './ManageMemoryPanel'
 import { SettingsPanel, type SettingsTab } from './SettingsPanel'
 import { CalendarPanel } from './CalendarPanel'
+import { DailyNewsPanel } from './DailyNewsPanel'
 import { PixelIcon } from './PixelIcon'
 import { decodeSideChats } from './side-chat'
 import { browserSoundHost, createSoundPlayer, soundEventForNotice } from './sound'
@@ -92,8 +93,9 @@ import {
   type PendingItem
 } from './shell'
 import { blockFraming, buildTownBlocks, plazaFraming, townFraming, workingRoomIds } from './town'
-import { computeTownLedger, isValidHostId, readTownLedgerCache, roomTaskList, writeTownLedgerCache, type RoomTaskEntry, type TownLedger } from './town-ledger'
+import { computeTownLedger, isValidHostId, localDayKey, readTownLedgerCache, roomTaskList, writeTownLedgerCache, type LedgerTaskRecord, type RoomTaskEntry, type TownLedger } from './town-ledger'
 import { newlyUnlockedProjects, projectBoardInteractables, readTownCelebrated, unlockedProjects, writeTownCelebrated, type TownProject } from './town-development'
+import { earliestPendingAt, isDailyNewsUnread, mailboxInteractables, readDailyNewsReadDay, writeDailyNewsReadDay } from './town-daily-news'
 import { friendshipHearts, friendshipSignature, friendshipStates } from './town-friendship'
 import { TownProjectsPanel } from './TownProjectsPanel'
 import type { Lang } from './status'
@@ -289,9 +291,10 @@ const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '
  * 朝向进签名（electron-office-actor-interaction）：同建筑有人发言、出现新委派时，静止的小人只转身，格子与状态都不变。
  * 公告栏进签名（pixel-town-bulletin-board）：有待处理项贴纸张、否则空白板，场景其他字段不变时也要换画面。
  * 好感度进签名（pixel-town-friendship）：心数跨档只换工位旁的装饰瓦片，不换格也不换小人状态。
+ * 信箱未读进签名（pixel-town-daily-news）：打开日报或跨日后旗标瓦片变化，不换格也不换小人状态。
  */
-/** 静态态画面签名：只读场景里会改画面的输入（小人、生物、公告栏、已解锁项目、村民心数）；导出仅供单测核对门控口径。 */
-export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unlockedKey: string, friendshipKey = ''): string {
+/** 静态态画面签名：只读场景里会改画面的输入（小人、生物、公告栏、已解锁项目、村民心数、信箱未读）；导出仅供单测核对门控口径。 */
+export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unlockedKey: string, friendshipKey = '', mailboxUnread = false): string {
   const at = (floorId: string, status: string, facing: string, moving: boolean, cell: { x: number; y: number } | null, targetCell: { x: number; y: number } | null): string => {
     const c = moving ? (targetCell ?? cell) : cell
     return `${floorId}:${status}:${facing}:${c === null ? '-' : `${c.x},${c.y}`}`
@@ -306,7 +309,9 @@ export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unl
     // 小镇发展（pixel-town-development）：已解锁项目集合变化只换项目瓦片，不换格也不换小人状态（烟花动画是 DOM 覆盖层，不进签名）
     `projects:${unlockedKey}`,
     // 村民好感度（pixel-town-friendship）：心数跨档只换工位旁的装饰瓦片，不换格也不换小人状态
-    `friendship:${friendshipKey}`
+    `friendship:${friendshipKey}`,
+    // 信箱（pixel-town-daily-news）：未读红旗 ↔ 普通信箱只换广场顶行那一格的瓦片，不换格也不换小人状态
+    `mailbox:${mailboxUnread ? 'flag' : 'none'}`
   ].join('|')
 }
 
@@ -347,7 +352,7 @@ export function createDaylightTracker(
   }
 }
 
-type Panel = 'none' | 'search' | 'needsyou' | 'bulletin' | 'calendar' | 'projects' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
+type Panel = 'none' | 'search' | 'needsyou' | 'bulletin' | 'calendar' | 'projects' | 'daily-news' | 'offline' | 'manage-bots' | 'manage-agents' | 'manage-memory' | 'manage-browser' | 'settings'
 
 // ── 农场视图（pixel-town-farm-map）：模块级纯函数 ──────────────────────────────
 type UnknownRecord = Record<string, unknown>
@@ -609,7 +614,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   ledgerTasksRef.current = ledgerTasks
   // 小镇发展（pixel-town-development）：账本结果按 hostId 归属保存快照——只有快照的主机与当前主机一致时才取 totalCompleted，
   // 切换主机或离线时为 0，不串账；不改账本的计算时机、usage 读取次数、缓存写入与静默降级。
-  const [ledgerState, setLedgerState] = useState<{ hostId: string; ledger: TownLedger } | null>(null)
+  // 小镇日报（pixel-town-daily-news）同时保留账本缓存的任务记录（只含 id / botId / roomId / 日期）：昨日收成与小镇新闻按天重算要用
+  const [ledgerState, setLedgerState] = useState<{ hostId: string; ledger: TownLedger; tasks: Readonly<Record<string, LedgerTaskRecord>> } | null>(null)
   const [ledgerUsage, setLedgerUsage] = useState<{ hostId: string; usage: unknown } | null>(null)
   useEffect(() => {
     if (ledgerHostId === null) return
@@ -638,7 +644,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const usage = ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId ? ledgerUsage.usage : null
       const { cache: next } = computeTownLedger({ tasks: ledgerTasksRef.current, usage, cache, timeZone: buildUsagePayload().timeZone })
       writeTownLedgerCache(storage, ledgerHostId, next)
-      setLedgerState({ hostId: ledgerHostId, ledger: next.ledger })
+      setLedgerState({ hostId: ledgerHostId, ledger: next.ledger, tasks: next.tasks })
     } catch {
       // 账本只是旁路统计：存储不可用或数据畸形都不打扰页面
     }
@@ -660,6 +666,46 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const friendshipKey = friendshipSignature(heartsByBot)
   const heartsByBotRef = useRef(heartsByBot)
   heartsByBotRef.current = heartsByBot
+  const activeLedgerTasks = ledgerState !== null && ledgerState.hostId === ledgerHostId ? ledgerState.tasks : null
+
+  // 信箱与小镇日报（pixel-town-daily-news）：已读日期按主机存像素页 localStorage（只存日期 {version, day}），未读 = 已读日期不等于本机今日。
+  // 只有在线且快照带合法 hostId 时才读写与显示未读红旗；存储不可用静默降级。打开信箱（热区 / 键盘 / 化身相邻 Enter）即写今日已读，
+  // 写失败仍打开浮层、旗标保留；日界按注入时钟与本机 IANA 时区 0 点，不加定时器（跨日靠刷新 / 拨钟后重算）。
+  const dailyNewsNow = nowProp ?? ((): number => Date.now())
+  const dailyZone = buildUsagePayload().timeZone
+  const todayKey = localDayKey(dailyNewsNow(), dailyZone)
+  /** 像素页 localStorage（不可用时为 null，调用方静默降级）。 */
+  const dailyStorage = (): Storage | null => {
+    try {
+      return window.localStorage
+    } catch {
+      return null
+    }
+  }
+  // 读某主机的已读日期：挂载时同步读一次（已读的用户首帧就不亮旗），换主机时在 effect 里重读
+  const readDailyState = (hostId: string | null): { hostId: string; day: string | null } | null => {
+    if (hostId === null) return null
+    const storage = dailyStorage()
+    return { hostId, day: storage === null ? null : readDailyNewsReadDay(storage, hostId) }
+  }
+  const [dailyRead, setDailyRead] = useState<{ hostId: string; day: string | null } | null>(() => readDailyState(ledgerHostId))
+  useEffect(() => {
+    setDailyRead(readDailyState(ledgerHostId))
+  }, [ledgerHostId])
+  const dailyReadDay = dailyRead !== null && dailyRead.hostId === ledgerHostId ? dailyRead.day : null
+  const dailyNewsUnread = ledgerHostId !== null && isDailyNewsUnread(dailyReadDay, todayKey)
+  // 重绘回调里的 drawTown 经 ref 取未读状态（回调不随每次渲染重建）
+  const mailboxUnreadRef = useRef(dailyNewsUnread)
+  mailboxUnreadRef.current = dailyNewsUnread
+  const openDailyNews = (): void => {
+    if (ledgerHostId !== null) {
+      const storage = dailyStorage()
+      if (storage !== null) writeDailyNewsReadDay(storage, ledgerHostId, todayKey)
+      // 以存储里的实际值为准：写入成功即今日，存储不可用则为 null（仍未读）
+      setDailyRead(readDailyState(ledgerHostId))
+    }
+    setPanel('daily-news')
+  }
 
   useEffect(() => {
     let alive = true
@@ -1474,7 +1520,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const scheduler = schedulerRef.current
     if (scheduler === null) return
     if (staticRef.current) {
-      const signature = staticSignature(scene, bulletinBoardPending, unlockedKey, friendshipKey)
+      const signature = staticSignature(scene, bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread)
       if (signature === staticSigRef.current) return
       staticSigRef.current = signature
     } else {
@@ -1483,7 +1529,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     scheduler.request()
     // 累计数跨门槛时已解锁集合变化：静态态也要请求一帧重绘画出项目瓦片（unlockedKey 进签名）
     // 心数跨档时工位旁装饰变化：同理（friendshipKey 进签名，pixel-town-friendship）
-  }, [scene, bulletinBoardPending, unlockedKey, friendshipKey])
+    // 信箱未读状态变化（打开日报 / 跨日 / 换主机）：同理（mailboxUnread 进签名，pixel-town-daily-news）
+  }, [scene, bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread])
   // 小镇发展烟花与已庆祝集合（pixel-town-development）：已庆祝项目 id 按主机存 localStorage；首次解锁时先标记再播——
   // 只有正常动效且当前为小镇全景（不在农场）才渲染约 1.2 秒的 town-fireworks 覆盖层；减少动态效果 / quiet 或不在小镇全景只标记不播、不补播。
   // 依赖只含主机与已解锁集合：团队推送、重渲染、存储写入都不重跑；主机变化时从存储载入该主机的集合并丢弃旧主机的。
@@ -1872,7 +1919,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const adjacent =
         avatarDraw === null
           ? null
-          : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }, room === undefined ? [...bulletinBoardInteractables(layout), ...calendarBoardInteractables(layout), ...projectBoardInteractables(layout)] : []))
+          : findAdjacentInteractable(avatarDraw.cell, villagerInteractables(current, layout, { level, roomId: state.roomId }, room === undefined ? [...bulletinBoardInteractables(layout), ...calendarBoardInteractables(layout), ...projectBoardInteractables(layout), ...mailboxInteractables(layout)] : []))
       syncAvatarPrompt(adjacent, avatarDraw?.cell ?? null)
       const paintArgs = {
         scene: current,
@@ -1890,7 +1937,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       }
       const buffer =
         room === undefined
-          ? drawTown({ ...paintArgs, daylight: daylightRef.current, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current, projects: projectsRef.current, totalCompleted: ledgerTotalRef.current, friendship: heartsByBotRef.current })
+          ? drawTown({ ...paintArgs, daylight: daylightRef.current, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current, projects: projectsRef.current, totalCompleted: ledgerTotalRef.current, friendship: heartsByBotRef.current, mailboxUnread: mailboxUnreadRef.current })
           : drawFloor({ ...paintArgs, floorId: state.floorId ?? current.model.roomById.get(room.roomId)?.floorId ?? layout.floorId, inworld: toInworldDrawLayer(inworldPanels), friendship: heartsByBotRef.current })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
       // 建筑招牌跟随镜头（只改位置）
@@ -2052,6 +2099,11 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (action.type === 'open-calendar') {
       // 小镇日历（pixel-town-calendar）：热区与化身相邻确认走同一入口，打开日历浮层，不改导航
       setPanel('calendar')
+      return
+    }
+    if (action.type === 'open-mailbox') {
+      // 信箱（pixel-town-daily-news）：热区与化身相邻确认走同一入口——先写今日已读再打开日报浮层，不改导航
+      openDailyNews()
       return
     }
     if (action.type === 'enter-room') {
@@ -2390,6 +2442,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (hit.kind === 'bulletin-board') return s.bulletinBoardLabel(needsYou.total)
     if (hit.kind === 'calendar-board') return s.calendarBoardLabel
     if (hit.kind === 'project-board') return s.projectBoardLabel
+    if (hit.kind === 'mailbox') return s.mailboxLabel
     if (hit.kind === 'farm-sign') return s.farmSignLabel
     if (hit.kind === 'farm-crop') {
       const anchor = farmAnchorMap.get(hit.id)
@@ -3495,6 +3548,24 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       {panel === 'projects' && (
         // 社区告示浮层（pixel-town-development）：只读展示账本累计数、已完成项目与下一个项目进度；不调用端点、不写存储，只读宿主照常查看
         <TownProjectsPanel lang={lang} projects={projects} totalCompleted={ledgerTotal} onClose={() => setPanel('none')} />
+      )}
+      {panel === 'daily-news' && (
+        // 小镇日报浮层（pixel-town-daily-news）：只读展示昨日收成 / 等你处理 / 今日日程 / 小镇新闻；打开只调既有只读 schedules {}，
+        // 不调用写端点、不写正文存储（已读日期在打开信箱时已写），只读宿主照常查看
+        <DailyNewsPanel
+          lang={lang}
+          now={dailyNewsNow}
+          zone={dailyZone}
+          rooms={team?.rooms}
+          ledger={activeLedger}
+          ledgerTasks={activeLedgerTasks}
+          usage={ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId ? ledgerUsage.usage : null}
+          usageAvailable={ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId && ledgerUsage.usage !== null}
+          projects={projects}
+          pending={{ total: needsYou.total, earliestAt: earliestPendingAt(needsYou) }}
+          botNames={botNames}
+          onClose={() => setPanel('none')}
+        />
       )}
 
       {panel === 'search' && (

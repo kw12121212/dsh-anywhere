@@ -238,6 +238,37 @@ export interface ShellStrings {
   calendarUnassigned: string
   /** 带 roomId 的 Bot 任务行内注明所在群聊。 */
   calendarBotInRoom: (botName: string, roomName: string) => string
+  /** 信箱与小镇日报（pixel-town-daily-news）：信箱热区的可读名称、化身相邻提示，以及日报浮层的标题、关闭、日期按钮、回看注记、四栏标题与内容、空态与等待时长。 */
+  mailboxLabel: string
+  avatarMailbox: string
+  dailyNewsTitle: string
+  dailyNewsClose: string
+  dailyNewsDaysLabel: string
+  dailyNewsDayTab: (dateLabel: string, isToday: boolean) => string
+  dailyNewsLookbackNote: string
+  dailyNewsHarvestHeading: string
+  dailyNewsPendingHeading: string
+  dailyNewsScheduleHeading: string
+  dailyNewsNewsHeading: string
+  dailyNewsHarvestEmpty: string
+  dailyNewsHarvestCount: (count: number) => string
+  dailyNewsUnassigned: string
+  dailyNewsPendingTotal: (total: number) => string
+  dailyNewsPendingWaiting: (duration: string) => string
+  dailyNewsDuration: (ms: number) => string
+  dailyNewsPendingNone: string
+  dailyNewsSchedulesTotal: (count: number) => string
+  dailyNewsScheduleNearest: (time: string, title: string) => string
+  dailyNewsSchedulesNone: string
+  dailyNewsUntitled: string
+  dailyNewsHeartNews: (name: string, hearts: number) => string
+  dailyNewsNewsEmpty: string
+}
+
+/** 等待时长的天 / 小时 / 分钟分解（不足一天、一小时、一分钟的段舍去；非法或负数按 0）。 */
+function durationParts(ms: number): { days: number; hours: number; minutes: number } {
+  const total = typeof ms === 'number' && Number.isFinite(ms) && ms > 0 ? Math.floor(ms / 60000) : 0
+  return { days: Math.floor(total / 1440), hours: Math.floor((total % 1440) / 60), minutes: total % 60 }
 }
 
 export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
@@ -440,7 +471,37 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     calendarLoadFailed: '定时日程加载失败',
     calendarScheduleAria: (title, time, owner, status) => `${time} ${title}，${owner}，${status}`,
     calendarUnassigned: '未归属',
-    calendarBotInRoom: (botName, roomName) => `${botName}（群聊：${roomName}）`
+    calendarBotInRoom: (botName, roomName) => `${botName}（群聊：${roomName}）`,
+    mailboxLabel: '广场信箱',
+    avatarMailbox: '查看小镇日报',
+    dailyNewsTitle: '小镇日报',
+    dailyNewsClose: '关闭',
+    dailyNewsDaysLabel: '最近 7 天',
+    dailyNewsDayTab: (dateLabel, isToday) => (isToday ? `${dateLabel}（今天）` : dateLabel),
+    dailyNewsLookbackNote: '回看只显示昨日收成与小镇新闻',
+    dailyNewsHarvestHeading: '昨日收成',
+    dailyNewsPendingHeading: '等你处理',
+    dailyNewsScheduleHeading: '今日日程',
+    dailyNewsNewsHeading: '小镇新闻',
+    dailyNewsHarvestEmpty: '昨日没有完成任务',
+    dailyNewsHarvestCount: (count) => `完成 ${count} 个任务`,
+    dailyNewsUnassigned: '未归属',
+    dailyNewsPendingTotal: (total) => `共 ${total} 项待处理`,
+    dailyNewsPendingWaiting: (duration) => `最早一项已等待 ${duration}`,
+    dailyNewsDuration: (ms) => {
+      const { days, hours, minutes } = durationParts(ms)
+      if (days >= 1) return `${days} 天 ${hours} 小时`
+      if (hours >= 1) return `${hours} 小时 ${minutes} 分钟`
+      if (minutes >= 1) return `${minutes} 分钟`
+      return '不到 1 分钟'
+    },
+    dailyNewsPendingNone: '现在没有待处理的委托',
+    dailyNewsSchedulesTotal: (count) => `今天有 ${count} 项日程`,
+    dailyNewsScheduleNearest: (time, title) => `最近：${time} ${title}`,
+    dailyNewsSchedulesNone: '今天没有日程',
+    dailyNewsUntitled: '未命名日程',
+    dailyNewsHeartNews: (name, hearts) => `${name} 的好感度升到 ${hearts} 颗心`,
+    dailyNewsNewsEmpty: '昨日没有新解锁的好感度或小镇项目'
   },
   en: {
     appName: 'DSH Office',
@@ -641,7 +702,37 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     calendarLoadFailed: 'Failed to load schedules',
     calendarScheduleAria: (title, time, owner, status) => `${time} ${title}, ${owner}, ${status}`,
     calendarUnassigned: 'Unassigned',
-    calendarBotInRoom: (botName, roomName) => `${botName} (room: ${roomName})`
+    calendarBotInRoom: (botName, roomName) => `${botName} (room: ${roomName})`,
+    mailboxLabel: 'Town mailbox',
+    avatarMailbox: 'Open town daily news',
+    dailyNewsTitle: 'Town Daily News',
+    dailyNewsClose: 'Close',
+    dailyNewsDaysLabel: 'Last 7 days',
+    dailyNewsDayTab: (dateLabel, isToday) => (isToday ? `${dateLabel} (Today)` : dateLabel),
+    dailyNewsLookbackNote: 'Looking back shows only yesterday\'s harvest and town news',
+    dailyNewsHarvestHeading: 'Yesterday\'s harvest',
+    dailyNewsPendingHeading: 'Waiting for you',
+    dailyNewsScheduleHeading: 'Today\'s schedule',
+    dailyNewsNewsHeading: 'Town news',
+    dailyNewsHarvestEmpty: 'No tasks were completed yesterday',
+    dailyNewsHarvestCount: (count) => `${count} task${count === 1 ? '' : 's'} completed`,
+    dailyNewsUnassigned: 'Unassigned',
+    dailyNewsPendingTotal: (total) => `${total} item${total === 1 ? '' : 's'} waiting`,
+    dailyNewsPendingWaiting: (duration) => `The oldest has been waiting ${duration}`,
+    dailyNewsDuration: (ms) => {
+      const { days, hours, minutes } = durationParts(ms)
+      if (days >= 1) return `${days}d ${hours}h`
+      if (hours >= 1) return `${hours}h ${minutes}m`
+      if (minutes >= 1) return `${minutes}m`
+      return '<1m'
+    },
+    dailyNewsPendingNone: 'Nothing is waiting for you',
+    dailyNewsSchedulesTotal: (count) => `${count} schedule${count === 1 ? '' : 's'} today`,
+    dailyNewsScheduleNearest: (time, title) => `Next: ${time} ${title}`,
+    dailyNewsSchedulesNone: 'No schedules today',
+    dailyNewsUntitled: 'Untitled schedule',
+    dailyNewsHeartNews: (name, hearts) => `${name} reached ${hearts} heart${hearts === 1 ? '' : 's'}`,
+    dailyNewsNewsEmpty: 'No new hearts or town projects yesterday'
   }
 }
 

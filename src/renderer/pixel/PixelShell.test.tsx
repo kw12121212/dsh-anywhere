@@ -93,6 +93,8 @@ import { MAX_SCALE } from './camera'
 import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl, staticSignature } from './PixelShell'
 import { LEDGER_STORAGE_PREFIX, localDayKey, TOWN_LEDGER_VERSION } from './town-ledger'
 import { CELEBRATED_STORAGE_PREFIX, parseTownProjects, projectBoardCell, type TownProject } from './town-development'
+import { DAILY_NEWS_VERSION, DAILY_READ_STORAGE_PREFIX, mailboxCell, previousDayKey } from './town-daily-news'
+import { buildUsagePayload } from './settings-integrations'
 /** 真实项目表（pixel-town-development）：渲染层测试不带 node 类型，经非字面量的动态 import 读文件。 */
 const TOWN_PROJECTS_TABLE: unknown = await (async () => {
   // happy-dom 下 import.meta.url 不是 file://，按 vitest 的工作目录（仓库根）定位
@@ -4080,6 +4082,11 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
   })
   afterEach(() => {
     delete (window as { dshPixel?: unknown }).dshPixel
+    // 小镇日报（pixel-town-daily-news）的已读键按主机记在本机 localStorage：不让上一个用例的已读态带给后面的挂载
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const key = localStorage.key(i)
+      if (key !== null && key.startsWith(DAILY_READ_STORAGE_PREFIX)) localStorage.removeItem(key)
+    }
   })
   /** 用真实场景管线替身建场景（团队快照 → 带广场 / 建筑 / 门格的布局）。 */
   const useRealScene = (payload: unknown): void => {
@@ -4657,6 +4664,59 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     await wait(350)
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).not.toBe('查看日历')
+  })
+
+  it('信箱（pixel-town-daily-news）化身相邻：化身走到广场顶行倒数第二格信箱的正下方显示「查看小镇日报」（English 下为 Open town daily news），Enter 打开日报浮层并写今日已读、化身不动；不相邻时不提示', async () => {
+    const HOST = '3'.repeat(64)
+    const READ_KEY = `${DAILY_READ_STORAGE_PREFIX}${HOST}`
+    const { layout } = buildFor(team)
+    const box = mailboxCell(layout)
+    expect(box).toEqual({ x: layout.openArea.x + layout.openArea.width - 2, y: layout.openArea.y })
+    const beside: Cell = { x: box!.x, y: box!.y + 1 } // 信箱正下方一格：只挨着信箱（左右两格分别是公告栏右半与日历牌的斜下方，不相邻）
+    expect(isWalkable(layout, beside.x, beside.y)).toBe(true)
+    const call = vi.fn<(endpoint: string) => Promise<PixelCallResult>>(async () => ({ ok: true, value: { available: true, tasks: [] } }))
+    ;(api as unknown as { call?: unknown }).call = call
+    const snapshot = { status: 'online', capabilityMode: 'legacy', versionHint: null, counts: { bots: 2, rooms: 2, sections: 2, agents: 0 }, revision: 1, lastEventAt: null, hostId: HOST } as never
+    api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
+    const host = mountReal(team, { snapshot })
+    try {
+      await flush()
+      await wait(60)
+      expect(lastTownDraw().avatar).toMatchObject({ cell: beside, roomId: null, moving: false })
+      const prompt = host.querySelector('[data-testid="avatar-prompt"]')
+      expect(prompt?.textContent).toBe('查看小镇日报')
+      expect(prompt?.getAttribute('aria-hidden')).toBe('true')
+      expect(localStorage.getItem(READ_KEY)).toBeNull()
+      key('Enter')
+      await flush()
+      await wait(40)
+      expect(host.querySelector('[data-testid="daily-news-panel"]')).not.toBeNull()
+      expect(host.querySelector('[data-testid="chat-placeholder"]')).toBeNull() // 不改导航
+      // 打开即写今日已读（按注入时钟缺省的当前时刻与本机时区）
+      expect(JSON.parse(localStorage.getItem(READ_KEY) ?? 'null')).toEqual({ version: DAILY_NEWS_VERSION, day: localDayKey(Date.now(), buildUsagePayload().timeZone) })
+      expect(call.mock.calls.map((args) => args[0]).filter((endpoint) => endpoint !== 'usage')).toEqual(['schedules']) // 日报打开只读一次 schedules（usage 是账本自己读的）
+      expect(api.saveAvatarState).not.toHaveBeenCalled() // 化身不动
+      expect(lastTownDraw().avatar?.cell).toEqual(beside)
+    } finally {
+      // 带主机标识挂载会写该主机的账本缓存键与已读键：都清掉，不带给后面的用例
+      localStorage.removeItem(READ_KEY)
+      localStorage.removeItem(`${LEDGER_STORAGE_PREFIX}${HOST}`)
+      render(null, host)
+    }
+    // English：提示文案为 Open town daily news（不带主机标识：提示只看化身位置）
+    api.getAvatarState.mockResolvedValue({ cell: beside, roomId: null })
+    const en = mountReal(team, { lang: 'en' })
+    await flush()
+    await wait(60)
+    expect(en.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('Open town daily news')
+    render(null, en)
+    // 不相邻（广场中心出生格）：不提示、也没有日报浮层
+    api.getAvatarState.mockResolvedValue({ cell: spawn(layout), roomId: null })
+    const far = mountReal(team)
+    await flush()
+    await wait(60)
+    expect(far.querySelector('[data-testid="avatar-prompt"]')).toBeNull()
+    expect(far.querySelector('[data-testid="daily-news-panel"]')).toBeNull()
   })
 })
 
@@ -6110,5 +6170,397 @@ describe('Shell > 村民好感度（pixel-town-friendship）', () => {
     await wait(150)
     expect(frames().filter(inTown).filter((frame) => heartsOf(frame, 'bot-alice') === 10).length).toBeGreaterThanOrEqual(1)
     expect(frames().filter(inTown).every((frame) => heartsOf(frame, 'bot-bob') === 10)).toBe(true)
+  })
+
+})
+
+describe('Shell > 信箱与小镇日报（pixel-town-daily-news）', () => {
+  const PROJECTS: readonly TownProject[] = parseTownProjects(TOWN_PROJECTS_TABLE)
+  const HOST_A = '1'.repeat(64)
+  const HOST_B = '2'.repeat(64)
+  const READ_KEY_A = `${DAILY_READ_STORAGE_PREFIX}${HOST_A}`
+  const READ_KEY_B = `${DAILY_READ_STORAGE_PREFIX}${HOST_B}`
+  const MINUTE = 60_000
+  /** 2026-12-20 00:30（Asia/Shanghai）：注入时钟，不读墙钟；日键按 Shell 用的本机时区折算。 */
+  const NOW = Date.UTC(2026, 11, 19, 16, 30)
+  const zone = buildUsagePayload().timeZone
+  const TODAY = localDayKey(NOW, zone)
+  const YESTERDAY = previousDayKey(TODAY)
+  const BEFORE_YESTERDAY = previousDayKey(YESTERDAY)
+  const NEXT_DAY = localDayKey(NOW + 24 * 60 * MINUTE, zone)
+  /** dayKey 当天该时区约 02:00 的 epoch：无论测试进程在哪个时区都落在该日。 */
+  const epochOn = (dayKey: string): number => {
+    let t = Date.parse(`${dayKey}T00:00:00Z`) - 15 * 60 * MINUTE
+    while (localDayKey(t, zone) !== dayKey) t += 15 * MINUTE
+    return t + 2 * 60 * MINUTE
+  }
+  const GOAL_SENTINEL = 'GOAL-SENTINEL-昨日完成的任务目标'
+  const SCHEDULE_SENTINEL = 'SCHEDULE-SENTINEL-今日站会'
+  /** room-1 的 done 任务：older 个在前一日之前一天、yesterday 个在昨日（带目标哨兵）、today 个在今天；全部属于 Alice；extra 合并到团队对象。 */
+  const newsTeam = (counts: { older: number; yesterday: number; today?: number }, extra: Record<string, unknown> = {}): Record<string, unknown> => {
+    const tasks: Record<string, unknown> = {}
+    let index = 0
+    const add = (count: number, at: number, goal?: string): void => {
+      for (let n = 0; n < count; n++) {
+        const id = `t-${String(index++).padStart(3, '0')}`
+        tasks[id] = { id, status: 'done', updatedAt: at, botId: 'bot-alice', ...(goal === undefined ? {} : { goal }) }
+      }
+    }
+    add(counts.older, epochOn(BEFORE_YESTERDAY))
+    add(counts.yesterday, epochOn(YESTERDAY), GOAL_SENTINEL)
+    if (counts.today !== undefined) add(counts.today, epochOn(TODAY))
+    return { ...team, ...extra, rooms: [{ ...team.rooms[0], tasks }, team.rooms[1]] }
+  }
+  const USAGE_OK = { ok: true, value: { owners: [], models: [], kinds: [], rows: [] } }
+  const USAGE_FAIL = { ok: false, code: 'boom' }
+  const SCHEDULES = { available: true, tasks: [{ id: 's-1', title: SCHEDULE_SENTINEL, kind: 'at', scheduledAt: new Date(NOW + 10 * MINUTE).toISOString(), status: 'active' }] }
+  /** 像素页端点替身：usage 按参数成功或失败，schedules 返回今天一条带标题哨兵的日程；记录每次调用的端点名。 */
+  const stubCalls = (usage: unknown = USAGE_OK, schedules: unknown = SCHEDULES) => {
+    const call = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'usage') return usage
+      if (endpoint === 'schedules') return { ok: true, value: schedules }
+      return { ok: false, code: 'not-found' }
+    })
+    ;(window as unknown as { dshPixel?: unknown }).dshPixel = { call }
+    return call
+  }
+  const snapshotOf = (hostId?: string): unknown => ({ status: 'online', capabilityMode: 'legacy', versionHint: null, counts: { bots: 2, rooms: 2, sections: 2, agents: 0 }, revision: 1, lastEventAt: null, ...(hostId === undefined ? {} : { hostId }) })
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const q = (host: HTMLElement, testid: string): HTMLElement | null => host.querySelector(`[data-testid="${testid}"]`)
+  const all = (host: HTMLElement, testid: string): HTMLElement[] => [...host.querySelectorAll<HTMLElement>(`[data-testid="${testid}"]`)]
+  const text = (host: HTMLElement, testid: string): string | null => q(host, testid)?.textContent ?? null
+  const hitButtons = (host: HTMLElement): HTMLButtonElement[] => [...host.querySelectorAll<HTMLButtonElement>('[data-testid="scene-hit-target"]')]
+  const hitOf = (host: HTMLElement, kind: string): HTMLButtonElement => {
+    const found = hitButtons(host).find((b) => b.dataset.hitKind === kind)
+    if (found === undefined) throw new Error(`missing hit ${kind}`)
+    return found
+  }
+  const keys = (host: HTMLElement): string[] => hitButtons(host).map((b) => `${b.dataset.hitKind}:${b.dataset.targetId}`)
+  /** 一栋标准单人房加广场 (0,9) 5×6 的小镇替身（与「小镇发展」同一布局）：信箱落在广场顶行倒数第二格 (3,9)。 */
+  const ROOM = { roomId: 'room-1', x: 1, y: 0, width: 7, height: 8, interior: { x: 2, y: 1, width: 5, height: 6 }, door: { x: 4, y: 7 }, seats: [{ botId: 'bot-alice', x: 3, y: 2 }] }
+  const usePlazaScene = (): void => {
+    const cells = new Uint8Array(16 * 16)
+    for (let y = 9; y < 15; y++) for (let x = 0; x < 5; x++) cells[y * 16 + x] = CELL_OPEN_FLOOR
+    sceneStub.impl = (_previous, tick) => ({ ...scene, tick, layouts: new Map([['sec-a', { floorId: 'sec-a', width: 16, height: 16, openArea: { x: 0, y: 9, width: 5, height: 6 }, rooms: [ROOM], cells }]]) }) as unknown as Scene
+  }
+  async function townView(host: HTMLElement): Promise<void> {
+    await flush()
+    await wait(60)
+    expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+  }
+  /** drawFloor 与 drawTown 共用记录桩：全景帧带 daylight。 */
+  type Frame = Record<string, unknown>
+  const frames = (): Frame[] => vi.mocked(drawFloor).mock.calls.map((call) => call[0] as unknown as Frame)
+  const townFrames = (): Frame[] => frames().filter((frame) => 'daylight' in frame)
+  const unreadOf = (frame: Frame): unknown => frame['mailboxUnread']
+  const rerender = (host: HTMLElement, props: Record<string, unknown>): void => render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={atlas} spec={spec} {...props} />, host)
+  const readKeys = (): string[] => {
+    const out: string[] = []
+    for (let i = 0; i < localStorage.length; i++) {
+      const key = localStorage.key(i)
+      if (key !== null && key.startsWith(DAILY_READ_STORAGE_PREFIX)) out.push(key)
+    }
+    return out.sort()
+  }
+  const storedText = (): string => readKeys().map((key) => `${key}=${localStorage.getItem(key) ?? ''}`).join('\n')
+  const cjk = /[\u3400-\u9fff\uf900-\ufaff]/
+  afterEach(() => {
+    for (const key of [READ_KEY_A, READ_KEY_B, `${LEDGER_STORAGE_PREFIX}${HOST_A}`, `${LEDGER_STORAGE_PREFIX}${HOST_B}`]) localStorage.removeItem(key)
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('信箱热区与首进未读：kind / id mailbox 的原生按钮、可读名称「广场信箱」、按空间顺序排在公告栏与日历牌之间；首进的全景帧都带 mailboxUnread=true；点击打开 role=dialog 的 daily-news-panel 并写已读键 {version:1, day:今日}，之后的全景帧 mailboxUnread=false；Escape 关闭并把焦点还给热区；进入建筑内部不生成', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const call = stubCalls()
+    const host = mount({ team: newsTeam({ older: 9, yesterday: 1 }), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await townView(host)
+    const hit = hitOf(host, 'mailbox')
+    expect(hit.tagName).toBe('BUTTON')
+    expect(hit.className).toBe('pixel-hit-target')
+    expect(hit.getAttribute('aria-label')).toBe('广场信箱')
+    expect(keys(host).indexOf('mailbox:mailbox')).toBe(keys(host).indexOf('bulletin-board:bulletin-board') + 1)
+    expect(keys(host).indexOf('mailbox:mailbox')).toBe(keys(host).indexOf('calendar-board:calendar-board') - 1)
+    // 首进未读：没有已读键，每一张全景帧都画带红旗的信箱
+    await expect.poll(() => townFrames().length).toBeGreaterThan(0)
+    expect(townFrames().every((frame) => unreadOf(frame) === true)).toBe(true)
+    expect(localStorage.getItem(READ_KEY_A)).toBeNull()
+    expect(readKeys()).toEqual([])
+    hit.focus()
+    hit.click()
+    await flush()
+    const panel = q(host, 'daily-news-panel')
+    expect(panel?.getAttribute('role')).toBe('dialog')
+    expect(panel?.getAttribute('aria-label')).toBe('小镇日报')
+    expect(panel?.className).toContain('pixel-panel')
+    expect(host.querySelector('main')?.getAttribute('data-level')).toBe('overview') // 不改导航
+    expect(JSON.parse(localStorage.getItem(READ_KEY_A) ?? 'null')).toEqual({ version: DAILY_NEWS_VERSION, day: TODAY })
+    // 打开即已读：之后的每一张全景帧都是普通信箱
+    await expect.poll(() => townFrames().at(-1)).toMatchObject({ mailboxUnread: false })
+    await wait(120)
+    expect(townFrames().filter((frame) => unreadOf(frame) === true).length).toBeGreaterThan(0) // 打开前的帧确实带旗标
+    expect(townFrames().slice(townFrames().findIndex((frame) => unreadOf(frame) === false)).every((frame) => unreadOf(frame) === false)).toBe(true)
+    // 打开只读一次 schedules
+    expect(call.mock.calls.map((args) => args[0]).filter((endpoint) => endpoint === 'schedules')).toEqual(['schedules'])
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await flush()
+    expect(q(host, 'daily-news-panel')).toBeNull()
+    expect(document.activeElement).toBe(hit)
+    // 进入建筑内部：不再有 mailbox 热区
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    expect(host.querySelector('main')?.getAttribute('data-level')).toBe('room')
+    expect(hitButtons(host).some((b) => b.dataset.hitKind === 'mailbox')).toBe(false)
+  })
+
+  it('已读按主机与日期：同主机重挂载不再亮旗也不再写；换主机从未读重新起算、各写各的键；拨钟到次日重新未读、打开写次日；离线或快照无主机标识时不亮旗、打开也不写', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    stubCalls()
+    const first = mount({ team: newsTeam({ older: 0, yesterday: 0 }), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await townView(first)
+    hitOf(first, 'mailbox').click()
+    await flush()
+      expect(JSON.parse(localStorage.getItem(READ_KEY_A) ?? 'null')).toEqual({ version: DAILY_NEWS_VERSION, day: TODAY })
+      render(null, first)
+      vi.mocked(drawCalls).mockClear() // 记录桩跨挂载共享：只看本次挂载之后的帧
+      // 同主机重挂载：已读，旗标不亮
+    const again = mount({ team: newsTeam({ older: 0, yesterday: 0 }), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await townView(again)
+    await expect.poll(() => townFrames().length).toBeGreaterThan(0)
+      expect(townFrames().every((frame) => unreadOf(frame) === false)).toBe(true)
+      render(null, again)
+      vi.mocked(drawCalls).mockClear()
+      // 换主机 B：从未读起算；打开写 B 自己的键，A 的不变
+    const hostB = mount({ team: newsTeam({ older: 0, yesterday: 0 }), snapshot: snapshotOf(HOST_B), projects: PROJECTS, now: () => NOW })
+    await townView(hostB)
+    await expect.poll(() => townFrames().length).toBeGreaterThan(0)
+    expect(townFrames().every((frame) => unreadOf(frame) === true)).toBe(true)
+    expect(localStorage.getItem(READ_KEY_B)).toBeNull()
+    hitOf(hostB, 'mailbox').click()
+    await flush()
+    expect(JSON.parse(localStorage.getItem(READ_KEY_B) ?? 'null')).toEqual({ version: DAILY_NEWS_VERSION, day: TODAY })
+    expect(JSON.parse(localStorage.getItem(READ_KEY_A) ?? 'null')).toEqual({ version: DAILY_NEWS_VERSION, day: TODAY })
+      expect(readKeys()).toEqual([READ_KEY_A, READ_KEY_B])
+      render(null, hostB)
+      vi.mocked(drawCalls).mockClear()
+      // 拨钟到次日：A 的已读日期已是昨天 → 重新未读；打开写次日
+    const nextDay = mount({ team: newsTeam({ older: 0, yesterday: 0 }), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW + 24 * 60 * MINUTE })
+    await townView(nextDay)
+    await expect.poll(() => townFrames().length).toBeGreaterThan(0)
+    expect(townFrames().every((frame) => unreadOf(frame) === true)).toBe(true)
+    hitOf(nextDay, 'mailbox').click()
+    await flush()
+      expect(JSON.parse(localStorage.getItem(READ_KEY_A) ?? 'null')).toEqual({ version: DAILY_NEWS_VERSION, day: NEXT_DAY })
+      render(null, nextDay)
+      vi.mocked(drawCalls).mockClear()
+      // 离线 / 快照无主机标识：不亮旗（没有可归属的主机），日报照常能打开，但不写任何已读键
+      const before = readKeys()
+      for (const props of [{ online: false, snapshot: snapshotOf(HOST_A) }, { snapshot: snapshotOf() }]) {
+        vi.mocked(drawCalls).mockClear()
+        const noHost = mount({ team: newsTeam({ older: 0, yesterday: 0 }), projects: PROJECTS, now: () => NOW + 2 * 24 * 60 * MINUTE, ...props })
+      await townView(noHost)
+      await expect.poll(() => townFrames().length).toBeGreaterThan(0)
+      expect(townFrames().every((frame) => unreadOf(frame) === false), JSON.stringify(props)).toBe(true)
+      hitOf(noHost, 'mailbox').click()
+      await flush()
+      expect(q(noHost, 'daily-news-panel')).not.toBeNull()
+      render(null, noHost)
+    }
+    expect(readKeys()).toEqual(before)
+  })
+
+  it('未读状态进静态态画面签名（mailbox:flag / none 独立成段；默认 false 与四参调用相同）；静态态（motion: quiet）下打开信箱使未读 → 已读，请求重绘且之后的每一张全景帧 drawTown 都收到 mailboxUnread=false', async () => {
+    const sceneNow = { ...scene, tick: 9 }
+    const base = staticSignature(sceneNow as unknown as Scene, true, '', '')
+    expect(staticSignature(sceneNow as unknown as Scene, true, '', '', false)).toBe(base) // 默认 false 兼容既有四参调用
+    expect(base).toContain('|mailbox:none')
+    expect(staticSignature(sceneNow as unknown as Scene, true, '', '', true)).not.toBe(base)
+    expect(staticSignature(sceneNow as unknown as Scene, true, '', '', true)).toContain('|mailbox:flag')
+    expect(staticSignature(sceneNow as unknown as Scene, true, '', '', true)).not.toContain('mailbox:none')
+    // 其余各段照常进签名
+    expect(staticSignature(sceneNow as unknown as Scene, false, '', '', true)).not.toBe(staticSignature(sceneNow as unknown as Scene, true, '', '', true))
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    stubCalls()
+    const host = mount({ team: newsTeam({ older: 0, yesterday: 0 }, { prefs: { motion: 'quiet' } }), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await townView(host)
+    await wait(250)
+    vi.mocked(drawCalls).mockClear()
+    // 静态态：场景照常推进但画面签名不变，不再重绘
+    await wait(250)
+    expect(townFrames()).toHaveLength(0)
+    hitOf(host, 'mailbox').click()
+    await flush()
+    // 未读 → 已读：签名变化请求重绘，重绘后的全景帧都是普通信箱
+    await expect.poll(() => townFrames().length).toBeGreaterThanOrEqual(1)
+    await wait(150)
+    expect(townFrames().length).toBeGreaterThanOrEqual(1)
+    expect(townFrames().every((frame) => unreadOf(frame) === false)).toBe(true)
+    expect(q(host, 'daily-news-panel')).not.toBeNull()
+  })
+
+  it('浮层四栏：昨日收成（村民名、数量、目标）、等你处理（总数与最早一项的等待时长）、今日日程（数量与最近一条）、小镇新闻（新解锁的心与项目）；账本推送后收成与小镇新闻随新数据更新；回看前一日只两栏并注记', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    stubCalls()
+    const approvals = { work: { approvals: [{ id: 'ap-1', roomId: 'room-1', botId: 'bot-alice', tool: 'shell', at: NOW - 90 * MINUTE }] } }
+    const host = mount({ team: newsTeam({ older: 9, yesterday: 1 }, approvals), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await townView(host)
+    hitOf(host, 'mailbox').click()
+    await flush()
+    await expect.poll(() => text(host, 'daily-news-schedule-count')).toBe('今天有 1 项日程')
+    expect(text(host, 'daily-news-date')).toContain(localDayKey(NOW, zone).slice(0, 4))
+    expect(q(host, 'daily-news-harvest')?.getAttribute('data-day')).toBe(YESTERDAY)
+    expect(all(host, 'daily-news-harvest-group').map((el) => [el.dataset.botId, el.textContent])).toEqual([['bot-alice', 'Alice完成 1 个任务' + GOAL_SENTINEL]])
+    expect(all(host, 'daily-news-goal').map((el) => el.textContent)).toEqual([GOAL_SENTINEL])
+    expect(text(host, 'daily-news-pending-total')).toBe('共 2 项待处理') // 1 个审批 + 1 个提问
+    expect(text(host, 'daily-news-pending-wait')).toBe('最早一项已等待 1 小时 30 分钟')
+    expect(text(host, 'daily-news-schedule-nearest')).toContain(SCHEDULE_SENTINEL)
+    expect(text(host, 'daily-news-heart')).toBe('Alice 的好感度升到 2 颗心') // 9 个 = 18 点（1 心）→ 再 1 个 = 20 点（2 心）
+    expect(q(host, 'daily-news-heart')?.dataset.hearts).toBe('2')
+    expect(all(host, 'daily-news-project').map((el) => [el.dataset.projectId, el.textContent])).toEqual([['fountain', '广场喷泉']]) // 累计 9 → 10 跨过 fountain 的门槛
+    expect(q(host, 'daily-news-lookback-note')).toBeNull()
+    expect(q(host, 'daily-news-news-empty')).toBeNull()
+    // 账本推送：昨日再完成 5 个 → 收成 6 个、累计 15（3 心）
+    rerender(host, { team: newsTeam({ older: 9, yesterday: 6 }, approvals), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await expect.poll(() => all(host, 'daily-news-goal').length).toBe(6)
+    expect(text(host, 'daily-news-heart')).toBe('Alice 的好感度升到 3 颗心')
+    // 回看前一日：只显示昨日收成与小镇新闻，并注记
+    ;(all(host, 'daily-news-day').find((el) => el.dataset.day === YESTERDAY) as HTMLButtonElement).click()
+    await flush()
+    expect(text(host, 'daily-news-lookback-note')).toBe('回看只显示昨日收成与小镇新闻')
+    expect(q(host, 'daily-news-waiting')).toBeNull()
+    expect(q(host, 'daily-news-schedule')).toBeNull()
+    expect(q(host, 'daily-news-harvest')?.getAttribute('data-day')).toBe(BEFORE_YESTERDAY)
+    expect(all(host, 'daily-news-harvest-group').map((el) => el.textContent)).toEqual(['Alice完成 9 个任务']) // 远端已清理的旧任务只计数量
+    expect(all(host, 'daily-news-goal')).toHaveLength(0)
+    // 回看 12-19 那期：收成日 12-18 的 9 个任务让 Alice 当天从 0 升到 1 心（项目累计 9 未达门槛）
+    expect(all(host, 'daily-news-heart').map((el) => [el.dataset.botId, el.dataset.from, el.dataset.hearts, el.textContent])).toEqual([['bot-alice', '0', '1', 'Alice 的好感度升到 1 颗心']])
+    expect(q(host, 'daily-news-news-empty')).toBeNull()
+    ;(all(host, 'daily-news-day').find((el) => el.dataset.day === TODAY) as HTMLButtonElement).click()
+    await flush()
+    expect(q(host, 'daily-news-waiting')).not.toBeNull()
+  })
+
+  it('只读宿主：日报照常打开显示四栏、已读日期照常记在本机；全程除只读的 usage 与 schedules 外没有任何端点调用；任务目标与日程标题不进 localStorage', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    const call = stubCalls()
+    const host = mount({ team: newsTeam({ older: 9, yesterday: 1 }, { readOnly: true }), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await townView(host)
+    hitOf(host, 'mailbox').click()
+    await flush()
+    await expect.poll(() => text(host, 'daily-news-schedule-count')).toBe('今天有 1 项日程')
+    expect(q(host, 'daily-news-panel')).not.toBeNull()
+    expect(JSON.parse(localStorage.getItem(READ_KEY_A) ?? 'null')).toEqual({ version: DAILY_NEWS_VERSION, day: TODAY })
+    const endpoints = call.mock.calls.map((args) => args[0])
+    expect([...new Set(endpoints)].sort()).toEqual(['schedules', 'usage'])
+    expect(storedText()).not.toContain('GOAL-SENTINEL')
+    expect(storedText()).not.toContain('SCHEDULE-SENTINEL')
+  })
+
+  it('English：信箱热区可读名称、标题、关闭、日期、四栏标题、空态与回看注记都是英文且无 CJK（任务目标与日程标题是数据）', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    stubCalls()
+    const en = mount({ lang: 'en', team: newsTeam({ older: 9, yesterday: 1 }), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await townView(en)
+    const hit = hitOf(en, 'mailbox')
+    expect(hit.getAttribute('aria-label')).toBe('Town mailbox')
+    hit.click()
+    await flush()
+    await expect.poll(() => text(en, 'daily-news-schedule-count')).toBe('1 schedule today')
+    const panel = q(en, 'daily-news-panel')
+    expect(panel?.getAttribute('aria-label')).toBe('Town Daily News')
+    expect(q(en, 'daily-news-close')?.getAttribute('aria-label')).toBe('Close')
+    expect(all(en, 'daily-news-day')[0]?.parentElement?.getAttribute('aria-label')).toBe('Last 7 days')
+    expect(all(en, 'daily-news-day').every((el) => !(cjk.test(el.textContent ?? '') || cjk.test(el.getAttribute('aria-label') ?? '')))).toBe(true)
+    for (const [testid, heading] of [['daily-news-harvest', "Yesterday's harvest"], ['daily-news-waiting', 'Waiting for you'], ['daily-news-schedule', "Today's schedule"], ['daily-news-news', 'Town news']] as const) {
+      const section = q(en, testid)
+      expect(section?.getAttribute('aria-label'), testid).toBe(heading)
+      expect(section?.querySelector('h3')?.textContent, testid).toBe(heading)
+    }
+    expect(text(en, 'daily-news-heart')).toBe('Alice reached 2 hearts')
+    expect(text(en, 'daily-news-project')).toBe('Plaza fountain')
+    expect(text(en, 'daily-news-pending-total')).toBe('2 items waiting')
+    expect(q(en, 'daily-news-pending-wait')).toBeNull() // 这个团队的待处理项没有时间戳
+    // 界面模板无 CJK：只核对模板自己的节点（标题、日期按钮、心的条目、项目名、计数行）与可读名称；
+    // 任务目标（GOAL-SENTINEL）与日程标题（SCHEDULE-SENTINEL）是中文数据，不在这里查
+    const labelled = [panel, hit, q(en, 'daily-news-harvest'), q(en, 'daily-news-waiting'), q(en, 'daily-news-schedule'), q(en, 'daily-news-news'), ...all(en, 'daily-news-day')].filter((el): el is HTMLElement => el !== null)
+    for (const el of labelled) expect(el.getAttribute('aria-label') ?? '', `CJK aria <${el.getAttribute('data-testid') ?? el.tagName}>`).not.toMatch(cjk)
+    const templateText = [
+      ...labelled.flatMap((el) => [...el.querySelectorAll('h2, h3')]).map((node) => node.textContent),
+      ...all(en, 'daily-news-day').map((el) => el.textContent),
+      ...all(en, 'daily-news-heart').map((el) => el.textContent),
+      ...all(en, 'daily-news-project').map((el) => el.textContent),
+      text(en, 'daily-news-pending-total'),
+      text(en, 'daily-news-schedule-count')
+    ]
+    for (const value of templateText) expect(value ?? '', 'CJK text').not.toMatch(cjk)
+    expect(all(en, 'daily-news-harvest-group').map((el) => el.querySelector('.pixel-daily-news__count')?.textContent)).toEqual(['1 task completed'])
+    // 回看注记与空态
+    ;(all(en, 'daily-news-day').find((el) => el.dataset.day === BEFORE_YESTERDAY) as HTMLButtonElement).click()
+    await flush()
+    expect(text(en, 'daily-news-lookback-note')).toBe("Looking back shows only yesterday's harvest and town news")
+    expect(text(en, 'daily-news-harvest-empty')).toBe('No tasks were completed yesterday')
+    expect(text(en, 'daily-news-news-empty')).toBe('No new hearts or town projects yesterday')
+    expect(q(en, 'daily-news-lookback-note')?.textContent ?? '').not.toMatch(cjk)
+    render(null, en)
+    // 没有待处理项时的空态
+    const emptyTeam = { ...newsTeam({ older: 0, yesterday: 0 }), userQuestions: {}, work: { approvals: [] } } // 没有任务、没有待处理项
+    stubCalls(USAGE_OK, { available: true, tasks: [] }) // 今天没有日程
+    // 换一台没有账本缓存的主机 B：主机 A 的缓存里还记着上面几次挂载的任务，收成不会是空的
+    const enEmpty = mount({ lang: 'en', team: emptyTeam, snapshot: snapshotOf(HOST_B), projects: PROJECTS, now: () => NOW })
+    await townView(enEmpty)
+    hitOf(enEmpty, 'mailbox').click()
+    await flush()
+    await expect.poll(() => q(enEmpty, 'daily-news-schedule')?.querySelector('.pixel-panel__empty')?.textContent).toBe('No schedules today')
+    expect(q(enEmpty, 'daily-news-waiting')?.querySelector('.pixel-panel__empty')?.textContent).toBe('Nothing is waiting for you')
+    expect(q(enEmpty, 'daily-news-schedule-nearest')).toBeNull()
+    await expect.poll(() => text(enEmpty, 'daily-news-harvest-empty')).toBe('No tasks were completed yesterday')
+    await expect.poll(() => text(enEmpty, 'daily-news-news-empty')).toBe('No new hearts or town projects yesterday')
+  })
+
+  it('降级：usage 失败时隐藏新解锁的心（项目照常）；项目表为空时隐藏项目（心照常）；两者皆不可用时隐藏整栏；没有可归属主机的账本时不显示昨日收成与小镇新闻', async () => {
+    usePlazaScene()
+    stubStageSize(1280, 720)
+    stubCalls(USAGE_FAIL)
+    const noUsage = mount({ team: newsTeam({ older: 9, yesterday: 1 }), snapshot: snapshotOf(HOST_A), projects: PROJECTS, now: () => NOW })
+    await townView(noUsage)
+    hitOf(noUsage, 'mailbox').click()
+    await flush()
+    await expect.poll(() => q(noUsage, 'daily-news-news')).not.toBeNull()
+    expect(q(noUsage, 'daily-news-hearts')).toBeNull()
+    expect(all(noUsage, 'daily-news-heart')).toHaveLength(0)
+    expect(all(noUsage, 'daily-news-project')).toHaveLength(1)
+    render(null, noUsage)
+    stubCalls()
+    const noProjects = mount({ team: newsTeam({ older: 9, yesterday: 1 }), snapshot: snapshotOf(HOST_A), projects: [], now: () => NOW })
+    await townView(noProjects)
+    hitOf(noProjects, 'mailbox').click()
+    await flush()
+    await expect.poll(() => all(noProjects, 'daily-news-heart').length).toBe(1)
+    expect(q(noProjects, 'daily-news-projects')).toBeNull()
+    expect(all(noProjects, 'daily-news-project')).toHaveLength(0)
+    render(null, noProjects)
+    stubCalls(USAGE_FAIL)
+    const neither = mount({ team: newsTeam({ older: 9, yesterday: 1 }), snapshot: snapshotOf(HOST_A), projects: [], now: () => NOW })
+    await townView(neither)
+    hitOf(neither, 'mailbox').click()
+    await flush()
+    await expect.poll(() => q(neither, 'daily-news-harvest')).not.toBeNull()
+    expect(q(neither, 'daily-news-news')).toBeNull()
+    render(null, neither)
+    // 快照无主机标识：账本不归属任何主机 → 不显示昨日收成与小镇新闻，等你处理与今日日程照常
+    stubCalls()
+    const noHost = mount({ team: newsTeam({ older: 9, yesterday: 1 }), snapshot: snapshotOf(), projects: PROJECTS, now: () => NOW })
+    await townView(noHost)
+    hitOf(noHost, 'mailbox').click()
+    await flush()
+    await expect.poll(() => text(noHost, 'daily-news-schedule-count')).toBe('今天有 1 项日程')
+    expect(q(noHost, 'daily-news-harvest')).toBeNull()
+    expect(q(noHost, 'daily-news-news')).toBeNull()
+    expect(text(noHost, 'daily-news-pending-total')).toBe('共 2 项待处理')
   })
 })
