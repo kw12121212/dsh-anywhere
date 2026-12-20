@@ -447,17 +447,3 @@ fun encodeLayout(layout: PixelFloorLayout): Json.Value.Object = jsonObject(
         }
     )
 )
-
-/**
- * 七态到表现常量（对齐 frames.json 的 statusIcons 与 character 动画）；状态本身的判定在 StatusContext
- * （按 scene-spec 的 states-priority 评估），这里只承载图标键与动作名。
- */
-enum class PixelActorStatus(val iconKey: String, val anim: String) {
-    ERROR("icon.error", "idle"),
-    OFFLINE("icon.offline", "idle"),
-    PAUSED("icon.paused", "idle"),
-    WAITING("icon.waiting", "idle"),
-    WORKING("icon.working", "work"),
-    DONE("icon.done", "idle"),
-    IDLE("icon.idle", "idle")
-}

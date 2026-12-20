@@ -365,19 +365,20 @@ class PixelSceneLayoutTest {
 
     @Test
     fun framesJsonCharacterLayoutsResolveToExistingImageKeys() {
-        val manifest = PixelFramesManifest.parse(PixelSceneTestkit.readText("assets/pixel/generated/frames.json"))
-        assertEquals(32, manifest.characterFrameWidth)
-        assertEquals(48, manifest.characterFrameHeight)
-        assertEquals(16, manifest.characterAnchorX)
-        assertEquals(47, manifest.characterAnchorY)
-        assertTrue(manifest.characterDownSlots.isNotEmpty())
+        val atlas = PixelSceneTestkit.loadAtlas()
+        assertEquals(32, atlas.characterFrame.width)
+        assertEquals(48, atlas.characterFrame.height)
+        assertEquals(Cell(16, 47), atlas.characterFrame.anchor)
+        val slots = atlas.layouts.getValue("down")
+        assertTrue(slots.isNotEmpty())
 
-        for (body in listOf("narrow", "wide")) {
-            for (hair in listOf("a", "b", "c")) {
-                val parts = manifest.resolveCharacterParts(dir = "down", body = body, hair = hair)
-                assertTrue(parts.any { it.first == "part.torso.down.$body" }, "必须包含躯干 part.torso.down.$body")
-                for ((key, _, _) in parts) {
-                    assertNotNull(manifest.frames[key], "frames.json images 必须包含部件 $key")
+        for (body in atlas.derivation.dimensions.getValue("body").variants) {
+            for (hair in atlas.derivation.dimensions.getValue("hair").variants) {
+                val appearance = PixelAppearance(hair = hair, skin = "light", body = body, outfit = "main", prop = null)
+                val parts = slots.mapNotNull { resolvePart(it, "down", appearance) }
+                assertTrue("part.torso.down.$body" in parts, "必须包含躯干 part.torso.down.$body")
+                for (key in parts) {
+                    assertNotNull(atlas.images[key], "frames.json images 必须包含部件 $key")
                 }
             }
         }

@@ -296,12 +296,12 @@ class PixelStatesTest {
     @Test
     fun sevenStatusIconKeysMatchTheFrameManifest() {
         // 【适配理由：旧 PixelStatusMapper 的固定优先级（done 高于 waiting）与 scene-spec 的 states-priority 不符，已由 StatusContext 取代；
-        //   七态各有一套互不相同的图标键且与 frames.json 登记一致的意图不变】
+        //   七态各有一套互不相同的图标键且与 frames.json 登记一致的意图不变，图标键直接取核心图集的 statusIcons】
         val atlas = PixelSceneTestkit.loadAtlas()
-        val keys = PixelActorStatus.values().map { it.iconKey }
+        val keys = BOT_STATUSES.map { statusIcon(atlas, it)?.image }
         assertEquals(7, keys.toSet().size)
+        assertEquals(BOT_STATUSES, PixelStatusLabels.statuses)
         for (status in BOT_STATUSES) {
-            assertEquals("icon.$status", PixelActorStatus.valueOf(status.uppercase()).iconKey, status)
             assertEquals("icon.$status", statusIcon(atlas, status)?.image, status)
         }
     }

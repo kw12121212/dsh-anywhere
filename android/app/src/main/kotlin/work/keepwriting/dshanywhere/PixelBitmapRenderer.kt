@@ -7,31 +7,42 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
+import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
 import work.keepwriting.core.PIXEL_CELL_CORRIDOR
 import work.keepwriting.core.PIXEL_CELL_DOOR
 import work.keepwriting.core.PIXEL_CELL_FLOOR
 import work.keepwriting.core.PIXEL_CELL_OPEN_FLOOR
 import work.keepwriting.core.PIXEL_CELL_WALL
-import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
 import work.keepwriting.core.PIXEL_SPRITE_BODY
-import work.keepwriting.core.PixelAppearanceResolver
+import work.keepwriting.core.AmbientSprite
+import work.keepwriting.core.Atlas
+import work.keepwriting.core.AtlasImage
+import work.keepwriting.core.PixelAppearance
 import work.keepwriting.core.PixelAtlasBin
-import work.keepwriting.core.PixelCharacterFrame
 import work.keepwriting.core.PixelFloorLayout
 import work.keepwriting.core.PixelFrameRect
-import work.keepwriting.core.PixelFurniture
 import work.keepwriting.core.PixelFramesManifest
+import work.keepwriting.core.PixelFurniture
 import work.keepwriting.core.PixelFurniturePlacer
+import work.keepwriting.core.PixelGridPoint
 import work.keepwriting.core.PixelSprite
 import work.keepwriting.core.PixelSpriteGeometry
 import work.keepwriting.core.PixelViewport
+import work.keepwriting.core.PixelWorldPoint
+import work.keepwriting.core.firstFrame
+import work.keepwriting.core.paletteFor
+import work.keepwriting.core.readImageIndices
+import work.keepwriting.core.resolvePart
+import work.keepwriting.core.selectFrame
+import work.keepwriting.core.statusIcon
 import kotlin.math.max
 
 /**
- * 像素图集位图构建与无插值场景渲染器（android-pixel-scene-alive：家具摆放器 + 帧清单取帧 + 镜头视口）：
+ * 像素图集位图构建与无插值场景渲染器（android-pixel-scene-alive：家具摆放器 + 取帧 + 镜头视口）：
  * - 由 frames.json 调色板与 atlas.bin 调色板索引字节构建 ImageBitmap（不解码 PNG）
  * - Canvas 绘制强制 FilterQuality.None 与整数倍缩放
- * - 楼层画布按镜头视口（源像素偏移 + 整数倍）绘制：外墙/地板/门/走廊、七种家具（PixelFurniturePlacer）、小人帧与头顶状态图标；
+ * - 画布按镜头视口（源像素偏移 + 整数倍）绘制：外墙/地板/门/走廊、七种家具（PixelFurniturePlacer）、
+ *   小人帧（按核心派发的外观逐部件换肤色与服装主色，对齐 Electron drawSprite）与头顶状态图标、环境生物；
  *   落在视口外的瓦片与小人整格跳过
  */
 object PixelBitmapRenderer {
@@ -72,18 +83,27 @@ fun DrawScope.drawPixelFrameCrisp(
     )
 }
 
+/** 画布上一个角色的绘制输入：Bot / Agent 小人或环境生物。 */
+enum class PixelSpriteKind { CHARACTER, AMBIENT }
+
 /**
- * 画布上一个小人的绘制输入：帧左上角的画布设备像素落点、朝向、动作与帧序号；
- * 头顶状态图标键（玩家化身等不画图标时为 null）。
+ * 画布上一个角色的绘制输入：帧左上角的画布设备像素落点、朝向、动作与帧序号。
+ * 小人带核心派生的外观与头顶状态图；环境生物带本帧的图像 id。
  */
 data class PixelSpriteDraw(
     val id: String,
+    val kind: PixelSpriteKind,
     val originX: Int,
     val originY: Int,
     val facing: String,
     val anim: String,
     val frameIndex: Int,
-    val statusIconKey: String?
+    /** 头顶状态图（帧清单 statusIcons 登记的图像 id）；环境生物为 null。 */
+    val statusIconImage: String?,
+    /** 核心派生的外观（PixelBuiltScene.appearanceOf）：决定部件图像与肤色、服装主色。环境生物为 null。 */
+    val appearance: PixelAppearance?,
+    /** 环境生物本帧的图像 id（atlas.ambient 的 frames 两帧轮换）。 */
+    val ambientImage: String?
 )
 
 /** 家具瓦片 id（帧清单 images 的 id）：七种家具各一块瓦片；没登记的瓦片名不画。 */
@@ -106,73 +126,136 @@ fun PixelSpriteDraw.bodyRect(scale: Int) = androidx.compose.ui.geometry.Rect(
     bottom = (originY + (PIXEL_SPRITE_BODY.y + PIXEL_SPRITE_BODY.height) * scale).toFloat()
 )
 
+/** 环境生物的世界源像素落点：帧清单的站立基点（anchor）对齐格底边中点像素，16×16、anchor (8,15) 的母版帧正好铺满当前格。 */
+fun PixelSpriteGeometry.ambientOrigin(cell: PixelGridPoint, sprite: AmbientSprite): PixelWorldPoint = PixelWorldPoint(
+    x = cell.x * PIXEL_CAMERA_CELL_PX + PIXEL_CAMERA_CELL_PX / 2 - sprite.anchor.x,
+    y = (cell.y + 1) * PIXEL_CAMERA_CELL_PX - (sprite.anchor.y + 1)
+)
+
 /**
- * 小人世界源像素落点 → 画布设备像素：静止取当前格；走动且非静态态按节拍进度从上一格插值到当前格
+ * 角色的世界源像素落点 → 画布设备像素：静止取当前格；走动且非静态态按节拍进度从上一格插值到当前格
  * （PixelSpriteGeometry / PixelAnimation.stepOffset，与 Electron 小人层同一规则），再按镜头视口滚动偏移与整数倍换算。
  */
 fun PixelActorState.toSpriteDraw(
-    manifest: PixelFramesManifest,
+    atlas: Atlas,
     viewport: PixelViewport,
     anim: String,
     frameIndex: Int,
     staticFrames: Boolean,
     stepProgress: Float
 ): PixelSpriteDraw? {
-    val who = PixelSprite(id = id, floorId = floorId, cell = pos, moving = moving, targetCell = pos)
-    val previous = fromPos?.let { listOf(PixelSprite(id = id, floorId = floorId, cell = it)) }
-    val origin = PixelSpriteGeometry.worldOrigin(who, previous, staticFrames, stepProgress) ?: return null
     val s = max(1, viewport.scale.toInt())
+    val origin = when (kind) {
+        PixelActorKind.AMBIENT -> PixelSpriteGeometry.ambientOrigin(pos, ambient ?: return null)
+        PixelActorKind.BOT, PixelActorKind.AGENT -> {
+            val who = PixelSprite(id = id, floorId = floorId, cell = pos, moving = moving, targetCell = targetCell ?: pos)
+            val previous = fromPos?.let { listOf(PixelSprite(id = id, floorId = floorId, cell = it)) }
+            PixelSpriteGeometry.worldOrigin(who, previous, staticFrames, stepProgress) ?: return null
+        }
+    }
+    val ambientKind = kind == PixelActorKind.AMBIENT
     return PixelSpriteDraw(
         id = id,
+        kind = if (ambientKind) PixelSpriteKind.AMBIENT else PixelSpriteKind.CHARACTER,
         originX = origin.x * s - viewport.scrollX,
         originY = origin.y * s - viewport.scrollY,
         facing = facing,
         anim = anim,
         frameIndex = frameIndex,
-        statusIconKey = manifest.statusIconKey(status.name.lowercase())
+        statusIconImage = if (ambientKind) null else statusIcon(atlas, status ?: "idle")?.image,
+        appearance = appearance,
+        ambientImage = if (ambientKind) ambient?.frames?.getOrNull(frameIndex) else null
     )
 }
 
 /**
- * 按帧清单取帧画小人：动作与朝向选出姿态帧（找不到退回该朝向的待机首帧、再退回朝下的待机首帧），
- * 按帧的布局逐槽位画部件——落点只取布局槽位的 dx / dy 加该帧的整体起伏 bob，部件按 frame.resolvedDir 解析（朝右取左向部件、不做水平镜像）。
- * 与 Electron drawSprite 的归档现状逐像素一致：帧清单登记的 deltas 槽位位移与 flip 镜像标记只解析、不参与绘制
- * （android-pixel-scene-alive 返工，design 决策 animation-frame-parity-baseline-electron）。
- * 头顶状态图标画在帧上方居中。减少动态效果时调用方恒传首帧序号。
+ * 部件位图缓存：同一外观下同一图像只解码一次。小人的肤色与服装主色按外观替换帧清单保留槽位后的调色板
+ * （paletteFor），与 Electron drawSprite 同一口径；环境生物与瓦片用原调色板。
+ */
+object PixelPartBitmaps {
+    private const val MAX_IMAGES = 4096
+    private val cache = object : LinkedHashMap<String, HashMap<PixelAppearance, ImageBitmap>>(128, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, HashMap<PixelAppearance, ImageBitmap>>?): Boolean = size > MAX_IMAGES
+    }
+
+    fun get(atlas: Atlas, image: AtlasImage, appearance: PixelAppearance): ImageBitmap =
+        cache.getOrPut(image.id) { HashMap() }.getOrPut(appearance) { decode(atlas, image, appearance) }
+
+    private fun decode(atlas: Atlas, image: AtlasImage, appearance: PixelAppearance): ImageBitmap {
+        val palette = paletteFor(atlas, appearance, null).map { (it.a shl 24) or (it.r shl 16) or (it.g shl 8) or it.b }.toIntArray()
+        val indices = readImageIndices(atlas, image)
+        val pixels = IntArray(indices.size) { i ->
+            val idx = indices[i].toInt() and 0xFF
+            if (idx in palette.indices) palette[idx] else 0
+        }
+        return Bitmap.createBitmap(pixels, image.width, image.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+}
+
+/**
+ * 画一个角色（对齐 Electron drawSprite / draw-town 的环境生物）：
+ * - 小人：动作与朝向选出姿态帧（找不到退回该朝向的待机首帧、再退回朝下的待机首帧），按帧的布局逐槽位取部件图像——
+ *   占位符按外观解析，需要道具而外观没有道具的槽位不画；部件像素按外观的调色板解码。落点只取布局槽位的 dx / dy 加该帧的整体起伏 bob，
+ *   部件按 frame.resolvedDir 解析（朝右取左向部件、不做水平镜像；帧清单登记的 flip 镜像标记只解析、不参与绘制）。
+ *   头顶状态图标画在帧上方居中。
+ * - 环境生物：16×16 母版帧按两帧轮换，原调色板。
+ * 减少动态效果时调用方恒传首帧序号。
  */
 fun DrawScope.drawPixelCharacterSprite(
-    atlas: ImageBitmap,
-    manifest: PixelFramesManifest,
+    atlasBitmap: ImageBitmap,
+    atlas: Atlas,
     sprite: PixelSpriteDraw,
     scale: Int
 ) {
     val s = max(1, scale)
-    val frame: PixelCharacterFrame = manifest.selectFrame(sprite.anim, sprite.facing, sprite.frameIndex)
-        ?: manifest.firstFrame("idle", sprite.facing)
-        ?: manifest.firstFrame("idle", "down")
-        ?: return
-    val appearance = PixelAppearanceResolver.resolve(sprite.id, isMainBot = sprite.id == "bot-1")
-    val frameW = manifest.characterFrameWidth
-    for (slot in manifest.slotsFor(frame.layout)) {
-        val partId = manifest.resolvePart(slot, frame.resolvedDir, appearance.body, appearance.hair, appearance.outfit) ?: continue
-        val image = manifest.frames[partId] ?: continue
-        // 落点 = 布局槽位 + 整体起伏，不加槽位位移、不做镜像（对齐 Electron drawSprite 的 destX / destY）
-        drawPixelFrameCrisp(atlas, image, sprite.originX + slot.dx * s, sprite.originY + (slot.dy + frame.bob) * s, s)
+    when (sprite.kind) {
+        PixelSpriteKind.AMBIENT -> {
+            val image = sprite.ambientImage?.let { atlas.images[it] } ?: return
+            drawPixelFrameCrisp(atlasBitmap, PixelFrameRect(image.x, image.y, image.width, image.height), sprite.originX, sprite.originY, s)
+        }
+        PixelSpriteKind.CHARACTER -> {
+            val appearance = sprite.appearance ?: return
+            val frame = selectFrame(atlas, sprite.anim, sprite.facing, sprite.frameIndex)
+                ?: firstFrame(atlas, "idle", sprite.facing)
+                ?: firstFrame(atlas, "idle", "down")
+                ?: return
+            for (slot in atlas.layouts[frame.layout] ?: emptyList()) {
+                val partId = resolvePart(slot, frame.resolvedDir, appearance) ?: continue
+                val image = atlas.images[partId] ?: continue
+                val part = PixelPartBitmaps.get(atlas, image, appearance)
+                // 落点 = 布局槽位 + 整体起伏，不加槽位位移、不做镜像（对齐 Electron drawSprite 的 destX / destY）
+                drawImage(
+                    image = part,
+                    srcOffset = IntOffset(0, 0),
+                    srcSize = IntSize(image.width, image.height),
+                    dstOffset = IntOffset(sprite.originX + slot.dx * s, sprite.originY + (slot.dy + frame.bob) * s),
+                    dstSize = IntSize(image.width * s, image.height * s),
+                    filterQuality = FilterQuality.None
+                )
+            }
+            // 头顶状态图标：画在小人帧上方居中（帧清单 statusIcons）
+            val icon = sprite.statusIconImage?.let { atlas.images[it] } ?: return
+            val frameW = atlas.characterFrame.width
+            drawPixelFrameCrisp(
+                atlasBitmap,
+                PixelFrameRect(icon.x, icon.y, icon.width, icon.height),
+                sprite.originX + ((frameW - icon.width) / 2) * s,
+                sprite.originY - icon.height * s,
+                s
+            )
+        }
     }
-    // 头顶状态图标：画在小人帧上方居中（帧清单 statusIcons）
-    val iconKey = sprite.statusIconKey ?: return
-    val icon = manifest.frames[iconKey] ?: return
-    drawPixelFrameCrisp(atlas, icon, sprite.originX + ((frameW - icon.w) / 2) * s, sprite.originY - icon.h * s, s)
 }
 
 /**
  * 按镜头视口绘制整层像素场景：外墙、门、地板、走廊（1）；家具层（2）用 PixelFurniturePlacer.placeRoom / placeOpenArea 画全七种家具，
- * 盖在瓦片之上、小人之下；小人层（3）按落点画家序（y 升序、同 y 按 x 升序）绘制。
+ * 盖在瓦片之上、小人之下；角色层（3）：环境生物画在建筑与村民之下，小人按落点画家序（y 升序、同 y 按 x 升序）绘制。
  * 视口：整数倍、scrollX / scrollY 为内容左上角的滚动偏移（负数表示居中留白）；落在视口外的瓦片与小人不画。
  */
 fun DrawScope.drawPixelFloorScene(
-    atlas: ImageBitmap,
+    atlasBitmap: ImageBitmap,
     manifest: PixelFramesManifest,
+    atlas: Atlas,
     layout: PixelFloorLayout,
     sprites: List<PixelSpriteDraw>,
     viewport: PixelViewport
@@ -201,7 +284,7 @@ fun DrawScope.drawPixelFloorScene(
                 else -> null
             }
             if (tile != null) {
-                drawPixelFrameCrisp(atlas, tile, px, py, s)
+                drawPixelFrameCrisp(atlasBitmap, tile, px, py, s)
             }
         }
     }
@@ -212,12 +295,17 @@ fun DrawScope.drawPixelFloorScene(
     furniture.addAll(PixelFurniturePlacer.placeOpenArea(layout))
     for (item in furniture) {
         val rect = manifest.frames[furnitureTileId(item.tile) ?: continue] ?: continue
-        drawPixelFrameCrisp(atlas, rect, ox + item.x * tilePx, oy + item.y * tilePx, s)
+        drawPixelFrameCrisp(atlasBitmap, rect, ox + item.x * tilePx, oy + item.y * tilePx, s)
     }
 
-    // 3. 小人层 + 头顶状态图标：画家序按落点（脚底基线），下方的盖住上方的
-    for (sprite in sprites.sortedWith(compareBy({ it.originY }, { it.originX }))) {
+    // 3. 角色层：环境生物在小人之下；小人层 + 头顶状态图标按落点（脚底基线）画家序，下方的盖住上方的
+    for (sprite in sprites) {
+        if (sprite.kind != PixelSpriteKind.AMBIENT) continue
         if (sprite.originX > size.width || sprite.originY > size.height) continue
-        drawPixelCharacterSprite(atlas, manifest, sprite, s)
+        drawPixelCharacterSprite(atlasBitmap, atlas, sprite, s)
+    }
+    for (sprite in sprites.filter { it.kind == PixelSpriteKind.CHARACTER }.sortedWith(compareBy({ it.originY }, { it.originX }))) {
+        if (sprite.originX > size.width || sprite.originY > size.height) continue
+        drawPixelCharacterSprite(atlasBitmap, atlas, sprite, s)
     }
 }

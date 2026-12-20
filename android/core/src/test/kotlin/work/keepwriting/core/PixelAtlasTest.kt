@@ -213,4 +213,85 @@ class PixelAtlasTest {
             (derivation(copy)["prop"] as MutableMap<String, Any?>).remove("fallback")
         }
     }
+
+    // ---------- 取帧与像素读取（对齐 Electron atlas.ts / draw-floor.ts） ----------
+
+    @Test
+    fun imageIndicesAreReadWithTheCanvasStride() {
+        val bin = atlasBin()
+        for (image in atlas.images.values) {
+            val indices = readImageIndices(atlas, image)
+            assertEquals(image.width * image.height, indices.size, image.id)
+            for (row in 0 until image.height) {
+                for (col in 0 until image.width) {
+                    assertEquals(bin[image.offset + row * atlas.canvasWidth + col].toInt(), indices[row * image.width + col].toInt(), "${image.id} ($col,$row)")
+                }
+            }
+            // 越界读作透明
+            assertEquals(0, indexAt(atlas, image, -1, 0), image.id)
+            assertEquals(0, indexAt(atlas, image, image.width, 0), image.id)
+            assertEquals(0, indexAt(atlas, image, 0, image.height), image.id)
+        }
+        assertEquals(atlas.palette[1].rgba, resolveRgba(atlas, 1))
+        assertEquals(Rgba(0, 0, 0, 0), resolveRgba(atlas, atlas.palette.size))
+        assertEquals(Rgba(0, 0, 0, 0), resolveRgba(atlas, -1))
+    }
+
+    @Test
+    fun framesAreSelectedByFacingWithTheResolvedDirectionFallback() {
+        // walk 16 帧按 index 升序：朝下、上、左各 4 帧，朝右的 4 帧 dir 为 right、resolvedDir 为 left（翻转帧）
+        val walk = framesOfAnim(atlas, "walk")
+        assertEquals(16, walk.size)
+        assertEquals(walk.map { it.index }, walk.map { it.index }.sorted())
+        assertEquals(4, frameCountOf(atlas, "walk", "left"))
+        assertEquals(4, frameCountOf(atlas, "walk", "right"))
+        assertTrue(framesForFacing(atlas, "walk", "right").all { it.dir == "right" && it.resolvedDir == "left" })
+        // 待机只有朝下的帧：朝左、右、上都没有，由调用方回退到朝下的待机首帧
+        assertEquals(0, frameCountOf(atlas, "idle", "up"))
+        // 首帧是 index 最小的那一帧（单帧动作 error / done 恒定）
+        assertEquals(0, firstFrame(atlas, "idle", "down")?.index)
+        assertEquals("idle", firstFrame(atlas, "idle", "down")?.anim)
+        assertEquals(1, frameCountOf(atlas, "done", "down"))
+        assertEquals(null, firstFrame(atlas, "work", "left"))
+        // 帧序号对帧数取模，负数取绝对值
+        val left = framesForFacing(atlas, "walk", "left")
+        assertEquals(left[1], selectFrame(atlas, "walk", "left", 5))
+        assertEquals(left[3], selectFrame(atlas, "walk", "left", -3))
+        assertEquals(left[0], firstFrame(atlas, "walk", "left"))
+        assertEquals(null, selectFrame(atlas, "work", "up", 0))
+    }
+
+    @Test
+    fun slotsResolvePartsFromTheAppearance() {
+        val slots = atlas.layouts.getValue("down").associateBy { it.slot }
+        val hair = atlas.derivation.dimensions.getValue("hair").variants.first()
+        val body = atlas.derivation.dimensions.getValue("body").variants.first()
+        val main = PixelAppearance(hair = hair, skin = "light", body = body, outfit = "main", prop = "book")
+        assertEquals("part.hair.down.$hair", resolvePart(slots.getValue("hair"), "down", main))
+        assertEquals("part.torso.down.$body", resolvePart(slots.getValue("torso"), "down", main))
+        assertEquals("part.leg.left", resolvePart(slots.getValue("legBack"), "left", main))
+        // 需要道具而外观没有道具的槽位不画
+        assertEquals("part.prop.book", resolvePart(slots.getValue("prop"), "down", main))
+        assertEquals(null, resolvePart(slots.getValue("prop"), "down", main.copy(prop = null)))
+        // 要求服装为某个变体：不是该变体的槽位不画
+        assertEquals("part.main.down", resolvePart(slots.getValue("main"), "down", main))
+        assertEquals(null, resolvePart(slots.getValue("main"), "down", main.copy(outfit = "vest")))
+        assertEquals("part.vest.down", resolvePart(slots.getValue("vest"), "down", main.copy(outfit = "vest")))
+        assertEquals("part.hat.down", resolvePart(slots.getValue("hat"), "down", main.copy(outfit = "hat")))
+        assertEquals(null, resolvePart(slots.getValue("hat"), "down", main))
+        // 占位符没有全部解析完（外观取值本身带花括号）时不画
+        assertEquals(null, resolvePart(slots.getValue("hair"), "down", main.copy(hair = "{x}")))
+    }
+
+    @Test
+    fun tilesResolveToRegisteredImages() {
+        assertTrue(atlas.tiles.isNotEmpty())
+        for (tile in atlas.tiles) {
+            val image = tileImage(atlas, tile.id) ?: error("瓦片 ${tile.id} 应有图像")
+            assertEquals(atlas.images.getValue(tile.image), image, tile.id)
+            assertEquals(16, image.width, tile.id)
+            assertEquals(16, image.height, tile.id)
+        }
+        assertEquals(null, tileImage(atlas, "tile.nope"))
+    }
 }

@@ -79,13 +79,13 @@ class PixelAnimationTest {
         //   状态判定改由 StatusContext 按规格评估；七态图标键互不相同、按优先级取第一个成立的意图不变】
         val spec = PixelSceneTestkit.loadSceneSpec()
         assertEquals(listOf("error", "offline", "paused", "waiting", "working", "done", "idle"), spec.list("states", "states-priority", "priority"))
-        assertEquals(PixelActorStatus.values().map { it.name.lowercase() }, spec.list("states", "states-priority", "priority"))
-        // 七态各有一套图标键与动作
-        assertEquals(7, PixelActorStatus.values().size)
-        assertEquals(7, PixelActorStatus.values().map { it.iconKey }.toSet().size)
-        for (status in PixelActorStatus.values()) {
-            assertEquals("icon.${status.name.lowercase()}", status.iconKey)
-            assertTrue(status.anim == "idle" || status.anim == "work", status.name)
+        assertEquals(BOT_STATUSES, spec.list("states", "states-priority", "priority"))
+        // 七态各有一套互不相同的图标键，状态到动作的映射登记在帧清单 stateAnims
+        val atlas = PixelSceneTestkit.loadAtlas()
+        assertEquals(7, BOT_STATUSES.map { statusIcon(atlas, it)?.image }.toSet().size)
+        for (status in BOT_STATUSES) {
+            assertEquals("icon.$status", statusIcon(atlas, status)?.image)
+            assertTrue(framesOfAnim(atlas, animForStatus(atlas, status) ?: error("缺 $status 的动作")).isNotEmpty(), status)
         }
     }
 }

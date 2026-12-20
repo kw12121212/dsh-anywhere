@@ -526,3 +526,81 @@ fun statusIcon(atlas: Atlas, state: String): StatusIcon? = atlas.statusIcons.fir
 
 /** 状态到动作的映射（帧清单的 stateAnims）；清单没有登记该状态时为 null。 */
 fun animForStatus(atlas: Atlas, status: String): String? = atlas.derivation.stateAnims[status]
+
+// ---------- 取帧与像素读取（对齐 Electron atlas.ts 与 draw-floor.ts，供 app 渲染器使用） ----------
+
+private val TRANSPARENT = Rgba(0, 0, 0, 0)
+
+/** 读原始位图的一个调色板下标（图像条目内坐标，行距是整幅画布宽）；越界读作透明。 */
+fun indexAt(atlas: Atlas, image: AtlasImage, col: Int, row: Int): Int {
+    if (col < 0 || row < 0 || col >= image.width || row >= image.height) return 0
+    val index = image.offset + row * atlas.canvasWidth + col
+    val value = atlas.bitmap.getOrNull(index)?.toInt() ?: return 0
+    return value and 0xFF
+}
+
+/** 按图像条目取出整幅调色板索引位图（宽乘高，按行排列）。 */
+fun readImageIndices(atlas: Atlas, image: AtlasImage): ByteArray {
+    val indices = ByteArray(image.width * image.height)
+    for (row in 0 until image.height) {
+        for (col in 0 until image.width) indices[row * image.width + col] = indexAt(atlas, image, col, row).toByte()
+    }
+    return indices
+}
+
+/** 按调色板解析一个下标的 rgba；下标超出调色板读作透明。 */
+fun resolveRgba(atlas: Atlas, index: Int): Rgba = atlas.palette.getOrNull(index)?.rgba ?: TRANSPARENT
+
+/** 某动作的全部姿态帧，按 index 升序。 */
+fun framesOfAnim(atlas: Atlas, anim: String): List<CharacterFrame> = atlas.frames.filter { it.anim == anim }.sortedBy { it.index }
+
+/** 某瓦片的图像条目；清单没有登记该瓦片时为 null。 */
+fun tileImage(atlas: Atlas, tileId: String): AtlasImage? {
+    val tile = atlas.tiles.firstOrNull { it.id == tileId } ?: return null
+    return atlas.images[tile.image]
+}
+
+/**
+ * 某动作在指定朝向可用的帧（electron-office-actor-interaction）：先取 dir 恰为该朝向的帧，
+ * 没有再退回 resolvedDir（布局朝向）等于该朝向的帧——朝左只取左帧、朝右只取翻转的右帧，同一朝向不混入翻转帧。
+ * 待机与工作动作只有朝下的帧：朝左、右、上时退回布局朝向也找不到，由调用方回退到朝下的待机首帧。
+ */
+fun framesForFacing(atlas: Atlas, anim: String, facing: String): List<CharacterFrame> {
+    val frames = framesOfAnim(atlas, anim)
+    val exact = frames.filter { it.dir == facing }
+    return if (exact.isNotEmpty()) exact else frames.filter { it.resolvedDir == facing }
+}
+
+/** 取某动作在指定朝向的首帧（index 最小）：首帧形态不播放动画。 */
+fun firstFrame(atlas: Atlas, anim: String, facing: String): CharacterFrame? = framesForFacing(atlas, anim, facing).firstOrNull()
+
+/** 按动作、朝向与帧序号选帧（帧序号由 PixelAnimation.frameIndexFor 按动画相位与帧数取模得到）。 */
+fun selectFrame(atlas: Atlas, anim: String, facing: String, index: Int): CharacterFrame? {
+    val frames = framesForFacing(atlas, anim, facing)
+    if (frames.isEmpty()) return null
+    return frames[(kotlin.math.abs(index.toLong()) % frames.size).toInt()]
+}
+
+/** 某动作在指定朝向登记的帧数（帧清单）；没登记该朝向为 0。 */
+fun frameCountOf(atlas: Atlas, anim: String, facing: String): Int = framesForFacing(atlas, anim, facing).size
+
+/**
+ * 解析叠层槽位的部件图像：占位符按帧清单 character.derivation 的登记取值——
+ * {dir}=该帧的朝向（布局名）、{hair}/{body}/{outfit}/{prop}=外观（scene-core 的 botAppearance 产出）。
+ * 需要道具而外观没有道具的槽位不画；要求服装为某个变体而外观不是时也不画。
+ */
+fun resolvePart(slot: LayoutSlot, facing: String, appearance: PixelAppearance): String? {
+    val requires = slot.requires
+    if (requires != null && asBoolean(requires.members["prop"]) == true && appearance.prop == null) return null
+    val requiredOutfit = requires?.let { nonEmptyString(it.members["outfit"]) }
+    if (requiredOutfit != null && requiredOutfit != appearance.outfit) return null
+    val values = mapOf(
+        "dir" to facing,
+        "hair" to appearance.hair,
+        "body" to appearance.body,
+        "outfit" to appearance.outfit,
+        "prop" to (appearance.prop ?: "")
+    )
+    val part = PLACEHOLDER.replace(slot.part) { match -> values[match.groupValues[1]] ?: "" }
+    return if (part.isEmpty() || part.contains('{')) null else part
+}

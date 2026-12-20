@@ -221,187 +221,26 @@ class PixelShellSwitcher(
     }
 }
 
+/** 图集里一幅图像（瓦片 / 家具 / 图标 / 部件）在 atlas.bin 里的矩形：x / y 为左上角，w / h 为像素尺寸。 */
 data class PixelFrameRect(val x: Int, val y: Int, val w: Int, val h: Int)
 
-data class PixelCharacterSlot(
-    val slot: String,
-    val partTemplate: String,
-    val dx: Int,
-    val dy: Int,
-    val requiredOutfit: String? = null,
-    val requiresProp: Boolean = false
-)
-
-/** 姿态帧里某槽位相对布局位置的位移（帧清单 character.frames[].deltas）。 */
-data class PixelFrameDelta(val dx: Int, val dy: Int)
-
 /**
- * 姿态帧（帧清单 character.frames[]）：动作、朝向、所用布局、清单登记的水平镜像标记（朝右的帧登记为 left 布局加 flip）、
- * 整体起伏 bob 与各槽位的位移，以及解析部件用的布局朝向。
- * flip 与 deltas 只保留清单登记值供查表，渲染不读（绘制只取布局槽位 + bob、按 resolvedDir 取部件，与 Electron drawSprite 一致）。
+ * 帧清单的画面层摘要（frames.json 的 canvas、palette 与 images）：app 用它把 atlas.bin 的调色板下标位图解成 ImageBitmap
+ * 并按矩形画瓦片与家具。姿态帧、布局槽位、外观派生、状态图标与环境生物一律走核心图集 [Atlas]（PixelAtlas.kt），
+ * 这里不再保留第二套取帧与部件解析。
  */
-data class PixelCharacterFrame(
-    val id: String,
-    val anim: String,
-    val dir: String,
-    val index: Int,
-    val layout: String,
-    val flip: Boolean,
-    val showProp: Boolean,
-    val bob: Int,
-    val deltas: Map<String, PixelFrameDelta>,
-    val resolvedDir: String
-)
-
-data class PixelFramesManifest(
+class PixelFramesManifest(
     val width: Int,
     val height: Int,
+    /** 调色板下标 → ARGB（alpha 在最高字节）。 */
     val paletteArgb: IntArray,
-    val frames: Map<String, PixelFrameRect>,
-    val characterFrameWidth: Int = 32,
-    val characterFrameHeight: Int = 48,
-    val characterAnchorX: Int = 16,
-    val characterAnchorY: Int = 47,
-    val characterDownSlots: List<PixelCharacterSlot> = emptyList(),
-    /** character.layouts：三个朝向（down / up / left；清单里朝右的帧登记为 left 布局加 flip 标记）各自的槽位，缺键为空。 */
-    val characterSlots: Map<String, List<PixelCharacterSlot>> = emptyMap(),
-    /** character.frames：姿态帧清单（按登记顺序）。 */
-    val characterFrames: List<PixelCharacterFrame> = emptyList(),
-    /** character.derivation.stateAnims：状态 → 动作名。 */
-    val stateAnims: Map<String, String> = emptyMap(),
-    /** statusIcons：状态 → 头顶图标图像 id。 */
-    val statusIcons: Map<String, String> = emptyMap()
+    /** images 的 id → 在 atlas.bin 里的矩形。 */
+    val frames: Map<String, PixelFrameRect>
 ) {
-    fun resolveCharacterParts(
-        dir: String = "down",
-        body: String = "narrow",
-        hair: String = "a",
-        outfit: String = "default"
-    ): List<Triple<String, Int, Int>> {
-        val out = ArrayList<Triple<String, Int, Int>>()
-        for (s in characterDownSlots) {
-            if (s.requiresProp) continue
-            if (s.requiredOutfit != null && s.requiredOutfit != outfit) continue
-            val key = s.partTemplate
-                .replace("{dir}", dir)
-                .replace("{body}", body)
-                .replace("{hair}", hair)
-            out.add(Triple(key, s.dx, s.dy))
-        }
-        return out
-    }
-
-    /** 某布局（朝向）登记的槽位；没有登记时为空（旧清单只有 down）。 */
-    fun slotsFor(layout: String): List<PixelCharacterSlot> =
-        characterSlots[layout] ?: if (layout == "down") characterDownSlots else emptyList()
-
-    /**
-     * 解析叠层槽位的部件图像 id：占位符 {dir} 取帧的朝向、{body} / {hair} / {outfit} 取外观；
-     * 需要道具（外观没有道具）或服装不符的槽位不画，返回 null。
-     */
-    fun resolvePart(slot: PixelCharacterSlot, facing: String, body: String, hair: String, outfit: String): String? {
-        if (slot.requiresProp) return null
-        if (slot.requiredOutfit != null && slot.requiredOutfit != outfit) return null
-        val part = slot.partTemplate
-            .replace("{dir}", facing)
-            .replace("{body}", body)
-            .replace("{hair}", hair)
-            .replace("{outfit}", outfit)
-            .replace("{prop}", "")
-        return if (part.isEmpty() || part.contains('{')) null else part
-    }
-
-    /**
-     * 某动作在指定朝向可用的帧（按登记顺序）：先取 dir 恰为该朝向的帧，没有再退回 resolvedDir（布局朝向）等于该朝向的帧——
-     * 朝左只取左帧、朝右只取镜像的右帧，同一朝向不混入镜像帧。
-     */
-    fun framesFor(anim: String, facing: String): List<PixelCharacterFrame> {
-        val frames = characterFrames.filter { it.anim == anim }
-        val exact = frames.filter { it.dir == facing }
-        return if (exact.isNotEmpty()) exact else frames.filter { it.resolvedDir == facing }
-    }
-
-    /** 某动作在指定朝向登记的帧数；没登记该朝向为 0。 */
-    fun frameCountOf(anim: String, facing: String): Int = framesFor(anim, facing).size
-
-    /** 取某动作在指定朝向的首帧（登记顺序第一）：首帧形态不播放动画。 */
-    fun firstFrame(anim: String, facing: String): PixelCharacterFrame? = framesFor(anim, facing).firstOrNull()
-
-    /** 按动作、朝向与帧序号选帧（帧序号由 PixelAnimation.frameIndexFor 取模得到）。 */
-    fun selectFrame(anim: String, facing: String, index: Int): PixelCharacterFrame? {
-        val frames = framesFor(anim, facing)
-        if (frames.isEmpty()) return null
-        return frames[abs(index) % frames.size]
-    }
-
-    /** 状态对应的动作名（帧清单 stateAnims）；没登记的状态按待机。 */
-    fun animFor(state: String): String = stateAnims[state] ?: "idle"
-
-    /** 状态对应的头顶图标图像 id（帧清单 statusIcons）；没登记时按既有的 icon.<状态> 约定。 */
-    fun statusIconKey(state: String): String = statusIcons[state] ?: "icon.$state"
-
     companion object {
         private fun intOf(v: Json.Value?): Int? = (v as? Json.Value.NumberValue)?.raw?.toDoubleOrNull()?.toInt()
-        private fun strOf(v: Json.Value?): String? = (v as? Json.Value.StringValue)?.value
-        private fun boolOf(v: Json.Value?): Boolean = (v as? Json.Value.BoolValue)?.value == true
 
-        private fun parseSlot(item: Json.Value?): PixelCharacterSlot? {
-            val obj = item as? Json.Value.Object ?: return null
-            val slot = strOf(obj.members["slot"]) ?: return null
-            val part = strOf(obj.members["part"]) ?: return null
-            val req = obj.members["requires"] as? Json.Value.Object
-            return PixelCharacterSlot(
-                slot = slot,
-                partTemplate = part,
-                dx = intOf(obj.members["dx"]) ?: 0,
-                dy = intOf(obj.members["dy"]) ?: 0,
-                requiredOutfit = strOf(req?.members?.get("outfit")),
-                requiresProp = boolOf(req?.members?.get("prop"))
-            )
-        }
-
-        /** 姿态帧：id / anim / dir / layout 缺任一即跳过该帧（缺键降级不崩）。 */
-        private fun parseCharacterFrame(item: Json.Value?): PixelCharacterFrame? {
-            val obj = item as? Json.Value.Object ?: return null
-            val id = strOf(obj.members["id"]) ?: return null
-            val anim = strOf(obj.members["anim"]) ?: return null
-            val dir = strOf(obj.members["dir"]) ?: return null
-            val layout = strOf(obj.members["layout"]) ?: return null
-            val deltas = LinkedHashMap<String, PixelFrameDelta>()
-            ((obj.members["deltas"] as? Json.Value.Object)?.members ?: emptyMap()).forEach { (slot, raw) ->
-                val d = raw as? Json.Value.Object ?: return@forEach
-                deltas[slot] = PixelFrameDelta(dx = intOf(d.members["dx"]) ?: 0, dy = intOf(d.members["dy"]) ?: 0)
-            }
-            return PixelCharacterFrame(
-                id = id,
-                anim = anim,
-                dir = dir,
-                index = intOf(obj.members["index"]) ?: 0,
-                layout = layout,
-                flip = boolOf(obj.members["flip"]),
-                showProp = boolOf(obj.members["showProp"]),
-                bob = intOf(obj.members["bob"]) ?: 0,
-                deltas = deltas,
-                resolvedDir = strOf(obj.members["resolvedDir"]) ?: layout
-            )
-        }
-
-        /** 字符串到字符串的对象（stateAnims / statusIcons 的 state → image 等表）。 */
-        private fun stringMap(v: Json.Value?, valueKey: String? = null): Map<String, String> {
-            val out = LinkedHashMap<String, String>()
-            when (v) {
-                is Json.Value.Object -> for ((k, raw) in v.members) strOf(raw)?.let { out[k] = it }
-                is Json.Value.Array -> for (raw in v.items) {
-                    val obj = raw as? Json.Value.Object ?: continue
-                    val state = strOf(obj.members["state"]) ?: continue
-                    val value = strOf(obj.members[valueKey ?: "image"]) ?: continue
-                    out[state] = value
-                }
-                else -> {}
-            }
-            return out
-        }
-
+        /** 解析 frames.json：缺 canvas 直接拒绝（没有画布尺寸就无法解位图）；palette 与 images 缺键或个别条目残缺按缺失处理。 */
         fun parse(jsonText: String): PixelFramesManifest {
             val root = Json.parse(jsonText) as? Json.Value.Object
                 ?: throw IllegalArgumentException("frames.json 必须是 JSON 对象")
@@ -440,42 +279,7 @@ data class PixelFramesManifest(
                     framesMap[name] = PixelFrameRect(x, y, w, h)
                 }
             }
-            val framesObj = root.members["frames"] as? Json.Value.Object
-            if (framesObj != null) {
-                for ((name, raw) in framesObj.members) {
-                    val f = raw as? Json.Value.Object ?: continue
-                    val x = intOf(f.members["x"]) ?: continue
-                    val y = intOf(f.members["y"]) ?: continue
-                    val w = intOf(f.members["w"]) ?: intOf(f.members["width"]) ?: continue
-                    val h = intOf(f.members["h"]) ?: intOf(f.members["height"]) ?: continue
-                    framesMap[name] = PixelFrameRect(x, y, w, h)
-                }
-            }
-            val charObj = root.members["character"] as? Json.Value.Object
-            val charFrame = charObj?.members?.get("frame") as? Json.Value.Object
-            val charW = intOf(charFrame?.members?.get("width")) ?: 32
-            val charH = intOf(charFrame?.members?.get("height")) ?: 48
-            val charAnchor = charFrame?.members?.get("anchor") as? Json.Value.Object
-            val anchorX = intOf(charAnchor?.members?.get("x")) ?: 16
-            val anchorY = intOf(charAnchor?.members?.get("y")) ?: 47
-            val layoutsObj = charObj?.members?.get("layouts") as? Json.Value.Object
-            // 全部朝向的布局都解析（down / up / left；清单里朝右的帧登记为 left 布局加 flip 标记），旧清单只有 down 时其余为空
-            val slotsByLayout = LinkedHashMap<String, List<PixelCharacterSlot>>()
-            layoutsObj?.members?.forEach { (dir, raw) ->
-                val slots = (raw as? Json.Value.Array)?.items?.mapNotNull { parseSlot(it) } ?: return@forEach
-                slotsByLayout[dir] = slots
-            }
-            val downSlots = slotsByLayout["down"] ?: emptyList()
-            // 姿态帧清单与状态动画（缺键降级为空，不影响既有字段）
-            val characterFrames = ((charObj?.members?.get("frames") as? Json.Value.Array)?.items ?: emptyList())
-                .mapNotNull { parseCharacterFrame(it) }
-            val derivationObj = charObj?.members?.get("derivation") as? Json.Value.Object
-            val stateAnims = stringMap(derivationObj?.members?.get("stateAnims"))
-            val statusIcons = stringMap(root.members["statusIcons"])
-            return PixelFramesManifest(
-                width, height, argb, framesMap, charW, charH, anchorX, anchorY, downSlots,
-                slotsByLayout, characterFrames, stateAnims, statusIcons
-            )
+            return PixelFramesManifest(width, height, argb, framesMap)
         }
     }
 }
