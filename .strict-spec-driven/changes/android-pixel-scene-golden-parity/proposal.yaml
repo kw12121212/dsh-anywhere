@@ -1,0 +1,39 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-pixel-scene-golden-parity
+  status: proposed
+  lane: full
+summary:
+  what:
+    - android/core 新增 PixelSceneSpec：解析 testdata/pixel-office/scene-spec.json 的 11 个分区（ambient/conflict/degrade/interaction/layout/model/pathfinding/scale/serialization/states/visiting），提供 rule/string/int/list/assertSupported 与按 Unicode 码点的 codepointCompare/sortedDistinct/byCodepoint，不支持的规则取值抛 SceneSpecError；同时新增 PixelModel（buildSceneModel 与家判定三步）。
+    - android/core 把旧的楼层装箱与寻路替换为小镇布局与寻路：readLayoutRules/layoutTown/seatOf/visitorCell/openAreaSeat/encodeLayout（广场在主路中轴、街区按 section 顺序、每 12 栋一条街、上下交替、门朝街、支路列与街道行、归一化、单张小镇地图）与 readPathfindingRules/findPath（四邻接 A*、manhattan、f/h/insertion 平局、closed 不重开、严格更优才更新父节点）。
+    - android/core 新增场景构建与推进：七态评估 StatusContext/evaluate/activeDelegation/isSpeaking（error/offline/paused/waiting/working/done/idle）、外观派生（fnv1a32、botAppearance/agentAppearance/mainColorRampName）、parsePreviousScene/encodeScene/buildScene（首帧落位、visiting 优先级、访客位与举手格、全镇占用与同格冲突 sidestep、degrade 缺字段、空闲踱步、环境生物、村民互动朝向与 delegationStartedAt），以及输出键按 Unicode 码点升序。
+    - android/core 测试改为读取 testdata/pixel-office/expected 全部 13 份冻结快照（simple-packing、shortest-path、home-resolution 与 10 份 encodeScene 快照）规范化后逐项断言；补多 tick 推进（idle-stroll、ambient-actors、actor-interaction）、敏感性（改 scene-spec 参数结果变化、不支持取值抛 SceneSpecError）与 invalid 降级单测；修复既有两份旧失败测试，core 测试全绿 0 失败。
+    - android/app 的 PixelWalkController/PixelOfficeScreen 改为消费 core 场景输出（小镇布局与 buildScene 的 bots/agents/ambient 记录）驱动小人位置、朝向、移动与七态状态图标；状态图标七态（含 paused/done）在中英双语下各有互不相同的朗读名，不新增其它界面文案。
+    - docs/pixel-office-must-disposition.md 追加 android-pixel-parity golden-parity 收口小节，登记缺口 ①② 由本变更收口与逐项对齐落点；完整回归口径收紧为 android/core 测试 0 失败。
+  why:
+    - Electron 的 golden.test.ts 断言 13 份冻结场景快照，android/core 只断言其中 2 份且都是旧楼层布局时代的写死谓词；pixel-town-scene-spec 按小镇布局重冻后这两份旧测试必红，其余 11 份在 android 从未被引用，同一份 scene-spec 两端输出不一致。
+    - Android 现有 core 只有简化版装箱、A*、家判定与外观派生，没有场景构建、逐 tick 推进、串门、同格冲突、被移出群、完成态与暂停态；不补齐就无法与 Electron 共用同一份规格/golden 夹具，真机上跨街区委派等表现也做不到与 Electron 证据一致。
+scope:
+  in:
+    - android/core 新增场景规格、模型、小镇布局与编码、寻路、状态评估、外观、场景构建/推进（冲突、踱步、环境生物、互动）的纯 JVM 实现与对应 JUnit 测试；替换或迁移旧的 PixelFloorPacker/PixelPathfinder/PixelHomeResolver/PixelAppearanceResolver 与 PixelStatusMapper 调用点。
+    - android/app PixelWalkController、PixelOfficeScreen 与相关渲染/主题接线改为消费 core 场景输出；七态图标双语朗读名（I18n）。
+    - docs/pixel-office-must-disposition.md 追加 golden-parity 收口小节与缺口收口行。
+    - 变更目录下的方案制品与门脚本证据（不新增 scripts/ 或 assets/ 改动）。
+  out:
+    - Electron 像素版与共享场景规格/快照/fixtures（src/**、testdata/pixel-office/**、scripts/**）任何改动；实现与快照冲突时改实现、不改快照。
+    - 小镇全景 UI（取代楼层总览）、建筑内部信息面板、玩家化身、公告栏/日历、农场与作物、昼夜四季（后续 planned change）。
+    - 新增 DS-Bot 端点/写调用、新增 scene-read-fields、新增设计令牌或像素美术资产。
+    - 真机视觉验收与截图（老板侧，不在门内；交接列待核对项）。
+    - 主规格 delta-spec / delta-tech（沿用 no-delta-spec，不另立 Android 口径）。
+unchanged_behavior:
+  - android/core 既有非像素测试与既有像素能力（字体/家具/镜头/气泡/热区/音效）的行为与结果不变；PixelFramesManifest 解析不变。
+  - config.yaml 的全局回归命令不变（仍只跑 core test，不把 :app 构建加入回归）；app 侧以 :app:compileDebugKotlin 与 assembleDebug 作任务门。
+  - Electron 像素版行为、testdata/pixel-office 冻结快照与 scene-spec.json 逐字节不变；两端共用同一份规格与夹具。
+  - 既有楼层/房间导航结构、画布交互（镜头、热区、气泡）保持不变；除七态图标朗读名外不新增其它界面文案。
+roadmap:
+  milestone: android-pixel-parity
+  planned_change: android-pixel-scene-golden-parity

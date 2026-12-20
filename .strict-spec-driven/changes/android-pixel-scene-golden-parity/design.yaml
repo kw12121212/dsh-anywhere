@@ -1,0 +1,59 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-pixel-scene-golden-parity
+approach:
+  - 总览：本变更把 Electron src/main/scene 的场景层按文件与规则逐段移植到 android/core 纯 JVM 模块（零 android.*、零 javax.imageio），参数全部读 testdata/pixel-office/scene-spec.json，输出按 serialization 分区与 Electron encodeScene/encodeLayout 同形（键按 Unicode 码点升序）。用 testdata/pixel-office/expected 全部 13 份冻结快照与 fixtures-manifest 的 12 条 rule-* 夹具做逐项断言，实现与快照冲突时改实现、不改快照。
+  - 模块划分：PixelSceneSpec.kt（parseSceneSpec 解析 11 分区，rule/string/int/list/assertSupported、SceneSpecError、codepointCompare/sortedDistinct/byCodepoint、json 取值助手 asObject/asArray/nonEmptyString/stringList/asBoolean/asInteger）；PixelModel.kt（buildSceneModel：floors/rooms/membership/botFacts/homeOf/agents/openMembers/openFloorId 与家判定三步、mainBotIds、botSessions）；PixelSceneLayout.kt 扩为小镇布局（readLayoutRules 含 maxPerSide/maxPerStreet/gapWidth/streetGapRows/plazaGapWidth 与结构校验、measure、seatOffset、townBlockOrder、layoutTown、cellKind/isWalkable/seatOf/visitorCell/openAreaSeat、encodeLayout）；PixelScene.kt 寻路改为 readPathfindingRules/findPath（四邻接 A*、manhattan、f→h→insertion、closed 不重开、严格更优才更新父节点、含起终点、跨街区 town-map-step）；PixelStates.kt（StatusContext/evaluate/activeDelegation/isSpeaking/doneSeen，BOT_STATUSES 与 AGENT_STATUSES）；PixelAppearance.kt（fnv1a32 按 UTF-8 字节、botAppearance/agentAppearance/avatarAppearance/mainColorRampName）；PixelSceneBuild.kt（parsePreviousScene/encodeScene/buildScene：首帧落位、visiting 优先级 delegation→work-room-change→joined-room→removed-from-room→默认、访客位按 botId 码点、举手格、逐 tick 三遍结算①静止与新出现②踱步③寻路、全镇单张占用表、同格冲突 sidestep、degrade 缺字段、layouts 每 floorId 一份仅标签不同）；PixelIdleStroll.kt（readIdleStrollRules、fnv1a32、strollPlan、家具格与 PixelFurniturePlacer 同规则、isStrollAllowedRoomCell/OpenCell）；PixelAmbient.kt（readAmbientRules、ambientBlocks、deriveAmbient、stepAmbient、锚点/树/路灯/长椅/装饰格）；PixelInteraction.kt（readInteractionRules、assignRaiseCells、delegationStartedAtOf、directionToward、finalFacing、hasNewDelegation、inRoomBox、speakingFacing）。
+  - 测试：新增 PixelSceneGoldenTest 读取全部 13 份 expected（simple-packing 经 rule-simple-packing 夹具 layoutTown+encodeLayout；shortest-path 经 findPath；home-resolution 经模型与家判定；10 份 encodeScene 经 buildScene 输入 state/live/previousScene 取 fixtures-manifest 登记文件并按 value 信封解包、tick 取 manifest tick，多 tick 场景按上一场景循环推进）；比较前按 Unicode 码点键序规范化后逐项一致。补敏感性（改 scene-spec 参数结果变化、不支持取值抛 SceneSpecError、门/工位变动不等）与降级/键序/整数/UTF-8 无 BOM 断言；修复 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden，core 测试 0 失败。
+  - app 接线：PixelOfficeScreen 用 core 小镇布局与 buildScene 产出取代旧 PixelFloorPacker 楼层装箱；PixelWalkController.syncScene 消费 core Scene 的 bots（cell/floorId/facing/moving/status/targetCell）、agents、ambient，不再自行用 PixelPathfinder 逐拍规划；保留 150ms 时钟、减少动态效果、working 真→假完成瞬态、九类音效与触感、镜头/热区/气泡交互与楼层/房间导航结构（小镇全景 UI 与概览替换归 android-pixel-building）。状态图标按 core 七态与 frames.json statusIcons 渲染；I18n 补七个状态图标的中英双语朗读名（各自互不相同），不新增其它界面文案。
+  - 文档与回归口径：docs/pixel-office-must-disposition.md 追加 android-pixel-parity golden-parity 收口小节，登记缺口①②由本变更收口与对齐落点；config.yaml 回归命令不变（仍只跑 core test、不含 :app 构建），:app:compileDebugKotlin 与 assembleDebug 作任务门；完整回归门断言 android/core test EXIT=0、0 failure；handoff 侧 ~/.local/share/dsh-handoff/test-stability-fixes/dev-regression.sh 的期望失败集由架构师在验收阶段收紧为空（不在仓库、不属变更改动）。真机视觉验收（跨街区委派、被移出群、同格冲突、完成态与 Electron 证据一致）归老板侧，交接列待核对项。
+decisions:
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec 也不新增 delta-tech：场景行为由主规格 pixel-office（pixel-office-floor-semantics、pixel-office-data-driven-walk、pixel-office-ambient-actors、pixel-office-actor-interaction 等）与 testdata/pixel-office/scene-spec.json 覆盖，Android 只按既有规格落地实现、不另立口径；新增需求登记在 docs/pixel-office-must-disposition.md。
+    rationale: 沿用 android-pixel-scene-alive 等先例；里程碑要求两端共用同一份规格/golden/夹具，Android 实现不改主规格；本次无新的跨变更工程约定需要立 delta-tech。
+  scene-spec-single-source-fail-fast:
+    decision: core PixelSceneSpec 解析 scene-spec.json 的 11 个分区并只从规格读取规则 id 与参数；assertSupported 对实现不支持的取值抛 SceneSpecError 不静默降级，并校验结构约束（如 maxPerStreet == 2*maxPerSide、街道行/支路列/主路行宽各为 1）。
+    rationale: tech pixel-scene 的 scene-spec-single-source 与 scene-supported-values-asserted；Electron spec.ts 同形，参数写死会让共享规格失去意义。
+  core-module-split-aligned-electron:
+    decision: android/core 新增/改造模块按 Electron src/main/scene 文件边界拆分（Spec、Model、Layout、Pathfinding、States、Appearance、SceneBuild、IdleStroll、Ambient、Interaction），纯 JVM 零 android.* 零 javax.imageio；旧 PixelFloorPacker/PixelPathfinder/PixelHomeResolver 调用点同步迁移，不留与场景输出不一致的死实现。
+    rationale: 逐段对照 Electron 源码便于核对移植细节，也便于 JUnit 纯 JVM 测试；像素资源与帧清单既有约束（零 javax.imageio）不变。
+  golden-snapshots-all-asserted-normalized:
+    decision: 测试读取 testdata/pixel-office/expected 全部 13 份快照断言：比较前按 Unicode 码点键序规范化后逐项比对；simple-packing 走 encodeLayout、shortest-path 走 findPath、home-resolution 走模型家判定、10 份 encodeScene 走 buildScene（输入取 fixtures-manifest 的 state/live/previousScene，envelope 取 value，tick 取 manifest 登记；多 tick 从上一场景逐 tick 推进）；实现与快照冲突时改实现、不改快照。
+    rationale: 计划变更明确要求全部快照被断言、键序按 Unicode 码点、实现冲突改实现（lesson golden-golden-213a41）；快照是两端共用冻结真相源。
+  sensitivity-and-fast-fail-tests:
+    decision: 测试含敏感性用例（改 scene-spec 参数结果变化：streetGapRows、gapWidth、intervalTicks、directionShift、stepsShift、stepIntervalTicks、hashInput、directionOrder、blockSpeciesCycle；不支持取值抛 SceneSpecError；门/工位移动不再相等）与降级用例（缺字段按缺失处理不报错），以及键序码点、doneSeen 排序、整数坐标、UTF-8 无 BOM 等序列化断言。
+    rationale: Electron golden 测试已有同类断言；没有敏感性/快速失败用例，测试对恒定输出或实现不读规格会假绿。
+  app-walk-controller-core-scene:
+    decision: app PixelWalkController 改为由 core 场景输出驱动（bots 的 cell/floorId/facing/moving/status/targetCell、agents、ambient），不再自行用 PixelFloorPacker/PixelPathfinder 规划；PixelOfficeScreen 用 core 小镇布局与场景构建产出（所有 floorId 共用一张地图，按当前楼层标签取用）；保留 150ms 时钟、完成瞬态、音效、减少动态效果、镜头/热区/气泡交互与楼层/房间导航结构；小镇全景 UI 与概览替换归 android-pixel-building。
+    rationale: 计划变更要求 PixelWalkController 消费 core 场景输出、状态图标用足七态；场景逻辑单一实现避免 app 与 core 两套规则漂移；不越过本变更范围改导航 UI。
+  seven-status-icons-i18n:
+    decision: core 七态（error/offline/paused/waiting/working/done/idle）由场景输出驱动，状态图标按 frames.json statusIcons 渲染；I18n 补齐七个状态图标的中英双语可读名且中英各自互不相同；不新增其它界面文案。
+    rationale: 计划变更的无障碍与中英双语验收（a11y-i18n-accepted-per-change）；七个状态图标对读屏有独立名称，English 模式无未本地化中文。
+  tests-tightened-zero-failures:
+    decision: 修复 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden；core 测试门断言总数 >0 且失败集为空（android/gradlew -p android/core test EXIT=0）；config.yaml 回归命令不改（仍只跑 core test、不含 :app 构建）；handoff 侧 dev-regression.sh 的期望失败集由架构师在验收阶段收紧为空（脚本不在仓库，不属变更改动）。
+    rationale: golden-parity 的目标就是补齐两份旧失败；完成后不再豁免，回归口径相应收紧（Chief 派单口径）。
+  app-build-outside-regression:
+    decision: 沿用 android-client 口径：:app:compileDebugKotlin 与 assembleDebug 只作任务门并记录 APK/字体证据，不加入 config.yaml 全局回归；真机视觉验收归老板侧（交接列待核对项），不在门内。
+    rationale: tech android-client 的 android-build-outside-gate；与 android-pixel-scene-alive 先例一致。
+  pure-function-and-hash-encoding:
+    decision: 场景构建与推进为 state/live/上一场景/tick 的纯函数，不读墙钟、随机数或环境变量；FNV-1a 32 位哈希按 UTF-8 字节计算并在 Kotlin 显式指定 UTF-8；整数坐标与输出序列化严格对齐 Electron JSON 形态（null 保留、键码点升序）。
+    rationale: 主规格 model-scene-purity 与 serialization 分区要求；Kotlin 默认字符编码与 JS UTF-16 字符串/UTF-8 字节在哈希上不同，必须显式编码。
+  one-map-layout-per-floor-label:
+    decision: core 布局为一张小镇地图（广场、全部街区与道路共用同一坐标网格），layouts 映射为每个 floorId 各一份仅 floorId 标签不同的副本（town-single-map-layout）；测试与 app 均按此形态消费。
+    rationale: Electron scene.ts 的 layouts 构造与 pixel-office-floor-semantics 的「一张小镇地图」口径；避免 Android 继续按楼层各自装箱。
+alternatives:
+  - option: 只修两份旧失败测试、其余 11 份快照不实现
+    reason: 无法满足计划变更「全部快照被断言」与两端共用同一份场景逻辑的目标；串门、同格冲突、环境生物与互动都在其余快照里，缺了场景仍是两套实现。
+  - option: Android 侧调用或嵌入 Electron 的 JS 场景实现
+    reason: Android 是原生 Kotlin，无 Node/DOM 运行时；跨端嵌入 JS 会引入新依赖与启动开销，且 core 测试按纯 JVM 组织。
+  - option: 新增 delta-spec 或迁就 Android 改快照
+    reason: 违背里程碑共用同一份规格/golden 夹具与「实现与快照冲突改实现不改快照」的 lesson；主规格已由 scene-spec 覆盖。
+risks:
+  - 移植面大（Electron scene 约 2900 行：scene 678/layout 440/ambient 425/states 292/model 229/interaction 220/idle-stroll 212/pathfinding 175/spec 170/appearance 139），任何细节偏差都会让快照不平，实施与评审需逐段对照 Electron 源码。
+  - 13 份快照对键序、整数、null 值、doneSeen 字段排序与 UTF-8 无 BOM 敏感，规范化比较须按码点而非 UTF-16 码元。
+  - 既有 PixelStatusMapper 七态顺序（error→offline→paused→done→waiting→working→idle）与 Electron BOT_STATUSES（error/offline/paused/waiting/working/done/idle）不同，app 迁移需明确映射，避免 done/waiting 颠倒。
+  - app 的 TeamHome/live 数据与 Electron buildScene 的 state/live 输入形态不同，需要适配层；适配错误会让真机表现与快照不一致。
+  - 删/迁移旧 PixelFloorPacker/PixelPathfinder 会影响 PixelOfficeScreen、PixelWalkController 与既有测试，需同步改调用点与测试，避免假绿。
+  - 时间窗口：今日 14:00–18:10 停开发、跨 05:00 关机，实施跨多段，每段停在干净树并留交接。

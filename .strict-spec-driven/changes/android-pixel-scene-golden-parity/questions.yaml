@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-pixel-scene-golden-parity
+open: []
+resolved:
+  - id: requirement-problem
+    question: Android 像素场景对齐 Electron 的游戏化二要解决什么现状问题？
+    context: 里程碑 android-pixel-parity 的 android-pixel-scene-golden-parity：Electron 的 golden.test.ts 断言 13 份冻结场景快照，android/core 只断言 2 份且是旧楼层布局时代的写死谓词；pixel-town-scene-spec 重冻后这两份必红，其余 11 份从未被引用；Android 没有场景构建、逐 tick 推进、串门、同格冲突、被移出群、完成态与暂停态。
+    answer: roadmap android-pixel-parity / planned-change android-pixel-scene-golden-parity：补齐既有缺口——android/core 按小镇化修订后的场景规格实现场景构建与推进，测试断言全部重冻后的冻结快照；依赖 pixel-town-scene-spec 已归档；允许改 android/，但不得改 Electron 像素版、不得改 testdata/pixel-office 冻结快照、不新增 DS-Bot 端点、不为 Android 另立规格口径。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要在 android/core 实现场景规格解析、模型与家判定、小镇布局与编码、寻路、状态评估、外观、场景构建与推进、踱步/环境生物/互动，测试断言 expected 全部快照；app PixelWalkController 改为消费 core 场景输出并用足七态；docs 处置表落行；完整回归通过。
+    answer: roadmap 验收：android/gradlew -p android/core test 通过且全部快照被断言（不再豁免两份旧失败，0 failure）；真机上跨街区委派、被移出群、同格冲突与完成态的表现与 Electron 证据一致（真机视觉验收属老板侧，交接列待核对项）；无障碍与中英双语（a11y-i18n-accepted-per-change）：七个状态图标的朗读名互不相同且双语、不新增界面文案；新增需求先在 docs/pixel-office-must-disposition.md 落行；实现与快照冲突时改实现、不改快照（lesson golden-golden-213a41）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、读取哪些数据、与既有结构的关系与依赖？
+    context: 决定 Android 场景逻辑的输入数据源、每 tick 推进时机、依赖是否满足，以及与 app 动画时钟/渲染/状态图标的接线点。
+    answer: roadmap depends_on：pixel-town-scene-spec（已归档）。输入：共享 testdata/pixel-office/scene-spec.json、expected/*.json、fixtures-manifest.json 与 rule-* 夹具（state/live/previousScene）；场景为 state、live、上一场景与 tick 的纯函数，不读墙钟/随机数；app 侧 150ms 节拍（ON_RESUME/ON_PAUSE/ON_STOP）推进，PixelWalkController 消费 core 场景输出，PixelOfficeScreen 用 core 小镇布局；实现与规格/fixtures 同源只读，不改共享夹具。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确红线与不改的既有行为：Electron 像素版、共享规格/快照、Android 既有功能与回归口径。
+    answer: roadmap out 与里程碑边界：不改 Electron 像素版（src/** 零改动）；不改 testdata/pixel-office 冻结快照与 scene-spec.json（冲突改实现）；不新增 DS-Bot 端点/写调用/scene-read-fields；不新增设计令牌或像素美术资产；不为 Android 另立规格口径（no-delta-spec）；小镇全景 UI、建筑内信息面板、玩家化身、公告栏/日历、农场与昼夜四季归后续 planned change；android assembleDebug 不进 WSL 全局回归（回归只跑 android/gradlew -p android/core test），真机视觉验收属老板侧；既有字体/家具/镜头/气泡/热区/音效与经典界面行为不变；不改 roadmap、package 配置与 tools。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定模块划分、序列化与快照比对、敏感性与降级测试、app 接线与七态、以及回归口径收紧。
+    answer: 架构师设计口径（详见 design.yaml）：①android/core 按 Electron src/main/scene 文件边界拆模块（PixelSceneSpec、PixelModel、PixelSceneLayout 扩为小镇布局、PixelScene 寻路、PixelStates、PixelAppearance、PixelSceneBuild、PixelIdleStroll、PixelAmbient、PixelInteraction），纯 JVM 零 android.*/javax.imageio，参数全部读 scene-spec.json，assertSupported 对不支持取值抛 SceneSpecError；②输出 encodeLayout/encodeScene 与 Electron 同形（键 Unicode 码点升序、doneSeen 排序、null 保留）；③测试断言 expected 全部 13 份快照（简单/最短路径/家判定/10 份 encodeScene），输入取 fixtures-manifest 的 state/live/previousScene 与 tick，多 tick 从上一场景推进；含敏感性（改参数结果变、不支持取值抛错、门/工位移动不等）与降级/键序/整数/无 BOM 断言；④app：PixelOfficeScreen 用 core 小镇布局（一张地图、每 floorId 标签不同副本），PixelWalkController 消费 core 场景 bots/agents/ambient，保留 150ms 时钟/瞬态/音效/减少动态效果/镜头/热区/气泡，七态图标双语朗读名各自互不相同（I18n）、不新增其它文案；⑤回归口径：修好两份旧失败，core 门 EXIT=0、0 failure，config.yaml 回归命令不变；handoff 侧 dev-regression.sh 期望失败集由架构师验收时收紧为空（不在仓库）；docs/pixel-office-must-disposition.md 追加 golden-parity 收口小节。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
