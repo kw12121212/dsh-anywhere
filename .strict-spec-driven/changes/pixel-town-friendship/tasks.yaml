@@ -27,7 +27,7 @@ sections:
       text: |-
         文档与处置表（实现）：docs/pixel-office-design.md 在 §5.10 后新增 ### 5.11 村民好感度，写明唯一参数（每任务 2 点、每往来日 1 点、每 10 点 1 心、封顶 10 心、不衰减不扣减）、只读账本 byBot 不另存、成员名牌成员面板的村民名片（心形图标+n/10 文字+可读名称、一起完成的任务与来往天数两行、数值来自本机推算）、Bot 私聊对话框标题区心数（群聊不显示单人心数）、工位旁五档装饰（2 心绿植、4 心相框、6 心台灯、8 心奖杯、10 心地毯）与精确偏移、只按固定家工位绑定（Bot 被委派到其他建筑时留在家的工位旁）、房间/开放区绘制层与漆序、无 friendship 输入逐字节不变、静态签名含 friendshipKey、不改布局/Scene/golden/Android（缺口留 android-pixel-parity 的 android-pixel-farm-growth）、中英双语与无障碍；§7.4 追加 5 片 friend-* 瓦片条目（friend-plant/friend-frame/friend-lamp/friend-trophy/friend-rug；16×16、透明底、只用既有固定槽位、不引用 r–v/k–q；FRIENDSHIP_TILE_IDS 5、TOWN_TILE_IDS 53、FARM_TILE_IDS 40、EXPECTED_TILE_COUNT 109、定稿共 109 片 = 11 室内 + 53 小镇 + 40 农场 + 5 好感装饰；既有 104 片 id/像素与已评审原型 PNG 零漂移）；文末修订记录追加 | 修订 30 | 2026-12-20 | 变更 pixel-town-friendship：… | 行。docs/pixel-office-must-disposition.md 在「## pixel-office 新增需求登记」表的账本/小镇发展行之后新增 | `pixel-office-town-growth`（村民好感度扩展） | … | `pixel-town-friendship` | … | 行（四列，说明心数公式、成员名片两行与对话框标题心数、工位五档装饰与固定家工位、只读/双语/无障碍与 Android 缺口）；不改其它文档与 roadmap。
         门命令：实跑证据（基点 8dedeb04）：本命令改前退出 1、零输出（缺新文件/标记/前置条件）；命令 757 字节、sha16 9353f38c235cad1e、零分号、bash -n 0。改后输出 T4_FRIENDSHIP_DOCS_OK。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-pixel-town-growth-3 && mkdir -p /tmp/dnr-town-friendship && grep -qF '### 5.11 村民好感度' docs/pixel-office-design.md && grep -qF 'friend-plant' docs/pixel-office-design.md && grep -qF '定稿共 109 片' docs/pixel-office-design.md && grep -qE '^\| 修订 30 \| 2026-12-20 \|.*pixel-town-friendship' docs/pixel-office-design.md && python3 -c "
         s=open('docs/pixel-office-must-disposition.md',encoding='utf-8').read()
