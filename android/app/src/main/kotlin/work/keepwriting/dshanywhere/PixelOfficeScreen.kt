@@ -22,14 +22,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Badge
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,11 +51,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
@@ -83,6 +81,26 @@ import work.keepwriting.core.TeamHome
  */
 @Composable
 fun PixelOfficeScreen(
+    connection: NativeShellConnection,
+    snackbarHostState: androidx.compose.material3.SnackbarHostState,
+    onOpenSettings: () -> Unit,
+    onExitPixel: () -> Unit,
+    onOpenConnectionDetails: () -> Unit,
+) {
+    // 【适配理由：android-pixel-scene-alive t3 像素字体与外壳皮肤——入口套 PixelHudTheme，只有像素界面换成像素皮肤；内容原样移入 PixelOfficeContent】
+    PixelHudTheme {
+        PixelOfficeContent(
+            connection = connection,
+            snackbarHostState = snackbarHostState,
+            onOpenSettings = onOpenSettings,
+            onExitPixel = onExitPixel,
+            onOpenConnectionDetails = onOpenConnectionDetails
+        )
+    }
+}
+
+@Composable
+private fun PixelOfficeContent(
     connection: NativeShellConnection,
     snackbarHostState: androidx.compose.material3.SnackbarHostState,
     onOpenSettings: () -> Unit,
@@ -230,7 +248,6 @@ fun PixelOfficeScreen(
                             Text(
                                 text = tr("像素办公室", "Pixel Office"),
                                 style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
@@ -247,7 +264,7 @@ fun PixelOfficeScreen(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clip(RoundedCornerShape(8.dp))
+                                    .clip(RectangleShape)
                                     .clickable {
                                         showWriteDock = !showWriteDock
                                     }
@@ -317,7 +334,7 @@ fun PixelOfficeScreen(
                     activeNotice?.let { banner ->
                         Surface(
                             color = MaterialTheme.colorScheme.tertiaryContainer,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RectangleShape,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 6.dp)
@@ -349,7 +366,7 @@ fun PixelOfficeScreen(
             if (atlasBitmap == null) {
                 Surface(
                     color = MaterialTheme.colorScheme.errorContainer,
-                    shape = RoundedCornerShape(8.dp),
+                    shape = RectangleShape,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -363,7 +380,7 @@ fun PixelOfficeScreen(
             if (isOffline) {
                 Surface(
                     color = MaterialTheme.colorScheme.secondaryContainer,
-                    shape = RoundedCornerShape(6.dp),
+                    shape = RectangleShape,
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
@@ -526,7 +543,7 @@ private fun ColumnScope.PixelOverviewView(
         val previewFloorName = sections.firstOrNull { (it.id ?: "default") == previewLayout.floorId }?.name
             ?.ifBlank { tr("开放工位区", "Open Floor") }
             ?: tr("开放工位区", "Open Floor")
-        Card(modifier = Modifier.fillMaxWidth()) {
+        PixelCard(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -569,7 +586,6 @@ private fun ColumnScope.PixelOverviewView(
         Text(
             text = tr("楼层与房间格（读屏等价入口）", "Floors & Rooms (Screen-Reader Equivalent)"),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
         )
         TextButton(
             onClick = onExitPixel,
@@ -589,7 +605,7 @@ private fun ColumnScope.PixelOverviewView(
             val floorUnread = sec.entries.count { connection.isUnread(it, open = false) }
             val floorWorking = sec.entries.count { it.working }
             val floorRooms = sec.entries.filter { it.kind == TeamHome.Entry.Kind.ROOM }
-            Card(
+            PixelCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp),
@@ -605,7 +621,6 @@ private fun ColumnScope.PixelOverviewView(
                             Text(
                                 text = sec.name.ifBlank { tr("开放工位区", "Open Floor") },
                                 style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold
                             )
                             Text(
                                 text = tr("${floorRooms.size} 房间 · ${sec.entries.size} 项 · $floorUnread 未读", "${floorRooms.size} rooms · ${sec.entries.size} items · $floorUnread unread"),
@@ -629,7 +644,7 @@ private fun ColumnScope.PixelOverviewView(
                             for (room in floorRooms) {
                                 val roomPending = room.pendingKinds.size
                                 Surface(
-                                    shape = RoundedCornerShape(8.dp),
+                                    shape = RectangleShape,
                                     color = MaterialTheme.colorScheme.surfaceContainerHigh,
                                     modifier = Modifier
                                         .defaultMinSize(minWidth = 112.dp, minHeight = 48.dp)
@@ -637,7 +652,7 @@ private fun ColumnScope.PixelOverviewView(
                                 ) {
                                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(room.name, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Medium)
+                                            Text(room.name, style = MaterialTheme.typography.labelLarge)
                                             if (roomPending > 0) {
                                                 Badge { Text("$roomPending") }
                                             }
@@ -681,7 +696,6 @@ private fun ColumnScope.PixelFloorView(
         Text(
             text = tr("楼层：$floorName", "Floor: $floorName"),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
         )
         TextButton(
             onClick = onBackToOverview,
@@ -692,7 +706,7 @@ private fun ColumnScope.PixelFloorView(
     }
 
     // 真实楼层像素场景画布（房间/外墙/门/走廊/家具/走动角色精灵/头顶状态图标，FilterQuality.None + 视口裁剪）
-    Card(modifier = Modifier.fillMaxWidth()) {
+    PixelCard(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -728,7 +742,7 @@ private fun ColumnScope.PixelFloorView(
             val onClickEntry = {
                 if (isRoom) onOpenRoom(entry.id) else onOpenBotChat(entry.id)
             }
-            Card(
+            PixelCard(
                 modifier = Modifier
                     .fillMaxWidth()
                     .defaultMinSize(minHeight = 48.dp)
@@ -741,7 +755,7 @@ private fun ColumnScope.PixelFloorView(
                 ) {
                     StatusShapeDot(working = entry.working, hasPending = entry.pendingKinds.isNotEmpty())
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                        Text(entry.name, style = MaterialTheme.typography.bodyMedium)
                         val sub = when {
                             entry.pendingKinds.isNotEmpty() -> tr("有待处理事项", "Action needed")
                             entry.working -> tr("工作中", "Working")
@@ -796,7 +810,6 @@ private fun ColumnScope.PixelRoomView(
         Text(
             text = tr("房间：$roomName", "Room: $roomName"),
             style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold
         )
         Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
             if (layoutMode == PixelRoomLayoutMode.COMPACT_STACK) {
@@ -818,7 +831,7 @@ private fun ColumnScope.PixelRoomView(
 
     // 房间像素场景 + 4 个可点对象（白板、便签墙、目标条、成员名牌，各 >=48dp 带双语朗读名）
     if (atlas != null && manifest != null) {
-        Card(modifier = Modifier.fillMaxWidth()) {
+        PixelCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 val roomCanvasH = if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) 72.dp else 188.dp
                 Box(
@@ -862,7 +875,7 @@ private fun ColumnScope.PixelRoomView(
                         )
                         for ((tab, label, desc) in objects) {
                             Surface(
-                                shape = RoundedCornerShape(6.dp),
+                                shape = RectangleShape,
                                 color = if (compactPane == "board" && boardTab == tab) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
@@ -870,7 +883,7 @@ private fun ColumnScope.PixelRoomView(
                                     .semantics { contentDescription = desc }
                             ) {
                                 Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                    Text(label, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Medium)
+                                    Text(label, style = MaterialTheme.typography.labelMedium)
                                 }
                             }
                         }

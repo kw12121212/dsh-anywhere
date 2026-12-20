@@ -12,7 +12,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ScrollableTabRow
@@ -29,7 +28,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.Json
 import work.keepwriting.core.TeamHome
@@ -128,12 +126,12 @@ fun PixelRoomBoardPanel(
                             .padding(12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Card(
+                        PixelCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(tr("群目标与阶段", "Group Goal & Stages"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(tr("群目标与阶段", "Group Goal & Stages"), style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = goalTitle ?: tr("当前群未设置目标", "No group goal set"),
                                     style = MaterialTheme.typography.bodyMedium
@@ -147,24 +145,24 @@ fun PixelRoomBoardPanel(
                                 }
                             }
                         }
-                        Card(
+                        PixelCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(tr("群公告", "Group Notice"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(tr("群公告", "Group Notice"), style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = notice?.takeIf { it.isNotBlank() } ?: tr("暂无群公告", "No group notice"),
                                     style = MaterialTheme.typography.bodyMedium
                                 )
                             }
                         }
-                        Card(
+                        PixelCard(
                             modifier = Modifier.fillMaxWidth(),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                         ) {
                             Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                Text(tr("群进度（按需拉取）", "Group Progress (On-Demand)"), style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
+                                Text(tr("群进度（按需拉取）", "Group Progress (On-Demand)"), style = MaterialTheme.typography.titleSmall)
                                 Text(
                                     text = when {
                                         progressLoading -> tr("正在拉取群进度…", "Loading group progress…")
@@ -182,7 +180,7 @@ fun PixelRoomBoardPanel(
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(members, key = { it.id }) { m ->
-                            Card(
+                            PixelCard(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .defaultMinSize(minHeight = 48.dp)
@@ -195,7 +193,7 @@ fun PixelRoomBoardPanel(
                                 ) {
                                     StatusShapeDot(working = m.working, hasPending = m.pendingKinds.isNotEmpty())
                                     Column(modifier = Modifier.weight(1f)) {
-                                        Text(m.name, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.SemiBold)
+                                        Text(m.name, style = MaterialTheme.typography.bodyMedium)
                                         Text(
                                             text = m.role ?: if (m.working) tr("工作中", "Working") else tr("空闲", "Idle"),
                                             style = MaterialTheme.typography.bodySmall,

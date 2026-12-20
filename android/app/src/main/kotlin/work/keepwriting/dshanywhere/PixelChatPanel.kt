@@ -22,36 +22,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import work.keepwriting.core.PixelChatPolicy
 import work.keepwriting.core.TeamHome
 
 /**
- * 像素风等宽主题：使用系统等宽字体与整数倍字号，不引入自定义像素字体文件。
+ * 像素面板主题（android-pixel-scene-alive 起并入像素皮肤）：像素字体、像素配色、0 圆角与像素边框统一由 PixelTheme.kt
+ * 的 PixelHudTheme 提供；保留本入口给既有像素面板调用，经典界面不引用。
  */
 @Composable
-fun PixelMonospaceTheme(content: @Composable () -> Unit) {
-    val base = MaterialTheme.typography
-    val mono = base.copy(
-        titleMedium = base.titleMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 16.sp, lineHeight = 22.sp),
-        titleSmall = base.titleSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp),
-        bodyLarge = base.bodyLarge.copy(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp),
-        bodyMedium = base.bodyMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 20.sp),
-        bodySmall = base.bodySmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp),
-        labelLarge = base.labelLarge.copy(fontFamily = FontFamily.Monospace, fontSize = 14.sp, lineHeight = 18.sp),
-        labelMedium = base.labelMedium.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp),
-        labelSmall = base.labelSmall.copy(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 16.sp),
-    )
-    MaterialTheme(
-        colorScheme = MaterialTheme.colorScheme,
-        typography = mono,
-        shapes = MaterialTheme.shapes,
-        content = content
-    )
-}
+fun PixelMonospaceTheme(content: @Composable () -> Unit) = PixelHudTheme(content)
 
 /**
  * 像素风私聊容器（方案 A）：直接内嵌既有 BotChatPage + SideChatPanel，外层套 PixelMonospaceTheme。
@@ -101,7 +81,6 @@ fun PixelBotChatView(
                     Text(
                         text = tr("私聊：${entry?.name ?: botId}", "Chat: ${entry?.name ?: botId}"),
                         style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(
