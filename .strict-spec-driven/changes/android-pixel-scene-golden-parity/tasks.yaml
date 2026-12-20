@@ -58,7 +58,7 @@ sections:
         ② 新增 `PixelPathfindingTest.kt`：读取 `fixtures-manifest.json` 的 `rule-simple-packing` 夹具生成小镇布局与 expected/shortest-path.json 的 result（floorId/start/goal/path/pathLength，路径逐点一致）；补敏感性/快速失败（改 scene-spec 参数或布局后结果变化；assertSupported 不支持取值抛 SceneSpecError）。
         ③ 修复 `PixelSceneTest.astarMatchesFrozenShortestPathGolden`：用同一套 readPathfindingRules+layoutTown 生成布局与 findPath 比对 expected/shortest-path.json（删除写死旧可走格与 23 点期望），断言路径 12 点（(8,11)→(8,2)，11 步）逐点一致。
         门：期望 EXIT=0 且输出 `T3_ANDROID_GOLDEN_PATH_OK`；core 测试 0 失败（失败集为空）。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/test/kotlin/work/keepwriting/core/PixelPathfindingTest.kt && grep -qF 'fun readPathfindingRules' android/core/src/main/kotlin/work/keepwriting/core/PixelScene.kt && grep -qF 'shortest-path.json' android/core/src/test/kotlin/work/keepwriting/core/PixelPathfindingTest.kt && grep -qF 'shortest-path.json' android/core/src/test/kotlin/work/keepwriting/core/PixelSceneTest.kt && grep -qF 'SceneSpecError' android/core/src/test/kotlin/work/keepwriting/core/PixelPathfindingTest.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/co-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
