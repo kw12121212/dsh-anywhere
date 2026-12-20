@@ -1723,6 +1723,47 @@ a {
   font-size: var(--pixel-font-unit);
 }
 
+.pixel-projects__note {
+  margin: 0.4rem 0 0;
+  color: var(--px-muted);
+  font-size: var(--pixel-font-unit);
+}
+
+/* 村民好感度心数（pixel-town-friendship）：非交互的 role=img，图标随强调色、文字随文字色；名片里的两行计数与说明是弱化文本。
+   心数与说明都不可聚焦，名片里只有原来的成员按钮能获得焦点 */
+.pixel-hearts {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  flex: none;
+  color: var(--px-accent);
+  font-size: var(--pixel-font-unit);
+  white-space: nowrap;
+}
+
+.pixel-hearts__text {
+  color: var(--px-text);
+}
+
+.pixel-member-card {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 0.6rem;
+}
+
+.pixel-member-card :focus-visible {
+  outline: 2px solid var(--px-accent);
+  outline-offset: 1px;
+}
+
+.pixel-member-card p {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--px-muted);
+  font-size: var(--pixel-font-unit);
+}
+
 /* 小镇全景像素烟花（pixel-town-development）：铺满舞台、不接收指针事件、aria-hidden，只含像素方块装饰（主题变量与每块的固定偏移）；
    正常动效下约 1.2 秒播完由组件移除；减少动态效果或 quiet 下组件不渲染（这里再兜底关掉动画） */
 .pixel-fireworks {

@@ -121,6 +121,12 @@ export interface ShellStrings {
   projectsProgressAria: (name: string) => string
   projectsProgressText: (current: number, threshold: number) => string
   projectsAllDone: string
+  /** 村民好感度（pixel-town-friendship）：心数的可读名称与可见文字（n/10）、成员名片的两行计数与本机推算说明。 */
+  friendshipHeartsAria: (hearts: number) => string
+  friendshipHeartsText: (hearts: number) => string
+  friendshipCompleted: (count: number) => string
+  friendshipInteractionDays: (days: number) => string
+  growthLocalNote: string
   /** 小镇日历（pixel-town-calendar）：化身相邻提示，以及移植自 Android core Schedules.kt 的日程时间规则文案（注入 now 与时区）。 */
   avatarCalendar: string
   /** 日程状态：启用 / 已暂停（不只靠颜色表达）。 */
@@ -340,6 +346,11 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     projectsProgressAria: (name) => `${name} 的进度`,
     projectsProgressText: (current, threshold) => `${current} / ${threshold}`,
     projectsAllDone: '所有项目已完成',
+    friendshipHeartsAria: (hearts) => `好感度：${hearts}/10 颗心`,
+    friendshipHeartsText: (hearts) => `${hearts}/10`,
+    friendshipCompleted: (count) => `一起完成的任务：${count}`,
+    friendshipInteractionDays: (days) => `来往天数：${days}`,
+    growthLocalNote: '数值来自本机推算',
     avatarCalendar: '查看日历',
     calendarStatusActive: '启用',
     calendarStatusPaused: '已暂停',
@@ -536,6 +547,11 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     projectsProgressAria: (name) => `Progress of ${name}`,
     projectsProgressText: (current, threshold) => `${current} / ${threshold}`,
     projectsAllDone: 'All projects completed',
+    friendshipHeartsAria: (hearts) => `Affection: ${hearts}/10 hearts`,
+    friendshipHeartsText: (hearts) => `${hearts}/10`,
+    friendshipCompleted: (count) => `Tasks completed together: ${count}`,
+    friendshipInteractionDays: (days) => `Days interacted: ${days}`,
+    growthLocalNote: 'Figures are derived on this device',
     avatarCalendar: 'View calendar',
     calendarStatusActive: 'Active',
     calendarStatusPaused: 'Paused',

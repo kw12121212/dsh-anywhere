@@ -14,6 +14,7 @@ import { buildControlModel, buildDockModel } from './approvals'
 import { ChatPanel } from './ChatPanel'
 import type { RosterMember } from './chat'
 import { canSteerWhenBusy, decodeImageLimits } from './chat-interaction'
+import { FriendshipHearts } from './FriendshipHearts'
 import { APPROVAL_STRINGS, INWORLD_STRINGS, MANAGE_STRINGS, ROOM_OBJECTS_STRINGS, SETTINGS_STRINGS, SHELL_STRINGS, TOOLS_STRINGS, type InworldStrings, type ShellStrings } from './i18n'
 import { ManageAgentsPanel } from './ManageAgentsPanel'
 import { ManageBotsPanel } from './ManageBotsPanel'
@@ -93,6 +94,7 @@ import {
 import { blockFraming, buildTownBlocks, plazaFraming, townFraming, workingRoomIds } from './town'
 import { computeTownLedger, isValidHostId, readTownLedgerCache, roomTaskList, writeTownLedgerCache, type RoomTaskEntry, type TownLedger } from './town-ledger'
 import { newlyUnlockedProjects, projectBoardInteractables, readTownCelebrated, unlockedProjects, writeTownCelebrated, type TownProject } from './town-development'
+import { friendshipHearts, friendshipSignature, friendshipStates } from './town-friendship'
 import { TownProjectsPanel } from './TownProjectsPanel'
 import type { Lang } from './status'
 
@@ -286,9 +288,10 @@ const ICON_BUTTON_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '
  * 但只有签名变化（状态切换、到达目标格、转身）时才需要重绘。
  * 朝向进签名（electron-office-actor-interaction）：同建筑有人发言、出现新委派时，静止的小人只转身，格子与状态都不变。
  * 公告栏进签名（pixel-town-bulletin-board）：有待处理项贴纸张、否则空白板，场景其他字段不变时也要换画面。
+ * 好感度进签名（pixel-town-friendship）：心数跨档只换工位旁的装饰瓦片，不换格也不换小人状态。
  */
-/** 静态态画面签名：只读场景里会改画面的输入（小人、生物、公告栏、已解锁项目）；导出仅供单测核对门控口径。 */
-export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unlockedKey: string): string {
+/** 静态态画面签名：只读场景里会改画面的输入（小人、生物、公告栏、已解锁项目、村民心数）；导出仅供单测核对门控口径。 */
+export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unlockedKey: string, friendshipKey = ''): string {
   const at = (floorId: string, status: string, facing: string, moving: boolean, cell: { x: number; y: number } | null, targetCell: { x: number; y: number } | null): string => {
     const c = moving ? (targetCell ?? cell) : cell
     return `${floorId}:${status}:${facing}:${c === null ? '-' : `${c.x},${c.y}`}`
@@ -301,7 +304,9 @@ export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unl
     // 公告栏（pixel-town-bulletin-board）：待处理有无变化只换公告栏瓦片，不换格也不换小人状态
     `bulletin:${bulletinBoardPending ? 'papers' : 'blank'}`,
     // 小镇发展（pixel-town-development）：已解锁项目集合变化只换项目瓦片，不换格也不换小人状态（烟花动画是 DOM 覆盖层，不进签名）
-    `projects:${unlockedKey}`
+    `projects:${unlockedKey}`,
+    // 村民好感度（pixel-town-friendship）：心数跨档只换工位旁的装饰瓦片，不换格也不换小人状态
+    `friendship:${friendshipKey}`
   ].join('|')
 }
 
@@ -647,6 +652,14 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   projectsRef.current = projects
   const ledgerTotalRef = useRef(ledgerTotal)
   ledgerTotalRef.current = ledgerTotal
+  // 村民好感度（pixel-town-friendship）：只读账本按主机归属派生心数——快照的主机与当前主机一致（在线）时才取，否则为空；
+  // 不另存状态、不衰减，成员名片、私聊标题与工位旁装饰都从这两份派生结果取，账本重算即实时更新，切换主机不串账。
+  const activeLedger = ledgerState !== null && ledgerState.hostId === ledgerHostId ? ledgerState.ledger : null
+  const friendships = useMemo(() => new Map(friendshipStates(activeLedger).map((state) => [state.botId, state] as const)), [activeLedger])
+  const heartsByBot = useMemo(() => friendshipHearts(activeLedger), [activeLedger])
+  const friendshipKey = friendshipSignature(heartsByBot)
+  const heartsByBotRef = useRef(heartsByBot)
+  heartsByBotRef.current = heartsByBot
 
   useEffect(() => {
     let alive = true
@@ -1461,7 +1474,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const scheduler = schedulerRef.current
     if (scheduler === null) return
     if (staticRef.current) {
-      const signature = staticSignature(scene, bulletinBoardPending, unlockedKey)
+      const signature = staticSignature(scene, bulletinBoardPending, unlockedKey, friendshipKey)
       if (signature === staticSigRef.current) return
       staticSigRef.current = signature
     } else {
@@ -1469,7 +1482,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     scheduler.request()
     // 累计数跨门槛时已解锁集合变化：静态态也要请求一帧重绘画出项目瓦片（unlockedKey 进签名）
-  }, [scene, bulletinBoardPending, unlockedKey])
+    // 心数跨档时工位旁装饰变化：同理（friendshipKey 进签名，pixel-town-friendship）
+  }, [scene, bulletinBoardPending, unlockedKey, friendshipKey])
   // 小镇发展烟花与已庆祝集合（pixel-town-development）：已庆祝项目 id 按主机存 localStorage；首次解锁时先标记再播——
   // 只有正常动效且当前为小镇全景（不在农场）才渲染约 1.2 秒的 town-fireworks 覆盖层；减少动态效果 / quiet 或不在小镇全景只标记不播、不补播。
   // 依赖只含主机与已解锁集合：团队推送、重渲染、存储写入都不重跑；主机变化时从存储载入该主机的集合并丢弃旧主机的。
@@ -1876,8 +1890,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       }
       const buffer =
         room === undefined
-          ? drawTown({ ...paintArgs, daylight: daylightRef.current, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current, projects: projectsRef.current, totalCompleted: ledgerTotalRef.current })
-          : drawFloor({ ...paintArgs, floorId: state.floorId ?? current.model.roomById.get(room.roomId)?.floorId ?? layout.floorId, inworld: toInworldDrawLayer(inworldPanels) })
+          ? drawTown({ ...paintArgs, daylight: daylightRef.current, pendingRoomIds: pendingRoomsRef.current, workingRoomIds: workingRoomsRef.current, projects: projectsRef.current, totalCompleted: ledgerTotalRef.current, friendship: heartsByBotRef.current })
+          : drawFloor({ ...paintArgs, floorId: state.floorId ?? current.model.roomById.get(room.roomId)?.floorId ?? layout.floorId, inworld: toInworldDrawLayer(inworldPanels), friendship: heartsByBotRef.current })
       paint(createSurface(canvas, cssW, cssH, dpr), buffer)
       // 建筑招牌跟随镜头（只改位置）
       if (room === undefined) positionSigns()
@@ -3101,6 +3115,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     onSelectTab={setRoomObjectTab}
                     onClose={() => setRoomObjectTab(null)}
                     focusTaskId={farmFocusTaskId}
+                    friendships={friendships}
                     onOpenBot={(botId) => {
                       setRoomObjectTab(null)
                       exitFarm()
@@ -3212,6 +3227,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                     activeTab={roomObjectTab}
                     onSelectTab={setRoomObjectTab}
                     onClose={() => setRoomObjectTab(null)}
+                    friendships={friendships}
                     onOpenBot={(botId) => {
                       setRoomObjectTab(null)
                       openChatTarget(botId, nav.floorId)
@@ -3261,6 +3277,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                       atlas={atlas}
                     />
                     <h2 class="pixel-chat-dialog__title">{dialogTitle}</h2>
+                    {/* 村民好感度（pixel-town-friendship）：只在 Bot 私聊的标题区显示这位村民的心数；群聊不显示单个村民的心数 */}
+                    {dialogTarget?.kind === 'bot' && <FriendshipHearts lang={lang} hearts={heartsByBot.get(dialogTarget.id) ?? 0} testId="chat-hearts" />}
                     <button
                       type="button"
                       class="pixel-chat-dialog__toggle"

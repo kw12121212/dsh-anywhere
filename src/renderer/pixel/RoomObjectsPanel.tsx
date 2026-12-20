@@ -2,9 +2,11 @@
 // 白板任务看板（加备注、二次确认取消）、便签墙群待办（勾选明确 done 值、增删、清已完成）、
 // 目标条与群进度（room-progress）、群公告与成员状态。任务进度只在房间内可见。
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { ROOM_OBJECTS_STRINGS, STATUS_NAMES } from './i18n'
+import { FriendshipHearts, normalizeHearts } from './FriendshipHearts'
+import { ROOM_OBJECTS_STRINGS, SHELL_STRINGS, STATUS_NAMES } from './i18n'
 import { decodeRoomGoal, decodeRoomProgress, decodeRoomTasks, decodeRoomTodos, type RoomProgressRound } from './room-objects'
 import type { Lang } from './status'
+import type { FriendshipState } from './town-friendship'
 
 export type RoomObjectTab = 'board' | 'todos' | 'goal' | 'members'
 
@@ -29,6 +31,11 @@ export interface RoomObjectsPanelProps {
    * 可选；不传或找不到对应行时不动焦点，其它入口的行为不变。
    */
   focusTaskId?: string | null
+  /**
+   * 村民好感度（pixel-town-friendship）：当前主机账本按 Bot 推算的状态映射，成员页签的村民名片据此显示心数与两行计数。
+   * 可选；不传或某位成员没有状态时，名片按 0 心与 0 计数显示，原成员按钮的行为与文字不变。
+   */
+  friendships?: ReadonlyMap<string, FriendshipState>
 }
 
 export function RoomObjectsPanel({
@@ -41,7 +48,8 @@ export function RoomObjectsPanel({
   onSelectTab,
   onClose,
   onOpenBot,
-  focusTaskId = null
+  focusTaskId = null,
+  friendships
 }: RoomObjectsPanelProps): preact.JSX.Element {
   const s = ROOM_OBJECTS_STRINGS[lang]
   const todos = decodeRoomTodos(roomRaw.todos)
@@ -289,13 +297,22 @@ export function RoomObjectsPanel({
 
       {activeTab === 'members' && (
         <ul data-testid="room-members-view">
-          {members.map((m) => (
-            <li key={m.id}>
-              <button type="button" onClick={() => onOpenBot(m.id)}>
-                {m.name} · {STATUS_NAMES[lang][m.status] ?? m.status}
-              </button>
-            </li>
-          ))}
+          {members.map((m) => {
+            const state = friendships?.get(m.id)
+            const hearts = normalizeHearts(state?.hearts)
+            return (
+              <li key={m.id} data-testid="member-card" data-bot-id={m.id} data-hearts={hearts} class="pixel-member-card">
+                <button type="button" onClick={() => onOpenBot(m.id)}>
+                  {m.name} · {STATUS_NAMES[lang][m.status] ?? m.status}
+                </button>
+                {/* 村民名片（pixel-town-friendship）：心数与两行计数都是非交互的只读文本，数值来自本机推算；放在原按钮之外，按钮的行为与文字不变 */}
+                <FriendshipHearts lang={lang} hearts={hearts} testId="member-hearts" />
+                <p data-testid="member-completed">{SHELL_STRINGS[lang].friendshipCompleted(state?.completed ?? 0)}</p>
+                <p data-testid="member-interaction-days">{SHELL_STRINGS[lang].friendshipInteractionDays(state?.interactionDays ?? 0)}</p>
+                <p data-testid="member-local-note">{SHELL_STRINGS[lang].growthLocalNote}</p>
+              </li>
+            )
+          })}
         </ul>
       )}
     </section>

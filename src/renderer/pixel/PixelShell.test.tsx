@@ -5837,3 +5837,276 @@ describe('Shell > 小镇发展（pixel-town-development）', () => {
     expect(frames.every((frame) => frame.projects === PROJECTS)).toBe(true)
   })
 })
+
+describe('Shell > 村民好感度（pixel-town-friendship）', () => {
+  const HOST_A = 'e'.repeat(64)
+  const HOST_B = 'f'.repeat(64)
+  const KEY_A = `${LEDGER_STORAGE_PREFIX}${HOST_A}`
+  const KEY_B = `${LEDGER_STORAGE_PREFIX}${HOST_B}`
+  const DONE_AT = Date.UTC(2026, 10, 24, 2)
+  /** room-1（Alice 与 Bob 同住）带每个 Bot 的 done 任务：每个 2 点、每 10 点 1 心（Alice 20 个 = 4 心、Bob 50 个 = 10 心）；extra 可带 readOnly / prefs。 */
+  const friendTeam = (alice: number, bob: number, extra: Record<string, unknown> = {}): Record<string, unknown> => {
+    const tasks = (prefix: string, botId: string, count: number): Record<string, unknown> =>
+      Object.fromEntries(
+        Array.from({ length: count }, (_, index) => {
+          const id = `${prefix}-${String(index).padStart(3, '0')}`
+          return [id, { id, status: 'done', updatedAt: DONE_AT, botId }]
+        })
+      )
+    return { ...team, ...extra, rooms: [{ ...team.rooms[0], members: ['bot-alice', 'bot-bob'], tasks: { ...tasks('ta', 'bot-alice', alice), ...tasks('tb', 'bot-bob', bob) } }, team.rooms[1]] }
+  }
+  const snapshotOf = (hostId?: string): unknown => ({ status: 'online', capabilityMode: 'legacy', versionHint: null, counts: { bots: 2, rooms: 2, sections: 2, agents: 0 }, revision: 1, lastEventAt: null, ...(hostId === undefined ? {} : { hostId }) })
+  const wait = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms))
+  const q = (host: HTMLElement, testid: string): HTMLElement | null => host.querySelector(`[data-testid="${testid}"]`)
+  const within = (root: ParentNode | null, testid: string): HTMLElement | null => root?.querySelector(`[data-testid="${testid}"]`) ?? null
+  const cardOf = (host: HTMLElement, botId: string): HTMLElement | null => [...host.querySelectorAll<HTMLElement>('[data-testid="member-card"]')].find((el) => el.dataset.botId === botId) ?? null
+  const hitOf = (host: HTMLElement, kind: string): HTMLButtonElement => {
+    const found = [...host.querySelectorAll<HTMLButtonElement>('[data-testid="scene-hit-target"]')].find((b) => b.dataset.hitKind === kind)
+    if (found === undefined) throw new Error(`missing hit ${kind}`)
+    return found
+  }
+  const focusables = (root: ParentNode | null): Element[] => [...(root?.querySelectorAll('button, a, input, select, textarea, [tabindex]') ?? [])]
+  /** drawFloor 与 drawTown 共用记录桩：按入参形状区分（全景带 daylight、房间带 floorId）。 */
+  type Frame = Record<string, unknown>
+  const frames = (): Frame[] => vi.mocked(drawFloor).mock.calls.map((call) => call[0] as unknown as Frame)
+  const lastFrame = (where: (frame: Frame) => boolean): Frame | undefined => frames().filter(where).at(-1)
+  const inTown = (frame: Frame): boolean => 'daylight' in frame
+  const inRoom = (frame: Frame): boolean => 'floorId' in frame
+  const heartsOf = (frame: Frame | undefined, botId: string): number | undefined => (frame?.['friendship'] as Map<string, number> | undefined)?.get(botId)
+  const ROOM = { roomId: 'room-1', x: 1, y: 0, width: 7, height: 8, interior: { x: 2, y: 1, width: 5, height: 6 }, door: { x: 4, y: 7 }, seats: [{ botId: 'bot-alice', x: 3, y: 2 }] }
+  /** 一栋标准单人房加广场 (0,9) 5×6：小镇全景有社区告示牌；Alice 坐在工位 (3,2)，Bob 站在房间包围盒之外的 (12,2)。 */
+  const useFriendScene = (): void => {
+    const cells = new Uint8Array(16 * 16)
+    for (let y = 9; y < 15; y++) for (let x = 0; x < 5; x++) cells[y * 16 + x] = CELL_OPEN_FLOOR
+    sceneStub.impl = (_previous, tick) =>
+      ({
+        ...scene,
+        tick,
+        layouts: new Map([['sec-a', { floorId: 'sec-a', width: 16, height: 16, openArea: { x: 0, y: 9, width: 5, height: 6 }, rooms: [ROOM], cells }]]),
+        bots: [['bot-alice', 3], ['bot-bob', 12]].map(([botId, x]) => ({ botId, floorId: 'sec-a', cell: { x, y: 2 }, facing: 'down', status: 'idle', moving: false, speaking: false, targetCell: null, waitTicks: 0, doneSeen: new Map<string, number>(), homeRoomId: null, currentRoomId: null, memberRoomIds: [] })),
+        agents: []
+      }) as unknown as Scene
+  }
+  async function openRoomView(host: HTMLElement): Promise<void> {
+    ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+    await flush()
+    await wait(60)
+  }
+  /** 经成员名牌热区打开成员面板的成员页签。 */
+  async function openMembers(host: HTMLElement): Promise<void> {
+    hitOf(host, 'member-nameplate').click()
+    await flush()
+  }
+  const rerender = (host: HTMLElement, props: Record<string, unknown>): void => render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={atlas} spec={spec} {...props} />, host)
+  afterEach(() => {
+    for (const key of [KEY_A, KEY_B]) localStorage.removeItem(key)
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('成员名牌打开的成员面板：每位成员有村民名片（心数 n/10 带 role=img 与可读名称、两行计数、本机推算说明），原按钮文字不变且名片不新增可聚焦元素；点按钮进私聊后标题区有 chat-hearts，群聊标题不显示单人心数', async () => {
+    useFriendScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: friendTeam(20, 50), snapshot: snapshotOf(HOST_A) })
+    await openRoomView(host)
+    // 进房间先是群聊：标题区不显示单个村民的心数
+    expect(q(host, 'chat-hearts')).toBeNull()
+    expect(host.querySelector('.pixel-chat-dialog__title')?.textContent).toBe('平台组 · 2 名成员')
+    await openMembers(host)
+    await expect.poll(() => cardOf(host, 'bot-alice')?.dataset.hearts).toBe('4')
+    expect(host.querySelectorAll('[data-testid="room-members-view"] > li[data-testid="member-card"]')).toHaveLength(2)
+    expect(q(host, 'tab-members')?.getAttribute('aria-selected')).toBe('true')
+    const alice = cardOf(host, 'bot-alice')
+    const bob = cardOf(host, 'bot-bob')
+    expect(within(alice, 'member-hearts')?.textContent).toBe('4/10')
+    expect(within(alice, 'member-hearts')?.getAttribute('aria-label')).toBe('好感度：4/10 颗心')
+    expect(within(alice, 'member-completed')?.textContent).toBe('一起完成的任务：20')
+    expect(within(alice, 'member-interaction-days')?.textContent).toBe('来往天数：0')
+    expect(within(alice, 'member-local-note')?.textContent).toBe('数值来自本机推算')
+    expect(bob?.dataset.hearts).toBe('10')
+    expect(within(bob, 'member-hearts')?.textContent).toBe('10/10')
+    expect(within(bob, 'member-completed')?.textContent).toBe('一起完成的任务：50')
+    expect(within(bob, 'member-interaction-days')?.textContent).toBe('来往天数：0')
+    // 原成员按钮文字不变；名片里只有它是可聚焦元素
+    const button = alice?.querySelector('button') ?? null
+    expect(button?.textContent).toBe('Alice · 空闲')
+    expect(focusables(alice)).toEqual([button])
+    expect(focusables(bob)).toHaveLength(1)
+    // 点原按钮：关闭面板并进入 Alice 的私聊；标题区的 h2 之后出现心数
+    ;(button as HTMLButtonElement).click()
+    await flush()
+    expect(q(host, 'room-objects-panel')).toBeNull()
+    expect(host.querySelector('[data-testid="pixel-chat"]')?.getAttribute('data-mode')).toBe('chat')
+    const title = host.querySelector('.pixel-chat-dialog__title') as HTMLElement
+    expect(title.textContent).toBe('Alice')
+    const hearts = q(host, 'chat-hearts')
+    expect(hearts?.tagName).toBe('SPAN')
+    expect(hearts?.className).toBe('pixel-hearts')
+    expect(hearts?.getAttribute('role')).toBe('img')
+    expect(hearts?.getAttribute('aria-label')).toBe('好感度：4/10 颗心')
+    expect(hearts?.textContent).toBe('4/10')
+    expect(hearts?.closest('.pixel-chat-dialog__header')).not.toBeNull()
+    expect(title.compareDocumentPosition(hearts as Node) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    // 既有的收起按钮仍在心数之后；心数本身不可聚焦
+    expect(hearts?.compareDocumentPosition(q(host, 'chat-dialog-toggle') as Node)! & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(focusables(hearts)).toEqual([])
+    // 回到群聊（总览 → 再进房间）：标题区没有 chat-hearts，h2 仍是群聊标题
+    ;(q(host, 'crumb-overview') as HTMLButtonElement).click()
+    await flush()
+    await openRoomView(host)
+    expect(q(host, 'chat-hearts')).toBeNull()
+    expect(host.querySelector('.pixel-chat-dialog__title')?.textContent).toBe('平台组 · 2 名成员')
+  })
+
+  it('账本随团队推送重算：名片与私聊标题的心数实时更新；小镇全景与房间内的每一帧都收到按 Bot 的心数表 friendship', async () => {
+    useFriendScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: friendTeam(20, 50), snapshot: snapshotOf(HOST_A) })
+    await flush()
+    await wait(60)
+    // 小镇全景：账本落定后 drawTown 收到 Alice 4 心、Bob 10 心
+    await expect.poll(() => heartsOf(lastFrame(inTown), 'bot-alice')).toBe(4)
+    expect(heartsOf(lastFrame(inTown), 'bot-bob')).toBe(10)
+    await openRoomView(host)
+    await expect.poll(() => heartsOf(lastFrame(inRoom), 'bot-alice')).toBe(4)
+    await openMembers(host)
+    await expect.poll(() => cardOf(host, 'bot-alice')?.dataset.hearts).toBe('4')
+    // 团队推送：Alice 45 个 done（90 点 = 9 心）、Bob 不变 → 名片实时更新
+    rerender(host, { team: friendTeam(45, 50), snapshot: snapshotOf(HOST_A) })
+    await expect.poll(() => within(cardOf(host, 'bot-alice'), 'member-hearts')?.textContent).toBe('9/10')
+    expect(within(cardOf(host, 'bot-alice'), 'member-completed')?.textContent).toBe('一起完成的任务：45')
+    expect(within(cardOf(host, 'bot-bob'), 'member-hearts')?.textContent).toBe('10/10')
+    await expect.poll(() => heartsOf(lastFrame(inRoom), 'bot-alice')).toBe(9)
+    // 进私聊：标题心数取同一份账本
+    ;(cardOf(host, 'bot-alice')?.querySelector('button') as HTMLButtonElement).click()
+    await flush()
+    expect(q(host, 'chat-hearts')?.textContent).toBe('9/10')
+    // 再推送：Alice 50 个（100 点 = 10 心，封顶）→ 标题与帧更新
+    rerender(host, { team: friendTeam(50, 50), snapshot: snapshotOf(HOST_A) })
+    await expect.poll(() => q(host, 'chat-hearts')?.textContent).toBe('10/10')
+    // Bot 私聊时画面仍是小镇全景（既有口径）：这一帧由 drawTown 收到新的心数表
+    await expect.poll(() => heartsOf(lastFrame(inTown), 'bot-alice')).toBe(10)
+    expect(heartsOf(lastFrame(inTown), 'bot-bob')).toBe(10)
+  })
+
+  it('心数只取当前主机的账本：换主机后从新主机的账本起算，快照无主机标识时不取任何主机的账本，切回原主机恢复', async () => {
+    useFriendScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: friendTeam(20, 50), snapshot: snapshotOf(HOST_A) })
+    await openRoomView(host)
+    await openMembers(host)
+    await expect.poll(() => cardOf(host, 'bot-alice')?.dataset.hearts).toBe('4')
+    // 换到主机 B：B 的账本从空起算（这次的团队推送没有任务）→ 0 心，不沿用 A 的 4 心
+    rerender(host, { team: friendTeam(0, 0), snapshot: snapshotOf(HOST_B) })
+    await expect.poll(() => cardOf(host, 'bot-alice')?.dataset.hearts).toBe('0')
+    expect(within(cardOf(host, 'bot-bob'), 'member-hearts')?.textContent).toBe('0/10')
+    // 快照无主机标识：不取任何主机的账本
+    rerender(host, { team: friendTeam(20, 50), snapshot: snapshotOf() })
+    await flush()
+    await wait(80)
+    expect(cardOf(host, 'bot-alice')?.dataset.hearts).toBe('0')
+    expect(heartsOf(lastFrame(inRoom), 'bot-alice')).toBeUndefined()
+    // 切回主机 A：A 的账本恢复（缓存里记着 Alice 的 20 个任务）
+    rerender(host, { team: friendTeam(20, 50), snapshot: snapshotOf(HOST_A) })
+    await expect.poll(() => cardOf(host, 'bot-alice')?.dataset.hearts).toBe('4')
+    expect(within(cardOf(host, 'bot-bob'), 'member-hearts')?.textContent).toBe('10/10')
+    expect(localStorage.getItem(KEY_A)).not.toBeNull()
+    expect(localStorage.getItem(KEY_B)).not.toBeNull()
+  })
+
+  it('只读宿主：成员面板与 Bot 私聊照常打开、名片与标题心数照常显示，全程除只读的账本 usage 与消息拉取外没有任何端点调用', async () => {
+    useFriendScene()
+    stubStageSize(1280, 720)
+    const call = vi.fn(async () => ({ ok: true, value: null }))
+    ;(window as unknown as { dshPixel?: unknown }).dshPixel = { call }
+    const host = mount({ team: friendTeam(20, 50, { readOnly: true }), snapshot: snapshotOf(HOST_A) })
+    await openRoomView(host)
+    await openMembers(host)
+    await expect.poll(() => cardOf(host, 'bot-alice')?.dataset.hearts).toBe('4')
+    ;(cardOf(host, 'bot-alice')?.querySelector('button') as HTMLButtonElement).click()
+    await flush()
+    expect(q(host, 'chat-hearts')?.textContent).toBe('4/10')
+    expect(host.querySelector('[data-testid="pixel-chat"]')).not.toBeNull()
+    // 账本自己只读 usage；进私聊会按游标拉取消息（room-chat / chat，只读）：这里断言的是没有任何写端点调用
+    expect(call.mock.calls.map((c) => (c as unknown as [string])[0]).filter((e) => e !== 'usage' && e !== 'room-chat' && e !== 'chat')).toEqual([])
+    expect(call.mock.calls.some((c) => (c as unknown as [string])[0] === 'usage')).toBe(true)
+  })
+
+  it('English：名片、标题心数、两行与说明、社区告示浮层的本机推算说明都是英文且无 CJK；中文下说明行是「数值来自本机推算」', async () => {
+    useFriendScene()
+    stubStageSize(1280, 720)
+    // 中文：社区告示浮层底部有本机推算说明
+    const zh = mount({ team: friendTeam(20, 50), snapshot: snapshotOf(HOST_A) })
+    await flush()
+    await wait(60)
+    hitOf(zh, 'project-board').click()
+    await flush()
+    expect(q(zh, 'projects-local-note')?.textContent).toBe('数值来自本机推算')
+    expect(q(zh, 'projects-local-note')?.className).toBe('pixel-projects__note')
+    render(null, zh)
+    // English
+    const en = mount({ lang: 'en', team: friendTeam(20, 50), snapshot: snapshotOf(HOST_B) })
+    await openRoomView(en)
+    await openMembers(en)
+    await expect.poll(() => cardOf(en, 'bot-alice')?.dataset.hearts).toBe('4')
+    const cjk = /[\u3400-\u9fff\uf900-\ufaff]/
+    const view = q(en, 'room-members-view')
+    expect(within(cardOf(en, 'bot-alice'), 'member-hearts')?.getAttribute('aria-label')).toBe('Affection: 4/10 hearts')
+    expect(within(cardOf(en, 'bot-alice'), 'member-completed')?.textContent).toBe('Tasks completed together: 20')
+    expect(within(cardOf(en, 'bot-alice'), 'member-interaction-days')?.textContent).toBe('Days interacted: 0')
+    expect(within(cardOf(en, 'bot-alice'), 'member-local-note')?.textContent).toBe('Figures are derived on this device')
+    expect(cardOf(en, 'bot-alice')?.querySelector('button')?.textContent).toBe('Alice · Idle')
+    expect(view?.textContent ?? '').not.toMatch(cjk)
+    for (const el of view?.querySelectorAll('[aria-label]') ?? []) expect(el.getAttribute('aria-label') ?? '', 'CJK aria').not.toMatch(cjk)
+    ;(cardOf(en, 'bot-alice')?.querySelector('button') as HTMLButtonElement).click()
+    await flush()
+    expect(q(en, 'chat-hearts')?.textContent).toBe('4/10')
+    expect(q(en, 'chat-hearts')?.getAttribute('aria-label')).toBe('Affection: 4/10 hearts')
+    // 社区告示浮层的说明行
+    render(null, en)
+    const board = mount({ lang: 'en', team: friendTeam(20, 50), snapshot: snapshotOf(HOST_B) })
+    await flush()
+    await wait(60)
+    hitOf(board, 'project-board').click()
+    await flush()
+    expect(q(board, 'projects-local-note')?.textContent).toBe('Figures are derived on this device')
+    expect(q(board, 'projects-total')?.textContent).toBe('70 tasks completed in town')
+  })
+
+  it('friendshipKey 进静态态画面签名（独立成段；默认空串与三参调用相同）；静态态下心数跨档后的那一帧把按 Bot 的心数表传给 drawFloor / drawTown', async () => {
+    const sceneNow = { ...scene, tick: 5 }
+    const base = staticSignature(sceneNow as unknown as Scene, true, '')
+    expect(staticSignature(sceneNow as unknown as Scene, true, '', '')).toBe(base) // 默认空串兼容既有三参调用
+    expect(staticSignature(sceneNow as unknown as Scene, true, '', 'bot-alice:4|bot-bob:10')).not.toBe(base)
+    expect(staticSignature(sceneNow as unknown as Scene, true, '', 'bot-alice:4')).toContain('|friendship:bot-alice:4')
+    expect(staticSignature(sceneNow as unknown as Scene, true, '', 'bot-alice:4')).not.toBe(staticSignature(sceneNow as unknown as Scene, true, '', 'bot-alice:5'))
+    expect(staticSignature(sceneNow as unknown as Scene, false, '', 'bot-alice:4')).not.toBe(staticSignature(sceneNow as unknown as Scene, true, '', 'bot-alice:4')) // 其余各段照常进签名
+    // 静态态（团队偏好 motion: quiet）：房间内
+    useFriendScene()
+    stubStageSize(1280, 720)
+    const host = mount({ team: friendTeam(20, 50, { prefs: { motion: 'quiet' } }), snapshot: snapshotOf(HOST_A) })
+    await openRoomView(host)
+    await expect.poll(() => heartsOf(lastFrame(inRoom), 'bot-alice')).toBe(4)
+    await wait(200)
+    vi.mocked(drawCalls).mockClear()
+    // 4 → 9 心：签名变化请求重绘，这一帧收到新的心数表（团队推送本身还会经既有路径再画一帧，同样读到新表；不断言恰一帧）
+    rerender(host, { team: friendTeam(45, 50, { prefs: { motion: 'quiet' } }), snapshot: snapshotOf(HOST_A) })
+    await expect.poll(() => heartsOf(lastFrame(inRoom), 'bot-alice')).toBe(9)
+    await wait(150)
+    const roomFrames = frames().filter(inRoom)
+    const crossed = roomFrames.filter((frame) => heartsOf(frame, 'bot-alice') === 9)
+    expect(crossed.length).toBeGreaterThanOrEqual(1)
+    expect(crossed.every((frame) => heartsOf(frame, 'bot-bob') === 10)).toBe(true)
+    // 跨档前的心数表不再出现：账本落定后的每一帧都是新表
+    expect(frames().filter(inRoom).every((frame) => heartsOf(frame, 'bot-alice') === 9)).toBe(true)
+    // 小镇全景同理
+    ;(q(host, 'crumb-overview') as HTMLButtonElement).click()
+    await flush()
+    await wait(200)
+    vi.mocked(drawCalls).mockClear()
+    rerender(host, { team: friendTeam(50, 50, { prefs: { motion: 'quiet' } }), snapshot: snapshotOf(HOST_A) })
+    await expect.poll(() => heartsOf(lastFrame(inTown), 'bot-alice')).toBe(10)
+    await wait(150)
+    expect(frames().filter(inTown).filter((frame) => heartsOf(frame, 'bot-alice') === 10).length).toBeGreaterThanOrEqual(1)
+    expect(frames().filter(inTown).every((frame) => heartsOf(frame, 'bot-bob') === 10)).toBe(true)
+  })
+})

@@ -73,6 +73,10 @@ export function TownProjectsPanel({ lang, projects, totalCompleted, onClose }: T
           {s.projectsAllDone}
         </p>
       )}
+      {/* 本机推算说明（pixel-town-friendship）：累计数、项目进度与村民好感度都只来自本机账本 */}
+      <p class="pixel-projects__note" data-testid="projects-local-note">
+        {s.growthLocalNote}
+      </p>
     </section>
   )
 }
