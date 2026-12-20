@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: pixel-town-daily-news
+open: []
+resolved:
+  - id: requirement-problem
+    question: 信箱与小镇日报要解决什么现状问题？
+    context: 账本、好感度、小镇发展、公告栏与日历都已落地，但小镇还没有把每天的收成与待处理事项汇成每日回顾；需求方要求每天第一次进镇时广场信箱提示有一份小镇日报。
+    answer: roadmap pixel-town-growth / planned-change pixel-town-daily-news：按已拍板 intake daily-news-boundary，本机时区 0 点为日界；每天第一次进镇时广场信箱亮起，日报浮层回顾昨日各村民的完成任务（列任务目标前 40 字）、仍待处理的委托、今日日程与新解锁的心和小镇项目；已读按主机记在本机；回看最近 7 天只含可由账本按天重算的「收成」与「小镇新闻」两栏；日报正文只在界面显示，不写日志、诊断上报与离线 sqlite。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要把日界与 7 天窗口、四栏取数、信箱瓦片与热区、已读存储、日报浮层与回看、降级隐藏、文档与 e2e 落成纯逻辑、组件、瓦片、文档与测试。
+    answer: roadmap 验收：单测注入时钟断言本机时区 0 点日界、四栏取数与 7 天回看；e2e 断言首次进镇信箱亮起、打开日报后当天标记已读、跨日后再次亮起；日志断言不含任务正文；信箱与日报可键盘打开，栏目有标题与可读名称，界面文案与日期格式经 I18n，English 模式无未本地化中文（任务目标是数据）；新增需求先在 docs/pixel-office-must-disposition.md 落行；规格为成长条款 MODIFIED delta 补信箱与日报、设计文档新增小节。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、范围边界与依赖？
+    context: 日报在何时计算与刷新、读取哪些既有数据源、与账本/公告栏/日历/通用相邻交互/静态签名/存储的关系以及依赖是否满足。
+    answer: 'roadmap depends_on: pixel-town-friendship、pixel-town-development、pixel-town-bulletin-board、pixel-town-calendar（均已归档）。触发：像素页在线且快照带合法 hostId 时，按本机时区今日与已读日期算未读红旗，信箱热区/化身相邻 Enter 打开日报浮层（打开即写今日已读），浮层打开时只调用既有只读 schedules {} 读取今日日程（与日历同源），昨日收成与小镇新闻只读当前账本（含 ledger cache.tasks 与 usage）与项目表；等你处理复用 buildNeedsYou；不新增 IPC/preload/写端点、不另存日报正文。'
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确日报只读、不写日志/诊断、不存正文，不备份实时栏，不新增端点/写入口，也不破坏既有场景/瓦片/面板/测试与 Android。
+    answer: roadmap out 与里程碑边界：不做连续打卡、衰减、排行榜、惩罚与负反馈；不新增货币/商店；账本不上传不写远端不进诊断上报，不新增 DS-Bot 写端点；成长装饰不进场景逻辑与 golden，不改布局与可走格；不改 preload 23 接口、不新增 IPC/主进程处理；不把日报正文（任务目标、日程标题等）写入 localStorage、日志、诊断上报或离线 sqlite，不另存「等你处理」「今日日程」等实时栏内容；不改既有 109 片瓦片像素与原型 PNG、调色板/令牌、场景规格、Scene/encodeScene、golden、Android、roadmap、package 配置与 testdata/pixel-office/testdata/design 夹具；既有公告栏/日历/社区告示/成员面板热区与行为不变（仅按空间顺序多一个信箱热区）；不新增全局快捷键。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定日界与 7 天窗口、四栏数据口径、降级规则、信箱位置/瓦片/热区、已读存储与未读判断、回看口径、静态签名与测试口径。
+    answer: 架构师设计口径（详见 design.yaml 与 delta-spec）：① 日界与窗口：本机 IANA 时区 0 点；日键 YYYY-MM-DD；最近 7 天 = 今天与前 6 天；「昨日」= 日报日键的前一日；回看日只显示「昨日收成」「小镇新闻」两栏，不显示「等你处理」「今日日程」并注记。② 昨日收成：账本已完成记录中 date=昨日者按 botId 分组（botId=null 归未归属组）；任务目标从当前 rooms[].tasks 按 task id 取，清理空白后取前 40 个码点、超长加「…」，缺失 goal 只计数量；组内目标按 task id 码点序。③ 等你处理（仅今日）：与公告栏同一 buildNeedsYou；total 取 needsYou.total；最早一条取带合法时间戳（epoch 毫秒 finite > 0）的待处理项的最小时间戳（approval 的 at、提问的 askedAt/at、secret/connector 的 askedAt；learning/browser 无时间戳），等待时长 = max(0, now − 最早时间戳)，无任何时间戳时不显示时长。④ 今日日程（仅今日）：schedules {}（与日历同源，解码同 decodeSchedulesState）；仅 state===ready 时显示：calendarVisibleTasks 中 scheduledAt 本地日=今日的数量，最近一条=距 now 的绝对差最小者（并列取较早），显示其标题与本地 HH:MM；loading/disabled/unsupported/error 隐藏该栏。⑤ 小镇新闻（发布日-1 新解锁）：小镇项目 = 按 ledger.byDay 累计到该日与前一日的 unlockedProjects 差集（项目表顺序）；新解锁的心 = 对每个 botId，按 ledger cache.tasks 累计到该日与前一日的 completed 与该日及以前的 usage 逐日去重往来日（复用 town-ledger 导出的 usageBotDays）重算 heartCount（town-friendship 的 heartCount），取当日相对前一日提升（列出 botId、升到的心数）；usage 不可用（ledgerUsage 为 null）→ hearts=null 隐藏新解锁的心；项目表为空或无账本 → projects=null 隐藏项目；两者都 null → 整栏隐藏；两子节都无新条目时显示空态。⑥ 信箱：位置 = 广场开放区顶行倒数第二格（x=openArea.x+width-2, y=openArea.y），缺 openArea 或与公告栏两格/日历牌/社区告示重叠时不生成；未读时瓦片 town-mailbox-flag 否则 town-mailbox，参与昼夜预混合；小镇全景单格热区 kind/id=mailbox、动作 open-mailbox，建筑内部不生成；化身相邻提示 avatarMailbox、Enter 等效激活；打开即标记已读（写 dsh.pixel.dailyNewsRead.<hostId> = {version:1, day:YYYY-MM-DD}，仅在线且合法 hostId；缺失/损坏/版本/形状不符按未读，写失败静默）；未读条件为已读日期 ≠ 本机今日；跨日或换主机重新未读/按新主机起算；staticSignature 增 mailboxUnread 参数与 mailbox:flag|none 段，未读变化请求一帧静态重绘。⑦ 面板：DailyNewsPanel（.pixel-panel role=dialog data-testid daily-news-panel）标题、关闭按钮（首个可聚焦）、7 天切换按钮（今天含「今天」标注）、日期标题（calendarDateWithYear/calendarDateLabel/calendarWeekdays 经 I18n）、四栏 h3 标题与 aria-label、空态/降级隐藏、打开时只读 schedules {}、不写端点、只读宿主可用；新增文案全进 ShellStrings zh/en，English 无 CJK。⑧ 瓦片与图集：末尾追加 2 片 16×16 透明底 town-mailbox / town-mailbox-flag，固定槽位、无 r–v/k–q；MAILBOX_TILE_IDS 纳入 REQUIRED_TILE_IDS，EXPECTED_TILE_COUNT 109→111（11 室内 + 53 小镇 + 40 农场 + 5 好感装饰 + 2 信箱），重生成三件套，既有 109 片与原型 PNG 零漂移。⑨ 范围：全在 src/renderer/pixel/**、scripts/pixel-atlas(.test)?.mts、assets/pixel/{tiles.json,generated/**}、e2e/pixel-*.spec.ts、docs 两文件与变更目录；不改 android、testdata、preload、main、package、tools、workflows、roadmap。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
