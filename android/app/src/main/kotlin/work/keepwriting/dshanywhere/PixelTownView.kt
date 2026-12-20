@@ -64,9 +64,11 @@ import work.keepwriting.core.PixelViewport
 import work.keepwriting.core.TownBlock
 import work.keepwriting.core.TownBlocks
 import work.keepwriting.core.TownBuilding
+import work.keepwriting.core.TeamHome
 import work.keepwriting.core.buildingIndexMap
 import work.keepwriting.core.isIndoors
 import work.keepwriting.core.phaseAtHour
+import work.keepwriting.core.searchTown
 import work.keepwriting.core.seasonAtMonth
 import work.keepwriting.core.workingRoomIds
 import java.util.Calendar
@@ -80,6 +82,8 @@ import kotlinx.coroutines.delay
  * - 叠层：每栋建筑一块招牌（群名与成员数，对读屏隐藏、不接收指针）与一个透明热区（不小于 48dp、双语可读名、按空间顺序），点热区进入建筑
  * - 等价入口：街区跳转（整镇 / 广场 / 各街区，只移镜头不离开全景）与街区、建筑列表（唯一数据源是 core 的 [TownBlocks]；
  *   没有建筑的分组不列；单街区建筑多时横向滚动）
+ * - 顶栏搜索框（既有能力保留）：有关键字时街区跳转与列表只显示命中的街区、建筑与 Bot（匹配在 core 的 [searchTown]），
+ *   没有命中给双语空态；画布照常画整座小镇
  * 规格依据：pixel-office-three-level-navigation（两级导航）、pixel-office-overview-display、pixel-office-camera。
  */
 
@@ -99,6 +103,10 @@ internal fun townBuildingLabel(name: String, memberCount: Int, working: Boolean,
     return tr(zh, en)
 }
 
+/** 搜索结果里 Bot 的可读名称：名字与角色（都是数据，原样显示不翻译）。 */
+internal fun townBotLabel(name: String, role: String?): String =
+    if (role.isNullOrEmpty()) name else tr("$name，$role", "$name, $role")
+
 @Composable
 internal fun ColumnScope.PixelTownView(
     atlas: ImageBitmap?,
@@ -109,8 +117,17 @@ internal fun ColumnScope.PixelTownView(
     town: TownBlocks?,
     walkController: PixelWalkController,
     cameraMemory: PixelCameraMemory,
+    /** 顶栏搜索框的关键字（connection.teamQuery）：不区分大小写匹配房间名、街区名与 Bot 名；空白表示没有在搜索。 */
+    query: String,
+    /** 全部 Bot 条目：搜索按名字匹配，命中的 Bot 点开进私聊。 */
+    bots: List<TeamHome.Entry>,
     onSound: () -> Unit,
+    /** 从画布热区进入建筑：对话框按本机记住的收起状态显示。 */
     onOpenRoom: (floorId: String, roomId: String) -> Unit,
+    /** 从搜索结果进入建筑：主动打开，由调用方清除该房间的对话框收起记录（进建筑后对话框展开）。 */
+    onOpenRoomFromSearch: (floorId: String, roomId: String) -> Unit,
+    /** 从搜索结果打开 Bot 私聊。 */
+    onOpenBot: (botId: String) -> Unit,
     onExitPixel: () -> Unit
 ) {
     val wide = PixelChatPolicy.layoutModeForWidthDp(LocalConfiguration.current.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
@@ -119,6 +136,12 @@ internal fun ColumnScope.PixelTownView(
     val target = remember(layout, scene, framed) { townFramingFor(layout, scene, framed) }
     // 没有建筑的分组不单列（core 的 buildTownBlocks 保留空街区，是否显示由视图层决定）
     val visibleBlocks = remember(town) { town?.blocks?.filter { it.buildings.isNotEmpty() } ?: emptyList() }
+    // 顶栏搜索框：有关键字时街区跳转与列表只显示命中的街区、建筑与 Bot，没有命中给空态；画布照常画整座小镇。
+    // 匹配规则在 core（searchTown），这里只排结果
+    val searching = query.isNotBlank()
+    val search = remember(town, bots, query) { searchTown(town, bots, query) }
+    val shownBlocks = if (searching) search.blocks else visibleBlocks
+    val shownBots = if (searching) search.bots else emptyList()
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -211,6 +234,23 @@ internal fun ColumnScope.PixelTownView(
         onSound()
         onOpenRoom(floorId, roomId)
     }
+    // 列表按钮在搜索时是搜索结果：主动进入，由调用方清除该房间的对话框收起记录
+    val openRoomFromList: (String, String) -> Unit = { floorId, roomId ->
+        onSound()
+        (if (searching) onOpenRoomFromSearch else onOpenRoom)(floorId, roomId)
+    }
+    val openBot: (String) -> Unit = { botId ->
+        onSound()
+        onOpenBot(botId)
+    }
+    // 列表区：搜索没有命中时是空态，其余时候是街区、建筑列表（搜索时末尾加命中的 Bot）
+    val listContent: @Composable (Modifier) -> Unit = { modifier ->
+        if (searching && search.isEmpty) {
+            TownSearchEmpty(query = query.trim(), modifier = modifier)
+        } else {
+            TownBlockList(blocks = shownBlocks, modifier = modifier, onOpenRoom = openRoomFromList, onOpenBot = openBot, bots = shownBots)
+        }
+    }
     if (wide) {
         // 宽屏分栏：画布占左侧大部分，跳转与列表在右列
         Row(
@@ -219,15 +259,15 @@ internal fun ColumnScope.PixelTownView(
         ) {
             Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) { canvas(Modifier.fillMaxSize()) }
             Column(modifier = Modifier.weight(0.38f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                TownJumpRow(framed = framed, blocks = visibleBlocks) { framed = it }
-                TownBlockList(blocks = visibleBlocks, modifier = Modifier.weight(1f).fillMaxWidth(), onOpenRoom = openRoom)
+                TownJumpRow(framed = framed, blocks = shownBlocks) { framed = it }
+                listContent(Modifier.weight(1f).fillMaxWidth())
             }
         }
     } else {
         // 竖屏：跳转在上，画布与列表上下分摊
-        TownJumpRow(framed = framed, blocks = visibleBlocks) { framed = it }
+        TownJumpRow(framed = framed, blocks = shownBlocks) { framed = it }
         canvas(Modifier.fillMaxWidth().weight(0.6f))
-        TownBlockList(blocks = visibleBlocks, modifier = Modifier.fillMaxWidth().weight(0.4f), onOpenRoom = openRoom)
+        listContent(Modifier.fillMaxWidth().weight(0.4f))
     }
 }
 
@@ -265,9 +305,18 @@ private fun TownJumpChip(selected: Boolean, label: String, onClick: () -> Unit) 
     }
 }
 
-/** 街区与建筑列表（读屏等价入口）：每街区一节列出街区名，建筑按钮显示群名、成员数与所在街区；单街区建筑多时横向滚动，不分页。 */
+/**
+ * 街区与建筑列表（读屏等价入口）：每街区一节列出街区名，建筑按钮显示群名、成员数与所在街区；单街区建筑多时横向滚动，不分页。
+ * 搜索时（[bots] 非空）在末尾加一节列出命中的 Bot，点按进私聊。
+ */
 @Composable
-private fun TownBlockList(blocks: List<TownBlock>, modifier: Modifier, onOpenRoom: (String, String) -> Unit) {
+private fun TownBlockList(
+    blocks: List<TownBlock>,
+    modifier: Modifier,
+    onOpenRoom: (String, String) -> Unit,
+    onOpenBot: (String) -> Unit,
+    bots: List<TeamHome.Entry> = emptyList()
+) {
     LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (block in blocks) {
             item(key = "block:${block.blockId}") {
@@ -284,6 +333,22 @@ private fun TownBlockList(blocks: List<TownBlock>, modifier: Modifier, onOpenRoo
                         for (building in block.buildings) {
                             TownBuildingButton(building = building, blockName = blockName) { onOpenRoom(block.blockId, building.roomId) }
                         }
+                    }
+                }
+            }
+        }
+        if (bots.isNotEmpty()) {
+            item(key = "search:bots") {
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(text = tr("Bot", "Bots"), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .semantics { contentDescription = tr("匹配的 Bot", "Matching bots") },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (bot in bots) TownBotButton(bot = bot) { onOpenBot(bot.id) }
                     }
                 }
             }
@@ -356,6 +421,49 @@ private fun TownBadge(text: String, color: Color, container: Color) {
             .border(1.dp, color, RectangleShape)
             .background(container, RectangleShape)
             .padding(horizontal = 4.dp)
+    )
+}
+
+/** 搜索结果里的一个 Bot：原生按钮，显示名字与角色，可读名称同文；触控区不小于 48dp，点按进私聊。 */
+@Composable
+private fun TownBotButton(bot: TeamHome.Entry, onClick: () -> Unit) {
+    val role = bot.role?.takeIf { it.isNotEmpty() }
+    Surface(
+        shape = RectangleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 132.dp, minHeight = 48.dp)
+            .clickable(onClickLabel = tr("打开私聊", "Open chat")) { onClick() }
+            .semantics(mergeDescendants = true) { contentDescription = townBotLabel(bot.name, role) }
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .clearAndSetSemantics { },
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(text = bot.name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (role != null) {
+                Text(
+                    text = role,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** 搜索没有命中：双语空态（关键字是用户的输入，原样显示、不翻译）。 */
+@Composable
+private fun TownSearchEmpty(query: String, modifier: Modifier = Modifier) {
+    Text(
+        text = tr("没有匹配「$query」的房间、街区或 Bot", "No rooms, blocks or bots match \"$query\""),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(10.dp)
     )
 }
 

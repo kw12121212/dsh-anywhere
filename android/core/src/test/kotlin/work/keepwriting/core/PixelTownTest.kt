@@ -262,6 +262,91 @@ class PixelTownTest {
         assertEquals(7, model.blocks.sumOf { it.buildings.size })
     }
 
+    // ---------- 搜索（searchTown）：顶栏搜索框在小镇全景里按房间名 / 街区名 / Bot 名过滤 ----------
+
+    private fun entry(id: String, name: String = "Bot $id", kind: TeamHome.Entry.Kind = TeamHome.Entry.Kind.BOT): TeamHome.Entry =
+        TeamHome.Entry(
+            id = id,
+            kind = kind,
+            name = name,
+            color = null,
+            avatar = null,
+            role = null,
+            isMain = false,
+            isPrivate = false,
+            working = false,
+            lastSummary = null,
+            pinned = false,
+            sessionId = id
+        )
+
+    /** 若干 Bot 条目，外加一个名字同样带「后端」的房间条目（不该被当成 Bot 结果）。 */
+    private val searchBots: List<TeamHome.Entry> = listOf(
+        entry("bot-a1a"),
+        entry("bot-a1b"),
+        entry("bot-b1a"),
+        entry("BOT-CASE", name = "Bot BOT-CASE"),
+        entry("room-fake", name = "后端组的房间条目", kind = TeamHome.Entry.Kind.ROOM)
+    )
+
+    @Test
+    fun searchTownReturnsNothingWithoutAQueryOrWithoutATown() {
+        val model = buildTownBlocks(makeScene(twoBlocks))
+        // 空关键字、纯空白：没有在搜索，结果为空（不是「全部」）
+        assertTrue(searchTown(model, searchBots, "").isEmpty)
+        assertTrue(searchTown(model, searchBots, "   ").isEmpty)
+        // 没有小镇：有关键字也没有结果
+        assertTrue(searchTown(null, searchBots, "bot").isEmpty)
+        // 没有传入 Bot 条目：Bot 部分恒为空
+        assertTrue(searchTown(model, emptyList(), "bot").isEmpty)
+        assertEquals(emptyList<TeamHome.Entry>(), searchTown(model, emptyList(), "后端").bots)
+    }
+
+    @Test
+    fun searchTownMatchesRoomBlockAndBotNamesIgnoringCase() {
+        val model = buildTownBlocks(makeScene(twoBlocks))
+        // 房间名命中：只留该街区里命中的建筑，其余街区不列；没有 Bot 命中
+        val byRoom = searchTown(model, searchBots, "后端")
+        assertEquals(listOf("sec-a"), byRoom.blocks.map { it.blockId })
+        assertEquals(listOf("room-a1"), byRoom.blocks.single().buildings.map { it.roomId })
+        assertTrue(byRoom.bots.isEmpty())
+        // 街区名命中：该街区的全部建筑都保留
+        val byBlock = searchTown(model, searchBots, "研发")
+        assertEquals(listOf("sec-a"), byBlock.blocks.map { it.blockId })
+        assertEquals(listOf("room-a1", "room-a2", "room-a3"), byBlock.blocks.single().buildings.map { it.roomId })
+        // Bot 名命中：不区分大小写；房间条目即使名字同样带「后端」也不算 Bot 结果
+        val byBot = searchTown(model, searchBots, "BOT-A1A")
+        assertTrue(byBot.blocks.isEmpty())
+        assertEquals(listOf("bot-a1a"), byBot.bots.map { it.id })
+        assertEquals(listOf("BOT-CASE"), searchTown(model, searchBots, "bot-case").bots.map { it.id })
+        assertTrue(byRoom.bots.none { it.id == "room-fake" })
+        // 关键字去掉首尾空白
+        assertEquals(byRoom, searchTown(model, searchBots, "  后端 "))
+        // 没有建筑的街区即使名字命中也不列
+        assertTrue(searchTown(model, searchBots, "空分组").isEmpty)
+        // 什么都没命中
+        assertTrue(searchTown(model, searchBots, "不存在的名字").isEmpty)
+    }
+
+    @Test
+    fun searchTownKeepsOrderAndDoesNotMutateInput() {
+        // 给每栋建筑起名「组 <roomId>」：按「组」搜索时两个街区都只留命中的建筑（全部命中）
+        val named = twoBlocks.copy(rooms = twoBlocks.rooms.map { it.copy(name = "组 ${it.id}") })
+        val model = buildTownBlocks(makeScene(named))
+        val result = searchTown(model, searchBots, "组")
+        assertEquals(listOf("sec-a", "sec-b"), result.blocks.map { it.blockId })
+        assertEquals(listOf("room-a1", "room-a2", "room-a3"), result.blocks[0].buildings.map { it.roomId })
+        assertEquals(listOf("room-b1", "room-b2", "room-b3", "room-b4"), result.blocks[1].buildings.map { it.roomId })
+        assertTrue(result.bots.isEmpty())
+        // Bot 全部命中时保持传入顺序（名字都是「Bot …」）；房间条目不在其中
+        assertEquals(listOf("bot-a1a", "bot-a1b", "bot-b1a", "BOT-CASE"), searchTown(model, searchBots, "bot").bots.map { it.id })
+        // 部分命中返回新列表，输入的小镇视图模型不变
+        val partial = buildTownBlocks(makeScene(twoBlocks))
+        assertEquals(listOf("room-a1"), searchTown(partial, searchBots, "后端").blocks.single().buildings.map { it.roomId })
+        assertEquals(listOf("room-a1", "room-a2", "room-a3"), partial.blocks[0].buildings.map { it.roomId })
+        assertEquals(4, partial.blocks[1].buildings.size)
+    }
+
     // 标准双人房（simple-packing 的 session-room-a）：包围盒 (1,0) 7×8、门 (4,7)
     private val facadeRoom = PixelRoomBox(
         roomId = "room-facade",

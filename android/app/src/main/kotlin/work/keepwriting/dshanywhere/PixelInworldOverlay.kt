@@ -154,9 +154,12 @@ internal fun PixelInworldOverlay(
 ) {
     // CSS 像素每世界源像素的倍数：与 core 算锚点同一口径（camera.scale / dpr）
     val k = frame.scale / density
-    // 文字内容只在数据、是否显示文字或摘要标记变化时重建（签名不变就复用），位置每帧按当前面板算
+    // 文字内容只在数据、是否显示文字或摘要标记、界面语言变化时重建（签名与语言都不变就复用），位置每帧按当前面板算。
+    // 状态标签、摘要、溢出提示与读屏文案都经 I18n 取当前语言，而签名里没有语言：I18n.lang 必须一起当键，
+    // 否则只切语言、房间数据没变时文字会停在旧语言（组合期读 I18n.lang 即订阅语言切换）
     val signature = inworldPanelsSignature(panels)
-    val texts = remember(signature) { panels.map { if (it.textVisible) inworldRowTexts(it) else emptyList() } }
+    val lang = work.keepwriting.core.I18n.lang
+    val texts = remember(signature, lang) { panels.map { if (it.textVisible) inworldRowTexts(it) else emptyList() } }
     Box(modifier = modifier.clipToBounds()) {
         for ((index, panel) in panels.withIndex()) {
             val rows = texts.getOrNull(index) ?: continue

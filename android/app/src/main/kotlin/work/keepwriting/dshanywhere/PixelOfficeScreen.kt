@@ -227,6 +227,8 @@ private fun PixelOfficeContent(
     val allEntries = remember(team) {
         team?.sections?.flatMap { it.entries } ?: emptyList()
     }
+    // 全部 Bot 条目：小镇搜索按名字匹配，房间视图的小人标签与气泡也按它建表
+    val botEntries = remember(allEntries) { allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT } }
 
     // 场景（对齐 Electron PixelShell）：state 取 NativeShell 的 state 快照原始 JSON（live 键已并入顶层，缺字段按缺失处理），
     // 不新增 DS-Bot 端点；以 sceneTick 为键重建，上一场景取最近一次建出的场景（同 tick 的数据推送不产生位移）
@@ -533,9 +535,21 @@ private fun PixelOfficeContent(
                         town = townBlocks,
                         walkController = walkController,
                         cameraMemory = cameraMemory,
+                        query = connection.teamQuery,
+                        bots = botEntries,
                         onSound = { playSound(PixelSoundKind.CLICK) },
                         onOpenRoom = { floorId, roomId ->
                             navLevel = PixelNavLevel.Room(floorId, roomId)
+                        },
+                        onOpenRoomFromSearch = { floorId, roomId ->
+                            // 搜索结果主动进入：清除该房间的对话框收起记录，进建筑后对话框展开
+                            PhonePrefsStore.current?.setPixelRoomDialogCollapsed(roomId, false)
+                            navLevel = PixelNavLevel.Room(floorId, roomId)
+                        },
+                        onOpenBot = { botId ->
+                            // 搜索结果点 Bot：进私聊
+                            playSound(PixelSoundKind.CLICK)
+                            activePixelBotId = botId
                         },
                         onExitPixel = onExitPixel
                     )
@@ -581,7 +595,7 @@ private fun PixelOfficeContent(
                         roomEntry = roomEntry,
                         roomName = roomEntry?.name ?: level.roomId,
                         members = members,
-                        bots = allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT },
+                        bots = botEntries,
                         connection = connection,
                         onOpenApprovals = { showWriteDock = true },
                         onBackToOverview = { navLevel = PixelNavLevel.Overview },
@@ -835,9 +849,15 @@ private fun ColumnScope.PixelRoomView(
                         background = Color(0xFF1F242D),
                         modifier = Modifier.fillMaxSize(),
                         insetRight = insetRight,
-                        // 位图里的信息面板图形层：瓦片与家具之上、小人之下（画布内的 CSS 尺寸只用来判断面板是否落在画面里）
+                        // 位图里的信息面板图形层：瓦片与家具之上、小人之下。视口口径与下面的叠层同式（画布设备像素 ÷ 屏幕密度、
+                        // dpr 取屏幕密度）：两处对「镜头 CSS 缩放 < 3 转摘要单行」与面板是否落在画面里的判定才一致，
+                        // 位图里的形状与叠层里的文字行数对得上
                         painter = { camera, viewport ->
-                            val pxView = PixelView(cssW = size.width.toDouble(), cssH = size.height.toDouble(), dpr = 1.0)
+                            val pxView = PixelView(
+                                cssW = size.width / overlayDensity.toDouble(),
+                                cssH = size.height / overlayDensity.toDouble(),
+                                dpr = overlayDensity.toDouble()
+                            )
                             drawPixelFloorScene(
                                 atlas,
                                 manifest,

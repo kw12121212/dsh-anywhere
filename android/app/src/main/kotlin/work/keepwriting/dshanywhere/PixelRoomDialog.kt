@@ -15,11 +15,15 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
@@ -46,17 +50,23 @@ internal fun roomDialogWidthDp(stageWidthDp: Int): Float =
     min((stageWidthDp * 0.28f).coerceIn(288f, 352f), stageWidthDp * 0.46f)
 
 /**
- * 只隐藏不卸载：面板继续参与组合（输入内容、滚动位置与会话状态都保留），尺寸压到 0——不显示、不接收触控、不进读屏遍历。
+ * 只隐藏不卸载：面板继续参与组合（输入内容、滚动位置与会话状态都保留），尺寸压到 0 并裁掉越界绘制，
+ * 清掉它的读屏语义——不显示、不接收触控、不进读屏遍历。
  */
-internal fun Modifier.paneHidden(hidden: Boolean): Modifier = if (!hidden) this else layout { measurable, constraints ->
-    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = 0, maxHeight = 0))
-    layout(0, 0) { placeable.place(0, 0) }
-}
+internal fun Modifier.paneHidden(hidden: Boolean): Modifier = if (!hidden) this else this
+    .clipToBounds()
+    .clearAndSetSemantics { }
+    .layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0, maxWidth = 0, maxHeight = 0))
+        layout(0, 0) { placeable.place(0, 0) }
+    }
 
 /**
  * 建筑内部的可收起聊天对话框（android-pixel-building t4，对齐 Electron electron-office-fullscreen-scene 的聊天对话框）：
  * - 像素边框；标题区显示建筑小图、群名与成员数；体内「聊天 / 成员」两个页签，聊天面板始终挂载、切到成员只隐藏不卸载
  * - 默认展开；标题区的收起按钮与收起后的贴边把手触控区都不小于 48dp，带双语可读名；收起后只剩把手
+ * - 收起时对话框主体同样只隐藏不卸载（与切页签同一机制）：未发送的草稿、输入内容、滚动位置与会话状态都留着，展开即恢复
+ * - 聊天面板被隐藏时（收起，或切到成员页签）清掉它的输入焦点，键盘不悬空
  * - 收起状态由调用方按目标 id 存本机（PhonePrefsStore），本组件只收 collapsed 与回调
  */
 @Composable
@@ -73,84 +83,94 @@ internal fun PixelRoomDialog(
     chat: @Composable () -> Unit,
     members: @Composable () -> Unit
 ) {
-    if (collapsed) {
-        val expandLabel = tr("展开聊天", "Expand chat")
-        Surface(
-            shape = RectangleShape,
-            color = PixelHudColors.panel,
-            modifier = modifier
-                .pixelPanel()
-                .defaultMinSize(minWidth = ROOM_DIALOG_HANDLE_DP.dp, minHeight = ROOM_DIALOG_HANDLE_DP.dp)
-                .clickable(onClickLabel = expandLabel) { onToggleCollapsed() }
-                .semantics { contentDescription = expandLabel }
-        ) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(
-                    text = tr("聊天", "Chat"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = PixelHudColors.ink,
-                    maxLines = 1
-                )
-            }
-        }
-        return
+    val chatHidden = collapsed || tab != PixelRoomDialogTab.CHAT
+    val focusManager = LocalFocusManager.current
+    LaunchedEffect(chatHidden) {
+        if (chatHidden) focusManager.clearFocus()
     }
     val collapseLabel = tr("收起聊天", "Collapse chat")
-    Column(modifier = modifier.pixelPanel()) {
-        Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            if (sign != null) Box(modifier = Modifier.padding(start = 8.dp)) { sign() }
-            Column(
+    val expandLabel = tr("展开聊天", "Expand chat")
+    // 尺寸（宽屏列宽 / 竖屏高度与过渡）由调用方的 modifier 给定；主体与把手都填满它
+    Box(modifier = modifier) {
+        // 对话框主体：收起时只隐藏不卸载（paneHidden）
+        Column(modifier = Modifier.fillMaxSize().paneHidden(collapsed).pixelPanel()) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                if (sign != null) Box(modifier = Modifier.padding(start = 8.dp)) { sign() }
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = PixelHudColors.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = tr("${memberCount} 名成员", "$memberCount members"),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = PixelHudColors.inkMuted,
+                        maxLines = 1
+                    )
+                }
+                TextButton(
+                    onClick = onToggleCollapsed,
+                    modifier = Modifier
+                        .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                        .semantics { contentDescription = collapseLabel }
+                ) {
+                    Text(collapseLabel)
+                }
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                PixelRoomDialogTabButton(
+                    selected = tab == PixelRoomDialogTab.CHAT,
+                    label = tr("聊天", "Chat"),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    onSelectTab(PixelRoomDialogTab.CHAT)
+                }
+                PixelRoomDialogTabButton(
+                    selected = tab == PixelRoomDialogTab.MEMBERS,
+                    label = tr("成员", "Members"),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    onSelectTab(PixelRoomDialogTab.MEMBERS)
+                }
+            }
+            Box(
                 modifier = Modifier
+                    .fillMaxWidth()
                     .weight(1f)
-                    .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = PixelHudColors.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = tr("${memberCount} 名成员", "$memberCount members"),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = PixelHudColors.inkMuted,
-                    maxLines = 1
-                )
+                // 聊天面板始终挂载：切到成员页签只隐藏不卸载
+                Box(modifier = Modifier.fillMaxSize().paneHidden(tab != PixelRoomDialogTab.CHAT)) { chat() }
+                Box(modifier = Modifier.fillMaxSize().paneHidden(tab != PixelRoomDialogTab.MEMBERS)) { members() }
             }
-            TextButton(
-                onClick = onToggleCollapsed,
+        }
+        // 收起后只剩贴边把手（盖在隐藏的主体之上）
+        if (collapsed) {
+            Surface(
+                shape = RectangleShape,
+                color = PixelHudColors.panel,
                 modifier = Modifier
-                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    .semantics { contentDescription = collapseLabel }
+                    .fillMaxSize()
+                    .pixelPanel()
+                    .defaultMinSize(minWidth = ROOM_DIALOG_HANDLE_DP.dp, minHeight = ROOM_DIALOG_HANDLE_DP.dp)
+                    .clickable(onClickLabel = expandLabel) { onToggleCollapsed() }
+                    .semantics { contentDescription = expandLabel }
             ) {
-                Text(collapseLabel)
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Text(
+                        text = tr("聊天", "Chat"),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = PixelHudColors.ink,
+                        maxLines = 1
+                    )
+                }
             }
-        }
-        Row(modifier = Modifier.fillMaxWidth()) {
-            PixelRoomDialogTabButton(
-                selected = tab == PixelRoomDialogTab.CHAT,
-                label = tr("聊天", "Chat"),
-                modifier = Modifier.weight(1f)
-            ) {
-                onSelectTab(PixelRoomDialogTab.CHAT)
-            }
-            PixelRoomDialogTabButton(
-                selected = tab == PixelRoomDialogTab.MEMBERS,
-                label = tr("成员", "Members"),
-                modifier = Modifier.weight(1f)
-            ) {
-                onSelectTab(PixelRoomDialogTab.MEMBERS)
-            }
-        }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .weight(1f)
-        ) {
-            // 聊天面板始终挂载：切到成员页签只隐藏不卸载
-            Box(modifier = Modifier.fillMaxSize().paneHidden(tab != PixelRoomDialogTab.CHAT)) { chat() }
-            Box(modifier = Modifier.fillMaxSize().paneHidden(tab != PixelRoomDialogTab.MEMBERS)) { members() }
         }
     }
 }

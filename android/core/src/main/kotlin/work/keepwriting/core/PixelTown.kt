@@ -168,6 +168,42 @@ fun buildTownBlocks(
     )
 }
 
+// ---------- 搜索（顶栏搜索框在小镇全景里仍然有用） ----------
+
+/** 小镇全景的搜索结果：命中的街区（按原顺序）与名字命中的 Bot（按传入顺序）。 */
+data class TownSearch(
+    val blocks: List<TownBlock>,
+    val bots: List<TeamHome.Entry>
+) {
+    val isEmpty: Boolean get() = blocks.isEmpty() && bots.isEmpty()
+}
+
+private fun nameMatches(name: String?, query: String): Boolean =
+    name != null && name.contains(query, ignoreCase = true)
+
+/**
+ * 按关键字过滤小镇全景的街区、建筑与 Bot（与经典界面搜索 [TeamHome.search] 同一口径：去首尾空白、不区分大小写的子串匹配）。
+ * - 关键字为空（或没有小镇）返回空结果，调用方按「没有在搜索」处理，不过滤
+ * - 街区名命中：保留该街区的全部建筑；否则只留建筑名命中的；没有建筑的街区（即使名字命中）与没有命中的街区不列
+ * - Bot 只认名字命中的 Bot 条目（房间条目不算），顺序不变；没有名字的建筑与街区在界面上按通用名称显示，匹配不到
+ *
+ * 只做派生，不修改输入。
+ */
+fun searchTown(town: TownBlocks?, bots: List<TeamHome.Entry>, query: String): TownSearch {
+    val q = query.trim()
+    if (q.isEmpty() || town == null) return TownSearch(emptyList(), emptyList())
+    val blocks = ArrayList<TownBlock>()
+    for (block in town.blocks) {
+        val blockHit = nameMatches(block.name, q)
+        val buildings = if (blockHit) block.buildings else block.buildings.filter { nameMatches(it.name, q) }
+        // 没有建筑的街区即使名字命中也不列：列表里没有可点的结果
+        if (buildings.isEmpty()) continue
+        blocks.add(if (blockHit) block else TownBlock(block.blockId, block.name, buildings))
+    }
+    val botHits = bots.filter { it.kind == TeamHome.Entry.Kind.BOT && nameMatches(it.name, q) }
+    return TownSearch(blocks = blocks, bots = botHits)
+}
+
 // ---------- 小镇全景的画面映射（渲染层唯一的地面与建筑外观映射，对齐 Electron draw-town.ts 的纯函数） ----------
 
 /** 小镇全景用到的瓦片 id（帧清单 tiles 的 id；渲染层在前面加 `tile.` 前缀取图）。 */
