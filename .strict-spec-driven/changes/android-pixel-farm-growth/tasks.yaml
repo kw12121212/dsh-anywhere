@@ -169,7 +169,7 @@ sections:
       text: |-
         文档落行：docs/pixel-office-must-disposition.md 在「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节内追加三级标题原样为「### 农场、本机账本与小镇成长（android-pixel-farm-growth）」的新小节：登记对齐落点（PixelFarmCrops/PixelFarmMap/PixelFarmHarvest/PixelTownLedger/PixelTownFriendship/PixelTownDevelopment/PixelTownDailyNews、PixelFarmView/PixelTownGrowth/PixelDailyNewsView、本机存储方法与 I18n）；写明与 Android 经典界面 MUST 的基线处置（Android 无键盘方向键：农场点按寻路/拖拽/缩放，相邻提示只作发现性提示并以热区/列表/按钮为等价入口；usage 只读复用既有端点、schedules 只读复用既有日历路径；不新增写调用/端点）；列真机待核对项（农场入口/路标/瓦片/走动/收获/出货箱/任务面板/私聊卡；项目瓦片/社区告示/烟花；好感度心数/装饰；信箱未读旗标/日报四栏/7 天回看/降级）；不修改既有 Electron 需求登记行与旧 Android 缺口行。
         门：期望 EXIT=0 且输出 T7_ANDROID_FARM_DOCS_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-5 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 农场、本机账本与小镇成长（android-pixel-farm-growth）' docs/pixel-office-must-disposition.md && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-farm-growth' docs/pixel-office-must-disposition.md && grep -qF '待真机核对' docs/pixel-office-must-disposition.md && grep -qF '处置' docs/pixel-office-must-disposition.md && echo T7_ANDROID_FARM_DOCS_OK
     assemble-debug-and-evidence:
       text: |-
