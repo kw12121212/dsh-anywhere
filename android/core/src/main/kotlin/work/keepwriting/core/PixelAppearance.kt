@@ -159,7 +159,8 @@ fun mainColorRampName(ramps: AtlasRamps, colorName: String?): String =
 
 private val HEX_COLOR = Regex("^#[0-9a-fA-F]{6}$")
 
-private fun hexToRgba(hex: String): Rgba {
+/** 帧清单 ramps 的色值解析：只在这里用，校验失败按图集错误处理（昼夜叠加用的通用 hexToRgba 在 PixelDaylight.kt）。 */
+private fun rampHexToRgba(hex: String): Rgba {
     if (!HEX_COLOR.matches(hex)) throw AtlasError("帧清单 ramps 的色值 $hex 不是井号加六位十六进制")
     val value = hex.substring(1, 7).toLong(16)
     return Rgba(r = ((value shr 16) and 0xff).toInt(), g = ((value shr 8) and 0xff).toInt(), b = (value and 0xff).toInt(), a = 255)
@@ -177,7 +178,7 @@ fun paletteFor(atlas: Atlas, appearance: PixelAppearance, colorName: String?): L
         if (index == null || index < 0 || index >= colors.size) {
             throw AtlasError("帧清单的 reservedSlots.$slot 超出调色板范围")
         }
-        colors[index] = hexToRgba(hex)
+        colors[index] = rampHexToRgba(hex)
     }
     atlas.ramps.skinRamps[appearance.skin]?.let { skin ->
         replace("skin.base", skin.base)
