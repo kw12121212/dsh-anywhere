@@ -164,6 +164,31 @@ sections:
         ok = total>0 and len(fails)==0 and all(any(n in c for c in classes) for n in NEED)
         sys.exit(0 if ok else 1)
         " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/t6-mailbox-app.log 2>&1) && echo T6_ANDROID_DAILY_NEWS_OK
+    fix-impl-review-r1:
+      text: |-
+        实现评审返工（副脑第 1 轮「需改」，B1–B3；顺带 NIT 1–4）：
+        ① B1 阻塞（农场作物点击与经典任务面板）：`PixelOfficeScreen.kt` 用 `pendingRoomBoard` 状态请求进房看板——`onOpenRoomBoard = { floorId, roomId -> farmOpen = false; navLevel = PixelNavLevel.Room(floorId, roomId); pendingRoomBoard = roomId }`，`PixelRoomView` 新增 `pendingRoomBoard: String?` 与 `onRoomBoardOpened: () -> Unit` 参数，进入目标房间后在 `LaunchedEffect(pendingRoomBoard)` 里把 `objectSheet = PixelBoardTab.BOARD` 并回调清空请求，保证点群垄作物后立即显示 `PixelRoomObjectSheet(PixelBoardTab.BOARD)`（经典 `RoomBoardPage`）；`PixelFarmView.kt` 的 `PixelFarmOverlay` 为每株未隐藏作物生成画布点击热区（≥48dp、按空间顺序、带双语 contentDescription）：群作物调 `onOpenRoomBoard(floorIdOf(layout, plot.roomId), plot.roomId)`，私聊作物设 `privateCard = entry.crop` 打开 `PixelFarmPrivateTaskCard`；可收获作物的右下收获子热区排在作物热区之后、叠在上层优先触发收获；作物热区优先于 `onTapCell` 寻路（不破坏点按可走格寻路）。门锚点会检查 `onOpenRoomBoard` 在 PixelFarmView.kt 出现 ≥4 次、`privateCard` 出现 ≥5 次、`pendingRoomBoard` 在 PixelOfficeScreen.kt 出现。
+        ② B2a 阻塞（项目瓦片层序/调色板）：`PixelTownGrowth.kt` 的 `PixelTownGrowthPaint` 把项目瓦片按 placement 分组为 `groundTiles`（main-road-row 石板、plaza-bottom-center 喷泉、plaza-bottom-corners 花坛）、`lampCells`（lamp-cells 的格子）、`signTiles`（building-sign-rows 的金色招牌）三个字段（保留 `decorations`/`projectBoard` 等）；`PixelBitmapRenderer.drawPixelTownScene` 按 Electron draw-town.ts 分层：`growth.groundTiles` 画在地面之后、装饰与建筑之前（sceneVariant）；`growth.lampCells` 在 1b 画 `tile.town-lamp-lit` 并沿用 `TownPalette.LAMP` 与光晕（不参与场景压暗、不盖光晕）；`growth.signTiles` 画在对应建筑立面之后（同一建筑 painter item 内），不被建筑覆盖；社区告示牌与好感度装饰层序保持（家具之上、小人之下）；不改布局/寻路/占用/golden。门锚点检查 `groundTiles`/`lampCells`/`signTiles` 在 PixelTownGrowth.kt 出现、`growth.groundTiles`/`growth.lampCells`/`growth.signTiles` 在 PixelBitmapRenderer.kt 出现。
+        ③ B2b 阻塞（usage 跨主机竞态）：`PixelOfficeScreen.kt` 的 usage 读取用 `val latestHost by rememberUpdatedState(hostKey)`（或等价请求代次）在回调入口校验：仅当 `latestHost == host` 时写 `usageHost`/`usageRaw`；主机已切换时丢弃旧应答，不得覆写新主机的 usage 状态；仍保留失败/畸形按 usage=null 降级与按主机隔离。门锚点检查 `rememberUpdatedState(hostKey)` 在 PixelOfficeScreen.kt 出现。
+        ④ B3a 阻塞（日报读屏与两弹窗滚动）：`PixelDailyNewsView.kt` 的 `tabLabel` 改为 `val tabLabel = remember(day, isToday, lang) { if (isToday) tr("${dayLabel(day)}（今天）", "${dayLabel(day)} (Today)") else dayLabel(day) }`（其它日期不再报「今天」）；`PixelDailyNewsView.kt` 与 `PixelTownGrowth.kt` 的面板主 Column 补 `verticalScroll(rememberScrollState())`（竖屏内容超屏可滚动、关闭按钮可达）。门锚点检查 `if (isToday) tr(` 与 `verticalScroll` 在 PixelDailyNewsView.kt、`verticalScroll` 在 PixelTownGrowth.kt 出现。
+        ⑤ B3b 阻塞（Agent 不展示好感度）：`PixelRoomBoardPanel.kt` 与 `PixelChatPanel.kt` 仅在 Bot 且 friendship 非空时渲染心数与计数行：`if (friendship != null) { FriendshipHearts(state = friendship); FriendshipLines(state = friendship) }`（ChatPanel 无 FriendshipLines 时只包 `FriendshipHearts`），Agent 与群聊标题不渲染 0/10 心形。门锚点检查 `if (friendship != null)` 在两个文件出现。
+        ⑥ 顺手 NIT（不阻塞，建议一并做）：`PixelTownLedgerTest.kt` 补 1 条「合法 owners/kinds/rows + 缺/非法 now 经 usageBotDays 降级为空」单测；`saveDailyNewsReadDay` 返回 Boolean，`openMailbox` 仅写入成功才更新内存 readDay（写失败保留旗标）；`PixelFarmView.kt` 的 `doHarvest` 记 `crop.updatedAt ?: now`；`PixelFarmBinDialog` 底部可见 closeLabel 文字移入关闭按钮 contentDescription；`PixelFarmView.kt` 与 `PixelDailyNewsView.kt` English 下中文全角冒号 `：` 按 tr 区分。
+        不变项：红线与 docs 处置表、core 数据口径不变（只动 B1–B3 所需文件与上述 NIT）；不改场景 golden。
+        门：期望 EXIT=0 且输出 `T_REWORK_ANDROID_FARM_OK`。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-5 && mkdir -p /tmp/dnr-android-parity && grep -qF 'pendingRoomBoard' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && test "$(grep -c 'onOpenRoomBoard' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelFarmView.kt)" -ge 4 && test "$(grep -c 'privateCard' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelFarmView.kt)" -ge 5 && grep -qF 'growth.groundTiles' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelBitmapRenderer.kt && grep -qF 'growth.lampCells' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelBitmapRenderer.kt && grep -qF 'growth.signTiles' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelBitmapRenderer.kt && grep -qF 'groundTiles' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownGrowth.kt && grep -qF 'lampCells' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownGrowth.kt && grep -qF 'signTiles' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownGrowth.kt && grep -qF 'rememberUpdatedState(hostKey)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -qF 'if (isToday) tr(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelDailyNewsView.kt && grep -qF 'verticalScroll' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelDailyNewsView.kt && grep -qF 'verticalScroll' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownGrowth.kt && grep -qF 'if (friendship != null)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelRoomBoardPanel.kt && grep -qF 'if (friendship != null)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/rework-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/rework-app.log 2>&1) && echo T_REWORK_ANDROID_FARM_OK
   Testing:
     docs-disposition-and-requirements:
       text: |-
@@ -175,7 +200,7 @@ sections:
       text: |-
         打包证据：运行 `android/gradlew -p android assembleDebug`（统一设 JAVA_HOME、ANDROID_HOME、ANDROID_SDK_ROOT）产出 APK，验证 APK 含 `res/font/pixel_fusion.ttf`、4 份许可证（OFL、ark-pixel、cubic-11、galmuri）与 `assets/pixel/town-projects.json`，把 APK 字节数、字体字节数、sha256 与时间记入交接 evidence；不修改任何源码。
         门：期望 EXIT=0 且输出 T8_ANDROID_FARM_APK_OK。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-5 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 农场、本机账本与小镇成长（android-pixel-farm-growth）' docs/pixel-office-must-disposition.md && rm -f android/app/build/outputs/apk/debug/app-debug.apk && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android assembleDebug > /tmp/dnr-android-parity/t8-assemble.log 2>&1) && test -s android/app/build/outputs/apk/debug/app-debug.apk && python3 -c "
         import zipfile, glob, sys
@@ -198,7 +223,7 @@ sections:
         ⑤ 红线门：src/、testdata/、assets/、scripts/、package*.json、tools/、.github/workflows、docs/pixel-office-design.md、config.yaml、AGENTS.md 零改动，无未跟踪残留（T9_REDLINE_ZERO）；
         ⑥ 树干净（T9_CLEAN_TREE_OK）。
         跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-5 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelFarmCrops.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTownLedger.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTownDevelopment.kt && test -f android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelDailyNewsView.kt && grep -qF '### 农场、本机账本与小镇成长（android-pixel-farm-growth）' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-farm-growth' docs/pixel-office-must-disposition.md && python3 -c "
         import sys, yaml
