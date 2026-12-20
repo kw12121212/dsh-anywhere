@@ -48,6 +48,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
 import work.keepwriting.core.Atlas
+import work.keepwriting.core.PixelAppearance
 import work.keepwriting.core.DaylightClock
 import work.keepwriting.core.DaylightState
 import work.keepwriting.core.DaylightTracker
@@ -128,6 +129,12 @@ internal fun ColumnScope.PixelTownView(
     onOpenRoomFromSearch: (floorId: String, roomId: String) -> Unit,
     /** 从搜索结果打开 Bot 私聊。 */
     onOpenBot: (botId: String) -> Unit,
+    /** 玩家化身（android-pixel-avatar t3）：在室外时画在小镇全景里，并接受点按寻路；外观为 null（像素资源没就绪）时不画。 */
+    avatar: PixelAvatarHolder,
+    avatarAppearance: PixelAppearance?,
+    avatarFollow: PixelCameraFollow,
+    /** 点按可走格寻路移动：化身在室外时才由视图转交。 */
+    onAvatarTap: (Int, Int) -> Unit,
     onExitPixel: () -> Unit
 ) {
     val wide = PixelChatPolicy.layoutModeForWidthDp(LocalConfiguration.current.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
@@ -172,11 +179,13 @@ internal fun ColumnScope.PixelTownView(
         if (atlas != null && manifest != null && sceneAtlas != null && townLayout != null && target != null && town != null) {
             // 走动插值：有走动中的小人且非静态态时逐帧重绘
             val frameNanos = walkRepaintFrames(walkController)
+            // 玩家小人只在其在室外时出现（读到的是可观察状态，进出建筑时重组）
+            val avatarHere = avatar.roomId == null
             val townSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
                 frameNanos.value
                 val stepProgress = walkController.beatProgress()
                 // 室外的小人（在建筑里的被屋顶盖住，不画）与环境生物
-                walkController.actors
+                val actors = walkController.actors
                     .filter { it.kind == PixelActorKind.AMBIENT || !isIndoors(townLayout, it.pos) }
                     .mapNotNull { actor ->
                         actor.toSpriteDraw(
@@ -188,6 +197,12 @@ internal fun ColumnScope.PixelTownView(
                             stepProgress
                         )
                     }
+                // 玩家小人：与小人同一画家序与叠层规则，不画状态图标
+                if (avatarHere) {
+                    actors + listOfNotNull(avatarSpriteDraw(avatar, avatarAppearance, sceneAtlas, viewport, walkController.reducedMotion))
+                } else {
+                    actors
+                }
             }
             val density = LocalDensity.current.density
             // 昼夜与四季（android-pixel-building t6）：按本机时钟每一拍检查、同一分钟最多重算一次，档位或季节变化才更新并重绘
@@ -223,7 +238,10 @@ internal fun ColumnScope.PixelTownView(
                                     onOpenRoom = onOpenRoom
                                 )
                             }
-                        }
+                        },
+                        onTapCell = { x, y -> if (avatar.roomId == null) onAvatarTap(x, y) },
+                        follow = avatarFollow,
+                        followActive = avatar.moving
                     )
                 }
             }

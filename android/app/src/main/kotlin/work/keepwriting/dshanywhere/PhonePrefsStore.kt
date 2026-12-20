@@ -7,8 +7,12 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import work.keepwriting.core.ChatBars
+import work.keepwriting.core.AvatarSaved
 import work.keepwriting.core.I18n
+import work.keepwriting.core.Json
 import work.keepwriting.core.PhonePrefs
+import work.keepwriting.core.sanitizeAvatarSaved
+import work.keepwriting.core.sanitizeAvatarSeed
 
 /**
  * 手机本机外观与语言（dsbot-phone-prefs）：独立偏好文件 phone（键 appearance/language），可观察状态供界面
@@ -86,6 +90,44 @@ class PhonePrefsStore(context: Context) {
         roomDialogCollapseTick++
     }
 
+    /**
+     * 玩家化身的本机种子（android-pixel-avatar，pixel-office-player-avatar）：只影响外观派生，不含可识别信息。
+     * 非空且不超过 64 个字符才采用，否则回缺省值 pixel-avatar（core sanitizeAvatarSeed）；缺省不落盘。
+     */
+    fun pixelAvatarSeed(): String = sanitizeAvatarSeed(runCatching { prefs.getString(KEY_PIXEL_AVATAR_SEED, null) }.getOrNull())
+
+    /**
+     * 按主机读回玩家化身的位置（格与所在建筑）：没有主机、读不到或记录形状 / 坐标不合法一律回 null，
+     * 交由 core restoreAvatar 按当前布局回广场中心。读取失败静默，不抛、不记日志。
+     */
+    fun loadPixelAvatar(host: String?): AvatarSaved? {
+        if (host.isNullOrEmpty()) return null
+        val raw = runCatching { prefs.getString(KEY_PIXEL_AVATAR + host, null) }.getOrNull() ?: return null
+        return runCatching { sanitizeAvatarSaved(Json.parse(raw)) }.getOrNull()
+    }
+
+    /**
+     * 按主机记下玩家化身的位置（只存格与所在建筑）。没有主机或写入失败静默：位置只存本机，不写 DS-Bot、不上传、不进日志。
+     */
+    fun savePixelAvatar(host: String?, saved: AvatarSaved) {
+        if (host.isNullOrEmpty()) return
+        runCatching {
+            val cell = Json.Value.Object(
+                linkedMapOf(
+                    "x" to Json.Value.NumberValue(saved.cell.x.toString()),
+                    "y" to Json.Value.NumberValue(saved.cell.y.toString())
+                )
+            )
+            val record = Json.Value.Object(
+                linkedMapOf(
+                    "cell" to cell,
+                    "roomId" to (saved.roomId?.let { Json.Value.StringValue(it) } ?: Json.Value.NullValue)
+                )
+            )
+            prefs.edit().putString(KEY_PIXEL_AVATAR + host, Json.encode(record)).apply()
+        }
+    }
+
     private fun resolve(language: PhonePrefs.Language): ChatBars.Lang =
         PhonePrefs.resolve(language, java.util.Locale.getDefault().toLanguageTag())
 
@@ -97,6 +139,12 @@ class PhonePrefsStore(context: Context) {
 
         /** 建筑内部聊天对话框的收起记录前缀（后接目标 id；键名只在存储内部使用，不暴露给界面）。 */
         private const val KEY_PIXEL_ROOM_DIALOG_COLLAPSED = "pixel_room_dialog_collapsed."
+
+        /** 玩家化身的本机种子（缺省不落盘）。 */
+        private const val KEY_PIXEL_AVATAR_SEED = "pixel_avatar_seed"
+
+        /** 玩家化身位置的前缀（后接主机键 connection.readHost；键名只在存储内部使用，不暴露给界面）。 */
+        private const val KEY_PIXEL_AVATAR = "pixel_avatar."
 
         /** 当前存储实例（AppGraph 创建）；tr() 经它读取可观察的语言状态。 */
         @Volatile

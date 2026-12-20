@@ -128,6 +128,15 @@ import work.keepwriting.core.InworldPanel
 import work.keepwriting.core.computeInworldPanels
 import work.keepwriting.core.decodeInworldInfo
 import work.keepwriting.core.toInworldDrawLayer
+import android.os.SystemClock
+import work.keepwriting.core.AvatarStep
+import work.keepwriting.core.Cell
+import work.keepwriting.core.PixelAppearance
+import work.keepwriting.core.avatarAppearance
+import work.keepwriting.core.avatarFollowFrame
+import work.keepwriting.core.avatarRoomOfCell
+import work.keepwriting.core.planClickMove
+import work.keepwriting.core.readPathfindingRules
 
 /**
  * Android 像素办公室场景主界面（android-pixel-app-scene）：
@@ -274,6 +283,55 @@ private fun PixelOfficeContent(
                 workingRoomIds(built)
             )
         }
+    }
+
+    // 玩家化身（android-pixel-avatar t3）：首次收到团队数据（有 state 快照）后才拿布局恢复本机位置，之前不读不写；
+    // 位置只存本机（PhonePrefsStore，按 connection.readHost 隔离），不写 DS-Bot、不上传、不进日志
+    val avatarLayout = if (rawState != null) townLayout else null
+    val avatarPathRules = remember(sceneSpec) {
+        sceneSpec?.let { spec -> runCatching { readPathfindingRules(spec) }.getOrNull() }
+    }
+    // 所在建筑变化（恢复、重校验、走门格进出建筑）后同步导航层级：进了建筑进建筑内部（保持本机记住的对话框收起状态，与点建筑热区一致），回到室外回小镇全景
+    val syncNavWithAvatar: (String?) -> Unit = { roomId ->
+        val level = navLevel
+        if (roomId == null) {
+            if (level is PixelNavLevel.Room) navLevel = PixelNavLevel.Overview
+        } else if (level !is PixelNavLevel.Room || level.roomId != roomId) {
+            navLevel = PixelNavLevel.Room(scene?.model?.roomById?.get(roomId)?.floorId ?: openFloorId, roomId)
+        }
+    }
+    val avatar = rememberPixelAvatar(
+        layout = avatarLayout,
+        host = connection.readHost,
+        paused = walkController.paused,
+        onRoomChanged = syncNavWithAvatar
+    )
+    val avatarAppearance = remember(atlas, avatar.seed) {
+        atlas?.let { coreAtlas -> runCatching { avatarAppearance(coreAtlas, avatar.seed) }.getOrNull() }
+    }
+    // 输入门控：全景需化身在室外，建筑内部需化身在当前房间，否则忽略点按（拖拽平移 / 双指缩放照常）
+    val avatarInputAllowed = when (val level = navLevel) {
+        is PixelNavLevel.Room -> avatar.roomId == level.roomId
+        else -> avatar.roomId == null
+    }
+    // 点按可走格：core planClickMove 寻路（不可走 / 不可达不动；移动中重点从末步目标重新求路、正在走的一步保留）；
+    // 减少动态效果时直达目标格、不播走路动画，并立即存盘
+    val moveAvatar: (Int, Int) -> Unit = move@{ x, y ->
+        val town = avatarLayout
+        val rules = avatarPathRules
+        if (town == null || rules == null || !avatarInputAllowed) return@move
+        val path = planClickMove(rules, town, avatar.runtime, Cell(x, y)) ?: return@move
+        if (walkController.reducedMotion) {
+            val roomId = avatarRoomOfCell(town, Cell(x, y))
+            avatar.placeAt(Cell(x, y), roomId)
+            PhonePrefsStore.current?.savePixelAvatar(connection.readHost, avatar.saved())
+            syncNavWithAvatar(roomId)
+        } else {
+            avatar.follow(path, SystemClock.elapsedRealtime())
+        }
+    }
+    val avatarFollow = remember(avatar) {
+        PixelCameraFollow(step = { avatar.runtime.path.firstOrNull() }, progress = { avatar.stepProgress() })
     }
 
     // 镜头记忆：楼层与房间视图共用，进入房间推近、返回拉远时从上一次取景过渡
@@ -551,6 +609,10 @@ private fun PixelOfficeContent(
                             playSound(PixelSoundKind.CLICK)
                             activePixelBotId = botId
                         },
+                        avatar = avatar,
+                        avatarAppearance = avatarAppearance,
+                        avatarFollow = avatarFollow,
+                        onAvatarTap = moveAvatar,
                         onExitPixel = onExitPixel
                     )
                 }
@@ -604,7 +666,11 @@ private fun PixelOfficeContent(
                             playSound(PixelSoundKind.CLICK)
                             PhonePrefsStore.current?.setPixelRoomDialogCollapsed(level.roomId, false)
                             activePixelBotId = botId
-                        }
+                        },
+                        avatar = avatar,
+                        avatarAppearance = avatarAppearance,
+                        avatarFollow = avatarFollow,
+                        onAvatarTap = moveAvatar
                     )
                 }
                 PixelNavLevel.Classic -> {
@@ -677,7 +743,13 @@ private fun ColumnScope.PixelRoomView(
     /** 列顶审批浮层的去处（审批与写操作中心）。 */
     onOpenApprovals: () -> Unit,
     onBackToOverview: () -> Unit,
-    onOpenBot: (String) -> Unit
+    onOpenBot: (String) -> Unit,
+    /** 玩家化身（android-pixel-avatar t3）：所在建筑是本房间时画在场景里，并接受点按寻路；外观为 null（像素资源没就绪）时不画。 */
+    avatar: PixelAvatarHolder,
+    avatarAppearance: PixelAppearance?,
+    avatarFollow: PixelCameraFollow,
+    /** 点按可走格寻路移动：化身在本房间时才由视图转交。 */
+    onAvatarTap: (Int, Int) -> Unit
 ) {
     val configuration = LocalConfiguration.current
     val wide = PixelChatPolicy.layoutModeForWidthDp(configuration.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
@@ -777,9 +849,11 @@ private fun ColumnScope.PixelRoomView(
                     a.kind == PixelActorKind.BOT &&
                         a.pos.x >= box.x && a.pos.x < box.x + box.width &&
                         a.pos.y >= box.y && a.pos.y < box.y + box.height
-                }
-                val frameNanos = walkRepaintFrames(walkController)
-                // 气泡与名字标签（文本只在内存，不落盘不写日志）：工作发言取 lastSummary，预览取 preview.text；空白按缺失（不出气泡）
+               }
+               val frameNanos = walkRepaintFrames(walkController)
+                // 玩家小人只在其所在建筑就是本房间时出现（读到的是可观察状态，进出建筑时重组）
+                val avatarHere = avatar.roomId == roomId
+               // 气泡与名字标签（文本只在内存，不落盘不写日志）：工作发言取 lastSummary，预览取 preview.text；空白按缺失（不出气泡）
                 val overlayDensity = LocalDensity.current.density
                 // 按全部 Bot 建表（只给落在房间内部的小人出标签与气泡，见 PixelBubbles.compute）；文本只在内存，不落盘不写日志
                 val memberNamesById = bots.associate { it.id to it.name }
@@ -825,7 +899,7 @@ private fun ColumnScope.PixelRoomView(
                 val roomSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
                     frameNanos.value
                     val stepProgress = walkController.beatProgress()
-                    roomActors.mapNotNull { actor ->
+                    val actors = roomActors.mapNotNull { actor ->
                         actor.toSpriteDraw(
                             sceneAtlas,
                             viewport,
@@ -834,6 +908,12 @@ private fun ColumnScope.PixelRoomView(
                             walkController.reducedMotion,
                             stepProgress
                         )
+                    }
+                    // 玩家小人：与小人同一画家序与叠层规则，不画状态图标；只在化身就在这个房间时画
+                    if (avatarHere) {
+                        actors + listOfNotNull(avatarSpriteDraw(avatar, avatarAppearance, sceneAtlas, viewport, walkController.reducedMotion))
+                    } else {
+                        actors
                     }
                 }
                 PixelCard(modifier = modifier) {
@@ -898,7 +978,10 @@ private fun ColumnScope.PixelRoomView(
                                     }
                                 )
                             }
-                        }
+                        },
+                        onTapCell = { x, y -> if (avatar.roomId == roomId) onAvatarTap(x, y) },
+                        follow = avatarFollow,
+                        followActive = avatar.moving
                     )
                 }
             }
@@ -1148,6 +1231,11 @@ internal fun PixelCameraCanvas(
     overlay: (@Composable (frame: PixelCameraFrame?, size: IntSize) -> Unit)? = null,
     /** 自定义画面（缺省画楼层场景）：小镇全景传小镇画法，拿到与画布同一帧的镜头帧与视口。 */
     painter: (DrawScope.(frame: PixelCameraFrame, viewport: PixelViewport) -> Unit)? = null
+    ,
+    /** 镜头柔跟（android-pixel-avatar t3）：化身走动时每帧把镜头从本步起点帧向「化身正走入的格居中」的目标帧按本步进度插值后钳制。 */
+    follow: PixelCameraFollow? = null,
+    /** 化身是否在走（柔跟循环的启停键）：false 时不起循环。 */
+    followActive: Boolean = false
 ) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     // 平移 / 缩放后的镜头帧；取景目标或让位宽度变化（进入房间、返回、切层、对话框收起 / 展开）时清空，从上一次取景过渡到新目标。
@@ -1192,6 +1280,36 @@ internal fun PixelCameraCanvas(
     val viewH = canvasSize.height
     val minScale = if (viewW > 0 && viewH > 0) PixelCamera.fitScale(target, viewW, viewH, insetRight).toInt() else 1
     val fitted = if (viewW > 0 && viewH > 0) PixelCamera.fitFrame(target, viewW, viewH, insetRight) else null
+
+    // 镜头柔跟（android-pixel-avatar t3）：本步起点那一刻的镜头帧留作插值起点（每开始新的一步重记一次）；
+    // 镜头过渡中（进入建筑、返回小镇、对话框收起 / 展开）不抢镜头；结果写回平移 / 缩放用的帧，化身停下后镜头停在原处不跳回
+    var followStep by remember(target, insetRight) { mutableStateOf<AvatarStep?>(null) }
+    var followFrom by remember(target, insetRight) { mutableStateOf<PixelCameraFrame?>(null) }
+    LaunchedEffect(follow, followActive, target, insetRight, canvasSize, reducedMotion) {
+        val source = follow ?: return@LaunchedEffect
+        while (true) {
+            withFrameNanos { }
+            val step = source.step() ?: break
+            if (transitionFrom.value != null || transitionProgress.value == null) continue
+            val current = userFrame.value ?: fitted ?: continue
+            if (followStep != step) {
+                followStep = step
+                followFrom = current
+            }
+            val progress = source.progress().toDouble()
+            if (progress <= 0.0) continue
+            userFrame.value = avatarFollowFrame(
+                followFrom ?: current,
+                avatarCellCentre(step.to),
+                target,
+                viewW,
+                viewH,
+                minScale,
+                insetRight,
+                progress
+            )
+        }
+    }
 
     // 当前镜头帧：本次目标还没裁决过要不要过渡时先不画；过渡中（起点非空）按 PixelCamera.transitionFrame 从起点插值到取景目标并取整数倍；
     // 否则取平移 / 缩放后钳过的帧，没动过就是适配取景
