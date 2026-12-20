@@ -59,8 +59,8 @@ alternatives:
 risks:
   - 化身控制与手势/热区/镜头优先级复杂（点按 vs 拖拽阈值 vs 热区 vs 缩放），需逐条对齐 Electron 并真机核对。
   - 化身持久化按主机隔离、布局变化回退与门格进出建筑边界多，易出现恢复错误或误保存。
-  - 公告栏面板复用 TeamInbox 数据与 PixelWriteDock 作答卡语义，需核对只读宿主、作答后服务端推送更新与不本地乐观改写。
   - 日历面板月历/时区/筛选/降级/只读复用 Schedules，文案多、English 不能残留中文；prompt 绝不能读取/显示/记录。
   - 完成态粒子与举手朝向覆盖属渲染层表现，需避免影响 Scene 输出/golden 与热区；环境生物蝴蝶只在春/夏需与昼夜季节档位一致。
   - 视图层改动大（PixelOfficeScreen/PixelTownView/PixelRoomDialog 已 1700+ 行），分任务 t3–t5 逐门 compile + core 测试；真机竖屏/横屏待老板侧。
   - 时间窗口：现在 23:45，跨 05:00 关机需 04:45 前停干净树留交接；实施跨多段。
+  - 公告栏面板复用 TeamInbox 数据与真实 PendingDockViews/PendingDock 作答卡，需核对只读宿主（SecretsSettings.readOnlyReason）、作答后服务端推送更新与不本地乐观改写；Chat 目标打开像素聊天停靠区、设置/详情目标切经典页的跳转需逐类验证。
