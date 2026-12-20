@@ -147,6 +147,42 @@ fun lampGlow(phase: DayPhase, lampColor: Rgba): LampGlow? {
     return LampGlow(color = lampColor, centerAlpha = LAMP_GLOW_CENTER_ALPHA, ringAlpha = LAMP_GLOW_RING_ALPHA)
 }
 
+// ---------- 分钟节流（渲染层按动画时钟每拍检查本机时钟） ----------
+
+/** 一分钟的毫秒数：昼夜档位按分钟桶节流。 */
+const val DAYLIGHT_MINUTE_MS = 60_000L
+
+/** 注入的时钟：毫秒时间戳（渲染层按本机时区折算成本地小时与月份；场景逻辑、布局、寻路与 golden 都不读时钟）。 */
+fun interface DaylightClock {
+    fun nowMs(): Long
+}
+
+/**
+ * 昼夜档位的分钟节流器（对齐 Electron createDaylightTracker）：动画时钟每拍调用 [tick] 读一次注入时钟，
+ * 同一分钟（floor(now / [DAYLIGHT_MINUTE_MS]）最多重算一次；重算结果与当前档位 / 季节不同才返回新状态，否则返回 null。
+ * 调用方不更新 state，画面就不重绘；档位或季节一变直接切档，不做渐变。
+ */
+class DaylightTracker(private val clock: DaylightClock, private val stateAt: (Long) -> DaylightState) {
+    private var state: DaylightState? = null
+    private var minute: Long? = null
+
+    /** 当前的档位与季节（第一次调用读一次钟）。 */
+    fun current(): DaylightState = state ?: stateAt(clock.nowMs()).also { state = it }
+
+    /** 每拍调用：同一分钟最多重算一次；档位或季节变化才返回新状态，否则返回 null。 */
+    fun tick(): DaylightState? {
+        val nowMs = clock.nowMs()
+        val bucket = Math.floorDiv(nowMs, DAYLIGHT_MINUTE_MS)
+        if (bucket == minute) return null
+        minute = bucket
+        val next = stateAt(nowMs)
+        val current = state
+        if (current != null && next.phase == current.phase && next.season == current.season) return null
+        state = next
+        return next
+    }
+}
+
 // ---------- 确定性装饰位次（只装饰，不改布局、可走性、热区与寻路） ----------
 
 /** 装饰位次用的格键「x,y」（场景逻辑里返回 Int 的 cellKey 是另一个函数）。 */

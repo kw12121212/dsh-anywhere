@@ -317,4 +317,43 @@ class PixelDaylightTest {
             .filter { isTownMeadow(layout, it.x, it.y) && alerts.contains(key(it.x, it.y)) && (it.x * 13 + it.y * 29) % 17 == 0 }
         assertEquals(townTreeCells(layout).size + freed.size, townTreeCells(noRoad).size)
     }
+
+    @Test
+    fun daylightTrackerRecomputesAtMostOnceAMinuteAndOnlyOnChange() {
+        var now = 12 * 3_600_000L
+        val reads = ArrayList<Long>()
+        // 毫秒时间戳 → 档位 / 季节：按小时与 30 天一个月折算（规则仍是 phaseAtHour / seasonAtMonth）
+        val tracker = DaylightTracker(DaylightClock { now }, { ms ->
+            reads += ms
+            val hour = (ms % 86_400_000L) / 3_600_000.0
+            val month = ((ms / 86_400_000L) / 30L % 12L) + 1L
+            DaylightState(phaseAtHour(hour), seasonAtMonth(month.toDouble()))
+        })
+        val noon = now
+        assertEquals(DaylightState(DayPhase.DAY, Season.WINTER), tracker.current())
+        assertEquals(listOf(noon), reads)
+        // 首拍：分钟桶从这一拍起算，会读一次钟；档位与季节没变 → null
+        assertNull(tracker.tick())
+        assertEquals(listOf(noon, noon), reads)
+        // 同一分钟内的后续各拍：不读钟、不返回新状态
+        now = noon + 30_000L
+        assertNull(tracker.tick())
+        assertNull(tracker.tick())
+        assertEquals(listOf(noon, noon), reads)
+        // 跨到下一分钟才重算一次；档位与季节都没变仍返回 null
+        now = noon + 60_000L
+        assertNull(tracker.tick())
+        assertEquals(listOf(noon, noon, noon + 60_000L), reads)
+        // 进傍晚：返回新状态，之后的拍沿用
+        now = 18 * 3_600_000L
+        assertEquals(DaylightState(DayPhase.DUSK, Season.WINTER), tracker.tick())
+        assertEquals(DaylightState(DayPhase.DUSK, Season.WINTER), tracker.current())
+        // 只变季节也返回新状态（第 60 天 → 3 月 → 春，正午 → 白天）
+        now = 60L * 86_400_000L + 12 * 3_600_000L
+        assertEquals(DaylightState(DayPhase.DAY, Season.SPRING), tracker.tick())
+        // 时钟回拨到更早的另一分钟也算新的一分钟
+        now = 3 * 3_600_000L
+        assertEquals(DaylightState(DayPhase.NIGHT, Season.WINTER), tracker.tick())
+        assertEquals(6, reads.size)
+    }
 }

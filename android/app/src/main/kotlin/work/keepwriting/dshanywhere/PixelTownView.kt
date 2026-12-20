@@ -24,6 +24,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,9 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
 import work.keepwriting.core.Atlas
+import work.keepwriting.core.DaylightClock
+import work.keepwriting.core.DaylightState
+import work.keepwriting.core.DaylightTracker
 import work.keepwriting.core.PixelBuiltScene
 import work.keepwriting.core.PixelCameraFrame
 import work.keepwriting.core.PixelChatPolicy
@@ -62,7 +66,11 @@ import work.keepwriting.core.TownBlocks
 import work.keepwriting.core.TownBuilding
 import work.keepwriting.core.buildingIndexMap
 import work.keepwriting.core.isIndoors
+import work.keepwriting.core.phaseAtHour
+import work.keepwriting.core.seasonAtMonth
 import work.keepwriting.core.workingRoomIds
+import java.util.Calendar
+import kotlinx.coroutines.delay
 
 /**
  * 小镇全景（android-pixel-building t3）：取代旧的楼层总览缩略图与楼层视图，成为像素办公室的默认视图。
@@ -159,6 +167,12 @@ internal fun ColumnScope.PixelTownView(
                     }
             }
             val density = LocalDensity.current.density
+            // 昼夜与四季（android-pixel-building t6）：按本机时钟每一拍检查、同一分钟最多重算一次，档位或季节变化才更新并重绘
+            val daylight = rememberPixelDaylight(walkController)
+            // 档位或季节一变先把当季草地 / 装饰树 / 路灯的变体位图解码进缓存，首帧不在绘制里逐块解码
+            LaunchedEffect(daylight, sceneAtlas) {
+                prewarmTownDaylight(sceneAtlas, daylight)
+            }
             PixelCard(modifier = modifier) {
                 Box(modifier = Modifier.fillMaxSize()) {
                     PixelCameraCanvas(
@@ -172,7 +186,7 @@ internal fun ColumnScope.PixelTownView(
                         modifier = Modifier.fillMaxSize(),
                         memory = cameraMemory,
                         painter = { _, viewport ->
-                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport)
+                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight)
                         },
                         // 叠层：建筑招牌（只显示）在下，透明建筑热区在上
                         overlay = { frame, canvasSize ->
@@ -424,4 +438,46 @@ private fun TownSign(name: String, count: String, modifier: Modifier = Modifier)
         Text(text = name, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
         Text(text = count, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
+}
+
+/** 没有动画时钟的拍（减少动态效果、时钟暂停后恢复）时的查钟间隔：一分钟。 */
+private const val PIXEL_DAYLIGHT_CHECK_MS = 60_000L
+
+/** 本机时钟 → 档位与季节：按系统时区折算本地小时与月份，规则仍在 core（phaseAtHour / seasonAtMonth）。 */
+internal fun systemDaylightStateAt(nowMs: Long): DaylightState {
+    val calendar = Calendar.getInstance()
+    calendar.timeInMillis = nowMs
+    return DaylightState(
+        phase = phaseAtHour(calendar.get(Calendar.HOUR_OF_DAY).toDouble()),
+        season = seasonAtMonth((calendar.get(Calendar.MONTH) + 1).toDouble())
+    )
+}
+
+/**
+ * 小镇全景的昼夜与季节状态（android-pixel-building t6，对齐 Electron 的 createDaylightTracker）：
+ * - 动画时钟每一拍经 DaylightTracker 读一次注入时钟（可替换 [clock]），同一分钟最多重算一次；档位或季节变化才更新状态并重绘
+ * - 页面不可见（时钟暂停）时不读钟、不重绘；减少动态效果时动画时钟不走，改由分钟定时器检查——档位或季节一变直接切，不做渐变
+ * - 场景逻辑、布局、寻路与 golden 都不读时钟；建筑内部不随昼夜季节变色
+ */
+@Composable
+internal fun rememberPixelDaylight(
+    walkController: PixelWalkController,
+    clock: DaylightClock = DaylightClock { System.currentTimeMillis() }
+): DaylightState {
+    val tracker = remember(clock) { DaylightTracker(clock, ::systemDaylightStateAt) }
+    var state by remember(clock) { mutableStateOf(tracker.current()) }
+    // 每拍检查：拍数一变就查一次（节流器保证同一分钟只重算一次）
+    LaunchedEffect(tracker, walkController.animTick) {
+        if (walkController.paused) return@LaunchedEffect
+        tracker.tick()?.let { state = it }
+    }
+    // 减少动态效果或时钟暂停期间没有拍：按分钟定时检查；恢复可见后的第一次检查就切到当前档位
+    LaunchedEffect(tracker, walkController.paused, walkController.reducedMotion) {
+        if (!walkController.paused && !walkController.reducedMotion) return@LaunchedEffect
+        while (true) {
+            delay(PIXEL_DAYLIGHT_CHECK_MS)
+            if (!walkController.paused) tracker.tick()?.let { state = it }
+        }
+    }
+    return state
 }

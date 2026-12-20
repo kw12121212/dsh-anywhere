@@ -21,7 +21,21 @@ import work.keepwriting.core.AmbientSprite
 import work.keepwriting.core.Atlas
 import work.keepwriting.core.AtlasImage
 import work.keepwriting.core.PixelAppearance
+import work.keepwriting.core.Cell
+import work.keepwriting.core.DAYLIGHT_COLORS
+import work.keepwriting.core.DaylightColorKey
+import work.keepwriting.core.DaylightState
+import work.keepwriting.core.LampGlow
+import work.keepwriting.core.Rgba
+import work.keepwriting.core.daylightOverlay
+import work.keepwriting.core.hexToRgba
 import work.keepwriting.core.InworldDrawLayer
+import work.keepwriting.core.lampGlow
+import work.keepwriting.core.mixPalette
+import work.keepwriting.core.seasonGroundTile
+import work.keepwriting.core.seasonTreeTile
+import work.keepwriting.core.townLampCells
+import work.keepwriting.core.townTreeCells
 import work.keepwriting.core.PixelAtlasBin
 import work.keepwriting.core.PixelFloorLayout
 import work.keepwriting.core.PixelFrameRect
@@ -191,14 +205,29 @@ object PixelPartBitmaps {
     fun get(atlas: Atlas, image: AtlasImage, appearance: PixelAppearance): ImageBitmap =
         cache.getOrPut(image.id) { HashMap() }.getOrPut(appearance) { decode(atlas, image, appearance) }
 
-    private fun decode(atlas: Atlas, image: AtlasImage, appearance: PixelAppearance): ImageBitmap {
-        val palette = paletteFor(atlas, appearance, null).map { (it.a shl 24) or (it.r shl 16) or (it.g shl 8) or it.b }.toIntArray()
-        val indices = readImageIndices(atlas, image)
+    private fun decode(atlas: Atlas, image: AtlasImage, appearance: PixelAppearance): ImageBitmap =
+        decodeIndices(paletteFor(atlas, appearance, null), readImageIndices(atlas, image), image.width, image.height)
+
+    /** 按调色板变体解码的瓦片缓存（android-pixel-building t6：傍晚 / 夜晚的预混合场景瓦片、去掉草地底色的路灯瓦片）：键 = 变体键 + 图像 id。 */
+    private const val MAX_VARIANTS = 512
+    private val variants = object : LinkedHashMap<String, ImageBitmap>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ImageBitmap>?): Boolean = size > MAX_VARIANTS
+    }
+
+    /** 同一变体下同一图像只按给定调色板解码一次（索引不在调色板范围内的像素透明）。 */
+    fun tinted(atlas: Atlas, image: AtlasImage, variantKey: String, palette: List<Rgba>): ImageBitmap =
+        variants.getOrPut("$variantKey|${image.id}") { decodeIndices(palette, readImageIndices(atlas, image), image.width, image.height) }
+
+    /** 是否已有该变体（预热门用：只解码还没缓存的）。 */
+    fun hasVariant(image: AtlasImage, variantKey: String): Boolean = variants.containsKey("$variantKey|${image.id}")
+
+    private fun decodeIndices(paletteRgba: List<Rgba>, indices: ByteArray, width: Int, height: Int): ImageBitmap {
+        val palette = paletteRgba.map { (it.a shl 24) or (it.r shl 16) or (it.g shl 8) or it.b }.toIntArray()
         val pixels = IntArray(indices.size) { i ->
             val idx = indices[i].toInt() and 0xFF
             if (idx in palette.indices) palette[idx] else 0
         }
-        return Bitmap.createBitmap(pixels, image.width, image.height, Bitmap.Config.ARGB_8888).asImageBitmap()
+        return Bitmap.createBitmap(pixels, width, height, Bitmap.Config.ARGB_8888).asImageBitmap()
     }
 }
 
@@ -356,14 +385,44 @@ data class PixelTownSigns(
 /** 画家序里的一项：下沿（包围盒底边或小人脚底）的设备像素 y、左缘 x 与绘制动作。 */
 private class TownPainterItem(val base: Int, val x: Int, val draw: () -> Unit)
 
+/** 小镇全景瓦片用的调色板变体：原色（直接画图集位图）、场景预混合（傍晚 / 夜晚）、路灯（草地槽位置透明）。 */
+private enum class TownPalette { ORIGINAL, SCENE, LAMP }
+
+/** 小镇全景里路灯的瓦片 id（自带草地底色的全不透明瓦片）。 */
+private const val TOWN_TILE_LAMP = "town-lamp"
+
+/** 路灯瓦片自带底色所用的色槽前缀（grass.light / base / dark）：对路灯置透明，让季节 / 预混合的草地透出来。 */
+private const val LAMP_GROUND_SLOT_PREFIX = "grass."
+
 /**
- * 按镜头视口绘制小镇全景（对齐 Electron draw-town.ts；季节与昼夜由后续变更在同一画法上叠加）：
- * 1. 地面层：道路画 town-path、广场开放区画 town-plaza、其余格画草地并按哈希取杂草变体（[townGroundTile]）；
+ * 小镇全景当前档位下的三份调色板（对齐 Electron draw-town.ts）：
+ * - 原调色板：白天（或不传 daylight）的场景瓦片、亮窗、「!」、小人与状态图标；
+ * - 场景预混合：傍晚 / 夜晚把非灯光场景瓦片（地面、广场家具、建筑）的调色板与 dusk / night 色按 mixPalette 预混合
+ *   （约 0.28 / 0.52，色值只取共享设计令牌 PixelTokens.DAYLIGHT_*；场景外底色不参与）；
+ * - 路灯：grass.* 槽位置透明（底色让给季节 / 预混合草地），灯柱与灯头保持原色、傍晚 / 夜晚不被压暗。
+ */
+private class TownPalettes(atlas: Atlas, daylight: DaylightState?) {
+    val tilePalette = atlas.palette.map { it.rgba }
+    private val overlay = if (daylight == null) null else daylightOverlay(daylight.phase)
+    val scene: List<Rgba>? = overlay?.let { mixPalette(tilePalette, it.color, it.alpha) }
+    val lamp: List<Rgba> = tilePalette.mapIndexed { index, rgba ->
+        if ((atlas.palette.getOrNull(index)?.name ?: "").startsWith(LAMP_GROUND_SLOT_PREFIX)) rgba.copy(a = 0) else rgba
+    }
+
+    /** 场景瓦片该用的变体：白天就是原色。 */
+    val sceneVariant: TownPalette = if (scene == null) TownPalette.ORIGINAL else TownPalette.SCENE
+}
+
+/**
+ * 按镜头视口绘制小镇全景（对齐 Electron draw-town.ts）：
+ * 1. 地面层：道路画 town-path、广场开放区画 town-plaza、其余格画草地并按哈希取杂草变体（townGroundTile；给了季节走 seasonGroundTile）；
+ * 1b. 季节装饰（传了 daylight 才有）：装饰树随地面一起预混合；路灯只把灯柱与灯头用原调色板画在季节地面之上，
+ *     傍晚 / 夜晚在路灯格与四周一圈叠 daylight.lamp 暖色光晕（lampGlow；只落在小镇范围内的地面之上，随后被家具、建筑与小人盖住）；
  * 2. 广场开放工位的家具（placeOpenArea）与广场长椅（benchCells）——建筑包围盒内不画室内家具与地板；
  * 2c. 环境生物：地面之上、建筑与村民之下；
- * 3. 建筑外观（屋顶在上、窗行在中、门 / 墙立面在下；有人工作亮窗）与室外小人按画家序同层绘制：以下沿（包围盒底边、小人脚底）
- *    的设备像素 y 升序、同 y 按 x 升序——在建筑里的小人不画（调用方按 isIndoors 滤掉），全景不画进度、气泡与名字标签；
- * 4. 等待处理的建筑：包围盒顶行正上方一行、门列画 town-alert（最上层，不被建筑与小人盖住）。
+ * 3. 建筑外观（屋顶在上、窗行在中、门 / 墙立面在下）与室外小人按画家序同层绘制：以下沿（包围盒底边、小人脚底）的设备像素 y 升序、
+ *    同 y 按 x 升序——有人工作的亮窗是灯光，保持原色不参与预混合；在建筑里的小人不画（调用方按 isIndoors 滤掉），全景不画进度、气泡与名字标签；
+ * 4. 等待处理的建筑：包围盒顶行正上方一行、门列画 town-alert（原色；最上层，不被建筑与小人盖住）。
  * 视口：整数倍、scrollX / scrollY 为内容左上角的滚动偏移；落在视口外的整格跳过；图集缺某瓦片时跳过那一格，不报错。
  */
 fun DrawScope.drawPixelTownScene(
@@ -373,40 +432,76 @@ fun DrawScope.drawPixelTownScene(
     layout: PixelFloorLayout,
     signs: PixelTownSigns,
     sprites: List<PixelSpriteDraw>,
-    viewport: PixelViewport
+    viewport: PixelViewport,
+    /** 昼夜与季节（android-pixel-building t6）：传了才换季节草地、种装饰树与路灯、按时段预混合场景瓦片；不传保持无季节的基线。 */
+    daylight: DaylightState? = null
 ) {
     val s = max(1, viewport.scale.toInt())
     val tilePx = PIXEL_CAMERA_CELL_PX * s
     val ox = -viewport.scrollX
     val oy = -viewport.scrollY
-    fun onScreen(px: Int, py: Int, w: Int, h: Int): Boolean = px < size.width && py < size.height && px + w > 0 && py + h > 0
-    fun paintFrame(rect: PixelFrameRect?, gx: Int, gy: Int) {
-        if (rect != null) {
-            val px = ox + gx * tilePx
-            val py = oy + gy * tilePx
-            if (onScreen(px, py, tilePx, tilePx)) drawPixelFrameCrisp(atlasBitmap, rect, px, py, s)
+    val viewW = size.width.toInt()
+    val viewH = size.height.toInt()
+    val palettes = TownPalettes(atlas, daylight)
+    val sceneVariant = palettes.sceneVariant
+    val sceneKey = "scene:${daylight?.phase?.key}"
+    fun onScreen(px: Int, py: Int, w: Int = tilePx, h: Int = tilePx): Boolean = px < viewW && py < viewH && px + w > 0 && py + h > 0
+
+    /** 按调色板变体画一整格瓦片：原色直接取图集位图；预混合 / 路灯按变体调色板解码（同一变体同一图像只解码一次）。 */
+    fun paintImage(imageId: String, gx: Int, gy: Int, variant: TownPalette) {
+        val px = ox + gx * tilePx
+        val py = oy + gy * tilePx
+        if (!onScreen(px, py)) return
+        if (variant == TownPalette.ORIGINAL) {
+            val rect = manifest.frames[imageId]
+            if (rect != null) drawPixelFrameCrisp(atlasBitmap, rect, px, py, s)
+            return
+        }
+        val image = atlas.images[imageId] ?: return
+        val palette = if (variant == TownPalette.SCENE) palettes.scene ?: return else palettes.lamp
+        val key = if (variant == TownPalette.SCENE) sceneKey else "lamp"
+        drawImage(
+            image = PixelPartBitmaps.tinted(atlas, image, key, palette),
+            dstOffset = IntOffset(px, py),
+            dstSize = IntSize(tilePx, tilePx),
+            filterQuality = FilterQuality.None
+        )
+    }
+
+    fun paintTile(tileId: String, gx: Int, gy: Int, variant: TownPalette = TownPalette.ORIGINAL) =
+        paintImage("tile.$tileId", gx, gy, variant)
+
+    // 1. 地面层：整张小镇铺草地 / 道路 / 广场（有季节时草地换季节瓦片，道路与广场不分季节），整格落在视口外的跳过
+    for (gy in 0 until layout.height) {
+        for (gx in 0 until layout.width) {
+            paintTile(townGroundTile(gx, gy, layout.cellKind(gx, gy), daylight?.season), gx, gy, sceneVariant)
         }
     }
-    fun paintTile(tileId: String, gx: Int, gy: Int) = paintFrame(manifest.frames["tile.$tileId"], gx, gy)
 
-    // 1. 地面层：整张小镇铺草地 / 道路 / 广场，整格落在视口外的跳过
-    for (gy in 0 until layout.height) {
-        for (gx in 0 until layout.width) paintTile(townGroundTile(gx, gy, layout.cellKind(gx, gy)), gx, gy)
+    // 1b. 季节装饰：装饰树随地面一起预混合；路灯用去掉草地底色的变体画在季节地面之上，傍晚 / 夜晚叠路灯光晕
+    if (daylight != null) {
+        val treeTile = seasonTreeTile(daylight.season)
+        for (at in townTreeCells(layout)) paintTile(treeTile, at.x, at.y, sceneVariant)
+        val glow = lampGlow(daylight.phase, hexToRgba(DAYLIGHT_COLORS.getValue(DaylightColorKey.LAMP)))
+        for (at in townLampCells(layout)) {
+            if (!onScreen(ox + at.x * tilePx, oy + at.y * tilePx)) continue
+            paintTile(TOWN_TILE_LAMP, at.x, at.y, TownPalette.LAMP)
+            if (glow != null) paintLampGlow(layout, at, glow, ox, oy, tilePx, viewW, viewH)
+        }
     }
 
     // 2. 广场开放工位的家具：每个开放区座位正下方一格工位桌、桌右侧一格显示器；建筑包围盒内不画室内家具
     for (item in PixelFurniturePlacer.placeOpenArea(layout)) {
-        paintFrame(manifest.frames[furnitureTileId(item.tile) ?: continue], item.x, item.y)
+        paintImage(furnitureTileId(item.tile) ?: continue, item.x, item.y, sceneVariant)
     }
 
     // 2b. 广场长椅（环境生物的锚点，与场景共用 ambient 的 benchCells）
-    for (bench in benchCells(layout)) paintTile(TownTiles.BENCH, bench.x, bench.y)
+    for (bench in benchCells(layout)) paintTile(TownTiles.BENCH, bench.x, bench.y, sceneVariant)
 
-    // 2c. 环境生物：地面、广场家具与长椅之后，建筑与村民之前
-    val ambientPx = PIXEL_CAMERA_CELL_PX * s
+    // 2c. 环境生物：地面、广场家具与长椅之后，建筑与村民之前；原调色板，不参与昼夜预混合
     for (sprite in sprites) {
         if (sprite.kind != PixelSpriteKind.AMBIENT) continue
-        if (!onScreen(sprite.originX, sprite.originY, ambientPx, ambientPx)) continue
+        if (!onScreen(sprite.originX, sprite.originY)) continue
         drawPixelCharacterSprite(atlasBitmap, atlas, sprite, s)
     }
 
@@ -422,7 +517,9 @@ fun DrawScope.drawPixelTownScene(
                 for (gy in room.y until room.y + room.height) {
                     for (gx in room.x until room.x + room.width) {
                         val tileId = townBuildingTile(room, gx, gy, roof, lit) ?: continue
-                        paintTile(tileId, gx, gy)
+                        // 有人工作的亮窗是灯光：保持窗框与原色，不参与预混合，也不用 lamp 色替代
+                        val variant = if (tileId == TownTiles.WINDOW_LIT) TownPalette.ORIGINAL else sceneVariant
+                        paintTile(tileId, gx, gy, variant)
                     }
                 }
             }
@@ -435,10 +532,66 @@ fun DrawScope.drawPixelTownScene(
     }
     for (item in layer.sortedWith(compareBy<TownPainterItem> { it.base }.thenBy { it.x })) item.draw()
 
-    // 4. 等待处理的建筑：包围盒顶行正上方一行、门列画「!」（最上层）
+    // 4. 等待处理的建筑：包围盒顶行正上方一行、门列画「!」（原色；最上层，不被建筑与小人盖住）
     for (room in layout.rooms) {
         if (room.roomId !in signs.pending) continue
         val alert = townAlertCell(room)
         paintTile(TownTiles.ALERT, alert.x, alert.y)
+    }
+}
+
+/**
+ * 路灯光晕（傍晚 / 夜晚）：路灯格本格按 centerAlpha、四周一圈 8 格按 ringAlpha，把 daylight.lamp 暖色以 source-over 叠在已画的地面之上
+ * （与 Electron tintPixel 同一算法：底色按 1 − alpha 保留、暖色按 alpha 叠加）；只落在小镇范围内（不染场景外底色），
+ * 画在建筑与小人之前，所以随后被它们盖住。
+ */
+private fun DrawScope.paintLampGlow(
+    layout: PixelFloorLayout,
+    at: Cell,
+    glow: LampGlow,
+    ox: Int,
+    oy: Int,
+    cellPx: Int,
+    viewW: Int,
+    viewH: Int
+) {
+    for (dy in -1..1) {
+        for (dx in -1..1) {
+            val gx = at.x + dx
+            val gy = at.y + dy
+            if (gx < 0 || gy < 0 || gx >= layout.width || gy >= layout.height) continue
+            val x0 = maxOf(0, ox + gx * cellPx)
+            val y0 = maxOf(0, oy + gy * cellPx)
+            val x1 = minOf(viewW, ox + (gx + 1) * cellPx)
+            val y1 = minOf(viewH, oy + (gy + 1) * cellPx)
+            if (x1 <= x0 || y1 <= y0) continue
+            val alpha = if (dx == 0 && dy == 0) glow.centerAlpha else glow.ringAlpha
+            drawRect(
+                color = Color(glow.color.r, glow.color.g, glow.color.b, Math.round(alpha * 255).toInt()),
+                topLeft = Offset(x0.toFloat(), y0.toFloat()),
+                size = Size((x1 - x0).toFloat(), (y1 - y0).toFloat())
+            )
+        }
+    }
+}
+
+/**
+ * 昼夜与四季的预热门（android-pixel-building t6）：档位或季节变化时先把当季要用的瓦片变体解码进缓存——
+ * 当季草地的全部哈希变体（seasonGroundTile）、装饰树（seasonTreeTile）的场景预混合变体与路灯的去草地底变体——首帧不在绘制里逐块解码。
+ */
+fun prewarmTownDaylight(atlas: Atlas, daylight: DaylightState?) {
+    val palettes = TownPalettes(atlas, daylight)
+    if (daylight == null) return
+    val scene = palettes.scene
+    val tiles = LinkedHashSet<String>()
+    for (hash in 0 until 7) tiles += "tile.${seasonGroundTile(daylight.season, hash)}"
+    tiles += "tile.${seasonTreeTile(daylight.season)}"
+    val sceneKey = "scene:${daylight.phase.key}"
+    for (imageId in tiles) {
+        val image = atlas.images[imageId] ?: continue
+        if (scene != null && !PixelPartBitmaps.hasVariant(image, sceneKey)) PixelPartBitmaps.tinted(atlas, image, sceneKey, scene)
+    }
+    atlas.images["tile.$TOWN_TILE_LAMP"]?.let { image ->
+        if (!PixelPartBitmaps.hasVariant(image, "lamp")) PixelPartBitmaps.tinted(atlas, image, "lamp", palettes.lamp)
     }
 }
