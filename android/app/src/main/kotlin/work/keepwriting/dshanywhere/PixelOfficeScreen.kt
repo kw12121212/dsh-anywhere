@@ -46,6 +46,19 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.State
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
+import kotlin.math.floor
+import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
+import work.keepwriting.core.PixelCamera
+import work.keepwriting.core.PixelCameraFrame
+import work.keepwriting.core.PixelFramingRect
+import work.keepwriting.core.PixelViewport
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -135,15 +148,21 @@ private fun PixelOfficeContent(
                 Lifecycle.Event.ON_RESUME -> {
                     walkController.paused = false
                     walkController.refreshReducedMotion(context)
+                    // 常驻动画时钟：ON_RESUME 启动，每 PIXEL_BEAT_MS 一拍（减少动态效果时不启动）
+                    walkController.resume()
                 }
                 Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_STOP -> {
                     walkController.paused = true
+                    walkController.pause()
                 }
                 else -> {}
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+            walkController.dispose()
+        }
     }
 
     val team = connection.team
@@ -180,12 +199,12 @@ private fun PixelOfficeContent(
         buildFloorLayout(activeFloorId, activeFloorEntries)
     }
 
-    LaunchedEffect(activeFloorLayout, activeFloorEntries, walkController.reducedMotion) {
-        walkController.syncFloor(activeFloorLayout, activeFloorEntries)
-        while (!walkController.paused && !walkController.reducedMotion) {
-            if (!walkController.stepOnce()) break
-            delay(220L)
-        }
+    // 镜头记忆：楼层与房间视图共用，进入房间推近、返回拉远时从上一次取景过渡
+    val cameraMemory = remember { PixelCameraMemory() }
+
+    LaunchedEffect(activeFloorLayout, activeFloorEntries, walkController.reducedMotion, isOffline) {
+        // 小人同步由数据驱动；节拍推进交给 PixelWalkController 自己的常驻时钟
+        walkController.syncFloor(activeFloorLayout, activeFloorEntries, offline = isOffline)
     }
 
     val handleBack = {
@@ -440,6 +459,7 @@ private fun PixelOfficeContent(
                         entries = floorEntries,
                         walkController = walkController,
                         connection = connection,
+                        cameraMemory = cameraMemory,
                         onBackToOverview = { navLevel = PixelNavLevel.Overview },
                         onOpenRoom = { roomId -> navLevel = PixelNavLevel.Room(level.floorId, roomId) },
                         onOpenBotChat = { botId -> activePixelBotId = botId }
@@ -460,32 +480,14 @@ private fun PixelOfficeContent(
                             rooms = listOf(PixelRoomInput(level.roomId, members.map { it.id }.ifEmpty { listOf(level.roomId) })),
                             openSeatCount = 0
                         ).rooms.first()
-                    val walkById = walkController.actors.associateBy { it.id }
-                    val memberById = members.associateBy { it.id }
-                    val roomActors = roomBox.seats.map { seat ->
-                        val existing = walkById[seat.botId]
-                        if (existing != null) {
-                            existing
-                        } else {
-                            val m = memberById[seat.botId]
-                            PixelActorState(
-                                id = seat.botId,
-                                name = m?.name ?: seat.botId,
-                                pos = work.keepwriting.core.PixelGridPoint(seat.x, seat.y),
-                                path = emptyList(),
-                                status = work.keepwriting.core.PixelStatusMapper.map(
-                                    hasPending = m?.pendingKinds?.isNotEmpty() == true,
-                                    busy = m?.working == true
-                                )
-                            )
-                        }
-                    }
                     PixelRoomView(
                         navLevel = level,
                         atlas = atlasBitmap,
                         manifest = assetsBundle?.manifest,
+                        layout = activeFloorLayout,
                         roomBox = roomBox,
-                        roomActors = roomActors,
+                        walkController = walkController,
+                        cameraMemory = cameraMemory,
                         roomId = level.roomId,
                         roomEntry = roomEntry,
                         roomName = roomEntry?.name ?: level.roomId,
@@ -548,23 +550,18 @@ private fun ColumnScope.PixelOverviewView(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(160.dp)
-                    .horizontalScroll(rememberScrollState())
                     .background(Color(0xFF23222A))
             ) {
-                val scale = 2
-                val canvasW = maxOf(360, previewLayout.width * 16 * scale + 32).dp
-                Canvas(modifier = Modifier.width(canvasW).height(160.dp)) {
-                    drawPixelFloorScene(
-                        atlas = atlas,
-                        manifest = manifest,
-                        layout = previewLayout,
-                        actors = emptyList(),
-                        originX = 12,
-                        originY = 16,
-                        scale = scale,
-                        drawActors = false
-                    )
-                }
+                // 【适配理由：android-pixel-scene-alive t4 镜头——总览缩略图去掉横向滚动与固定倍率，整层按 PixelCamera 适配倍数居中；仍不画小人与状态图标】
+                PixelCameraCanvas(
+                    atlas = atlas,
+                    manifest = manifest,
+                    layout = previewLayout,
+                    target = PixelCamera.floorFraming(previewLayout),
+                    reducedMotion = false,
+                    sprites = { emptyList() },
+                    modifier = Modifier.fillMaxSize()
+                )
                 Text(
                     text = tr("楼层布局缩略图：$previewFloorName（${previewLayout.rooms.size} 房间）", "Floor Layout Preview: $previewFloorName (${previewLayout.rooms.size} rooms)"),
                     style = MaterialTheme.typography.labelMedium,
@@ -682,11 +679,11 @@ private fun ColumnScope.PixelFloorView(
     entries: List<TeamHome.Entry>,
     walkController: PixelWalkController,
     connection: NativeShellConnection,
+    cameraMemory: PixelCameraMemory,
     onBackToOverview: () -> Unit,
     onOpenRoom: (String) -> Unit,
     onOpenBotChat: (String) -> Unit
 ) {
-    val hScroll = rememberScrollState()
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -706,29 +703,40 @@ private fun ColumnScope.PixelFloorView(
     }
 
     // 真实楼层像素场景画布（房间/外墙/门/走廊/家具/走动角色精灵/头顶状态图标，FilterQuality.None + 视口裁剪）
-    PixelCard(modifier = Modifier.fillMaxWidth()) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(240.dp)
-                .horizontalScroll(hScroll)
-                .background(Color(0xFF23222A))
-        ) {
-            val scale = 2
-            val canvasWidthDp = maxOf(380, layout.width * 16 * scale + 48).dp
-            Canvas(modifier = Modifier.width(canvasWidthDp).height(240.dp)) {
-                if (atlas != null && manifest != null) {
-                    drawPixelFloorScene(
-                        atlas = atlas,
-                        manifest = manifest,
-                        layout = layout,
-                        actors = walkController.actors,
-                        originX = 16,
-                        originY = 32,
-                        scale = scale
-                    )
-                }
+    if (atlas != null && manifest != null) {
+        // 走动插值：有走动中的小人且非静态态时逐帧重绘；小人的动作与帧序号由控制器按帧清单给出
+        val frameNanos = walkRepaintFrames(walkController)
+        val floorSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
+            frameNanos.value
+            val stepProgress = walkController.beatProgress()
+            walkController.actors.mapNotNull { actor ->
+                actor.toSpriteDraw(
+                    manifest,
+                    viewport,
+                    walkController.animFor(actor, manifest),
+                    walkController.frameIndexFor(actor, manifest),
+                    walkController.reducedMotion,
+                    stepProgress
+                )
             }
+        }
+        // 【适配理由：android-pixel-scene-alive t4 镜头——楼层画布去掉横向滚动与固定 2 倍，由 PixelCamera 驱动：点房间推近进入、拖拽平移、双指整数倍缩放】
+        PixelCard(modifier = Modifier.fillMaxWidth()) {
+            PixelCameraCanvas(
+                atlas = atlas,
+                manifest = manifest,
+                layout = layout,
+                target = PixelCamera.floorFraming(layout),
+                reducedMotion = walkController.reducedMotion,
+                sprites = floorSprites,
+                memory = cameraMemory,
+                modifier = Modifier.fillMaxWidth().height(240.dp),
+                onTapCell = { cellX, cellY ->
+                    layout.rooms
+                        .firstOrNull { cellX >= it.x && cellX < it.x + it.width && cellY >= it.y && cellY < it.y + it.height }
+                        ?.let { onOpenRoom(it.roomId) }
+                }
+            )
         }
     }
 
@@ -781,8 +789,10 @@ private fun ColumnScope.PixelRoomView(
     navLevel: PixelNavLevel.Room,
     atlas: androidx.compose.ui.graphics.ImageBitmap?,
     manifest: PixelFramesManifest?,
+    layout: PixelFloorLayout,
     roomBox: work.keepwriting.core.PixelRoomBox,
-    roomActors: List<PixelActorState>,
+    walkController: PixelWalkController,
+    cameraMemory: PixelCameraMemory,
     roomId: String,
     roomEntry: TeamHome.Entry?,
     roomName: String,
@@ -831,34 +841,41 @@ private fun ColumnScope.PixelRoomView(
 
     // 房间像素场景 + 4 个可点对象（白板、便签墙、目标条、成员名牌，各 >=48dp 带双语朗读名）
     if (atlas != null && manifest != null) {
+        // 房间内的小人取自楼层走动控制器（落在房间包围盒内的）；走动插值时逐帧重绘
+        val roomActors = walkController.actors.filter { a ->
+            a.pos.x >= roomBox.x && a.pos.x < roomBox.x + roomBox.width &&
+                a.pos.y >= roomBox.y && a.pos.y < roomBox.y + roomBox.height
+        }
+        val frameNanos = walkRepaintFrames(walkController)
+        val roomSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
+            frameNanos.value
+            val stepProgress = walkController.beatProgress()
+            roomActors.mapNotNull { actor ->
+                actor.toSpriteDraw(
+                    manifest,
+                    viewport,
+                    walkController.animFor(actor, manifest),
+                    walkController.frameIndexFor(actor, manifest),
+                    walkController.reducedMotion,
+                    stepProgress
+                )
+            }
+        }
         PixelCard(modifier = Modifier.fillMaxWidth()) {
             Column(modifier = Modifier.fillMaxWidth()) {
                 val roomCanvasH = if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) 72.dp else 188.dp
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(roomCanvasH)
-                        .horizontalScroll(rememberScrollState())
-                        .background(Color(0xFF1F242D))
-                ) {
-                    val scale = if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) 1 else 2
-                    val canvasW = maxOf(260, roomBox.width * 16 * scale + 32).dp
-                    Canvas(modifier = Modifier.width(canvasW).height(roomCanvasH)) {
-                        // 跨层成员归属核验（PixelHomeResolver）
-                        val _resolvedHome = work.keepwriting.core.PixelHomeResolver.resolveHomeFloor(
-                            botId = roomActors.firstOrNull()?.id ?: "",
-                            botSectionId = roomEntry?.sectionId,
-                            roomFloorByMember = emptyMap()
-                        )
-                        drawPixelRoomScene(
-                            atlas = atlas,
-                            manifest = manifest,
-                            room = roomBox,
-                            actors = roomActors,
-                            scale = scale
-                        )
-                    }
-                }
+                // 【适配理由：android-pixel-scene-alive t4 镜头——房间画布去掉横向滚动与固定倍率，由 PixelCamera 取景房间并从楼层取景推近进入】
+                PixelCameraCanvas(
+                    atlas = atlas,
+                    manifest = manifest,
+                    layout = layout,
+                    target = PixelCamera.roomFraming(roomBox),
+                    reducedMotion = walkController.reducedMotion,
+                    sprites = roomSprites,
+                    memory = cameraMemory,
+                    background = Color(0xFF1F242D),
+                    modifier = Modifier.fillMaxWidth().height(roomCanvasH)
+                )
                 if (showTaskProgress) {
                     Row(
                         modifier = Modifier
@@ -984,5 +1001,129 @@ internal fun StatusShapeDot(working: Boolean, hasPending: Boolean) {
             working -> drawRect(color = color)
             else -> drawCircle(color = color)
         }
+    }
+}
+
+/** 镜头过渡时长（毫秒）：进入房间推近、返回拉远。 */
+private const val PIXEL_CAMERA_TRANSITION_MS = 250
+
+/** 双指缩放的累计倍率达到它才前进 / 后退一个整数倍。 */
+private const val PIXEL_ZOOM_STEP_RATIO = 1.25f
+
+/**
+ * 镜头记忆（楼层视图与房间视图共用）：记着上一次的取景目标与过渡进度，
+ * 切换视图（进入房间、返回楼层）时新画布从它过渡到新取景目标，而不是直接跳切。
+ */
+private class PixelCameraMemory {
+    var lastFraming by mutableStateOf<PixelFramingRect?>(null)
+    var progress by mutableStateOf(1f)
+}
+
+/** 有走动中的小人、非静态态且未暂停时按帧重绘（走动插值每帧重算落点）；返回用于订阅重绘的状态。 */
+@Composable
+private fun walkRepaintFrames(walkController: PixelWalkController): State<Long> {
+    val frameNanos = remember { mutableStateOf(0L) }
+    LaunchedEffect(walkController.hasMovingActors, walkController.reducedMotion, walkController.paused) {
+        while (walkController.hasMovingActors && !walkController.reducedMotion && !walkController.paused) {
+            withFrameNanos { frameNanos.value = it }
+        }
+    }
+    return frameNanos
+}
+
+/**
+ * 镜头驱动的像素画布（android-pixel-scene-alive）：去掉横向滚动与固定倍率，画布填满给定区域，
+ * 按 PixelCamera 视口（源像素偏移 + 整数倍、FilterQuality.None）绘制楼层场景，落在视口外的瓦片与小人不画。
+ * - 取景目标变化时按 PixelCamera.transitionFrame 过渡约 250 毫秒，减少动态效果直接切
+ * - 手势：拖拽平移（panBy）、双指整数倍缩放（zoomBy，clampFrame 钳在取景目标内）；点按回调给出点中的世界格
+ * - 手势只挂在画布上，不影响既有按钮、列表与返回入口
+ */
+@Composable
+private fun PixelCameraCanvas(
+    atlas: androidx.compose.ui.graphics.ImageBitmap,
+    manifest: PixelFramesManifest,
+    layout: PixelFloorLayout,
+    target: PixelFramingRect,
+    reducedMotion: Boolean,
+    sprites: (PixelViewport) -> List<PixelSpriteDraw>,
+    modifier: Modifier = Modifier,
+    memory: PixelCameraMemory = remember { PixelCameraMemory() },
+    background: Color = Color(0xFF23222A),
+    onTapCell: ((Int, Int) -> Unit)? = null
+) {
+    var canvasSize by remember { mutableStateOf(IntSize.Zero) }
+    // 平移 / 缩放后的镜头帧；取景目标变化（进入房间、返回、切层）时清空，从上一次取景过渡到新目标
+    var userFrame by remember(target) { mutableStateOf<PixelCameraFrame?>(null) }
+
+    LaunchedEffect(target, canvasSize, reducedMotion) {
+        if (canvasSize == IntSize.Zero) return@LaunchedEffect
+        val from = memory.lastFraming
+        memory.lastFraming = target
+        if (from == null || from == target || reducedMotion) {
+            memory.progress = 1f
+            return@LaunchedEffect
+        }
+        val startNanos = System.nanoTime()
+        memory.progress = 0f
+        while (memory.progress < 1f) {
+            withFrameNanos { now ->
+                memory.progress = ((now - startNanos) / 1_000_000f / PIXEL_CAMERA_TRANSITION_MS).coerceAtMost(1f)
+            }
+        }
+    }
+
+    val viewW = canvasSize.width
+    val viewH = canvasSize.height
+    val minScale = if (viewW > 0 && viewH > 0) PixelCamera.fitScale(target, viewW, viewH).toInt() else 1
+    val fitted = if (viewW > 0 && viewH > 0) PixelCamera.fitFrame(target, viewW, viewH) else null
+
+    // 当前镜头帧：平移 / 缩放后的帧钳在取景目标内，没动过就是适配取景
+    fun current(): PixelCameraFrame =
+        userFrame?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) }
+            ?: fitted
+            ?: PixelCameraFrame(x = 0.0, y = 0.0, scale = 1.0)
+
+    Canvas(
+        modifier = modifier
+            .onSizeChanged { canvasSize = it }
+            .background(background)
+            .pointerInput(target, canvasSize, onTapCell) {
+                detectTapGestures { offset ->
+                    val onTap = onTapCell ?: return@detectTapGestures
+                    val frame = current()
+                    val cellX = floor((frame.x + offset.x / frame.scale) / PIXEL_CAMERA_CELL_PX).toInt()
+                    val cellY = floor((frame.y + offset.y / frame.scale) / PIXEL_CAMERA_CELL_PX).toInt()
+                    onTap(cellX, cellY)
+                }
+            }
+            .pointerInput(target, canvasSize) {
+                var zoomAccum = 1f
+                detectTransformGestures { centroid, pan, zoom, _ ->
+                    if (zoom != 1f) {
+                        zoomAccum *= zoom
+                        if (zoomAccum >= PIXEL_ZOOM_STEP_RATIO) {
+                            userFrame = PixelCamera.zoomBy(current(), target, viewW, viewH, minScale, 1, centroid.x.toDouble(), centroid.y.toDouble())
+                            zoomAccum = 1f
+                        } else if (zoomAccum <= 1f / PIXEL_ZOOM_STEP_RATIO) {
+                            userFrame = PixelCamera.zoomBy(current(), target, viewW, viewH, minScale, -1, centroid.x.toDouble(), centroid.y.toDouble())
+                            zoomAccum = 1f
+                        }
+                    }
+                    if (pan != Offset.Zero) {
+                        userFrame = PixelCamera.panBy(current(), target, viewW, viewH, minScale, pan.x.toDouble(), pan.y.toDouble())
+                    }
+                }
+            }
+    ) {
+        val from = memory.lastFraming
+        val frame = if (from != null && from != target && memory.progress < 1f) {
+            PixelCamera.transitionFrame(from, target, memory.progress.toDouble(), size.width.toInt(), size.height.toInt())
+        } else {
+            userFrame
+                ?.let { PixelCamera.clampFrame(it, target, size.width.toInt(), size.height.toInt(), minScale) }
+                ?: fitted
+        } ?: return@Canvas
+        val viewport = PixelCamera.frameViewport(frame, size.width.toInt(), size.height.toInt())
+        drawPixelFloorScene(atlas, manifest, layout, sprites(viewport), viewport)
     }
 }

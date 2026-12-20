@@ -12,18 +12,27 @@ import work.keepwriting.core.PIXEL_CELL_DOOR
 import work.keepwriting.core.PIXEL_CELL_FLOOR
 import work.keepwriting.core.PIXEL_CELL_OPEN_FLOOR
 import work.keepwriting.core.PIXEL_CELL_WALL
+import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
+import work.keepwriting.core.PIXEL_SPRITE_BODY
+import work.keepwriting.core.PixelAppearanceResolver
 import work.keepwriting.core.PixelAtlasBin
+import work.keepwriting.core.PixelCharacterFrame
 import work.keepwriting.core.PixelFloorLayout
 import work.keepwriting.core.PixelFrameRect
+import work.keepwriting.core.PixelFurniture
 import work.keepwriting.core.PixelFramesManifest
-import work.keepwriting.core.PixelRoomBox
+import work.keepwriting.core.PixelFurniturePlacer
+import work.keepwriting.core.PixelSprite
+import work.keepwriting.core.PixelSpriteGeometry
+import work.keepwriting.core.PixelViewport
 import kotlin.math.max
 
 /**
- * 像素图集位图构建与无插值真实场景渲染器：
+ * 像素图集位图构建与无插值场景渲染器（android-pixel-scene-alive：家具摆放器 + 帧清单取帧 + 镜头视口）：
  * - 由 frames.json 调色板与 atlas.bin 调色板索引字节构建 ImageBitmap（不解码 PNG）
  * - Canvas 绘制强制 FilterQuality.None 与整数倍缩放
- * - 完整绘制房间外墙/地板/门/走廊/家具（桌/显示器/白板/绿植/沙发）、角色精灵与头顶状态图标
+ * - 楼层画布按镜头视口（源像素偏移 + 整数倍）绘制：外墙/地板/门/走廊、七种家具（PixelFurniturePlacer）、小人帧与头顶状态图标；
+ *   落在视口外的瓦片与小人整格跳过
  */
 object PixelBitmapRenderer {
     fun buildAtlasBitmap(bundle: PixelAssetsBundle): ImageBitmap {
@@ -63,68 +72,127 @@ fun DrawScope.drawPixelFrameCrisp(
     )
 }
 
-/** 按 frames.json character.layouts（32x48 帧 + anchor + 各部件 dx/dy）拼装完整角色精灵（含躯干/头发）与头顶状态图标。 */
+/**
+ * 画布上一个小人的绘制输入：帧左上角的画布设备像素落点、朝向、动作与帧序号；
+ * 头顶状态图标键（玩家化身等不画图标时为 null）。
+ */
+data class PixelSpriteDraw(
+    val id: String,
+    val originX: Int,
+    val originY: Int,
+    val facing: String,
+    val anim: String,
+    val frameIndex: Int,
+    val statusIconKey: String?
+)
+
+/** 家具瓦片 id（帧清单 images 的 id）：七种家具各一块瓦片；没登记的瓦片名不画。 */
+private fun furnitureTileId(tile: String): String? = when (tile) {
+    PixelFurniturePlacer.TILE_DESK -> "tile.desk"
+    PixelFurniturePlacer.TILE_MONITOR -> "tile.monitor"
+    PixelFurniturePlacer.TILE_WHITEBOARD -> "tile.whiteboard"
+    PixelFurniturePlacer.TILE_PLANT -> "tile.plant"
+    PixelFurniturePlacer.TILE_SOFA -> "tile.sofa"
+    PixelFurniturePlacer.TILE_STICKY_WALL -> "tile.sticky-wall"
+    PixelFurniturePlacer.TILE_GOAL_BAR -> "tile.goal-bar"
+    else -> null
+}
+
+/** 小人身体框在画布上的矩形（设备像素）：热区叠层与高亮框共用，与角色帧的落点同一口径。 */
+fun PixelSpriteDraw.bodyRect(scale: Int) = androidx.compose.ui.geometry.Rect(
+    left = (originX + PIXEL_SPRITE_BODY.x * scale).toFloat(),
+    top = (originY + PIXEL_SPRITE_BODY.y * scale).toFloat(),
+    right = (originX + (PIXEL_SPRITE_BODY.x + PIXEL_SPRITE_BODY.width) * scale).toFloat(),
+    bottom = (originY + (PIXEL_SPRITE_BODY.y + PIXEL_SPRITE_BODY.height) * scale).toFloat()
+)
+
+/**
+ * 小人世界源像素落点 → 画布设备像素：静止取当前格；走动且非静态态按节拍进度从上一格插值到当前格
+ * （PixelSpriteGeometry / PixelAnimation.stepOffset，与 Electron 小人层同一规则），再按镜头视口滚动偏移与整数倍换算。
+ */
+fun PixelActorState.toSpriteDraw(
+    manifest: PixelFramesManifest,
+    viewport: PixelViewport,
+    anim: String,
+    frameIndex: Int,
+    staticFrames: Boolean,
+    stepProgress: Float
+): PixelSpriteDraw? {
+    val who = PixelSprite(id = id, floorId = floorId, cell = pos, moving = moving, targetCell = pos)
+    val previous = fromPos?.let { listOf(PixelSprite(id = id, floorId = floorId, cell = it)) }
+    val origin = PixelSpriteGeometry.worldOrigin(who, previous, staticFrames, stepProgress) ?: return null
+    val s = max(1, viewport.scale.toInt())
+    return PixelSpriteDraw(
+        id = id,
+        originX = origin.x * s - viewport.scrollX,
+        originY = origin.y * s - viewport.scrollY,
+        facing = facing,
+        anim = anim,
+        frameIndex = frameIndex,
+        statusIconKey = manifest.statusIconKey(status.name.lowercase())
+    )
+}
+
+/**
+ * 按帧清单取帧画小人：动作与朝向选出姿态帧（找不到退回该朝向的待机首帧、再退回朝下的待机首帧），
+ * 按帧的布局逐槽位画部件——槽位位移 + 该帧的槽位 deltas + 整体起伏 bob，帧标记镜像时（朝右用左帧）部件水平镜像到帧内对称位置；
+ * 头顶状态图标画在帧上方居中。减少动态效果时调用方恒传首帧序号。
+ */
 fun DrawScope.drawPixelCharacterSprite(
     atlas: ImageBitmap,
     manifest: PixelFramesManifest,
-    actorId: String,
-    cellX: Int,
-    cellY: Int,
-    originX: Int,
-    originY: Int,
-    scale: Int,
-    statusIconKey: String,
-    stepPhase: Int
+    sprite: PixelSpriteDraw,
+    scale: Int
 ) {
     val s = max(1, scale)
-    val tilePx = 16 * s
-    // 脚底对齐到格底中心：(cellX * 16 + 8, cellY * 16 + 15) 对应帧 anchor (characterAnchorX, characterAnchorY)
-    val frameLeft = originX + cellX * tilePx + (8 - manifest.characterAnchorX) * s
-    val frameTop = originY + cellY * tilePx + (15 - manifest.characterAnchorY) * s
-    val bob = if (stepPhase % 2 == 1) -s else 0
-
-    val appearance = work.keepwriting.core.PixelAppearanceResolver.resolve(actorId, isMainBot = actorId == "bot-1")
-    val parts = manifest.resolveCharacterParts(dir = "down", body = appearance.body, hair = appearance.hair, outfit = appearance.outfit)
-    for ((partKey, dx, dy) in parts) {
-        manifest.frames[partKey]?.let { rect ->
-            drawPixelFrameCrisp(atlas, rect, frameLeft + dx * s, frameTop + dy * s + bob, s)
-        }
+    val frame: PixelCharacterFrame = manifest.selectFrame(sprite.anim, sprite.facing, sprite.frameIndex)
+        ?: manifest.firstFrame("idle", sprite.facing)
+        ?: manifest.firstFrame("idle", "down")
+        ?: return
+    val appearance = PixelAppearanceResolver.resolve(sprite.id, isMainBot = sprite.id == "bot-1")
+    val frameW = manifest.characterFrameWidth
+    for (slot in manifest.slotsFor(frame.layout)) {
+        val partId = manifest.resolvePart(slot, frame.resolvedDir, appearance.body, appearance.hair, appearance.outfit) ?: continue
+        val image = manifest.frames[partId] ?: continue
+        val delta = frame.deltas[slot.slot]
+        val dx = slot.dx + (delta?.dx ?: 0)
+        val dy = slot.dy + (delta?.dy ?: 0) + frame.bob
+        val px = if (frame.flip) frameW - dx - image.w else dx
+        drawPixelFrameCrisp(atlas, image, sprite.originX + px * s, sprite.originY + dy * s, s)
     }
-    // 头顶状态图标（来自 frames.json statusIcons）
-    manifest.frames[statusIconKey]?.let { icon ->
-        drawPixelFrameCrisp(atlas, icon, originX + cellX * tilePx, frameTop - 14 * s + bob, s)
-    }
+    // 头顶状态图标：画在小人帧上方居中（帧清单 statusIcons）
+    val iconKey = sprite.statusIconKey ?: return
+    val icon = manifest.frames[iconKey] ?: return
+    drawPixelFrameCrisp(atlas, icon, sprite.originX + ((frameW - icon.w) / 2) * s, sprite.originY - icon.h * s, s)
 }
 
-/** 绘制完整楼层像素场景：房间外墙、门、地板、走廊、家具；drawActors=true 时绘制角色精灵与头顶状态图标。 */
+/**
+ * 按镜头视口绘制整层像素场景：外墙、门、地板、走廊（1）；家具层（2）用 PixelFurniturePlacer.placeRoom / placeOpenArea 画全七种家具，
+ * 盖在瓦片之上、小人之下；小人层（3）按落点画家序（y 升序、同 y 按 x 升序）绘制。
+ * 视口：整数倍、scrollX / scrollY 为内容左上角的滚动偏移（负数表示居中留白）；落在视口外的瓦片与小人不画。
+ */
 fun DrawScope.drawPixelFloorScene(
     atlas: ImageBitmap,
     manifest: PixelFramesManifest,
     layout: PixelFloorLayout,
-    actors: List<PixelActorState>,
-    originX: Int,
-    originY: Int,
-    scale: Int,
-    drawActors: Boolean = true
+    sprites: List<PixelSpriteDraw>,
+    viewport: PixelViewport
 ) {
-    val s = max(1, scale)
-    val tilePx = 16 * s
+    val s = max(1, viewport.scale.toInt())
+    val tilePx = PIXEL_CAMERA_CELL_PX * s
+    val ox = -viewport.scrollX
+    val oy = -viewport.scrollY
     val floorTile = manifest.frames["tile.floor"]
     val wallTile = manifest.frames["tile.wall"]
     val doorTile = manifest.frames["tile.door"]
     val corridorTile = manifest.frames["tile.corridor"]
-    val deskTile = manifest.frames["tile.desk"]
-    val monitorTile = manifest.frames["tile.monitor"]
-    val whiteboardTile = manifest.frames["tile.whiteboard"]
-    val plantTile = manifest.frames["tile.plant"]
-    val sofaTile = manifest.frames["tile.sofa"]
 
-    // 1. 基础地形瓦片（地板/外墙/门/走廊/开放区）
+    // 1. 基础地形瓦片（地板/外墙/门/走廊/开放区沿用地板）
     for (gy in 0 until layout.height) {
-        val py = originY + gy * tilePx
+        val py = oy + gy * tilePx
         if (py + tilePx < 0 || py > size.height) continue
         for (gx in 0 until layout.width) {
-            val px = originX + gx * tilePx
+            val px = ox + gx * tilePx
             if (px + tilePx < 0 || px > size.width) continue
             val tile = when (layout.cellKind(gx, gy)) {
                 PIXEL_CELL_WALL -> wallTile
@@ -139,113 +207,18 @@ fun DrawScope.drawPixelFloorScene(
         }
     }
 
-    // 2. 房间家具（白板、绿植、沙发、工位桌与显示器）
-    for (room in layout.rooms) {
-        val ix = room.interior.x
-        val iy = room.interior.y
-        whiteboardTile?.let { drawPixelFrameCrisp(atlas, it, originX + ix * tilePx, originY + iy * tilePx, s) }
-        plantTile?.let { drawPixelFrameCrisp(atlas, it, originX + (ix + room.interior.width - 1) * tilePx, originY + iy * tilePx, s) }
-        if (room.interior.height >= 4) {
-            sofaTile?.let {
-                drawPixelFrameCrisp(atlas, it, originX + ix * tilePx, originY + (iy + room.interior.height - 1) * tilePx, s)
-            }
-        }
-        for (seat in room.seats) {
-            val deskY = (seat.y - 1).coerceAtLeast(iy)
-            deskTile?.let { drawPixelFrameCrisp(atlas, it, originX + seat.x * tilePx, originY + deskY * tilePx, s) }
-            monitorTile?.let { drawPixelFrameCrisp(atlas, it, originX + seat.x * tilePx, originY + deskY * tilePx, s) }
-        }
+    // 2. 家具层：摆放只读布局（与 Electron draw-floor 同一规则与优先级），视口只用来跳过视口外的整格
+    val furniture = ArrayList<PixelFurniture>()
+    for (room in layout.rooms) furniture.addAll(PixelFurniturePlacer.placeRoom(room))
+    furniture.addAll(PixelFurniturePlacer.placeOpenArea(layout))
+    for (item in furniture) {
+        val rect = manifest.frames[furnitureTileId(item.tile) ?: continue] ?: continue
+        drawPixelFrameCrisp(atlas, rect, ox + item.x * tilePx, oy + item.y * tilePx, s)
     }
 
-    // 开放区工位桌与显示器
-    for (i in 0 until layout.openSeatCount) {
-        val seat = layout.openAreaSeat(i) ?: continue
-        val deskY = (seat.y - 1).coerceAtLeast(layout.openArea?.y ?: 0)
-        deskTile?.let { drawPixelFrameCrisp(atlas, it, originX + seat.x * tilePx, originY + deskY * tilePx, s) }
-        monitorTile?.let { drawPixelFrameCrisp(atlas, it, originX + seat.x * tilePx, originY + deskY * tilePx, s) }
-    }
-
-    // 3. 角色精灵 + 头顶状态图标（总览模式 drawActors=false 时不画，遵守 pixel-office-overview-display）
-    if (drawActors) {
-        for (actor in actors) {
-            drawPixelCharacterSprite(
-                atlas = atlas,
-                manifest = manifest,
-                actorId = actor.id,
-                cellX = actor.pos.x,
-                cellY = actor.pos.y,
-                originX = originX,
-                originY = originY,
-                scale = s,
-                statusIconKey = actor.status.iconKey,
-                stepPhase = actor.stepPhase
-            )
-        }
-    }
-}
-
-/** 绘制单个房间内部像素场景（放大倍率更清晰地呈现墙/门/地板/家具/角色精灵/头顶状态图标）。 */
-fun DrawScope.drawPixelRoomScene(
-    atlas: ImageBitmap,
-    manifest: PixelFramesManifest,
-    room: PixelRoomBox,
-    actors: List<PixelActorState>,
-    scale: Int
-) {
-    val s = max(1, scale)
-    val tilePx = 16 * s
-    // 预留顶边距 24*s，确保房间视图中小人头顶状态图标完整展示不被画布顶边裁切
-    val topPad = 24 * s
-    val floorTile = manifest.frames["tile.floor"]
-    val wallTile = manifest.frames["tile.wall"]
-    val doorTile = manifest.frames["tile.door"]
-    val deskTile = manifest.frames["tile.desk"]
-    val monitorTile = manifest.frames["tile.monitor"]
-    val whiteboardTile = manifest.frames["tile.whiteboard"]
-    val plantTile = manifest.frames["tile.plant"]
-    val sofaTile = manifest.frames["tile.sofa"]
-
-    for (ly in 0 until room.height) {
-        for (lx in 0 until room.width) {
-            val gx = room.x + lx
-            val gy = room.y + ly
-            val tile = when {
-                gx == room.door.x && gy == room.door.y -> doorTile
-                lx == 0 || ly == 0 || lx == room.width - 1 || ly == room.height - 1 -> wallTile
-                else -> floorTile
-            }
-            if (tile != null) {
-                drawPixelFrameCrisp(atlas, tile, lx * tilePx, topPad + ly * tilePx, s)
-            }
-        }
-    }
-
-    whiteboardTile?.let { drawPixelFrameCrisp(atlas, it, 1 * tilePx, topPad + 1 * tilePx, s) }
-    plantTile?.let { drawPixelFrameCrisp(atlas, it, (room.width - 2) * tilePx, topPad + 1 * tilePx, s) }
-    if (room.height >= 6) {
-        sofaTile?.let { drawPixelFrameCrisp(atlas, it, 1 * tilePx, topPad + (room.height - 2) * tilePx, s) }
-    }
-    for (seat in room.seats) {
-        val lx = seat.x - room.x
-        val ly = (seat.y - room.y - 1).coerceAtLeast(1)
-        deskTile?.let { drawPixelFrameCrisp(atlas, it, lx * tilePx, topPad + ly * tilePx, s) }
-        monitorTile?.let { drawPixelFrameCrisp(atlas, it, lx * tilePx, topPad + ly * tilePx, s) }
-    }
-
-    for (actor in actors) {
-        val lx = (actor.pos.x - room.x).coerceIn(1, room.width - 2)
-        val ly = (actor.pos.y - room.y).coerceIn(1, room.height - 2)
-        drawPixelCharacterSprite(
-            atlas = atlas,
-            manifest = manifest,
-            actorId = actor.id,
-            cellX = lx,
-            cellY = ly,
-            originX = 0,
-            originY = topPad,
-            scale = s,
-            statusIconKey = actor.status.iconKey,
-            stepPhase = actor.stepPhase
-        )
+    // 3. 小人层 + 头顶状态图标：画家序按落点（脚底基线），下方的盖住上方的
+    for (sprite in sprites.sortedWith(compareBy({ it.originY }, { it.originX }))) {
+        if (sprite.originX > size.width || sprite.originY > size.height) continue
+        drawPixelCharacterSprite(atlas, manifest, sprite, s)
     }
 }
