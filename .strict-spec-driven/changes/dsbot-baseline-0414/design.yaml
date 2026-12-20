@@ -1,0 +1,46 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsbot-baseline-0414
+approach:
+  - 以 2026-12-20 对真实 DS-Bot 0.4.14 的只读 runSpike 预检为依据（PASS=154 / FAIL=1，唯一 FAIL 为 c047-update-check 版本漂移信号；无其它兼容失败），把现存两端常量从 DS-Bot 0.4.12 / dsh 0.3.0-rc.1 升到 DS-Bot 0.4.14 / dsh 0.3.0-rc.1，并同步所有依赖基线的测试、真实脱敏夹具、FINDINGS、delta-spec 与 delta-tech。先以架构师红基线提交（fixture+测试期望）证明改动前红，再由码农改常量与 FINDINGS；随后定向单测/核心测试转绿、真实 0.4.14 spike 复跑、变异 m1–m3、完整回归（沿用既有 android/core 两条 golden 过渡缺口豁免）与 verify；归档合 dev 后按 Chief 指派发布 1.23.0（另见任务外的收尾流程）。
+decisions:
+  two-ends-only:
+    decision: 只改现存两端：android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt 与 src/main/dsbot/hello.ts；DSH 基线保持 0.3.0-rc.1（真实 0.4.14 update-check 的 value.dsh.current 仍为 0.3.0-rc.1）。macOS 与 Windows 原生端已退役，不存在其它基线常量文件。
+    rationale: 现仓唯一基线常量来源为两端（scripts/dsbot-baseline-consistency.test.mts 与 diagfix readRepoBaselines 同此）；不凭空为已退役端保留文档；老板原话仅要求 DS-Bot 0.4.14 匹配。
+  real-fixture-0414-from-live-spike:
+    decision: 新增 testdata/dsbot/update-check-0414.json 取自 2026-12-20 对真实 DS-Bot 0.4.14 的只读 runSpike 脱敏 dump（05-update-check 的 JSON 行，name 已由 Sanitize 脱敏为占位符）；保留 update-check-0412.json（转为上一基准）与 update-check-047.json（更早基准）原样。
+    rationale: fixtures-sanitized 要求夹具为真实应答的脱敏副本；直接改 0412 夹具版本号是伪造证据，且看不到 0.4.14 的 phase=updated/installed=0.4.14 等真实字段形态。
+  spike-probe-reads-constant:
+    decision: 不修改 ProbesCompat047.versionReadout（已读取 DsbotVersions.BASELINE_DS_BOT）；常量升至 0.4.14 后 c047-update-check 自动由 FAIL 转 PASS。真实 0.4.14 的 36 项 capabilities 为 0.3.10 夹具（30 项）的超集；hello api=1/apiMin=1/apiMax=1/plugin=0.4.14/feed=api/bot/feed；update-check 顶层键集与 0.4.12 相同、无端点删除。
+    rationale: 探针职责是发现远端漂移而非写死版本；上一基线演练已验证该入口读取常量。预检无 breaking 才继续，符合 Chief「发现额外兼容问题先停手报 Chief」的要求。
+  dsh-baseline-unchanged:
+    decision: BASELINE_DSH 保持 0.3.0-rc.1；真实 0.4.14 的 update-check 仍报告 dsh.current=0.3.0-rc.1，不需要同时升 DSH 基线。
+    rationale: 老板只提 DS-Bot 0.4.14；实测 DSH 未变，改 DSH 基线会无依据地放宽版本判定。
+  all-baseline-dependent-tests:
+    decision: 红基线提交与实现同步更新：src/main/dsbot/hello.test.ts（0414 与基准一致不提示；0412 上一基准与 047 更早基准提示）、connection.test.ts（FakeRemote 默认 update-check 夹具改 0414）、android/core DsbotClientTest.kt（0414 MATCHED；0412/047/043/0.3.10 MISMATCHED）、DsbotSystemTest.kt（0414 MATCHED；0412/047/043/0.3.10 MISMATCHED）、DsbotFixturesTest.kt（两个夹具清单加入 update-check-0414.json）。
+    rationale: 这五处是全仓 grep 基线字面量与默认夹具后确认的全部依赖点；其余 0.4.7/0.4.3 测试是协议兼容旧夹具用例，保留不动。
+  delta-spec-and-tech-scope:
+    decision: delta-spec 只 MODIFIED android-dsbot 的 version-banner（当前主规范已为紧凑标记文案，保持全部行为条款：不一致显示紧凑提示标记/连接详情/本次关闭/UNKNOWN 不提示/握手不兼容另按 capability-handshake/聊天尽力可用；只改基线值 0.4.14 与 baseline-no-banner、previous-baseline-banner 场景）。delta-tech 只 MODIFIED dsbot-api 的 version-baseline-and-degrade（statement 基准改 0.4.14；rationale 末尾追加 2026-12-20 0.4.14 复验记录）；既有 baseline-constants-consistency 规则保持不变。
+    rationale: 基线是 MUST 条款与登记值；不新增/删除规则，也不改变提示条行为语义；与 0412 先例一致。
+  no-scene-baseline-bump:
+    decision: 不写 delta-scene：本次只把既有 version-banner 需求的比较基准升到 0.4.14，没有新增角色流程、入口或主流程步骤；变化由 delta-spec 的既有场景 baseline-no-banner / previous-baseline-banner 覆盖。
+    rationale: 与 dsbot-baseline-0412 的 no-scene-baseline-bump 决定一致；874 个场景中没有为 version-banner 新增场景的需要。
+  known-android-core-gap-exemption:
+    decision: 完整回归沿用 Chief 2026-12-16 裁定 B 在 pixel-town-scene-spec 登记的已知过渡豁免（docs/pixel-office-must-disposition.md 第 267–276 行）：android/core 的 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden 因小镇布局重冻 golden 而既红（归里程碑 android-pixel-parity 的 android-pixel-scene-golden-parity 补齐；本 change 不改 android/core 布局/golden/这两条测试）。T6 按 config.yaml project_regression.command 原样运行，仅把 android/gradlew -p android/core test 段包成 ( ... || true ) 让链继续，跑完从 JUnit XML 断言失败集合恰为这两条且 total>0，其余全部回归步骤退出 0；不使用 evidence-run（config 未设 require_cli_evidence，原样执行 config 命令会因这两条已知失败恒退出 1），verify 不因此失效，但同时不得新增任何其它豁免或失败。
+    rationale: 沿用上一 change android-schedule-pause-confirm 的名义与做法及 Chief 既有裁定；本 change 与 android/core 场景布局无关，不应顺带修 golden 或放宽门禁。
+alternatives:
+  - option: 只升常量、不对真实 0.4.14 做只读复验
+    reason: 基线的含义是「已测」；没有对 0.4.14 的只读探针就没有「测」的证据，提示标记消失只是把未知风险藏起来；预检已发现除版本漂移外全部探针通过，必须留证。
+  - option: 把 0.4.12 旧夹具中的版本号直接改成 0.4.14 当作新夹具
+    reason: 伪造夹具，违反 MUST fixtures-sanitized；也看不到 0.4.14 真实应答中的 phase=updated、installed=0.4.14 等字段值。
+  - option: 只升一端常量或顺手把 DSH 基线改为 0.3.0
+    reason: 只升一端会被 scripts/dsbot-baseline-consistency.test.mts 与 diagfix 判为不一致；真实 0.4.14 仍报告 dsh 0.3.0-rc.1，改 DSH 基线无依据。
+  - option: 在本 change 顺手修复 android/core 的两条 golden 失败或改造 PixelScene 实现
+    reason: 超出升基线范围且属于 android-pixel-scene-golden-parity 里程碑；若在本 change 改 android/core/ golden 会引入大规模场景实现与测试面，违反范围与既有 Chief 裁定分工。
+risks:
+  - 升基线只表示协议兼容与已测，不表示 0.4.13/0.4.14 的新功能已接入；版本提示标记消失后用户不再被提醒该差异。
+  - 真实服务 0.4.14 的只读 spike 依赖本机 dsh-web 与 dsh-url（目标地址仅环境变量传入、不回显不落盘）；不可用时该验证门为红，按不可用处理并回报，不降级放行。
+  - 完整回归受已知两条 android/core golden 过渡缺口影响：按既有豁免只允许这两条失败，并由 JUnit 断言集合精确等于它们（total>0）；若当前 dev 的失败集合变化（多/少/改名）必须停手回报，不放宽断言；原始 spike 日志含目标主机，不入库。
+  - 0.4.14 update-check 的 phase=updated、installed=0.4.14 与 0412 的 phase=idle、installed=null 不同；测试只应断言版本字段与基准判定，不依赖这些可变运行态值；若某测试依赖旧值须停手回报。

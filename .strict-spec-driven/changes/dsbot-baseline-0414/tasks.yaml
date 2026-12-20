@@ -1,0 +1,56 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsbot-baseline-0414
+sections:
+  Implementation:
+    baseline-red-baseline:
+      text: 红基线复现（改动前，2026-12-20 架构师已实跑；红基线提交已包含 fixture testdata/dsbot/update-check-0414.json 与测试期望，未改生产常量）：①npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts 必须退出 1、Test Files 2 failed (2)、Tests 2 failed | 48 passed (50)（hello.test 的「0.4.14 与 dsh 0.3.0-rc.1 与基准一致不提示」与 connection.test 的「hello、update-check、state 全量后开 feed」）；②export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.DsbotClientTest' --tests 'work.keepwriting.core.DsbotSystemTest' --tests 'work.keepwriting.core.DsbotFixturesTest' 必须退出 1、57 tests completed, 2 failed（DsbotClientTest.update-check 夹具解码双版本并与基准比对、DsbotSystemTest.decodesRealUpdateCheckFixture；DsbotFixturesTest 通过）。贴红输出与退出码；本任务不修改任何生产源码（若测试自身缺陷停手回报架构师）。
+      status: pending
+      command: npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts
+    baseline-bump-constants:
+      text: 按 design 实现：①android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt：KDoc 第 6 行基准改「DS-Bot 0.4.14、dsh 0.3.0-rc.1」，第 11 行复验指引补「0.4.14 复验见 FINDINGS.md「DS-Bot 0.4.14 基线复验」节」（保留 0.4.12/0.4.7 历史引用）；BASELINE_DS_BOT 改 "0.4.14"，BASELINE_DSH 保持 "0.3.0-rc.1"。②src/main/dsbot/hello.ts：第 9 行注释改 0.4.14 复验见 FINDINGS「DS-Bot 0.4.14 基线复验」节；BASELINE_DS_BOT 改 '0.4.14'，BASELINE_DSH 保持 '0.3.0-rc.1'。③android/core/src/spike/FINDINGS.md 末尾（第 63 节之后）新增 `## 64. DS-Bot 0.4.14 基线复验（2026-12-20，dsbot-baseline-0414）` 一节，写明：实测（本机 WSL dsh-web + 真实 DS-Bot 0.4.14、dsh 0.3.0-rc.1；runSpike 全量只读复验，改前 PASS=154 / FAIL=1，唯一 FAIL 为版本漂移信号 c047-update-check（current=0.4.14 ≠ 基准 0.4.12）；常量升至 0.4.14 后复跑 PASS=155 / FAIL=0）；协议不变性（0.4.12 → 0.4.14 未发现 breaking）：hello api=1、apiMin=1、apiMax=1、plugin=0.4.14、feed=api/bot/feed；capabilities 36 项为 0.3.10 夹具（30 项）超集（新增 markdown-image-preview、push-register、room-avatars、send-files、stage-file、stage-upload-chunks）；update-check：current/latest/installed=0.4.14、dsh.current=0.3.0-rc.1、channel=stable、顶层键集与 0.4.12 相同、无端点删除；脱敏夹具 testdata/dsbot/update-check-0414.json（name 已脱敏、无凭据），0412/047 夹具保留；基线切换（两端常量同升至 0.4.14 / 0.3.0-rc.1，一致性由 scripts/dsbot-baseline-consistency.test.mts 锁定；ProbesCompat047.versionReadout 已读常量，不改探针）；边界（升基线只表示协议兼容与已测，不表示 0.4.13/0.4.14 新功能已接入；「像素办公室只为 DS-Bot 0.4.7 实现」口径不变；本次未重新实测只读宿主 READS 白名单与二进制上传路由，沿用既有登记）。不提交原始 spike 日志（含真实目标主机），只写脱敏摘要。不改 e2e、不改实现逻辑、不改其它文件。
+      status: pending
+      command: npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts scripts/dsbot-baseline-consistency.test.mts && grep -q 'BASELINE_DS_BOT = "0.4.14"' android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt && grep -q "BASELINE_DS_BOT = '0.4.14'" src/main/dsbot/hello.ts && grep -q 'DS-Bot 0.4.14 基线复验' android/core/src/spike/FINDINGS.md
+  Testing:
+    baseline-green-unit:
+      text: 修后定向绿门：npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts scripts/dsbot-baseline-consistency.test.mts scripts/workflows.test.mts 必须退出 0、全部通过（hello.test 0.4.14 与基准一致不提示、上一基准 0.4.12 与更早 0.4.7 提示；connection.test 默认夹具 0414 使 versionHint 为 null；一致性脚本两端均为 0.4.14 / 0.3.0-rc.1；workflows.test 全过）；export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.DsbotClientTest' --tests 'work.keepwriting.core.DsbotHelloTest' --tests 'work.keepwriting.core.DsbotFixturesTest' --tests 'work.keepwriting.core.DsbotSystemTest' 必须退出 0、BUILD SUCCESSFUL（全部通过；DsbotClientTest/DsbotSystemTest 断言 0414 MATCHED、0412/047/043/0.3.10 MISMATCHED）。贴 vitest 的 Test Files/Tests 行与 gradle 汇总/退出码；改动前为红见 T1。
+      status: pending
+      command: npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts scripts/dsbot-baseline-consistency.test.mts scripts/workflows.test.mts && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.DsbotClientTest' --tests 'work.keepwriting.core.DsbotHelloTest' --tests 'work.keepwriting.core.DsbotFixturesTest' --tests 'work.keepwriting.core.DsbotSystemTest'
+  Verification:
+    baseline-live-spike:
+      text: 对真实 0.4.14 复跑只读 spike（探针已读常量）：DSH_SPIKE_TARGET="$("$HOME/.local/bin/dsh-url")" 仅经环境变量传入、不回显不落盘；运行 android/gradlew -p android/core runSpike 输出到 /tmp/base0414-spike-post.log，必须退出 0、^FAIL 行数为 0、`^PASS c047-update-check`、`^PASS version-update-check` 命中且含 `DS-Bot value.current=0.4.14` 与 `value.dsh.current=0.3.0-rc.1`、`^PASS ` 行数为 155。改动前（架构师 2026-12-20 实跑，基线 0.4.12）：PASS=154 / FAIL=1，唯一 FAIL 为 c047-update-check；改后必须全绿。不要提交原始 spike 日志（含目标主机）；把脱敏摘要（PASS/FAIL 数、关键行、退出码）写入 change 的 evidence/verification/。dsh-web 或 dsh-url 不可用时本门红，按不可用处理并回报，不跳过。
+      status: pending
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && DSH_SPIKE_TARGET="$("$HOME/.local/bin/dsh-url")" android/gradlew -p android/core runSpike > /tmp/base0414-spike-post.log 2>&1 && test "$(grep -c '^FAIL' /tmp/base0414-spike-post.log)" = 0 && grep -q '^PASS c047-update-check' /tmp/base0414-spike-post.log && grep -q '^PASS version-update-check' /tmp/base0414-spike-post.log && grep -q 'DS-Bot value.current=0.4.14' /tmp/base0414-spike-post.log && grep -q 'value.dsh.current=0.3.0-rc.1' /tmp/base0414-spike-post.log && test "$(grep -c '^PASS ' /tmp/base0414-spike-post.log)" = 155
+    baseline-mutation-drill:
+      text: 变异演练（在 worktree 已提交的状态上逐项做，改完跑对应命令看红，用 git checkout -- <文件> 复原，复原后原样跑本任务命令须绿并确认 porcelain 0；每项贴改后行、红断言/退出码）：m1 把 src/main/dsbot/hello.ts 的 BASELINE_DS_BOT 改回 '0.4.12' → npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts scripts/dsbot-baseline-consistency.test.mts 退出 1（hello.test 基准一致断言红、consistency 两端不一致红）；m2 把 DsbotVersions.kt 的 BASELINE_DS_BOT 改回 "0.4.12" → 本任务存储命令退出 1（consistency 红、DsbotClientTest/DsbotSystemTest 红）；m3 把 hello.ts 的 versionHint 里比较两个基线的 || 改成 && → npx vitest run src/main/dsbot/hello.test.ts 退出 1，恰 3 条失败（当前基准/上一基准用例因 0412 单侧偏离失败，及「仅 dsh 与基准不一致…」「仅 DS-Bot 与基准不一致…」两条单侧用例；其余仍绿）；每项复原后本任务存储命令必须退出 0 且 porcelain 0。
+      status: pending
+      command: npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts scripts/dsbot-baseline-consistency.test.mts scripts/workflows.test.mts && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.DsbotClientTest' --tests 'work.keepwriting.core.DsbotHelloTest' --tests 'work.keepwriting.core.DsbotFixturesTest' --tests 'work.keepwriting.core.DsbotSystemTest'
+    baseline-regression-evidence:
+      text: 完整回归门（按 Chief 2026-12-16 裁定 B 的已知过渡缺口豁免）：在提交干净的 worktree 上，按 .strict-spec-driven/config.yaml 的 review_evidence.project_regression.command 原样执行，仅将其中的 `android/gradlew -p android/core test` 段包为 `( ... || true )` 让链继续（android/core 的 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden 为 pixel-town-scene-spec 登记、将在里程碑 android-pixel-parity 补齐的既有已知过渡失败，本 change 不改 android/core 与测试）；跑完后从 android/core/build/test-results/test/*.xml 解析 JUnit，断言失败集合恰为这两条且其余测试通过（total>0；当前失败集合固定为这两条），整条命令必须退出 0。验证范围：config 命令整体（npm ci/typecheck/build/test:coverage、xvfb-run -a npm run test:e2e、android core、diagfix/diagserve、6 项像素校验）都执行且除上述 android core 两条登记失败外全部退出 0；不新增任何其它豁免。不使用 evidence-run（config 未设 require_cli_evidence，原样执行 config 命令会因这两条已知失败恒退出 1；本 change 不创建 evidence.yaml、verify 不依赖它）。用 git diff --name-only $(git merge-base HEAD dev) 断言只含本 change 允许路径：.strict-spec-driven/changes/dsbot-baseline-0414/**、DsbotVersions.kt、hello.ts、hello.test.ts、connection.test.ts、android/core/src/spike/FINDINGS.md、DsbotClientTest.kt、DsbotFixturesTest.kt、DsbotSystemTest.kt、testdata/dsbot/update-check-0414.json。贴整条命令退出码 0、vitest Test Files/Tests 与 % Lines、e2e passed、Android core 汇总与 JUnit 断言输出（恰两条登记失败）、diagfix/diagserve、6 项像素校验输出；把回归日志/摘要保存到 change 的 evidence/verification/（如 t6-regression-summary.md + t6-regression.log）。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-dsbot-baseline-0414 && mkdir -p /tmp/base0414-t6 && node -e "((y,fs)=>process.stdout.write(y.load(fs.readFileSync('.strict-spec-driven/config.yaml','utf8')).review_evidence.project_regression.command))(require('js-yaml'),require('fs'))" > /tmp/base0414-t6/base-cmd.txt && test "$(wc -c < /tmp/base0414-t6/base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/base0414-t6/base-cmd.txt && node -e "const fs=require('fs')
+        let s=fs.readFileSync('/tmp/base0414-t6/base-cmd.txt','utf8')
+        const target='android/gradlew -p android/core test'
+        if(!s.includes(target)) process.exit(1)
+        s=s.replace(target,'('+target+' || true)')
+        fs.writeFileSync('/tmp/base0414-t6/run.txt',s)" && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/base0414-t6/run.txt)" > /tmp/base0414-t6/regression.log 2>&1 && echo T6_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        expected={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}
+        assert total>0 and set(fails)==expected, (total, fails)
+        print('T6_ANDROID_JUNIT', total, sorted(fails))
+        " && echo T6_KNOWN_GAP_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(\.strict-spec-driven/changes/dsbot-baseline-0414/.*|android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions\.kt|android/core/src/spike/FINDINGS\.md|android/core/src/test/kotlin/work/keepwriting/core/DsbotClientTest\.kt|android/core/src/test/kotlin/work/keepwriting/core/DsbotFixturesTest\.kt|android/core/src/test/kotlin/work/keepwriting/core/DsbotSystemTest\.kt|src/main/dsbot/hello\.ts|src/main/dsbot/hello\.test\.ts|src/main/dsbot/connection\.test\.ts|testdata/dsbot/update-check-0414\.json)$' | wc -l)" = 0 && echo T6_SCOPE_OK
+    baseline-verify:
+      text: strict-spec-cli verify dsbot-baseline-0414，锚定 valid:true、remainingPending:0、openQuestionCount:0；贴原样 JSON 与退出码。
+      status: pending
+      command: (set -o pipefail; strict-spec-cli verify dsbot-baseline-0414 | grep -q '"valid":true')

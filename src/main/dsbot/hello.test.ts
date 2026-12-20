@@ -63,17 +63,20 @@ describe('shouldReread', () => {
 describe('versionsFrom 与 versionHint（version-baseline-and-degrade）', () => {
   const declared = capabilitiesFrom(fixture('hello.json'))
 
-  it('0.4.12 与 dsh 0.3.0-rc.1 与基准一致不提示；上一基准 0.4.7 提示', () => {
-    const remote = versionsFrom(fixture('update-check-0412.json'))
+  it('0.4.14 与 dsh 0.3.0-rc.1 与基准一致不提示；上一基准 0.4.12 与更早的 0.4.7 提示', () => {
+    const remote = versionsFrom(fixture('update-check-0414.json'))
     expect(remote).toEqual({ dsBot: BASELINE_DS_BOT, dsh: BASELINE_DSH })
     expect(versionHint(remote, declared)).toBeNull()
+    const previous0412 = versionsFrom(fixture('update-check-0412.json'))
+    expect(previous0412).toEqual({ dsBot: '0.4.12', dsh: '0.3.0-rc.1' })
+    expect(versionHint(previous0412, declared)).toEqual(previous0412)
     const previous047 = versionsFrom(fixture('update-check-047.json'))
     expect(previous047).toEqual({ dsBot: '0.4.7', dsh: '0.2.2-rc.3' })
     expect(versionHint(previous047, declared)).toEqual(previous047)
   })
 
-  // 单侧偏离：047/043 夹具相对新基线两侧同时不相等，|| 写成 && 对它们仍为真；
-  // 这两条让「只比一侧」的写法有牙（变异演练 m3）。
+  // 单侧偏离：上一基准 0412 的 dsh 与基准相同、仅 DS-Bot 不同；下面两条构造纯单侧偏离，
+  // 让「只比一侧」或 || 写成 && 的写法有牙（变异演练 m3）。
   it('仅 dsh 与基准不一致时也提示（DS-Bot 与基准相同）', () => {
     const onlyDsh = { dsBot: BASELINE_DS_BOT, dsh: '0.0.0' }
     expect(versionHint(onlyDsh, declared)).toEqual(onlyDsh)

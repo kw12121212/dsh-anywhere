@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsbot-baseline-0414
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 把现存两端（android/core 的 DsbotVersions.kt 与 Electron src/main/dsbot/hello.ts）的已测基线中 DS-Bot 从 0.4.12 升到 0.4.14，dsh 保持 0.3.0-rc.1（真实 0.4.14 实测 dsh.current 仍为 0.3.0-rc.1）。新增取自 2026-12-20 真实 0.4.14 的脱敏夹具 testdata/dsbot/update-check-0414.json，保留 0412/047 旧夹具，更新 hello.test.ts、connection.test.ts、DsbotClientTest.kt、DsbotSystemTest.kt、DsbotFixturesTest.kt 为「0.4.14 与基准一致不提示；上一基准 0.4.12 与更早基准提示/不一致」；FINDINGS.md 新增第 64 节记录真实 0.4.14 只读 runSpike 复验；同步 delta-spec android-dsbot 的 version-banner 与 delta-tech dsbot-api 的 version-baseline-and-degrade 基线值/复验记录（既有 baseline-constants-consistency 规则保留不变）。验证：红基线→绿、真实 0.4.14 spike 复跑转绿、变异 m1–m3、完整回归（仅按 Chief 2026-12-16 裁定 B 对 android/core 两条既有 golden 过渡缺口做既有豁免、其余步骤全部退出 0）、verify。
+  why:
+    - 老板 2026-12-20 14:16 在维护群提出：「ds-bot 已经升级到 0.4.14 ，要匹配，匹配后直接发布，自行决定版本号」。本机已装真实 DS-Bot 0.4.14、DSH 0.3.0-rc.1，而 App 两端基线仍为 DS-Bot 0.4.12 / DSH 0.3.0-rc.1，连接真实 0.4.14 时会显示版本不一致提示。2026-12-20，对真实 0.4.14 做只读 runSpike 预检：PASS=154 / FAIL=1，唯一 FAIL 即 c047-update-check 版本漂移信号（current=0.4.14 ≠ 基准 0.4.12）；hello 仍 api=1（apiMin=1、apiMax=1、plugin=0.4.14、feed=api/bot/feed）；capabilities 36 项为 0.3.10 夹具（30 项）的超集（新增 markdown-image-preview、push-register、room-avatars、send-files、stage-file、stage-upload-chunks）；update-check 顶层键集与 0.4.12 相同（current/latest/installed=0.4.14、dsh.current=0.3.0-rc.1、channel=stable）；全部已登记端点照旧可达、无端点删除。未发现 breaking；先例为 dsbot-baseline-0412（0.4.7→0.4.12）的同类复验与夹具/规范同步。
+scope:
+  in:
+    - android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt 的 BASELINE_DS_BOT 改 "0.4.14"、BASELINE_DSH 保持 "0.3.0-rc.1"，KDoc 基线/复验指引同步（0.4.12 复验见 FINDINGS 第 63 节保留）
+    - src/main/dsbot/hello.ts 的 BASELINE_DS_BOT 改 '0.4.14'、BASELINE_DSH 保持 '0.3.0-rc.1'，注释指向 FINDINGS「DS-Bot 0.4.14 基线复验」节
+    - testdata/dsbot/update-check-0414.json（2026-12-20 真实 0.4.14 的 update-check 脱敏副本，name 已脱敏、无凭据）与依赖基线测试：hello.test.ts、connection.test.ts、DsbotClientTest.kt、DsbotSystemTest.kt、DsbotFixturesTest.kt（当前基准 0.4.14 一致不提示/MATCHED；上一基准 0.4.12 与更早 0.4.7/0.4.3/0.3.10 提示/MISMATCHED；0414 入夹具清单）
+    - android/core/src/spike/FINDINGS.md 新增第 64 节「DS-Bot 0.4.14 基线复验（2026-12-20，dsbot-baseline-0414）」记录真实只读 spike 结果、协议兼容结论、update-check 形态与夹具；不提交原始 spike 日志（含真实目标主机），只保留脱敏摘要
+    - 主规范 android-dsbot 的 version-banner（delta-spec MODIFIED：基线与场景改为 0.4.14，previous-baseline-banner 改为 0.4.12 上一基准、0.4.7 旧基准、0.4.3 与 0.3.10 更早基准）与技术标准 dsbot-api 的 version-baseline-and-degrade（delta-tech MODIFIED：基线与复验 rationale 追加 0.4.14；既有 baseline-constants-consistency 规则不变）
+    - 验证：架构师红基线提交（fixture + 测试期望）→ 码农实现常量/FINDINGS → 定向单测绿、变异 m1–m3、真实 0.4.14 只读 spike 复跑 PASS=155/FAIL=0、完整回归（仅既有豁免）、strict verify；归档合 dev 后按 Chief 指派由码农单人固定入口发布 1.23.0
+  out:
+    - 不实现 0.4.13/0.4.14 新功能；升基线只表示协议兼容与已测
+    - 不改 version-banner 的行为语义（不一致才提示、尽力可用、UNKNOWN 不提示、握手不兼容另按 capability-handshake 提示）；不改 DSH 基线 0.3.0-rc.1
+    - 不改 e2e 假服务器的 update-check 应答；不恢复已退役的 macOS 与 Windows 原生端；不改 pixel-office-exceptions 中「像素办公室只为 DS-Bot 0.4.7 实现」的口径；不改 scripts/dsbot-baseline-consistency.test.mts 正则未锚行首的既有瑕疵
+    - 不修改 android/core 的 PixelSceneLayout/PixelScene 实现或 testdata 既有 golden，不修 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden 两条已登记过渡缺口（归里程碑 android-pixel-parity）；完整回归沿用 Chief 2026-12-16 裁定 B 的既有豁免并如实记录
+    - 本 change 内不修改版本号/发版脚本、不执行发版、不推 main/tag（归档合 dev 后另按 Chief 指派经固定入口 `npm run release -- 1.23.0 --yes` 发布 1.23.0）
+unchanged_behavior:
+  - 远端 DS-Bot 0.4.12/0.4.7/0.4.3/0.3.10 等旧版本仍显示版本不一致提示标记并带远端版本，聊天等功能仍尽力可用；UNKNOWN 不提示；能力握手（CLIENT_API、capabilities 协商）逻辑不变
+  - 两端常量同值且与同一份真实 0.4.14 复验配套；scripts/dsbot-baseline-consistency.test.mts 既有一致性断言与 diagfix 读取两端基线的方式不变
+  - 关于页「App 已测基准」文案随常量自动变为 DS-Bot 0.4.14 / dsh 0.3.0-rc.1，排版与入口不变；version-banner 文案/交互/紧凑标记布局不变
+  - 只在 Android/Electron 两端升级，不新增端点/请求体/字段依赖；e2e 假服务器与既有 043/047 夹具（含 0.4.3/0.4.7 降级/兼容行为）保留不变；config.yaml 回归命令、CI、打包与发版入口逐字不变

@@ -242,7 +242,7 @@ class DsbotFixturesTest {
             "secret-refresh-external-043.json", "secrets-external-043.json",
             "local-agents-profiles-043.json",
             "presets-043.json",
-            "update-check-0412.json", "update-check-047.json", "retired-move-to-background-047.json", "retired-stop-task-047.json", "retired-task-send-047.json",
+            "update-check-0414.json", "update-check-0412.json", "update-check-047.json", "retired-move-to-background-047.json", "retired-stop-task-047.json", "retired-task-send-047.json",
             "new-part-unknown-bot-047.json", "new-part-clean-needs-manual-047.json", "folder-mkdir-047.json",
             "session-mentions-limit-047.json", "session-mentions-empty-047.json",
         )
@@ -280,7 +280,7 @@ class DsbotFixturesTest {
             "secret-refresh-external-043.json", "secrets-external-043.json",
             "local-agents-profiles-043.json",
             "presets-043.json",
-            "update-check-0412.json", "update-check-047.json", "retired-move-to-background-047.json", "retired-stop-task-047.json", "retired-task-send-047.json",
+            "update-check-0414.json", "update-check-0412.json", "update-check-047.json", "retired-move-to-background-047.json", "retired-stop-task-047.json", "retired-task-send-047.json",
             "new-part-unknown-bot-047.json", "new-part-clean-needs-manual-047.json", "folder-mkdir-047.json",
             "session-mentions-limit-047.json", "session-mentions-empty-047.json",
         )) {
