@@ -1,0 +1,15 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: dsbot-api
+operations:
+  ADDED: {}
+  MODIFIED:
+    version-baseline-and-degrade:
+      strength: MUST
+      statement: 连接时必须以 POST /api/bot update-check 读取远端版本：DS-Bot 版本取 value.current、dsh 版本取 value.dsh.current；与已测基准（DS-Bot 0.4.14、dsh 0.3.0-rc.1）不一致时显示提示但尽力可用；未知端点与未知字段必须降级显示而不是失败
+      rationale: update-check 属 DS-Bot READS 白名单（只读宿主也可应答）；基准随 spike/复验更新：0.3.2（spike 首测）→ 0.3.5（里程碑真机验收）→ 0.3.6（2026-11-13 runSpike 复验）→ dsh 0.2.2-rc.3（2026-11-15 复验）→ DS-Bot 0.3.10（dsbot-baseline-0310 实测）→ DS-Bot 0.4.3（dsbot-compat-043 实测，dsh 仍 0.2.2-rc.3）→ DS-Bot 0.4.7（dsbot-compat-047 前置实测：2026-12-05 runSpike 对本机真实服务，97 项既有探针仅 move-to-background 退役形态一项差异；api 版本仍 1、CAPABILITIES 名单不变、feed SSE 协议不变、无端点删除、dsh 仍 0.2.2-rc.3；请求者决定 dsh 基准不升）→ DS-Bot 0.4.12 与 dsh 0.3.0-rc.1（dsbot-baseline-0412：2026-12-15 runSpike 对本机真实服务，149 项只读探针仅版本漂移信号 c047-update-check 一项 FAIL；hello api、apiMin、apiMax 仍为 1，capabilities 为 0.4.7 名单的超集，update-check 新增 channel 键，无端点删除）→ DS-Bot 0.4.14 与 dsh 0.3.0-rc.1（dsbot-baseline-0414：2026-12-20 runSpike 对本机真实服务，改前 PASS=154 / FAIL=1，唯一 FAIL 即版本漂移信号 c047-update-check（current=0.4.14 ≠ 0.4.12）；hello api=1、apiMin=1、apiMax=1、plugin=0.4.14，capabilities 为 0.3.10 夹具名单的超集，update-check 顶层键集与 0.4.12 相同（current/latest/installed=0.4.14、dsh.current=0.3.0-rc.1、channel=stable），无端点删除；常量升至 0.4.14 后该探针转绿）
+      enforcement:
+        method: manual
+  REMOVED: {}

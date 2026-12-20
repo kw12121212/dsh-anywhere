@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsbot-baseline-0414
+open: []
+resolved:
+  - id: requirement-problem
+    question: 这次基线升级要解决什么问题，对谁有影响？
+    context: 明确升级基线的原因、当前不匹配表现与受影响用户。
+    answer: 老板 2026-12-20 14:16 在维护群原话：「ds-bot 已经升级到 0.4.14 ，要匹配，匹配后直接发布，自行决定版本号」。本机 DS-Bot 已升级到 0.4.14（dsh 0.3.0-rc.1），而两端已测基线仍是 DS-Bot 0.4.12 / dsh 0.3.0-rc.1；连接真实 0.4.14 时 App 版本判定不一致，会显示版本不一致提示标记。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 改完后用户看到什么、验收怎么判？
+    context: 给出可判定的基线匹配、真实 0.4.14 复验、规范同步与发布结果。
+    answer: 老板 2026-12-20 14:16 在维护群原话：「ds-bot 已经升级到 0.4.14 ，要匹配，匹配后直接发布，自行决定版本号」。验收：连接真实 DS-Bot 0.4.14 / dsh 0.3.0-rc.1 时不再显示版本不一致提示标记；两端常量同为 0.4.14 / 0.3.0-rc.1；真实 0.4.14 只读 runSpike 改前 PASS=154/FAIL=1（唯一 c047-update-check 漂移）、改后 FAIL=0 且 c047-update-check PASS；新增真实脱敏夹具 update-check-0414.json 并更新全部依赖测试；主规范 version-banner 与技术标准 version-baseline-and-degrade 同步；完整回归（仅既有两条 android/core 缺口豁免）与 verify 通过；归档合 dev 后按 Chief 指派发布 1.23.0 并核验 Release/latest.json/verify-cross。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 为什么现在做？
+    context: 说明触发事件与时间要求。
+    answer: 老板 2026-12-20 14:16 在维护群原话：「ds-bot 已经升级到 0.4.14 ，要匹配，匹配后直接发布，自行决定版本号」。本机真实服务已是 DS-Bot 0.4.14，老板要求匹配后直接发布、版本号自定；Chief 派单确认并定为 1.23.0（v1.22.0 后积累大量 feat 功能线，按语义化走 minor）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 锁定范围：仅基线匹配，不接入 0.4.13/0.4.14 新功能、不改提示条语义、不修无关缺口。
+    answer: 不实现 0.4.13/0.4.14 新功能；不改 version-banner 行为语义；DSH 基线保持 0.3.0-rc.1；不改 e2e 假服务器、不恢复已退役原生端、不改 pixel-office-exceptions 的 0.4.7 口径、不修 diagfix/一致性测试正则既有瑕疵；不改 android/core 布局/golden 或两条既有 golden 过渡缺口（沿用既有豁免并如实记录）；change 内不改版本号/发版脚本、不合 main、不碰 tag；归档后按 Chief 指派用固定入口发布 1.23.0。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 关键口径怎么理解（升哪端、升哪些值、版本号与发布顺序）？
+    context: 统一两端范围、DSH 是否变化、真实复验依据与发布动作。
+    answer: 按老板原话与 Chief 派单理解：只把 DS-Bot 已测基线从 0.4.12 升到 0.4.14，dsh 保持 0.3.0-rc.1（真实 0.4.14 实测 dsh.current 仍为 0.3.0-rc.1）；两端（Android core DsbotVersions.kt 与 Electron src/main/dsbot/hello.ts）同改；以 2026-12-20 对真实 0.4.14 的只读 spike 复验为据（预检无 breaking）；版本号由 Chief 定为 1.23.0，基线 change 归档合 dev 后由码农单人走 `npm run release -- 1.23.0 --yes`（老板已授权直接发布）。
+    status: resolved
+    kind: requirement
+    answered_by: human
