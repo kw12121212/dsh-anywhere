@@ -92,6 +92,9 @@ import work.keepwriting.core.TownProject
 import work.keepwriting.core.farmSignCell
 import work.keepwriting.core.openAreaFriendshipDecorations
 import work.keepwriting.core.openAreaSeat
+import work.keepwriting.core.mailboxCell
+import work.keepwriting.core.mailboxInteractables
+import work.keepwriting.core.mailboxTile
 import work.keepwriting.core.projectBoardCell
 import work.keepwriting.core.projectBoardInteractables
 import work.keepwriting.core.PixelGridPoint
@@ -182,7 +185,10 @@ internal fun ColumnScope.PixelTownView(
     onOpenProjects: () -> Unit = {},
     /** 首次解锁项目的烟花爆心格（正常动效且当前为小镇全景时播一次）。 */
     fireworks: List<Cell> = emptyList(),
-    onFireworksDone: () -> Unit = {}
+    onFireworksDone: () -> Unit = {},
+    /** 广场信箱（android-pixel-farm-growth t6）：未读时画带红旗的瓦片；热区与相邻提示打开小镇日报。 */
+    mailboxUnread: Boolean = false,
+    onOpenMailbox: () -> Unit = {}
 ) {
     val wide = PixelChatPolicy.layoutModeForWidthDp(LocalConfiguration.current.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
     // 街区跳转：只换取景目标，不离开小镇全景；取景一变，画布从上一次取景过渡过去
@@ -308,7 +314,7 @@ internal fun ColumnScope.PixelTownView(
                         modifier = Modifier.fillMaxSize(),
                         memory = cameraMemory,
                         painter = { _, viewport ->
-                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight, boards = townBoardsPaint(townLayout, inbox), farmSign = farmSignCell(townLayout)?.let { PixelGridPoint(it.x, it.y) }, growth = growth)
+                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight, boards = townBoardsPaint(townLayout, inbox), farmSign = farmSignCell(townLayout)?.let { PixelGridPoint(it.x, it.y) }, growth = growth, mailbox = mailboxCell(townLayout)?.let { PixelMailboxPaint(it, mailboxTile(mailboxUnread)) })
                         },
                         // 叠层：建筑招牌（只显示）在下，透明建筑热区在上
                         overlay = { frame, canvasSize ->
@@ -322,7 +328,7 @@ internal fun ColumnScope.PixelTownView(
                                             sceneNow,
                                             townLayout,
                                             AvatarView(AvatarViewLevel.OVERVIEW, null),
-                                            bulletinBoardInteractables(townLayout) + calendarBoardInteractables(townLayout) + projectBoardInteractables(townLayout)
+                                            bulletinBoardInteractables(townLayout) + calendarBoardInteractables(townLayout) + projectBoardInteractables(townLayout) + mailboxInteractables(townLayout)
                                         )
                                     )
                                 } else {
@@ -342,7 +348,8 @@ internal fun ColumnScope.PixelTownView(
                                     inboxCount = inbox?.count ?: 0,
                                     prompt = adjacent,
                                     onOpenFarm = onOpenFarm,
-                                    onOpenProjects = onOpenProjects
+                                    onOpenProjects = onOpenProjects,
+                                    onOpenMailbox = onOpenMailbox
                                 )
                                 // 烟花（android-pixel-farm-growth t5）：正常动效且在小镇全景时播一次；无焦点元素、不接收指针
                                 if (fireworks.isNotEmpty() && !walkController.reducedMotion) {
@@ -641,7 +648,9 @@ private fun PixelTownOverlay(
     /** 点农场路牌热区（android-pixel-farm-growth t4）。 */
     onOpenFarm: () -> Unit = {},
     /** 点社区告示牌热区（android-pixel-farm-growth t5）。 */
-    onOpenProjects: () -> Unit = {}
+    onOpenProjects: () -> Unit = {},
+    /** 点广场信箱热区（android-pixel-farm-growth t6）。 */
+    onOpenMailbox: () -> Unit = {}
 ) {
     val view = PixelView(
         cssW = canvasSize.width / density.toDouble(),
@@ -718,6 +727,21 @@ private fun PixelTownOverlay(
             )
         }
         // 农场路牌：主路行最东格（core farmSignCell），单格热区；没有主路行时没有
+        // 广场信箱（android-pixel-farm-growth t6）：开放区顶行倒数第二格（core mailboxCell），单格热区；缺省 / 冲突时没有
+        val mailbox: Cell? = mailboxCell(layout)
+        if (mailbox != null) {
+            val px = PIXEL_CAMERA_CELL_PX
+            zones.add(
+                TownZone(
+                    row = mailbox.y,
+                    column = mailbox.x,
+                    rect = worldRect(PixelRect(mailbox.x * px, mailbox.y * px, px, px)),
+                    label = tr("广场信箱", "Town mailbox"),
+                    action = tr("查看小镇日报", "Open town daily news"),
+                    onClick = onOpenMailbox
+                )
+            )
+        }
         // 社区告示牌（android-pixel-farm-growth t5）：广场最左上角（core projectBoardCell），单格热区；缺省不画不点
         val board: Cell? = projectBoardCell(layout)
         if (board != null) {

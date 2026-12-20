@@ -14,6 +14,8 @@ import work.keepwriting.core.PhonePrefs
 import work.keepwriting.core.sanitizeAvatarSaved
 import work.keepwriting.core.sanitizeAvatarSeed
 import work.keepwriting.core.TownLedgerCache
+import work.keepwriting.core.parseDailyNewsReadDay
+import work.keepwriting.core.serializeDailyReadDay
 import work.keepwriting.core.parseHarvestMarks
 import work.keepwriting.core.parseTownCelebrated
 import work.keepwriting.core.serializeTownCelebrated
@@ -183,6 +185,19 @@ class PhonePrefsStore(context: Context) {
         runCatching { prefs.edit().putString(KEY_TOWN_CELEBRATED + host, serializeTownCelebrated(ids)).apply() }
     }
 
+    /** 按主机读回小镇日报的已读日期：没有主机不读；读不到、损坏或形状不合法按未读（null）。读取失败静默。 */
+    fun loadDailyNewsReadDay(host: String?): String? {
+        if (host.isNullOrEmpty()) return null
+        val raw = runCatching { prefs.getString(KEY_DAILY_NEWS_READ + host, null) }.getOrNull() ?: return null
+        return runCatching { parseDailyNewsReadDay(Json.parse(raw)) }.getOrNull()
+    }
+
+    /** 按主机记下小镇日报的已读日期（只存 {version:1, day}）。没有主机或写入失败静默，不抛错。 */
+    fun saveDailyNewsReadDay(host: String?, day: String) {
+        if (host.isNullOrEmpty()) return
+        runCatching { prefs.edit().putString(KEY_DAILY_NEWS_READ + host, serializeDailyReadDay(day)).apply() }
+    }
+
     private fun resolve(language: PhonePrefs.Language): ChatBars.Lang =
         PhonePrefs.resolve(language, java.util.Locale.getDefault().toLanguageTag())
 
@@ -209,6 +224,9 @@ class PhonePrefsStore(context: Context) {
 
         /** 已庆祝项目 id 的前缀（后接主机键；值只含项目 id）。 */
         private const val KEY_TOWN_CELEBRATED = "pixel_town_celebrated."
+
+        /** 小镇日报已读日期的前缀（后接主机键；值只含 {version, day}）。 */
+        private const val KEY_DAILY_NEWS_READ = "pixel_daily_news_read."
 
         /** 当前存储实例（AppGraph 创建）；tr() 经它读取可观察的语言状态。 */
         @Volatile

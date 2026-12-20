@@ -96,6 +96,12 @@ fun townGrowthPaint(
 ): PixelTownGrowthPaint =
     PixelTownGrowthPaint(tiles = resolveProjectTiles(projects, layout, totalCompleted), projectBoard = projectBoardCell(layout), decorations = decorations)
 
+/** 广场信箱的绘制数据：格与瓦片（已读 town-mailbox / 未读 town-mailbox-flag，由 core mailboxTile 给出）。 */
+data class PixelMailboxPaint(
+    val cell: Cell,
+    val tile: String = "town-mailbox"
+)
+
 /** 项目名的双语文案（沿用 Electron 的 nameKey）；未知键给通用占位，不显示原始 key。 */
 internal fun townProjectName(project: TownProject): String = when (project.nameKey) {
     "townProjectFountain" -> tr("广场喷泉", "Plaza fountain")

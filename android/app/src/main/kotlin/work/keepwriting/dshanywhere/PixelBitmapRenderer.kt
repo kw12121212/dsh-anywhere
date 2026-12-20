@@ -489,6 +489,9 @@ fun DrawScope.drawPixelTownScene(
     farmSign: PixelGridPoint? = null,
     /** 小镇成长（android-pixel-farm-growth t5）：已解锁项目的瓦片、社区告示牌与开放区工位旁的好感度装饰；随场景预混合；不传不画。 */
     growth: PixelTownGrowthPaint? = null
+    ,
+    /** 广场信箱（android-pixel-farm-growth t6：core mailboxCell，开放区顶行倒数第二格）：已读 / 未读两态瓦片，随场景预混合；不传不画。 */
+    mailbox: PixelMailboxPaint? = null
 ) {
     val s = max(1, viewport.scale.toInt())
     val tilePx = PIXEL_CAMERA_CELL_PX * s
@@ -573,6 +576,9 @@ fun DrawScope.drawPixelTownScene(
         growth.projectBoard?.let { paintTile(growth.projectBoardTile, it.x, it.y, sceneVariant) }
         for (item in growth.decorations) paintTile(item.tile, item.x, item.y, sceneVariant)
     }
+
+    // 2b''. 广场信箱（android-pixel-farm-growth t6）：位置只由布局决定（core mailboxCell），缺广场或冲突时没有
+    if (mailbox != null) paintTile(mailbox.tile, mailbox.cell.x, mailbox.cell.y, sceneVariant)
 
     // 2c. 环境生物：地面、广场家具与长椅之后，建筑与村民之前；原调色板，不参与昼夜预混合
     for (sprite in sprites) {

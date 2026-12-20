@@ -137,6 +137,9 @@ import work.keepwriting.core.resolveProjectTiles
 import work.keepwriting.core.roomFriendshipDecorations
 import work.keepwriting.core.roomTaskList
 import java.time.ZoneId
+import work.keepwriting.core.DailyNewsPending
+import work.keepwriting.core.dailyNewsDayKey
+import work.keepwriting.core.isDailyNewsUnread
 import work.keepwriting.core.InworldInput
 import work.keepwriting.core.InworldPanel
 import work.keepwriting.core.computeInworldPanels
@@ -430,7 +433,7 @@ private fun PixelOfficeContent(
     }
     val roomsJson = rawState?.members?.get("rooms")
     val ledgerOutput = remember(roomsJson, usageRaw, usageHost, hostKey, ledgerOnline) {
-        if (!ledgerOnline || hostKey == null) null
+        if (!ledgerOnline) null
         else computeTownLedger(roomTaskList(roomsJson), if (usageHost == hostKey) usageRaw else null, prefs?.loadTownLedger(hostKey), ZoneId.systemDefault())
     }
     SideEffect {
@@ -460,6 +463,24 @@ private fun PixelOfficeContent(
         }
     }
 
+    // 小镇日报（android-pixel-farm-growth t6）：已读日期按主机存本机（只存 {version, day}）；本地日界按当前时刻与系统时区；
+    // 未读变化经瓦片参数进小镇静态重绘签名。打开信箱即写今日已读（写失败仍打开、旗标保留）。
+    val clockNow = System.currentTimeMillis()
+    val todayKey = remember(clockNow) { dailyNewsDayKey(clockNow, ZoneId.systemDefault().id) }
+    var dailyNewsOpen by remember { mutableStateOf(false) }
+    var readDay by remember(hostKey) { mutableStateOf(prefs?.loadDailyNewsReadDay(hostKey)) }
+    val mailboxUnread = isDailyNewsUnread(readDay, todayKey)
+    val openMailbox: () -> Unit = {
+        playSound(PixelSoundKind.CLICK)
+        dailyNewsOpen = true
+        readDay = todayKey
+        if (!hostKey.isNullOrEmpty()) prefs?.saveDailyNewsReadDay(hostKey, todayKey)
+    }
+    // 等你处理：与公告栏同一来源（TeamInbox.decode），0.3.x 远端没有 inbox 时为 null（隐藏该栏）
+    val dailyPending: DailyNewsPending? = remember(rawState) {
+        TeamInbox.decode(rawState)?.let { inbox -> DailyNewsPending(inbox.count, inbox.items.map { it.at }.filter { it > 0 }.minOrNull()) }
+    }
+
     // 镜头记忆：楼层与房间视图共用，进入房间推近、返回拉远时从上一次取景过渡
     val cameraMemory = remember { PixelCameraMemory() }
 
@@ -483,6 +504,22 @@ private fun PixelOfficeContent(
     BackHandler(enabled = true) { handleBack() }
     if (projectsOpen) {
         PixelProjectsDialog(totalCompleted = totalCompleted, projects = projectsTable, onClose = { projectsOpen = false })
+    }
+    if (dailyNewsOpen) {
+        PixelDailyNewsDialog(
+            now = clockNow,
+            rooms = roomsJson,
+            ledger = ledgerOutput?.ledger,
+            ledgerTasks = ledgerOutput?.cache?.tasks,
+            // usage 应答按主机隔离：主机不符视为不可用
+            usage = if (usageHost == hostKey) usageRaw else null,
+            usageAvailable = ledgerOnline && usageHost == hostKey && usageRaw != null,
+            projects = projectsTable,
+            pending = dailyPending,
+            api = connection.manageApi,
+            entries = allEntries,
+            onClose = { dailyNewsOpen = false }
+        )
     }
 
     val pendingCount = remember(allEntries) { allEntries.count { it.pendingKinds.isNotEmpty() } }
@@ -798,6 +835,9 @@ private fun PixelOfficeContent(
                         },
                         fireworks = fireworksAnchors,
                         onFireworksDone = { fireworksAnchors = emptyList() }
+                        ,
+                        mailboxUnread = mailboxUnread,
+                        onOpenMailbox = openMailbox
                     )
                 }
                 is PixelNavLevel.Room -> {
