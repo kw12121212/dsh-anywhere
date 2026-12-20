@@ -13,11 +13,12 @@ import work.keepwriting.core.PixelSoundSynth
  */
 object PixelSoundPlayer {
     fun play(kind: PixelSoundKind, muted: Boolean, haptics: HapticFeedback? = null) {
+        // 触感：待处理与异常用长按，其余事件（含预留的 HARVEST）轻触
         when (kind) {
-            PixelSoundKind.SEND_OK, PixelSoundKind.ANSWER_OK ->
-                haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-            PixelSoundKind.ERROR ->
+            PixelSoundKind.APPROVAL, PixelSoundKind.ERROR ->
                 haptics?.performHapticFeedback(HapticFeedbackType.LongPress)
+            else ->
+                haptics?.performHapticFeedback(HapticFeedbackType.TextHandleMove)
         }
         if (muted) return
         val pcm = PixelSoundSynth.synthesize(kind)

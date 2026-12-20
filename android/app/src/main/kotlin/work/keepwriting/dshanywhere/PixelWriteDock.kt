@@ -77,7 +77,7 @@ fun PixelWriteDock(
             payload,
             {
                 statusMessage = okLabel
-                PixelSoundPlayer.play(PixelSoundKind.ANSWER_OK, soundMuted, haptics)
+                PixelSoundPlayer.play(PixelSoundKind.CLICK, soundMuted, haptics)
             },
             { err ->
                 // 失败绝不自动重试
