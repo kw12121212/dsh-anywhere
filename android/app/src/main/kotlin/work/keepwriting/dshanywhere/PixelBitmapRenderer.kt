@@ -29,12 +29,18 @@ import work.keepwriting.core.PixelSprite
 import work.keepwriting.core.PixelSpriteGeometry
 import work.keepwriting.core.PixelViewport
 import work.keepwriting.core.PixelWorldPoint
+import work.keepwriting.core.TownTiles
+import work.keepwriting.core.benchCells
 import work.keepwriting.core.firstFrame
 import work.keepwriting.core.paletteFor
 import work.keepwriting.core.readImageIndices
 import work.keepwriting.core.resolvePart
 import work.keepwriting.core.selectFrame
 import work.keepwriting.core.statusIcon
+import work.keepwriting.core.townAlertCell
+import work.keepwriting.core.townBuildingTile
+import work.keepwriting.core.townGroundTile
+import work.keepwriting.core.townRoofTile
 import kotlin.math.max
 
 /**
@@ -307,5 +313,102 @@ fun DrawScope.drawPixelFloorScene(
     for (sprite in sprites.filter { it.kind == PixelSpriteKind.CHARACTER }.sortedWith(compareBy({ it.originY }, { it.originX }))) {
         if (sprite.originX > size.width || sprite.originY > size.height) continue
         drawPixelCharacterSprite(atlasBitmap, atlas, sprite, s)
+    }
+}
+
+/** 小镇全景的活动迹象：屋顶取色编号（buildingIndexMap）、有人工作的建筑（亮窗）与等待处理的建筑（「!」）。 */
+data class PixelTownSigns(
+    val roofOf: Map<String, Int> = emptyMap(),
+    val working: Set<String> = emptySet(),
+    val pending: Set<String> = emptySet()
+)
+
+/** 画家序里的一项：下沿（包围盒底边或小人脚底）的设备像素 y、左缘 x 与绘制动作。 */
+private class TownPainterItem(val base: Int, val x: Int, val draw: () -> Unit)
+
+/**
+ * 按镜头视口绘制小镇全景（对齐 Electron draw-town.ts；季节与昼夜由后续变更在同一画法上叠加）：
+ * 1. 地面层：道路画 town-path、广场开放区画 town-plaza、其余格画草地并按哈希取杂草变体（[townGroundTile]）；
+ * 2. 广场开放工位的家具（placeOpenArea）与广场长椅（benchCells）——建筑包围盒内不画室内家具与地板；
+ * 2c. 环境生物：地面之上、建筑与村民之下；
+ * 3. 建筑外观（屋顶在上、窗行在中、门 / 墙立面在下；有人工作亮窗）与室外小人按画家序同层绘制：以下沿（包围盒底边、小人脚底）
+ *    的设备像素 y 升序、同 y 按 x 升序——在建筑里的小人不画（调用方按 isIndoors 滤掉），全景不画进度、气泡与名字标签；
+ * 4. 等待处理的建筑：包围盒顶行正上方一行、门列画 town-alert（最上层，不被建筑与小人盖住）。
+ * 视口：整数倍、scrollX / scrollY 为内容左上角的滚动偏移；落在视口外的整格跳过；图集缺某瓦片时跳过那一格，不报错。
+ */
+fun DrawScope.drawPixelTownScene(
+    atlasBitmap: ImageBitmap,
+    manifest: PixelFramesManifest,
+    atlas: Atlas,
+    layout: PixelFloorLayout,
+    signs: PixelTownSigns,
+    sprites: List<PixelSpriteDraw>,
+    viewport: PixelViewport
+) {
+    val s = max(1, viewport.scale.toInt())
+    val tilePx = PIXEL_CAMERA_CELL_PX * s
+    val ox = -viewport.scrollX
+    val oy = -viewport.scrollY
+    fun onScreen(px: Int, py: Int, w: Int, h: Int): Boolean = px < size.width && py < size.height && px + w > 0 && py + h > 0
+    fun paintFrame(rect: PixelFrameRect?, gx: Int, gy: Int) {
+        if (rect != null) {
+            val px = ox + gx * tilePx
+            val py = oy + gy * tilePx
+            if (onScreen(px, py, tilePx, tilePx)) drawPixelFrameCrisp(atlasBitmap, rect, px, py, s)
+        }
+    }
+    fun paintTile(tileId: String, gx: Int, gy: Int) = paintFrame(manifest.frames["tile.$tileId"], gx, gy)
+
+    // 1. 地面层：整张小镇铺草地 / 道路 / 广场，整格落在视口外的跳过
+    for (gy in 0 until layout.height) {
+        for (gx in 0 until layout.width) paintTile(townGroundTile(gx, gy, layout.cellKind(gx, gy)), gx, gy)
+    }
+
+    // 2. 广场开放工位的家具：每个开放区座位正下方一格工位桌、桌右侧一格显示器；建筑包围盒内不画室内家具
+    for (item in PixelFurniturePlacer.placeOpenArea(layout)) {
+        paintFrame(manifest.frames[furnitureTileId(item.tile) ?: continue], item.x, item.y)
+    }
+
+    // 2b. 广场长椅（环境生物的锚点，与场景共用 ambient 的 benchCells）
+    for (bench in benchCells(layout)) paintTile(TownTiles.BENCH, bench.x, bench.y)
+
+    // 2c. 环境生物：地面、广场家具与长椅之后，建筑与村民之前
+    val ambientPx = PIXEL_CAMERA_CELL_PX * s
+    for (sprite in sprites) {
+        if (sprite.kind != PixelSpriteKind.AMBIENT) continue
+        if (!onScreen(sprite.originX, sprite.originY, ambientPx, ambientPx)) continue
+        drawPixelCharacterSprite(atlasBitmap, atlas, sprite, s)
+    }
+
+    // 3. 建筑外观与室外小人按画家序同层绘制：下沿 y 升序、同 y 按 x 升序（稳定排序）
+    val frameW = atlas.characterFrame.width * s
+    val frameH = atlas.characterFrame.height * s
+    val layer = ArrayList<TownPainterItem>()
+    for (room in layout.rooms) {
+        val roof = townRoofTile(signs.roofOf[room.roomId] ?: 0)
+        val lit = room.roomId in signs.working
+        layer.add(
+            TownPainterItem(base = (room.y + room.height) * tilePx + oy, x = room.x * tilePx + ox) {
+                for (gy in room.y until room.y + room.height) {
+                    for (gx in room.x until room.x + room.width) {
+                        val tileId = townBuildingTile(room, gx, gy, roof, lit) ?: continue
+                        paintTile(tileId, gx, gy)
+                    }
+                }
+            }
+        )
+    }
+    for (sprite in sprites) {
+        if (sprite.kind != PixelSpriteKind.CHARACTER) continue
+        if (!onScreen(sprite.originX, sprite.originY, frameW, frameH)) continue
+        layer.add(TownPainterItem(base = sprite.originY + frameH, x = sprite.originX) { drawPixelCharacterSprite(atlasBitmap, atlas, sprite, s) })
+    }
+    for (item in layer.sortedWith(compareBy<TownPainterItem> { it.base }.thenBy { it.x })) item.draw()
+
+    // 4. 等待处理的建筑：包围盒顶行正上方一行、门列画「!」（最上层）
+    for (room in layout.rooms) {
+        if (room.roomId !in signs.pending) continue
+        val alert = townAlertCell(room)
+        paintTile(TownTiles.ALERT, alert.x, alert.y)
     }
 }

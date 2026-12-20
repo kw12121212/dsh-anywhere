@@ -1,0 +1,427 @@
+package work.keepwriting.dshanywhere
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
+import work.keepwriting.core.Atlas
+import work.keepwriting.core.PixelBuiltScene
+import work.keepwriting.core.PixelCameraFrame
+import work.keepwriting.core.PixelChatPolicy
+import work.keepwriting.core.PixelCssRect
+import work.keepwriting.core.PixelFloorLayout
+import work.keepwriting.core.PixelFramesManifest
+import work.keepwriting.core.PixelHitTargets
+import work.keepwriting.core.PixelRoomLayoutMode
+import work.keepwriting.core.PixelView
+import work.keepwriting.core.PixelViewport
+import work.keepwriting.core.TownBlock
+import work.keepwriting.core.TownBlocks
+import work.keepwriting.core.TownBuilding
+import work.keepwriting.core.buildingIndexMap
+import work.keepwriting.core.isIndoors
+import work.keepwriting.core.workingRoomIds
+
+/**
+ * 小镇全景（android-pixel-building t3）：取代旧的楼层总览缩略图与楼层视图，成为像素办公室的默认视图。
+ * - 画布：同一份 scene-spec 布局画整座小镇（[drawPixelTownScene]）：草地 / 道路 / 广场与开放工位家具、建筑外观（屋顶、窗行、门墙立面，
+ *   有人工作亮窗）、室外小人与状态图标、等待处理建筑上方的「!」；建筑里的小人不画在屋顶上，全景不画进度、气泡与名字标签；
+ *   镜头沿用 PixelCamera（整镇 / 广场 / 街区取景、整数倍、拖拽平移、双指缩放）
+ * - 叠层：每栋建筑一块招牌（群名与成员数，对读屏隐藏、不接收指针）与一个透明热区（不小于 48dp、双语可读名、按空间顺序），点热区进入建筑
+ * - 等价入口：街区跳转（整镇 / 广场 / 各街区，只移镜头不离开全景）与街区、建筑列表（唯一数据源是 core 的 [TownBlocks]；
+ *   没有建筑的分组不列；单街区建筑多时横向滚动）
+ * 规格依据：pixel-office-three-level-navigation（两级导航）、pixel-office-overview-display、pixel-office-camera。
+ */
+
+/** 建筑招牌至少要有这么宽（dp）才显示：再窄放不下群名，读屏与点选交给下方列表与热区。 */
+private const val TOWN_SIGN_MIN_WIDTH_DP = 72f
+
+/** 街区跳转选项的文案（与 Electron i18n 的 blockEntry 同一措辞）。 */
+internal fun blockEntryLabel(name: String, count: Int): String =
+    tr("$name，$count 栋建筑", "$name, $count ${if (count == 1) "building" else "buildings"}")
+
+/** 列表按钮与建筑热区的可读名称：群名、成员数、有人工作、等待处理（与 Electron 的 roomEntry + joinLabels 同一措辞）。 */
+internal fun townBuildingLabel(name: String, memberCount: Int, working: Boolean, pending: Boolean): String {
+    val zh = listOf("$name，$memberCount 名成员", if (working) "有人工作" else "", if (pending) "等待处理" else "")
+        .filter { it.isNotEmpty() }.joinToString("，")
+    val en = listOf("$name, $memberCount members", if (working) "Working" else "", if (pending) "Needs you" else "")
+        .filter { it.isNotEmpty() }.joinToString(", ")
+    return tr(zh, en)
+}
+
+@Composable
+internal fun ColumnScope.PixelTownView(
+    atlas: ImageBitmap?,
+    manifest: PixelFramesManifest?,
+    sceneAtlas: Atlas?,
+    scene: PixelBuiltScene?,
+    layout: PixelFloorLayout?,
+    town: TownBlocks?,
+    walkController: PixelWalkController,
+    cameraMemory: PixelCameraMemory,
+    onSound: () -> Unit,
+    onOpenRoom: (floorId: String, roomId: String) -> Unit,
+    onExitPixel: () -> Unit
+) {
+    val wide = PixelChatPolicy.layoutModeForWidthDp(LocalConfiguration.current.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
+    // 街区跳转：只换取景目标，不离开小镇全景；取景一变，画布从上一次取景过渡过去
+    var framed by remember { mutableStateOf<String?>(null) }
+    val target = remember(layout, scene, framed) { townFramingFor(layout, scene, framed) }
+    // 没有建筑的分组不单列（core 的 buildTownBlocks 保留空街区，是否显示由视图层决定）
+    val visibleBlocks = remember(town) { town?.blocks?.filter { it.buildings.isNotEmpty() } ?: emptyList() }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = tr("小镇全景", "Town"),
+            style = MaterialTheme.typography.titleSmall,
+        )
+        TextButton(
+            onClick = onExitPixel,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        ) {
+            Text(tr("返回经典界面", "Classic View"))
+        }
+    }
+
+    val canvas: @Composable (Modifier) -> Unit = { modifier ->
+        val townLayout = layout
+        val signs = remember(townLayout, scene, town) {
+            PixelTownSigns(
+                roofOf = if (townLayout != null && scene != null) buildingIndexMap(townLayout, scene) else emptyMap(),
+                working = scene?.let(::workingRoomIds) ?: emptySet(),
+                pending = town?.blocks?.flatMap { it.buildings }?.filter { it.pending }?.mapTo(HashSet()) { it.roomId } ?: emptySet()
+            )
+        }
+        if (atlas != null && manifest != null && sceneAtlas != null && townLayout != null && target != null && town != null) {
+            // 走动插值：有走动中的小人且非静态态时逐帧重绘
+            val frameNanos = walkRepaintFrames(walkController)
+            val townSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
+                frameNanos.value
+                val stepProgress = walkController.beatProgress()
+                // 室外的小人（在建筑里的被屋顶盖住，不画）与环境生物
+                walkController.actors
+                    .filter { it.kind == PixelActorKind.AMBIENT || !isIndoors(townLayout, it.pos) }
+                    .mapNotNull { actor ->
+                        actor.toSpriteDraw(
+                            sceneAtlas,
+                            viewport,
+                            walkController.animFor(actor, sceneAtlas),
+                            walkController.frameIndexFor(actor, sceneAtlas),
+                            walkController.reducedMotion,
+                            stepProgress
+                        )
+                    }
+            }
+            val density = LocalDensity.current.density
+            PixelCard(modifier = modifier) {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    PixelCameraCanvas(
+                        atlas = atlas,
+                        manifest = manifest,
+                        sceneAtlas = sceneAtlas,
+                        layout = townLayout,
+                        target = target,
+                        reducedMotion = walkController.reducedMotion,
+                        sprites = townSprites,
+                        modifier = Modifier.fillMaxSize(),
+                        memory = cameraMemory,
+                        painter = { viewport ->
+                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport)
+                        },
+                        // 叠层：建筑招牌（只显示）在下，透明建筑热区在上
+                        overlay = { frame, canvasSize ->
+                            if (frame != null && canvasSize != IntSize.Zero) {
+                                PixelTownOverlay(
+                                    frame = frame,
+                                    canvasSize = canvasSize,
+                                    density = density,
+                                    layout = townLayout,
+                                    town = town,
+                                    onOpenRoom = onOpenRoom
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+        }
+    }
+
+    val openRoom: (String, String) -> Unit = { floorId, roomId ->
+        onSound()
+        onOpenRoom(floorId, roomId)
+    }
+    if (wide) {
+        // 宽屏分栏：画布占左侧大部分，跳转与列表在右列
+        Row(
+            modifier = Modifier.weight(1f).fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) { canvas(Modifier.fillMaxSize()) }
+            Column(modifier = Modifier.weight(0.38f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                TownJumpRow(framed = framed, blocks = visibleBlocks) { framed = it }
+                TownBlockList(blocks = visibleBlocks, modifier = Modifier.weight(1f).fillMaxWidth(), onOpenRoom = openRoom)
+            }
+        }
+    } else {
+        // 竖屏：跳转在上，画布与列表上下分摊
+        TownJumpRow(framed = framed, blocks = visibleBlocks) { framed = it }
+        canvas(Modifier.fillMaxWidth().weight(0.6f))
+        TownBlockList(blocks = visibleBlocks, modifier = Modifier.fillMaxWidth().weight(0.4f), onOpenRoom = openRoom)
+    }
+}
+
+/** 街区跳转：整镇 / 广场 / 各街区（有建筑的分组）；选中只移镜头，仍在小镇全景内。每个选项触控区不小于 48dp。 */
+@Composable
+private fun TownJumpRow(framed: String?, blocks: List<TownBlock>, onJump: (String?) -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .semantics { contentDescription = tr("街区跳转", "Jump to a block") },
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        TownJumpChip(selected = framed == null, label = tr("整镇", "Whole town")) { onJump(null) }
+        TownJumpChip(selected = framed == TOWN_FRAME_PLAZA, label = tr("广场", "Plaza")) { onJump(TOWN_FRAME_PLAZA) }
+        for (block in blocks) {
+            val blockName = block.name ?: tr("街区", "Block")
+            TownJumpChip(selected = framed == block.blockId, label = blockEntryLabel(blockName, block.buildings.size)) { onJump(block.blockId) }
+        }
+    }
+}
+
+@Composable
+private fun TownJumpChip(selected: Boolean, label: String, onClick: () -> Unit) {
+    Surface(
+        shape = RectangleShape,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .defaultMinSize(minHeight = 48.dp)
+            .clickable(onClickLabel = tr("移到该取景", "Move the camera")) { onClick() }
+    ) {
+        Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
+            Text(text = label, style = MaterialTheme.typography.labelMedium, maxLines = 1)
+        }
+    }
+}
+
+/** 街区与建筑列表（读屏等价入口）：每街区一节列出街区名，建筑按钮显示群名、成员数与所在街区；单街区建筑多时横向滚动，不分页。 */
+@Composable
+private fun TownBlockList(blocks: List<TownBlock>, modifier: Modifier, onOpenRoom: (String, String) -> Unit) {
+    LazyColumn(modifier = modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (block in blocks) {
+            item(key = "block:${block.blockId}") {
+                val blockName = block.name ?: tr("街区", "Block")
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(text = blockName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(bottom = 4.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .semantics { contentDescription = tr("${blockName} 的建筑列表", "Buildings in $blockName") },
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        for (building in block.buildings) {
+                            TownBuildingButton(building = building, blockName = blockName) { onOpenRoom(block.blockId, building.roomId) }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/**
+ * 列表里的一栋建筑：原生按钮，可读名称由群名、成员数、有人工作、等待处理拼成（合并读屏，内部文字不重复朗读）；
+ * 有人工作徽标与等待处理角标用形状（方块 / 菱形符号）加颜色双重区分，不只靠颜色。
+ */
+@Composable
+private fun TownBuildingButton(building: TownBuilding, blockName: String, onClick: () -> Unit) {
+    val name = building.name ?: tr("房间", "Room")
+    Surface(
+        shape = RectangleShape,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        modifier = Modifier
+            .defaultMinSize(minWidth = 132.dp, minHeight = 48.dp)
+            .clickable(onClickLabel = tr("进入建筑", "Enter building")) { onClick() }
+            .semantics(mergeDescendants = true) {
+                contentDescription = townBuildingLabel(name, building.memberCount, building.working, building.pending)
+            }
+    ) {
+        Column(
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 8.dp)
+                .clearAndSetSemantics { },
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(text = name, style = MaterialTheme.typography.labelLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(
+                text = tr("${building.memberCount} 名成员 · $blockName", "${building.memberCount} members · $blockName"),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (building.working || building.pending) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    if (building.working) {
+                        TownBadge(
+                            text = tr("■ 有人工作", "■ Working"),
+                            color = PixelHudColors.ok,
+                            container = MaterialTheme.colorScheme.surfaceContainerHighest
+                        )
+                    }
+                    if (building.pending) {
+                        TownBadge(
+                            text = tr("◆ 等待处理", "◆ Needs you"),
+                            color = PixelHudColors.warn,
+                            container = MaterialTheme.colorScheme.tertiaryContainer
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** 文字徽标：1dp 同色边框，符号在前区分形状。 */
+@Composable
+private fun TownBadge(text: String, color: Color, container: Color) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = color,
+        maxLines = 1,
+        modifier = Modifier
+            .border(1.dp, color, RectangleShape)
+            .background(container, RectangleShape)
+            .padding(horizontal = 4.dp)
+    )
+}
+
+/**
+ * 小镇全景叠层：每栋建筑一块招牌（横跨包围盒居中、贴在屋顶上方；只显示，对读屏隐藏、不接收指针）
+ * 与一个透明热区（不小于 48dp、钳在画布内、按空间顺序排列；可读名称与列表按钮同文），点热区进入建筑。
+ */
+@Composable
+private fun PixelTownOverlay(
+    frame: PixelCameraFrame,
+    canvasSize: IntSize,
+    density: Float,
+    layout: PixelFloorLayout,
+    town: TownBlocks,
+    onOpenRoom: (String, String) -> Unit
+) {
+    val view = PixelView(
+        cssW = canvasSize.width / density.toDouble(),
+        cssH = canvasSize.height / density.toDouble(),
+        dpr = density.toDouble()
+    )
+    val k = frame.scale / view.dpr
+    val roomById = remember(layout) { layout.rooms.associateBy { it.roomId } }
+    val buildings = remember(town, roomById) {
+        town.blocks.flatMap { it.buildings }.mapNotNull { building -> roomById[building.roomId]?.let { building to it } }
+    }
+    val fallbackName = tr("房间", "Room")
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        // 招牌：只作视觉呈现，读屏信息由下方列表承载
+        for ((building, room) in buildings) {
+            val left = ((room.x * PIXEL_CAMERA_CELL_PX - frame.x) * k).toFloat()
+            val top = ((room.y * PIXEL_CAMERA_CELL_PX - frame.y) * k).toFloat()
+            val width = (room.width * PIXEL_CAMERA_CELL_PX * k).toFloat()
+            if (width < TOWN_SIGN_MIN_WIDTH_DP || top < 0f || left > view.cssW || left + width < 0f) continue
+            TownSign(
+                name = building.name ?: fallbackName,
+                count = tr("${building.memberCount} 名成员", "${building.memberCount} members"),
+                modifier = Modifier.placeAnchor(left + width / 2f, top, anchorX = 0.5f, anchorY = 1f)
+            )
+        }
+        // 建筑热区：按空间顺序（y 升序、x 升序）
+        for ((building, room) in buildings.sortedWith(compareBy({ it.second.y }, { it.second.x }))) {
+            val rect = PixelCssRect(
+                x = (room.x * PIXEL_CAMERA_CELL_PX - frame.x) * k,
+                y = (room.y * PIXEL_CAMERA_CELL_PX - frame.y) * k,
+                width = room.width * PIXEL_CAMERA_CELL_PX * k,
+                height = room.height * PIXEL_CAMERA_CELL_PX * k
+            )
+            val x0 = max(0.0, rect.x)
+            val y0 = max(0.0, rect.y)
+            val x1 = min(view.cssW, rect.x + rect.width)
+            val y1 = min(view.cssH, rect.y + rect.height)
+            // 裁剪后不足 1 像素的建筑点不中，也不留脱离画面的不可见热区
+            if (x1 - x0 < 1 || y1 - y0 < 1) continue
+            val hit = PixelHitTargets.expandToTouch(PixelCssRect(x = x0, y = y0, width = x1 - x0, height = y1 - y0), PIXEL_HOT_ZONE_MIN_DP.toDouble(), view)
+            val description = townBuildingLabel(building.name ?: fallbackName, building.memberCount, building.working, building.pending)
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(hit.x.dp.roundToPx(), hit.y.dp.roundToPx()) }
+                    .size(hit.width.dp, hit.height.dp)
+                    .clickable(onClickLabel = tr("进入建筑", "Enter building")) { onOpenRoom(building.floorId, building.roomId) }
+                    .semantics { contentDescription = description }
+            )
+        }
+    }
+}
+
+/** 建筑招牌：像素面板底板，两行（群名、成员数），单行截断；对读屏隐藏，不接收指针。 */
+@Composable
+private fun TownSign(name: String, count: String, modifier: Modifier = Modifier) {
+    Column(
+        modifier = modifier
+            .pixelPanel()
+            .widthIn(max = 112.dp)
+            .clearAndSetSemantics { }
+            .padding(horizontal = 4.dp, vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Text(text = name, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = count, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}

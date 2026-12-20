@@ -167,3 +167,67 @@ fun buildTownBlocks(
         )
     )
 }
+
+// ---------- 小镇全景的画面映射（渲染层唯一的地面与建筑外观映射，对齐 Electron draw-town.ts 的纯函数） ----------
+
+/** 小镇全景用到的瓦片 id（帧清单 tiles 的 id；渲染层在前面加 `tile.` 前缀取图）。 */
+object TownTiles {
+    const val GRASS = "town-grass"
+    const val GRASS_WEEDS_A = "town-grass-weeds-a"
+    const val GRASS_WEEDS_B = "town-grass-weeds-b"
+    const val PATH = "town-path"
+    const val PLAZA = "town-plaza"
+    const val ROOF = "town-roof"
+    const val ROOF_ALT = "town-roof-alt"
+    const val WALL = "town-wall"
+    const val DOOR = "town-door"
+    const val WINDOW_LIT = "town-window-lit"
+    const val WINDOW_DARK = "town-window-dark"
+    const val ALERT = "town-alert"
+    const val BENCH = "town-bench"
+}
+
+/**
+ * 地面瓦片：道路（主路、街道、支路）画 town-path，广场开放区画 town-plaza，
+ * 其余格（含包围盒内的墙、内部与门，随后被建筑外观盖住）画草地，并按确定性哈希 (x*7+y*13) 取杂草变体；
+ * 给了季节时草地改走季节瓦片（[seasonGroundTile]），道路与广场不分季节。
+ */
+fun townGroundTile(x: Int, y: Int, kind: Byte, season: Season? = null): String {
+    if (kind == PIXEL_CELL_CORRIDOR) return TownTiles.PATH
+    if (kind == PIXEL_CELL_OPEN_FLOOR) return TownTiles.PLAZA
+    val hash = (((x * 7 + y * 13) % 7) + 7) % 7
+    if (season != null) return seasonGroundTile(season, hash)
+    return when (hash) {
+        0 -> TownTiles.GRASS_WEEDS_A
+        1 -> TownTiles.GRASS_WEEDS_B
+        else -> TownTiles.GRASS
+    }
+}
+
+/** 屋顶瓦片：编号偶数 town-roof、奇数 town-roof-alt（pixel-town-tileset 的确定性取色规则）。 */
+fun townRoofTile(index: Int): String = if (index % 2 == 0) TownTiles.ROOF else TownTiles.ROOF_ALT
+
+/**
+ * 建筑包围盒内一格的外观瓦片（与已评审效果图同一副 3/4 俯视，南侧与北侧建筑同向、不按 door.y 翻转）：
+ * 最下方一行是立面行（门列取 room.door.x 画 town-door，其余 town-wall），其上紧邻一行是窗行
+ * （门列与门列 ±2 的有效列画窗，有人工作用 town-window-lit、否则 town-window-dark，其余 town-wall），其余格画屋顶。
+ * 包围盒之外返回 null。
+ */
+fun townBuildingTile(room: PixelRoomBox, x: Int, y: Int, roof: String, lit: Boolean): String? {
+    if (x < room.x || x >= room.x + room.width || y < room.y || y >= room.y + room.height) return null
+    val facade = room.y + room.height - 1
+    if (y == facade) return if (x == room.door.x) TownTiles.DOOR else TownTiles.WALL
+    if (y == facade - 1) {
+        val offset = kotlin.math.abs(x - room.door.x)
+        return if (offset == 0 || offset == 2) {
+            if (lit) TownTiles.WINDOW_LIT else TownTiles.WINDOW_DARK
+        } else {
+            TownTiles.WALL
+        }
+    }
+    return roof
+}
+
+/** 某一格是否落在某栋建筑的包围盒内：在建筑里的小人被屋顶盖住，全景不画（活动迹象由亮窗表达）。 */
+fun isIndoors(layout: PixelFloorLayout, cell: Cell): Boolean =
+    layout.rooms.any { room -> cell.x >= room.x && cell.x < room.x + room.width && cell.y >= room.y && cell.y < room.y + room.height }

@@ -17,8 +17,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -110,12 +108,19 @@ import work.keepwriting.core.layoutTown
 import work.keepwriting.core.parseSceneSpec
 import work.keepwriting.core.readLayoutRules
 import work.keepwriting.core.TeamHome
+import work.keepwriting.core.TownBlocks
+import work.keepwriting.core.buildTownBlocks
+import work.keepwriting.core.workingRoomIds
+import work.keepwriting.core.blockFraming
+import work.keepwriting.core.plazaFraming
+import work.keepwriting.core.townFraming
+import androidx.compose.ui.graphics.drawscope.DrawScope
 
 /**
  * Android 像素办公室场景主界面（android-pixel-app-scene）：
- * - 三级导航：Overview（缩略总览）→ Floor（楼层视图可滚动+viewport 裁剪）→ Room（房间内部）
+ * - 两级导航（android-pixel-building）：Overview（小镇全景）→ Room（建筑内部）；没有楼层视图层级
  * - 每级带面包屑与返回入口，BackHandler 逐级返回后回经典界面
- * - 读屏等价入口：总览提供房间列表，房间内提供成员列表
+ * - 读屏等价入口：小镇全景提供街区与建筑列表，建筑内部提供成员列表
  * - 复用 NativeShellConnection（绝不重连），集成搜索、待处理汇总、未读角标、应用内提醒与设置入口
  */
 @Composable
@@ -209,9 +214,6 @@ private fun PixelOfficeContent(
     val allEntries = remember(team) {
         team?.sections?.flatMap { it.entries } ?: emptyList()
     }
-    val sections = remember(team) {
-        team?.sections ?: emptyList()
-    }
 
     // 场景（对齐 Electron PixelShell）：state 取 NativeShell 的 state 快照原始 JSON（live 键已并入顶层，缺字段按缺失处理），
     // 不新增 DS-Bot 端点；以 sceneTick 为键重建，上一场景取最近一次建出的场景（同 tick 的数据推送不产生位移）
@@ -238,13 +240,26 @@ private fun PixelOfficeContent(
     // 楼层键一律映射到 openFloorId，才能在 scene.layouts（键为 state.sections[].id 与 openFloorId）里取到小镇地图
     val openFloorId = scene?.model?.openFloorId ?: "open-floor"
 
-    val activeFloorId = when (val lv = navLevel) {
-        is PixelNavLevel.Floor -> lv.floorId
-        is PixelNavLevel.Room -> lv.floorId
-        else -> sections.firstOrNull()?.id ?: openFloorId
+    // 小镇是一张地图：每个楼层键各贴一份只差 floorId 标签的副本（town-single-map-layout），小镇全景取任意一份
+    val townLayout = scene?.layouts?.values?.firstOrNull()
+    // 建筑内部用所在楼层的那一份，取不到时回退到开放工位区
+    val activeFloorLayout = when (val lv = navLevel) {
+        is PixelNavLevel.Room -> scene?.layouts?.get(lv.floorId) ?: scene?.layouts?.get(openFloorId)
+        else -> townLayout
     }
-    // 当前 floorId 对应的一份小镇地图（layoutTown 建出的同一张镇图，各楼层只差 floorId 标签）；取不到时回退到开放工位区
-    val activeFloorLayout = scene?.layouts?.get(activeFloorId) ?: scene?.layouts?.get(openFloorId)
+    // 小镇全景的画布、招牌、亮窗与「!」、街区与建筑列表的唯一视图模型（buildTownBlocks）：
+    // 等待处理沿用条目的 pendingKinds 判定，有人工作由场景派生（workingRoomIds）
+    val townBlocks: TownBlocks? = remember(scene, allEntries) {
+        scene?.let { built ->
+            buildTownBlocks(
+                built,
+                allEntries
+                    .filter { it.kind == TeamHome.Entry.Kind.ROOM && it.pendingKinds.isNotEmpty() }
+                    .mapTo(HashSet()) { it.id },
+                workingRoomIds(built)
+            )
+        }
+    }
 
     // 镜头记忆：楼层与房间视图共用，进入房间推近、返回拉远时从上一次取景过渡
     val cameraMemory = remember { PixelCameraMemory() }
@@ -266,22 +281,12 @@ private fun PixelOfficeContent(
 
     BackHandler(enabled = true) { handleBack() }
 
-    val query = connection.teamQuery.trim()
-    val filteredEntries = remember(allEntries, query) {
-        if (query.isEmpty()) allEntries
-        else allEntries.filter {
-            it.name.contains(query, ignoreCase = true) ||
-                (it.role?.contains(query, ignoreCase = true) == true) ||
-                (it.lastSummary?.contains(query, ignoreCase = true) == true)
-        }
-    }
     val pendingCount = remember(allEntries) { allEntries.count { it.pendingKinds.isNotEmpty() } }
     val unreadCount = allEntries.count { connection.isUnread(it, open = false) }
 
     // 进入楼层 / 房间（导航加深）：上行进入音 ENTER
     val navDepth = when (val lv = navLevel) {
-        is PixelNavLevel.Room -> 2
-        is PixelNavLevel.Floor -> 1
+        is PixelNavLevel.Room -> 1
         else -> 0
     }
     var lastNavDepth by remember { mutableStateOf(navDepth) }
@@ -344,7 +349,7 @@ private fun PixelOfficeContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = breadcrumbText(navLevel, sections, allEntries, openFloorId) + if (isOffline) tr(" · 离线", " · Offline") else "",
+                                text = breadcrumbText(navLevel, allEntries) + if (isOffline) tr(" · 离线", " · Offline") else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isOffline) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -506,52 +511,20 @@ private fun PixelOfficeContent(
                 )
             } else when (val level = navLevel) {
                 PixelNavLevel.Overview -> {
-                    PixelOverviewView(
-                        atlas = atlasBitmap,
-                        manifest = assetsBundle?.manifest,
-                        sceneAtlas = atlas,
-                        previewLayout = activeFloorLayout,
-                        openFloorId = openFloorId,
-                        sections = sections,
-                        entries = filteredEntries,
-                        connection = connection,
-                        onSound = { playSound(PixelSoundKind.CLICK) },
-                        onOpenFloor = { floorId ->
-                            playSound(PixelSoundKind.CLICK)
-                            navLevel = PixelNavLevel.Floor(floorId)
-                        },
-                        onOpenRoom = { floorId, roomId ->
-                            playSound(PixelSoundKind.CLICK)
-                            navLevel = PixelNavLevel.Room(floorId, roomId)
-                        },
-                        onExitPixel = onExitPixel
-                    )
-                }
-                is PixelNavLevel.Floor -> {
-                    val sec = sections.firstOrNull { (it.id ?: openFloorId) == level.floorId }
-                    val floorEntries = (sec?.entries ?: filteredEntries).filter { e ->
-                        query.isEmpty() || e.name.contains(query, ignoreCase = true)
-                    }
-                    PixelFloorView(
+                    PixelTownView(
                         atlas = atlasBitmap,
                         manifest = assetsBundle?.manifest,
                         sceneAtlas = atlas,
                         layout = activeFloorLayout,
-                        floorName = sec?.name ?: tr("开放工位区", "Open Floor"),
-                        entries = floorEntries,
+                        scene = scene,
+                        town = townBlocks,
                         walkController = walkController,
-                        connection = connection,
                         cameraMemory = cameraMemory,
-                        onBackToOverview = { navLevel = PixelNavLevel.Overview },
                         onSound = { playSound(PixelSoundKind.CLICK) },
-                        onOpenRoom = { roomId ->
-                            playSound(PixelSoundKind.CLICK)
-                            navLevel = PixelNavLevel.Room(level.floorId, roomId)
+                        onOpenRoom = { floorId, roomId ->
+                            navLevel = PixelNavLevel.Room(floorId, roomId)
                         },
-                        onOpenBotChat = { botId ->
-                            playSound(PixelSoundKind.CLICK)
-                            activePixelBotId = botId
-                        },
+                        onExitPixel = onExitPixel
                     )
                 }
                 is PixelNavLevel.Room -> {
@@ -598,7 +571,7 @@ private fun PixelOfficeContent(
                         members = members,
                         bots = allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT },
                         connection = connection,
-                        onBackToFloor = { navLevel = PixelNavLevel.Floor(level.floorId) },
+                        onBackToOverview = { navLevel = PixelNavLevel.Overview },
                         onOpenBot = { botId ->
                             // 列表 / 热区打开小人：点击音
                             playSound(PixelSoundKind.CLICK)
@@ -616,291 +589,31 @@ private fun PixelOfficeContent(
 
 private fun breadcrumbText(
     level: PixelNavLevel,
-    sections: List<TeamHome.Section>,
-    entries: List<TeamHome.Entry>,
-    openFloorId: String
+    entries: List<TeamHome.Entry>
 ): String {
-    val root = tr("整栋楼", "Building")
+    val root = tr("小镇", "Town")
     return when (level) {
         PixelNavLevel.Overview, PixelNavLevel.Classic -> root
-        is PixelNavLevel.Floor -> {
-            val secName = sections.firstOrNull { (it.id ?: openFloorId) == level.floorId }?.name
-                ?: tr("开放工位区", "Open Floor")
-            "$root / $secName"
-        }
         is PixelNavLevel.Room -> {
-            val secName = sections.firstOrNull { (it.id ?: openFloorId) == level.floorId }?.name
-                ?: tr("开放工位区", "Open Floor")
             val roomName = entries.firstOrNull { it.id == level.roomId }?.name ?: level.roomId
-            "$root / $secName / $roomName"
+            "$root › $roomName"
         }
     }
 }
 
-@Composable
-private fun ColumnScope.PixelOverviewView(
-    atlas: androidx.compose.ui.graphics.ImageBitmap?,
-    manifest: PixelFramesManifest?,
-    sceneAtlas: Atlas?,
-    previewLayout: PixelFloorLayout?,
-    openFloorId: String,
-    sections: List<TeamHome.Section>,
-    entries: List<TeamHome.Entry>,
-    connection: NativeShellConnection,
-    onSound: () -> Unit,
-    onOpenFloor: (String) -> Unit,
-    onOpenRoom: (String, String) -> Unit,
-    onExitPixel: () -> Unit
-) {
-    // 顶部真实像素缩略图画布（pixel-office-overview-display：总览不画角色精灵与头顶状态图标，标题与当前层一致）
-    val preview = previewLayout
-    if (atlas != null && manifest != null && sceneAtlas != null && preview != null) {
-        val previewFloorName = sections.firstOrNull { (it.id ?: openFloorId) == preview.floorId }?.name
-            ?.ifBlank { tr("开放工位区", "Open Floor") }
-            ?: tr("开放工位区", "Open Floor")
-        PixelCard(modifier = Modifier.fillMaxWidth()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(160.dp)
-                    .background(Color(0xFF23222A))
-            ) {
-                // 【适配理由：android-pixel-scene-alive t4 镜头——总览缩略图去掉横向滚动与固定倍率，整层按 PixelCamera 适配倍数居中；仍不画小人与状态图标】
-                PixelCameraCanvas(
-                    atlas = atlas,
-                    manifest = manifest,
-                    sceneAtlas = sceneAtlas,
-                    layout = preview,
-                    target = PixelCamera.floorFraming(preview),
-                    reducedMotion = false,
-                    sprites = { emptyList() },
-                    modifier = Modifier.fillMaxSize()
-                )
-                Text(
-                    text = tr("楼层布局缩略图：$previewFloorName（${preview.rooms.size} 房间）", "Floor Layout Preview: $previewFloorName (${preview.rooms.size} rooms)"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = Color.White,
-                    modifier = Modifier
-                        .align(Alignment.BottomStart)
-                        .background(Color.Black.copy(alpha = 0.6f))
-                        .padding(horizontal = 10.dp, vertical = 4.dp)
-                )
-            }
-        }
-    }
+/** 街区跳转里广场取景的键（街区用各自的 blockId，整镇用 null）。 */
+internal const val TOWN_FRAME_PLAZA = "plaza"
 
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = tr("楼层与房间格（读屏等价入口）", "Floors & Rooms (Screen-Reader Equivalent)"),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        TextButton(
-            onClick = onExitPixel,
-            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-        ) {
-            Text(tr("返回经典界面", "Classic View"))
-        }
-    }
-
-    // pixel-office-overview-display: 每层一行，房间格显示群名、成员数与待处理角标，房间数 >12 支持横向滚动
-    LazyColumn(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(sections, key = { it.id ?: openFloorId }) { sec ->
-            val floorId = sec.id ?: openFloorId
-            val floorUnread = sec.entries.count { connection.isUnread(it, open = false) }
-            val floorWorking = sec.entries.count { it.working }
-            val floorRooms = sec.entries.filter { it.kind == TeamHome.Entry.Kind.ROOM }
-            PixelCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
-            ) {
-                Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth().clickable { onOpenFloor(floorId) },
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = sec.name.ifBlank { tr("开放工位区", "Open Floor") },
-                                style = MaterialTheme.typography.titleSmall,
-                            )
-                            Text(
-                                text = tr("${floorRooms.size} 房间 · ${sec.entries.size} 项 · $floorUnread 未读", "${floorRooms.size} rooms · ${sec.entries.size} items · $floorUnread unread"),
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                        TextButton(
-                            onClick = { onOpenFloor(floorId) },
-                            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                        ) {
-                            Text(tr("进入楼层", "Enter Floor"))
-                        }
-                    }
-
-                    if (floorRooms.isNotEmpty()) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            for (room in floorRooms) {
-                                val roomPending = room.pendingKinds.size
-                                Surface(
-                                    shape = RectangleShape,
-                                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                                    modifier = Modifier
-                                        .defaultMinSize(minWidth = 112.dp, minHeight = 48.dp)
-                                        .clickable { onOpenRoom(floorId, room.id) }
-                                ) {
-                                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                            Text(room.name, style = MaterialTheme.typography.labelLarge)
-                                            if (roomPending > 0) {
-                                                Badge { Text("$roomPending") }
-                                            }
-                                        }
-                                        Text(
-                                            text = tr("${room.members.size} 成员", "${room.members.size} members"),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ColumnScope.PixelFloorView(
-    atlas: androidx.compose.ui.graphics.ImageBitmap?,
-    manifest: PixelFramesManifest?,
-    sceneAtlas: Atlas?,
-    layout: PixelFloorLayout?,
-    floorName: String,
-    entries: List<TeamHome.Entry>,
-    walkController: PixelWalkController,
-    connection: NativeShellConnection,
-    cameraMemory: PixelCameraMemory,
-    onSound: () -> Unit,
-    onBackToOverview: () -> Unit,
-    onOpenRoom: (String) -> Unit,
-    onOpenBotChat: (String) -> Unit
-) {
-
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Text(
-            text = tr("楼层：$floorName", "Floor: $floorName"),
-            style = MaterialTheme.typography.titleSmall,
-        )
-        TextButton(
-            onClick = onBackToOverview,
-            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-        ) {
-            Text(tr("返回总览", "Overview"))
-        }
-    }
-
-    // 真实楼层像素场景画布（房间/外墙/门/走廊/家具/走动角色精灵/头顶状态图标，FilterQuality.None + 视口裁剪）
-    val town = layout
-    val sceneAtlas = sceneAtlas
-    if (atlas != null && manifest != null && sceneAtlas != null && town != null) {
-        // 走动插值：有走动中的小人且非静态态时逐帧重绘；小人的动作与帧序号由控制器按帧清单给出
-        val frameNanos = walkRepaintFrames(walkController)
-        val floorSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
-            frameNanos.value
-            val stepProgress = walkController.beatProgress()
-            // 本楼层的小人（floorId 等于当前楼层，对齐 Electron draw-floor；跨街区的小人从走动的第一拍起算在目标街区）与环境生物
-            walkController.actors.filter { it.kind == PixelActorKind.AMBIENT || it.floorId == town.floorId }.mapNotNull { actor ->
-                actor.toSpriteDraw(
-                    sceneAtlas,
-                    viewport,
-                    walkController.animFor(actor, sceneAtlas),
-                    walkController.frameIndexFor(actor, sceneAtlas),
-                    walkController.reducedMotion,
-                    stepProgress
-                )
-            }
-        }
-        // 【适配理由：android-pixel-scene-alive t4 镜头——楼层画布去掉横向滚动与固定 2 倍，由 PixelCamera 驱动：点房间推近进入、拖拽平移、双指整数倍缩放】
-        PixelCard(modifier = Modifier.fillMaxWidth()) {
-            PixelCameraCanvas(
-                atlas = atlas,
-                manifest = manifest,
-                sceneAtlas = sceneAtlas,
-                layout = town,
-                target = PixelCamera.floorFraming(town),
-                reducedMotion = walkController.reducedMotion,
-                sprites = floorSprites,
-                memory = cameraMemory,
-                modifier = Modifier.fillMaxWidth().height(240.dp),
-                onTapCell = { cellX, cellY ->
-                    town.rooms
-                        .firstOrNull { cellX >= it.x && cellX < it.x + it.width && cellY >= it.y && cellY < it.y + it.height }
-                        ?.let { onOpenRoom(it.roomId) }
-                }
-            )
-        }
-    }
-
-    LazyColumn(
-        modifier = Modifier.weight(1f),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        items(entries, key = { it.id }) { entry ->
-            val unread = connection.isUnread(entry, open = false)
-            val isRoom = entry.kind == TeamHome.Entry.Kind.ROOM
-            val onClickEntry = {
-                if (isRoom) onOpenRoom(entry.id) else onOpenBotChat(entry.id)
-            }
-            PixelCard(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .defaultMinSize(minHeight = 48.dp)
-                    .clickable { onClickEntry() }
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    StatusShapeDot(working = entry.working, hasPending = entry.pendingKinds.isNotEmpty())
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(entry.name, style = MaterialTheme.typography.bodyMedium)
-                        val sub = when {
-                            entry.pendingKinds.isNotEmpty() -> tr("有待处理事项", "Action needed")
-                            entry.working -> tr("工作中", "Working")
-                            unread -> tr("有未读消息", "Unread messages")
-                            else -> tr("空闲", "Idle")
-                        }
-                        Text(sub, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-                    }
-                    TextButton(
-                        onClick = onClickEntry,
-                        modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                    ) {
-                        Text(if (isRoom) tr("进房间", "Enter Room") else tr("私聊", "Chat"))
-                    }
-                }
-            }
-        }
+/**
+ * 小镇全景当前的取景目标：null 整镇（townFraming，顶部留一行给建筑上方的「!」）、plaza 广场（plazaFraming）、
+ * 其余为街区（blockFraming；街区没有建筑时退回整镇）。街区跳转只换取景、仍在小镇全景内。
+ */
+internal fun townFramingFor(layout: PixelFloorLayout?, scene: PixelBuiltScene?, framed: String?): PixelFramingRect? {
+    if (layout == null) return null
+    return when (framed) {
+        null -> townFraming(layout)
+        TOWN_FRAME_PLAZA -> plazaFraming(layout)
+        else -> scene?.let { blockFraming(layout, it, framed) } ?: townFraming(layout)
     }
 }
 
@@ -922,7 +635,7 @@ private fun ColumnScope.PixelRoomView(
     /** 全部 Bot 条目：名字与气泡文本按它建表，串门进房的访客 Bot 也有真实名字与说话文本。 */
     bots: List<TeamHome.Entry>,
     connection: NativeShellConnection,
-    onBackToFloor: () -> Unit,
+    onBackToOverview: () -> Unit,
     onOpenBot: (String) -> Unit
 ) {
     val screenWidthDp = LocalConfiguration.current.screenWidthDp
@@ -959,10 +672,10 @@ private fun ColumnScope.PixelRoomView(
                 }
             }
             TextButton(
-                onClick = onBackToFloor,
+                onClick = onBackToOverview,
                 modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
             ) {
-                Text(tr("返回楼层", "Back to Floor"))
+                Text(tr("返回小镇", "Back to Town"))
             }
         }
     }
@@ -1180,13 +893,13 @@ private const val PIXEL_ZOOM_STEP_RATIO = 1.25f
  * 过渡的起点与进度不放在这里：它们是每个画布自己的播放状态，与「上一次取景」分开存；
  * 拿记忆本身当起点的话，目标一变就先把记忆覆盖成新目标，起点恒等于终点，过渡永远播不出来。
  */
-private class PixelCameraMemory {
+internal class PixelCameraMemory {
     var lastFraming by mutableStateOf<PixelFramingRect?>(null)
 }
 
 /** 有走动中的小人、非静态态且未暂停时按帧重绘（走动插值每帧重算落点）；返回用于订阅重绘的状态。 */
 @Composable
-private fun walkRepaintFrames(walkController: PixelWalkController): State<Long> {
+internal fun walkRepaintFrames(walkController: PixelWalkController): State<Long> {
     val frameNanos = remember { mutableStateOf(0L) }
     LaunchedEffect(walkController.hasMovingActors, walkController.reducedMotion, walkController.paused) {
         while (walkController.hasMovingActors && !walkController.reducedMotion && !walkController.paused) {
@@ -1205,7 +918,7 @@ private fun walkRepaintFrames(walkController: PixelWalkController): State<Long> 
  * - 手势只挂在画布上，不影响既有按钮、列表与返回入口
  */
 @Composable
-private fun PixelCameraCanvas(
+internal fun PixelCameraCanvas(
     atlas: androidx.compose.ui.graphics.ImageBitmap,
     manifest: PixelFramesManifest,
     sceneAtlas: Atlas,
@@ -1218,7 +931,9 @@ private fun PixelCameraCanvas(
     background: Color = Color(0xFF23222A),
     onTapCell: ((Int, Int) -> Unit)? = null,
     /** 叠在画布之上的层（房间视图的名字标签、气泡与热区），拿到与画布同一帧的镜头帧与画布尺寸。 */
-    overlay: (@Composable (frame: PixelCameraFrame?, size: IntSize) -> Unit)? = null
+    overlay: (@Composable (frame: PixelCameraFrame?, size: IntSize) -> Unit)? = null,
+    /** 自定义画面（缺省画楼层场景）：小镇全景传小镇画法，拿到与画布同一帧的视口。 */
+    painter: (DrawScope.(PixelViewport) -> Unit)? = null
 ) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     // 平移 / 缩放后的镜头帧；取景目标变化（进入房间、返回、切层）时清空，从上一次取景过渡到新目标。
@@ -1315,7 +1030,8 @@ private fun PixelCameraCanvas(
         ) {
             val f = frame ?: return@Canvas
             val viewport = PixelCamera.frameViewport(f, size.width.toInt(), size.height.toInt())
-            drawPixelFloorScene(atlas, manifest, sceneAtlas, layout, sprites(viewport), viewport)
+            painter?.invoke(this, viewport)
+                ?: drawPixelFloorScene(atlas, manifest, sceneAtlas, layout, sprites(viewport), viewport)
         }
         overlay?.invoke(frame, canvasSize)
     }
@@ -1351,13 +1067,13 @@ private class PixelGestureState(
 }
 
 /** 房间视图叠层里透明热区的最小触控边长（dp）。 */
-private const val PIXEL_HOT_ZONE_MIN_DP = 48.0f
+internal const val PIXEL_HOT_ZONE_MIN_DP = 48.0f
 
 /**
  * 把元素的一个锚点放到画布上的 (left, top)（单位 dp）：锚点在元素内的相对位置由 (anchorX, anchorY) 给出，
  * 例如名字标签是底边中点 (0.5, 1)、上方气泡是底边中点、右侧气泡是左边中点 (0, 0.5)、左侧气泡是右边中点 (1, 0.5)。
  */
-private fun Modifier.placeAnchor(left: Float, top: Float, anchorX: Float, anchorY: Float): Modifier = layout { measurable, constraints ->
+internal fun Modifier.placeAnchor(left: Float, top: Float, anchorX: Float, anchorY: Float): Modifier = layout { measurable, constraints ->
     val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
     layout(placeable.width, placeable.height) {
         placeable.place(

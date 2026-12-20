@@ -261,4 +261,84 @@ class PixelTownTest {
         assertTrue(model.blocks.flatMap { it.buildings }.none { it.working || it.pending })
         assertEquals(7, model.blocks.sumOf { it.buildings.size })
     }
+
+    // 标准双人房（simple-packing 的 session-room-a）：包围盒 (1,0) 7×8、门 (4,7)
+    private val facadeRoom = PixelRoomBox(
+        roomId = "room-facade",
+        x = 1,
+        y = 0,
+        width = 7,
+        height = 8,
+        interior = PixelRect(x = 2, y = 1, width = 5, height = 6),
+        door = PixelGridPoint(x = 4, y = 7),
+        seats = emptyList()
+    )
+
+    @Test
+    fun groundTileMapsRoadsAndPlazaAndHashesWeedsOnGrass() {
+        // 道路与广场不分季节
+        assertEquals("town-path", townGroundTile(3, 3, PIXEL_CELL_CORRIDOR, Season.WINTER))
+        assertEquals("town-plaza", townGroundTile(3, 3, PIXEL_CELL_OPEN_FLOOR, Season.AUTUMN))
+        // 草地按哈希 (x*7+y*13)%7：0 → weeds-a、1 → weeds-b、其余 town-grass；墙、内部与门格随后被建筑外观盖住，也先铺草地
+        assertEquals("town-grass-weeds-a", townGroundTile(0, 0, PIXEL_CELL_VOID))
+        assertEquals("town-grass-weeds-b", townGroundTile(1, 6, PIXEL_CELL_WALL))
+        assertEquals("town-grass", townGroundTile(0, 2, PIXEL_CELL_FLOOR))
+        assertEquals("town-grass", townGroundTile(0, 3, PIXEL_CELL_DOOR))
+        // 给了季节走季节瓦片
+        assertEquals("town-grass-weeds-a", townGroundTile(0, 0, PIXEL_CELL_VOID, Season.SPRING))
+        assertEquals("town-grass-winter", townGroundTile(0, 0, PIXEL_CELL_VOID, Season.WINTER))
+        assertEquals("town-grass-summer", townGroundTile(0, 1, PIXEL_CELL_VOID, Season.SUMMER))
+        assertEquals("town-grass-autumn", townGroundTile(1, 6, PIXEL_CELL_VOID, Season.AUTUMN))
+    }
+
+    @Test
+    fun roofTileAlternatesByIndexParity() {
+        assertEquals("town-roof", townRoofTile(0))
+        assertEquals("town-roof-alt", townRoofTile(1))
+        assertEquals("town-roof", townRoofTile(6))
+        assertEquals("town-roof-alt", townRoofTile(3))
+    }
+
+    @Test
+    fun buildingTileDrawsFacadeWindowRowAndRoof() {
+        val roof = townRoofTile(0)
+        // 包围盒之外：null
+        assertNull(townBuildingTile(facadeRoom, 0, 0, roof, lit = false))
+        assertNull(townBuildingTile(facadeRoom, 4, 8, roof, lit = false))
+        assertNull(townBuildingTile(facadeRoom, 8, 3, roof, lit = false))
+        // 立面行 y=7：门列 town-door，其余 town-wall
+        assertEquals("town-door", townBuildingTile(facadeRoom, 4, 7, roof, lit = false))
+        assertEquals("town-wall", townBuildingTile(facadeRoom, 3, 7, roof, lit = false))
+        assertEquals("town-wall", townBuildingTile(facadeRoom, 6, 7, roof, lit = true))
+        // 窗行 y=6：门列与门列 ±2 的有效列画窗，其余墙；有人工作用亮窗
+        assertEquals("town-window-dark", townBuildingTile(facadeRoom, 4, 6, roof, lit = false))
+        assertEquals("town-window-lit", townBuildingTile(facadeRoom, 4, 6, roof, lit = true))
+        assertEquals("town-window-lit", townBuildingTile(facadeRoom, 6, 6, roof, lit = true))
+        assertEquals("town-window-lit", townBuildingTile(facadeRoom, 2, 6, roof, lit = true))
+        assertEquals("town-wall", townBuildingTile(facadeRoom, 3, 6, roof, lit = true))
+        assertEquals("town-wall", townBuildingTile(facadeRoom, 5, 6, roof, lit = true))
+        // 门列 ±2 之外的列是墙；包围盒之外的格不出瓦片
+        assertEquals("town-wall", townBuildingTile(facadeRoom, 7, 6, roof, lit = true))
+        assertNull(townBuildingTile(facadeRoom, 8, 6, roof, lit = true))
+        // 其余格画屋顶
+        assertEquals(roof, townBuildingTile(facadeRoom, 4, 0, roof, lit = false))
+        assertEquals(roof, townBuildingTile(facadeRoom, 1, 5, roof, lit = false))
+        assertEquals("town-roof-alt", townBuildingTile(facadeRoom, 4, 0, townRoofTile(1), lit = false))
+    }
+
+    @Test
+    fun isIndoorsTellsWhetherACellIsInsideABuildingBox() {
+        val scene = makeScene(twoBlocks)
+        val layout = layoutOf(scene)
+        val room = layout.rooms.first()
+        assertTrue(isIndoors(layout, Cell(room.x, room.y)))
+        assertTrue(isIndoors(layout, Cell(room.x + room.width - 1, room.y + room.height - 1)))
+        assertFalse(isIndoors(layout, Cell(room.x - 1, room.y)))
+        assertFalse(isIndoors(layout, Cell(room.x + room.width, room.y)))
+        assertFalse(isIndoors(layout, Cell(room.x, room.y - 1)))
+        // 广场与道路上是室外
+        assertFalse(isIndoors(layout, Cell(layout.openArea.x, layout.openArea.y)))
+        val road = layout.corridorRows.first()
+        assertFalse(isIndoors(layout, Cell(road.xFrom, road.y)))
+    }
 }
