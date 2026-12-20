@@ -248,7 +248,7 @@ sections:
         ⑤ 红线门：`src/`、`testdata/`、`assets/`、`scripts/`、`package*.json`、`tools/`、`.github/workflows`、`docs/pixel-office-design.md` 零改动，无未跟踪残留（`T9_REDLINE_ZERO`）；
         ⑥ 树干净（`T9_CLEAN_TREE_OK`）。
         跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneSpec.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelModel.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAtlas.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelIdleStroll.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAmbient.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelInteraction.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStates.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAppearance.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelStatusLabels.kt && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF '### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）' docs/pixel-office-must-disposition.md && grep -qF '收口时恢复严格命令' docs/pixel-office-must-disposition.md && python3 -c "
         import yaml, hashlib, sys
