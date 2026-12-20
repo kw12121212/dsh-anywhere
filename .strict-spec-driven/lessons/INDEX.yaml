@@ -286,6 +286,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/compose-canvas-mutablestateof-lambda-6df2d2.yaml
+    compose-box-z-order-8aff35:
+      title: Compose Box 同格主/子热区靠稳定排序保 z-order
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-box-z-order-8aff35.yaml
+    compose-launchedeffect-rememberupdatedstate-432511:
+      title: Compose LaunchedEffect 里的异步回调用 rememberUpdatedState 丢弃跨主机旧应答
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-launchedeffect-rememberupdatedstate-432511.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断

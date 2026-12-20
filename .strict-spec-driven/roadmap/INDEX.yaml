@@ -26,4 +26,4 @@ milestones:
   android-pixel-parity:
     title: Android 像素版对齐像素小镇（小镇地图、玩家与村民、农场、成长）并补齐场景逻辑与 golden
     path: roadmap/milestones/android-pixel-parity.yaml
-    status: proposed
+    status: complete
