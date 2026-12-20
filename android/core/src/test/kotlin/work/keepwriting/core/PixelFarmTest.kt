@@ -754,11 +754,11 @@ class PixelFarmTest {
 
     @Test
     fun localDayKeysHandleMonthAndYearBoundaries() {
-        assertEquals("2026-11-19", localDayKey(local(2026, 11, 19), zone))
-        assertEquals("2026-11-18", previousDayKey(local(2026, 11, 19), zone))
-        assertEquals("2026-1-28", previousDayKey(local(2026, 2, 1), zone))
-        assertEquals("2026-11-31", previousDayKey(local(2027, 0, 1), zone))
-        assertEquals("2024-1-29", previousDayKey(local(2024, 2, 1), zone))
+        assertEquals("2026-11-19", farmLocalDayKey(local(2026, 11, 19), zone))
+        assertEquals("2026-11-18", farmPreviousDayKey(local(2026, 11, 19), zone))
+        assertEquals("2026-1-28", farmPreviousDayKey(local(2026, 2, 1), zone))
+        assertEquals("2026-11-31", farmPreviousDayKey(local(2027, 0, 1), zone))
+        assertEquals("2024-1-29", farmPreviousDayKey(local(2024, 2, 1), zone))
     }
 
     @Test

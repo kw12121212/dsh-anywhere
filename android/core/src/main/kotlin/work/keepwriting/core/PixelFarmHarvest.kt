@@ -225,10 +225,10 @@ fun serializeHarvestMarks(marks: Map<String, Long>): Json.Value.Object {
 private fun dayKeyOf(date: java.time.LocalDate): String = "${date.year}-${date.monthValue - 1}-${date.dayOfMonth}"
 
 /** 某一时刻在注入时区的本地日历日键（年、月（0 起）、日，与 Electron 的 Date.getMonth 口径一致）；只作内部对键，不用于显示。 */
-fun localDayKey(t: Long, zone: ZoneId): String = dayKeyOf(Instant.ofEpochMilli(t).atZone(zone).toLocalDate())
+fun farmLocalDayKey(t: Long, zone: ZoneId): String = dayKeyOf(Instant.ofEpochMilli(t).atZone(zone).toLocalDate())
 
 /** 某一时刻前一天的本地日历日键：由 java.time 处理跨月与跨年。 */
-fun previousDayKey(t: Long, zone: ZoneId): String = dayKeyOf(Instant.ofEpochMilli(t).atZone(zone).toLocalDate().minusDays(1))
+fun farmPreviousDayKey(t: Long, zone: ZoneId): String = dayKeyOf(Instant.ofEpochMilli(t).atZone(zone).toLocalDate().minusDays(1))
 
 data class BinCount(val species: String, val count: Int)
 
@@ -242,13 +242,13 @@ data class FarmBinCounts(
  * 只由任务数据推导，不看本机收获标记（清除标记后计数不变）。
  */
 fun farmBinCounts(farm: FarmCrops, now: Long, zone: ZoneId): FarmBinCounts {
-    val today = localDayKey(now, zone)
-    val yesterday = previousDayKey(now, zone)
+    val today = farmLocalDayKey(now, zone)
+    val yesterday = farmPreviousDayKey(now, zone)
     val todayCounts = HashMap<String, Int>()
     val yesterdayCounts = HashMap<String, Int>()
     fun visit(crop: FarmCrop) {
         if (crop.status != "done") return
-        val day = localDayKey(crop.updatedAt, zone)
+        val day = farmLocalDayKey(crop.updatedAt, zone)
         val target = when (day) {
             today -> todayCounts
             yesterday -> yesterdayCounts
