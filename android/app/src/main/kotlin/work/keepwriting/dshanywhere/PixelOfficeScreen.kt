@@ -48,7 +48,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
@@ -1179,8 +1182,9 @@ private fun PixelCameraCanvas(
     overlay: (@Composable (frame: PixelCameraFrame?, size: IntSize) -> Unit)? = null
 ) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    // 平移 / 缩放后的镜头帧；取景目标变化（进入房间、返回、切层）时清空，从上一次取景过渡到新目标
-    var userFrame by remember(target) { mutableStateOf<PixelCameraFrame?>(null) }
+    // 平移 / 缩放后的镜头帧；取景目标变化（进入房间、返回、切层）时清空，从上一次取景过渡到新目标。
+    // 用 MutableState 本身而不是委托：手势协程只认这个对象，重组不会换掉它
+    val userFrame = remember(target) { mutableStateOf<PixelCameraFrame?>(null) }
 
     LaunchedEffect(target, canvasSize, reducedMotion) {
         if (canvasSize == IntSize.Zero) return@LaunchedEffect
@@ -1204,11 +1208,10 @@ private fun PixelCameraCanvas(
     val minScale = if (viewW > 0 && viewH > 0) PixelCamera.fitScale(target, viewW, viewH).toInt() else 1
     val fitted = if (viewW > 0 && viewH > 0) PixelCamera.fitFrame(target, viewW, viewH) else null
 
-    // 当前镜头帧：平移 / 缩放后的帧钳在取景目标内，没动过就是适配取景
-    fun current(): PixelCameraFrame =
-        userFrame?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) }
-            ?: fitted
-            ?: PixelCameraFrame(x = 0.0, y = 0.0, scale = 1.0)
+    // 手势用的上下文与点按回调都经 rememberUpdatedState 持有：动画时钟每拍都会重组本函数，
+    // pointerInput 不能以每次重组都变的值为键（那样手势协程每拍被重启、进行中的点按会被丢），所以一律以 Unit 为键、在协程里读最新值
+    val gesture = rememberUpdatedState(PixelGestureState(target, viewW, viewH, minScale, fitted, userFrame))
+    val onTap = rememberUpdatedState(onTapCell)
 
     // 当前镜头帧：过渡中按插值矩形取整数倍，否则取平移 / 缩放后钳过的帧，没动过就是适配取景
     val frame: PixelCameraFrame? = run {
@@ -1216,7 +1219,7 @@ private fun PixelCameraCanvas(
         if (from != null && from != target && memory.progress < 1f) {
             fitted?.let { PixelCamera.transitionFrame(from, target, memory.progress.toDouble(), viewW, viewH) }
         } else {
-            userFrame?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) } ?: fitted
+            userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) } ?: fitted
         }
     }
 
@@ -1228,30 +1231,32 @@ private fun PixelCameraCanvas(
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(target, canvasSize, onTapCell) {
+                .pointerInput(Unit) {
                     detectTapGestures { offset ->
-                        val onTap = onTapCell ?: return@detectTapGestures
-                        val f = current()
+                        val callback = onTap.value ?: return@detectTapGestures
+                        val g = gesture.value
+                        val f = g.current()
                         val cellX = floor((f.x + offset.x / f.scale) / PIXEL_CAMERA_CELL_PX).toInt()
                         val cellY = floor((f.y + offset.y / f.scale) / PIXEL_CAMERA_CELL_PX).toInt()
-                        onTap(cellX, cellY)
+                        callback(cellX, cellY)
                     }
                 }
-                .pointerInput(target, canvasSize) {
+                .pointerInput(Unit) {
                     var zoomAccum = 1f
                     detectTransformGestures { centroid, pan, zoom, _ ->
+                        val g = gesture.value
                         if (zoom != 1f) {
                             zoomAccum *= zoom
                             if (zoomAccum >= PIXEL_ZOOM_STEP_RATIO) {
-                                userFrame = PixelCamera.zoomBy(current(), target, viewW, viewH, minScale, 1, centroid.x.toDouble(), centroid.y.toDouble())
+                                g.userFrame.value = PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, 1, centroid.x.toDouble(), centroid.y.toDouble())
                                 zoomAccum = 1f
                             } else if (zoomAccum <= 1f / PIXEL_ZOOM_STEP_RATIO) {
-                                userFrame = PixelCamera.zoomBy(current(), target, viewW, viewH, minScale, -1, centroid.x.toDouble(), centroid.y.toDouble())
+                                g.userFrame.value = PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, -1, centroid.x.toDouble(), centroid.y.toDouble())
                                 zoomAccum = 1f
                             }
                         }
                         if (pan != Offset.Zero) {
-                            userFrame = PixelCamera.panBy(current(), target, viewW, viewH, minScale, pan.x.toDouble(), pan.y.toDouble())
+                            g.userFrame.value = PixelCamera.panBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, pan.x.toDouble(), pan.y.toDouble())
                         }
                     }
                 }
@@ -1262,6 +1267,22 @@ private fun PixelCameraCanvas(
         }
         overlay?.invoke(frame, canvasSize)
     }
+}
+
+/** 镜头画布手势要用的上下文（随组合更新，手势协程里读最新值）：取景目标、画布尺寸、适配取景与平移 / 缩放后的帧。 */
+private class PixelGestureState(
+    val target: PixelFramingRect,
+    val viewW: Int,
+    val viewH: Int,
+    val minScale: Int,
+    val fitted: PixelCameraFrame?,
+    val userFrame: MutableState<PixelCameraFrame?>
+) {
+    /** 当前镜头帧：平移 / 缩放后的帧钳在取景目标内，没动过就是适配取景。 */
+    fun current(): PixelCameraFrame =
+        userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) }
+            ?: fitted
+            ?: PixelCameraFrame(x = 0.0, y = 0.0, scale = 1.0)
 }
 
 /** 房间视图叠层里透明热区的最小触控边长（dp）。 */
