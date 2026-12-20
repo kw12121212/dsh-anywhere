@@ -3,6 +3,7 @@ package work.keepwriting.dshanywhere
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import work.keepwriting.core.ChatBars
@@ -63,6 +64,28 @@ class PhonePrefsStore(context: Context) {
         lang = resolve(language)
     }
 
+    /** 对话框收起记录的变化计数：写入后加一，读收起状态的组合以它为键重组（SharedPreferences 本身不可观察）。 */
+    var roomDialogCollapseTick by mutableIntStateOf(0)
+        private set
+
+    /**
+     * 建筑内部聊天对话框是否被用户收起（android-pixel-building，按目标 id 记忆；缺省展开，读取失败按展开）。
+     * 只存本机 SharedPreferences：不入库、不上传、不进日志。
+     */
+    fun isPixelRoomDialogCollapsed(targetId: String): Boolean =
+        runCatching { prefs.getBoolean(KEY_PIXEL_ROOM_DIALOG_COLLAPSED + targetId, false) }.getOrDefault(false)
+
+    /** 记住（collapsed = true）或清除（collapsed = false）某个目标的对话框收起记录。 */
+    fun setPixelRoomDialogCollapsed(targetId: String, collapsed: Boolean) {
+        runCatching {
+            val editor = prefs.edit()
+            if (collapsed) editor.putBoolean(KEY_PIXEL_ROOM_DIALOG_COLLAPSED + targetId, true)
+            else editor.remove(KEY_PIXEL_ROOM_DIALOG_COLLAPSED + targetId)
+            editor.apply()
+        }
+        roomDialogCollapseTick++
+    }
+
     private fun resolve(language: PhonePrefs.Language): ChatBars.Lang =
         PhonePrefs.resolve(language, java.util.Locale.getDefault().toLanguageTag())
 
@@ -71,6 +94,9 @@ class PhonePrefsStore(context: Context) {
         private const val KEY_LANGUAGE = "language"
         private const val KEY_PIXEL_OFFICE = "pixel_office_enabled"
         private const val KEY_PIXEL_SOUND_MUTED = "pixel_sound_muted"
+
+        /** 建筑内部聊天对话框的收起记录前缀（后接目标 id；键名只在存储内部使用，不暴露给界面）。 */
+        private const val KEY_PIXEL_ROOM_DIALOG_COLLAPSED = "pixel_room_dialog_collapsed."
 
         /** 当前存储实例（AppGraph 创建）；tr() 经它读取可观察的语言状态。 */
         @Volatile

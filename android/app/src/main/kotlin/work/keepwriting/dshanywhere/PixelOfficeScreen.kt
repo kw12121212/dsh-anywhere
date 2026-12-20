@@ -115,6 +115,13 @@ import work.keepwriting.core.blockFraming
 import work.keepwriting.core.plazaFraming
 import work.keepwriting.core.townFraming
 import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.runtime.mutableIntStateOf
+import work.keepwriting.core.PendingDock
 
 /**
  * Android 像素办公室场景主界面（android-pixel-app-scene）：
@@ -556,7 +563,6 @@ private fun PixelOfficeContent(
                             ).rooms.first()
                         }
                     PixelRoomView(
-                        navLevel = level,
                         atlas = atlasBitmap,
                         manifest = assetsBundle?.manifest,
                         sceneAtlas = atlas,
@@ -571,10 +577,12 @@ private fun PixelOfficeContent(
                         members = members,
                         bots = allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT },
                         connection = connection,
+                        onOpenApprovals = { showWriteDock = true },
                         onBackToOverview = { navLevel = PixelNavLevel.Overview },
                         onOpenBot = { botId ->
-                            // 列表 / 热区打开小人：点击音
+                            // 点小人热区 / 成员名主动打开聊天：点击音，并清除该房间的对话框收起记录（回到房间时对话框展开）
                             playSound(PixelSoundKind.CLICK)
+                            PhonePrefsStore.current?.setPixelRoomDialogCollapsed(level.roomId, false)
                             activePixelBotId = botId
                         }
                     )
@@ -617,9 +625,20 @@ internal fun townFramingFor(layout: PixelFloorLayout?, scene: PixelBuiltScene?, 
     }
 }
 
+/** 竖屏下对话框展开时占主区域高度的比例（收起后只剩 48dp 的贴底把手）。 */
+private const val ROOM_DIALOG_COMPACT_HEIGHT_FRACTION = 0.42f
+
+/**
+ * 建筑内部（android-pixel-building t4，对齐 Electron electron-office-fullscreen-scene）：场景 Canvas 铺满主区域，聊天改为可收起的 PixelRoomDialog。
+ * - 宽屏分栏与横屏（WIDE_SPLIT）：对话框是浮在场景右侧的列（自上而下：审批浮层 → 对话框 → 收起后的贴边把手），不挤压场景尺寸；
+ *   镜头经 PixelCamera 既有 insetRight 为该列让位——列里有内容才让（对话框展开，或收起后审批浮层仍停在列顶），收起后 insetRight = 0
+ *   回到整块主区域的默认取景；收起 / 展开 / 审批浮层出现消失都播一次过渡（减少动态效果直接切），数据更新不重播推近
+ * - 竖屏（COMPACT_STACK）：场景在上、对话框贴底；收起后只剩贴底把手，场景拿回全部高度
+ * - 白板 / 便签墙 / 目标条 / 成员名牌：场景热区打开场景上方的居中浮层（场景在周围仍可见）；成员列表与房间对象入口保留在对话框的「成员」页签
+ * - 收起状态按 roomId 存本机 SharedPreferences（PhonePrefsStore）；点小人热区或成员名主动打开聊天时由调用方清除该房间的收起记录
+ */
 @Composable
 private fun ColumnScope.PixelRoomView(
-    navLevel: PixelNavLevel.Room,
     atlas: androidx.compose.ui.graphics.ImageBitmap?,
     manifest: PixelFramesManifest?,
     sceneAtlas: Atlas?,
@@ -635,19 +654,34 @@ private fun ColumnScope.PixelRoomView(
     /** 全部 Bot 条目：名字与气泡文本按它建表，串门进房的访客 Bot 也有真实名字与说话文本。 */
     bots: List<TeamHome.Entry>,
     connection: NativeShellConnection,
+    /** 列顶审批浮层的去处（审批与写操作中心）。 */
+    onOpenApprovals: () -> Unit,
     onBackToOverview: () -> Unit,
     onOpenBot: (String) -> Unit
 ) {
-    val screenWidthDp = LocalConfiguration.current.screenWidthDp
-    val layoutMode = PixelChatPolicy.layoutModeForWidthDp(screenWidthDp)
-    val showTaskProgress = PixelChatPolicy.isTaskProgressVisible(navLevel)
-    var compactPane by remember(roomId) { mutableStateOf("chat") } // "chat" | "board"
-    var boardTab by remember(roomId) { mutableStateOf(PixelBoardTab.BOARD) }
+    val configuration = LocalConfiguration.current
+    val wide = PixelChatPolicy.layoutModeForWidthDp(configuration.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
+    var dialogTab by remember(roomId) { mutableStateOf(PixelRoomDialogTab.CHAT) }
+    var boardTab by remember(roomId) { mutableStateOf(PixelBoardTab.MEMBERS) }
+    // 场景上方的居中浮层（白板 / 便签墙 / 目标条 / 成员名牌），null 为没打开
+    var objectSheet by remember(roomId) { mutableStateOf<PixelBoardTab?>(null) }
 
-    val openObjectTab: (PixelBoardTab) -> Unit = { tab ->
+    // 对话框收起状态：按 roomId 读本机记录（缺省展开）；收起 / 展开时写回并放点击音
+    val prefs = PhonePrefsStore.current
+    val collapseTick = prefs?.roomDialogCollapseTick ?: 0
+    var collapsed by remember(roomId, collapseTick) { mutableStateOf(prefs?.isPixelRoomDialogCollapsed(roomId) ?: false) }
+    val setCollapsed: (Boolean) -> Unit = { value ->
         onSound()
-        boardTab = tab
-        compactPane = "board"
+        collapsed = value
+        prefs?.setPixelRoomDialogCollapsed(roomId, value)
+    }
+    // 审批浮层：房间里有等待处理的工具审批时停在列顶，对话框收起也不隐藏
+    val rawState = connection.stateSnapshot?.raw
+    val approvalCount = remember(rawState, roomId) { PendingDock.approvalsOf(rawState, null, roomId).size }
+
+    val openObjectSheet: (PixelBoardTab) -> Unit = { tab ->
+        onSound()
+        objectSheet = tab
     }
 
     Row(
@@ -659,185 +693,265 @@ private fun ColumnScope.PixelRoomView(
             text = tr("房间：$roomName", "Room: $roomName"),
             style = MaterialTheme.typography.titleSmall,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-            if (layoutMode == PixelRoomLayoutMode.COMPACT_STACK) {
-                TextButton(
-                    onClick = {
-                        onSound()
-                        compactPane = if (compactPane == "chat") "board" else "chat"
-                    },
-                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                ) {
-                    Text(if (compactPane == "chat") tr("看板对象", "Board") else tr("群聊", "Chat"))
-                }
-            }
-            TextButton(
-                onClick = onBackToOverview,
-                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-            ) {
-                Text(tr("返回小镇", "Back to Town"))
-            }
-        }
-    }
-
-    // 房间像素场景 + 4 个可点对象（白板、便签墙、目标条、成员名牌，各 >=48dp 带双语朗读名）
-    val town = layout
-    val box = roomBox
-    val sceneAtlas = sceneAtlas
-    if (atlas != null && manifest != null && sceneAtlas != null && town != null && box != null) {
-        // 房间内的小人取自核心场景（落在房间包围盒内的 Bot）；走动插值时逐帧重绘
-        val roomActors = walkController.actors.filter { a ->
-            a.kind == PixelActorKind.BOT &&
-                a.pos.x >= box.x && a.pos.x < box.x + box.width &&
-                a.pos.y >= box.y && a.pos.y < box.y + box.height
-        }
-        val frameNanos = walkRepaintFrames(walkController)
-        // 气泡与名字标签（文本只在内存，不落盘不写日志）：工作发言取 lastSummary，预览取 preview.text；空白按缺失（不出气泡）
-        val overlayDensity = LocalDensity.current.density
-        // 按全部 Bot 建表（只给落在房间内部的小人出标签与气泡，见 PixelBubbles.compute）；文本只在内存，不落盘不写日志
-        val memberNamesById = bots.associate { it.id to it.name }
-        val bubbleTexts = PixelBubbleTexts(
-            botSaid = bots.associate { it.id to (it.lastSummary ?: "") },
-            previews = bots.mapNotNull { m -> m.preview?.let { m.id to it.text } }.toMap()
-        )
-        val roomSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
-            frameNanos.value
-            val stepProgress = walkController.beatProgress()
-            roomActors.mapNotNull { actor ->
-                actor.toSpriteDraw(
-                    sceneAtlas,
-                    viewport,
-                    walkController.animFor(actor, sceneAtlas),
-                    walkController.frameIndexFor(actor, sceneAtlas),
-                    walkController.reducedMotion,
-                    stepProgress
-                )
-            }
-        }
-        PixelCard(modifier = Modifier.fillMaxWidth()) {
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val roomCanvasH = if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) 72.dp else 188.dp
-                // 【适配理由：android-pixel-scene-alive t4 镜头——房间画布去掉横向滚动与固定倍率，由 PixelCamera 取景房间并从楼层取景推近进入】
-                PixelCameraCanvas(
-                    atlas = atlas,
-                    manifest = manifest,
-                    sceneAtlas = sceneAtlas,
-                    layout = town,
-                    target = PixelCamera.roomFraming(box),
-                    reducedMotion = walkController.reducedMotion,
-                    sprites = roomSprites,
-                    memory = cameraMemory,
-                    background = Color(0xFF1F242D),
-                    modifier = Modifier.fillMaxWidth().height(roomCanvasH),
-                    // 叠层（只在房间视图）：名字标签与说话气泡（不拦截手势）在下，透明热区在上；热区点按优先于画布的拖拽 / 点按
-                    overlay = { frame, canvasSize ->
-                        if (frame != null && canvasSize != IntSize.Zero) {
-                            PixelRoomOverlay(
-                                frame = frame,
-                                canvasSize = canvasSize,
-                                density = overlayDensity,
-                                layout = town,
-                                roomBox = box,
-                                actors = roomActors,
-                                names = memberNamesById,
-                                texts = bubbleTexts,
-                                reducedMotion = walkController.reducedMotion,
-                                stepProgress = walkController.beatProgress(),
-                                onAction = { action ->
-                                    when (action.type) {
-                                        PixelHitActionType.ROOM_OBJECT -> action.tab?.let { openObjectTab(PixelBoardTab.valueOf(it.name)) }
-                                        PixelHitActionType.OPEN_BOT -> action.botId?.let(onOpenBot)
-                                    }
-                                }
-                            )
-                        }
-                    }
-                )
-                if (showTaskProgress) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(horizontal = 6.dp, vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        val objects = listOf(
-                            Triple(PixelBoardTab.BOARD, tr("白板·看板", "Whiteboard"), tr("点击白板打开任务看板", "Open task board from whiteboard")),
-                            Triple(PixelBoardTab.TODOS, tr("便签·待办", "Sticky Wall"), tr("点击便签墙打开群待办", "Open group todos from sticky wall")),
-                            Triple(PixelBoardTab.GOAL, tr("目标·进度", "Goal Bar"), tr("点击目标条查看群目标与进度", "Open group goal and progress from goal bar")),
-                            Triple(PixelBoardTab.MEMBERS, tr("成员·${members.size}", "Members ${members.size}"), tr("点击成员名牌查看成员列表", "Open member list from nameplate"))
-                        )
-                        for ((tab, label, desc) in objects) {
-                            Surface(
-                                shape = RectangleShape,
-                                color = if (compactPane == "board" && boardTab == tab) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainerHigh,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clickable { openObjectTab(tab) }
-                                    .semantics { contentDescription = desc }
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                                    Text(label, style = MaterialTheme.typography.labelMedium)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
+        TextButton(
+            onClick = onBackToOverview,
+            modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+        ) {
+            Text(tr("返回小镇", "Back to Town"))
         }
     }
 
     val memberNames = remember(members) { members.map { it.name } }
     val memberIds = remember(members) { members.map { it.id } }
+    val signAtlas = atlas
+    val signManifest = manifest
+    val chat: @Composable () -> Unit = {
+        PixelRoomChatView(
+            connection = connection,
+            roomId = roomId,
+            entry = roomEntry,
+            memberNames = memberNames,
+            memberIds = memberIds,
+            onOpenBoard = { openObjectSheet(PixelBoardTab.BOARD) },
+            onOpenBot = onOpenBot
+        )
+    }
+    val memberList: @Composable () -> Unit = {
+        PixelRoomBoardPanel(
+            connection = connection,
+            roomId = roomId,
+            members = members,
+            selectedTab = boardTab,
+            onSelectTab = {
+                onSound()
+                boardTab = it
+            },
+            onOpenBot = onOpenBot
+        )
+    }
 
-    if (layoutMode == PixelRoomLayoutMode.WIDE_SPLIT) {
-        // 宽屏 >=600dp：左群聊 + 右房间对象看板分栏并排
-        Row(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(modifier = Modifier.weight(0.55f).fillMaxSize()) {
-                PixelRoomChatView(
-                    connection = connection,
-                    roomId = roomId,
-                    entry = roomEntry,
-                    memberNames = memberNames,
-                    memberIds = memberIds,
-                    onOpenBoard = { openObjectTab(PixelBoardTab.BOARD) },
-                    onOpenBot = onOpenBot
+    BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        val density = LocalDensity.current
+        val dialogWidthDp = roomDialogWidthDp(maxWidth.value.toInt())
+        // 右侧列让出的宽度（设备像素，PixelCamera.dialogInsetPx）：对话框展开、或收起后审批浮层仍停在列顶时，列里有内容才让位
+        val columnHasContent = !collapsed || approvalCount > 0
+        val insetRight = if (!wide || !columnHasContent) {
+            0
+        } else {
+            PixelCamera.dialogInsetPx(
+                stageWidthPx = constraints.maxWidth,
+                dialogWidthPx = with(density) { dialogWidthDp.dp.roundToPx() },
+                gapPx = with(density) { ROOM_DIALOG_GAP_DP.dp.roundToPx() },
+                minRoomViewPx = with(density) { ROOM_DIALOG_MIN_ROOM_VIEW_DP.dp.roundToPx() }
+            )
+        }
+
+        // 房间像素场景铺满给定区域：镜头为右侧列让位（insetRight），叠层是名字标签、气泡与热区
+        val scene: @Composable (Modifier) -> Unit = { modifier ->
+            val town = layout
+            val box = roomBox
+            val sceneAtlas = sceneAtlas
+            if (atlas != null && manifest != null && sceneAtlas != null && town != null && box != null) {
+                // 房间内的小人取自核心场景（落在房间包围盒内的 Bot）；走动插值时逐帧重绘
+                val roomActors = walkController.actors.filter { a ->
+                    a.kind == PixelActorKind.BOT &&
+                        a.pos.x >= box.x && a.pos.x < box.x + box.width &&
+                        a.pos.y >= box.y && a.pos.y < box.y + box.height
+                }
+                val frameNanos = walkRepaintFrames(walkController)
+                // 气泡与名字标签（文本只在内存，不落盘不写日志）：工作发言取 lastSummary，预览取 preview.text；空白按缺失（不出气泡）
+                val overlayDensity = LocalDensity.current.density
+                // 按全部 Bot 建表（只给落在房间内部的小人出标签与气泡，见 PixelBubbles.compute）；文本只在内存，不落盘不写日志
+                val memberNamesById = bots.associate { it.id to it.name }
+                val bubbleTexts = PixelBubbleTexts(
+                    botSaid = bots.associate { it.id to (it.lastSummary ?: "") },
+                    previews = bots.mapNotNull { m -> m.preview?.let { m.id to it.text } }.toMap()
                 )
+                val roomSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
+                    frameNanos.value
+                    val stepProgress = walkController.beatProgress()
+                    roomActors.mapNotNull { actor ->
+                        actor.toSpriteDraw(
+                            sceneAtlas,
+                            viewport,
+                            walkController.animFor(actor, sceneAtlas),
+                            walkController.frameIndexFor(actor, sceneAtlas),
+                            walkController.reducedMotion,
+                            stepProgress
+                        )
+                    }
+                }
+                PixelCard(modifier = modifier) {
+                    PixelCameraCanvas(
+                        atlas = atlas,
+                        manifest = manifest,
+                        sceneAtlas = sceneAtlas,
+                        layout = town,
+                        target = PixelCamera.roomFraming(box),
+                        reducedMotion = walkController.reducedMotion,
+                        sprites = roomSprites,
+                        memory = cameraMemory,
+                        background = Color(0xFF1F242D),
+                        modifier = Modifier.fillMaxSize(),
+                        insetRight = insetRight,
+                        // 叠层（只在房间视图）：名字标签与说话气泡（不拦截手势）在下，透明热区在上；热区点按优先于画布的拖拽 / 点按
+                        overlay = { frame, canvasSize ->
+                            if (frame != null && canvasSize != IntSize.Zero) {
+                                PixelRoomOverlay(
+                                    frame = frame,
+                                    canvasSize = canvasSize,
+                                    density = overlayDensity,
+                                    layout = town,
+                                    roomBox = box,
+                                    actors = roomActors,
+                                    names = memberNamesById,
+                                    texts = bubbleTexts,
+                                    reducedMotion = walkController.reducedMotion,
+                                    stepProgress = walkController.beatProgress(),
+                                    onAction = { action ->
+                                        when (action.type) {
+                                            PixelHitActionType.ROOM_OBJECT -> action.tab?.let { openObjectSheet(PixelBoardTab.valueOf(it.name)) }
+                                            PixelHitActionType.OPEN_BOT -> action.botId?.let(onOpenBot)
+                                        }
+                                    }
+                                )
+                            }
+                        }
+                    )
+                }
             }
-            Box(modifier = Modifier.weight(0.45f).fillMaxSize()) {
-                PixelRoomBoardPanel(
-                    connection = connection,
-                    roomId = roomId,
-                    members = members,
-                    selectedTab = boardTab,
-                    onSelectTab = { boardTab = it },
-                    onOpenBot = onOpenBot
+        }
+
+        val dialog: @Composable (Modifier) -> Unit = { modifier ->
+            PixelRoomDialog(
+                modifier = modifier,
+                title = roomName,
+                memberCount = members.size,
+                collapsed = collapsed,
+                onToggleCollapsed = { setCollapsed(!collapsed) },
+                tab = dialogTab,
+                onSelectTab = {
+                    onSound()
+                    dialogTab = it
+                },
+                sign = if (signAtlas != null && signManifest != null) {
+                    { PixelRoomSignMark(signAtlas, signManifest, Modifier.size(24.dp)) }
+                } else {
+                    null
+                },
+                chat = chat,
+                members = memberList
+            )
+        }
+
+        if (wide) {
+            // 宽屏分栏 / 横屏：场景铺满主区域，右侧浮层列贴右（上下各留 8dp）；列宽随收起收成把手宽
+            scene(Modifier.fillMaxSize())
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .fillMaxHeight()
+                    .padding(top = 8.dp, bottom = 8.dp)
+                    .width(if (collapsed && approvalCount == 0) ROOM_DIALOG_HANDLE_DP.dp else dialogWidthDp.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (approvalCount > 0) PixelRoomApprovalDock(count = approvalCount, onOpen = onOpenApprovals)
+                dialog(Modifier.weight(1f).fillMaxWidth())
+            }
+        } else {
+            // 竖屏：场景在上、对话框贴底（收起 / 展开时高度过渡一次，减少动态效果直接切）
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) { scene(Modifier.fillMaxSize()) }
+                if (approvalCount > 0) PixelRoomApprovalDock(count = approvalCount, onOpen = onOpenApprovals)
+                dialog(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (walkController.reducedMotion) Modifier else Modifier.animateContentSize(tween(PIXEL_CAMERA_TRANSITION_MS.toInt())))
+                        .height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (configuration.screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)
                 )
             }
         }
-    } else {
-        // 窄屏 <600dp：群聊与看板对象页签切换
-        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (compactPane == "board") {
+
+        // 场景上方的居中浮层：房间对象与成员名牌的内容
+        objectSheet?.let { tab ->
+            PixelRoomObjectSheet(
+                tab = tab,
+                connection = connection,
+                roomId = roomId,
+                members = members,
+                onSelectTab = {
+                    onSound()
+                    objectSheet = it
+                },
+                onOpenBot = onOpenBot,
+                onClose = {
+                    onSound()
+                    objectSheet = null
+                }
+            )
+        }
+    }
+}
+
+/**
+ * 场景上方的居中浮层：白板 / 便签墙 / 目标条 / 成员名牌的内容（房间对象面板），场景在周围仍可见（不压暗）；
+ * 点浮层之外或「关闭」收起。
+ */
+@Composable
+private fun BoxScope.PixelRoomObjectSheet(
+    tab: PixelBoardTab,
+    connection: NativeShellConnection,
+    roomId: String,
+    members: List<TeamHome.Entry>,
+    onSelectTab: (PixelBoardTab) -> Unit,
+    onOpenBot: (String) -> Unit,
+    onClose: () -> Unit
+) {
+    val title = when (tab) {
+        PixelBoardTab.BOARD -> tr("白板·看板", "Whiteboard")
+        PixelBoardTab.TODOS -> tr("便签·待办", "Sticky Wall")
+        PixelBoardTab.GOAL -> tr("目标·进度", "Goal Bar")
+        PixelBoardTab.MEMBERS -> tr("成员", "Members")
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { onClose() } }
+    )
+    PixelCard(
+        modifier = Modifier
+            .align(Alignment.Center)
+            .fillMaxWidth(0.88f)
+            .widthIn(max = 640.dp)
+            .fillMaxHeight(0.9f)
+    ) {
+        Column(modifier = Modifier.fillMaxSize()) {
+            Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(start = 8.dp)
+                )
+                TextButton(
+                    onClick = onClose,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                ) {
+                    Text(tr("关闭", "Close"))
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            ) {
                 PixelRoomBoardPanel(
                     connection = connection,
                     roomId = roomId,
                     members = members,
-                    selectedTab = boardTab,
-                    onSelectTab = { boardTab = it },
-                    onOpenBot = onOpenBot
-                )
-            } else {
-                PixelRoomChatView(
-                    connection = connection,
-                    roomId = roomId,
-                    entry = roomEntry,
-                    memberNames = memberNames,
-                    memberIds = memberIds,
-                    onOpenBoard = { openObjectTab(PixelBoardTab.BOARD) },
+                    selectedTab = tab,
+                    onSelectTab = onSelectTab,
                     onOpenBot = onOpenBot
                 )
             }
@@ -888,13 +1002,27 @@ private const val PIXEL_CAMERA_TRANSITION_MS = 250
 private const val PIXEL_ZOOM_STEP_RATIO = 1.25f
 
 /**
- * 镜头记忆（楼层视图与房间视图共用）：只记上一次的取景目标，
- * 切换视图（进入房间、返回楼层）时新画布从它过渡到新取景目标，而不是直接跳切。
+ * 镜头记忆（小镇全景与房间视图共用）：记上一次的取景目标与右侧让位宽度，
+ * 切换视图（进入房间、返回小镇）或对话框收起 / 展开时，新目标从它们过渡过去，而不是直接跳切。
  * 过渡的起点与进度不放在这里：它们是每个画布自己的播放状态，与「上一次取景」分开存；
  * 拿记忆本身当起点的话，目标一变就先把记忆覆盖成新目标，起点恒等于终点，过渡永远播不出来。
  */
 internal class PixelCameraMemory {
     var lastFraming by mutableStateOf<PixelFramingRect?>(null)
+
+    /** 上一次的右侧让位宽度（设备像素）：对话框收起 / 展开时目标矩形不变、只有让位宽度变，同样从这里过渡。 */
+    var lastInsetRight by mutableIntStateOf(0)
+}
+
+/** 镜头过渡的缓动：与 Electron camera 的 startTransition 同一条 ease-in-out cubic；让位宽度与目标矩形沿它一起插值。 */
+private fun cameraEaseInOut(linear: Float): Float {
+    val t = linear.coerceIn(0f, 1f)
+    return if (t < 0.5f) {
+        4f * t * t * t
+    } else {
+        val u = -2f * t + 2f
+        1f - u * u * u / 2f
+    }
 }
 
 /** 有走动中的小人、非静态态且未暂停时按帧重绘（走动插值每帧重算落点）；返回用于订阅重绘的状态。 */
@@ -912,8 +1040,10 @@ internal fun walkRepaintFrames(walkController: PixelWalkController): State<Long>
 /**
  * 镜头驱动的像素画布（android-pixel-scene-alive）：去掉横向滚动与固定倍率，画布填满给定区域，
  * 按 PixelCamera 视口（源像素偏移 + 整数倍、FilterQuality.None）绘制楼层场景，落在视口外的瓦片与小人不画。
- * - 取景目标变化时按 PixelCamera.transitionFrame 从上一次取景过渡约 250 毫秒（起点与进度由本画布自己的状态保存），减少动态效果直接切；
- *   过渡中拖拽 / 缩放会立即结束过渡落到用户帧，点按按画布此刻显示的帧换算世界格
+ * - 取景目标或右侧让位宽度变化时（进入房间、返回、街区跳转、对话框收起 / 展开、审批浮层出现消失）从上一次取景过渡约 250 毫秒
+ *   （起点与进度由本画布自己的状态保存；让位宽度与矩形沿同一条缓动插值），减少动态效果直接切；
+ *   过渡中拖拽 / 缩放会立即结束过渡落到用户帧，点按按画布此刻显示的帧换算世界格；数据更新目标不变、不重播
+ * - 右侧让位（[insetRight]）：取景、居中、平移与缩放都只在左侧可用区里进行，右侧列不遮挡建筑与热区 / 气泡
  * - 手势：拖拽平移（panBy）、双指整数倍缩放（zoomBy，clampFrame 钳在取景目标内）；点按回调给出点中的世界格
  * - 手势只挂在画布上，不影响既有按钮、列表与返回入口
  */
@@ -930,37 +1060,47 @@ internal fun PixelCameraCanvas(
     memory: PixelCameraMemory = remember { PixelCameraMemory() },
     background: Color = Color(0xFF23222A),
     onTapCell: ((Int, Int) -> Unit)? = null,
+    /** 右侧让出的宽度（设备像素，PixelCamera 既有的 insetRight）：对话框展开时给右侧列让位，收起为 0。 */
+    insetRight: Int = 0,
     /** 叠在画布之上的层（房间视图的名字标签、气泡与热区），拿到与画布同一帧的镜头帧与画布尺寸。 */
     overlay: (@Composable (frame: PixelCameraFrame?, size: IntSize) -> Unit)? = null,
     /** 自定义画面（缺省画楼层场景）：小镇全景传小镇画法，拿到与画布同一帧的视口。 */
     painter: (DrawScope.(PixelViewport) -> Unit)? = null
 ) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
-    // 平移 / 缩放后的镜头帧；取景目标变化（进入房间、返回、切层）时清空，从上一次取景过渡到新目标。
+    // 平移 / 缩放后的镜头帧；取景目标或让位宽度变化（进入房间、返回、切层、对话框收起 / 展开）时清空，从上一次取景过渡到新目标。
     // 用 MutableState 本身而不是委托：手势协程只认这个对象，重组不会换掉它
-    val userFrame = remember(target) { mutableStateOf<PixelCameraFrame?>(null) }
+    val userFrame = remember(target, insetRight) { mutableStateOf<PixelCameraFrame?>(null) }
     // 过渡起点与进度是本画布自己的播放状态，随取景目标重建。进度为 null 表示本次目标还没裁决过要不要过渡：裁决前不画，
     // 否则画布尺寸刚就绪的那一帧会先按终点画一帧，下一帧才回到起点开始推近（LaunchedEffect 总是在重组之后才启动）
-    val transitionFrom = remember(target) { mutableStateOf<PixelFramingRect?>(null) }
-    val transitionProgress = remember(target) { mutableStateOf<Float?>(null) }
+    val transitionFrom = remember(target, insetRight) { mutableStateOf<PixelFramingRect?>(null) }
+    val transitionProgress = remember(target, insetRight) { mutableStateOf<Float?>(null) }
+    // 过渡中此刻的右侧让位宽度：与矩形沿同一条缓动从上一次让位插值到本次
+    val transitionInset = remember(target, insetRight) { mutableIntStateOf(insetRight) }
 
-    LaunchedEffect(target, canvasSize, reducedMotion) {
+    LaunchedEffect(target, insetRight, canvasSize, reducedMotion) {
         if (canvasSize == IntSize.Zero) return@LaunchedEffect
-        // 先把上一次取景留作起点，再把记忆更新成本次目标；直接拿记忆当起点的话它此刻已经等于目标，过渡分支永不成立
+        // 先把上一次取景与让位留作起点，再把记忆更新成本次目标；直接拿记忆当起点的话它此刻已经等于目标，过渡分支永不成立
         val from = memory.lastFraming
+        val fromInset = memory.lastInsetRight
         memory.lastFraming = target
-        if (from == null || from == target || reducedMotion) {
+        memory.lastInsetRight = insetRight
+        if (from == null || (from == target && fromInset == insetRight) || reducedMotion) {
             transitionFrom.value = null
             transitionProgress.value = 1f
+            transitionInset.value = insetRight
             return@LaunchedEffect
         }
         transitionFrom.value = from
+        transitionInset.value = fromInset
         val startNanos = System.nanoTime()
         transitionProgress.value = 0f
         // 进度到 1、或起点被手势清空（过渡中拖拽 / 缩放）就停
         while ((transitionProgress.value ?: 1f) < 1f && transitionFrom.value != null) {
             withFrameNanos { now ->
-                transitionProgress.value = ((now - startNanos) / 1_000_000f / PIXEL_CAMERA_TRANSITION_MS).coerceAtMost(1f)
+                val linear = ((now - startNanos) / 1_000_000f / PIXEL_CAMERA_TRANSITION_MS).coerceAtMost(1f)
+                transitionProgress.value = linear
+                transitionInset.value = Math.round(fromInset + (insetRight - fromInset) * cameraEaseInOut(linear)).toInt()
             }
         }
         transitionFrom.value = null
@@ -968,8 +1108,8 @@ internal fun PixelCameraCanvas(
 
     val viewW = canvasSize.width
     val viewH = canvasSize.height
-    val minScale = if (viewW > 0 && viewH > 0) PixelCamera.fitScale(target, viewW, viewH).toInt() else 1
-    val fitted = if (viewW > 0 && viewH > 0) PixelCamera.fitFrame(target, viewW, viewH) else null
+    val minScale = if (viewW > 0 && viewH > 0) PixelCamera.fitScale(target, viewW, viewH, insetRight).toInt() else 1
+    val fitted = if (viewW > 0 && viewH > 0) PixelCamera.fitFrame(target, viewW, viewH, insetRight) else null
 
     // 当前镜头帧：本次目标还没裁决过要不要过渡时先不画；过渡中（起点非空）按 PixelCamera.transitionFrame 从起点插值到取景目标并取整数倍；
     // 否则取平移 / 缩放后钳过的帧，没动过就是适配取景
@@ -977,16 +1117,25 @@ internal fun PixelCameraCanvas(
         val progress = transitionProgress.value ?: return@run null
         val from = transitionFrom.value
         if (from == null) {
-            userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) } ?: fitted
+            userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale, insetRight) } ?: fitted
         } else {
             // 起点以 transitionFrom 为准：与上一行同步读到的是同一个值，`?: from` 只为去掉可空
-            fitted?.let { PixelCamera.transitionFrame(transitionFrom.value ?: from, target, progress.toDouble(), viewW, viewH) }
+            fitted?.let {
+                PixelCamera.transitionFrame(
+                    transitionFrom.value ?: from,
+                    target,
+                    cameraEaseInOut(progress).toDouble(),
+                    viewW,
+                    viewH,
+                    transitionInset.value
+                )
+            }
         }
     }
 
     // 手势用的上下文与点按回调都经 rememberUpdatedState 持有：动画时钟每拍都会重组本函数，
     // pointerInput 不能以每次重组都变的值为键（那样手势协程每拍被重启、进行中的点按会被丢），所以一律以 Unit 为键、在协程里读最新值
-    val gesture = rememberUpdatedState(PixelGestureState(target, viewW, viewH, minScale, fitted, userFrame, transitionFrom, frame))
+    val gesture = rememberUpdatedState(PixelGestureState(target, viewW, viewH, minScale, insetRight, fitted, userFrame, transitionFrom, frame))
     val onTap = rememberUpdatedState(onTapCell)
 
     Box(
@@ -1015,15 +1164,15 @@ internal fun PixelCameraCanvas(
                         if (zoom != 1f) {
                             zoomAccum *= zoom
                             if (zoomAccum >= PIXEL_ZOOM_STEP_RATIO) {
-                                g.moveTo(PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, 1, centroid.x.toDouble(), centroid.y.toDouble()))
+                                g.moveTo(PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, 1, centroid.x.toDouble(), centroid.y.toDouble(), g.insetRight))
                                 zoomAccum = 1f
                             } else if (zoomAccum <= 1f / PIXEL_ZOOM_STEP_RATIO) {
-                                g.moveTo(PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, -1, centroid.x.toDouble(), centroid.y.toDouble()))
+                                g.moveTo(PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, -1, centroid.x.toDouble(), centroid.y.toDouble(), g.insetRight))
                                 zoomAccum = 1f
                             }
                         }
                         if (pan != Offset.Zero) {
-                            g.moveTo(PixelCamera.panBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, pan.x.toDouble(), pan.y.toDouble()))
+                            g.moveTo(PixelCamera.panBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, pan.x.toDouble(), pan.y.toDouble(), g.insetRight))
                         }
                     }
                 }
@@ -1038,7 +1187,7 @@ internal fun PixelCameraCanvas(
 }
 
 /**
- * 镜头画布手势要用的上下文（随组合更新，手势协程里读最新值）：取景目标、画布尺寸、适配取景与平移 / 缩放后的帧。
+ * 镜头画布手势要用的上下文（随组合更新，手势协程里读最新值）：取景目标、画布尺寸、右侧让位、适配取景与平移 / 缩放后的帧。
  * 过渡中 [shown] 是画布此刻显示的过渡帧；手势一改镜头帧就清空 [transitionFrom]，过渡立即结束、落到用户帧（不等播完）。
  */
 private class PixelGestureState(
@@ -1046,6 +1195,8 @@ private class PixelGestureState(
     val viewW: Int,
     val viewH: Int,
     val minScale: Int,
+    /** 右侧让出的宽度（设备像素）：钳制帧时只在左侧可用区里居中与平移。 */
+    val insetRight: Int,
     val fitted: PixelCameraFrame?,
     val userFrame: MutableState<PixelCameraFrame?>,
     /** 本画布的过渡起点（非空即正在过渡）。 */
@@ -1055,7 +1206,7 @@ private class PixelGestureState(
 ) {
     /** 当前镜头帧：平移 / 缩放后的帧钳在取景目标内，没动过就是适配取景。 */
     fun current(): PixelCameraFrame =
-        userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) }
+        userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale, insetRight) }
             ?: fitted
             ?: PixelCameraFrame(x = 0.0, y = 0.0, scale = 1.0)
 
@@ -1112,7 +1263,7 @@ private fun PixelBubblePlate(
  * - 名字标签：每个房间内小人一个（像素底板 + 像素字体，跟随小人的落点）；说话气泡：有文本的小人一个（没有文本不画），
  *   文本超长按最大宽度截断；两者都只显示，不拦截底层手势
  * - 热区：按 core PixelHitTargets 叠透明可点 Box（白板 / 便签墙 / 目标条 / 成员名牌 / 每个小人身体），触控区不小于 48dp
- *   并钳在画布内，按空间顺序排列；contentDescription 用 tr() 双语；画布下方的四个等价按钮保留给读屏与键盘
+ *   并钳在画布内，按空间顺序排列；contentDescription 用 tr() 双语；等价入口（成员列表与房间对象）在对话框的「成员」页签
  */
 @Composable
 private fun PixelRoomOverlay(
