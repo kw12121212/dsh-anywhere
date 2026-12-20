@@ -44,6 +44,9 @@ decisions:
   no-delta-spec:
     decision: 本变更不新增 delta-spec：Android 像素办公室的游戏化一对齐行为（家具、动画时钟、镜头、气泡、场景可点热区、像素字体与外壳皮肤、音效）已由主规格 specs/pixel-office.yaml 与共享设计文档覆盖，Android 只按 Electron 归档后的行为基线落地实现，不另立口径、不修改主规格。
     rationale: 沿用 android-pixel-app-scene 等既有 Android 变更先例（specs/pixel-office 已含相应 MUST 规则）；里程碑 android-pixel-parity 要求共用同一组规格 delta，Android 实现不改主规格。
+  animation-frame-parity-baseline-electron:
+    decision: 评审拍板（android-pixel-scene-alive 返工）：①小人帧渲染以 Electron 归档现状为基线——Electron drawSprite 只按帧的布局槽位 + bob 画部件（不应用 frame.deltas 槽位位移、不做水平镜像；朝右用左帧的 resolvedDir 部件不镜像），Android 也必须一致：PixelBitmapRenderer 不再读 frame.deltas / frame.flip，仍用帧的 layout/resolvedDir 选部件与槽位（保留 PixelFramesManifest 对 frames 的解析但渲染忽略 deltas/flip），不再用镜像或肢体位移；②镜头推近/拉远过渡要真正播放：PixelCameraCanvas 用独立的状态（如 val transitionFrom）保存过渡起点，不得在 LaunchedEffect 里先把 lastFraming 覆盖成 target 导致 transitionFrame 分支永不成立；过渡约 250ms 内按 PixelCamera.transitionFrame(transitionFrom, target, progress) 渲染，完成后清空并回到 fitted/用户帧，减少动态效果直接切。像素配色沿用 DesignTokens.PixelTokens（与 Electron --px-* 色值不同）作为已知偏差记录、不返工；其余已记录偏差接受。
+    rationale: 里程碑 behavior-baseline-electron 要求以 Electron 归档后的行为为基线、不改 Electron 像素版；核对 src/renderer/pixel/draw-floor.ts 的 drawSprite 确认其只画槽位与 bob、忽略 deltas 与 flip，故 Android 要关掉镜像与 deltas 才与基线逐像素一致；镜头过渡是设计明确承诺的 250ms 行为，原实现状态变量被提前覆盖导致过渡死代码，需修。
 alternatives:
   - option: 把家具/镜头/气泡/热区逻辑直接写在 app 层 Compose 代码里
     reason: 无法用纯 JVM JUnit 锁定与 Electron 同一套规则，且容易与 core 场景逻辑重复；改为在 android/core 建纯逻辑模块并让 app 只做绘制与数据接线。
