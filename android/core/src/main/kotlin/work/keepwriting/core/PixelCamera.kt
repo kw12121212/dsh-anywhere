@@ -67,6 +67,14 @@ object PixelCamera {
     }
 
     /**
+     * 右侧浮动列让出的宽度（与 Electron PixelShell 的 dialogInsetCss 同一公式，单位由调用方统一：CSS 像素或物理像素）：
+     * 对话框展开（或收起后审批浮层仍停在列顶）时取「列宽 + 间距」，并给房间留出最小可视宽；
+     * 舞台比最小可视宽还窄、或列宽与间距不是正数时不让位（返回 0）。列宽量不到时由调用方传回退值。
+     */
+    fun dialogInsetPx(stageWidthPx: Int, dialogWidthPx: Int, gapPx: Int, minRoomViewPx: Int): Int =
+        max(0, stageWidthPx - max(minRoomViewPx, stageWidthPx - dialogWidthPx - gapPx))
+
+    /**
      * 取景的可用宽度：视口宽度减去右侧 inset（对话框展开时让出的宽度，至少 1）；inset 不是正数时就是视口宽度。
      */
     fun availableWidth(viewW: Int, insetRight: Int = 0): Int {

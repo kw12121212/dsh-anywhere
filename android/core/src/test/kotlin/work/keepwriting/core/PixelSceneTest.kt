@@ -58,15 +58,19 @@ class PixelSceneTest {
     }
 
     @Test
-    fun threeLevelNavigationBackStepsToClassic() {
+    fun twoLevelNavigationBackStepsFromRoomToOverviewThenClassic() {
         val room = PixelNavLevel.Room("sec-alpha", "room-a")
-        val floor = PixelNavReducer.back(room)
-        assertEquals(PixelNavLevel.Floor("sec-alpha"), floor)
-        val overview = PixelNavReducer.back(floor)
+        // 建筑内部直接回小镇全景：没有独立的楼层层级（街区不是导航层级）
+        val overview = PixelNavReducer.back(room)
         assertEquals(PixelNavLevel.Overview, overview)
         val classic = PixelNavReducer.back(overview)
         assertEquals(PixelNavLevel.Classic, classic)
         assertEquals(PixelNavLevel.Classic, PixelNavReducer.back(classic))
+        // 没有楼层层级：从任何一级返回都只会落到小镇全景或经典界面，不会落回某个楼层
+        for (level in listOf<PixelNavLevel>(PixelNavLevel.Classic, PixelNavLevel.Overview, room)) {
+            val next = PixelNavReducer.back(level)
+            assertTrue(next == PixelNavLevel.Classic || next == PixelNavLevel.Overview, "back($level) 落到了 $next")
+        }
         assertTrue(PixelSceneTokens.MIN_TOUCH_TARGET_DP >= 48)
     }
 

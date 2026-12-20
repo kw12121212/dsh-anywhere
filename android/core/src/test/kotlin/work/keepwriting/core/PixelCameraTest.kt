@@ -242,6 +242,50 @@ class PixelCameraTest {
     }
 
     @Test
+    fun dialogInsetIsColumnPlusGapButKeepsTheRoomMinimumVisible() {
+        // 宽舞台：让出「列宽 + 间距」（Electron PixelShell：列宽回退 352、间距 16）
+        assertEquals(368, PixelCamera.dialogInsetPx(1280, 352, 16, 240))
+        assertEquals(368, PixelCamera.dialogInsetPx(800, 352, 16, 240))
+        // 舞台变窄到剩给房间的宽度不足最小可视宽 240：只让到房间最小可视宽
+        assertEquals(500 - 240, PixelCamera.dialogInsetPx(500, 352, 16, 240))
+        assertEquals(300 - 240, PixelCamera.dialogInsetPx(300, 352, 16, 240))
+        // 舞台不比最小可视宽宽：不让位
+        assertEquals(0, PixelCamera.dialogInsetPx(240, 352, 16, 240))
+        assertEquals(0, PixelCamera.dialogInsetPx(200, 352, 16, 240))
+        // 列宽或间距不是正数：不让位，也不出负数
+        assertEquals(0, PixelCamera.dialogInsetPx(1280, 0, 0, 240))
+        assertTrue(PixelCamera.dialogInsetPx(1280, 352, 16, 240) > 0)
+    }
+
+    @Test
+    fun expandedDialogKeepsTheWholeRoomLeftOfTheColumnAndCollapseReturnsToDefault() {
+        val viewW = 1080
+        val viewH = 1800
+        val inset = PixelCamera.dialogInsetPx(viewW, 560, 32, 480)
+        assertEquals(592, inset)
+        val avail = PixelCamera.availableWidth(viewW, insetRight = inset).toDouble()
+        // 展开：房间整块落在左侧可用区内，右缘不伸进对话框列
+        val fit = PixelCamera.fitScale(room, viewW, viewH, insetRight = inset).toInt()
+        val expanded = PixelCamera.clampFrame(PixelCamera.fitFrame(room, viewW, viewH, insetRight = inset), room, viewW, viewH, fit, insetRight = inset)
+        val rightEdge = (room.x + room.width - expanded.x) * expanded.scale
+        assertTrue(rightEdge <= avail, "右缘 $rightEdge 超出可用宽 $avail")
+        assertTrue((room.x - expanded.x) * expanded.scale >= 0.0)
+        // 收起：insetRight 回到 0，取景回到整块主区域的默认取景（倍数更大、画面更满）
+        val collapsed = PixelCamera.fitFrame(room, viewW, viewH, insetRight = 0)
+        assertEquals(PixelCamera.fitFrame(room, viewW, viewH), collapsed)
+        assertTrue(expanded.scale < collapsed.scale)
+        assertEquals((viewW - room.width * collapsed.scale) / 2, (room.x - collapsed.x) * collapsed.scale, 1e-9)
+        // 让位宽度在 0 与全量之间变化时（收起 / 展开的过渡），房间右缘始终不超出当时的可用宽
+        for (step in 0..4) {
+            val partial = inset * step / 4
+            val frame = PixelCamera.transitionFrame(room, room, 0.5, viewW, viewH, insetRight = partial)
+            val edge = (room.x + room.width - frame.x) * frame.scale
+            assertTrue(edge <= PixelCamera.availableWidth(viewW, insetRight = partial) + 1e-9, "insetRight $partial 时右缘 $edge 超出可用宽")
+            assertEquals(PixelCamera.fitFrame(room, viewW, viewH, insetRight = partial), frame)
+        }
+    }
+
+    @Test
     fun insetClampsPanZoomAndTransitionEndFrame() {
         val bounds = wide
         val inset = 368

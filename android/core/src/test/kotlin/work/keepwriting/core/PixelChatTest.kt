@@ -10,7 +10,7 @@ class PixelChatTest {
     fun taskProgressOnlyVisibleInsideRoom() {
         assertFalse(PixelChatPolicy.isTaskProgressVisible(PixelNavLevel.Classic))
         assertFalse(PixelChatPolicy.isTaskProgressVisible(PixelNavLevel.Overview))
-        assertFalse(PixelChatPolicy.isTaskProgressVisible(PixelNavLevel.Floor("sec-1")))
+        // 两级导航：楼层层级已取消，任务进度仍只在建筑内部显示
         assertTrue(PixelChatPolicy.isTaskProgressVisible(PixelNavLevel.Room("sec-1", "room-1")))
     }
 

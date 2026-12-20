@@ -9,7 +9,7 @@ import kotlin.math.abs
  * - 确定性网格 A* 寻路（scene-spec 的 pathfinding 分区：按规格的邻接顺序展开、f -> h -> insertion 平局打破、
  *   出队后不重开、严格更小 g 才更新父节点；全部街区与广场共用一张小镇地图，跨街区沿道路逐格走）
  * - 调色板索引原始位图 atlas.bin 解析（不解码 PNG）
- * - 三级导航状态机（Overview -> Floor -> Room）与返回键逐级回退
+ * - 两级导航状态机（Overview 小镇全景 -> Room 建筑内部）与返回键逐级回退
  * 对齐 Electron src/main/scene/pathfinding.ts。
  */
 object PixelSceneTokens {
@@ -181,15 +181,17 @@ object PixelAtlasBin {
 
 sealed class PixelNavLevel {
     data object Classic : PixelNavLevel()
+
+    /** 小镇全景（pixel-office-three-level-navigation 修订后的两级导航，没有独立的楼层层级）。 */
     data object Overview : PixelNavLevel()
-    data class Floor(val floorId: String) : PixelNavLevel()
+
+    /** 建筑内部：floorId 是建筑所在街区（取景用），roomId 是房间。 */
     data class Room(val floorId: String, val roomId: String) : PixelNavLevel()
 }
 
 object PixelNavReducer {
     fun back(current: PixelNavLevel): PixelNavLevel = when (current) {
-        is PixelNavLevel.Room -> PixelNavLevel.Floor(current.floorId)
-        is PixelNavLevel.Floor -> PixelNavLevel.Overview
+        is PixelNavLevel.Room -> PixelNavLevel.Overview
         PixelNavLevel.Overview -> PixelNavLevel.Classic
         PixelNavLevel.Classic -> PixelNavLevel.Classic
     }
