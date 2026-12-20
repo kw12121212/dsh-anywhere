@@ -168,7 +168,7 @@ sections:
       text: |-
         打包证据：运行 `android/gradlew -p android assembleDebug`（统一设 JAVA_HOME、ANDROID_HOME、ANDROID_SDK_ROOT）产出 APK，验证 APK 含 `res/font/pixel_fusion.ttf` 与 4 份许可证（OFL、ark-pixel、cubic-11、galmuri），把 APK 字节数、字体字节数、sha256 与时间记入交接 evidence；不修改任何源码。
         门：期望 EXIT=0 且输出 `T8_ANDROID_BUILDING_APK_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 小镇全景、建筑内部与昼夜四季（android-pixel-building）' docs/pixel-office-must-disposition.md && rm -f android/app/build/outputs/apk/debug/app-debug.apk && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android assembleDebug > /tmp/dnr-android-parity/t8-assemble.log 2>&1) && test -s android/app/build/outputs/apk/debug/app-debug.apk && python3 -c "
         import zipfile, glob, sys
