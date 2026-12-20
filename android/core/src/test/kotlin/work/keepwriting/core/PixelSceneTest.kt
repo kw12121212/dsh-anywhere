@@ -17,36 +17,33 @@ class PixelSceneTest {
 
     @Test
     fun astarMatchesFrozenShortestPathGolden() {
-        val root = repoRoot()
-        val json = File(root, "testdata/pixel-office/expected/shortest-path.json").readText()
-        // 解析冻结快照中的 22 步路径
-        val pointRegex = Regex("""\{\s*"x":\s*(\d+),\s*"y":\s*(\d+)\s*\}""")
-        val pathSection = json.substringAfter("\"path\": [").substringBefore("]")
-        val expected = pointRegex.findAll(pathSection).map {
-            PixelGridPoint(it.groupValues[1].toInt(), it.groupValues[2].toInt())
-        }.toList()
-        assertEquals(23, expected.size)
-
-        // simple-packing 两间房布局：
-        // room-a: x=1..7, y=1..7, 门=(4,7); room-b: x=9..15, y=1..7, 门=(12,7); 走廊 y=8
-        val walkable = { x: Int, y: Int ->
-            val inRoomA = x in 2..6 && y in 2..6
-            val inRoomB = x in 10..14 && y in 2..6
-            val doorA = x == 4 && y == 7
-            val doorB = x == 12 && y == 7
-            val corridor = y == 8 && x in 1..15
-            inRoomA || inRoomB || doorA || doorB || corridor
+        // 【适配理由：寻路改为小镇规格】不再手写可走格与 23 点期望：用同一套 readPathfindingRules + layoutTown 生成小镇布局，
+        // 从冻结快照读起点、终点与路径，断言 12 点（(8,11)→(8,2)，11 步）逐点一致。
+        val spec = PixelSceneTestkit.loadSceneSpec()
+        val result = PixelSceneTestkit.loadExpected("shortest-path").result as Json.Value.Object
+        fun cellOf(value: Json.Value?): PixelGridPoint {
+            val obj = value as Json.Value.Object
+            return PixelGridPoint(
+                ((obj.members["x"] as Json.Value.NumberValue).raw).toInt(),
+                ((obj.members["y"] as Json.Value.NumberValue).raw).toInt()
+            )
         }
-
-        val actual = PixelPathfinder.findPath(
-            width = 17,
-            height = 10,
-            start = PixelGridPoint(11, 2),
-            goal = PixelGridPoint(3, 2),
-            isWalkable = walkable
+        val model = buildSceneModel(spec, PixelSceneTestkit.envelopeValue(PixelSceneTestkit.fixturePath("simple-packing", "state")))
+        val layout = layoutTown(
+            readLayoutRules(spec),
+            "sec-alpha",
+            model.floors.map { it.floorId },
+            model.rooms,
+            model.openFloorId,
+            model.openMembers.size + model.agents.size
         )
+        val actual = findPath(readPathfindingRules(spec), layout, cellOf(result.members["start"]), cellOf(result.members["goal"]))
         assertNotNull(actual)
-        assertEquals(expected, actual)
+        assertEquals(12, actual.size)
+        PixelSceneTestkit.assertNormalizedEquals(
+            result.members["path"],
+            Json.Value.Array(actual.map { PixelSceneTestkit.jsonObj("x" to it.x, "y" to it.y) })
+        )
     }
 
     @Test
