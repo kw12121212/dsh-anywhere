@@ -1,0 +1,71 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-pixel-scene-alive
+approach:
+  - '核心纯逻辑（android/core，零 android.*，JUnit 锁定）：① PixelFurniture.kt：data class PixelFurniture(id,x,y,tile) 与 object PixelFurniturePlacer { placeRoom(room: PixelRoomBox): List<PixelFurniture>; placeOpenArea(layout: PixelFloorLayout): List<PixelFurniture> }。移植 Electron draw-floor 的 ROOM_FURNITURE_RULES 与 allocate：优先级从高到低 plant(interior.x+width-1, interior.y+height-1)、sofa(interior.x, interior.y+height-1)、goal-bar(door.x, interior.y)、sticky-wall(interior.x+width-1, interior.y)、seat-desk（room.seats 每座的组 [desk(seat.x, seat.y+1), monitor(seat.x+1, seat.y+1)]）、whiteboard(interior.x, interior.y)；一格组或两格组整组所有目标都满足 free（在 interior 内且不是 door 格）且未被先前占格才落定，任一不满足整组省略且不占格；开放区只做 openAreaSeat(i) 的 desk/monitor 成对组（i 0 until openSeatCount，seat 为 null 跳过），free 为在 openArea 内且未占；只读布局不改 cells。② PixelCamera.kt：直接移植 Electron camera.ts：MAX_SCALE=16、PixelFramingRect/PixelCameraFrame（世界源像素坐标）、floorFraming(layout)、roomFraming(room)、fitScale/fitFrame/clampFrame/zoomBy/panBy/frameViewport/interpolateFraming/transitionFrame，参数语义与取整（整数倍缩放）与 Electron 一致。③ PixelAnimation.kt：PIXEL_BEAT_MS=150、frameIndexFor(animTick, frameCount, staticFrames)、stepOffset(fromFloor,from,toFloor,to,progress,cellPx)、staticFramesFor(reducedMotion)；PixelStatusMapper.map 扩为七态参数（error→offline→paused→done→waiting→working→idle，新参数默认 false/false 兼容既有调用）。④ PixelBubbles.kt：移植 Electron scene-bubbles 的锚点/放置侧（above 优先，顶部空间不足转 right/left 并在视口内钳制）/最大宽度/文本优先级（房间发言 said → work.bots[].said → 预览 preview → 空文本空白底板）为纯函数，输入 camera/view/room/actors/文本候选，输出每小人名字标签与（有文本或说话时）气泡的视口像素锚点与放置侧。⑤ PixelHitTargets.kt：房间视图四类对象（whiteboard/sticky-wall/goal-bar/member-nameplate）与小人身体的目标矩形（世界像素经 camera 转视口 CSS/px），并按最小触控边长（48dp 换算 px，由调用方传入密度）向外扩、钳制在视口内，返回有序目标（id/kind/rect）；按空间顺序排。⑥ PixelFontScale.kt：sp(level, density, fontScale) = 12×N×level/(density×fontScale)，N=max(1, round(density))（保证设备像素为 12 的整数倍）；非有限或非正参数按 1。⑦ PixelSoundKind/PixelSoundSynth：事件改为 Electron 九类 STEP/ENTER/HOVER/CLICK/NOTICE/DONE/APPROVAL/ERROR/HARVEST，SOUND_PATTERNS 用 Electron sound.ts 的 freq/duration 表（step 160/40；enter 392/50,523/70；hover 1175/18；click 880/25；notice 523/60,659/80；done 523/50,659/50,784/90；approval 440/70,587/90；error 220/90,185/120；harvest 659/55,880/55,1175/100），synthesize 把各音依次拼成 16kHz 8-bit PCM 方波（幅值 ±28）；DEFAULT_VOLUME=70、clampVolume(0..100)。测试：新增 PixelFurnitureTest、PixelCameraTest、PixelAnimationTest、PixelBubblesTest、PixelHitTargetsTest、PixelFontScaleTest；更新 PixelWriteTest 断言九类音序与 PCM 长度。'
+  - app 像素字体与外壳皮肤：用 fontTools（本机 python3 已装 fontTools 4.68 + brotli）把 assets/pixel/fonts/fusion-pixel-12px-proportional-zh_hans.ttf.woff2 解压为 TTF 并对 GB2312 全部汉字 + ASCII 0x20–0x7E + 常用中文标点做子集（约 1.48MB），保存为 android/app/src/main/res/font/pixel_fusion.ttf；把 OFL.txt 与 LICENSES/（ark-pixel、cubic-11、galmuri 等）复制到 android/app/src/main/assets/pixel/fonts/ 随 APK 分发。新增 android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTheme.kt：定义 val PixelFontFamily = FontFamily(Font(R.font.pixel_fusion))、PixelTypography(density, fontScale)（用 PixelFontScale 把正文/标题/标签各档换成 12×N 整数倍设备像素对应的 sp）、PixelColorScheme（由 DesignTokens.PixelTokens 与既有像素配色派生的 dark/light 主题色）、@Composable PixelHudTheme(content) 包裹 MaterialTheme(colorScheme = …, typography = …) 与 pixel 面板/按钮皮肤修饰（0 圆角、1–2dp 像素边框、surface/border/文字色取像素令牌）；PixelOfficeScreen 入口及 PixelChatPanel、PixelRoomBoardPanel、PixelWriteDock 等像素界面统一套用该主题（经典界面不引用；缺字由系统字体回退）。
+  - app 渲染、动画时钟与镜头：① PixelFramesManifest（core PixelScene.kt）扩展解析：character.layouts 全部三向（down/up/left；right 用 left 帧水平镜像 flip）、character.frames 列表（id/anim/dir/index/layout/flip/bob/deltas/resolvedDir）、character.derivation.stateAnims（状态→动作名）与 statusIcons（state→image），保留既有字段与 resolveCharacterParts 兼容；PixelBitmapRenderer 的角色绘制按帧清单取帧（walk/walk 帧按 anim/dir/flip/bob 与 deltas 画各部件）并从 app 传入朝向与 animPhase。② PixelBitmapRenderer 改用 PixelFurniturePlacer.placeRoom/placeOpenArea 画全七种家具（tile.desk/tile.monitor/tile.whiteboard/tile.plant/tile.sofa/tile.sticky-wall/tile.goal-bar），去除旧的 ix/iy 硬编码与 deskY=seat.y-1 同格叠放；绘制支持 camera 视口（源像素偏移与整数 scale，FilterQuality.None，视口外裁剪），不再用固定 scale=2 铺满宽度。③ PixelWalkController 改为常驻动画时钟：ON_RESUME 启动、ON_PAUSE/ON_STOP 停止（无定时器排队），每 150ms 一拍；reducedMotion（ANIMATOR_DURATION_SCALE==0）时静态首帧且不启动时钟；每拍推进在走的小人一格并更新朝向（上/下/左/右），按帧清单为每个小人选 anim（走动取 walk，否则按状态 stateAnims：idle/work/raise/done/error）与帧序号（PixelAnimation.frameIndexFor）；working 由真转假触发 DONE 瞬态（显示打勾图标 2 拍后回到 idle）；PixelStatusMapper 七态映射（现有数据可给 waiting/working/idle/offline/error，done 瞬态由 app 给，PAUSED 由数据可得时给）。④ PixelOfficeScreen 楼层/房间画布改为 Camera 驱动：去掉 horizontalScroll 固定倍率，改 Canvas 填满可用区并在内按 PixelCamera 的 frameViewport 绘制（世界源像素偏移、整数 scale、背景色），手势：单指点按命中房间→以 roomFraming/transitionFrame 推近进入房间（约 250ms 过渡，减少动态效果直接切），返回→拉远回到楼层/总览，拖拽平移（panBy）、双指缩放（zoomBy，scale 为整数倍、clampFrame 钳在 framing 内）；镜头状态 remember 并在切层时按新 framing 重置/过渡。a11y：拖拽/缩放不影响既有列表与返回入口。
+  - app 气泡、场景可点热区与音效：① 房间视图在 Canvas 之上叠 Compose 层：按 PixelBubbles（core）算名字标签（每个房间内小人一个）与说话气泡（有文本/工作状态时；文本取 TeamHome.Entry.lastSummary 清洗后或 preview.text，去空白、缺失为空底板；超长按最大宽度截断由绘制处理），用像素字体与像素气泡底板（frames.json bubblePlate 瓦片可拉伸或 Compose 像素边框）画名字与气泡；只在房间视图显示，楼层/总览不画；文本只在内存，不写盘不写日志。② 按 PixelHitTargets（core）在房间视图画布上叠透明 Box（clickable + semantics contentDescription）：白板（打开房间对象面板 board 页签）、便签墙（todos）、目标条（goal）、成员名牌（members）、每个小人身体（打开私聊/群聊），触控区至少 48dp 并钳在画布内、按空间顺序排列；保留画布下方既有四个按钮（白板/便签墙/目标条/成员名牌）作为读屏与键盘等价入口，不删除。③ PixelSoundPlayer：改为按九类事件触发触感 + AudioTrack 播放 PixelSoundSynth 的 PCM（静音沿用 PhonePrefsStore.pixelSoundMuted，后台不播放；触感：点击/悬停轻触，error/approval 长按，step/enter/done/notice 轻触）；接线：PixelWalkController 每走一步 STEP、进入房间/楼层 ENTER、热区/按钮/列表点击 CLICK、应用内提醒 NOTICE、working 真→假 DONE、待处理项数增加 APPROVAL、错误或离线切换 ERROR；hover 触屏不接（保留音序），harvest 留给农场变更；PixelWriteDock 的 SEND_OK/ANSWER_OK 用 CLICK、ERROR 用 ERROR。
+  - 文档与处置：docs/pixel-office-must-disposition.md 在文件末尾追加「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节，写清本次 android-pixel-scene-alive 的对齐落点（家具、动画时钟、镜头、气泡、场景可点热区、像素字体与外壳皮肤、音效）与 Android 待真机核对项（与 Electron 归档证据截图逐项对照属老板侧），以及后续计划变更分工（golden 与场景构建归 android-pixel-scene-golden-parity；玩家/日历/农场/成长归后续；不修改既有 Electron 需求登记行与 Android 缺口行）；no-delta-spec/no-delta-tech：行为由既有 pixel-office 主规格与共享设计文档覆盖，Android 不另立口径、无新增技术标准（字体与热区沿用 pixel-assets/a11y/i18n 口径，构建仍在回归外）。
+  - 测试与验证：核心 JUnit：PixelFurnitureTest（七种家具位置、优先级省略、门格/越界省略、desk+monitor 成对全有或全无、开放区成对与越界省略、不改 cells）；PixelCameraTest（floor/room framing、fit、clamp、zoom 整数倍、pan、frameViewport、transition 端点）；PixelAnimationTest（frameIndexFor 取模与 staticFrames、stepOffset 边界、staticFramesFor）；PixelBubblesTest（房间外不输出、名字标签全部、气泡 above/right/left 与视口钳制、文本优先级与空白）；PixelHitTargetsTest（四对象与小人的视口矩形、空间顺序、48dp 最小外扩与视口钳制）；PixelFontScaleTest（density 1/1.25/1.5/2/2.625 与 fontScale 1/1.3 的 sp、非法值按 1）；PixelWriteTest（九类 SOUND_PATTERNS 频率/时长与 PCM 长度、clampVolume）。app 门：`android/gradlew -p android :app:compileDebugKotlin`（统一设 JAVA_HOME、ANDROID_HOME 与 ANDROID_SDK_ROOT 避免 SDK 路径冲突；worktree 预置构建缓存 tstunnel.aar），Testing 任务运行 `android/gradlew -p android assembleDebug` 产出 APK 并记录字体资源与 APK 字节数；完整回归沿用 config 命令（android 段按既有口径替换为 || true 并断言失败集恰为两份既有旧失败，新增测试失败即门红），真机核对项逐条写入交接。
+decisions:
+  android-no-delta-spec-or-tech:
+    decision: 不新增 delta-spec 与 delta-tech：行为由既有 pixel-office 主规格与设计文档覆盖，Android 不另立口径；字体与外壳皮肤、热区、音效沿用既有 pixel-assets/a11y/i18n/设计基线；docs/pixel-office-must-disposition.md 追加 android-pixel-parity 对齐进展小节登记。
+    rationale: 沿用 android-pixel-app-scene 等既有 Android 变更先例（specs/pixel-office 已覆盖全部 MUST，Android 为实现落地）；里程碑要求共用同一组规格 delta，不为 Android 另立口径。
+  android-furniture-parity-core:
+    decision: 家具摆放规则移植到 android/core 的 PixelFurniturePlacer（与 Electron draw-floor 的 ROOM_FURNITURE_RULES/allocate 同顺序同判定：plant、sofa、goal-bar、sticky-wall、seat-desk 成对、whiteboard；开放区 openAreaSeat 成对 desk+monitor），app 渲染消费该输出并画全七种家具（含 sticky-wall、goal-bar），去掉旧的 seat.y-1 同格叠放。
+    rationale: 两端家具摆放必须一致否则画面分叉；纯逻辑放 core 可用 JUnit 锁 Electron 同一组规则与优先级，app 只做绘制与数据接线。
+  android-camera-pure-port:
+    decision: 在 android/core 新建 PixelCamera 直接移植 Electron camera.ts 的 framing/fit/clamp/zoom/pan/viewport/transition 数学与 MAX_SCALE=16；floor 与 room 画布改为 camera 驱动（替换固定倍率与 horizontalScroll），手势：点房间推近进入、返回拉远、拖拽平移、双指缩放（整数倍），减少动态效果直接切。
+    rationale: 镜头是渲染层表现、不改场景计算；同数学移植到 core 可测可复用，app 手势只变换 camera 帧。
+  android-animation-clock:
+    decision: 常驻动画时钟 150ms 一拍（PIXEL_BEAT_MS），ON_RESUME 启动、ON_PAUSE/ON_STOP 停止不排队；减少动态效果（系统动画时长 0）取静态首帧且不启动时钟；按 frames.json 的 character.frames 与 derivation.stateAnims 轮播待机/工作/举手/walk 帧，走动每拍一格且朝向随移动方向，working 真→假显示完成打勾瞬态 2 拍后消失；PixelStatusMapper 扩为七态（默认参数兼容旧调用）。
+    rationale: 对齐 Electron animation-clock 的 150ms 节拍与 staticFrames 口径；Android 现有数据能给出 waiting/working/idle/offline/error/done；完整七态派生随 golden-parity 场景接入。
+  android-bubbles-and-hits:
+    decision: 房间视图按 core PixelBubbles（移植 scene-bubbles 几何/放置侧/钳制/文本优先级）画名字标签与气泡（文本取 TeamHome entry.lastSummary/preview.text 清洗，缺失空白；只在房间视图，文本只在内存）；按 core PixelHitTargets 在画布上叠透明可点区域（白板/便签墙/目标条/成员名牌/小人，≥48dp、双语 contentDescription），保留画布下方四个按钮为读屏等价入口。
+    rationale: 对齐 speech-bubbles 与 scene-hit-targets 的既有口径；Android 无 DOM，用 Compose Box 叠层提供可点语义与 48dp 触控区，同时保留既有按钮避免削弱无障碍等价入口。
+  android-font-and-hud:
+    decision: 用 fontTools 把既有 woff2 转 TTF 并按 GB2312+ASCII+常用标点子集约 1.48MB 放 res/font/pixel_fusion.ttf，许可证随 assets 入库；core PixelFontScale 给出 12×N 整数倍设备像素的 sp 换算；app 新增 PixelTheme（FontFamily、字号、像素配色/边框/无圆角皮肤）只在像素界面套用，经典界面不变，缺字回退系统字体。
+    rationale: 里程碑 intake android-pixel-font 拍板内置同一款 Fusion Pixel、只在像素界面使用、体积敏感时 GB2312 子集、许可证随字体入库；用 core 纯函数锁字号换算，app 侧皮肤统一由 PixelTheme 提供。
+  android-sound-nine-events:
+    decision: PixelSoundKind 改为 Electron 九类事件（STEP/ENTER/HOVER/CLICK/NOTICE/DONE/APPROVAL/ERROR/HARVEST），PixelSoundSynth 用 SOUND_PATTERNS 频率/时长合成连续方波 PCM（16kHz、±28），DEFAULT_VOLUME=70/clampVolume；app PixelSoundPlayer 按事件映射触感并播放，静音沿用 PhonePrefsStore.pixelSoundMuted，后台不发声；触发：step/enter/click/notice/done/approval/error，hover 触屏不触发、harvest 预留。
+    rationale: 对齐 Electron sound-engine 的九类音序表；既有三种音效映射为 CLICK/ERROR，九类全在 core 有测试覆盖，农场 harvest 在 farm-growth 接入时已可用。
+  android-app-compile-outside-regression:
+    decision: config.yaml 全局回归保持只跑 android/gradlew -p android/core test（不加入 :app 构建）；app 侧以任务门 :app:compileDebugKotlin 与 assembleDebug（统一 JAVA_HOME/ANDROID_HOME/ANDROID_SDK_ROOT）验证编译与打包并记录 APK/字体大小；真机视觉验收与 Electron 证据截图对照归老板侧，不在门内但在交接列出待真机核对项。
+    rationale: tech/android-client 的 android-build-outside-gate 要求 :app 构建不进全局回归；compileDebugKotlin/assembleDebug 作为任务门可拦截 app 代码错误同时不改变全局回归口径。
+  android-known-gap-until-golden-parity:
+    decision: android-pixel-scene-golden-parity 完成前 android/core 仍恰两份既有旧失败（PixelSceneLayoutTest.simplePacking… 与 PixelSceneTest.astar…）：core 任务门与最终回归门断言失败集恰为这两份，任何新增测试失败或这两份之外的失败即门红；golden-parity 完成后另行收紧。
+    rationale: Chief 口径：既有两份旧缺口由 golden-parity 补齐，完成前不阻止对齐变更；门必须以失败集精确匹配锁定「不新增失败」。
+  android-tests-and-evidence:
+    decision: core 纯逻辑各模块配 JUnit（家具/镜头/时钟/气泡/热区/字号/音效）；app 侧以 grep + :app:compileDebugKotlin + assembleDebug + 资源字节数与许可证存在性验证；交接写清真机待核对项（家具摆放/动画/镜头/气泡/热区/字体皮肤/音效逐项与 Electron 归档截图对照）。
+    rationale: core 零 android.* 可在 WSL 纯 JVM 测试；app 无单元测试运行环境，编译与打包门加真机核对清单是既有 Android 变更的验收方式。
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec：Android 像素办公室的游戏化一对齐行为（家具、动画时钟、镜头、气泡、场景可点热区、像素字体与外壳皮肤、音效）已由主规格 specs/pixel-office.yaml 与共享设计文档覆盖，Android 只按 Electron 归档后的行为基线落地实现，不另立口径、不修改主规格。
+    rationale: 沿用 android-pixel-app-scene 等既有 Android 变更先例（specs/pixel-office 已含相应 MUST 规则）；里程碑 android-pixel-parity 要求共用同一组规格 delta，Android 实现不改主规格。
+alternatives:
+  - option: 把家具/镜头/气泡/热区逻辑直接写在 app 层 Compose 代码里
+    reason: 无法用纯 JVM JUnit 锁定与 Electron 同一套规则，且容易与 core 场景逻辑重复；改为在 android/core 建纯逻辑模块并让 app 只做绘制与数据接线。
+  - option: 把字体的全量 TTF（约 7.3MB）直接打包
+    reason: APK 体积增量约为 GB2312 子集（约 1.48MB）的 5 倍，启动内存与包体都变大；按 intake 拍板采用 GB2312 + ASCII + 常用标点子集，缺字回退系统字体，并实测记录体积增量。
+  - option: 用 Compose 默认 Canvas 手势并自行实现非整数倍缩放
+    reason: 与 Electron 整数倍缩放/夹取规则不一致且会产生模糊；改为 core PixelCamera 移植同一数学、缩放保持整数倍并由 clampFrame 钳在 framing 内。
+  - option: 删除画布下方四个对象按钮，只保留场景内热区
+    reason: 会移除既有的可聚焦/读屏等价入口，违反 a11y-baseline（列表与按钮等读屏等价入口保留）；改为新增场景内热区同时保留四个按钮。
+  - option: 把 :app assembleDebug 加进 config.yaml 全局回归命令
+    reason: 违反 tech/android-client 的 android-build-outside-gate（依赖 SDK/NDK/keystore 与 gomobile AAR 的真实外部环境）；保持全局回归只跑 core test，app 编译与打包放任务门。
+  - option: 让 Android 自建一套场景状态与七态映射覆盖 golden 场景
+    reason: 不另立口径且 golden/场景构建属于下一条 android-pixel-scene-golden-parity；本变更只扩 PixelStatusMapper 与 UI 瞬态，场景状态由后续变更按共享 scene-spec 实现。
+risks:
+  - Android 当前工作树可能未构建 gomobile AAR（android/app/libs/ 被 .gitignore）：:app 编译门需要 tstunnel.aar；本 worktree 已预置与源一致的构建缓存 tstunnel.aar/aar.stamp（不入库、不提交），若缺失按 scripts/build-android-tstunnel.mts 构建（5–8 分钟）。
+  - ANDROID_SDK_ROOT 环境变量与 ANDROID_HOME 指向不同路径会让 Gradle 报 SDK 冲突（实测）；所有 app 构建门必须同时 export JAVA_HOME=~/.sdkman/candidates/java/21.0.12+1.1-tem、ANDROID_HOME=~/Android/Sdk、ANDROID_SDK_ROOT=$ANDROID_HOME。
+  - PixelFramesManifest 扩展解析 character.frames/layouts/derivation.stateAnims 时若破坏既有 down 布局解析与 resolveCharacterParts，会连带影响既有像素渲染与测试；必须保留旧字段兼容并保持解析降级（缺失键不崩）。
+  - 家具优先级/成对规则若实现错（如 desk+monitor 一组只检查一格、门格未排除、开放区越界仍画）会与 Electron 画面分叉；JUnit 需覆盖 Electron draw-floor 测试里的关键样例（5x6 房、窄房、门冲突、openArea 宽不足）。
+  - camera 数学（世界源像素与视口像素单位、取整、clamp 最小 scale、缩放锚点）移植错会在手势中产生抖动或越界；JUnit 用 Electron camera.test 的已知数值锁定，并在 app 里保证 scale 为整数倍。
+  - 动画时钟在 ON_PAUSE/ON_STOP 未停、减少动态效果未取静态首帧或负责重绘的 Compose 状态不触发重绘，会造成后台耗电/耗内存或动画卡死；必须用 lifecycle observer 停/启并在 tick 更新 Compose 状态，减少动态效果时不启动时钟。
+  - 气泡文本来自 TeamHome 数据（lastSummary/preview）可能为空或超长：必须只在房间视图画、截断到最大宽度、缺失按空白/不画处理，且不得写盘/日志；名字标签与气泡不拦截指针（或点击仍落到热区）。
+  - 场景内热区与拖拽/点房间手势会冲突：必须定义优先级（点击命中热区优先于拖拽/点房间，拖拽超过阈值才平移；热区 ≥48dp 且视口边缘钳制），并保留列表与底部按钮等价入口避免 a11y 回归。
+  - 字体子集若漏掉界面必需字符（常用标点、全角、数字）会出现缺字或回退系统字体；GB2312 + ASCII + 常用标点须覆盖现有中英文案（可用 tr() 文案扫描核对），缺字回退系统字体；许可证文件随包；APK 体积增量需实测记录。
+  - 音效枚举从三值改为九值会改既有 PixelWriteTest 与 PixelWriteDock/PixelSoundPlayer 调用：必须同步更新测试与调用点（CLICK/ERROR），静音与后台静默口径保持，PCM 长度/音序与 Electron SOUND_PATTERNS 一致。
+  - 范围与红线：本变更只允许改 android/**、docs/pixel-office-must-disposition.md 与变更目录；src/、testdata/、assets/、scripts/、package 配置、tools、.github/workflows 必须零改动；两份旧 Android 旧失败保持不变，新增测试/失败即门红；门命令写前需 bash -n、基点实跑退出 1、零分号。

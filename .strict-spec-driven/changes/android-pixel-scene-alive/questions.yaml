@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-pixel-scene-alive
+open: []
+resolved:
+  - id: requirement-problem
+    question: Android 像素场景对齐 Electron 游戏化一要解决什么现状问题？
+    context: 里程碑 android-pixel-parity 的 android-pixel-scene-alive 对齐 Electron 游戏化一：Android 像素办公室目前只有五分支状态、固定倍率不可平移缩放的画布、五种且摆放不一致的家具、无气泡与场景内热区、Material 默认字体与组件、三种音效。
+    answer: roadmap android-pixel-parity / planned-change android-pixel-scene-alive：以 Electron 游戏化一（scene-alive 里程碑 8 条变更）归档后的行为基线为准，把家具、常驻动画时钟、镜头、气泡、场景可点、像素字体与外壳皮肤、音效七项逐项对齐到 Android；允许改 android/，但不得改 Electron 像素版行为、不得改 testdata/pixel-office 冻结快照、不新增 DS-Bot 端点、不为 Android 另立规格口径。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要在 android/core 新增可纯算的家具、镜头、动画时钟、气泡与热区几何、七态与音效音序、像素字号换算及 JUnit 测试；在 android/app 接线渲染、手势、字体与外壳皮肤、气泡与热区、音效；更新处置表并跑完整回归。
+    answer: roadmap 验收：core 侧可纯算的部分（帧序号、镜头取景、家具摆放、气泡与热区几何、音效音序、字号换算）有 JUnit 测试；真机逐项与 Electron 归档时的证据截图对照；减少动态效果下动画全部停止；无障碍与中英双语验收：热区带双语 contentDescription 且触控区不小于 48dp，房间列表与成员列表仍可完成同样的导航，English 模式无未本地化中文；新增需求在 docs/pixel-office-must-disposition.md 落行；完整回归 EXIT=0（android-pixel-scene-golden-parity 完成前 android/core 仍恰两份既有旧失败，新测试不得失败）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、读取哪些数据、与既有结构的关系与依赖？
+    context: 决定 Android 端各能力的接线点（PixelOfficeScreen / PixelBitmapRenderer / PixelWalkController / PixelSoundPlayer / PixelAssetsLoader / PhonePrefsStore）、数据来源与依赖是否满足。
+    answer: roadmap depends_on：electron-office-scene-furniture、electron-office-animation-clock、electron-office-camera、electron-office-speech-bubbles、electron-office-scene-hit-targets、electron-office-pixel-font、electron-office-hud-skin、electron-office-sound-engine（均已归档）。触发：像素界面可见且在 ON_RESUME 时以 150ms 节拍推进动画与走动、ON_PAUSE/ON_STOP 停止；镜头在楼层与房间视图由手势（点房间进入、拖拽平移、双指缩放、返回拉远）驱动；房间内用 TeamHome 数据画名字标签与说话气泡并叠加场景可点热区；像素字体只在像素界面使用；音效沿用 PhonePrefsStore.pixelSoundMuted 静音。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确不改 Electron、不改共享冻结快照、不新增端点、不把 Android 构建放进全局回归、以及经典界面与既有像素界面行为边界。
+    answer: roadmap out 与里程碑边界：不改 Electron 像素版（src/ 零改动）；不改 testdata/pixel-office 冻结快照迁就 Android；不新增 DS-Bot 端点；不为 Android 另立规格口径；不做 Electron 没有的功能；不复制业务逻辑（像素与经典界面共享同一会话与 core，差异只在视图层）；android assembleDebug 不进 WSL 全局回归（回归只跑 android/gradlew -p android/core test），真机视觉验收属老板侧、不在门内但交接里写清待真机核对项；不改经典界面既有功能、既有像素导航/聊天/房间对象/写操作行为（仅按【适配理由】适配计数或取样）、不改 roadmap、package 配置与 tools。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定家具摆放、动画时钟与取景、气泡与热区、字体与字号、音效表、a11y 与测试口径。
+    answer: 架构师设计口径（详见 design.yaml）：①家具：core PixelFurniture 按 Electron draw-floor 的 ROOM_FURNITURE_RULES 顺序（plant、sofa、goal-bar、sticky-wall、seat-desk 成对、whiteboard）与「组内全部可用才落定、先到先占、越 interior 或压门格省略」分配；开放区每个 openAreaSeat 一对 desk(seat.x,seat.y+1)+monitor(seat.x+1,seat.y+1)，两格须在 openArea 内且未被占；app 渲染改用该结果并画全七种家具，不再用旧的 seat.y-1 同格叠放。②动画时钟：节拍 150ms（PIXEL_BEAT_MS），可见且恢复时启动、ON_PAUSE/ON_STOP 停止且不排队；减少动态效果（ANIMATOR_DURATION_SCALE==0）时 staticFrames=true 不启动时钟取首帧；按 frames.json 的 character.frames/derivation.stateAnims 与朝向取帧（walk/walk/raise/工作帧与待机帧），走动每拍一格并朝向移动方向，完成打勾（working 由真转假或 done 瞬态）按时消失；PixelStatusMapper 扩为七态（ERROR/OFFLINE/PAUSED/WAITING/WORKING/DONE/IDLE，默认参数兼容旧调用）。③镜头：core PixelCamera 直接移植 Electron camera.ts（floorFraming/roomFraming、fitScale/fitFrame/clampFrame/zoomBy/panBy/frameViewport/interpolateFraming/transitionFrame，MAX_SCALE=16，world px 坐标与整数倍缩放）；app 楼层/房间视图改用 camera 驱动的 Canvas 视口（替换固定 scale=2 + horizontalScroll），点房间热区推近进入、返回拉远、拖拽平移、双指缩放（整数倍），减少动态效果直接切。④气泡与热区：core PixelBubbles 移植 Electron scene-bubbles 的锚点/放置侧/最大宽度/视口钳制与文本来源优先级，Android 数据取 TeamHome entry.lastSummary 或 preview.text（清洗去空白；缺失为空），只有房间视图画名字标签并给有文本的小人画气泡、楼层/总览不画；core PixelHitTargets 给出房间视图四类对象（whiteboard/sticky-wall/goal-bar/member-nameplate）与小人身体的可点矩形并按 48dp 最小触控区向外扩；app 在画布上叠透明可点区域（带 tr() 双语 contentDescription 与触控区≥48dp），既有画布下方四个按钮保留为读屏等价入口。⑤字体与外壳皮肤：把 assets/pixel/fonts 的 Fusion Pixel 12px 比例 zh_hans woff2 用 fontTools 解压为 TTF 并按 GB2312 + ASCII + 常用标点子集（约 1.48MB，OFL-1.1 许可证随包）放 android/app/src/main/res/font/pixel_fusion.ttf；core PixelFontScale 给出 sp = 12×N×level/(density×fontScale)、N=max(1,round(density))（12 的整数倍设备像素）；app 像素界面统一用 PixelTheme（Fusion Pixel 字体、字号、像素调色板/边框/无圆角皮肤的 MaterialTheme 包装与面板样式），经典界面不受影响；缺字回退系统字体。⑥音效：core PixelSoundKind 改为 Electron 九类事件（STEP/ENTER/HOVER/CLICK/NOTICE/DONE/APPROVAL/ERROR/HARVEST），PixelSoundSynth 按 Electron SOUND_PATTERNS 的频率/时长合成方波序列（16kHz、±28 幅值），DEFAULT_VOLUME=70、clampVolume；app PixelSoundPlayer 映射触感并播放，静音沿用 PhonePrefsStore.pixelSoundMuted；触发点：脚步（走动每步）、进入（进入房间/楼层）、点击（按钮/热区）、提醒（应用内提醒）、完成（working 真→假瞬态或 done）、等待处理（pending 数增加）、错误（错误/离线）；hover 在触屏无 hover 不触发，harvest 预留给农场变更。⑦文档：docs/pixel-office-must-disposition.md 追加「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节，逐项登记本次对齐（家具、动画时钟、镜头、气泡、场景可点热区、像素字体与外壳皮肤、音效）与遗留缺口（真机视觉验收归老板侧；golden 与场景构建归 android-pixel-scene-golden-parity；玩家/日历/农场/成长归后续变更）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
