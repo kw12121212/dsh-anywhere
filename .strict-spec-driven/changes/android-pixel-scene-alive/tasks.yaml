@@ -83,7 +83,7 @@ sections:
   Testing:
     app-assemble-debug-and-evidence:
       text: app 打包与字体资源证据（测试）：在 worktree 设置统一环境（export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem、ANDROID_HOME=$HOME/Android/Sdk、ANDROID_SDK_ROOT=$ANDROID_HOME，避免 ANDROID_SDK_ROOT 与 ANDROID_HOME 冲突）运行 android/gradlew -p android assembleDebug（使用预置的 android/app/libs/tstunnel.aar 与 ~/.config/dsh-anywhere/keys keystore；AAR 不入库不提交）；断言构建成功、android/app/build/outputs/apk/debug/app-debug.apk 存在，记录 APK 字节数与 res/font/pixel_fusion.ttf 字节数（字体子集约 1.48MB）与许可证文件清单写入 handoff evidence；核对 pixel_fusion.ttf 在 APK 或资源中被打包（unzip -l 查 apk 或构建日志）；不改 config.yaml 全局回归（assembleDebug 不进全局回归）。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-1 && mkdir -p /tmp/dnr-android-parity && test -f android/app/src/main/res/font/pixel_fusion.ttf && test -f android/app/src/main/assets/pixel/fonts/OFL.txt && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android assembleDebug > /tmp/dnr-android-parity/t7-assemble.log 2>&1) && test -f android/app/build/outputs/apk/debug/app-debug.apk && stat -c%s android/app/build/outputs/apk/debug/app-debug.apk > /tmp/dnr-android-parity/apk-size.txt && stat -c%s android/app/src/main/res/font/pixel_fusion.ttf > /tmp/dnr-android-parity/font-size.txt && echo T7_ANDROID_APK_OK
   Verification:
     final-regression-and-gates:
