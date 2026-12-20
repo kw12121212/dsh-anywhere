@@ -139,7 +139,7 @@ sections:
       text: |-
         文档落行：`docs/pixel-office-must-disposition.md` 在「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节内追加三级标题原样为「### 小镇全景、建筑内部与昼夜四季（android-pixel-building）」的新小节：登记本次对齐落点（小镇全景取代楼层总览与两级导航、DOM 街区/建筑列表与街区跳转、建筑内部场景占满与可收起对话框、场景内只读信息面板、昼夜与四季；PixelTown/PixelDaylight/PixelInworldInfo 与新增 I18n 文案）；写明新增需求落行与与 Android 经典界面 MUST 冲突项的基线处置（沿用既有处置表行并注明像素办公室基线）；列真机待核对项（竖屏/横屏全景与建筑内部、对话框收起展开、信息面板、昼夜四季与 Electron 归档截图对照）；不修改既有 Electron 需求登记行与旧 Android 缺口行。
         门：期望 EXIT=0 且输出 `T7_ANDROID_BUILDING_DOCS_OK`。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 小镇全景、建筑内部与昼夜四季（android-pixel-building）' docs/pixel-office-must-disposition.md && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-building' docs/pixel-office-must-disposition.md && grep -qF '待真机核对' docs/pixel-office-must-disposition.md && grep -qF '处置' docs/pixel-office-must-disposition.md && echo T7_ANDROID_BUILDING_DOCS_OK
     assemble-debug-and-evidence:
       text: |-
