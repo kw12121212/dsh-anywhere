@@ -122,7 +122,7 @@ sections:
         ⑤ 顺手 NIT（不阻塞）：月历前导空格 Box 补 `.padding(1.dp)`；`nowMs` 改 `mutableLongStateOf` 并在点「刷新」时同步刷新；`"$base：$reason"` 与 `.joinToString("，")` 在 English 下按 `tr` 区分全角标点。
         不变项：红线不变（不改 Electron src/testdata/config/AGENTS/assets/tokens，不新增端点/写调用），docs 处置表与 core 测试口径不改。
         门：期望 EXIT=0 且输出 `T_REWORK_ANDROID_AVATAR_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF 'avatar.revision' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelAvatarView.kt && grep -qF 'remember(host)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelAvatarView.kt && grep -qF '%04d-%02d-01' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'selectedId' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && test "$(grep -c 'mutableStateOf<TeamInbox.Item?>' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt)" = 0 && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/rework-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
