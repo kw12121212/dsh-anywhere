@@ -223,7 +223,7 @@ sections:
         ⑤ 红线门：src/、testdata/、assets/、scripts/、package*.json、tools/、.github/workflows、docs/pixel-office-design.md、config.yaml、AGENTS.md 零改动，无未跟踪残留（T9_REDLINE_ZERO）；
         ⑥ 树干净（T9_CLEAN_TREE_OK）。
         跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-5 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelFarmCrops.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTownLedger.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTownDevelopment.kt && test -f android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelDailyNewsView.kt && grep -qF '### 农场、本机账本与小镇成长（android-pixel-farm-growth）' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-farm-growth' docs/pixel-office-must-disposition.md && python3 -c "
         import sys, yaml
