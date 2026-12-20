@@ -1,0 +1,39 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-pixel-building
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 小镇全景取代楼层总览：android/core 新增 PixelTown（对齐 Electron town.ts：townFraming/plazaFraming/blockRooms/blockFraming/buildingIndexMap/workingRoomIds/townAlertCell/buildTownBlocks，buildTownBlocks 为画布、招牌与列表的唯一数据源）；android/app 用同一份 scene-spec 布局在 Canvas 画整座小镇（草地/道路/广场/广场家具/建筑外观/屋顶/亮窗/「!」/户外 Bot 与 Agent 状态图标），建筑内 Bot 不画在屋顶上，全景不显示进度/气泡/名字标签；每栋建筑 DOM 招牌显示群名与成员数；导航收为两级（小镇全景 → 建筑内部），面包屑「小镇」/「小镇 › 建筑名」；保留 DOM 街区与建筑列表（群名、成员数、有人工作徽标、等待处理角标，单街区 >12 栋横向滚动，空分组不列）与街区跳转控件（整镇/广场/各街区，只移镜头）。
+    - 建筑内部场景占满与可收起对话框：房间内部 Canvas 铺满主区域，聊天改为浮在场景右侧的可收起像素对话框（标题区显示头像与名称，群聊显示建筑招牌与成员数；默认展开，按 targetId 记住收起状态，本机 SharedPreferences 存储，不新增 DS-Bot 端点；收起按钮与贴边把手 ≥48dp 并带双语 contentDescription；展开时镜头取景为右侧列让出宽度使建筑与热区/气泡不被遮挡，收起后回到整块主区域；审批浮层停列顶；白板/便签墙/目标条/成员名牌以居中或贴边浮层打开且场景仍可见；成员列表与房间对象入口保留在对话框页签；竖屏/横屏/宽屏分栏各一套布局）。
+    - 建筑内部信息进场景：android/core 新增 PixelInworldInfo（对齐 Electron inworld-info.ts：decodeInworldInfo/computeInworldPanels/toInworldDrawLayer/inworldPanelsSignature 与常量；白板开放任务卡最多 3 条+溢出、便签墙待办未完成在前最多 4 条+溢出、目标条标题/阶段进度/当前阶段、显示器取 work.rooms[roomId] 工具名缺失回退 work.bots[botId].tool）；app 把面板图形（面板底/边框/状态形状/勾选框/进度分段/工具标记，色值只用既有图集调色板槽位）画进位图缓冲，文字经 DOM 叠层（role=group/note、双语可读名、不拦截指针、不进 Tab 顺序、与小人体或状态图标相交时只留图形、CSS 缩放 <3 只显示摘要单行）；小镇全景与 Bot 私聊不显示；只读、缺字段/空集合不报错。
+    - 昼夜与四季：android/core 新增 PixelDaylight（对齐 Electron daylight.ts：phaseAtHour 6–17 白天/18–20 傍晚/21–5 夜晚、seasonAtMonth 3–5 春/6–8 夏/9–11 秋/12–2 冬、seasonGroundTile/seasonTreeTile、daylightOverlay/mixPalette（约 0.28/0.52）、lampGlow、townTreeCells/townLampCells 与规格同一公式）；android/app 小镇全景按本机时钟在动画时钟上每拍检查、同一分钟最多重算一次，傍晚/夜晚把非灯光瓦片调色板与 daylight 色预混合，亮窗/路灯/「!」/高亮/小人与状态图标保持原色；季节草地与装饰树、路灯按确定性公式；建筑内部不随昼夜季节变色；减少动态效果直接切档不渐变；色值只取 PixelTokens.DAYLIGHT_* 与既有图集槽位，不改 tokens.json/图集/DesignTokens 镜像（DesignTokensTest 继续锁定）。
+    - 相关新增界面文案（小镇全景、街区跳转、对话框收起/展开、信息面板名称与状态、溢出与紧凑摘要、降级提示等）全部经 I18n 中英双语；新交互控件触控区 ≥48dp、带双语 contentDescription；状态与信息不只靠颜色（形状+文字）；English 模式无未本地化中文；不扩大像素场景键盘遍历豁免。
+    - docs/pixel-office-must-disposition.md 追加 android-pixel-building 对齐进展小节与新增需求落行（含与 Android 经典界面 MUST 冲突项的基线处置、真机待核对项）；像素办公室与经典界面共享同一会话/控制器/core，改动只落视图层。
+  why:
+    - Electron 像素版在 pixel-town-map、electron-office-fullscreen-scene、electron-office-inworld-info、electron-office-daylight 归档后已把楼层视图收为小镇全景、建筑内部场景占满与可收起对话框、信息进场景与昼夜四季；Android 目前仍是 160dp 缩略图 + Material 卡片、188dp 画布 + 分栏聊天、无场景内信息面板与昼夜四季，与 behavior-baseline-electron 基线不一致。
+    - 里程碑 android-pixel-parity 第 3 条即对齐像素小镇一；core 侧小镇布局与场景构建已由 android-pixel-scene-golden-parity 就位，本轮把视图层对齐到同一份 scene-spec 布局、图集与规格口径，不另立规格。
+scope:
+  in:
+    - android/core 新增 PixelTown/PixelDaylight/PixelInworldInfo 纯 JVM 模块与 JUnit；PixelNavLevel/PixelNavReducer 收为两级并迁移既有测试；PixelCamera 增加右侧列让位取景（roomFramingFor）。
+    - android/app：PixelOfficeScreen 小镇全景、建筑内部占满 + 可收起对话框与浮层、场景内信息叠层、昼夜四季渲染、按 targetId 的本地收起状态记忆与 I18n 文案。
+    - docs/pixel-office-must-disposition.md 追加 android-pixel-building 小节/需求行与冲突处置；交接待真机核对项。
+    - 变更目录方案制品与门证据。
+  out:
+    - Electron 像素版与共享规格/快照/fixtures（src/**、testdata/pixel-office/**、scripts/**）任何改动；不新增设计令牌/图集/像素资产，不改 tokens.json/DesignTokens 镜像。
+    - 玩家化身、村民互动、公告栏/日历、农场与作物/收获/成长（后续 android-pixel-avatar / android-pixel-farm-growth）。
+    - 新增 DS-Bot 端点/写调用；经典界面改动；场景逻辑/golden 改动（本变更不改场景规格、布局、寻路、Scene 输出与 expected 快照）。
+    - 主规格 delta-spec / delta-tech（沿用 no-delta-spec，不另立 Android 口径）。
+    - 真机视觉验收与截图（老板侧，不在门内）。
+unchanged_behavior:
+  - 像素办公室与经典界面共享同一会话、控制器与 core（shared-core-view-layer-only）；经典界面行为不变。
+  - android/core 既有非像素测试与像素场景/字体/家具/镜头/气泡/热区/音效行为不变；testdata/pixel-office 场景规格、布局、寻路、golden 与 expected 快照不变。
+  - config.yaml 全局回归命令保持严格形态（497 字节/sha16 d5ed5f2bfb94c397）、AGENTS.md 副本不变；:app 构建不进回归；android/core test 0 失败口径。
+  - 既有像素聊天/看板/审批/写操作/只读/离线语义不变；除明确要求的新按钮/浮层外不新增可聚焦元素。
+roadmap:
+  milestone: android-pixel-parity
+  planned_change: android-pixel-building

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-pixel-building
+open: []
+resolved:
+  - id: requirement-problem
+    question: Android 像素办公室对齐 Electron 像素小镇一要解决什么现状问题？
+    context: 里程碑 android-pixel-parity 的 android-pixel-building：Android 现在是 160dp 缩略图 + 每层 Material 卡片、188dp 房间画布 + 分栏聊天、无场景内信息面板与昼夜四季，与 Electron 像素小镇一（小镇全景取代楼层视图、建筑内部占满与可收起对话框、信息进场景、昼夜四季）基线不一致。
+    answer: roadmap android-pixel-parity / planned-change android-pixel-building：以 Electron 里程碑 electron-office-building 归档后的行为基线与它为 pixel-office 立的同一组规格 delta 为准，对齐像素小镇一；依赖 android-pixel-scene-alive、android-pixel-scene-golden-parity、electron-office-fullscreen-scene、electron-office-inworld-info、electron-office-daylight、pixel-town-map（均已归档）；允许改 android/，不得改 Electron 像素版、不得改 testdata/pixel-office 冻结快照、不新增 DS-Bot 端点、不为 Android 另立规格口径。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要在 android/core 新增 PixelTown/PixelDaylight/PixelInworldInfo 纯 JVM 与测试、导航收两级、PixelCamera 右侧列让位；android/app 做小镇全景、建筑内部占满与可收起对话框、场景内信息叠层、昼夜四季渲染与本地收起状态；docs 处置表落行。
+    answer: roadmap 验收：core 侧可纯算的部分（小镇布局沿用 golden、昼夜与季节档位、town 视图模型、inworld 信息）有 JUnit 测试；真机在竖屏与横屏下逐项与 Electron 归档时的证据截图对照（老板侧）；无障碍与中英双语（a11y-i18n-accepted-per-change）：对话框收起/展开按钮 ≥48dp 带双语 contentDescription，建筑热区与建筑列表都能进入任意建筑，减少动态效果下昼夜与季节只切换不渐变，English 模式无未本地化中文；与 Android 经典界面 MUST 冲突的条目在 docs/pixel-office-must-disposition.md 标记；完整回归 EXIT=0（android/core 0 失败，不再豁免）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、读取哪些数据、与既有结构的关系与依赖？
+    context: 决定 Android 视图层的数据源与接线点：PixelOfficeScreen 的导航、场景/布局/队伍快照、图集与 scene-spec、本机时钟、SharedPreferences、聊天/看板/审批组件。
+    answer: roadmap depends_on 均已归档。数据：TeamHome/Dsbot state 快照（stateSnapshot?.raw 含 live）经 PixelSceneBuild 构建场景、PixelTown 产出小镇视图模型、PixelDaylight 按本机时钟取档、PixelInworldInfo 从房间/work 原始 JSON 解码；图集/帧清单/场景规格经 PixelAssetsLoader 读取同一份入库产物；对话框收起状态按 targetId 存本机 SharedPreferences；不新增端点/写调用；场景逻辑、布局、寻路、golden 不变。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确红线与不改的既有行为：Electron 像素版、共享规格/快照、Android 既有功能与回归口径、后续 planned change。
+    answer: roadmap out 与里程碑边界：不改 Electron 像素版（src/** 零改动）；不改 testdata/pixel-office 冻结快照与 scene-spec.json；不新增 DS-Bot 端点/写调用；不新增设计令牌/图集/像素资产（不改 tokens.json/DesignTokens 镜像）；不为 Android 另立规格口径（no-delta-spec）；玩家化身/村民互动/公告栏/日历/农场与成长归后续 android-pixel-avatar/android-pixel-farm-growth；不改场景逻辑/golden；经典界面不变（shared-core-view-layer-only）；:app 构建与真机验收不进全局回归；config.yaml/AGENTS.md 严格回归命令不改；不改 roadmap/package/tools。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定小镇全景渲染、两级导航、房间对话框与让位、inworld 信息叠层、昼夜四季与测试口径。
+    answer: 架构师设计口径（详见 design.yaml）：①PixelTown 移植 Electron town.ts（townFraming/plazaFraming/blockFraming/buildingIndexMap/workingRoomIds/townAlertCell/buildTownBlocks）为画布/招牌/列表唯一数据源；②导航两级 Classic/Overview/Room，Room→Overview→Classic，面包屑「小镇」/「小镇 › 建筑名」；③房间 Canvas 占满，右侧 PixelRoomDialog 可收起（默认展开、按 targetId 本机 SharedPreferences 记忆、≥48dp 双语按钮、审批列顶、对象浮层、竖屏/横屏/宽屏布局），PixelCamera.roomFramingFor 为右侧列让位；④PixelInworldInfo 移植 inworld-info.ts（常量/解码/几何/避让/紧凑摘要/签名），app 位图图形+Compose 文字叠层，只读不拦截、相交只留图形、小镇全景与 Bot 私聊不显示；⑤PixelDaylight 移植 daylight.ts（档位/季节/瓦片/叠加/预混合/lampGlow/树与路灯），app 每拍检查本机时钟每分钟最多一次、预混合非灯光瓦片、亮窗/路灯/「!」/小人/状态图标原色、室内不变色、减少动态效果直接切档；⑥新增文案全部 I18n 中英双语，门为锚点 + compile + core 0 失败，最终严格 497B 回归 + 范围/红线/树干净（T9_* 标记）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
