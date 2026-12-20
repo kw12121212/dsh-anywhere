@@ -117,7 +117,7 @@ sections:
       text: |-
         文档落行：`docs/pixel-office-must-disposition.md` 在「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节内追加三级标题原样为「### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）」的新小节：登记对齐落点（PixelAvatar/PixelBulletinBoard/PixelTownCalendar、玩家化身渲染与点按寻路/按主机本机存储、相邻提示与举手朝向覆盖/完成态粒子、环境生物、公告栏与日历瓦片/热区/面板、I18n 文案）；写明新增需求落行与与 Android 经典界面 MUST 冲突项的基线处置（含 Android 无键盘 Enter 以既有热区/列表为等价入口、公告栏作答走真实 PendingDockViews/聊天停靠区与只读判定 SecretsSettings.readOnlyReason、日历点日程走 onOpenSettings 且无 Electron 的 schedule-row-<id> 自动定位高亮）；列真机待核对项（走动/踱步/互动/举手朝向/完成态粒子/公告栏作答/日历月日视图/化身进出建筑）；不修改既有 Electron 需求登记行与旧 Android 缺口行。
         门：期望 EXIT=0 且输出 `T6_ANDROID_AVATAR_DOCS_OK`。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）' docs/pixel-office-must-disposition.md && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-avatar' docs/pixel-office-must-disposition.md && grep -qF '待真机核对' docs/pixel-office-must-disposition.md && grep -qF '处置' docs/pixel-office-must-disposition.md && echo T6_ANDROID_AVATAR_DOCS_OK
     assemble-debug-and-evidence:
       text: |-
