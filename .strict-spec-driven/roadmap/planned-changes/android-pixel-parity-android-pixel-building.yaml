@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: android-pixel-building
   milestone: android-pixel-parity
-status: planned
+status: complete
 summary: 对齐像素小镇一：Android 的小镇全景（取代楼层总览）、建筑内部场景占满与可收起的对话框、建筑内部信息进场景、昼夜与四季
 details: 以 Electron 里程碑 electron-office-building（像素小镇一：小镇地图）归档后的行为基线与它为 pixel-office 立的同一组规格 delta 为准。现状与落点：① 小镇全景——PixelOverviewView 现在是 160dp 的像素缩略图加每层一张 Material 卡片，三级导航由 core 的 PixelNavReducer 管理；改为与 Electron 同一份 scene-spec 布局的小镇全景画在 Canvas 上（广场、街区、道路、建筑招牌、窗户亮灯与「!」），导航级数与面包屑按 Electron 修订后的 pixel-office-three-level-navigation；街区与建筑列表保留为读屏等价入口；② 建筑内部场景占满与对话框——PixelRoomView 现在是 188dp（宽屏分栏 72dp）的画布加群聊，窄屏靠按钮切换，宽屏（PixelRoomLayoutMode.WIDE_SPLIT）左右分栏；改为场景占满主区域、聊天是带村民头像的可收起对话框，默认展开并按建筑记住收起状态，竖屏、横屏与宽屏分栏各给一套布局；③ 建筑内部信息进场景——白板、便签墙、目标条与显示器的内容与对应面板一致，小镇全景不显示进度；④ 昼夜与四季——色值只用 tokens.pixel 里 Electron 已登记的灯光与季节色值，并同步 DesignTokens.kt 镜像常量（lesson tokens-pixel-core-android-core-06294d），小镇瓦片与季节变体经 PixelAssetsLoader 读取同一份入库图集。像素办公室与经典界面共享同一会话、控制器与 core，改动只落在视图层（shared-core-view-layer-only）。验收：core 侧可纯算的部分（小镇布局沿用 golden、昼夜与季节档位）有 JUnit 测试；真机在竖屏与横屏下逐项与 Electron 归档时的证据截图对照。无障碍与中英双语验收（a11y-i18n-accepted-per-change）：对话框收起与展开按钮触控区不小于 48dp 并带双语 contentDescription，建筑热区与建筑列表都能进入任意建筑（a11y-baseline），减少动态效果下昼夜与季节只切换不渐变；English 模式无未本地化中文。与 Android 经典界面 MUST 冲突的条目在 docs/pixel-office-must-disposition.md 标记并经原规格的 delta 登记。
 depends_on:

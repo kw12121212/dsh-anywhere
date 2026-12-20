@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-pixelview-dpr-363607
+  title: 像素场景的位图图形层与 Compose 叠层各算一次面板时，视口 PixelView 必须同式构造，不得给位图层写死 dpr
+category: coding
+status: active
+created_at: '2026-12-20T15:26:07.136Z'
+updated_at: '2026-12-20T15:26:07.136Z'
+context: android-pixel-building 的场景内信息面板分两层：位图里的色块（PixelOfficeScreen.kt 房间视图里 PixelCameraCanvas 的 painter，经 core 的 toInworldDrawLayer）与 Compose 文字叠层（overlay 里的 PixelInworldOverlay）；两层每帧各按同一 core 纯逻辑 computeInworldPanels 算一次，输入里有视口 PixelView（cssW、cssH、dpr）
+observation: 首版 painter 里写 PixelView(cssW = size.width.toDouble(), cssH = size.height.toDouble(), dpr = 1.0)，把设备像素当成 CSS 像素；overlay 用的是真实屏幕密度。core 以 camera.scale / dpr 小于 3 判定 compact（每面板只留摘要单行）并按 dpr 换算视口裁剪：真机密度 2 到 3.5 时，scale 落在 3 到 3 倍密度之间这一段，叠层已经转成摘要，位图里却仍画满逐行形状，直接叠在摘要文字背后。编译、core 测试、锚点门都发现不了，WSL 里没有设备也自测不出来；副脑实现评审第 1 轮判为阻塞（B1）
+takeaway: 同一段纯逻辑在两个阶段（DrawScope 绘制期与组合期）各算一遍时，两次调用的视口口径必须用同一个式子构造：画布设备像素除以屏幕密度作 CSS 尺寸、dpr 取屏幕密度，位图层不得写死 dpr。动手前先核清 dpr 进了哪些判定——这里色块是世界源像素矩形按视口倍率填色、不依赖 dpr，dpr 只进 compact、视口裁剪与文字避让，所以改口径不会让位图错位。app 层没有测试拦截，评审时要对照两处 PixelView 的构造式是否逐字相同
+applies_when: Android 像素场景里位图绘制（DrawScope 的 painter 或 drawPixel*Scene）与 Compose 叠层各按同一 core 纯逻辑重算同一份面板、热区或图形，且该纯逻辑的输入含 PixelView（dpr）或按 dpr 做派生判定时
+occurrences:
+  - origin: android-pixel-building
+    date: '2026-12-20'
+    evidence: PixelOfficeScreen.kt 修改前 painter 内 dpr = 1.0；副脑实现评审第 1 轮 B1（impl-review-r1.md）；返工提交 d501dbf1 改为 PixelView(cssW = size.width / overlayDensity.toDouble(), cssH = size.height / overlayDensity.toDouble(), dpr = overlayDensity.toDouble())，返工门锚点 grep -c dpr = 1.0 结果为 0

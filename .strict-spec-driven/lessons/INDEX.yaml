@@ -271,6 +271,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/android-scene-model-ec47d3.yaml
+    compose-remember-i18n-i18n-lang-9f9fc2:
+      title: Compose 里用 remember 缓存经 I18n 取值的派生文案时，键里必须带 I18n.lang
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-remember-i18n-i18n-lang-9f9fc2.yaml
+    compose-pixelview-dpr-363607:
+      title: 像素场景的位图图形层与 Compose 叠层各算一次面板时，视口 PixelView 必须同式构造，不得给位图层写死 dpr
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-pixelview-dpr-363607.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
