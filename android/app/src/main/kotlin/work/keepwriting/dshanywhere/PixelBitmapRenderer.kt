@@ -540,9 +540,11 @@ fun DrawScope.drawPixelTownScene(
         val treeTile = seasonTreeTile(daylight.season)
         for (at in townTreeCells(layout)) paintTile(treeTile, at.x, at.y, sceneVariant)
         val glow = lampGlow(daylight.phase, hexToRgba(DAYLIGHT_COLORS.getValue(DaylightColorKey.LAMP)))
+        // 点亮路灯项目（android-pixel-farm-growth t5，返工 B2a）：解锁后路灯格换亮灯瓦片，仍走路灯调色板（草地槽透明、灯柱灯头不压暗）与光晕
+        val litLamps = if (growth == null) emptySet() else growth.lampCells.mapTo(HashSet()) { "${it.x},${it.y}" }
         for (at in townLampCells(layout)) {
             if (!onScreen(ox + at.x * tilePx, oy + at.y * tilePx)) continue
-            paintTile(TOWN_TILE_LAMP, at.x, at.y, TownPalette.LAMP)
+            paintTile(if ("${at.x},${at.y}" in litLamps) TOWN_TILE_LAMP_LIT else TOWN_TILE_LAMP, at.x, at.y, TownPalette.LAMP)
             if (glow != null) paintLampGlow(layout, at, glow, ox, oy, tilePx, viewW, viewH)
         }
     }
@@ -572,7 +574,7 @@ fun DrawScope.drawPixelTownScene(
     // 2b''. 小镇成长（android-pixel-farm-growth t5）：项目瓦片按表顺序覆盖（后解锁的盖在先解锁的之上，透明处透出下层）、社区告示牌
     //      （core projectBoardCell，缺省不画）、开放区工位旁的好感度装饰（地面 / 家具之上、小人之下）；0 心不画；不改布局 / 寻路 / 占用
     if (growth != null) {
-        for (tile in growth.tiles) paintImage("tile.${tile.tile}", tile.x, tile.y, sceneVariant)
+        for (tile in growth.groundTiles) paintImage("tile.${tile.tile}", tile.x, tile.y, sceneVariant)
         growth.projectBoard?.let { paintTile(growth.projectBoardTile, it.x, it.y, sceneVariant) }
         for (item in growth.decorations) paintTile(item.tile, item.x, item.y, sceneVariant)
     }
@@ -602,6 +604,11 @@ fun DrawScope.drawPixelTownScene(
                         // 有人工作的亮窗是灯光：保持窗框与原色，不参与预混合，也不用 lamp 色替代
                         val variant = if (tileId == TownTiles.WINDOW_LIT) TownPalette.ORIGINAL else sceneVariant
                         paintTile(tileId, gx, gy, variant)
+                    }
+                    // 金色招牌项目（android-pixel-farm-growth t5，返工 B2a）：画在本建筑立面之后（门列、屋顶行），不被建筑盖住
+                    val signs = if (growth == null) emptyList() else growth.signTiles
+                    for (sign in signs) {
+                        if (sign.x == room.door.x && sign.y == room.y + room.height - 3) paintTile(sign.tile, sign.x, sign.y, sceneVariant)
                     }
                 }
             }

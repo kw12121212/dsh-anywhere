@@ -140,6 +140,7 @@ import java.time.ZoneId
 import work.keepwriting.core.DailyNewsPending
 import work.keepwriting.core.dailyNewsDayKey
 import work.keepwriting.core.isDailyNewsUnread
+import androidx.compose.runtime.rememberUpdatedState
 import work.keepwriting.core.InworldInput
 import work.keepwriting.core.InworldPanel
 import work.keepwriting.core.computeInworldPanels
@@ -220,6 +221,8 @@ private fun PixelOfficeContent(
     var showWriteDock by remember { mutableStateOf(false) }
     // 农场视图（android-pixel-farm-growth t4）：内部视图态承载，不扩 PixelNavLevel；从全景路牌 / 「农场」入口进入，返回先关农场
     var farmOpen by remember { mutableStateOf(false) }
+    // 农场点群作物请求进房看板（返工 B1）：进房间后由 PixelRoomView 打开目标房间的对象浮层（白板·看板），打开后清空请求
+    var pendingRoomBoard by remember { mutableStateOf<String?>(null) }
     var searchOpen by remember { mutableStateOf(false) }
     val soundMuted = PhonePrefsStore.current?.pixelSoundMuted == true
     val haptics = LocalHapticFeedback.current
@@ -420,12 +423,15 @@ private fun PixelOfficeContent(
     }
     var usageRaw by remember(hostKey) { mutableStateOf<Json.Value?>(null) }
     var usageHost by remember { mutableStateOf<String?>(null) }
+    // 回调返回时主机可能已切换：按最新主机丢弃旧应答（返工 B2b）
+    val latestHost by rememberUpdatedState(hostKey)
     LaunchedEffect(hostKey, ledgerOnline) {
         if (!ledgerOnline) return@LaunchedEffect
         val host = hostKey ?: return@LaunchedEffect
         runCatching {
             connection.manageApi.read("usage", Usage.Requests.view(ZoneId.systemDefault())) { result ->
                 // 只接受成功应答；失败 / 畸形按 usage=null 降级（core computeTownLedger 走「无 usage」口径）
+                if (latestHost != host) return@read
                 usageHost = host
                 usageRaw = (result as? DsbotApi.Result.Ok)?.value
             }
@@ -473,8 +479,8 @@ private fun PixelOfficeContent(
     val openMailbox: () -> Unit = {
         playSound(PixelSoundKind.CLICK)
         dailyNewsOpen = true
-        readDay = todayKey
-        if (!hostKey.isNullOrEmpty()) prefs?.saveDailyNewsReadDay(hostKey, todayKey)
+        // 写成功才更新内存里的已读日期；写失败仍打开、旗标保留
+        if (prefs?.saveDailyNewsReadDay(hostKey, todayKey) == true) readDay = todayKey
     }
     // 等你处理：与公告栏同一来源（TeamInbox.decode），0.3.x 远端没有 inbox 时为 null（隐藏该栏）
     val dailyPending: DailyNewsPending? = remember(rawState) {
@@ -781,6 +787,7 @@ private fun PixelOfficeContent(
                     onOpenRoomBoard = { floorId, roomId ->
                         farmOpen = false
                         navLevel = PixelNavLevel.Room(floorId, roomId)
+                        pendingRoomBoard = roomId
                     }
                 )
             } else when (val level = navLevel) {
@@ -896,7 +903,10 @@ private fun PixelOfficeContent(
                         avatarFollow = avatarFollow,
                         onAvatarTap = moveAvatar,
                         hearts = hearts,
-                        friendshipOf = friendshipOfBot
+                        friendshipOf = friendshipOfBot,
+                        // 农场点群作物的进房看板请求（返工 B1）：只对目标房间生效，打开后清空
+                        pendingRoomBoard = pendingRoomBoard?.takeIf { it == level.roomId },
+                        onRoomBoardOpened = { pendingRoomBoard = null }
                     )
                 }
                 PixelNavLevel.Classic -> {
@@ -978,7 +988,10 @@ private fun ColumnScope.PixelRoomView(
     onAvatarTap: (Int, Int) -> Unit,
     /** 好感度（android-pixel-farm-growth t5）：工位旁装饰与成员名片的心数；null 表示账本不可用。 */
     hearts: Map<String, Int>? = null,
-    friendshipOf: (String) -> FriendshipState? = { null }
+    friendshipOf: (String) -> FriendshipState? = { null },
+    /** 进房后要直接打开看板的房间（农场点群作物，返工 B1）；打开后经 onRoomBoardOpened 清空。 */
+    pendingRoomBoard: String? = null,
+    onRoomBoardOpened: () -> Unit = {}
 ) {
     val configuration = LocalConfiguration.current
     val wide = PixelChatPolicy.layoutModeForWidthDp(configuration.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
@@ -986,6 +999,12 @@ private fun ColumnScope.PixelRoomView(
     var boardTab by remember(roomId) { mutableStateOf(PixelBoardTab.MEMBERS) }
     // 场景上方的居中浮层（白板 / 便签墙 / 目标条 / 成员名牌），null 为没打开
     var objectSheet by remember(roomId) { mutableStateOf<PixelBoardTab?>(null) }
+    LaunchedEffect(pendingRoomBoard) {
+        if (pendingRoomBoard != null) {
+            objectSheet = PixelBoardTab.BOARD
+            onRoomBoardOpened()
+        }
+    }
 
     // 对话框收起状态：按 roomId 读本机记录（缺省展开）；收起 / 展开时写回并放点击音
     val prefs = PhonePrefsStore.current

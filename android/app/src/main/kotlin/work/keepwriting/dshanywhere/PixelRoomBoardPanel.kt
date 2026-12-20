@@ -203,9 +203,12 @@ fun PixelRoomBoardPanel(
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
                                         // 好感度（android-pixel-farm-growth t5）：只读账本、随重算更新；Agent 不展示（调用方只对 Bot 条目传入）
+                                        // 返工 B3b：只有 Bot 且账本可用（friendship 非空）才显示心数；Agent 与无账本时不画空心、不显示 0/10
                                         val friendship = if (m.kind == TeamHome.Entry.Kind.BOT) friendshipOf(m.id) else null
-                                        FriendshipHearts(state = friendship)
-                                        FriendshipLines(state = friendship)
+                                        if (friendship != null) {
+                                            FriendshipHearts(state = friendship)
+                                            FriendshipLines(state = friendship)
+                                        }
                                     }
                                     TextButton(
                                         onClick = { onOpenBot(m.id) },

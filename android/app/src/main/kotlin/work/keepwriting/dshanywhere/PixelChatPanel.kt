@@ -86,7 +86,10 @@ fun PixelBotChatView(
                         style = MaterialTheme.typography.titleSmall,
                         modifier = Modifier.weight(1f)
                     )
-                    FriendshipHearts(state = friendship)
+                    // 返工 B3b：只有 Bot 私聊且账本可用时显示心数；群聊 / Agent 标题不显示
+                    if (friendship != null) {
+                        FriendshipHearts(state = friendship)
+                    }
                     TextButton(
                         onClick = { openPartsSignal++ },
                         modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)

@@ -56,6 +56,7 @@ import work.keepwriting.core.FARM_SPAWN
 import work.keepwriting.core.FARM_SPAWN_FACING
 import work.keepwriting.core.FarmBinCounts
 import work.keepwriting.core.FarmCrop
+import work.keepwriting.core.FarmCropEntry
 import work.keepwriting.core.FarmCrops
 import work.keepwriting.core.FarmHarvestView
 import work.keepwriting.core.FarmInteractable
@@ -506,7 +507,8 @@ internal fun PixelFarmView(
     }
     // 收获：立即隐藏（core farmHarvestView），taskId → updatedAt 写入按主机隔离的本机存储；不写正文、不上传、不进日志
     val doHarvest: (FarmCrop) -> Unit = { crop ->
-        marks = marks + (crop.id to now)
+        // 标记时间用作物自己的有效更新时间（core farmHarvestView 按它判自动入箱），缺失时 core 已回退到开始时间
+        marks = marks + (crop.id to crop.updatedAt)
         prefs?.savePixelHarvest(host, marks)
         onHarvestSound()
         cue = tr("收获！", "Harvested!")
@@ -607,7 +609,13 @@ internal fun PixelFarmView(
                             now = now,
                             roomNameOf = roomNameOf,
                             onHarvest = doHarvest,
-                            onOpenBin = openBin
+                            onOpenBin = openBin,
+                            // 返工 B1：画布作物点击——群作物打开既有经典任务面板，私聊作物打开只读任务卡
+                            onOpenCrop = { entry ->
+                                onSound()
+                                val roomId = entry.roomId
+                                if (roomId != null) onOpenRoomBoard(floorIdOf(layout, roomId), roomId) else privateCard = entry.crop
+                            }
                         )
                     }
                 }
@@ -792,7 +800,9 @@ private fun PixelFarmOverlay(
     now: Long,
     roomNameOf: (String) -> String,
     onHarvest: (FarmCrop) -> Unit,
-    onOpenBin: () -> Unit
+    onOpenBin: () -> Unit,
+    /** 点画布上的作物（返工 B1）：群作物开经典任务面板，私聊作物开只读任务卡。 */
+    onOpenCrop: (FarmCropEntry) -> Unit
 ) {
     val view = PixelView(cssW = canvasSize.width / density.toDouble(), cssH = canvasSize.height / density.toDouble(), dpr = density.toDouble())
     val k = frame.scale / view.dpr
@@ -810,10 +820,13 @@ private fun PixelFarmOverlay(
         }
     }
     val entries = remember(farmLayout, plots, farm) { farmCropEntries(farmLayout, plots, farm) }
-    val harvestAction = remember(I18n.lang) { tr("收获", "Harvest") }
-    val binAction = remember(I18n.lang) { tr("看出货箱", "Open bin") }
-    val binLabel = remember(I18n.lang) { tr("出货箱", "Shipping bin") }
-    Box(modifier = Modifier.fillMaxSize()) {
+        val harvestAction = remember(I18n.lang) { tr("收获", "Harvest") }
+        val binAction = remember(I18n.lang) { tr("看出货箱", "Open bin") }
+        val binLabel = remember(I18n.lang) { tr("出货箱", "Shipping bin") }
+        val gardenLabel = remember(I18n.lang) { tr("私聊菜园", "Private garden") }
+        val openBoardAction = remember(I18n.lang) { tr("打开任务面板", "Open task board") }
+        val openCardAction = remember(I18n.lang) { tr("打开私聊任务卡", "Open private task card") }
+        Box(modifier = Modifier.fillMaxSize()) {
         promptText?.let { text ->
             val head = worldRect(Cell(avatarCell.x, avatarCell.y - 1))
             Text(
@@ -827,6 +840,18 @@ private fun PixelFarmOverlay(
             )
         }
         val zones = ArrayList<FarmZone>()
+        // 作物点击热区（返工 B1）：每株未隐藏的作物一格，群作物开经典任务面板、私聊作物开任务卡；排在收获子热区之前（下层），
+        // 可收获作物右下角的收获子热区叠在其上优先触发收获
+        for (entry in entries) {
+            if (entry.crop.id in harvestView.hidden) continue
+            val roomId = entry.roomId
+            val roomName = if (roomId != null) roomNameOf(roomId) else gardenLabel
+            val form = cropFormLabel(entry.crop.labelKey)
+            val label = remember(entry.crop.id, roomName, I18n.lang) {
+                tr("${roomName}的${form}作物", "$roomName $form crop")
+            }
+            zones.add(FarmZone(entry.cell.y, entry.cell.x, worldRect(entry.cell), label, if (roomId != null) openBoardAction else openCardAction) { onOpenCrop(entry) })
+        }
         zones.add(FarmZone(farmLayout.bin.y, farmLayout.bin.x, worldRect(farmLayout.bin), binLabel, binAction, onOpenBin))
         for (entry in entries) {
             if (entry.crop.id !in harvestView.harvestable) continue
@@ -889,7 +914,10 @@ internal fun PixelFarmBinDialog(bin: FarmBinCounts, onClose: () -> Unit) {
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Text(text = title, style = MaterialTheme.typography.titleSmall, color = PixelHudColors.ink, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
-                TextButton(onClick = onClose, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
+                TextButton(
+                    onClick = onClose,
+                    modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = closeLabel }
+                ) {
                     Text(tr("关闭", "Close"))
                 }
             }
@@ -903,12 +931,6 @@ internal fun PixelFarmBinDialog(bin: FarmBinCounts, onClose: () -> Unit) {
                     Text(text = line, style = MaterialTheme.typography.bodySmall, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                 }
             }
-            Text(
-                text = closeLabel,
-                style = MaterialTheme.typography.labelSmall,
-                color = PixelHudColors.inkMuted,
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).clearAndSetSemantics { }
-            )
         }
     }
 }
@@ -957,7 +979,12 @@ internal fun PixelFarmPrivateTaskCard(
                 tr("所属 Bot", "Bot") to (task?.botName ?: unknownBot)
             )
             for ((label, value) in lines) {
-                Text(text = "${label}：$value", style = MaterialTheme.typography.bodySmall, color = PixelHudColors.inkMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                Text(
+                    text = tr("${label}：$value", "$label: $value"),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = PixelHudColors.inkMuted,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
+                )
             }
             val botId = task?.botId?.takeIf { it.isNotBlank() }
             TextButton(

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import work.keepwriting.core.PixelSceneTestkit.readText
+import work.keepwriting.core.Json
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
@@ -222,6 +223,23 @@ class PixelTownLedgerTest {
         val expected = obj("""{"totalCompleted":1,"byBot":{"bot-alice":{"completed":1,"interactionDays":0}},"byDay":{"2026-04-03":1}}""")
         val degraded = listOf(null, "null", """"x"""", "7", "[]", """{"owners":null,"kinds":[],"rows":[]}""", """{"owners":[],"kinds":"chat","rows":[]}""", """{"owners":[],"kinds":[],"rows":{}}""")
         for (usage in degraded) assertEquals(expected, ledgerJson(compute(tasks, usage)), usage)
+    }
+
+    @Test
+    fun validRowsWithMissingOrInvalidNowDegradeToNoInteractionDays() {
+        // 合法的 owners / kinds / rows 只缺 now 或 now 非法：usageBotDays 为空，账本按「无 usage」口径只剩任务（NIT 1）
+        val tasks = listOf(done("t-1", "room-1", num(at(3)), "bot-alice"))
+        val expected = obj("""{"totalCompleted":1,"byBot":{"bot-alice":{"completed":1,"interactionDays":0}},"byDay":{"2026-04-03":1}}""")
+        val owners = """[{"id":"bot-alice","key":"bot-alice","kind":"bot","name":"A"}]"""
+        val rows = """[["2026-04-03 10",0,0,0,0,0,0,1,2]]"""
+        val head = """{"owners":$owners,"models":["m"],"kinds":["chat"],"rows":$rows"""
+        // now 只校验格式：缺 now 或格式非法（"bad"）降级；格式合法的日历值不在本用例范围
+        for (usage in listOf("$head}", "$head,\"now\":\"bad\"}", "$head,\"now\":\"2026-04-15\"}")) {
+            assertTrue(usageBotDays(Json.parse(usage)).isEmpty(), usage)
+            assertEquals(expected, ledgerJson(compute(tasks, usage)), usage)
+        }
+        // 同一行配上合法 now：计 1 个往来日
+        assertEquals(1, usageBotDays(Json.parse("$head,\"now\":\"2026-04-15 13\"}")).size)
     }
 
     @Test

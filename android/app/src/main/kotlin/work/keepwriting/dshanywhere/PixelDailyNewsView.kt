@@ -1,6 +1,7 @@
 package work.keepwriting.dshanywhere
 
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -136,6 +137,7 @@ internal fun PixelDailyNewsDialog(
                 .fillMaxWidth()
                 .padding(16.dp)
                 .pixelPanel()
+                .verticalScroll(rememberScrollState())
                 .semantics {
                     dialog()
                     paneTitle = title
@@ -161,7 +163,10 @@ internal fun PixelDailyNewsDialog(
                 for (day in days) {
                     val isToday = day == todayKey
                     val shown = day == shownDay
-                    val tabLabel = remember(day, isToday, lang) { tr("${dayLabel(day)}（今天）", "${dayLabel(day)} (Today)") }
+                    // 返工 B3a：只有今天的 Tab 带「（今天）」，回看日只报日期
+                    val tabLabel = remember(day, isToday, lang) {
+                        if (isToday) tr("${dayLabel(day)}（今天）", "${dayLabel(day)} (Today)") else dayLabel(day)
+                    }
                     TextButton(
                         onClick = { shownDay = day },
                         modifier = Modifier
@@ -188,7 +193,7 @@ internal fun PixelDailyNewsDialog(
                     NewsLine(remember(harvest.total, lang) { tr("完成 ${harvest.total} 个任务", "${harvest.total} task${if (harvest.total == 1) "" else "s"} completed") })
                     for (group in harvest.groups) {
                         val name = group.botId?.let { botNameOf(it, entries) } ?: unassigned
-                        NewsLine("$name：${group.count}", indent = true)
+                        NewsLine(tr("$name：${group.count}", "$name: ${group.count}"), indent = true)
                         for (goal in group.goals) NewsLine(goal.text, indent = true, muted = true)
                     }
                 }

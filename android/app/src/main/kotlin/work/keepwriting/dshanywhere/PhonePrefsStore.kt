@@ -192,10 +192,13 @@ class PhonePrefsStore(context: Context) {
         return runCatching { parseDailyNewsReadDay(Json.parse(raw)) }.getOrNull()
     }
 
-    /** 按主机记下小镇日报的已读日期（只存 {version:1, day}）。没有主机或写入失败静默，不抛错。 */
-    fun saveDailyNewsReadDay(host: String?, day: String) {
-        if (host.isNullOrEmpty()) return
-        runCatching { prefs.edit().putString(KEY_DAILY_NEWS_READ + host, serializeDailyReadDay(day)).apply() }
+    /**
+     * 按主机记下小镇日报的已读日期（只存 {version:1, day}）。没有主机或写入失败静默、不抛错，返回 false，
+     * 调用方据此不更新内存里的已读日期（旗标保留）。
+     */
+    fun saveDailyNewsReadDay(host: String?, day: String): Boolean {
+        if (host.isNullOrEmpty()) return false
+        return runCatching { prefs.edit().putString(KEY_DAILY_NEWS_READ + host, serializeDailyReadDay(day)).apply() }.isSuccess
     }
 
     private fun resolve(language: PhonePrefs.Language): ChatBars.Lang =

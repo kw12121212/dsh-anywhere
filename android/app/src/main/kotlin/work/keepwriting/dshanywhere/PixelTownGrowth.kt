@@ -1,6 +1,7 @@
 package work.keepwriting.dshanywhere
 
 import android.os.SystemClock
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -78,23 +80,41 @@ internal const val TOWN_TILE_PROJECT_BOARD = "town-project-board"
 /** 烟花播放时长（毫秒）。 */
 internal const val TOWN_FIREWORKS_MS = 1200L
 
-/** 小镇成长的绘制数据：已解锁项目的瓦片（按表顺序，同格后者覆盖前者）与社区告示牌（缺省不画）。 */
+/** 点亮路灯项目的瓦片 id（替换路灯格的 town-lamp）。 */
+internal const val TOWN_TILE_LAMP_LIT = "town-lamp-lit"
+
+/**
+ * 小镇成长的绘制数据（返工 B2a：按落位分三组，对齐 Electron draw-town 的层序）：
+ * - [groundTiles] 地面类项目（石板 / 喷泉 / 花坛 / 拱门）：地面之后、装饰与建筑之前，按表顺序同格后者覆盖前者；
+ * - [lampCells] 点亮路灯的格：在季节装饰段替换路灯瓦片，沿用路灯调色板与光晕（不压暗、不盖光晕）；
+ * - [signTiles] 金色招牌：画在对应建筑立面之后，不被建筑盖住。
+ */
 data class PixelTownGrowthPaint(
-    val tiles: List<ResolvedProjectTile>,
+    val groundTiles: List<ResolvedProjectTile>,
+    val lampCells: List<Cell>,
+    val signTiles: List<ResolvedProjectTile>,
     val projectBoard: Cell?,
     val projectBoardTile: String = TOWN_TILE_PROJECT_BOARD,
     /** 广场开放区工位旁的好感度装饰（core openAreaFriendshipDecorations）。 */
     val decorations: List<FriendshipTileAt> = emptyList()
 )
 
-/** 按账本总数算出当前该画的项目瓦片与社区告示牌；没有布局时只有空瓦片与无告示牌。 */
+/** 按账本总数算出当前该画的项目瓦片（按落位分组）与社区告示牌；没有布局时只有空瓦片与无告示牌。 */
 fun townGrowthPaint(
     projects: List<TownProject>,
     layout: PixelFloorLayout?,
     totalCompleted: Int,
     decorations: List<FriendshipTileAt> = emptyList()
-): PixelTownGrowthPaint =
-    PixelTownGrowthPaint(tiles = resolveProjectTiles(projects, layout, totalCompleted), projectBoard = projectBoardCell(layout), decorations = decorations)
+): PixelTownGrowthPaint {
+    val tiles = resolveProjectTiles(projects, layout, totalCompleted)
+    return PixelTownGrowthPaint(
+        groundTiles = tiles.filter { it.placement != "lamp-cells" && it.placement != "building-sign-rows" },
+        lampCells = tiles.filter { it.placement == "lamp-cells" }.map { Cell(it.x, it.y) },
+        signTiles = tiles.filter { it.placement == "building-sign-rows" },
+        projectBoard = projectBoardCell(layout),
+        decorations = decorations
+    )
+}
 
 /** 广场信箱的绘制数据：格与瓦片（已读 town-mailbox / 未读 town-mailbox-flag，由 core mailboxTile 给出）。 */
 data class PixelMailboxPaint(
@@ -137,6 +157,7 @@ internal fun PixelProjectsDialog(totalCompleted: Int, projects: List<TownProject
                 .fillMaxWidth()
                 .padding(16.dp)
                 .pixelPanel()
+                .verticalScroll(rememberScrollState())
                 .semantics {
                     dialog()
                     paneTitle = title
