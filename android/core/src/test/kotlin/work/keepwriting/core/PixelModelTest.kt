@@ -1,11 +1,14 @@
 package work.keepwriting.core
 
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import work.keepwriting.core.PixelSceneTestkit.envelopeValue
 import work.keepwriting.core.PixelSceneTestkit.fixturePath
 import work.keepwriting.core.PixelSceneTestkit.json
 import work.keepwriting.core.PixelSceneTestkit.jsonObj
+import work.keepwriting.core.PixelSceneTestkit.changed
+import work.keepwriting.core.PixelSceneTestkit.idleLive
 
 /** 场景模型：缺字段降级、楼层、名册与 Agent 建模（对齐 Electron src/main/scene/model.test.ts）。 */
 class PixelModelTest {
@@ -185,5 +188,40 @@ class PixelModelTest {
         // session-bot-d 在名册里、没有任何房间成员：第三步落开放工位区。
         assertEquals(SceneHome("session-bot-d", openFloorId, null, 3), model.homeOf["session-bot-d"])
         assertEquals(listOf("session-bot-d"), model.openMembers)
+    }
+
+    @Test
+    fun nullSectionIdMapsToOpenFloorIdInSceneLayouts() {
+        // TeamHome 形态：Main Bot 与 sectionId 指向未登记分组的条目归入 Section(id = null)——原始状态里它们没有可用的分组
+        val state = PixelSceneTestkit.baseState().changed {
+            it["mainBotIds"] = listOf("main-1")
+            it["bots"] = (it["bots"] as List<Any?>) + listOf(
+                mapOf("id" to "main-1", "sessionId" to "s-m", "parts" to listOf("p-2"), "name" to "M"),
+                mapOf("id" to "loose", "sessionId" to "s-l", "parts" to listOf("p-3"), "name" to "L", "sectionId" to "no-such-section")
+            )
+        }
+        val model = buildSceneModel(spec, state)
+        // 楼层：登记的分组在前，开放工位区（openFloorId）殿后；没有可用分组的条目落开放工位区
+        assertEquals(listOf("s1", "s2", openFloorId), model.floors.map { it.floorId })
+        assertEquals(SceneHome("main-1", openFloorId, null, 3), model.homeOf["main-1"])
+        assertEquals(SceneHome("loose", openFloorId, null, 3), model.homeOf["loose"])
+        assertEquals("s1", model.homeOf["b"]?.floorId)
+        assertEquals(listOf("loose", "main-1"), model.openMembers)
+
+        // 场景的 layouts 以 floorId 为键：未分组楼层键（openFloorId）必须能取到小镇地图，页面才画得出画布
+        val scene = buildScene(spec, PixelSceneTestkit.loadAtlas(), state, PixelSceneTestkit.idleLive(), null, 0)
+        assertEquals(listOf("s1", "s2", openFloorId), scene.layouts.keys.toList())
+        val openLayout = scene.layouts[openFloorId] ?: error("layouts 缺开放工位区")
+        assertEquals(openFloorId, openLayout.floorId)
+        assertEquals(2, openLayout.openSeatCount)
+        assertTrue(openLayout.openArea.width > 0 && openLayout.openArea.height > 0)
+        // 两名未分组 Bot 坐在开放工位区的座位上，floorId 就是 openFloorId，没有所在房间
+        for ((botId, index) in listOf("loose" to 0, "main-1" to 1)) {
+            val bot = scene.bots.first { it.botId == botId }
+            assertEquals(openFloorId, bot.floorId, botId)
+            assertEquals(null, bot.currentRoomId, botId)
+            assertEquals(null, bot.homeRoomId, botId)
+            assertEquals(openAreaSeat(openLayout, index), bot.cell, botId)
+        }
     }
 }

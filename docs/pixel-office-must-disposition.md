@@ -312,7 +312,7 @@ windows-app 一节「Electron 像素版」列的取值计数（49 条）：对�
 | 小镇布局与编码 | `PixelSceneLayout.kt`（`readLayoutRules`、`measure`、`layoutTown`：镇中心广场、街区沿街上下交替、门朝街、12 栋以上的支路；`encodeLayout` 的键序按码点） | simple-packing 快照全字段一致；旧的逐层装箱 `PixelFloorPacker` 与 `PixelRoomInput` 已删除 |
 | 寻路 | `PixelScene.kt` 的 `readPathfindingRules` / `findPath`（网格 A 星，格键与方向表同 Electron） | shortest-path 快照一致；跨街区在同一张镇图上沿道路逐格走，不跳入口格 |
 | 七态 | `PixelStates.kt`（`BOT_STATUSES`、`StatusContext` 按 states-priority 评估、doneSeen / doneTicks、Agent 两态） | 同 Electron states.ts；旧 `PixelStatusMapper` 的固定优先级与规格不符，已删除 |
-| 外观与图集 | `PixelAtlas.kt`（`parseAtlas` 直读 atlas.bin、取帧与部件解析）与 `PixelAppearance.kt`（fnv1a32、`botAppearance` / `agentAppearance`、按外观换肤色与服装主色） | main-bot-outfit、agent-sprite 快照一致 |
+| 外观与图集 | `PixelAtlas.kt`（`parseAtlas` 直读 atlas.bin、取帧与部件解析）与 `PixelAppearance.kt`（fnv1a32、`botAppearance` / `agentAppearance`、按外观换肤色与服装主色）；`PixelFramesManifest` 已精简为画布、调色板与图像矩形摘要（`PixelFramesManifestTest` 相应改写），角色帧、布局槽位、外观派生与状态图标全部由 `PixelAtlas` 承接，方案 YAML 已由架构师经 /strict-spec-modify 如实登记 | main-bot-outfit、agent-sprite 快照一致 |
 | 场景构建与推进 | `PixelSceneBuild.kt`（`buildScene` / `encodeScene` / `parsePreviousScene`：目标房间判定、举手格、访客位、三遍逐 tick 结算、冲突等待与错位、朝向优先级） | removed-from-room、same-cell-conflict、cross-block-delegation、degrade-missing-fields、actor-interaction 快照一致；多 tick 推进（跨街区到达、被移出群走回家、同格冲突不同格且都到达）另有断言 |
 | 踱步 / 环境生物 / 互动 | `PixelIdleStroll.kt`、`PixelAmbient.kt`、`PixelInteraction.kt` | idle-stroll、ambient-actors 快照一致；从首帧模拟到 tick 59 等于登记的上一场景、到 tick 60 等于冻结快照 |
 | 状态可读名 | `PixelStatusLabels.kt`（七态中英双语，waiting 的英文为 Needs you，与 Electron i18n.ts 的 STATUS_NAMES 逐字一致） | 接入 app 小人热区的 contentDescription |

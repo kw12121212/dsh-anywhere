@@ -234,14 +234,17 @@ private fun PixelOfficeContent(
         // 小人由核心场景驱动；节拍推进交给 PixelWalkController 自己的常驻时钟
         if (scene != null && atlas != null) walkController.syncScene(scene, sceneHolder.prevTick, atlas)
     }
+    // 未分组（Main Bot 与没有分组的条目）在 TeamHome 里 Section.id 为 null，在场景里就是开放工位区：
+    // 楼层键一律映射到 openFloorId，才能在 scene.layouts（键为 state.sections[].id 与 openFloorId）里取到小镇地图
+    val openFloorId = scene?.model?.openFloorId ?: "open-floor"
 
     val activeFloorId = when (val lv = navLevel) {
         is PixelNavLevel.Floor -> lv.floorId
         is PixelNavLevel.Room -> lv.floorId
-        else -> sections.firstOrNull()?.id ?: "default"
+        else -> sections.firstOrNull()?.id ?: openFloorId
     }
-    // 当前 floorId 对应的一份小镇地图（layoutTown 建出的同一张镇图，各楼层只差 floorId 标签）
-    val activeFloorLayout = scene?.layouts?.get(activeFloorId)
+    // 当前 floorId 对应的一份小镇地图（layoutTown 建出的同一张镇图，各楼层只差 floorId 标签）；取不到时回退到开放工位区
+    val activeFloorLayout = scene?.layouts?.get(activeFloorId) ?: scene?.layouts?.get(openFloorId)
 
     // 镜头记忆：楼层与房间视图共用，进入房间推近、返回拉远时从上一次取景过渡
     val cameraMemory = remember { PixelCameraMemory() }
@@ -341,7 +344,7 @@ private fun PixelOfficeContent(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = breadcrumbText(navLevel, sections, allEntries) + if (isOffline) tr(" · 离线", " · Offline") else "",
+                                text = breadcrumbText(navLevel, sections, allEntries, openFloorId) + if (isOffline) tr(" · 离线", " · Offline") else "",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = if (isOffline) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
                                 maxLines = 1,
@@ -508,6 +511,7 @@ private fun PixelOfficeContent(
                         manifest = assetsBundle?.manifest,
                         sceneAtlas = atlas,
                         previewLayout = activeFloorLayout,
+                        openFloorId = openFloorId,
                         sections = sections,
                         entries = filteredEntries,
                         connection = connection,
@@ -524,7 +528,7 @@ private fun PixelOfficeContent(
                     )
                 }
                 is PixelNavLevel.Floor -> {
-                    val sec = sections.firstOrNull { (it.id ?: "default") == level.floorId }
+                    val sec = sections.firstOrNull { (it.id ?: openFloorId) == level.floorId }
                     val floorEntries = (sec?.entries ?: filteredEntries).filter { e ->
                         query.isEmpty() || e.name.contains(query, ignoreCase = true)
                     }
@@ -592,6 +596,7 @@ private fun PixelOfficeContent(
                         roomEntry = roomEntry,
                         roomName = roomEntry?.name ?: level.roomId,
                         members = members,
+                        bots = allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT },
                         connection = connection,
                         onBackToFloor = { navLevel = PixelNavLevel.Floor(level.floorId) },
                         onOpenBot = { botId ->
@@ -612,18 +617,19 @@ private fun PixelOfficeContent(
 private fun breadcrumbText(
     level: PixelNavLevel,
     sections: List<TeamHome.Section>,
-    entries: List<TeamHome.Entry>
+    entries: List<TeamHome.Entry>,
+    openFloorId: String
 ): String {
     val root = tr("整栋楼", "Building")
     return when (level) {
         PixelNavLevel.Overview, PixelNavLevel.Classic -> root
         is PixelNavLevel.Floor -> {
-            val secName = sections.firstOrNull { (it.id ?: "default") == level.floorId }?.name
+            val secName = sections.firstOrNull { (it.id ?: openFloorId) == level.floorId }?.name
                 ?: tr("开放工位区", "Open Floor")
             "$root / $secName"
         }
         is PixelNavLevel.Room -> {
-            val secName = sections.firstOrNull { (it.id ?: "default") == level.floorId }?.name
+            val secName = sections.firstOrNull { (it.id ?: openFloorId) == level.floorId }?.name
                 ?: tr("开放工位区", "Open Floor")
             val roomName = entries.firstOrNull { it.id == level.roomId }?.name ?: level.roomId
             "$root / $secName / $roomName"
@@ -637,6 +643,7 @@ private fun ColumnScope.PixelOverviewView(
     manifest: PixelFramesManifest?,
     sceneAtlas: Atlas?,
     previewLayout: PixelFloorLayout?,
+    openFloorId: String,
     sections: List<TeamHome.Section>,
     entries: List<TeamHome.Entry>,
     connection: NativeShellConnection,
@@ -648,7 +655,7 @@ private fun ColumnScope.PixelOverviewView(
     // 顶部真实像素缩略图画布（pixel-office-overview-display：总览不画角色精灵与头顶状态图标，标题与当前层一致）
     val preview = previewLayout
     if (atlas != null && manifest != null && sceneAtlas != null && preview != null) {
-        val previewFloorName = sections.firstOrNull { (it.id ?: "default") == preview.floorId }?.name
+        val previewFloorName = sections.firstOrNull { (it.id ?: openFloorId) == preview.floorId }?.name
             ?.ifBlank { tr("开放工位区", "Open Floor") }
             ?: tr("开放工位区", "Open Floor")
         PixelCard(modifier = Modifier.fillMaxWidth()) {
@@ -704,8 +711,8 @@ private fun ColumnScope.PixelOverviewView(
         modifier = Modifier.weight(1f),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        items(sections, key = { it.id ?: "default" }) { sec ->
-            val floorId = sec.id ?: "default"
+        items(sections, key = { it.id ?: openFloorId }) { sec ->
+            val floorId = sec.id ?: openFloorId
             val floorUnread = sec.entries.count { connection.isUnread(it, open = false) }
             val floorWorking = sec.entries.count { it.working }
             val floorRooms = sec.entries.filter { it.kind == TeamHome.Entry.Kind.ROOM }
@@ -912,6 +919,8 @@ private fun ColumnScope.PixelRoomView(
     roomEntry: TeamHome.Entry?,
     roomName: String,
     members: List<TeamHome.Entry>,
+    /** 全部 Bot 条目：名字与气泡文本按它建表，串门进房的访客 Bot 也有真实名字与说话文本。 */
+    bots: List<TeamHome.Entry>,
     connection: NativeShellConnection,
     onBackToFloor: () -> Unit,
     onOpenBot: (String) -> Unit
@@ -972,10 +981,11 @@ private fun ColumnScope.PixelRoomView(
         val frameNanos = walkRepaintFrames(walkController)
         // 气泡与名字标签（文本只在内存，不落盘不写日志）：工作发言取 lastSummary，预览取 preview.text；空白按缺失（不出气泡）
         val overlayDensity = LocalDensity.current.density
-        val memberNamesById = members.associate { it.id to it.name }
+        // 按全部 Bot 建表（只给落在房间内部的小人出标签与气泡，见 PixelBubbles.compute）；文本只在内存，不落盘不写日志
+        val memberNamesById = bots.associate { it.id to it.name }
         val bubbleTexts = PixelBubbleTexts(
-            botSaid = members.associate { it.id to (it.lastSummary ?: "") },
-            previews = members.mapNotNull { m -> m.preview?.let { m.id to it.text } }.toMap()
+            botSaid = bots.associate { it.id to (it.lastSummary ?: "") },
+            previews = bots.mapNotNull { m -> m.preview?.let { m.id to it.text } }.toMap()
         )
         val roomSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
             frameNanos.value

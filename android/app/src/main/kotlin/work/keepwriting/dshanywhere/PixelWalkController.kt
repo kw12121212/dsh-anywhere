@@ -112,6 +112,8 @@ class PixelWalkController(
         private set
 
     private var clock: Job? = null
+    /** 最近一次放过音效的场景 tick：同一 tick 的数据推送重建不重播步进与完成音。 */
+    private var lastSoundTick = Int.MIN_VALUE
     var soundMuted: Boolean = false
     var soundForeground: Boolean = true
     var haptics: HapticFeedback? = null
@@ -134,6 +136,7 @@ class PixelWalkController(
      * 消费核心场景的一个 tick（pixel-office-data-driven-walk）。
      * [previous] 是上一拍的场景，只给走动中的小人提供格间插值的起点；数据推送引起的同 tick 重建没有位移，不插值。
      * 有小人走动放 STEP；working 变成其它状态放 DONE（减少动态效果时不做）。
+     * 音效按场景 tick 去重：同一 tick 的数据推送重建不重播。
      */
     fun syncScene(built: PixelBuiltScene, previous: PixelBuiltScene?, atlas: Atlas) {
         scene = built
@@ -192,8 +195,10 @@ class PixelWalkController(
             )
         }
         actors = next
-        if (stepped) PixelSoundPlayer.play(PixelSoundKind.STEP, soundMuted, haptics, foreground = soundForeground)
-        if (!reducedMotion && previous != null) {
+        val freshTick = built.tick != lastSoundTick
+        if (freshTick && (stepped || (!reducedMotion && previous != null))) lastSoundTick = built.tick
+        if (freshTick && stepped) PixelSoundPlayer.play(PixelSoundKind.STEP, soundMuted, haptics, foreground = soundForeground)
+        if (freshTick && !reducedMotion && previous != null) {
             val finished = built.bots.any { bot ->
                 val before = previous.bots.firstOrNull { it.botId == bot.botId }
                 before != null && before.status == "working" && bot.status != "working"
