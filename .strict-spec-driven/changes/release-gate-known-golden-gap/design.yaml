@@ -1,0 +1,58 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: release-gate-known-golden-gap
+approach:
+  - 只改全局回归命令的 Android core 段并以测试实证其牙口：从 .strict-spec-driven/config.yaml 读出 review_evidence.project_regression.command（497 字节）并核对全仓引用后，仅把 Android 段替换为「(export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && rm -rf android/core/build/test-results/test && M=$(mktemp /tmp/dsh-regression-android.XXXXXX) && trap 'rm -f "$M"' 0 && touch "$M" && (android/gradlew -p android/core test || true) && python3 -c \"…新鲜 JUnit、total>0、失败集仅允许两条精确登记名…\" \"$M\")」；命令保持单行纯量以兼容 scripts/workflows.test.mts 的逐行读取与 AGENTS.md 逐字副本断言。其余 12 段（npm ci、typecheck、build、test:coverage、test:e2e、diagfix、diagserve、6 项像素校验）原样保留。同步 AGENTS.md 副本，并在 docs/pixel-office-must-disposition.md 的 pixel-town-scene-spec 小节登记临时豁免与恢复条件。验证链：基线红（旧命令遇到 2 条已登记失败）→ 新 Android 段在真实 android/core 上退出 0 且 FAILS 恰为两条 → stub 变异（空集通过、第三条失败/缺失 XML/陈旧 XML 均退出 1）→ 新完整命令原样实跑退出 0 → workflows/release 定向测试 → verify；归档合 dev 后由码农按 Chief 指令发布 1.23.0，另以 /strict-spec-modify 更新 android-pixel-scene-golden-parity 的 t9。
+decisions:
+  command-shape-and-single-source:
+    decision: 只替换 config.yaml 的 review_evidence.project_regression.command 中 Android core 单个 && 段：先清空 android/core/build/test-results/test，再在 JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem 下运行 android/gradlew -p android/core test（用 (… || true) 承接测试失败），随后 python3 解析本次生成的 JUnit XML；其它所有步骤与顺序逐字不变。命令保持单行纯量（避免 YAML 引号化）并在 AGENTS.md 同步唯一副本。
+    rationale: scripts/release.mts 的 regression 步骤原样执行 config.yaml 命令（无跳过参数）；在单一来源修复不碰发版脚本，符合 Chief 裁定 B 与 ci-regression-verbatim。scripts/workflows.test.mts 的 regressionCommand() 逐行切取 command 行且断言 AGENTS.md 逐字包含，若 YAML 序列化器给命令加引号会让两处失配；本方案命令经 js-yaml dump 实测为单行 plain scalar，保持既有测试不变。
+  junit-freshness-and-exact-allowlist:
+    decision: Android 段在 gradle 之前创建 mktemp 标记文件（trap 0 清理）并 touch；python3 用 glob 读取 android/core/build/test-results/test/*.xml，断言文件集非空且每个 XML 的 st_mtime_ns >= 标记 mtime；统计全部 testcase，要求 total>0；failure 与 error 均视为失败，失败名取 classname + "." + name，允许集合精确等于 work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields() 与 work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden() 两项（允许空集）；集合外任何一项、缺失/陈旧 XML、解析异常或 total=0 均令 python 非零退出并使整条命令失败。输出 ANDROID_CORE_TOTAL、FAILS、KNOWN_GAP_ONLY 便于日志核对。
+    rationale: Chief 裁定 B：失败集必须全部落在两个精确类名.方法名之内、允许空集，且 XML 必须新鲜、total>0，否则视为构建/运行失败。清空目录加 mtime 标记排除旧结果假绿；集合差集而非计数同时挡住新增失败、改名失败与错配；保留 JUnit 5 的 () 完整名避免前缀误匹配。
+  temporary-exemption-and-restore:
+    decision: 这是临时豁免：仅把已登记的两条 android/core golden 过渡缺口写入全局回归命令，豁免期到 android-pixel-scene-golden-parity 归档；该变更收口时须经 /strict-spec-modify 把命令改回严格形态（去掉 Android 段的 || true、断言失败集为空），records 与 docs/pixel-office-must-disposition.md 同步登记。本 change 不改 android 测试/golden，不新增处罚口径。
+    rationale: 缺口登记于 docs/pixel-office-must-disposition.md 的 pixel-town-scene-spec 小节第 282–283 行并归 android-pixel-scene-golden-parity 补齐；当前豁免只为让 1.23.0 发布回归不在既有缺口上中止，不能用永久放宽替代收口，故把恢复责任与文档锚点写死在 design 与 disposition 中。
+  sync-agents-md-copy:
+    decision: AGENTS.md 第 58 行完整回归命令副本替换为与 config.yaml 原文逐字一致的新命令；不改 scripts/workflows.test.mts 的断言。
+    rationale: 技术标准 ci-regression 的 regression-command-copies-verbatim 是 MUST，且 scripts/workflows.test.mts 断言 AGENTS.md 包含 config 命令原文；不同步会立即门红，也会让代理照抄旧命令成为第二来源。
+  no-delta-spec:
+    decision: 不新增 delta-spec：本变更只调整工程层面的全局回归证据命令（如何执行既有测试与判定已知过渡缺口），不改变任何用户可观察行为或主规范需求。
+    rationale: 回归命令属于 tooling/review evidence；pixel-office、android-dsbot 等主规范需求均不变，无 MUST 行为需要改写在 spec，故无 delta-spec。
+  no-delta-tech:
+    decision: 不新增 delta-tech：本变更只按 ci-regression 既有 MUST 规则（完整回归单一来源、AGENTS.md 副本逐字一致、像素校验尾部顺序）合规执行，不新增或修改工程规则。
+    rationale: ci-regression 已规定完整回归命令单一来源与副本一致；本次只是在该规则下登记临时豁免，技术标准文本与规则不变，改动通过 config.yaml 与 docs 登记即可追溯。
+  no-delta-scene:
+    decision: 不新增 delta-scene：本次纯技术门禁调整无用户/角色参与的行为流，不涉及场景或用户可见流程。
+    rationale: 场景记录角色行为流；回归命令的 JUnit 断言是开发/评审基础设施，不新增或修改任何场景。
+  no-release-script-change:
+    decision: 不修改 scripts/release.mts、不新增跳过参数或环境开关、不能伪造或复用旧回归证据；发布 1.23.0 仍由固定入口 npm run release -- 1.23.0 --yes 原样执行 config.yaml 命令。
+    rationale: Chief 裁定 B 明确只改 config.yaml 命令；改发版脚本或加跳过开关会扩大红线并削弱门禁，且违背固定入口与 ci-regression-verbatim。
+  t9-follow-up-registration:
+    decision: android-pixel-scene-golden-parity 已定稿的 t9 命令硬编码 wc -c = 497；在它 18:10 续跑前，另经 /strict-spec-modify 更新 t9 文本与命令：读取新 config.yaml 命令（去掉 497 字节断言），原样执行并断言 android/core 失败集为空（不得以 || true 兜底或放宽）。该操作独立于本 change 文件范围，完成后在回报与 notes 登记。
+    rationale: 改 config.yaml 命令必然改变字节数与内容；若不更新 t9，实施时才发现硬编码 497 失效。Chief 明确要求提前登记以免阻塞 android-pixel-scene-golden-parity 的续跑，同时保留其「最终回归失败集为空」的严格收口。
+  verification-and-mutation-matrix:
+    decision: 验证分五层：①真实验证：新 Android 段在当前 worktree 跑 android/core 退出 0，ANDROID_CORE_TOTAL=1014、FAILS 恰为两条已登记完整名、KNOWN_GAP_ONLY=True、无 marker 残留；②变异矩阵：以 stub 替换 gradle 生成 XML（不改仓库）验证 good/empty 退出 0，third/missing/stale 退出 1，marker 清理；③完整回归：从 config.yaml 读出新命令原样 bash -c 执行退出 0（含 npm ci、typecheck、build、test:coverage 80%、e2e、Go 2 段、6 项像素校验），并记录各计数；④结构测试：npx vitest run scripts/workflows.test.mts scripts/release.test.mts 退出 0，且 AGENTS.md 副本逐字一致；⑤strict verify valid:true，归档前重跑完整回归与 verify；归档合 dev 后发布 1.23.0。
+    rationale: 该 change 本身修改门禁，必须同时证明真实命令转绿、既有失败仍被锁定、第三失败/陈旧/缺失被拒绝；完整回归与 release 测试验证对下游无回归；strict verify 作为生命周期门禁。
+alternatives:
+  - option: 在 scripts/release.mts 增加跳过 regression 或复用上次回归的参数
+    reason: Chief 明确只改 config.yaml 命令且固定入口必须原样执行完整回归；给发版脚本加 skip 会制造绕过门禁的后门，并扩大红线范围。
+  - option: 直接修改 android/core 两条 golden 测试或期望文件让 android/core test 通过
+    reason: 两条失败是已登记并由 android-pixel-scene-golden-parity 补齐的既有过渡缺口；改测试/期望会越过 Android 红线、与另一 change 重复冲突，且 Chief 禁止改 android 代码或 golden。
+  - option: 沿用各 change 的临时做法：在完整回归里把 android core 段整体替换为 (… || true)，不解析 JUnit
+    reason: 整体 || true 会吞掉第三条失败、编译失败与缺失 XML；Chief 要求以 JUnit 解析精确锁定允许集与新鲜度，本命令必须自带牙口而不是靠人工判断。
+  - option: 用失败数量等于 2 或方法名前缀匹配来判定豁免
+    reason: 计数无法发现两条中一条改名/换测试；前缀匹配会放行同前缀的其它测试。要求 classname.name 的完整名集合差集为空且允许空集才能既只在既有缺口放行、又兼容缺口修复。
+  - option: 新增独立脚本承载 JUnit 校验，config.yaml 只调用该脚本
+    reason: 新增仓库文件超出 Chief 允许的 config.yaml + 登记文档范围，且 scripts/ 在红线内；inline python3 让命令自包含，符合「只改 config.yaml」并免去第二入口同步。
+  - option: 不更新 AGENTS.md，只改 config.yaml
+    reason: ci-regression 的 MUST 与 scripts/workflows.test.mts 都要求 AGENTS.md 副本逐字一致；不同步会直接测试失败，也会使 AGENTS.md 成为过期的第二命令来源。
+risks:
+  - 命令变长（约 1.46KB）后 YAML 序列化器可能改成引号或折行，导致 scripts/workflows.test.mts 的逐行读取与 AGENTS.md 比对失配；实施后必须实跑该测试并检查 config.yaml 中 command 仍为单行 plain scalar。
+  - JUnit 新鲜度依赖文件 mtime 与标记时序；若文件系统时间粒度粗或 Gradle 复用旧结果可能导致误红/假绿。已通过清空 test-results 强制重建执行与 stub stale 状态退出 1 验证；如真实环境出现时序异常应停手报告而非放宽断言。
+  - Android 段的 || true 吞掉 Gradle 退出码，构建/运行失败只能经缺 XML、陈旧 XML、total=0 或解析异常间接捕获；若极端情况下 Gradle 在只写出部分含允许失败名的 XML 后崩溃，存在误绿风险。缓解：清空目录+新鲜标记+集合断言的组合按 Chief 指定口径实现，并在验证任务中对 missing/stale/third 做反向演练，评审重点核对。
+  - 允许集在缺口修复后仍接受两条旧失败（只是允许空集）；若 android-pixel-scene-golden-parity 归档时忘记恢复严格命令，门禁会继续放行两条旧失败。已写入 design、disposition 文档与 t9 跟进要求，并将在发版回报中提醒。
+  - android-pixel-scene-golden-parity 的 t9 硬编码 497 字节会因新命令失效；必须在 18:10 续跑前完成 /strict-spec-modify 更新并提交，否则该变更会到实施时才发现而阻塞。
+  - 其它在途或后续 change 的验证任务若沿用 497 字节硬编码会失败；本 change 归档后如需再改 config 命令，应同步提醒相关变更修改，且不把 497 字节写进新任务。

@@ -1,0 +1,139 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: release-gate-known-golden-gap
+sections:
+  Implementation:
+    red-baseline-gate:
+      text: 红基线（未改 config 前先确认旧门禁被两条已登记缺口挡住）：在 worktree 实跑下方 command。它读取 config.yaml 的 497 字节旧命令（确认不含 dsh-regression-android 新门禁）、抽出原 Android core 段运行：必须退出非零、日志出现 [0-9]+ tests completed, 2 failed 且失败恰为 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden；脚本输出 T1_RED_OK 退出 0。本任务只确认红基线、不改任何文件；若旧段失败不是这两条或环境不可用，停手回报架构师。贴退出码与关键输出。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && mkdir -p /tmp/relgate-t1 && python3 -c "import sys,yaml; sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])" > /tmp/relgate-t1/cmd.txt && test "$(wc -c < /tmp/relgate-t1/cmd.txt)" = 497 && ! grep -qF 'dsh-regression-android' /tmp/relgate-t1/cmd.txt && python3 -c "s=open('/tmp/relgate-t1/cmd.txt').read(); a=s.index('(export JAVA_HOME'); b=s.index(' && (cd tools/diagfix'); open('/tmp/relgate-t1/android.sh','w').write(s[a:b])" && ! bash /tmp/relgate-t1/android.sh > /tmp/relgate-t1/red.log 2>&1 && grep -qE '[0-9]+ tests completed, 2 failed' /tmp/relgate-t1/red.log && grep -qF 'PixelSceneLayoutTest > simplePackingMatchesFrozenGoldenSnapshotFullFields() FAILED' /tmp/relgate-t1/red.log && grep -qF 'PixelSceneTest > astarMatchesFrozenShortestPathGolden() FAILED' /tmp/relgate-t1/red.log && echo T1_RED_OK
+    implement-config-gate-and-sync:
+      text: |-
+        实现（只允许改 .strict-spec-driven/config.yaml、AGENTS.md、docs/pixel-office-must-disposition.md 三处；不改其它文件；YAML 只经 strict-spec-cli）：
+        1) 新回归命令见下方单行原文（1468 字节，sha256 16ed854f7293a9aecbdd82b2e92aee632bdc7f02d6650410f10147b78371c965）。在 worktree 内把该原文存入临时文件后运行：strict-spec-cli config-edit --regression-command "$(cat /tmp/relgate-new-command.txt)"（CLI 须退出 0、返回 valid:true 且 changed:true；不得手改 config.yaml）。确认 config.yaml 中该 command 仍是单行 plain scalar（以四个空格加 command: 加一个空格开头，后接整行命令，无引号无折行）。
+        2) 把 AGENTS.md 的完整回归代码块内旧命令整行替换为同一新命令原文，逐字一致（description 上下文不变）。
+        3) 在 docs/pixel-office-must-disposition.md 的 pixel-town-scene-spec 小节表格最后一行（过渡期的楼层视图口径）之后、## android-pixel-parity 之前插入下面这段登记（作为独立一段；不要改动既有两条缺口行）：
+        2026-12-20（Chief 裁定 B，change release-gate-known-golden-gap）：`config.yaml` 的 `review_evidence.project_regression.command` 在 Android core 段临时清空 `android/core/build/test-results/test` 后运行 `android/gradlew -p android/core test`（以 `|| true` 承接测试失败），并用 python3 解析本次生成的 JUnit XML：断言 XML 新鲜且 testcase 总数 >0，失败集合必须全部落在上表两条已登记过渡缺口（`PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields` 与 `PixelSceneTest.astarMatchesFrozenShortestPathGolden`，允许为空）之内，否则退出非零；其余回归步骤与退出码不变。豁免期至 `android-pixel-scene-golden-parity` 归档，该变更收口时须经 `/strict-spec-modify` 恢复严格命令（去掉 `|| true`、断言失败集为空）；不新增处罚或其它口径。
+
+        新回归命令原文（整行，直接传给 config-edit；不得改写）：
+        npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && rm -rf android/core/build/test-results/test && M=$(mktemp /tmp/dsh-regression-android.XXXXXX) && trap 'rm -f "$M"' 0 && touch "$M" && (android/gradlew -p android/core test || true) && python3 -c "import glob,os,sys,xml.etree.ElementTree as ET; m=os.stat(sys.argv[1]).st_mtime_ns; ps=glob.glob('android/core/build/test-results/test/*.xml'); assert ps, 'no JUnit XML'; assert all(os.stat(p).st_mtime_ns>=m for p in ps), 'stale JUnit XML'; tcs=[tc for p in ps for tc in ET.parse(p).getroot().iter('testcase')]; fails=[tc.get('classname','')+'.'+tc.get('name','') for tc in tcs if tc.find('failure') is not None or tc.find('error') is not None]; allowed={'work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()','work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()'}; bad=sorted(set(fails)-allowed); print('ANDROID_CORE_TOTAL=%d FAILS=%s KNOWN_GAP_ONLY=%s' % (len(tcs), sorted(fails), not bad)); sys.exit(0 if len(tcs)>0 and not bad else 1)" "$M") && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+
+        完成标准：下方 command 退出 0 并打印 T2_CONFIG_COPY_DOC_OK，且 bash -n 退出 0。
+      status: pending
+      command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && mkdir -p /tmp/relgate-t2 && python3 -c "import sys,yaml; sys.stdout.write(yaml.safe_load(open(''.strict-spec-driven/config.yaml''))[''review_evidence''][''project_regression''][''command''])" > /tmp/relgate-t2/cmd.txt && python3 -c "import hashlib; d=open(''/tmp/relgate-t2/cmd.txt'',''rb'').read(); assert len(d)==1468 and hashlib.sha256(d).hexdigest()==''16ed854f7293a9aecbdd82b2e92aee632bdc7f02d6650410f10147b78371c965'', (len(d),hashlib.sha256(d).hexdigest()); raw=open(''.strict-spec-driven/config.yaml'').read(); lines=[l for l in raw.split(''\n'') if l.startswith(''    command: '')]; assert len(lines)==1 and lines[0]==''    command: ''+d.decode(); assert d.decode() in open(''AGENTS.md'').read(); assert (lambda doc: ''豁免期至'' in doc and ''该变更收口时须经'' in doc and ''不新增处罚或其它口径'' in doc)(open(''docs/pixel-office-must-disposition.md'').read()); print(''T2_CONFIG_COPY_DOC_OK'')" && bash -n /tmp/relgate-t2/cmd.txt'
+  Testing:
+    targeted-tests:
+      text: 定向绿门：在 worktree 内 npm ci 安装依赖后 npx vitest run scripts/workflows.test.mts scripts/release.test.mts 必须退出 0、Test Files 2 passed (2)、Tests 171 passed (171)（workflows.test 断言 AGENTS.md 副本逐字包含 config.yaml 命令、config 保留全工具链与尾部像素步骤；release.test 覆盖发版回归调用）；命令输出 T3_TARGETED_OK。贴退出码与 Test Files/Tests 汇总行；失败即停手回报，不改测试或断言。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && npm ci > /tmp/relgate-t3-npmci.log 2>&1 && npx vitest run scripts/workflows.test.mts scripts/release.test.mts > /tmp/relgate-t3-vitest.log 2>&1 && grep -qE 'Test Files +2 passed \(2\)' /tmp/relgate-t3-vitest.log && grep -qE 'Tests +171 passed \(171\)' /tmp/relgate-t3-vitest.log && echo T3_TARGETED_OK
+  Verification:
+    gate-mutation-matrix:
+      text: JUnit 门与变异矩阵（不改仓库，以 stub 替换 gradle 的变体段验证 config 内 Android 段正反行为）：运行下方 command：读取 config.yaml 新命令，断言包含清空 test-results、mktemp 标记、trap 清理、(android/gradlew -p android/core test || true)、python3 新鲜度/总数/失败集断言与两条精确完整名（且不含拼错名 astarMatchesShortestPathGolden）；抽出 Android 段并用 stub 替换 gradle，场景 good/empty 必须退出 0（KNOWN_GAP_ONLY=True），third/missing/stale 必须退出 1（分别命中 OtherTest.extra()、no JUnit XML、stale JUnit XML），每次 marker 无残留；输出 T4_MUTATION_MATRIX_OK good=0 empty=0 third=1 missing=1 stale=1。贴退出码与输出。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && python3 - <<'PY'
+        import glob
+        import os
+        import pathlib
+        import subprocess
+        import sys
+        import yaml
+
+        root = pathlib.Path.cwd()
+        cmd = yaml.safe_load(
+            open(root / ".strict-spec-driven/config.yaml", encoding="utf-8")
+        )["review_evidence"]["project_regression"]["command"]
+        required = [
+            "rm -rf android/core/build/test-results/test",
+            "(android/gradlew -p android/core test || true)",
+            "mktemp /tmp/dsh-regression-android.XXXXXX",
+            "trap 'rm -f \"$M\"' 0",
+            "os.stat(sys.argv[1]).st_mtime_ns",
+            "assert ps, 'no JUnit XML'",
+            "assert all(os.stat(p).st_mtime_ns>=m for p in ps), 'stale JUnit XML'",
+            "tc.find('failure') is not None or tc.find('error') is not None",
+            "work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields()",
+            "work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden()",
+            "sys.exit(0 if len(tcs)>0 and not bad else 1)",
+        ]
+        for frag in required:
+            assert frag in cmd, f"missing fragment: {frag}"
+        assert "astarMatchesShortestPathGolden" not in cmd, "typo allowed name present"
+        a = cmd.index("(export JAVA_HOME")
+        b = cmd.index(" && (cd tools/diagfix")
+        seg = cmd[a:b]
+        target = "android/gradlew -p android/core test"
+        assert seg.count(target) == 1, seg.count(target)
+        work = pathlib.Path("/tmp/relgate-t4")
+        work.mkdir(exist_ok=True)
+        stub = work / "stub.py"
+        stub.write_text(
+            '''import os, pathlib, time
+        d = pathlib.Path("android/core/build/test-results/test")
+        d.mkdir(parents=True, exist_ok=True)
+        sc = os.environ["GATE_SCENARIO"]
+        base = [("work.keepwriting.core.PixelSceneLayoutTest", "simplePackingMatchesFrozenGoldenSnapshotFullFields()", True), ("work.keepwriting.core.PixelSceneTest", "astarMatchesFrozenShortestPathGolden()", True)]
+        def write(cases):
+            body = "".join('<testcase classname="%s" name="%s">%s</testcase>' % (c[0], c[1], '<failure/>' if c[2] else '') for c in cases)
+            (d / "TEST-gate.xml").write_text('<testsuite tests="%d">%s</testsuite>' % (len(cases), body))
+        if sc == "good":
+            write(base + [("work.keepwriting.core.OtherTest", "ok()", False)])
+        elif sc == "empty":
+            write([("work.keepwriting.core.OtherTest", "ok()", False)])
+        elif sc == "third":
+            write(base + [("work.keepwriting.core.OtherTest", "extra()", True)])
+        elif sc == "missing":
+            pass
+        elif sc == "stale":
+            write(base)
+            for p in d.glob("*.xml"):
+                os.utime(p, (time.time() - 100, time.time() - 100))
+        else:
+            raise SystemExit("unknown scenario")
+        ''',
+            encoding="utf-8",
+        )
+        variant = seg.replace(target, "python3 " + str(stub))
+        varsh = work / "variant.sh"
+        varsh.write_text(variant + "\n", encoding="utf-8")
+        before = set(glob.glob("/tmp/dsh-regression-android.*"))
+        expect = {"good": 0, "empty": 0, "third": 1, "missing": 1, "stale": 1}
+        outs = {}
+        for sc, want in expect.items():
+            env = dict(os.environ)
+            env["GATE_SCENARIO"] = sc
+            r = subprocess.run(
+                ["bash", str(varsh)], cwd=root, env=env, capture_output=True, text=True
+            )
+            out = r.stdout + r.stderr
+            outs[sc] = out
+            assert r.returncode == want, (sc, r.returncode, want, out[-800:])
+            assert set(glob.glob("/tmp/dsh-regression-android.*")) == before, (
+                sc,
+                "marker left behind",
+            )
+        assert "KNOWN_GAP_ONLY=True" in outs["good"]
+        assert "KNOWN_GAP_ONLY=True" in outs["empty"]
+        assert "KNOWN_GAP_ONLY=False" in outs["third"] and "OtherTest.extra()" in outs["third"]
+        assert "no JUnit XML" in outs["missing"]
+        assert "stale JUnit XML" in outs["stale"]
+        print("T4_MUTATION_MATRIX_OK good=0 empty=0 third=1 missing=1 stale=1")
+        PY
+    real-android-gate:
+      text: 真实 Android core 门（新 Android 段）：运行下方 command 读取 config 新命令、抽出 Android 段原样运行；必须退出 0，输出 ANDROID_CORE_TOTAL=<n>（n>0）且 FAILS 恰为两条已登记完整名、KNOWN_GAP_ONLY=True，且 /tmp/dsh-regression-android.* 无残留；脚本输出 T5_REAL_ANDROID_GATE_OK。贴退出码、最后输出行与关键计数；若真实失败集与登记不符或多出失败，停手回报不放宽。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && mkdir -p /tmp/relgate-t5 && python3 -c "import sys,yaml; sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])" > /tmp/relgate-t5/cmd.txt && python3 -c "s=open('/tmp/relgate-t5/cmd.txt').read(); assert s.count('(android/gradlew -p android/core test || true)')==1; a=s.index('(export JAVA_HOME'); b=s.index(' && (cd tools/diagfix'); open('/tmp/relgate-t5/android.sh','w').write(s[a:b])" && bash -n /tmp/relgate-t5/android.sh && bash /tmp/relgate-t5/android.sh > /tmp/relgate-t5/real.log 2>&1 && grep -qE '^ANDROID_CORE_TOTAL=[1-9][0-9]* FAILS=.*KNOWN_GAP_ONLY=True' /tmp/relgate-t5/real.log && grep -qF 'simplePackingMatchesFrozenGoldenSnapshotFullFields()' /tmp/relgate-t5/real.log && grep -qF 'astarMatchesFrozenShortestPathGolden()' /tmp/relgate-t5/real.log && test -z "$(ls /tmp/dsh-regression-android.* 2>/dev/null)" && echo T5_REAL_ANDROID_GATE_OK
+    full-regression-verbatim:
+      text: 完整回归原样门：在已提交干净的 worktree 上（先提交 T2 实现与 T5 证据；本任务开始前 porcelain 0），下方 command 读取 config.yaml 新命令（1468 字节）原样 bash -c 执行（包含 npm ci/typecheck/build/test:coverage/e2e/新 Android 段/diagfix/diagserve/6 项像素校验，不再人工包装或豁免），整条必须退出 0 并打印 T6_REGRESSION_EXIT=0 与 T6_MARKERS_OK；日志保存到 /tmp/relgate-t6/regression.log。之后把日志与摘要复制到 change 的 evidence/verification/（t6-regression.log + t6-regression-summary.md，记录退出码、vitest Test Files/Tests 与 % Lines、e2e passed、ANDROID_CORE_TOTAL/FAILS/KNOWN_GAP_ONLY、diagfix/diagserve ok、6 项像素校验；摘要不含凭据或真实主机），按路径暂存并提交（只暂存本 change 路径与 evidence，禁用 git add -A）。贴命令退出码、日志关键计数与证据文件路径。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && mkdir -p /tmp/relgate-t6 && python3 -c "import sys,yaml; sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])" > /tmp/relgate-t6/cmd.txt && test "$(wc -c < /tmp/relgate-t6/cmd.txt)" = 1468 && bash -n /tmp/relgate-t6/cmd.txt && bash -c "$(cat /tmp/relgate-t6/cmd.txt)" > /tmp/relgate-t6/regression.log 2>&1 && echo T6_REGRESSION_EXIT=0 && grep -qE 'Test Files +[0-9]+ passed \([0-9]+\)' /tmp/relgate-t6/regression.log && grep -qE 'Tests +[0-9]+ passed \([0-9]+\)' /tmp/relgate-t6/regression.log && grep -qE '^All files' /tmp/relgate-t6/regression.log && grep -qE '^ANDROID_CORE_TOTAL=[1-9][0-9]* FAILS=.*KNOWN_GAP_ONLY=True' /tmp/relgate-t6/regression.log && grep -qF 'simplePackingMatchesFrozenGoldenSnapshotFullFields()' /tmp/relgate-t6/regression.log && grep -qF 'astarMatchesFrozenShortestPathGolden()' /tmp/relgate-t6/regression.log && grep -qE '[0-9]+ passed \([0-9.]+m\)' /tmp/relgate-t6/regression.log && grep -qE '^ok[[:space:]]+diagfix' /tmp/relgate-t6/regression.log && grep -qE '^ok[[:space:]]+diagserve' /tmp/relgate-t6/regression.log && grep -qxF '像素令牌校验通过' /tmp/relgate-t6/regression.log && grep -qxF '像素图集校验通过' /tmp/relgate-t6/regression.log && grep -qxF '场景规格与夹具校验通过' /tmp/relgate-t6/regression.log && grep -qxF '原型图校验通过' /tmp/relgate-t6/regression.log && grep -qE '^未本地化中文扫描通过' /tmp/relgate-t6/regression.log && grep -qE '^入口可达性扫描通过' /tmp/relgate-t6/regression.log && echo T6_MARKERS_OK
+    scope-and-redline-gate:
+      text: 范围与红线门：确认此时 git status --porcelain 为空（实现与证据已按路径提交），运行下方 command：相对 git merge-base HEAD dev 的 diff 只允许 .strict-spec-driven/config.yaml、AGENTS.md、docs/pixel-office-must-disposition.md、.strict-spec-driven/changes/release-gate-known-golden-gap/**；android/、src/、scripts/、tools/、.github/workflows/、testdata/、package.json、package-lock.json 零改动；输出 T7_SCOPE_OK。若出现白名单外文件或红线改动，停手回报并清理，不提交、不伪造门绿。贴退出码与 diff 清单。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && test -z "$(git status --porcelain)" && base=$(git merge-base HEAD dev) && test "$(git diff --name-only "$base" | grep -vE '^(\.strict-spec-driven/config\.yaml|AGENTS\.md|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/release-gate-known-golden-gap/.*)$' | wc -l)" = 0 && test "$(git diff --name-only "$base" -- android src scripts tools .github/workflows testdata package.json package-lock.json | wc -l)" = 0 && echo T7_SCOPE_OK
+    final-verify:
+      text: 最终 verify 门：按 strict-spec-apply 技能将本任务标记 complete（确保 8/8 complete）后，原样运行下方 command：strict-spec-cli verify release-gate-known-golden-gap 必须退出 0 且 JSON valid:true、totalTasks=8、completeTasks=8、remainingPending=0、openQuestionCount=0，打印 T8_VERIFY_OK。贴原样 JSON 与退出码；通过后停在未归档、未合并、未推送状态，等架构师验收与副脑实现评审。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && mkdir -p /tmp/relgate-t8 && strict-spec-cli verify release-gate-known-golden-gap > /tmp/relgate-t8/verify.json 2>&1 && python3 -c "import json; d=json.load(open('/tmp/relgate-t8/verify.json')); assert d['valid'] and d['totalTasks']==8 and d['completeTasks']==8 and d['remainingPending']==0 and d['openQuestionCount']==0, d; print('T8_VERIFY_OK')"
