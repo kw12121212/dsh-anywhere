@@ -135,7 +135,9 @@ fun PixelActorState.toSpriteDraw(
 
 /**
  * 按帧清单取帧画小人：动作与朝向选出姿态帧（找不到退回该朝向的待机首帧、再退回朝下的待机首帧），
- * 按帧的布局逐槽位画部件——槽位位移 + 该帧的槽位 deltas + 整体起伏 bob，帧标记镜像时（朝右用左帧）部件水平镜像到帧内对称位置；
+ * 按帧的布局逐槽位画部件——落点只取布局槽位的 dx / dy 加该帧的整体起伏 bob，部件按 frame.resolvedDir 解析（朝右取左向部件、不做水平镜像）。
+ * 与 Electron drawSprite 的归档现状逐像素一致：帧清单登记的 deltas 槽位位移与 flip 镜像标记只解析、不参与绘制
+ * （android-pixel-scene-alive 返工，design 决策 animation-frame-parity-baseline-electron）。
  * 头顶状态图标画在帧上方居中。减少动态效果时调用方恒传首帧序号。
  */
 fun DrawScope.drawPixelCharacterSprite(
@@ -154,11 +156,8 @@ fun DrawScope.drawPixelCharacterSprite(
     for (slot in manifest.slotsFor(frame.layout)) {
         val partId = manifest.resolvePart(slot, frame.resolvedDir, appearance.body, appearance.hair, appearance.outfit) ?: continue
         val image = manifest.frames[partId] ?: continue
-        val delta = frame.deltas[slot.slot]
-        val dx = slot.dx + (delta?.dx ?: 0)
-        val dy = slot.dy + (delta?.dy ?: 0) + frame.bob
-        val px = if (frame.flip) frameW - dx - image.w else dx
-        drawPixelFrameCrisp(atlas, image, sprite.originX + px * s, sprite.originY + dy * s, s)
+        // 落点 = 布局槽位 + 整体起伏，不加槽位位移、不做镜像（对齐 Electron drawSprite 的 destX / destY）
+        drawPixelFrameCrisp(atlas, image, sprite.originX + slot.dx * s, sprite.originY + (slot.dy + frame.bob) * s, s)
     }
     // 头顶状态图标：画在小人帧上方居中（帧清单 statusIcons）
     val iconKey = sprite.statusIconKey ?: return

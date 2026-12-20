@@ -1139,12 +1139,13 @@ private const val PIXEL_CAMERA_TRANSITION_MS = 250
 private const val PIXEL_ZOOM_STEP_RATIO = 1.25f
 
 /**
- * 镜头记忆（楼层视图与房间视图共用）：记着上一次的取景目标与过渡进度，
+ * 镜头记忆（楼层视图与房间视图共用）：只记上一次的取景目标，
  * 切换视图（进入房间、返回楼层）时新画布从它过渡到新取景目标，而不是直接跳切。
+ * 过渡的起点与进度不放在这里：它们是每个画布自己的播放状态，与「上一次取景」分开存；
+ * 拿记忆本身当起点的话，目标一变就先把记忆覆盖成新目标，起点恒等于终点，过渡永远播不出来。
  */
 private class PixelCameraMemory {
     var lastFraming by mutableStateOf<PixelFramingRect?>(null)
-    var progress by mutableStateOf(1f)
 }
 
 /** 有走动中的小人、非静态态且未暂停时按帧重绘（走动插值每帧重算落点）；返回用于订阅重绘的状态。 */
@@ -1162,7 +1163,8 @@ private fun walkRepaintFrames(walkController: PixelWalkController): State<Long> 
 /**
  * 镜头驱动的像素画布（android-pixel-scene-alive）：去掉横向滚动与固定倍率，画布填满给定区域，
  * 按 PixelCamera 视口（源像素偏移 + 整数倍、FilterQuality.None）绘制楼层场景，落在视口外的瓦片与小人不画。
- * - 取景目标变化时按 PixelCamera.transitionFrame 过渡约 250 毫秒，减少动态效果直接切
+ * - 取景目标变化时按 PixelCamera.transitionFrame 从上一次取景过渡约 250 毫秒（起点与进度由本画布自己的状态保存），减少动态效果直接切；
+ *   过渡中拖拽 / 缩放会立即结束过渡落到用户帧，点按按画布此刻显示的帧换算世界格
  * - 手势：拖拽平移（panBy）、双指整数倍缩放（zoomBy，clampFrame 钳在取景目标内）；点按回调给出点中的世界格
  * - 手势只挂在画布上，不影响既有按钮、列表与返回入口
  */
@@ -1185,22 +1187,31 @@ private fun PixelCameraCanvas(
     // 平移 / 缩放后的镜头帧；取景目标变化（进入房间、返回、切层）时清空，从上一次取景过渡到新目标。
     // 用 MutableState 本身而不是委托：手势协程只认这个对象，重组不会换掉它
     val userFrame = remember(target) { mutableStateOf<PixelCameraFrame?>(null) }
+    // 过渡起点与进度是本画布自己的播放状态，随取景目标重建。进度为 null 表示本次目标还没裁决过要不要过渡：裁决前不画，
+    // 否则画布尺寸刚就绪的那一帧会先按终点画一帧，下一帧才回到起点开始推近（LaunchedEffect 总是在重组之后才启动）
+    val transitionFrom = remember(target) { mutableStateOf<PixelFramingRect?>(null) }
+    val transitionProgress = remember(target) { mutableStateOf<Float?>(null) }
 
     LaunchedEffect(target, canvasSize, reducedMotion) {
         if (canvasSize == IntSize.Zero) return@LaunchedEffect
+        // 先把上一次取景留作起点，再把记忆更新成本次目标；直接拿记忆当起点的话它此刻已经等于目标，过渡分支永不成立
         val from = memory.lastFraming
         memory.lastFraming = target
         if (from == null || from == target || reducedMotion) {
-            memory.progress = 1f
+            transitionFrom.value = null
+            transitionProgress.value = 1f
             return@LaunchedEffect
         }
+        transitionFrom.value = from
         val startNanos = System.nanoTime()
-        memory.progress = 0f
-        while (memory.progress < 1f) {
+        transitionProgress.value = 0f
+        // 进度到 1、或起点被手势清空（过渡中拖拽 / 缩放）就停
+        while ((transitionProgress.value ?: 1f) < 1f && transitionFrom.value != null) {
             withFrameNanos { now ->
-                memory.progress = ((now - startNanos) / 1_000_000f / PIXEL_CAMERA_TRANSITION_MS).coerceAtMost(1f)
+                transitionProgress.value = ((now - startNanos) / 1_000_000f / PIXEL_CAMERA_TRANSITION_MS).coerceAtMost(1f)
             }
         }
+        transitionFrom.value = null
     }
 
     val viewW = canvasSize.width
@@ -1208,20 +1219,23 @@ private fun PixelCameraCanvas(
     val minScale = if (viewW > 0 && viewH > 0) PixelCamera.fitScale(target, viewW, viewH).toInt() else 1
     val fitted = if (viewW > 0 && viewH > 0) PixelCamera.fitFrame(target, viewW, viewH) else null
 
-    // 手势用的上下文与点按回调都经 rememberUpdatedState 持有：动画时钟每拍都会重组本函数，
-    // pointerInput 不能以每次重组都变的值为键（那样手势协程每拍被重启、进行中的点按会被丢），所以一律以 Unit 为键、在协程里读最新值
-    val gesture = rememberUpdatedState(PixelGestureState(target, viewW, viewH, minScale, fitted, userFrame))
-    val onTap = rememberUpdatedState(onTapCell)
-
-    // 当前镜头帧：过渡中按插值矩形取整数倍，否则取平移 / 缩放后钳过的帧，没动过就是适配取景
+    // 当前镜头帧：本次目标还没裁决过要不要过渡时先不画；过渡中（起点非空）按 PixelCamera.transitionFrame 从起点插值到取景目标并取整数倍；
+    // 否则取平移 / 缩放后钳过的帧，没动过就是适配取景
     val frame: PixelCameraFrame? = run {
-        val from = memory.lastFraming
-        if (from != null && from != target && memory.progress < 1f) {
-            fitted?.let { PixelCamera.transitionFrame(from, target, memory.progress.toDouble(), viewW, viewH) }
-        } else {
+        val progress = transitionProgress.value ?: return@run null
+        val from = transitionFrom.value
+        if (from == null) {
             userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) } ?: fitted
+        } else {
+            // 起点以 transitionFrom 为准：与上一行同步读到的是同一个值，`?: from` 只为去掉可空
+            fitted?.let { PixelCamera.transitionFrame(transitionFrom.value ?: from, target, progress.toDouble(), viewW, viewH) }
         }
     }
+
+    // 手势用的上下文与点按回调都经 rememberUpdatedState 持有：动画时钟每拍都会重组本函数，
+    // pointerInput 不能以每次重组都变的值为键（那样手势协程每拍被重启、进行中的点按会被丢），所以一律以 Unit 为键、在协程里读最新值
+    val gesture = rememberUpdatedState(PixelGestureState(target, viewW, viewH, minScale, fitted, userFrame, transitionFrom, frame))
+    val onTap = rememberUpdatedState(onTapCell)
 
     Box(
         modifier = modifier
@@ -1235,7 +1249,8 @@ private fun PixelCameraCanvas(
                     detectTapGestures { offset ->
                         val callback = onTap.value ?: return@detectTapGestures
                         val g = gesture.value
-                        val f = g.current()
+                        // 过渡中画布显示的是过渡帧：按它换算世界格，所见即所点
+                        val f = g.shown ?: g.current()
                         val cellX = floor((f.x + offset.x / f.scale) / PIXEL_CAMERA_CELL_PX).toInt()
                         val cellY = floor((f.y + offset.y / f.scale) / PIXEL_CAMERA_CELL_PX).toInt()
                         callback(cellX, cellY)
@@ -1248,15 +1263,15 @@ private fun PixelCameraCanvas(
                         if (zoom != 1f) {
                             zoomAccum *= zoom
                             if (zoomAccum >= PIXEL_ZOOM_STEP_RATIO) {
-                                g.userFrame.value = PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, 1, centroid.x.toDouble(), centroid.y.toDouble())
+                                g.moveTo(PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, 1, centroid.x.toDouble(), centroid.y.toDouble()))
                                 zoomAccum = 1f
                             } else if (zoomAccum <= 1f / PIXEL_ZOOM_STEP_RATIO) {
-                                g.userFrame.value = PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, -1, centroid.x.toDouble(), centroid.y.toDouble())
+                                g.moveTo(PixelCamera.zoomBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, -1, centroid.x.toDouble(), centroid.y.toDouble()))
                                 zoomAccum = 1f
                             }
                         }
                         if (pan != Offset.Zero) {
-                            g.userFrame.value = PixelCamera.panBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, pan.x.toDouble(), pan.y.toDouble())
+                            g.moveTo(PixelCamera.panBy(g.current(), g.target, g.viewW, g.viewH, g.minScale, pan.x.toDouble(), pan.y.toDouble()))
                         }
                     }
                 }
@@ -1269,20 +1284,33 @@ private fun PixelCameraCanvas(
     }
 }
 
-/** 镜头画布手势要用的上下文（随组合更新，手势协程里读最新值）：取景目标、画布尺寸、适配取景与平移 / 缩放后的帧。 */
+/**
+ * 镜头画布手势要用的上下文（随组合更新，手势协程里读最新值）：取景目标、画布尺寸、适配取景与平移 / 缩放后的帧。
+ * 过渡中 [shown] 是画布此刻显示的过渡帧；手势一改镜头帧就清空 [transitionFrom]，过渡立即结束、落到用户帧（不等播完）。
+ */
 private class PixelGestureState(
     val target: PixelFramingRect,
     val viewW: Int,
     val viewH: Int,
     val minScale: Int,
     val fitted: PixelCameraFrame?,
-    val userFrame: MutableState<PixelCameraFrame?>
+    val userFrame: MutableState<PixelCameraFrame?>,
+    /** 本画布的过渡起点（非空即正在过渡）。 */
+    val transitionFrom: MutableState<PixelFramingRect?>,
+    /** 画布此刻实际显示的帧（过渡中是过渡帧）；本次目标还没裁决过要不要过渡时为 null。 */
+    val shown: PixelCameraFrame?
 ) {
     /** 当前镜头帧：平移 / 缩放后的帧钳在取景目标内，没动过就是适配取景。 */
     fun current(): PixelCameraFrame =
         userFrame.value?.let { PixelCamera.clampFrame(it, target, viewW, viewH, minScale) }
             ?: fitted
             ?: PixelCameraFrame(x = 0.0, y = 0.0, scale = 1.0)
+
+    /** 手势改镜头帧：同时结束过渡。 */
+    fun moveTo(frame: PixelCameraFrame) {
+        userFrame.value = frame
+        transitionFrom.value = null
+    }
 }
 
 /** 房间视图叠层里透明热区的最小触控边长（dp）。 */

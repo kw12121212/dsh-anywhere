@@ -166,8 +166,9 @@ data class PixelCharacterSlot(
 data class PixelFrameDelta(val dx: Int, val dy: Int)
 
 /**
- * 姿态帧（帧清单 character.frames[]）：动作、朝向、所用布局、是否把布局水平镜像（朝右用左帧镜像）、
- * 整体起伏 bob 与各槽位的位移。
+ * 姿态帧（帧清单 character.frames[]）：动作、朝向、所用布局、清单登记的水平镜像标记（朝右的帧登记为 left 布局加 flip）、
+ * 整体起伏 bob 与各槽位的位移，以及解析部件用的布局朝向。
+ * flip 与 deltas 只保留清单登记值供查表，渲染不读（绘制只取布局槽位 + bob、按 resolvedDir 取部件，与 Electron drawSprite 一致）。
  */
 data class PixelCharacterFrame(
     val id: String,
@@ -192,7 +193,7 @@ data class PixelFramesManifest(
     val characterAnchorX: Int = 16,
     val characterAnchorY: Int = 47,
     val characterDownSlots: List<PixelCharacterSlot> = emptyList(),
-    /** character.layouts：三个朝向（down / up / left；朝右用左帧水平镜像）各自的槽位，缺键为空。 */
+    /** character.layouts：三个朝向（down / up / left；清单里朝右的帧登记为 left 布局加 flip 标记）各自的槽位，缺键为空。 */
     val characterSlots: Map<String, List<PixelCharacterSlot>> = emptyMap(),
     /** character.frames：姿态帧清单（按登记顺序）。 */
     val characterFrames: List<PixelCharacterFrame> = emptyList(),
@@ -388,7 +389,7 @@ data class PixelFramesManifest(
             val anchorX = intOf(charAnchor?.members?.get("x")) ?: 16
             val anchorY = intOf(charAnchor?.members?.get("y")) ?: 47
             val layoutsObj = charObj?.members?.get("layouts") as? Json.Value.Object
-            // 全部朝向的布局都解析（down / up / left；朝右用左帧镜像），旧清单只有 down 时其余为空
+            // 全部朝向的布局都解析（down / up / left；清单里朝右的帧登记为 left 布局加 flip 标记），旧清单只有 down 时其余为空
             val slotsByLayout = LinkedHashMap<String, List<PixelCharacterSlot>>()
             layoutsObj?.members?.forEach { (dir, raw) ->
                 val slots = (raw as? Json.Value.Array)?.items?.mapNotNull { parseSlot(it) } ?: return@forEach
