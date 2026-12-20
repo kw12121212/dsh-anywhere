@@ -7,6 +7,7 @@
 // pixel-office-town-calendar（广场顶行最右一格的日历牌也是一个单格热区，同一口径）。
 // pixel-town-farm-map（小镇全景东侧主路行最东格的农场路牌是一个单格热区，同一口径；农场视图里每株作物一个单格热区，
 // 由 computeFarmHitTargets 按农场几何算出）。
+// pixel-town-daily-news（广场开放区顶行倒数第二格的信箱是一个单格热区，动作 open-mailbox，同一口径；建筑内部不生成）。
 
 import type { FloorLayout, RoomBox } from '../../main/scene/layout'
 import type { Scene } from '../../main/scene/scene'
@@ -17,10 +18,11 @@ import { farmSignCell, type FarmLayout } from './farm-map'
 import type { CameraFrame } from './camera'
 import { SPRITE_BODY, spriteWorldOrigin, TILE_PX } from './draw-floor'
 import { bulletinBoardRect } from './bulletin-board'
+import { mailboxInteractables } from './town-daily-news'
 import { projectBoardInteractables } from './town-development'
 import { calendarBoardRect } from './town-calendar'
 
-/** 热区类别：小镇全景里的建筑（kind 为 room，进入建筑内部）、公告栏、日历牌与农场路牌；建筑内部的小人与四类对象；农场里的作物。 */
+/** 热区类别：小镇全景里的建筑（kind 为 room，进入建筑内部）、公告栏、日历牌、农场路牌、社区告示牌与信箱；建筑内部的小人与四类对象；农场里的作物。 */
 export type HitKind =
   | 'room'
   | 'bot'
@@ -33,6 +35,8 @@ export type HitKind =
   | 'farm-sign'
   /** 社区告示牌（pixel-town-development）：广场顶行最左格，动作 open-projects。 */
   | 'project-board'
+  /** 信箱（pixel-town-daily-news）：广场开放区顶行倒数第二格，动作 open-mailbox。 */
+  | 'mailbox'
   | 'farm-crop'
   | 'farm-harvest'
   | 'farm-bin'
@@ -61,6 +65,8 @@ export type HitAction =
   | { readonly type: 'open-farm-bin' }
   /** 社区告示牌（pixel-town-development）：广场顶行最左格的热区与化身相邻交互，打开小镇发展浮层。 */
   | { readonly type: 'open-projects' }
+  /** 信箱（pixel-town-daily-news）：广场开放区顶行倒数第二格的热区与化身相邻交互，打开小镇日报浮层。 */
+  | { readonly type: 'open-mailbox' }
 
 export interface HitTarget {
   readonly kind: HitKind
@@ -171,6 +177,9 @@ export function computeHitTargets(input: HitInput): HitTarget[] {
     // 社区告示牌（pixel-town-development）：广场开放区顶行最左一格的单格热区，与化身交互物同格同动作（town-development.ts 的
     // projectBoardInteractables），同一裁剪与空间排序；缺 openArea 或与公告栏 / 日历牌重叠时不生成
     for (const item of projectBoardInteractables(layout)) raw.push({ kind: 'project-board', id: item.id, rect: cellRect(item.cell.x, item.cell.y), action: item.action })
+    // 信箱（pixel-town-daily-news）：广场开放区顶行倒数第二格的单格热区，与化身交互物同格同动作（town-daily-news.ts 的
+    // mailboxInteractables），同一裁剪与空间排序；缺 openArea 或与公告栏 / 日历牌 / 社区告示牌重叠时不生成
+    for (const item of mailboxInteractables(layout)) raw.push({ kind: 'mailbox', id: item.id, rect: cellRect(item.cell.x, item.cell.y), action: item.action })
   } else {
     for (const bot of scene.bots) {
       if (bot.floorId !== layout.floorId || bot.cell === null || !inBox(bot.cell, room)) continue

@@ -44,6 +44,7 @@ import { buildingIndexMap, townAlertCell } from './town'
 import { farmSignCell } from './farm-map'
 import { projectBoardCell, resolveProjectTiles, type TownProject } from './town-development'
 import { openAreaFriendshipDecorations } from './town-friendship'
+import { MAILBOX_FLAG_TILE, mailboxCell, mailboxTile } from './town-daily-news'
 
 export interface DrawTownInput {
   scene: Scene
@@ -91,6 +92,11 @@ export interface DrawTownInput {
   projects?: readonly TownProject[]
   /** 好感度心数（pixel-town-friendship）：botId → 0..10 颗心；缺省 / 空表 / 0 心时不画任何装饰。 */
   friendship?: ReadonlyMap<string, number>
+  /**
+   * 信箱未读（pixel-town-daily-news）：true 画带红旗的 town-mailbox-flag，缺省（或 false）画普通的 town-mailbox。
+   * 位置只读布局（广场开放区顶行倒数第二格），不改格子与可走性；未读状态由 PixelShell 放进静态画面签名。
+   */
+  mailboxUnread?: boolean
   totalCompleted?: number
 }
 
@@ -270,6 +276,12 @@ export function drawTown(input: DrawTownInput): PixelBuffer {
   //         日历牌重叠时不画；视口外跳过；不画在建筑内部（drawFloor）。
   const projectBoard = projectBoardCell(layout)
   if (projectBoard !== null && onScreen(projectBoard.x, projectBoard.y)) paintTileAt('town-project-board', projectBoard.x, projectBoard.y, scenePalette)
+
+  // 2b'''''-. 信箱（pixel-town-daily-news）：社区告示牌之后、好感装饰之前——广场开放区顶行倒数第二格（town-daily-news.ts 的
+  //           mailboxCell），未读画 town-mailbox-flag、否则 town-mailbox；缺 openArea 或与公告栏 / 日历牌 / 社区告示牌重叠时不画；
+  //           与场景瓦片一样参与昼夜预混合；视口外跳过；不画在建筑内部（drawFloor）。
+  const mailbox = mailboxCell(layout)
+  if (mailbox !== null && onScreen(mailbox.x, mailbox.y)) paintTileAt(mailboxTile(input.mailboxUnread === true), mailbox.x, mailbox.y, scenePalette)
 
   // 2b'''''. 好感装饰（pixel-town-friendship）：社区告示牌之后、环境生物之前——按开放区固定家工位（scene.model.openMembers 的索引 →
   //           openAreaSeat）取 town-friendship.ts 的 openAreaFriendshipDecorations（已裁到 openArea 内），与地面一起按 daylight 预混合

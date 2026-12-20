@@ -22,6 +22,7 @@ import { farmSignCell } from './farm-map'
 import { townBuildingTile, townRoofTile } from './draw-town'
 import { parseTownProjects, projectBoardCell, resolveProjectTiles, type TownProject } from './town-development'
 import { openAreaFriendshipDecorations } from './town-friendship'
+import { MAILBOX_FLAG_TILE, MAILBOX_TILE, mailboxCell } from './town-daily-news'
 import {
   DAYLIGHT_COLORS,
   type DayPhase,
@@ -264,6 +265,13 @@ describe('draw-town > 地面与广场', () => {
           //   这一格改核对告示牌瓦片（只比对其不透明像素，透明处仍是 town-plaza）；地面规则不变】
           if (isProjectBoardCell(layout, gx, gy)) {
             tileAt(buffer, 'town-project-board', gx, gy)
+            plaza++
+            continue
+          }
+          // 【适配理由：pixel-town-daily-news 起广场开放区顶行倒数第二格常驻信箱（不传 mailboxUnread 时的默认 town-mailbox，画在 town-plaza 之上），
+          //   这一格改核对信箱瓦片（只比对其不透明像素，透明处仍是 town-plaza）；地面规则不变】
+          if (isMailboxCell(layout, gx, gy)) {
+            tileAt(buffer, MAILBOX_TILE, gx, gy)
             plaza++
             continue
           }
@@ -586,6 +594,15 @@ if (PROJECT_BOARD_CELL !== null) GROUND_BLOCKED.add(`${PROJECT_BOARD_CELL.x},${P
 /** 该格是否画着社区告示牌（位置只读布局：广场开放区顶行最左一格）。 */
 const isProjectBoardCell = (layout: FloorLayout, gx: number, gy: number): boolean => {
   const at = projectBoardCell(layout)
+  return at !== null && at.x === gx && at.y === gy
+}
+// 【适配理由：pixel-town-daily-news 起广场开放区顶行倒数第二格常驻信箱（town-mailbox，未读时 town-mailbox-flag；画在 town-plaza 之上、参与昼夜预混合），
+//   这一格不再是裸地面取样对象，与公告栏、日历牌、社区告示牌一样排除；另由「信箱」用例逐像素核对】
+const MAILBOX_CELL = mailboxCell(DAY_LAYOUT)
+if (MAILBOX_CELL !== null) GROUND_BLOCKED.add(`${MAILBOX_CELL.x},${MAILBOX_CELL.y}`)
+/** 该格是否画着信箱（位置只读布局：广场开放区顶行倒数第二格）。 */
+const isMailboxCell = (layout: FloorLayout, gx: number, gy: number): boolean => {
+  const at = mailboxCell(layout)
   return at !== null && at.x === gx && at.y === gy
 }
 /** 该格若画着日历牌，返回瓦片 id，否则 null。 */
@@ -1127,6 +1144,9 @@ describe('draw-town > 环境生物（electron-office-ambient-actors）', () => {
           } else if (isProjectBoardCell(layout, gx, gy)) {
             // 【适配理由：pixel-town-development 起广场开放区顶行最左一格画着静态的社区告示牌，改核对告示牌瓦片；被生物或小人占格时同样跳过】
             if (creatureShownAt(scene, gx, gy) === null && !underSprite(gx, gy)) tileAt(buffer, 'town-project-board', gx, gy)
+          } else if (isMailboxCell(layout, gx, gy)) {
+            // 【适配理由：pixel-town-daily-news 起广场开放区顶行倒数第二格常驻信箱（默认 town-mailbox），改核对信箱瓦片；被生物或小人占格时同样跳过】
+            if (creatureShownAt(scene, gx, gy) === null && !underSprite(gx, gy)) tileAt(buffer, MAILBOX_TILE, gx, gy)
           } else if (creatureShownAt(scene, gx, gy) === null && !furnitureKeys.has(`${gx},${gy}`) && !underSprite(gx, gy)) {
             tileAt(buffer, 'town-plaza', gx, gy)
             plaza++
@@ -1677,5 +1697,128 @@ describe('draw-town > 好感装饰（pixel-town-friendship）', () => {
     // 傍晚预混合在委派场景核对：工位上没有村民帧，五片装饰的像素都能比对
     const dusk = renderAt(delegated, 'dusk', 'spring', { friendship: ten })
     for (const item of expected) expect(mixedMismatches(dusk, item.tile, item.x, item.y, duskTint, 0.28), `${item.tile}@${item.x},${item.y}`).toBe(0)
+  })
+})
+
+describe('draw-town > 信箱（pixel-town-daily-news）', () => {
+  // 与公告栏 / 日历牌 / 社区告示牌同一惯例：用去掉环境生物的同一场景核对信箱瓦片
+  const scene = withoutCreatures(makeScene(TWO_BLOCKS))
+  const layout = layoutOf(scene)
+  const mailbox = mailboxCell(layout) as Cell
+  const key = `${mailbox.x},${mailbox.y}`
+  /** 去掉两片信箱瓦片的图集副本：绘制遇到图集缺瓦片时跳过该格，得到「没有信箱」的对照画面。 */
+  const noMailboxAtlas: Atlas = { ...atlas, tiles: atlas.tiles.filter((tile) => tile.id !== MAILBOX_TILE && tile.id !== MAILBOX_FLAG_TILE) }
+  const renderWithoutMailbox = (subject: Scene = scene): PixelBuffer => drawTown({ scene: subject, atlas: noMailboxAtlas, view: view(layoutOf(subject)), background: BACKGROUND })
+  /** 缓冲里与某片瓦片的不透明像素完全一致的 16×16 窗口个数（全幅逐位置扫描）。 */
+  const tileWindows = (buffer: PixelBuffer, tileId: string): number => {
+    const image = tileImage(atlas, tileId)
+    const indices = image === null ? null : readImageIndices(atlas, image)
+    if (image === null || indices === null) throw new Error(`图集没有瓦片 ${tileId}`)
+    let found = 0
+    for (let py = 0; py + 16 <= buffer.height; py++) {
+      for (let px = 0; px + 16 <= buffer.width; px++) {
+        let sameWindow = true
+        for (let ty = 0; ty < 16 && sameWindow; ty++) {
+          for (let tx = 0; tx < 16 && sameWindow; tx++) {
+            const want = palette[indices[ty * 16 + tx] as number] as Rgba
+            if (want.a === 0) continue
+            sameWindow = same(pixelAt(buffer, px + tx, py + ty), want)
+          }
+        }
+        if (sameWindow) found++
+      }
+    }
+    return found
+  }
+  /** 叠画时下层瓦片在上层瓦片透明处的像素不相符数（上层不透明处盖住了下层，不比对）。 */
+  const underMismatches = (buffer: PixelBuffer, coverTileId: string, underTileId: string): number => {
+    const cover = tileImage(atlas, coverTileId)
+    const under = tileImage(atlas, underTileId)
+    if (cover === null || under === null) throw new Error('图集缺瓦片')
+    const coverIdx = readImageIndices(atlas, cover)
+    const underIdx = readImageIndices(atlas, under)
+    let count = 0
+    for (let i = 0; i < coverIdx.length; i += 1) {
+      if ((palette[coverIdx[i] as number] as Rgba).a !== 0) continue
+      const tx = i % cover.width
+      const ty = Math.floor(i / cover.width)
+      if (!same(pixelAt(buffer, PAD + mailbox.x * TILE_PX + tx, PAD + mailbox.y * TILE_PX + ty), palette[underIdx[i] as number] as Rgba)) count += 1
+    }
+    return count
+  }
+  /** 布局与场景里信箱绘制不该改动的部分：全部格的种类、开放区与房间包围盒、每个 Bot 的当前格。 */
+  const snapshot = (subject: Scene): string => {
+    const floor = layoutOf(subject)
+    const cells: number[] = []
+    for (let gy = 0; gy < floor.height; gy++) for (let gx = 0; gx < floor.width; gx++) cells.push(cellKind(floor, gx, gy))
+    return JSON.stringify({ cells, openArea: floor.openArea, rooms: floor.rooms, corridorRows: floor.corridorRows, bots: subject.bots.map((bot) => [bot.botId, bot.cell, bot.floorId]) })
+  }
+
+  it('信箱在广场开放区顶行倒数第二格：缺省与 mailboxUnread=false 画 town-mailbox、true 画 town-mailbox-flag，逐像素等于瓦片的不透明像素，透明处露出 town-plaza', () => {
+    expect(mailbox).toEqual({ x: layout.openArea.x + layout.openArea.width - 2, y: layout.openArea.y })
+    // 宽 5 的广场：社区告示牌、公告栏两格、信箱、日历牌各占一格，互不重叠
+    expect(projectBoardCell(layout)).not.toEqual(mailbox)
+    expect(bulletinBoardCells(layout).some((at) => at.x === mailbox.x && at.y === mailbox.y)).toBe(false)
+    expect(calendarBoardCells(layout).some((at) => at.x === mailbox.x && at.y === mailbox.y)).toBe(false)
+    const blank = render(scene)
+    expect(bytesEqual(blank, render(scene, { mailboxUnread: false }))).toBe(true)
+    expect(bytesEqual(blank, render(scene, { mailboxUnread: undefined }))).toBe(true)
+    tileAt(blank, MAILBOX_TILE, mailbox.x, mailbox.y)
+    expect(underMismatches(blank, MAILBOX_TILE, 'town-plaza')).toBe(0)
+    // 整幅全景信箱只出现一次，且没有红旗
+    expect(tileWindows(blank, MAILBOX_TILE)).toBe(1)
+    expect(tileWindows(blank, MAILBOX_FLAG_TILE)).toBe(0)
+    const flagged = render(scene, { mailboxUnread: true })
+    tileAt(flagged, MAILBOX_FLAG_TILE, mailbox.x, mailbox.y)
+    expect(underMismatches(flagged, MAILBOX_FLAG_TILE, 'town-plaza')).toBe(0)
+    expect(tileWindows(flagged, MAILBOX_FLAG_TILE)).toBe(1)
+  })
+
+  it('与没有信箱的对照画面只在信箱格不同（那一格在对照里是完整的 town-plaza）；普通与红旗两态的差异也只落在信箱格', () => {
+    const without = renderWithoutMailbox()
+    const blank = render(scene)
+    expect(tileWindows(without, MAILBOX_TILE) + tileWindows(without, MAILBOX_FLAG_TILE)).toBe(0)
+    tileAt(without, 'town-plaza', mailbox.x, mailbox.y)
+    expect(diffCells(without, blank)).toEqual([key])
+    expect(diffCount(without, blank, cellRect(mailbox))).toBeGreaterThan(0)
+    const flagged = render(scene, { mailboxUnread: true })
+    expect(diffCells(blank, flagged)).toEqual([key])
+    expect(diffCount(blank, flagged, cellRect(mailbox))).toBe(25) // 红旗版比普通版多的恰是旗杆与旗帜的不透明像素
+    // 2 倍放大仍对齐格子
+    for (const [tileId, extra] of [[MAILBOX_TILE, {}], [MAILBOX_FLAG_TILE, { mailboxUnread: true }]] as const) {
+      expect(mismatches(render(scene, extra, 2), tileId, mailbox.x, mailbox.y, 2)).toBe(0)
+    }
+  })
+
+  it('不改场景与布局：渲染前后全部格的种类、开放区、走廊行、房间包围盒与每个 Bot 的当前格逐项相同', () => {
+    const before = snapshot(scene)
+    render(scene)
+    render(scene, { mailboxUnread: true })
+    renderAt(scene, 'night', 'winter', { mailboxUnread: true })
+    expect(snapshot(scene)).toBe(before)
+  })
+
+  it('冲突的布局不画信箱：开放区宽 4 时 W-2 格与公告栏重叠，整幅扫描两片信箱瓦片零命中，画面与同一布局的无信箱对照逐字节相同', () => {
+    const narrow: Scene = { ...scene, layouts: new Map([...scene.layouts].map(([id, floor]) => [id, { ...floor, openArea: { ...floor.openArea, width: 4 } }])) }
+    expect(mailboxCell(layoutOf(narrow))).toBeNull()
+    const buffer = render(narrow)
+    expect(tileWindows(buffer, MAILBOX_TILE) + tileWindows(buffer, MAILBOX_FLAG_TILE)).toBe(0)
+    expect(bytesEqual(buffer, renderWithoutMailbox(narrow))).toBe(true)
+    const flagged = render(narrow, { mailboxUnread: true })
+    expect(tileWindows(flagged, MAILBOX_FLAG_TILE)).toBe(0)
+    expect(bytesEqual(flagged, renderWithoutMailbox(narrow))).toBe(true)
+  })
+
+  it('参与昼夜预混合：傍晚 / 夜晚两片信箱瓦片按场景调色板混色，与地面同一口径；建筑内部画面（drawFloor）不画信箱', () => {
+    for (const [phase, alpha] of [
+      ['dusk', 0.28],
+      ['night', 0.52]
+    ] as const) {
+      const tint = hexToRgba(phase === 'dusk' ? DAYLIGHT_COLORS.dusk : DAYLIGHT_COLORS.night)
+      expect(mixedMismatches(renderAt(scene, phase, 'winter'), MAILBOX_TILE, mailbox.x, mailbox.y, tint, alpha), phase).toBe(0)
+      expect(mixedMismatches(renderAt(scene, phase, 'winter', { mailboxUnread: true }), MAILBOX_FLAG_TILE, mailbox.x, mailbox.y, tint, alpha), phase).toBe(0)
+    }
+    const floor = drawFloor({ scene, floorId: layout.floorId, atlas, view: view(layout), background: BACKGROUND })
+    expect(tileWindows(floor, MAILBOX_TILE) + tileWindows(floor, MAILBOX_FLAG_TILE)).toBe(0)
   })
 })

@@ -1767,7 +1767,8 @@ describe('Shell > 场景可点热区', () => {
     // 空间顺序：建筑在上一行，公告栏在广场顶行，排在建筑之后
     // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，按空间顺序排在公告栏之后】
     // 【适配理由：pixel-town-development 起广场顶行最左一格多一个社区告示牌热区，按空间顺序（x 最小）排在公告栏之前】
-    expect(keys(host)).toEqual(['room:room-1', 'project-board:project-board', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
+    // 【适配理由：pixel-town-daily-news 起广场顶行倒数第二格多一个信箱热区，按空间顺序（x=信箱格）排在公告栏与日历牌之间；原断言意图（全景热区按空间顺序排入 Tab）不变】
+    expect(keys(host)).toEqual(['room:room-1', 'project-board:project-board', 'bulletin-board:bulletin-board', 'mailbox:mailbox', 'calendar-board:calendar-board'])
     const hit = hitOf(host, 'bulletin-board')
     expect(hit.tagName).toBe('BUTTON')
     expect(hit.className).toBe('pixel-hit-target')
@@ -1970,7 +1971,8 @@ describe('Shell > 场景可点热区', () => {
     expect(host.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]')).not.toBeNull() // 画面仍是小镇全景
     // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，按空间顺序排在公告栏之后】
     // 【适配理由：pixel-town-development 起广场顶行最左一格多一个社区告示牌热区，按空间顺序排在公告栏之前】
-    expect(keys(host)).toEqual(['room:room-1', 'project-board:project-board', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
+    // 【适配理由：pixel-town-daily-news 起广场顶行倒数第二格多一个信箱热区，按空间顺序排在公告栏与日历牌之间；原断言意图不变】
+    expect(keys(host)).toEqual(['room:room-1', 'project-board:project-board', 'bulletin-board:bulletin-board', 'mailbox:mailbox', 'calendar-board:calendar-board'])
     hitOf(host, 'bulletin-board').click()
     await flush()
     expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()

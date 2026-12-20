@@ -9,6 +9,7 @@ import { computeFarmHitTargets, computeHitTargets, FARM_HARVEST_HIT_PX, farmCrop
 import { buildFarmLayout, orderedFarmPlots } from './farm-map'
 import type { FarmCrop, FarmCrops } from './farm-crops'
 import { projectBoardInteractables } from './town-development'
+import { mailboxInteractables } from './town-daily-news'
 
 // 标准双人房（simple-packing 的 session-room-a）：包围盒 (1,0) 7×8、内部 (2,1) 5×6、门 (4,7)、工位 (3,2) 与 (5,2)
 const ROOM_A: RoomBox = {
@@ -133,8 +134,9 @@ describe('scene-hit-targets > 小镇全景的公告栏热区（pixel-town-bullet
     // 空间顺序按顶边 y 升序、再 x 升序：两栋建筑在上一行，广场顶行的社区告示牌（x=3）、公告栏（x=4）与日历牌（x=7）排在建筑之后
     // 【适配理由：pixel-town-calendar 起广场顶行最右一格多一个日历牌热区，同一空间顺序】
     // 【适配理由：pixel-town-development 起广场顶行最左一格多一个社区告示牌热区（x 最小，排在公告栏之前），同一空间顺序】
-    expect(keysOf(targets)).toEqual(['room:room-a', 'room:room-b', 'project-board:project-board', 'bulletin-board:bulletin-board', 'calendar-board:calendar-board'])
-    expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b|project-board:project-board|bulletin-board:bulletin-board|calendar-board:calendar-board')
+    // 【适配理由：pixel-town-daily-news 起广场顶行倒数第二格多一个信箱热区（x=6，排在公告栏与日历牌之间），同一空间顺序；原断言意图（全景热区按 y / x / key 排序）不变】
+    expect(keysOf(targets)).toEqual(['room:room-a', 'room:room-b', 'project-board:project-board', 'bulletin-board:bulletin-board', 'mailbox:mailbox', 'calendar-board:calendar-board'])
+    expect(hitTargetsSignature(targets)).toBe('room:room-a|room:room-b|project-board:project-board|bulletin-board:bulletin-board|mailbox:mailbox|calendar-board:calendar-board')
     // 日历牌（pixel-town-calendar）：广场顶行最右一格 (7,6) 的单格热区，动作 open-calendar
     expect(targets.find((target) => target.kind === 'calendar-board')).toEqual({
       kind: 'calendar-board',
@@ -203,6 +205,41 @@ describe('scene-hit-targets > 小镇全景的公告栏热区（pixel-town-bullet
     expect(ofKind(computeHitTargets(base({ layout: threeWide })), 'calendar-board')[0]?.rect).toEqual({ x: 5 * 16 * 3, y: 288, width: 48, height: 48 })
     const privateChat = computeHitTargets(base({ level: 'room', roomId: null, layout: withPlaza }))
     expect(ofKind(privateChat, 'calendar-board')[0]?.action).toEqual({ type: 'open-calendar' })
+  })
+
+  it('信箱热区（pixel-town-daily-news）：广场顶行倒数第二格（宽 5 时 x=6），单格、动作 open-mailbox，与化身交互物同格同动作；随镜头裁剪与放大；建筑内部、缺 openArea、宽 1–4 不生成；Bot 私聊仍画全景时照常生成', () => {
+    const ofKind = (targets: readonly HitTarget[], kind: string): HitTarget[] => targets.filter((target) => target.kind === kind)
+    // 广场 (3,6) 5×2：信箱在 (6,6)，世界 x 96..112
+    const targets = computeHitTargets(base({ layout: withPlaza }))
+    expect(ofKind(targets, 'mailbox')).toEqual([{ kind: 'mailbox', id: 'mailbox', rect: { x: 6 * 16 * 3, y: 6 * 16 * 3, width: 16 * 3, height: 16 * 3 }, action: { type: 'open-mailbox' } }])
+    // 与化身相邻交互物同格同动作（同一真相源）；热区矩形由该格换算
+    const interactable = mailboxInteractables(withPlaza)
+    expect(interactable).toEqual([{ id: 'mailbox', cell: { x: 6, y: 6 }, prompt: 'avatarMailbox', action: { type: 'open-mailbox' } }])
+    const cell = interactable[0]!.cell
+    expect(ofKind(targets, 'mailbox')[0]?.rect).toEqual({ x: cell.x * 16 * 3, y: cell.y * 16 * 3, width: 16 * 3, height: 16 * 3 })
+    // 信箱与其它广场热区互不重叠：x = 3、4（两格宽）、6、7 各占一格
+    const plazaRow = targets.filter((target) => target.rect.y === 6 * 16 * 3).sort((a, b) => a.rect.x - b.rect.x)
+    expect(plazaRow.map((target) => [hitTargetKey(target), target.rect.x / (16 * 3), target.rect.width / (16 * 3)])).toEqual([
+      ['project-board:project-board', 3, 1],
+      ['bulletin-board:bulletin-board', 4, 2],
+      ['mailbox:mailbox', 6, 1],
+      ['calendar-board:calendar-board', 7, 1]
+    ])
+    // 镜头右移 70：左缘 (96 − 70) × 3 = 78，右缘 126 超出 100 宽视口 → 裁到宽 22；再右移到 112 → 完全在视口外不生成；6 倍放大
+    expect(ofKind(computeHitTargets(base({ layout: withPlaza, camera: { x: 70, y: 0, scale: 3 }, view: view(100, 500) })), 'mailbox')[0]?.rect).toEqual({ x: 78, y: 288, width: 22, height: 48 })
+    expect(ofKind(computeHitTargets(base({ layout: withPlaza, camera: { x: 112, y: 0, scale: 3 }, view: view(100, 500) })), 'mailbox')).toEqual([])
+    expect(ofKind(computeHitTargets(base({ layout: withPlaza, camera: { x: 0, y: 0, scale: 6 }, view: view(1600, 1000) })), 'mailbox')[0]?.rect).toEqual({ x: 576, y: 576, width: 96, height: 96 })
+    // 真实房间 / 缺 openArea / 宽 1（候选格在开放区外）、2（撞社区告示牌）、3 与 4（撞公告栏）时不生成；Bot 私聊仍画全景时照常生成
+    expect(ofKind(computeHitTargets(base({ level: 'room', roomId: 'room-a', camera: { x: 0, y: 0, scale: 1 }, layout: withPlaza })), 'mailbox')).toEqual([])
+    expect(ofKind(computeHitTargets(base()), 'mailbox')).toEqual([])
+    for (const width of [1, 2, 3, 4]) {
+      const narrow = { ...withPlaza, openArea: { x: 3, y: 6, width, height: 2 } } as unknown as FloorLayout
+      expect(ofKind(computeHitTargets(base({ layout: narrow })), 'mailbox'), `width ${width}`).toEqual([])
+    }
+    // 宽 6：信箱在 x+4 = 7，与社区告示牌 (3)、公告栏 (5–6)、日历牌 (8) 互不重叠
+    const sixWide = { ...layout, openArea: { x: 3, y: 6, width: 6, height: 2 } } as unknown as FloorLayout
+    expect(ofKind(computeHitTargets(base({ layout: sixWide })), 'mailbox')[0]?.rect).toEqual({ x: 7 * 16 * 3, y: 6 * 16 * 3, width: 16 * 3, height: 16 * 3 })
+    expect(ofKind(computeHitTargets(base({ level: 'room', roomId: null, layout: withPlaza })), 'mailbox')[0]?.action).toEqual({ type: 'open-mailbox' })
   })
 })
 
