@@ -111,9 +111,11 @@ describe('needsyou > 待处理总数与按类型分节', () => {
     expect(secret?.items[0].chatKind).toBe('bot')
     // 条目只有展示与跳转所需字段：没有动作、没有参数、没有端点
     // 【适配理由】pixel-town-bulletin-board：条目多一个只供公告栏头像位展示的 botId（解析不到时为 null），仍不含动作、参数与端点
+    // 【适配理由】pixel-town-daily-news：条目再多一个只供小镇日报算最早等待时长的 at（epoch 毫秒，解析不到为 null），
+    // 仍不含动作、参数与端点；原断言意图（条目只含展示、跳转与其派生所需的字段）不变
     for (const s of ny.sections) {
       for (const item of s.items) {
-        expect(Object.keys(item).sort()).toEqual(['botId', 'chatId', 'chatKind', 'kind', 'summary', 'title'])
+        expect(Object.keys(item).sort()).toEqual(['at', 'botId', 'chatId', 'chatKind', 'kind', 'summary', 'title'])
       }
     }
   })
@@ -146,6 +148,63 @@ describe('needsyou > 待处理总数与按类型分节', () => {
     expect(by('browser')).toEqual(['bot-bob']) // by 为 user 的浏览器交接不进「需要你」
     expect(ny.total).toBe(8)
     expect(ny.sections.map((s) => s.kind)).toEqual(['question', 'approval', 'secret', 'connector', 'learning', 'browser'])
+  })
+
+  it('at 时间戳（pixel-town-daily-news）：审批取 at、提问取 askedAt 或 at、密钥与连接器请求取 askedAt，learning / browser 为 null；非有限或不大于 0 按 null；分节、计数与顺序不变', () => {
+    const T0 = 1_700_000_000_000
+    const state = {
+      ...team(),
+      secretRequests: {
+        'bot-bob': [
+          { id: 'sr-1', sessionId: 's-b', name: 'API_KEY', askedAt: T0 },
+          { id: 'sr-2', sessionId: 's-b', name: 'OTHER' }
+        ]
+      },
+      connectorRequests: { 'bot-alice': [{ id: 'cr-1', name: 'github', askedAt: T0 + 500 }] },
+      learning: { 'bot-carol': ['材料'] },
+      browserHolds: { 'bot-bob': { by: 'bot' } }
+    }
+    const live = {
+      work: {
+        approvals: [
+          { id: 'ap-1', roomId: 'room-1', tool: 'bash', at: T0 + 100_000 },
+          { id: 'ap-2', roomId: 'room-3', tool: 'bash', at: 0 },
+          { id: 'ap-3', roomId: 'room-3', tool: 'bash', at: Number.NaN },
+          { id: 'ap-4', roomId: 'room-3', tool: 'bash', at: -5 },
+          { id: 'ap-5', roomId: 'room-3', tool: 'bash', at: String(T0) }
+        ]
+      },
+      userQuestions: [
+        {
+          sessionId: 's-a',
+          // 分组自带时间戳：组内没有时间戳的条目回落到它
+          askedAt: T0 + 199_000,
+          questions: [
+            { id: 'q1', question: '数组形态带 askedAt', askedAt: T0 + 200_000 },
+            { id: 'q2', question: '数组形态只带 at', at: T0 + 201_000 },
+            { id: 'q3', question: 'askedAt 非法时回落到 at', askedAt: 0, at: T0 + 202_000 },
+            { id: 'q4', question: '条目没有时间戳时用分组的' }
+          ]
+        },
+        { sessionId: 's-b', question: '条目自带提问', askedAt: T0 + 203_000 }
+      ],
+      questions: {
+        's-c': { id: 'q5', question: '映射形态', at: T0 + 204_000 },
+        's-b': { questions: [{ id: 'q6', question: '映射形态的嵌套分组用分组时间戳' }], at: T0 + 205_000 }
+      }
+    }
+    const ny = buildNeedsYou(state, live)
+    const ats = (kind: string): (number | null)[] | undefined => ny.sections.find((s) => s.kind === kind)?.items.map((i) => i.at)
+    expect(ats('approval')).toEqual([T0 + 100_000, null, null, null, null])
+    expect(ats('question')).toEqual([T0 + 200_000, T0 + 201_000, T0 + 202_000, T0 + 199_000, T0 + 203_000, T0 + 204_000, T0 + 205_000])
+    expect(ats('secret')).toEqual([T0, null])
+    expect(ats('connector')).toEqual([T0 + 500])
+    expect(ats('learning')).toEqual([null])
+    expect(ats('browser')).toEqual([null])
+    // 时间戳只新增字段：分节、计数与顺序和没有时间戳时完全一样
+    expect(ny.total).toBe(17)
+    expect(ny.sections.map((s) => s.kind)).toEqual(['question', 'approval', 'secret', 'connector', 'learning', 'browser'])
+    expect(ny.sections.map((s) => s.items.length)).toEqual([7, 5, 2, 1, 1, 1])
   })
 
   it('同时解析 0.4.3+ 数组形态 userQuestions[] 与 state.questions（ask_user 映射），不互斥降级', () => {

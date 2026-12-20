@@ -198,13 +198,18 @@ function parseLedgerShape(value: unknown): TownLedger | null {
   return { totalCompleted: ledger['totalCompleted'], byBot, byDay }
 }
 
-interface UsageRow {
+/** One (bot, local day) pair read from a usage response. */
+export interface UsageRow {
   readonly botId: string
   readonly date: string
 }
 
-/** Collect (botId, day) pairs from a usage response; every malformed row is skipped, a malformed response yields an empty list. */
-function usageInteractionDays(usage: unknown): UsageRow[] {
+/**
+ * Collect (botId, day) pairs from a usage response; every malformed row is skipped, a malformed response yields an
+ * empty list. Exported for the town daily news (pixel-town-daily-news), which re-derives hearts per day from the same
+ * rows; the parsing and the degrade behaviour are unchanged.
+ */
+export function usageBotDays(usage: unknown): UsageRow[] {
   const out: UsageRow[] = []
   const value = asObject(usage)
   if (value === null) return out
@@ -275,7 +280,7 @@ export function computeTownLedger(input: TownLedgerInput): TownLedgerOutput {
     if (record.botId !== null) completedByBot.set(record.botId, (completedByBot.get(record.botId) ?? 0) + 1)
   }
   const daysByBot = new Map<string, Set<string>>()
-  for (const row of usageInteractionDays(input.usage)) {
+  for (const row of usageBotDays(input.usage)) {
     const days = daysByBot.get(row.botId)
     if (days === undefined) daysByBot.set(row.botId, new Set([row.date]))
     else days.add(row.date)

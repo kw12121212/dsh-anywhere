@@ -30,8 +30,11 @@ export const AMBIENT_SIZE = 16
  * 定稿瓦片共 50 片：11 个室内瓦片 + 39 个小镇瓦片（pixel-town-mockup-review 的 19 片草稿瓦片保持 id 与像素不变
  * 提升为定稿，pixel-town-tileset 补齐 20 片）；小镇瓦片只供原型效果图与后续 pixel-town-map 渲染，当前渲染层不引用。
  */
-/** 11 片室内 + 53 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片与 pixel-town-development 的小镇发展 7 片）+ 40 片农场 + 5 片好感装饰（pixel-town-friendship）。 */
-export const EXPECTED_TILE_COUNT = 109
+/**
+ * 11 片室内 + 53 片小镇（含 pixel-town-bulletin-board 的公告栏 4 片与 pixel-town-development 的小镇发展 7 片）+ 40 片农场
+ * + 5 片好感装饰（pixel-town-friendship）+ 2 片信箱（pixel-town-daily-news）。
+ */
+export const EXPECTED_TILE_COUNT = 111
 /** 环境生物母版（pixel-office-ambient-actors）：四个物种、各两帧 16x16。 */
 export const EXPECTED_AMBIENT_SPECIES = ['cat', 'dog', 'bird', 'butterfly'] as const
 export const EXPECTED_AMBIENT_FRAMES_PER_SPECIES = 2
@@ -131,7 +134,12 @@ export const FRIENDSHIP_TILE_IDS = [
   'friend-trophy',
   'friend-rug'
 ] as const
-export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS, ...FRIENDSHIP_TILE_IDS] as const
+/**
+ * 信箱瓦片（pixel-town-daily-news）：广场开放区顶行倒数第二格的小镇日报信箱 2 片，透明底、只用既有固定槽位。
+ * town-mailbox 普通信箱、town-mailbox-flag 未读红旗（同箱体右上加红旗帜）。
+ */
+export const MAILBOX_TILE_IDS = ['town-mailbox', 'town-mailbox-flag'] as const
+export const REQUIRED_TILE_IDS = [...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS, ...FRIENDSHIP_TILE_IDS, ...MAILBOX_TILE_IDS] as const
 /** 违规列表的展示上限：超出时补一条「另有 N 处同类违例未列出」，不静默截断。 */
 const VIOLATION_DISPLAY_LIMIT = 20
 

@@ -14,6 +14,7 @@ import {
   FARM_TILE_IDS,
   FRIENDSHIP_TILE_IDS,
   INTERIOR_TILE_IDS,
+  MAILBOX_TILE_IDS,
   REQUIRED_TILE_IDS,
   STATUS_STATES,
   TOWN_TILE_IDS,
@@ -195,7 +196,9 @@ describe('loadDefinitions', () => {
     // 【适配理由】pixel-town-development：小镇瓦片 46→53 片（末尾追加小镇发展 7 片：喷泉 / 点亮路灯 / 花坛 / 金色招牌 / 拱门左右 / 社区告示牌）、总数 97→104；此前 46 片与 40 片农场顺序不动。
     expect(TOWN_TILE_IDS).toHaveLength(53)
     expect([...TOWN_TILE_IDS].every((id) => id.startsWith('town-'))).toBe(true)
-    expect(defs.tiles.filter((tile) => tile.id.startsWith('town-')).map((tile) => tile.id)).toEqual([...TOWN_TILE_IDS])
+    // 【适配理由】pixel-town-daily-news：末尾另有 2 片信箱瓦片 town-mailbox / town-mailbox-flag，id 以 town- 开头但登记在
+    // MAILBOX_TILE_IDS（不是小镇地面 / 建筑瓦片），所以按前缀取清单时排除它们；原断言意图（TOWN_TILE_IDS 与库内小镇瓦片一一对应）不变。
+    expect(defs.tiles.filter((tile) => tile.id.startsWith('town-') && !(MAILBOX_TILE_IDS as readonly string[]).includes(tile.id)).map((tile) => tile.id)).toEqual([...TOWN_TILE_IDS])
     // 前 19 片是 pixel-town-mockup-review 已评审通过、原样提升为定稿的草稿；接着 21 片是 pixel-town-tileset 按任务清单补齐的与环境生物的长椅；末尾 4 片是公告栏，再是小镇日历牌与农场路牌。
     expect(TOWN_TILE_IDS.slice(0, 19)).toEqual([
       'town-grass', 'town-path', 'town-plaza', 'town-tree', 'town-roof', 'town-wall', 'town-door',
@@ -245,14 +248,17 @@ describe('loadDefinitions', () => {
     expect(FARM_TILE_IDS).toHaveLength(40)
     expect([...FARM_TILE_IDS].every((id) => id.startsWith('farm-'))).toBe(true)
     expect(defs.tiles.filter((tile) => tile.id.startsWith('farm-')).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS])
-    // 定稿共 109 片 = 11 室内 + 53 小镇 + 40 农场 + 5 好感装饰；入库顺序与设计清单一致（室内 → 小镇 → 农场 → 小镇后续追加 → 好感装饰）。
-    expect([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS, ...FRIENDSHIP_TILE_IDS]).toHaveLength(109)
-    expect([...REQUIRED_TILE_IDS]).toHaveLength(109)
-    expect(EXPECTED_TILE_COUNT).toBe(109)
-    // 入库顺序：既有 56 片（11 室内 + 45 小镇）不动，末尾依次是 40 片农场瓦片、小镇农场路牌、pixel-town-development 的 7 片小镇发展瓦片与 pixel-town-friendship 的 5 片好感装饰。
+    // 【适配理由】pixel-town-daily-news：定稿共 109→111 片（末尾追加 2 片信箱）= 11 室内 + 53 小镇 + 40 农场 + 5 好感装饰 + 2 信箱；
+    // 入库顺序与设计清单一致（室内 → 小镇 → 农场 → 小镇后续追加 → 好感装饰 → 信箱）。
+    expect([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS, ...FARM_TILE_IDS, ...FRIENDSHIP_TILE_IDS, ...MAILBOX_TILE_IDS]).toHaveLength(111)
+    expect([...REQUIRED_TILE_IDS]).toHaveLength(111)
+    expect(EXPECTED_TILE_COUNT).toBe(111)
+    // 入库顺序：既有 56 片（11 室内 + 45 小镇）不动，末尾依次是 40 片农场瓦片、小镇农场路牌、pixel-town-development 的 7 片小镇发展瓦片、
+    // pixel-town-friendship 的 5 片好感装饰与 pixel-town-daily-news 的 2 片信箱。
     expect(defs.tiles.slice(0, 56).map((tile) => tile.id)).toEqual([...INTERIOR_TILE_IDS, ...TOWN_TILE_IDS.slice(0, 45)])
     expect(defs.tiles.slice(56, 104).map((tile) => tile.id)).toEqual([...FARM_TILE_IDS, ...TOWN_TILE_IDS.slice(45)])
-    expect(defs.tiles.slice(104).map((tile) => tile.id)).toEqual([...FRIENDSHIP_TILE_IDS])
+    expect(defs.tiles.slice(104, 109).map((tile) => tile.id)).toEqual([...FRIENDSHIP_TILE_IDS])
+    expect(defs.tiles.slice(109).map((tile) => tile.id)).toEqual([...MAILBOX_TILE_IDS])
     // 【适配理由】pixel-town-development：小镇发展 7 片（喷泉 / 点亮路灯 / 花坛 / 金色招牌 / 拱门左右 / 社区告示牌）——
     // 16×16、全部透明底（含 0 槽）、只用固定槽位：既不引用保留槽位 r–v，也不引用状态槽位 k–q；拱门右半是左半的逐行镜像。
     const developmentTileIds = ['town-fountain', 'town-lamp-lit', 'town-flowerbed', 'town-sign-gold', 'town-arch-left', 'town-arch-right', 'town-project-board']
@@ -287,6 +293,24 @@ describe('loadDefinitions', () => {
       expect(image.rows.join('').includes('0'), tileId).toBe(true)
       expect(forbiddenSlotRefs(image.rows), tileId).toEqual([])
     }
+    // 【适配理由】pixel-town-daily-news：信箱 2 片（普通信箱 / 未读红旗）在末尾追加——16×16、全部透明底（含 0 槽）、
+    // 只用固定槽位：既不引用保留槽位 r–v，也不引用状态槽位 k–q；红旗版与普通版只在右上角的旗杆与旗帜不同，箱体逐行相同。
+    expect(MAILBOX_TILE_IDS).toEqual(['town-mailbox', 'town-mailbox-flag'])
+    for (const tileId of MAILBOX_TILE_IDS) {
+      const tile = defs.tiles.find((item) => item.id === tileId)!
+      expect(tile, tileId).not.toBeUndefined()
+      const image = defs.images.find((item) => item.id === tile.image)!
+      expect(image, tileId).toMatchObject({ width: 16, height: 16 })
+      expect(image.rows.every((row) => row.length === 16), tileId).toBe(true)
+      expect(image.rows.join('').includes('0'), tileId).toBe(true)
+      expect(forbiddenSlotRefs(image.rows), tileId).toEqual([])
+    }
+    const mailboxImage = defs.images.find((item) => item.id === 'tile.town-mailbox')!
+    const mailboxFlagImage = defs.images.find((item) => item.id === 'tile.town-mailbox-flag')!
+    expect(mailboxImage.rows.slice(5)).toEqual(mailboxFlagImage.rows.slice(5))
+    expect(mailboxImage.rows.slice(0, 5)).not.toEqual(mailboxFlagImage.rows.slice(0, 5))
+    expect(mailboxFlagImage.rows.join('')).toMatch(/[zA]/)
+    expect(mailboxImage.rows.join('')).not.toMatch(/[zA]/)
     // 农场瓦片与农场路牌：16×16，只用固定色槽——既不引用保留槽位 r–v，也不引用状态槽位 k–q。
     const farmTiles = defs.tiles.filter((item) => item.id.startsWith('farm-') || item.id === 'town-farm-sign')
     expect(farmTiles).toHaveLength(41)

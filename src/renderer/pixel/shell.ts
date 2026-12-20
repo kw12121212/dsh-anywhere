@@ -23,6 +23,12 @@ export interface PendingItem {
   kind: string
   /** 发起村民的 Bot id：只供公告栏的头像位展示（pixel-town-bulletin-board）；群会话条目或解析不到 Bot 时为 null。不改种类、计数、顺序与跳转。 */
   botId: string | null
+  /**
+   * 该待处理项的时间戳（epoch 毫秒）：只供小镇日报「等你处理」算最早一条的等待时长（pixel-town-daily-news）。
+   * 审批取条目的 at，提问取条目或其分组的 askedAt / at，密钥与连接器请求取 askedAt；learning / browser 没有时间戳为 null；
+   * 非有限或不大于 0 的值按 null。不改种类、计数、顺序与跳转，也不进任何端点或请求参数。
+   */
+  at: number | null
   /** 跳转目标：chatKind 为 room 时是群 id，为 bot 时是 Bot id。 */
   chatId: string
   chatKind: 'room' | 'bot'
@@ -135,6 +141,18 @@ export function pendingRoomIds(state: unknown, live: Record<string, unknown> | n
 interface QuestionEntry {
   readonly sessionId: string
   readonly text: string
+  /** 提问的时间戳（askedAt 或 at）；解析不到为 null。 */
+  readonly at: number | null
+}
+
+/** 合法的时间戳：有限且大于 0 的数字（epoch 毫秒）；其余为 null。 */
+export function pendingItemAt(value: unknown): number | null {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : null
+}
+
+/** 提问条目或分组上的时间戳：askedAt 优先，其次 at；都没有合法值时为 null。 */
+function askedAtOf(record: Record<string, unknown>): number | null {
+  return pendingItemAt(record['askedAt']) ?? pendingItemAt(record['at'])
 }
 
 /**
@@ -143,20 +161,21 @@ interface QuestionEntry {
  */
 function collectQuestionEntries(merged: Record<string, unknown>): QuestionEntry[] {
   const out: QuestionEntry[] = []
-  const pushFromValue = (sessionId: string, val: unknown): void => {
+  // 分组（questions 数组所在的对象）自己的时间戳作为组内条目的回落值：条目没有 askedAt / at 时用分组的
+  const pushFromValue = (sessionId: string, val: unknown, inheritedAt: number | null = null): void => {
     if (sessionId.trim().length === 0) return
     if (Array.isArray(val)) {
       for (const q of val) {
         if (!isRecord(q) || typeof q['question'] !== 'string') continue
-        out.push({ sessionId, text: q['question'] })
+        out.push({ sessionId, text: q['question'], at: askedAtOf(q) ?? inheritedAt })
       }
       return
     }
     if (isRecord(val)) {
       if (Array.isArray(val['questions'])) {
-        pushFromValue(sessionId, val['questions'])
+        pushFromValue(sessionId, val['questions'], askedAtOf(val))
       } else if (typeof val['question'] === 'string') {
-        out.push({ sessionId, text: val['question'] })
+        out.push({ sessionId, text: val['question'], at: askedAtOf(val) })
       }
     }
   }
@@ -168,9 +187,9 @@ function collectQuestionEntries(merged: Record<string, unknown>): QuestionEntry[
       const sessionId = typeof entry['sessionId'] === 'string' ? entry['sessionId'].trim() : ''
       if (sessionId.length === 0) continue
       if (Array.isArray(entry['questions'])) {
-        pushFromValue(sessionId, entry['questions'])
+        pushFromValue(sessionId, entry['questions'], askedAtOf(entry))
       } else if (typeof entry['question'] === 'string') {
-        out.push({ sessionId, text: entry['question'] })
+        out.push({ sessionId, text: entry['question'], at: askedAtOf(entry) })
       }
     }
   } else if (isRecord(userQuestions)) {
@@ -241,9 +260,9 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     if (typeof sid === 'string') botOfSession.set(sid, b.id)
   }
   const sections = new Map<string, PendingItem[]>()
-  const push = (kind: string, botId: string | null, chatId: string, chatKind: 'room' | 'bot', title: string, summary: string): void => {
+  const push = (kind: string, botId: string | null, chatId: string, chatKind: 'room' | 'bot', title: string, summary: string, at: unknown = null): void => {
     const list = sections.get(kind) ?? []
-    list.push({ kind, botId, chatId, chatKind, title, summary })
+    list.push({ kind, botId, chatId, chatKind, title, summary, at: pendingItemAt(at) })
     sections.set(kind, list)
   }
 
@@ -256,12 +275,12 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
     const tool = typeof a['tool'] === 'string' ? a['tool'] : ''
     const chatId = roomId ?? (botId !== null ? roomOfBot(botId) ?? botId : null)
     if (chatId === null) continue
-    push('approval', botId, chatId, roomId !== null || chatId !== botId ? 'room' : 'bot', botId !== null ? botName.get(botId) ?? botId : chatId, tool)
+    push('approval', botId, chatId, roomId !== null || chatId !== botId ? 'room' : 'bot', botId !== null ? botName.get(botId) ?? botId : chatId, tool, a['at'])
   }
   for (const q of collectQuestionEntries(merged)) {
     const botId = botOfSession.get(q.sessionId) ?? q.sessionId
     const roomId = roomOfBot(botId)
-    push('question', botOfSession.get(q.sessionId) ?? null, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, q.text)
+    push('question', botOfSession.get(q.sessionId) ?? null, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, q.text, q.at)
   }
   const secret = merged['secretRequests']
   if (isRecord(secret)) {
@@ -271,7 +290,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
         if (!isRecord(r)) continue
         const name = typeof r['name'] === 'string' ? r['name'] : ''
         const roomId = roomOfBot(botId)
-        push('secret', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name)
+        push('secret', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name, r['askedAt'])
       }
     }
   }
@@ -283,7 +302,7 @@ export function buildNeedsYou(state: unknown, live: Record<string, unknown> | nu
         if (!isRecord(r)) continue
         const name = typeof r['name'] === 'string' ? r['name'] : ''
         const roomId = roomOfBot(botId)
-        push('connector', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name)
+        push('connector', botId, roomId ?? botId, roomId !== null ? 'room' : 'bot', botName.get(botId) ?? botId, name, r['askedAt'])
       }
     }
   }
