@@ -34,7 +34,7 @@ sections:
         ③ `PixelCamera` 既有 `insetRight` 参数（availableWidth/fitScale/fitFrame/clampFrame/zoomBy/panBy/transitionFrame 已实现，对齐 Electron camera.ts）补齐测试：PixelCameraTest 覆盖 insetRight=0 与 >0 时取景/缩放/平移/过渡行为（按 Electron PixelShell 让位口径），可新增纯计算 dialogInsetPx；不新造 roomFramingFor 或其它接口。
         ④ 新增 `PixelInworldInfoTest.kt`（移植 Electron inworld-info.test.ts：解码排序/溢出/目标阶段/工具回退、面板产出与几何、避让、坐标换算与紧凑摘要、降级、不改输入）；更新 PixelSceneTest/PixelCameraTest/PixelChatTest。
         门：期望 EXIT=0 且输出 `T2_ANDROID_BUILDING_CORE2_OK`；core 测试 0 失败。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelInworldInfo.kt && test -f android/core/src/test/kotlin/work/keepwriting/core/PixelInworldInfoTest.kt && grep -qF 'fun decodeInworldInfo' android/core/src/main/kotlin/work/keepwriting/core/PixelInworldInfo.kt && grep -qF 'fun computeInworldPanels' android/core/src/main/kotlin/work/keepwriting/core/PixelInworldInfo.kt && grep -qF 'fun inworldPanelsSignature' android/core/src/main/kotlin/work/keepwriting/core/PixelInworldInfo.kt && test "$(grep -c 'PixelNavLevel\.Floor' android/core/src/main/kotlin/work/keepwriting/core/PixelScene.kt)" = 0 && grep -qF 'insetRight' android/core/src/test/kotlin/work/keepwriting/core/PixelCameraTest.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t2-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
