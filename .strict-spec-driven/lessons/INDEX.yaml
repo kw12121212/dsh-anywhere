@@ -281,6 +281,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/compose-pixelview-dpr-363607.yaml
+    compose-canvas-mutablestateof-lambda-6df2d2:
+      title: Compose Canvas 自管动画状态（mutableStateOf）须在绘制 lambda 调用链内显式读取
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-canvas-mutablestateof-lambda-6df2d2.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
