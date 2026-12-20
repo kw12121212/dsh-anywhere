@@ -54,7 +54,7 @@ sections:
         ② 渲染：小镇全景与建筑内部画玩家小人（固定专属造型 PixelAppearance.avatarAppearance(seed)、walk/idle 帧、无状态图标、与小人同画家序/叠层规则、不进 Scene/golden/占用/寻路结算）；显示在画布精灵层与镜头视口内。
         ③ 控制：点按可走格用 core `planClickMove` 寻路移动（150ms/步插值、移动中重点从末步目标重新求路保留当前步）；拖拽平移/双指缩放优先（拖拽越过阈值不触发点按）；既有热区/侧栏按钮优先；不提供虚拟方向键；减少动态效果点按直达不播走路动画；完成一步且格为建筑门格时用 `avatarRoomOfCell`/`advanceAvatar` 自动进出建筑（房间↔小镇全景）并清剩余路径（进建筑时保持本机记住的对话框收起状态，与点建筑热区一致）；镜头柔跟用 `avatarFollowFrame`（保持当前缩放、可用区扣 insetRight、钳视图目标、过渡中不抢镜头）；输入门控（全景需化身在室外可见、建筑内部需化身在当前房间包围盒内，否则忽略）。
         门：锚点（PhonePrefsStore 三方法、app 接入 planClickMove/advanceAvatar/avatarFollowFrame/avatarRoomOfCell/avatarAppearance）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T3_ANDROID_AVATAR_AVATAR_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF 'pixelAvatarSeed' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt && grep -qF 'loadPixelAvatar' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt && grep -qF 'savePixelAvatar' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt && grep -rqF 'planClickMove' android/app/src/main && grep -rqF 'advanceAvatar' android/app/src/main && grep -rqF 'avatarFollowFrame' android/app/src/main && grep -rqF 'avatarRoomOfCell' android/app/src/main && grep -rqF 'avatarAppearance' android/app/src/main && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t3-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
