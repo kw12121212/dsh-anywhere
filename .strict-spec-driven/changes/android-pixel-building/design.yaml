@@ -50,6 +50,9 @@ decisions:
   strict-regression-unchanged:
     decision: 本变更不改 config.yaml/AGENTS.md；最终回归门读取当前 config.yaml 严格命令（497 字节/sha16 d5ed5f2bfb94c397）原样执行并断言 android/core 0 失败、范围仅 android/** 与 docs/pixel-office-must-disposition.md 与变更目录、红线零改动、树干净；门标记 T9_*。
     rationale: release-gate-known-golden-gap 的临时豁免已由上一变更恢复严格形态；本变更延续严格回归口径，不放宽、不再写 497 硬编码以外的例外。
+  review-rework-inworld-dpr-i18n-town-search:
+    decision: 实现评审返工拍板（副脑第 1 轮「需改」）：①PixelOfficeScreen 的 inworld 位图 painter 必须与 overlay 使用同一 PixelView 口径：`PixelView(cssW = size.width / overlayDensity.toDouble(), cssH = size.height / overlayDensity.toDouble(), dpr = overlayDensity.toDouble())`，不得写死 dpr=1.0（否则真机上位图图形层与 Compose 文字层对 compact 判定分裂、画布越界裁剪按错尺寸判定）；②PixelInworldOverlay 的 `remember(signature)` 必须把 `I18n.lang` 纳入键（如 `val lang = I18n.lang; remember(signature, lang)`），切英文后状态标签/摘要/溢出/读屏文案不得残留中文；③顶栏搜索框的 `connection.teamQuery` 必须接入小镇总览（按关键字不区分大小写匹配房间名/街区名/Bot 名，展示或过滤可点击项，点房间直入并清除收起记录、点 Bot 进私聊，无匹配给双语空态），不得退化为死输入。顺手修两条 NIT：PixelRoomDialog 收起时保持 chat 隐藏挂载（保留未发送草稿，与页签切换一致）；清理 handoff evidence 里残留的临时脚本。副脑裁定 3 处实现偏差（竖屏对话框贴底、列顶审批条、镜头过渡 ease-in-out cubic）接受、不阻塞。
+    rationale: 副脑实现评审第 1 轮 B1–B3 均为真机/交互回归：dpr 分裂导致 inworld 图形与文字不一致；remember 漏语言键导致 English 模式残留中文；搜索框死输入违背 keep-app-existing-capabilities。修复后重跑 compile、t8（APK）与 t9 严格回归并送第 2 轮复审。
 alternatives:
   - option: 保留三级导航/楼层视图再叠一个小镇全景入口
     reason: 与主规格 pixel-office-three-level-navigation 修订后的两级口径冲突，Electron 已取消楼层视图；Android 另立层级会让两端行为分叉。

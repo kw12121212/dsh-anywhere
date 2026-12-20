@@ -134,6 +134,29 @@ sections:
                     fails.append(tc.get('classname','')+'.'+tc.get('name',''))
         sys.exit(0 if total>0 and len(fails)==0 else 1)
         " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/t6-app.log 2>&1) && echo T6_ANDROID_BUILDING_DAYLIGHT_OK
+    fix-inworld-dpr-i18n-and-town-search:
+      text: |-
+        实现评审返工（副脑第 1 轮「需改」）：
+        ① **B1 阻塞**：`PixelOfficeScreen.kt` 的 inworld 位图 painter 与 overlay 必须共用同一 PixelView 口径：把 painter 里的 `PixelView(cssW = size.width.toDouble(), cssH = size.height.toDouble(), dpr = 1.0)` 改为 `PixelView(cssW = size.width / overlayDensity.toDouble(), cssH = size.height / overlayDensity.toDouble(), dpr = overlayDensity.toDouble())`（与 overlay 一致；不得再出现 `dpr = 1.0`），并修正过时注释；确保位图图形层与 Compose 文字层对 compact（camera.scale / dpr < 3）判定一致。
+        ② **B2 阻塞**：`PixelInworldOverlay.kt` 的 `remember(signature)` 漏 `I18n.lang`：改为读取 `val lang = work.keepwriting.core.I18n.lang` 并用 `remember(signature, lang)`，切英文后状态标签/compact 摘要/溢出/读屏文案不得残留中文。
+        ③ **B3 阻塞**：顶栏搜索框 `connection.teamQuery` 接入小镇总览：给 `PixelTownView` 增加 `query: String` 参数（PixelOfficeScreen 传 `query = connection.teamQuery`），按关键字不区分大小写匹配房间名/街区名/Bot 名，过滤或展示可点击结果；点击房间直入建筑内部并清除该房间收起记录，点击 Bot 进私聊；无匹配给双语空态；不改搜索框既有外观与 48dp 触控。
+        ④ **NIT 顺手修**：`PixelRoomDialog.kt` 收起（collapsed）时不要提前 return 卸载 `chat()`，改为隐藏挂载（保留未发送草稿，与页签切换一致）；清理 `~/.local/share/dsh-handoff/android-pixel-building/evidence/` 下残留临时脚本 `edit_t3_screen.py`–`edit_t6_renderer.py`。
+        ⑤ 返工后须重跑 t8（assembleDebug + APK 字体与 4 份许可证断言）与 t9（严格 497B config 完整回归 + core 0 失败 + 六标记 T9_*），并补必要单测（如 inworld 语言切换/搜索过滤可用 core 或 app 锚点测试）。
+        门：锚点（无 dpr=1.0、painter 与 overlay 同口径 cssW、I18n.lang 入 remember、PixelTownView query 参数与 PixelOfficeScreen 传 teamQuery）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T_REWORK_ANDROID_BUILDING_OK`。
+      status: pending
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && test "$(grep -c 'dpr = 1.0' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && grep -qF 'cssW = size.width / overlayDensity.toDouble()' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -qF 'I18n.lang' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelInworldOverlay.kt && grep -qF 'remember(signature, lang)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelInworldOverlay.kt && grep -qF 'query: String' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownView.kt && grep -qF 'query = connection.teamQuery' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/rework-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/rework-app.log 2>&1) && echo T_REWORK_ANDROID_BUILDING_OK
   Testing:
     docs-disposition-and-requirements:
       text: |-
@@ -145,7 +168,7 @@ sections:
       text: |-
         打包证据：运行 `android/gradlew -p android assembleDebug`（统一设 JAVA_HOME、ANDROID_HOME、ANDROID_SDK_ROOT）产出 APK，验证 APK 含 `res/font/pixel_fusion.ttf` 与 4 份许可证（OFL、ark-pixel、cubic-11、galmuri），把 APK 字节数、字体字节数、sha256 与时间记入交接 evidence；不修改任何源码。
         门：期望 EXIT=0 且输出 `T8_ANDROID_BUILDING_APK_OK`。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 小镇全景、建筑内部与昼夜四季（android-pixel-building）' docs/pixel-office-must-disposition.md && rm -f android/app/build/outputs/apk/debug/app-debug.apk && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android assembleDebug > /tmp/dnr-android-parity/t8-assemble.log 2>&1) && test -s android/app/build/outputs/apk/debug/app-debug.apk && python3 -c "
         import zipfile, glob, sys
@@ -168,7 +191,7 @@ sections:
         ⑤ 红线门：`src/`、`testdata/`、`assets/`、`scripts/`、`package*.json`、`tools/`、`.github/workflows`、`docs/pixel-office-design.md` 零改动，无未跟踪残留（`T9_REDLINE_ZERO`）；
         ⑥ 树干净（`T9_CLEAN_TREE_OK`）。
         跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
-      status: complete
+      status: pending
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTown.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelDaylight.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelInworldInfo.kt && test "$(grep -c 'PixelNavLevel\.Floor' android/core/src/main/kotlin/work/keepwriting/core/PixelScene.kt)" = 0 && test "$(grep -c 'PixelNavLevel\.Floor' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && grep -qF '### 小镇全景、建筑内部与昼夜四季（android-pixel-building）' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-building' docs/pixel-office-must-disposition.md && python3 -c "
         import sys, yaml
