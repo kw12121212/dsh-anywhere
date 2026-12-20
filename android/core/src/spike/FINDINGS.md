@@ -1014,3 +1014,12 @@ defaultBotModel 经 resolveModel 解析、本地 Agent 拒绝「A local agent ca
 - **update-check**：`current=0.4.12`、`dsh.current=0.3.0-rc.1`；顶层键集在 0.4.7 基础上新增 `channel`（实测值 `"stable"`），其余键（name、current、latest、source、notesUrl、repoUrl、enabled、checkedAt、phase、installed、error、available、dsh）不变。脱敏夹具 `testdata/dsbot/update-check-0412.json`（name 字段已掩码，无凭据形态）；0.4.7 旧夹具 `update-check-047.json` 原样保留，用例改为「上一基准→提示」。
 - **基线切换**：`DsbotVersions.BASELINE_DS_BOT / BASELINE_DSH` 与 `src/main/dsbot/hello.ts` 两端常量同升至 0.4.12 / 0.3.0-rc.1（一致性由 `scripts/dsbot-baseline-consistency.test.mts` 锁定）；基准切换后连接 0.4.12 不再显示版本提示条。探针 `ProbesCompat047.versionReadout` 的版本断言改读 `DsbotVersions.BASELINE_DS_BOT`，文件内不再出现字面量 `"0.4.7"`。
 - **边界**：升基线只表示协议兼容与已测，不表示 0.4.8 至 0.4.12 的新功能已接入；「像素办公室只为 DS-Bot 0.4.7 实现」的口径不变（见 pixel-office-exceptions）。本次未重新实测只读宿主下的 READS 白名单与二进制上传路由，沿用第 62 节登记。
+
+## 64. DS-Bot 0.4.14 基线复验（2026-12-20，dsbot-baseline-0414）
+
+**实测（本机 WSL dsh-web + 真实 DS-Bot 0.4.14、dsh 0.3.0-rc.1；`runSpike` 全量只读复验，改前 `PASS=154 / FAIL=1`，唯一 FAIL 为版本漂移信号 `c047-update-check`（`current=0.4.14 ≠ 基准 0.4.12`）；常量升至 0.4.14 后复跑 `PASS=155 / FAIL=0`）：**
+
+- **协议不变性（0.4.12 → 0.4.14 未发现 breaking）**：hello `api=1`、`apiMin=1`、`apiMax=1`、`plugin=0.4.14`、`feed=api/bot/feed`；capabilities 36 项为 0.3.10 夹具（30 项）的超集（新增 markdown-image-preview、push-register、room-avatars、send-files、stage-file、stage-upload-chunks）；`update-check` 的 `current/latest/installed=0.4.14`、`dsh.current=0.3.0-rc.1`、`channel=stable`，顶层键集与 0.4.12 相同、无端点删除。
+- **夹具**：脱敏夹具 `testdata/dsbot/update-check-0414.json`（取自本轮真实 0.4.14 dump，name 已脱敏、无凭据）；0.4.12 旧夹具 `update-check-0412.json` 与 0.4.7 更早夹具 `update-check-047.json` 保留。
+- **基线切换**：`DsbotVersions.BASELINE_DS_BOT / BASELINE_DSH` 与 `src/main/dsbot/hello.ts` 两端常量同升至 0.4.14 / 0.3.0-rc.1（一致性由 `scripts/dsbot-baseline-consistency.test.mts` 锁定）；探针 `ProbesCompat047.versionReadout` 已读取 `DsbotVersions.BASELINE_DS_BOT`，不改探针。
+- **边界**：升基线只表示协议兼容与已测，不表示 0.4.13/0.4.14 的新功能已接入；「像素办公室只为 DS-Bot 0.4.7 实现」的口径不变（见 pixel-office-exceptions）。本次未重新实测只读宿主下的 READS 白名单与二进制上传路由，沿用既有登记。
