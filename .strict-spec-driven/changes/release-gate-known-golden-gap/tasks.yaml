@@ -135,5 +135,5 @@ sections:
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && test -z "$(git status --porcelain)" && base=$(git merge-base HEAD dev) && test "$(git diff --name-only "$base" | grep -vE '^(\.strict-spec-driven/config\.yaml|AGENTS\.md|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/release-gate-known-golden-gap/.*)$' | wc -l)" = 0 && test "$(git diff --name-only "$base" -- android src scripts tools .github/workflows testdata package.json package-lock.json | wc -l)" = 0 && echo T7_SCOPE_OK
     final-verify:
       text: 最终 verify 门：按 strict-spec-apply 技能将本任务标记 complete（确保 8/8 complete）后，原样运行下方 command：strict-spec-cli verify release-gate-known-golden-gap 必须退出 0 且 JSON valid:true、totalTasks=8、completeTasks=8、remainingPending=0、openQuestionCount=0，打印 T8_VERIFY_OK。贴原样 JSON 与退出码；通过后停在未归档、未合并、未推送状态，等架构师验收与副脑实现评审。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-release-gate-known-golden-gap && mkdir -p /tmp/relgate-t8 && strict-spec-cli verify release-gate-known-golden-gap > /tmp/relgate-t8/verify.json 2>&1 && python3 -c "import json; d=json.load(open('/tmp/relgate-t8/verify.json')); assert d['valid'] and d['totalTasks']==8 and d['completeTasks']==8 and d['remainingPending']==0 and d['openQuestionCount']==0, d; print('T8_VERIFY_OK')"
