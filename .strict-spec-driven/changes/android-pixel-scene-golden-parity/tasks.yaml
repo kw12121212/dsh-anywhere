@@ -178,7 +178,7 @@ sections:
         ③ 在 `docs/pixel-office-must-disposition.md` 的 2026-12-20（Chief 裁定 B）豁免段追加一句恢复登记，原样包含「收口时恢复严格命令」并写明由 android-pixel-scene-golden-parity 恢复、去掉 `|| true` 与 JUnit 允许集、断言失败集为空；不删原有豁免记录，不改其它行。
         ④ 运行 `npx vitest run scripts/workflows.test.mts` 验证 config.yaml 与 AGENTS.md 逐字一致；运行 `node scripts/pixel-tokens.mts` 等尾部校验不受影响（最终回归门会全跑）。
         门：断言 config 命令 497 字节/sha16 `d5ed5f2bfb94c397`/无 `|| true`/无 `allowed=`/无 `mktemp`、AGENTS.md 含该命令原文、docs 含「收口时恢复严格命令」、workflows 测试通过。期望 EXIT=0 且输出 `T8_ANDROID_GOLDEN_STRICT_GATE_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && python3 -c "
         import yaml, hashlib, sys
