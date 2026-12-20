@@ -62,6 +62,8 @@ import work.keepwriting.core.townAlertCell
 import work.keepwriting.core.townBuildingTile
 import work.keepwriting.core.townGroundTile
 import work.keepwriting.core.townRoofTile
+import work.keepwriting.core.bulletinBoardCells
+import work.keepwriting.core.calendarBoardCells
 import kotlin.math.min
 import kotlin.math.max
 
@@ -469,7 +471,9 @@ fun DrawScope.drawPixelTownScene(
     sprites: List<PixelSpriteDraw>,
     viewport: PixelViewport,
     /** 昼夜与季节（android-pixel-building t6）：传了才换季节草地、种装饰树与路灯、按时段预混合场景瓦片；不传保持无季节的基线。 */
-    daylight: DaylightState? = null
+    daylight: DaylightState? = null,
+    /** 公告栏与日历牌的瓦片（android-pixel-avatar t5）：广场开放区顶行居中两格与最右一格，随场景预混合；不传一块不画。 */
+    boards: PixelTownBoardsPaint? = null
 ) {
     val s = max(1, viewport.scale.toInt())
     val tilePx = PIXEL_CAMERA_CELL_PX * s
@@ -532,6 +536,17 @@ fun DrawScope.drawPixelTownScene(
 
     // 2b. 广场长椅（环境生物的锚点，与场景共用 ambient 的 benchCells）
     for (bench in benchCells(layout)) paintTile(TownTiles.BENCH, bench.x, bench.y, sceneVariant)
+
+    // 2b'. 公告栏（广场开放区顶行居中两格：贴纸张 / 空白板）与日历牌（顶行最右一格）：广场家具与长椅之上、环境生物与建筑之前，
+    //      随场景预混合；位置只由布局决定（core bulletinBoardCells / calendarBoardCells），缺广场或宽度不足时没有
+    if (boards != null) {
+        val bulletin = bulletinBoardCells(layout)
+        if (bulletin.size == 2) {
+            paintTile(boards.bulletinLeft, bulletin[0].x, bulletin[0].y, sceneVariant)
+            paintTile(boards.bulletinRight, bulletin[1].x, bulletin[1].y, sceneVariant)
+        }
+        for (cell in calendarBoardCells(layout)) paintTile(boards.calendarTile, cell.x, cell.y, sceneVariant)
+    }
 
     // 2c. 环境生物：地面、广场家具与长椅之后，建筑与村民之前；原调色板，不参与昼夜预混合
     for (sprite in sprites) {

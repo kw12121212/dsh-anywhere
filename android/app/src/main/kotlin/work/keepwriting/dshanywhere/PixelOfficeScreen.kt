@@ -143,6 +143,8 @@ import work.keepwriting.core.avatarFollowFrame
 import work.keepwriting.core.avatarRoomOfCell
 import work.keepwriting.core.planClickMove
 import work.keepwriting.core.readPathfindingRules
+import work.keepwriting.core.SecretsSettings
+import work.keepwriting.core.TeamInbox
 
 /**
  * Android 像素办公室场景主界面（android-pixel-app-scene）：
@@ -340,6 +342,53 @@ private fun PixelOfficeContent(
         PixelCameraFollow(step = { avatar.runtime.path.firstOrNull() }, progress = { avatar.stepProgress() })
     }
 
+    // 像素页只读宿主判定（android-pixel-avatar t5）：接入既有 SecretsSettings.readOnlyReason(rawState)，不再写死；
+    // 写入口由既有只读逻辑（PixelWritePolicy.isWriteActionAllowed）禁用，公告栏与日历在只读宿主下仍可查看
+    val readOnlyReason = remember(rawState) { SecretsSettings.readOnlyReason(rawState) }
+    val readOnlyHost = readOnlyReason != null
+    // 公告栏纸条的站内目标（android-pixel-avatar t5）：Chat 进像素内对应 Bot 私聊 / 房间聊天（房间对话框展开，那里有既有的停靠区作答卡）；
+    // 设置 / 详情类退出像素模式并调用既有 connection.openX 打开经典页（与经典收件箱 ShellRouter 的映射一致），不新增路由
+    val openInboxTarget: (TeamInbox.Target) -> Unit = { target ->
+        val chatId = (target as? TeamInbox.Target.Chat)?.targetId
+        val roomEntry = allEntries.firstOrNull { it.id == chatId && it.kind == TeamHome.Entry.Kind.ROOM }
+        when (target) {
+            is TeamInbox.Target.Chat -> if (roomEntry != null) {
+                PhonePrefsStore.current?.setPixelRoomDialogCollapsed(target.targetId, false)
+                navLevel = PixelNavLevel.Room(roomEntry.sectionId ?: openFloorId, target.targetId)
+            } else {
+                activePixelBotId = target.targetId
+            }
+            is TeamInbox.Target.BotTask -> {
+                onExitPixel()
+                connection.openBotTaskDetail(target.botId, target.taskId)
+            }
+            is TeamInbox.Target.BotBrowser -> {
+                onExitPixel()
+                connection.openBotBrowser(target.botId)
+            }
+            is TeamInbox.Target.BotDetails -> {
+                onExitPixel()
+                connection.openDetails(target.botId)
+            }
+            is TeamInbox.Target.Connector -> {
+                onExitPixel()
+                connection.openConnector(target.connectorId)
+            }
+            TeamInbox.Target.Mailbox -> {
+                onExitPixel()
+                connection.openMailbox()
+            }
+            TeamInbox.Target.Secrets -> {
+                onExitPixel()
+                connection.openSecrets()
+            }
+            TeamInbox.Target.ComputerSettings -> {
+                onExitPixel()
+                connection.openComputerSettings()
+            }
+        }
+    }
+
     // 镜头记忆：楼层与房间视图共用，进入房间推近、返回拉远时从上一次取景过渡
     val cameraMemory = remember { PixelCameraMemory() }
 
@@ -436,14 +485,14 @@ private fun PixelOfficeContent(
                             )
                         }
                         if (pendingCount > 0) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
-                                    .clip(RectangleShape)
-                                    .clickable {
-                                        showWriteDock = !showWriteDock
-                                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
+                            .clip(RectangleShape)
+                            .clickable {
+                                showWriteDock = !showWriteDock
+                            }
                                     .semantics {
                                         contentDescription = tr("打开审批与写操作中心，共 $pendingCount 项", "Open approvals and write center, $pendingCount items")
                                     }
@@ -571,7 +620,7 @@ private fun PixelOfficeContent(
                 PixelWriteDock(
                     connection = connection,
                     soundMuted = soundMuted,
-                    readOnlyHost = false,
+                    readOnlyHost = readOnlyHost,
                     onClose = { showWriteDock = false },
                     onOpenClassicInbox = {
                         showWriteDock = false
@@ -619,6 +668,13 @@ private fun PixelOfficeContent(
                         avatarAppearance = avatarAppearance,
                         avatarFollow = avatarFollow,
                         onAvatarTap = moveAvatar,
+                        connection = connection,
+                        rawState = rawState,
+                        entries = allEntries,
+                        readOnlyHost = readOnlyHost,
+                        readOnlyReason = readOnlyReason,
+                        onOpenInboxTarget = openInboxTarget,
+                        onOpenSettings = onOpenSettings,
                         onExitPixel = onExitPixel
                     )
                 }
@@ -1602,6 +1658,63 @@ private fun PixelRoomOverlay(
                     .size(target.rect.width.dp, target.rect.height.dp)
                     .clickable(onClickLabel = description) { onAction(target.action) }
                     .semantics { contentDescription = description }
+            )
+        }
+    }
+}
+/**
+ * 小镇全景上方的居中面板（android-pixel-avatar t5）：公告栏或小镇日历；点面板之外关闭，场景在周围仍可见（不压暗）。
+ * 作答走真实链路：群聊条目走群聊控制器、其余走私聊控制器的 answerCard（与聊天页停靠区同一入口），公告栏自己不构造请求体。
+ */
+@Composable
+internal fun BoxScope.PixelTownBoardSheet(
+    board: PixelTownBoard,
+    connection: NativeShellConnection,
+    rawState: Json.Value.Object?,
+    entries: List<TeamHome.Entry>,
+    readOnlyHost: Boolean,
+    readOnlyReason: String?,
+    onOpenInboxTarget: (TeamInbox.Target) -> Unit,
+    onOpenSettings: () -> Unit,
+    onClose: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) { detectTapGestures { onClose() } }
+    )
+    PixelCard(
+        modifier = Modifier
+            .align(Alignment.Center)
+            .fillMaxWidth(0.94f)
+            .widthIn(max = 640.dp)
+            .fillMaxHeight(0.92f)
+    ) {
+        when (board) {
+            PixelTownBoard.BULLETIN -> PixelBulletinBoardDialog(
+                modifier = Modifier.fillMaxSize(),
+                state = rawState,
+                entries = entries,
+                readOnlyHost = readOnlyHost,
+                readOnlyReason = readOnlyReason,
+                onAnswer = { item, endpoint, payloadJson, done ->
+                    if (item.roomId != null) {
+                        connection.roomChatController.answerCard(endpoint, payloadJson, done)
+                    } else {
+                        connection.chatController.answerCard(endpoint, payloadJson, done)
+                    }
+                },
+                onOpenTarget = onOpenInboxTarget,
+                onClose = onClose
+            )
+            PixelTownBoard.CALENDAR -> PixelCalendarDialog(
+                modifier = Modifier.fillMaxSize(),
+                api = connection.manageApi,
+                state = rawState,
+                readOnlyHost = readOnlyHost,
+                readOnlyReason = readOnlyReason,
+                onOpenTask = onOpenSettings,
+                onClose = onClose
             )
         }
     }

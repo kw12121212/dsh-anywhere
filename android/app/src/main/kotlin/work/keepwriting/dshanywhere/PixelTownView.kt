@@ -1,5 +1,6 @@
 package work.keepwriting.dshanywhere
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -78,6 +79,14 @@ import work.keepwriting.core.AvatarViewLevel
 import work.keepwriting.core.ambientVisibleInSeason
 import work.keepwriting.core.findAdjacentInteractable
 import work.keepwriting.core.villagerInteractables
+import work.keepwriting.core.I18n
+import work.keepwriting.core.Json
+import work.keepwriting.core.PixelRect
+import work.keepwriting.core.TeamInbox
+import work.keepwriting.core.bulletinBoardInteractables
+import work.keepwriting.core.bulletinBoardRect
+import work.keepwriting.core.calendarBoardInteractables
+import work.keepwriting.core.calendarBoardRect
 import java.util.Calendar
 import kotlinx.coroutines.delay
 
@@ -141,6 +150,18 @@ internal fun ColumnScope.PixelTownView(
     avatarFollow: PixelCameraFollow,
     /** 点按可走格寻路移动：化身在室外时才由视图转交。 */
     onAvatarTap: (Int, Int) -> Unit,
+    /** 公告栏与日历面板要用的连接：真实作答链路（聊天控制器的 answerCard）与只读 schedules 端点（ManageApi read）。 */
+    connection: NativeShellConnection,
+    rawState: Json.Value.Object?,
+    /** 全部条目：公告栏按 Bot 条目汇集该 Bot 会话的真实待处理项。 */
+    entries: List<TeamHome.Entry>,
+    /** 只读宿主（SecretsSettings.readOnlyReason(rawState) != null）：两个面板仍可查看并显示「此 DSH 为只读」，公告栏不出作答卡。 */
+    readOnlyHost: Boolean,
+    readOnlyReason: String?,
+    /** 公告栏纸条的站内目标：Chat 进像素内聊天，设置 / 详情类退出像素后开经典页。 */
+    onOpenInboxTarget: (TeamInbox.Target) -> Unit,
+    /** 日历点日程：关闭日历后打开设置（不新增路由）。 */
+    onOpenSettings: () -> Unit,
     onExitPixel: () -> Unit
 ) {
     val wide = PixelChatPolicy.layoutModeForWidthDp(LocalConfiguration.current.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
@@ -155,6 +176,12 @@ internal fun ColumnScope.PixelTownView(
     val search = remember(town, bots, query) { searchTown(town, bots, query) }
     val shownBlocks = if (searching) search.blocks else visibleBlocks
     val shownBots = if (searching) search.bots else emptyList()
+    // 公告栏 / 日历面板（android-pixel-avatar t5）：同一时刻只开一个，返回键先关面板
+    var board by remember { mutableStateOf<PixelTownBoard?>(null) }
+    BackHandler(enabled = board != null) { board = null }
+    // 贴纸与公告栏面板列表同源：TeamInbox.decode(rawState) 的 count / items；0.3.x 远端没有 state.inbox 时为 null（不贴纸、不列条目），
+    // 不用顶栏 allEntries.pendingKinds 的计数作公告栏来源。文案随界面语言取：缓存键带 I18n.lang
+    val inbox = remember(rawState, I18n.lang) { TeamInbox.decode(rawState) }
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -242,7 +269,7 @@ internal fun ColumnScope.PixelTownView(
                         modifier = Modifier.fillMaxSize(),
                         memory = cameraMemory,
                         painter = { _, viewport ->
-                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight)
+                            drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport, daylight = daylight, boards = townBoardsPaint(townLayout, inbox))
                         },
                         // 叠层：建筑招牌（只显示）在下，透明建筑热区在上
                         overlay = { frame, canvasSize ->
@@ -252,7 +279,12 @@ internal fun ColumnScope.PixelTownView(
                                 val adjacent = if (avatarHere && sceneNow != null) {
                                     findAdjacentInteractable(
                                         avatar.cellState,
-                                        villagerInteractables(sceneNow, townLayout, AvatarView(AvatarViewLevel.OVERVIEW, null))
+                                        villagerInteractables(
+                                            sceneNow,
+                                            townLayout,
+                                            AvatarView(AvatarViewLevel.OVERVIEW, null),
+                                            bulletinBoardInteractables(townLayout) + calendarBoardInteractables(townLayout)
+                                        )
                                     )
                                 } else {
                                     null
@@ -264,6 +296,11 @@ internal fun ColumnScope.PixelTownView(
                                     layout = townLayout,
                                     town = town,
                                     onOpenRoom = onOpenRoom,
+                                    onOpenBoard = { target ->
+                                        onSound()
+                                        board = target
+                                    },
+                                    inboxCount = inbox?.count ?: 0,
                                     prompt = adjacent
                                 )
                             }
@@ -298,23 +335,47 @@ internal fun ColumnScope.PixelTownView(
             TownBlockList(blocks = shownBlocks, modifier = modifier, onOpenRoom = openRoomFromList, onOpenBot = openBot, bots = shownBots)
         }
     }
-    if (wide) {
-        // 宽屏分栏：画布占左侧大部分，跳转与列表在右列
-        Row(
-            modifier = Modifier.weight(1f).fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) { canvas(Modifier.fillMaxSize()) }
-            Column(modifier = Modifier.weight(0.38f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        if (wide) {
+            // 宽屏分栏：画布占左侧大部分，跳转与列表在右列
+            Row(
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(modifier = Modifier.weight(0.62f).fillMaxHeight()) { canvas(Modifier.fillMaxSize()) }
+                Column(modifier = Modifier.weight(0.38f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TownJumpRow(framed = framed, blocks = shownBlocks) { framed = it }
+                    listContent(Modifier.weight(1f).fillMaxWidth())
+                }
+            }
+        } else {
+            // 竖屏：跳转在上，画布与列表上下分摊
+            Column(modifier = Modifier.fillMaxSize()) {
                 TownJumpRow(framed = framed, blocks = shownBlocks) { framed = it }
-                listContent(Modifier.weight(1f).fillMaxWidth())
+                canvas(Modifier.fillMaxWidth().weight(0.6f))
+                listContent(Modifier.fillMaxWidth().weight(0.4f))
             }
         }
-    } else {
-        // 竖屏：跳转在上，画布与列表上下分摊
-        TownJumpRow(framed = framed, blocks = shownBlocks) { framed = it }
-        canvas(Modifier.fillMaxWidth().weight(0.6f))
-        listContent(Modifier.fillMaxWidth().weight(0.4f))
+        // 公告栏 / 小镇日历面板：场景上方的居中面板，场景在周围仍可见
+        board?.let { current ->
+            PixelTownBoardSheet(
+                board = current,
+                connection = connection,
+                rawState = rawState,
+                entries = entries,
+                readOnlyHost = readOnlyHost,
+                readOnlyReason = readOnlyReason,
+                onOpenInboxTarget = { target ->
+                    board = null
+                    onOpenInboxTarget(target)
+                },
+                onOpenSettings = onOpenSettings,
+                onClose = {
+                    onSound()
+                    board = null
+                }
+            )
+        }
     }
 }
 
@@ -526,6 +587,10 @@ private fun PixelTownOverlay(
     layout: PixelFloorLayout,
     town: TownBlocks,
     onOpenRoom: (String, String) -> Unit,
+    /** 点公告栏 / 日历牌热区（android-pixel-avatar t5）。 */
+    onOpenBoard: (PixelTownBoard) -> Unit = {},
+    /** 公告栏待处理总数（与面板列表同源），进热区的可读名称。 */
+    inboxCount: Int = 0,
     /** 相邻提示要指的交互物（化身上下左右相邻时 core 选中的那一项）；null 不出提示。 */
     prompt: AvatarInteractable? = null
 ) {
@@ -556,32 +621,82 @@ private fun PixelTownOverlay(
                 modifier = Modifier.placeAnchor(left + width / 2f, top, anchorX = 0.5f, anchorY = 1f)
             )
         }
-        // 建筑热区：按空间顺序（y 升序、x 升序）
-        for ((building, room) in buildings.sortedWith(compareBy({ it.second.y }, { it.second.x }))) {
-            val rect = PixelCssRect(
-                x = (room.x * PIXEL_CAMERA_CELL_PX - frame.x) * k,
-                y = (room.y * PIXEL_CAMERA_CELL_PX - frame.y) * k,
-                width = room.width * PIXEL_CAMERA_CELL_PX * k,
-                height = room.height * PIXEL_CAMERA_CELL_PX * k
+        // 建筑、公告栏与日历牌热区：同一裁剪（钳在画布内）与空间排序（y 升序、x 升序）
+        val zones = ArrayList<TownZone>()
+        for ((building, room) in buildings) {
+            zones.add(
+                TownZone(
+                    row = room.y,
+                    column = room.x,
+                    rect = PixelCssRect(
+                        x = (room.x * PIXEL_CAMERA_CELL_PX - frame.x) * k,
+                        y = (room.y * PIXEL_CAMERA_CELL_PX - frame.y) * k,
+                        width = room.width * PIXEL_CAMERA_CELL_PX * k,
+                        height = room.height * PIXEL_CAMERA_CELL_PX * k
+                    ),
+                    label = townBuildingLabel(building.name ?: fallbackName, building.memberCount, building.working, building.pending),
+                    action = tr("进入建筑", "Enter building")
+                ) { onOpenRoom(building.floorId, building.roomId) }
             )
+        }
+        // 公告栏：广场开放区顶行居中两格，一个两格宽的热区；日历牌：顶行最右一格的单格热区（core 给位置，缺广场或宽度不足时没有）
+        fun worldRect(rect: PixelRect) = PixelCssRect(
+            x = (rect.x - frame.x) * k,
+            y = (rect.y - frame.y) * k,
+            width = rect.width * k,
+            height = rect.height * k
+        )
+        bulletinBoardRect(layout)?.let { rect ->
+            zones.add(
+                TownZone(
+                    row = rect.y / PIXEL_CAMERA_CELL_PX,
+                    column = rect.x / PIXEL_CAMERA_CELL_PX,
+                    rect = worldRect(rect),
+                    label = bulletinBoardLabel(inboxCount),
+                    action = tr("打开公告栏", "Open bulletin board")
+                ) { onOpenBoard(PixelTownBoard.BULLETIN) }
+            )
+        }
+        calendarBoardRect(layout)?.let { rect ->
+            zones.add(
+                TownZone(
+                    row = rect.y / PIXEL_CAMERA_CELL_PX,
+                    column = rect.x / PIXEL_CAMERA_CELL_PX,
+                    rect = worldRect(rect),
+                    label = calendarBoardLabel(),
+                    action = tr("打开日历", "Open calendar")
+                ) { onOpenBoard(PixelTownBoard.CALENDAR) }
+            )
+        }
+        for (zone in zones.sortedWith(compareBy({ it.row }, { it.column }))) {
+            val rect = zone.rect
             val x0 = max(0.0, rect.x)
             val y0 = max(0.0, rect.y)
             val x1 = min(view.cssW, rect.x + rect.width)
             val y1 = min(view.cssH, rect.y + rect.height)
-            // 裁剪后不足 1 像素的建筑点不中，也不留脱离画面的不可见热区
+            // 裁剪后不足 1 像素的点不中，也不留脱离画面的不可见热区
             if (x1 - x0 < 1 || y1 - y0 < 1) continue
             val hit = PixelHitTargets.expandToTouch(PixelCssRect(x = x0, y = y0, width = x1 - x0, height = y1 - y0), PIXEL_HOT_ZONE_MIN_DP.toDouble(), view)
-            val description = townBuildingLabel(building.name ?: fallbackName, building.memberCount, building.working, building.pending)
             Box(
                 modifier = Modifier
                     .offset { IntOffset(hit.x.dp.roundToPx(), hit.y.dp.roundToPx()) }
                     .size(hit.width.dp, hit.height.dp)
-                    .clickable(onClickLabel = tr("进入建筑", "Enter building")) { onOpenRoom(building.floorId, building.roomId) }
-                    .semantics { contentDescription = description }
+                    .clickable(onClickLabel = zone.action) { zone.onClick() }
+                    .semantics { contentDescription = zone.label }
             )
         }
     }
 }
+
+/** 小镇全景叠层里的一块透明热区：空间排序键（行、列）、画布 CSS 像素矩形、可读名称与动作。 */
+private class TownZone(
+    val row: Int,
+    val column: Int,
+    val rect: PixelCssRect,
+    val label: String,
+    val action: String,
+    val onClick: () -> Unit
+)
 
 /** 建筑招牌：像素面板底板，两行（群名、成员数），单行截断；对读屏隐藏，不接收指针。 */
 @Composable
