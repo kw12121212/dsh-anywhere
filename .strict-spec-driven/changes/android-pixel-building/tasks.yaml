@@ -120,7 +120,7 @@ sections:
         ② 渲染：按季节用 core `seasonGroundTile` 取草地（春/夏杂草哈希 0→town-grass-weeds-a、1→town-grass-weeds-b，其余当季草地；秋/冬当季草地）与 `seasonTreeTile` 取装饰树（town-tree-b-<season>），按 core townTreeCells/townLampCells 画装饰树与路灯（路灯按公式、灯格跳树格，town-lamp 瓦片草地对路灯置透明露出季节/预混合草地）；傍晚/夜晚用 daylightOverlay/mixPalette 把非灯光场景瓦片调色板与 dusk/night 色预混合（约 0.28/0.52），亮窗 town-window-lit、路灯灯柱与灯头、「!」、悬停高亮、小人与状态图标保持原色不被压暗/染色；傍晚/夜晚用 core `lampGlow` 在路灯格本格与四周一圈叠 daylight.lamp 暖色光晕（只在小城镇范围内、叠在地面之上、被建筑与小人盖住）；场景外底色不参与预混合；建筑内部不随昼夜季节变色。
         ③ 色值只取 PixelTokens.DAYLIGHT_DUSK/NIGHT/LAMP 与既有图集槽位，不改 tokens.json/DesignTokens 镜像（DesignTokensTest 继续锁定）；不新增界面文案/热区/按钮/设置。
         门：锚点（phaseAtHour/seasonAtMonth/mixPalette/townTreeCells/townLampCells 在 app 接入）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T6_ANDROID_BUILDING_DAYLIGHT_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && grep -rqF 'phaseAtHour' android/app/src/main && grep -rqF 'seasonAtMonth' android/app/src/main && grep -rqF 'seasonGroundTile' android/app/src/main && grep -rqF 'seasonTreeTile' android/app/src/main && grep -rqF 'lampGlow' android/app/src/main && grep -rqF 'mixPalette' android/app/src/main && grep -rqF 'townTreeCells' android/app/src/main && grep -rqF 'townLampCells' android/app/src/main && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t6-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
