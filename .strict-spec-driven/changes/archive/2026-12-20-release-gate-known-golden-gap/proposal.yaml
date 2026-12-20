@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: release-gate-known-golden-gap
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 只修改 .strict-spec-driven/config.yaml 的 review_evidence.project_regression.command 的 Android core 段（并同步 AGENTS.md 逐字副本与 docs/pixel-office-must-disposition.md 的临时豁免登记），其余完整回归步骤与顺序逐字不变：该段先清空 android/core/build/test-results/test，在 JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem 下运行 android/gradlew -p android/core test（以 || true 承接测试失败），再用 python3 解析新生成的 JUnit XML：断言存在新鲜 XML（mtime ≥ 本次运行前标记）且 testcase 总数 >0；失败集合必须全部落在两条已登记过渡缺口 work.keepwriting.core.PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields() 与 work.keepwriting.core.PixelSceneTest.astarMatchesFrozenShortestPathGolden() 之内（允许为空集）；出现任何其它失败、陈旧或缺失 XML、无 testcase 或解析失败即非零退出。
+  why:
+    - 豁免只允许这两条已登记失败，android/core 其余测试必须通过；修复由已定稿的 android-pixel-scene-golden-parity 收口，其归档时须经 /strict-spec-modify 改回严格命令（去掉 || true、断言失败集为空）。
+    - Chief 2026-12-20 裁定 B：基线变更 dsbot-baseline-0414 归档合 dev 后必须今天发布 1.23.0；但 scripts/release.mts 的 regression 步骤原样执行 config.yaml 的 497 字节回归命令，当前 dev 上 android/core 稳定有恰两条已登记 golden 过渡失败（docs/pixel-office-must-disposition.md 的 pixel-town-scene-spec 小节第 282–283 行；Chief 亲自实跑 1014 tests, 2 failed），直接发版会在 bump 后 regression 步骤中止。故以正式小 change 把该临时豁免写进全局回归命令本身：仅把既有登记的两条 golden 缺口纳入 JUnit 允许集，不放宽其它任何段。
+scope:
+  in:
+    - .strict-spec-driven/config.yaml 的 review_evidence.project_regression.command：仅替换 Android core 段为「清空 test-results → 创建时间标记 → gradle test（|| true）→ python3 断言新鲜 JUnit XML 且 total>0、失败集 ⊆ 两条已登记缺口（允许空集）」；其余步骤（npm ci、typecheck、build、test:coverage、xvfb-run test:e2e、diagfix、diagserve、pixel-tokens/atlas/scene/prototype/i18n-scan/reachability）与顺序逐字不变。
+    - 同步 AGENTS.md 中完整回归命令副本与 config.yaml 逐字一致（技术标准 ci-regression 的 regression-command-copies-verbatim 要求；由 scripts/workflows.test.mts 断言锁定）。
+    - 同步 docs/pixel-office-must-disposition.md 的 pixel-town-scene-spec 小节：登记 2026-12-20 起全局回归命令临时允许这两条既有缺口、豁免期至 android-pixel-scene-golden-parity 归档、之后恢复严格命令；与既有登记一致，不新增处罚或其它口径。
+    - 验证：JUnit 门正反样本（真实两条缺口通过、空失败通过、第三条失败/陈旧 XML/缺失 XML 均非零）、完整回归命令原样实跑退出 0、scripts/workflows.test.mts 等定向测试、最终 strict verify；归档合 dev 后按 Chief 指派由码农执行 1.23.0 发布（本 change 不改发版脚本）。
+  out:
+    - 不修改任何 android/ 源码、测试或 golden 期望；不修复两条已知过渡失败（归 android-pixel-scene-golden-parity）。
+    - 不修改 scripts/release.mts、package.json/版本号、发版流程，也不修改 scripts/、src/、tools/、.github/workflows/ 或其它测试脚本。
+    - 不放宽或改写完整回归其余任何步骤的退出码、覆盖率门槛、e2e/Go/像素校验；不改 ci-regression 技术标准（无 delta-tech）。
+    - 不修改主规范或场景（无 delta-spec、无 delta-scene）；不通过 evidence-run/verify 绕过门禁。
+    - 本 change 不执行发布、不动 main/tag；android-pixel-scene-golden-parity 的 t9 更新另行经 /strict-spec-modify 登记。
+unchanged_behavior:
+  - 其余回归步骤与顺序逐字不变：npm ci、npm run typecheck、npm run build、npm run test:coverage、xvfb-run -a npm run test:e2e、tools/diagfix go test、tools/diagserve go test、pixel-tokens/atlas/scene/prototype/i18n-scan/reachability，任一失败仍使完整命令退出非零；覆盖率门槛 80% 不变。
+  - android/core 的两条已登记失败之外任何测试失败、编译失败导致无新 XML、陈旧 XML、总数 0、第三条失败或改名失败均令完整命令退出非零；两条 golden 修好后失败集为空仍通过。
+  - docs 登记的两条缺口与补齐方 android-pixel-scene-golden-parity 保持原样；不修改 android/core 布局/golden、docs/pixel-office-design.md 或既有豁免范围。
+  - AGENTS.md 仍为 config.yaml 命令的逐字副本（只同步此命令）；scripts/workflows.test.mts 与 scripts/release.test.mts 的既有断言口径不变。
+  - DSH/DS-Bot 基线与功能代码、打包/发布脚本、版本号不变。
