@@ -204,7 +204,7 @@ sections:
         ③ **B2 文档同步**：在 `docs/pixel-office-must-disposition.md` 的「### 场景构建与 golden 对齐（android-pixel-scene-golden-parity）」小节补一句：`PixelFramesManifest` 精简为画布、调色板与图像矩形摘要（`PixelFramesManifestTest` 相应改写），角色帧、布局槽位、外观派生与状态图标由 `PixelAtlas` 承接（对齐 Electron atlas.ts）；方案 YAML 已由架构师经 /strict-spec-modify 如实登记。
         ④ **顺手修 NIT**：`PixelWalkController.kt` 音效加 `lastSoundTick` 去重（同 tick 数据刷新不重播 STEP/DONE 音效）；`PixelOfficeScreen.kt` 房间视图 `memberNamesById` 与 `bubbleTexts` 改用 `allEntries` 里的 Bot 建表（访客 Bot 也有真实名字与气泡文本）。
         ⑤ 门：锚点（openFloorId 接入、无 `?: "default"` 映射、新测试方法存在、docs 含 PixelFramesManifest、lastSoundTick 存在）+ core 测试 0 失败 + `:app:compileDebugKotlin`（JAVA_HOME/ANDROID_HOME/ANDROID_SDK_ROOT）。期望 EXIT=0 且输出 `T_REWORK_ANDROID_GOLDEN_OK`。返工后须重跑 t9 docs/assembleDebug 与 t10 完整回归。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-2 && mkdir -p /tmp/dnr-android-parity && grep -qF 'openFloorId' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && test "$(grep -c '?: "default"' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && grep -qF 'nullSectionIdMapsToOpenFloorIdInSceneLayouts' android/core/src/test/kotlin/work/keepwriting/core/PixelModelTest.kt && grep -qF 'PixelFramesManifest' docs/pixel-office-must-disposition.md && grep -qF 'lastSoundTick' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelWalkController.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/rework-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
