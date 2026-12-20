@@ -143,7 +143,7 @@ sections:
         ④ **NIT 顺手修**：`PixelRoomDialog.kt` 收起（collapsed）时不要提前 return 卸载 `chat()`，改为隐藏挂载（保留未发送草稿，与页签切换一致）；清理 `~/.local/share/dsh-handoff/android-pixel-building/evidence/` 下残留临时脚本 `edit_t3_screen.py`–`edit_t6_renderer.py`。
         ⑤ 返工后须重跑 t8（assembleDebug + APK 字体与 4 份许可证断言）与 t9（严格 497B config 完整回归 + core 0 失败 + 六标记 T9_*），并补必要单测（如 inworld 语言切换/搜索过滤可用 core 或 app 锚点测试）。
         门：锚点（无 dpr=1.0、painter 与 overlay 同口径 cssW、I18n.lang 入 remember、PixelTownView query 参数与 PixelOfficeScreen 传 teamQuery）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T_REWORK_ANDROID_BUILDING_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && test "$(grep -c 'dpr = 1.0' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && grep -qF 'cssW = size.width / overlayDensity.toDouble()' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -qF 'I18n.lang' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelInworldOverlay.kt && grep -qF 'remember(signature, lang)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelInworldOverlay.kt && grep -qF 'query: String' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownView.kt && grep -qF 'query = connection.teamQuery' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/rework-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
