@@ -17,8 +17,8 @@ decisions:
     decision: core PixelSceneSpec 解析 scene-spec.json 的 11 个分区并只从规格读取规则 id 与参数；assertSupported 对实现不支持的取值抛 SceneSpecError 不静默降级，并校验结构约束（如 maxPerStreet == 2*maxPerSide、街道行/支路列/主路行宽各为 1）。
     rationale: tech pixel-scene 的 scene-spec-single-source 与 scene-supported-values-asserted；Electron spec.ts 同形，参数写死会让共享规格失去意义。
   core-module-split-aligned-electron:
-    decision: android/core 新增/改造模块按 Electron src/main/scene 文件边界拆分（Spec、Model、Layout、Pathfinding、States、Appearance、SceneBuild、IdleStroll、Ambient、Interaction），纯 JVM 零 android.* 零 javax.imageio；旧 PixelFloorPacker/PixelPathfinder/PixelHomeResolver 调用点同步迁移，不留与场景输出不一致的死实现。
-    rationale: 逐段对照 Electron 源码便于核对移植细节，也便于 JUnit 纯 JVM 测试；像素资源与帧清单既有约束（零 javax.imageio）不变。
+    decision: android/core 新增/改造模块按 Electron src/main/scene 文件边界拆分（Spec、Model、Layout、Pathfinding、States、Appearance、SceneBuild、IdleStroll、Ambient、Interaction），另新增独立 `PixelAtlas.kt`（对齐 Electron atlas.ts 的 parseAtlas 与 AtlasError：frames images、derivation 的 hash/dimensions/outfit/prop/mainBot/avatar、ramps 与调色板，对不支持取值抛错），`PixelFramesManifest.parse` 保持既有解析不变，`PixelAppearance` 使用 PixelAtlas；纯 JVM 零 android.* 零 javax.imageio；旧 PixelFloorPacker/PixelPathfinder/PixelHomeResolver/PixelAppearanceResolver/PixelStatusMapper 调用点同步迁移，不留与场景输出不一致的死实现。
+    rationale: 逐段对照 Electron 源码便于核对移植细节，也便于 JUnit 纯 JVM 测试；PixelFramesManifest 现有解析只含 stateAnims/statusIcons 不足以支撑外观派生，独立 PixelAtlas 可保住既有解析不变并覆盖 appearance.ts 所需全部派生规则；像素资源与帧清单既有约束（零 javax.imageio）不变。
   golden-snapshots-all-asserted-normalized:
     decision: 测试读取 testdata/pixel-office/expected 全部 13 份快照断言：比较前按 Unicode 码点键序规范化后逐项比对；simple-packing 走 encodeLayout、shortest-path 走 findPath、home-resolution 走模型家判定、10 份 encodeScene 走 buildScene（输入取 fixtures-manifest 的 state/live/previousScene，envelope 取 value，tick 取 manifest 登记；多 tick 从上一场景逐 tick 推进）；实现与快照冲突时改实现、不改快照。
     rationale: 计划变更明确要求全部快照被断言、键序按 Unicode 码点、实现冲突改实现（lesson golden-golden-213a41）；快照是两端共用冻结真相源。
@@ -26,14 +26,14 @@ decisions:
     decision: 测试含敏感性用例（改 scene-spec 参数结果变化：streetGapRows、gapWidth、intervalTicks、directionShift、stepsShift、stepIntervalTicks、hashInput、directionOrder、blockSpeciesCycle；不支持取值抛 SceneSpecError；门/工位移动不再相等）与降级用例（缺字段按缺失处理不报错），以及键序码点、doneSeen 排序、整数坐标、UTF-8 无 BOM 等序列化断言。
     rationale: Electron golden 测试已有同类断言；没有敏感性/快速失败用例，测试对恒定输出或实现不读规格会假绿。
   app-walk-controller-core-scene:
-    decision: app PixelWalkController 改为由 core 场景输出驱动（bots 的 cell/floorId/facing/moving/status/targetCell、agents、ambient），不再自行用 PixelFloorPacker/PixelPathfinder 规划；PixelOfficeScreen 用 core 小镇布局与场景构建产出（所有 floorId 共用一张地图，按当前楼层标签取用）；保留 150ms 时钟、完成瞬态、音效、减少动态效果、镜头/热区/气泡交互与楼层/房间导航结构；小镇全景 UI 与概览替换归 android-pixel-building。
-    rationale: 计划变更要求 PixelWalkController 消费 core 场景输出、状态图标用足七态；场景逻辑单一实现避免 app 与 core 两套规则漂移；不越过本变更范围改导航 UI。
+    decision: app PixelWalkController 改为由 core 场景输出驱动（PixelSceneBuild.buildScene 返回的 PixelBuiltScene：bots 的 cell/floorId/facing/moving/status/targetCell、agents、ambient、核心派生的外观），不再自行用 PixelFloorPacker/PixelPathfinder 规划；PixelOfficeScreen 用 core 小镇布局与 buildScene 产出（所有 floorId 共用一张地图，按当前楼层标签取用），数据来自 NativeShell 的 state 快照原始 JSON（stateSnapshot?.raw，含 live；可经参数或只读访问传入，不新增 DS-Bot 端点/写调用），完成态（done/doneSeen/doneTicks=4）由 core 场景输出单源给出，移除 doneTicksLeft 独立瞬态覆写；PixelBitmapRenderer 改用 core 派生外观，不再调旧 PixelAppearanceResolver 或写死 bot-1；保留 150ms 时钟、减少动态效果、九类音效与触感、镜头/热区/气泡交互与楼层/房间导航结构；小镇全景 UI 与概览替换归 android-pixel-building。
+    rationale: 计划变更要求 PixelWalkController 消费 core 场景输出、状态图标用足七态；场景逻辑单一实现避免 app 与 core 两套规则漂移；完成态双源（app 瞬态覆写 vs core doneSeen）会与快照不一致，必须单源；不越过本变更范围改导航 UI。
   seven-status-icons-i18n:
-    decision: core 七态（error/offline/paused/waiting/working/done/idle）由场景输出驱动，状态图标按 frames.json statusIcons 渲染；I18n 补齐七个状态图标的中英双语可读名且中英各自互不相同；不新增其它界面文案。
-    rationale: 计划变更的无障碍与中英双语验收（a11y-i18n-accepted-per-change）；七个状态图标对读屏有独立名称，English 模式无未本地化中文。
+    decision: core 七态（error/offline/paused/waiting/working/done/idle）由场景输出驱动，状态图标按 frames.json statusIcons 渲染；新增 core `PixelStatusLabels`（经 I18n.tr 提供七个状态图标的中英双语可读名，中英各自互不相同；waiting 英文对齐 Electron i18n.ts 用 "Needs you"，其余与 frames.json/Electron 对齐），在 PixelOfficeScreen 的 Bot 热区 contentDescription 等处接入；不新增其它界面文案。
+    rationale: 计划变更的无障碍与中英双语验收（a11y-i18n-accepted-per-change）；七个状态图标对读屏有独立名称、英文口径与 Electron 一致，English 模式无未本地化中文。
   tests-tightened-zero-failures:
-    decision: 修复 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden；core 测试门断言总数 >0 且失败集为空（android/gradlew -p android/core test EXIT=0）；config.yaml 回归命令不改（仍只跑 core test、不含 :app 构建）；handoff 侧 dev-regression.sh 的期望失败集由架构师在验收阶段收紧为空（脚本不在仓库，不属变更改动）。
-    rationale: golden-parity 的目标就是补齐两份旧失败；完成后不再豁免，回归口径相应收紧（Chief 派单口径）。
+    decision: 修复 PixelSceneLayoutTest.simplePackingMatchesFrozenGoldenSnapshotFullFields 与 PixelSceneTest.astarMatchesFrozenShortestPathGolden；core 测试门断言总数 >0 且失败集为空（android/gradlew -p android/core test EXIT=0）；config.yaml 回归命令不改（仍只跑 core test、不含 :app 构建），t9 按 config.yaml 的 497 字节命令原样执行（不再把 core 段重写成 || true），同时解析 test-results 断言 core 总数 >0 且失败集为空；handoff 侧 dev-regression.sh 的期望失败集由架构师在验收阶段收紧为空（脚本不在仓库，不属变更改动）。
+    rationale: golden-parity 的目标就是补齐两份旧失败；完成后不再豁免，回归口径相应收紧（Chief 派单口径）；原样执行 497 字节回归命令可同时锁死 Gradle 退出码。
   app-build-outside-regression:
     decision: 沿用 android-client 口径：:app:compileDebugKotlin 与 assembleDebug 只作任务门并记录 APK/字体证据，不加入 config.yaml 全局回归；真机视觉验收归老板侧（交接列待核对项），不在门内。
     rationale: tech android-client 的 android-build-outside-gate；与 android-pixel-scene-alive 先例一致。
@@ -43,6 +43,9 @@ decisions:
   one-map-layout-per-floor-label:
     decision: core 布局为一张小镇地图（广场、全部街区与道路共用同一坐标网格），layouts 映射为每个 floorId 各一份仅 floorId 标签不同的副本（town-single-map-layout）；测试与 app 均按此形态消费。
     rationale: Electron scene.ts 的 layouts 构造与 pixel-office-floor-semantics 的「一张小镇地图」口径；避免 Android 继续按楼层各自装箱。
+  legacy-module-migration-and-tests:
+    decision: 既有依赖旧简化实现的单测同步迁移并保留原意图（均在任务文本注明）：PixelFurnitureTest 两处 PixelFloorPacker.layoutFloor 用例改走核心 layoutTown 与对应期望；PixelAnimationTest 的旧七态优先级（done > waiting）改为按 scene-spec 的 states-priority（error,offline,paused,waiting,working,done,idle）评估，删除/改写旧优先级断言；PixelWriteTest 中 PixelAppearanceResolver 与 PixelHomeResolver 断言迁到 PixelAppearance/PixelModel 家判定；PixelFramesManifestTest 保持解析不变。旧的对象若被移除须同步清理调用点，不留死代码。
+    rationale: 副脑预审 B5：4 份既有单测直接引用旧对象，直接删旧类会编译红、不删又与清理目标冲突；迁移后单测仍锁真实行为且不掩盖新优先级变化。
 alternatives:
   - option: 只修两份旧失败测试、其余 11 份快照不实现
     reason: 无法满足计划变更「全部快照被断言」与两端共用同一份场景逻辑的目标；串门、同格冲突、环境生物与互动都在其余快照里，缺了场景仍是两套实现。
