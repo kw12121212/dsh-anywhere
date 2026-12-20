@@ -41,7 +41,12 @@ object PixelSceneTestkit {
     fun loadSceneSpec(): SceneSpec = parseSceneSpec(readText("testdata/pixel-office/scene-spec.json"))
 
     fun loadExpected(expectedId: String): Expected {
-        val root = asObject(readJson("testdata/pixel-office/expected/$expectedId.json"))
+        return loadExpectedAt("testdata/pixel-office/expected/$expectedId.json")
+    }
+
+    /** 按完整路径读期望快照（门按字面路径核对快照引用）。 */
+    fun loadExpectedAt(path: String): Expected {
+        val root = asObject(readJson(path))
         return Expected(
             coversRules = stringList(root?.members?.get("coversRules")),
             result = root?.members?.get("result")
@@ -55,6 +60,42 @@ object PixelSceneTestkit {
     )
 
     fun atlasBin(): ByteArray = readBytes("assets/pixel/generated/atlas.bin")
+
+    // ---------- 场景级用例共用的基础输入（与 Electron states.test.ts 的 baseState / idleLive 同一份） ----------
+
+    /** 一个 Bot b：没有 sectionId，是房间 r1 的成员；r2 的成员是名册外的 x。 */
+    fun baseState(): Json.Value.Object = jsonObj(
+        "sections" to listOf(jsonObj("id" to "s1", "name" to "一"), jsonObj("id" to "s2", "name" to "二")),
+        "bots" to listOf(jsonObj("id" to "b", "sessionId" to "s-b", "parts" to listOf("p-1"), "name" to "B")),
+        "rooms" to listOf(
+            jsonObj("id" to "r1", "sectionId" to "s1", "members" to listOf("b")),
+            jsonObj("id" to "r2", "sectionId" to "s2", "members" to listOf("x"))
+        )
+    )
+
+    /** 空闲的 live：work 下各表都为空。 */
+    fun idleLive(): Json.Value.Object = jsonObj(
+        "work" to jsonObj("bots" to jsonObj(), "rooms" to jsonObj(), "delegations" to jsonObj(), "paused" to listOf<Any?>(), "approvals" to listOf<Any?>())
+    )
+
+    /** 改一份 JSON 副本（Json 值树不可变：转成可变 Kotlin 树改完再转回）。 */
+    fun Json.Value.Object.changed(block: (MutableMap<String, Any?>) -> Unit): Json.Value.Object {
+        @Suppress("UNCHECKED_CAST")
+        val tree = toJsonAny(this) as MutableMap<String, Any?>
+        block(tree)
+        return json(tree) as Json.Value.Object
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    fun MutableMap<String, Any?>.bot(index: Int): MutableMap<String, Any?> =
+        (this["bots"] as MutableList<MutableMap<String, Any?>>)[index]
+
+    @Suppress("UNCHECKED_CAST")
+    fun MutableMap<String, Any?>.room(index: Int): MutableMap<String, Any?> =
+        (this["rooms"] as MutableList<MutableMap<String, Any?>>)[index]
+
+    @Suppress("UNCHECKED_CAST")
+    fun MutableMap<String, Any?>.work(): MutableMap<String, Any?> = this["work"] as MutableMap<String, Any?>
 
     /** 改一份帧清单副本再交给 parseAtlas，断言解析拒绝它（敏感性与快速失败用例）。 */
     fun framesWith(mutate: (MutableMap<String, Any?>) -> Unit): Json.Value.Object {
