@@ -76,7 +76,7 @@ sections:
         ③ 完成态动效：正常动效下用 core `doneEffectFor` 按 doneSeen 与 tick 计算完成年龄，status 为 done 的小人打勾状态图标上下跳动并在四周散出四粒 2×2 像素粒子（只用 status.done 调色板槽位，不新增资产/令牌）；减少动态效果时只画静态勾、不跳不粒子。
         ④ 环境生物：按 scene.ambient 画猫/狗/鸟/蝴蝶（16×16 母版帧两帧轮换、不参与昼夜预混合、不进建筑、用 core `ambientVisibleInSeason` 让蝴蝶只在春/夏显示、减少动态效果首帧）；核对 building 已画路径（PixelTownView 当前四季全画蝴蝶，须补季节过滤），补齐季节可见性与动画断言/实现。
         门：锚点（app 接入 villagerInteractables/findAdjacentInteractable/avatarTalk/doneEffectFor/avatarFacingOverride/ambientVisibleInSeason）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T4_ANDROID_AVATAR_INTERACT_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -rqF 'villagerInteractables' android/app/src/main && grep -rqF 'findAdjacentInteractable' android/app/src/main && grep -rqF 'avatarTalk' android/app/src/main && grep -rqF 'doneEffectFor' android/app/src/main && grep -rqF 'avatarFacingOverride' android/app/src/main && grep -rqF 'ambientVisibleInSeason' android/app/src/main && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t4-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
