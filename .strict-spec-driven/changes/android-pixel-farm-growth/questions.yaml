@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-pixel-farm-growth
+open: []
+resolved:
+  - id: requirement-problem
+    question: Android 像素办公室对齐 Electron 像素小镇三与四要解决什么现状问题？
+    context: 里程碑 android-pixel-parity 的 android-pixel-farm-growth（最后一条）：Android 目前没有农场（作物/果树/收获/出货箱）、本机账本、好感度、小镇发展、信箱与日报，与 Electron 像素小镇三与四基线不一致。
+    answer: roadmap android-pixel-parity / planned-change android-pixel-farm-growth：以 Electron 已归档的 pixel-town-farm-crops/farm-map/harvest、pixel-town-ledger/friendship/development/daily-news 行为基线与夹具为准；依赖 android-pixel-avatar 与 Electron 变更均已归档；允许改 android/，不得改 Electron 像素版、不得改 testdata/pixel-office 冻结夹具、不新增 DS-Bot 端点/写调用、不新增设计令牌/图集/像素资产、不为 Android 另立规格口径（no-delta-spec）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要在 android/core 新增农场/账本/好感度/发展/日报纯 JVM 与测试（断言 testdata/pixel-office/farm 与 ledger 夹具、town-projects.json）；android/app 做农场视图与收获/出货箱/任务面板、账本接线、好感度与装饰、项目瓦片/社区告示/烟花、信箱与日报、按主机本机存储与 I18n；docs 处置表落行；打包 APK 取证。
+    answer: roadmap 验收：android/gradlew -p android/core test 通过且作物与账本夹具全部被断言；真机逐项与 Electron 归档时的证据截图对照（老板侧）；无障碍与中英双语（a11y-i18n-accepted-per-change）：作物形态不只靠颜色、作物列表为读屏等价入口、心数有图标与文字、热区/按钮与关闭键 ≥48dp 并带双语 contentDescription、English 模式无未本地化中文；新增需求先在 docs/pixel-office-must-disposition.md 落行；完整回归 EXIT=0（android/core 0 失败）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、读取哪些数据、与既有结构的关系与依赖？
+    context: 决定 Android 农场/账本/好感度/发展/日报的输入、数据源与接线点：PixelOfficeScreen/PixelTownView/PixelBitmapRenderer、PixelAssetsLoader、RoomBoardPage、PixelRoomObjectSheet、Bot 私聊、PhonePrefsStore、TeamHome/state 快照、TeamInbox、Usage、Schedules、ManageApi、connection.readHost。
+    answer: roadmap depends_on 均已归档。数据：rooms[].tasks 与 bots[].tasks[]、rooms[].goal 来自 state 快照；usage 只读端点（manageApi.read("usage", Usage.Requests.view(zone))）换主机/恢复在线读一次并按主机丢弃旧应答；schedules 只读复用既有日历路径与 decodeSchedulesState（不读 prompt）；项目表读 APK 资产中的 assets/pixel/town-projects.json（build.gradle sync + PixelAssetsLoader + core parseTownProjects）；账本/收获/已庆祝/已读日期按主机（connection.readHost，私有键）存 PhonePrefsStore，host 为空不读不写；tv clipboard。不新增端点/写调用/路由。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确红线与不改的既有行为：Electron 像素版、共享规格/快照/fixtures/脚本/资产、Android 既有像素功能与回归口径、后续工作。
+    answer: roadmap out 与里程碑边界：不改 Electron 像素版（src/** 零改动）；不改 testdata/pixel-office 冻结快照、scene-spec.json、assets/** 与 scripts/**；不新增 DS-Bot 端点/写调用；不新增设计令牌/图集/像素资产/字体；不为 Android 另立规格口径（no-delta-spec）；不改场景逻辑/golden/布局/寻路/占用；不改经典界面行为与既有像素功能（化身/公告栏/日历/小镇/音效）；:app 构建与真机验收不进全局回归；config.yaml(497B/d5ed5f2bfb94c397) 与 AGENTS.md 不改；不改 roadmap/package/tools。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定农场作物/果树/地图/收获/出货箱、本机账本公式与 usage 解码、好感度/装饰、项目表与社区告示/烟花、信箱与日报四栏、本机存储与输入模型、测试与门口径。
+    answer: 架构师设计口径（详见 design.yaml）：①PixelFarmCrops/PixelFarmMap/PixelFarmHarvest 移植 Electron farm-crops/farm-map/farm-harvest；PixelFarmTest 断言 farm 夹具 5 例；作物形态只由归一化状态与有效时间决定，species=fnv1a32(id)%6，labelKey 固定 11 键；农场几何每群一垄两行、空田在全部垄与走道之后；收获 done→harvestable/marked/autobin、3 天自动入箱/30 天淘汰、出货箱按种类今天/昨天（ZoneId 注入）、相邻交互按 y/x/id；Android 点按寻路 planFarmPath（BFS 最短路径、只走 farmWalkable）。②PixelTownLedger/PixelTownFriendship 移植 town-ledger/town-friendship；usageBotDays 复用 Usage.decode（kind=bot、id 非空白、kinds chat/group、calls>0）；账本缓存严格校验、done 去重缓存优先、byBot 非零；heartCount=min(10,floor((completed×2+interactionDays)/10))、五档装饰偏移与整格过滤。③PixelTownDevelopment/PixelTownDailyNews 移植 town-development/town-daily-news；parseTownProjects 严格解析真 town-projects.json 基准六项；resolveProjectTiles 六 placement 与占用避让、社区告示格与信箱格（顶行 W-2）；buildDailyNews 四栏（harvest 按账本任务+rooms goal 截 40 码点、waiting 仅 live、schedule 仅 live+schedules ready 最近并列较早、news 项目按 byDay 累计差集与心按任务/usage 逐日重算）、回看日只出 harvest/news。④app 农场视图/点按寻路/收获/出货箱/私聊任务卡/经典任务面板；账本接线（usage 只读一次/主机、缓存不存正文、离线或主机不符为 0/空）；好感度心数显示在成员名片与像素 Bot 私聊标题、装饰按固定家工位；项目瓦片/社区告示/烟花（减少动态效果/非全景不播但仍记已庆祝）；信箱未读旗标/日报四栏/7 天回看与此前读日期存储；项目表经 build.gradle sync + PixelAssetsLoader 读同一份入库文件。⑤新增文案全部 I18n 双语（Electron 键与中文文案）、触控 ≥48dp、English 无未本地化中文；门为锚点+夹具/测试类+compileDebugKotlin+core 0 失败；最终严格 497B 回归+范围/红线/树干净（T9_*）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
