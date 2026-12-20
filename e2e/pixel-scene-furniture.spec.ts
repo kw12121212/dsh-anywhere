@@ -419,8 +419,10 @@ test.describe('像素场景家具层', () => {
         //   【适配理由：pixel-town-calendar 起广场顶行最右一格画着日历牌（牌身同样用家具木色），按同一办法剔除：两个广场物件热区一起取】
         //   【适配理由：pixel-town-development 起广场顶行最左一格画着静态的社区告示牌（牌身同样用家具木色与亮色），按同一办法剔除：
         //   三个广场物件热区一起取，顺序为社区告示牌、公告栏、日历牌】
-        // 三个广场物件（社区告示牌、公告栏、日历牌）的热区矩形：都应在画布上
-        const boards = await page.evaluate(() => ['project-board', 'bulletin-board', 'calendar-board'].map((kind) => {
+        //   【适配理由：pixel-town-daily-news 起广场顶行倒数第二格画着信箱（立柱同样用家具木色），按同一办法剔除：
+        //   四个广场物件热区一起取，顺序为社区告示牌、公告栏、信箱、日历牌】
+        // 四个广场物件（社区告示牌、公告栏、信箱、日历牌）的热区矩形：都应在画布上
+        const boards = await page.evaluate(() => ['project-board', 'bulletin-board', 'mailbox', 'calendar-board'].map((kind) => {
           const el = document.querySelector(`[data-testid="scene-hit-target"][data-hit-kind="${kind}"]`) as HTMLElement | null
           const canvas = document.querySelector('[data-testid="town-canvas"]') as HTMLCanvasElement | null
           if (el === null || canvas === null) return null
@@ -430,7 +432,8 @@ test.describe('像素场景家具层', () => {
         }))
         expect(boards[0], '小镇全景里有社区告示牌热区').not.toBeNull()
         expect(boards[1], '小镇全景里有公告栏热区').not.toBeNull()
-        expect(boards[2], '小镇全景里有日历牌热区').not.toBeNull()
+        expect(boards[2], '小镇全景里有信箱热区').not.toBeNull()
+        expect(boards[3], '小镇全景里有日历牌热区').not.toBeNull()
         const plazaBoxes = boards as { x: number; y: number; width: number; height: number }[]
         open.furniturePixels = open.furniturePixels.filter((p) => !plazaBoxes.some((b) => p.x >= b.x && p.x < b.x + b.width && p.y >= b.y && p.y < b.y + b.height))
         const groups = groupByRowGap(open.furniturePixels, 2 * cell)

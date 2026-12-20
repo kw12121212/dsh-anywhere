@@ -383,8 +383,9 @@ test.describe('玩家化身（pixel-player-avatar）', () => {
     // 【适配理由：pixel-town-bulletin-board 起全景多一个公告栏热区、pixel-town-calendar 起再多一个日历牌热区、pixel-town-farm-map 起再多一个农场路牌热区；
     //   本条断言的是「化身不新增热区」——热区只有两栋建筑加公告栏、日历牌与农场路牌，没有化身类别】
     // 【适配理由：pixel-town-development 起广场顶行最左一格再多一个社区告示牌热区；本条断言的仍是「化身不新增热区」——恰六个热区、没有化身类别】
-    await expect(hits).toHaveCount(6)
-    expect(await hits.evaluateAll((els) => els.map((el) => el.getAttribute('data-hit-kind') ?? '').sort())).toEqual(['bulletin-board', 'calendar-board', 'farm-sign', 'project-board', 'room', 'room'])
+    // 【适配理由：pixel-town-daily-news 起广场顶行倒数第二格再多一个信箱热区；本条断言的仍是「化身不新增热区」——恰七个热区、没有化身类别】
+    await expect(hits).toHaveCount(7)
+    expect(await hits.evaluateAll((els) => els.map((el) => el.getAttribute('data-hit-kind') ?? '').sort())).toEqual(['bulletin-board', 'calendar-board', 'farm-sign', 'mailbox', 'project-board', 'room', 'room'])
     await expect(page.locator('[data-testid="avatar-prompt"]')).toHaveCount(0)
     // 化身站在广场中心时不与任何村民相邻（开放区小人在自己的工位上）
     await expect(page.locator('[data-testid="room-cell"]')).toHaveCount(2)

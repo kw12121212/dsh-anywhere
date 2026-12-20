@@ -362,10 +362,12 @@ test.describe('小镇长椅与环境生物（pixel-ambient-actors）', () => {
     //   建筑热区仍是两栋，另加公告栏、日历牌与农场路牌各一个，没有任何生物热区】
     // 【适配理由：pixel-town-development 起广场顶行最左一格再多一个社区告示牌热区（按空间顺序 x 最小，排在两栋建筑之后、公告栏之前）；
     //   本条断言的仍是「没有生物热区」——热区恰六个、没有任何生物类别】
-    await expect(page.locator('[data-testid="scene-hit-target"]')).toHaveCount(6)
+    // 【适配理由：pixel-town-daily-news 起广场顶行倒数第二格再多一个信箱热区（按空间顺序排在公告栏之后、日历牌之前）；
+    //   本条断言的仍是「没有生物热区」——热区恰七个、没有任何生物类别】
+    await expect(page.locator('[data-testid="scene-hit-target"]')).toHaveCount(7)
 
     const kinds = await page.locator('[data-testid="scene-hit-target"]').evaluateAll((els) => els.map((el) => el.getAttribute('data-hit-kind') ?? ''))
-    expect(kinds).toEqual(['room', 'room', 'project-board', 'bulletin-board', 'calendar-board', 'farm-sign'])
+    expect(kinds).toEqual(['room', 'room', 'project-board', 'bulletin-board', 'mailbox', 'calendar-board', 'farm-sign'])
     await page.locator('[data-testid="room-cell"]', { hasText: '平台组' }).focus()
     await page.keyboard.press('Enter')
     await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')

@@ -368,6 +368,9 @@ test.describe('小镇全景（pixel-town-map）', () => {
     // 【适配理由：pixel-town-bulletin-board 起广场顶行的公告栏也是一个热区，按空间顺序排在两栋建筑之后、街区跳转之前；多按一次 Tab 经过它】
     await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="bulletin-board"]')).toBeFocused()
     await page.keyboard.press('Tab')
+    // 【适配理由：pixel-town-daily-news 起广场顶行倒数第二格的信箱也是一个热区，按空间顺序排在公告栏之后、日历牌之前；再多按一次 Tab 经过它】
+    await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="mailbox"]')).toBeFocused()
+    await page.keyboard.press('Tab')
     // 【适配理由：pixel-town-calendar 起广场顶行最右一格的日历牌也是一个热区，排在公告栏之后、街区跳转之前；再多按一次 Tab 经过它】
     await expect(page.locator('[data-testid="scene-hit-target"][data-hit-kind="calendar-board"]')).toBeFocused()
     await page.keyboard.press('Tab')
