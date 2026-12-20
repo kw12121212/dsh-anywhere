@@ -36,7 +36,7 @@ class PixelBubblesTest {
         rooms = rooms.toList(),
         corridorColumns = emptyList(),
         corridorRows = emptyList(),
-        openArea = null,
+        openArea = PixelRect(0, 0, 0, 0),
         openSeatCount = 0,
         cells = ByteArray(16 * height)
     )

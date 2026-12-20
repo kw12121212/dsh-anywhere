@@ -141,45 +141,51 @@ class PixelFurnitureTest {
     }
 
     @Test
-    fun packedFloorRoomsGetFurnitureRelativeToTheirOwnInteriorAndDoor() {
-        val layout = PixelFloorPacker.layoutFloor(
-            rules = PixelLayoutRules(),
-            floorId = "sec-alpha",
-            rooms = listOf(
-                PixelRoomInput("session-room-b", listOf("session-bot-3")),
-                PixelRoomInput("session-room-a", listOf("session-bot-2", "session-bot-1"))
-            ),
-            openSeatCount = 0
+    fun townRoomsGetFurnitureRelativeToTheirOwnInteriorAndDoor() {
+        // 【适配理由：布局改为小镇地图】两间房改由核心小镇布局落位：北侧建筑 (6,0)、南侧建筑 (6,9)，门朝向中间的街道行。
+        val spec = PixelSceneTestkit.loadSceneSpec()
+        val model = buildSceneModel(
+            spec,
+            PixelSceneTestkit.envelopeValue(PixelSceneTestkit.fixturePath("simple-packing", "state"))
+        )
+        val layout = layoutTown(
+            readLayoutRules(spec),
+            "sec-alpha",
+            model.floors.map { it.floorId },
+            model.rooms,
+            model.openFloorId,
+            model.openMembers.size + model.agents.size
         )
         assertEquals(listOf("session-room-a", "session-room-b"), layout.rooms.map { it.roomId })
         val roomA = layout.rooms[0]
-        assertEquals(PixelRect(2, 1, 5, 6), roomA.interior)
-        assertEquals(PixelGridPoint(4, 7), roomA.door)
+        assertEquals(PixelRect(7, 1, 5, 6), roomA.interior)
+        assertEquals(PixelGridPoint(9, 7), roomA.door)
         assertEquals(
             listOf(
-                listOf(piece("plant", 6, 6), piece("sofa", 2, 6), piece("goal-bar", 4, 1), piece("sticky-wall", 6, 1)),
-                pair(3, 2), pair(5, 2),
-                listOf(piece("whiteboard", 2, 1))
+                listOf(piece("plant", 11, 6), piece("sofa", 7, 6), piece("goal-bar", 9, 1), piece("sticky-wall", 11, 1)),
+                pair(8, 2), pair(10, 2),
+                listOf(piece("whiteboard", 7, 1))
             ).flatten(),
             PixelFurniturePlacer.placeRoom(roomA)
         )
         val roomB = layout.rooms[1]
         assertEquals(
             listOf(
-                listOf(piece("plant", 14, 6), piece("sofa", 10, 6), piece("goal-bar", 12, 1), piece("sticky-wall", 14, 1)),
-                pair(11, 2),
-                listOf(piece("whiteboard", 10, 1))
+                listOf(piece("plant", 11, 15), piece("sofa", 7, 15), piece("goal-bar", 9, 10), piece("sticky-wall", 11, 10)),
+                pair(8, 11),
+                listOf(piece("whiteboard", 7, 10))
             ).flatten(),
             PixelFurniturePlacer.placeRoom(roomB)
         )
-        // 没有开放区：开放区家具为空
+        // 广场没有座位：开放区家具为空
         assertEquals(emptyList<PixelFurniture>(), PixelFurniturePlacer.placeOpenArea(layout))
     }
 
     @Test
     fun openAreaGetsDeskMonitorPairsOnlyAndSkipsTheWholePairWhenClipped() {
-        val layout = PixelFloorPacker.layoutFloor(PixelLayoutRules(), "open", emptyList(), openSeatCount = 4)
-        val area = layout.openArea ?: error("应有开放区")
+        // 【适配理由：布局改为小镇地图】只有广场的小镇（没有街区）由 layoutTown 发射，四个座位仍是 (1,1)、(3,1)、(1,6)、(3,6)。
+        val layout = layoutTown(PixelLayoutRules(), "open-floor", listOf("open-floor"), emptyList(), "open-floor", 4)
+        val area = layout.openArea
         val cellsBefore = layout.cells.copyOf()
         val seats = (0 until layout.openSeatCount).mapNotNull { layout.openAreaSeat(it) }
         assertEquals(

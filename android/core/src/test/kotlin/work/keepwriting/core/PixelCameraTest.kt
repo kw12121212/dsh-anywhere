@@ -37,7 +37,7 @@ class PixelCameraTest {
         rooms = emptyList(),
         corridorColumns = emptyList(),
         corridorRows = emptyList(),
-        openArea = null,
+        openArea = PixelRect(0, 0, 0, 0),
         openSeatCount = 0,
         cells = ByteArray(width * height)
     )

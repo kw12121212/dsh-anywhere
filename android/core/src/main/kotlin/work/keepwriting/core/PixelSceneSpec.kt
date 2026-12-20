@@ -158,6 +158,23 @@ fun asInteger(value: Json.Value?): Long? {
 /** 取对象某个键的值；不是对象时为 null。 */
 fun memberOf(obj: Json.Value?, key: String): Json.Value? = (obj as? Json.Value.Object)?.members?.get(key)
 
+// ---------- 场景编码用的 JSON 构造（键按给出顺序书写，调用方保证码点升序） ----------
+
+/** JSON 对象：键按给出顺序；Kotlin null 写成 JSON null。 */
+internal fun jsonObject(vararg pairs: Pair<String, Json.Value?>): Json.Value.Object {
+    val members = LinkedHashMap<String, Json.Value>()
+    for ((key, value) in pairs) members[key] = value ?: Json.Value.NullValue
+    return Json.Value.Object(members)
+}
+
+internal fun jsonInt(value: Int): Json.Value = Json.Value.NumberValue(value.toString())
+
+internal fun jsonLong(value: Long): Json.Value = Json.Value.NumberValue(value.toString())
+
+internal fun jsonString(value: String): Json.Value = Json.Value.StringValue(value)
+
+internal fun jsonBool(value: Boolean): Json.Value = Json.Value.BoolValue(value)
+
 /** 解析场景规格 JSON 文本：十一个分区必须齐备，每条规则必须带非空字符串 id。 */
 fun parseSceneSpec(raw: String): SceneSpec {
     val parsed = Json.parse(raw) ?: throw SceneSpecError("场景规格不是合法 JSON：解析失败")
