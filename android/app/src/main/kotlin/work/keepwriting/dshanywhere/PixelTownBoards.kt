@@ -22,6 +22,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -162,7 +163,7 @@ private fun PixelBoardReadOnlyNotice(reason: String?) {
     Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = RectangleShape, modifier = Modifier.fillMaxWidth()) {
         val base = tr("此 DSH 为只读", "This DSH is read-only")
         Text(
-            text = if (reason.isNullOrEmpty()) base else "$base：$reason",
+            text = if (reason.isNullOrEmpty()) base else tr("$base：$reason", "$base: $reason"),
             style = MaterialTheme.typography.bodySmall,
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
         )
@@ -211,7 +212,8 @@ private fun BulletinGroupHeader(group: TeamInbox.Group, count: Int) {
 private fun BulletinPaperRow(item: TeamInbox.Item, nowMs: Long, onClick: () -> Unit) {
     val wait = TeamInbox.waitLabel(item.at, nowMs)
     val summary = TeamInbox.summary(item)
-    val description = listOf(TeamInbox.kindTag(item.kind), TeamInbox.sourceLabel(item), summary, wait).filter { it.isNotEmpty() }.joinToString("，")
+    val description = listOf(TeamInbox.kindTag(item.kind), TeamInbox.sourceLabel(item), summary, wait).filter { it.isNotEmpty() }
+        .joinToString(tr("，", ", "))
     Surface(
         shape = RectangleShape,
         color = PixelHudColors.panelRaised,
@@ -271,7 +273,8 @@ fun PixelBulletinBoardDialog(
     // 贴纸与列表同源：TeamInbox.decode(rawState) 的 count / items；0.3.x 远端没有 state.inbox 时返回 null（不贴纸、不列条目）。
     // 文案随界面语言取：缓存键必须带 I18n.lang，否则切英文后残留中文
     val inbox = remember(state, I18n.lang) { TeamInbox.decode(state) }
-    var selected by remember { mutableStateOf<TeamInbox.Item?>(null) }
+    // 选中态只存条目 id，内容每次从最新的 inbox 派生：服务端推送解决这条后自动退回纸条列表，不停留在失效条目
+    var selectedId by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val answered = remember { mutableStateListOf<String>() }
     val nowMs = remember { System.currentTimeMillis() }
@@ -292,7 +295,7 @@ fun PixelBulletinBoardDialog(
             onClose = onClose
         )
         if (readOnlyHost) PixelBoardReadOnlyNotice(readOnlyReason)
-        val current = selected
+        val current = inbox?.items?.firstOrNull { it.id == selectedId }
         if (inbox == null) {
             Text(
                 text = TeamInbox.emptyText(),
@@ -323,7 +326,7 @@ fun PixelBulletinBoardDialog(
                             // 没有作答卡也没有站内目标（只在经典页处理的类型）：留在面板里看详情，不做死点按
                             if (dock != null || readOnlyHost || TeamInbox.primaryTarget(item) == null) {
                                 notice = null
-                                selected = item
+                                selectedId = item.id
                             } else {
                                 TeamInbox.primaryTarget(item)?.let(onOpenTarget)
                             }
@@ -341,12 +344,13 @@ fun PixelBulletinBoardDialog(
                     .padding(horizontal = 8.dp)
             ) {
                 TextButton(
-                    onClick = { selected = null },
+                    onClick = { selectedId = null },
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                 ) {
                     Text(tr("返回纸条列表", "Back to notes"))
                 }
-                val dock = remember(state, current.id, answered.size, I18n.lang) {
+                // 键带只读判定与团队名单：运行中切到只读宿主或名单变化时重算，已展开的作答卡随之撤销
+                val dock = remember(state, current.id, answered.size, I18n.lang, readOnlyHost, entries) {
                     if (readOnlyHost) null else current.findDockItem(state, entries, answered.toSet())
                 }
                 if (dock == null) {
@@ -511,7 +515,8 @@ private fun CalendarTaskRow(task: CalendarTask, nowMs: Long, zone: ZoneId, state
     val statusText = if (paused) tr("已暂停", "Paused") else tr("启用", "Active")
     val timing = Schedules.timingText(bridge, nowMs, zone)
     val next = Schedules.nextText(bridge, nowMs, zone)
-    val description = listOf(localClock(at, zone), task.title, owner, roomNote, statusText, timing, next).filterNotNull().filter { it.isNotEmpty() }.joinToString("，")
+    val description = listOf(localClock(at, zone), task.title, owner, roomNote, statusText, timing, next).filterNotNull().filter { it.isNotEmpty() }
+        .joinToString(tr("，", ", "))
     Surface(
         shape = RectangleShape,
         color = PixelHudColors.panelRaised,
@@ -562,7 +567,8 @@ fun PixelCalendarDialog(
 ) {
     val title = tr("小镇日历", "Town calendar")
     val zone = remember { ZoneId.systemDefault() }
-    val nowMs = remember { System.currentTimeMillis() }
+    // 当前时刻：打开时取一次，点「刷新」或「重试」时同步刷新（等待、下次运行等文案按它算）
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val today = remember(nowMs, zone) { LocalDateTime.ofInstant(Instant.ofEpochMilli(nowMs), zone) }
     var load by remember { mutableStateOf<CalendarLoad?>(null) }
     var requestTick by remember { mutableIntStateOf(0) }
@@ -570,6 +576,10 @@ fun PixelCalendarDialog(
     LaunchedEffect(requestTick) {
         load = null
         api.read("schedules", Schedules.Requests.list()) { result -> load = CalendarLoad(decodeSchedulesState(result)) }
+    }
+    fun refresh() {
+        nowMs = System.currentTimeMillis()
+        requestTick++
     }
     var shownYear by remember { mutableIntStateOf(today.year) }
     var shownMonth by remember { mutableIntStateOf(today.monthValue) }
@@ -595,6 +605,8 @@ fun PixelCalendarDialog(
         }
         shownYear = y
         shownMonth = m
+        // 切月后选中目标月 1 日（主规格 pixel-office-town-calendar）：新月视图有选中格，日列表跟随
+        selectedKey = String.format(Locale.ROOT, "%04d-%02d-01", y, m)
     }
 
     Column(
@@ -616,7 +628,7 @@ fun PixelCalendarDialog(
             )
             SchedulesState.Disabled -> CalendarMessage(tr("需要在 DSH 插件页开启 Automation tasks 后才有日程", "Turn on Automation tasks on the DSH plugin page to see schedules"))
             SchedulesState.Unsupported -> CalendarMessage(tr("此远端不支持日程", "This remote does not support schedules"))
-            SchedulesState.Error -> CalendarMessage(tr("日程加载失败", "Could not load schedules"), onRetry = { requestTick++ })
+            SchedulesState.Error -> CalendarMessage(tr("日程加载失败", "Could not load schedules"), onRetry = { refresh() })
             is SchedulesState.Ready -> {
                 // 月份切换：默认本地今天，可前后切月；每个按钮不小于 48dp
                 Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -669,7 +681,8 @@ fun PixelCalendarDialog(
                         Row {
                             for (cell in week) {
                                 if (cell == null) {
-                                    Box(modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp))
+                                    // 与日期格同一外框（1dp 间距 + 不小于 48dp），列才对得齐
+                                    Box(modifier = Modifier.padding(1.dp).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp))
                                 } else {
                                     CalendarDayCellButton(
                                         cell = cell,
@@ -704,7 +717,7 @@ fun PixelCalendarDialog(
                     }
                     item(key = "refresh") {
                         TextButton(
-                            onClick = { requestTick++ },
+                            onClick = { refresh() },
                             modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)
                         ) { Text(tr("刷新", "Refresh")) }
                     }

@@ -176,6 +176,9 @@ internal fun avatarSpriteDraw(
     viewport: PixelViewport,
     staticFrames: Boolean
 ): PixelSpriteDraw? {
+    // 本函数在画布的绘制 lambda 里调用（小镇全景与建筑内部的 sprites 列表）：在这里读到化身状态，绘制才订阅它的每帧推进；
+    // 否则只有 Bot 走动时的 walkRepaintFrames 驱动重绘，Bot 静止或镜头不动时玩家化身的走动、恢复、直达都不刷新
+    @Suppress("UNUSED_VARIABLE") val revision = avatar.revision
     if (appearance == null) return null
     val runtime = avatar.runtime
     val step = runtime.path.firstOrNull()
@@ -235,7 +238,9 @@ internal fun rememberPixelAvatar(
     val avatar = remember { PixelAvatarHolder(prefs?.pixelAvatarSeed() ?: AVATAR_SEED_DEFAULT) }
     val currentLayout by rememberUpdatedState(layout)
     val currentOnRoomChanged by rememberUpdatedState(onRoomChanged)
-    var restoredSignature by remember { mutableStateOf<String?>(null) }
+    // 已恢复过的布局签名按主机隔离：换了主机（含从就绪前的 null 变为真实主机）就从该主机的本机记录重新恢复，
+    // 不把旧主机的坐标带进新主机，也不把旧位置回写进新主机的记录
+    var restoredSignature by remember(host) { mutableStateOf<String?>(null) }
     var pausedProgress by remember { mutableStateOf(1f) }
 
     fun persist() {
@@ -253,7 +258,7 @@ internal fun rememberPixelAvatar(
             avatar.placeAt(restored.cell, restored.roomId)
             if (loaded == null || loaded != restored) persist()
             restoredSignature = signature
-            onRoomChanged(restored.roomId)
+            currentOnRoomChanged(restored.roomId)
         } else if (previous != signature) {
             val current = avatar.saved()
             val revalidated = restoreAvatar(town, current)
@@ -261,7 +266,7 @@ internal fun rememberPixelAvatar(
                 avatar.stop()
                 avatar.placeAt(revalidated.cell, revalidated.roomId)
                 persist()
-                onRoomChanged(revalidated.roomId)
+                currentOnRoomChanged(revalidated.roomId)
             }
             restoredSignature = signature
         }
