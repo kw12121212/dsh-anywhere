@@ -17,6 +17,9 @@ import work.keepwriting.core.PIXEL_CELL_FLOOR
 import work.keepwriting.core.PIXEL_CELL_OPEN_FLOOR
 import work.keepwriting.core.PIXEL_CELL_WALL
 import work.keepwriting.core.PIXEL_SPRITE_BODY
+import work.keepwriting.core.DONE_PARTICLE_SIZE
+import work.keepwriting.core.DONE_PARTICLE_SLOT
+import work.keepwriting.core.DoneEffect
 import work.keepwriting.core.AmbientSprite
 import work.keepwriting.core.Atlas
 import work.keepwriting.core.AtlasImage
@@ -59,6 +62,7 @@ import work.keepwriting.core.townAlertCell
 import work.keepwriting.core.townBuildingTile
 import work.keepwriting.core.townGroundTile
 import work.keepwriting.core.townRoofTile
+import kotlin.math.min
 import kotlin.math.max
 
 /**
@@ -127,7 +131,12 @@ data class PixelSpriteDraw(
     /** 核心派生的外观（PixelBuiltScene.appearanceOf）：决定部件图像与肤色、服装主色。环境生物为 null。 */
     val appearance: PixelAppearance?,
     /** 环境生物本帧的图像 id（atlas.ambient 的 frames 两帧轮换）。 */
-    val ambientImage: String?
+    val ambientImage: String?,
+    /**
+     * 完成态动效（android-pixel-avatar t4，status 为 done 的 Bot）：打勾图标的纵向偏移与四粒粒子，由 core doneEffectFor 按 doneSeen 与 tick 算出；
+     * 减少动态效果、其它状态、环境生物与玩家化身为 null——图标落点与不传时逐像素一致。
+     */
+    val done: DoneEffect? = null
 )
 
 /** 家具瓦片 id（帧清单 images 的 id）：七种家具各一块瓦片；没登记的瓦片名不画。 */
@@ -166,7 +175,11 @@ fun PixelActorState.toSpriteDraw(
     anim: String,
     frameIndex: Int,
     staticFrames: Boolean,
-    stepProgress: Float
+    stepProgress: Float,
+    /** 表现朝向覆盖（建筑内部同房间的举手 Bot 面向玩家化身）：非空时取代场景的 facing，只影响取帧，不改 Scene 输出。 */
+    facingOverride: String? = null,
+    /** 完成态动效（见 [PixelSpriteDraw.done]）。 */
+    done: DoneEffect? = null
 ): PixelSpriteDraw? {
     val s = max(1, viewport.scale.toInt())
     val origin = when (kind) {
@@ -183,12 +196,13 @@ fun PixelActorState.toSpriteDraw(
         kind = if (ambientKind) PixelSpriteKind.AMBIENT else PixelSpriteKind.CHARACTER,
         originX = origin.x * s - viewport.scrollX,
         originY = origin.y * s - viewport.scrollY,
-        facing = facing,
+        facing = facingOverride ?: facing,
         anim = anim,
         frameIndex = frameIndex,
         statusIconImage = if (ambientKind) null else statusIcon(atlas, status ?: "idle")?.image,
         appearance = appearance,
-        ambientImage = if (ambientKind) ambient?.frames?.getOrNull(frameIndex) else null
+        ambientImage = if (ambientKind) ambient?.frames?.getOrNull(frameIndex) else null,
+        done = if (ambientKind) null else done
     )
 }
 
@@ -272,16 +286,37 @@ fun DrawScope.drawPixelCharacterSprite(
                     filterQuality = FilterQuality.None
                 )
             }
-            // 头顶状态图标：画在小人帧上方居中（帧清单 statusIcons）
+            // 头顶状态图标：画在小人帧上方居中（帧清单 statusIcons）。
+            // 完成动效（android-pixel-avatar t4）：正常动效下打勾图标按完成年龄上下跳动（iconDy），四周画四粒 2×2 的 status.done 色粒子；
+            // 没有完成动效时图标落点与不传时逐像素一致。
             val icon = sprite.statusIconImage?.let { atlas.images[it] } ?: return
             val frameW = atlas.characterFrame.width
+            val done = sprite.done
             drawPixelFrameCrisp(
                 atlasBitmap,
                 PixelFrameRect(icon.x, icon.y, icon.width, icon.height),
                 sprite.originX + ((frameW - icon.width) / 2) * s,
-                sprite.originY - icon.height * s,
+                sprite.originY + (-icon.height + (done?.iconDy ?: 0)) * s,
                 s
             )
+            if (done != null) {
+                val colour = atlas.paletteByName[DONE_PARTICLE_SLOT]?.rgba ?: return
+                val side = DONE_PARTICLE_SIZE * s
+                val viewW = size.width.toInt()
+                val viewH = size.height.toInt()
+                for (particle in done.particles) {
+                    val x0 = max(0, sprite.originX + particle.x * s)
+                    val y0 = max(0, sprite.originY + particle.y * s)
+                    val x1 = min(viewW, sprite.originX + (particle.x + DONE_PARTICLE_SIZE) * s)
+                    val y1 = min(viewH, sprite.originY + (particle.y + DONE_PARTICLE_SIZE) * s)
+                    if (x1 <= x0 || y1 <= y0) continue
+                    drawRect(
+                        color = Color(colour.r, colour.g, colour.b, colour.a),
+                        topLeft = Offset(x0.toFloat(), y0.toFloat()),
+                        size = Size((x1 - x0).toFloat(), (y1 - y0).toFloat())
+                    )
+                }
+            }
         }
     }
 }

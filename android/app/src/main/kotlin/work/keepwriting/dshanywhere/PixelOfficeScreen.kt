@@ -130,6 +130,12 @@ import work.keepwriting.core.decodeInworldInfo
 import work.keepwriting.core.toInworldDrawLayer
 import android.os.SystemClock
 import work.keepwriting.core.AvatarStep
+import work.keepwriting.core.AvatarDrawState
+import work.keepwriting.core.AvatarInteractable
+import work.keepwriting.core.AvatarView
+import work.keepwriting.core.AvatarViewLevel
+import work.keepwriting.core.findAdjacentInteractable
+import work.keepwriting.core.villagerInteractables
 import work.keepwriting.core.Cell
 import work.keepwriting.core.PixelAppearance
 import work.keepwriting.core.avatarAppearance
@@ -896,9 +902,13 @@ private fun ColumnScope.PixelRoomView(
                         decoded
                     )
                 }
+                // 表现层覆盖的取值来源（android-pixel-avatar t4）：每次场景重建换一份
+                val fx = remember(walkController.scene) { PixelActorFx.of(walkController.scene) }
                 val roomSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
                     frameNanos.value
                     val stepProgress = walkController.beatProgress()
+                    // 化身就在本房间时才做举手朝向覆盖（core avatarFacingOverride：同房间、同楼层、waiting、不同格）
+                    val avatarDraw = if (avatarHere) AvatarDrawState(avatar.runtime.cell, avatar.roomId) else null
                     val actors = roomActors.mapNotNull { actor ->
                         actor.toSpriteDraw(
                             sceneAtlas,
@@ -906,7 +916,10 @@ private fun ColumnScope.PixelRoomView(
                             walkController.animFor(actor, sceneAtlas),
                             walkController.frameIndexFor(actor, sceneAtlas),
                             walkController.reducedMotion,
-                            stepProgress
+                            stepProgress,
+                            facingOverride = fx?.facingOverride(actor, avatarDraw, town.floorId),
+                            // 完成态的图标跳动与粒子（减少动态效果时为 null，只画静态勾）
+                            done = fx?.done(actor, sceneAtlas, walkController.reducedMotion)
                         )
                     }
                     // 玩家小人：与小人同一画家序与叠层规则，不画状态图标；只在化身就在这个房间时画
@@ -975,6 +988,15 @@ private fun ColumnScope.PixelRoomView(
                                             PixelHitActionType.ROOM_OBJECT -> action.tab?.let { openObjectSheet(PixelBoardTab.valueOf(it.name)) }
                                             PixelHitActionType.OPEN_BOT -> action.botId?.let(onOpenBot)
                                         }
+                                    },
+                                    // 相邻提示：化身与本房间村民上下左右相邻时，村民头顶出非聚焦的双语提示「对话 / Talk」
+                                    prompt = if (avatarHere && walkController.scene != null) {
+                                        findAdjacentInteractable(
+                                            avatar.cellState,
+                                            villagerInteractables(walkController.scene!!, town, AvatarView(AvatarViewLevel.ROOM, roomId), emptyList())
+                                        )
+                                    } else {
+                                        null
                                     }
                                 )
                             }
@@ -1479,7 +1501,9 @@ private fun PixelRoomOverlay(
     inworld: List<InworldPanel>,
     reducedMotion: Boolean,
     stepProgress: Float,
-    onAction: (PixelHitAction) -> Unit
+    onAction: (PixelHitAction) -> Unit,
+    /** 相邻提示要指的交互物（化身与本房间村民上下左右相邻时 core 选中的那一项）；null 不出提示。 */
+    prompt: AvatarInteractable? = null
 ) {
     val view = PixelView(
         cssW = canvasSize.width / density.toDouble(),
@@ -1524,6 +1548,8 @@ private fun PixelRoomOverlay(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // 相邻提示（android-pixel-avatar t4）：只显示，排在信息面板、气泡与名字标签之下、热区之下，不接收指针
+        PixelAvatarPrompt(prompt, frame, density)
         // 信息面板文字层（electron-office-inworld-info）：只显示，排在气泡与名字标签之下，不拦截指针
         PixelInworldOverlay(panels = inworld, frame = frame, density = density)
         for (bubble in bubbles) {

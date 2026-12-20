@@ -10,7 +10,24 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import kotlin.math.max
+import work.keepwriting.core.AvatarDrawState
+import work.keepwriting.core.AvatarInteractable
+import work.keepwriting.core.DoneEffect
+import work.keepwriting.core.PixelBuiltScene
+import work.keepwriting.core.PixelCameraFrame
+import work.keepwriting.core.SceneBot
+import work.keepwriting.core.avatarFacingOverride
+import work.keepwriting.core.doneEffectFor
+import work.keepwriting.core.statusIcon
 import work.keepwriting.core.AVATAR_SEED_DEFAULT
 import work.keepwriting.core.Atlas
 import work.keepwriting.core.AvatarAdvance
@@ -64,9 +81,14 @@ internal class PixelAvatarHolder(val seed: String) {
     var roomId by mutableStateOf<String?>(null)
         private set
 
+    /** 逻辑格（每走完一步更新一次）：叠层按它算相邻提示，不像 revision 那样逐帧变化。 */
+    var cellState by mutableStateOf(Cell(0, 0))
+        private set
+
     private fun sync() {
         moving = runtime.moving
         roomId = runtime.roomId
+        cellState = runtime.cell
         revision++
     }
 
@@ -270,4 +292,81 @@ internal fun rememberPixelAvatar(
         }
     }
     return avatar
+}
+
+/**
+ * 相邻提示的文案（按 core 的提示词条 id，经 I18n 中英双语）：与村民对话、查看公告栏、查看日历。
+ * 提示只是发现性提示：Android 触屏没有键盘确认，动作仍由既有小人热区、成员 / 建筑列表与公告栏 / 日历牌热区承载。
+ */
+internal fun avatarPromptText(prompt: String): String = when (prompt) {
+    "avatarTalk" -> tr("对话", "Talk")
+    "avatarBulletin" -> tr("查看公告栏", "Bulletin board")
+    "avatarCalendar" -> tr("查看日历", "View calendar")
+    else -> prompt
+}
+
+/**
+ * 相邻提示底板：像素面板，只显示——不拦截指针（触控落到下层画布与热区）、不进读屏遍历、不可聚焦、不新增热区。
+ */
+@Composable
+internal fun PixelAvatarPromptPlate(text: String, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .pixelPanel()
+            .clearAndSetSemantics { }
+            .padding(horizontal = 4.dp, vertical = 2.dp)
+    ) {
+        Text(text = text, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * 相邻提示的锚点（画布 CSS 像素）：该格小人头顶正上方、状态图标之上（底边中点对齐到这里）。
+ * k 是每个源像素对应的 CSS 像素（frame.scale / 屏幕密度），与叠层里招牌、气泡的换算同一口径。
+ */
+internal fun avatarPromptAnchor(cell: Cell, frame: PixelCameraFrame, k: Float): Pair<Float, Float> {
+    val origin = PixelSpriteGeometry.worldOrigin(cell.x, cell.y)
+    val frameW = PIXEL_CAMERA_CELL_PX * 2
+    val left = ((origin.x + frameW / 2 - frame.x) * k).toFloat()
+    val top = ((origin.y - PIXEL_CAMERA_CELL_PX - frame.y) * k).toFloat()
+    return left to top
+}
+
+/**
+ * 相邻提示的叠层：给了交互物（core findAdjacentInteractable 选中的那一项）就在它的格上方出一条双语提示；
+ * 没有交互物时一笔不画。提示只显示，不接收指针、不进读屏遍历。
+ */
+@Composable
+internal fun PixelAvatarPrompt(item: AvatarInteractable?, frame: PixelCameraFrame, density: Float) {
+    if (item == null) return
+    val (left, top) = avatarPromptAnchor(item.cell, frame, (frame.scale / density).toFloat())
+    PixelAvatarPromptPlate(
+        text = avatarPromptText(item.prompt),
+        modifier = Modifier.placeAnchor(left, top, anchorX = 0.5f, anchorY = 1f)
+    )
+}
+
+/**
+ * 小人表现层两处覆盖的取值来源（android-pixel-avatar t4，每次场景重建换一份）：
+ * - 完成态动效：status 为 done 的 Bot 按 core doneEffectFor（doneSeen 与场景 tick）取图标偏移与粒子；减少动态效果时为 null（只画静态勾）
+ * - 举手朝向覆盖：core avatarFacingOverride 只在建筑内部、举手 Bot 与化身同房间同楼层且不同格时给出朝向，其余 null（沿用场景 facing）
+ * 两者都只影响取帧与绘制，不改 Scene 输出与 golden。
+ */
+internal class PixelActorFx(private val tick: Int, private val botsById: Map<String, SceneBot>) {
+    fun facingOverride(actor: PixelActorState, avatar: AvatarDrawState?, floorId: String): String? {
+        if (avatar == null) return null
+        val bot = botsById[actor.id] ?: return null
+        return avatarFacingOverride(bot, avatar, floorId)
+    }
+
+    fun done(actor: PixelActorState, atlas: Atlas, reducedMotion: Boolean): DoneEffect? {
+        if (reducedMotion) return null
+        val bot = botsById[actor.id] ?: return null
+        val icon = statusIcon(atlas, "done")?.image?.let { atlas.images[it] } ?: return null
+        return doneEffectFor(bot, tick, atlas.characterFrame.width, atlas.characterFrame.height, icon.width, icon.height)
+    }
+
+    companion object {
+        fun of(scene: PixelBuiltScene?): PixelActorFx? = scene?.let { PixelActorFx(it.tick, it.bots.associateBy { it.botId }) }
+    }
 }

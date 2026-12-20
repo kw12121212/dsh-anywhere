@@ -72,6 +72,12 @@ import work.keepwriting.core.phaseAtHour
 import work.keepwriting.core.searchTown
 import work.keepwriting.core.seasonAtMonth
 import work.keepwriting.core.workingRoomIds
+import work.keepwriting.core.AvatarInteractable
+import work.keepwriting.core.AvatarView
+import work.keepwriting.core.AvatarViewLevel
+import work.keepwriting.core.ambientVisibleInSeason
+import work.keepwriting.core.findAdjacentInteractable
+import work.keepwriting.core.villagerInteractables
 import java.util.Calendar
 import kotlinx.coroutines.delay
 
@@ -177,16 +183,28 @@ internal fun ColumnScope.PixelTownView(
             )
         }
         if (atlas != null && manifest != null && sceneAtlas != null && townLayout != null && target != null && town != null) {
+            // 昼夜与四季（android-pixel-building t6）：按本机时钟每一拍检查、同一分钟最多重算一次，档位或季节变化才更新并重绘
+            val daylight = rememberPixelDaylight(walkController)
             // 走动插值：有走动中的小人且非静态态时逐帧重绘
             val frameNanos = walkRepaintFrames(walkController)
             // 玩家小人只在其在室外时出现（读到的是可观察状态，进出建筑时重组）
             val avatarHere = avatar.roomId == null
+            // 完成态动效的取值来源（android-pixel-avatar t4）：每次场景重建换一份
+            val fx = remember(walkController.scene) { PixelActorFx.of(walkController.scene) }
+            val season = daylight.season
             val townSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
                 frameNanos.value
                 val stepProgress = walkController.beatProgress()
-                // 室外的小人（在建筑里的被屋顶盖住，不画）与环境生物
+                // 室外的小人（在建筑里的被屋顶盖住，不画）与环境生物：环境生物不进建筑，蝴蝶只在春 / 夏显示（core ambientVisibleInSeason），
+                // 减少动态效果取首帧
                 val actors = walkController.actors
-                    .filter { it.kind == PixelActorKind.AMBIENT || !isIndoors(townLayout, it.pos) }
+                    .filter { actor ->
+                        when {
+                            actor.kind != PixelActorKind.AMBIENT -> !isIndoors(townLayout, actor.pos)
+                            isIndoors(townLayout, actor.pos) -> false
+                            else -> ambientVisibleInSeason(actor.ambient?.id ?: "", season)
+                        }
+                    }
                     .mapNotNull { actor ->
                         actor.toSpriteDraw(
                             sceneAtlas,
@@ -194,7 +212,9 @@ internal fun ColumnScope.PixelTownView(
                             walkController.animFor(actor, sceneAtlas),
                             walkController.frameIndexFor(actor, sceneAtlas),
                             walkController.reducedMotion,
-                            stepProgress
+                            stepProgress,
+                            // 小镇全景不做举手朝向覆盖（只在建筑内部）；完成态的图标跳动与粒子照常
+                            done = fx?.done(actor, sceneAtlas, walkController.reducedMotion)
                         )
                     }
                 // 玩家小人：与小人同一画家序与叠层规则，不画状态图标
@@ -205,8 +225,6 @@ internal fun ColumnScope.PixelTownView(
                 }
             }
             val density = LocalDensity.current.density
-            // 昼夜与四季（android-pixel-building t6）：按本机时钟每一拍检查、同一分钟最多重算一次，档位或季节变化才更新并重绘
-            val daylight = rememberPixelDaylight(walkController)
             // 档位或季节一变先把当季草地 / 装饰树 / 路灯的变体位图解码进缓存，首帧不在绘制里逐块解码
             LaunchedEffect(daylight, sceneAtlas) {
                 prewarmTownDaylight(sceneAtlas, daylight)
@@ -229,13 +247,24 @@ internal fun ColumnScope.PixelTownView(
                         // 叠层：建筑招牌（只显示）在下，透明建筑热区在上
                         overlay = { frame, canvasSize ->
                             if (frame != null && canvasSize != IntSize.Zero) {
+                                // 相邻提示（android-pixel-avatar t4）：化身与室外可见村民上下左右相邻时，村民头顶出非聚焦的双语提示「对话 / Talk」
+                                val sceneNow = walkController.scene
+                                val adjacent = if (avatarHere && sceneNow != null) {
+                                    findAdjacentInteractable(
+                                        avatar.cellState,
+                                        villagerInteractables(sceneNow, townLayout, AvatarView(AvatarViewLevel.OVERVIEW, null))
+                                    )
+                                } else {
+                                    null
+                                }
                                 PixelTownOverlay(
                                     frame = frame,
                                     canvasSize = canvasSize,
                                     density = density,
                                     layout = townLayout,
                                     town = town,
-                                    onOpenRoom = onOpenRoom
+                                    onOpenRoom = onOpenRoom,
+                                    prompt = adjacent
                                 )
                             }
                         },
@@ -496,7 +525,9 @@ private fun PixelTownOverlay(
     density: Float,
     layout: PixelFloorLayout,
     town: TownBlocks,
-    onOpenRoom: (String, String) -> Unit
+    onOpenRoom: (String, String) -> Unit,
+    /** 相邻提示要指的交互物（化身上下左右相邻时 core 选中的那一项）；null 不出提示。 */
+    prompt: AvatarInteractable? = null
 ) {
     val view = PixelView(
         cssW = canvasSize.width / density.toDouble(),
@@ -511,6 +542,8 @@ private fun PixelTownOverlay(
     val fallbackName = tr("房间", "Room")
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // 相邻提示（android-pixel-avatar t4）：只显示，排在招牌与建筑热区之下，不接收指针
+        PixelAvatarPrompt(prompt, frame, density)
         // 招牌：只作视觉呈现，读屏信息由下方列表承载
         for ((building, room) in buildings) {
             val left = ((room.x * PIXEL_CAMERA_CELL_PX - frame.x) * k).toFloat()
