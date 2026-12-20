@@ -55,7 +55,7 @@ sections:
         ② DOM 叠层与等价入口：每栋建筑一块 DOM 招牌（town-sign 样式，横跨包围盒居中、显示群名与成员数、对读屏隐藏）；保留街区与建筑 DOM 列表（每街区一节列出街区名，每栋建筑原生按钮显示群名、成员数与所在街区；有人工作徽标与等待处理角标形状+颜色+可读名；单街区 >12 栋横向滚动不分页；core buildTownBlocks 保留空街区，app 视图层隐藏空分组不列）；街区跳转控件（整镇/广场/各街区，只移镜头不离开全景）；画布上每栋建筑透明热区（≥48dp、双语 contentDescription、按空间顺序）与列表按钮都能进入建筑；进入建筑镜头推近到建筑包围盒并留顶部状态图标高度。
         ③ 镜头沿用 PixelCamera（townFraming/plazaFraming/blockFraming、整数倍缩放、拖拽平移、点建筑进入）；全景画布与 DOM 列表/招牌读同一份 TownBlocks。
         门：锚点（buildTownBlocks/townFraming 接入、无 PixelNavLevel.Floor/PixelFloorView、PixelNavLevel.Overview 保留）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T3_ANDROID_BUILDING_TOWN_OK`。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-3 && mkdir -p /tmp/dnr-android-parity && grep -qF 'buildTownBlocks' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -qF 'townFraming' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && test "$(grep -c 'PixelNavLevel\.Floor' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && test "$(grep -c 'PixelFloorView' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && grep -qF 'PixelNavLevel.Overview' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t3-core.log 2>&1 || true)) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
