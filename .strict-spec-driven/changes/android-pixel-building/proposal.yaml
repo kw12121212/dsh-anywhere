@@ -19,10 +19,10 @@ summary:
     - 里程碑 android-pixel-parity 第 3 条即对齐像素小镇一；core 侧小镇布局与场景构建已由 android-pixel-scene-golden-parity 就位，本轮把视图层对齐到同一份 scene-spec 布局、图集与规格口径，不另立规格。
 scope:
   in:
-    - android/core 新增 PixelTown/PixelDaylight/PixelInworldInfo 纯 JVM 模块与 JUnit；PixelNavLevel/PixelNavReducer 收为两级并迁移既有测试；PixelCamera 增加右侧列让位取景（roomFramingFor）。
     - android/app：PixelOfficeScreen 小镇全景、建筑内部占满 + 可收起对话框与浮层、场景内信息叠层、昼夜四季渲染、按 targetId 的本地收起状态记忆与 I18n 文案。
     - docs/pixel-office-must-disposition.md 追加 android-pixel-building 小节/需求行与冲突处置；交接待真机核对项。
     - 变更目录方案制品与门证据。
+    - android/core 新增 PixelTown/PixelDaylight/PixelInworldInfo 纯 JVM 模块与 JUnit；PixelNavLevel/PixelNavReducer 收为两级并迁移既有测试；PixelCamera 既有 insetRight 让位取景补齐测试并在 app 的 PixelCameraCanvas 接线（不新造接口）。
   out:
     - Electron 像素版与共享规格/快照/fixtures（src/**、testdata/pixel-office/**、scripts/**）任何改动；不新增设计令牌/图集/像素资产，不改 tokens.json/DesignTokens 镜像。
     - 玩家化身、村民互动、公告栏/日历、农场与作物/收获/成长（后续 android-pixel-avatar / android-pixel-farm-growth）。
