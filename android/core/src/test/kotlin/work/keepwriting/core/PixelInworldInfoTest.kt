@@ -419,6 +419,20 @@ class PixelInworldInfoTest {
     }
 
     @Test
+    fun decodedOverloadMatchesFullComputation() {
+        val input = base()
+        val full = computeInworldPanels(input)
+        val decoded = decodeInworldInfo(input.roomRaw, input.work, requireNotNull(input.roomId))
+        // 渲染层每一帧按镜头与小人重算面板：用已解码的信息走同一套几何，结果（含签名）与完整计算逐项一致
+        val reused = computeInworldPanels(input, decoded)
+        assertEquals(full.size, reused.size)
+        assertEquals(full.map { it.base }, reused.map { it.base })
+        assertEquals(inworldPanelsSignature(full), inworldPanelsSignature(reused))
+        // 小镇全景（非 room 级）即使用已解码的信息也不出面板
+        assertEquals(emptyList<InworldPanel>(), computeInworldPanels(base(level = PixelViewLevel.OVERVIEW, roomId = null), decoded))
+    }
+
+    @Test
     fun signatureIgnoresAnchorChangesAndTracksDataAndFlags() {
         val a = computeInworldPanels(base())
         val moved = computeInworldPanels(base(camera = PixelCameraFrame(x = 16.0, y = 16.0, scale = 4.0)))

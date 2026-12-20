@@ -171,7 +171,7 @@ internal fun ColumnScope.PixelTownView(
                         sprites = townSprites,
                         modifier = Modifier.fillMaxSize(),
                         memory = cameraMemory,
-                        painter = { viewport ->
+                        painter = { _, viewport ->
                             drawPixelTownScene(atlas, manifest, sceneAtlas, townLayout, signs, townSprites(viewport), viewport)
                         },
                         // 叠层：建筑招牌（只显示）在下，透明建筑热区在上

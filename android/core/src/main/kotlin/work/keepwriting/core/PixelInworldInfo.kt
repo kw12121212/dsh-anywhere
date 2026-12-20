@@ -368,7 +368,18 @@ fun computeInworldPanels(input: InworldInput): List<InworldPanel> {
     if (input.level != PixelViewLevel.ROOM) return emptyList()
     val roomId = input.roomId ?: return emptyList()
     val room = layout.rooms.firstOrNull { it.roomId == roomId } ?: return emptyList()
-    val info = decodeInworldInfo(input.roomRaw, input.work, room.roomId)
+    return computeInworldPanels(input, decodeInworldInfo(input.roomRaw, input.work, room.roomId))
+}
+
+/**
+ * 同 [computeInworldPanels]，但用调用方已解码的信息（[decodeInworldInfo]）：渲染层每一帧都要按镜头与小人重算面板，
+ * 据此不必反复解析 JSON。数据不变时两条入口的结果（含 [inworldPanelsSignature]）逐项一致。
+ */
+fun computeInworldPanels(input: InworldInput, info: InworldInfo): List<InworldPanel> {
+    val layout = input.layout ?: return emptyList()
+    if (input.level != PixelViewLevel.ROOM) return emptyList()
+    val roomId = input.roomId ?: return emptyList()
+    val room = layout.rooms.firstOrNull { it.roomId == roomId } ?: return emptyList()
     val furniture = PixelFurniturePlacer.placeRoom(room)
     val k = input.camera.scale / (if (input.view.dpr > 0) input.view.dpr else 1.0)
     val compact = k < INWORLD_COMPACT_BELOW_CSS_SCALE

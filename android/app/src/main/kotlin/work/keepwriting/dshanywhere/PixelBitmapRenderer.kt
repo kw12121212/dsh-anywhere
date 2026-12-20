@@ -1,6 +1,9 @@
 package work.keepwriting.dshanywhere
 
 import android.graphics.Bitmap
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -18,6 +21,7 @@ import work.keepwriting.core.AmbientSprite
 import work.keepwriting.core.Atlas
 import work.keepwriting.core.AtlasImage
 import work.keepwriting.core.PixelAppearance
+import work.keepwriting.core.InworldDrawLayer
 import work.keepwriting.core.PixelAtlasBin
 import work.keepwriting.core.PixelFloorLayout
 import work.keepwriting.core.PixelFrameRect
@@ -255,7 +259,8 @@ fun DrawScope.drawPixelCharacterSprite(
 
 /**
  * 按镜头视口绘制整层像素场景：外墙、门、地板、走廊（1）；家具层（2）用 PixelFurniturePlacer.placeRoom / placeOpenArea 画全七种家具，
- * 盖在瓦片之上、小人之下；角色层（3）：环境生物画在建筑与村民之下，小人按落点画家序（y 升序、同 y 按 x 升序）绘制。
+ * 盖在瓦片之上、小人之下；信息面板图形层（2b，建筑内部才传）：面板底、边框、状态形状、勾选框、进度分段与工具标记，家具之上、小人之下；
+ * 角色层（3）：环境生物画在建筑与村民之下，小人按落点画家序（y 升序、同 y 按 x 升序）绘制。
  * 视口：整数倍、scrollX / scrollY 为内容左上角的滚动偏移（负数表示居中留白）；落在视口外的瓦片与小人不画。
  */
 fun DrawScope.drawPixelFloorScene(
@@ -264,7 +269,9 @@ fun DrawScope.drawPixelFloorScene(
     atlas: Atlas,
     layout: PixelFloorLayout,
     sprites: List<PixelSpriteDraw>,
-    viewport: PixelViewport
+    viewport: PixelViewport,
+    /** 建筑内部场景内只读信息面板的图形（core toInworldDrawLayer）；小镇全景与 Bot 私聊不传，一笔不画。 */
+    inworld: InworldDrawLayer? = null
 ) {
     val s = max(1, viewport.scale.toInt())
     val tilePx = PIXEL_CAMERA_CELL_PX * s
@@ -304,6 +311,9 @@ fun DrawScope.drawPixelFloorScene(
         drawPixelFrameCrisp(atlasBitmap, rect, ox + item.x * tilePx, oy + item.y * tilePx, s)
     }
 
+    // 2b. 信息面板图形层（electron-office-inworld-info）：家具之上、小人之下；色块的世界源像素矩形由 core 纯逻辑给出，这里只填色
+    if (inworld != null) paintInworldMarks(inworld, atlas, s, ox, oy)
+
     // 3. 角色层：环境生物在小人之下；小人层 + 头顶状态图标按落点（脚底基线）画家序，下方的盖住上方的
     for (sprite in sprites) {
         if (sprite.kind != PixelSpriteKind.AMBIENT) continue
@@ -313,6 +323,26 @@ fun DrawScope.drawPixelFloorScene(
     for (sprite in sprites.filter { it.kind == PixelSpriteKind.CHARACTER }.sortedWith(compareBy({ it.originY }, { it.originX }))) {
         if (sprite.originX > size.width || sprite.originY > size.height) continue
         drawPixelCharacterSprite(atlasBitmap, atlas, sprite, s)
+    }
+}
+
+/**
+ * 信息面板图形层：把纯逻辑给出的世界源像素色块按镜头换算填进画布——两端各取 Math.round 并裁剪到画布
+ * （与 Electron draw-floor 的 fillRectClipped 同一取整）；色值只取既有图集调色板槽位，图集缺该槽位时跳过这一块，不报错。
+ */
+private fun DrawScope.paintInworldMarks(layer: InworldDrawLayer, atlas: Atlas, s: Int, ox: Int, oy: Int) {
+    for (mark in layer.marks) {
+        val rgba = atlas.paletteByName[mark.slot.slotName]?.rgba ?: continue
+        val x0 = maxOf(0, Math.round(ox + mark.rect.x * s).toInt())
+        val y0 = maxOf(0, Math.round(oy + mark.rect.y * s).toInt())
+        val x1 = minOf(size.width.toInt(), Math.round(ox + (mark.rect.x + mark.rect.width) * s).toInt())
+        val y1 = minOf(size.height.toInt(), Math.round(oy + (mark.rect.y + mark.rect.height) * s).toInt())
+        if (x1 <= x0 || y1 <= y0) continue
+        drawRect(
+            color = Color(rgba.r, rgba.g, rgba.b, rgba.a),
+            topLeft = Offset(x0.toFloat(), y0.toFloat()),
+            size = Size((x1 - x0).toFloat(), (y1 - y0).toFloat())
+        )
     }
 }
 

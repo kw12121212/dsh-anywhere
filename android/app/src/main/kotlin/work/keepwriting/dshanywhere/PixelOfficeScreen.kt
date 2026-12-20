@@ -122,6 +122,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.runtime.mutableIntStateOf
 import work.keepwriting.core.PendingDock
+import work.keepwriting.core.Json
+import work.keepwriting.core.InworldInput
+import work.keepwriting.core.InworldPanel
+import work.keepwriting.core.computeInworldPanels
+import work.keepwriting.core.decodeInworldInfo
+import work.keepwriting.core.toInworldDrawLayer
 
 /**
  * Android 像素办公室场景主界面（android-pixel-app-scene）：
@@ -767,6 +773,41 @@ private fun ColumnScope.PixelRoomView(
                     botSaid = bots.associate { it.id to (it.lastSummary ?: "") },
                     previews = bots.mapNotNull { m -> m.preview?.let { m.id to it.text } }.toMap()
                 )
+                // 场景内只读信息面板的数据（房间条目与 work 的原始 JSON，只在内存，不落盘不写日志）：解码一次，
+                // 每一帧只按镜头与房间内小人重算面板；缺字段 / 空集合 / 畸形不出面板、不报错
+                val roomRaw = remember(rawState, roomId) {
+                    (rawState?.members?.get("rooms") as? Json.Value.Array)?.items?.firstOrNull {
+                        ((it as? Json.Value.Object)?.members?.get("id") as? Json.Value.StringValue)?.value == roomId
+                    }
+                }
+                val work = remember(rawState) { rawState?.members?.get("work") }
+                val decoded = remember(roomRaw, work, roomId) { decodeInworldInfo(roomRaw, work, roomId) }
+                fun roomActorsNow(): List<PixelActorState> = walkController.actors.filter { a ->
+                    a.kind == PixelActorKind.BOT &&
+                        a.pos.x >= box.x && a.pos.x < box.x + box.width &&
+                        a.pos.y >= box.y && a.pos.y < box.y + box.height
+                }
+                fun inworldFor(camera: PixelCameraFrame, view: PixelView): List<InworldPanel> {
+                    val actorsNow = roomActorsNow()
+                    return computeInworldPanels(
+                        InworldInput(
+                            level = PixelViewLevel.ROOM,
+                            roomId = roomId,
+                            layout = town,
+                            sprites = actorsNow.map { a ->
+                                PixelSprite(id = a.id, floorId = a.floorId, cell = a.pos, moving = a.moving, targetCell = a.pos, speaking = false)
+                            },
+                            camera = camera,
+                            view = view,
+                            previous = actorsNow.mapNotNull { a -> a.fromPos?.let { PixelSprite(id = a.id, floorId = a.floorId, cell = it) } },
+                            staticFrames = walkController.reducedMotion,
+                            stepProgress = walkController.beatProgress(),
+                            roomRaw = roomRaw,
+                            work = work
+                        ),
+                        decoded
+                    )
+                }
                 val roomSprites: (PixelViewport) -> List<PixelSpriteDraw> = { viewport ->
                     frameNanos.value
                     val stepProgress = walkController.beatProgress()
@@ -794,6 +835,19 @@ private fun ColumnScope.PixelRoomView(
                         background = Color(0xFF1F242D),
                         modifier = Modifier.fillMaxSize(),
                         insetRight = insetRight,
+                        // 位图里的信息面板图形层：瓦片与家具之上、小人之下（画布内的 CSS 尺寸只用来判断面板是否落在画面里）
+                        painter = { camera, viewport ->
+                            val pxView = PixelView(cssW = size.width.toDouble(), cssH = size.height.toDouble(), dpr = 1.0)
+                            drawPixelFloorScene(
+                                atlas,
+                                manifest,
+                                sceneAtlas,
+                                town,
+                                roomSprites(viewport),
+                                viewport,
+                                inworld = toInworldDrawLayer(inworldFor(camera, pxView))
+                            )
+                        },
                         // 叠层（只在房间视图）：名字标签与说话气泡（不拦截手势）在下，透明热区在上；热区点按优先于画布的拖拽 / 点按
                         overlay = { frame, canvasSize ->
                             if (frame != null && canvasSize != IntSize.Zero) {
@@ -806,6 +860,14 @@ private fun ColumnScope.PixelRoomView(
                                     actors = roomActors,
                                     names = memberNamesById,
                                     texts = bubbleTexts,
+                                    inworld = inworldFor(
+                                        frame,
+                                        PixelView(
+                                            cssW = canvasSize.width / overlayDensity.toDouble(),
+                                            cssH = canvasSize.height / overlayDensity.toDouble(),
+                                            dpr = overlayDensity.toDouble()
+                                        )
+                                    ),
                                     reducedMotion = walkController.reducedMotion,
                                     stepProgress = walkController.beatProgress(),
                                     onAction = { action ->
@@ -1064,8 +1126,8 @@ internal fun PixelCameraCanvas(
     insetRight: Int = 0,
     /** 叠在画布之上的层（房间视图的名字标签、气泡与热区），拿到与画布同一帧的镜头帧与画布尺寸。 */
     overlay: (@Composable (frame: PixelCameraFrame?, size: IntSize) -> Unit)? = null,
-    /** 自定义画面（缺省画楼层场景）：小镇全景传小镇画法，拿到与画布同一帧的视口。 */
-    painter: (DrawScope.(PixelViewport) -> Unit)? = null
+    /** 自定义画面（缺省画楼层场景）：小镇全景传小镇画法，拿到与画布同一帧的镜头帧与视口。 */
+    painter: (DrawScope.(frame: PixelCameraFrame, viewport: PixelViewport) -> Unit)? = null
 ) {
     var canvasSize by remember { mutableStateOf(IntSize.Zero) }
     // 平移 / 缩放后的镜头帧；取景目标或让位宽度变化（进入房间、返回、切层、对话框收起 / 展开）时清空，从上一次取景过渡到新目标。
@@ -1179,7 +1241,7 @@ internal fun PixelCameraCanvas(
         ) {
             val f = frame ?: return@Canvas
             val viewport = PixelCamera.frameViewport(f, size.width.toInt(), size.height.toInt())
-            painter?.invoke(this, viewport)
+            painter?.invoke(this, f, viewport)
                 ?: drawPixelFloorScene(atlas, manifest, sceneAtlas, layout, sprites(viewport), viewport)
         }
         overlay?.invoke(frame, canvasSize)
@@ -1275,6 +1337,8 @@ private fun PixelRoomOverlay(
     actors: List<PixelActorState>,
     names: Map<String, String>,
     texts: PixelBubbleTexts,
+    /** 场景内只读信息面板（已按本帧镜头与小人算好）：文字层排在气泡与名字标签之下。 */
+    inworld: List<InworldPanel>,
     reducedMotion: Boolean,
     stepProgress: Float,
     onAction: (PixelHitAction) -> Unit
@@ -1322,6 +1386,8 @@ private fun PixelRoomOverlay(
     )
 
     Box(modifier = Modifier.fillMaxSize()) {
+        // 信息面板文字层（electron-office-inworld-info）：只显示，排在气泡与名字标签之下，不拦截指针
+        PixelInworldOverlay(panels = inworld, frame = frame, density = density)
         for (bubble in bubbles) {
             when (bubble.kind) {
                 PixelBubbleKind.NAME_TAG -> PixelBubblePlate(
