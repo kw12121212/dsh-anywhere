@@ -41,7 +41,7 @@ sections:
         - `src/renderer/pixel/PixelShell.tsx` 的 `[scene]` effect 在非静态态不再无条件 `scheduler.request()`：只在当前视图可见内容变化或可见动画存在时请求一帧。未显示楼层的走动、踱步、完成态计时、多帧状态小人不触发重绘；当前视图可见的走动、踱步换格、状态变化、完成态、数据推送/布局/名称/待处理变化、小镇全景任何场景变化仍重绘。静态态签名逻辑不变；`needsSceneTick`/`hasVisibleAnimation` 语义不变（tick 照常推进）。
         - `src/renderer/pixel/PixelShell.test.tsx` 补用例（名称分别含 `未显示楼层有走动`、`未显示楼层有完成态`、`可见踱步换格`）：① 当前房间视图、别的楼层有走动 Bot 时场景 tick 推进不再请求帧；② 别的楼层有多帧状态/完成态未满的委派时不推进相位、不请求；③ 当前楼层可见踱步换格/走动/数据推送仍请求帧。
         门：期望 EXIT=0 且输出 T3_FIX_HIDDEN_REDRAW_OK。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && grep -qF '未显示楼层有走动' src/renderer/pixel/PixelShell.test.tsx && grep -qF '未显示楼层有完成态' src/renderer/pixel/PixelShell.test.tsx && grep -qF '可见踱步换格' src/renderer/pixel/PixelShell.test.tsx && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-fix-124/t3.log 2>&1 && echo T3_FIX_HIDDEN_REDRAW_OK
     fix-pixel-nit-batch:
       text: |-
