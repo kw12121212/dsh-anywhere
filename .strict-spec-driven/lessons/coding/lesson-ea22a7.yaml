@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-ea22a7
+  title: 被取消的等待醒来后不要回写共享状态
+category: coding
+status: active
+created_at: '2026-12-21T05:46:28.710Z'
+updated_at: '2026-12-21T05:46:28.710Z'
+context: 退避重试用一个可取消的定时器实现，取消方（清源、换源、手动操作）会同步清理等待标记
+observation: 取消方同步把等待标记清成空，下一个微任务里被取消的重试循环醒来又把标记写回原值，清源后回前台仍会重跑已被取消的旧检查
+takeaway: 取消语义由取消方全权决定：被取消方醒来后直接返回，不回写任何共享状态；取消函数返回被取消的是哪类操作，后续状态交给调用方决定
+applies_when: 用 Promise 加可取消定时器实现等待，且取消方与被取消方都会写同一个状态字段时
+occurrences:
+  - origin: office-update-auto-retry-resume
+    date: '2026-12-21'
+    evidence: 副脑实现评审 R1 的 B3；用例「退避期清源后前台不再触发旧检查」修复前红（latest.json 被请求 2 次而非 1 次）

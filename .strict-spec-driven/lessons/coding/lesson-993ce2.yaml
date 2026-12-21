@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-993ce2
+  title: 递归跟进重定向时传原对象不要浅拷贝可变状态
+category: coding
+status: active
+created_at: '2026-12-21T05:46:28.486Z'
+updated_at: '2026-12-21T05:46:28.486Z'
+context: 下载请求遇同源重定向时递归调用自身，下载进度（已写字节、ETag、Last-Modified、总长）记在一个可变的 pending 对象上
+observation: 递归时写成展开语法复制 { ...p, targetUrl }，重定向之后所有进度与校验器都写进临时拷贝；重定向后断连时真正的 pending 仍是 0 字节，续传不带 Range 与 If-Range，即使下完事件里的字节数也是 0
+takeaway: 把地址作为独立参数传给递归调用，状态对象始终传原引用；凡是承载可变进度的对象，不要用展开语法复制后再往下传
+applies_when: 递归或回调链路里既有一个可变的进度或状态对象，又需要临时改其中一个字段（如地址）时
+occurrences:
+  - origin: office-update-auto-retry-resume
+    date: '2026-12-21'
+    evidence: 副脑实现评审 R1 的 B2；用例「重定向后断连再 Range 续传」修复前红（结果 ok:false、code:network）

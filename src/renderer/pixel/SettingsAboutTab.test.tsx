@@ -147,4 +147,153 @@ describe('SettingsAboutTab（关于 DSH Office 与自更新）', () => {
     await flush()
     expect(root.textContent).not.toMatch(/[\u4e00-\u9fff]/)
   })
+
+  /** 不抛缺失的查询：断言元素不存在 / 存在时用。 */
+  const q = (root: HTMLElement, id: string): HTMLElement | null => root.querySelector(`[data-testid="${id}"]`)
+
+  const CANDIDATE = { version: '1.18.0', file: 'dsh-office_1.18.0_linux_amd64.AppImage', sha256: 'a'.repeat(64), size: 1024 }
+
+  it('重试与等待网络状态可见：自动检查中、第 N 次重试倒计时、等待网络恢复各有状态行；进度条只在下载/校验/重试/等待且已有进度时显示，检查中不显示 0% 进度条', async () => {
+    const { api, emitProgress } = makeApi()
+    const host = mount(<SettingsAboutTab lang="zh" api={api} />)
+    await flush()
+    expect(q(host, 'about-update-checking')).toBeNull()
+    expect(q(host, 'about-download-progress')).toBeNull()
+    emitProgress({ downloadId: '', receivedBytes: 0, totalBytes: null, percent: null, phase: 'checking' })
+    await flush()
+    expect(q(host, 'about-update-checking')?.textContent).toContain('自动检查')
+    expect(q(host, 'about-download-progress')).toBeNull() // 检查中没有进度条
+    emitProgress({ downloadId: 'dl-1', receivedBytes: 100, totalBytes: 1024, percent: 9, phase: 'downloading' })
+    await flush()
+    expect(q(host, 'about-download-progress')).not.toBeNull()
+    emitProgress({ downloadId: 'dl-1', receivedBytes: 100, totalBytes: 1024, percent: 9, phase: 'retrying', attempt: 2, nextRetryMs: 4000, code: 'http-5xx' })
+    await flush()
+    const retrying = q(host, 'about-update-retrying')
+    expect(retrying?.textContent).toContain('第 2 次')
+    expect(retrying?.textContent).toContain('4 秒')
+    expect(q(host, 'about-download-progress')).not.toBeNull() // 重试期间保留已有进度
+    emitProgress({ downloadId: 'dl-1', receivedBytes: 100, totalBytes: 1024, percent: 9, phase: 'waiting-network', code: 'network', attempt: 5 })
+    await flush()
+    expect(q(host, 'about-update-retrying')).toBeNull()
+    expect(q(host, 'about-update-waiting-network')?.textContent).toContain('等待网络恢复')
+    // English：同样可见且无 CJK
+    const en = makeApi()
+    const enHost = mount(<SettingsAboutTab lang="en" api={en.api} />)
+    await flush()
+    en.emitProgress({ downloadId: 'dl-1', receivedBytes: 100, totalBytes: 1024, percent: 9, phase: 'retrying', attempt: 3, nextRetryMs: 8000, code: 'timeout' })
+    await flush()
+    expect(q(enHost, 'about-update-retrying')?.textContent).toBe('Temporary failure, attempt 3; retrying automatically in 8 s')
+    en.emitProgress({ downloadId: 'dl-1', receivedBytes: 100, totalBytes: 1024, percent: 9, phase: 'waiting-network', code: 'network' })
+    await flush()
+    expect(/[^\x00-\x7f]/.test(q(enHost, 'about-update-waiting-network')?.textContent ?? '')).toBe(false)
+  })
+
+  it('自动下载校验通过后显示安装入口：事件路径（available → downloading → verified）与挂载快照路径都能显示已校验可安装，安装仍经二次确认', async () => {
+    // ① 事件驱动：设置页开着，主进程自动流程一路推事件
+    const { api, emitProgress, installMock } = makeApi()
+    const host = mount(<SettingsAboutTab lang="zh" api={api} />)
+    await flush()
+    expect(q(host, 'about-download-btn')).toBeNull() // 没点检查：初始没有候选卡
+    emitProgress({ downloadId: '', receivedBytes: 0, totalBytes: null, percent: null, phase: 'available', candidate: CANDIDATE })
+    await flush()
+    expect(q(host, 'about-update-candidate')?.textContent).toContain('1.18.0')
+    expect(q(host, 'about-download-btn')).not.toBeNull()
+    emitProgress({ downloadId: 'dl-auto', receivedBytes: 1024, totalBytes: 1024, percent: 100, phase: 'downloading' })
+    await flush()
+    emitProgress({ downloadId: 'dl-auto', receivedBytes: 1024, totalBytes: 1024, percent: 100, phase: 'verified', candidate: CANDIDATE, actionKind: 'linux-appimage-replace' })
+    await flush()
+    expect(q(host, 'about-update-verified')?.textContent).toContain('可安装')
+    expect(q(host, 'about-download-progress')).not.toBeNull() // 已校验后保留 100% 完成态的进度条
+    expect(installMock).not.toHaveBeenCalled()
+    q(host, 'about-install-btn')!.click()
+    await flush()
+    expect(q(host, 'about-install-confirm')).not.toBeNull() // 二次确认
+    expect(installMock).not.toHaveBeenCalled()
+    q(host, 'about-install-proceed')!.click()
+    await flush()
+    expect(installMock).toHaveBeenCalledWith('dl-auto')
+    // ② 挂载快照：自动流程在设置页关着时已完成，重开页面从 officeAboutInfo().update 恢复
+    const snapshot = makeApi({
+      officeAboutInfo: vi.fn(async () => ({
+        appName: 'DSH Office',
+        version: '1.17.0',
+        platform: 'linux' as const,
+        updateSource: 'https://updates.example.test',
+        diagEndpoint: '',
+        update: {
+          phase: 'verified' as const,
+          candidate: CANDIDATE,
+          downloadId: 'dl-snap',
+          actionKind: 'linux-appimage-replace' as const,
+          receivedBytes: 1024,
+          totalBytes: 1024,
+          percent: 100,
+          attempt: 1,
+          nextRetryMs: null
+        }
+      }))
+    })
+    const snapHost = mount(<SettingsAboutTab lang="zh" api={snapshot.api} />)
+    await flush()
+    expect(q(snapHost, 'about-update-verified')?.textContent).toContain('可安装')
+    q(snapHost, 'about-install-btn')!.click()
+    await flush()
+    q(snapHost, 'about-install-proceed')!.click()
+    await flush()
+    expect(snapshot.installMock).toHaveBeenCalledWith('dl-snap')
+    // 进行中的快照：等待网络 + 已有进度 → 状态行与进度条都恢复
+    const waiting = makeApi({
+      officeAboutInfo: vi.fn(async () => ({
+        appName: 'DSH Office',
+        version: '1.17.0',
+        platform: 'linux' as const,
+        updateSource: 'https://updates.example.test',
+        diagEndpoint: '',
+        update: { phase: 'waiting-network' as const, candidate: CANDIDATE, downloadId: 'dl-w', receivedBytes: 512, totalBytes: 1024, percent: 50, attempt: 5, nextRetryMs: null, code: 'network' as const }
+      }))
+    })
+    const waitHost = mount(<SettingsAboutTab lang="zh" api={waiting.api} />)
+    await flush()
+    expect(q(waitHost, 'about-update-waiting-network')).not.toBeNull()
+    expect(q(waitHost, 'about-download-progress')).not.toBeNull()
+  })
+
+  it('等待网络时手动检查与下载按钮可用：waiting-network 是静止态（主进程没有在途下载），手动检查与手动下载（续传）都不能被锁死；检查类重试不锁按钮；检查失败的提示是「检查更新失败」', async () => {
+    const { api, emitProgress } = makeApi()
+    const host = mount(<SettingsAboutTab lang="zh" api={api} />)
+    await flush()
+    const disabled = (id: string): boolean => (q(host, id) as HTMLButtonElement).disabled
+    // 自动流程：发现候选 → 下载中 → 等待网络（重试耗尽）
+    emitProgress({ downloadId: '', receivedBytes: 0, totalBytes: null, percent: null, phase: 'available', candidate: CANDIDATE })
+    emitProgress({ downloadId: 'dl-auto', receivedBytes: 512, totalBytes: 1024, percent: 50, phase: 'downloading' })
+    await flush()
+    expect(disabled('about-download-btn')).toBe(true) // 下载中确实锁着
+    expect(disabled('about-check-update-btn')).toBe(true)
+    emitProgress({ downloadId: 'dl-auto', receivedBytes: 512, totalBytes: 1024, percent: 50, phase: 'waiting-network', code: 'network', attempt: 5 })
+    await flush()
+    expect(q(host, 'about-update-waiting-network')).not.toBeNull()
+    expect(disabled('about-check-update-btn')).toBe(false)
+    expect(disabled('about-download-btn')).toBe(false)
+    // 等待网络时点手动下载：照常调用 officeDownloadUpdate（主进程接着部分文件续传）
+    q(host, 'about-download-btn')!.click()
+    await flush()
+    expect(api.officeDownloadUpdate).toHaveBeenCalledTimes(1)
+
+    // 检查类重试（没有 downloadId）不锁手动按钮；下载类重试才锁
+    const again = makeApi()
+    const host2 = mount(<SettingsAboutTab lang="zh" api={again.api} />)
+    await flush()
+    const disabled2 = (id: string): boolean => (q(host2, id) as HTMLButtonElement).disabled
+    again.emitProgress({ downloadId: '', receivedBytes: 0, totalBytes: null, percent: null, phase: 'retrying', attempt: 2, nextRetryMs: 2000, code: 'http-5xx' })
+    await flush()
+    expect(q(host2, 'about-update-retrying')).not.toBeNull()
+    expect(disabled2('about-check-update-btn')).toBe(false)
+    again.emitProgress({ downloadId: 'dl-auto', receivedBytes: 100, totalBytes: 1024, percent: 9, phase: 'retrying', attempt: 2, nextRetryMs: 2000, code: 'network' })
+    await flush()
+    expect(disabled2('about-check-update-btn')).toBe(true)
+    // 检查失败（没有 downloadId）的提示是「检查更新失败」，不是「下载更新失败」
+    again.emitProgress({ downloadId: '', receivedBytes: 0, totalBytes: null, percent: null, phase: 'failed', code: 'http-4xx' })
+    await flush()
+    expect(q(host2, 'about-update-error')?.textContent).toContain('检查更新失败')
+  })
 })

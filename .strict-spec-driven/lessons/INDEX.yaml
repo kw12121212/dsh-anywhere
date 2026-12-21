@@ -306,6 +306,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/preact-uselayouteffect-passive-effect-escape-60ee97.yaml
+    error-f1dcdf:
+      title: 响应对象拿到手就先挂 error 监听
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/error-f1dcdf.yaml
+    lesson-993ce2:
+      title: 递归跟进重定向时传原对象不要浅拷贝可变状态
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-993ce2.yaml
+    lesson-ea22a7:
+      title: 被取消的等待醒来后不要回写共享状态
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-ea22a7.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断

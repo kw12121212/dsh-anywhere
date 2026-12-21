@@ -70,15 +70,79 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
   const [confirmOpen, setConfirmOpen] = useState(false)
   const [installNote, setInstallNote] = useState<string | null>(null)
 
+  /** 把主进程的进度事件 / 挂载快照落到本页状态：自动流程（自动检查 → 自动下载 → 已校验）靠它驱动，安装仍走二次确认。 */
+  const applyUpdate = (ev: OfficeUpdateProgressEvent): void => {
+    setProgress(ev)
+    switch (ev.phase) {
+      case 'checking':
+        break
+      case 'up-to-date':
+        setCheckResult({ ok: true, status: 'up-to-date', currentVersion: info?.version ?? '' })
+        setDownloading(false)
+        break
+      case 'available':
+        if (ev.candidate) {
+          setCheckResult({ ok: true, status: 'available', currentVersion: info?.version ?? '', candidate: { key: '', ...ev.candidate } })
+        }
+        break
+      case 'downloading':
+      case 'verifying':
+        setDownloading(true)
+        setUpdateError(null)
+        break
+      case 'retrying':
+        // 下载重试期间锁住手动按钮；检查重试（没有 downloadId）是后台在退避，不锁
+        setDownloading(Boolean(ev.downloadId))
+        setUpdateError(null)
+        break
+      case 'waiting-network':
+        // 静止态：主进程没有在途下载，联网后自动继续，手动检查与手动下载（续传）也都可用
+        setDownloading(false)
+        setUpdateError(null)
+        break
+      case 'verified':
+        setDownloading(false)
+        if (ev.candidate && ev.downloadId && ev.actionKind) {
+          setVerified({ ok: true, downloadId: ev.downloadId, version: ev.candidate.version, file: ev.candidate.file, sha256: ev.candidate.sha256, actionKind: ev.actionKind })
+        }
+        break
+      case 'failed':
+        setDownloading(false)
+        // 没有 downloadId 的是检查失败（下载失败的状态里留着 downloadId）
+        setUpdateError(
+          ev.code === 'sha256-mismatch'
+            ? t.aboutOfficeSha256Mismatch
+            : `${ev.downloadId ? t.aboutOfficeDownloadFailed : t.aboutOfficeCheckFailed} (${ev.code ?? ''})`
+        )
+        break
+    }
+  }
+
   useEffect(() => {
     let active = true
     void client.officeAboutInfo().then((data) => {
       if (!active) return
       setInfo(data)
       setSourceInput(data.updateSource ?? '')
+      // 挂载时读快照：设置页随时可能关掉再开，进行中 / 已校验的状态要从主进程恢复
+      const u = data.update
+      if (u) {
+        applyUpdate({
+          downloadId: u.downloadId ?? '',
+          receivedBytes: u.receivedBytes,
+          totalBytes: u.totalBytes,
+          percent: u.percent,
+          phase: u.phase,
+          attempt: u.attempt,
+          nextRetryMs: u.nextRetryMs ?? undefined,
+          code: u.code,
+          candidate: u.candidate,
+          actionKind: u.actionKind
+        })
+      }
     })
     const sub = client.onOfficeUpdateProgress((ev) => {
-      if (active) setProgress(ev)
+      if (active) applyUpdate(ev)
     })
     return () => {
       active = false
@@ -157,6 +221,14 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
     setInstallNote(t.aboutOfficeInstalled)
   }
 
+  // 进度条只在下载 / 校验 / 重试 / 等待网络且已有进度时显示（已校验后保留 100% 的完成态，与既有手动链路一致）：检查中、已是最新不冒出 0% 进度条
+  const showProgress =
+    progress !== null &&
+    ((progress.phase === 'downloading' || progress.phase === 'verifying' || progress.phase === 'retrying' || progress.phase === 'waiting-network') &&
+      (progress.receivedBytes > 0 || progress.percent !== null) ||
+      (progress.phase === 'verified' && progress.percent === 100))
+  const retrySeconds = progress?.nextRetryMs !== undefined && progress.nextRetryMs !== null ? Math.max(1, Math.ceil(progress.nextRetryMs / 1000)) : 0
+
   return (
     <div class="pixel-settings-section" data-testid="settings-about-tab" aria-label={t.aboutOfficeHeading}>
       <h3>{t.aboutOfficeHeading}</h3>
@@ -205,6 +277,19 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
         </p>
       )}
 
+      {/* 自动流程的状态行：主进程在后台自动检查 / 重试 / 等待网络时可见（手动检查由按钮文案体现） */}
+      {!checking && progress?.phase === 'checking' && <p data-testid="about-update-checking">{t.aboutOfficeAutoChecking}</p>}
+      {progress?.phase === 'retrying' && (
+        <p role="status" data-testid="about-update-retrying">
+          {t.aboutOfficeRetrying.replace('{attempt}', String(progress.attempt ?? 1)).replace('{seconds}', String(retrySeconds))}
+        </p>
+      )}
+      {progress?.phase === 'waiting-network' && (
+        <p role="status" data-testid="about-update-waiting-network">
+          {t.aboutOfficeWaitingNetwork}
+        </p>
+      )}
+
       {checkResult?.ok && checkResult.status === 'up-to-date' && (
         <p data-testid="about-update-uptodate">{t.aboutOfficeUpToDate}</p>
       )}
@@ -225,7 +310,7 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
         </div>
       )}
 
-      {progress && (
+      {showProgress && progress && (
         <div class="pixel-settings-progress" data-testid="about-download-progress">
           <progress max={100} value={progress.percent ?? 0} aria-label={t.aboutOfficeDownloading} />{' '}
           <span>

@@ -1928,6 +1928,10 @@ export interface SettingsStrings {
   aboutOfficeInstalled: string
   aboutOfficeCheckFailed: string
   aboutOfficeDownloadFailed: string
+  /** 自动重试提示：{attempt} 第几次尝试失败、{seconds} 距下一次重试的秒数（office-update-auto-retry-resume）。 */
+  aboutOfficeRetrying: string
+  aboutOfficeWaitingNetwork: string
+  aboutOfficeAutoChecking: string
   save: string
   cancel: string
   confirm: string
@@ -2084,6 +2088,9 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     aboutOfficeInstalled: '已触发本地安装流程',
     aboutOfficeCheckFailed: '检查更新失败',
     aboutOfficeDownloadFailed: '下载更新失败',
+    aboutOfficeRetrying: '更新请求临时失败，第 {attempt} 次尝试，{seconds} 秒后自动重试',
+    aboutOfficeWaitingNetwork: '网络不可用或重试已用尽，等待网络恢复后自动继续（也可手动重试）',
+    aboutOfficeAutoChecking: '正在自动检查更新…',
     save: '保存',
     cancel: '取消',
     confirm: '确认',
@@ -2233,6 +2240,9 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     aboutOfficeInstalled: 'Local installation started',
     aboutOfficeCheckFailed: 'Update check failed',
     aboutOfficeDownloadFailed: 'Update download failed',
+    aboutOfficeRetrying: 'Temporary failure, attempt {attempt}; retrying automatically in {seconds} s',
+    aboutOfficeWaitingNetwork: 'Network unavailable or retries exhausted; will continue automatically once the network is back (manual retry also works)',
+    aboutOfficeAutoChecking: 'Checking for updates automatically…',
     save: 'Save',
     cancel: 'Cancel',
     confirm: 'Confirm',
