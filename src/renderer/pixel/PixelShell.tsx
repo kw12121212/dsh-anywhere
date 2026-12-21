@@ -952,14 +952,26 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // ── 收获与出货箱（pixel-town-harvest）────────────────────────────────────────
   /** 农场化身：独立于小镇化身的运行态，每次进入农场从固定走道格 (1,2) 朝下出发；不持久化、不读写 pixel-avatar.json、不动小镇化身。 */
   const farmAvatarRef = useRef<{ cell: Cell; facing: FarmFacing }>({ cell: FARM_SPAWN, facing: FARM_SPAWN_FACING })
-  /** 本机已收获的 task id：进入农场时经 getHarvested 读一次（按主机隔离），收获时乐观加入；markHarvested 失败只影响下次启动前。 */
+  // 已收获标记按主机隔离：主机标识取在线快照的 hostId（与账本、日报同一校验），不看在线状态——本机标记离线时同样隐藏作物
+  const farmHarvestHost: string | null = isValidHostId(ledgerHostIdRaw) ? ledgerHostIdRaw : null
+  /** 按主机的本机已收获标记：进入农场时经 getHarvested 读一次并整体替换（记下当时的主机），不与上一主机的集合并集；主机对不上时不采用。 */
+  const [farmHarvestedHost, setFarmHarvestedHost] = useState<{ hostId: string | null; ids: ReadonlySet<string> } | null>(null)
+  /** 本次会话的乐观收获：收获即加入；markHarvested 失败也保留到本次会话结束（只影响下次启动前）。 */
   const [farmHarvested, setFarmHarvested] = useState<ReadonlySet<string>>(() => new Set())
-  const farmHarvestedRef = useRef(farmHarvested)
-  farmHarvestedRef.current = farmHarvested
+  /** 画面与可收获判定用的全集：当前主机的本机标记 + 本次会话的乐观收获。 */
+  const farmHarvestedAll = useMemo(() => {
+    const ids = new Set(farmHarvested)
+    if (farmHarvestedHost !== null && farmHarvestedHost.hostId === farmHarvestHost) {
+      for (const id of farmHarvestedHost.ids) ids.add(id)
+    }
+    return ids
+  }, [farmHarvested, farmHarvestedHost, farmHarvestHost])
+  const farmHarvestedRef = useRef(farmHarvestedAll)
+  farmHarvestedRef.current = farmHarvestedAll
   /** 收获视图（可收获 / 隐藏集合）：随作物模型、本机标记与分钟 tick 重算；时间取注入时钟。 */
   const farmHarvest = useMemo<FarmHarvestView | null>(
-    () => (farmCrops === null ? null : farmHarvestView(farmCrops, farmHarvested, daylightNowRef.current())),
-    [farmCrops, farmHarvested, farmVisTick]
+    () => (farmCrops === null ? null : farmHarvestView(farmCrops, farmHarvestedAll, daylightNowRef.current())),
+    [farmCrops, farmHarvestedAll, farmVisTick]
   )
   const farmHarvestRef = useRef(farmHarvest)
   farmHarvestRef.current = farmHarvest
@@ -1990,15 +2002,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
   }, [nav, atlas, canvasTick, farmView, farmCrops])
 
-  /** 读一次本机已收获标记（与主进程的 30 天淘汰同一口径）：合并进当前集合，失败静默。 */
+  /** 读一次本机已收获标记（与主进程的 30 天淘汰同一口径）：按当时的主机整体替换，不与上一主机的集合并集，失败静默。 */
   const loadFarmHarvested = (): void => {
     const api = window.dshPixel
     if (api?.getHarvested === undefined) return
+    const hostId = farmHarvestHost
     api
       .getHarvested()
       .then((ids) => {
         if (!Array.isArray(ids)) return
-        setFarmHarvested((prev) => new Set([...prev, ...ids.filter((id): id is string => typeof id === 'string')]))
+        setFarmHarvestedHost({ hostId, ids: new Set(ids.filter((id): id is string => typeof id === 'string')) })
       })
       .catch(() => {})
   }
@@ -2049,9 +2062,18 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     schedulerRef.current?.request()
   }
+  /** 出货箱关闭后的回焦落点：回焦舞台容器（画布的父元素，退而取外壳根节点）并令其可聚焦（tabIndex=-1）。 */
+  const farmStageFocus = (): void => {
+    const stage = canvasRef.current?.parentElement ?? shellRef.current
+    if (stage === null || stage === undefined) return
+    if (!stage.hasAttribute('tabindex')) stage.tabIndex = -1
+    stage.focus()
+  }
   /** 打开出货箱面板（热区、DOM 按钮或化身相邻 Enter）：记下触发控件供关闭后回焦。 */
   const openFarmBin = (trigger: HTMLElement | null): void => {
-    farmBinTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null)
+    const active = document.activeElement as HTMLElement | null
+    // 触发控件为空、或当前焦点就是 body（化身相邻按 Enter 打开，没有触发控件）时不记：关闭后走 farmStageFocus 回焦舞台
+    farmBinTriggerRef.current = trigger ?? (active !== null && active !== document.body ? active : null)
     setFarmBinOpen(true)
   }
   const closeFarmBin = (): void => {
@@ -2059,6 +2081,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const trigger = farmBinTriggerRef.current
     farmBinTriggerRef.current = null
     if (trigger !== null && trigger.isConnected) trigger.focus()
+    else farmStageFocus()
   }
   // 出货箱面板打开时焦点进入面板内的关闭按钮（键盘与读屏可达）
   useEffect(() => {
@@ -3599,7 +3622,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           ledger={activeLedger}
           ledgerTasks={activeLedgerTasks}
           usage={ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId ? ledgerUsage.usage : null}
-          usageAvailable={ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId && ledgerUsage.usage !== null}
+          usageAvailable={ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId && ledgerUsage.usage != null}
           projects={projects}
           pending={{ total: needsYou.total, earliestAt: earliestPendingAt(needsYou) }}
           botNames={botNames}

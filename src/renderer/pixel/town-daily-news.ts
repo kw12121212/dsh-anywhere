@@ -88,7 +88,7 @@ export function dailyReadStorageKey(hostId: string): string {
   return `${DAILY_READ_STORAGE_PREFIX}${hostId}`
 }
 
-/** 已读记录只接受恰含 version 与 day 两个键、版本相符、day 形如 YYYY-MM-DD 的对象；其余为 null。 */
+/** 已读记录只接受恰含 version 与 day 两个键、版本相符、day 是真实日历日（形如 YYYY-MM-DD，2026-02-31 这样的不存在日期非法）的对象；其余为 null。 */
 function parseDailyNewsReadDay(value: unknown): string | null {
   const record = asObject(value)
   if (record === null) return null
@@ -96,7 +96,7 @@ function parseDailyNewsReadDay(value: unknown): string | null {
   if (keys.length !== 2 || !('version' in record) || !('day' in record)) return null
   if (record['version'] !== DAILY_NEWS_VERSION) return null
   const day = record['day']
-  return typeof day === 'string' && DAY_KEY.test(day) ? day : null
+  return isDayKey(day) ? day : null
 }
 
 /** 读某主机的已读日期。缺失、损坏、旧版本、多余键、非法 hostId 或存储抛错都按未读（null），从不抛错。 */

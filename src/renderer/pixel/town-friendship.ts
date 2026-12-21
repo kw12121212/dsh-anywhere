@@ -3,6 +3,7 @@
  * 无 DOM / node / Electron / 墙钟 / 随机 / 日志 / 可见中文；不另存状态、不衰减。
  */
 import type { Cell, Rect, RoomBox, Seat } from '../../main/scene/layout'
+import { codepointCompare } from './town-ledger'
 
 /** 每完成一个任务加的点数。 */
 export const FRIENDSHIP_POINTS_PER_TASK = 2
@@ -148,9 +149,4 @@ export function openAreaFriendshipDecorations(
     out.push(...decorationsAt({ botId, x: seat.x, y: seat.y }, hearts?.get(botId), (x, y) => inside(layout.openArea, x, y)))
   })
   return out
-}
-
-function codepointCompare(a: string, b: string): number {
-  if (a === b) return 0
-  return a < b ? -1 : 1
 }

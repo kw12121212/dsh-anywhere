@@ -19,7 +19,7 @@ export const HARVEST_STORE_FILE = 'pixel-harvest.json'
 export interface HarvestStore {
   /** 当前主机仍在保留期内的已收获 task id，码点升序；非法主机键或没有记录时为空数组。 */
   list(host: string, now: number): string[]
-  /** 标记一株已收获：非法 id / updatedAt 或非法主机键返回 false 且不写文件。 */
+  /** 标记一株已收获：非法 id / updatedAt、非法主机键或已过保留期（now - updatedAt 满 30 天）返回 false 且不写文件。 */
   mark(host: string, mark: HarvestMark, now: number): boolean
 }
 
@@ -109,6 +109,8 @@ export function createHarvestStoreWith(fs: HarvestFs, path: string): HarvestStor
     mark(host, mark, now) {
       const key = hostKey(host)
       if (key === null || !validHarvestMark(mark)) return false
+      // 已过保留期的标记不写：写进去下一次读取也会被淘汰（now - updatedAt >= 30 天）
+      if (now - mark.updatedAt >= HARVEST_KEEP_MS) return false
       const all = load(now)
       const marks = all.get(key) ?? new Map<string, number>()
       marks.set(mark.id, mark.updatedAt)

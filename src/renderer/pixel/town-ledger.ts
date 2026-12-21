@@ -253,7 +253,8 @@ export function computeTownLedger(input: TownLedgerInput): TownLedgerOutput {
   const cache = parseTownLedgerCache(input.cache)
   const zone = input.timeZone
   const fresh = new Map<string, LedgerTaskRecord>()
-  const candidates = input.tasks
+  // Defensive: a malformed non-array tasks value is treated as empty instead of throwing.
+  const candidates = (Array.isArray(input.tasks) ? input.tasks : [])
     .filter((task) => task.status === 'done' && task.id.trim() !== '' && asNonEmptyString(task.roomId) !== null)
     .map((task) => {
       const updatedAt = asFiniteNumber(task.updatedAt)

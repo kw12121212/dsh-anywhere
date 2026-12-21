@@ -231,6 +231,15 @@ describe('RoomObjectsPanel 村民名片（pixel-town-friendship）', () => {
     expect(onOpenBot).toHaveBeenCalledWith('b2')
   })
 
+  it('两行计数显示前经 sanitizeCount：负数、小数按非负整数显示（与心数同一口径），说明行不变', async () => {
+    const { host } = mount({ friendships: new Map([['b1', { ...stateOf(20, 3), completed: -5, interactionDays: 2.9 }]]) })
+    await flush()
+    const card = cardOf(host, 'b1')
+    expect(within(card, 'member-completed')?.textContent).toBe('一起完成的任务：0')
+    expect(within(card, 'member-interaction-days')?.textContent).toBe('来往天数：2')
+    expect(within(card, 'member-local-note')?.textContent).toBe('数值来自本机推算')
+  })
+
   it('English：可读名称、n/10、两行与说明都是英文且无 CJK；心数越界或非整数时归一到 0..10，名片上的 data-hearts 与显示同口径', async () => {
     // 55 个任务 × 2 点 + 4 天 = 114 点 → 10 心（封顶）
     const full = stateOf(55, 4)

@@ -157,6 +157,16 @@ describe('town-daily-news > 已读存储', () => {
     expect(readDailyNewsReadDay(memoryStorage({ [key]: JSON.stringify({ version: 1, day: TODAY }) }), HOST_A)).toBe(TODAY)
   })
 
+  it('不存在的日历日按未读（null）：day 形如 YYYY-MM-DD 但不是真实日期（2 月 30 / 31 日、4 月 31 日、13 月、平年 2 月 29 日、0 月与 32 日）；闰年 2 月 29 日合法', () => {
+    const key = dailyReadStorageKey(HOST_A)
+    for (const day of ['2026-02-30', '2026-02-31', '2026-04-31', '2026-13-01', '2027-02-29', '2026-00-10', '2026-12-32']) {
+      const storage = memoryStorage({ [key]: JSON.stringify({ version: 1, day }) })
+      expect(readDailyNewsReadDay(storage, HOST_A), day).toBeNull()
+    }
+    const leap = memoryStorage({ [key]: JSON.stringify({ version: 1, day: '2028-02-29' }) })
+    expect(readDailyNewsReadDay(leap, HOST_A)).toBe('2028-02-29')
+  })
+
   it('非法 hostId 不读不写；存储抛错静默；值未变返回 false 且不重复写', () => {
     const storage = memoryStorage()
     for (const badHost of ['', '   ', 'host/with/slash', 'host:port', null, undefined, 7]) {

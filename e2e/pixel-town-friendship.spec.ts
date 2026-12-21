@@ -10,7 +10,7 @@ import { installPixelDaylightClock } from './pixel-daylight-clock'
 
 // 村民好感度（pixel-town-friendship）：每个 Bot 的心数只读本机账本推算（每任务 2 点、每往来日 1 点、每 10 点 1 心、封顶 10 心），
 // 成员面板的村民名片与 Bot 私聊对话框标题区显示心数，固定家工位旁按心数档位累计出现装饰（2 心绿植 / 4 心相框 / 6 心台灯 / 8 心奖杯 / 10 心地毯）。
-// 四条：① 同住一间的三个 Bot 心数不同（Alice 4 心、Bob 10 心、Carol 0 心对照）时成员名片的心数、两行与说明，原成员按钮可用；
+// 五条：① 同住一间的三个 Bot 心数不同（Alice 4 心、Bob 10 心、Carol 0 心对照）时成员名片的心数、两行与说明，原成员按钮可用；
 // ② 减少动态效果与 quiet 下工位旁装饰仍画出来（画布像素只在该 Bot 工位旁变化、0 心对照不变），账本推送跨档后装饰更新；
 // ③ Bot 私聊标题区有心数、群聊没有；④ 只读宿主照常显示且全程零写端点；⑤ English 无 CJK。宿主时区固定 Asia/Shanghai。
 const PIXEL_URL = 'app://local/pixel.html'

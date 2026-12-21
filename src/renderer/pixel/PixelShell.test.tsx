@@ -5252,6 +5252,66 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     expect(lastFarm()?.hidden).toEqual(new Set(['t-today', 't-yesterday', 't-old']))
   })
 
+  it('本机已收获标记按主机整体替换：换主机后重新进入农场读到新主机的标记，不与上一主机并集（上一主机的标记不再隐藏作物）', async () => {
+    const snapshotOf = (hostId: string): unknown => ({ status: 'online', capabilityMode: 'legacy', versionHint: null, counts: { bots: 2, rooms: 2, sections: 2, agents: 0 }, revision: 1, lastEventAt: null, hostId })
+    api.getHarvested.mockResolvedValue(['t-yesterday'])
+    const payload = harvestTeam()
+    const host = mountFarm(payload, { snapshot: snapshotOf('host-a') })
+    try {
+      await flush()
+      await click(host, 'open-farm')
+      await wait(60)
+      expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).toBeNull()
+      expect(lastFarm()?.hidden).toContain('t-yesterday')
+      // 回小镇，换到主机 b（它没有任何标记），再进农场：读到空集并整体替换，t-yesterday 重新可见
+      await click(host, 'crumb-overview')
+      await wait(60)
+      api.getHarvested.mockResolvedValue([])
+      render(<Shell lang="zh" platform="linux" team={payload} online={true} atlas={realAtlas} spec={realSpec} now={() => T0} snapshot={snapshotOf('host-b') as never} />, host)
+      await flush()
+      await click(host, 'open-farm')
+      await wait(60)
+      expect(api.getHarvested).toHaveBeenCalledTimes(2)
+      expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).not.toBeNull()
+      expect(lastFarm()?.hidden).not.toContain('t-yesterday')
+    } finally {
+      // 带主机快照的挂载会让账本 effect 写这两个主机的本机缓存：清掉，不带给后面的账本 / 日报用例
+      for (const hostId of ['host-a', 'host-b']) {
+        localStorage.removeItem(`${LEDGER_STORAGE_PREFIX}${hostId}`)
+        localStorage.removeItem(`${DAILY_READ_STORAGE_PREFIX}${hostId}`)
+      }
+    }
+  })
+
+  it('出货箱 Enter 回焦：化身走到出货箱旁按 Enter 打开（没有触发控件、焦点在 body），关闭后回焦舞台容器并令其可聚焦（tabIndex=-1），焦点不落空', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(40)
+    // 从出生格 (1,2) 绕过菜园土垄（第 1 行 x 0..3）走到出货箱 (2,0) 右侧的 (3,0)：右三步到 (4,2)，上两步到 (4,0)，左一步
+    for (const code of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowLeft']) {
+      key(code)
+      await flush()
+      await wait(40)
+    }
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
+    expect(q(host, 'avatar-prompt')?.textContent).toBe(zh.farmBinPrompt)
+    // 没有触发控件：焦点落在 body 上按 Enter
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    expect(document.activeElement).toBe(document.body)
+    key('Enter')
+    await flush()
+    expect(q(host, 'farm-bin-panel')).not.toBeNull()
+    expect(document.activeElement).toBe(q(host, 'farm-bin-close'))
+    key('Escape')
+    await flush()
+    expect(q(host, 'farm-bin-panel')).toBeNull()
+    const stage = q(host, 'farm-canvas')?.parentElement ?? null
+    expect(stage).not.toBeNull()
+    expect(document.activeElement).toBe(stage)
+    expect(stage?.getAttribute('tabindex')).toBe('-1')
+  })
+
   it('出货箱面板：按钮 / 画布热区 / 化身相邻 Enter 都能打开；今天与昨天按固定种类顺序计数（data-species / data-count），空日空态，不显示金额；Escape 关闭焦点回触发按钮；计数不看本机标记', async () => {
     const host = mountFarm(harvestTeam())
     await flush()

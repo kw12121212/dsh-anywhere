@@ -600,7 +600,7 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     projectBoardLabel: 'Community board',
     projectsTitle: 'Community board',
     projectsClose: 'Close',
-    projectsTotal: (total) => `${total} tasks completed in town`,
+    projectsTotal: (total) => `${total} ${total === 1 ? 'task' : 'tasks'} completed in town`,
     projectsCompletedHeading: 'Completed projects',
     projectsThreshold: (threshold) => `Threshold ${threshold}`,
     projectsEmpty: 'No projects completed yet',
