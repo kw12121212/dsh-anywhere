@@ -26,10 +26,10 @@ done_criteria:
   - 每条变更验收无障碍与中英双语；完整回归 EXIT=0
 intake_questions:
   - id: music-source
-    question: 背景音乐从哪来？
+    question: 背景音乐从哪来，什么风格？
     context: sound.ts 现有音效全部由 AudioContext 按 ToneNote 合成，没有音频文件；第三方音乐有许可证与包体积问题
-    impact: 决定 pixel-town-music 的实现方式与安装包体积
-    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐】沿用 sound.ts 的合成路线，以入库的曲谱数据文件（音符序列、速度、音色）程序化生成芯片风循环曲，不入库第三方音频文件；每张地图与时段至少一首，冬季与夜晚各有变体；实现前先出 30 秒样例给需求方试听
+    impact: 决定 pixel-town-music 的实现方式、风格与安装包体积
+    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐；风格与是否试听由需求方 2026-12-21 交给实现者决定，要求「比较悠闲」，不安排试听】沿用 sound.ts 的合成路线，以入库的曲谱数据文件程序化生成芯片风循环曲，不入库第三方音频文件；风格为悠闲：速度 66 到 88 BPM、三角波与正弦波为主（不用方波主旋律）、五声音阶、柔和的起音与释音、每首循环 60 到 120 秒；每张地图与时段至少一首，冬季与夜晚各有变体
   - id: personality-model
     question: 村民性格怎么来，台词放多少？
     context: 村民是真实 Bot，性格不能与 Bot 的角色设定矛盾；台词要受文本分层规则约束
@@ -45,9 +45,10 @@ dependencies:
   - pixel-dialog-layers
 risks:
   - 闲聊台词若与真实发言混淆，用户会误以为 Bot 说了这些话；样式、读屏名称与不入历史三重区分
-  - 程序化合成的音乐表现力有限，需求方可能不满意；先出一段 30 秒样例给需求方试听再定曲库
   - 背景音乐长时间循环容易烦人，影响工作专注；默认音量低于音效、可一键静音、隐藏即停，团队偏好 motion 为 quiet 时音乐与环境声默认关闭
+  - 程序化合成的音乐表现力有限；按需求方要求不安排试听，以悠闲风格的固定参数（速度、音色、音阶、音量包络）写进曲谱校验，避免风格漂移
 status: proposed
 notes:
   - 2026-12-21 需求方接受「红线内补齐」全部建议：新手引导、背景音乐、村民性格、空农场友好表现
+  - 2026-12-21 需求方：背景音乐不需要试听，比较悠闲即可，由实现者决定
 details: 实施顺序：pixel-town-onboarding（引导与空场景，依赖对话框短句规则）与 pixel-town-music（音乐与环境声，独立）可并行；pixel-town-villager-personality（性格与闲聊）依赖 pixel-dialog-short-box 的文本规则。本地状态（引导完成、音乐音量）沿用 PixelShell 的本机偏好做法存像素页 localStorage，按主机隔离，不新增 IPC、不改封闭 19 键 preload。Android 缺口登记到 android-pixel-parity-2。
