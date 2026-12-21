@@ -1,0 +1,11 @@
+version:
+    versionCode=12401 minSdk=26 targetSdk=36
+    versionName=1.24.1
+    firstInstallTime=2026-12-03 16:45:04
+    pkgFlags=[ HAS_CODE ALLOW_CLEAR_USER_DATA ]
+stayon: 0
+reverse: []
+devices:
+List of devices attached
+427076ea	device
+

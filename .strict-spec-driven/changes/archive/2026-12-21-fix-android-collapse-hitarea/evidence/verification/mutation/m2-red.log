@@ -1,0 +1,61 @@
+
+ RUN  v5.0.5 /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-collapse-toggle-hitarea
+
+ ❯ scripts/android-collapse-toggle-hitarea.test.mts (2 tests | 1 failed) 8ms
+   ❯ 长消息展开/收起切换控件整行命中区（fix-android-collapse-hitarea） (2)
+     × CollapsibleMessageBody 的切换控件是整行宽、>=48dp、Role.Button 的独立可点 Row，保留 a11y 描述与 onToggle 6ms
+     ✓ BotChatPage 与 RoomChatPage 保持仅折叠态点正文可展开的守卫并复用 CollapsibleMessageBody 1ms
+
+⎯⎯⎯⎯⎯⎯⎯ Failed Tests 1 ⎯⎯⎯⎯⎯⎯⎯
+
+ FAIL  scripts/android-collapse-toggle-hitarea.test.mts > 长消息展开/收起切换控件整行命中区（fix-android-collapse-hitarea） > CollapsibleMessageBody 的切换控件是整行宽、>=48dp、Role.Button 的独立可点 Row，保留 a11y 描述与 onToggle
+AssertionError: 切换控件必须匹配 minHeight = 48.dp 的最小点击热区: expected 'val a11yState = if (expanded) {\n    …' to match /minHeight\s*=\s*48\.dp/
+
+- Expected:
+/minHeight\s*=\s*48\.dp/
+
++ Received:
+"val a11yState = if (expanded) {
+            tr(\"已展开\", \"Expanded\")
+        } else {
+            tr(\"已折叠\", \"Collapsed\")
+        }
+        // 整行宽可点切换行：命中区覆盖气泡内容整行，避免点右侧空白落回外层气泡点击。
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .defaultMinSize(minWidth = 48.dp, minHeight = 24.dp)
+                .clickable(role = Role.Button, onClick = onToggle)
+                .semantics {
+                    contentDescription = a11yLabel
+                    stateDescription = a11yState
+                },
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = buttonColor,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+        }
+    }
+}
+"
+
+ ❯ scripts/android-collapse-toggle-hitarea.test.mts:39:7
+     37|       toggle,
+     38|       '切换控件必须匹配 minHeight = 48.dp 的最小点击热区',
+     39|     ).toMatch(/minHeight\s*=\s*48\.dp/)
+       |       ^
+     40|     expect(
+     41|       toggle,
+
+⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯⎯[1/1]⎯
+
+
+ Test Files  1 failed (1)
+      Tests  1 failed | 1 passed (2)
+   Start at  20:36:00
+   Duration  135ms (import 39%, tests 30%, transform 18%, worker 14%, environment 1%)
+
