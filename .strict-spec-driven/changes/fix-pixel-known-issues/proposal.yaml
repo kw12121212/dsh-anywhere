@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-known-issues
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '设置页定时日程判启用改读真实 status（L1 小修）：`src/renderer/pixel/SettingsIntegrationsTab.tsx` 的 ScheduleItem 增加 `status?: string`，`isActive` 改为 `sc.status !== undefined ? sc.status === ''active'' : sc.active !== undefined ? sc.active : !sc.paused`（真实应答的 status 字段优先，旧字段回退）；`SettingsPanel.test.tsx` 补用例（名称含 `schedules status`）断言 status=active/paused 优先于 active/paused 字段且 schedule-pause 的 active 与 status 一致。'
+    - 同 tick 重建时寻路中 Bot 不再多走一步：`src/main/scene/scene.ts` 的寻路者（movers）分支在 `previous.tick >= tick` 时原样沿用上一拍 `floorId/cell/facing/moving/waitTicks` 并 markOccupied（与踱步者/ambient 同口径，不寻路、不再走一步）；Android core `android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt` 寻路者分支同修保两端一致；Electron `src/main/scene/walk.test.ts` 加用例名含 `同 tick 重建的寻路者`、Android `PixelSceneTest.kt` 加同 tick 重建寻路者用例；同 tick 不进 golden，不改 testdata/pixel-office/expected 或 scene-spec。
+    - 未显示楼层动画不再触发重绘：`src/renderer/pixel/PixelShell.tsx` 的 `[scene]` effect 在非静态态不再无条件请求一帧，只在当前视图可见内容变化或可见动画存在时请求（未显示楼层的走动、踱步、完成态计时、多帧状态不触发重绘；当前视图可见的走动/踱步换格/状态变化/完成态、数据推送与布局/名称/待处理变化、小镇全景场景变化仍重绘；静态态签名逻辑不变；`needsSceneTick`/`hasVisibleAnimation` 语义不变）；`PixelShell.test.tsx` 补用例名含 `未显示楼层有走动`、`未显示楼层有完成态`、`可见踱步换格`。
+    - '近期归档评审的像素小 NIT：daily-news（`draw-town.ts` 删未用 `MAILBOX_FLAG_TILE` 导入；`PixelShell.tsx` 的 `usageAvailable` 改 `ledgerUsage.usage != null` 排除 undefined；`DailyNewsPanel.tsx` 只调一次 `const nowMs = now()`；`town-daily-news.ts` 的 `parseDailyNewsReadDay` 用真实日历日校验（如 2026-02-31 非法），`town-daily-news.test.ts` 加用例名含 `不存在的日历日`；`docs/pixel-office-design.md` §5.12 补「提问分组 at 回落」时间戳来源）；harvest（S1 `PixelShell.tsx` 已收获集合拆为按主机持久集 `farmHarvestedHost`（读时按主机替换、不并集）+ 会话乐观集 `farmHarvested`；S2 `src/main/pixel-harvest.ts` 的 mark 在写入前拒绝 `now - mark.updatedAt >= HARVEST_KEEP_MS` 的过期记录并返回 false；N1 新增 `farmStageFocus` 回退（`openFarmBin` 的 trigger 为空或 activeElement 为 body/null 时回焦舞台容器 `canvasRef.current?.parentElement ?? shellRef.current`，并令其 `tabIndex = -1` 可聚焦），`PixelShell.test.tsx` 加用例名含 `出货箱 Enter 回焦`；N2 删除 `farmBinCounts(farm, NOW)).toEqual(farmBinCounts(farm, NOW))` 恒真断言改为真断言（参数不可含标记/标记前后等价）；N3 `farm-map.ts` 的 `FARM_WALK_ROWS` 注释改「每垄两行」）；ledger（`scripts/pixel-scene.mts` checkLedgerUsage 两行缩进；`town-ledger.ts` computeTownLedger 对非数组 tasks 防御性按空处理）；friendship（`town-friendship.ts` 删内联 codepointCompare 改从 town-ledger 导入；`RoomObjectsPanel.tsx` 显示 completed/interactionDays 前经 sanitizeCount；e2e 头注释「四条」改准确）；development（i18n `projectsTotal` 英文单复数：`total === 1 ? ''task'' : ''tasks''`）。'
+    - Android 存量小项：`PixelOfficeScreen.kt` 的 5 处 `Color(0x` 字面量收进 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt`（新增 PixelHudCanvasBackground=0xFF23222A、PixelHudCanvasOverlay=0xFF1F242D、PixelHudPendingDot=0xFFF59E0B、PixelHudWorkingDot=0xFF22C55E、PixelHudIdleDot=0xFF94A3B8；PixelOfficeScreen.kt 引用这些常量、文件内 `Color(0x` 计数为 0，满足 MUST app-color-literals-in-theme）；`PixelTownView.openBot` 与 `PixelOfficeScreen` 小镇 `onOpenBot` 双 CLICK 去重（删 PixelOfficeScreen 小镇 onOpenBot 回调里的 playSound(CLICK)，保留 PixelTownView.openBot 的 onSound() 单一声源；PixelOfficeScreen.kt 的 `playSound(PixelSoundKind.CLICK)` 计数由 9 变 8）；`PixelWalkController.kt` 的 `lastSoundTick` 只在真播音时记：先算 `val finished = !reducedMotion && previous != null && built.bots.any { ... }`，`if (freshTick && (stepped || finished)) lastSoundTick = built.tick`，STEP 在 `freshTick && stepped` 播、DONE 在 `freshTick && finished` 播（不再在未播音的同 tick 数据刷新上更新 lastSoundTick）。
+    - 跳过并记录（不在本变更修）：空闲踱步播走路帧（Chief 08:41 裁决 A：需 delta-spec 改主规格 pixel-office-data-driven-walk 的 MUST + Electron 渲染 + Android 对齐，跨端规格变更另立正式变更）；寻路穿家具（主规格 pixel-office-scene-furniture 明确家具不改变寻路可走性，按规格现状不是 bug）；buildNeedsYou userQuestions（已修：shell.ts 兼容数组与映射并有测试）；Shell.tsx:203 面包屑（旧经典 Shell.tsx 已删，现 PixelShell 缺名显示通用名称并有测试）；pixel-chat-live-refresh 偶发（已在 test-stability-fixes 修）；ApprovalDock/town-map 偶发、ledger N3、friendship 2/3、development 键序等边际 NIT（写入交接与回报）。
+  why:
+    - 1.24.0 发布前清零已知小缺陷：v1.23.0 之后 dev 已并入 android-pixel-parity 里程碑 5 条与一批修复，按 minor bump 定为 1.24.0（Chief 08:33 指令）。本变更按 Chief 08:41 裁决 A 跳过踱步播走路帧（另立正式变更），只修 L1 级小缺陷与已核实的 NIT，为随后 `npm run release -- 1.24.0 --yes` 做准备。
+    - L1 批次：单仓低风险小修，跳过方案预审、保留副脑实现评审（铁匠周剩 14% 触线不派）；每条有现核/复现证据、补测试、门；合入 dev 且 dev 完整回归 EXIT=0 后由架构师单人执行发布。
+scope:
+  in:
+    - Electron：`src/renderer/pixel/SettingsIntegrationsTab.tsx`、`SettingsPanel.test.tsx`、`PixelShell.tsx`、`PixelShell.test.tsx`、`DailyNewsPanel.tsx`、`town-daily-news.ts`、`town-daily-news.test.ts`、`draw-town.ts`、`i18n.ts`、`RoomObjectsPanel.tsx`、`town-friendship.ts`、`town-ledger.ts`、`farm-map.ts`、`e2e/pixel-town-friendship.spec.ts`（头注释）；`src/main/scene/scene.ts`、`src/main/scene/walk.test.ts`；`src/main/pixel-harvest.ts` 与其测试；`scripts/pixel-scene.mts`（缩进）；`docs/pixel-office-design.md` §5.12（一句）。
+    - Android：`android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt`、`android/core/src/test/kotlin/work/keepwriting/core/PixelSceneTest.kt`；`android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt`、`PixelWalkController.kt`、`ui/theme/Theme.kt`。
+    - 变更目录制品；每任务门 + 最终 497 字节严格回归门（T6_* 标记）与范围/红线/树干净断言。
+  out:
+    - 踱步播走路帧（Chief 裁决 A 跳过，另立正式变更：主规格 pixel-office-data-driven-walk 的 delta-spec + Electron 渲染 + Android 对齐）。
+    - 寻路穿家具（规格明确家具不改变寻路可走性，非 bug）；不改主规格/场景规格/golden/fixtures/testdata/assets/tokens；不改 src/preload、config.yaml、AGENTS.md、roadmap、package*.json、tools、.github/workflows。
+    - 不新增功能/端点/写调用/界面文案/路由；不改发版脚本、不执行发版（发版由架构师在合入 dev 且完整回归后另行执行）。
+    - 已确认跳过/已修/超 L1 的其它候选（buildNeedsYou、Shell.tsx 面包屑、chat-live-refresh 等）不在本变更。
+unchanged_behavior:
+  - 既有行为与测试断言语义不变（N2 仅把恒真断言改成真断言；其它断言只增不弱化）；场景输出与 golden、scene-spec、expected 快照不变；`needsSceneTick`/`hasVisibleAnimation` 语义不变；静态态签名重绘逻辑不变。
+  - Android core 测试口径不变（133 类 1396 条 0 失败），Android app 只做任务门 `:app:compileDebugKotlin` 不进全局回归；UI 结构/CSS/文案（除 §5.12 一句 docs 与英文单复数）不变。
+  - config.yaml 严格回归命令（497 字节/sha16 d5ed5f2bfb94c397）与 AGENTS.md 副本不变；无新依赖/接口改动；不写 DS-Bot、不上传、不进日志。
