@@ -164,7 +164,7 @@ sections:
   Testing:
     assemble-debug-and-evidence:
       text: 在 worktree 干净树构建调试 APK 取证：导出 tasks.yaml 的 command 原文在 worktree 根目录执行（缺 gitignored android/app/libs/tstunnel.aar 时核对哈希后从主仓复制；keystore 用 ~/.config/dsh-anywhere/keys/keystore.properties），期望产出 android/app/build/outputs/apk/debug/app-debug.apk 且最后一行 T7_ASSEMBLE_DEBUG_OK、EXIT=0。把 APK 路径/大小/sha256 与构建日志写入 ~/.local/share/dsh-handoff/android-offline-media-outbox/evidence/；真机逐项验收（离线选/拍附件排队→联网上传发送；离线录音→联网转写发送；过短/取消/删除/清除/超限/重启保留；群聊带附件补发）由老板侧完成并写入交接。
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/mob-rc
