@@ -21,7 +21,7 @@ sections:
         - 测试：`src/main/scene/walk.test.ts` 加用例名含 `同 tick 重建的寻路者`（先让 Bot 走动一格，再用同一 tick 重建，断言格、朝向、moving、waitTicks 与上一拍相同、没有多走一步；下一 tick 正常推进一格）；`android/core/src/test/kotlin/work/keepwriting/core/PixelSceneTest.kt` 加同 tick 重建寻路者用例（同样断言）。
         - 不改 golden/scene-spec/expected 快照（同 tick 不进快照）。
         门：期望 EXIT=0 且输出 T2_FIX_SCENE_TICK_OK。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && test "$(grep -c 'previous.tick >= tick' src/main/scene/scene.ts)" -ge 2 && test "$(grep -c 'previous.tick >= tick' android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt)" -ge 2 && grep -qF '同 tick 重建的寻路者' src/main/scene/walk.test.ts && grep -qF '同 tick 重建的寻路者' android/core/src/test/kotlin/work/keepwriting/core/PixelSceneTest.kt && npx vitest run src/main/scene/walk.test.ts > /tmp/dnr-fix-124/t2-vitest.log 2>&1 && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test > /tmp/dnr-fix-124/t2-core.log 2>&1) && python3 -c "
         import glob, xml.etree.ElementTree as ET, sys
