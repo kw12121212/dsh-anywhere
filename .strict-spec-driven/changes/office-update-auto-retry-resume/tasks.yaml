@@ -57,7 +57,7 @@ sections:
   Testing:
     test-update-retry-resume-e2e:
       text: 在 e2e/pixel-about-update.spec.ts 增加一条端到端用例（测试名含「自动重试与断点续传」）：在 electron.launch 前于 userDataDir 预写 office-update-source.json（指向本地更新源），启动后不点击检查与下载按钮，由启动自动流程完整走完：latest.json 前两次返回 HTTP 503、第三次返回 200（检查自动退避重试），候选包首次请求写入部分字节后断开连接、随后带 Range 的请求返回 206 与正确 Content-Range/ETag（下载自动重试与断点续传），页面显示重试/等待网络状态并最终显示已校验可安装（可点安装按钮）；断言所有更新请求不带 Cookie/Authorization、同一源；既有 23 接口与手动链路用例保持通过（保存源后不立即自动下载）。退避默认 1s/2s/4s/8s 不得改；e2e 用真实等待即可。完成后跑门（tasks.yaml 的 command 原文，在 worktree 根目录导出为文件后 bash 执行，build + 该 spec），期望最后一行 T4_UPDATE_E2E_OK、EXIT=0。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF '自动重试与断点续传' e2e/pixel-about-update.spec.ts
