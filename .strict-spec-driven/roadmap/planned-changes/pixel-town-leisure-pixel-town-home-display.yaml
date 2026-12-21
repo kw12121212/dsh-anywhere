@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-home-display
+  milestone: pixel-town-leisure
+status: planned
+summary: 小屋陈列：钓到的鱼与节日纪念物作为陈列物进小屋库存，可用鱼缸与陈列架摆进农舍小屋，沿用小屋网格摆放、旋转、收回与键盘等价操作
+details: 由 pixel-town-fishing 与 pixel-town-festivals 拆出（需求方 2026-12-21 接受：钓鱼与节日先只进图鉴，小屋陈列单独补）。player-save 已记录的钓获与纪念物领取记录派生陈列物：每种已钓到的鱼一件鱼缸陈列物、每件已领取的纪念物一件陈列物（只从记录派生，不可出售、不计镇币），出现在 pixel-town-player-home 的小屋库存里；陈列物沿用小屋网格的占格、旋转、收回、通路校验与键盘等价操作，布局随小屋布局存本机并进入存档导出导入。瓦片：鱼缸与陈列架母版经 assets/pixel 与图集流水线入库，鱼与纪念物图案复用 pixel-town-fishing 与 pixel-town-festivals 已入库的瓦片，不新增色值。规格落点：小屋条款经 MODIFY delta 补充陈列物来源与不可出售，处置表落行。验收：单测覆盖陈列物派生（只来自记录、去重）、存档往返；e2e 覆盖钓到鱼后库存出现鱼缸并摆进小屋、重启保留、纯键盘摆放；无障碍：陈列物有可读名称；中英双语经 i18n.ts，pixel-i18n-scan 通过；图集与色板校验通过。Android 在本里程碑的 android-pixel-leisure 对齐。
+depends_on:
+  - pixel-town-fishing
+  - pixel-town-festivals
+  - pixel-town-player-home

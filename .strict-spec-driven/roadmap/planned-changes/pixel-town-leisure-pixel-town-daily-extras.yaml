@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-daily-extras
+  milestone: pixel-town-leisure
+status: planned
+summary: 每日小事扩展：流动商人（杂货铺当天多 3 件限定装饰，价格照常）与广场掉落的小物件（化身相邻 Enter 拾取进图鉴，不给镇币），各按日期与主机哈希独立判定，不改天气与 6 种纯视觉小事的夹具
+details: 由 pixel-town-weather 拆出（需求方 2026-12-21 接受拆掉天气对杂货铺与图鉴的依赖）。纯逻辑并入 src/renderer/pixel/town-weather.ts 旁的 daily-extras.ts：复用 town-weather 的 dayKey 与 hostId 口径，但以独立盐值（如 "extras:" 前缀）经 fnv1a32 判定，流动商人约每 7 天出现 1 天、掉落小物件约每 3 天出现 1 天，互不排斥；不改变 town-weather 的天气与 6 种小事的选取结果与夹具。流动商人：当天广场装饰层出现商人摊位（沿用 pixel-town-shop 的摊位与商品浮层），从 assets/pixel/shop-catalog.json 中标为 limited 的装饰里按日期确定性选 3 件上架，价格照常、购买走 player-save 原子写入；不出现时这些商品不可购买。掉落小物件：当天在广场开放区确定性选一格放一件小物件（不改可走格），化身相邻按 Enter 或点 DOM 侧栏的等价按钮拾取，首次拾取登记图鉴（pixel-town-almanac 追加「小物件」分类），拾取记录按「日期 + 物件 id」存 player-save，同日不可重复拾取，不给镇币。规格落点：pixel-office 经 ADD delta 新增流动商人与掉落物条款（确定性、不产生镇币、错过不惩罚），处置表落行。跨端：testdata/pixel-office/weather/ 追加 extras 期望（日期、hostId 到是否出现、商品与物件 id），并入 scripts/pixel-scene.mts，Android 在本里程碑的 android-pixel-leisure 断言。验收：单测覆盖确定性、独立盐值不影响天气夹具、同日拾取去重、限定商品只在商人当天可购；e2e 用注入日期覆盖商人出现与购买、物件拾取与图鉴登记；无障碍：摊位与物件有可读名称、拾取可纯键盘完成；中英双语经 i18n.ts，pixel-i18n-scan 通过；图集与色板校验通过（不新增色值）。
+depends_on:
+  - pixel-town-weather
+  - pixel-town-shop
+  - pixel-town-almanac

@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-collection
+  milestone: pixel-town-collection
+status: planned
+summary: 对齐收集与内容扩容：Android 的季节作物品种与追加小镇项目、图鉴；作物新版本与图鉴纯逻辑下沉 android/core 并断言同一份夹具，季节色同步进 Android 像素令牌
+details: 由已删除的 android-pixel-welcome-collection 拆出（需求方 2026-12-21 决定 Android 对齐按 Electron 里程碑一一拆开、紧跟各里程碑执行）。以 Electron 的 pixel-town-content-expansion 与 pixel-town-almanac 归档后行为与规格 delta 为基线（behavior-baseline-electron）。core：移植作物品种（species × season、作物模型新版本）、追加小镇项目的解锁判定、图鉴条目全集与合并的纯逻辑，按 ported-logic-locked-by-source-platform-tests 移植源平台用例，断言 testdata/pixel-office 的作物新版本夹具与图鉴夹具期望。:app：54 片新作物瓦片与 6 个追加项目瓦片经同一图集产物显示；季节品种新增的场景色同步进 Android 像素令牌（只取自 testdata/design/tokens.json，不硬编码，node scripts/pixel-tokens.mts 的 Android 源码扫描通过，色板上限 48 两端一致）；图鉴入口与网格（未收集条目剪影与获得提示，TalkBack 可逐条浏览）。验收：core 测试通过；assembleDebug 通过；Windows 侧模拟器截图证据（四季品种、追加项目、图鉴）；TalkBack 与双语验收。Electron 对应变更登记的 Android 缺口追加到本 details。
+depends_on:
+  - android-pixel-welcome
+  - pixel-town-content-expansion
+  - pixel-town-almanac

@@ -1,0 +1,15 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-welcome
+  milestone: pixel-town-welcome
+status: planned
+summary: 对齐欢迎与氛围：Android 的新手引导与空场景、背景音乐与环境声（含系统音频焦点）、村民性格与闲聊；性格与台词选取下沉 android/core 并断言同一份夹具
+details: 由已删除的 android-pixel-welcome-collection 拆出（需求方 2026-12-21 决定 Android 对齐按 Electron 里程碑一一拆开、紧跟各里程碑执行）。以 Electron 的 pixel-town-onboarding、pixel-town-music、pixel-town-villager-personality 归档后行为与规格 delta 为基线（behavior-baseline-electron）。core：移植性格与台词选取（FNV-1a 取模、按时段季节筛选、按 botId 加本机日期选句）的纯逻辑，按 ported-logic-locked-by-source-platform-tests 移植源平台用例，断言 testdata/pixel-office/personality 夹具期望。:app：引导五步（高亮热区、可跳过、设置里重放，完成状态按主机存本机偏好）；空田、空公告栏与空日历的引导按钮（只跳到既有入口）；音乐按同一份 assets/pixel/music.json 曲谱合成播放，在既有 PixelSoundPlayer.kt 旁新增音乐播放器，独立音量与静音，申请与释放系统音频焦点（来电或其他应用播放时暂停，Android 特有行为登记处置表），应用进后台即停；闲聊气泡的虚线样式与 TalkBack 以「闲聊」开头，不入聊天历史，点村民仍打开聊天。验收：core 测试通过；assembleDebug 通过；Windows 侧模拟器截图证据（引导、空农场、闲聊、音乐设置）；音频焦点暂停实测；TalkBack 与双语验收。Electron 对应变更登记的 Android 缺口追加到本 details。
+depends_on:
+  - android-pixel-dialog-layers
+  - pixel-town-onboarding
+  - pixel-town-music
+  - pixel-town-villager-personality

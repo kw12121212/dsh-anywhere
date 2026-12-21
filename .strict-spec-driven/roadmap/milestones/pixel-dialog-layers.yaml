@@ -4,24 +4,28 @@ artifact_type: roadmap_milestone
 schema_file: ../schemas/roadmap-milestone.yaml
 milestone:
   pixel-dialog-layers:
-    title: 像素小镇五：对话分层——场景摘要、短对话框、阅读层与字体分工
+    title: 像素小镇五：对话分层与全屏场景——场景摘要、短对话框、阅读层、字体分工、小镇与农场全屏
 order: 4300
-goal: 解决大量对话内容与游戏界面的冲突：按信息量把对话分成三层——场景层只出一句摘要与状态标记，建筑内部的对话框只承载短消息、提问卡与审批，长回复、代码、表格、附件、沙箱 HTML 与完整历史进入像素边框、清晰字体的阅读层；像素字体只用于名字、按钮、标签与短句，正文改用清晰字体。游戏层负责感知与导航，阅读层负责读懂与回复，聊天能力不退化。本里程碑定下的文本分层规则是后续村民台词、引导与图鉴等新增文本的约束。
+goal: 解决大量对话内容、列表信息与游戏界面的冲突：按信息量把对话分成三层——场景层只出一句摘要与状态标记，建筑内部的对话框只承载短消息、提问卡与审批，长回复、代码、表格、附件、沙箱 HTML 与完整历史进入像素边框、清晰字体的阅读层；像素字体只用于名字、按钮、标签与短句，正文改用清晰字体；小镇全景与农场像建筑内部一样全屏，画布下方的列表收进可收起的像素侧栏。游戏层负责感知与导航，阅读层负责读懂与回复，聊天能力与列表的键盘读屏可达性不退化；Android 在本里程碑末尾同步对齐。本里程碑定下的文本分层规则与侧栏承载方式是后续村民台词、引导、图鉴、杂货铺等新增文本与入口的约束。
 scope:
   in:
     - 字体分工：像素字体只用于名字、按钮、标签、面包屑与对话框短句；消息正文、代码、表格与长文改用清晰的系统字体栈（pixel.css 现有回退栈 system-ui 等，代码用系统等宽），不新增字体文件
     - 阅读层：卷轴式阅读视图承载完整历史、长文、代码、表格、附件与沙箱 HTML；像素边框与标题、正文清晰字体；打开时场景压暗但不切走，关闭后镜头与对话框滚动位置不变
     - 短对话框：建筑内部对话框只显示短消息、提问卡与审批；超过短消息阈值或含代码块、表格、附件、沙箱 HTML 的消息折叠为摘要行加「展开阅读」，进入阅读层并定位到该条
     - 文本分层条款：经 ADD delta 为 pixel-office 新增三层文本规则（场景层与对话框层的字数上限、正文字体、阅读层承载范围），处置表与 docs/pixel-office-design.md 同步
+    - 小镇与农场全屏场景：小镇全景与农场的画布铺满主区域，街区与建筑列表、农场作物列表与私聊菜园收进右侧可收起的像素边框侧栏（复用聊天对话框的让位与收起口径），testid、列表内容与可读名称不变
+    - Android 对齐（android-pixel-dialog-layers）：在本里程碑全部 Electron 变更归档后，Android 对齐字体分工、短对话框、阅读层底部抽屉与小镇农场全屏，纯逻辑下沉 android/core
   out:
     - 不改聊天端点、离线队列、发送与作答流程，不改 chat-rich 的 Markdown 白名单与沙箱 HTML 的 CSP
     - 不做打字机效果、逐句点击翻页与配音；既有快捷键（Ctrl/Cmd+Shift+D、Ctrl/Cmd+Shift+O）不变
-    - 不改经典版与场景气泡的既有 160px 上限；Android 在 android-pixel-parity-2 对齐
+    - 不改经典版与场景气泡的既有 160px 上限
 done_criteria:
   - 中文与 English 模式下，消息正文、代码块与表格以系统字体渲染，名字、按钮与标签保持像素字体；e2e 以计算样式断言
   - 超过阈值的消息在对话框显示为摘要行加「展开阅读」，展开后进入阅读层并定位到该条；关闭阅读层后场景镜头与对话框滚动位置不变
   - 阅读层打开时场景压暗，动画时钟与 Bot 状态更新继续；减少动态效果时无过渡动画；高对比度主题下压暗层不降低正文对比度
   - 发送、提问卡作答、审批、附件下载与沙箱 HTML 在两层中能力不退化，既有聊天单测与 e2e 全部通过；键盘与读屏能到达阅读层每条消息，焦点进出可预测；完整回归 EXIT=0
+  - 1024×768、1280×720、1600×900 与 2560×1440 下小镇全景与农场的场景铺满主区域，列表侧栏展开时场景热区不与侧栏重叠，收起后不进 Tab 顺序、收起状态跨重载保留；既有小镇、农场、公告栏与小镇项目 e2e 通过
+  - android-pixel-dialog-layers 归档：android/gradlew -p android/core test 通过，assembleDebug 通过，Windows 侧模拟器截图证据覆盖长消息折叠与展开、阅读层抽屉、小镇与农场全屏
 intake_questions:
   - id: short-threshold
     question: 对话框里多长的消息算短？
@@ -45,7 +49,11 @@ risks:
   - ChatPanel.tsx 有 936 行且被大量 e2e 覆盖，拆分为对话框与阅读层的回归面大；需先抽出纯逻辑（分层判定、摘要截取）再改组件
   - 像素字体与系统字体混排可能显得割裂，靠像素边框、标题栏与配色统一风格；实现明显偏离预期时先出效果图给需求方确认
   - 摘要行截取的是任务与聊天正文，属于敏感文本，只进界面不进日志与诊断上报（degrade-no-text-in-logs）
+  - 小镇与农场布局从「画布在上、列表在下」改为全屏加侧栏，会触动 pixel-town-map、pixel-farm-map 等 e2e 的位置断言与 1280×720 整镇取景；先保 testid 与列表内容不变，只按新布局调整位置类断言并在用例注释写适配理由
+  - Android 对齐进入本里程碑后，里程碑完成依赖 Windows 侧模拟器验收；模拟器环境不可用时按工作区约定说明卡点，不跳过设备验收
 status: proposed
 notes:
   - 2026-12-21 需求方提出大量对话与游戏界面冲突，接受「三层分层、正文用清晰字体、不做打字机」的方案，并要求排在新增文本类里程碑之前
-details: 三层：① 场景层沿用既有气泡（160px）与状态标记，对话结果经作物、公告栏与日报变成世界事件，不新增正文；② 对话框层只放短消息、提问卡与审批；③ 阅读层承载其余内容。实施顺序：pixel-dialog-font-split（字体分工，独立可交付）→ pixel-dialog-reading-layer（阅读层，先让长内容有去处）→ pixel-dialog-short-box（对话框折叠与「展开阅读」，并经 ADD delta 落文本分层条款）。改动集中在 src/renderer/pixel 的 ChatPanel.tsx、RichMessage.tsx、chat-rich.ts、chat-dialog.ts 与 pixel.css；先抽纯逻辑并补单测再改组件。每条变更都按 a11y-i18n-accepted-per-change 验收无障碍与中英双语，按 dual-ui-same-change-delivery 把 Android 缺口登记到 android-pixel-parity-2。
+  - 2026-12-21 运行像素版核对：对话框整段铺开长回复且正文为 12px 像素字体；小镇全景与农场的画布只占上半屏，下方是白底、浏览器默认样式的列表，与建筑内部全屏不一致
+  - 2026-12-21 需求方接受：新增小镇与农场全屏场景（并入本里程碑）；Android 对齐改为每个 Electron 里程碑末尾各带一条，android-pixel-dialog-layers 由 android-pixel-parity-2 移入本里程碑
+details: 三层：① 场景层沿用既有气泡（160px）与状态标记，对话结果经作物、公告栏与日报变成世界事件，不新增正文；② 对话框层只放短消息、提问卡与审批；③ 阅读层承载其余内容。小镇全景与农场改为全屏场景，列表信息进右侧可收起侧栏。实施顺序：pixel-town-fullscreen-scene（全屏与侧栏，与对话分层无依赖，可先做）与 pixel-dialog-font-split（字体分工，独立可交付）→ pixel-dialog-reading-layer（阅读层，先让长内容有去处）→ pixel-dialog-short-box（对话框折叠与「展开阅读」，并经 ADD delta 落文本分层条款）→ android-pixel-dialog-layers（Android 对齐，依赖前四条归档）。Electron 改动集中在 src/renderer/pixel 的 PixelShell.tsx、ChatPanel.tsx、RichMessage.tsx、chat-rich.ts、chat-dialog.ts 与 pixel.css；先抽纯逻辑并补单测再改组件。每条变更都按 a11y-i18n-accepted-per-change 验收无障碍与中英双语，按 dual-ui-same-change-delivery 把 Android 缺口追加到 android-pixel-dialog-layers 的 details。
