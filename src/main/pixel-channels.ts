@@ -56,6 +56,8 @@ export interface OfficeAboutInfo {
   platform: 'win32' | 'darwin' | 'linux'
   updateSource: string | null
   diagEndpoint: string
+  /** 自动更新状态快照（office-update-auto-retry-resume）：尚无任何更新活动时省略。 */
+  update?: OfficeUpdateState
 }
 
 /** 玩家化身的保存值：格与所在建筑（室外为 null）。 */
@@ -74,6 +76,21 @@ export type OfficeUpdateSourceResult =
   | { ok: true; sourceUrl: string | null }
   | { ok: false; reason: 'invalid' | 'https-only' | 'has-credentials' | 'write-failed' }
 
+/** 更新检查 / 下载的失败码：network / timeout / http-5xx / http-429 为临时失败（自动退避重试），其余立即失败（office-update-auto-retry-resume）。 */
+export type OfficeUpdateFailureCode =
+  | 'no-source'
+  | 'invalid-manifest'
+  | 'redirect-blocked'
+  | 'timeout'
+  | 'network'
+  | 'http-4xx'
+  | 'http-5xx'
+  | 'http-429'
+  | 'busy'
+  | 'invalid-candidate'
+  | 'size-exceeded'
+  | 'sha256-mismatch'
+
 export type OfficeCheckUpdateResult =
   | { ok: true; status: 'up-to-date'; currentVersion: string }
   | {
@@ -82,14 +99,59 @@ export type OfficeCheckUpdateResult =
       currentVersion: string
       candidate: { key: string; version: string; file: string; sha256: string; size?: number }
     }
-  | { ok: false; code: 'no-source' | 'invalid-manifest' | 'redirect-blocked' | 'timeout' | 'network' }
+  | {
+      ok: false
+      code: 'no-source' | 'invalid-manifest' | 'redirect-blocked' | 'timeout' | 'network' | 'http-4xx' | 'http-5xx' | 'http-429'
+    }
+
+/** 自动更新流程的阶段：检查 / 发现候选 / 下载 / 退避重试 / 等待网络恢复 / 校验 / 已校验可安装 / 失败 / 已是最新。 */
+export type OfficeUpdatePhase =
+  | 'checking'
+  | 'available'
+  | 'downloading'
+  | 'retrying'
+  | 'waiting-network'
+  | 'verifying'
+  | 'verified'
+  | 'failed'
+  | 'up-to-date'
+
+export type OfficeUpdateActionKind = 'win-silent-with-fallback' | 'macos-replace' | 'linux-appimage-replace' | 'linux-deb-open-dir'
+
+export interface OfficeUpdateCandidateInfo {
+  version: string
+  file: string
+  sha256: string
+  size?: number
+}
+
+/** 关于页更新状态快照（officeAboutInfo 返回；设置页挂载时据此恢复进行中 / 已校验状态）。 */
+export interface OfficeUpdateState {
+  phase: OfficeUpdatePhase
+  candidate?: OfficeUpdateCandidateInfo
+  downloadId: string | null
+  actionKind?: OfficeUpdateActionKind
+  receivedBytes: number
+  totalBytes: number | null
+  percent: number | null
+  attempt: number
+  nextRetryMs: number | null
+  code?: OfficeUpdateFailureCode
+}
 
 export interface OfficeUpdateProgressEvent {
   downloadId: string
   receivedBytes: number
   totalBytes: number | null
   percent: number | null
-  phase: 'downloading' | 'verifying' | 'verified' | 'failed'
+  phase: OfficeUpdatePhase
+  /** 第几次尝试（从 1 起）；retrying / waiting-network 时有意义。 */
+  attempt?: number
+  /** 下一次重试的退避毫秒；retrying 时有意义。 */
+  nextRetryMs?: number
+  code?: OfficeUpdateFailureCode
+  candidate?: OfficeUpdateCandidateInfo
+  actionKind?: OfficeUpdateActionKind
 }
 
 export type OfficeDownloadUpdateResult =
@@ -99,19 +161,11 @@ export type OfficeDownloadUpdateResult =
       version: string
       file: string
       sha256: string
-      actionKind: 'win-silent-with-fallback' | 'macos-replace' | 'linux-appimage-replace' | 'linux-deb-open-dir'
+      actionKind: OfficeUpdateActionKind
     }
   | {
       ok: false
-      code:
-        | 'no-source'
-        | 'busy'
-        | 'invalid-candidate'
-        | 'redirect-blocked'
-        | 'size-exceeded'
-        | 'timeout'
-        | 'sha256-mismatch'
-        | 'network'
+      code: OfficeUpdateFailureCode
     }
 
 export type OfficeInstallUpdateResult =

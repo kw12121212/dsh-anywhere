@@ -1,18 +1,21 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { IpcMainInvokeEvent } from 'electron'
 import {
+  OFFICE_UPDATE_AUTO_CHECK_INTERVAL_MS,
   OFFICE_UPDATE_MAX_BYTES,
   OfficeUpdateService,
   createDefaultInstallExecutor,
   isAllowedPixelSender,
   type OfficeHttpRequest,
   type OfficeInstallExecutor,
-  type OfficeInstallFs
+  type OfficeInstallFs,
+  type OfficeUpdateServiceDeps
 } from './office-update-ipc'
+import type { OfficeUpdateProgressEvent, OfficeUpdateState } from './pixel-channels'
 
 const sha256 = (data: Buffer | string): string => createHash('sha256').update(data).digest('hex')
 
@@ -20,11 +23,22 @@ interface FakeRoute {
   status: number
   body: Buffer
   headers?: Record<string, string>
+  /** 写出这么多字节后断开连接（不发 end，只发 aborted）：模拟下载中途断连。 */
+  abortAfter?: number
 }
 
 class FakeNet {
   readonly routes = new Map<string, FakeRoute>()
+  /** 同一 URL 按请求次序依次返回的路由（最后一个重复使用）：模拟先 503 后 200、先断连后 206。 */
+  readonly sequences = new Map<string, FakeRoute[]>()
   readonly requests: { url: string; headers: Record<string, string> }[] = []
+
+  routeSequence(url: string, routes: (Omit<FakeRoute, 'body'> & { body: Buffer | string })[]): void {
+    this.sequences.set(
+      url,
+      routes.map((r) => ({ ...r, body: Buffer.isBuffer(r.body) ? r.body : Buffer.from(r.body, 'utf8') }))
+    )
+  }
 
   route(url: string, body: Buffer | string, status = 200, headers?: Record<string, string>): void {
     this.routes.set(url, { status, body: Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'), headers })
@@ -55,7 +69,8 @@ class FakeNet {
         end: () => {
           queueMicrotask(() => {
             if (aborted) return
-            const route = this.routes.get(url)
+            const seq = this.sequences.get(url)
+            const route = seq && seq.length > 0 ? (seq.length > 1 ? seq.shift()! : seq[0]!) : this.routes.get(url)
             if (!route) {
               onError?.(new Error('not found'))
               return
@@ -70,6 +85,11 @@ class FakeNet {
             }
             onResponse?.(res)
             if (aborted) return
+            if (route.abortAfter !== undefined) {
+              resListeners['data']?.(route.body.subarray(0, route.abortAfter))
+              resListeners['aborted']?.()
+              return
+            }
             if (route.status >= 200 && route.status < 300 && route.body.length > 0) {
               resListeners['data']?.(route.body)
             }
@@ -317,5 +337,350 @@ describe('isAllowedPixelSender（仅像素页可调用）', () => {
     expect(isAllowedPixelSender({ senderFrame: { url: 'app://local/pixel.html' } } as unknown as IpcMainInvokeEvent, allowed)).toBe(true)
     expect(isAllowedPixelSender({ senderFrame: { url: 'app://local/index.html?view=settings' } } as unknown as IpcMainInvokeEvent, allowed)).toBe(false)
     expect(isAllowedPixelSender({ senderFrame: { url: 'https://evil.example.test/pixel.html' } } as unknown as IpcMainInvokeEvent, allowed)).toBe(false)
+  })
+
+})
+
+// ── 自动重试 / 断点续传 / 自动流程（office-update-auto-retry-resume）────────────────
+describe('OfficeUpdateService（自动重试、断点续传与自动流程）', () => {
+  /** 续传用例用的 1000 字节安装包（GOOD_BODY 只有 36 字节，不够切断）。 */
+  const BIG_BODY = Buffer.concat([GOOD_BODY, Buffer.alloc(964, 0x5a)])
+
+  /** 假调度器：不真实等待，按到期时间排队，测试推进时钟触发。 */
+  class FakeScheduler {
+    private seq = 0
+    private queue: { at: number; run: () => void; id: number }[] = []
+    now = 1_700_000_000_000
+    readonly nowFn = (): number => this.now
+    readonly schedule = (delayMs: number, run: () => void): (() => void) => {
+      const id = ++this.seq
+      this.queue.push({ at: this.now + delayMs, run, id })
+      return () => {
+        this.queue = this.queue.filter((e) => e.id !== id)
+      }
+    }
+    pending(): number {
+      return this.queue.length
+    }
+    nextDelay(): number | null {
+      return this.queue.length > 0 ? Math.min(...this.queue.map((e) => e.at)) - this.now : null
+    }
+    /** 把时钟推进到最早到期的定时器并执行它。 */
+    async advance(): Promise<void> {
+      const next = this.queue.sort((a, b) => a.at - b.at)[0]
+      if (!next) return
+      this.now = next.at
+      this.queue = this.queue.filter((e) => e.id !== next.id)
+      next.run()
+      await settle()
+    }
+  }
+
+  async function settle(): Promise<void> {
+    for (let i = 0; i < 6; i++) await new Promise((r) => setTimeout(r, 0))
+  }
+
+  /** 轮询直到状态进入指定阶段（自动流程是 fire-and-forget）。 */
+  async function untilPhase(service: OfficeUpdateService, phase: OfficeUpdateState['phase'], rounds = 40): Promise<OfficeUpdateState> {
+    for (let i = 0; i < rounds; i++) {
+      const st = service.getUpdateState()
+      if (st && st.phase === phase) return st
+      await settle()
+    }
+    throw new Error(`state never reached ${phase}: ${JSON.stringify(service.getUpdateState())}`)
+  }
+
+  /** 连续重复的阶段（逐字节进度会连发多条 downloading）折成一条再比对。 */
+  function collapse(phases: OfficeUpdateProgressEvent['phase'][]): OfficeUpdateProgressEvent['phase'][] {
+    return phases.filter((ph, i) => i === 0 || ph !== phases[i - 1])
+  }
+
+  function autoService(net: FakeNet, sched: FakeScheduler, overrides: Partial<OfficeUpdateServiceDeps> = {}): { service: OfficeUpdateService; events: OfficeUpdateProgressEvent[]; userDataDir: string; tempDir: string } {
+    const { userDataDir, tempDir } = makeWorkDir()
+    const events: OfficeUpdateProgressEvent[] = []
+    const service = new OfficeUpdateService({
+      appName: 'DSH Office',
+      version: '1.17.0',
+      platform: 'linux',
+      userDataDir,
+      tempDir,
+      allowHttpLoopback: false,
+      getDiagEndpoint: () => '',
+      requestFactory: net.factory(),
+      installExecutor: async () => ({ ok: true, mode: 'revealed-in-folder' }),
+      emitProgress: (e) => events.push(e),
+      now: sched.nowFn,
+      scheduleRetry: sched.schedule,
+      ...overrides
+    })
+    return { service, events, userDataDir, tempDir }
+  }
+
+  const SRC = 'https://updates.example.test'
+  const manifest = (body: Buffer, version = '1.18.0'): string =>
+    JSON.stringify({ 'office-linux': { version, file: GOOD_FILE, sha256: sha256(body), size: body.length } })
+
+  it('临时失败自动退避重试：latest.json 连续 503 两次后 200，检查按 1s/2s 退避重试并成功；手动检查发现新版本不自动下载', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, events } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    net.routeSequence(`${SRC}/latest.json`, [
+      { status: 503, body: Buffer.from('busy') },
+      { status: 503, body: Buffer.from('busy') },
+      { status: 200, body: manifest(GOOD_BODY) }
+    ])
+    net.route(`${SRC}/${GOOD_FILE}`, GOOD_BODY)
+    const pending = service.checkUpdate()
+    await settle()
+    expect(sched.pending()).toBe(1)
+    expect(sched.nextDelay()).toBe(1000)
+    await sched.advance()
+    expect(sched.pending()).toBe(1)
+    expect(sched.nextDelay()).toBe(2000)
+    await sched.advance()
+    const result = await pending
+    expect(result).toMatchObject({ ok: true, status: 'available', candidate: { version: '1.18.0' } })
+    const retrying = events.filter((e) => e.phase === 'retrying')
+    expect(retrying.map((e) => [e.attempt, e.nextRetryMs, e.code])).toEqual([
+      [1, 1000, 'http-5xx'],
+      [2, 2000, 'http-5xx']
+    ])
+    expect(events.map((e) => e.phase)).toEqual(['checking', 'retrying', 'retrying', 'available'])
+    expect(net.requests.filter((r) => r.url.endsWith('latest.json'))).toHaveLength(3)
+    expect(net.requests.some((r) => r.url.endsWith(GOOD_FILE))).toBe(false) // 手动检查不自动下载
+    expect(sched.now).toBe(1_700_000_000_000 + 3000) // 退避是假时钟推进的，没有真实等待
+  })
+
+  it('下载中断后 Range 续传：首次写入 60 字节后断连，重试带 Range 与 If-Range，206 追加后校验通过', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, events, tempDir } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    const cut = 600
+    net.routeSequence(`${SRC}/${GOOD_FILE}`, [
+      { status: 200, body: BIG_BODY, headers: { etag: '"v1"', 'content-length': String(BIG_BODY.length) }, abortAfter: cut },
+      {
+        status: 206,
+        body: BIG_BODY.subarray(cut),
+        headers: { etag: '"v1"', 'content-range': `bytes ${cut}-${BIG_BODY.length - 1}/${BIG_BODY.length}` }
+      }
+    ])
+    const pending = service.downloadUpdate({ version: '1.18.0', file: GOOD_FILE, sha256: sha256(BIG_BODY), size: BIG_BODY.length })
+    await settle()
+    expect(sched.pending()).toBe(1)
+    expect(existsSync(join(tempDir, `${service.getUpdateState()!.downloadId!}-${GOOD_FILE}`))).toBe(true) // 部分文件保留
+    expect(service.getUpdateState()).toMatchObject({ phase: 'retrying', attempt: 1, nextRetryMs: 1000, code: 'network', receivedBytes: cut })
+    await sched.advance()
+    const result = await pending
+    expect(result).toMatchObject({ ok: true, version: '1.18.0', actionKind: 'linux-appimage-replace' })
+    const fileRequests = net.requests.filter((r) => r.url.endsWith(GOOD_FILE))
+    expect(fileRequests.map((r) => [r.headers['Range'], r.headers['If-Range']])).toEqual([
+      [undefined, undefined],
+      [`bytes=${cut}-`, '"v1"']
+    ])
+    expect(collapse(events.map((e) => e.phase))).toEqual(['downloading', 'retrying', 'downloading', 'verifying', 'verified'])
+    expect(service.getUpdateState()).toMatchObject({ phase: 'verified', percent: 100, receivedBytes: BIG_BODY.length, totalBytes: BIG_BODY.length })
+  })
+
+  it('服务端忽略 Range 时从头重下：重试带 Range 但服务端回 200，截断重写整个文件后校验通过', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, tempDir } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    const cut = 600
+    net.routeSequence(`${SRC}/${GOOD_FILE}`, [
+      { status: 200, body: BIG_BODY, headers: { etag: '"v1"' }, abortAfter: cut },
+      { status: 200, body: BIG_BODY, headers: { etag: '"v1"' } }
+    ])
+    const pending = service.downloadUpdate({ version: '1.18.0', file: GOOD_FILE, sha256: sha256(BIG_BODY) })
+    await settle()
+    await sched.advance()
+    expect(await pending).toMatchObject({ ok: true })
+    expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))[1]?.headers['Range']).toBe(`bytes=${cut}-`)
+    const file = join(tempDir, `${service.getUpdateState()!.downloadId!}-${GOOD_FILE}`)
+    expect(existsSync(file)).toBe(true)
+    expect(sha256(readFileSync(file))).toBe(sha256(BIG_BODY)) // 不是 60 字节 + 整份的拼接
+  })
+
+  it('校验器变化时从头重下：重试带 If-Range "v1" 却收到 ETag "v2" 的 206，丢弃旧部分从头重下（之后以 "v2" 续传直至完整）', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, tempDir } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    const cut = 600
+    const rest = BIG_BODY.subarray(cut)
+    net.routeSequence(`${SRC}/${GOOD_FILE}`, [
+      { status: 200, body: BIG_BODY, headers: { etag: '"v1"' }, abortAfter: cut },
+      { status: 206, body: rest, headers: { etag: '"v2"', 'content-range': `bytes ${cut}-${BIG_BODY.length - 1}/${BIG_BODY.length}` } },
+      { status: 200, body: BIG_BODY, headers: { etag: '"v2"' } }
+    ])
+    const pending = service.downloadUpdate({ version: '1.18.0', file: GOOD_FILE, sha256: sha256(BIG_BODY), size: BIG_BODY.length })
+    await settle()
+    await sched.advance() // 第二次：206 但 ETag 变了 → restart 写入 rest，未收齐 → network → retrying
+    await settle()
+    await sched.advance() // 第三次：以 "v2" 续传，服务端 200 整份 → restart 写整份 → 完整
+    expect(await pending).toMatchObject({ ok: true })
+    const fileRequests = net.requests.filter((r) => r.url.endsWith(GOOD_FILE))
+    expect(fileRequests.map((r) => [r.headers['Range'], r.headers['If-Range']])).toEqual([
+      [undefined, undefined],
+      [`bytes=${cut}-`, '"v1"'],
+      [`bytes=${rest.length}-`, '"v2"']
+    ])
+    const file = join(tempDir, `${service.getUpdateState()!.downloadId!}-${GOOD_FILE}`)
+    expect(sha256(readFileSync(file))).toBe(sha256(BIG_BODY))
+  })
+
+  it('联网恢复自动续传与自动检查：离线时下载断连直接进入等待网络并保留部分文件，联网后自动带 Range 续传到已校验；离线失败的自动检查联网后重查并自动下载', async () => {
+    // ① 下载：离线 → 断连 → waiting-network；联网 → 续传 → verified
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, events, tempDir } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    service.setNetworkOnline(false)
+    const cut = 600
+    net.routeSequence(`${SRC}/${GOOD_FILE}`, [
+      { status: 200, body: BIG_BODY, headers: { etag: '"v1"' }, abortAfter: cut },
+      { status: 206, body: BIG_BODY.subarray(cut), headers: { etag: '"v1"', 'content-range': `bytes ${cut}-${BIG_BODY.length - 1}/${BIG_BODY.length}` } }
+    ])
+    const failed = await service.downloadUpdate({ version: '1.18.0', file: GOOD_FILE, sha256: sha256(BIG_BODY) })
+    expect(failed).toEqual({ ok: false, code: 'network' })
+    expect(sched.pending()).toBe(0) // 离线：不排退避定时器，直接等待网络
+    expect(service.getUpdateState()).toMatchObject({ phase: 'waiting-network', code: 'network', receivedBytes: cut })
+    expect(existsSync(join(tempDir, `${service.getUpdateState()!.downloadId!}-${GOOD_FILE}`))).toBe(true)
+    service.setNetworkOnline(true)
+    const st = await untilPhase(service, 'verified')
+    expect(st).toMatchObject({ phase: 'verified', percent: 100 })
+    expect(collapse(events.map((e) => e.phase))).toEqual(['downloading', 'waiting-network', 'downloading', 'verifying', 'verified'])
+    expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))[1]?.headers['Range']).toBe(`bytes=${cut}-`)
+    // 再次联网转换：没有等待中的操作，也不重复下载同一已校验候选
+    sched.now += OFFICE_UPDATE_AUTO_CHECK_INTERVAL_MS + 1
+    net.route(`${SRC}/latest.json`, manifest(BIG_BODY))
+    service.setNetworkOnline(false)
+    service.setNetworkOnline(true)
+    await settle()
+    expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))).toHaveLength(2)
+
+    // ② 检查：离线 + 503 → waiting-network（自动检查）；联网 → 重查 200 → 自动下载 → verified
+    const net2 = new FakeNet()
+    const sched2 = new FakeScheduler()
+    const second = autoService(net2, sched2)
+    second.service.setUpdateSource(SRC)
+    second.service.setNetworkOnline(false)
+    net2.route(`${SRC}/latest.json`, 'busy', 503)
+    net2.route(`${SRC}/${GOOD_FILE}`, BIG_BODY)
+    await second.service.startAutoCheck() // 离线：startAutoCheck 直接返回，不发请求
+    expect(net2.requests).toHaveLength(0)
+    second.service.setNetworkOnline(true) // 在线但没有等待 → 自动检查 → 503 → 离线？不，在线：按退避重试
+    await settle()
+    expect(net2.requests.filter((r) => r.url.endsWith('latest.json'))).toHaveLength(1)
+    expect(second.events.at(-1)?.phase).toBe('retrying')
+    // 把时钟推进四次让重试耗尽 → waiting-network；期间把服务标记离线模拟断网
+    second.service.setNetworkOnline(false)
+    await sched2.advance()
+    expect(second.service.getUpdateState()).toMatchObject({ phase: 'waiting-network', code: 'http-5xx' })
+    net2.route(`${SRC}/latest.json`, manifest(BIG_BODY))
+    second.service.setNetworkOnline(true)
+    const st2 = await untilPhase(second.service, 'verified')
+    expect(st2).toMatchObject({ phase: 'verified', candidate: { version: '1.18.0' } })
+    expect(second.events.map((e) => e.phase)).toContain('available')
+  })
+
+  it('自动检查发现新版本自动下载：启动自动检查 → available → 自动下载 → verified；5 分钟内再次触发不重复检查，同候选已校验不重复下载', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, events } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    net.route(`${SRC}/latest.json`, manifest(GOOD_BODY))
+    net.route(`${SRC}/${GOOD_FILE}`, GOOD_BODY)
+    service.startAutoCheck()
+    const st = await untilPhase(service, 'verified')
+    expect(st).toMatchObject({ phase: 'verified', candidate: { version: '1.18.0', file: GOOD_FILE }, actionKind: 'linux-appimage-replace', downloadId: expect.any(String) })
+    expect(collapse(events.map((e) => e.phase))).toEqual(['checking', 'available', 'downloading', 'verifying', 'verified'])
+    expect(net.requests.filter((r) => r.url.endsWith('latest.json'))).toHaveLength(1)
+    // 5 分钟内：回前台 / 联网转换都不再自动检查
+    service.onForeground()
+    service.setNetworkOnline(false)
+    service.setNetworkOnline(true)
+    await settle()
+    expect(net.requests.filter((r) => r.url.endsWith('latest.json'))).toHaveLength(1)
+    // 过了 5 分钟：自动检查再跑一次，发现同一候选已校验 → 不重复下载
+    sched.now += OFFICE_UPDATE_AUTO_CHECK_INTERVAL_MS + 1
+    service.onForeground()
+    await settle()
+    await settle()
+    expect(net.requests.filter((r) => r.url.endsWith('latest.json'))).toHaveLength(2)
+    expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))).toHaveLength(1)
+  })
+
+  it('进度事件包含重试与等待状态：retrying 带 attempt / nextRetryMs / code，waiting-network 带 code，failed 带分类码；快照同步', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, events } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    net.routeSequence(`${SRC}/latest.json`, [{ status: 503, body: Buffer.from('x') }, { status: 429, body: Buffer.from('x') }])
+    const pending = service.checkUpdate()
+    await settle()
+    await sched.advance()
+    await settle()
+    await sched.advance() // 第二次 429 → retrying(attempt 2)
+    await settle()
+    while (sched.pending() > 0) {
+      // 第三次 429 → attempt 3 … 每次推进一个退避定时器，直到 5 次耗尽进入等待网络
+      await settle()
+      await sched.advance()
+    }
+    const result = await pending
+    expect(result).toMatchObject({ ok: false, code: 'http-429' })
+    expect(events.find((e) => e.phase === 'retrying' && e.attempt === 1)).toMatchObject({ nextRetryMs: 1000, code: 'http-5xx' })
+    expect(events.find((e) => e.phase === 'retrying' && e.attempt === 2)).toMatchObject({ nextRetryMs: 2000, code: 'http-429' })
+    expect(events.at(-1)).toMatchObject({ phase: 'waiting-network', code: 'http-429', attempt: 5 })
+    expect(service.getUpdateState()).toMatchObject({ phase: 'waiting-network', code: 'http-429', attempt: 5 })
+    expect(net.requests.filter((r) => r.url.endsWith('latest.json'))).toHaveLength(5)
+    // 非临时失败：failed 带分类码（先清掉 429 的序列路由，序列优先于普通路由）
+    net.sequences.clear()
+    net.route(`${SRC}/latest.json`, 'nope', 404)
+    expect(await service.checkUpdate()).toEqual({ ok: false, code: 'http-4xx' })
+    expect(events.at(-1)).toMatchObject({ phase: 'failed', code: 'http-4xx' })
+  })
+
+  it('关于信息包含更新状态快照：没有更新活动时省略 update，verified 后快照带 downloadId / candidate / actionKind / 100%', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service } = autoService(net, sched)
+    expect(service.aboutInfo().update).toBeUndefined()
+    expect(service.getUpdateState()).toBeNull()
+    service.setUpdateSource(SRC)
+    net.route(`${SRC}/latest.json`, manifest(GOOD_BODY))
+    net.route(`${SRC}/${GOOD_FILE}`, GOOD_BODY)
+    service.startAutoCheck()
+    const st = await untilPhase(service, 'verified')
+    expect(service.aboutInfo().update).toEqual(st)
+    expect(service.aboutInfo()).toMatchObject({ appName: 'DSH Office', version: '1.17.0', updateSource: SRC, update: { phase: 'verified', percent: 100 } })
+    // 换源：清掉等待与快照，且不立即自动下载
+    service.setUpdateSource('https://other.example.test')
+    expect(service.getUpdateState()).toBeNull()
+    expect(service.aboutInfo().update).toBeUndefined()
+    expect(net.requests.filter((r) => r.url.includes('other.example.test'))).toHaveLength(0)
+  })
+
+  it('404 与 403 不重试：检查与下载遇到 404 / 403 立即按 http-4xx 失败，只请求一次，下载的临时文件被删除', async () => {
+    for (const status of [404, 403]) {
+      const net = new FakeNet()
+      const sched = new FakeScheduler()
+      const { service, events, tempDir } = autoService(net, sched)
+      service.setUpdateSource(SRC)
+      net.route(`${SRC}/latest.json`, 'nope', status)
+      expect(await service.checkUpdate()).toEqual({ ok: false, code: 'http-4xx' })
+      expect(net.requests).toHaveLength(1)
+      expect(sched.pending()).toBe(0)
+      expect(events.map((e) => e.phase)).toEqual(['checking', 'failed'])
+      net.route(`${SRC}/${GOOD_FILE}`, 'nope', status)
+      expect(await service.downloadUpdate({ version: '1.18.0', file: GOOD_FILE, sha256: sha256(GOOD_BODY) })).toEqual({ ok: false, code: 'http-4xx' })
+      expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))).toHaveLength(1)
+      expect(sched.pending()).toBe(0)
+      expect(readdirSync(tempDir)).toEqual([])
+      expect(service.getUpdateState()).toMatchObject({ phase: 'failed', code: 'http-4xx' })
+    }
   })
 })

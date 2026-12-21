@@ -10,6 +10,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs'
@@ -18,13 +19,22 @@ import type { IpcMain, IpcMainInvokeEvent } from 'electron'
 import { OFFICE_MANIFEST_KEYS, type OfficeManifestKey } from './office-dist'
 import {
   buildIsolatedUpdateFetchInit,
+  classifyHttpStatus,
+  decideResume,
+  isTransientUpdateCode,
   OFFICE_ARTIFACT_RE,
+  OFFICE_UPDATE_MAX_ATTEMPTS,
+  OFFICE_UPDATE_MAX_BYTES,
+  parseContentRange,
   pickOfficeUpdate,
   resolveOfficeInstallAction,
   SHA256_HEX_RE,
+  strongEtag,
+  updateRetryDelayMs,
   validateUpdateSourceUrl,
   verifyDownloadedFileSha256,
-  type OfficeInstallAction
+  type OfficeInstallAction,
+  type UpdateHttpClass
 } from './office-update'
 import {
   PIXEL_CHANNELS,
@@ -33,11 +43,12 @@ import {
   type OfficeDownloadUpdateResult,
   type OfficeInstallUpdateResult,
   type OfficeUpdateProgressEvent,
-  type OfficeUpdateSourceResult
+  type OfficeUpdateSourceResult,
+  type OfficeUpdateState
 } from './pixel-channels'
 
 export const OFFICE_UPDATE_SOURCE_FILE = 'office-update-source.json'
-export const OFFICE_UPDATE_MAX_BYTES = 256 * 1024 * 1024 // 256 MiB
+export { OFFICE_UPDATE_MAX_BYTES }
 export const OFFICE_UPDATE_CHECK_TIMEOUT_MS = 15_000
 export const OFFICE_UPDATE_DOWNLOAD_TIMEOUT_MS = 5 * 60_000
 const MAX_REDIRECTS = 5
@@ -49,6 +60,9 @@ export interface OfficeHttpResponse {
   on(event: 'data', listener: (chunk: Buffer) => void): void
   on(event: 'end', listener: () => void): void
   on(event: 'error', listener: (err: Error) => void): void
+  /** 连接在 end 之前被断开（office-update-auto-retry-resume：未收齐预期字节按临时 network 保留部分文件）。 */
+  on(event: 'aborted', listener: () => void): void
+  on(event: 'close', listener: () => void): void
 }
 
 export interface OfficeHttpRequest {
@@ -197,15 +211,63 @@ export interface OfficeUpdateServiceDeps {
   requestFactory: OfficeUpdateRequestFactory
   installExecutor: OfficeInstallExecutor
   emitProgress?(event: OfficeUpdateProgressEvent): void
+  /** 时钟（epoch 毫秒）：自动检查的 5 分钟节流用；默认 Date.now。 */
+  now?(): number
+  /** 退避重试的调度器：delayMs 后跑 run，返回取消函数；默认 setTimeout。测试用假实现驱动，不真实等待。 */
+  scheduleRetry?(delayMs: number, run: () => void): () => void
 }
+
+/** 自动检查的最小间隔：回前台 / 联网触发的自动检查 5 分钟内不重复（手动检查不受限）。 */
+export const OFFICE_UPDATE_AUTO_CHECK_INTERVAL_MS = 5 * 60_000
+
+type UpdateCandidate = { version: string; file: string; sha256: string; size?: number }
+type UpdateFailure = 'redirect-blocked' | 'timeout' | 'network' | 'http-4xx' | 'http-5xx' | 'http-429' | 'size-exceeded' | 'invalid-manifest' | 'no-source'
+
+/** 进行中（含等待续传）的一次下载：临时文件、已写字节与持有的校验器；临时失败时保留，下次续传。 */
+interface PendingDownload {
+  candidate: UpdateCandidate
+  downloadId: string
+  destPath: string
+  sourceUrl: string
+  targetUrl: string
+  bytes: number
+  total: number | null
+  etag: string | null
+  lastModified: string | null
+}
+
+const candidateKey = (c: UpdateCandidate): string => `${c.version}:${c.sha256}:${c.file}`
+
+const percentOf = (received: number, total: number | null): number | null =>
+  total !== null && total > 0 ? Math.min(99, Math.round((received / total) * 100)) : null
 
 export class OfficeUpdateService {
   private readonly sourcePath: string
   private readonly verified = new Map<string, VerifiedDownload>()
   private downloading = false
+  /** 联网状态：由主进程轮询 net.isOnline() 经 setNetworkOnline 喂入；离线时的临时失败直接进入等待网络。 */
+  private online = true
+  private state: OfficeUpdateState | null = null
+  private pending: PendingDownload | null = null
+  /** 重试耗尽 / 离线 / 被取消后留下的等待：下次联网或回前台时续传（download）、重查（check 手动 / check-auto 自动，自动的查到新版本会自动下载）。 */
+  private waiting: 'download' | 'check' | 'check-auto' | null = null
+  /** 最近一次校验通过的候选：同一候选不重复自动下载。 */
+  private verifiedKey: string | null = null
+  private lastAutoCheckAt = 0
+  private pendingRetry: { cancel(): void } | null = null
 
   constructor(private readonly deps: OfficeUpdateServiceDeps) {
     this.sourcePath = join(deps.userDataDir, OFFICE_UPDATE_SOURCE_FILE)
+  }
+
+  private now(): number {
+    return this.deps.now?.() ?? Date.now()
+  }
+
+  private scheduleRetry(delayMs: number, run: () => void): () => void {
+    if (this.deps.scheduleRetry) return this.deps.scheduleRetry(delayMs, run)
+    const timer = setTimeout(run, delayMs)
+    return () => clearTimeout(timer)
   }
 
   loadUpdateSource(): string | null {
@@ -220,18 +282,31 @@ export class OfficeUpdateService {
     }
   }
 
+  /** 当前更新状态快照；尚无任何更新活动时为 null。 */
+  getUpdateState(): OfficeUpdateState | null {
+    return this.state
+  }
+
   aboutInfo(): OfficeAboutInfo {
     return {
       appName: this.deps.appName,
       version: this.deps.version,
       platform: this.deps.platform,
       updateSource: this.loadUpdateSource(),
-      diagEndpoint: this.deps.getDiagEndpoint()
+      diagEndpoint: this.deps.getDiagEndpoint(),
+      update: this.state ?? undefined
     }
   }
 
   setUpdateSource(raw: string): OfficeUpdateSourceResult {
     const trimmed = raw.trim()
+    // 换源 / 清源：取消挂起的重试与等待、删掉待续传的临时文件；不立即自动下载（下次联网 / 回前台 / 重启时再自动检查）
+    this.cancelPendingRetry()
+    this.discardPending()
+    this.waiting = null
+    this.verifiedKey = null
+    this.lastAutoCheckAt = 0
+    this.state = null
     if (trimmed === '') {
       try {
         if (existsSync(this.sourcePath)) unlinkSync(this.sourcePath)
@@ -255,11 +330,301 @@ export class OfficeUpdateService {
     }
   }
 
-  async checkUpdate(): Promise<OfficeCheckUpdateResult> {
+  // ── 自动流程（office-update-auto-retry-resume）────────────────────────────────
+  /** 启动后自动检查一次：须已配置更新源且在线；离线时等离线→在线转换再查。no-source 不记节流时间。 */
+  startAutoCheck(): void {
+    if (this.loadUpdateSource() === null || !this.online) return
+    void this.autoCheck()
+  }
+
+  /** 主进程轮询 net.isOnline() 的结果：离线→在线转换时，有等待中的下载 / 检查就续传 / 重试，否则自动检查。 */
+  setNetworkOnline(online: boolean): void {
+    const wasOnline = this.online
+    this.online = online
+    if (!wasOnline && online) void this.resumeOrAutoCheck()
+  }
+
+  /** 应用回到前台 / 系统唤醒：有等待就续传 / 重试，否则自动检查（5 分钟内不重复）。 */
+  onForeground(): void {
+    void this.resumeOrAutoCheck()
+  }
+
+  private async resumeOrAutoCheck(): Promise<void> {
+    if (!this.online) return
+    if (this.waiting === 'download' && this.pending !== null) {
+      if (!this.downloading) await this.downloadUpdate(this.pending.candidate, { auto: true })
+      return
+    }
+    if (this.waiting === 'check') {
+      await this.checkUpdate()
+      return
+    }
+    if (this.waiting === 'check-auto') {
+      await this.autoCheck(true)
+      return
+    }
+    if (this.downloading) return
+    await this.autoCheck()
+  }
+
+  private async autoCheck(force = false): Promise<void> {
+    const sourceUrl = this.loadUpdateSource()
+    if (!sourceUrl) return
+    const now = this.now()
+    if (!force && now - this.lastAutoCheckAt < OFFICE_UPDATE_AUTO_CHECK_INTERVAL_MS) return
+    this.lastAutoCheckAt = now
+    const result = await this.checkUpdate({ auto: true })
+    if (!result.ok || result.status !== 'available') return
+    const candidate = result.candidate
+    // 同一候选已校验可安装：不重复自动下载；同一候选仍在进行 / 等待续传：接着它而不是重开
+    if (this.verifiedKey === candidateKey(candidate)) return
+    if (this.pending !== null && candidateKey(this.pending.candidate) === candidateKey(candidate) && this.waiting === null) return
+    await this.downloadUpdate(candidate, { auto: true })
+  }
+
+  // ── 检查 / 下载（自动流程与手动按钮共用，均带退避重试）──────────────────────────
+  async checkUpdate(options: { auto?: boolean } = {}): Promise<OfficeCheckUpdateResult> {
+    if (options.auto !== true) this.cancelPendingRetry()
     const sourceUrl = this.loadUpdateSource()
     if (!sourceUrl) {
       return { ok: false, code: 'no-source' }
     }
+    this.setState({
+      phase: 'checking',
+      downloadId: null,
+      candidate: undefined,
+      actionKind: undefined,
+      receivedBytes: 0,
+      totalBytes: null,
+      percent: null,
+      attempt: 1,
+      nextRetryMs: null,
+      code: undefined
+    })
+    const result = await this.withRetry(() => this.fetchManifest(sourceUrl), (r) => (r.ok ? false : r.code), options.auto === true ? 'check-auto' : 'check')
+    if (!result.ok) return result
+    this.waiting = null
+    if (result.status === 'up-to-date') this.setState({ phase: 'up-to-date', candidate: undefined })
+    else this.setState({ phase: 'available', candidate: result.candidate })
+    return result
+  }
+
+  async downloadUpdate(candidate: UpdateCandidate, options: { auto?: boolean } = {}): Promise<OfficeDownloadUpdateResult> {
+    if (options.auto !== true) this.cancelPendingRetry()
+    if (this.downloading) {
+      return { ok: false, code: 'busy' }
+    }
+    const sourceUrl = this.loadUpdateSource()
+    if (!sourceUrl) {
+      return { ok: false, code: 'no-source' }
+    }
+    const file = typeof candidate?.file === 'string' ? candidate.file.trim() : ''
+    const sha256 = typeof candidate?.sha256 === 'string' ? candidate.sha256.trim().toLowerCase() : ''
+    const version = typeof candidate?.version === 'string' ? candidate.version.trim() : ''
+    if (!OFFICE_ARTIFACT_RE.test(file) || !SHA256_HEX_RE.test(sha256) || !/^\d+\.\d+\.\d+$/.test(version)) {
+      return { ok: false, code: 'invalid-candidate' }
+    }
+    const cand: UpdateCandidate = { version, file, sha256, size: candidate.size }
+
+    this.downloading = true
+    try {
+      // 同一候选已有待续传的临时文件就接着它（Range 续传）；换候选则丢弃旧的从新建
+      let target = this.pending
+      if (target === null || candidateKey(target.candidate) !== candidateKey(cand)) {
+        this.discardPending()
+        const downloadId = randomUUID()
+        mkdirSync(this.deps.tempDir, { recursive: true })
+        target = {
+          candidate: cand,
+          downloadId,
+          destPath: join(this.deps.tempDir, `${downloadId}-${file}`),
+          sourceUrl,
+          targetUrl: `${sourceUrl}/${file}`,
+          bytes: 0,
+          total: cand.size ?? null,
+          etag: null,
+          lastModified: null
+        }
+        this.pending = target
+      }
+      this.waiting = null
+      const p = target
+      this.setState({
+        phase: 'downloading',
+        candidate: cand,
+        downloadId: p.downloadId,
+        actionKind: undefined,
+        receivedBytes: p.bytes,
+        totalBytes: p.total,
+        percent: percentOf(p.bytes, p.total),
+        attempt: 1,
+        nextRetryMs: null,
+        code: undefined
+      })
+      const streamed = await this.withRetry(() => this.streamAttempt(p, OFFICE_UPDATE_DOWNLOAD_TIMEOUT_MS), (r) => (r.ok ? false : r.code), 'download')
+      if (!streamed.ok) {
+        if (isTransientUpdateCode(streamed.code) && this.pending === p) {
+          // 临时失败（重试耗尽 / 离线 / 被取消）：保留临时文件与待续传状态，由联网 / 回前台 / 再次调用续传
+          return { ok: false, code: streamed.code }
+        }
+        this.discardPending()
+        this.setState({ phase: 'failed', code: streamed.code, nextRetryMs: null })
+        return { ok: false, code: streamed.code }
+      }
+
+      const bytes = p.bytes
+      this.setState({ phase: 'verifying', receivedBytes: bytes, totalBytes: bytes, percent: 100, attempt: 1, nextRetryMs: null, code: undefined })
+      const verified = await verifyDownloadedFileSha256(p.destPath, sha256)
+      if (!verified.ok) {
+        this.discardPending()
+        this.setState({ phase: 'failed', code: 'sha256-mismatch', nextRetryMs: null })
+        return { ok: false, code: 'sha256-mismatch' }
+      }
+
+      const action = resolveOfficeInstallAction(this.deps.platform, file)
+      this.verified.set(p.downloadId, { filePath: p.destPath, sha256, action, consumed: false })
+      this.verifiedKey = candidateKey(cand)
+      this.pending = null
+      this.waiting = null
+      this.setState({ phase: 'verified', actionKind: action.kind, receivedBytes: bytes, totalBytes: bytes, percent: 100 })
+      return { ok: true, downloadId: p.downloadId, version, file, sha256, actionKind: action.kind }
+    } finally {
+      this.downloading = false
+    }
+  }
+
+  async installUpdate(downloadId: string): Promise<OfficeInstallUpdateResult> {
+    if (typeof downloadId !== 'string' || !downloadId) {
+      return { ok: false, code: 'invalid-download' }
+    }
+    const entry = this.verified.get(downloadId)
+    if (!entry || entry.consumed || !existsSync(entry.filePath)) {
+      return { ok: false, code: 'invalid-download' }
+    }
+    entry.consumed = true
+    // 安装消费：取消等待并清掉待续传状态（已校验的文件由 installExecutor 使用）
+    this.cancelPendingRetry()
+    this.discardPending()
+    this.waiting = null
+    const recheck = await verifyDownloadedFileSha256(entry.filePath, entry.sha256)
+    if (!recheck.ok) {
+      this.verified.delete(downloadId)
+      return { ok: false, code: 'sha256-mismatch' }
+    }
+    const res = await this.deps.installExecutor({ action: entry.action, filePath: entry.filePath })
+    if (!res.ok) {
+      return { ok: false, code: 'install-failed' }
+    }
+    return { ok: true, mode: res.mode }
+  }
+
+  cleanupTempDir(): void {
+    this.cancelPendingRetry()
+    this.verified.clear()
+    this.pending = null
+    this.waiting = null
+    try {
+      rmSync(this.deps.tempDir, { recursive: true, force: true })
+    } catch {
+      // 忽略清理失败
+    }
+  }
+
+  // ── 内部：状态、重试与等待 ──────────────────────────────────────────────────────
+  /** 每次状态变化都发一条进度事件（事件字段即快照字段），设置页挂载时另经 aboutInfo().update 读快照恢复。 */
+  private setState(patch: Partial<OfficeUpdateState>): void {
+    const prev: OfficeUpdateState = this.state ?? {
+      phase: 'checking',
+      candidate: undefined,
+      downloadId: null,
+      actionKind: undefined,
+      receivedBytes: 0,
+      totalBytes: null,
+      percent: null,
+      attempt: 1,
+      nextRetryMs: null,
+      code: undefined
+    }
+    this.state = { ...prev, ...patch }
+    const s = this.state
+    this.deps.emitProgress?.({
+      downloadId: s.downloadId ?? '',
+      receivedBytes: s.receivedBytes,
+      totalBytes: s.totalBytes,
+      percent: s.percent,
+      phase: s.phase,
+      attempt: s.attempt,
+      nextRetryMs: s.nextRetryMs ?? undefined,
+      code: s.code,
+      candidate: s.candidate,
+      actionKind: s.actionKind
+    })
+  }
+
+  private async waitBeforeRetry(delayMs: number): Promise<boolean> {
+    return new Promise<boolean>((resolve) => {
+      let settled = false
+      const finish = (elapsed: boolean): void => {
+        if (settled) return
+        settled = true
+        this.pendingRetry = null
+        resolve(elapsed)
+      }
+      const cancelTimer = this.scheduleRetry(delayMs, () => finish(true))
+      this.pendingRetry = { cancel: () => { cancelTimer(); finish(false) } }
+    })
+  }
+
+  /** 手动检查 / 下载、换源、安装、退出前调用：取消挂起的退避定时器（等待中的那次操作按取消处理并保留待续传状态）。 */
+  private cancelPendingRetry(): void {
+    this.pendingRetry?.cancel()
+  }
+
+  private discardPending(): void {
+    const p = this.pending
+    this.pending = null
+    if (p === null) return
+    try {
+      if (existsSync(p.destPath)) unlinkSync(p.destPath)
+    } catch {
+      // 忽略清理失败
+    }
+  }
+
+  /**
+   * 临时失败（network / timeout / http-5xx / http-429）按 1s/2s/4s/8s 退避重试，最多 OFFICE_UPDATE_MAX_ATTEMPTS 次；
+   * 重试耗尽、离线或等待中被取消 → 进入 waiting-network 并保留待续传状态；非临时失败立即 failed。
+   */
+  private async withRetry<T>(run: () => Promise<T>, failureOf: (r: T) => false | UpdateFailure, kind: 'check' | 'check-auto' | 'download'): Promise<T> {
+    let attempt = 1
+    for (;;) {
+      const r = await run()
+      const code = failureOf(r)
+      if (code === false) return r
+      if (!isTransientUpdateCode(code)) {
+        this.waiting = null
+        this.setState({ phase: 'failed', code, attempt, nextRetryMs: null })
+        return r
+      }
+      if (attempt >= OFFICE_UPDATE_MAX_ATTEMPTS || !this.online) {
+        this.waiting = kind
+        this.setState({ phase: 'waiting-network', code, attempt, nextRetryMs: null })
+        return r
+      }
+      const delay = updateRetryDelayMs(attempt)
+      this.setState({ phase: 'retrying', attempt, nextRetryMs: delay, code })
+      const elapsed = await this.waitBeforeRetry(delay)
+      if (!elapsed) {
+        // 被手动操作 / 换源取消：状态由取消方接手，这里只留下等待标记
+        if (kind === 'download' && this.pending !== null) this.waiting = 'download'
+        else if (kind === 'check' || kind === 'check-auto') this.waiting = kind
+        return r
+      }
+      attempt += 1
+    }
+  }
+
+  private async fetchManifest(sourceUrl: string): Promise<OfficeCheckUpdateResult> {
     const fetched = await this.fetchText(sourceUrl, `${sourceUrl}/latest.json`, OFFICE_UPDATE_CHECK_TIMEOUT_MS)
     if (!fetched.ok) {
       return fetched
@@ -284,121 +649,19 @@ export class OfficeUpdateService {
     return { ok: true, status: 'available', currentVersion: this.deps.version, candidate: picked.candidate }
   }
 
-  async downloadUpdate(candidate: {
-    version: string
-    file: string
-    sha256: string
-    size?: number
-  }): Promise<OfficeDownloadUpdateResult> {
-    if (this.downloading) {
-      return { ok: false, code: 'busy' }
-    }
-    const sourceUrl = this.loadUpdateSource()
-    if (!sourceUrl) {
-      return { ok: false, code: 'no-source' }
-    }
-    const file = typeof candidate?.file === 'string' ? candidate.file.trim() : ''
-    const sha256 = typeof candidate?.sha256 === 'string' ? candidate.sha256.trim().toLowerCase() : ''
-    const version = typeof candidate?.version === 'string' ? candidate.version.trim() : ''
-    if (!OFFICE_ARTIFACT_RE.test(file) || !SHA256_HEX_RE.test(sha256) || !/^\d+\.\d+\.\d+$/.test(version)) {
-      return { ok: false, code: 'invalid-candidate' }
-    }
-
-    this.downloading = true
-    const downloadId = randomUUID()
-    mkdirSync(this.deps.tempDir, { recursive: true })
-    const destPath = join(this.deps.tempDir, `${downloadId}-${file}`)
-    const targetUrl = `${sourceUrl}/${file}`
-
-    try {
-      const streamed = await this.streamToFile(sourceUrl, targetUrl, destPath, downloadId, OFFICE_UPDATE_DOWNLOAD_TIMEOUT_MS)
-      if (!streamed.ok) {
-        try {
-          if (existsSync(destPath)) unlinkSync(destPath)
-        } catch {
-          // 忽略
-        }
-        this.deps.emitProgress?.({ downloadId, receivedBytes: 0, totalBytes: null, percent: null, phase: 'failed' })
-        return streamed
-      }
-
-      this.deps.emitProgress?.({
-        downloadId,
-        receivedBytes: streamed.bytes,
-        totalBytes: streamed.bytes,
-        percent: 100,
-        phase: 'verifying'
-      })
-      const verified = await verifyDownloadedFileSha256(destPath, sha256)
-      if (!verified.ok) {
-        this.deps.emitProgress?.({
-          downloadId,
-          receivedBytes: streamed.bytes,
-          totalBytes: streamed.bytes,
-          percent: 100,
-          phase: 'failed'
-        })
-        return { ok: false, code: 'sha256-mismatch' }
-      }
-
-      const action = resolveOfficeInstallAction(this.deps.platform, file)
-      this.verified.set(downloadId, { filePath: destPath, sha256, action, consumed: false })
-      this.deps.emitProgress?.({
-        downloadId,
-        receivedBytes: streamed.bytes,
-        totalBytes: streamed.bytes,
-        percent: 100,
-        phase: 'verified'
-      })
-      return { ok: true, downloadId, version, file, sha256, actionKind: action.kind }
-    } finally {
-      this.downloading = false
-    }
-  }
-
-  async installUpdate(downloadId: string): Promise<OfficeInstallUpdateResult> {
-    if (typeof downloadId !== 'string' || !downloadId) {
-      return { ok: false, code: 'invalid-download' }
-    }
-    const entry = this.verified.get(downloadId)
-    if (!entry || entry.consumed || !existsSync(entry.filePath)) {
-      return { ok: false, code: 'invalid-download' }
-    }
-    entry.consumed = true
-    const recheck = await verifyDownloadedFileSha256(entry.filePath, entry.sha256)
-    if (!recheck.ok) {
-      this.verified.delete(downloadId)
-      return { ok: false, code: 'sha256-mismatch' }
-    }
-    const res = await this.deps.installExecutor({ action: entry.action, filePath: entry.filePath })
-    if (!res.ok) {
-      return { ok: false, code: 'install-failed' }
-    }
-    return { ok: true, mode: res.mode }
-  }
-
-  cleanupTempDir(): void {
-    this.verified.clear()
-    try {
-      rmSync(this.deps.tempDir, { recursive: true, force: true })
-    } catch {
-      // 忽略清理失败
-    }
-  }
-
   private async fetchText(
     sourceUrl: string,
     url: string,
     timeoutMs: number,
     redirects = 0
-  ): Promise<{ ok: true; text: string } | { ok: false; code: 'redirect-blocked' | 'timeout' | 'network' }> {
+  ): Promise<{ ok: true; text: string } | { ok: false; code: 'redirect-blocked' | 'timeout' | 'network' | UpdateHttpClass }> {
     const sourceOrigin = new URL(sourceUrl).origin
     const init = buildIsolatedUpdateFetchInit()
     const accept = (init.headers as Record<string, string>)['Accept'] ?? 'application/json'
 
     return new Promise((resolve) => {
       let settled = false
-      const done = (r: { ok: true; text: string } | { ok: false; code: 'redirect-blocked' | 'timeout' | 'network' }): void => {
+      const done = (r: { ok: true; text: string } | { ok: false; code: 'redirect-blocked' | 'timeout' | 'network' | UpdateHttpClass }): void => {
         if (!settled) {
           settled = true
           clearTimeout(timer)
@@ -435,7 +698,8 @@ export class OfficeUpdateService {
           return
         }
         if (res.statusCode < 200 || res.statusCode >= 300) {
-          done({ ok: false, code: 'network' })
+          // 非 2xx 按状态码分类：只有 408 / 429 / 5xx 会自动重试，404 / 403 等立即失败
+          done({ ok: false, code: classifyHttpStatus(res.statusCode) })
           return
         }
         const chunks: Buffer[] = []
@@ -456,24 +720,23 @@ export class OfficeUpdateService {
     })
   }
 
-  private async streamToFile(
-    sourceUrl: string,
-    url: string,
-    destPath: string,
-    downloadId: string,
-    timeoutMs: number,
-    redirects = 0
-  ): Promise<{ ok: true; bytes: number } | { ok: false; code: 'redirect-blocked' | 'size-exceeded' | 'timeout' | 'network' }> {
-    const sourceOrigin = new URL(sourceUrl).origin
+  /**
+   * 一次下载尝试（含同源重定向透传 Range / If-Range）：已下载字节 > 0 时带 Range 续传；
+   * 206 经 decideResume 裁决追加（累计字节守 256 MiB）、200 截断重写、416 已完整交校验；
+   * 响应流提前结束 / aborted / close 且未收齐预期字节按临时 network 保留部分文件供续传。
+   */
+  private async streamAttempt(p: PendingDownload, timeoutMs: number, redirects = 0): Promise<{ ok: true; complete: true } | { ok: false; code: UpdateFailure }> {
+    const sourceOrigin = new URL(p.sourceUrl).origin
     const init = buildIsolatedUpdateFetchInit()
     const accept = (init.headers as Record<string, string>)['Accept'] ?? 'application/octet-stream'
 
     return new Promise((resolve) => {
       let settled = false
       let stream: ReturnType<typeof createWriteStream> | null = null
-      const done = (
-        r: { ok: true; bytes: number } | { ok: false; code: 'redirect-blocked' | 'size-exceeded' | 'timeout' | 'network' }
-      ): void => {
+      let ended = false
+      let sessionBytes = 0
+      let expectedTotal: number | null = null
+      const done = (r: { ok: true; complete: true } | { ok: false; code: UpdateFailure }): void => {
         if (!settled) {
           settled = true
           clearTimeout(timer)
@@ -484,15 +747,39 @@ export class OfficeUpdateService {
           resolve(r)
         }
       }
+      /** 失败收尾：先把写入流里已收到的字节刷到盘，再以磁盘实际字节数更新待续传进度（没写进去的不计）。 */
+      const failWith = (code: UpdateFailure): void => {
+        if (settled) return
+        const closing = stream
+        stream = null
+        const finish = (): void => {
+          if (settled) return
+          p.bytes = fileBytes(p.destPath)
+          done({ ok: false, code })
+        }
+        if (closing === null) {
+          finish()
+          return
+        }
+        closing.on('error', finish)
+        closing.end(finish)
+      }
 
-      const req = this.deps.requestFactory({ method: 'GET', url })
+      const req = this.deps.requestFactory({ method: 'GET', url: p.targetUrl })
       req.setHeader('Accept', accept)
+      if (p.bytes > 0) {
+        req.setHeader('Range', `bytes=${p.bytes}-`)
+        // If-Range 只带强 ETag 或 Last-Modified；弱 ETag（W/）不能证明资源未变，不带
+        const etag = strongEtag(p.etag)
+        if (etag !== null) req.setHeader('If-Range', etag)
+        else if (p.lastModified !== null && p.lastModified !== '') req.setHeader('If-Range', p.lastModified)
+      }
       const timer = setTimeout(() => {
         req.abort()
-        done({ ok: false, code: 'timeout' })
+        failWith('timeout')
       }, timeoutMs)
 
-      req.on('error', () => done({ ok: false, code: 'network' }))
+      req.on('error', () => failWith('network'))
       req.on('response', (res) => {
         if (isRedirectStatus(res.statusCode)) {
           const loc = headerFirst(res.headers, 'location')
@@ -502,7 +789,7 @@ export class OfficeUpdateService {
           }
           let nextUrl: URL
           try {
-            nextUrl = new URL(loc, url)
+            nextUrl = new URL(loc, p.targetUrl)
           } catch {
             done({ ok: false, code: 'redirect-blocked' })
             return
@@ -511,50 +798,129 @@ export class OfficeUpdateService {
             done({ ok: false, code: 'redirect-blocked' })
             return
           }
-          void this.streamToFile(sourceUrl, nextUrl.toString(), destPath, downloadId, timeoutMs, redirects + 1).then(done)
+          void this.streamAttempt({ ...p, targetUrl: nextUrl.toString() }, timeoutMs, redirects + 1).then(done)
           return
         }
-        if (res.statusCode < 200 || res.statusCode >= 300) {
+        const status = res.statusCode
+        if (status !== 200 && status !== 206 && status !== 416) {
+          done({ ok: false, code: classifyHttpStatus(status) })
+          return
+        }
+        const receivedEtag = headerFirst(res.headers, 'etag') ?? null
+        const receivedModified = headerFirst(res.headers, 'last-modified') ?? null
+        const decision = decideResume({
+          status,
+          contentRange: parseContentRange(headerFirst(res.headers, 'content-range')),
+          existingBytes: p.bytes,
+          expectedSize: p.candidate.size ?? null,
+          held: { etag: p.etag, lastModified: p.lastModified },
+          received: { etag: receivedEtag, lastModified: receivedModified }
+        })
+        if (status === 416) {
+          if (decision === 'complete') {
+            // 已下载字节就是整个文件：交 sha256 校验
+            p.total = p.bytes
+            done({ ok: true, complete: true })
+            return
+          }
+          // 服务端说范围不满足但本地又不完整：从头重下（按临时失败进入退避重试，重试时 bytes 已清零）
+          p.bytes = 0
+          p.etag = null
+          p.lastModified = null
+          try {
+            if (existsSync(p.destPath)) unlinkSync(p.destPath)
+          } catch {
+            // 忽略
+          }
           done({ ok: false, code: 'network' })
           return
         }
+        const append = decision === 'append'
+        if (!append) {
+          // 200（服务端忽略 Range）或校验器变化：截断从头写，丢掉旧的部分文件与校验器
+          p.bytes = 0
+          p.etag = null
+          p.lastModified = null
+          try {
+            if (existsSync(p.destPath)) unlinkSync(p.destPath)
+          } catch {
+            // 忽略
+          }
+        }
+        // 记下本次响应的校验器（下次续传的 If-Range）；追加时沿用已有的
+        p.etag = receivedEtag ?? p.etag
+        p.lastModified = receivedModified ?? p.lastModified
 
+        const range = parseContentRange(headerFirst(res.headers, 'content-range'))
         const lenRaw = headerFirst(res.headers, 'content-length')
-        const totalBytes = lenRaw && /^\d+$/.test(lenRaw) ? Number.parseInt(lenRaw, 10) : null
-        if (totalBytes !== null && totalBytes > OFFICE_UPDATE_MAX_BYTES) {
+        const contentLength = lenRaw && /^\d+$/.test(lenRaw) ? Number.parseInt(lenRaw, 10) : null
+        if (status === 206 && range !== null && range.kind === 'range' && range.total !== null) expectedTotal = range.total
+        else if (contentLength !== null) expectedTotal = p.bytes + contentLength
+        else expectedTotal = null
+        if (expectedTotal !== null && expectedTotal > OFFICE_UPDATE_MAX_BYTES) {
           req.abort()
           done({ ok: false, code: 'size-exceeded' })
           return
         }
+        p.total = expectedTotal ?? p.total
 
-        stream = createWriteStream(destPath)
-        let receivedBytes = 0
+        stream = createWriteStream(p.destPath, append ? { flags: 'a' } : undefined)
         stream.on('error', () => {
           req.abort()
-          done({ ok: false, code: 'network' })
+          failWith('network')
         })
-        res.on('data', (chunk) => {
+        res.on('data', (chunk: Buffer) => {
           if (settled) return
-          receivedBytes += chunk.length
-          if (receivedBytes > OFFICE_UPDATE_MAX_BYTES) {
+          sessionBytes += chunk.length
+          if (p.bytes + sessionBytes > OFFICE_UPDATE_MAX_BYTES) {
             req.abort()
             done({ ok: false, code: 'size-exceeded' })
             return
           }
           stream?.write(chunk)
-          const percent = totalBytes && totalBytes > 0 ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100)) : null
-          this.deps.emitProgress?.({ downloadId, receivedBytes, totalBytes, percent, phase: 'downloading' })
+          const received = p.bytes + sessionBytes
+          const total = expectedTotal ?? p.total
+          this.setState({ phase: 'downloading', receivedBytes: received, totalBytes: total, percent: percentOf(received, total) })
         })
-        res.on('error', () => done({ ok: false, code: 'network' }))
+        res.on('error', () => failWith('network'))
+        res.on('aborted', () => {
+          if (!ended) failWith('network')
+        })
+        res.on('close', () => {
+          if (!ended && !settled) failWith('network')
+        })
         res.on('end', () => {
+          ended = true
           if (settled || !stream) return
           const closing = stream
           stream = null
-          closing.end(() => done({ ok: true, bytes: receivedBytes }))
+          closing.end(() => {
+            if (settled) return
+            p.bytes += sessionBytes
+            // 提前结束（连接被断、未收齐预期字节）：按临时 network 保留已写部分供续传
+            if (expectedTotal !== null && p.bytes < expectedTotal) {
+              done({ ok: false, code: 'network' })
+              return
+            }
+            if (expectedTotal === null && p.candidate.size !== undefined && p.bytes < p.candidate.size) {
+              done({ ok: false, code: 'network' })
+              return
+            }
+            p.total = expectedTotal ?? p.bytes
+            done({ ok: true, complete: true })
+          })
         })
       })
       req.end()
     })
+  }
+}
+
+function fileBytes(path: string): number {
+  try {
+    return statSync(path).size
+  } catch {
+    return 0
   }
 }
 

@@ -1,6 +1,6 @@
 import { join, resolve as resolvePath } from 'node:path'
 import os from 'node:os'
-import { BrowserWindow, Menu, app, dialog, ipcMain, net, protocol, screen, session, shell } from 'electron'
+import { BrowserWindow, Menu, app, dialog, ipcMain, net, powerMonitor, protocol, screen, session, shell } from 'electron'
 import { ABOUT_TITLE, aboutMessage } from './app-info'
 import { buildMenuTemplate } from './app-menu'
 import { APP_HOST, APP_SCHEME, createAppProtocolHandler } from './app-protocol'
@@ -851,12 +851,21 @@ if (app.requestSingleInstanceLock()) {
       allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
       service: officeUpdateService
     })
+    // 自动更新流程（office-update-auto-retry-resume）：每 3 秒轮询联网状态——离线→在线时续传 / 重试等待中的下载，否则自动检查；
+    // 回到前台与系统唤醒同样触发（自动检查 5 分钟内不重复）；安装仍需用户在设置页二次确认
+    officeUpdateService.setNetworkOnline(net.isOnline())
+    const officeUpdateOnlinePoll = setInterval(() => officeUpdateService.setNetworkOnline(net.isOnline()), 3000)
+    app.on('browser-window-focus', () => officeUpdateService.onForeground())
+    powerMonitor.on('resume', () => officeUpdateService.onForeground())
     app.on('will-quit', () => {
+      clearInterval(officeUpdateOnlinePoll)
       officeUpdateService.cleanupTempDir()
     })
     currentUiMode = loadUiMode(join(app.getPath('userData'), UI_MODE_FILE_NAME))
     refreshAppMenu()
     createMainWindow(currentUiMode)
+    // 主窗口创建后自动检查一次（已配置更新源且在线；发现新版本自动下载，不自动安装）
+    officeUpdateService.startAutoCheck()
     app.on('activate', () => {
       if (mainWindow === null || mainWindow.isDestroyed()) {
         createMainWindow(currentUiMode)
