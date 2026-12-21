@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-dialog-short-box
+  milestone: pixel-dialog-layers
+status: planned
+summary: 短对话框：建筑内部对话框只显示短消息、提问卡与审批，超阈值或含代码、表格、附件、沙箱 HTML 的消息折叠为首行摘要加「展开阅读」；经 ADD delta 落三层文本规则
+details: 按里程碑 intake short-threshold 的拍板：在 chat-rich.ts 新增纯函数 classifyDialogMessage(text, blocks, attachments, widthCols)，不超过 3 行（按对话框当前宽度折算列数）且不含代码块、表格、附件与沙箱 HTML 的为 short，其余为 folded 并给出首行摘要（最多 40 字，按字素截断，末尾省略号）。对话框对 short 原样显示，对 folded 显示摘要行与「展开阅读」按钮，点击调用 pixel-dialog-reading-layer 的 openReader(messageId)；提问卡、审批与秘密输入始终在对话框内完整显示、不折叠，保证作答一步可达。对话框只保留最近若干条（以对话框高度为准），更早的经「阅读」进入阅读层。不做打字机效果与逐句翻页。规格落点：pixel-office-chat-dialog-toggle 经 MODIFY delta 写入对话框只承载短消息、提问卡与审批；经 ADD delta 新增文本分层条款——场景层气泡沿用 160px 上限只放一句摘要；对话框层新增的游戏文本（村民闲聊、引导、图鉴说明等）单条不超过 2 行或 40 字；其余内容进阅读层；摘要只进界面，不写日志与诊断上报（degrade-no-text-in-logs）；docs/pixel-office-design.md 补一节文本分层，处置表落行。验收：单测覆盖分类函数各分支（3 行边界、各种块类型、中英混排宽度、emoji 字素截断）；e2e 覆盖长消息折叠、「展开阅读」定位到该条、提问卡与审批不折叠且可作答、对话框收起展开（Ctrl/Cmd+Shift+D）不受影响；无障碍：「展开阅读」按钮的可读名称含发送者；中英双语新增文案经 i18n.ts，pixel-i18n-scan 通过；既有聊天 e2e 全部通过，完整回归 EXIT=0。
+depends_on:
+  - pixel-dialog-reading-layer

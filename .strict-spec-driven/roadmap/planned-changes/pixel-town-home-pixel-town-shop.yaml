@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-shop
+  milestone: pixel-town-home
+status: planned
+summary: 杂货铺：广场装饰层新增摊位可点对象，入库商品表（家具与服装、价格、解锁条件），浏览、购买与余额不足说明；不进 scene-spec 与 golden
+details: '按里程碑 intake shop-location 的拍板。商品表 assets/pixel/shop-catalog.json：{id, kind: furniture|outfit, nameKey, price, tiles, unlock?: {townProject?|hearts?:{min}}}，首批约 24 件家具与 12 件服装，经校验脚本断言 nameKey 中英齐全、瓦片存在、价格为正整数、解锁条件引用的项目与心数合法；只追加不改已有价格。摊位：沿用 pixel-town-bulletin-board 的广场装饰层可点对象做法加入热区与 DOM 等价入口，化身相邻或点击打开商店浮层；浮层显示余额（只在此处、小屋与衣橱显示，不进 HUD）、分类页签、商品格（名称、价格、已拥有、未解锁原因），购买调用 player-save 的原子写入并播放既有 click 音效；余额不足或未解锁时按钮禁用并给出可读原因。规格落点：pixel-office 经 ADD delta 新增商店条款（只卖纯装饰、不影响 Bot 与场景、不进 golden），处置表落行。验收：单测覆盖可购判定（余额、已拥有、解锁条件）与购买写入；e2e 覆盖摊位入口、购买后余额与库存变化、余额不足禁用与说明、重启保留；无障碍：商品格可键盘遍历，价格与状态不只靠颜色，禁用原因可读；中英双语经 i18n.ts，pixel-i18n-scan 通过；图集与色板校验通过。'
+depends_on:
+  - pixel-town-coins

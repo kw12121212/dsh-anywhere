@@ -1,0 +1,54 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  pixel-town-welcome:
+    title: 像素小镇六：欢迎与氛围——新手引导与空场景、背景音乐与环境声、村民性格
+order: 4400
+goal: 让第一次进镇和日常进镇都有温度：首次进镇由一位村民带着走一遍小镇、农场与公告栏，任务少时农场和公告栏不再是一片空白，而是给出去派任务的入口；小镇有随时段、季节与地图切换的背景音乐和环境声；每个村民有确定性派生的性格与少量闲聊台词，化身靠近时会打招呼。全部遵守 pixel-dialog-layers 的文本分层规则，闲聊在视觉上与 Bot 的真实发言明确区分，绝不冒充 Bot 说话。
+scope:
+  in:
+    - 新手引导：首次进镇的短引导（不超过 5 步、可跳过、可在设置里重放），按主机记完成状态在本机
+    - 空场景：农场无作物、公告栏无委托、日历无日程时的友好表现与跳到既有入口（派任务、定时任务面板）的引导按钮
+    - 背景音乐与环境声：按地图（小镇、建筑内部、农场）、本机时段与季节切换，独立的音乐音量与静音进设置页并持久化
+    - 村民性格与闲聊：按 botId 确定性派生性格，入库中英台词表，化身靠近或点村民时出闲聊气泡
+    - 经 ADD delta 为 pixel-office 新增引导、空场景、音乐与闲聊条款，处置表与设计文档同步
+  out:
+    - 闲聊不进聊天历史、不发送到远端、不调用模型、不新增 DS-Bot 端点；不让闲聊台词冒用 Bot 的真实发言样式
+    - 不做剧情任务线、连续打卡、强制引导（引导随时可跳过）
+    - 不入库第三方音乐文件；Android 在 android-pixel-parity-2 对齐
+done_criteria:
+  - 全新安装首次进镇出现引导，可跳过、可在设置里重放；完成后重启不再出现；按主机隔离
+  - rooms[].tasks 为空的团队进农场看到空田表现与「去派任务」入口，公告栏与日历空态同理；入口跳到既有面板，不新增写端点
+  - 背景音乐按地图、时段与季节切换，页面隐藏即停，音乐音量与静音独立于音效并跨重启保留；默认音量低于音效
+  - 同一 botId 在两台机器上派生出相同性格与台词；闲聊气泡样式与 Bot 发言气泡可区分，读屏名称标明是闲聊；闲聊不出现在聊天历史与远端
+  - 每条变更验收无障碍与中英双语；完整回归 EXIT=0
+intake_questions:
+  - id: music-source
+    question: 背景音乐从哪来，什么风格？
+    context: sound.ts 现有音效全部由 AudioContext 按 ToneNote 合成，没有音频文件；第三方音乐有许可证与包体积问题
+    impact: 决定 pixel-town-music 的实现方式、风格与安装包体积
+    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐；风格与是否试听由需求方 2026-12-21 交给实现者决定，要求「比较悠闲」，不安排试听】沿用 sound.ts 的合成路线，以入库的曲谱数据文件程序化生成芯片风循环曲，不入库第三方音频文件；风格为悠闲：速度 66 到 88 BPM、三角波与正弦波为主（不用方波主旋律）、五声音阶、柔和的起音与释音、每首循环 60 到 120 秒；每张地图与时段至少一首，冬季与夜晚各有变体
+  - id: personality-model
+    question: 村民性格怎么来，台词放多少？
+    context: 村民是真实 Bot，性格不能与 Bot 的角色设定矛盾；台词要受文本分层规则约束
+    impact: 决定 pixel-town-villager-personality 的派生规则与台词量
+    recommendation: 【已拍板 2026-12-21】按 botId 的 FNV-1a 哈希在 5 种性格（开朗、认真、慵懒、好奇、腼腆）中确定性选取；每种性格每个时段（早、午、晚）与季节各 3 句中英台词，入库为数据文件；单句不超过 40 字；Bot 正在工作、举手或有未读真实消息时不出闲聊
+  - id: onboarding-guide
+    question: 谁来带新手引导，走几步？
+    context: 引导太长会被跳过，太短讲不清农场与公告栏的含义
+    impact: 决定 pixel-town-onboarding 的步骤
+    recommendation: 【已拍板 2026-12-21】由主 Bot 对应的村民带路，五步：小镇全景与建筑、走进建筑和对话框、公告栏求助、农场作物与收获、信箱日报；每步一句话加高亮目标，可随时跳过；完成状态按主机记在本机
+planned_changes: {}
+dependencies:
+  - pixel-dialog-layers
+risks:
+  - 闲聊台词若与真实发言混淆，用户会误以为 Bot 说了这些话；样式、读屏名称与不入历史三重区分
+  - 背景音乐长时间循环容易烦人，影响工作专注；默认音量低于音效、可一键静音、隐藏即停，团队偏好 motion 为 quiet 时音乐与环境声默认关闭
+  - 程序化合成的音乐表现力有限；按需求方要求不安排试听，以悠闲风格的固定参数（速度、音色、音阶、音量包络）写进曲谱校验，避免风格漂移
+status: proposed
+notes:
+  - 2026-12-21 需求方接受「红线内补齐」全部建议：新手引导、背景音乐、村民性格、空农场友好表现
+  - 2026-12-21 需求方：背景音乐不需要试听，比较悠闲即可，由实现者决定
+details: 实施顺序：pixel-town-onboarding（引导与空场景，依赖对话框短句规则）与 pixel-town-music（音乐与环境声，独立）可并行；pixel-town-villager-personality（性格与闲聊）依赖 pixel-dialog-short-box 的文本规则。本地状态（引导完成、音乐音量）沿用 PixelShell 的本机偏好做法存像素页 localStorage，按主机隔离，不新增 IPC、不改封闭 19 键 preload。Android 缺口登记到 android-pixel-parity-2。

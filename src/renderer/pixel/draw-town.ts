@@ -44,7 +44,7 @@ import { buildingIndexMap, townAlertCell } from './town'
 import { farmSignCell } from './farm-map'
 import { projectBoardCell, resolveProjectTiles, type TownProject } from './town-development'
 import { openAreaFriendshipDecorations } from './town-friendship'
-import { MAILBOX_FLAG_TILE, mailboxCell, mailboxTile } from './town-daily-news'
+import { mailboxCell, mailboxTile } from './town-daily-news'
 
 export interface DrawTownInput {
   scene: Scene

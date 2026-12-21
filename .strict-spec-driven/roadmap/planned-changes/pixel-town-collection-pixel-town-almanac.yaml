@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-almanac
+  milestone: pixel-town-collection
+status: planned
+summary: 图鉴：作物品种、环境生物、小镇项目、心数装饰四类收集册，广场书架与 HUD 菜单进入；项目与装饰从账本重算，观察类在成熟、收获或出现在视口时登记，只存 id 与首次日期
+details: 按里程碑 intake almanac-record 的拍板。新增纯逻辑 src/renderer/pixel/almanac.ts：条目全集由品种表、assets/pixel/ambient.json、town-projects.json 与好感度装饰表静态生成；已收集集合 = 账本可重算部分（town-development 与 town-friendship 的解锁结果）并上本机观察记录（作物在成熟或收获时、环境生物首次出现在可见视口时登记）；本机记录按主机隔离存像素页 localStorage，只存条目 id 与首次日期，损坏静默回退为只含可重算部分。界面：广场告示旁新增书架可点对象（沿用公告栏与日历牌的广场装饰层做法，不改 scene-spec 布局与可走格）与 HUD 菜单项，打开图鉴浮层：四个分类页签、网格条目，未收集显示剪影与一句获得提示（不超过 40 字），已收集显示名称、首次日期与一句说明；条目说明遵守 pixel-dialog-layers 文本分层。新增「图鉴新增」进入信箱日报的一栏（复用 town-daily-news 的汇总）。分类为可扩展表，供 pixel-town-leisure 追加鱼与节日物件。规格落点：pixel-office 经 ADD delta 新增图鉴条款（来源、只增不减、可重算口径、不存正文），处置表落行。验收：单测覆盖条目全集生成、可重算与观察记录合并、主机隔离、清除缓存后只少不多；e2e 覆盖书架与 HUD 入口、键盘浏览到任一条目、日报新增栏；无障碍：网格为可键盘遍历的列表，剪影条目可读名称为「未收集」加提示；中英双语经 i18n.ts，pixel-i18n-scan 通过。
+depends_on:
+  - pixel-town-content-expansion

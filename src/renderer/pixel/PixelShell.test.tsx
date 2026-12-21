@@ -90,7 +90,7 @@ import { fnv1a32 } from '../../main/scene/appearance'
 import { CROP_SPECIES, type CropSpecies } from './farm-crops'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
-import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl, staticSignature } from './PixelShell'
+import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, floorSceneSignature, Shell, shellControl, staticSignature } from './PixelShell'
 import { LEDGER_STORAGE_PREFIX, localDayKey, TOWN_LEDGER_VERSION } from './town-ledger'
 import { CELEBRATED_STORAGE_PREFIX, parseTownProjects, projectBoardCell, type TownProject } from './town-development'
 import { DAILY_NEWS_VERSION, DAILY_READ_STORAGE_PREFIX, mailboxCell, previousDayKey } from './town-daily-news'
@@ -703,6 +703,101 @@ describe('Shell > 动画时钟', () => {
     expect(paints()).toBe(before)
     expect(draws().every((d) => d.animPhase === 0)).toBe(true)
     expect(m.calls).toHaveLength(1)
+  })
+
+  it('未显示楼层有走动：建筑内部里别的街区有 Bot 走动时场景 tick 照常推进，但不推进相位、不请求重绘（动画时钟 MUST：没有任何可见动画需要推进时不重绘）', async () => {
+    // 走动在未显示的街区（sec-b）：它让场景 tick 每拍重建场景，但当前楼层（sec-a）里只有单帧状态的 e，画面没有变
+    const m = machine((tick) =>
+      clockScene([{ botId: 'e', status: 'error' }, { botId: 'walk', moving: true, floorId: 'sec-b', cell: { x: 1 + Math.min(tick, 8), y: 2 }, targetCell: { x: 9, y: 2 } }], [], tick)
+    )
+    const host = mount()
+    await enterRoom(host)
+    const before = paints()
+    const drawn = draws().length
+    await wait(520) // 至少 3 拍
+    expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进（needsSceneTick 语义不变）
+    expect(paints()).toBe(before)
+    expect(draws().length).toBe(drawn)
+  })
+
+  it('未显示楼层完成态不重绘：别的街区有完成态未满的委派与多帧状态的小人时场景 tick 照常推进，但不推进相位、不请求重绘', async () => {
+    const m = machine((tick) =>
+      clockScene(
+        [
+          { botId: 'e', status: 'error' },
+          { botId: 'd', status: tick < 4 ? 'done' : 'error', floorId: 'sec-b', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() },
+          { botId: 'w', status: 'working', floorId: 'sec-b' }
+        ],
+        [],
+        tick
+      )
+    )
+    const host = mount()
+    await enterRoom(host)
+    const before = paints()
+    const drawn = draws().length
+    await wait(650) // 完成态 4 拍内至少推进 3 拍
+    expect(m.calls.length).toBeGreaterThanOrEqual(3)
+    expect(paints()).toBe(before)
+    expect(draws().length).toBe(drawn)
+  })
+
+  it('可见完成态仍重绘：建筑内部当前楼层有 done 且 doneSeen 非空的静止 Bot（同层只配单帧 error Bot）时，纯 tick 推进仍逐拍重绘并向 drawFloor 传入新 scene.tick——打勾跳动与粒子由 doneEffectFor(bot, scene.tick) 驱动，done 只有 1 帧、不进 hasVisibleAnimation', async () => {
+    // 可见的 d 在前 8 拍保持 done（doneSeen 从 0 起）：它让场景每拍重建（needsSceneTick），而画面签名（doneSeen 是 Map，序列化为 {}）
+    // 与可见动画（done 单帧、不走动）都不变——门控必须按「当前楼层有可见完成动效」放行，否则打勾动效在过期前冻结
+    const m = machine((tick) =>
+      clockScene(
+        [
+          { botId: 'e', status: 'error' },
+          { botId: 'd', status: tick < 8 ? 'done' : 'error', doneSeen: tick < 8 ? new Map([['del-1', 0]]) : new Map<string, number>() }
+        ],
+        [],
+        tick
+      )
+    )
+    const host = mount()
+    await enterRoom(host)
+    const drawnAt = draws().length
+    await wait(520) // 至少 3 拍
+    expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进
+    const ticks = draws().slice(drawnAt).map((d) => d.scene.tick)
+    expect(new Set(ticks).size).toBeGreaterThanOrEqual(3) // 逐拍重绘，每帧拿到新的 scene.tick（doneEffectFor 按它算 age）
+    expect(ticks.every((t) => t < 8)).toBe(true)
+  })
+
+  it('可见踱步换格：当前楼层里可见小人的格子变了就重绘并画出新格，之后格子不变不再重绘；数据推送（团队快照换新）即使小人记录不变也重绘', async () => {
+    // 可见的 e 在 tick 2 挪一格（替身踱步换格，单帧状态）；别的街区的空闲小人让场景 tick 每拍推进
+    const m = machine((tick) =>
+      clockScene([{ botId: 'e', status: 'error', cell: { x: 1 + (tick >= 2 ? 1 : 0), y: 1 } }, { botId: 'far', status: 'idle', floorId: 'sec-b' }], [], tick)
+    )
+    const host = mount()
+    await enterRoom(host)
+    const drawnAt = draws().length
+    const deadline = Date.now() + 3000
+    while (m.calls.length < 4 && Date.now() < deadline) await wait(20) // 走到 tick 3（tick 2 换格）
+    expect(m.calls.length).toBeGreaterThanOrEqual(4)
+    const cells = draws().slice(drawnAt).map((d) => d.scene.bots.find((b) => b.botId === 'e')?.cell)
+    expect(cells[cells.length - 1]).toEqual({ x: 2, y: 1 }) // 换格后的那一帧画出新格
+    const afterStroll = draws().length
+    await wait(400) // 再过约两拍：格子没再变，不重绘
+    expect(draws().length).toBe(afterStroll)
+    // 数据推送：团队快照换新（内容不变、场景里的小人记录不变）→ 仍重绘
+    const settled = paints()
+    render(<Shell lang="zh" platform="linux" team={{ ...team, revision: team.revision + 1 }} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(paints()).toBeGreaterThan(settled)
+  })
+
+  it('floorSceneSignature：只含当前楼层上的 Bot 与 Agent 记录（字段全量）；别的楼层的小人不进签名，可见小人的记录变了签名就变', () => {
+    const shown = clockScene([{ botId: 'e', status: 'error' }, { botId: 'far', status: 'idle', floorId: 'sec-b' }], [{ agentId: 'agent', floorId: 'sec-b' }])
+    expect(floorSceneSignature(shown, 'sec-a')).toBe(JSON.stringify([shown.bots[0]]))
+    expect(floorSceneSignature(shown, 'sec-a')).not.toContain('far')
+    expect(floorSceneSignature(shown, 'sec-b')).toBe(JSON.stringify([shown.bots[1], shown.agents[0]]))
+    const moved = clockScene([{ botId: 'e', status: 'error', cell: { x: 2, y: 1 } }, { botId: 'far', status: 'idle', floorId: 'sec-b' }])
+    expect(floorSceneSignature(moved, 'sec-a')).not.toBe(floorSceneSignature(shown, 'sec-a'))
+    // 别的楼层的小人挪一格：当前楼层的签名不变
+    const farMoved = clockScene([{ botId: 'e', status: 'error' }, { botId: 'far', status: 'idle', floorId: 'sec-b', cell: { x: 9, y: 9 } }])
+    expect(floorSceneSignature(farMoved, 'sec-a')).toBe(floorSceneSignature(shown, 'sec-a'))
   })
 
   it('不再请求帧：窗口隐藏后时钟停止、不请求重绘；恢复可见补一拍并补画一帧', async () => {
@@ -5178,6 +5273,162 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     expect(api.markHarvested).toHaveBeenCalledTimes(1)
     expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')).toBeNull()
     expect(lastFarm()?.hidden).toEqual(new Set(['t-today', 't-yesterday', 't-old']))
+  })
+
+  it('本机已收获标记按主机整体替换：换主机后重新进入农场读到新主机的标记，不与上一主机并集（上一主机的标记不再隐藏作物）', async () => {
+    const snapshotOf = (hostId: string): unknown => ({ status: 'online', capabilityMode: 'legacy', versionHint: null, counts: { bots: 2, rooms: 2, sections: 2, agents: 0 }, revision: 1, lastEventAt: null, hostId })
+    api.getHarvested.mockResolvedValue(['t-yesterday'])
+    const payload = harvestTeam()
+    const host = mountFarm(payload, { snapshot: snapshotOf('host-a') })
+    try {
+      await flush()
+      await click(host, 'open-farm')
+      await wait(60)
+      expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).toBeNull()
+      expect(lastFarm()?.hidden).toContain('t-yesterday')
+      // 回小镇，换到主机 b（它没有任何标记），再进农场：读到空集并整体替换，t-yesterday 重新可见
+      await click(host, 'crumb-overview')
+      await wait(60)
+      api.getHarvested.mockResolvedValue([])
+      render(<Shell lang="zh" platform="linux" team={payload} online={true} atlas={realAtlas} spec={realSpec} now={() => T0} snapshot={snapshotOf('host-b') as never} />, host)
+      await flush()
+      await click(host, 'open-farm')
+      await wait(60)
+      expect(api.getHarvested).toHaveBeenCalledTimes(2)
+      expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).not.toBeNull()
+      expect(lastFarm()?.hidden).not.toContain('t-yesterday')
+    } finally {
+      // 带主机快照的挂载会让账本 effect 写这两个主机的本机缓存：清掉，不带给后面的账本 / 日报用例
+      for (const hostId of ['host-a', 'host-b']) {
+        localStorage.removeItem(`${LEDGER_STORAGE_PREFIX}${hostId}`)
+        localStorage.removeItem(`${DAILY_READ_STORAGE_PREFIX}${hostId}`)
+      }
+    }
+  })
+
+  it('换主机后乐观收获不泄漏：host-a 收获一株后不刷新切到 host-b 再进农场，该株重新可见（会话乐观集随主机清空），host-a 晚到的本机标记应答被丢弃', async () => {
+    const snapshotOf = (hostId: string): unknown => ({ status: 'online', capabilityMode: 'legacy', versionHint: null, counts: { bots: 2, rooms: 2, sections: 2, agents: 0 }, revision: 1, lastEventAt: null, hostId })
+    const lateA: { resolve: ((ids: string[]) => void) | null } = { resolve: null }
+    api.getHarvested.mockImplementationOnce(() => new Promise<string[]>((resolve) => (lateA.resolve = resolve))) // host-a 的那次读取先挂着
+    const payload = harvestTeam()
+    const host = mountFarm(payload, { snapshot: snapshotOf('host-a') })
+    try {
+      await flush()
+      await click(host, 'open-farm')
+      await wait(60)
+      // 在 host-a 收获 t-yesterday：进会话乐观集，立即隐藏
+      await clickSel(host, '[data-testid="farm-harvest-btn"][data-task-id="t-yesterday"]')
+      expect(lastFarm()?.hidden).toContain('t-yesterday')
+      // 回小镇，不刷新切到 host-b（本机没有标记）再进农场：乐观集随主机清空，t-yesterday 重新可见
+      await click(host, 'crumb-overview')
+      await wait(60)
+      api.getHarvested.mockResolvedValue([])
+      render(<Shell lang="zh" platform="linux" team={payload} online={true} atlas={realAtlas} spec={realSpec} now={() => T0} snapshot={snapshotOf('host-b') as never} />, host)
+      await flush()
+      await click(host, 'open-farm')
+      await wait(60)
+      expect(api.getHarvested).toHaveBeenCalledTimes(2)
+      expect(lastFarm()?.hidden).not.toContain('t-yesterday')
+      expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).not.toBeNull()
+      // host-a 的那次读取这时才回来（带着 t-today）：主机已经换了，这份应答丢弃，t-today 不被隐藏
+      lateA.resolve?.(['t-today'])
+      await flush()
+      await wait(20)
+      expect(lastFarm()?.hidden).not.toContain('t-today')
+    } finally {
+      for (const hostId of ['host-a', 'host-b']) {
+        localStorage.removeItem(`${LEDGER_STORAGE_PREFIX}${hostId}`)
+        localStorage.removeItem(`${DAILY_READ_STORAGE_PREFIX}${hostId}`)
+      }
+    }
+  })
+
+  it('出货箱 Enter 回焦：化身走到出货箱旁按 Enter 打开（没有触发控件、焦点在 body），关闭后回焦舞台容器并令其可聚焦（tabIndex=-1），焦点不落空', async () => {
+    const host = mountFarm(farmTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(40)
+    // 从出生格 (1,2) 绕过菜园土垄（第 1 行 x 0..3）走到出货箱 (2,0) 右侧的 (3,0)：右三步到 (4,2)，上两步到 (4,0)，左一步
+    for (const code of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp', 'ArrowLeft']) {
+      key(code)
+      await flush()
+      await wait(40)
+    }
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
+    expect(q(host, 'avatar-prompt')?.textContent).toBe(zh.farmBinPrompt)
+    // 没有触发控件：焦点落在 body 上按 Enter
+    ;(document.activeElement as HTMLElement | null)?.blur()
+    expect(document.activeElement).toBe(document.body)
+    key('Enter')
+    await flush()
+    expect(q(host, 'farm-bin-panel')).not.toBeNull()
+    expect(document.activeElement).toBe(q(host, 'farm-bin-close'))
+    key('Escape')
+    await flush()
+    expect(q(host, 'farm-bin-panel')).toBeNull()
+    const stage = q(host, 'farm-canvas')?.parentElement ?? null
+    expect(stage).not.toBeNull()
+    expect(document.activeElement).toBe(stage)
+    expect(stage?.getAttribute('tabindex')).toBe('-1')
+  })
+
+  it('化身提示挂载即定位：农场化身走到出货箱旁，「看出货箱」提示一出现就带 left / top（不等下一帧重绘——农场视图纯 tick 推进不重绘），再按越界方向键位置不变', async () => {
+    const host = mountFarm(harvestTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(40)
+    expect(q(host, 'avatar-prompt')).toBeNull()
+    const px = /^-?\d+(\.\d+)?px$/
+    const labels: string[] = []
+    // 与回焦用例同一条路：右三步到 (4,2)，上两步到 (4,0)，左一步到 (3,0)——邻出货箱 (2,0)「看出货箱」；途中路过可收获作物时提示「收获」。
+    // 每一步提示只要出现就必须已经带位置：提示挂载的那一帧 ref 还是 null，不能等「后续重绘」补写
+    for (const code of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp']) {
+      key(code)
+      await flush()
+      await wait(40)
+      const prompt = q<HTMLElement>(host, 'avatar-prompt')
+      if (prompt !== null) {
+        expect(prompt.style.left).toMatch(px)
+        expect(prompt.style.top).toMatch(px)
+        labels.push(prompt.textContent ?? '')
+      }
+    }
+    key('ArrowLeft')
+    await flush()
+    await wait(40)
+    const first = q<HTMLElement>(host, 'avatar-prompt')
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
+    expect(first?.textContent).toBe(zh.farmBinPrompt)
+    expect(first?.style.left).toMatch(px)
+    expect(first?.style.top).toMatch(px)
+    // 途中至少出现过一次「收获」提示（它才是首次挂载的那条）
+    expect(labels).toContain(zh.farmHarvestPrompt)
+    // 再上越界不动（第 0 行是顶行）：化身与提示位置都不变
+    key('ArrowUp')
+    await flush()
+    await wait(40)
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
+    expect(q<HTMLElement>(host, 'avatar-prompt')?.style.left).toBe(first?.style.left)
+    expect(q<HTMLElement>(host, 'avatar-prompt')?.style.top).toBe(first?.style.top)
+  })
+
+  it('出货箱面板经热区打开后不等下一帧立刻 Escape：焦点回到热区（打开时聚焦关闭按钮在 DOM 提交后同步完成；慢机器上关闭前不会被补刷的 effect 把焦点拉进已卸载的面板）', async () => {
+    const host = mountFarm(harvestTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(40)
+    const hit = q<HTMLButtonElement>(host, 'farm-bin-hit')
+    hit.focus()
+    // 不走 click 帮手（它内部 wait(40) 会让 passive effect 刷完）：只让渲染提交（微任务），不碰宏任务——
+    // happy-dom 的 requestAnimationFrame 是 setImmediate，等任何一次宏任务 passive effect 就刷了；
+    // 打开面板的 passive effect 若还没刷，Preact 会在下一次重绘前先补刷它
+    hit.click()
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    expect(q(host, 'farm-bin-panel')).not.toBeNull()
+    key('Escape')
+    await flush()
+    expect(q(host, 'farm-bin-panel')).toBeNull()
+    expect(document.activeElement).toBe(hit)
   })
 
   it('出货箱面板：按钮 / 画布热区 / 化身相邻 Enter 都能打开；今天与昨天按固定种类顺序计数（data-species / data-count），空日空态，不显示金额；Escape 关闭焦点回触发按钮；计数不看本机标记', async () => {

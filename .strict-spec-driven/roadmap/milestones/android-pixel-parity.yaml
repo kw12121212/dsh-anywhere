@@ -58,7 +58,7 @@ risks:
   - 像素字体随 APK 打包的体积，以及低密度屏上的清晰度
   - tokens.pixel 的色值由 Android core 的 DesignTokens.kt 逐项镜像：Electron 新增灯光等色值后 Android 不同步，本地像素校验全绿而完整回归在 android core 才失败（lesson tokens-pixel-core-android-core-06294d）
   - 账本与作物依赖本机时钟、时区与本机缓存，两端实现稍有偏差就会算出不同的心数与项目；必须共用同一份带时钟注入的夹具
-status: proposed
+status: complete
 notes:
   - 2026-12-14 需求方决定建立本里程碑：Android 像素办公室以 Electron 像素版为行为基线，对齐三个游戏化里程碑
   - 2026-12-14 评审发现既有缺口：android/core 的测试只断言 testdata/pixel-office/expected 的 simple-packing.json 与 shortest-path.json 两份快照，其余 8 份在 android 目录下从未被引用；core 有装箱布局、A 星寻路、简化版的家判定（PixelHomeResolver）与外观派生，但没有场景构建、按 tick 推进、串门、同格冲突错位与完成态。已归档里程碑 android-pixel-office 的 android-pixel-scene 写的是 core 实现场景模型与冲突错位规则、断言输出与 Electron 冻结的同一份期望快照一致，与现状不符；已完成的里程碑不改，补齐工作放在本里程碑第一条

@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.Json
+import work.keepwriting.core.FriendshipState
 import work.keepwriting.core.TeamHome
 
 enum class PixelBoardTab {
@@ -53,6 +54,8 @@ fun PixelRoomBoardPanel(
     selectedTab: PixelBoardTab,
     onSelectTab: (PixelBoardTab) -> Unit,
     onOpenBot: (String) -> Unit,
+    /** 好感度（android-pixel-farm-growth t5）：成员页签每张名片显示心数与两行说明；null（账本不可用）时只画空心、不显示两行。 */
+    friendshipOf: (String) -> FriendshipState? = { null },
 ) {
     val rawState = connection.stateSnapshot?.raw
     val roomObj = remember(rawState, roomId) {
@@ -199,6 +202,13 @@ fun PixelRoomBoardPanel(
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
+                                        // 好感度（android-pixel-farm-growth t5）：只读账本、随重算更新；Agent 不展示（调用方只对 Bot 条目传入）
+                                        // 返工 B3b：只有 Bot 且账本可用（friendship 非空）才显示心数；Agent 与无账本时不画空心、不显示 0/10
+                                        val friendship = if (m.kind == TeamHome.Entry.Kind.BOT) friendshipOf(m.id) else null
+                                        if (friendship != null) {
+                                            FriendshipHearts(state = friendship)
+                                            FriendshipLines(state = friendship)
+                                        }
                                     }
                                     TextButton(
                                         onClick = { onOpenBot(m.id) },

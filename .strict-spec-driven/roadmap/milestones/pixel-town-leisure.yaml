@@ -1,0 +1,51 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  pixel-town-leisure:
+    title: 像素小镇九：闲暇——天气与每日小事、钓鱼、季节节日
+order: 4700
+goal: 给小镇加一点与工作无关、无压力的玩法和变化：每天按日期确定性出现天气（晴、雨、雪、雾）与一件小事（流动商人、广场上的小物件、来访的动物等），化身可以在农场池塘钓鱼（简单的时机小游戏，鱼进图鉴与小屋陈列），每季一天节日让广场换装并有限定物件。全部不产生镇币、不影响 Bot 与工作数据，错过不惩罚，有等待处理项时照常提醒。
+scope:
+  in:
+    - 天气与每日小事：按本机日期与主机哈希确定性选取，纯视觉与环境声，修订 electron-office-daylight「不做动态天气」的结论
+    - 季节节日：每季一个固定日期，广场装饰、村民节日台词与一件限定纪念物进图鉴
+    - 图鉴追加鱼与节日两类，经 delta 修订图鉴、天气与音乐条款，处置表同步
+    - 钓鱼：农场地图新增池塘（沿用已入库但小镇未使用的 town-water 瓦片，农场不进 scene-spec 与 golden），池塘边的时机小游戏，鱼种按季节与时段，钓到的鱼进图鉴与小屋陈列
+  out:
+    - 钓鱼、天气、节日与小事都不产生镇币，不可出售；镇币仍只来自账本
+    - 不做体力、限时、连续打卡、错过惩罚与排行榜；天气不影响作物生长与任何数值
+    - 钓鱼不屏蔽工作提醒：进行中有新的等待处理项照常出提示与音效；Android 在 android-pixel-parity-2 对齐
+done_criteria:
+  - 同一天、同一主机在两端得到相同的天气与小事；天气只改画面与环境声，作物、账本与镇币不变（单测断言）
+  - 节日当天广场换装、村民出节日台词、可获得当季纪念物；非节日日不出现；错过不影响下一年
+  - 减少动态效果时雨雪为静态覆盖层；每条变更验收无障碍与中英双语；完整回归 EXIT=0
+  - 化身在农场池塘边能钓鱼，纯键盘与读屏可完成；钓到的鱼进图鉴并可放进小屋陈列；钓鱼中有等待处理项时照常提醒
+intake_questions:
+  - id: weather-rule
+    question: 天气怎么定，会不会影响工作数据？
+    context: electron-office-daylight 已拍板「不做动态天气」；需求方 2026-12-21 接受轻度不确定性，但不能惩罚
+    impact: 决定 pixel-town-weather 的规则与规格修订
+    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐】天气按本机日期加主机标识哈希在晴（60%）、雨（20%）、雾（10%）、雪（只在冬季，10%，其他季节并入晴）中确定性选取，整天不变；每日小事同法从 6 种中选一种；只改画面与环境声，不影响作物、账本与镇币；经 MODIFY delta 修订天气结论
+  - id: fishing-design
+    question: 钓鱼在哪里、怎么玩，奖励什么？
+    context: 小镇布局没有水面格（town-water 瓦片已入库但未使用），在小镇加水面要改 scene-spec 并重冻 golden；农场化身只能方向键逐格移动、按 Enter 与相邻目标交互；钓鱼若给镇币就会让镇币来自玩家操作而被刷
+    impact: 决定 pixel-town-fishing 的位置、玩法与奖励
+    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐】池塘放在农场地图全部垄、走道与空田之后（农场不进 scene-spec 与 golden）；农场化身与池塘相邻时按 Enter 抛竿，随机 2 到 6 秒后浮标下沉，在 1 秒窗口内再按 Enter 即钓上（减少动态效果时窗口放宽到 2 秒）；鱼种 12 种，按季节、时段与当日天气筛选；奖励只有图鉴登记与小屋陈列物，不给镇币、不可出售
+  - id: festival-dates
+    question: 节日放在哪几天？
+    context: 节日要每年稳定，且不与现实节假日绑定
+    impact: 决定 pixel-town-festivals 的日期与内容
+    recommendation: 【已拍板 2026-12-21】四个小镇节日：春 4 月 15 日花朝集、夏 7 月 20 日萤火夜、秋 10 月 10 日丰收祭、冬 12 月 25 日围炉夜（仅日期，不叫现实节日名）；按本机日期，当天广场换装、村民出节日台词、化身到广场领取当季纪念物（每年一次）
+planned_changes: {}
+dependencies:
+  - pixel-town-home
+risks:
+  - 钓鱼可能让用户在工作时间沉迷，偏离「工作工具」定位；钓鱼一局不超过 20 秒、不设奖励数值，工作提醒优先
+  - 雨雪粒子增加重绘开销，违背 no-animation-no-repaint；粒子并入既有动画时钟、低帧率绘制，隐藏即停
+  - 节日日期与用户所在地文化可能不符；节日为小镇虚构节日，不绑定现实节假日
+status: proposed
+notes:
+  - 2026-12-21 需求方接受「任务映射之外的小玩法」与「轻度不确定性」两项建议，前提是不惩罚、不打卡、不产生镇币
+details: 实施顺序：pixel-town-weather（天气与每日小事，提供日期确定性工具）→ pixel-town-fishing 与 pixel-town-festivals 可并行（都依赖天气模块的日期工具与 pixel-town-almanac 的可扩展分类）。确定性工具与夹具并入 scripts/pixel-scene.mts，完整回归命令不变。雨雪粒子与浮标动画并入既有动画时钟（animation-clock.ts），不新增独立定时器。

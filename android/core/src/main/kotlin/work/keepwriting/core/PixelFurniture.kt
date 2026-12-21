@@ -95,10 +95,10 @@ object PixelFurniturePlacer {
 
     /**
      * 开放工位区的家具：每个开放区座位正下方一格工位桌、桌右侧一格显示器（与房间工位同一对规则），
-     * 两格都须落在开放区内且未被占用，否则整对跳过；不画房间专属家具。没有开放区时为空。
+     * 两格都须落在广场开放区内且未被占用，否则整对跳过；不画房间专属家具。没有座位时为空。
      */
     fun placeOpenArea(layout: PixelFloorLayout): List<PixelFurniture> {
-        val area = layout.openArea ?: return emptyList()
+        val area = layout.openArea
         val groups = ArrayList<List<Target>>()
         for (index in 0 until layout.openSeatCount) {
             val seat = layout.openAreaSeat(index) ?: continue

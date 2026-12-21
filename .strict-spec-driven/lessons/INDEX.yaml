@@ -266,6 +266,46 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/compose-9d5627.yaml
+    android-scene-model-ec47d3:
+      title: Android 壳层查共享场景产物的回退键须取自 scene.model，不得自造默认键字面量
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/android-scene-model-ec47d3.yaml
+    compose-remember-i18n-i18n-lang-9f9fc2:
+      title: Compose 里用 remember 缓存经 I18n 取值的派生文案时，键里必须带 I18n.lang
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-remember-i18n-i18n-lang-9f9fc2.yaml
+    compose-pixelview-dpr-363607:
+      title: 像素场景的位图图形层与 Compose 叠层各算一次面板时，视口 PixelView 必须同式构造，不得给位图层写死 dpr
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-pixelview-dpr-363607.yaml
+    compose-canvas-mutablestateof-lambda-6df2d2:
+      title: Compose Canvas 自管动画状态（mutableStateOf）须在绘制 lambda 调用链内显式读取
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-canvas-mutablestateof-lambda-6df2d2.yaml
+    compose-box-z-order-8aff35:
+      title: Compose Box 同格主/子热区靠稳定排序保 z-order
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-box-z-order-8aff35.yaml
+    compose-launchedeffect-rememberupdatedstate-432511:
+      title: Compose LaunchedEffect 里的异步回调用 rememberUpdatedState 丢弃跨主机旧应答
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-launchedeffect-rememberupdatedstate-432511.yaml
+    scene-tick-ccb8a3:
+      title: 单帧但随 scene.tick 驱动的附加动效，必须在重绘门控里单独放行，且门控两侧都要有牙
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/scene-tick-ccb8a3.yaml
+    preact-uselayouteffect-passive-effect-escape-60ee97:
+      title: Preact 弹窗打开时的初始聚焦要用 useLayoutEffect，passive effect 会在快速 Escape 时抢走回焦
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/preact-uselayouteffect-passive-effect-escape-60ee97.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断

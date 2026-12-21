@@ -125,6 +125,44 @@ describe('走动、串门与冲突错位（visiting / conflict / pathfinding）'
     expect(botAJoin.moving).toBe(true)
   })
 
+  it('同 tick 重建的寻路者：用同一 tick 再建一次场景（数据推送）时原样沿用上一拍的格、朝向、走动与等待计数，不重新寻路、不再走一步；下一 tick 才正常推进一格', () => {
+    const state = twoRoomState()
+    const live = { work: { bots: { 'bot-a': { roomId: 'room-2' } } } }
+    const s0 = buildScene(spec, atlas, state, { work: {} }, null, 0)
+    // 先让 bot-a 走动一格
+    const s1 = buildScene(spec, atlas, state, live, s0, 1)
+    const a0 = s0.bots.find((b) => b.botId === 'bot-a')!
+    const a1 = s1.bots.find((b) => b.botId === 'bot-a')!
+    expect(a1.moving).toBe(true)
+    expect(manhattan(a0.cell!, a1.cell!)).toBe(1)
+
+    // 同 tick 重建：格、朝向、走动、等待计数与上一拍逐项相同，没有多走一步
+    const rebuilt = buildScene(spec, atlas, state, live, s1, 1)
+    const same = rebuilt.bots.find((b) => b.botId === 'bot-a')!
+    expect(rebuilt.tick).toBe(1)
+    expect(same.cell).toEqual(a1.cell)
+    expect(same.facing).toBe(a1.facing)
+    expect(same.moving).toBe(a1.moving)
+    expect(same.waitTicks).toBe(a1.waitTicks)
+
+    // 等待中的寻路者：同 tick 重建不递增等待计数
+    const waiting: PreviousSceneSnapshot = {
+      tick: 1,
+      bots: s1.bots.map((b) => (b.botId === 'bot-a' ? { ...b, moving: false, waitTicks: 7 } : b)),
+      ambient: s1.ambient
+    }
+    const wSame = buildScene(spec, atlas, state, live, waiting, 1).bots.find((b) => b.botId === 'bot-a')!
+    expect(wSame.cell).toEqual(a1.cell)
+    expect(wSame.moving).toBe(false)
+    expect(wSame.waitTicks).toBe(7)
+
+    // 下一 tick 正常推进：相对上一拍恰好走一格，仍在走动
+    const s2 = buildScene(spec, atlas, state, live, rebuilt, 2)
+    const a2 = s2.bots.find((b) => b.botId === 'bot-a')!
+    expect(manhattan(a1.cell!, a2.cell!)).toBe(1)
+    expect(a2.moving).toBe(true)
+  })
+
   it('同格冲突先递增 waitTicks，达到 maxWaitTicks=8 时执行 conflict-sidestep 错开并归零', () => {
     const state = twoRoomState()
     // 主路行 y 等于 8，room-1 的门在 (9,7)：bot-a 在 (10,8) 回工位、bot-b 在 (8,8) 回工位，第一步都想进 (9,8)。

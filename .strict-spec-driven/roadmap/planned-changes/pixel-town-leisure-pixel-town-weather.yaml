@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-weather
+  milestone: pixel-town-leisure
+status: planned
+summary: 天气与每日小事：按本机日期加主机哈希确定性选取晴、雨、雾、雪与 6 种小事之一，只改画面与环境声；雨雪粒子并入动画时钟，减少动态效果时为静态覆盖层
+details: 按里程碑 intake weather-rule 的拍板。新增纯逻辑 src/renderer/pixel/town-weather.ts：以本机日期的 YYYY-MM-DD 与快照的 hostId（与 town-ledger 的 ledgerStorageKey 同一来源、经 isValidHostId 校验，无合法 hostId 时只用日期）拼接后经 fnv1a32 得到当日天气与小事；季节口径与 daylight.ts 一致。小事 6 种：流动商人（杂货铺当天多 3 件限定装饰，价格照常）、广场掉落的小物件（化身相邻 Enter 拾取后进图鉴，不给镇币）、来访的小动物（复用 assets/pixel/ambient.json 的环境生物）、彩虹（雨天后一天）、风筝、街头乐手（播放一段 pixel-town-music 的曲谱）。渲染：雨、雪、雾为小镇全景与农场视图的覆盖层（建筑内部不画天气），粒子数按视口面积封顶并在 animation-clock 的节拍内绘制，页面隐藏即停；减少动态效果或 quiet 时为静态覆盖层；覆盖层只用 testdata/design/tokens.json 的 pixel.scene 既有色值加透明度，不新增色值（剩余色板余量已由 pixel-town-content-expansion 的季节品种用完），经 node scripts/pixel-tokens.mts 校验。环境声：雨声与风雪声并入 pixel-town-music 的环境层。规格落点：pixel-office-palette-fixed 的 daylight-and-season 场景经 MODIFY delta 补充天气覆盖层（不影响场景输出与 golden）；经 ADD delta 新增天气与每日小事条款（按日期与 hostId 确定、只影响画面与环境声、不影响作物、账本与镇币）；「不做动态天气」只是已归档 electron-office-daylight 计划变更的结论，不在主规格中，在处置表记一行推翻说明。跨端：testdata/pixel-office/weather/（日期、时区、hostId 到天气与小事的期望），并入 scripts/pixel-scene.mts，Android 在 android-pixel-parity-2 断言。验收：单测覆盖季节边界、冬季雪与非冬季回退、确定性，以及天气不改变 buildFarmCrops、账本与镇币的输出；单测断言雨雪只经动画时钟、无独立定时器；e2e 截图证据四种天气；无障碍：HUD 有天气的可读文字，不只靠画面；中英双语经 i18n.ts，pixel-i18n-scan 通过。
+depends_on:
+  - pixel-town-shop
+  - pixel-town-music
+  - pixel-town-almanac

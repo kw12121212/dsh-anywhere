@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-remember-i18n-i18n-lang-9f9fc2
+  title: Compose 里用 remember 缓存经 I18n 取值的派生文案时，键里必须带 I18n.lang
+category: coding
+status: active
+created_at: '2026-12-20T15:25:47.120Z'
+updated_at: '2026-12-20T15:25:47.120Z'
+context: android-pixel-building 给 Android 像素办公室建筑内部加场景内只读信息面板的文字层（PixelInworldOverlay.kt）：面板几何与数据签名由 core 的 inworldPanelsSignature 给出，文字行（状态标签、摘要、溢出提示、读屏文案）经 tr(zh, en) 生成并按签名用 remember 缓存
+observation: 首版 remember(signature) 的键里没有界面语言：只切语言、房间数据没变时签名不变，缓存不失效，English 模式下房间内面板的状态标签、摘要与读屏文案残留中文；编译、core 测试与锚点门全绿（app 层没有单测），副脑实现评审第 1 轮判为阻塞（B2）
+takeaway: 记忆化的计算块（remember、derivedStateOf 等）里只要调用了 I18n.tr 或读 I18n.lang 的文案函数，键里就必须带 I18n.lang——数据签名只描述数据，不含语言。组合期读 I18n.lang 即订阅语言来源（App 经 I18n.source 注入可观察状态），带上这个键切语言才会重算；同仓既有写法（RoomChatPage、BotChatPage、ShellTopBar、RoomBoardPage、ConnectorPages）都已把 work.keepwriting.core.I18n.lang 放进键。评审 app 层 Compose 代码时逐个核对记忆化块里有没有 tr(…)
+applies_when: 在 Compose 里用 remember 或 derivedStateOf 缓存经 I18n（tr）生成的文案或可读名称，且缓存键只含数据签名或其它与语言无关的输入时
+occurrences:
+  - origin: android-pixel-building
+    date: '2026-12-20'
+    evidence: PixelInworldOverlay.kt 修改前为 val texts = remember(signature) { ... }；副脑实现评审第 1 轮 B2（impl-review-r1.md）；返工提交 d501dbf1 改为 val lang = work.keepwriting.core.I18n.lang 与 remember(signature, lang)，返工门锚点 grep remember(signature, lang)

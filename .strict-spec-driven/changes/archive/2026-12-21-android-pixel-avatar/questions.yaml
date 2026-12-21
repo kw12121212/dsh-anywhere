@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-pixel-avatar
+open: []
+resolved:
+  - id: requirement-problem
+    question: Android 像素办公室对齐 Electron 像素小镇二要解决什么现状问题？
+    context: 里程碑 android-pixel-parity 的 android-pixel-avatar：Android 目前没有玩家化身、公告栏与日历，也没有化身相邻提示、举手朝向覆盖与完成态粒子动效，与 Electron 像素小镇二（玩家化身、村民踱步与互动、公告栏求助、小镇日历、环境生物）基线不一致。
+    answer: roadmap android-pixel-parity / planned-change android-pixel-avatar：以 Electron 里程碑 electron-office-avatar 归档后的行为基线与修订后的场景规格、重冻 golden 为准，对齐像素小镇二；依赖 android-pixel-scene-golden-parity、android-pixel-scene-alive、android-pixel-building 与 Electron 相关变更（均已归档）；允许改 android/，不得改 Electron 像素版、不得改 testdata/pixel-office 冻结快照、不新增 DS-Bot 端点、不为 Android 另立规格口径。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-outcome
+    question: 完成后交付什么、怎么验收？
+    context: 需要在 android/core 新增 PixelAvatar/PixelBulletinBoard/PixelTownCalendar 纯 JVM 与测试；android/app 做玩家化身渲染与控制/存储、相邻提示、举手朝向覆盖、完成态粒子、环境生物核对、公告栏与日历瓦片/热区/面板与 I18n；docs 处置表落行。
+    answer: roadmap 验收：core 侧可纯算的部分（化身移动/推进/镜头柔跟/相邻选择、公告栏/日历位置与解码、日历月/日视图）有 JUnit 测试；真机上走动、踱步、互动、公告栏作答与日历逐项与 Electron 归档时的证据对照（老板侧）；无障碍与中英双语（a11y-i18n-accepted-per-change）：建筑列表与成员列表仍能完成全部导航，热区触控区 ≥48dp 并带双语 contentDescription，English 模式无未本地化中文；新增需求先在 docs/pixel-office-must-disposition.md 落行；完整回归 EXIT=0（android/core 0 失败）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-trigger
+    question: 什么时候触发、读取哪些数据、与既有结构的关系与依赖？
+    context: 决定 Android 玩家化身/公告栏/日历的输入、数据源与接线点：PixelOfficeScreen/PixelTownView/PixelRoomDialog、场景与布局、TeamHome/state 快照、TeamInbox、Schedules、PixelWriteDock、PhonePrefsStore、onOpenSettings。
+    answer: roadmap depends_on 均已归档。数据：场景与布局来自 PixelSceneBuild/layoutTown（stateSnapshot?.raw 含 live）；公告栏待处理项用 TeamInbox.decode(rawState)（与经典 InboxPage 同一数据源）；日历只调用既有只读 schedules 端点（Schedules 解码/文案，不读 prompt）；化身位置与 avatarSeed 只存本机 PhonePrefsStore（按 connection.readHost 隔离）；作答卡用既有 PixelWriteDock；设置入口用既有 onOpenSettings；不新增端点/写调用/路由。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-non-goals
+    question: 哪些不做、哪些既有行为不能变？
+    context: 需要明确红线与不改的既有行为：Electron 像素版、共享规格/快照、Android 既有功能与回归口径、后续 planned change。
+    answer: roadmap out 与里程碑边界：不改 Electron 像素版（src/** 零改动）；不改 testdata/pixel-office 冻结快照与 scene-spec.json；不新增 DS-Bot 端点/写调用；不新增设计令牌/图集/像素资产（环境生物母版帧与公告栏/日历瓦片已入库）；不为 Android 另立规格口径（no-delta-spec）；不改场景逻辑/golden（化身不进 Scene/encodeScene/占用/寻路结算）；农场与成长归 android-pixel-farm-growth；经典界面与经典「需要你」页/设置日程页不变；:app 构建与真机验收不进全局回归；config.yaml/AGENTS.md 严格回归命令不改；不改 roadmap/package/tools。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap
+  - id: requirement-interpretation
+    question: 关键口径怎么理解？
+    context: 需要确定化身控制/存储/镜头/提示、举手朝向与完成态动效、环境生物、公告栏与日历面板与测试口径。
+    answer: 架构师设计口径（详见 design.yaml）：①PixelAvatar 移植 Electron avatar.ts（spawnAvatarCell 广场中心、sanitize/restore、planClickMove/planKeyboardMove 用规格 A*、advanceAvatar 150ms/步与门格进出、avatarFollowFrame、findAdjacentInteractable/villagerInteractables、seed 清洗）；app 点按寻路+拖拽/双指+热区优先、无虚拟方向键、减少动态效果直达、门格进出自动导航、镜头柔跟（扣 insetRight）、输入门控；PhonePrefsStore 加 pixelAvatarSeed/loadPixelAvatar/savePixelAvatar（按 readHost，键私有，不写 DS-Bot）；②相邻可见村民提示「对话/Talk」非聚焦不拦截不进 Tab；举手 waiting Bot 朝向覆盖朝向化身；done 图标跳动+四粒 2×2 粒子（status.done 槽位，减少动态效果静态）；环境生物按 scene.ambient 两帧轮换、不预混合、不进建筑、蝴蝶春夏显示；③PixelBulletinBoard/PixelTownCalendar 移植 bulletin-board.ts/town-calendar.ts（公告栏两格居中/宽<2 无、日历牌最右/宽<3 无、decodeSchedulesState 四态、月历周一起始、日计数/过滤/日任务；文案复用 Schedules、不读 prompt）；app 画公告栏/日历牌（预混合、≥48dp 双语热区、相邻提示），公告栏面板用 TeamInbox.decode + 分节/摘要/种类文案，点纸条开 PixelWriteDock（只读宿主提示、写入口禁用、不乐观改写），日历面板只读 schedules、降级、月/日视图、筛选、点日程调用 onOpenSettings；④新增文案全部 I18n 中英双语，门为锚点+compile+core 0 失败，最终严格 497B 回归+范围/红线/树干净（T9_* 标记）。
+    status: resolved
+    kind: requirement
+    answered_by: roadmap

@@ -1,0 +1,189 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-pixel-avatar
+sections:
+  Implementation:
+    core-avatar-and-interaction:
+      text: |-
+        android/core 新增玩家化身纯逻辑（对齐 Electron src/renderer/pixel/avatar.ts）：
+        新增 `PixelAvatar.kt`：常量 BEAT_MS=150、AVATAR_MAX_COORD=10000、AVATAR_EXTRA_INTERACTABLES；数据 AvatarSaved(cell, roomId)、AvatarStep、AvatarRuntime、AvatarInteractable；`avatarLayoutUsable`；`spawnAvatarCell(layout)`（广场开放区中心格 openArea.x+floor((width-1)/2), openArea.y+floor((height-1)/2)）；`avatarRoomOfCell(layout, cell)`（建筑包围盒内返回 roomId，含门格）；`sanitizeAvatarSaved(raw)`（形状/坐标 0..10000/roomId 校验）；`restoreAvatar(layout, saved)`（非法回退广场中心与无建筑）；`planClickMove(rules, layout, runtime, target)`（目标不可走/不可达返回 null；移动中从队列末步目标重新求路并保留当前正在走的一步）；`planKeyboardMove(layout, runtime, direction)`（下一格可走才动，移动中忽略）；`advanceAvatar(runtime, now, layout)`（150ms/步推进、步进度插值、完成一步且格在门格时返回进出建筑信息）；`avatarFollowFrame(runtime, frame, layout, view, insetRight)`（保持当前缩放、目标为化身格中心居中于扣除 insetRight 的可用区、钳在视图目标内、内容不大于视口时不变）；`findAdjacentInteractable(avatarCell, interactables)`（曼哈顿距离 1，按 y 升序、x 升序、id 码点序取最小）；`villagerInteractables(scene, layout, view, extras)`（全景取室外 Bot 与 Agent、建筑内部取当前房间 Bot，动作 open-bot）；`sanitizeAvatarSeed(raw)`（非空且≤64 字符，否则 pixel-avatar）；外观使用既有 PixelAppearance.avatarAppearance（PixelAtlas.derivation.avatar，不新增资产）；化身不进 Scene/encodeScene/占用/寻路结算。
+        另新增完成态动效/举手朝向/环境生物季节纯函数（对齐 Electron done-effect.ts、draw-floor.ts:590-595、draw-town.ts 蝴蝶季节过滤）：`doneEffectFor(bot, tick, frameW, frameH, iconW, iconH)`（DONE_PARTICLE_SLOT="status.done"、DONE_ICON_DY_CYCLE=[0,-2,-1,0]、DONE_PARTICLE_SIZE=2；status=done 且 doneSeen 非空返回 iconDy 与四粒 2×2 粒子，年龄=tick−doneSeen 最大值至少 0，粒子以状态图标为基准四象限距边缘 3+age×2 源像素）；`avatarFacingOverride(bot, avatar, floorId)`（waiting + avatar.roomId 非空 + bot.currentRoomId==avatar.roomId + bot.floorId==floorId + bot.cell 非空且不同格 → directionToward，否则 null）；`ambientVisibleInSeason(species, season)`（butterfly 在 autumn/winter 不显示，其余常显）；`avatarFollowFrame` 参数对齐 Electron avatar.ts:154 与 PixelCamera 的 (current, avatarCellCentreWorld, bounds, viewW, viewH, minScale, insetRight, progress) 形态。
+        新增 `PixelAvatarTest.kt`（移植 Electron avatar.test.ts 口径：spawn 广场中心、sanitize/restore 回退、点按寻路/不可走不动/移动中重点保留当前步、键盘单步、150ms 推进与门格进出建筑、镜头柔跟钳制、相邻选择 y/x/id、villager 登记（室外/房间/Agent）、seed 清洗、化身不进场景占用）。
+        门：期望 EXIT=0 且输出 `T1_ANDROID_AVATAR_CORE_OK`；core 测试 0 失败。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && test -f android/core/src/test/kotlin/work/keepwriting/core/PixelAvatarTest.kt && grep -qF 'fun spawnAvatarCell' android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && grep -qF 'fun planClickMove' android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && grep -qF 'fun advanceAvatar' android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && grep -qF 'fun avatarFollowFrame' android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && grep -qF 'fun findAdjacentInteractable' android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && grep -qF 'fun villagerInteractables' android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && grep -qF 'fun sanitizeAvatarSeed' android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && grep -rqF 'doneEffectFor' android/core/src/main && grep -rqF 'avatarFacingOverride' android/core/src/main && grep -rqF 'ambientVisibleInSeason' android/core/src/main && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t1-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && echo T1_ANDROID_AVATAR_CORE_OK
+    core-bulletin-and-calendar:
+      text: |-
+        android/core 新增公告栏与小镇日历纯逻辑（对齐 Electron src/renderer/pixel/bulletin-board.ts 与 town-calendar.ts 日历部分）：
+        ① `PixelBulletinBoard.kt`：`bulletinBoardCells(layout)`（广场开放区顶行居中两格：x=openArea.x+floor((width-2)/2)、y=openArea.y，第二格右邻；缺 openArea 或宽<2 返回空）；`bulletinBoardTiles(pending)`（待处理贴纸 town-bulletin-papers-left/right，否则空白 town-bulletin-left/right）；`bulletinBoardRect(layout)`（两格宽一格高世界像素，无则 null）；`bulletinBoardInteractables(layout)`（两格各一项 id bulletin-board-left/right、prompt avatarBulletin、动作 open-bulletin）；`pendingKindIcon(kind)`（question/approval/secret/connector/learning/browser 原样，其它回退 needsyou）。
+        ② `PixelTownCalendar.kt`：`calendarBoardCells(layout)`（广场开放区顶行最右一格 x=openArea.x+width-1、y=openArea.y；缺 openArea 或宽<3 返回空）；`CALENDAR_BOARD_TILE="town-calendar-board"`；`calendarBoardRect`；`calendarBoardInteractables`（id calendar-board、prompt avatarCalendar、动作 open-calendar）；`decodeSchedulesState(result: DsbotApi.Result)`（ready/disabled/unsupported/error 四态；tasks 优先于 schedules/items，数组直接取；available === false 才 disabled；canPause 仅显式 true；bot/not-found → unsupported；**CalendarTask 不含 prompt 字段，严禁调用 Schedules.decode（其 Task 带 prompt 会读取）**）；`epochOf`；`calendarVisibleTasks`（scheduledAt 可解析且 status active/paused，排除 ended/无效）；`ownerIdOf`（botId 优先 roomId）；`localDateKey(ms, zone)`；`localClock(ms, zone)`；`CalendarDayCell`/`calendarMonthGrid(year, month)`（周一起始，返回前导空格与日期格）；`monthDayCounts(tasks, year, month, zone, ownerId)`；`tasksOnDay(tasks, dateKey, zone, ownerId)`；时间/重复规则与下次运行文案只复用 Schedules 的公共函数（clock/dayAndTime/dayName/weekdayNames/everyText；timingText/nextText 以 prompt="" 桥接或等价纯函数，不读取真实 prompt），不另写时间规则；单测用哨兵 prompt 断言解码/视图/签名零泄漏。
+        ③ 新增 `PixelBulletinBoardTest.kt`、`PixelTownCalendarTest.kt`（移植 Electron bulletin-board.test.ts 与 town-calendar.test.ts 对应用例：公告栏位置/宽<2 无/瓦片/图标映射；日历牌位置/宽<3 无；四态解码与降级；月历周一起始/日计数/过滤/日任务；prompt 不读不显示；不改布局/寻路/golden）。
+        门：期望 EXIT=0 且输出 `T2_ANDROID_AVATAR_CORE2_OK`；core 测试 0 失败。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelBulletinBoard.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && test -f android/core/src/test/kotlin/work/keepwriting/core/PixelBulletinBoardTest.kt && test -f android/core/src/test/kotlin/work/keepwriting/core/PixelTownCalendarTest.kt && grep -qF 'fun bulletinBoardCells' android/core/src/main/kotlin/work/keepwriting/core/PixelBulletinBoard.kt && grep -qF 'fun bulletinBoardTiles' android/core/src/main/kotlin/work/keepwriting/core/PixelBulletinBoard.kt && grep -qF 'fun pendingKindIcon' android/core/src/main/kotlin/work/keepwriting/core/PixelBulletinBoard.kt && grep -qF 'fun calendarBoardCells' android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && grep -qF 'fun decodeSchedulesState' android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && grep -qF 'fun calendarMonthGrid' android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && grep -qF 'fun monthDayCounts' android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && grep -qF 'fun tasksOnDay' android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && test "$(grep -c 'Schedules.decode' android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt)" = 0 && grep -qF 'DsbotApi.Result' android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t2-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && echo T2_ANDROID_AVATAR_CORE2_OK
+    app-avatar-movement-and-storage:
+      text: |-
+        android/app 玩家化身渲染、点按寻路与按主机本机存储（对齐 Electron electron-office-player-avatar 与里程碑 intake android-input-model）：
+        ① PhonePrefsStore 增加 `pixelAvatarSeed()`（默认 pixel-avatar，非空≤64 否则回退）与按主机（connection.readHost）的 `loadPixelAvatar(host)` / `savePixelAvatar(host, saved)`（存 cell 与 roomId，键 private const，失败/非法回退 null，保存静默）；connection.readHost == null 时静默回退 null/不写；位置只存本机、不写 DS-Bot/不上传/不进日志；就绪（首次收到团队数据后的布局）后只读一次并按当前布局校验恢复（越界/不可走/建筑不符回退广场中心与小镇全景）；布局变化只用当前化身重校验，非法回退广场中心并保存；只在路径终点停下、进出建筑、减少动态效果直达后保存。
+        ② 渲染：小镇全景与建筑内部画玩家小人（固定专属造型 PixelAppearance.avatarAppearance(seed)、walk/idle 帧、无状态图标、与小人同画家序/叠层规则、不进 Scene/golden/占用/寻路结算）；显示在画布精灵层与镜头视口内。
+        ③ 控制：点按可走格用 core `planClickMove` 寻路移动（150ms/步插值、移动中重点从末步目标重新求路保留当前步）；拖拽平移/双指缩放优先（拖拽越过阈值不触发点按）；既有热区/侧栏按钮优先；不提供虚拟方向键；减少动态效果点按直达不播走路动画；完成一步且格为建筑门格时用 `avatarRoomOfCell`/`advanceAvatar` 自动进出建筑（房间↔小镇全景）并清剩余路径（进建筑时保持本机记住的对话框收起状态，与点建筑热区一致）；镜头柔跟用 `avatarFollowFrame`（保持当前缩放、可用区扣 insetRight、钳视图目标、过渡中不抢镜头）；输入门控（全景需化身在室外可见、建筑内部需化身在当前房间包围盒内，否则忽略）。
+        门：锚点（PhonePrefsStore 三方法、app 接入 planClickMove/advanceAvatar/avatarFollowFrame/avatarRoomOfCell/avatarAppearance）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T3_ANDROID_AVATAR_AVATAR_OK`。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF 'pixelAvatarSeed' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt && grep -qF 'loadPixelAvatar' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt && grep -qF 'savePixelAvatar' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt && grep -rqF 'planClickMove' android/app/src/main && grep -rqF 'advanceAvatar' android/app/src/main && grep -rqF 'avatarFollowFrame' android/app/src/main && grep -rqF 'avatarRoomOfCell' android/app/src/main && grep -rqF 'avatarAppearance' android/app/src/main && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t3-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/t3-app.log 2>&1) && echo T3_ANDROID_AVATAR_AVATAR_OK
+    app-avatar-interaction-and-animations:
+      text: |-
+        android/app 村民互动表现与环境生物核对（对齐 Electron electron-office-actor-interaction/ambient-actors 与主规格 pixel-office-actor-interaction）：
+        ① 相邻提示：用 core `villagerInteractables` 与 `findAdjacentInteractable` 在化身与可见村民（全景室外 Bot/Agent、房间内 Bot）上下左右相邻时头顶显示非聚焦双语提示「对话/Talk」（prompt id `avatarTalk` 经 I18n；不接收指针、不进 Tab、不新增热区）；Android 无键盘 Enter，交互激活仍走既有小人热区/成员列表/建筑列表。
+        ② 举手朝向覆盖：建筑内部且化身与举手（waiting）Bot 在同一房间时，用 core `avatarFacingOverride` 只把该 Bot 的表现朝向覆盖为朝向化身的方向（同格/无方向保持场景 facing；其他状态/不同房间/小镇全景不覆盖；不改 Scene 输出与 golden）。
+        ③ 完成态动效：正常动效下用 core `doneEffectFor` 按 doneSeen 与 tick 计算完成年龄，status 为 done 的小人打勾状态图标上下跳动并在四周散出四粒 2×2 像素粒子（只用 status.done 调色板槽位，不新增资产/令牌）；减少动态效果时只画静态勾、不跳不粒子。
+        ④ 环境生物：按 scene.ambient 画猫/狗/鸟/蝴蝶（16×16 母版帧两帧轮换、不参与昼夜预混合、不进建筑、用 core `ambientVisibleInSeason` 让蝴蝶只在春/夏显示、减少动态效果首帧）；核对 building 已画路径（PixelTownView 当前四季全画蝴蝶，须补季节过滤），补齐季节可见性与动画断言/实现。
+        门：锚点（app 接入 villagerInteractables/findAdjacentInteractable/avatarTalk/doneEffectFor/avatarFacingOverride/ambientVisibleInSeason）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T4_ANDROID_AVATAR_INTERACT_OK`。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -rqF 'villagerInteractables' android/app/src/main && grep -rqF 'findAdjacentInteractable' android/app/src/main && grep -rqF 'avatarTalk' android/app/src/main && grep -rqF 'doneEffectFor' android/app/src/main && grep -rqF 'avatarFacingOverride' android/app/src/main && grep -rqF 'ambientVisibleInSeason' android/app/src/main && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t4-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/t4-app.log 2>&1) && echo T4_ANDROID_AVATAR_INTERACT_OK
+    app-bulletin-and-calendar:
+      text: |-
+        android/app 公告栏与小镇日历面板（对齐 Electron pixel-town-bulletin-board / pixel-town-calendar 与主规格 pixel-office-town-calendar）：
+        ① 新增 `PixelTownBoards.kt`（公告栏面板与日历面板，提供顶层 `@Composable fun PixelBulletinBoardDialog(...)` 与 `@Composable fun PixelCalendarDialog(...)`，由 `PixelOfficeScreen.kt` 同包调用）并在小镇全景画公告栏两格（用 core `bulletinBoardTiles` 决定空白/贴纸；贴纸有无与面板列表同源：TeamInbox.decode(rawState) 的 count/items，0.3.x 无 state.inbox 返回 null 时不贴纸不列条目，不用顶栏 allEntries.pendingKinds 计数作公告栏来源；参与昼夜预混合、层序在广场家具/长椅之上、环境生物与建筑之前）与日历牌（用 core `CALENDAR_BOARD_TILE`，顶行最右一格），位置用 core bulletinBoardCells/calendarBoardCells（缺广场/宽不足省略）；叠 ≥48dp 透明热区带双语 contentDescription（公告栏含待处理总数、日历名称；按空间顺序）；化身相邻用 core `bulletinBoardInteractables`/`calendarBoardInteractables` 显示非聚焦提示「查看公告栏」/「查看日历」（不新增热区）。
+        ② 公告栏面板 role=dialog（像素面板）：标题/总数/空态/纸条列表；数据用 `TeamInbox.decode(rawState)`（与经典 InboxPage 同一数据源、分节顺序 DECIDE/FIX/SUGGEST、摘要/种类/等待文案；密钥请求只显示请求名不显示值）；点纸条复用 Android 真实作答链路（禁止用写死空载荷的 PixelWriteDock 占位壳）：可作答条目在面板内嵌真实作答卡（复用 `PendingDockViews.kt` 的公开 Composable `DockArea(...)` + `PendingDock.collect` + `PendingDock.Requests`），Chat 目标打开像素内对应 Bot 私聊/房间聊天并展开既有 `DockArea` 停靠区，指向设置/详情的项（Secrets/Mailbox/ComputerSettings/Connector/BotDetails 等）退出像素模式并调用既有 `connection.openX` 打开对应经典页；像素页只读宿主判定接入 `SecretsSettings.readOnlyReason(rawState) != null`（替换 PixelOfficeScreen 的 readOnlyHost=false 硬编码，并传给公告栏/日历/写入口），只读宿主下公告栏与日历仍可查看并显示「此 DSH 为只读」，写入口由既有只读逻辑禁用（`DockArea(...)` 无 `readOnlyHost` 参数，公告栏面板自身须按 `readOnlyHost` 拦截写操作/作答入口并展示「此 DSH 为只读」），不本地乐观改写，作答后以服务端推送最新快照更新；公告栏自身不发起写调用（作答走既有 PendingDock/连接器链路）。
+        ③ 日历面板 role=dialog（像素面板）：只调用既有只读 schedules 端点（ManageApi read + core `decodeSchedulesState` 独立解码，不调用 Schedules.decode、不新增端点/写调用），按应答降级（available:false 显示需在 DSH 插件页开启 Automation tasks、bot/not-found 显示此远端不支持、其它失败显示加载失败且可关闭）；月历周一起始、默认本地今天、可前后切月；有日程日有形状+可读名称（不只靠颜色）；可按村民或建筑过滤（全部+团队 bots 与 rooms）；日列表按时间顺序显示本地时刻/标题/归属（botId 优先 roomId，带 roomId 的 Bot 任务注明群聊，未匹配显示未归属）/启用或暂停状态/重复规则与下次运行文案（复用 Schedules 公共函数）；只读无写操作、不读取/显示/记录 prompt；点日程关闭日历并调用既有 onOpenSettings 打开设置（不新增路由）。
+        ④ 新增文案全部经 I18n 中英双语，English 模式无未本地化中文；热区/按钮 ≥48dp、role=dialog 带可读名称与关闭按钮；只读宿主下公告栏与日历仍可查看。
+        门：锚点（PixelTownBoards.kt 存在且含 TeamInbox.decode、decodeSchedulesState、DockArea(、PendingDock、PixelBulletinBoardDialog、PixelCalendarDialog、readOnlyHost；PixelOfficeScreen 调用 PixelBulletinBoardDialog 与 PixelCalendarDialog 且无 readOnlyHost=false、含 readOnlyReason；app 含 bulletinBoardTiles/CALENDAR_BOARD_TILE/bulletinBoardInteractables/calendarBoardInteractables）+ core 测试 0 失败 + `:app:compileDebugKotlin`。期望 EXIT=0 且输出 `T5_ANDROID_AVATAR_BOARD_CAL_OK`。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && test -f android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'TeamInbox.decode' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'decodeSchedulesState' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'DockArea(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'PendingDock' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'PixelBulletinBoardDialog' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'PixelCalendarDialog' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'readOnlyHost' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'PixelBulletinBoardDialog' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -qF 'PixelCalendarDialog' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && test "$(grep -c 'readOnlyHost = false' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && grep -qF 'readOnlyReason' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -rqF 'bulletinBoardTiles' android/app/src/main && grep -rqF 'CALENDAR_BOARD_TILE' android/app/src/main && grep -rqF 'bulletinBoardInteractables' android/app/src/main && grep -rqF 'calendarBoardInteractables' android/app/src/main && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/t5-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/t5-app.log 2>&1) && echo T5_ANDROID_AVATAR_BOARD_CAL_OK
+    fix-impl-review-r1:
+      text: |-
+        实现评审返工（副脑第 1 轮「需改」，B1–B3；顺带 NIT 1–3）：
+        ① B1 阻塞：`PixelAvatarView.kt` 的 `avatarSpriteDraw(...)` 入口显式读取 `avatar.revision`（例如 `val revision = avatar.revision`，必须真正读取该状态，可加 @Suppress 消除未用变量告警），使全景与建筑内部 `Canvas` 绘制 lambda 订阅化身状态、每帧推进/恢复/直达都重绘；Bot 静止或镜头不动时玩家化身走动仍逐帧插值。
+        ② B2 阻塞：`PixelTownBoards.kt` 的 `shiftMonth` 切月后同步更新 `selectedKey` 为目标月 1 日（`selectedKey = String.format(Locale.ROOT, "%04d-%02d-01", y, m)`），使新月视图有选中格且日列表跟随目标月 1 日（主规格 pixel-office-town-calendar 要求）。
+        ③ B3a 阻塞：公告栏详情不再保存 `TeamInbox.Item` 对象：`PixelTownBoards.kt` 改存 `selectedId: String?`，从最新 `inbox?.items?.firstOrNull { it.id == selectedId }` 派生 `current`（服务端推送解决该条目后自动退回纸条列表；「返回纸条列表」清 `selectedId`）；`remember(state, current.id, answered.size, I18n.lang)` 补齐 `readOnlyHost` 与 `entries` 键（运行中切只读宿主时已展开的 `DockArea` 撤销）。
+        ④ B3b 阻塞：`PixelAvatarView.kt` 的 `restoredSignature` 按主机隔离：改为 `remember(host) { mutableStateOf<String?>(null) }`；切换 `connection.readHost`（含从 null 就绪为真实主机）时不把旧主机坐标带入新主机或回写新主机存储，恢复分支的存盘与 `currentOnRoomChanged` 沿用现有写法。
+        ⑤ 顺手 NIT（不阻塞）：月历前导空格 Box 补 `.padding(1.dp)`；`nowMs` 改 `mutableLongStateOf` 并在点「刷新」时同步刷新；`"$base：$reason"` 与 `.joinToString("，")` 在 English 下按 `tr` 区分全角标点。
+        不变项：红线不变（不改 Electron src/testdata/config/AGENTS/assets/tokens，不新增端点/写调用），docs 处置表与 core 测试口径不改。
+        门：期望 EXIT=0 且输出 `T_REWORK_ANDROID_AVATAR_OK`。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF 'avatar.revision' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelAvatarView.kt && grep -qF 'remember(host)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelAvatarView.kt && grep -qF '%04d-%02d-01' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && grep -qF 'selectedId' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt && test "$(grep -c 'mutableStateOf<TeamInbox.Item?>' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt)" = 0 && rm -rf android/core/build/test-results/test && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && (android/gradlew -p android/core test > /tmp/dnr-android-parity/rework-core.log 2>&1 || true)) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-android-parity/rework-app.log 2>&1) && echo T_REWORK_ANDROID_AVATAR_OK
+  Testing:
+    docs-disposition-and-requirements:
+      text: |-
+        文档落行：`docs/pixel-office-must-disposition.md` 在「## android-pixel-parity：Android 对齐进展（2026-12-20）」小节内追加三级标题原样为「### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）」的新小节：登记对齐落点（PixelAvatar/PixelBulletinBoard/PixelTownCalendar、玩家化身渲染与点按寻路/按主机本机存储、相邻提示与举手朝向覆盖/完成态粒子、环境生物、公告栏与日历瓦片/热区/面板、I18n 文案）；写明新增需求落行与与 Android 经典界面 MUST 冲突项的基线处置（含 Android 无键盘 Enter 以既有热区/列表为等价入口、公告栏作答走真实 PendingDockViews/聊天停靠区与只读判定 SecretsSettings.readOnlyReason、日历点日程走 onOpenSettings 且无 Electron 的 schedule-row-<id> 自动定位高亮）；列真机待核对项（走动/踱步/互动/举手朝向/完成态粒子/公告栏作答/日历月日视图/化身进出建筑）；不修改既有 Electron 需求登记行与旧 Android 缺口行。
+        门：期望 EXIT=0 且输出 `T6_ANDROID_AVATAR_DOCS_OK`。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）' docs/pixel-office-must-disposition.md && grep -qF '## android-pixel-parity' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-avatar' docs/pixel-office-must-disposition.md && grep -qF '待真机核对' docs/pixel-office-must-disposition.md && grep -qF '处置' docs/pixel-office-must-disposition.md && echo T6_ANDROID_AVATAR_DOCS_OK
+    assemble-debug-and-evidence:
+      text: |-
+        打包证据：运行 `android/gradlew -p android assembleDebug`（统一设 JAVA_HOME、ANDROID_HOME、ANDROID_SDK_ROOT）产出 APK，验证 APK 含 `res/font/pixel_fusion.ttf` 与 4 份许可证（OFL、ark-pixel、cubic-11、galmuri），把 APK 字节数、字体字节数、sha256 与时间记入交接 evidence；不修改任何源码。
+        门：期望 EXIT=0 且输出 `T7_ANDROID_AVATAR_APK_OK`。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && grep -qF '### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）' docs/pixel-office-must-disposition.md && rm -f android/app/build/outputs/apk/debug/app-debug.apk && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android assembleDebug > /tmp/dnr-android-parity/t7-assemble.log 2>&1) && test -s android/app/build/outputs/apk/debug/app-debug.apk && python3 -c "
+        import zipfile, glob, sys
+        apks=glob.glob('android/app/build/outputs/apk/debug/*.apk')
+        if not apks:
+            sys.exit(1)
+        z=zipfile.ZipFile(apks[0])
+        names=set(z.namelist())
+        need=['res/font/pixel_fusion.ttf','assets/pixel/fonts/OFL.txt','assets/pixel/fonts/LICENSES/ark-pixel/OFL.txt','assets/pixel/fonts/LICENSES/cubic-11/OFL.txt','assets/pixel/fonts/LICENSES/galmuri/LICENSE.txt']
+        sys.exit(0 if all(n in names for n in need) else 1)
+        " && echo T7_ANDROID_AVATAR_APK_OK
+  Verification:
+    final-regression-and-gates:
+      text: |-
+        在最终实现状态（干净树）上跑完整回归与门：读取 config.yaml 当前严格全局回归命令（497 字节，不改写）原样执行，并断言：
+        ① 回归命令整体 EXIT=0（打印 `T9_REGRESSION_EXIT=0`）；
+        ② 本次 android/core test-results 总数 >0 且失败集为空（打印 `T9_ANDROID_CORE_OK`）；
+        ③ 守卫 `node scripts/native-retirement.mts` 输出 `NATIVE_REFERENCES=0`（`T9_GUARD_ZERO`）；
+        ④ 范围门：相对 `git merge-base HEAD dev` 的改动只在 `android/**`、`docs/pixel-office-must-disposition.md`、变更目录（`T9_SCOPE_OK`）；
+        ⑤ 红线门：`src/`、`testdata/`、`assets/`、`scripts/`、`package*.json`、`tools/`、`.github/workflows`、`docs/pixel-office-design.md`、`config.yaml`、`AGENTS.md` 零改动，无未跟踪残留（`T9_REDLINE_ZERO`）；
+        ⑥ 树干净（`T9_CLEAN_TREE_OK`）。
+        跑前确认工作区干净且没有未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全（T9_REGRESSION_EXIT=0、T9_ANDROID_CORE_OK、T9_GUARD_ZERO、T9_SCOPE_OK、T9_REDLINE_ZERO、T9_CLEAN_TREE_OK）。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-android-pixel-parity-4 && mkdir -p /tmp/dnr-android-parity && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelAvatar.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelBulletinBoard.kt && test -f android/core/src/main/kotlin/work/keepwriting/core/PixelTownCalendar.kt && grep -qF '### 玩家化身、村民互动、公告栏与日历（android-pixel-avatar）' docs/pixel-office-must-disposition.md && grep -qF 'android-pixel-avatar' docs/pixel-office-must-disposition.md && python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-android-parity/t8-base-cmd.txt && test "$(wc -c < /tmp/dnr-android-parity/t8-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-android-parity/t8-base-cmd.txt && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-android-parity/t8-base-cmd.txt)" > /tmp/dnr-android-parity/t8-regression.log 2>&1 && echo T9_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && echo T9_ANDROID_CORE_OK && node scripts/native-retirement.mts > /tmp/dnr-android-parity/t8-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-android-parity/t8-guard.out && echo T9_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/.*|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/android-pixel-avatar/.*)$' | wc -l)" = 0 && echo T9_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src testdata assets scripts package.json package-lock.json tools .github/workflows docs/pixel-office-design.md .strict-spec-driven/config.yaml AGENTS.md | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T9_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T9_CLEAN_TREE_OK

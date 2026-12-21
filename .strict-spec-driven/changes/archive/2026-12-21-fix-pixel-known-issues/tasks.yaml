@@ -1,0 +1,115 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-known-issues
+sections:
+  Implementation:
+    fix-settings-schedule-status:
+      text: |-
+        设置页定时日程判启用改读真实 status（L1）：
+        - `src/renderer/pixel/SettingsIntegrationsTab.tsx` 的 `ScheduleItem` 增加 `status?: string`；`isActive` 改为 `const isActive = sc.status !== undefined ? sc.status === 'active' : sc.active !== undefined ? sc.active : !sc.paused`（真实应答 status 优先，旧字段回退）。
+        - `src/renderer/pixel/SettingsPanel.test.tsx` 补用例（名称含 `schedules status`）：status:'paused' + active:true 显示「恢复」；status:'active' + paused:true 显示「暂停」；点暂停/恢复时 schedule-pause 的 active 与 status 口径一致（active: !isActive）。
+        门：期望 EXIT=0 且输出 T1_FIX_SETTINGS_STATUS_OK。
+      status: complete
+      command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && grep -qF "sc.status === ''active''" src/renderer/pixel/SettingsIntegrationsTab.tsx && grep -qF ''status?: string'' src/renderer/pixel/SettingsIntegrationsTab.tsx && grep -qF ''schedules status'' src/renderer/pixel/SettingsPanel.test.tsx && npx vitest run src/renderer/pixel/SettingsPanel.test.tsx > /tmp/dnr-fix-124/t1.log 2>&1 && echo T1_FIX_SETTINGS_STATUS_OK'
+    fix-scene-same-tick-mover:
+      text: |-
+        同 tick 重建时寻路中 Bot 不再多走一步（L1，两端一致）：
+        - `src/main/scene/scene.ts` 的寻路者（movers）分支在 `previous.tick >= tick` 时原样沿用上一拍 `floorId/cell/facing/moving/waitTicks` 并 markOccupied、continue（与踱步者/ambient 同口径：不重新寻路、不再走一步）；`previous.tick < tick` 的常规推进不变。
+        - Android `android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt` 的寻路者分支同修（`previous.tick >= tick` 原样沿用上一拍，不寻路不再走一步），两端口径一致。
+        - 测试：`src/main/scene/walk.test.ts` 加用例名含 `同 tick 重建的寻路者`（先让 Bot 走动一格，再用同一 tick 重建，断言格、朝向、moving、waitTicks 与上一拍相同、没有多走一步；下一 tick 正常推进一格）；`android/core/src/test/kotlin/work/keepwriting/core/PixelSceneTest.kt` 加同 tick 重建寻路者用例（同样断言）。
+        - 不改 golden/scene-spec/expected 快照（同 tick 不进快照）。
+        门：期望 EXIT=0 且输出 T2_FIX_SCENE_TICK_OK。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && test "$(grep -c 'previous.tick >= tick' src/main/scene/scene.ts)" -ge 2 && test "$(grep -c 'previous.tick >= tick' android/core/src/main/kotlin/work/keepwriting/core/PixelSceneBuild.kt)" -ge 2 && grep -qF '同 tick 重建的寻路者' src/main/scene/walk.test.ts && grep -qF '同 tick 重建的寻路者' android/core/src/test/kotlin/work/keepwriting/core/PixelSceneTest.kt && npx vitest run src/main/scene/walk.test.ts > /tmp/dnr-fix-124/t2-vitest.log 2>&1 && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test > /tmp/dnr-fix-124/t2-core.log 2>&1) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && echo T2_FIX_SCENE_TICK_OK
+    fix-hidden-floor-redraw:
+      text: |-
+        未显示楼层动画不再触发重绘（L1，动画时钟 MUST「没有任何可见动画需要推进时不重绘」字面偏离）：
+        - `src/renderer/pixel/PixelShell.tsx` 的 `[scene]` effect 在非静态态不再无条件 `scheduler.request()`：只在当前视图可见内容变化或可见动画存在时请求一帧。未显示楼层的走动、踱步、完成态计时、多帧状态小人不触发重绘；当前视图可见的走动、踱步换格、状态变化、完成态、数据推送/布局/名称/待处理变化、小镇全景任何场景变化仍重绘。静态态签名逻辑不变；`needsSceneTick`/`hasVisibleAnimation` 语义不变（tick 照常推进）。
+        - `src/renderer/pixel/PixelShell.test.tsx` 补用例（名称分别含 `未显示楼层有走动`、`未显示楼层有完成态`、`可见踱步换格`）：① 当前房间视图、别的楼层有走动 Bot 时场景 tick 推进不再请求帧；② 别的楼层有多帧状态/完成态未满的委派时不推进相位、不请求；③ 当前楼层可见踱步换格/走动/数据推送仍请求帧。
+        门：期望 EXIT=0 且输出 T3_FIX_HIDDEN_REDRAW_OK。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && grep -qF '未显示楼层有走动' src/renderer/pixel/PixelShell.test.tsx && grep -qF '未显示楼层有完成态' src/renderer/pixel/PixelShell.test.tsx && grep -qF '可见踱步换格' src/renderer/pixel/PixelShell.test.tsx && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-fix-124/t3.log 2>&1 && echo T3_FIX_HIDDEN_REDRAW_OK
+    fix-pixel-nit-batch:
+      text: |-
+        近期归档评审的像素小 NIT（L1，只修值得修的小项）：
+        - daily-news：`src/renderer/pixel/draw-town.ts` 删未用 `MAILBOX_FLAG_TILE` 导入；`PixelShell.tsx` 的 `usageAvailable` 改 `ledgerUsage.usage != null`（排除 undefined）；`DailyNewsPanel.tsx` 只调一次 `const nowMs = now()`（todayKey 与 buildDailyNews 共用）；`town-daily-news.ts` 的 `parseDailyNewsReadDay` 校验真实日历日（如 2026-02-31 非法），`town-daily-news.test.ts` 加用例名含 `不存在的日历日`；`docs/pixel-office-design.md` §5.12「等你处理」补一句时间戳来源（提问分组 at 回落、密钥与连接器请求 askedAt）。
+        - harvest：S1 `PixelShell.tsx` 已收获集合拆为按主机持久集 `farmHarvestedHost`（load 时按主机替换、不与旧主机并集）+ 会话乐观集 `farmHarvested`（收获乐观加入，失败仍保留本次会话）；S2 `src/main/pixel-harvest.ts` 的 mark 在写入前拒绝 `now - mark.updatedAt >= HARVEST_KEEP_MS` 的过期记录并返回 false；N1 新增 `farmStageFocus` 回退（`openFarmBin` 的 trigger 为空或 activeElement 为 body/null 时回焦舞台容器 `canvasRef.current?.parentElement ?? shellRef.current` 并令其 `tabIndex = -1` 可聚焦），`PixelShell.test.tsx` 加用例名含 `出货箱 Enter 回焦`；N2 删除 `farmBinCounts(farm, NOW)).toEqual(farmBinCounts(farm, NOW))` 恒真断言，改为真断言（标记前后等价/参数不含标记）；N3 `farm-map.ts` 的 `FARM_WALK_ROWS` 注释改「每垄两行」。
+        - ledger：`scripts/pixel-scene.mts` checkLedgerUsage 两行缩进；`town-ledger.ts` computeTownLedger 对非数组 tasks 防御性按空处理（`Array.isArray(input.tasks) ? input.tasks : []`）。
+        - friendship：`town-friendship.ts` 删内联 codepointCompare 改从 town-ledger 导入复用；`RoomObjectsPanel.tsx` 显示 completed/interactionDays 前经 `sanitizeCount`；`e2e/pixel-town-friendship.spec.ts` 头注释改准确。
+        - development：i18n `projectsTotal` 英文单复数 `total === 1 ? 'task' : 'tasks'`。
+        门：期望 EXIT=0 且输出 T4_FIX_PIXEL_NIT_OK。
+      status: complete
+      command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && test "$(grep -c ''MAILBOX_FLAG_TILE'' src/renderer/pixel/draw-town.ts)" = 0 && grep -qF ''ledgerUsage.usage != null'' src/renderer/pixel/PixelShell.tsx && grep -qF ''const nowMs = now()'' src/renderer/pixel/DailyNewsPanel.tsx && grep -qF ''不存在的日历日'' src/renderer/pixel/town-daily-news.test.ts && grep -qF ''提问分组'' docs/pixel-office-design.md && grep -qF ''farmHarvestedHost'' src/renderer/pixel/PixelShell.tsx && grep -qF ''farmStageFocus'' src/renderer/pixel/PixelShell.tsx && grep -qF ''出货箱 Enter 回焦'' src/renderer/pixel/PixelShell.test.tsx && test "$(grep -c ''farmBinCounts(farm, NOW)).toEqual(farmBinCounts(farm, NOW))'' src/renderer/pixel/farm-harvest.test.ts)" = 0 && grep -qF ''now - mark.updatedAt >= HARVEST_KEEP_MS'' src/main/pixel-harvest.ts && grep -qF ''Array.isArray(input.tasks)'' src/renderer/pixel/town-ledger.ts && test "$(grep -c ''function codepointCompare'' src/renderer/pixel/town-friendship.ts)" = 0 && grep -qF ''sanitizeCount'' src/renderer/pixel/RoomObjectsPanel.tsx && grep -qF "total === 1 ? ''task'' : ''tasks''" src/renderer/pixel/i18n.ts && npx vitest run src/renderer/pixel/town-daily-news.test.ts src/renderer/pixel/farm-harvest.test.ts src/main/pixel-harvest.test.ts src/renderer/pixel/town-ledger.test.ts src/renderer/pixel/town-friendship.test.ts src/renderer/pixel/RoomObjectsPanel.test.tsx src/renderer/pixel/DailyNewsPanel.test.tsx src/renderer/pixel/draw-town.test.ts src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-fix-124/t4.log 2>&1 && echo T4_FIX_PIXEL_NIT_OK'
+    fix-android-small-residuals:
+      text: |-
+        Android 存量小项（L1）：
+        - `PixelOfficeScreen.kt` 的 5 处 `Color(0x` 字面量收进 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt`：新增 `PixelHudCanvasBackground = Color(0xFF23222A)`、`PixelHudCanvasOverlay = Color(0xFF1F242D)`、`PixelHudPendingDot = Color(0xFFF59E0B)`、`PixelHudWorkingDot = Color(0xFF22C55E)`、`PixelHudIdleDot = Color(0xFF94A3B8)`；`PixelOfficeScreen.kt` 引用这些常量（`Color(0x` 计数为 0），满足 MUST app-color-literals-in-theme。
+        - 双 CLICK 去重：`PixelTownView.openBot` 已调 `onSound()`（CLICK），删 `PixelOfficeScreen.kt` 小镇视图 `onOpenBot` 回调里的 `playSound(PixelSoundKind.CLICK)`（保留 `activePixelBotId = botId`）；`PixelOfficeScreen.kt` 的 `playSound(PixelSoundKind.CLICK)` 计数由 9 变 8，其它入口不变。
+        - `PixelWalkController.kt` 的 `lastSoundTick` 只在真播音时记：先算 `val finished = !reducedMotion && previous != null && built.bots.any { ... }`，再 `if (freshTick && (stepped || finished)) lastSoundTick = built.tick`；STEP 在 `freshTick && stepped` 播、DONE 在 `freshTick && finished` 播；未播音的同 tick 数据刷新不更新 lastSoundTick。
+        门：期望 EXIT=0 且输出 T5_FIX_ANDROID_RESIDUALS_OK。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && test "$(grep -c 'Color(0x' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 0 && grep -qF 'PixelHudCanvasBackground' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt && grep -qF 'PixelHudCanvasOverlay' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt && grep -qF 'PixelHudPendingDot' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt && grep -qF 'PixelHudWorkingDot' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt && grep -qF 'PixelHudIdleDot' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt && grep -qF 'PixelHudCanvasBackground' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && grep -qF 'PixelHudPendingDot' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt && test "$(grep -c 'playSound(PixelSoundKind.CLICK)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt)" = 8 && grep -qF 'if (freshTick && (stepped || finished)) lastSoundTick = built.tick' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelWalkController.kt && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test > /tmp/dnr-fix-124/t5-core.log 2>&1) && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && export ANDROID_HOME=$HOME/Android/Sdk && export ANDROID_SDK_ROOT=$ANDROID_HOME && android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-fix-124/t5-app.log 2>&1) && echo T5_FIX_ANDROID_RESIDUALS_OK
+    fix-impl-review-r1:
+      text: |-
+        实现评审返工（副脑第 1 轮「需改」，B1；顺带 NIT 1–2）：
+        ① B1 阻塞：`PixelShell.tsx` 的 `[scene]` 门控把建筑内部当前楼层可见的 done 完成态动效冻结——done 动作只有 1 帧（`frameCountOf('done', facing) === 1`），打勾跳动与四粒粒子由 `doneEffectFor(bot, scene.tick, ...)` 随 `scene.tick` 驱动（不是 animPhase）；`floorSceneSignature` 把 `doneSeen`（Map）JSON 化为 `{}` 且不含 tick，`visibleAnimation` 为 false，纯 tick 推进被 `return` 拦截。修法：保持 `needsSceneTick`/`hasVisibleAnimation` 语义不变；在 `[scene]` effect 补 `const visibleDone = !farmView && floorId !== undefined && scene.bots.some((bot) => bot.floorId === floorId && bot.status === 'done' && bot.doneSeen.size > 0)`，跳过条件改为 `if (tickOnly && gated && pictureOf(before.scene) === pictureOf(scene) && !visibleAnimation && !visibleDone) return`（未显示楼层的 done 仍被拦截）；修正 `floorSceneSignature` 上方注释（完成动效由 doneEffectFor(bot, scene.tick, ...) 驱动并在 `[scene]` 门控按当前楼层放行）。`PixelShell.test.tsx` 补「修复前红、修复后绿」单测：用例名含 `可见完成态仍重绘`（建筑内部当前楼层有 status:'done' 且 doneSeen 非空的静止 Bot、同层仅配单帧 error Bot 时，纯 tick 推进仍逐拍重绘并向 drawFloor 传入新 scene.tick）与 `未显示楼层完成态不重绘`（别的楼层的 done 不触发重绘）。
+        ② NIT 1（顺手）：`PixelShell.tsx` 会话乐观集 `farmHarvested` 随 `farmHarvestHost` 切换清空（`useEffect(() => setFarmHarvested(new Set()), [farmHarvestHost])`），`loadFarmHarvested` 异步回调校验主机仍为发起时主机再写 `farmHarvestedHost`，避免同进程不刷新切主机时乐观标记泄漏/旧主机晚到响应。
+        ③ NIT 2（顺手）：`positionAvatarPrompt` 首次挂载定位改用 `useLayoutEffect`（首帧绘制前同步写 left/top），避免首帧闪烁。
+        不变项：其余任务（t1/t2/t4/t5 的修复与测试）不动；不改规格/golden/红线文件。
+        门：锚点（`visibleDone` 在 PixelShell.tsx；`可见完成态仍重绘`、`未显示楼层完成态不重绘` 在 PixelShell.test.tsx）+ `PixelShell.test.tsx` 全过。期望 EXIT=0 且输出 `T_REWORK_FIX_PIXEL_OK`。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && grep -qF 'visibleDone' src/renderer/pixel/PixelShell.tsx && grep -qF '可见完成态仍重绘' src/renderer/pixel/PixelShell.test.tsx && grep -qF '未显示楼层完成态不重绘' src/renderer/pixel/PixelShell.test.tsx && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-fix-124/rework.log 2>&1 && echo T_REWORK_FIX_PIXEL_OK
+  Verification:
+    final-regression-and-gates:
+      text: |-
+        最终严格回归与门（干净树）：读取 config.yaml 当前严格全局回归命令（497 字节，不改写）原样执行并断言：
+        ① 回归整体 EXIT=0（T6_REGRESSION_EXIT=0）；
+        ② 本次 android/core test-results 总数 >0 且失败集为空（T6_ANDROID_CORE_OK）；
+        ③ 守卫 node scripts/native-retirement.mts 输出 NATIVE_REFERENCES=0（T6_GUARD_ZERO）；
+        ④ 范围门：相对 git merge-base HEAD dev 的改动只在 `src/main/scene/**`、`src/main/pixel-harvest.ts`、`src/renderer/pixel/**`、`android/**`、`scripts/pixel-scene.mts`、`docs/pixel-office-design.md`、`e2e/**`、本变更目录（T6_SCOPE_OK）；
+        ⑤ 红线门：`testdata`、`assets`、`package*.json`、`tools`、`.github/workflows`、`.strict-spec-driven/config.yaml`、`AGENTS.md`、`src/preload`、`.strict-spec-driven/roadmap` 零改动，无未跟踪残留（T6_REDLINE_ZERO）；
+        ⑥ 树干净（T6_CLEAN_TREE_OK）。
+        跑前确认工作区干净且无未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全。
+      status: complete
+      command: |-
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && grep -qF 'farmHarvestedHost' src/renderer/pixel/PixelShell.tsx && grep -qF 'PixelHudCanvasBackground' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt && grep -qF '同 tick 重建的寻路者' src/main/scene/walk.test.ts && python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-fix-124/t6-base-cmd.txt && test "$(wc -c < /tmp/dnr-fix-124/t6-base-cmd.txt)" = 497 && grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-fix-124/t6-base-cmd.txt && rm -rf android/core/build/test-results/test && bash -c "$(cat /tmp/dnr-fix-124/t6-base-cmd.txt)" > /tmp/dnr-fix-124/t6-regression.log 2>&1 && echo T6_REGRESSION_EXIT=0 && python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        " && echo T6_ANDROID_CORE_OK && node scripts/native-retirement.mts > /tmp/dnr-fix-124/t6-guard.out 2>&1 && grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-fix-124/t6-guard.out && echo T6_GUARD_ZERO && test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/main/scene/.*|src/main/pixel-harvest(\.test)?\.ts|src/renderer/pixel/.*|android/.*|scripts/pixel-scene\.mts|docs/pixel-office-design\.md|e2e/.*|\.strict-spec-driven/changes/fix-pixel-known-issues/.*)$' | wc -l)" = 0 && echo T6_SCOPE_OK && test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md src/preload .strict-spec-driven/roadmap | wc -l)" = 0 && test "$(git ls-files --others --exclude-standard | wc -l)" = 0 && echo T6_REDLINE_ZERO && test -z "$(git status --porcelain)" && echo T6_CLEAN_TREE_OK

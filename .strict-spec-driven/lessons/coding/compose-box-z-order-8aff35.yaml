@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-box-z-order-8aff35
+  title: Compose Box 同格主/子热区靠稳定排序保 z-order
+category: coding
+status: active
+created_at: '2026-12-20T19:47:35.450Z'
+updated_at: '2026-12-20T19:47:35.450Z'
+context: Android 像素农场画布叠层（android-pixel-farm-growth 返工 B1）：每株未隐藏作物占一格整格点击热区，可收获作物在同一格右下角另有一个收获子热区，两者同格重叠。
+observation: 首轮实现只建了出货箱热区与收获子热区，作物本身没有点击热区，点作物全部落到点按寻路（副脑第 1 轮实现评审判为阻塞 B1）。补作物热区时它与收获子热区占同一格：进入 Box 的顺序决定层级，而全部热区绘制前统一按行、列重排，两者键相同，层级只能靠 sortedWith 的稳定性保留加入顺序。
+takeaway: 同格的主热区先加入、子热区后加入（后进 Box 的在上层先命中），再用稳定排序（sortedWith(compareBy(row, column))）统一排空间顺序；不要换成不稳定排序，也不要调换加入顺序。
+applies_when: 在 Compose Box（或任何按子节点顺序叠放的容器）里为同一格或同一位置放多个重叠的可点热区，并且绘制前会按空间顺序统一重排时。
+occurrences:
+  - origin: android-pixel-farm-growth
+    date: '2026-12-21'
+    evidence: android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelFarmView.kt:842-870（zones 先加作物热区、后加收获子热区，再 zones.sortedWith(compareBy({ it.row }, { it.column }))）；~/.local/share/dsh-handoff/android-pixel-farm-growth/evidence/review/ARCHITECT_REVIEW.md；/tmp/dnr-review-android-farm-growth/impl-review-r1.md B1

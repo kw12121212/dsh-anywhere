@@ -1,0 +1,16 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-home
+  milestone: android-pixel-parity-2
+status: planned
+summary: 对齐玩家的家：Android 的镇币与本机存档导出导入、杂货铺、农舍小屋摆设（长按拖动与 TalkBack 等价）、化身衣橱
+details: 以 Electron 的 pixel-town-home 归档后行为为基线。core：移植镇币公式、余额、原子存档与导入校验、小屋占格与通路校验、applyWardrobe 的纯逻辑，断言 testdata/pixel-office/coins 夹具与小屋用例。:app：杂货铺浮层（余额只在杂货铺、小屋与衣橱显示）；小屋编辑模式以长按拿起、拖动放置、双击旋转、拖到库存收回，并提供 TalkBack 可用的格列表等价操作；衣橱预览与选项；存档导出导入经系统文件选择器（SAF），导入时按本机重算收入校验余额。存档存本机并按主机隔离，不上传。验收：core 测试通过；assembleDebug 通过；模拟器截图证据（购买、摆放、衣橱三地图一致、伪造存档被拒）；TalkBack 与双语验收。Electron 对应变更登记的 Android 缺口追加到本 details。
+depends_on:
+  - android-pixel-welcome-collection
+  - pixel-town-coins
+  - pixel-town-shop
+  - pixel-town-player-home
+  - pixel-town-avatar-wardrobe

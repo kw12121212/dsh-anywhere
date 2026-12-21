@@ -315,6 +315,25 @@ export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unl
   ].join('|')
 }
 
+/**
+ * 建筑内部画面里的场景内容签名（非静态态的逐拍重绘门控）：当前显示楼层上全部 Bot 与 Agent 记录（字段全量）的 JSON。
+ * 只看当前楼层上的小人——别的楼层的小人不画在建筑内部画面里。数据推送不走这一门（布局、名称等画面输入可能变了，无条件重绘）。
+ * doneSeen 是 Map，JSON 化后不含内容：完成态的起止由 status 体现。打勾跳动与四粒粒子不是动画相位驱动的，
+ * 而是 doneEffectFor(bot, scene.tick, …) 随 scene.tick 推进（done 动作只有 1 帧，也不进 hasVisibleAnimation），
+ * 所以 [scene] 门控对「当前楼层有可见完成动效」另行放行（见该 effect 的 visibleDone）；别的楼层的 done 不在画面里，照常拦截。
+ */
+/** 建筑内部画面里会改画面的场景内容签名；导出仅供单测核对门控口径。 */
+export function floorSceneSignature(scene: Scene, floorId: string): string {
+  const records: unknown[] = []
+  for (const bot of scene.bots) {
+    if (bot.floorId === floorId) records.push(bot)
+  }
+  for (const agent of scene.agents) {
+    if (agent.floorId === floorId) records.push(agent)
+  }
+  return JSON.stringify(records)
+}
+
 /** 一分钟的毫秒数：昼夜档位按分钟桶节流。 */
 export const DAYLIGHT_MINUTE_MS = 60_000
 
@@ -815,6 +834,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const avatarRafRef = useRef<number | null>(null)
   const avatarAdjacentRef = useRef<AvatarInteractable | null>(null)
   const avatarPromptRef = useRef<HTMLDivElement | null>(null)
+  /** 提示条最近一次定位所用的化身格：提示首次挂载的那一帧 ref 还是 null，挂载后按它补写位置。 */
+  const avatarPromptCellRef = useRef<Cell | null>(null)
   /** 组件是否仍挂载：首次读取本机保存的异步回调返回时组件可能已卸载（测试环境拆除后不再碰 document / state）。 */
   const avatarMountedRef = useRef(true)
   const avatarStringsRef = useRef(s)
@@ -935,14 +956,32 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   // ── 收获与出货箱（pixel-town-harvest）────────────────────────────────────────
   /** 农场化身：独立于小镇化身的运行态，每次进入农场从固定走道格 (1,2) 朝下出发；不持久化、不读写 pixel-avatar.json、不动小镇化身。 */
   const farmAvatarRef = useRef<{ cell: Cell; facing: FarmFacing }>({ cell: FARM_SPAWN, facing: FARM_SPAWN_FACING })
-  /** 本机已收获的 task id：进入农场时经 getHarvested 读一次（按主机隔离），收获时乐观加入；markHarvested 失败只影响下次启动前。 */
+  // 已收获标记按主机隔离：主机标识取在线快照的 hostId（与账本、日报同一校验），不看在线状态——本机标记离线时同样隐藏作物
+  const farmHarvestHost: string | null = isValidHostId(ledgerHostIdRaw) ? ledgerHostIdRaw : null
+  const farmHarvestHostRef = useRef(farmHarvestHost)
+  farmHarvestHostRef.current = farmHarvestHost
+  /** 按主机的本机已收获标记：进入农场时经 getHarvested 读一次并整体替换（记下当时的主机），不与上一主机的集合并集；主机对不上时不采用。 */
+  const [farmHarvestedHost, setFarmHarvestedHost] = useState<{ hostId: string | null; ids: ReadonlySet<string> } | null>(null)
+  /** 本次会话的乐观收获：收获即加入；markHarvested 失败也保留到本次会话结束（只影响下次启动前）。 */
   const [farmHarvested, setFarmHarvested] = useState<ReadonlySet<string>>(() => new Set())
-  const farmHarvestedRef = useRef(farmHarvested)
-  farmHarvestedRef.current = farmHarvested
+  // 同一进程不刷新就换主机：上一主机的乐观收获不带到新主机（它只对本机标记有效，换主机后既没 mark 也不该继续隐藏新主机的作物）
+  useEffect(() => {
+    setFarmHarvested((prev) => (prev.size === 0 ? prev : new Set()))
+  }, [farmHarvestHost])
+  /** 画面与可收获判定用的全集：当前主机的本机标记 + 本次会话的乐观收获。 */
+  const farmHarvestedAll = useMemo(() => {
+    const ids = new Set(farmHarvested)
+    if (farmHarvestedHost !== null && farmHarvestedHost.hostId === farmHarvestHost) {
+      for (const id of farmHarvestedHost.ids) ids.add(id)
+    }
+    return ids
+  }, [farmHarvested, farmHarvestedHost, farmHarvestHost])
+  const farmHarvestedRef = useRef(farmHarvestedAll)
+  farmHarvestedRef.current = farmHarvestedAll
   /** 收获视图（可收获 / 隐藏集合）：随作物模型、本机标记与分钟 tick 重算；时间取注入时钟。 */
   const farmHarvest = useMemo<FarmHarvestView | null>(
-    () => (farmCrops === null ? null : farmHarvestView(farmCrops, farmHarvested, daylightNowRef.current())),
-    [farmCrops, farmHarvested, farmVisTick]
+    () => (farmCrops === null ? null : farmHarvestView(farmCrops, farmHarvestedAll, daylightNowRef.current())),
+    [farmCrops, farmHarvestedAll, farmVisTick]
   )
   const farmHarvestRef = useRef(farmHarvest)
   farmHarvestRef.current = farmHarvest
@@ -1514,23 +1553,48 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const unread = useMemo(() => deriveUnread(team, readChats), [team, readChats])
   const hits = useMemo(() => search(index, query), [index, query])
 
-  // 场景变化（数据更新或场景 tick 推进）→ 请求一帧；静态态下只在画面签名变化时请求
+  // 场景变化（数据更新或场景 tick 推进）→ 请求一帧；静态态下只在画面签名变化时请求。
+  // 非静态态下场景只因 tick 推进而变时（数据推送与签名外的画面输入都没换新），农场视图与建筑内部按当前画面里的场景内容门控：
+  // 内容没变、也没有可见动画就不重绘——未显示楼层的走动、踱步、完成态计时与多帧状态不改当前画面
+  // （动画时钟 MUST：没有任何可见动画需要推进时不重绘）。小镇全景任何场景变化都重绘（全镇画在同一张地图上）；
+  // 数据推送（spec / atlas / team 换新）仍无条件请求：布局、名称等画面输入可能变了。
   const staticSigRef = useRef('')
+  const sceneGateRef = useRef<{ scene: Scene; inputs: readonly unknown[]; extras: readonly unknown[] } | null>(null)
   useEffect(() => {
+    const inputs: readonly unknown[] = [spec, atlas, team]
+    const extras: readonly unknown[] = [bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread]
+    // 快照先于判空记录：画布未挂载、还没有调度器时也要记下这一份，否则挂载后的第一拍会被当成「非纯 tick」多画一帧
+    const before = sceneGateRef.current
+    sceneGateRef.current = { scene, inputs, extras }
     const scheduler = schedulerRef.current
     if (scheduler === null) return
+    const farmView = farmViewRef.current
+    const floorId = shownFloorRef.current
+    // 只有农场视图与建筑内部按画面内容门控；小镇全景（画 drawTown）任何场景变化都重绘
+    const gated = farmView || !townVisibleRef.current
     if (staticRef.current) {
       const signature = staticSignature(scene, bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread)
       if (signature === staticSigRef.current) return
       staticSigRef.current = signature
     } else {
       staticSigRef.current = ''
+      // 场景只因 tick 推进而变：数据推送与签名外的画面输入都没换新
+      const tickOnly = before !== null && inputs.every((input, index) => input === before.inputs[index]) && extras.every((value, index) => value === before.extras[index])
+      // 上一场景与当前场景都按当前视图取画面内容（农场视图没有取自场景的内容）：相同就说明这一拍没改当前画面；
+      // 导航刚切换视图时也按新视图比——切换本身另有一帧，不靠这里补
+      const pictureOf = (target: Scene): string => (gated && !farmView && floorId !== undefined ? floorSceneSignature(target, floorId) : '')
+      // 当前楼层有可见动画（走动 / 多帧状态）时照常请求：逐拍帧由动画相位驱动，这里同拍再请求一次由调度器合并
+      const visibleAnimation = !farmView && floorId !== undefined && hasVisibleAnimation(scene, floorId, beatOptsRef.current.frameCountOf, canvasRef.current !== null)
+      // 当前楼层有可见的完成动效（done 且 doneSeen 非空）时也照常请求：打勾跳动与粒子由 doneEffectFor(bot, scene.tick) 随 tick 推进，
+      // done 单帧不走动画相位、签名也不含 tick；未显示楼层的 done 不在画面里，仍被下面拦截
+      const visibleDone = !farmView && floorId !== undefined && scene.bots.some((bot) => bot.floorId === floorId && bot.status === 'done' && bot.doneSeen.size > 0)
+      if (tickOnly && gated && pictureOf(before.scene) === pictureOf(scene) && !visibleAnimation && !visibleDone) return
     }
     scheduler.request()
     // 累计数跨门槛时已解锁集合变化：静态态也要请求一帧重绘画出项目瓦片（unlockedKey 进签名）
     // 心数跨档时工位旁装饰变化：同理（friendshipKey 进签名，pixel-town-friendship）
     // 信箱未读状态变化（打开日报 / 跨日 / 换主机）：同理（mailboxUnread 进签名，pixel-town-daily-news）
-  }, [scene, bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread])
+  }, [scene, bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread, spec, atlas, team])
   // 小镇发展烟花与已庆祝集合（pixel-town-development）：已庆祝项目 id 按主机存 localStorage；首次解锁时先标记再播——
   // 只有正常动效且当前为小镇全景（不在农场）才渲染约 1.2 秒的 town-fireworks 覆盖层；减少动态效果 / quiet 或不在小镇全景只标记不播、不补播。
   // 依赖只含主机与已解锁集合：团队推送、重渲染、存储写入都不重跑；主机变化时从存储载入该主机的集合并丢弃旧主机的。
@@ -1951,15 +2015,17 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
   }, [nav, atlas, canvasTick, farmView, farmCrops])
 
-  /** 读一次本机已收获标记（与主进程的 30 天淘汰同一口径）：合并进当前集合，失败静默。 */
+  /** 读一次本机已收获标记（与主进程的 30 天淘汰同一口径）：按当时的主机整体替换，不与上一主机的集合并集，失败静默。 */
   const loadFarmHarvested = (): void => {
     const api = window.dshPixel
     if (api?.getHarvested === undefined) return
+    const hostId = farmHarvestHost
     api
       .getHarvested()
       .then((ids) => {
-        if (!Array.isArray(ids)) return
-        setFarmHarvested((prev) => new Set([...prev, ...ids.filter((id): id is string => typeof id === 'string')]))
+        // 读的是发起时的主机：期间已换主机就丢弃这份晚到的应答，不拿旧主机的标记当新主机的
+        if (!Array.isArray(ids) || farmHarvestHostRef.current !== hostId) return
+        setFarmHarvestedHost({ hostId, ids: new Set(ids.filter((id): id is string => typeof id === 'string')) })
       })
       .catch(() => {})
   }
@@ -2010,9 +2076,18 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
     schedulerRef.current?.request()
   }
+  /** 出货箱关闭后的回焦落点：回焦舞台容器（画布的父元素，退而取外壳根节点）并令其可聚焦（tabIndex=-1）。 */
+  const farmStageFocus = (): void => {
+    const stage = canvasRef.current?.parentElement ?? shellRef.current
+    if (stage === null || stage === undefined) return
+    if (!stage.hasAttribute('tabindex')) stage.tabIndex = -1
+    stage.focus()
+  }
   /** 打开出货箱面板（热区、DOM 按钮或化身相邻 Enter）：记下触发控件供关闭后回焦。 */
   const openFarmBin = (trigger: HTMLElement | null): void => {
-    farmBinTriggerRef.current = trigger ?? (document.activeElement as HTMLElement | null)
+    const active = document.activeElement as HTMLElement | null
+    // 触发控件为空、或当前焦点就是 body（化身相邻按 Enter 打开，没有触发控件）时不记：关闭后走 farmStageFocus 回焦舞台
+    farmBinTriggerRef.current = trigger ?? (active !== null && active !== document.body ? active : null)
     setFarmBinOpen(true)
   }
   const closeFarmBin = (): void => {
@@ -2020,9 +2095,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     const trigger = farmBinTriggerRef.current
     farmBinTriggerRef.current = null
     if (trigger !== null && trigger.isConnected) trigger.focus()
+    else farmStageFocus()
   }
-  // 出货箱面板打开时焦点进入面板内的关闭按钮（键盘与读屏可达）
-  useEffect(() => {
+  // 出货箱面板打开时焦点进入面板内的关闭按钮（键盘与读屏可达）。必须是 layout effect（DOM 提交后同步跑）：
+  // 若用 passive effect（下一帧后刷），机器慢时 Escape 紧跟在打开之后，Preact 会在关闭那次重绘之前先补刷这个挂起的 effect，
+  // 把焦点拉进即将卸载的面板，closeFarmBin 里同步的 trigger.focus() 被盖掉，面板卸载后焦点落到 body
+  useLayoutEffect(() => {
     if (farmBinOpen) farmBinRef.current?.querySelector<HTMLElement>('[data-testid="farm-bin-close"]')?.focus()
   }, [farmBinOpen])
   useEffect(
@@ -2345,9 +2423,19 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     else startAvatarSteps(runtime)
     return true
   }
+  /** 提示条定位：按镜头帧把化身头顶上方的位置（CSS 像素）写进 DOM；元素未挂上或没有镜头帧时跳过。只读 ref，建一次。 */
+  const positionAvatarPrompt = useCallback((cell: Cell | null): void => {
+    const el = avatarPromptRef.current
+    const frame = cameraRef.current
+    if (cell === null || el === null || frame === null) return
+    const { dpr } = measureView()
+    el.style.left = `${(((cell.x + 0.5) * TILE_PX - frame.x) * frame.scale) / dpr}px`
+    el.style.top = `${((cell.y * TILE_PX - 32 - frame.y) * frame.scale) / dpr}px`
+  }, [])
   /** 提示条状态：相邻交互物变了才重渲染；位置每帧按镜头帧写进 DOM（提示条在化身头顶上方，CSS 像素）。 */
   const syncAvatarPrompt = (adjacent: AvatarInteractable | null, cell: Cell | null): void => {
     avatarAdjacentRef.current = adjacent
+    avatarPromptCellRef.current = cell
     const entry = adjacent === null ? undefined : avatarStringsRef.current[adjacent.prompt]
     const label = typeof entry === 'string' ? entry : null
     if (adjacent === null || label === null) {
@@ -2355,14 +2443,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       return
     }
     setAvatarPrompt((prev) => (prev !== null && prev.id === adjacent.id && prev.label === label ? prev : { id: adjacent.id, label }))
-    // 位置：元素挂载后由后续重绘写入（首帧元素还没挂上时跳过）
-    const el = avatarPromptRef.current
-    const frame = cameraRef.current
-    if (cell === null || el === null || frame === null) return
-    const { dpr } = measureView()
-    el.style.left = `${(((cell.x + 0.5) * TILE_PX - frame.x) * frame.scale) / dpr}px`
-    el.style.top = `${((cell.y * TILE_PX - 32 - frame.y) * frame.scale) / dpr}px`
+    // 元素已挂上时本帧直接写；首次挂载那一帧 ref 还是 null，由下面 avatarPrompt 的 effect 在挂载后立即补写
+    positionAvatarPrompt(cell)
   }
+  // 提示条首次挂载（或换了一条提示）的那一帧写不进位置：挂载即按最近记录的化身格补写，不等「后续重绘」——
+  // 农场视图纯 tick 推进不重绘（fix-hidden-floor-redraw），否则「收获 / 看出货箱」会先出现在未定位的位置。
+  // 用 layout effect：DOM 提交后、首帧绘制前同步写 left / top，提示条不会先在未定位处闪一帧
+  useLayoutEffect(() => {
+    if (avatarPrompt === null) return
+    positionAvatarPrompt(avatarPromptCellRef.current)
+  }, [avatarPrompt, positionAvatarPrompt])
   useEffect(
     () => () => {
       avatarMountedRef.current = false
@@ -3560,7 +3650,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           ledger={activeLedger}
           ledgerTasks={activeLedgerTasks}
           usage={ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId ? ledgerUsage.usage : null}
-          usageAvailable={ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId && ledgerUsage.usage !== null}
+          usageAvailable={ledgerUsage !== null && ledgerUsage.hostId === ledgerHostId && ledgerUsage.usage != null}
           projects={projects}
           pending={{ total: needsYou.total, earliestAt: earliestPendingAt(needsYou) }}
           botNames={botNames}

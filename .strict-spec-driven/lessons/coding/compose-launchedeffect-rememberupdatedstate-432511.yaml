@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-launchedeffect-rememberupdatedstate-432511
+  title: Compose LaunchedEffect 里的异步回调用 rememberUpdatedState 丢弃跨主机旧应答
+category: coding
+status: active
+created_at: '2026-12-20T19:47:35.650Z'
+updated_at: '2026-12-20T19:47:35.650Z'
+context: Android 像素小镇账本（android-pixel-farm-growth 返工 B2b）：LaunchedEffect(hostKey, ledgerOnline) 里经 connection.manageApi.read 向 DS-Bot 只读端点请求 usage，回调里写 usageHost / usageRaw，账本按 usageHost 是否等于当前主机决定是否采用。
+observation: 回调闭包捕获的是发起时的主机。主机 A 的慢请求在切到主机 B 并收到 B 的应答后才返回，把 usageHost / usageRaw 覆写回 A；派生时 A 不等于当前主机 B，usage 按空处理，B 的好感度与往来日被瞬间清空（副脑第 1 轮实现评审判为阻塞 B2b）。
+takeaway: 回调入口用 rememberUpdatedState 持有的最新主机键校验：与发起时捕获的键不等就直接丢弃（if (latestHost != host) return@read）；给状态另记来源主机，派生时只在来源主机等于当前主机时采用。
+applies_when: 在 Compose 副作用（LaunchedEffect 等）里发起带回调的异步读取，回调写回与某个键（主机、目标、会话）绑定的状态，而该键可能在应答到达前改变。
+occurrences:
+  - origin: android-pixel-farm-growth
+    date: '2026-12-21'
+    evidence: android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt:424-444（val latestHost by rememberUpdatedState(hostKey)；回调入口 if (latestHost != host) return@read；computeTownLedger 只在 usageHost == hostKey 时采用 usageRaw）；~/.local/share/dsh-handoff/android-pixel-farm-growth/evidence/review/ARCHITECT_REVIEW.md；/tmp/dnr-review-android-farm-growth/impl-review-r1.md B2b

@@ -6,7 +6,7 @@ import { FriendshipHearts, normalizeHearts } from './FriendshipHearts'
 import { ROOM_OBJECTS_STRINGS, SHELL_STRINGS, STATUS_NAMES } from './i18n'
 import { decodeRoomGoal, decodeRoomProgress, decodeRoomTasks, decodeRoomTodos, type RoomProgressRound } from './room-objects'
 import type { Lang } from './status'
-import type { FriendshipState } from './town-friendship'
+import { sanitizeCount, type FriendshipState } from './town-friendship'
 
 export type RoomObjectTab = 'board' | 'todos' | 'goal' | 'members'
 
@@ -307,8 +307,9 @@ export function RoomObjectsPanel({
                 </button>
                 {/* 村民名片（pixel-town-friendship）：心数与两行计数都是非交互的只读文本，数值来自本机推算；放在原按钮之外，按钮的行为与文字不变 */}
                 <FriendshipHearts lang={lang} hearts={hearts} testId="member-hearts" />
-                <p data-testid="member-completed">{SHELL_STRINGS[lang].friendshipCompleted(state?.completed ?? 0)}</p>
-                <p data-testid="member-interaction-days">{SHELL_STRINGS[lang].friendshipInteractionDays(state?.interactionDays ?? 0)}</p>
+                {/* 两行计数显示前经 sanitizeCount：负数、小数、NaN、无穷都按非负整数显示，与心数同一口径 */}
+                <p data-testid="member-completed">{SHELL_STRINGS[lang].friendshipCompleted(sanitizeCount(state?.completed ?? 0))}</p>
+                <p data-testid="member-interaction-days">{SHELL_STRINGS[lang].friendshipInteractionDays(sanitizeCount(state?.interactionDays ?? 0))}</p>
                 <p data-testid="member-local-note">{SHELL_STRINGS[lang].growthLocalNote}</p>
               </li>
             )

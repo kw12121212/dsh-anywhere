@@ -180,7 +180,8 @@ describe('出货箱今天 / 昨天按种类计数（farm-map-bin-panel-counts）
   it('计数只由任务数据推导：接口不接触本机标记，今天 / 昨天各按本地日历日', () => {
     // 本机标记不进入 farmBinCounts 的参数；同一任务数据下结果恒等
     const farm = farmOf([plot('r', [crop('t', 'done', local(2026, 11, 19, 3)), crop('y', 'done', local(2026, 11, 18, 3))])])
-    expect(farmBinCounts(farm, NOW)).toEqual(farmBinCounts(farm, NOW))
+    // 真断言：参数只有任务数据与时钟，结果逐项等于按本地日历日分组的种类计数（今天一株、昨天一株，都是 wheat）
+    expect(farmBinCounts(farm, NOW)).toEqual({ today: [{ species: 'wheat', count: 1 }], yesterday: [{ species: 'wheat', count: 1 }] })
     // 23:59 与次日 00:00 分属两天
     const late = local(2026, 11, 19, 23)
     const next = local(2026, 11, 20, 0)

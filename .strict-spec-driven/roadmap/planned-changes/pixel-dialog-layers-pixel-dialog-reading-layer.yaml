@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-dialog-reading-layer
+  milestone: pixel-dialog-layers
+status: planned
+summary: 阅读层：卷轴式阅读视图承载完整历史、长文、代码、表格、附件与沙箱 HTML；宽窗为右侧约 60% 的面板、场景压暗可见，窄窗为全屏底部抽屉；关闭后镜头与对话框位置不变
+details: 按里程碑 intake reading-layer-form 的拍板：主区域宽度大于 1024 时为右侧约 60% 宽的卷轴面板（像素边框与标题栏，标题为村民头像、名字与心数，沿用 DialogAvatar 与 FriendshipHearts），左侧场景加一层压暗遮罩但保持渲染；1024 及以下为全屏底部抽屉。内容：当前对话目标（chat-dialog.ts 的 DialogTarget，群聊或 Bot 私聊）的完整历史、附件下载（沿用 chat-rich 的 512 KiB 分块下载）、沙箱 HTML 卡（沿用无 allow-same-origin 的 sandbox iframe 与 CSP 包装，不改白名单），超过 LONG_TEXT_THRESHOLD 的超长文在阅读层内继续二次折叠；阅读层底部有输入框，发送与离线队列走既有 ChatPanel 的发送路径，不新增端点。入口：对话框标题栏的「阅读」图标按钮与 openReader(messageId) 定位接口（供 pixel-dialog-short-box 的「展开阅读」调用）；Esc 关闭，焦点回到触发它的控件；打开与关闭不改相机状态（camera.ts）与对话框滚动位置。动画：打开时压暗与滑入各一次；减少动态效果时直接显示。实现先把 ChatPanel.tsx 的消息列表抽成可复用组件，供对话框与阅读层共用，避免两份渲染逻辑。规格落点：pixel-office 经 ADD delta 新增阅读层条款（承载范围、布局断点、场景压暗不切走、关闭恢复位置），处置表落行。验收：单测覆盖断点判定与定位；e2e 覆盖宽窗与 1024 窄窗两种布局、Esc 关闭后焦点与相机不变、附件下载与沙箱 HTML 在阅读层可用、离线时发送进入离线队列；无障碍：阅读层为 role=dialog 并带可读标题，消息列表可用键盘逐条到达，压暗遮罩不抢焦点；中英双语新增文案（阅读、关闭、返回场景）全部经 i18n.ts，pixel-i18n-scan 通过。
+depends_on:
+  - pixel-dialog-font-split

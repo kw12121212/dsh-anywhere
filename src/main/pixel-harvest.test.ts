@@ -159,6 +159,17 @@ describe('createHarvestStoreWith（内存 fs）', () => {
     expect(JSON.parse(fs.files.get(PATH) ?? '{}')).toEqual({ [HOST]: { kept: NOW - 30 * DAY + 1, new: NOW } })
   })
 
+  it('mark 拒绝已过保留期的标记（now - updatedAt 满 30 天）：返回 false 且不写文件；差 1 毫秒仍可写并读回', () => {
+    const fs = memoryFs()
+    const store = createHarvestStoreWith(fs, PATH)
+    expect(store.mark(HOST, { id: 'expired', updatedAt: NOW - 30 * DAY }, NOW)).toBe(false)
+    expect(store.mark(HOST, { id: 'long-gone', updatedAt: NOW - 31 * DAY }, NOW)).toBe(false)
+    expect(fs.writes).toBe(0)
+    expect(fs.files.size).toBe(0)
+    expect(store.mark(HOST, { id: 'kept', updatedAt: NOW - 30 * DAY + 1 }, NOW)).toBe(true)
+    expect(store.list(HOST, NOW)).toEqual(['kept'])
+  })
+
   it('非法 id / updatedAt 或非法主机键返回 false 且不写文件', () => {
     const fs = memoryFs()
     const store = createHarvestStoreWith(fs, PATH)

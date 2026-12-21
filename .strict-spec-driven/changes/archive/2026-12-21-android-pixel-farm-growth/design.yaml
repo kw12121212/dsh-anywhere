@@ -1,0 +1,68 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-pixel-farm-growth
+approach:
+  - 总览：以 Electron 归档后的行为基线（pixel-town-farm-crops、pixel-town-farm-map、pixel-town-harvest、pixel-town-ledger、pixel-town-friendship、pixel-town-development、pixel-town-daily-news）与主规格 pixel-office 的既有 MUST 为准，为 Android 像素办公室补农场（作物/果树/收获/出货箱）与成长（本机账本、好感度与装饰、小镇发展/项目、信箱与日报）；场景布局、寻路、Scene 输出与 expected 快照沿用既有 core 实现，不改场景逻辑与 golden。
+  - core：PixelFarmCrops.kt + PixelFarmMap.kt + PixelFarmHarvest.kt（作物模型/果树、农场几何与瓦片映射、收获/自动入箱/出货箱计数/相邻交互/点按寻路/收获标记解析）；PixelTownLedger.kt + PixelTownFriendship.kt（账本公式/缓存校验/usageBotDays 复用 Usage.decode、心数与装饰）；PixelTownDevelopment.kt + PixelTownDailyNews.kt（项目表严格解析/解锁/瓦片摆放/社区告示/已庆祝存储、日期算术/已读存储/信箱/日报四栏）；对应 JUnit 断言 farm/ledger 夹具、town-projects.json 与 Electron 单测口径。
+  - app：新增 PixelFarmView.kt（农场视图/绘制/出货箱面板/私聊任务卡）、PixelTownGrowth.kt（项目瓦片/装饰绘制/社区告示面板/烟花）、PixelDailyNewsView.kt（信箱/日报面板）；PixelOfficeScreen/PixelTownView/PixelBitmapRenderer/成员与私聊界面接线；PhonePrefsStore 新增按主机（connection.readHost）的收获标记/账本缓存/已庆祝/日报已读方法（键私有、失败静默、host 为空不读不写）；PixelAssetsLoader 与 build.gradle.kts 的 syncPixelAssets 同步并解析 assets/pixel/town-projects.json；Usage 只读端点换主机/恢复在线读一次，schedules 只读复用既有日历路径。
+  - 导出与文案：农场/成长瓦片全部用既有图集 `tile.*`（farm-crop-*/farm-tree-*/farm-soil/farm-sign/farm-house/farm-bin/town-farm-sign/town-mailbox*/town-project-board/town-fountain/town-lamp-lit/town-flowerbed/town-sign-gold/town-arch-*/friend-*）；新增文案沿用 Electron ShellStrings 的键与中文文案（farmCrop*/farmTree*/farm*/avatarProjects/avatarMailbox/projects*/friendship*/dailyNews*/mailboxLabel/growthLocalNote 等）经 I18n 中英双语；触控 ≥48dp、可读名、状态不只靠颜色；不改既有像素功能。
+  - 测试与门：core 任务门 = 新文件/符号锚点 + 夹具路径锚点 + 指定测试类出现且 0 失败；app 任务门 = 新文件/符号锚点 + core 测试 0 失败 + `:app:compileDebugKotlin`；docs 门 + assembleDebug 门（APK 字体与 4 份许可证）；最终严格回归门读取当前 config 497B 命令原样执行并断言六标记（T9_*）与范围/红线/树干净。
+  - 回归与边界：config.yaml 与 AGENTS.md 不改（严格 497B/sha16 d5ed5f2bfb94c397）；:app 构建与真机验收不进回归；真机逐项对 Electron 归档证据属老板侧（待核对项写进 docs 与交接）；跨 05:00 关机 04:45 前停干净树留交接。
+decisions:
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec 也不新增 delta-tech：行为由主规格 pixel-office 的既有 MUST（pixel-office-farm-crops、pixel-office-farm-map、pixel-office-town-growth、pixel-office-a11y-minimal 等）与 docs 设计文档覆盖，Android 只按 Electron 归档基线实现、不另立口径；新增需求登记在 docs/pixel-office-must-disposition.md。
+    rationale: 沿用 android-pixel-scene-alive/scene-golden-parity/building/avatar 先例；里程碑要求共用同一组规格 delta；本变更不改主规格与场景规格。
+  core-farm-port:
+    decision: android/core 新增 `PixelFarmCrops.kt`／`PixelFarmMap.kt`／`PixelFarmHarvest.kt` 对齐 Electron farm-crops.ts／farm-map.ts／farm-harvest.ts：buildFarmCrops（rooms tasks→作物、bots 私聊任务→garden、goal→树；labelKey 只有 11 个形态键，不读正文；species=fnv1a32(id)%6）与 `PixelFarmTest.kt` 断言 `testdata/pixel-office/farm/cases.json`/`expected.json` 5 例；buildFarmLayout/orderedFarmPlots/farmBuildingOrder（沿用 townBlockOrder + 街区内 roomId 码点升序）/farmSignCell/cropTileId/treeTileId/farmFramingPx；farmWalkable/farmStep/cropHarvestState/farmHarvestView/farmBinCounts（注入 ZoneId）/farmAdjacentInteractables/harvestMarkKept/parseHarvestMarks/serializeHarvestMarks（≤512 字符 id、非负有限整数 updatedAt、30 天淘汰）；Android 无键盘，新增 `planFarmPath(layout, from, to)` BFS 最短路径（邻格固定顺序、只走 farmWalkable、不含起点、不可达空）供点按寻路。
+    rationale: 主规格 pixel-office-farm-crops / pixel-office-farm-map 与 §5.8 要求纯逻辑在渲染层之上、不进 Scene/golden/占用；夹具与 Electron 共用；Android 输入模型（android-input-model）点按寻路，不提供虚拟方向键，农场沿用 BFS 点按路径。
+  core-ledger-friendship-port:
+    decision: android/core 新增 `PixelTownLedger.kt`（TOWN_LEDGER_VERSION=1、roomTaskList 只取五字段、parseTownLedgerCache 严格校验、localDayKey(epoch, zone) 按注入时区、usageBotDays **复用既有 `Usage.decode`**：owners kind=bot 且 id 非空白、kinds chat/group、calls>0、hour 取日期部分去重；usage 缺失/畸形/now 非法按空；computeTownLedger 缓存优先、done 按 id 去重、byBot 只列非零（completed/interactionDays）、byDay 只列 >0、码点排序；serializeTownLedgerCache）与 `PixelTownFriendship.kt`（heartCount=min(10,floor((completed×2+interactionDays)/10))、unlockedDecorations、friendshipOf/friendshipStates/friendshipHearts/friendshipSignature、roomFriendshipDecorations/openAreaFriendshipDecorations 五档偏移与整格过滤）；`PixelTownLedgerTest.kt` 断言 `testdata/pixel-office/ledger/cases.json`/`expected.json` 6 例、`PixelTownFriendshipTest.kt` 移植 Electron town-friendship.test.ts 口径。
+    rationale: 主规格 pixel-office-town-growth 与计划变更要求账本公式与来源同 Electron、缓存只存 id/日期/计数不存正文；usage 解码复用 core 既有 UsageTest 覆盖的 Usage.decode，不重写解码规则。
+  core-development-daily-news-port:
+    decision: android/core 新增 `PixelTownDevelopment.kt`（parseTownProjects 严格解析 schema/key 集/唯一性/递增门槛/tiles 数；unlockedProjects/nextProject/projectProgress；resolveProjectTiles 六种 placement 与占用避让（公告栏/日历牌/社区告示/长椅/开放工位/喷泉）、越界跳过、按表顺序覆盖；projectBoardCell 开放区顶行最左格（与公告栏/日历冲突则 null）；projectBoardInteractables；newlyUnlockedProjects；parseTownCelebrated/serializeTownCelebrated）与 `PixelTownDailyNews.kt`（DAILY_NEWS_DAYS=7、DAILY_NEWS_GOAL_LIMIT=40、已读版本 1、previousDayKey/recentNewsDays、parseDailyNewsReadDay/serializeDailyReadDay、isDailyNewsUnread、mailboxCell（顶行 W-2 格，宽<2 或与公告栏/日历/社区告示重叠为 null）、mailboxTile/mailboxRect/mailboxInteractables、earliestPendingAt、truncateGoal、buildDailyNews 四栏与回看规则）；`PixelTownDevelopmentTest.kt` 读真实 `assets/pixel/town-projects.json` 断言基准六项与 placement、`PixelTownDailyNewsTest.kt` 移植 Electron town-daily-news.test.ts。`android/app/build.gradle.kts` 的 syncPixelAssets 同步 `assets/pixel/town-projects.json` 进 APK 资产，`PixelAssetsLoader` 读取并由 core 解析（缺省空表降级）。
+    rationale: 主规格 pixel-office-town-growth 后半段与 §5.8/§5.9 要求项目表入库 data 文件严格校验、解锁只由账本 totalCompleted 推算、信箱与日报四栏确定性推算与降级；项目表与 Electron 同一份入库文件，不复制生成。
+  local-growth-storage:
+    decision: PhonePrefsStore 增加按主机（connection.readHost，与 avatar 同口径的不透明主机键）的私有键方法：`loadPixelHarvest(host, now)`/`savePixelHarvest(host, marks)`（只存 taskId→updatedAt，读时 30 天淘汰，写时只留合法项）、`loadTownLedger(host)`/`saveTownLedger(host, cache)`（core 校验缓存，损坏整体丢弃）、`loadTownCelebrated(host)`/`saveTownCelebrated(host, ids)`（version 1、只存项目 id 码点排序）、`loadDailyNewsReadDay(host)`/`saveDailyNewsReadDay(host, day)`（只存 {version, day}）；host 为 null 不读不写、读取失败/非法回退 null/空、写入失败静默；不存任务标题/目标/正文/结果/备注/聊天正文，不写 DS-Bot、不上传、不进日志。账本/好感度只在在线且主机键有效时取，离线或主机不符 totalCompleted=0、好感度空；切换主机不串账。
+    rationale: 主规格 pixel-office-town-growth 要求缓存按主机隔离、只存 id/日期/计数、失败静默降级；Android 无 localStorage，用 SharedPreferences 等价替代并保持私有键封装（沿用 avatar 口径）。
+  app-farm-view-and-harvest:
+    decision: app 新增 `PixelFarmView.kt`：`PixelFarmView`（农场视图：画布 + 读屏等价作物列表 + 空态）、`drawPixelFarmScene`（用 `tile.farm-*` 与季节草/土绘制并预混合）、`PixelFarmBinDialog`（出货箱面板）、`PixelFarmPrivateTaskCard`（私聊作物只读卡）；小镇全景东侧主路行最东格（farmSignCell）画 `tile.town-farm-sign` + ≥48dp 热区 + 农场入口按钮，进入后只渲染农场画布/列表/热区、面包屑「小镇 › 农场」可回全景；农场化身每次从 (1,2) 朝下出现、不持久化位置；点按可走格沿 core `planFarmPath` 150ms/格 移动（移动中重点寻路、不可走/不可达不动、拖拽/双指/热区优先、无虚拟方向键、减少动态效果直达）；相邻可收获作物/出货箱显示非聚焦提示「收获」/「看出货箱」（不拦截不进 Tab；Android 无键盘，以热区/列表按钮为等价入口）；作物可收获时画布收获子热区与列表收获按钮（≥48dp）执行本机收获：立即隐藏（本机标记存 PhonePrefsStore）、未收获成熟作物满 3 天自动入箱、30 天淘汰、只影响本机显示不影响出货箱计数、播既有 `PixelSoundKind.HARVEST`（静音/后台不发声、减少动态效果无动效）；点作物/列表打开任务面板：群作物打开 `RoomBoardPage`（对应房间、任务行），私聊作物打开 `PixelFarmPrivateTaskCard`（标题/归一化状态/有效 startedAt/createdAt 与 updatedAt 缺失给占位/所属 Bot 可读名/「打开私聊」；不显示 summary/error/result）；出货箱面板按 core farmBinCounts 列今天/昨天按种类计数（不显示金额/货币/产出；农场其它地方不显示计数/百分比/产出）；群名缺失用双语占位不显示原始 id；农场作物形态不只靠颜色；全部文案 I18n 双语、触控 ≥48dp、English 无未本地化中文；不改场景规格/golden/小镇布局。
+    rationale: 主规格 pixel-office-farm-map 与 §5.8 规定农场为独立视图、不变场景与 golden；Android 输入模型无键盘方向键，农场点按寻路 + 热区/列表等价入口；收获只影响本机显示、不写端点、30 天/3 天边界与出货箱计数同 Electron；音频复用既有 HARVEST 合成音（android-pixel-scene-alive 已预留）。
+  app-growth-ledger-hearts-decorations-projects:
+    decision: app 接线账本与成长显示：在线且主机键有效时用 `manageApi.read("usage", Usage.Requests.view(zone))` 只读 usage（换主机/恢复在线读一次、按主机丢弃旧应答、失败/畸形按无往来日），团队数据变化只重算；core computeTownLedger 结果按主机缓存（PhonePrefsStore），totalCompleted/好感度仅取当前主机且在线，离线或主机不符按 0/空；新增 `PixelTownGrowth.kt`：`townGrowthPaint`（项目瓦片 + 工位装饰绘制数据）、`PixelProjectsDialog`（社区告示面板）、`PixelTownFireworks`（首次解锁烟花）；镇全景按 core resolveProjectTiles 画项目瓦片（按表顺序覆盖、预混合），社区告示牌 `tile.town-project-board`（projectBoardCell）+ ≥48dp 热区 + 化身相邻提示「查看社区告示」+ 面板（全镇累计、已完成项目名与门槛、下一个未解锁项目与进度条（progressbar 语义+可见当前/门槛）、全部完成/空态、只读、本机推算说明）；首次解锁项目按主机存已庆祝 id（PhonePrefsStore），正常动效且在小镇全景播 1.2 秒烟花，减少动态效果/非全景不播但仍记已庆祝；好感度：房间对象浮层成员页签每位成员名片显示心数（心形图标+「n/10」文字、role=img、双语可读名、完成/往来计数与「数值来自本机推算」）、像素内 Bot 私聊/对话标题区同款心数（群聊不显示单个心数）；工位旁装饰用 core roomFriendshipDecorations/openAreaFriendshipDecorations 在固定家工位画 `tile.friend-*` 五档累计（房间内只画在房间内部、开放区只画在开放区、画在地面/家具之上小人之下、预混合、0 心不画、不动布局/寻路/占用/golden）；全部文案 I18n、触控 ≥48dp、状态不只靠颜色、English 无未本地化中文。
+    rationale: 主规格 pixel-office-town-growth（小镇发展 + 村民好感度）要求解锁只由账本 totalCompleted 推算、装饰按固定家工位、心数只读账本、不另存状态；Telemetry/上传禁止；usage 只读复用既有端点与请求（只带本机 IANA 时区）；烟花减少动态效果/静音不播但仍记已庆祝。
+  app-mailbox-and-daily-news:
+    decision: app 新增 `PixelDailyNewsView.kt`（`PixelDailyNewsDialog`）与信箱绘制：`mailboxCell`（开放区顶行 W-2 格）画 `tile.town-mailbox`（已读）或 `tile.town-mailbox-flag`（未读=已读日期≠本机今日），≥48dp 热区 + 化身相邻提示「查看小镇日报」；打开信箱写今日已读（PhonePrefsStore 按主机，写失败保留旗标），面板 7 天日期切换，今日四栏（昨日收成按账本任务记录与 rooms goal 分组；等你处理用 TeamInbox 待处理总数与最早 at；今日日程复用既有只读 schedules 端点与 decodeSchedulesState，最近一条并列取较早；小镇新闻：新解锁项目与心数，usage 不可用或账本缺失隐藏对应栏为 null）；回看日只出昨日收成与小镇新闻并注记；只读无写调用、不显示 prompt、不读/不记录任务正文；日报四栏与降级按 core buildDailyNews；全部文案 I18n、触控 ≥48dp、English 无未本地化中文。
+    rationale: 主规格 pixel-office-town-growth 后半段（信箱与小镇日报）与 §5.9：信箱位置/未读旗标只读布局与本机已读日期，日报只读 schedules/ing/账本推导，不写远端；Android 无键盘，相邻提示仅发现性提示，热区/按钮为等价入口。
+  growth-data-and-projects-table:
+    decision: '`assets/pixel/town-projects.json` 为唯一项目表来源：`android/app/build.gradle.kts` 的 `syncPixelAssets` 任务把仓库根 `assets/pixel/town-projects.json` 复制到 `generated/pixelAssets/pixel/`，`PixelAssetsLoader` 读取并放入 `PixelAssetsBundle`（缺失/畸形由 core parseTownProjects 按空表降级，不阻断其余资产）；不在 Android 另写一份项目表、不新增资产/令牌。usage 只读端点走既有 ManageApi（`api.read("usage", Usage.Requests.view(zone))`），不新增端点/请求格式/写调用；schedules 只读复用既有日历路径。'
+    rationale: 主规格像素小镇发展要求项目表入库 assets/pixel/town-projects.json 且基准六项锁定；Android 通过既有资产同步任务读取同一份数据文件，避免两端漂移；usage/schedules 只读复用既有端点（plan 要求共享同一 core 与控制器）。
+  a11y-i18n-new-strings:
+    decision: 新增界面文案全部经 I18n 中英双语，键与中文文案沿用 Electron ShellStrings（farmCrop*/farmTree*/farm*/avatarProjects/avatarMailbox/projects*/friendship*/dailyNews*/mailboxLabel/growthLocalNote 等）；热区/按钮/关闭键 ≥48dp 并带双语 contentDescription；作物形态/心数/进度条等状态不只靠颜色（形状+文字+进度语义）；作物列表与成员名片作为读屏等价入口；English 模式无未本地化中文；不扩大像素场景键盘遍历豁免。
+    rationale: 里程碑与计划变更的无障碍与中英双语验收（a11y-i18n-accepted-per-change）；主规格 pixel-office-a11y-minimal 与 pixel-i18n 扫描门。
+  app-build-outside-regression:
+    decision: 沿用 android-client 口径：`:app:compileDebugKotlin` 与 `assembleDebug` 只作任务门并记录 APK/资源/字体与 4 份许可证证据，不加入 config.yaml 全局回归；真机逐项对 Electron 归档证据截图归老板侧（交接列待核对项）。
+    rationale: tech android-client 的 android-build-outside-gate；与既有 Android 变更先例一致。
+  strict-regression-unchanged:
+    decision: 本变更不改 config.yaml/AGENTS.md；最终回归门读取当前 config.yaml 严格命令（497 字节/sha16 d5ed5f2bfb94c397）原样执行并断言 android/core 0 失败、范围仅 android/** 与 docs/pixel-office-must-disposition.md 与变更目录、红线零改动、树干净；门标记 T9_*。
+    rationale: 严格回归命令已由 android-pixel-scene-golden-parity 恢复，后续变更延续严格口径，不放宽。
+alternatives:
+  - option: 把账本/收获标记/已庆祝/已读日期放到 DS-Bot 远端或上传
+    reason: 违背主规格 pixel-office-town-growth 的本机缓存边界（不上传、不写远端、不进日志）；Android 用 SharedPreferences 按主机隔离替代 localStorage。
+  - option: 农场/成长另写一份项目表或新增像素资产/令牌
+    reason: 项目表 assets/pixel/town-projects.json 与农场/成长/装饰/信箱瓦片均已入库并由 Electron 校验脚本锁定；另写会两端漂移且违反不新增资产/令牌红线。
+  - option: 把作物/成长装饰写入 Scene/占用/寻路或 golden
+    reason: 主规格要求纯渲染层与 core 纯逻辑，不改场景规格、Scene/encodeScene、布局、寻路/占用与 golden；农场是独立视图。
+  - option: 给 Android 农场加虚拟方向键
+    reason: 里程碑 intake android-input-model 已拍板点按寻路、拖拽平移、双指缩放，不提供虚拟方向键；农场沿用点按路径与热区/列表等价入口。
+  - option: usage 另写一套解码规则
+    reason: 既有 Usage.decode 已覆盖 usage 端点校验与单测；账本 usageBotDays 复用其解码结果（owners kind/id、kinds chat/group、calls>0），不重写解码。
+risks:
+  - 时间窗：现在 01:45，跨 05:00 关机须 04:45 前停干净树留交接；实施跨多段。
+  - 视图层改动大（PixelOfficeScreen 1700+ 行、PixelTownView 700+ 行、PixelBitmapRenderer 500+ 行），分 t4–t6 逐门 compile + core tests，避免一次堆叠。
+  - 账本/日报/心数依赖时区、本机缓存与 usage 降级：必须共用同一份夹具与注入 ZoneId/now，避免跨日界与心跳漂移。
+  - 图集瓦片前缀 tile. 与农场/成长瓦片 id 众多（farm-crop-*/farm-tree-*/friend-*/town-*），错位会静默缺图；门锚点与 APK dex 备份核对。
+  - town-projects.json 同步到 APK 资产与 PixelAssetsLoader 解析必须严格（缺省/畸形降级空表），且 core parseTownProjects 与 Electron 基准六项一致。
+  - 读屏与 i18n 文案量大（11 个形态名、农场/项目/好感/日报），English 不能残留中文；水稻密度屏、48dp 触控与画面布局待老板真机逐项对照 Electron 证据。
+  - 日报/信箱依赖 schedules 只读与 TeamInbox 待处理最早时间；usage 不可用/主机切换时各栏降级为 null，容易串主机或残留旧数据。

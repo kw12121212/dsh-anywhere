@@ -41,6 +41,7 @@ interface ScheduleItem {
   sessionId?: string
   title?: string
   prompt?: string
+  status?: string
   active?: boolean
   paused?: boolean
   canPause?: boolean
@@ -442,7 +443,8 @@ export function SettingsIntegrationsTab({
         <h3>{t.schedulesHeading}</h3>
         <ul class="pixel-manage-panel__items" data-testid="schedules-list">
           {schedules.map((sc) => {
-            const isActive = sc.active !== undefined ? sc.active : !sc.paused
+            // 真实应答的 status（active / paused）优先；没有 status 时按旧字段 active、paused 回退
+            const isActive = sc.status !== undefined ? sc.status === 'active' : sc.active !== undefined ? sc.active : !sc.paused
             const sessionId = typeof sc.sessionId === 'string' ? sc.sessionId.trim() : ''
             const hasSession = sessionId.length > 0
             const isTarget = focusScheduleId !== null && focusScheduleId !== undefined && sc.id === focusScheduleId

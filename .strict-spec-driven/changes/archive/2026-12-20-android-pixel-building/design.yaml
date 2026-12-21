@@ -1,0 +1,71 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-pixel-building
+approach:
+  - 总览：以 Electron 归档后的行为基线（pixel-town-map、electron-office-fullscreen-scene、electron-office-inworld-info、electron-office-daylight）与主规格 pixel-office 的既有 MUST 为准，把 Android 像素办公室的视图层对齐到小镇全景、建筑内部占满与可收起对话框、场景内只读信息与昼夜四季；场景布局、寻路、Scene 输出与 expected 快照沿用 android-pixel-scene-golden-parity 已就位的 core 实现，不改场景逻辑与 golden。
+  - app 视图：PixelOfficeScreen 去掉楼层视图与旧 160dp 缩略图卡片，默认小镇全景（Canvas 画整镇 + DOM 招牌 + 建筑热区 + 街区/建筑 DOM 列表 + 街区跳转）；进入建筑后房间 Canvas 铺满主区域，右侧浮层为可收起 PixelRoomDialog（头像/名称、聊天/成员页签、收起按钮与贴边把手、按 targetId 本地记住收起状态、审批浮层列顶、白板/便签墙/目标条/成员名牌以居中或贴边浮层打开且场景可见）；竖屏/横屏/宽屏（PixelRoomLayoutMode）各一套布局；场景内信息叠层 PixelInworldOverlay（位图图形 + 文字 DOM 叠层）；小镇全景按 PixelDaylight 渲染季节草地/树/路灯/昼夜预混合/亮窗与「!」，每拍检查本机时钟、同一分钟最多重算一次，减少动态效果直接切档；PixelWalkController/镜头/热区/气泡/音效沿用。
+  - 序列化与数据口径：PixelTown 的 TownBlocks 与 Electron town.ts 字段同形（blocks[].buildings[]：roomId/name/members/floorId/x/y/width/height/index/working/pending/alertCell/sign 等），与 DOM 列表、招牌、亮窗/「!」读同一份视图模型；PixelInworldInfo 的面板几何/避让/紧凑摘要按 Electron inworld-info.test.ts 口径（与家具同列、顶两行 32 源像素、显示器 16×12、与小人体/状态图标相交只留图形、CSS 缩放 <3 摘要单行）；新增文案经 I18n 中英双语。
+  - 测试与门：core 新增 PixelTownTest、PixelDaylightTest（24 小时×12 月穷举、边界、越界归一、瓦片名、叠加/预混合、lampGlow、树/路灯锁定格与独立重算）、PixelInworldInfoTest（解码排序/溢出/目标阶段/工具回退、面板几何与避让、坐标换算/紧凑摘要/降级/不改输入）、PixelCameraTest 追加右侧列让位、PixelNavReducer 两级断言；app 任务门 = 锚点 + `:app:compileDebugKotlin` + core 测试 0 失败；docs 门与 assembleDebug 门；最终回归门按严格 497B config 命令 + core 0 失败 + 范围/红线/树干净。
+  - 回归与边界：config.yaml 与 AGENTS.md 不改（保持严格 497B/sha16 d5ed5f2bfb94c397）；:app 构建与真机验收不进回归；真机竖屏/横屏与 Electron 归档证据截图逐项对照属老板侧，待核对项写进 docs 与交接；跨 05:00 关机 04:45 前停干净树留交接。
+  - 'core 新模块：PixelTown.kt（townFraming/plazaFraming/blockRooms/blockFraming/buildingIndexMap/workingRoomIds/townAlertCell/buildTownBlocks；与 Electron town.ts 字段同形：TownBuilding 仅 roomId/floorId/name/memberCount/working/pending 六字段，TownBlock 含 floorId/name/buildings，TownBlocks 含 blocks 与 plaza: TownPlaza(floorId/name/openMemberCount/agentCount)，buildTownBlocks 保留空街区（是否隐藏由 app 视图层决定），townAlertCell(room) 为包围盒顶行上方一行门列）；PixelDaylight.kt（DAY_PHASES/SEASONS/DAYLIGHT_* 与 DUSK_ALPHA=0.28/NIGHT_ALPHA=0.52/LAMP_GLOW 常量、phaseAtHour、seasonAtMonth、seasonGroundTile、seasonTreeTile、hexToRgba、daylightOverlay、mixRgba、mixPalette、lampGlow、isTownMeadow、isTownTreeCell、townTreeCells、TOWN_LAMP_COLUMN_STRIDE=6、townLampCells；色值一律引用 PixelTokens.DAYLIGHT_DUSK/NIGHT/LAMP 与既有图集槽位，不复制十六进制字面量，树/路灯公式与 scene-spec ambient 参数一致）；PixelInworldInfo.kt（INWORLD_PANEL_HEIGHT=32/MONITOR=12/BORDER=1/MAX_TASK_CARDS=3/MAX_TODOS=4/COMPACT_BELOW_CSS_SCALE=3、INWORLD_PALETTE_SLOTS、decodeInworldInfo、computeInworldPanels、toInworldDrawLayer、inworldPanelsSignature；数据解码复用 RoomBoard/ChatBars.Goal 口径）；PixelNavLevel 收为 Classic/Overview/Room，PixelNavReducer.back: Room→Overview→Classic；PixelCamera 既有 insetRight 参数补齐测试（availableWidth/fitScale/fitFrame/clampFrame/zoomBy/panBy/transitionFrame），app 的 PixelCameraCanvas 接线让位；PixelChatPolicy.isTaskProgressVisible 仍只 Room。'
+decisions:
+  no-delta-spec:
+    decision: 本变更不新增 delta-spec 也不新增 delta-tech：行为由主规格 pixel-office 的既有 MUST（pixel-office-three-level-navigation、pixel-office-overview-display、pixel-office-floor-display、pixel-office-room-layout、pixel-office-inworld-info、pixel-office-palette-fixed、pixel-office-camera 等）与 docs 设计文档覆盖，Android 只按 Electron 归档基线实现、不另立口径；新增需求登记在 docs/pixel-office-must-disposition.md。
+    rationale: 沿用 android-pixel-scene-alive/scene-golden-parity 先例；里程碑要求共用同一组规格 delta；本变更不改主规格与场景规格。
+  core-town-viewmodel-port:
+    decision: '新增 android/core `PixelTown.kt` 对齐 Electron src/renderer/pixel/town.ts：townFraming/plazaFraming/blockRooms/blockFraming/buildingIndexMap/workingRoomIds/townAlertCell/buildTownBlocks；字段同形——TownBuilding 仅 roomId/floorId/name/memberCount/working/pending 六字段，TownBlock 含 floorId/name/buildings，TownBlocks 含 blocks 与 plaza: TownPlaza(floorId/name/openMemberCount/agentCount)；buildTownBlocks 保留空街区（是否隐藏由 app 视图层决定）；townAlertCell(room) 为包围盒顶行上方一行门列；buildTownBlocks 是小镇全景画布、招牌与 DOM 列表的唯一数据源；纯 JVM、不读墙钟/随机数、参数读自场景布局与规格。'
+    rationale: 主规格 pixel-office-overview-display 要求画布、招牌与列表读同一份视图模型；副脑预审 B2 指出必须与 town.ts 真实字段/空街区语义一致（空分组隐藏落在 app 视图层），把视图模型放 core 可纯 JVM 测试，app 只做绘制与布局。
+  core-daylight-port:
+    decision: 新增 android/core `PixelDaylight.kt` 对齐 Electron daylight.ts：phaseAtHour（6–17 白天/18–20 傍晚/21–5 夜晚）、seasonAtMonth（3–5 春/6–8 夏/9–11 秋/12–2 冬）、seasonGroundTile/seasonTreeTile、daylightOverlay/mixRgba/mixPalette（0.28/0.52）、lampGlow、isTownMeadow/isTownTreeCell/townTreeCells/townLampCells（TOWN_LAMP_COLUMN_STRIDE=6）；色值只取 PixelTokens.DAYLIGHT_DUSK/NIGHT/LAMP 与既有图集槽位，不复制十六进制字面量（避免 pixel-tokens 扫描门），不改 tokens.json/DesignTokens 镜像；树/路灯公式与 scene-spec ambient 参数一致并有测试锁定。
+    rationale: 主规格 pixel-office-palette-fixed 与 §7.5 要求档位/季节为纯函数、色值只取 tokens.pixel、场景逻辑不读时钟；core 纯函数可穷举 24 小时×12 月并锁定确定性位次；pixel-tokens 门扫描 android 路径含 pixel 的 .kt 硬编码色值。
+  core-inworld-info-port:
+    decision: 新增 android/core `PixelInworldInfo.kt` 对齐 Electron inworld-info.ts：常量 INWORLD_PANEL_HEIGHT=32/MONITOR=12/BORDER=1/MAX_TASK_CARDS=3/MAX_TODOS=4/COMPACT_BELOW_CSS_SCALE=3、INWORLD_PALETTE_SLOTS；decodeInworldInfo(roomRaw, work, roomId)（开放任务 startedAt 升序最多 3、待办未完成在前 createdAt 升序最多 4、目标阶段 passed/done 计完成、active 当前、current 匹配 id→标题→首个 active、显示器工具 work.rooms[roomId] 优先回退 work.bots[botId].tool）、computeInworldPanels、toInworldDrawLayer、inworldPanelsSignature；数据解码与 RoomBoard/ChatBars.Goal 同口径；缺字段/空集合/畸形不产出对应面板且不报错。
+    rationale: 主规格 pixel-office-inworld-info 要求信息与完整面板一致、几何与避让可验证；纯逻辑放 core 可逐条移植 Electron 单测并 JUnit 锁定。
+  nav-two-level:
+    decision: 'PixelNavLevel 收为 Classic / Overview（小镇全景）/ Room（建筑内部，含 floorId 与 roomId）；删除 Floor 级；PixelNavReducer.back: Room→Overview、Overview→Classic、Classic→Classic；面包屑小镇全景为「小镇」，建筑内部为「小镇 › 建筑名」；既有三级导航测试改为两级并保留返回语义；PixelChatPolicy.isTaskProgressVisible 仍只 Room。'
+    rationale: 主规格 pixel-office-three-level-navigation 修订后为两级导航（小镇全景与建筑内部），Electron 已取消楼层视图；Android 另留层级会与基线分叉。
+  town-panorama-render:
+    decision: android/app 小镇全景用 Canvas 画整镇：地面（道路/广场/草地与季节杂草变体）、广场家具、建筑外观（屋顶在上/窗行在中/门墙在下，按序号偶奇取 town-roof/town-roof-alt，建筑包围盒内不画室内家具与地板）、室外 Bot/Agent（状态图标形状+颜色+可读名）、亮窗（workingRoomIds）与「!」（pendingRoomIds，建筑顶行上方一行）；画家序按底边源像素 y 升序再 x 升序；建筑内 Bot 不画；全景不画进度/气泡/名字标签；DOM 招牌（群名+成员数，读屏隐藏）；DOM 街区与建筑列表（群名/成员数/有人工作徽标/等待处理角标、>12 栋横向滚动、空分组不列）与街区跳转（整镇/广场/各街区只移镜头）；建筑热区与列表均可进入建筑；镜头沿用 PixelCamera（town/plaza/block 取景、整数倍、拖拽/双指）。
+    rationale: 主规格 pixel-office-overview-display/floor-display/camera 与 §5.2；与 Electron 同一份 scene-spec 布局与 town 视图模型，不新增图集/令牌。
+  room-fullscreen-collapsible-dialog:
+    decision: 房间内部 Canvas 铺满主区域；聊天改为右侧浮动可收起对话框 `PixelRoomDialog`（像素边框，标题区头像与名称，群聊建筑招牌与成员数；默认展开；收起按钮与贴边把手 ≥48dp 带双语 contentDescription；按 targetId 用本机 SharedPreferences 记住收起状态，不新增 DS-Bot 端点/存储；展开时给 PixelCameraCanvas 接入 PixelCamera 既有 insetRight（右侧列宽+间距的设备像素，不新造 roomFramingFor），收起/展开/审批浮层出现消失时播一次过渡（减少动态效果直接切），使建筑与热区/气泡不被遮挡，收起后 insetRight=0 回到整块主区域；审批浮层停列顶；白板/便签墙/目标条/成员名牌打开居中或贴边浮层且场景仍可见；成员列表与房间对象入口保留在对话框页签；竖屏/横屏/宽屏分栏各一套布局；点小人/搜索/需要你/提醒/成员名主动打开聊天强制展开并清除该目标收起记录）。
+    rationale: 主规格 pixel-office-room-layout 与 §5.3/§6.1：聊天对话框默认展开、不挤压场景、按 targetId 记忆；镜头必须为右侧列让位，否则建筑热区/气泡被遮挡；副脑预审 B1 指出 PixelCamera 已有完整 insetRight 接口（与 Electron camera.ts 一致），直接接线并补测试即可，roomFramingFor 的坐标系不成立且重复造轮子。
+  inworld-info-overlay:
+    decision: app 在建筑内部取景下叠 PixelInworldOverlay：图形（面板底与 1 源像素边框、任务状态形状、待办勾选框、阶段进度分段、工具标记）用 core `toInworldDrawLayer` 产出的绘制层画进像素场景位图缓冲（瓦片层与家具层之上、小人层之下，色值只取既有图集调色板槽位，不新增瓦片/图集/令牌）；文字经 Compose 叠层（role=group/note、经 I18n 双语可读名、不拦截指针、不进 Tab、位于气泡与名字标签之下、与小人体或状态图标相交时只留图形、CSS 缩放 <3 只显示摘要单行）；小镇全景与 Bot 私聊不显示；只读、缺字段/空集合不显示且不报错；减少动态效果静态显示。
+    rationale: 主规格 pixel-office-inworld-info 与 §5.3：图形在场景位图、文字在 DOM 叠层，只读不拦截、状态不只靠颜色、数据不落盘；副脑预审 B4 要求门检查 toInworldDrawLayer 真正接入 app。
+  daylight-season-render:
+    decision: app 小镇全景按 PixelDaylight 渲染：按本机时钟（可注入）在动画时钟上每拍检查、同一分钟最多重算一次，档位/季节变化才重绘；傍晚/夜晚把非灯光瓦片调色板与 dusk/night 色预混合（约 0.28/0.52），亮窗/路灯/「!」/高亮/小人与状态图标保持原色；季节草地用 seasonGroundTile、装饰树用 seasonTreeTile、路灯与光晕用 townLampCells/lampGlow 按确定性公式并跳树格；建筑内部不随昼夜季节变色；减少动态效果直接切档不渐变；不新增界面文案/设置/热区。
+    rationale: 主规格 pixel-office-palette-fixed 与 §7.5：档位/季节纯函数、预混合不改画家序、灯光不承载状态信息、场景逻辑与 golden 不读时钟；副脑预审 B4 要求门检查 seasonGroundTile/seasonTreeTile/lampGlow 接入。
+  a11y-i18n-new-strings:
+    decision: 新增界面文案全部经 I18n 中英双语（小镇全景、街区跳转、对话框收起/展开、信息面板名称/状态/溢出/摘要、降级提示等）；收起/展开按钮与建筑热区/列表触控区 ≥48dp 并带双语 contentDescription；状态与信息不只靠颜色；English 模式无未本地化中文；不扩大像素场景键盘遍历豁免（a11y-baseline 处置沿用）。
+    rationale: 里程碑与计划变更的无障碍与中英双语验收（a11y-i18n-accepted-per-change）；主规格 pixel-office-a11y-minimal 与 pixel-i18n 扫描门。
+  local-prefs-for-collapse:
+    decision: 对话框收起状态按 targetId 存本机 SharedPreferences：在 PhonePrefsStore 暴露方法 `isPixelRoomDialogCollapsed(targetId)` / `setPixelRoomDialogCollapsed(targetId, collapsed)`（键名保持 private const，沿用现有 KEY_* 封装，不把存储键暴露给 UI），不入库/不上传/不进日志，读取失败按默认展开；不新增 DS-Bot 端点或写调用；经典界面不读该状态。
+    rationale: 主规格 pixel-office-room-layout 要求按 targetId 记忆收起状态；Android 无 localStorage，用本机 SharedPreferences 等价替代且不引入服务端存储；副脑预审 B3 要求保持 PhonePrefsStore 的私有键封装。
+  app-build-outside-regression:
+    decision: 沿用 android-client 口径：`:app:compileDebugKotlin` 与 `assembleDebug` 只作任务门并记录 APK/资源证据，不加入 config.yaml 全局回归；真机竖屏/横屏视觉验收归老板侧（交接列待核对项）。
+    rationale: tech android-client 的 android-build-outside-gate；与 android-pixel-scene-alive/golden-parity 先例一致。
+  strict-regression-unchanged:
+    decision: 本变更不改 config.yaml/AGENTS.md；最终回归门读取当前 config.yaml 严格命令（497 字节/sha16 d5ed5f2bfb94c397）原样执行并断言 android/core 0 失败、范围仅 android/** 与 docs/pixel-office-must-disposition.md 与变更目录、红线零改动、树干净；门标记 T9_*。
+    rationale: release-gate-known-golden-gap 的临时豁免已由上一变更恢复严格形态；本变更延续严格回归口径，不放宽、不再写 497 硬编码以外的例外。
+  review-rework-inworld-dpr-i18n-town-search:
+    decision: 实现评审返工拍板（副脑第 1 轮「需改」）：①PixelOfficeScreen 的 inworld 位图 painter 必须与 overlay 使用同一 PixelView 口径：`PixelView(cssW = size.width / overlayDensity.toDouble(), cssH = size.height / overlayDensity.toDouble(), dpr = overlayDensity.toDouble())`，不得写死 dpr=1.0（否则真机上位图图形层与 Compose 文字层对 compact 判定分裂、画布越界裁剪按错尺寸判定）；②PixelInworldOverlay 的 `remember(signature)` 必须把 `I18n.lang` 纳入键（如 `val lang = I18n.lang; remember(signature, lang)`），切英文后状态标签/摘要/溢出/读屏文案不得残留中文；③顶栏搜索框的 `connection.teamQuery` 必须接入小镇总览（按关键字不区分大小写匹配房间名/街区名/Bot 名，展示或过滤可点击项，点房间直入并清除收起记录、点 Bot 进私聊，无匹配给双语空态），不得退化为死输入。顺手修两条 NIT：PixelRoomDialog 收起时保持 chat 隐藏挂载（保留未发送草稿，与页签切换一致）；清理 handoff evidence 里残留的临时脚本。副脑裁定 3 处实现偏差（竖屏对话框贴底、列顶审批条、镜头过渡 ease-in-out cubic）接受、不阻塞。
+    rationale: 副脑实现评审第 1 轮 B1–B3 均为真机/交互回归：dpr 分裂导致 inworld 图形与文字不一致；remember 漏语言键导致 English 模式残留中文；搜索框死输入违背 keep-app-existing-capabilities。修复后重跑 compile、t8（APK）与 t9 严格回归并送第 2 轮复审。
+alternatives:
+  - option: 保留三级导航/楼层视图再叠一个小镇全景入口
+    reason: 与主规格 pixel-office-three-level-navigation 修订后的两级口径冲突，Electron 已取消楼层视图；Android 另立层级会让两端行为分叉。
+  - option: 在 Android 用 WebView 复用 Electron 渲染页
+    reason: 破坏原生与 shared-core-view-layer-only 口径、引入 WebView 依赖与性能开销；core 已有纯 JVM 布局/场景与图集，视图层重绘即可。
+  - option: 用覆盖半透明层做昼夜
+    reason: 主规格 pixel-office-palette-fixed 要求调色板预混合且不压暗小人与状态图标；覆盖层会染色亮窗、路灯与小人，违反可辨性要求。
+  - option: 为 inworld 面板新增像素瓦片/令牌或可聚焦元素
+    reason: 违反不新增资产/令牌与只读叠层不拦截指针的约束；按 Electron 方案用位图色块 + DOM 文字叠层。
+risks:
+  - 视图层改动大（PixelOfficeScreen 1511 行 + 新增小镇全景渲染、可收起对话框与浮层、信息叠层、昼夜渲染），易引入布局与导航回归；分任务 t3–t6 逐门 compile + core 测试，真机竖屏/横屏待老板侧核对。
+  - 二级导航与对话框布局在竖屏/横屏/宽屏分栏三套模式差异大，右侧列让位、镜头取景与热区/气泡避让需逐项对照 Electron 截图。
+  - inworld 信息面板几何/避让/紧凑摘要/降级复杂（Electron 515 行 + 渲染测试），移植需逐条对齐 inworld-info.test.ts；与现有房间热区/气泡/镜头叠层交互需谨慎。
+  - 昼夜/季节预混合与树/路灯确定性位次必须与 Electron 逐格一致；色值只能取 PixelTokens.DAYLIGHT_* 与既有图集槽位，DesignTokensTest 锁定镜像，禁止新增令牌。
+  - 新增 I18n 文案多，English 模式不能残留中文；像素 i18n 扫描门会检查；既有单测（三级导航、PixelChatPolicy 等）需迁移并保留意图。
+  - 今日 21:00 开工，跨 05:00 关机需 04:45 前停干净树留交接；实施跨多段。

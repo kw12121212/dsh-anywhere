@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-canvas-mutablestateof-lambda-6df2d2
+  title: Compose Canvas 自管动画状态（mutableStateOf）须在绘制 lambda 调用链内显式读取
+category: coding
+status: active
+created_at: '2026-12-20T17:29:48.587Z'
+updated_at: '2026-12-20T17:29:48.587Z'
+context: android-pixel-avatar 给 Android 像素小镇的玩家化身加逐帧走动动画（PixelAvatarView.kt）：PixelAvatarHolder 用 mutableIntStateOf 维护 revision，走动时钟每帧推进一次并自增，本意是让画布读到它从而订阅重绘；画布的精灵列表在 painter 的绘制 lambda 里经 sprites(viewport) 求值
+observation: revision 只有定义与自增、全仓没有任何读取方：画布只在 Bot 走动时由 walkRepaintFrames 的 frameNanos 驱动重绘，Bot 静止或镜头不动时玩家化身的走动不逐帧插值，placeAt、stop、恢复与减少动态效果直达也不刷新画面；编译、core 单测与锚点门全绿，副脑实现评审第 1 轮逐行读代码才判为阻塞（B1）
+takeaway: Compose 只在读取快照状态的作用域里订阅它：用 mutableStateOf、mutableIntStateOf 自管一个每帧变化的状态（revision、tick 等）来驱动重绘时，必须在 Canvas 的 painter、drawBehind 等绘制 lambda 的调用链里真正读一次该状态（结果用不上也要读，可 @Suppress 未用变量告警）；只写不读不会触发重绘。写之前先确认求值点确实落在绘制 lambda 里而不是组合期，否则读到的是重组订阅而不是重绘订阅。评审自绘动画代码时 grep 这个状态有没有读取方
+applies_when: 在 Jetpack Compose 里用 Canvas 或 drawBehind 自绘逐帧动画，并用 mutableStateOf 或 mutableIntStateOf 自管一个每帧变化的状态来驱动重绘时
+occurrences:
+  - origin: android-pixel-avatar
+    date: '2026-12-21'
+    evidence: android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelAvatarView.kt 的 avatarSpriteDraw 入口 val revision = avatar.revision（返工提交 38a15210）；副脑实现评审第 1 轮 B1（/tmp/dnr-review-android-avatar/impl-review-r1.md）；第 2 轮确认 getRevision 经 MutableIntState.getIntValue 触发读观察、kotlinc 与 D8 均不消除该调用

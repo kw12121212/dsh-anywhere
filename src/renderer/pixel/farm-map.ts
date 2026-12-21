@@ -99,7 +99,7 @@ export function orderedFarmPlots(layout: Pick<FloorLayout, 'rooms'>, farm: Pick<
 /** 农舍所在的行；出货箱与农舍隔一格走道。 */
 export const FARM_HOUSE_ROW = 0
 export const FARM_GARDEN_ROW = 1
-/** 农舍行、菜园行之后的走道行数；群垄从下一行起每群一行。 */
+/** 农舍行、菜园行之后的走道行数；走道之后群垄从下一行起每垄两行（垄行加其后一行走道，见 FARM_PLOT_STRIDE）。 */
 export const FARM_WALK_ROWS = 1
 /** 第一条群垄所在的行：农舍行、菜园行、走道之后。 */
 export const FARM_FIRST_PLOT_ROW = FARM_GARDEN_ROW + FARM_WALK_ROWS + 1

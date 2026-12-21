@@ -1,0 +1,51 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  pixel-town-collection:
+    title: 像素小镇七：收集与内容扩容——图鉴、季节作物品种、追加小镇项目
+order: 4500
+goal: 让成长线不在几周内见底：作物在现有 6 个科之下按播种季节分出 24 个品种，小镇项目在 250 之后继续追加；新增图鉴收集册，记录见过的作物品种、环境生物、已解锁的小镇项目与村民心数装饰，给玩家一个长期、无压力的收集目标。图鉴只增不减（可重算部分按账本重算），不设排行、不设限时。
+scope:
+  in:
+    - 季节品种：作物科仍按 task id 的 FNV-1a 在 6 科中选取，品种按 startedAt 所在本机季节确定，作物模型与跨端夹具版本升级
+    - 追加小镇项目：assets/pixel/town-projects.json 只追加新项目，不改已有 6 个门槛
+    - 图鉴：作物品种、环境生物、小镇项目、心数装饰四类，可从 DOM 列表键盘浏览，记录按主机存本机
+    - 新瓦片经 assets/pixel 与图集流水线入库，色值在 tokens.pixel 色板上限内；经 delta 修订农场与成长条款，处置表同步
+    - 季节色：放开 pixel-office-farm-map 的「不新增令牌或色值」，季节品种最多新增 4 个场景色（场景色板 28 到 32 色），登记进 testdata/design/tokens.json 的 pixel.scene
+  out:
+    - 不做稀有度抽取、随机掉落、排行榜与限时收集；图鉴不换取任何功能
+    - 钓鱼与节日物件的图鉴分类在 pixel-town-leisure 追加；Android 在 android-pixel-parity-2 对齐
+done_criteria:
+  - 同一任务在两端得到相同的科与品种；作物模型夹具升级到新版本后 node 与 Android core 断言同一期望
+  - town-projects.json 前 6 个项目门槛与瓦片不变，新增项目按门槛依次解锁，广场告示显示下一个项目进度
+  - 图鉴四类条目可浏览，未收集条目显示剪影与获得提示；清除本机记录后，可从账本重算的条目恢复，观察类条目只会少不会多
+  - 图集与色板校验通过（node scripts/pixel-atlas.mts）；每条变更验收无障碍与中英双语；完整回归 EXIT=0
+intake_questions:
+  - id: crop-variety-rule
+    question: 品种怎么定，既有作物会不会变？
+    context: 作物科由 task id 的 FNV-1a 在 6 科中选取（pixel-town-crop-model），直接扩到 24 科会让现有作物全部换种类
+    impact: 决定 pixel-town-content-expansion 的映射规则与夹具版本
+    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐】科的选取规则不变，品种由 startedAt 落在本机的季节决定（春夏秋冬各一个品种），一个任务的品种终身不变；作物模型版本加一并重冻跨端夹具；外观变化只发生一次
+  - id: project-append
+    question: 追加哪些小镇项目，门槛多少？
+    context: 现有 6 个项目最后一档 250，按每天 10 个任务约 25 天解锁完；规定未来只追加不改已有门槛
+    impact: 决定 pixel-town-content-expansion 的项目表
+    recommendation: 【已拍板 2026-12-21】追加 6 个：350 风车、500 钟楼、700 灯笼串、1000 镇长雕像、1400 花园、2000 观星台；全部纯装饰，只换或叠加瓦片，不改布局与可走格
+  - id: almanac-record
+    question: 图鉴记录什么，丢了怎么办？
+    context: 成长数据规定只在本机、可重算、只会少不会多；作物品种与环境生物属于观察类，无法从远端完整重算
+    impact: 决定 pixel-town-almanac 的数据来源与恢复口径
+    recommendation: 【已拍板 2026-12-21】小镇项目与心数装饰从账本重算；作物品种在作物成熟或收获时登记，环境生物在其出现在可见视口时登记；只存条目 id 与首次日期，不存任务正文；缓存丢失后观察类条目重新收集
+planned_changes: {}
+dependencies:
+  - pixel-town-welcome
+risks:
+  - 作物模型版本升级会让现有作物外观一次性变化，需要在升级说明与日报里提一句，避免用户以为数据出错
+  - 季节品种用掉场景色板剩余的全部 4 色（28 到 32）后，后续里程碑（天气、家具、服装、节日等）只能复用既有色槽；pixel-town-weather 已按只用既有色槽编写
+status: proposed
+notes:
+  - 2026-12-21 需求方接受「红线内补齐」建议中的成长内容扩容与图鉴
+  - 2026-12-21 需求方决定放开作物季节色：季节品种可用场景色板剩余的 4 色余量；pixel-town-content-expansion 不与 pixel-town-welcome 并行，按里程碑顺序执行
+details: 实施顺序：pixel-town-content-expansion（季节品种与追加项目，含瓦片入库与夹具升级）→ pixel-town-almanac（图鉴，依赖品种表确定后的条目全集）。作物模型在 src/renderer/pixel/farm-crops.ts，项目表在 assets/pixel/town-projects.json（schema pixel-office-town-projects/v1），夹具校验并入 scripts/pixel-scene.mts，完整回归命令不变。图鉴入口为广场告示旁的书架热区与 HUD 菜单项，浮层遵守 pixel-dialog-layers 的文本分层（条目说明单条不超过 40 字）。

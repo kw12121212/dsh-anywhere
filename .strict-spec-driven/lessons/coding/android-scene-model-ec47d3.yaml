@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: android-scene-model-ec47d3
+  title: Android 壳层查共享场景产物的回退键须取自 scene.model，不得自造默认键字面量
+category: coding
+status: active
+created_at: '2026-12-20T12:20:41.264Z'
+updated_at: '2026-12-20T12:20:41.264Z'
+context: android-pixel-scene-golden-parity 把 Electron 场景纯逻辑移植到 Android core 后，app 壳层 PixelOfficeScreen 改为消费 core buildScene 的产物（scene.layouts 按楼层键取小镇地图）。
+observation: 壳层把未分组条目（Section.id == null）映射成自造键 "default"，而 scene.layouts 的键是 state.sections[].id 与规格登记的 openFloorId（open-floor）；总览缩略图与未分组楼层/房间画布查不到布局而整片空白。编译与 core 1177 条单测全部通过，没有任何一道门拦住，直到实现评审读码才发现。
+takeaway: 壳层或渲染层按 id 查共享场景规格产物的映射表时，回退键必须从 scene.model 读规格键（openFloorId），不得在壳层另造默认键字面量；并在 core 补一条跨层映射单测锁定「id 为空的条目 → openFloorId 命中 layouts」。
+applies_when: 任一端的壳层或渲染层按 id（可能为空、需回退默认层）去查 core 场景产物里的映射表（layouts、homes 等）时
+occurrences:
+  - origin: android-pixel-scene-golden-parity
+    date: '2026-12-20'
+    evidence: '引入：提交 9c231b0d 的 PixelOfficeScreen.kt 写法 sec.id ?: "default"；发现：副脑实现评审第 1 轮阻塞 B1；修复：提交 664ec207（openFloorId 统一映射）与回归测试 PixelModelTest.nullSectionIdMapsToOpenFloorIdInSceneLayouts'

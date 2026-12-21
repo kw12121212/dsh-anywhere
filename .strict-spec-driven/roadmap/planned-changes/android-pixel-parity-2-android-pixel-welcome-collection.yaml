@@ -1,0 +1,17 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-welcome-collection
+  milestone: android-pixel-parity-2
+status: planned
+summary: 对齐欢迎、氛围与收集：Android 的新手引导与空场景、背景音乐与环境声（含系统音频焦点）、村民性格与闲聊、季节品种与追加小镇项目、图鉴
+details: 以 Electron 的 pixel-town-welcome 与 pixel-town-collection 归档后行为为基线。core：移植性格与台词选取、作物品种（species × season、模型新版本）、图鉴条目全集与合并的纯逻辑，断言 testdata/pixel-office 的 personality、作物新版本与图鉴夹具期望。:app：引导五步（高亮热区、可跳过、设置里重放，按主机存本机偏好）；空田、空公告栏与空日历的引导按钮；音乐按同一份 assets/pixel/music.json 曲谱合成播放，在既有 PixelSoundPlayer.kt 旁新增音乐播放器，独立音量与静音，申请与释放系统音频焦点，应用进后台即停；闲聊气泡的虚线样式与 TalkBack 以「闲聊」开头，不入聊天历史，点村民仍打开聊天；54 片新作物瓦片与 6 个追加项目瓦片经同一图集产物显示；季节品种新增的场景色同步进 Android 像素令牌（只取自 testdata/design/tokens.json，不硬编码，node scripts/pixel-tokens.mts 的 Android 源码扫描通过）；图鉴入口与网格。验收：core 测试通过；assembleDebug 通过；模拟器截图证据（引导、空农场、闲聊、四季品种、图鉴）；来电或其他应用播放时音乐暂停（Android 特有，登记处置表）；TalkBack 与双语验收。Electron 对应变更登记的 Android 缺口追加到本 details。
+depends_on:
+  - android-pixel-dialog-layers
+  - pixel-town-onboarding
+  - pixel-town-music
+  - pixel-town-villager-personality
+  - pixel-town-content-expansion
+  - pixel-town-almanac

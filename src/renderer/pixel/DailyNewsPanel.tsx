@@ -72,14 +72,16 @@ export function DailyNewsPanel({ lang, now, zone, rooms, ledger, ledgerTasks, us
     }
   }, [])
 
-  const todayKey = localDayKey(now(), zone)
+  // 只读一次注入时钟：日键与日报内容按同一时刻推算（跨日瞬间不会各算各的）
+  const nowMs = now()
+  const todayKey = localDayKey(nowMs, zone)
   const days = recentNewsDays(todayKey)
   // 缺省选中今天；选中的日期滚出最近 7 天窗口时（跨日 / 拨钟）回到今天
   const active = selected !== null && days.includes(selected) ? selected : todayKey
   const live = active === todayKey
   const issue = buildDailyNews({
     dayKey: active,
-    now: now(),
+    now: nowMs,
     timeZone: zone,
     rooms,
     ledger,
