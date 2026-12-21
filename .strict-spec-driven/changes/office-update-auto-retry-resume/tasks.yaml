@@ -7,7 +7,7 @@ sections:
   Implementation:
     implement-retry-resume-logic:
       text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-office-update-auto-retry-resume（分支 feat/office-update-auto-retry-resume，base dev fe1350df；worktree 已由架构师创建并含变更目录）实施纯逻辑：src/main/office-update.ts 新增并导出 OFFICE_UPDATE_MAX_ATTEMPTS=5、classifyHttpStatus(status)（408→timeout、429→http-429、500..599→http-5xx、其余 4xx→http-4xx）、isTransientUpdateCode(code)（network/timeout/http-5xx/http-429 返回 true，其余 false）、updateRetryDelayMs(attempt)（1→1000、2→2000、3→4000、4→8000、5→16000，上限 30000）、parseContentRange(raw) 返回判别联合 { kind: ''range'', start, end, total: number|null } | { kind: ''unsatisfied'', total: number|null } | null（同时支持 bytes start-end/total 与 416 的 bytes */total，非法 null）、decideResume(input)（返回 append | restart | complete：206 需 kind=range、start 等于 existingBytes、end>=start、total 合法且与 expectedSize 一致（若给出）、强 ETag（W/ 开头视为无强 ETag）与 Last-Modified 未变才 append，否则 restart；200 一律 restart；416 需 kind=unsatisfied 且 existingBytes 等于 total 或 expectedSize 时 complete，否则 restart；校验器变化 restart）。在 src/main/office-update.test.ts 新增用例名含「临时失败分类与退避」与「Content-Range 解析与续传决策」（覆盖 206 正常/起点不符/总长不符/校验器变化/200/416 已完整/416 不完整/非法 Content-Range、bytes */total 与弱 ETag）。不改既有导出与行为。完成后提交实现并跑门（tasks.yaml 的 command 原文，在 worktree 根目录导出为文件后 bash 执行），期望最后一行 T1_UPDATE_RETRY_OK、EXIT=0；门未过不得标记任务完成。不得改红线路径（testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/src/preload/roadmap）；提交只暂存本任务文件。'
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF 'isTransientUpdateCode' src/main/office-update.ts
