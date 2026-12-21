@@ -86,10 +86,18 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
         }
         break
       case 'downloading':
-      case 'retrying':
-      case 'waiting-network':
       case 'verifying':
         setDownloading(true)
+        setUpdateError(null)
+        break
+      case 'retrying':
+        // 下载重试期间锁住手动按钮；检查重试（没有 downloadId）是后台在退避，不锁
+        setDownloading(Boolean(ev.downloadId))
+        setUpdateError(null)
+        break
+      case 'waiting-network':
+        // 静止态：主进程没有在途下载，联网后自动继续，手动检查与手动下载（续传）也都可用
+        setDownloading(false)
         setUpdateError(null)
         break
       case 'verified':
@@ -100,7 +108,12 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
         break
       case 'failed':
         setDownloading(false)
-        setUpdateError(ev.code === 'sha256-mismatch' ? t.aboutOfficeSha256Mismatch : `${t.aboutOfficeDownloadFailed} (${ev.code ?? ''})`)
+        // 没有 downloadId 的是检查失败（下载失败的状态里留着 downloadId）
+        setUpdateError(
+          ev.code === 'sha256-mismatch'
+            ? t.aboutOfficeSha256Mismatch
+            : `${ev.downloadId ? t.aboutOfficeDownloadFailed : t.aboutOfficeCheckFailed} (${ev.code ?? ''})`
+        )
         break
     }
   }

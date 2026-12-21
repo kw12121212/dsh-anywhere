@@ -257,4 +257,43 @@ describe('SettingsAboutTab（关于 DSH Office 与自更新）', () => {
     expect(q(waitHost, 'about-update-waiting-network')).not.toBeNull()
     expect(q(waitHost, 'about-download-progress')).not.toBeNull()
   })
+
+  it('等待网络时手动检查与下载按钮可用：waiting-network 是静止态（主进程没有在途下载），手动检查与手动下载（续传）都不能被锁死；检查类重试不锁按钮；检查失败的提示是「检查更新失败」', async () => {
+    const { api, emitProgress } = makeApi()
+    const host = mount(<SettingsAboutTab lang="zh" api={api} />)
+    await flush()
+    const disabled = (id: string): boolean => (q(host, id) as HTMLButtonElement).disabled
+    // 自动流程：发现候选 → 下载中 → 等待网络（重试耗尽）
+    emitProgress({ downloadId: '', receivedBytes: 0, totalBytes: null, percent: null, phase: 'available', candidate: CANDIDATE })
+    emitProgress({ downloadId: 'dl-auto', receivedBytes: 512, totalBytes: 1024, percent: 50, phase: 'downloading' })
+    await flush()
+    expect(disabled('about-download-btn')).toBe(true) // 下载中确实锁着
+    expect(disabled('about-check-update-btn')).toBe(true)
+    emitProgress({ downloadId: 'dl-auto', receivedBytes: 512, totalBytes: 1024, percent: 50, phase: 'waiting-network', code: 'network', attempt: 5 })
+    await flush()
+    expect(q(host, 'about-update-waiting-network')).not.toBeNull()
+    expect(disabled('about-check-update-btn')).toBe(false)
+    expect(disabled('about-download-btn')).toBe(false)
+    // 等待网络时点手动下载：照常调用 officeDownloadUpdate（主进程接着部分文件续传）
+    q(host, 'about-download-btn')!.click()
+    await flush()
+    expect(api.officeDownloadUpdate).toHaveBeenCalledTimes(1)
+
+    // 检查类重试（没有 downloadId）不锁手动按钮；下载类重试才锁
+    const again = makeApi()
+    const host2 = mount(<SettingsAboutTab lang="zh" api={again.api} />)
+    await flush()
+    const disabled2 = (id: string): boolean => (q(host2, id) as HTMLButtonElement).disabled
+    again.emitProgress({ downloadId: '', receivedBytes: 0, totalBytes: null, percent: null, phase: 'retrying', attempt: 2, nextRetryMs: 2000, code: 'http-5xx' })
+    await flush()
+    expect(q(host2, 'about-update-retrying')).not.toBeNull()
+    expect(disabled2('about-check-update-btn')).toBe(false)
+    again.emitProgress({ downloadId: 'dl-auto', receivedBytes: 100, totalBytes: 1024, percent: 9, phase: 'retrying', attempt: 2, nextRetryMs: 2000, code: 'network' })
+    await flush()
+    expect(disabled2('about-check-update-btn')).toBe(true)
+    // 检查失败（没有 downloadId）的提示是「检查更新失败」，不是「下载更新失败」
+    again.emitProgress({ downloadId: '', receivedBytes: 0, totalBytes: null, percent: null, phase: 'failed', code: 'http-4xx' })
+    await flush()
+    expect(q(host2, 'about-update-error')?.textContent).toContain('检查更新失败')
+  })
 })

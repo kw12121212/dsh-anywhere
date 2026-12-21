@@ -222,6 +222,8 @@ export const OFFICE_UPDATE_AUTO_CHECK_INTERVAL_MS = 5 * 60_000
 
 type UpdateCandidate = { version: string; file: string; sha256: string; size?: number }
 type UpdateFailure = 'redirect-blocked' | 'timeout' | 'network' | 'http-4xx' | 'http-5xx' | 'http-429' | 'size-exceeded' | 'invalid-manifest' | 'no-source'
+/** 会进入退避重试、失败后可能留下等待的操作：下载续传、手动检查、自动检查。 */
+type UpdateWait = 'download' | 'check' | 'check-auto'
 
 /** 进行中（含等待续传）的一次下载：临时文件、已写字节与持有的校验器；临时失败时保留，下次续传。 */
 interface PendingDownload {
@@ -250,11 +252,18 @@ export class OfficeUpdateService {
   private state: OfficeUpdateState | null = null
   private pending: PendingDownload | null = null
   /** 重试耗尽 / 离线 / 被取消后留下的等待：下次联网或回前台时续传（download）、重查（check 手动 / check-auto 自动，自动的查到新版本会自动下载）。 */
-  private waiting: 'download' | 'check' | 'check-auto' | null = null
+  private waiting: UpdateWait | null = null
   /** 最近一次校验通过的候选：同一候选不重复自动下载。 */
   private verifiedKey: string | null = null
   private lastAutoCheckAt = 0
-  private pendingRetry: { cancel(): void } | null = null
+  /** 挂起的退避定时器（记着是哪类操作在等）。 */
+  private pendingRetry: { kind: UpdateWait; cancel(): void } | null = null
+  /** 在途检查锁：启动自动检查、联网恢复、回前台可能在短时间内连发，同一时刻只跑一次检查。 */
+  private checking = false
+  /** 在途下载的收尾信号：手动下载取消了退避中的自动下载后，等它收尾再接手续传。 */
+  private downloadSettled: Promise<void> | null = null
+  /** 换源 / 清理时递增：在途的检查回来后若代次已变，结果作废（不落地、不自动下载）。 */
+  private sourceGeneration = 0
 
   constructor(private readonly deps: OfficeUpdateServiceDeps) {
     this.sourcePath = join(deps.userDataDir, OFFICE_UPDATE_SOURCE_FILE)
@@ -302,6 +311,7 @@ export class OfficeUpdateService {
     const trimmed = raw.trim()
     // 换源 / 清源：取消挂起的重试与等待、删掉待续传的临时文件；不立即自动下载（下次联网 / 回前台 / 重启时再自动检查）
     this.cancelPendingRetry()
+    this.sourceGeneration += 1
     this.discardPending()
     this.waiting = null
     this.verifiedKey = null
@@ -349,31 +359,49 @@ export class OfficeUpdateService {
     void this.resumeOrAutoCheck()
   }
 
+  /** 等待中的手动检查恢复（联网 / 回前台）：同一时刻只跑一次，仍按手动语义（查到新版本不自动下载）。 */
+  private async resumeCheck(): Promise<void> {
+    if (this.checking) return
+    this.checking = true
+    try {
+      await this.checkUpdate()
+    } finally {
+      this.checking = false
+    }
+  }
+
   private async resumeOrAutoCheck(): Promise<void> {
     if (!this.online) return
     if (this.waiting === 'download' && this.pending !== null) {
       if (!this.downloading) await this.downloadUpdate(this.pending.candidate, { auto: true })
       return
     }
-    if (this.waiting === 'check') {
-      await this.checkUpdate()
+    if (this.waiting === 'check' || this.waiting === 'check-auto') {
+      // 命中等待中的检查：先摘掉等待标记再触发——短时间内连发时，后来的触发不会再去恢复同一次检查（由在途检查锁拦住）
+      const kind = this.waiting
+      this.waiting = null
+      if (kind === 'check') await this.resumeCheck()
+      else await this.autoCheck(true)
       return
     }
-    if (this.waiting === 'check-auto') {
-      await this.autoCheck(true)
-      return
-    }
-    if (this.downloading) return
+    if (this.downloading || this.checking) return
     await this.autoCheck()
   }
 
   private async autoCheck(force = false): Promise<void> {
     const sourceUrl = this.loadUpdateSource()
     if (!sourceUrl) return
+    if (this.checking) return
     const now = this.now()
     if (!force && now - this.lastAutoCheckAt < OFFICE_UPDATE_AUTO_CHECK_INTERVAL_MS) return
     this.lastAutoCheckAt = now
-    const result = await this.checkUpdate({ auto: true })
+    this.checking = true
+    let result: OfficeCheckUpdateResult
+    try {
+      result = await this.checkUpdate({ auto: true })
+    } finally {
+      this.checking = false
+    }
     if (!result.ok || result.status !== 'available') return
     const candidate = result.candidate
     // 同一候选已校验可安装：不重复自动下载；同一候选仍在进行 / 等待续传：接着它而不是重开
@@ -384,11 +412,16 @@ export class OfficeUpdateService {
 
   // ── 检查 / 下载（自动流程与手动按钮共用，均带退避重试）──────────────────────────
   async checkUpdate(options: { auto?: boolean } = {}): Promise<OfficeCheckUpdateResult> {
-    if (options.auto !== true) this.cancelPendingRetry()
+    if (options.auto !== true) {
+      // 手动检查取消挂起的退避：被取消的若是一次自动下载的退避，留下它的等待续传（联网 / 回前台接着传）；
+      // 被取消的检查由这次手动检查接替，不留等待标记
+      if (this.cancelPendingRetry() === 'download' && this.pending !== null) this.waiting = 'download'
+    }
     const sourceUrl = this.loadUpdateSource()
     if (!sourceUrl) {
       return { ok: false, code: 'no-source' }
     }
+    const generation = this.sourceGeneration
     this.setState({
       phase: 'checking',
       downloadId: null,
@@ -403,16 +436,38 @@ export class OfficeUpdateService {
     })
     const result = await this.withRetry(() => this.fetchManifest(sourceUrl), (r) => (r.ok ? false : r.code), options.auto === true ? 'check-auto' : 'check')
     if (!result.ok) return result
-    this.waiting = null
+    // 请求在途期间换了源 / 清理过：这份清单针对的已不是当前源，作废
+    if (generation !== this.sourceGeneration) return { ok: false, code: 'no-source' }
+    if (this.waiting === 'download') {
+      // 等待续传的下载：已无更新 / 候选已换才作废，否则留给联网 / 回前台接着传（手动检查不自动下载，也不打断它）
+      const keep =
+        result.status === 'available' && this.pending !== null && candidateKey(this.pending.candidate) === candidateKey(result.candidate)
+      if (!keep) {
+        this.discardPending()
+        this.waiting = null
+      }
+    } else {
+      this.waiting = null
+    }
     if (result.status === 'up-to-date') this.setState({ phase: 'up-to-date', candidate: undefined })
     else this.setState({ phase: 'available', candidate: result.candidate })
     return result
   }
 
   async downloadUpdate(candidate: UpdateCandidate, options: { auto?: boolean } = {}): Promise<OfficeDownloadUpdateResult> {
-    if (options.auto !== true) this.cancelPendingRetry()
-    if (this.downloading) {
-      return { ok: false, code: 'busy' }
+    if (options.auto !== true) {
+      const cancelled = this.cancelPendingRetry()
+      if (this.downloading) {
+        if (cancelled !== 'download') {
+          return { ok: false, code: 'busy' }
+        }
+        // 自动下载停在退避等待、刚被这次手动下载取消：等它收尾，再由这次手动下载接着同一次下载续传（不另起，也不误报 busy）
+        const settled = this.downloadSettled
+        if (settled !== null) await settled
+        if (this.downloading) {
+          return { ok: false, code: 'busy' }
+        }
+      }
     }
     const sourceUrl = this.loadUpdateSource()
     if (!sourceUrl) {
@@ -427,6 +482,10 @@ export class OfficeUpdateService {
     const cand: UpdateCandidate = { version, file, sha256, size: candidate.size }
 
     this.downloading = true
+    const settled = { release: (): void => {} }
+    this.downloadSettled = new Promise<void>((resolve) => {
+      settled.release = resolve
+    })
     try {
       // 同一候选已有待续传的临时文件就接着它（Range 续传）；换候选则丢弃旧的从新建
       let target = this.pending
@@ -461,7 +520,11 @@ export class OfficeUpdateService {
         nextRetryMs: null,
         code: undefined
       })
-      const streamed = await this.withRetry(() => this.streamAttempt(p, OFFICE_UPDATE_DOWNLOAD_TIMEOUT_MS), (r) => (r.ok ? false : r.code), 'download')
+      const streamed = await this.withRetry(
+        () => this.streamAttempt(p, p.targetUrl, OFFICE_UPDATE_DOWNLOAD_TIMEOUT_MS),
+        (r) => (r.ok ? false : r.code),
+        'download'
+      )
       if (!streamed.ok) {
         if (isTransientUpdateCode(streamed.code) && this.pending === p) {
           // 临时失败（重试耗尽 / 离线 / 被取消）：保留临时文件与待续传状态，由联网 / 回前台 / 再次调用续传
@@ -490,6 +553,8 @@ export class OfficeUpdateService {
       return { ok: true, downloadId: p.downloadId, version, file, sha256, actionKind: action.kind }
     } finally {
       this.downloading = false
+      this.downloadSettled = null
+      settled.release()
     }
   }
 
@@ -520,6 +585,7 @@ export class OfficeUpdateService {
 
   cleanupTempDir(): void {
     this.cancelPendingRetry()
+    this.sourceGeneration += 1
     this.verified.clear()
     this.pending = null
     this.waiting = null
@@ -561,7 +627,7 @@ export class OfficeUpdateService {
     })
   }
 
-  private async waitBeforeRetry(delayMs: number): Promise<boolean> {
+  private async waitBeforeRetry(delayMs: number, kind: UpdateWait): Promise<boolean> {
     return new Promise<boolean>((resolve) => {
       let settled = false
       const finish = (elapsed: boolean): void => {
@@ -571,13 +637,26 @@ export class OfficeUpdateService {
         resolve(elapsed)
       }
       const cancelTimer = this.scheduleRetry(delayMs, () => finish(true))
-      this.pendingRetry = { cancel: () => { cancelTimer(); finish(false) } }
+      this.pendingRetry = {
+        kind,
+        cancel: () => {
+          cancelTimer()
+          finish(false)
+        }
+      }
     })
   }
 
-  /** 手动检查 / 下载、换源、安装、退出前调用：取消挂起的退避定时器（等待中的那次操作按取消处理并保留待续传状态）。 */
-  private cancelPendingRetry(): void {
-    this.pendingRetry?.cancel()
+  /**
+   * 手动检查 / 下载、换源、安装、退出前调用：取消挂起的退避定时器，返回被取消的是哪类操作的等待（null 表示没有挂起的定时器）。
+   * 被取消的那次操作随即按临时失败返回；之后是否保留等待、是否续传由调用方决定（清源 / 换源 / 安装 / 清理会摘掉等待，
+   * 手动检查会为待续传的下载留下等待），被取消方自己不再回写等待标记。
+   */
+  private cancelPendingRetry(): UpdateWait | null {
+    const pending = this.pendingRetry
+    this.pendingRetry = null
+    pending?.cancel()
+    return pending?.kind ?? null
   }
 
   private discardPending(): void {
@@ -593,9 +672,9 @@ export class OfficeUpdateService {
 
   /**
    * 临时失败（network / timeout / http-5xx / http-429）按 1s/2s/4s/8s 退避重试，最多 OFFICE_UPDATE_MAX_ATTEMPTS 次；
-   * 重试耗尽、离线或等待中被取消 → 进入 waiting-network 并保留待续传状态；非临时失败立即 failed。
+   * 重试耗尽或离线 → 进入 waiting-network 并保留待续传状态；等待中被取消 → 直接返回，后续状态由取消方决定；非临时失败立即 failed。
    */
-  private async withRetry<T>(run: () => Promise<T>, failureOf: (r: T) => false | UpdateFailure, kind: 'check' | 'check-auto' | 'download'): Promise<T> {
+  private async withRetry<T>(run: () => Promise<T>, failureOf: (r: T) => false | UpdateFailure, kind: UpdateWait): Promise<T> {
     let attempt = 1
     for (;;) {
       const r = await run()
@@ -613,13 +692,9 @@ export class OfficeUpdateService {
       }
       const delay = updateRetryDelayMs(attempt)
       this.setState({ phase: 'retrying', attempt, nextRetryMs: delay, code })
-      const elapsed = await this.waitBeforeRetry(delay)
-      if (!elapsed) {
-        // 被手动操作 / 换源取消：状态由取消方接手，这里只留下等待标记
-        if (kind === 'download' && this.pending !== null) this.waiting = 'download'
-        else if (kind === 'check' || kind === 'check-auto') this.waiting = kind
-        return r
-      }
+      const elapsed = await this.waitBeforeRetry(delay, kind)
+      // 被手动操作 / 换源取消：不回写等待标记，后续状态由取消方决定（否则会盖掉清源 / 换源刚清掉的等待）
+      if (!elapsed) return r
       attempt += 1
     }
   }
@@ -726,7 +801,12 @@ export class OfficeUpdateService {
    * 206 经 decideResume 裁决追加（累计字节守 256 MiB）、200 截断重写、416 已完整交校验；
    * 响应流提前结束 / aborted / close 且未收齐预期字节按临时 network 保留部分文件供续传。
    */
-  private async streamAttempt(p: PendingDownload, timeoutMs: number, redirects = 0): Promise<{ ok: true; complete: true } | { ok: false; code: UpdateFailure }> {
+  private async streamAttempt(
+    p: PendingDownload,
+    url: string,
+    timeoutMs: number,
+    redirects = 0
+  ): Promise<{ ok: true; complete: true } | { ok: false; code: UpdateFailure }> {
     const sourceOrigin = new URL(p.sourceUrl).origin
     const init = buildIsolatedUpdateFetchInit()
     const accept = (init.headers as Record<string, string>)['Accept'] ?? 'application/octet-stream'
@@ -766,7 +846,7 @@ export class OfficeUpdateService {
         closing.end(finish)
       }
 
-      const req = this.deps.requestFactory({ method: 'GET', url: p.targetUrl })
+      const req = this.deps.requestFactory({ method: 'GET', url })
       req.setHeader('Accept', accept)
       if (p.bytes > 0) {
         req.setHeader('Range', `bytes=${p.bytes}-`)
@@ -792,7 +872,7 @@ export class OfficeUpdateService {
           }
           let nextUrl: URL
           try {
-            nextUrl = new URL(loc, p.targetUrl)
+            nextUrl = new URL(loc, url)
           } catch {
             done({ ok: false, code: 'redirect-blocked' })
             return
@@ -801,7 +881,8 @@ export class OfficeUpdateService {
             done({ ok: false, code: 'redirect-blocked' })
             return
           }
-          void this.streamAttempt({ ...p, targetUrl: nextUrl.toString() }, timeoutMs, redirects + 1).then(done)
+          // 传原 p（不浅拷贝）：重定向之后写入的 bytes / etag / lastModified / total 都要留在同一次下载上，断连后才续传得上
+          void this.streamAttempt(p, nextUrl.toString(), timeoutMs, redirects + 1).then(done)
           return
         }
         const status = res.statusCode

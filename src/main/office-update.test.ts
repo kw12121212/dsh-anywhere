@@ -192,4 +192,16 @@ describe('office-update（DSH Office 自更新）', () => {
     expect(decideResume({ ...base, status: 416, contentRange: parseContentRange('bytes */1000'), existingBytes: 400 })).toBe('restart') // 416 不完整
     expect(decideResume({ ...base, status: 416, contentRange: null, existingBytes: 1000 })).toBe('restart') // 非法 Content-Range
   })
+
+  it('416 total 不符时从头重下：服务端在 416 里给出了 total，已下载字节与它不等就不能判完整（哪怕碰巧等于候选给的 expectedSize）；只有 bytes */* 才回退 expectedSize', () => {
+    const held = { etag: '"v1"', lastModified: null }
+    const mismatch = { status: 416, contentRange: parseContentRange('bytes */1000'), held, received: held }
+    // 已下载 400 字节、候选也说 400：服务端给的 total 才是权威，与已下载字节不等 → 从头重下
+    expect(decideResume({ ...mismatch, existingBytes: 400, expectedSize: 400 })).toBe('restart')
+    expect(decideResume({ ...mismatch, existingBytes: 400, expectedSize: null })).toBe('restart')
+    // 与 total 相等才算完整
+    expect(decideResume({ ...mismatch, existingBytes: 1000, expectedSize: 400 })).toBe('complete')
+    // 只有 bytes */*（total 未知）才回退 expectedSize
+    expect(decideResume({ ...mismatch, contentRange: parseContentRange('bytes */*'), existingBytes: 400, expectedSize: 400 })).toBe('complete')
+  })
 })

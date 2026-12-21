@@ -25,6 +25,8 @@ interface FakeRoute {
   headers?: Record<string, string>
   /** 写出这么多字节后断开连接（不发 end，只发 aborted）：模拟下载中途断连。 */
   abortAfter?: number
+  /** 只回响应头、正文迟迟不来：请求保持在途，直到 flushHangs() 收尾。 */
+  hang?: boolean
 }
 
 class FakeNet {
@@ -32,6 +34,8 @@ class FakeNet {
   /** 同一 URL 按请求次序依次返回的路由（最后一个重复使用）：模拟先 503 后 200、先断连后 206。 */
   readonly sequences = new Map<string, FakeRoute[]>()
   readonly requests: { url: string; headers: Record<string, string> }[] = []
+  /** 挂起中的响应（hang 路由）的收尾函数。 */
+  private readonly hanging: (() => void)[] = []
 
   routeSequence(url: string, routes: (Omit<FakeRoute, 'body'> & { body: Buffer | string })[]): void {
     this.sequences.set(
@@ -46,6 +50,18 @@ class FakeNet {
 
   redirect(url: string, location: string, status = 302): void {
     this.routes.set(url, { status, body: Buffer.alloc(0), headers: { Location: location } })
+  }
+
+  /** 让路由只回响应头、不回正文，请求保持在途。 */
+  hang(url: string, body: Buffer | string, status = 200): void {
+    this.routes.set(url, { status, body: Buffer.isBuffer(body) ? body : Buffer.from(body, 'utf8'), hang: true })
+  }
+
+  /** 给所有挂起中的响应补上正文与 end；返回收尾的个数。 */
+  flushHangs(): number {
+    const pending = this.hanging.splice(0)
+    for (const finish of pending) finish()
+    return pending.length
   }
 
   factory(): (options: { method: 'GET'; url: string }) => OfficeHttpRequest {
@@ -85,6 +101,16 @@ class FakeNet {
             }
             onResponse?.(res)
             if (aborted) return
+            if (route.hang) {
+              this.hanging.push(() => {
+                if (aborted) return
+                if (route.status >= 200 && route.status < 300 && route.body.length > 0) {
+                  resListeners['data']?.(route.body)
+                }
+                resListeners['end']?.()
+              })
+              return
+            }
             if (route.abortAfter !== undefined) {
               resListeners['data']?.(route.body.subarray(0, route.abortAfter))
               resListeners['aborted']?.()
@@ -682,5 +708,171 @@ describe('OfficeUpdateService（自动重试、断点续传与自动流程）', 
       expect(readdirSync(tempDir)).toEqual([])
       expect(service.getUpdateState()).toMatchObject({ phase: 'failed', code: 'http-4xx' })
     }
+  })
+
+  it('重定向后断连再 Range 续传：同源 302 之后的下载中途断连，重试仍带 Range / If-Range 续传到完整，进度与字节数记在同一次下载上', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, events, tempDir } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    const cut = 600
+    const REAL = `${SRC}/pkgs/${GOOD_FILE}`
+    net.redirect(`${SRC}/${GOOD_FILE}`, REAL, 302)
+    net.routeSequence(REAL, [
+      { status: 200, body: BIG_BODY, headers: { etag: '"v1"', 'content-length': String(BIG_BODY.length) }, abortAfter: cut },
+      { status: 206, body: BIG_BODY.subarray(cut), headers: { etag: '"v1"', 'content-range': `bytes ${cut}-${BIG_BODY.length - 1}/${BIG_BODY.length}` } }
+    ])
+    const pending = service.downloadUpdate({ version: '1.18.0', file: GOOD_FILE, sha256: sha256(BIG_BODY), size: BIG_BODY.length })
+    await settle()
+    expect(sched.pending()).toBe(1)
+    expect(service.getUpdateState()).toMatchObject({ phase: 'retrying', attempt: 1, receivedBytes: cut }) // 重定向之后写入的字节记在原下载上
+    await sched.advance()
+    while (sched.pending() > 0) {
+      // 续传失效时每次重试都拿不到完整文件，会一路退避到耗尽；续传正常则第一次就完整，不进这个循环
+      await settle()
+      await sched.advance()
+    }
+    const result = await pending
+    expect(result).toMatchObject({ ok: true, version: '1.18.0', actionKind: 'linux-appimage-replace' })
+    expect(net.requests.filter((r) => r.url === REAL).map((r) => [r.headers['Range'], r.headers['If-Range']])).toEqual([
+      [undefined, undefined],
+      [`bytes=${cut}-`, '"v1"']
+    ])
+    expect(
+      events.filter((e) => e.phase === 'verifying' || e.phase === 'verified').map((e) => [e.phase, e.receivedBytes, e.totalBytes])
+    ).toEqual([
+      ['verifying', BIG_BODY.length, BIG_BODY.length],
+      ['verified', BIG_BODY.length, BIG_BODY.length]
+    ])
+    const file = join(tempDir, `${service.getUpdateState()!.downloadId!}-${GOOD_FILE}`)
+    expect(sha256(readFileSync(file))).toBe(sha256(BIG_BODY))
+  })
+
+  it('退避期清源后前台不再触发旧检查：检查停在退避等待时清源，被取消的那次检查不能把等待标记写回去，之后回前台不会重跑它', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    net.route(`${SRC}/latest.json`, 'busy', 503)
+    void service.checkUpdate() // 停在第一次 503 之后的退避里
+    await settle()
+    expect(sched.pending()).toBe(1)
+    expect(service.getUpdateState()).toMatchObject({ phase: 'retrying', attempt: 1 })
+    // 清源后立刻重新设源（同一段同步代码里完成，微任务还没跑）；被取消的检查要到下一个微任务才醒来
+    expect(service.setUpdateSource('')).toEqual({ ok: true, sourceUrl: null })
+    expect(service.setUpdateSource(SRC)).toEqual({ ok: true, sourceUrl: SRC })
+    await settle()
+    expect(sched.pending()).toBe(0)
+    // 时钟拨到起点附近：重新设源把 lastAutoCheckAt 归零，「还没到 5 分钟」让回前台的自动检查命中节流——
+    // 这时若还发请求，只可能是被取消的旧检查留下的等待标记
+    sched.now = 1000
+    net.route(`${SRC}/latest.json`, manifest(GOOD_BODY))
+    service.onForeground()
+    await settle()
+    await settle()
+    expect(net.requests.filter((r) => r.url.endsWith('latest.json'))).toHaveLength(1) // 只有退避前那一次
+  })
+
+  it('连续前台触发不并发检查：等待中的手动检查被回前台恢复时先摘掉等待标记，在途期间再回前台不重复发请求（过了节流窗也不另起一次）', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    // 手动检查 503 五次耗尽 → waiting-network，留下「等待中的手动检查」
+    net.route(`${SRC}/latest.json`, 'busy', 503)
+    const exhausted = service.checkUpdate()
+    await settle()
+    while (sched.pending() > 0) {
+      await sched.advance()
+      await settle()
+    }
+    expect(await exhausted).toEqual({ ok: false, code: 'http-5xx' })
+    expect(service.getUpdateState()).toMatchObject({ phase: 'waiting-network', code: 'http-5xx' })
+    const before = net.requests.length
+    // latest.json 迟迟不回正文：恢复的检查停在在途
+    net.hang(`${SRC}/latest.json`, manifest(GOOD_BODY))
+    service.onForeground()
+    service.onForeground()
+    await settle()
+    expect(net.requests.length - before).toBe(1) // 第二次回前台：等待标记已摘，不重复恢复
+    expect(service.getUpdateState()).toMatchObject({ phase: 'checking' })
+    // 在途检查还没回来，这时过了节流窗再回前台：只能靠在途检查锁拦住
+    sched.now += OFFICE_UPDATE_AUTO_CHECK_INTERVAL_MS + 1
+    service.onForeground()
+    await settle()
+    expect(net.requests.length - before).toBe(1)
+    expect(net.flushHangs()).toBe(1)
+    await settle()
+    expect(service.getUpdateState()).toMatchObject({ phase: 'available' }) // 手动检查的恢复：不自动下载
+    expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))).toHaveLength(0)
+  })
+
+  it('退避期手动下载不误报 busy：自动下载停在退避等待时点手动下载，接住同一次下载续传到已校验，而不是打断之后又报 busy', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, events } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    const cut = 600
+    net.route(`${SRC}/latest.json`, manifest(BIG_BODY))
+    net.routeSequence(`${SRC}/${GOOD_FILE}`, [
+      { status: 200, body: BIG_BODY, headers: { etag: '"v1"' }, abortAfter: cut },
+      { status: 206, body: BIG_BODY.subarray(cut), headers: { etag: '"v1"', 'content-range': `bytes ${cut}-${BIG_BODY.length - 1}/${BIG_BODY.length}` } }
+    ])
+    service.startAutoCheck()
+    await untilPhase(service, 'retrying')
+    expect(sched.pending()).toBe(1)
+    const auto = service.getUpdateState()!.downloadId!
+    const manual = service.downloadUpdate({ version: '1.18.0', file: GOOD_FILE, sha256: sha256(BIG_BODY), size: BIG_BODY.length })
+    await settle()
+    expect(sched.pending()).toBe(0) // 旧下载的退避定时器已被这次手动下载取消
+    const result = await manual
+    expect(result).toMatchObject({ ok: true, downloadId: auto }) // 同一次下载接着续传
+    expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))[1]?.headers['Range']).toBe(`bytes=${cut}-`)
+    expect(events.filter((e) => e.phase === 'failed')).toHaveLength(0)
+  })
+
+  it('等待续传时手动检查不清等待：下载停在等待网络后手动检查成功，待续传的下载仍留着，联网后照旧自动续传', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service, tempDir } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    const cut = 600
+    net.routeSequence(`${SRC}/${GOOD_FILE}`, [
+      { status: 200, body: BIG_BODY, headers: { etag: '"v1"' }, abortAfter: cut },
+      { status: 206, body: BIG_BODY.subarray(cut), headers: { etag: '"v1"', 'content-range': `bytes ${cut}-${BIG_BODY.length - 1}/${BIG_BODY.length}` } }
+    ])
+    service.setNetworkOnline(false)
+    expect(await service.downloadUpdate({ version: '1.18.0', file: GOOD_FILE, sha256: sha256(BIG_BODY) })).toEqual({ ok: false, code: 'network' })
+    expect(service.getUpdateState()).toMatchObject({ phase: 'waiting-network', receivedBytes: cut })
+    // 手动检查成功（同一候选）：不自动下载，也不丢掉等待续传的那次下载
+    net.route(`${SRC}/latest.json`, manifest(BIG_BODY))
+    expect(await service.checkUpdate()).toMatchObject({ ok: true, status: 'available' })
+    expect(readdirSync(tempDir)).toHaveLength(1) // 部分文件还在
+    // 联网：接着续传到已校验
+    service.setNetworkOnline(true)
+    const st = await untilPhase(service, 'verified')
+    expect(st).toMatchObject({ phase: 'verified', receivedBytes: BIG_BODY.length })
+    expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))[1]?.headers['Range']).toBe(`bytes=${cut}-`)
+  })
+
+  it('换源后在途检查的结果作废：自动检查的请求还没回来时换了源，旧清单回来了也不落地、不自动下载', async () => {
+    const net = new FakeNet()
+    const sched = new FakeScheduler()
+    const { service } = autoService(net, sched)
+    service.setUpdateSource(SRC)
+    net.hang(`${SRC}/latest.json`, manifest(GOOD_BODY))
+    net.route(`https://other.example.test/${GOOD_FILE}`, GOOD_BODY)
+    service.startAutoCheck()
+    await settle()
+    expect(net.requests.filter((r) => r.url.endsWith('latest.json'))).toHaveLength(1)
+    // 请求在途时换源：快照清空
+    expect(service.setUpdateSource('https://other.example.test')).toEqual({ ok: true, sourceUrl: 'https://other.example.test' })
+    expect(service.getUpdateState()).toBeNull()
+    // 旧源的清单这才回来
+    expect(net.flushHangs()).toBe(1)
+    await settle()
+    await settle()
+    expect(service.getUpdateState()).toBeNull() // 旧结果不落地
+    expect(net.requests.filter((r) => r.url.endsWith(GOOD_FILE))).toHaveLength(0) // 更不会拿新源的地址去下旧清单的包
   })
 })

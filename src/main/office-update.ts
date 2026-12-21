@@ -225,13 +225,16 @@ export interface DecideResumeInput {
  * - 200：服务端忽略 Range，一律 restart。
  * - 206：须 kind=range、start 等于已下载字节、total 合法且与 expectedSize 一致（若给出）、
  *   强 ETag 或 Last-Modified 与本地一致（本地没有强校验器、或对不上）才 append，否则 restart。
- * - 416：须 kind=unsatisfied 且已下载字节等于 total（或 expectedSize）才 complete，否则 restart。
+ * - 416：须 kind=unsatisfied，且已下载字节等于响应给出的 total 才 complete（total 未知时才回退 expectedSize），否则 restart。
  */
 export function decideResume(input: DecideResumeInput): 'append' | 'restart' | 'complete' {
   const { status, contentRange, existingBytes, expectedSize } = input
   if (status === 416) {
     if (contentRange === null || contentRange.kind !== 'unsatisfied' || existingBytes <= 0) return 'restart'
+    // 服务端在 416 里给出的 total 才是权威：已下载字节与它不等就不能判完整（哪怕碰巧等于候选给的 expectedSize）；
+    // 只有 `bytes */*`（total 未知）才回退 expectedSize
     if (contentRange.total !== null && contentRange.total === existingBytes) return 'complete'
+    if (contentRange.total !== null) return 'restart'
     if (expectedSize !== null && expectedSize === existingBytes) return 'complete'
     return 'restart'
   }
