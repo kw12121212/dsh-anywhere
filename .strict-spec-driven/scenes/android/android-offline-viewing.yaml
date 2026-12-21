@@ -18,12 +18,14 @@ preconditions:
   - App 已保存有效的 harness 地址，并且在线时至少成功加载过一次团队列表
 main_flow:
   start-unreachable:
-    action: harness 不可达时启动 App：App 完成可达性检查后判定不可达，读取本地数据库里该源的团队列表
+    action: 启动 App 且本地有该源缓存时先立即显示缓存团队列表（不空白、不转圈等网络）并在后台建连与可达性检查；确认不可达（连续至少两次网络层失败）才进入离线查看，单次慢探活失败保持重连中并保留内容
     covered_by:
       - spec_id: android-app
         requirement_id: main-page-load
       - spec_id: android-dsbot
         requirement_id: offline-viewing
+      - spec_id: android-dsbot
+        requirement_id: weak-network-chat-resilience
   show-offline-content:
     action: 显示上次的团队列表，连接状态胶囊显示离线；连接详情（顶栏溢出菜单「连接详情」或长按状态胶囊打开）给出不含 token 的干净地址、按原因分类的说明、检查提示与「修改地址」；内容区顶部不再显示占屏的离线提示条
     covered_by:
@@ -57,6 +59,11 @@ main_flow:
         requirement_id: refresh-entry
       - spec_id: android-app
         requirement_id: load-error-page
+  prefetch-all-conversations:
+    action: 在线时后台按计划预取全部会话首页并写入缓存与消息索引（上次打开优先、最近活跃优先、新会话补预取）；用户接近列表顶部时提前预取更早一页；视口图片等媒体仅在 Wi‑Fi/不限量网络（或设置开启「移动网络预取媒体」）按媒体配额预取；页面缓存上限 128MiB 且每会话最近一页置顶保留、其余按 LRU 淘汰，媒体上限 256MiB、单条 ≤16MiB。
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: all-chat-offline-cache-and-prefetch
 exception_flows:
   no-cache:
     trigger: 该源在本地没有任何离线缓存（从未成功连上，或缓存已被清除）
@@ -82,7 +89,7 @@ exception_flows:
     trigger: 在线显示内容时 harness 变为不可达，用户下拉刷新或连接中断
     steps:
       keep-content:
-        action: 已显示的内容原样保留，连接状态胶囊转为离线并可点按重试，不出现空白或整页错误面板
+        action: 已显示内容原样保留；单次探活失败保持重连中，连续至少两次网络层失败后连接状态胶囊转为离线并可点按重试，不出现空白或整页错误面板
         covered_by:
           - spec_id: android-app
             requirement_id: refresh-entry
@@ -96,3 +103,13 @@ exception_flows:
         covered_by:
           - spec_id: android-app
             requirement_id: session-expired-reauth
+  single-slow-probe:
+    trigger: 在线或启动时第一次探活在 2 秒内无结果或网络层失败
+    steps:
+      keep-reconnecting:
+        action: 不进入离线查看、不清空或替换当前内容、状态显示重连中；下一次探活成功即保持在线并退避归零，连续两次失败才进入离线查看
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: weak-network-chat-resilience
+          - spec_id: android-dsbot
+            requirement_id: offline-viewing
