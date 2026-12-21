@@ -1,0 +1,43 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: electron-offline-first
+approach:
+  - 像素版在现有主进程离线存储（node:sqlite）与 DsbotConnection 上增量扩展，不另起协议/存储：①存储升级：pixel-offline.ts 逐版迁移（PRAGMA user_version），页面缓存 128MiB 且每会话最近一页置顶保留、其余 LRU，媒体 256MiB（单条 ≤16MiB），离线队列 200 条 + 附件 512MiB；附件字节写 userData 私有队列目录（按源哈希、与缓存库分开、不随清除缓存删除、不写日志/诊断）；保持 0600、不存 cookie/写应答、old→new 迁移保留既有队列行。②本地优先显示与预取：冷启动先推缓存团队；聊天/房间两阶段读复用既有 dshPixel.call 并加本地缓存首读标记（主进程解释并在出网前剥离；不新增 preload 键、不改远程请求体），先上屏缓存再后台刷新原地合并，不清空流式气泡/不跳底；主进程按 state 全部会话（Bot 私聊与群聊）做限流预取（并发 1、间隔 ≥200ms、退避重试、新会话补预取、媒体按已定网络策略与配额）；渲染层按 hostId+源持久化阅读锚点并沿缓存更早页最多水合 3 页；断线保留流式文本、恢复后合并续接。③离线队列扩展：离线选附件不立即上传，附件字节写离线队列暂存；离线发送把文字/附件入队（校验会话/上限、requestId、顺序、私聊/群聊同一路径）；联网补发按当前附件链路（stage-image/stage-file 等既有像素附件调用）逐个上传再提交 send，失败转未发送不自动重发、手动重试/删除、重启恢复 SENDING→未发送、源隔离；队列补发与预取在主进程运行，窗口最小化/失焦/隐藏不暂停；设置/离线面板显示占用与清除附件队列（发送中跳过）。④联网/唤醒即时恢复：主进程监听 net.isOnline（沿用既有 3 秒轮询并加即时触发）与 powerMonitor suspend/resume：离线→在线或 resume 时立即重连、刷新 state、触发预取与补发，suspend 暂停；像素页 preload 19 键不变。⑤经典版外壳级联网恢复：仅在经典外壳层监听同样事件——本地错误/连接中时立即重探并重载远程页；保留本地错误页/重连提示与重试入口，远程页零 preload 与会话分区不变。⑥规格：pixel-office 修订 offline-hint/send-failure 并新增 offline-first/offline-queue/background-sync；load-failure 新增 classic-shell-network-recovery；新增 electron-offline-first 场景。⑦语音范围与桌面媒体网络口径为开放问题，按老板/Chief 裁定落定后定稿（建议不含语音、桌面按不限量网络）。
+decisions:
+  electron-offline-store-v2:
+    decision: 升级 src/main/pixel-offline.ts（node:sqlite）：PRAGMA user_version 逐版迁移、保留既有离线队列；页面缓存 128MiB（每会话最近一页置顶保留、其余 LRU）、媒体缓存 256MiB（LRU，单条 ≤16MiB）、离线队列 200 条与附件字节 512MiB 上限；离线附件字节存 userData 私有目录（按源哈希、与缓存库分开、不随清除缓存删除、不进日志/诊断、不进诊断上报）；队列行记录附件元数据与 requestId，SENDING 启动恢复为未发送；源隔离与清除缓存/附件队列入口（清除跳过发送中）；保持 0600 权限、不存 cookie 与写应答。
+    rationale: 老板 12-21 20:10 已定配额（页面 128MiB/媒体 256MiB/离线队列 512MiB）；现有 pixel-offline 已有 node:sqlite 基础，增量迁移可保留既有队列用户内容并避免第二套存储；附件字节放独立私有目录与 Android 口径一致（user-content-separate-from-cache-store）。
+  pixel-offline-first-render:
+    decision: 像素版本地优先：冷启动先推缓存团队；聊天/房间两阶段读复用既有 dshPixel.call，加仅本机解释并在出网前剥离的本地缓存首读标记（不新增 preload 键、不改远程请求体）；先显示缓存再后台刷新原地合并（不清空已显示内容与流式气泡、不跳底）；阅读锚点按 hostId+源存渲染层 localStorage 并沿缓存更早页最多水合 3 页；流式回复断线保留文本、恢复后按消息 id/requestId 合并续接；主进程按 state 全部会话（Bot 私聊与群聊）限流预取写入缓存（并发 1、间隔 ≥200ms、退避重试、新会话补预取、媒体按已定网络策略与配额）。
+    rationale: 像素页封闭 preload 与 app://local 隔离是既有 MUST，不得为离线新增键；两阶段读在主进程/渲染层内部完成可保持远程协议与 preload 表面不变；预取放主进程可避免窗口隐藏/帧节流时停摆。
+  pixel-offline-queue-attachments:
+    decision: 像素版离线队列按 Phase 2 语义扩展附件：离线时选/拍的图片与文件字节写入私有离线队列目录且不立即上传（取消不留暂存）；发送时校验会话与 200 条/512MiB 上限入队，输入框/附件清空、本地行显示「排队中，联网后自动发送」；联网后按顺序逐条上传（沿用像素当前附件链路 stage-image/stage-file 等，按当前远端能力/模式）并提交 send（同一 requestId；私聊/群聊同一路径）；失败转「未发送」不自动重发、可手动重试/删除、重启恢复（SENDING→未发送）；发送成功确认后删暂存文件；源隔离；清除离线附件队列跳过发送中行；语音范围按 open 问题 electron-voice-offline 决定（建议不含语音）。
+    rationale: 老板要求离线队列含附件按 Phase 2 口径；像素版在线已有附件上传与发送链路，复用同一链路与 requestId 语义可保证双端一致；Electron 当前无在线语音能力，新增语音属独立产品能力，需老板确认后再纳入。
+  pixel-background-and-wake-reconnect:
+    decision: 应用进程存活期间窗口最小化/失焦/隐藏不暂停主进程同步：预取调度与离线队列补发在主进程运行；主进程监听 net.isOnline（沿用既有每 3 秒轮询并加事件触发）与 powerMonitor suspend/resume：离线→在线或 resume 时立即重连、刷新 state、触发预取与队列补发，suspend 暂停；关闭窗口即退出、不新增托盘/后台常驻。
+    rationale: 老板要求后台或最小化同步与联网/唤醒即时重连，并复用主进程 net.isOnline/powerMonitor 模式；现有 Electron 规格是关闭主窗口退出，保持该行为不引入托盘常驻。
+  classic-shell-network-recovery:
+    decision: 经典版只做外壳级联网恢复：监听 net.isOnline 离线→在线与 powerMonitor resume；经典外壳处于本地错误页/连接中时立即重新探测并重载远程页；本地外壳显示断线/重连提示与「重试」入口（保留修改地址）；远程页保持零 preload、persist:dsh 会话分区与导航守卫不变；不注入脚本、不新增远程页桥。
+    rationale: 老板明确经典版是零 preload 远程 DSH 网页，仅做外壳级联网恢复；外壳监听系统事件重探重载即可，不需要改远程页或会话。
+  pixel-spec-and-scene-delta:
+    decision: delta-spec pixel-office：MODIFIED pixel-office-offline-hint（离线优先与合并续接口径）、pixel-office-send-failure（离线队列延长到附件/上限/重试语义），ADDED pixel-office-offline-first、pixel-office-offline-queue、pixel-office-background-sync；delta-spec load-failure ADDED classic-shell-network-recovery；delta-scene 新增 electron-offline-first 主流程与异常流程；不改冻结像素场景规格/golden、不改 Android、不改远程协议。
+    rationale: 现有规格把离线提示写成「保留画面 + 恢复后整份替换」且离线队列仅纯文字，必须按 Phase 4 口径修订/补充，并用新场景沉淀 Electron 端到端流程。
+alternatives:
+  - option: 另建独立离线数据库与渲染层缓存（IndexedDB/内存），不改现有 pixel-offline.ts
+    reason: 会产生两套缓存/队列与两套清理/源隔离逻辑，既有队列数据与离线搜索/清除入口割裂，迁移与一致性成本高，拒绝。
+  - option: 经典版也加 preload/缓存与离线队列，把经典远程页纳入离线优先
+    reason: 经典版是零 preload 的远程 DSH 网页，加桥会破坏隔离基线；老板明确经典只做外壳级联网恢复，拒绝。
+  - option: 为窗口最小化/后台同步新增系统托盘常驻与关窗后台运行
+    reason: 现有规格关闭主窗口即退出，无托盘；老板口径是「后台或最小化同步」且不加常驻服务，托盘会改变退出语义与资源占用，拒绝（仅在进程存活时同步）。
+  - option: Electron 端直接新增语音听写与离线录音排队
+    reason: Electron 现无麦克风/录音/转写链路与权限口径，新增属独立产品能力；是否纳入待老板对 electron-voice-offline 拍板，建议另立变更，暂不在默认方案内。
+risks:
+  - Electron 桌面无移动网络计费判定接口，媒体预取网络口径（老板原口径为仅 Wi‑Fi/不限量）需按开放问题裁定；未定前默认按不限量网络处理（联网即按配额预取媒体）。
+  - SQLite 迁移与既有队列兼容：旧库 user_version/结构需逐版迁移并保留既有离线队列用户内容；迁移失败或损坏按既有损坏删除重建口径会丢失队列，必须有迁移测试与失败回退说明。
+  - 两阶段读需复用既有 call 的本地标记并在出网前剥离，若剥离遗漏会把本地标记发给远端；需测试证明远程请求体与协议不变、preload 19 键不变。
+  - 主进程预取与补发在窗口隐藏/失焦时运行，可能与在线前端发送/渲染层刷新并发；队列领取与缓存写集中主进程串行处理，requestId 去重与服务端确认为准，需并发测试。
+  - 离线附件字节占用户磁盘（每源 512MiB 上限），需配额校验、源隔离、清除入口与发送中跳过；跨平台路径/权限（0600）与 Windows/POSIX 差异需测试。
+  - 经典版自动重载可能打断正在显示的远程页？方案限定仅在本地错误页/连接中时自动重试，联网恢复期间远程页不可达本就不显示；唤醒时若远程页仍显示不强制刷新，需评审确认。
+  - 真机/多平台断网、系统唤醒、最小化、Doze 类行为无法在 WSL 全自动验证（Windows/macOS 唤醒与网络事件），需老板侧真机验收说明。

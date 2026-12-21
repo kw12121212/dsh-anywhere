@@ -1,0 +1,94 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: electron-offline-first
+scene:
+  title: Electron 像素版离线优先、离线队列、后台同步与经典版外壳级联网恢复
+  area: electron
+  actors:
+    - name: 用户
+      role: 在桌面端使用像素办公室或经典版，断网、慢网、最小化或唤醒后仍想继续的人
+    - name: Electron 主进程
+      role: 持有连接、离线存储、预取、队列补发与网络/电源事件的同步编排者
+    - name: 像素办公室页面
+      role: 先显示本地缓存并原地合并刷新、离线入队与恢复阅读位置的渲染层
+    - name: 经典外壳
+      role: 经典模式下显示本地错误/重连提示并在联网或唤醒时重载远程页的外壳
+  preconditions:
+    - 已保存有效 harness 地址并至少成功连接过一次，当前源有本地缓存或离线队列
+operations:
+  ADDED:
+    exception_flows:
+      offline-unreachable:
+        trigger: 断线或 harness 不可达
+        steps:
+          stay-offline:
+            action: 像素版保留上次画面/缓存内容并仅在状态条与面包屑提示离线，不画水印、不空白；进入有缓存的聊天先显示缓存，没有缓存显示离线空态/提示
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-offline-hint
+      queue-failure:
+        trigger: 补发被拒绝、上传/发送失败或网络失败
+        steps:
+          mark-unsent:
+            action: 该条转「未发送」不自动重发，可手动重试或删除；网络失败停止本轮，其余排队行保留
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-offline-queue
+      queue-limits-and-clear:
+        trigger: 队列达到 200 条或附件队列 512MiB 上限，或用户清除离线附件队列
+        steps:
+          limits-clear:
+            action: 满时拒绝新入队并提示先删除、保留输入与附件栏、不淘汰用户内容；清除附件队列只删本源媒体排队/未发送行与暂存文件（发送中跳过），不动文字队列与缓存
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-offline-queue
+      switch-origin:
+        trigger: 用户切换 harness 源
+        steps:
+          isolate:
+            action: 不显示也不补发旧源队列，旧源缓存与附件暂存不再显示并被清除；新源独立
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-offline-first
+      session-invalid:
+        trigger: 重连时远端返回 401 会话失效
+        steps:
+          reauth:
+            action: 按既有像素办公室/经典模式会话失效提示处理，不把旧缓存当成在线内容、不清空本地队列
+            covered_by:
+              - spec_id: pixel-office
+                requirement_id: pixel-office-offline-first
+    main_flow:
+      cached-first-display:
+        action: 启动或进入像素办公室/聊天/房间时先显示当前源本地缓存团队与缓存页（含更早分页与媒体），后台刷新原地合并不清空内容与流式气泡、不跳回底部；按源按会话恢复阅读位置并最多水合 3 页缓存更早分页；流式回复断线保留文本、恢复后合并续接
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-offline-first
+          - spec_id: pixel-office
+            requirement_id: pixel-office-offline-hint
+      prefetch-all-conversations:
+        action: 在线时主进程按 state 中全部 Bot 私聊与群聊限流预取首页并写入缓存（上次打开/最近活跃优先、并发 1 间隔≥200ms、退避重试、新会话补预取、媒体按网络口径与配额）；页面缓存 128MiB（每会话最近一页置顶保留其余 LRU）、媒体 256MiB（LRU 单条≤16MiB）
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-offline-first
+      offline-send-queue:
+        action: 离线时纯文字与带附件消息入队（附件字节写私有离线队列目录、不立即上传，输入框/附件栏清除、本地行显示排队中）；联网后按顺序补发（附件先按当前附件链路上传再提交 send，同一 requestId，私聊/群聊同一路径）；失败转未发送不自动重发、可手动重试/删除；200 条/512MiB 上限、源隔离、清除附件队列（发送中跳过）
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-offline-queue
+          - spec_id: pixel-office
+            requirement_id: pixel-office-send-failure
+      background-and-wake-sync:
+        action: 窗口最小化/失焦/隐藏时主进程继续预取与队列补发；网络由离线恢复在线或系统唤醒（powerMonitor resume）时立即重连、刷新 state、预取并补发；suspend 暂停请求；不新增托盘/后台常驻，像素页保持封闭 19 键 preload 与远程协议不变
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-background-sync
+      classic-shell-recovery:
+        action: 经典模式断线或不可达时本地外壳显示重连提示与重试入口（保留修改地址）；联网恢复在线或系统唤醒且当前处于本地错误/连接中时立即重新探测并重载远程页；远程页零 preload、persist:dsh 会话分区与导航守卫不变
+        covered_by:
+          - spec_id: load-failure
+            requirement_id: classic-shell-network-recovery
+  MODIFIED: {}
+  REMOVED: {}

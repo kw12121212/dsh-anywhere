@@ -1,0 +1,52 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: electron-offline-first
+open:
+  - id: electron-voice-offline
+    question: Electron 像素版离线队列是否包含新增语音听写/离线录音？
+    context: Electron 像素版当前没有在线语音听写/录音入口（既无麦克风按钮、录音/转写 UI，也无 preload/IPC 与 speech-transcribe 接入，语音只在 Android 端存在）。Phase 4 离线队列的「含附件/语音，按 Phase 2 口径」是否也要求在 Electron 新增语音听写与离线录音排队？建议：Phase 4 只覆盖 Electron 现有能力——纯文字 + 附件（图片/文件）离线暂存并入队，联网按当前附件链路上传发送，队列 200 条/媒体缺口 512MiB、同一 requestId、失败不自动重发、重启恢复、换源清理；不新增 Electron 语音（新增需麦克风权限、录音/转写 UI、speech-transcribe 接入与录音隐私口径，建议另立变更）。请老板回「按建议：不含语音」或「要含语音」及范围。
+    status: open
+    kind: requirement
+  - id: electron-media-prefetch-network
+    question: Electron 桌面端媒体预取按什么网络口径执行？
+    context: 老板公共口径「媒体默认仅 Wi‑Fi/不限量网络预取，设置页可开移动网络预取」来自 Android（Android 能判定计费网络）。Electron 桌面端没有移动网络计费判定接口（net.isOnline 只给连通性；Windows 计费属性未暴露），无法按同一口径判定。建议：Electron 桌面按不限量网络处理——联网即按媒体配额预取图片，不新增移动网络预取开关；手机端仍按原口径。如老板不接受，可改为默认不自动预取媒体、仅在联网后按需加载（或新增开关），请拍板。
+    status: open
+    kind: requirement
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: Android 端 Phase 1–3 已交付离线优先显示、全部会话缓存预取、离线发送队列（含附件/语音）与后台同步；Electron 像素版现状只有基础离线（读缓存 32MiB/媒体 64MiB、离线队列 100 条纯文字、仅离线时 chat/room-chat/image 回退、无全部会话预取、无本地优先显示与断点续读、无离线附件队列、最小化/后台不专门同步），经典版只有本地错误页与手动重试、断网/系统唤醒不会自动恢复。受影响的是桌面端用户；老板 2026-12-21 20:10 已拍板 Phase 4 口径（像素版完整离线优先、经典版外壳级联网恢复）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 像素版冷启动与打开会话先显示本地缓存再后台刷新原地合并；全部会话首页在联网时限流预取写入缓存（页面 128MiB、媒体 256MiB，每会话最近一页置顶保留）；断点续读与流式回复续接；离线时纯文字与带附件消息可排队（200 条/512MiB、同一 requestId、失败不自动重发、重启恢复、源隔离），应用最小化或后台（进程存活）时继续同步/预取/补发，联网恢复或系统唤醒立即重连同步；经典版断线/不可达时外壳显示重连提示与重试入口，联网或唤醒时立即重新探测并重载远程页，远程页零 preload 隔离不变。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-21 20:10 接受建议明确 Phase 4 Electron 口径；Phase 1/2/3 已归档合入 dev（resilient-chat-offline-first 67a27d00、android-offline-media-outbox 241dd255、android-background-sync fc33b055），按 FOLLOWUPS.md 与 Chief 12-22 00:42 派单进入 Phase 4 electron-offline-first。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改远程协议/端点与请求体；不改冻结像素场景/golden；不给经典远程页加 preload 或桥接脚本；不改 Android/移动端；不新增进程托盘或关闭窗口后的后台服务（最小化/后台同步仅在桌面进程存活时）；不发版、不动 main/tag、不建 PR；不改变在线发送、审批/停止/只读宿主/像素场景/更新等既有行为；不把缓存内容、队列内容、cookie/令牌写入日志或诊断。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: Phase 4 范围 = Electron 像素版离线优先（离线内容优先显示、全部会话缓存与预取、断点续读、流流续接、离线队列含附件、最小化/后台同步、联网/唤醒即时重连）+ 经典版仅外壳级联网恢复（联网/唤醒即时重载远程页、断线/重连提示、重试入口）；配额沿用老板口径（页面 128MiB/媒体 256MiB/离线附件队列 512MiB）；不改远程协议；真机/多平台验收待老板侧。两条待老板/Chief 确认的产品口径见 open 问题（Electron 语音范围、桌面媒体预取网络策略）。
+    status: resolved
+    kind: requirement
+    answered_by: human
