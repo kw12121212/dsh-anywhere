@@ -41,7 +41,7 @@ sections:
         echo T1_MEDIA_MODEL_OK
     store-v2-and-media-files:
       text: '①android/app/src/main/kotlin/work/keepwriting/dshanywhere/SendQueueStore.kt 升 v2（VERSION = 2）：onUpgrade 对 oldVersion<2 执行 db.execSQL("ALTER TABLE send_queue ADD COLUMN media TEXT NOT NULL DEFAULT ''[]''") 与 db.execSQL("ALTER TABLE send_queue ADD COLUMN pending_voice INTEGER NOT NULL DEFAULT 0")（逐版迁移、保留既有文字行，不清空重建）；COLUMNS 增 media、pending_voice；values() 写 put("media", OfflineMedia.encode(row.media)) 与 put("pending_voice", if (row.voicePending) 1 else 0)；load() 用 OfflineMedia.decode 与 pending_voice != 0；update(row) 必须写回 state、text、display、media、pending_voice（供转写写回）。②新增 android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineMediaStore.kt：class OfflineMediaStore(private val root: File)，按源稳定哈希（origin 的 sha256 HEX 前 16 位）分组存 filesDir/offline-outbox/<hash>/，不写日志；方法 fun stage(origin: String, bytes: ByteArray, ext: String): String?（原子写文件返回 fileName，失败 null）、fun file(origin: String, fileName: String): java.io.File、fun delete(origin: String, fileName: String)、fun deleteAll(origin: String)、fun sweep(origin: String, referenced: Set<String>)（删除该源目录里不在 referenced 的孤儿文件）、fun usedBytes(origin: String): Long。③AppGraph.kt 新增 val offlineMediaStore by lazy { OfflineMediaStore(appContext.filesDir) }。④缺 gitignored android/app/libs/tstunnel.aar 时先核对哈希后从主仓 /home/wx766/Code/dsh-anywhere/android/app/libs/ 复制。门：tasks.yaml 的 command 原文（worktree 根目录导出执行），期望最后一行 T2_STORE_MEDIA_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/mob-rc
