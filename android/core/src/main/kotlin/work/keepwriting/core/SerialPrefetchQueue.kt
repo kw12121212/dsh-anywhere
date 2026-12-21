@@ -65,6 +65,10 @@ class SerialPrefetchQueue(
     val pendingCount: Int
         get() = synchronized(lock) { pending.size }
 
+    /** 没有待执行的目标，也没有在途的那一次（后台同步据此判断预取已静止）。 */
+    val isIdle: Boolean
+        get() = synchronized(lock) { pending.isEmpty() && !draining }
+
     private fun drain() {
         synchronized(lock) {
             if (stopped || paused || pending.isEmpty()) return

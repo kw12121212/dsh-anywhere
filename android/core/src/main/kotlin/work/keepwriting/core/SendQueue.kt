@@ -240,6 +240,25 @@ class SendQueue(
         publish()
     }
 
+    /**
+     * 后台同步被强停或前台接管（background-sync）：把当前所有发送中的行置回未发送并落库——请求可能已发出、结果未知，
+     * 不放回排队自动重发（那是 [requeue]），交给用户重试或删除。不删行、不动媒体与语音字段（暂存文件留给用户重试）。
+     * 返回被改的行；没有发送中的行时什么都不做。
+     */
+    fun failSending(): List<Row> {
+        val failed = ArrayList<Row>()
+        for (i in rows.indices) {
+            val row = rows[i]
+            if (row.state != State.SENDING) continue
+            val changed = row.copy(state = State.FAILED)
+            rows[i] = changed
+            if (changed.id > 0) guard { store.update(changed) }
+            failed.add(changed)
+        }
+        if (failed.isNotEmpty()) publish()
+        return failed
+    }
+
     private fun settle(id: Long, state: State) {
         val i = rows.indexOfFirst { it.id == id && it.state == State.SENDING }
         if (i < 0) return

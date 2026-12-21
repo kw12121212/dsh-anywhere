@@ -2,6 +2,7 @@ package work.keepwriting.core
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
@@ -90,5 +91,30 @@ class SerialPrefetchQueueTest {
         h.queue.resume()
         assertEquals(listOf("x", "y"), h.log)
         assertTrue(h.waits.all { it >= 0 })
+    }
+
+    @Test
+    fun isIdleTracksDrainAndPending() {
+        // background-sync：没有待执行的目标且不在途才算空闲
+        val h = Harness(intervalMs = 0)
+        val idleSeen = mutableListOf<Boolean>()
+        assertTrue(h.queue.isIdle, "还没给计划：空闲")
+        // 第一个执行途中最后一个还没出队；第二个执行途中队列已空但它自己在途——两次都不空闲
+        h.queue.replace(
+            listOf(
+                "a" to { idleSeen += h.queue.isIdle },
+                "b" to { idleSeen += h.queue.isIdle },
+            ),
+        )
+        assertEquals(listOf(false, false), idleSeen, "在途的那一次没结束前不算空闲，待执行已空也不算")
+        assertTrue(h.queue.isIdle, "全部跑完：空闲")
+        // 暂停后留着没跑的目标：不空闲；恢复跑完才空闲
+        h.queue.pause()
+        h.queue.replace(listOf("c" to { h.log += "c" }))
+        assertEquals(1, h.queue.pendingCount)
+        assertFalse(h.queue.isIdle, "暂停期间留着未执行的目标")
+        h.queue.resume()
+        assertTrue(h.queue.isIdle)
+        assertEquals(listOf("c"), h.log)
     }
 }

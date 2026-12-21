@@ -465,4 +465,68 @@ class SendQueueTest {
         assertEquals(setOf(textQueued.id, voiceQueued.id, textFailed.id), store.table.keys)
         assertTrue(q.clearMediaRows().isEmpty())
     }
+
+    // ---- background-sync：强停/前台接管时把在途的发送中行置回未发送 ----
+
+    @Test
+    fun failSendingTurnsSendingRowsToFailedWithoutRequeue() {
+        val store = MemoryStore()
+        val q = queue(store)
+        q.activate("o")
+        val text = checkNotNull(q.enqueue(draft(1)))
+        val voice = checkNotNull(
+            q.enqueue(
+                draft(2).copy(
+                    text = "",
+                    display = "语音（联网后转写发送）",
+                    voicePending = true,
+                    media = listOf(QueuedMedia(MediaKind.VOICE, "语音", "audio/wav", "v.wav", 50L)),
+                ),
+            ),
+        )
+        val failedOne = checkNotNull(q.enqueue(draft(3)))
+        val sentOne = checkNotNull(q.enqueue(draft(4)))
+        val stillQueued = checkNotNull(q.enqueue(draft(5)))
+        checkNotNull(q.claimNext()) // text → 发送中
+        checkNotNull(q.claimNext()) // voice → 发送中
+        val third = checkNotNull(q.claimNext()) // failedOne → 发送中
+        q.markFailed(third.id)
+        val fourth = checkNotNull(q.claimNext()) // sentOne → 发送中
+        q.markSent(fourth.id)
+        assertEquals(
+            listOf(SendQueue.State.SENDING, SendQueue.State.SENDING, SendQueue.State.FAILED, SendQueue.State.SENT, SendQueue.State.QUEUED),
+            q.snapshot.map { it.state },
+        )
+        val failedUpdatesBefore = store.calls.count { it == "update:FAILED" }
+
+        val failed = q.failSending()
+        // 只动了发送中的两行
+        assertEquals(listOf(text.id, voice.id), failed.map { it.id })
+        assertTrue(failed.all { it.state == SendQueue.State.FAILED })
+        assertEquals(
+            listOf(SendQueue.State.FAILED, SendQueue.State.FAILED, SendQueue.State.FAILED, SendQueue.State.SENT, SendQueue.State.QUEUED),
+            q.snapshot.map { it.state },
+        )
+        // 行没删、没放回排队：排队与占用都不变
+        assertEquals(1, q.queuedCount)
+        assertEquals(4, q.pendingCount())
+        assertEquals(5, q.snapshot.size)
+        // 媒体与语音字段原样保留（暂存文件留给用户重试）
+        val afterVoice = checkNotNull(q.get(voice.outboxId))
+        assertTrue(afterVoice.voicePending)
+        assertEquals(voice.media, afterVoice.media)
+        assertEquals(voice.requestId, afterVoice.requestId)
+        assertEquals(50L, q.usedMediaBytes())
+        // 落了库：两行各一次
+        assertEquals(failedUpdatesBefore + 2, store.calls.count { it == "update:FAILED" })
+        assertEquals(SendQueue.State.FAILED, store.table.getValue(text.id).state)
+        assertEquals(SendQueue.State.FAILED, store.table.getValue(voice.id).state)
+        // 没有发送中的行时什么都不做
+        assertTrue(q.failSending().isEmpty())
+        // 置回未发送的行不会被自动认领补发；用户重试才回到发送中
+        assertEquals(stillQueued.copy(state = SendQueue.State.SENDING), q.claimNext(), "之后只认领原本就排队的那一条")
+        assertNull(q.claimNext(), "未发送的行不会被自动认领")
+        val retried = checkNotNull(q.retryFailed(text.outboxId))
+        assertEquals(SendQueue.State.SENDING, retried.state)
+    }
 }
