@@ -23,7 +23,7 @@ sections:
         echo T1_RED_BASELINE_OK
     wait-based-test-fix:
       text: '等待方式修复（只改两个测试文件，不改生产代码、不放宽断言、不增删用例，保持 17 条）：①ManageBotsPanel.test.tsx 新增 `async function waitForId(root: HTMLElement, id: string, timeoutMs = 2000): Promise<HTMLElement>`（每 10ms 重试 byId，超时抛出最后一次错误）；头像页签点击后用它等待 `avatar-delete-av-1`（以及同处依赖 avatar-library 异步返回的节点），删掉该处固定 `await flush()` 等待；保留 T1 的 ≥80ms 延迟 mock。②SettingsPanel.test.tsx 新增 `async function waitUntil(check: () => boolean, timeoutMs = 2000): Promise<void>`（每 10ms 重试，超时抛错）；「集成页 usage…」用例先用 DOM 轮询 `await waitForId(root1, ''usage-scanning-hint'')`（或等价 `await waitUntil(() => root1.querySelector(''[data-testid="usage-scanning-hint"]'') !== null)`）等待 usage 返回后渲染，再保留原 `calls.find((c) => c.endpoint === ''usage'')` 与后续断言（保留 usage 延迟 mock；calls 在调用瞬间已记录，不能作为等待条件）；「偏好页音效区块跨入口同步…」用例改为挂载前 `const addSpy = vi.spyOn(window, ''addEventListener'')`，挂载后 `await waitUntil(() => addSpy.mock.calls.some((c) => c[0] === ''dsh-pixel-sound''))`（确认监听已注册）再写 storage 并派发 `dsh-pixel-sound`，随后断言，用例结束恢复 addSpy（与用例末尾原有 removeEventListener spy 互不冲突）；不改其它断言与场景语义。运行下方 command 必须退出 0 并打印 T2_WAIT_FIX_OK（Test Files 2 passed (2)、Tests 17 passed (17)、两文件含 waitForId/waitUntil 定义）。若文件出现语法或类型错误先修到通过再跑，不放宽断言；只暂存两个测试文件并提交。'
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/pixfix-rc
