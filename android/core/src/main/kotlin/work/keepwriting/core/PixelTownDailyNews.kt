@@ -2,7 +2,6 @@ package work.keepwriting.core
 
 import java.time.LocalDate
 import java.time.ZoneId
-import java.util.regex.Pattern
 
 /**
  * 小镇日报纯逻辑（pixel-town-daily-news，对齐 Electron src/renderer/pixel/town-daily-news.ts）：日界与日历算术、已读记录形态、
@@ -24,7 +23,8 @@ const val AVATAR_PROMPT_MAILBOX = "avatarMailbox"
 
 private const val TILE_PX = 16
 private val DAY_KEY = Regex("^(\\d{4})-(\\d{2})-(\\d{2})$")
-private val BLANK_RUN = Pattern.compile("[\\s\\x{FEFF}]+", Pattern.UNICODE_CHARACTER_CLASS).toRegex()
+// API 28 的 Pattern 不接受 UNICODE_CHARACTER_CLASS（flag 256，Unsupported flags）；改用无 flag 的显式 Unicode 空白字符类，与 JS \s 对齐。
+private val BLANK_RUN = Regex("[\\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+")
 
 private fun Json.Value?.asObj(): Json.Value.Object? = this as? Json.Value.Object
 

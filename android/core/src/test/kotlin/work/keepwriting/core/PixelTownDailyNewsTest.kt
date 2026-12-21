@@ -255,6 +255,8 @@ class PixelTownDailyNewsTest {
         assertEquals(40, DAILY_NEWS_GOAL_LIMIT)
         assertEquals("多个 空白", truncateGoal("  多个   空白  "))
         assertEquals("a b", truncateGoal("\ta\n\r\ufeffb"))
+        assertEquals("a b", truncateGoal("a\u00A0\u1680\u2000\u200A\u2028\u2029\u202F\u205F\u3000\uFEFFb"))
+        assertEquals("a b", truncateGoal("\u00A0\u2000a\u202F\uFEFFb\u3000\u00A0"))
         val forty = "字".repeat(40)
         assertEquals(forty, truncateGoal(forty))
         assertEquals(forty + "…", truncateGoal("字".repeat(41)))
