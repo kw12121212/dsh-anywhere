@@ -41,8 +41,8 @@ planned_changes: {}
 dependencies:
   - pixel-town-welcome
 risks:
-  - 24 个品种乘以 5 个生长形态的瓦片量大，色板余量要与小镇、四季、环境生物合计；先在 assets/pixel 出草稿并核算色数再定稿
   - 作物模型版本升级会让现有作物外观一次性变化，需要在升级说明与日报里提一句，避免用户以为数据出错
+  - 新增 54 片作物瓦片与 6 个项目瓦片只能复用既有色槽（场景色板已用 28 色，上限 32），表现力受限；先在 assets/pixel 出草稿并跑 node scripts/pixel-tokens.mts 核算后再定稿
 status: proposed
 notes:
   - 2026-12-21 需求方接受「红线内补齐」建议中的成长内容扩容与图鉴
