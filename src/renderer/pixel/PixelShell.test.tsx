@@ -720,7 +720,7 @@ describe('Shell > 动画时钟', () => {
     expect(draws().length).toBe(drawn)
   })
 
-  it('未显示楼层有完成态：别的街区有完成态未满的委派与多帧状态的小人时场景 tick 照常推进，但不推进相位、不请求重绘', async () => {
+  it('未显示楼层完成态不重绘：别的街区有完成态未满的委派与多帧状态的小人时场景 tick 照常推进，但不推进相位、不请求重绘', async () => {
     const m = machine((tick) =>
       clockScene(
         [
@@ -740,6 +740,29 @@ describe('Shell > 动画时钟', () => {
     expect(m.calls.length).toBeGreaterThanOrEqual(3)
     expect(paints()).toBe(before)
     expect(draws().length).toBe(drawn)
+  })
+
+  it('可见完成态仍重绘：建筑内部当前楼层有 done 且 doneSeen 非空的静止 Bot（同层只配单帧 error Bot）时，纯 tick 推进仍逐拍重绘并向 drawFloor 传入新 scene.tick——打勾跳动与粒子由 doneEffectFor(bot, scene.tick) 驱动，done 只有 1 帧、不进 hasVisibleAnimation', async () => {
+    // 可见的 d 在前 8 拍保持 done（doneSeen 从 0 起）：它让场景每拍重建（needsSceneTick），而画面签名（doneSeen 是 Map，序列化为 {}）
+    // 与可见动画（done 单帧、不走动）都不变——门控必须按「当前楼层有可见完成动效」放行，否则打勾动效在过期前冻结
+    const m = machine((tick) =>
+      clockScene(
+        [
+          { botId: 'e', status: 'error' },
+          { botId: 'd', status: tick < 8 ? 'done' : 'error', doneSeen: tick < 8 ? new Map([['del-1', 0]]) : new Map<string, number>() }
+        ],
+        [],
+        tick
+      )
+    )
+    const host = mount()
+    await enterRoom(host)
+    const drawnAt = draws().length
+    await wait(520) // 至少 3 拍
+    expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进
+    const ticks = draws().slice(drawnAt).map((d) => d.scene.tick)
+    expect(new Set(ticks).size).toBeGreaterThanOrEqual(3) // 逐拍重绘，每帧拿到新的 scene.tick（doneEffectFor 按它算 age）
+    expect(ticks.every((t) => t < 8)).toBe(true)
   })
 
   it('可见踱步换格：当前楼层里可见小人的格子变了就重绘并画出新格，之后格子不变不再重绘；数据推送（团队快照换新）即使小人记录不变也重绘', async () => {
@@ -5276,6 +5299,43 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
       expect(lastFarm()?.hidden).not.toContain('t-yesterday')
     } finally {
       // 带主机快照的挂载会让账本 effect 写这两个主机的本机缓存：清掉，不带给后面的账本 / 日报用例
+      for (const hostId of ['host-a', 'host-b']) {
+        localStorage.removeItem(`${LEDGER_STORAGE_PREFIX}${hostId}`)
+        localStorage.removeItem(`${DAILY_READ_STORAGE_PREFIX}${hostId}`)
+      }
+    }
+  })
+
+  it('换主机后乐观收获不泄漏：host-a 收获一株后不刷新切到 host-b 再进农场，该株重新可见（会话乐观集随主机清空），host-a 晚到的本机标记应答被丢弃', async () => {
+    const snapshotOf = (hostId: string): unknown => ({ status: 'online', capabilityMode: 'legacy', versionHint: null, counts: { bots: 2, rooms: 2, sections: 2, agents: 0 }, revision: 1, lastEventAt: null, hostId })
+    const lateA: { resolve: ((ids: string[]) => void) | null } = { resolve: null }
+    api.getHarvested.mockImplementationOnce(() => new Promise<string[]>((resolve) => (lateA.resolve = resolve))) // host-a 的那次读取先挂着
+    const payload = harvestTeam()
+    const host = mountFarm(payload, { snapshot: snapshotOf('host-a') })
+    try {
+      await flush()
+      await click(host, 'open-farm')
+      await wait(60)
+      // 在 host-a 收获 t-yesterday：进会话乐观集，立即隐藏
+      await clickSel(host, '[data-testid="farm-harvest-btn"][data-task-id="t-yesterday"]')
+      expect(lastFarm()?.hidden).toContain('t-yesterday')
+      // 回小镇，不刷新切到 host-b（本机没有标记）再进农场：乐观集随主机清空，t-yesterday 重新可见
+      await click(host, 'crumb-overview')
+      await wait(60)
+      api.getHarvested.mockResolvedValue([])
+      render(<Shell lang="zh" platform="linux" team={payload} online={true} atlas={realAtlas} spec={realSpec} now={() => T0} snapshot={snapshotOf('host-b') as never} />, host)
+      await flush()
+      await click(host, 'open-farm')
+      await wait(60)
+      expect(api.getHarvested).toHaveBeenCalledTimes(2)
+      expect(lastFarm()?.hidden).not.toContain('t-yesterday')
+      expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).not.toBeNull()
+      // host-a 的那次读取这时才回来（带着 t-today）：主机已经换了，这份应答丢弃，t-today 不被隐藏
+      lateA.resolve?.(['t-today'])
+      await flush()
+      await wait(20)
+      expect(lastFarm()?.hidden).not.toContain('t-today')
+    } finally {
       for (const hostId of ['host-a', 'host-b']) {
         localStorage.removeItem(`${LEDGER_STORAGE_PREFIX}${hostId}`)
         localStorage.removeItem(`${DAILY_READ_STORAGE_PREFIX}${hostId}`)

@@ -318,7 +318,9 @@ export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unl
 /**
  * 建筑内部画面里的场景内容签名（非静态态的逐拍重绘门控）：当前显示楼层上全部 Bot 与 Agent 记录（字段全量）的 JSON。
  * 只看当前楼层上的小人——别的楼层的小人不画在建筑内部画面里。数据推送不走这一门（布局、名称等画面输入可能变了，无条件重绘）。
- * doneSeen 是 Map，JSON 化后不含内容：完成态的起止由 status 体现，打勾期间的逐拍帧由动画相位驱动。
+ * doneSeen 是 Map，JSON 化后不含内容：完成态的起止由 status 体现。打勾跳动与四粒粒子不是动画相位驱动的，
+ * 而是 doneEffectFor(bot, scene.tick, …) 随 scene.tick 推进（done 动作只有 1 帧，也不进 hasVisibleAnimation），
+ * 所以 [scene] 门控对「当前楼层有可见完成动效」另行放行（见该 effect 的 visibleDone）；别的楼层的 done 不在画面里，照常拦截。
  */
 /** 建筑内部画面里会改画面的场景内容签名；导出仅供单测核对门控口径。 */
 export function floorSceneSignature(scene: Scene, floorId: string): string {
@@ -956,10 +958,16 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const farmAvatarRef = useRef<{ cell: Cell; facing: FarmFacing }>({ cell: FARM_SPAWN, facing: FARM_SPAWN_FACING })
   // 已收获标记按主机隔离：主机标识取在线快照的 hostId（与账本、日报同一校验），不看在线状态——本机标记离线时同样隐藏作物
   const farmHarvestHost: string | null = isValidHostId(ledgerHostIdRaw) ? ledgerHostIdRaw : null
+  const farmHarvestHostRef = useRef(farmHarvestHost)
+  farmHarvestHostRef.current = farmHarvestHost
   /** 按主机的本机已收获标记：进入农场时经 getHarvested 读一次并整体替换（记下当时的主机），不与上一主机的集合并集；主机对不上时不采用。 */
   const [farmHarvestedHost, setFarmHarvestedHost] = useState<{ hostId: string | null; ids: ReadonlySet<string> } | null>(null)
   /** 本次会话的乐观收获：收获即加入；markHarvested 失败也保留到本次会话结束（只影响下次启动前）。 */
   const [farmHarvested, setFarmHarvested] = useState<ReadonlySet<string>>(() => new Set())
+  // 同一进程不刷新就换主机：上一主机的乐观收获不带到新主机（它只对本机标记有效，换主机后既没 mark 也不该继续隐藏新主机的作物）
+  useEffect(() => {
+    setFarmHarvested((prev) => (prev.size === 0 ? prev : new Set()))
+  }, [farmHarvestHost])
   /** 画面与可收获判定用的全集：当前主机的本机标记 + 本次会话的乐观收获。 */
   const farmHarvestedAll = useMemo(() => {
     const ids = new Set(farmHarvested)
@@ -1577,7 +1585,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       const pictureOf = (target: Scene): string => (gated && !farmView && floorId !== undefined ? floorSceneSignature(target, floorId) : '')
       // 当前楼层有可见动画（走动 / 多帧状态）时照常请求：逐拍帧由动画相位驱动，这里同拍再请求一次由调度器合并
       const visibleAnimation = !farmView && floorId !== undefined && hasVisibleAnimation(scene, floorId, beatOptsRef.current.frameCountOf, canvasRef.current !== null)
-      if (tickOnly && gated && pictureOf(before.scene) === pictureOf(scene) && !visibleAnimation) return
+      // 当前楼层有可见的完成动效（done 且 doneSeen 非空）时也照常请求：打勾跳动与粒子由 doneEffectFor(bot, scene.tick) 随 tick 推进，
+      // done 单帧不走动画相位、签名也不含 tick；未显示楼层的 done 不在画面里，仍被下面拦截
+      const visibleDone = !farmView && floorId !== undefined && scene.bots.some((bot) => bot.floorId === floorId && bot.status === 'done' && bot.doneSeen.size > 0)
+      if (tickOnly && gated && pictureOf(before.scene) === pictureOf(scene) && !visibleAnimation && !visibleDone) return
     }
     scheduler.request()
     // 累计数跨门槛时已解锁集合变化：静态态也要请求一帧重绘画出项目瓦片（unlockedKey 进签名）
@@ -2012,7 +2023,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     api
       .getHarvested()
       .then((ids) => {
-        if (!Array.isArray(ids)) return
+        // 读的是发起时的主机：期间已换主机就丢弃这份晚到的应答，不拿旧主机的标记当新主机的
+        if (!Array.isArray(ids) || farmHarvestHostRef.current !== hostId) return
         setFarmHarvestedHost({ hostId, ids: new Set(ids.filter((id): id is string => typeof id === 'string')) })
       })
       .catch(() => {})
@@ -2435,8 +2447,9 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     positionAvatarPrompt(cell)
   }
   // 提示条首次挂载（或换了一条提示）的那一帧写不进位置：挂载即按最近记录的化身格补写，不等「后续重绘」——
-  // 农场视图纯 tick 推进不重绘（fix-hidden-floor-redraw），否则「收获 / 看出货箱」会先出现在未定位的位置
-  useEffect(() => {
+  // 农场视图纯 tick 推进不重绘（fix-hidden-floor-redraw），否则「收获 / 看出货箱」会先出现在未定位的位置。
+  // 用 layout effect：DOM 提交后、首帧绘制前同步写 left / top，提示条不会先在未定位处闪一帧
+  useLayoutEffect(() => {
     if (avatarPrompt === null) return
     positionAvatarPrompt(avatarPromptCellRef.current)
   }, [avatarPrompt, positionAvatarPrompt])
