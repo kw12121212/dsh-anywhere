@@ -3,12 +3,7 @@ schema_version: 1
 artifact_type: question_list
 schema_file: templates/strict-spec-driven/schemas/question-list.yaml
 change: android-offline-media-outbox
-open:
-  - id: offline-voice-retention
-    question: 离线录音暂存到应用私有目录、转写成功后删除原录音，是否接受？
-    context: 原因：老板已拍板离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送、不做音频语音消息；但现有 voice-input 与 tech/dsbot-api 的 speech-endpoints-043（MUST）都规定「录音只在内存处理（不写磁盘）」，离线暂存并跨重启保留必须把录音写进应用私有目录，这是隐私口径变化（确认后我会同步补 delta-tech 修改该规则）。建议：离线录音只写应用私有目录（不写日志/诊断、allowBackup=false、不进云备份），联网转写成功后先把文字写回队列行再立即删除原录音；转写失败或为空保留录音并显示「未发送，点按重试」与「删除」，直到重试成功或用户删除；离线录音松开即入队、联网自动转写并发送，发送前可随时在聊天末尾点删除取消（区别于在线听写先插入输入框再手发）；不提供音频播放、不做音频语音消息；设置页「清除附件与语音队列」可一次清除（发送中的行跳过）。成本/风险：占用设备存储（计入 512MiB 队列上限）、设备被物理访问时可读取录音文件。请老板拍板：接受建议，或要求转写成功后保留录音一段时间/不允许离线录音落盘/其它。
-    status: open
-    kind: technical
+open: []
 resolved:
   - id: requirement-problem
     question: What is concretely going wrong today, and for whom?
@@ -44,4 +39,11 @@ resolved:
     answer: Phase 2 范围 = Android 离线发送队列扩展到附件（图片/文件）与语音：离线选择/拍摄附件本地暂存、联网后自动上传并发送；离线录音暂存、联网后自动转写为文字随队列发送；不做音频语音消息；队列上限 512MiB；权限申请、失败/超限/取消/删除边界写清。仍在待老板确认：offline-voice-retention（离线录音写入私有目录、转写成功后删除、失败保留待重试/删除——隐私口径变化，见开放问题）。
     status: resolved
     kind: requirement
+    answered_by: human
+  - id: offline-voice-retention
+    question: 离线录音暂存到应用私有目录、转写成功后删除原录音，是否接受？
+    context: 原因：老板已拍板离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送、不做音频语音消息；但现有 voice-input 与 tech/dsbot-api 的 speech-endpoints-043（MUST）都规定「录音只在内存处理（不写磁盘）」，离线暂存并跨重启保留必须把录音写进应用私有目录，这是隐私口径变化（确认后我会同步补 delta-tech 修改该规则）。建议：离线录音只写应用私有目录（不写日志/诊断、allowBackup=false、不进云备份），联网转写成功后先把文字写回队列行再立即删除原录音；转写失败或为空保留录音并显示「未发送，点按重试」与「删除」，直到重试成功或用户删除；离线录音松开即入队、联网自动转写并发送，发送前可随时在聊天末尾点删除取消（区别于在线听写先插入输入框再手发）；不提供音频播放、不做音频语音消息；设置页「清除附件与语音队列」可一次清除（发送中的行跳过）。成本/风险：占用设备存储（计入 512MiB 队列上限）、设备被物理访问时可读取录音文件。请老板拍板：接受建议，或要求转写成功后保留录音一段时间/不允许离线录音落盘/其它。
+    answer: 老板 2026-12-21 23:41 回复「接受建议」：离线录音只存应用私有目录，不写日志/诊断、不进系统备份（allowBackup=false）；联网转写成功后先把文字写回队列行再立即删除原录音；转写失败或为空保留录音、标「未发送」可重试或删除；离线录音松开即入队、联网自动转写并发送，发送前可在聊天末尾点删除取消（区别于在线听写先进输入框再手发）；不提供音频播放、不做音频消息；设置页「清除附件与语音队列」一键清除，发送中的行跳过。
+    status: resolved
+    kind: technical
     answered_by: human

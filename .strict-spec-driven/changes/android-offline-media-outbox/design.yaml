@@ -22,8 +22,8 @@ decisions:
     decision: SendQueue 增加每源媒体字节上限 512MiB（统计排队/发送中/未发送行的媒体字节，已发送待确认与文字不计字节）与占用统计；入队同时校验 200 条与 512MiB，满则拒绝新附件/语音/消息并提示先删除、不自动淘汰已排队用户内容；发送成功（markSent）即删暂存文件释放配额；换源清除上一个源的媒体暂存文件；设置页「离线缓存」卡新增「离线附件与语音队列」占用（字节）与「清除附件与语音队列」按钮（确认后删除本源全部媒体排队行（发送中的行跳过）与暂存文件，不动文字队列、离线缓存、地址与偏好），中英双语。
     rationale: 老板已定队列上限 512MiB 与设置页占用入口沿用现有口径；用户创作内容不应被自动淘汰，沿用文字队列「满则拒绝、用户手动删除」的口径。
   pending-product-decisions:
-    decision: 待老板确认 1 条：offline-voice-retention —— 离线录音需写入应用私有暂存目录（原 voice-input 与 tech/dsbot-api 的 speech-endpoints-043 MUST 均规定录音只在内存、不落盘）；建议：只存应用私有目录（不写日志/诊断、allowBackup=false、不进备份），联网转写成功后立即删除录音（先把转写文字写回队列行）、转写失败或为空保留录音，不做音频语音消息；答复后经 /strict-spec-modify 定稿 delta-spec/delta-scene 与 tasks，并同步补 tech/dsbot-api.yaml 的 delta-tech 修改 speech-endpoints-043（在线内存 / 离线私有目录暂存并删除），否则 spec 与 tech 冲突；其余口径（512MiB、离线语音=录音暂存+自动转写文字随队列发送、不做音频消息、失败不自动重发、重启恢复）已按老板/Chief 已定口径写入。
-    rationale: 录音落盘改变了既有隐私口径（原规格明确不写磁盘），属需求问题；先列建议与开放问题，不擅自把隐私口径写成定稿。
+    decision: 老板 2026-12-21 23:41 回复「接受建议」：offline-voice-retention 已关闭——离线录音只存应用私有目录（不写日志/诊断、不进备份、allowBackup=false），联网转写成功后先把文字写回队列行再立即删除原录音，转写失败或为空保留录音标「未发送」可重试或删除；离线录音松开即入队、联网自动转写并发送，发送前可在聊天末尾点删除取消；不做音频消息；设置页一键清除（发送中的行跳过）。已同步在变更目录补 tech/dsbot-api.yaml 的 delta-tech 修订 speech-endpoints-043（在线仅内存 / 离线私有目录暂存、转写成功后删除、不进日志与备份）。本变更无未决产品问题。
+    rationale: 老板已拍板并接受建议；录音落盘隐私边界、保留与删除、设置页清除口径均已写入 delta-spec 与 delta-tech，可进入 tasks 与开工前复核。
   scope-and-safety:
     decision: 只做 Android 端离线队列扩展（附件/语音，适用于私聊与群聊；Agent 会话保持纯文字），不改远端协议、在线附件链路、在线听写与 Phase 1 离线缓存口径；不新增权限；暂存文件私有目录、allowBackup=false、不进日志/诊断；Electron 与后台同步分别留待 Phase 4、Phase 3；一 change 一 worktree 一短分支只推 dev。
     rationale: 按拆分计划每条变更自洽顺序推进；Phase 1 已归档，本变更依赖其离线优先、队列与缓存语义；Agent 在线无附件栏与麦克风，纳入会改交互超出范围。

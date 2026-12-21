@@ -1,0 +1,231 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-offline-media-outbox
+sections:
+  Implementation:
+    core-media-queue-model:
+      text: '在 core 落地离线媒体队列模型（不改 app）：①新增 android/core/src/main/kotlin/work/keepwriting/core/OfflineMedia.kt：enum class MediaKind { IMAGE, FILE, VOICE }、data class QueuedMedia(val kind: MediaKind, val name: String, val mediaType: String?, val fileName: String, val bytes: Long)，object OfflineMedia 的 fun encode(media: List<QueuedMedia>): String、fun decode(json: String?): List<QueuedMedia>（缺键/非法 JSON 返回空表）、fun sanitizeFileName(name: String?): String（去路径分隔符与控制字符，空回退 "file"）。②android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt：Row/Draft 增加 media: List<QueuedMedia> = emptyList() 与 voicePending: Boolean = false；新增 const val MEDIA_QUEUE_MAX_BYTES = 512L * 1024 * 1024、fun usedMediaBytes(): Long（统计排队/发送中/未发送行的 media.bytes 合计，SENT 不计、文字行 0）、fun canAccept(mediaBytes: Long = 0): Boolean（pendingCount() < maxPending 且 usedMediaBytes() + mediaBytes <= MEDIA_QUEUE_MAX_BYTES）；isFull = !canAccept(0)；enqueue 在 !canAccept(draft.media.sumOf { it.bytes }) 时返回 null；新增 fun updateTranscribed(id: Long, text: String, display: String): Boolean（仅 state==SENDING 的行：改 text/display、voicePending=false、store.update 后 publish）；新增 fun retryFailed(outboxId: Long): Row?（仅 state==FAILED 的行：改 state=SENDING、store.update、publish、返回副本；不删行）。③测试：android/core/src/test/kotlin/work/keepwriting/core/SendQueueTest.kt 新增 mediaByteLimitCountsQueuedAndFailedNotSent、voiceTranscriptionWritesBackAndClearsPending、failedMediaRowRetriesFromFailedToSending；新增 OfflineMediaTest.kt 的 mediaListRoundTripAndInvalidJsonFailsSafe。门：tasks.yaml 的 command 原文（worktree 根目录导出执行），期望最后一行 T1_MEDIA_MODEL_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        grep -qF 'MEDIA_QUEUE_MAX_BYTES' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'voicePending' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'fun updateTranscribed(' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'fun retryFailed(' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'fun canAccept(' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'enum class MediaKind' android/core/src/main/kotlin/work/keepwriting/core/OfflineMedia.kt
+        grep -qF 'data class QueuedMedia' android/core/src/main/kotlin/work/keepwriting/core/OfflineMedia.kt
+        grep -qF 'object OfflineMedia' android/core/src/main/kotlin/work/keepwriting/core/OfflineMedia.kt
+        grep -qF 'mediaByteLimitCountsQueuedAndFailedNotSent' android/core/src/test/kotlin/work/keepwriting/core/SendQueueTest.kt
+        grep -qF 'voiceTranscriptionWritesBackAndClearsPending' android/core/src/test/kotlin/work/keepwriting/core/SendQueueTest.kt
+        grep -qF 'failedMediaRowRetriesFromFailedToSending' android/core/src/test/kotlin/work/keepwriting/core/SendQueueTest.kt
+        grep -qF 'mediaListRoundTripAndInvalidJsonFailsSafe' android/core/src/test/kotlin/work/keepwriting/core/OfflineMediaTest.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/mob-rc/t1-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T1_MEDIA_MODEL_OK
+    store-v2-and-media-files:
+      text: '①android/app/src/main/kotlin/work/keepwriting/dshanywhere/SendQueueStore.kt 升 v2（VERSION = 2）：onUpgrade 对 oldVersion<2 执行 db.execSQL("ALTER TABLE send_queue ADD COLUMN media TEXT NOT NULL DEFAULT ''[]''") 与 db.execSQL("ALTER TABLE send_queue ADD COLUMN pending_voice INTEGER NOT NULL DEFAULT 0")（逐版迁移、保留既有文字行，不清空重建）；COLUMNS 增 media、pending_voice；values() 写 put("media", OfflineMedia.encode(row.media)) 与 put("pending_voice", if (row.voicePending) 1 else 0)；load() 用 OfflineMedia.decode 与 pending_voice != 0；update(row) 必须写回 state、text、display、media、pending_voice（供转写写回）。②新增 android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineMediaStore.kt：class OfflineMediaStore(private val root: File)，按源稳定哈希（origin 的 sha256 HEX 前 16 位）分组存 filesDir/offline-outbox/<hash>/，不写日志；方法 fun stage(origin: String, bytes: ByteArray, ext: String): String?（原子写文件返回 fileName，失败 null）、fun file(origin: String, fileName: String): java.io.File、fun delete(origin: String, fileName: String)、fun deleteAll(origin: String)、fun sweep(origin: String, referenced: Set<String>)（删除该源目录里不在 referenced 的孤儿文件）、fun usedBytes(origin: String): Long。③AppGraph.kt 新增 val offlineMediaStore by lazy { OfflineMediaStore(appContext.filesDir) }。④缺 gitignored android/app/libs/tstunnel.aar 时先核对哈希后从主仓 /home/wx766/Code/dsh-anywhere/android/app/libs/ 复制。门：tasks.yaml 的 command 原文（worktree 根目录导出执行），期望最后一行 T2_STORE_MEDIA_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        grep -qF 'VERSION = 2' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SendQueueStore.kt
+        grep -qF 'ALTER TABLE send_queue ADD COLUMN media TEXT' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SendQueueStore.kt
+        grep -qF 'ALTER TABLE send_queue ADD COLUMN pending_voice' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SendQueueStore.kt
+        grep -qF 'put("media"' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SendQueueStore.kt
+        grep -qF 'put("pending_voice"' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SendQueueStore.kt
+        grep -qF 'class OfflineMediaStore' android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineMediaStore.kt
+        grep -qF 'fun stage(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineMediaStore.kt
+        grep -qF 'fun sweep(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineMediaStore.kt
+        grep -qF 'fun deleteAll(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineMediaStore.kt
+        grep -qF 'fun usedBytes(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineMediaStore.kt
+        grep -qF 'offlineMediaStore' android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/mob-rc/t2-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/mob-rc/t2-app.log 2>&1
+        echo T2_STORE_MEDIA_OK
+    offline-attach-enqueue-and-transition:
+      text: '离线附件入队与过渡（私聊与群聊；Agent 保持纯文字）：①SendQueue.kt 的 SendQueue.Access 新增抽象方法 fun stageMedia(bytes: ByteArray, ext: String): String? 与 fun retryFailed(outboxId: Long, onStarted: (Boolean) -> Unit)；NativeShell 的 SendQueue.Access 实现：stageMedia 用 graph.offlineMediaStore.stage(origin, bytes, ext)（origin = offline.originOf(graph.cleanUrl)，null 时返回 null），retryFailed 在写线程调 graph.sendQueue.retryFailed(outboxId) 后回 executor onSendQueueChanged() 并调用 onStarted(ok != null)（成功且在线时触发 flushQueuedSends()）。②ChatController.kt 与 RoomChatController.kt：enqueuePickedAttachment/群聊等价路径在 offlineHint != null 时把附件加入 attachments 后不再调用 uploadAttachment（保持待发态、允许发送）；sendOrAttach 离线分支改为：attachments.isEmpty() 仍走现有 send；否则调用新增 private fun sendOfflineWithMedia(text: String, mode: String?): Boolean —— 校验 currentSessionId、sendQueue 非空且 sendQueue.canAccept(附件字节合计)（满则提示先删除、保留输入与附件栏、返回 false）；为每个附件调用 sendQueue.stageMedia(bytes, ext)（ext 取原扩展名或 "jpg"/"bin"；任一失败则提示、删除已暂存文件、保留输入/附件栏、返回 false）；按 sendAttachmentsOnExecutor 相同格式拼 display（[附件] name 行）；用 SendQueue.Draft（chatKey/chatId/sessionId/window/mode 同现有；requestId 用 StagedAttachments.newRequestId()；私聊 via=BOT_SEND、群聊 via=PROMPT；media=List<QueuedMedia>（kind 图片/文件、name、mediaType、fileName、bytes.size）；voicePending=false）调 sendQueue.enqueue，成功回调清空 attachments、刷新视图并触发 onOfflineQueued/滚动；失败保留输入与附件栏并提示。③离线→在线：leaveOfflineViewing() 里对仍在 attachments 且未 staged/未上传的本地附件调用 uploadAttachment（群聊同理）走在线路径，不自动发消息。④retryOutbox：SendQueue.isQueueEntry(id) 的行若带 media 非空或 voicePending=true，不走 takeFailed，改调 sendQueue.retryFailed(outboxId) { ok -> … } 把行置回 SENDING 并交回补发（失败提示）；纯文字行仍走 takeFailed→内存发送箱。⑤Agent 会话（agent=true）保持纯文字，不新增附件/语音入口。门：tasks.yaml 的 command 原文（:app:compileDebugKotlin），期望最后一行 T3_ATTACH_ENQUEUE_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        grep -qF 'fun stageMedia(' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'fun retryFailed(' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'override fun stageMedia(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'sendOfflineWithMedia(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'sendOfflineWithMedia(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'stageMedia' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'stageMedia' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/mob-rc/t3-app.log 2>&1
+        echo T3_ATTACH_ENQUEUE_OK
+    voice-offline-recording-and-transcribe:
+      text: '离线语音排队与转写发送（私聊与群聊；Agent 无麦克风）：①VoiceInputUi.kt 的 VoiceDictation 新增可选回调参数（或 setter）：offlineAvailable: () -> Boolean、canQueueOffline: () -> Boolean、onRecordedOffline: (ByteArray) -> Unit；离线查看（offlineAvailable() 为真）时：开始录音前若 canQueueOffline() 为假则提示并不开始录音（提示由页面/外壳给出）；松开后不走 transcribe，把 WAV 字节交 onRecordedOffline（不插入输入框）；录音不足 300ms 或中途取消（滑动取消/打断）丢弃且不调用 onRecordedOffline；120 秒/8MiB 本地截断仍按既有提示；在线路径（内存→transcribe→onTranscribed 插入输入框）不变。②ChatController.kt/RoomChatController.kt 新增 fun queueOfflineVoice(bytes: ByteArray): Boolean：仅离线查看、私聊/群聊、currentSessionId != null、sendQueue.canAccept(bytes.size) 时执行：stageMedia(bytes, "wav") 失败或 null 返回 false；构造 QueuedMedia(kind=VOICE, name="语音", mediaType="audio/wav", fileName, bytes=bytes.size) 与 SendQueue.Draft(text="", display="语音（联网后转写发送）", …, voicePending=true, media=listOf(...))，enqueue 成功返回 true；失败/无会话/满返回 false 并提示先删除或会话未就绪。BotChatPage.kt/RoomChatPage.kt 把回调接到当前控制器：离线时 offlineAvailable = { controller.offlineHint != null }，canQueueOffline 检查会话与队列未满，onRecordedOffline = { controller.queueOfflineVoice(it) }。③NativeShell.kt 补发语音行（voicePending=true）：在慢执行器读暂存文件字节并 postBot("speech-transcribe", VoiceInput.transcribeBody(Base64.getEncoder().encodeToString(wav)))（文件缺失→markFailed 继续）；Ok 且 VoiceInput.textOf 去空白后非空：先 graph.sendQueue.updateTranscribed(row.id, text, text)（写线程持久化并清 voicePending），再 graph.offlineMediaStore.delete(origin, fileName)，再按该行聊天通道用 row.requestId 发送文字（与 dispatchQueued 文本路径一致）；转写为空/空白、BotError（含 bot/unavailable）或网络失败：markFailed(row.id)（保留录音与行）；BotError/空转写→REJECTED 继续下一条，网络失败→CONNECTION_LOST 停止本轮；已 updateTranscribed 的行后续发送失败走带文字 FAILED 行重试（重试发送文本，不重转写）。门：tasks.yaml 的 command 原文（:app:compileDebugKotlin），期望最后一行 T4_VOICE_QUEUE_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        grep -qF 'onRecordedOffline' android/app/src/main/kotlin/work/keepwriting/dshanywhere/VoiceInputUi.kt
+        grep -qF 'queueOfflineVoice(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'queueOfflineVoice(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'queueOfflineVoice' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        grep -qF 'queueOfflineVoice' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt
+        grep -qF 'updateTranscribed(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/mob-rc/t4-app.log 2>&1
+        echo T4_VOICE_QUEUE_OK
+    media-flush-upload-and-cleanup:
+      text: '附件行补发、暂存文件清理与队列清理：①NativeShell.flushQueuedSends 认领行后按行类型处理：语音行（voicePending=true）走 t4 的转写路径；带图片/文件 media 的行交给对应聊天控制器的新方法 fun dispatchQueuedMedia(row: SendQueue.Row, onDone: (SendOutcome) -> Unit)（ChatController.kt 与 RoomChatController.kt 各新增）：按当前 attachmentMode() 逐个上传 row.media（读 offlineMediaStore.file(origin, fileName) 字节；缺失→REJECTED/停止并提示）——STAGED_ALL：图片用 stage-image、文件用 stage-file（0.4.7 state.imageLimits.maxFileBytes>16MB 时先二进制 POST /api/bot/upload，失败回退 stage-file）；STAGED_IMAGES_ONLY：纯图片 stage-image、含文件批次走旧版 uploadFileBinary 回执；LEGACY：全部走旧版回执；上传完成后：STAGED_* 用 api("send", botSendPayload(sid, row.text, row.requestId, row.mode, stagedImages, stagedFiles)) 提交，LEGACY 用 muxCall("session/prompt", AttachmentMessages.promptRequest(requestId, sessionId, receipts, text))；私聊与群聊同一分流；结果按 SendOutcome（网络失败→CONNECTION_LOST、BotError→REJECTED、Failure 会话失效/Host→BLOCKED）；纯文字行保持既有路径。②NativeShell.onQueuedResult：SENT 时在写线程 markSent(row.id) 并删除该行 media 对应的暂存文件（offlineMediaStore.delete(origin, fileName)）；FAILED 保留文件。③启动/换源：NativeShell 启动后（或首次在线前）在写线程以当前 origin 队列快照为 referenced 调 offlineMediaStore.sweep(origin, referenced)；换源（SendQueue.activate 换 origin）前对旧源调 deleteAll(oldOrigin)（先取旧 origin 再 activate）。④删除/对账：两控制器 deleteOutbox 与 reconcileOutbox 里删队列行时按行 media 删除对应文件；SendQueue.Access 新增 fun deleteMedia(media: List<QueuedMedia>)（NativeShell 实现：写线程调 offlineMediaStore.delete(origin, fileName)）；takeFailed 仅用于纯文字行。⑤core SendQueue 新增 fun clearMediaRows(): List<Row>：移除所有 media 非空或 voicePending=true 且 state != SENDING 的行，逐行 store.delete 并 publish，返回被删行（保留文字行与 SENDING 行）。门：tasks.yaml 的 command 原文（core test + :app:compileDebugKotlin），期望最后一行 T5_MEDIA_FLUSH_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        grep -qF 'dispatchQueuedMedia(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'dispatchQueuedMedia(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'dispatchQueuedMedia(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'offlineMediaStore.delete' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'offlineMediaStore.sweep' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'clearMediaRows(' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'deleteMedia(' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/mob-rc/t5-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/mob-rc/t5-app.log 2>&1
+        echo T5_MEDIA_FLUSH_OK
+    settings-media-queue-usage-clear:
+      text: 设置页离线附件/语音队列占用与清除：AppGraph.kt 新增 fun clearOfflineMediaQueue()：在 offlineWriter 执行 val removed = sendQueue.clearMediaRows()（跳过 SENDING），删除 removed 行的 media 暂存文件（offlineMediaStore.delete(origin, fileName)），再 offlineMediaStore.deleteAll(origin)，最后投回 executor 刷新队列视图/占用；不动离线缓存库、文字队列行、地址与偏好。SettingsScreen.kt 的 OfflineCacheCard 增加「离线附件与语音队列」占用显示（读队列快照 usedMediaBytes 或 offlineMediaStore.usedBytes(origin)，显示字节/可读单位）与「清除附件与语音队列」按钮（AlertDialog 确认，确认后调 graph.clearOfflineMediaQueue()）；中英双语文案；现有「清除缓存」行为不变。门：tasks.yaml 的 command 原文（:app:compileDebugKotlin），期望最后一行 T6_SETTINGS_MEDIA_OK、EXIT=0；完成后按路径提交并标记本任务 complete。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        grep -qF 'clearOfflineMediaQueue' android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt
+        grep -qF 'clearOfflineMediaQueue' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt
+        grep -qF '清除附件与语音队列' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/mob-rc/t6-app.log 2>&1
+        echo T6_SETTINGS_MEDIA_OK
+  Testing:
+    assemble-debug-and-evidence:
+      text: 在 worktree 干净树构建调试 APK 取证：导出 tasks.yaml 的 command 原文在 worktree 根目录执行（缺 gitignored android/app/libs/tstunnel.aar 时核对哈希后从主仓复制；keystore 用 ~/.config/dsh-anywhere/keys/keystore.properties），期望产出 android/app/build/outputs/apk/debug/app-debug.apk 且最后一行 T7_ASSEMBLE_DEBUG_OK、EXIT=0。把 APK 路径/大小/sha256 与构建日志写入 ~/.local/share/dsh-handoff/android-offline-media-outbox/evidence/；真机逐项验收（离线选/拍附件排队→联网上传发送；离线录音→联网转写发送；过短/取消/删除/清除/超限/重启保留；群聊带附件补发）由老板侧完成并写入交接。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        grep -qF 'queueOfflineVoice' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'clearOfflineMediaQueue' android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:assembleDebug > /tmp/mob-rc/t7-assemble.log 2>&1
+        test -s android/app/build/outputs/apk/debug/app-debug.apk
+        ls -l android/app/build/outputs/apk/debug/app-debug.apk
+        echo T7_ASSEMBLE_DEBUG_OK
+  Verification:
+    final-regression-and-gates:
+      text: 干净树在 worktree 根目录跑最终门（tasks.yaml 的 command 原文）：依次期望 T8_SCOPE_OK、T8_REDLINE_ZERO、T8_REGRESSION_EXIT=0、T8_ANDROID_CORE_OK、T8_GUARD_ZERO、T8_CLEAN_TREE_OK 且 EXIT=0；门内回归是 config.yaml 497 字节命令原文（vitest+coverage、e2e、Android core、Go、像素校验）；范围只放行 android/ 与本变更目录，红线（src/testdata/assets/scripts/package*.json/tools/.github/workflows/docs/config.yaml/AGENTS.md/roadmap/lessons/specs/tech/scenes）0 改动。把回归数字、门日志、范围统计写入 ~/.local/share/dsh-handoff/android-offline-media-outbox/PROGRAMMER_HANDOFF.md 与 evidence/；提交状态并标记 t8 完成后单独跑 strict-spec-cli verify 期望 valid:true、9/9 complete、openQ 0、diagnostics []。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        test -f android/core/src/main/kotlin/work/keepwriting/core/OfflineMedia.kt
+        test -f android/app/src/main/kotlin/work/keepwriting/dshanywhere/OfflineMediaStore.kt
+        grep -qF 'dispatchQueuedMedia' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'clearOfflineMediaQueue' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/mob-rc/base-cmd.txt
+        test "$(wc -c < /tmp/mob-rc/base-cmd.txt)" = 497
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/mob-rc/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/.*|\.strict-spec-driven/changes/android-offline-media-outbox/.*)$' | wc -l)" = 0
+        echo T8_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src testdata assets scripts package.json package-lock.json tools .github/workflows docs .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap .strict-spec-driven/lessons .strict-spec-driven/specs .strict-spec-driven/tech .strict-spec-driven/scenes | wc -l)" = 0
+        echo T8_REDLINE_ZERO
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/mob-rc/base-cmd.txt)" > /tmp/mob-rc/regression.log 2>&1
+        echo T8_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T8_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/mob-rc/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/mob-rc/guard.out
+        echo T8_GUARD_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T8_CLEAN_TREE_OK
+    final-verify:
+      text: 最终 verify 门：按 strict-spec-apply 把本任务标记 complete（9/9）并按路径提交 tasks.yaml 使树干净，然后原样运行下方 command：strict-spec-cli verify android-offline-media-outbox 必须退出 0，JSON valid=true、totalTasks=9、completeTasks=9、remainingPending=0、openQuestionCount=0，打印 T9_VERIFY_OK。贴原样 JSON 与退出码。通过后停手回报架构师验收，不归档、不合 dev、不推 dev。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/mob-rc
+        strict-spec-cli verify android-offline-media-outbox > /tmp/mob-rc/t9-verify.json 2>&1
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/mob-rc/t9-verify.json'))
+        assert d['valid'] and d['totalTasks'] == 9 and d['completeTasks'] == 9 and d['remainingPending'] == 0 and d['openQuestionCount'] == 0, d
+        print('T9_VERIFY_OK')
+        "
