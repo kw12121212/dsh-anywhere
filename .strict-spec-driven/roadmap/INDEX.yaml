@@ -4,7 +4,7 @@ artifact_type: roadmap_index
 schema_file: ../schemas/roadmap-index.yaml
 milestones:
   pixel-dialog-layers:
-    title: 像素小镇五：对话分层——场景摘要、短对话框、阅读层与字体分工
+    title: 像素小镇五：对话分层与全屏场景——场景摘要、短对话框、阅读层、字体分工、小镇与农场全屏
     path: roadmap/milestones/pixel-dialog-layers.yaml
     status: proposed
   pixel-town-welcome:
@@ -24,6 +24,6 @@ milestones:
     path: roadmap/milestones/pixel-town-leisure.yaml
     status: proposed
   android-pixel-parity-2:
-    title: Android 像素版对齐像素小镇五到九（对话分层、欢迎与氛围、收集、玩家的家、闲暇）
+    title: Android 像素版对齐像素小镇五到九（已拆分：计划变更已移入各 Electron 里程碑，本里程碑为空壳）
     path: roadmap/milestones/android-pixel-parity-2.yaml
     status: proposed

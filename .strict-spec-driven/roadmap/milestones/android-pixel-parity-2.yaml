@@ -4,34 +4,29 @@ artifact_type: roadmap_milestone
 schema_file: ../schemas/roadmap-milestone.yaml
 milestone:
   android-pixel-parity-2:
-    title: Android 像素版对齐像素小镇五到九（对话分层、欢迎与氛围、收集、玩家的家、闲暇）
+    title: Android 像素版对齐像素小镇五到九（已拆分：计划变更已移入各 Electron 里程碑，本里程碑为空壳）
 order: 4800
-goal: 让 Android 像素办公室按 behavior-baseline-electron 以 Electron 像素版为行为基线，对齐像素小镇五到九：对话分层（阅读层为全屏底部抽屉）、新手引导与空场景、背景音乐、村民性格与闲聊、季节品种与追加项目、图鉴、镇币与杂货铺、农舍小屋、衣橱、天气与每日小事、钓鱼、节日。纯逻辑下沉 android/core，断言与 Electron 同一份夹具期望，两端不另立口径。
+goal: 本里程碑已于 2026-12-21 按需求方决定拆分，不再承载计划变更：Android 对齐改为每个 Electron 里程碑末尾各带一条——android-pixel-dialog-layers 在 pixel-dialog-layers，android-pixel-welcome 在 pixel-town-welcome，android-pixel-collection 在 pixel-town-collection，android-pixel-home 在 pixel-town-home，android-pixel-leisure 在 pixel-town-leisure。对齐原则（behavior-baseline-electron、ported-logic-locked-by-source-platform-tests、先 Electron 后对齐）不变，写在各条 Android 计划变更里。
 scope:
   in:
-    - android/core：性格与台词选取、作物品种、图鉴、镇币与存档导入校验、天气与节日判定、钓鱼状态机的纯逻辑，按 ported-logic-locked-by-source-platform-tests 移植源平台用例并断言同一份 testdata 夹具
-    - ':app：对话框折叠与阅读层底部抽屉、引导、音乐、闲聊气泡、图鉴、杂货铺、小屋、衣橱、天气覆盖层、钓鱼与节日的 Compose 实现'
-    - Electron 各变更登记的 Android 能力缺口按 dual-ui-same-change-delivery 追加到本里程碑对应计划变更的 details
+    - 无：本里程碑不再承载计划变更，内容已移入 pixel-dialog-layers、pixel-town-welcome、pixel-town-collection、pixel-town-home、pixel-town-leisure 各自的 Android 计划变更
   out:
     - 不改 Electron 行为与夹具；Android 发现的口径冲突先回到 Electron 的规格 delta 与处置表
     - ':app 构建与设备验收不进完整回归命令、不上 GitHub Actions（tech/android-client 约定）'
 done_criteria:
-  - android/core 测试断言对话分层、性格、品种、图鉴、镇币、天气与节日、钓鱼的全部跨端夹具期望，android/gradlew -p android/core test 通过
-  - ':app 的 assembleDebug 通过，在 Windows 侧模拟器上完成每条计划变更的设备验收并留截图证据'
-  - Electron 各变更登记的 Android 能力缺口全部补齐或在处置表显式处置；完整回归 EXIT=0
+  - 不适用：各 Electron 里程碑的 Android 对齐验收写在各自的 done_criteria 里
 intake_questions:
   - id: parity-order
     question: Android 对齐按什么顺序？
     context: 上一轮 android-pixel-parity 采用先 Electron 后对齐，Electron 归档是对齐前置
-    impact: 决定本里程碑计划变更的依赖
-    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐】沿用先 Electron 后对齐：每条 Android 计划变更依赖对应 Electron 里程碑全部计划变更归档；顺序为对话分层 → 欢迎与收集 → 玩家的家 → 闲暇
+    impact: 决定各 Android 计划变更的依赖与归属
+    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐；同日修订】沿用先 Electron 后对齐，但不再集中到本里程碑：每个 Electron 里程碑末尾带一条 Android 计划变更，依赖该里程碑全部 Electron 计划变更归档，并依赖上一条 Android 对齐
 planned_changes: {}
-dependencies:
-  - pixel-town-leisure
+dependencies: []
 risks:
-  - Compose 实现阅读层抽屉与小屋网格摆放的交互差异大，触屏没有悬停与键盘；以长按、拖动与 TalkBack 操作为等价，差异登记在处置表
-  - 背景音乐在 Android 要与系统音频焦点协作（来电、其他应用播放时暂停），Electron 无此场景；作为 Android 特有行为登记
+  - 空壳里程碑留在路线图末尾会被误读为仍有待做的 Android 工作；roadmap-generate 无法删除里程碑，需要由需求方决定暂停（strict-roadmap-transition pause）或保留
 status: proposed
 notes:
   - 2026-12-21 需求方接受全部建议并要求两端一致，沿用 android-pixel-parity 的先 Electron 后对齐做法
-details: 现状：Android 像素版已在 android-pixel-parity 对齐到像素小镇四，聊天对话框在 android/app 的 PixelRoomDialog.kt 与 PixelChatPanel.kt。顺序：android-pixel-dialog-layers → android-pixel-welcome-collection → android-pixel-home → android-pixel-leisure。设备验收按工作区约定在 Windows 侧 Android SDK 模拟器经 interop 执行；core 测试只需 JDK 17+，进完整回归命令。
+  - 2026-12-21 需求方接受「Android 对齐按 Electron 里程碑拆分、紧跟执行」：android-pixel-dialog-layers、android-pixel-home、android-pixel-leisure 移入对应 Electron 里程碑；android-pixel-welcome-collection 删除并拆为 android-pixel-welcome 与 android-pixel-collection；原有的音频焦点与触屏交互风险移到对应 Electron 里程碑
+details: 本里程碑已拆空，见 goal 与 notes。Android 对齐的执行细节在各条 Android 计划变更的 details 里；设备验收按工作区约定在 Windows 侧 Android SDK 模拟器经 interop 执行，core 测试只需 JDK 17+，进完整回归命令。

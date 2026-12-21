@@ -6,22 +6,26 @@ milestone:
   pixel-town-leisure:
     title: 像素小镇九：闲暇——天气与每日小事、钓鱼、季节节日
 order: 4700
-goal: 给小镇加一点与工作无关、无压力的玩法和变化：每天按日期确定性出现天气（晴、雨、雪、雾）与一件小事（流动商人、广场上的小物件、来访的动物等），化身可以在农场池塘钓鱼（简单的时机小游戏，鱼进图鉴与小屋陈列），每季一天节日让广场换装并有限定物件。全部不产生镇币、不影响 Bot 与工作数据，错过不惩罚，有等待处理项时照常提醒。
+goal: 给小镇加一点与工作无关、无压力的玩法和变化：每天按日期确定性出现天气（晴、雨、雪、雾）与一件纯视觉小事（来访的动物、彩虹、风筝等），隔几天还有流动商人或广场上可拾取的小物件；化身可以在农场池塘钓鱼（简单的时机小游戏，鱼进图鉴），每季一天节日让广场换装并有限定纪念物；钓到的鱼与纪念物可作为陈列物摆进小屋。全部不产生镇币、不影响 Bot 与工作数据，错过不惩罚，有等待处理项时照常提醒；Android 在本里程碑末尾同步对齐。
 scope:
   in:
     - 天气与每日小事：按本机日期与主机哈希确定性选取，纯视觉与环境声，修订 electron-office-daylight「不做动态天气」的结论
     - 季节节日：每季一个固定日期，广场装饰、村民节日台词与一件限定纪念物进图鉴
     - 图鉴追加鱼与节日两类，经 delta 修订图鉴、天气与音乐条款，处置表同步
     - 钓鱼：农场地图新增池塘（沿用已入库但小镇未使用的 town-water 瓦片，农场不进 scene-spec 与 golden），池塘边的时机小游戏，鱼种按季节与时段，钓到的鱼进图鉴与小屋陈列
+    - 每日小事扩展（pixel-town-daily-extras）：流动商人与掉落小物件以独立盐值按日期判定，依赖杂货铺与图鉴，不改天气与纯视觉小事的夹具
+    - 小屋陈列（pixel-town-home-display）：钓获与纪念物记录派生的鱼缸与陈列物进小屋库存，沿用小屋网格摆放
+    - Android 对齐（android-pixel-leisure）：本里程碑 Electron 变更归档后，Android 对齐天气与小事、钓鱼、节日与小屋陈列
   out:
     - 钓鱼、天气、节日与小事都不产生镇币，不可出售；镇币仍只来自账本
     - 不做体力、限时、连续打卡、错过惩罚与排行榜；天气不影响作物生长与任何数值
-    - 钓鱼不屏蔽工作提醒：进行中有新的等待处理项照常出提示与音效；Android 在 android-pixel-parity-2 对齐
+    - 钓鱼不屏蔽工作提醒：进行中有新的等待处理项照常出提示与音效
 done_criteria:
   - 同一天、同一主机在两端得到相同的天气与小事；天气只改画面与环境声，作物、账本与镇币不变（单测断言）
   - 节日当天广场换装、村民出节日台词、可获得当季纪念物；非节日日不出现；错过不影响下一年
   - 减少动态效果时雨雪为静态覆盖层；每条变更验收无障碍与中英双语；完整回归 EXIT=0
   - 化身在农场池塘边能钓鱼，纯键盘与读屏可完成；钓到的鱼进图鉴并可放进小屋陈列；钓鱼中有等待处理项时照常提醒
+  - android-pixel-leisure 归档：android/gradlew -p android/core test 断言天气、extras 与节日夹具通过，assembleDebug 通过，Windows 侧模拟器截图证据覆盖四种天气、钓鱼、节日当天与小屋陈列
 intake_questions:
   - id: weather-rule
     question: 天气怎么定，会不会影响工作数据？
@@ -45,7 +49,9 @@ risks:
   - 钓鱼可能让用户在工作时间沉迷，偏离「工作工具」定位；钓鱼一局不超过 20 秒、不设奖励数值，工作提醒优先
   - 雨雪粒子增加重绘开销，违背 no-animation-no-repaint；粒子并入既有动画时钟、低帧率绘制，隐藏即停
   - 节日日期与用户所在地文化可能不符；节日为小镇虚构节日，不绑定现实节假日
+  - 鱼与节日按分配表各最多新增 4 个场景色（色板上限已在 pixel-town-collection 放宽到 48），天气只用既有色加透明度；超出分配表须先改表并经需求方确认
 status: proposed
 notes:
   - 2026-12-21 需求方接受「任务映射之外的小玩法」与「轻度不确定性」两项建议，前提是不惩罚、不打卡、不产生镇币
-details: 实施顺序：pixel-town-weather（天气与每日小事，提供日期确定性工具）→ pixel-town-fishing 与 pixel-town-festivals 可并行（都依赖天气模块的日期工具与 pixel-town-almanac 的可扩展分类）。确定性工具与夹具并入 scripts/pixel-scene.mts，完整回归命令不变。雨雪粒子与浮标动画并入既有动画时钟（animation-clock.ts），不新增独立定时器。
+  - 2026-12-21 需求方接受拆掉多余依赖：天气只依赖 pixel-town-music（流动商人与掉落小物件移到 pixel-town-daily-extras），钓鱼与节日不再依赖 pixel-town-player-home（小屋陈列移到 pixel-town-home-display）；里程碑顺序不变；Android 对齐 android-pixel-leisure 移入本里程碑
+details: 实施顺序：pixel-town-weather（天气与 6 种纯视觉小事，提供日期确定性工具，只依赖 pixel-town-music）→ pixel-town-fishing 与 pixel-town-festivals 可并行（都依赖天气模块的日期工具与 pixel-town-almanac 的可扩展分类）；pixel-town-daily-extras 在天气之后、可与钓鱼节日并行（依赖杂货铺与图鉴）；pixel-town-home-display 在钓鱼与节日之后（依赖小屋）；最后 android-pixel-leisure。确定性工具与夹具并入 scripts/pixel-scene.mts，完整回归命令不变。雨雪粒子与浮标动画并入既有动画时钟（animation-clock.ts），不新增独立定时器。钓鱼、拾取与节日的 DOM 等价入口放在 pixel-town-fullscreen-scene 的侧栏。

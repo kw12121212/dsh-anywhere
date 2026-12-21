@@ -14,16 +14,18 @@ scope:
     - 背景音乐与环境声：按地图（小镇、建筑内部、农场）、本机时段与季节切换，独立的音乐音量与静音进设置页并持久化
     - 村民性格与闲聊：按 botId 确定性派生性格，入库中英台词表，化身靠近或点村民时出闲聊气泡
     - 经 ADD delta 为 pixel-office 新增引导、空场景、音乐与闲聊条款，处置表与设计文档同步
+    - Android 对齐（android-pixel-welcome）：本里程碑 Electron 变更归档后，Android 对齐引导与空场景、音乐与系统音频焦点、性格与闲聊
   out:
     - 闲聊不进聊天历史、不发送到远端、不调用模型、不新增 DS-Bot 端点；不让闲聊台词冒用 Bot 的真实发言样式
     - 不做剧情任务线、连续打卡、强制引导（引导随时可跳过）
-    - 不入库第三方音乐文件；Android 在 android-pixel-parity-2 对齐
+    - 不入库第三方音乐文件
 done_criteria:
   - 全新安装首次进镇出现引导，可跳过、可在设置里重放；完成后重启不再出现；按主机隔离
   - rooms[].tasks 为空的团队进农场看到空田表现与「去派任务」入口，公告栏与日历空态同理；入口跳到既有面板，不新增写端点
   - 背景音乐按地图、时段与季节切换，页面隐藏即停，音乐音量与静音独立于音效并跨重启保留；默认音量低于音效
   - 同一 botId 在两台机器上派生出相同性格与台词；闲聊气泡样式与 Bot 发言气泡可区分，读屏名称标明是闲聊；闲聊不出现在聊天历史与远端
   - 每条变更验收无障碍与中英双语；完整回归 EXIT=0
+  - android-pixel-welcome 归档：android/gradlew -p android/core test 断言性格夹具通过，assembleDebug 通过，Windows 侧模拟器截图证据覆盖引导、空农场、闲聊与音乐设置
 intake_questions:
   - id: music-source
     question: 背景音乐从哪来，什么风格？
@@ -47,8 +49,10 @@ risks:
   - 闲聊台词若与真实发言混淆，用户会误以为 Bot 说了这些话；样式、读屏名称与不入历史三重区分
   - 背景音乐长时间循环容易烦人，影响工作专注；默认音量低于音效、可一键静音、隐藏即停，团队偏好 motion 为 quiet 时音乐与环境声默认关闭
   - 程序化合成的音乐表现力有限；按需求方要求不安排试听，以悠闲风格的固定参数（速度、音色、音阶、音量包络）写进曲谱校验，避免风格漂移
+  - 背景音乐在 Android 要与系统音频焦点协作（来电、其他应用播放时暂停），Electron 无此场景；作为 Android 特有行为登记处置表
 status: proposed
 notes:
   - 2026-12-21 需求方接受「红线内补齐」全部建议：新手引导、背景音乐、村民性格、空农场友好表现
   - 2026-12-21 需求方：背景音乐不需要试听，比较悠闲即可，由实现者决定
-details: 实施顺序：pixel-town-onboarding（引导与空场景，依赖对话框短句规则）与 pixel-town-music（音乐与环境声，独立）可并行；pixel-town-villager-personality（性格与闲聊）依赖 pixel-dialog-short-box 的文本规则。本地状态（引导完成、音乐音量）沿用 PixelShell 的本机偏好做法存像素页 localStorage，按主机隔离，不新增 IPC、不改封闭 19 键 preload。Android 缺口登记到 android-pixel-parity-2。
+  - 2026-12-21 需求方接受 Android 对齐按里程碑拆分：android-pixel-welcome 由 android-pixel-welcome-collection 拆出并移入本里程碑；新手引导依赖 pixel-town-fullscreen-scene 的全屏布局
+details: 实施顺序：pixel-town-onboarding（引导与空场景，依赖对话框短句规则与 pixel-town-fullscreen-scene 的全屏侧栏布局）与 pixel-town-music（音乐与环境声，独立）可并行；pixel-town-villager-personality（性格与闲聊）依赖 pixel-dialog-short-box 的文本规则；三条归档后做 android-pixel-welcome。本地状态（引导完成、音乐音量）沿用 PixelShell 的本机偏好做法存像素页 localStorage，按主机隔离，不新增 IPC、不改封闭 19 键 preload。Electron 各变更的 Android 缺口追加到 android-pixel-welcome 的 details。
