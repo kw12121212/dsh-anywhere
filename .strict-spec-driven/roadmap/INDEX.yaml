@@ -3,30 +3,6 @@ schema_version: 2
 artifact_type: roadmap_index
 schema_file: ../schemas/roadmap-index.yaml
 milestones:
-  electron-office-scene-alive:
-    title: Electron 像素版（DSH Office）游戏化一：场景活起来——家具、动画时钟、镜头、气泡、可点场景、像素字体与外壳、音效
-    path: roadmap/milestones/electron-office-scene-alive.yaml
-    status: complete
-  electron-office-building:
-    title: 像素小镇一：小镇地图——小镇取代大楼、全屏场景与对话框、建筑内部信息、昼夜与四季
-    path: roadmap/milestones/electron-office-building.yaml
-    status: complete
-  electron-office-avatar:
-    title: 像素小镇二：玩家与村民——化身、村民踱步与互动、公告栏求助、小镇日历、环境生物
-    path: roadmap/milestones/electron-office-avatar.yaml
-    status: complete
-  pixel-town-farm:
-    title: 像素小镇三：农场——任务即作物、果树与收获
-    path: roadmap/milestones/pixel-town-farm.yaml
-    status: complete
-  pixel-town-growth:
-    title: 像素小镇四：成长——本机账本、村民好感度、小镇发展、信箱与日报
-    path: roadmap/milestones/pixel-town-growth.yaml
-    status: complete
-  android-pixel-parity:
-    title: Android 像素版对齐像素小镇（小镇地图、玩家与村民、农场、成长）并补齐场景逻辑与 golden
-    path: roadmap/milestones/android-pixel-parity.yaml
-    status: complete
   pixel-dialog-layers:
     title: 像素小镇五：对话分层——场景摘要、短对话框、阅读层与字体分工
     path: roadmap/milestones/pixel-dialog-layers.yaml
