@@ -11,7 +11,7 @@ sections:
         - `src/renderer/pixel/SettingsIntegrationsTab.tsx` 的 `ScheduleItem` 增加 `status?: string`；`isActive` 改为 `const isActive = sc.status !== undefined ? sc.status === 'active' : sc.active !== undefined ? sc.active : !sc.paused`（真实应答 status 优先，旧字段回退）。
         - `src/renderer/pixel/SettingsPanel.test.tsx` 补用例（名称含 `schedules status`）：status:'paused' + active:true 显示「恢复」；status:'active' + paused:true 显示「暂停」；点暂停/恢复时 schedule-pause 的 active 与 status 口径一致（active: !isActive）。
         门：期望 EXIT=0 且输出 T1_FIX_SETTINGS_STATUS_OK。
-      status: pending
+      status: complete
       command: 'cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && grep -qF "sc.status === ''active''" src/renderer/pixel/SettingsIntegrationsTab.tsx && grep -qF ''status?: string'' src/renderer/pixel/SettingsIntegrationsTab.tsx && grep -qF ''schedules status'' src/renderer/pixel/SettingsPanel.test.tsx && npx vitest run src/renderer/pixel/SettingsPanel.test.tsx > /tmp/dnr-fix-124/t1.log 2>&1 && echo T1_FIX_SETTINGS_STATUS_OK'
     fix-scene-same-tick-mover:
       text: |-
