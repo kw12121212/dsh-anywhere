@@ -147,7 +147,7 @@ sections:
         echo T5_MEDIA_FLUSH_OK
     settings-media-queue-usage-clear:
       text: 设置页离线附件/语音队列占用与清除：AppGraph.kt 新增 fun clearOfflineMediaQueue()：在 offlineWriter 执行 val removed = sendQueue.clearMediaRows()（跳过 SENDING），删除 removed 行的 media 暂存文件（offlineMediaStore.delete(origin, fileName)），再以清理后队列剩余行（即在途 SENDING 行）的媒体文件名集合调 offlineMediaStore.sweep(origin, remainingReferenced) 只清未被引用的孤儿文件（不得调用 offlineMediaStore.deleteAll(origin)，否则会删掉在途 SENDING 行正在上传读取的暂存文件），最后投回 executor 刷新队列视图/占用；不动离线缓存库、文字队列行、地址与偏好。SettingsScreen.kt 的 OfflineCacheCard 增加「离线附件与语音队列」占用显示（读队列快照 usedMediaBytes 或 offlineMediaStore.usedBytes(origin)，显示字节/可读单位）与「清除附件与语音队列」按钮（AlertDialog 确认，确认后调 graph.clearOfflineMediaQueue()）；中英双语文案；现有「清除缓存」行为不变。门：tasks.yaml 的 command 原文（:app:compileDebugKotlin），期望最后一行 T6_SETTINGS_MEDIA_OK、EXIT=0；完成后按路径提交并标记本任务 complete。
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/mob-rc
