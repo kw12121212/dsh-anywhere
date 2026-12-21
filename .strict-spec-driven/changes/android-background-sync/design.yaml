@@ -19,8 +19,8 @@ decisions:
     decision: delta-spec 修订既有「后台零请求」口径：foreground-fallback-poll 明确 15 秒兜底轮询仍仅前台、后台改为后台同步；offline-auto-reconnect 明确退到后台停止前台重连循环、由后台同步按 background-sync 触发；weak-network-chat-resilience 把后台零请求语义改为后台同步口径；ADDED background-sync 覆盖周期与触发、同步内容、Doze/退避、权限、无前台服务无默认通知、去重与安全；delta-scene 在 android-offline-viewing 与 android-offline-send-queue 增补后台同步步骤。主制品在归档时合入。
     rationale: 现有规格明文写「进入后台后不再发起兜底同步」「退到后台期间不发重连请求」「后台零请求语义保持既有行为」，不修订会与新行为冲突。
   permissions-and-compat:
-    decision: 只按需新增安装期权限 RECEIVE_BOOT_COMPLETED；BootReceiver 在清单 android:exported="true"、只响应 ACTION_BOOT_COMPLETED 与 ACTION_MY_PACKAGE_REPLACED、不注册 LOCKED_BOOT_COMPLETED（Direct Boot 下 filesDir 不可读）；不新增运行时权限、不申请电池白名单、不使用前台服务；既有 POST_NOTIFICATIONS 属自更新使用，本变更不使用也不请求；沿用 minSdk 26 / targetSdk 36 与 WorkManager 2.10.0 兼容范围；不写日志、不写 cookie/令牌。
-    rationale: 后台同步不需要新的运行时权限；最小权限、无通知、无前台服务是老板已定口径，也避免后续评审误判既有通知权限归属。
+    decision: 只按需新增安装期权限 RECEIVE_BOOT_COMPLETED 于源清单；BootReceiver 在清单 android:exported="true"、只响应 ACTION_BOOT_COMPLETED 与 ACTION_MY_PACKAGE_REPLACED、不注册 LOCKED_BOOT_COMPLETED（Direct Boot 下 filesDir 不可读）；androidx.work:work-runtime:2.10.0 的库清单经 manifest merge 自带 FOREGROUND_SERVICE / WAKE_LOCK 两条 normal 级安装期权限与 SystemForegroundService/RescheduleReceiver 等内部组件声明（属 WorkManager 固有清单；应用源码不含 FOREGROUND_SERVICE/startForeground 字面量、不调用 setForeground/setExpedited/ForegroundInfo、不启动前台服务）；不新增运行时权限、不申请电池白名单；既有 POST_NOTIFICATIONS 属自更新使用，本变更不使用也不请求；沿用 minSdk 26 / targetSdk 36 与 WorkManager 2.10.0 兼容范围；不写日志、不写 cookie/令牌。
+    rationale: 后台同步不需要新的运行时权限；最小权限、无通知、无前台服务是老板已定口径。WorkManager 库清单自带前台服务权限声明是框架固有，强行用 tools:node=remove 剥离会打断库内部约定并需改门重出包，验收口径改为行为上不启动前台服务、不调用相关 API，并在规格/设计中如实登记合并后的权限清单。
   background-sync-core-logic:
     decision: 按 pure-logic-in-core 将可判定规则下沉 android/core 并补 JUnit：①BackgroundSyncPolicy（workerOutcome(结果, attempt, maxAttempts=3)：OK/取消/401/403/前台跳过/隧道未配置→SUCCESS，网络/超时/隧道拉起失败在 attempt<3 时 RETRY 否则 SUCCESS；shouldSkip(foregroundActive, configReady)；quiescent(stateApplied, prefetchIdle, flushing, sendingRows)）；②SerialPrefetchQueue.isIdle（pending 为空且 !draining）；③SendQueue.failSending()（把遗留 SENDING 行转未发送 FAILED 并落库/发布、返回行或计数，绝不 requeue）。
     rationale: android-client 的 pure-logic-in-core（SHOULD）要求不依赖 android.* 的判定逻辑下沉 core 并由 JUnit 覆盖；完成判据、worker 返回值分类与强停清理是最容易出错且可确定性测试的部分。
@@ -43,8 +43,8 @@ risks:
   - 无界面连接在应用进程内与前台连接共享缓存库与发送队列：若并发写或同时补发可能重复发送或覆盖状态——用进程级同步闸与前台退让/取消收尾，队列与缓存写仍走 offlineWriter。
   - 无界面连接可能误触 UI 回调、网络回调、轮询或覆盖在役连接的回调钩子——headless 模式跳过 UI 专用钩子，并在门里检查不注册网络回调/不覆盖在途连接，结束停会话。
   - tailnet 隧道在后台冷进程启动需要时间且可能失败：仅当隧道连接成功才继续同步，失败放弃本轮按 WorkManager 退避重试，不触碰缓存与队列。
-  - 新增 WorkManager 依赖与 RECEIVE_BOOT_COMPLETED 会改变包体与清单：需在门里核对权限最小化（无新运行时权限/无前台服务/无通知新增）并验证 assembleDebug 出包。
   - 后台同步写缓存/队列时用户回到前台或换源/清缓存：前台接管并取消在途后台同步，写线程串行 + 源校验；换源清旧源，不串源。
   - 真机上的开机广播、联网触发、Doze 下的周期表现与后台补发无法在本机自动化验证，需老板侧真机逐项验收（工作流允许）。
   - 中止/前台接管时若有在途排队行处于 SENDING：先停领新行、短等单条结算，强停经 SendQueue.failSending() 转未发送（绝不 requeue），不依赖进程重启恢复，避免行永久卡在发送中或重复发送。
   - 联网可用即时触发在进程被杀后依赖退后台/离线入队时预登记的联网约束唯一即时任务；若用户强杀或厂商清后台导致 WorkManager 未执行，只能等下次触发或周期任务，属系统限制。
+  - 新增 WorkManager 依赖会改变包体与合并清单：库清单自带 FOREGROUND_SERVICE / WAKE_LOCK 安装期权限与 SystemForegroundService/RescheduleReceiver 等内部组件声明；验收按「无新运行时权限、应用不启动前台服务、不调用 setForeground/setExpedited」核对，并在 APK 权限 diff 证据中如实登记。

@@ -22,10 +22,10 @@ scope:
     - 触发与去重：MainActivity/NativeShell 前后台标记与 AppGraph 进程级同步闸；前台活跃或已在线时后台任务跳过或退让，回到前台立即由前台连接同步并取消/收尾在途后台同步（不另排 WorkManager 任务），同一时刻只有一个后台同步；退后台与离线入队时登记带 NetworkType.CONNECTED 约束的唯一即时任务，进程被杀后联网恢复仍可由系统唤醒；App 冷启动与开机后保证周期任务已登记。
     - 测试与证据：core 纯逻辑与 JUnit（BackgroundSyncPolicy：跳过/完成判据/worker 结果分类与重试上限；SerialPrefetchQueue.isIdle；SendQueue.failSending）、android/core test、:app:compileDebugKotlin、:app:assembleDebug、config.yaml 497 字节完整回归、范围/红线/树门；真机验收说明（联网可用/开机触发、退后台/离线入队预排即时任务、后台约 15 分钟周期、后台补发文字/附件/语音、Doze 延迟、无前台服务与默认无通知）由老板侧完成。
   out:
-    - 不加常驻前台服务、不申请电池优化白名单或精确闹钟、不发系统通知（默认）；不新增运行时权限（仅 RECEIVE_BOOT_COMPLETED 安装期权限）。
     - 不改远程协议契约、端点与请求体，不新增字段；不改在线发送/在线听写/Agent 纯文字与前台 15 秒兜底轮询、前台自动重连、弱网两连败与离线优先显示语义（除后台同步口径修订）。
     - 不改离线缓存/媒体/离线附件语音队列的配额、清理与设置页入口（页面 128MiB、媒体 256MiB、队列 512MiB 不变）；不改 Phase 2 队列语义（200 条、requestId 去重、失败转未发送不自动重发、重启恢复、换源隔离、发送成功删暂存文件）。
     - 不做 Electron 桌面端（Phase 4 承接）、不发版、不动 main/tag、不改冻结像素规格/golden；不新增后台自动重试写操作之外的远端写入；无网络或会话失效时不强行同步。
+    - 不加常驻前台服务、不申请电池优化白名单或精确闹钟、不发系统通知（默认）；不新增运行时权限；安装期权限仅新增 RECEIVE_BOOT_COMPLETED，androidx.work 库清单自带 FOREGROUND_SERVICE / WAKE_LOCK 声明及其内部组件（SystemForegroundService/RescheduleReceiver 等，应用不调用 setForeground/setExpedited、不启动前台服务）。
 unchanged_behavior:
   - 前台 15 秒兜底轮询、前台自动重连（1–30 秒带抖动退避、退后台由前台循环停止）、弱网两连败进离线、只读重试与缓存回退、离线优先显示与阅读位置、全部会话预取计划与限流/媒体网络策略与配额不变。
   - 离线队列语义不变：按源隔离、200 条/512MiB 上限、requestId 去重、失败转未发送不自动重发、重启恢复（SENDING→FAILED）、清缓存不动队列、设置页清除与占用。
