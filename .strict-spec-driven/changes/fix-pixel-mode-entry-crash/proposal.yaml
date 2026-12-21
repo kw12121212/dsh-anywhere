@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-mode-entry-crash
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 Android 进入像素办公室立即崩溃：android/core 的 PixelTownDailyNews.kt 用 Android 9/API 28 运行时不支持的 Pattern.UNICODE_CHARACTER_CLASS（flag 256）构造正则，类初始化抛 ExceptionInInitializerError。改为无 flag 的显式 Unicode 空白字符类（与 Electron/JS 的 \s 语义一致，覆盖编码员换行、NBSP、全角空格与 U+FEFF 等），保持 truncateGoal 的首尾裁剪、连续空白压缩为单空格与 40 码点截断行为不变。
+  why:
+    - '老板 2026-12-21 12:15 维护群：「apk 切换到像素版的时候立刻崩溃，马上修复」。Redmi 427076ea（Android 9/API 28，原装 1.20.0 保留数据升级 1.24.0 release，versionCode 12400）启动进入像素办公室即崩，logcat crash buffer 栈：FATAL EXCEPTION main / Process work.keepwriting.dshanywhere / java.lang.ExceptionInInitializerError at PixelTownDailyNewsKt.dailyNewsDayKey(PixelTownDailyNews.kt:365) ← PixelOfficeScreenKt.PixelOfficeContent(PixelOfficeScreen.kt:481) ← PixelOfficeScreen(...:190) ← NativeShell(...:112)；Caused by: java.lang.IllegalArgumentException: Unsupported flags: 256 at java.util.regex.Pattern.<init>(Pattern.java:1324) ← PixelTownDailyNewsKt.<clinit>(PixelTownDailyNews.kt:27)。根因：第 27 行 Pattern.compile("[\\s\\x{FEFF}]+", Pattern.UNICODE_CHARACTER_CLASS) 在宿主 JDK 与 API 31+ 可用，但 API 28 的 Pattern 不接受 flag 256，PixelTownDailyNewsKt 类初始化失败，任何进入 PixelOfficeScreen 的路径（启动已保存像素模式或从经典界面切换开关）必崩。该文件由 2026-12-21 02:30 的 12f7a49e（android-pixel-farm-growth t3）新增，1.23.0 无此崩溃；违反主规范 pixel-office 的入口行为（设置里打开像素办公室开关后主界面切换为像素办公室，连接保持，不出现重连/空白或崩溃）。既有 ApiLevelDisciplineTest 只扫描高于 minSdk 的 JDK 方法/便捷重载，未覆盖运行时不支持的 Pattern flag，且全量 JVM 测试与发布门禁全绿，未拦住该 API 级崩溃。'
+scope:
+  in:
+    - android/core/src/main/kotlin/work/keepwriting/core/PixelTownDailyNews.kt：将 BLANK_RUN 改为无 flag 的正则并移除对 Pattern 的依赖/导入，显式包含 JS/Electron \s 的全部空白字符（ASCII \s + U+00A0、U+1680、U+2000–U+200A、U+2028、U+2029、U+202F、U+205F、U+3000、U+FEFF），保留 truncateGoal 现有 trim（isWhitespace 或 U+FEFF）、连续空白压单空格与 40 码点截断语义。
+    - android/core/src/test/kotlin/work/keepwriting/core/ApiLevelDisciplineTest.kt：在既有 API 级别守卫中新增禁止 Pattern.UNICODE_CHARACTER_CLASS/UNICODE_CHARACTER_CLASS 形态的规则（注释行跳过；附正反样本自检），修复前对 PixelTownDailyNews.kt:27 打出红基线，修复后保持全绿，防止 core 其他文件回退该 flag。
+    - android/core/src/test/kotlin/work/keepwriting/core/PixelTownDailyNewsTest.kt：在既有 truncateGoal 测试中补充 JS \s 全字符集（NBSP/欧甘空格/各类 Unicode 空格/行分隔符/BOM 等）的首尾裁剪与内部连续空白压缩断言，锁定显式字符类覆盖范围；修复前该行为测试在 JVM 绿（因 JDK 接受 flag），由 ApiLevelDisciplineTest 规则提供红基线。
+    - 验证：修复前 Android core 定向测试出现 ApiLevelDisciplineTest 红（命中 PixelTownDailyNews.kt:27）；修复后定向测试绿；变异 m1 恢复 UNICODE_CHARACTER_CLASS、m2 把字符类缩减为仅 ASCII \s/FEFF 缺失 Unicode 空白均必须打红，复原后绿；完整回归按 config.yaml 现有命令（沿用两条已登记 golden 缺口豁免，不改门禁）退出 0；strict verify valid:true；归档合 dev 后按 Chief 指派发布 1.24.1 并在 Redmi 实测从经典界面切到像素办公室不再崩（保留数据）。
+  out:
+    - 不修改 PixelOfficeScreen.kt、PhonePrefsStore、NativeShell 或任何 UI/交互/样式；不改变日报四栏、日历、信箱位置、truncateGoal 语义以外的其它逻辑；不触碰其它包含 Pattern.* 的文件（GroupSearch 的 CASE_INSENSITIVE/UNICODE_CASE 为现有可用形态）。
+    - 不改 gradle/依赖/compileSdk/minSdk/targetSdk、不引入新库、不改 android/app；不改主规范、技术标准或场景（无 delta-spec/delta-tech/delta-scene，恢复既有行为）；不改 config.yaml/回归门禁/发版脚本/版本号。
+    - 不通过清 App 数据、切回经典模式或规避 Android 9 来掩盖；不动其它设备；不顺手修无关崩溃/缺陷；不把临时豁免写进本变更。
+unchanged_behavior:
+  - truncateGoal 对普通文本、ASCII 空白、U+FEFF、Unicode 空白、表情码点 40 上限与省略号的结果与修复前 JDK 行为逐字一致；日报其它导出函数行为不变。
+  - ApiLevelDisciplineTest 既有规则与自检样本保持，新增规则只扩展防线；PixelTownDailyNewsTest 既有断言全保留。
+  - 像素办公室进入/切换/退出流程、设置开关、连接与其它界面不变；1.24.0 的两条已登记 android/core golden 过渡缺口豁免与回归命令不变（本修复不新增/减少失败集）。

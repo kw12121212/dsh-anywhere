@@ -1,0 +1,50 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-mode-entry-crash
+approach:
+  - 单点修复 PixelTownDailyNews.kt 的 BLANK_RUN：删除 Android 9/API 28 不支持的 Pattern.UNICODE_CHARACTER_CLASS，改用无 flag 的 Regex，字符类显式列出 Electron/JS \s 的全部空白字符（ASCII \s 与 U+00A0/U+1680/U+2000–U+200A/U+2028/U+2029/U+202F/U+205F/U+3000/U+FEFF），保持 truncateGoal 的 trim、连续空白压单空格与 40 码点截断语义。同步扩展已有 ApiLevelDisciplineTest 防线（禁止 core main 出现 UNICODE_CHARACTER_CLASS 并带正反自检）和 PixelTownDailyNewsTest 空白字符覆盖；先在未改生产代码时跑出 ApiLevelDisciplineTest 红基线，修复后转绿、做 m1/m2 变异、原样跑 config.yaml 完整回归与 strict verify；归档合 dev 后按 Chief 指派发布 1.24.1 并在 Redmi 427076ea 验证切换像素办公室不再崩且数据保留。
+decisions:
+  runtime-safe-explicit-whitespace-regex:
+    decision: 把 BLANK_RUN 从 Pattern.compile("[\\s\\x{FEFF}]+", Pattern.UNICODE_CHARACTER_CLASS) 改为无 flag 的 Regex("[\\s\\u00A0\\u1680\\u2000-\\u200A\\u2028\\u2029\\u202F\\u205F\\u3000\\uFEFF]+")（源码中以 Kotlin 字符串转义写出，编译后为真实 Unicode 字符；\s 仅由默认 ASCII 集合承担，其余字符逐项列出），并删除不再需要的 java.util.regex.Pattern 导入。
+    rationale: '崩溃是 flag 256 在 API 28 的 Pattern.<init> 被拒绝（Unsupported flags: 256）；无 flag 且不含任何高阶正则特性彻底绕开运行时不支持，同时不改动 truncateGoal 的调用方/接口/语义。显式字符集与 Electron 的 JS \s 等价（含 BOM U+FEFF 与全部 Unicode 空格/行分隔符），避免只删 flag 后 \s 退化为 ASCII 导致多语言目标文本空白压缩与参考行为漂移。'
+  extend-existing-api-level-guard:
+    decision: '在 ApiLevelDisciplineTest.rules 增加一条禁止 main 源码非注释行出现 UNICODE_CHARACTER_CLASS 的规则（含说明：Android 9/API 28 运行时报 Unsupported flags: 256），并在该测试自检样本中补正例（Pattern.compile(..., Pattern.UNICODE_CHARACTER_CLASS)）与反例（无 flag 的正则）；同时在 PixelTownDailyNewsTest 的 truncateGoal 测试中补充 U+00A0、U+1680、U+2000、U+200A、U+2028、U+2029、U+202F、U+205F、U+3000、U+FEFF 等首尾裁剪与内部压缩断言。'
+    rationale: 既有守卫的职责就是挡住「宿主 JVM 绿、低 API 真机崩」的 core 形态，但只纳入 JDK 新方法未纳入 Pattern 不支持的 flag；把规则放进同一套扫描+自检最一致，红基线自然由当前源码命中。守卫只扫 main，测试里的禁止字符串/样本不会误报；注释按现有逻辑跳过。
+  red-baseline-and-mutations:
+    decision: 红基线：先只改测试（守卫规则+自检+功能用例）并运行 android/core 定向测试，必须看到 ApiLevelDisciplineTest 失败并指出 PixelTownDailyNews.kt:27；不得先改生产源码。修复后同测试转绿。变异：m1 把 BLANK_RUN 改回带 Pattern.UNICODE_CHARACTER_CLASS 的写法（守卫必须红）；m2 把字符类缩减为只余 ASCII \s（或删去 Unicode 空白与 U+FEFF 项；功能测试对 NBSP/U+2028/U+FEFF 等断言必须红），每项复原后测试绿且 git status --porcelain 为 0。
+    rationale: 只靠修复后的绿不能证明守卫在原缺陷上有效；先红后绿确认结构断言命中根因，两个变异分别锁住 flag 禁止与功能字符集完整性，避免删掉字符后仍绿。
+  full-regression-with-known-gap-gate:
+    decision: 完整回归按 config.yaml 当前 project_regression.command 原样执行（1.24.0 起的临时 JUnit 允许集仍只允许两条已登记 golden 缺口），不修改 config.yaml、不额外包装；预期完整命令退出 0、Android 引擎输出 ANDROID_CORE_TOTAL>0、FAILS 恰为两条登记名、KNOWN_GAP_ONLY=True，其他步全过并保存日志/摘要到 change evidence/verification/。
+    rationale: 门禁变更属前序 release-gate-known-golden-gap 的正式登记，Chief 明确本 P0「照它跑，别再动门」；本修复不得扩大/缩小豁免或改 golden。
+  no-delta-spec:
+    decision: 不新增 delta-spec：这是恢复主规范 pixel-office 已规定的入口行为（打开像素办公室开关后主界面切换为像素办公室，保持连接、不出现重连提示或空白画面），不修改任何需求文本。
+    rationale: light lane bugfix 只恢复既有契约；崩溃修复后行为与主规范一致，无需改写 REQUIREMENT。
+  no-delta-tech:
+    decision: 不新增 delta-tech：修复本身遵循既有 android-client 的 minSdk/API 级别纪律与 ApiLevelDisciplineTest 守卫，并只扩展该测试的规则，不新增或改写技术标准条款。
+    rationale: 该缺陷属于既有工程约束未被守卫覆盖，不是标准缺失；若后续需要把 UNICODE_CHARACTER_CLASS 禁令上升为技术标准，可另行评审，本 P0 不做范围扩张。
+  no-delta-scene:
+    decision: 不新增 delta-scene：没有新增角色行为流或场景步骤，只消除进入既有像素办公室界面的运行时崩溃。
+    rationale: 场景描述的是玩家/角色流程，本修复不改动任何流程、文案或交互。
+  no-device-workaround-or-adjacent-fix:
+    decision: 不通过清数据、关闭像素办公室功能、限制 API 版本或改 app 层入口规避；不顺手改 PixelOfficeScreen、GroupSearch（其 CASE_INSENSITIVE/UNICODE_CASE 组合未被该栈命中）或其它未复现问题；不改设备端状态，保留 Redmi 上 1.24.0 现状直到 1.24.1 发布后覆盖升级验证。
+    rationale: 根因在 core 正则构造，只有移除不支持的 flag 才恢复 API 26+ 所有设备；把范围严格控制在一处生产文件+两处测试，满足 P0 最小修复和红线。
+alternatives:
+  - option: 保留 Pattern 仅去掉 Pattern.UNICODE_CHARACTER_CLASS 标志，继续用 "[\\s\\x{FEFF}]+"
+    reason: 默认 \s 在 Java/Android 只匹配 ASCII 空白，U+00A0/U+3000 等 Unicode 空白将不再压缩，偏离 Electron JS \s 语义；\x{FEFF} 在无 Unicode 标志下的可移植性也存疑。
+  - option: 改写 truncateGoal 为手写字符扫描/替换，不用正则
+    reason: 改动面变大且容易出现码点/代理对处理差异；一行正则替换已能精确恢复语义。
+  - option: 在 AndroidManifest/minSdk/API 分支中禁用像素办公室或捕获 ExceptionInInitializerError 兜底
+    reason: 掩盖功能损坏、让旧设备无法使用像素版且可能掩盖其它初始化错误；不解决根因。
+  - option: 只修 PixelTownDailyNews.kt，不扩展 ApiLevelDisciplineTest
+    reason: JVM 测试在修复前后都绿，没有守卫则同类 Android 不支持 flag 会再次溜过 CI/回归；既有守卫正是为此类问题设计。
+  - option: 改用 Kotlin RegexOption 或其它 Pattern flag 实现 Unicode 空白
+    reason: Kotlin RegexOption 没有 UNICODE_CHARACTER_CLASS 等价项，若映射回 Pattern 可能重新引入不支持的 flag；显式字符类不依赖任何 flag。
+risks:
+  - 显式字符类若与 JS \s 集合不一致会让 truncateGoal 的压缩行为在不同字符上变化；已用逐字符断言锁定，修复后在 JVM 与 API 28 真机（1.24.1）验证。
+  - Kotlin 字符串转义（\\uXXXX）写错或编译器处理差异可能导致运行时正则语法/匹配异常；本修复只用基础字符类转义与默认 \s，并在 JVM 测试与 Android 9 真机发布验证。
+  - ApiLevelDisciplineTest 仅扫描 core main，会漏掉 :app 层同类不支持的 Pattern flag；本 bug 在 core 已修复并登记，不扩大守卫范围。
+  - 完整回归耗时约 15 分钟且存在两条已登记 golden 缺口训练；发布 1.24.1 时热修窗口受流程耗时影响；已按 Chief 授权固定入口发布并在发布后用 Redmi 实测闭环。
+  - ApiLevelDisciplineTest 注释跳过规则按行首判定：若在代码行尾加注释包含禁止词仍可能误报；实现时把说明放独立注释行并在变异/验证中确认。
+  - 修复提交前不改生产文件，红基线必须来自测试新增规则对当前源码的真实命中；若红基线不是 PixelTownDailyNews.kt:27 或错误原因不同，停手回报而非强改断言。
