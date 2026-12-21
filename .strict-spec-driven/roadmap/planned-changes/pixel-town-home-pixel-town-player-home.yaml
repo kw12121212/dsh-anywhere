@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-player-home
+  milestone: pixel-town-home
+status: planned
+summary: 农舍小屋：农场 (0,0) 的农舍可进入，12×9 格独立小屋地图（不进 scene-spec 与 golden），已购家具网格摆放、旋转、收回，键盘等价操作，布局存本机
+details: 按里程碑 intake home-location 的拍板。导航：farm-map.ts 的农舍格增加门热区，化身走到门或点击进入，面包屑「小镇 › 农场 › 小屋」，返回回到农舍门前；pixel-office 的两级导航条款经 MODIFY delta 补充农场与小屋子级（农场已有「小镇 › 农场」先例）。地图：新模块 player-home.ts 定义 12×9 格、墙与门的固定布局与可走格；摆放逻辑为纯函数（占格判定、不可堵住门到每个空格的通路、旋转四向、收回进库存），布局存 player-save 的 homeLayout。交互：编辑模式下鼠标拖放或键盘（方向键选格、Enter 放置、R 旋转、Delete 收回）；非编辑模式化身可在小屋里走动，镜头与热区沿用 camera.ts 与 scene-hit-targets。家具瓦片来自 pixel-town-shop 的商品表。规格落点：pixel-office 经 ADD delta 新增小屋条款（只存本机、不进 golden、通路不被堵死），处置表落行。验收：单测覆盖占格、通路校验、旋转与收回；e2e 覆盖进入与返回、拖放与纯键盘摆放、重启保留、堵门放置被拒并说明；减少动态效果时无过渡；无障碍：编辑模式有 DOM 网格等价视图与可读的格坐标和物件名称；中英双语经 i18n.ts，pixel-i18n-scan 通过。
+depends_on:
+  - pixel-town-shop

@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-villager-personality
+  milestone: pixel-town-welcome
+status: planned
+summary: 村民性格与闲聊：按 botId 确定性派生五种性格之一，入库中英台词表；化身靠近或点空闲村民时出样式区分的闲聊气泡，不进聊天历史、不发远端
+details: 按里程碑 intake personality-model 的拍板。新增纯逻辑 src/renderer/pixel/villager-personality.ts：性格 = 五种中按 botId 的 FNV-1a（复用 src/main/scene/appearance.ts 的 fnv1a32）取模；台词 = 台词表中按性格、本机时段与季节筛选后，按 botId 加本机日期哈希确定性选取（同一天同一村民台词稳定）。台词表入库为 assets/pixel/villager-lines.json（中英两份，单句不超过 40 字，由校验脚本断言长度与双语齐全）。触发：化身与村民相邻（avatar.ts 的 findAdjacentInteractable）或点村民，且该 Bot 为空闲、无举手、无未读真实消息时，在头顶出闲聊气泡 4 秒；否则维持既有行为（打开对话框）。区分：闲聊气泡用虚线像素边框与斜体样式，读屏名称前缀「闲聊」，不写入聊天历史、不进离线队列、不调用任何端点、不写日志。村民名片显示性格标签。跨端：入库夹具 testdata/pixel-office/personality/（botId、日期、时段到性格与台词 id 的期望），并入 scripts/pixel-scene.mts 断言，Android 在 android-pixel-parity-2 断言同一期望。规格落点：pixel-office 经 ADD delta 新增闲聊条款（确定性、与真实发言区分、不入历史），处置表落行。验收：单测覆盖性格与台词选取的确定性、非空闲不出闲聊；e2e 覆盖化身靠近出闲聊、聊天历史无闲聊、English 模式台词为英文；pixel-i18n-scan 通过。
+depends_on:
+  - pixel-dialog-short-box

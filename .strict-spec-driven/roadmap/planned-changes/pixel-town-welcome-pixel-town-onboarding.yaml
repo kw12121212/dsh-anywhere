@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-onboarding
+  milestone: pixel-town-welcome
+status: planned
+summary: 新手引导与空场景：首次进镇由主 Bot 村民带走五步（全景与建筑、对话框、公告栏、农场、信箱），可跳过、可重放；农场、公告栏与日历的空态给出跳到既有入口的引导按钮
+details: 按里程碑 intake onboarding-guide 的拍板。引导：新增纯逻辑模块 src/renderer/pixel/onboarding.ts（步骤表、当前步、完成状态读写，存储按主机隔离、损坏静默回退为未完成）；每步高亮一个已有热区（scene-hit-targets 的建筑、公告栏、农场路牌、信箱），镜头经 camera.ts 移过去，引导文案以对话框短句显示（遵守 pixel-dialog-short-box 的 40 字上限），带「下一步」「跳过」；主 Bot 不存在时退化为无头像的旁白。设置页（SettingsPrefsTab）加「重放新手引导」。空场景：farm-map 无作物时画空田与木牌提示，并在 DOM 作物列表给出「去派任务」按钮，跳到主 Bot 的对话框；公告栏无委托显示「暂时没人需要你」；日历无日程给出跳到既有定时任务面板的按钮；全部只跳转，不新增写端点。规格落点：pixel-office 经 ADD delta 新增引导与空态条款，处置表落行。验收：单测覆盖步骤推进、跳过、重放、主机隔离与存储损坏回退；e2e 覆盖全新 userData 首次进镇出现引导、跳过后重启不再出现、空团队的农场空态与按钮跳转；减少动态效果时镜头直接切换；无障碍：引导框为 role=dialog，高亮目标有可读名称，焦点顺序可预测；中英双语新增文案经 i18n.ts，pixel-i18n-scan 通过。
+depends_on:
+  - pixel-dialog-short-box

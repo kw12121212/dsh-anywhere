@@ -1,0 +1,15 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-leisure
+  milestone: android-pixel-parity-2
+status: planned
+summary: 对齐闲暇：Android 的每日天气与小事、农场池塘钓鱼（触屏点按与 TalkBack 播报）、季节节日与纪念物
+details: 以 Electron 的 pixel-town-leisure 归档后行为为基线。core：移植 town-weather 的日期与主机哈希选取、节日判定、钓鱼状态机（注入随机源与时钟），断言 testdata/pixel-office/weather 夹具与源平台用例。:app：雨雪雾覆盖层并入既有动画时钟、后台即停、减少动态效果时静态；农场池塘与钓鱼交互（化身相邻时出「钓鱼」按钮，咬钩时振动可选并经 TalkBack 实时播报，窗口与 Electron 一致）；节日装饰、节日台词与纪念物领取（每年一次）。钓鱼中出现等待处理项时照常通知。验收：core 测试通过；assembleDebug 通过；模拟器截图证据（四种天气、钓鱼成功与跑掉、节日当天）；TalkBack 与双语验收。Electron 对应变更登记的 Android 缺口追加到本 details。
+depends_on:
+  - android-pixel-home
+  - pixel-town-weather
+  - pixel-town-fishing
+  - pixel-town-festivals

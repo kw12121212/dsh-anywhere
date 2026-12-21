@@ -27,3 +27,27 @@ milestones:
     title: Android 像素版对齐像素小镇（小镇地图、玩家与村民、农场、成长）并补齐场景逻辑与 golden
     path: roadmap/milestones/android-pixel-parity.yaml
     status: complete
+  pixel-dialog-layers:
+    title: 像素小镇五：对话分层——场景摘要、短对话框、阅读层与字体分工
+    path: roadmap/milestones/pixel-dialog-layers.yaml
+    status: proposed
+  pixel-town-welcome:
+    title: 像素小镇六：欢迎与氛围——新手引导与空场景、背景音乐与环境声、村民性格
+    path: roadmap/milestones/pixel-town-welcome.yaml
+    status: proposed
+  pixel-town-collection:
+    title: 像素小镇七：收集与内容扩容——图鉴、季节作物品种、追加小镇项目
+    path: roadmap/milestones/pixel-town-collection.yaml
+    status: proposed
+  pixel-town-home:
+    title: 像素小镇八：玩家自己的家——镇币、杂货铺、农舍小屋摆设、化身衣橱
+    path: roadmap/milestones/pixel-town-home.yaml
+    status: proposed
+  pixel-town-leisure:
+    title: 像素小镇九：闲暇——天气与每日小事、钓鱼、季节节日
+    path: roadmap/milestones/pixel-town-leisure.yaml
+    status: proposed
+  android-pixel-parity-2:
+    title: Android 像素版对齐像素小镇五到九（对话分层、欢迎与氛围、收集、玩家的家、闲暇）
+    path: roadmap/milestones/android-pixel-parity-2.yaml
+    status: proposed

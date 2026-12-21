@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-coins
+  milestone: pixel-town-home
+status: planned
+summary: 镇币模型：从本机账本按带版本公式推算收入（完成任务 10、往来日 2），余额 = 收入 − 已购总价，购买与物品原子同存本机；含本机存档导出导入与跨端夹具
+details: 按里程碑 intake coin-formula 与 data-portability 的拍板。新增纯逻辑 src/renderer/pixel/town-coins.ts：输入为 town-ledger.ts 的账本输出（完成任务数、按 Bot 的往来日），输出收入、余额与收入明细；公式版本常量独立于账本版本，任一版本变化时整体重算。玩家存档（新模块 player-save.ts）为一条按主机隔离的 localStorage 记录：{version, purchases[{itemId, price, date}], inventory, homeLayout, wardrobe}，所有写入经单一函数原子替换，损坏时整条回退为空（收入不受影响）。导出：生成不含任务正文、不含主机 URL 明文的 JSON；导入：校验 schema 与版本，以本机重算的收入减去存档已购总价，余额为负则拒绝并给出原因。规格落点：pixel-office 经 ADD delta 新增镇币条款（只来自账本、可重算、只会少不会多、购买与物品同存），并以 MODIFY delta 修订成长条款中「不做货币」的表述；处置表落行。跨端：testdata/pixel-office/coins/ 输入（账本、购买记录）与期望（收入、余额、导入判定），并入 scripts/pixel-scene.mts，Android 在 android-pixel-parity-2 断言。验收：单测覆盖公式、版本重算、清缓存只少不多、原子写入、损坏回退、导入伪造存档被拒；单测断言存档里没有任务正文与 URL 明文；本变更界面只有设置页的导出导入两个按钮，无障碍与中英双语按 a11y-i18n-accepted-per-change 验收，pixel-i18n-scan 通过。
+depends_on: []
