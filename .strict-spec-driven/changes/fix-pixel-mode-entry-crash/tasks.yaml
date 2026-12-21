@@ -16,7 +16,7 @@ sections:
   Testing:
     targeted-tests-green:
       text: 定向绿门（两测试类）：运行下方 command 必须退出 0、BUILD SUCCESSFUL，ApiLevelDisciplineTest（含新规则自检与 main 源码扫描）与 PixelTownDailyNewsTest（含 Unicode 空白/BOM 目标截断）全部通过；检查 test-results XML 或 Gradle 输出确认未跳过测试、无失败；贴退出码与关键输出。不改文件；仅标记本任务 complete 并按路径提交 tasks.yaml。
-      status: pending
+      status: complete
       command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-mode-entry-crash && android/gradlew -p android/core test --tests 'work.keepwriting.core.ApiLevelDisciplineTest' --tests 'work.keepwriting.core.PixelTownDailyNewsTest' --rerun-tasks
   Verification:
     mutation-drill:
