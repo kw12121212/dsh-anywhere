@@ -7,7 +7,7 @@ sections:
   Implementation:
     core-background-policy:
       text: '在 android/core 下沉后台同步纯逻辑并补 JUnit：①新增 android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt：object BackgroundSyncPolicy，const val MAX_ATTEMPTS = 3；enum class SyncResult { OK, CANCELLED, AUTH_REQUIRED, FORBIDDEN, UNREACHABLE, TIMEOUT }；enum class SyncOutcome { SUCCESS, RETRY }；fun workerOutcome(result: SyncResult, attempt: Int, maxAttempts: Int = MAX_ATTEMPTS): SyncOutcome（OK/CANCELLED/AUTH_REQUIRED/FORBIDDEN → SUCCESS；UNREACHABLE/TIMEOUT 且 attempt < maxAttempts → RETRY，否则 SUCCESS）；fun shouldSkip(foregroundActive: Boolean, configReady: Boolean): Boolean（前台活跃或配置未就绪则跳过）；fun quiescent(stateApplied: Boolean, prefetchIdle: Boolean, flushing: Boolean, sendingRows: Int): Boolean（state 已应用且预取空闲且不在补发且无发送中行）。②android/core/src/main/kotlin/work/keepwriting/core/SerialPrefetchQueue.kt 新增 val isIdle: Boolean（锁内：pending.isEmpty() && !draining）。③android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt 新增 fun failSending(): List<Row>（把当前所有 SENDING 行置回 FAILED 并 store.update、publish，返回被改行；不 requeue、不删行、不动媒体/语音字段；强停/前台接管时把在途遗留 SENDING 转未发送）。④测试：新增 BackgroundSyncPolicyTest.kt 的 workerOutcomeClassifiesAndCapsRetries、skipAndQuiescentRules；SerialPrefetchQueueTest.kt 新增 isIdleTracksDrainAndPending；SendQueueTest.kt 新增 failSendingTurnsSendingRowsToFailedWithoutRequeue（SENDING→FAILED 且落库、QUEUED/FAILED 不受影响）。门：tasks.yaml 的 command 原文（worktree 根目录执行），期望最后一行 T1_CORE_POLICY_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
-      status: pending
+      status: complete
       command: |-
         test -f android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt || exit 1
         set -e
