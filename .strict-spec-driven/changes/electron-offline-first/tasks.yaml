@@ -16,15 +16,15 @@ sections:
         6) 队列 API（导出类型 QueuedAttachmentMeta {kind:'image'|'file'; name:string; mediaType?:string; bytes:number}、NewQueuedAttachment {kind:'image'|'file'; name:string; mediaType?:string; data:Uint8Array}、EnqueueSendResult = {ok:true} | {ok:false; reason:'limit'|'invalid'}、QueueUsage {count; maxCount; attachmentBytes; maxAttachmentBytes}；QueuedSendItem 增加 attachments?: readonly QueuedAttachmentMeta[]）：
            - enqueueSend(origin, item) 接受可选 attachments（≤5 个，kind 合法、name 非空 ≤512、data 非空；invalid 返回 {ok:false,reason:'invalid'}）；每源条数 ≥200 或附件字节合计 + 新附件 > 512MiB 时返回 {ok:false,reason:'limit'}；否则把字节写入附件目录、事务插入 offline_queue 与 queue_attachments 行（status='queued'）并返回 {ok:true}。
            - listQueue(origin) 每行带上 attachments 元数据（按 idx 排序）；数据库里的未知 status 值按 'failed' 读出（不抛异常、不改变磁盘值）。
-           - queueUsage(origin) 返回 QueueUsage；getUsage(origin) 保留既有字段并新增 attachmentBytes（本源附件队列字节合计）。
+           - queueUsage(origin) 返回 QueueUsage；getUsage(origin) 保留既有字段并新增 attachmentBytes（本源附件队列字节合计，totalBytes 仍严格等于 readBytes + mediaBytes、不含附件队列）。
            - readAttachment(origin, localId, index) 读出 {kind,name,mediaType?,data}（文件缺失/越界返回 null）；latestReadCache(origin, endpoint) 返回该源该端点 updated_at 最新一行的 body（无则 null）。
            - removeQueueItem(origin, localId): boolean——只允许 queued/failed，发送中（sending）返回 false 且不删；删除该行与队列附件元数据及对应文件。retryQueueItem(origin, localId): boolean——只把 failed 改回 queued 并返回 true，queued/sending 返回 false。
            - clearAttachmentQueue(origin): {removed:number}——删除本源带附件的 queued/failed 行及其附件元数据与文件；sending 行保留；纯文字行与缓存不受影响。clearCache(origin) 只清缓存库三表（含 VACUUM 与 WAL checkpoint 若已有逻辑）；clearOriginAll(origin) = clearCache + 删本源全部队列行与附件元数据/文件 + 删本源附件子目录。
            - flushQueue(origin, sender: (item, readAttachment: (index:number) => NewQueuedAttachment | null) => Promise<FlushSendResult>)：沿用 queued→sending→成功删行删附件文件 / rejected 转 failed 保留文件 / disconnected 转 failed 停本轮，其余保留 queued；recoverSendingOnStartup(origin) 保持。
-        7) 更新并新增 src/main/pixel-offline.test.ts 用例（用例名必须逐字包含）：'迁移保留旧队列并拆库'、'页面最近一页置顶与配额'、'媒体单条超过16MiB不保存'、'队列200条与附件512MiB上限'、'清除缓存不动队列与附件'、'清除附件队列跳过发送中'、'队列库损坏改名搁置'、'换源清理旧源队列与附件'、'未知队列状态按未发送降级'、'冷启动读取最新缓存团队'（用临时目录，不碰真实 userData；既有测试按新签名更新）。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t1.sh 逐字节一致），期望最后一行 T1_OFFLINE_STORE_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
+        7) 为保持 t1 时点 npm run typecheck 通过，允许在 src/main/index.ts:786 把 deps.offlineEnqueue 的 enqueueSend 调用桥接为取 .ok（仅此 1 行，t2 再替换为完整对象映射），不得改其它 t2 范围代码。
+        8) 更新并新增 src/main/pixel-offline.test.ts 用例（用例名必须逐字包含）：'迁移保留旧队列并拆库'、'页面最近一页置顶与配额'、'媒体单条超过16MiB不保存'、'队列200条与附件512MiB上限'、'清除缓存不动队列与附件'、'清除附件队列跳过发送中'、'队列库损坏改名搁置'、'换源清理旧源队列与附件'、'未知队列状态按未发送降级'、'冷启动读取最新缓存团队'（用临时目录，不碰真实 userData；既有测试按新签名更新）。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t1.sh 逐字节一致），期望最后一行 T1_OFFLINE_STORE_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
         grep -qF 'pixel-send-queue.sqlite' src/main/pixel-offline.ts
         grep -qF 'pixel-offline-attachments' src/main/pixel-offline.ts
@@ -59,11 +59,10 @@ sections:
         3) src/main/pixel-channels.ts：新增 5 个通道常量（沿用 pixel:offline-* 命名，如 offlineReadCache: 'pixel:offline-read-cache'、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue）。
         4) src/main/pixel-ipc.ts：deps 增加 offlineReadCache/offlineQueueUsage/offlineRemoveQueueItem/offlineRetryQueueItem/offlineClearAttachmentQueue（及 offlineEnqueue 新返回值）；注册 5 个 ipc.handle，沿用 guard(event,args,n) 来源校验与固定哨兵 REJECTED 拒绝非法：offlineReadCache 的 endpoint 仅允许 chat/room-chat/agent-chat/image、payload 为普通对象且 JSON 长度 ≤4096，deps 缺失返回 {hit:false}；offlineQueueUsage 无参，deps 缺失返回 {count:0,maxCount:200,attachmentBytes:0,maxAttachmentBytes:512*1024*1024}；remove/retry 的 localId 为非空字符串 ≤512；clearAttachmentQueue 无参；offlineEnqueue 校验原字段并校验 attachments：可选、≤5 项、每项恰含 kind∈{image,file} 与 name(非空≤512) 与 data(非空 base64 字符串)，可选 mediaType(≤255)，各 data 长度与总和均 ≤24*1024*1024 字符，多余键/非法值一律 throw REJECTED；deps 缺失或抛错返回 {ok:false,reason:'error'}。
         5) src/main/index.ts：按当前 connection.baseUrl() 的 origin 接线 5 个通道与 offlineEnqueue：offlineReadCache 只读本地——endpoint 为 image 时用 offlineStore.getMedia(origin, `${endpoint}:${JSON.stringify(payload)}`) 返回 {hit:true,value:{mime,data:base64}}，chat/room-chat/agent-chat 用 getReadCache 同 cacheKey，JSON.parse 后 {hit:true,value}，无缓存或无 base 返回 {hit:false}；offlineQueueUsage 返回 store.queueUsage(origin)（无 base 返回默认值）；offlineRemoveQueueItem/offlineClearAttachmentQueue 调 store 对应方法（无 base 返回 false）；offlineRetryQueueItem 调 store.retryQueueItem(origin, localId)，成功时若存在 `let nudgeOfflineFlush: (() => void) | null = null` 则调用它（t3 会赋值）；offlineEnqueue 校验通过后把 attachments[].data 按 base64 解码为 Uint8Array 传给 store.enqueueSend，把 {ok:true}|{ok:false,reason} 映射返回（catch 返回 {ok:false,reason:'error'}）；不触发任何远端请求。
-        6) 更新 e2e 精确键数组断言为 28 键（排序后精确数组，新增 offlineClearAttachmentQueue、offlineQueueUsage、offlineReadCache、offlineRemoveQueueItem、offlineRetryQueueItem 位于排序位置，保留 offlineSetSimulated 测试门控说明）：e2e/pixel-about-update.spec.ts、e2e/pixel-office.spec.ts、e2e/mode-switcher.spec.ts（mode-switcher 的 pixelKeys 计数 23→28；注释/适配理由同步更新 23→28）；同步更新 pixel-ipc.test.ts 既有 offlineEnqueue 返回值断言。
+        6) 更新 e2e 精确键数组断言为 28 键（排序后精确数组，新增 offlineClearAttachmentQueue、offlineQueueUsage、offlineReadCache、offlineRemoveQueueItem、offlineRetryQueueItem 位于排序位置，保留 offlineSetSimulated 测试门控说明）：e2e/pixel-about-update.spec.ts、e2e/pixel-office.spec.ts、e2e/mode-switcher.spec.ts（mode-switcher 的 pixelKeys 计数 23→28；注释/适配理由同步更新 23→28）、e2e/pixel-town-ledger.spec.ts（pixelKeys 的 toBe(23)→toBe(28) 与注释）；同步更新 pixel-ipc.test.ts 既有 offlineEnqueue 返回值断言；若 npm run typecheck 因 ChatPanel.test.tsx 等旧 mock 的 offlineEnqueue 返回 boolean 而失败，同时把这些 mock 改为返回 {ok:true}（完整行为适配留给 t5），不得放宽类型。
         7) src/main/pixel-ipc.test.ts 新增用例名逐字含：'新增本地离线通道'、'非法参数与不可信来源被拒'、'附件超限被拒'（验证新通道调用与拒绝路径、不触发远端请求、deps 不被非法调用）。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t2.sh 逐字节一致），期望最后一行 T2_PRELOAD_CHANNELS_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
         grep -qF 'offlineReadCache' src/preload/pixel.ts
         grep -qF 'offlineQueueUsage' src/preload/pixel.ts
@@ -78,6 +77,7 @@ sections:
         grep -qF "'offlineReadCache'" e2e/pixel-about-update.spec.ts
         grep -qF "'offlineReadCache'" e2e/pixel-office.spec.ts
         grep -qF 'pixelKeys: 28' e2e/mode-switcher.spec.ts
+        grep -qF 'toBe(28)' e2e/pixel-town-ledger.spec.ts
         npm run typecheck
         npx vitest run src/main/pixel-ipc.test.ts src/main/pixel-channels.test.ts
         grep -qF '新增本地离线通道' src/main/pixel-ipc.test.ts
@@ -106,7 +106,6 @@ sections:
         3) src/main/pixel-sync.test.ts 新增用例名逐字含：'全部会话目标列表'、'预取限流并发1与间隔200ms'、'预取退避重试与新会话补预取'、'预取页内图片受配额与条数限制'、'统一网络与电源观察者只触发一次'、'补发附件先上传再发送且同一requestId'、'补发失败转未发送不自动重发'、'换源清理旧源缓存队列与附件'、'冷启动读取缓存团队不标在线'（定时器可注入，不用真实等待）。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t3.sh 逐字节一致），期望最后一行 T3_PIXEL_SYNC_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
         test -f src/main/pixel-sync.ts
         test -f src/main/pixel-sync.test.ts
@@ -149,7 +148,6 @@ sections:
         5) 测试用例名逐字含：chat.test.ts '按消息id合并刷新不清空已有与进行中回复'；ChatPanel.test.tsx '聊天缓存先显示再后台刷新'、'断线保留进行中回复并在恢复后合并续接'、'阅读锚点沿缓存更早分页最多水合3页'、'阅读锚点找不到回落最新底部'；ManageAgentsPanel.test.tsx 'Agent会话先显示缓存再刷新'。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t4.sh 逐字节一致），期望最后一行 T4_LOCAL_FIRST_UI_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
         grep -qF 'applyChatRefresh' src/renderer/pixel/chat.ts
         grep -qF 'offlineReadCache' src/renderer/pixel/ChatPanel.tsx
@@ -173,14 +171,13 @@ sections:
            - 在线发送：若存在待发送离线附件（离线选完后又恢复在线），发送前经 call('stage-image'/'stage-file') 上传取 id 再随 payload.images/files 提交，成功后清空。
            - 排队后恢复在线：既有 offlineListQueue 对账与回显逻辑保留；outbox 行随队列行显示排队/未发送状态。
         2) src/renderer/pixel/PixelShell.tsx 离线面板：
-           - 打开 offline 面板与恢复在线/操作后调用 window.dshPixel?.offlineQueueUsage() 显示当前源队列条数/上限与附件字节/上限（data-testid 建议 offline-queue-usage）；离线队列列表显示每行状态、附件名称（来自 listQueue 返回的 attachments 元数据）；
+           - 打开 offline 面板与恢复在线/操作后调用 window.dshPixel?.offlineQueueUsage() 显示当前源队列条数/上限与附件字节/上限（data-testid 建议 offline-queue-usage）；离线队列列表显示每行状态、附件名称（来自 listQueue 返回的 attachments 元数据），但必须保持既有 e2e/pixel-chat-ops.spec.ts 的兼容：每行文本节点 data-testid='offline-queue-item' 的完整文本仍严格是「{item.text} · {s.offlineStatus[item.status]}」（不把附件名称/按钮文本放进该元素），附件名称与重试/删除按钮放进同一 li 内的兄弟元素（如 offline-queue-item-attachments / offline-queue-actions），无附件的行该文本对两行队列仍 equals ['offline-msg-1 · 排队中','offline-msg-2 · 排队中']；outbox 的离线排队文案 offlineQueued 保持 '离线排队中'/'Queued offline' 不变，保证 chat-outbox-row 仍含「离线排队中」；
            - 对 status==='failed' 的行提供「重试」按钮（offlineRetryQueueItem(localId) 后刷新队列与占用）与「删除」按钮（offlineRemoveQueueItem(localId) 后刷新）；queued 行可删除；sending 行不提供删除/重试；
            - 新增「清除离线附件队列」按钮（data-testid offline-clear-attachments-btn）：点击先二次确认（沿用本面板离线清除缓存的确认方式；确认后调用 offlineClearAttachmentQueue() 并刷新队列与占用，显示结果），发送中行保留，文字队列与缓存不受影响；
            - 新增文案全部进 i18n.ts 中英双语（English 零 CJK）；新增键至少含 offlineQueueFull（对话面板用）及离线面板的占用/清除/重试/删除/确认文案。
         3) 测试用例名逐字含：ChatPanel.test.tsx '离线选附件不立即上传并入队'、'离线入队超限保留输入与附件栏'；PixelShell.test.tsx '离线队列占用显示与清除附件队列'、'未发送行可重试与删除'、'清除附件队列跳过发送中'（mock 新 preload 方法；既有 mock 返回值同步为新签名）。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t5.sh 逐字节一致），期望最后一行 T5_QUEUE_UI_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
         grep -qF 'offlineQueueUsage' src/renderer/pixel/PixelShell.tsx
         grep -qF 'offlineClearAttachmentQueue' src/renderer/pixel/PixelShell.tsx
@@ -204,7 +201,6 @@ sections:
         3) src/main/classic-shell.test.ts 新增用例名逐字含：'联网恢复仅本地错误与连接中触发'、'其他本地视图不被自动重探'（覆盖 first-run、invalid-config、session-expired 三种视图均不调用 probe/loadURL）、'远程页在役不覆盖不强刷'（mode==='remote' 时调用无副作用）；断言 error 与 connecting 两种视图下触发、不可达保持错误页、可达重载远程页。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t6.sh 逐字节一致），期望最后一行 T6_CLASSIC_RECOVERY_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
         grep -qF 'recoverIfLocalFailure' src/main/classic-shell.ts
         grep -qF 'recoverIfLocalFailure' src/main/index.ts
@@ -226,11 +222,10 @@ sections:
            - 离线用 --dsh-test-offline-sim/offlineSetSimulated 选附件（文件 input 上传临时文件）点发送：不发 stage/send 请求、本地行排队；恢复在线后 fake 收到先 stage-image/stage-file 再 send 且同一个 requestId；失败可重试/删除（至少覆盖入队→补发成功）；
            - 窗口最小化/隐藏期间主进程仍同步：可在最小化后触发离线→在线（offlineSetSimulated(false) 或 fake 网络切换）并断言 state/预取/队列补发发生；电源唤醒可通过 app.evaluate 调 powerMonitor.emit('resume')（若可用）验证立即重连；不要求真实等待长定时；
            - 经典模式：外壳处于本地错误页（地址不可达）时经网络恢复或 resume 自动重探并加载远程页；first-run/session-expired 等其它本地视图不被自动重探（至少验证错误页恢复与远程页零 preload 隔离不变）。
-           既有 e2e 精确 28 键断言（t2 已改）必须在本轮跑绿；fake-dsh.ts 若新增端点为测试夹具不得影响既有 spec。
-        2) 门内执行 npm run build 与 xvfb-run -a npx playwright test e2e/pixel-offline-first.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-about-update.spec.ts e2e/pixel-office.spec.ts，必须 EXIT=0；若既有 spec 因本变更需适配（键数组已改）只改本任务范围文件，遇失败先判断是本变更还是环境问题，不允许放宽既有断言掩盖回归。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t7.sh 逐字节一致），期望最后一行 T7_E2E_BUILD_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
+           既有 e2e 精确 28 键断言（t2 已改 pixel-about-update/pixel-office/mode-switcher/pixel-town-ledger）与离线队列 DOM 兼容（pixel-chat-ops）必须在本轮跑绿；fake-dsh.ts 若新增端点为测试夹具不得影响既有 spec。
+        2) 门内执行 npm run build 与 xvfb-run -a npx playwright test e2e/pixel-offline-first.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-about-update.spec.ts e2e/pixel-office.spec.ts e2e/pixel-chat-ops.spec.ts e2e/pixel-town-ledger.spec.ts，必须 EXIT=0；若既有 spec 因本变更需适配（键数组已改）只改本任务范围文件，遇失败先判断是本变更还是环境问题，不允许放宽既有断言掩盖回归。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t7.sh 逐字节一致），期望最后一行 T7_E2E_BUILD_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
         test -f e2e/pixel-offline-first.spec.ts
         grep -qF '离线优先先显缓存并原地合并' e2e/pixel-offline-first.spec.ts
@@ -238,15 +233,18 @@ sections:
         grep -qF '最小化与联网恢复保持同步' e2e/pixel-offline-first.spec.ts
         grep -qF '经典外壳联网恢复仅错误与连接中' e2e/pixel-offline-first.spec.ts
         npm run build
-        xvfb-run -a npx playwright test e2e/pixel-offline-first.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-about-update.spec.ts e2e/pixel-office.spec.ts
+        xvfb-run -a npx playwright test e2e/pixel-offline-first.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-about-update.spec.ts e2e/pixel-office.spec.ts e2e/pixel-chat-ops.spec.ts e2e/pixel-town-ledger.spec.ts
         echo T7_E2E_BUILD_OK
   Verification:
     t8-final-regression-and-gates:
-      text: 在干净树跑最终回归与门禁：确认 t1–t7 均 complete、树干净后执行本任务 command（原样，不加工）——依次期望 T8_SCOPE_OK、T8_REDLINE_ZERO、T8_CLEAN_TREE_OK（回归前先验树干净）、T8_REGRESSION_EXIT=0、T8_ANDROID_CORE_OK、T8_GUARD_ZERO 且整个命令 EXIT=0。门内回归是 config.yaml 的 497 字节 project_regression 命令原文（npm ci+typecheck+build+test:coverage+xvfb e2e+Android core test+Go×2+像素六项）；范围白名单仅放行本变更文件（pixel-offline/pixel-ipc/pixel-channels/index/pixel-sync/classic-shell 及各自测试、preload/pixel.ts、renderer 的 env.d.ts/ChatPanel/chat/ManageAgentsPanel/PixelShell 及测试、i18n.ts、e2e 四个 spec 与 fake-dsh、变更目录）；红线 android/testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 改动 0。把门日志 gate-t8.log、regression.log、范围统计与最终数字写入 /home/wx766/.local/share/dsh-handoff/electron-offline-first/evidence/，在 PROGRAMMER_HANDOFF.md 记录现场（HEAD、提交清单、diff 统计、回归数字、APK/构建说明、偏离与风险），然后严格按 apply 技能仅本任务/变更目录暂存并提交、标记 t8 完成。不 archive、不 push、不合 dev。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t8.sh 逐字节一致），期望最后一行 T8_CLEAN_TREE_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
+      text: 在干净树跑最终回归与门禁：确认 t1–t7 均 complete、树干净后执行本任务 command（原样，不加工）——命令开头是 4 条产物守卫（pixel-sync.ts、e2e/pixel-offline-first.spec.ts、offlineReadCache、recoverIfLocalFailure），基线必红；通过后依次期望 T8_SCOPE_OK、T8_REDLINE_ZERO、T8_CLEAN_TREE_OK（回归前先验树干净）、T8_REGRESSION_EXIT=0、T8_ANDROID_CORE_OK、T8_GUARD_ZERO，最后一行必须是 T8_GUARD_ZERO 且整个命令 EXIT=0。门内回归是 config.yaml 的 497 字节 project_regression 命令原文（npm ci+typecheck+build+test:coverage+xvfb e2e+Android core test+Go×2+像素六项）；范围白名单仅放行本变更文件（pixel-offline/pixel-ipc/pixel-channels/index/pixel-sync/classic-shell 及各自测试、preload/pixel.ts、renderer 的 env.d.ts/ChatPanel/chat/ManageAgentsPanel/PixelShell 及测试、i18n.ts、e2e 的 pixel-offline-first/mode-switcher/pixel-about-update/pixel-office/pixel-chat-ops/pixel-town-ledger 六个 spec 与 fake-dsh、变更目录）；红线 android/testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 改动 0。把门日志 gate-t8.log、regression.log、范围统计与最终数字写入 /home/wx766/.local/share/dsh-handoff/electron-offline-first/evidence/，在 PROGRAMMER_HANDOFF.md 记录现场（HEAD、提交清单、diff 统计、回归数字、构建说明、偏离与风险），然后严格按 apply 技能仅本任务/变更目录暂存并提交、标记 t8 完成。不 archive、不 push、不合 dev。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
+        test -f src/main/pixel-sync.ts
+        test -f e2e/pixel-offline-first.spec.ts
+        grep -qF 'offlineReadCache' src/preload/pixel.ts
+        grep -qF 'recoverIfLocalFailure' src/main/classic-shell.ts
         mkdir -p /tmp/dnr-eof-124
         python3 -c "
         import sys, yaml
@@ -254,7 +252,7 @@ sections:
         " > /tmp/dnr-eof-124/base-cmd.txt
         test "$(wc -c < /tmp/dnr-eof-124/base-cmd.txt)" = 497
         grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-eof-124/base-cmd.txt
-        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/main/(pixel-offline|pixel-offline\.test|pixel-ipc|pixel-ipc\.test|pixel-channels|pixel-channels\.test|index|pixel-sync|pixel-sync\.test|classic-shell|classic-shell\.test)\.ts|src/preload/pixel\.ts|src/renderer/pixel/(env\.d\.ts|ChatPanel\.tsx|ChatPanel\.test\.tsx|chat\.ts|chat\.test\.ts|ManageAgentsPanel\.tsx|ManageAgentsPanel\.test\.tsx|PixelShell\.tsx|PixelShell\.test\.tsx|i18n\.ts)|e2e/(mode-switcher\.spec\.ts|pixel-about-update\.spec\.ts|pixel-offline-first\.spec\.ts|pixel-office\.spec\.ts|fake-dsh\.ts)|\.strict-spec-driven/changes/electron-offline-first/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/main/(pixel-offline|pixel-offline\.test|pixel-ipc|pixel-ipc\.test|pixel-channels|pixel-channels\.test|index|pixel-sync|pixel-sync\.test|classic-shell|classic-shell\.test)\.ts|src/preload/pixel\.ts|src/renderer/pixel/(env\.d\.ts|ChatPanel\.tsx|ChatPanel\.test\.tsx|chat\.ts|chat\.test\.ts|ManageAgentsPanel\.tsx|ManageAgentsPanel\.test\.tsx|PixelShell\.tsx|PixelShell\.test\.tsx|i18n\.ts)|e2e/(mode-switcher\.spec\.ts|pixel-about-update\.spec\.ts|pixel-offline-first\.spec\.ts|pixel-office\.spec\.ts|pixel-chat-ops\.spec\.ts|pixel-town-ledger\.spec\.ts|fake-dsh\.ts)|\.strict-spec-driven/changes/electron-offline-first/.*)$' | wc -l)" = 0
         echo T8_SCOPE_OK
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android | wc -l)" = 0
         echo T8_REDLINE_ZERO
@@ -281,11 +279,11 @@ sections:
         grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-eof-124/guard.out
         echo T8_GUARD_ZERO
     t9-final-verify:
-      text: 最终 verify 门：先 strict-spec-cli apply electron-offline-first 标记 t9 完成（使 totalTasks=9 时 verify 无 pending 诊断），然后原样执行本任务 command（与门镜像 gates/t9.sh 逐字节一致）：strict-spec-cli verify electron-offline-first 落 /tmp/dnr-eof-124/verify.json，断言 valid:true、totalTasks=9、completeTasks=9、remainingPending=0、openQuestionCount=0、diagnostics=[] 并打印 T9_VERIFY_OK（EXIT=0）。另在干净树单独跑一次 verify 存原样 JSON 到 ~/.local/share/dsh-handoff/electron-offline-first/evidence/verify-final.json；核对 9 个任务状态与 HEAD 干净；把最终现场补充进 PROGRAMMER_HANDOFF.md。不 archive、不 push。若门未过先查 tasks 状态/verify 诊断并回报架构师，不自行改门。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t9.sh 逐字节一致），期望最后一行 T9_VERIFY_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
+      text: 最终 verify 门：先 strict-spec-cli apply electron-offline-first 标记 t9 完成（使 totalTasks=9 时 verify 无 pending 诊断），然后在干净树原样执行本任务 command（与门镜像 gates/t9.sh 逐字节一致）：strict-spec-cli verify electron-offline-first 落 /tmp/dnr-eof-124/verify.json，并断言 valid:true、totalTasks=9、completeTasks=9、remainingPending=0、openQuestionCount=0、diagnostics=[]，期望打印 T9_VERIFY_OK 且 EXIT=0。另在干净树单独跑一次 verify 存原样 JSON 到 ~/.local/share/dsh-handoff/electron-offline-first/evidence/verify-final.json；核对 9 个任务状态与 HEAD 干净；把最终现场补充进 PROGRAMMER_HANDOFF.md。不 archive、不 push。若门未过先查 tasks 状态/verify 诊断并回报架构师，不自行改门。
       status: pending
       command: |-
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first
         set -e
+        mkdir -p /tmp/dnr-eof-124
         strict-spec-cli verify electron-offline-first > /tmp/dnr-eof-124/verify.json
         python3 -c "
         import json
