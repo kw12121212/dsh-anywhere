@@ -44,7 +44,7 @@ sections:
         echo T2_UPDATE_SERVICE_OK
     implement-settings-ui-states:
       text: 在 src/renderer/pixel/SettingsAboutTab.tsx、src/renderer/pixel/i18n.ts 实施 UI：订阅既有 onOfficeUpdateProgress 事件并处理新 phase（checking/available/downloading/retrying/waiting-network/verifying/verified/failed/up-to-date）：available 更新候选并显示下载按钮；downloading/verifying 显示进度；retrying 显示第 N 次重试与倒计时；waiting-network 显示等待网络恢复后自动继续；verified 显示已校验可安装（带 downloadId 供安装确认，安装仍需二次确认）；failed 显示错误。挂载时调用 officeAboutInfo() 读 update 快照恢复进行中/已校验状态。进度条（about-download-progress）只在 downloading/verifying/retrying/waiting-network 且已有进度时显示，checking/up-to-date 不显示 0% 进度条。i18n 的 SETTINGS_STRINGS 中英双语新增 aboutOfficeRetrying（含 attempt 与 seconds 的文案）与 aboutOfficeWaitingNetwork，并补检查中/自动检查文案；English 侧零 CJK。保留手动「检查更新」「下载」「安装」按钮、二次确认与现有 data-testid；新增状态元素带 data-testid（about-update-retrying、about-update-waiting-network）。SettingsAboutTab.test.tsx 新增用例名含「重试与等待网络状态可见」「自动下载校验通过后显示安装入口」（含事件驱动与挂载快照两种路径）。完成后跑门（tasks.yaml 的 command 原文，在 worktree 根目录导出为文件后 bash 执行），期望最后一行 T3_UPDATE_UI_OK、EXIT=0。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF 'aboutOfficeRetrying' src/renderer/pixel/i18n.ts
