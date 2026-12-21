@@ -140,10 +140,44 @@ sections:
         "
         android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-rc/t4-app.log 2>&1
         echo T4_READING_ANCHOR_OK
+    state-read-retry:
+      text: 补上 state 读重试缺口（验收发现：delta-spec `weak-network-chat-resilience` 把 state 列入可缓存只读请求的重试范围，`OfflineReadRetry.READ_RETRY_ENDPOINTS` 也含 state，但 state 走 `NativeShell.requestState`（`nativeSession.apiRequest`），不经 `postBot`，目前不重试）。只改 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt` 的 `requestState`：首次尝试沿用既有 `apiRequest` 与超时；解析 `DsbotApi.parseResponse(res.status, rawBody)` 后用现有 `shouldRetryRead("state", parsed, slow = false)` 判定，需要重试时最多 `OfflineReadRetry.MAX_RETRIES` 次、按 `OfflineReadRetry.delayMs(attempt)` 退避（复用 `sleepForRetry` 的抖动/中断处理）、从首次失败起用 `OfflineReadRetry.RETRY_BUDGET_MS` 预算，重试尝试改走 `graph.nativeSession.retryReadRequest("POST", DsbotApi.url(clean, "/api/bot"), "application/json", DsbotApi.buildRequest("state", payloadJson).toByteArray())` 的短超时连接；仍失败按既有语义返回 null（不动状态、下一轮事件重触发）；成功照旧返回 `StateReply(parsed, rawBody, origin)`。不改 `postBot`/`postBotOnce`/`OfflineReadRetry`/core/其它端点，不改写请求行为；保持 `stopped` 检查与线程中断语义。门：tasks.yaml 的 command 原文（worktree 根目录导出执行，门内已设 JAVA_HOME/ANDROID_HOME），期望打印 STATE_RETRY_BODY_OK、最后一行 T7_STATE_READ_RETRY_OK、EXIT=0。完成后按路径提交 `NativeShell.kt` 与 tasks 并标记本任务 complete。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/dnr-rc
+        python3 -c "
+        src = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt').read()
+        i = src.index('private fun requestState(')
+        j = src.find('\n    private fun ', i + 10)
+        body = src[i:j if j != -1 else len(src)]
+        assert 'shouldRetryRead' in body, 'requestState does not call shouldRetryRead'
+        assert 'retryReadRequest' in body, 'requestState does not use retryReadRequest'
+        print('STATE_RETRY_BODY_OK')
+        "
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/dnr-rc/t7-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-rc/t7-app.log 2>&1
+        echo T7_STATE_READ_RETRY_OK
   Testing:
     assemble-debug-and-evidence:
       text: 在 worktree 干净树构建调试 APK 取证：导出 tasks.yaml 的 command 原文在 worktree 根目录执行（前置 JAVA_HOME=~/.sdkman/candidates/java/21.0.12+1.1-tem、ANDROID_HOME=~/Android/Sdk、ANDROID_SDK_ROOT=~/Android/Sdk；缺 gitignored android/app/libs/tstunnel.aar 时核对哈希后从主仓复制；keystore 用 ~/.config/dsh-anywhere/keys/keystore.properties），期望产出 android/app/build/outputs/apk/debug/app-debug.apk 且最后一行 T5_ASSEMBLE_DEBUG_OK、EXIT=0。把 APK 路径/大小/sha256 与构建日志写入 ~/.local/share/dsh-handoff/resilient-chat-offline-first/evidence/。真机逐项验收（弱网/行车、全部会话离线、断点续读、续流、联网同步）由老板侧完成并写入交接。
-      status: complete
+      status: pending
       command: |-
         set -e
         mkdir -p /tmp/dnr-rc
@@ -159,7 +193,7 @@ sections:
   Verification:
     final-regression-and-gates:
       text: 干净树在 worktree 根目录跑最终门（tasks.yaml 的 command 原文）：依次期望 T6_SCOPE_OK、T6_REDLINE_ZERO、T6_REGRESSION_EXIT=0、T6_ANDROID_CORE_OK、T6_GUARD_ZERO、T6_CLEAN_TREE_OK 且 EXIT=0；门内回归是 config.yaml 497 字节命令原文（vitest+coverage、e2e、Android core、Go、像素校验）；范围只放行 android/ 与本变更目录，红线（src/testdata/assets/scripts/package*.json/tools/.github/workflows/docs/config.yaml/AGENTS.md/roadmap/lessons/specs/tech/scenes）0 改动。把回归数字、门日志、范围统计写入 ~/.local/share/dsh-handoff/resilient-chat-offline-first/PROGRAMMER_HANDOFF.md 与 evidence/；提交状态并标记 t6 完成后单独跑 strict-spec-cli verify 期望 valid:true、6/6 complete、openQ 0、diagnostics []。
-      status: complete
+      status: pending
       command: |-
         set -e
         mkdir -p /tmp/dnr-rc
