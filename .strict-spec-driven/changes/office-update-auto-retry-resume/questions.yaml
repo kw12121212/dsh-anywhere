@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: office-update-auto-retry-resume
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-21 12:11 原话：「自动更新需要有自动重试，断点续传功能，在连上就自动开始，不需要人工干预。」现状：Electron 桌面「关于 DSH Office」自更新只有手动一次性链路——检查更新与下载都不重试（临时网络错误/超时/5xx 即失败），下载失败即删除临时文件并从零重下，启动、联网恢复、回到前台都不自动检查，网络抖动后需要用户再点按钮。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: Chief 2026-12-21 12:16 转述的需求：自动重试（临时网络错误/超时/5xx 自动退避重试）；断点续传（HTTP Range 从已下载字节续传；校验 206/Content-Range 与 ETag/Last-Modified，服务端不支持 Range 或文件已变则从头重下；最终仍按既有 sha256 校验）；连上网就自动开始/续传（网络恢复或应用回到前台/重连后自动继续检查与下载，不需要用户再点按钮）；下载进度/重试状态在 UI 可见；保留既有手动按钮与安全口径（https-only/自托管、credentials omit、sha256 校验、隔离会话）。完成后用户在断网/超时/5xx 后无需再点：应用自己退避重试、从已下载处续传、联网或回前台后自动继续；设置页能看到下载进度与重试/等待状态。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-21 12:11 提出：「自动更新需要有自动重试，断点续传功能，在连上就自动开始，不需要人工干预。」触发点是自动更新在弱网/断网/服务端瞬时错误下会失败且需要人工重试，下载中断后要从头再来。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: Chief 2026-12-21 12:16：不改变现有更新源与发布流程；保留既有手动按钮与安全口径（https-only/自托管、credentials omit、sha256 校验、隔离会话）。另按团队范围约定：不改 Android（Android 已有 Range 续传与自动下载，剩余缺口另立变更）；不自动安装或重启（安装仍二次确认）；不改 preload 23 接口封闭清单；不改 Windows/macOS 安装执行器与 Linux AppImage 替换逻辑。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: Chief 2026-12-21 12:16 原文口径：自动重试覆盖临时网络错误、超时、5xx 并自动退避；断点续传用 HTTP Range 从已下载字节续传，校验 206/Content-Range 与 ETag/Last-Modified，服务端不支持 Range 或文件已变则从头重下，最终仍按既有 sha256 校验；网络恢复或应用回到前台/重连后自动继续检查与下载，不需要用户再点按钮；下载进度/重试状态在 UI 可见；保留既有手动按钮与安全口径；不改变现有更新源与发布流程。具体退避参数、尝试次数、触发节流与状态展示文案由架构师在 design.yaml 决定。
+    status: resolved
+    kind: requirement
+    answered_by: human
