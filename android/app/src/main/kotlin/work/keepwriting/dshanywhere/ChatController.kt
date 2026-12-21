@@ -766,6 +766,10 @@ class ChatController(
     fun leaveOfflineViewing() {
         offlineHint = null
         if (noticeIsQueueFull) notice = null
+        // 离线期间选进附件栏、还没上传的本地附件（offline-media-outbox）：恢复在线后按在线路径上传，不自动发消息
+        for (att in attachments) {
+            if (att.status == "idle") uploadAttachment(att)
+        }
     }
 
     /**
@@ -1001,6 +1005,18 @@ class ChatController(
         execute(Runnable {
             if (work.keepwriting.core.SendQueue.isQueueEntry(id)) {
                 val queue = sendQueue ?: return@Runnable
+                val outboxId = work.keepwriting.core.SendQueue.outboxIdOf(id)
+                // 带附件/语音的未发送行（offline-media-outbox）：留在队列从「未发送」回「发送中」按同一流水线重发，不进纯文字内存发送箱
+                val queued = queue.rows(botId?.let { keyOf(it) } ?: "").firstOrNull { it.outboxId == outboxId }
+                if (queued != null && (queued.media.isNotEmpty() || queued.voicePending)) {
+                    queue.retryFailed(outboxId) { started ->
+                        if (!started) {
+                            notice = tr("尚未连接或该条已不在未发送状态，稍后再试", "Not connected yet or this item is no longer unsent. Try again later")
+                            noticeIsLoadError = false
+                        }
+                    }
+                    return@Runnable
+                }
                 queue.takeFailed(work.keepwriting.core.SendQueue.outboxIdOf(id)) { row ->
                     if (row != null) retryFromQueue(row)
                 }
@@ -1466,7 +1482,8 @@ class ChatController(
             preview = preview,
         )
         attachments.add(att)
-        uploadAttachment(att)
+        // 离线查看中不立即上传（offline-media-outbox）：附件保持待发态，发送时随文字一起进离线队列；恢复在线再按在线路径上传
+        if (offlineHint == null) uploadAttachment(att)
     }
 
     private val attachIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "attach-io").apply { isDaemon = true } }
@@ -1580,12 +1597,9 @@ class ChatController(
      */
     fun sendOrAttach(text: String, mode: String? = null): Boolean {
         if (attachments.isEmpty()) return send(text, mode = mode)
-        // 离线查看中带附件的消息不排队（chat-offline-send-queue）：附件必须先上传到服务器换回执，离线时上传不了；
-        // 文字与附件都留在输入框，输入内容不丢
+        // 离线查看中带附件的消息（offline-media-outbox）：附件字节写入私有暂存目录，随文字一起进离线队列，联网后自动上传并发送
         if (sendQueue != null && offlineHint != null) {
-            notice = tr("离线时暂不支持发送附件，联网后再发", "Attachments can't be sent while offline. Send them once you are back online")
-            noticeIsLoadError = false
-            return false
+            return sendOfflineWithMedia(text, mode)
         }
         // 同步前检会话与附件就绪态，避免 0.4.3 暂存就绪但会话尚未就绪时返回 true 误清空输入框草稿
         if (currentSessionId == null) {
@@ -1625,6 +1639,78 @@ class ChatController(
             if (attachments.isEmpty()) return@Runnable // 连点：上一次已把附件转入发送箱，不再发出空消息
             sendAttachmentsOnExecutor(sid, text, mode = mode)
         })
+        return true
+    }
+
+    /**
+     * 离线查看中带附件发送（offline-media-outbox）：附件字节写入私有暂存目录，与文字组成同一条离线队列行（入队时生成
+     * requestId，联网补发时按当时远端模式逐个上传再提交）。会话未就绪、队列已满（条数或 512MiB 媒体字节）或暂存失败时
+     * 拒绝并保留输入与附件栏；成功后清空附件栏、刷新视图。同步预检后在 executor 上执行。
+     */
+    private fun sendOfflineWithMedia(text: String, mode: String?): Boolean {
+        val queue = sendQueue ?: return false
+        val sid = currentSessionId ?: run {
+            notice = tr("会话未就绪，稍候再发", "Session not ready, try again shortly")
+            noticeIsLoadError = false
+            return false
+        }
+        val id = botId ?: return false
+        val totalBytes = attachments.sumOf { it.bytes.size.toLong() }
+        if (!queue.canAccept(totalBytes)) {
+            showQueueFullNotice()
+            return false
+        }
+        // 暂存每个附件（扩展名取原名的，图片无扩展名按 jpg、其它按 bin）；任一失败就删掉已暂存的，附件栏与输入保留
+        val media = ArrayList<work.keepwriting.core.QueuedMedia>(attachments.size)
+        for (att in attachments) {
+            val ext = att.name.substringAfterLast('.', "").filter { it.isLetterOrDigit() }.lowercase()
+                .ifEmpty { if (att.isImage) "jpg" else "bin" }
+            val fileName = queue.stageMedia(att.bytes, ext)
+            if (fileName == null) {
+                queue.deleteMedia(media)
+                notice = tr("附件没能写入离线暂存，请重试", "An attachment could not be staged offline. Please try again")
+                noticeIsLoadError = false
+                return false
+            }
+            media += work.keepwriting.core.QueuedMedia(
+                kind = if (att.isImage) work.keepwriting.core.MediaKind.IMAGE else work.keepwriting.core.MediaKind.FILE,
+                name = att.name,
+                mediaType = att.mediaType,
+                fileName = fileName,
+                bytes = att.bytes.size.toLong(),
+            )
+        }
+        val visible = buildString {
+            if (text.isNotEmpty()) append(text).append('\n')
+            attachments.forEach { append(tr("[附件] ", "[Attachment] ")).append(it.name).append('\n') }
+        }.trimEnd()
+        queue.enqueue(
+            work.keepwriting.core.SendQueue.Draft(
+                outboxId = outboxStore.reserveId(),
+                chatKey = keyOf(id),
+                chatId = id,
+                sessionId = sid,
+                text = text,
+                display = visible,
+                window = maxKnownSeq(),
+                requestId = work.keepwriting.core.StagedAttachments.newRequestId(),
+                mode = mode,
+                via = work.keepwriting.core.SendQueue.Via.BOT_SEND,
+                media = media,
+                voicePending = false,
+            ),
+        ) { ok ->
+            if (ok) {
+                attachments.clear()
+                refreshOutboxView()
+                sendScrollSignal++
+                onOfflineQueued?.invoke()
+            } else {
+                queue.deleteMedia(media)
+                notice = tr("附件没能排进离线队列，请重试", "Attachments could not be queued offline. Please try again")
+                noticeIsLoadError = false
+            }
+        }
         return true
     }
 

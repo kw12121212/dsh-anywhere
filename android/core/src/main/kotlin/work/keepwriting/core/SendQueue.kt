@@ -337,8 +337,11 @@ class SendQueue(
      * （发送入口里对 [isFull] 的同步预检除外）。
      */
     abstract class Access {
-        /** 当前源的队列已到上限。 */
+        /** 当前源的队列已到上限（条数或媒体字节）。 */
         abstract val isFull: Boolean
+
+        /** 还能不能再入队一条带 [mediaBytes] 媒体字节的行（页面发送前的同步预检，按队列快照算）。 */
+        abstract fun canAccept(mediaBytes: Long = 0): Boolean
 
         /** 当前源里某个聊天的队列行（只读快照，按创建先后）。 */
         abstract fun rows(chatKey: String): List<Row>
@@ -346,11 +349,23 @@ class SendQueue(
         /** 入队一条离线发送的消息；是否入队成功经 [onDone] 告知。 */
         abstract fun enqueue(draft: Draft, onDone: (Boolean) -> Unit)
 
+        /** 把一段离线附件/录音的字节写进应用私有暂存目录，返回暂存文件名；失败返回 null。 */
+        abstract fun stageMedia(bytes: ByteArray, ext: String): String?
+
+        /** 删除一组媒体对应的暂存文件（删除队列行、入队失败回滚、清除时用）。 */
+        abstract fun deleteMedia(media: List<QueuedMedia>)
+
         /** 删除一条队列行（发送中的删不掉）。 */
         abstract fun remove(outboxId: Long)
 
         /** 取出一条未发送的行交给内存发送箱重试；取到（或取不到）后经 [onTaken] 告知。 */
         abstract fun takeFailed(outboxId: Long, onTaken: (Row?) -> Unit)
+
+        /**
+         * 未发送的媒体/语音行点按重试：行从「未发送」回到「发送中」并留在队列，由外壳按同一补发流水线重发、单条结算
+         * （不经 [takeFailed]、不丢暂存文件）。离线或行已不是未发送时不重发，经 [onStarted] 告知 false。
+         */
+        abstract fun retryFailed(outboxId: Long, onStarted: (Boolean) -> Unit)
     }
 }
 

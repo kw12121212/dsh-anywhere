@@ -1179,7 +1179,15 @@ class NativeShellConnection(private val graph: AppGraph) :
         object : work.keepwriting.core.SendQueue.Access() {
             override val isFull: Boolean
                 get() = shownQueueRows.count { it.state != work.keepwriting.core.SendQueue.State.SENT } >=
-                    work.keepwriting.core.SendQueue.MAX_PENDING
+                    work.keepwriting.core.SendQueue.MAX_PENDING ||
+                    shownQueueRows.filter { it.state != work.keepwriting.core.SendQueue.State.SENT }.sumOf { r -> r.media.sumOf { it.bytes } } >
+                    work.keepwriting.core.SendQueue.MEDIA_QUEUE_MAX_BYTES
+
+            override fun canAccept(mediaBytes: Long): Boolean {
+                val pending = shownQueueRows.filter { it.state != work.keepwriting.core.SendQueue.State.SENT }
+                return pending.size < work.keepwriting.core.SendQueue.MAX_PENDING &&
+                    pending.sumOf { r -> r.media.sumOf { it.bytes } } + mediaBytes <= work.keepwriting.core.SendQueue.MEDIA_QUEUE_MAX_BYTES
+            }
 
             override fun rows(chatKey: String): List<work.keepwriting.core.SendQueue.Row> =
                 shownQueueRows.filter { it.chatKey == chatKey }
@@ -1207,6 +1215,47 @@ class NativeShellConnection(private val graph: AppGraph) :
                     executor.execute {
                         onSendQueueChanged()
                         onTaken(row)
+                    }
+                }
+            }
+
+            /** 离线附件/录音写进当前源的私有暂存目录（offline-media-outbox）；还没有源时返回 null。调用方在 executor 线程。 */
+            override fun stageMedia(bytes: ByteArray, ext: String): String? {
+                val origin = offline.originOf(graph.cleanUrl) ?: return null
+                return graph.offlineMediaStore.stage(origin, bytes, ext)
+            }
+
+            /** 删除一组媒体对应的暂存文件（写线程）。 */
+            override fun deleteMedia(media: List<work.keepwriting.core.QueuedMedia>) {
+                val origin = offline.originOf(graph.cleanUrl) ?: return
+                graph.offlineWriter.execute {
+                    for (m in media) graph.offlineMediaStore.delete(origin, m.fileName)
+                }
+            }
+
+            /**
+             * 未发送的媒体/语音行点按重试（offline-media-outbox）：离线时行保持未发送、告知没开始（页面可触发重连）；
+             * 在线时在写线程把行转回「发送中」，回 executor 后直接交给 [dispatchQueuedRow] 按同一流水线重发、单条结算，
+             * 不走只认领排队行的 flushQueuedSends()，也不让行停留在「发送中」。
+             */
+            override fun retryFailed(outboxId: Long, onStarted: (Boolean) -> Unit) {
+                if (status != DsbotConnection.Status.ONLINE) {
+                    executor.execute {
+                        onStarted(false)
+                        nudgeReconnect()
+                    }
+                    return
+                }
+                graph.offlineWriter.execute {
+                    val row = graph.sendQueue.retryFailed(outboxId)
+                    executor.execute {
+                        onSendQueueChanged()
+                        if (row == null) {
+                            onStarted(false)
+                            return@execute
+                        }
+                        onStarted(true)
+                        dispatchQueuedRow(row) { outcome -> onQueuedResult(row, outcome, fromFlush = false) }
                     }
                 }
             }
@@ -2073,21 +2122,39 @@ class NativeShellConnection(private val graph: AppGraph) :
                     return@execute
                 }
                 val onDone: (work.keepwriting.core.SendOutcome) -> Unit = { onQueuedResult(row, it) }
-                when (row.via) {
-                    work.keepwriting.core.SendQueue.Via.PROMPT -> roomChatController.dispatchQueued(row, onDone)
-                    work.keepwriting.core.SendQueue.Via.AGENT_SEND -> agentChatController.dispatchQueued(row, onDone)
-                    work.keepwriting.core.SendQueue.Via.BOT_SEND -> chatController.dispatchQueued(row, onDone)
-                }
+                dispatchQueuedRow(row, onDone)
             }
         }
     }
 
-    /** 一条排队消息有了结果：先在写线程记下状态，再回 executor 决定继续、停止还是稍后重试。 */
-    private fun onQueuedResult(row: work.keepwriting.core.SendQueue.Row, outcome: work.keepwriting.core.SendOutcome) {
+    /**
+     * 队列行的统一分派入口（offline-media-outbox，executor 线程）：按行类型分给对应的发送路径——
+     * 语音行（待转写）走转写路径、带附件的行走控制器的上传流水线、纯文字行按入队通道交回对应聊天控制器。
+     * 补发循环的认领与未发送行的手动重试都从这里进，结果经 [onDone] 交回。
+     */
+    private fun dispatchQueuedRow(row: work.keepwriting.core.SendQueue.Row, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        when (row.via) {
+            work.keepwriting.core.SendQueue.Via.PROMPT -> roomChatController.dispatchQueued(row, onDone)
+            work.keepwriting.core.SendQueue.Via.AGENT_SEND -> agentChatController.dispatchQueued(row, onDone)
+            work.keepwriting.core.SendQueue.Via.BOT_SEND -> chatController.dispatchQueued(row, onDone)
+        }
+    }
+
+    /**
+     * 一条排队消息有了结果：先在写线程记下状态（发送成功即删该行的暂存文件），再回 executor 决定继续、停止还是稍后重试。
+     * [fromFlush] 为 false 表示这是未发送行手动重试的单条结算：只记状态与删文件、刷新队列视图，不推进补发循环。
+     */
+    private fun onQueuedResult(row: work.keepwriting.core.SendQueue.Row, outcome: work.keepwriting.core.SendOutcome, fromFlush: Boolean = true) {
         graph.offlineWriter.execute {
-            if (outcome == work.keepwriting.core.SendOutcome.SENT) graph.sendQueue.markSent(row.id) else graph.sendQueue.markFailed(row.id)
+            if (outcome == work.keepwriting.core.SendOutcome.SENT) {
+                graph.sendQueue.markSent(row.id)
+                deleteStagedMedia(row)
+            } else {
+                graph.sendQueue.markFailed(row.id)
+            }
             executor.execute {
                 onSendQueueChanged()
+                if (!fromFlush) return@execute
                 when (outcome) {
                     // 已受理或被服务器拒绝都只影响这一条：继续补发下一条
                     work.keepwriting.core.SendOutcome.SENT, work.keepwriting.core.SendOutcome.REJECTED -> claimNextQueued()
@@ -2103,6 +2170,12 @@ class NativeShellConnection(private val graph: AppGraph) :
                 }
             }
         }
+    }
+
+    /** 发送成功后删掉该行引用的暂存文件（写线程；转写已写回的语音行 media 已清空，这里自然无事可做）。 */
+    private fun deleteStagedMedia(row: work.keepwriting.core.SendQueue.Row) {
+        val origin = offline.originOf(graph.cleanUrl) ?: return
+        for (m in row.media) graph.offlineMediaStore.delete(origin, m.fileName)
     }
 
     /** 补发被网络失败打断：仍在线时按退避排定一次重试（不占状态 executor）；已离线则等下次恢复在线。 */
