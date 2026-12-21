@@ -4,17 +4,20 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-pixel-test-wait-flake
 approach:
-  - 在测试层修根因：两个测试文件各加一个带 2000ms 超时的轮询等待辅助（10ms 步进），把依赖异步结果/effect 注册的同步断言改为先等待条件成立再断言；并用确定延迟条件（avatar-library 与 usage mock 延迟 ≥80ms；音效事件等 addEventListener 记录到 dsh-pixel-sound 注册后再派发）锁定回归形状，使旧写法必红、新写法稳定绿。先红基线（仅改测试制造确定失败）、再改等待方式转绿，最后跑带 coverage 的定向回归与全量回归。
+  - 在测试层修根因：三个像素测试文件加入带超时的条件轮询辅助（10–20ms 步进，ManageBotsPanel/SettingsPanel 2000ms、PixelShell 4000ms），把依赖异步结果、effect 注册或真实动画节拍/镜头过渡的同步断言改为先等待条件成立再断言；ManageBotsPanel/SettingsPanel 用确定延迟条件（avatar-library 与 usage mock 延迟 ≥80ms；音效事件等 addEventListener 记录到 dsh-pixel-sound 注册后再派发）锁定回归形状，PixelShell 保留负向『wait 后断言不变/不重绘』断言与场景语义。先红基线（仅改测试制造确定失败）、再改等待方式转绿，最后跑带 coverage 的定向回归与全量回归。
 decisions:
   root-cause-and-fix-layer:
-    decision: 根因是测试同步机制（固定 sleep 后同步断言）而非生产代码竞争；修复只在 ManageBotsPanel.test.tsx 与 SettingsPanel.test.tsx 内，用 waitForId/waitUntil（10ms 步进、2000ms 超时）替代固定 sleep 等待；音效事件用 vi.spyOn(window, 'addEventListener') 等到 dsh-pixel-sound 注册后再派发。
-    rationale: 生产组件行为在单跑与低负载下正确，失败随 coverage 插桩与并发漂移；把 sleep 调大只是降低概率，轮询才是确定性等待；用 addEventListener spy 确认 effect 已注册，避免事件早于监听丢失。
+    decision: 根因是测试同步机制（固定 sleep/wait 后同步断言）而非生产代码竞争；修复只在三个像素测试文件内：ManageBotsPanel.test.tsx 与 SettingsPanel.test.tsx 用 waitForId/waitUntil（2000ms 超时、10ms 步进）替代固定 sleep，音效事件用 vi.spyOn(window, 'addEventListener') 等到 dsh-pixel-sound 注册后再派发；PixelShell.test.tsx 用顶层 waitUntil（4000ms 超时、20ms 步进）等待真实时钟驱动的动画/镜头/热区进度条件成立后再断言。
+    rationale: 生产组件行为在单跑与低负载下正确，失败随 coverage 插桩与并发漂移；把 sleep 调大只是降低概率，轮询才是确定性等待；PixelShell 的 150ms 节拍下 520ms 等 3 拍余量仅 70ms，必须改为等条件成立。
   regression-shape:
     decision: 回归形状 = 测试 mock 注入 ≥80ms 延迟（avatar-library、usage）+ 立即/注册后派发事件；T1 只改测试制造 3 条确定失败（两文件 2 failed / 17 条中 3 failed），T2 改为轮询后 17/17 通过；T3 带 coverage 单跑两文件 JSON 0 失败验证。
     rationale: 偶发 flake 无法按需复现，用确定的延迟条件把「固定 sleep 等不到」固定成必红，评审与门禁都能判真伪；修复后同样的延迟条件成为回归保护。
   scope-and-safety:
-    decision: 只改两个测试文件（外加本变更目录）；不改生产代码、断言语义、coverage/vitest 配置、config.yaml 回归命令、其它测试；不新增/删除用例（保持 17 条）。
-    rationale: 缺陷只在测试等待方式；最小改动避免把无关变化混入 38 文件的 Android 变更，另开 L1 bugfix 保持两条变更范围自洽。
+    decision: 只改三个测试文件（ManageBotsPanel.test.tsx、SettingsPanel.test.tsx、PixelShell.test.tsx，外加本变更目录）；不改生产代码、断言语义、coverage/vitest 配置、config.yaml 回归命令、其它测试；不增删用例（17 + 186 = 203 条）。
+    rationale: 缺陷只在测试等待方式；最小改动避免把无关变化混入 38 文件的 Android 变更，另开 L1 bugfix 保持两条变更范围自洽；三个文件同一根因（固定睡眠后同步断言）一并修复，避免逐个返工。
+  pixelshell-timing-waits:
+    decision: PixelShell.test.tsx 的失败属同一类根因（真实时钟固定 wait(N) 后同步断言进度已发生）；在该文件顶层加 waitUntil(check, timeoutMs = 4000, stepMs = 20) 轮询辅助，把所有『固定等待后断言帧数/相位/重建次数/视角已推进』的正向断言改为等条件成立后再断言；负向断言（等待后断言不变化/不重绘）保留固定等待；不增删用例（186 条）、不改断言语义与生产代码。
+    rationale: 帧轮播、可见完成态、镜头过渡等用例按真实时钟假设 520ms 内至少走 3 拍（BEAT_MS=150，余量仅 70ms），coverage 插桩与并发负载下必然偶发失败；条件轮询让等待与进度解耦，负向断言仍需要真实经过若干拍来证明『不变化』。
 alternatives:
   - option: 把两个文件的 flush 睡眠时间调大（15/25ms → 200ms 或更久）
     reason: 仍依赖碰运气，高负载下照样偶发失败且拖慢测试，不解决「等条件而不是等时间」的同步问题。
@@ -23,4 +26,4 @@ alternatives:
 risks:
   - 音效跨入口同步用例靠 addEventListener spy 判断监听已注册；spy 必须在挂载前安装、用例结束 restore，且不能与用例末尾已有的 removeEventListener spy 冲突。
   - 延迟 mock（≥80ms）让两文件测试变慢约 0.2–0.5s，远低于 15s testTimeout；两文件合计 17 条用例数量不变。
-  - 其它像素测试文件可能有同类固定 sleep 写法；本变更只修已观测到的两个文件，全量回归若在别处出现同类 flake 由架构师另立变更。
+  - 其它像素测试文件可能有同类固定 sleep 写法；本变更只修已观测到的三个文件（ManageBotsPanel、SettingsPanel、PixelShell），全量回归若在别处出现同类 flake 由架构师另立变更。
