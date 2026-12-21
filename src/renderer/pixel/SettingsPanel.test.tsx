@@ -136,6 +136,8 @@ describe('SettingsPanel', () => {
     const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
       calls.push({ endpoint, payload })
       if (endpoint === 'usage') {
+        // usage 异步返回有延迟（≥80ms，大于一次 flush 的 25ms）：固定 sleep 后同步查调用记录查不到
+        await new Promise((r) => setTimeout(r, 80))
         return {
           ok: true,
           value: {
@@ -317,12 +319,12 @@ describe('SettingsPanel', () => {
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) }
     const call = vi.fn(async (_endpoint: string, _payload: Record<string, unknown>): Promise<PixelCallResult> => ({ ok: true, value: null }))
     const root = mount(<SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />)
-    await flush()
     const mute = byId(root, 'prefs-sound-mute-checkbox') as HTMLInputElement
     const range = byId(root, 'prefs-sound-volume-range') as HTMLInputElement
     expect(mute.checked).toBe(false)
     expect(range.value).toBe('70')
     // 外部入口（顶栏静音按钮的做法）：写存储后派发 dsh-pixel-sound，面板不重挂
+    // 挂载后不先 flush 就立即派发：effect 还没注册监听，事件必然丢失
     store.set('dsh.pixel.sound.muted', '1')
     store.set('dsh.pixel.sound.volume', '50')
     window.dispatchEvent(new Event('dsh-pixel-sound'))

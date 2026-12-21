@@ -120,10 +120,14 @@ describe('ManageBotsPanel', () => {
       privateArchives: [{ id: 'pa-1', name: 'OldPrivate' }]
     }
     const { call, calls } = makeCall({
-      'avatar-library': () => ({
-        ok: true,
-        value: { items: [{ id: 'av-1', name: 'pic.png', image: 'data:image/png;base64,AA==' }], total: 1, next: 1 }
-      })
+      // 头像库异步返回有延迟（≥80ms，大于一次 flush 的 15ms）：固定 sleep 后同步查 DOM 等不到头像行
+      'avatar-library': async (): Promise<PixelCallResult> => {
+        await new Promise((r) => setTimeout(r, 80))
+        return {
+          ok: true,
+          value: { items: [{ id: 'av-1', name: 'pic.png', image: 'data:image/png;base64,AA==' }], total: 1, next: 1 }
+        }
+      }
     })
     const root = mount(<ManageBotsPanel lang="zh" team={teamWithArchive} readOnly={false} onClose={() => {}} call={call} />)
     await flush()
