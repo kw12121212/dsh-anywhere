@@ -315,6 +315,23 @@ export function staticSignature(scene: Scene, bulletinBoardPending: boolean, unl
   ].join('|')
 }
 
+/**
+ * 建筑内部画面里的场景内容签名（非静态态的逐拍重绘门控）：当前显示楼层上全部 Bot 与 Agent 记录（字段全量）的 JSON。
+ * 只看当前楼层上的小人——别的楼层的小人不画在建筑内部画面里。数据推送不走这一门（布局、名称等画面输入可能变了，无条件重绘）。
+ * doneSeen 是 Map，JSON 化后不含内容：完成态的起止由 status 体现，打勾期间的逐拍帧由动画相位驱动。
+ */
+/** 建筑内部画面里会改画面的场景内容签名；导出仅供单测核对门控口径。 */
+export function floorSceneSignature(scene: Scene, floorId: string): string {
+  const records: unknown[] = []
+  for (const bot of scene.bots) {
+    if (bot.floorId === floorId) records.push(bot)
+  }
+  for (const agent of scene.agents) {
+    if (agent.floorId === floorId) records.push(agent)
+  }
+  return JSON.stringify(records)
+}
+
 /** 一分钟的毫秒数：昼夜档位按分钟桶节流。 */
 export const DAYLIGHT_MINUTE_MS = 60_000
 
@@ -1514,23 +1531,45 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const unread = useMemo(() => deriveUnread(team, readChats), [team, readChats])
   const hits = useMemo(() => search(index, query), [index, query])
 
-  // 场景变化（数据更新或场景 tick 推进）→ 请求一帧；静态态下只在画面签名变化时请求
+  // 场景变化（数据更新或场景 tick 推进）→ 请求一帧；静态态下只在画面签名变化时请求。
+  // 非静态态下场景只因 tick 推进而变时（数据推送与签名外的画面输入都没换新），农场视图与建筑内部按当前画面里的场景内容门控：
+  // 内容没变、也没有可见动画就不重绘——未显示楼层的走动、踱步、完成态计时与多帧状态不改当前画面
+  // （动画时钟 MUST：没有任何可见动画需要推进时不重绘）。小镇全景任何场景变化都重绘（全镇画在同一张地图上）；
+  // 数据推送（spec / atlas / team 换新）仍无条件请求：布局、名称等画面输入可能变了。
   const staticSigRef = useRef('')
+  const sceneGateRef = useRef<{ scene: Scene; inputs: readonly unknown[]; extras: readonly unknown[] } | null>(null)
   useEffect(() => {
+    const inputs: readonly unknown[] = [spec, atlas, team]
+    const extras: readonly unknown[] = [bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread]
+    // 快照先于判空记录：画布未挂载、还没有调度器时也要记下这一份，否则挂载后的第一拍会被当成「非纯 tick」多画一帧
+    const before = sceneGateRef.current
+    sceneGateRef.current = { scene, inputs, extras }
     const scheduler = schedulerRef.current
     if (scheduler === null) return
+    const farmView = farmViewRef.current
+    const floorId = shownFloorRef.current
+    // 只有农场视图与建筑内部按画面内容门控；小镇全景（画 drawTown）任何场景变化都重绘
+    const gated = farmView || !townVisibleRef.current
     if (staticRef.current) {
       const signature = staticSignature(scene, bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread)
       if (signature === staticSigRef.current) return
       staticSigRef.current = signature
     } else {
       staticSigRef.current = ''
+      // 场景只因 tick 推进而变：数据推送与签名外的画面输入都没换新
+      const tickOnly = before !== null && inputs.every((input, index) => input === before.inputs[index]) && extras.every((value, index) => value === before.extras[index])
+      // 上一场景与当前场景都按当前视图取画面内容（农场视图没有取自场景的内容）：相同就说明这一拍没改当前画面；
+      // 导航刚切换视图时也按新视图比——切换本身另有一帧，不靠这里补
+      const pictureOf = (target: Scene): string => (gated && !farmView && floorId !== undefined ? floorSceneSignature(target, floorId) : '')
+      // 当前楼层有可见动画（走动 / 多帧状态）时照常请求：逐拍帧由动画相位驱动，这里同拍再请求一次由调度器合并
+      const visibleAnimation = !farmView && floorId !== undefined && hasVisibleAnimation(scene, floorId, beatOptsRef.current.frameCountOf, canvasRef.current !== null)
+      if (tickOnly && gated && pictureOf(before.scene) === pictureOf(scene) && !visibleAnimation) return
     }
     scheduler.request()
     // 累计数跨门槛时已解锁集合变化：静态态也要请求一帧重绘画出项目瓦片（unlockedKey 进签名）
     // 心数跨档时工位旁装饰变化：同理（friendshipKey 进签名，pixel-town-friendship）
     // 信箱未读状态变化（打开日报 / 跨日 / 换主机）：同理（mailboxUnread 进签名，pixel-town-daily-news）
-  }, [scene, bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread])
+  }, [scene, bulletinBoardPending, unlockedKey, friendshipKey, dailyNewsUnread, spec, atlas, team])
   // 小镇发展烟花与已庆祝集合（pixel-town-development）：已庆祝项目 id 按主机存 localStorage；首次解锁时先标记再播——
   // 只有正常动效且当前为小镇全景（不在农场）才渲染约 1.2 秒的 town-fireworks 覆盖层；减少动态效果 / quiet 或不在小镇全景只标记不播、不补播。
   // 依赖只含主机与已解锁集合：团队推送、重渲染、存储写入都不重跑；主机变化时从存储载入该主机的集合并丢弃旧主机的。

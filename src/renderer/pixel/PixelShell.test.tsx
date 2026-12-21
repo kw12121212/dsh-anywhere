@@ -90,7 +90,7 @@ import { fnv1a32 } from '../../main/scene/appearance'
 import { CROP_SPECIES, type CropSpecies } from './farm-crops'
 import { SOUND_PATTERNS } from './sound'
 import { MAX_SCALE } from './camera'
-import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, Shell, shellControl, staticSignature } from './PixelShell'
+import { createDaylightTracker, DAYLIGHT_MINUTE_MS, daylightStateAt, floorSceneSignature, Shell, shellControl, staticSignature } from './PixelShell'
 import { LEDGER_STORAGE_PREFIX, localDayKey, TOWN_LEDGER_VERSION } from './town-ledger'
 import { CELEBRATED_STORAGE_PREFIX, parseTownProjects, projectBoardCell, type TownProject } from './town-development'
 import { DAILY_NEWS_VERSION, DAILY_READ_STORAGE_PREFIX, mailboxCell, previousDayKey } from './town-daily-news'
@@ -703,6 +703,78 @@ describe('Shell > 动画时钟', () => {
     expect(paints()).toBe(before)
     expect(draws().every((d) => d.animPhase === 0)).toBe(true)
     expect(m.calls).toHaveLength(1)
+  })
+
+  it('未显示楼层有走动：建筑内部里别的街区有 Bot 走动时场景 tick 照常推进，但不推进相位、不请求重绘（动画时钟 MUST：没有任何可见动画需要推进时不重绘）', async () => {
+    // 走动在未显示的街区（sec-b）：它让场景 tick 每拍重建场景，但当前楼层（sec-a）里只有单帧状态的 e，画面没有变
+    const m = machine((tick) =>
+      clockScene([{ botId: 'e', status: 'error' }, { botId: 'walk', moving: true, floorId: 'sec-b', cell: { x: 1 + Math.min(tick, 8), y: 2 }, targetCell: { x: 9, y: 2 } }], [], tick)
+    )
+    const host = mount()
+    await enterRoom(host)
+    const before = paints()
+    const drawn = draws().length
+    await wait(520) // 至少 3 拍
+    expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进（needsSceneTick 语义不变）
+    expect(paints()).toBe(before)
+    expect(draws().length).toBe(drawn)
+  })
+
+  it('未显示楼层有完成态：别的街区有完成态未满的委派与多帧状态的小人时场景 tick 照常推进，但不推进相位、不请求重绘', async () => {
+    const m = machine((tick) =>
+      clockScene(
+        [
+          { botId: 'e', status: 'error' },
+          { botId: 'd', status: tick < 4 ? 'done' : 'error', floorId: 'sec-b', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() },
+          { botId: 'w', status: 'working', floorId: 'sec-b' }
+        ],
+        [],
+        tick
+      )
+    )
+    const host = mount()
+    await enterRoom(host)
+    const before = paints()
+    const drawn = draws().length
+    await wait(650) // 完成态 4 拍内至少推进 3 拍
+    expect(m.calls.length).toBeGreaterThanOrEqual(3)
+    expect(paints()).toBe(before)
+    expect(draws().length).toBe(drawn)
+  })
+
+  it('可见踱步换格：当前楼层里可见小人的格子变了就重绘并画出新格，之后格子不变不再重绘；数据推送（团队快照换新）即使小人记录不变也重绘', async () => {
+    // 可见的 e 在 tick 2 挪一格（替身踱步换格，单帧状态）；别的街区的空闲小人让场景 tick 每拍推进
+    const m = machine((tick) =>
+      clockScene([{ botId: 'e', status: 'error', cell: { x: 1 + (tick >= 2 ? 1 : 0), y: 1 } }, { botId: 'far', status: 'idle', floorId: 'sec-b' }], [], tick)
+    )
+    const host = mount()
+    await enterRoom(host)
+    const drawnAt = draws().length
+    const deadline = Date.now() + 3000
+    while (m.calls.length < 4 && Date.now() < deadline) await wait(20) // 走到 tick 3（tick 2 换格）
+    expect(m.calls.length).toBeGreaterThanOrEqual(4)
+    const cells = draws().slice(drawnAt).map((d) => d.scene.bots.find((b) => b.botId === 'e')?.cell)
+    expect(cells[cells.length - 1]).toEqual({ x: 2, y: 1 }) // 换格后的那一帧画出新格
+    const afterStroll = draws().length
+    await wait(400) // 再过约两拍：格子没再变，不重绘
+    expect(draws().length).toBe(afterStroll)
+    // 数据推送：团队快照换新（内容不变、场景里的小人记录不变）→ 仍重绘
+    const settled = paints()
+    render(<Shell lang="zh" platform="linux" team={{ ...team, revision: team.revision + 1 }} online={true} atlas={atlas} spec={spec} />, host)
+    await flush()
+    expect(paints()).toBeGreaterThan(settled)
+  })
+
+  it('floorSceneSignature：只含当前楼层上的 Bot 与 Agent 记录（字段全量）；别的楼层的小人不进签名，可见小人的记录变了签名就变', () => {
+    const shown = clockScene([{ botId: 'e', status: 'error' }, { botId: 'far', status: 'idle', floorId: 'sec-b' }], [{ agentId: 'agent', floorId: 'sec-b' }])
+    expect(floorSceneSignature(shown, 'sec-a')).toBe(JSON.stringify([shown.bots[0]]))
+    expect(floorSceneSignature(shown, 'sec-a')).not.toContain('far')
+    expect(floorSceneSignature(shown, 'sec-b')).toBe(JSON.stringify([shown.bots[1], shown.agents[0]]))
+    const moved = clockScene([{ botId: 'e', status: 'error', cell: { x: 2, y: 1 } }, { botId: 'far', status: 'idle', floorId: 'sec-b' }])
+    expect(floorSceneSignature(moved, 'sec-a')).not.toBe(floorSceneSignature(shown, 'sec-a'))
+    // 别的楼层的小人挪一格：当前楼层的签名不变
+    const farMoved = clockScene([{ botId: 'e', status: 'error' }, { botId: 'far', status: 'idle', floorId: 'sec-b', cell: { x: 9, y: 9 } }])
+    expect(floorSceneSignature(farMoved, 'sec-a')).toBe(floorSceneSignature(shown, 'sec-a'))
   })
 
   it('不再请求帧：窗口隐藏后时钟停止、不请求重绘；恢复可见补一拍并补画一帧', async () => {
