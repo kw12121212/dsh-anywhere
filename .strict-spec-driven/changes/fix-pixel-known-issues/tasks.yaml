@@ -96,7 +96,7 @@ sections:
         ⑤ 红线门：`testdata`、`assets`、`package*.json`、`tools`、`.github/workflows`、`.strict-spec-driven/config.yaml`、`AGENTS.md`、`src/preload`、`.strict-spec-driven/roadmap` 零改动，无未跟踪残留（T6_REDLINE_ZERO）；
         ⑥ 树干净（T6_CLEAN_TREE_OK）。
         跑前确认工作区干净且无未提交改动；跑后把完整回归日志与六标记记入交接 evidence。期望 EXIT=0 且六个标记齐全。
-      status: pending
+      status: complete
       command: |-
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && grep -qF 'farmHarvestedHost' src/renderer/pixel/PixelShell.tsx && grep -qF 'PixelHudCanvasBackground' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt && grep -qF '同 tick 重建的寻路者' src/main/scene/walk.test.ts && python3 -c "
         import sys, yaml
