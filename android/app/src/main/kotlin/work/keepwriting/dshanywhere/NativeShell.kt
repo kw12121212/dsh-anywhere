@@ -2133,10 +2133,59 @@ class NativeShellConnection(private val graph: AppGraph) :
      * 补发循环的认领与未发送行的手动重试都从这里进，结果经 [onDone] 交回。
      */
     private fun dispatchQueuedRow(row: work.keepwriting.core.SendQueue.Row, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        if (row.voicePending) {
+            transcribeQueuedRow(row, onDone)
+            return
+        }
         when (row.via) {
             work.keepwriting.core.SendQueue.Via.PROMPT -> roomChatController.dispatchQueued(row, onDone)
             work.keepwriting.core.SendQueue.Via.AGENT_SEND -> agentChatController.dispatchQueued(row, onDone)
             work.keepwriting.core.SendQueue.Via.BOT_SEND -> chatController.dispatchQueued(row, onDone)
+        }
+    }
+
+    /**
+     * 离线语音行补发（offline-media-outbox）：慢执行器读暂存录音调 speech-transcribe。转写非空时先把文字写回队列行
+     * （清待转写标记并清空该行媒体，写线程落盘），再删录音，再按该行聊天通道用原 requestId 发送文字——文字先落库，
+     * 之后发送失败或进程被杀都不双丢。转写为空、被拒绝（含 bot/unavailable）转未发送并保留录音、继续下一条；
+     * 网络失败转未发送并停止本轮；录音文件缺失转未发送继续。
+     */
+    private fun transcribeQueuedRow(row: work.keepwriting.core.SendQueue.Row, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        val origin = offline.originOf(graph.cleanUrl)
+        val fileName = row.media.firstOrNull()?.fileName
+        if (origin == null || fileName == null) {
+            onDone(work.keepwriting.core.SendOutcome.REJECTED)
+            return
+        }
+        slowExecutor.execute {
+            val wav = try {
+                graph.offlineMediaStore.file(origin, fileName).takeIf { it.isFile }?.readBytes()
+            } catch (_: Exception) {
+                null
+            }
+            if (wav == null) {
+                executor.execute { onDone(work.keepwriting.core.SendOutcome.REJECTED) }
+                return@execute
+            }
+            val r = postBot("speech-transcribe", work.keepwriting.core.VoiceInput.transcribeBody(android.util.Base64.encodeToString(wav, android.util.Base64.NO_WRAP)))
+            val text = (r as? DsbotApi.Result.Ok)?.let { work.keepwriting.core.VoiceInput.textOf(it.value) }?.trim()
+            when {
+                r is DsbotApi.Result.Ok && text.isNullOrEmpty() -> executor.execute { onDone(work.keepwriting.core.SendOutcome.REJECTED) }
+                r is DsbotApi.Result.Ok && text != null -> graph.offlineWriter.execute {
+                    // 先写回文字（清 voicePending、清空 media），再删录音；行已不在发送中（被清除/换源）就到此为止
+                    val written = graph.sendQueue.updateTranscribed(row.id, text, text)
+                    if (written) graph.offlineMediaStore.delete(origin, fileName)
+                    executor.execute {
+                        if (!written) return@execute
+                        onSendQueueChanged()
+                        dispatchQueuedRow(row.copy(text = text, display = text, voicePending = false, media = emptyList()), onDone)
+                    }
+                }
+                r is DsbotApi.Result.BotError -> executor.execute { onDone(work.keepwriting.core.SendOutcome.REJECTED) }
+                r is DsbotApi.Result.Failure -> executor.execute {
+                    onDone(if (r.reason == DsbotApi.Reason.NETWORK) work.keepwriting.core.SendOutcome.CONNECTION_LOST else work.keepwriting.core.SendOutcome.BLOCKED)
+                }
+            }
         }
     }
 

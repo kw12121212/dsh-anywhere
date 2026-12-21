@@ -1714,6 +1714,71 @@ class ChatController(
         return true
     }
 
+    /** 离线时还能不能再录一条语音排队：处于离线查看、会话已就绪且队列未满（条数与媒体字节）。主线程同步预检。 */
+    fun canQueueOfflineVoice(): Boolean = offlineHint != null && currentSessionId != null && sendQueue?.canAccept(0) == true
+
+    /**
+     * 离线查看时按住麦克风录完（offline-media-outbox）：录音写入私有暂存目录并入队为待转写语音行（不发出转写请求、
+     * 不产生音频消息），联网补发时先转写再发文字。仅离线查看、会话已就绪且队列未满时执行；其它情况提示并返回 false。
+     * 主线程回调（录音封装在后台线程完成）。
+     */
+    fun queueOfflineVoice(bytes: ByteArray): Boolean {
+        val queue = sendQueue ?: return false
+        if (offlineHint == null || agent) return false
+        val sid = currentSessionId ?: run {
+            notice = tr("会话未就绪，稍后再录", "Session not ready, try again shortly")
+            noticeIsLoadError = false
+            return false
+        }
+        val id = botId ?: return false
+        if (!queue.canAccept(bytes.size.toLong())) {
+            showQueueFullNotice()
+            return false
+        }
+        val fileName = queue.stageMedia(bytes, "wav")
+        if (fileName == null) {
+            notice = tr("语音没能写入离线暂存，请重试", "The recording could not be staged offline. Please try again")
+            noticeIsLoadError = false
+            return false
+        }
+        val media = listOf(
+            work.keepwriting.core.QueuedMedia(
+                kind = work.keepwriting.core.MediaKind.VOICE,
+                name = tr("语音", "Voice"),
+                mediaType = "audio/wav",
+                fileName = fileName,
+                bytes = bytes.size.toLong(),
+            ),
+        )
+        queue.enqueue(
+            work.keepwriting.core.SendQueue.Draft(
+                outboxId = outboxStore.reserveId(),
+                chatKey = keyOf(id),
+                chatId = id,
+                sessionId = sid,
+                text = "",
+                display = tr("语音（联网后转写发送）", "Voice (transcribed and sent when back online)"),
+                window = maxKnownSeq(),
+                requestId = work.keepwriting.core.StagedAttachments.newRequestId(),
+                mode = null,
+                via = work.keepwriting.core.SendQueue.Via.BOT_SEND,
+                media = media,
+                voicePending = true,
+            ),
+        ) { ok ->
+            if (ok) {
+                refreshOutboxView()
+                sendScrollSignal++
+                onOfflineQueued?.invoke()
+            } else {
+                queue.deleteMedia(media)
+                notice = tr("语音没能排进离线队列，请重试", "The recording could not be queued offline. Please try again")
+                noticeIsLoadError = false
+            }
+        }
+        return true
+    }
+
     /** 带附件消息进入发送箱：staged id 或旧版回执转入本地行并清空附件栏，重试时原样重发（含 requestId 去重）。 */
     private fun sendAttachmentsOnExecutor(@Suppress("UNUSED_PARAMETER") sid: String, text: String, mode: String? = null) {
         val allStaged = attachments.all { it.staged }
