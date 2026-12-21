@@ -110,7 +110,7 @@ sections:
   Testing:
     assemble-debug-and-evidence:
       text: 在 worktree 干净树构建调试 APK 取证：导出 tasks.yaml 的 command 原文在 worktree 根目录执行（缺 gitignored android/app/libs/tstunnel.aar 时核对哈希后从主仓 /home/wx766/Code/dsh-anywhere/android/app/libs/ 复制；keystore 用 ~/.config/dsh-anywhere/keys/keystore.properties），期望产出 android/app/build/outputs/apk/debug/app-debug.apk 且最后一行 T4_ASSEMBLE_DEBUG_OK、EXIT=0。把 APK 路径/大小/sha256 与构建日志写入 ~/.local/share/dsh-handoff/android-background-sync/evidence/；真机逐项验收（联网可用触发、开机后登记与触发、退后台/离线入队后进程被杀联网恢复、后台约 15 分钟周期、后台补发文字/附件/语音、Doze 延迟表现、无前台服务与默认无通知）由老板侧完成并写入交接。
-      status: pending
+      status: complete
       command: |-
         test -f android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt || exit 1
         set -e
