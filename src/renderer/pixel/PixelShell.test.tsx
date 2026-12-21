@@ -5312,6 +5312,46 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     expect(stage?.getAttribute('tabindex')).toBe('-1')
   })
 
+  it('化身提示挂载即定位：农场化身走到出货箱旁，「看出货箱」提示一出现就带 left / top（不等下一帧重绘——农场视图纯 tick 推进不重绘），再按越界方向键位置不变', async () => {
+    const host = mountFarm(harvestTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(40)
+    expect(q(host, 'avatar-prompt')).toBeNull()
+    const px = /^-?\d+(\.\d+)?px$/
+    const labels: string[] = []
+    // 与回焦用例同一条路：右三步到 (4,2)，上两步到 (4,0)，左一步到 (3,0)——邻出货箱 (2,0)「看出货箱」；途中路过可收获作物时提示「收获」。
+    // 每一步提示只要出现就必须已经带位置：提示挂载的那一帧 ref 还是 null，不能等「后续重绘」补写
+    for (const code of ['ArrowRight', 'ArrowRight', 'ArrowRight', 'ArrowUp', 'ArrowUp']) {
+      key(code)
+      await flush()
+      await wait(40)
+      const prompt = q<HTMLElement>(host, 'avatar-prompt')
+      if (prompt !== null) {
+        expect(prompt.style.left).toMatch(px)
+        expect(prompt.style.top).toMatch(px)
+        labels.push(prompt.textContent ?? '')
+      }
+    }
+    key('ArrowLeft')
+    await flush()
+    await wait(40)
+    const first = q<HTMLElement>(host, 'avatar-prompt')
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
+    expect(first?.textContent).toBe(zh.farmBinPrompt)
+    expect(first?.style.left).toMatch(px)
+    expect(first?.style.top).toMatch(px)
+    // 途中至少出现过一次「收获」提示（它才是首次挂载的那条）
+    expect(labels).toContain(zh.farmHarvestPrompt)
+    // 再上越界不动（第 0 行是顶行）：化身与提示位置都不变
+    key('ArrowUp')
+    await flush()
+    await wait(40)
+    expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
+    expect(q<HTMLElement>(host, 'avatar-prompt')?.style.left).toBe(first?.style.left)
+    expect(q<HTMLElement>(host, 'avatar-prompt')?.style.top).toBe(first?.style.top)
+  })
+
   it('出货箱面板：按钮 / 画布热区 / 化身相邻 Enter 都能打开；今天与昨天按固定种类顺序计数（data-species / data-count），空日空态，不显示金额；Escape 关闭焦点回触发按钮；计数不看本机标记', async () => {
     const host = mountFarm(harvestTeam())
     await flush()

@@ -832,6 +832,8 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const avatarRafRef = useRef<number | null>(null)
   const avatarAdjacentRef = useRef<AvatarInteractable | null>(null)
   const avatarPromptRef = useRef<HTMLDivElement | null>(null)
+  /** 提示条最近一次定位所用的化身格：提示首次挂载的那一帧 ref 还是 null，挂载后按它补写位置。 */
+  const avatarPromptCellRef = useRef<Cell | null>(null)
   /** 组件是否仍挂载：首次读取本机保存的异步回调返回时组件可能已卸载（测试环境拆除后不再碰 document / state）。 */
   const avatarMountedRef = useRef(true)
   const avatarStringsRef = useRef(s)
@@ -2407,9 +2409,19 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     else startAvatarSteps(runtime)
     return true
   }
+  /** 提示条定位：按镜头帧把化身头顶上方的位置（CSS 像素）写进 DOM；元素未挂上或没有镜头帧时跳过。只读 ref，建一次。 */
+  const positionAvatarPrompt = useCallback((cell: Cell | null): void => {
+    const el = avatarPromptRef.current
+    const frame = cameraRef.current
+    if (cell === null || el === null || frame === null) return
+    const { dpr } = measureView()
+    el.style.left = `${(((cell.x + 0.5) * TILE_PX - frame.x) * frame.scale) / dpr}px`
+    el.style.top = `${((cell.y * TILE_PX - 32 - frame.y) * frame.scale) / dpr}px`
+  }, [])
   /** 提示条状态：相邻交互物变了才重渲染；位置每帧按镜头帧写进 DOM（提示条在化身头顶上方，CSS 像素）。 */
   const syncAvatarPrompt = (adjacent: AvatarInteractable | null, cell: Cell | null): void => {
     avatarAdjacentRef.current = adjacent
+    avatarPromptCellRef.current = cell
     const entry = adjacent === null ? undefined : avatarStringsRef.current[adjacent.prompt]
     const label = typeof entry === 'string' ? entry : null
     if (adjacent === null || label === null) {
@@ -2417,14 +2429,15 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
       return
     }
     setAvatarPrompt((prev) => (prev !== null && prev.id === adjacent.id && prev.label === label ? prev : { id: adjacent.id, label }))
-    // 位置：元素挂载后由后续重绘写入（首帧元素还没挂上时跳过）
-    const el = avatarPromptRef.current
-    const frame = cameraRef.current
-    if (cell === null || el === null || frame === null) return
-    const { dpr } = measureView()
-    el.style.left = `${(((cell.x + 0.5) * TILE_PX - frame.x) * frame.scale) / dpr}px`
-    el.style.top = `${((cell.y * TILE_PX - 32 - frame.y) * frame.scale) / dpr}px`
+    // 元素已挂上时本帧直接写；首次挂载那一帧 ref 还是 null，由下面 avatarPrompt 的 effect 在挂载后立即补写
+    positionAvatarPrompt(cell)
   }
+  // 提示条首次挂载（或换了一条提示）的那一帧写不进位置：挂载即按最近记录的化身格补写，不等「后续重绘」——
+  // 农场视图纯 tick 推进不重绘（fix-hidden-floor-redraw），否则「收获 / 看出货箱」会先出现在未定位的位置
+  useEffect(() => {
+    if (avatarPrompt === null) return
+    positionAvatarPrompt(avatarPromptCellRef.current)
+  }, [avatarPrompt, positionAvatarPrompt])
   useEffect(
     () => () => {
       avatarMountedRef.current = false
