@@ -11,7 +11,7 @@ sections:
       command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-mode-entry-crash && android/gradlew -p android/core test --tests 'work.keepwriting.core.ApiLevelDisciplineTest' --tests 'work.keepwriting.core.PixelTownDailyNewsTest' --rerun-tasks
     fix-blank-run-regex:
       text: '按 design 实施最小修复：只改 android/core/src/main/kotlin/work/keepwriting/core/PixelTownDailyNews.kt：删除 import java.util.regex.Pattern；把 BLANK_RUN 行替换为无 flag 的 Regex，字符类显式含 Electron/JS \s 全部空白：ASCII \s 与 U+00A0、U+1680、U+2000–U+200A、U+2028、U+2029、U+202F、U+205F、U+3000、U+FEFF。Kotlin 源码确切写法：private val BLANK_RUN = Regex("[\\s\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000\uFEFF]+")。可加独立以 // 开头的注释行说明 API 28 对 UNICODE_CHARACTER_CLASS 报 Unsupported flags: 256 及与 JS \s 对齐；不要在任何非注释代码行或行尾注释出现 UNICODE_CHARACTER_CLASS（守卫按行首判定注释），也不要改其它函数/常量/导出行为。运行下方 command 必须退出 0、BUILD SUCCESSFUL，两测试类全过；贴退出码/输出并确认 git diff 该文件仅 BLANK_RUN/导入/注释变化。提交实现（只按路径暂存该源码与 tasks）并标记本任务 complete。'
-      status: pending
+      status: complete
       command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-mode-entry-crash && android/gradlew -p android/core test --tests 'work.keepwriting.core.ApiLevelDisciplineTest' --tests 'work.keepwriting.core.PixelTownDailyNewsTest' --rerun-tasks
   Testing:
     targeted-tests-green:
