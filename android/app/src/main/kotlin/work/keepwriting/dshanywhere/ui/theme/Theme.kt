@@ -19,6 +19,16 @@ import work.keepwriting.core.TeamPrefs
 /** 24 位 RGB（0xRRGGBB）→ Color：统一替代散落各处的 Color(0xFF000000.toInt() or rgb) 拼色。 */
 fun fromRgb(rgb: Int): Color = Color(0xFF000000.toInt() or (rgb and 0xFFFFFF))
 
+/**
+ * 像素办公室 HUD 固定色（像素版深色画布、建筑内部叠层底与状态点，与 Electron 像素版同值，不随团队主题变化）。
+ * 像素视图只引用这些常量，Theme 之外不得再写 Color(0x 字面量（app-color-literals-in-theme）。
+ */
+val PixelHudCanvasBackground: Color = Color(0xFF23222A)
+val PixelHudCanvasOverlay: Color = Color(0xFF1F242D)
+val PixelHudPendingDot: Color = Color(0xFFF59E0B)
+val PixelHudWorkingDot: Color = Color(0xFF22C55E)
+val PixelHudIdleDot: Color = Color(0xFF94A3B8)
+
 /** 未连接团队（首次设置、错误页、连接中）时的 DeepSeek 品牌调色板：直接取共享令牌 deepseek 主题
  *  （unconnected-theme：浅色品牌 #4d6bfe、深色 #5b7bff，不再使用系统动态配色）。 */
 fun deepSeekPalette(dark: Boolean): TeamPrefs.Palette {

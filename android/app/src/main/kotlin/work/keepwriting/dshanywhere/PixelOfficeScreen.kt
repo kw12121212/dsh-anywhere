@@ -164,6 +164,12 @@ import work.keepwriting.core.readPathfindingRules
 import work.keepwriting.core.SecretsSettings
 import work.keepwriting.core.TeamInbox
 
+import work.keepwriting.dshanywhere.ui.theme.PixelHudCanvasBackground
+import work.keepwriting.dshanywhere.ui.theme.PixelHudCanvasOverlay
+import work.keepwriting.dshanywhere.ui.theme.PixelHudIdleDot
+import work.keepwriting.dshanywhere.ui.theme.PixelHudPendingDot
+import work.keepwriting.dshanywhere.ui.theme.PixelHudWorkingDot
+
 /**
  * Android 像素办公室场景主界面（android-pixel-app-scene）：
  * - 两级导航（android-pixel-building）：Overview（小镇全景）→ Room（建筑内部）；没有楼层视图层级
@@ -813,8 +819,7 @@ private fun PixelOfficeContent(
                             navLevel = PixelNavLevel.Room(floorId, roomId)
                         },
                         onOpenBot = { botId ->
-                            // 搜索结果点 Bot：进私聊
-                            playSound(PixelSoundKind.CLICK)
+                            // 搜索结果点 Bot：进私聊（PixelTownView.openBot 已先播 CLICK，这里不再重复）
                             activePixelBotId = botId
                         },
                         avatar = avatar,
@@ -1182,7 +1187,7 @@ private fun ColumnScope.PixelRoomView(
                         reducedMotion = walkController.reducedMotion,
                         sprites = roomSprites,
                         memory = cameraMemory,
-                        background = Color(0xFF1F242D),
+                        background = PixelHudCanvasOverlay,
                         modifier = Modifier.fillMaxSize(),
                         insetRight = insetRight,
                         // 位图里的信息面板图形层：瓦片与家具之上、小人之下。视口口径与下面的叠层同式（画布设备像素 ÷ 屏幕密度、
@@ -1406,9 +1411,9 @@ internal fun StatusShapeDot(working: Boolean, hasPending: Boolean) {
         else -> tr("状态：空闲", "Status: Idle")
     }
     val color = when {
-        hasPending -> Color(0xFFF59E0B)
-        working -> Color(0xFF22C55E)
-        else -> Color(0xFF94A3B8)
+        hasPending -> PixelHudPendingDot
+        working -> PixelHudWorkingDot
+        else -> PixelHudIdleDot
     }
     Canvas(
         modifier = Modifier
@@ -1494,7 +1499,7 @@ internal fun PixelCameraCanvas(
     sprites: (PixelViewport) -> List<PixelSpriteDraw>,
     modifier: Modifier = Modifier,
     memory: PixelCameraMemory = remember { PixelCameraMemory() },
-    background: Color = Color(0xFF23222A),
+    background: Color = PixelHudCanvasBackground,
     onTapCell: ((Int, Int) -> Unit)? = null,
     /** 右侧让出的宽度（设备像素，PixelCamera 既有的 insetRight）：对话框展开时给右侧列让位，收起为 0。 */
     insetRight: Int = 0,

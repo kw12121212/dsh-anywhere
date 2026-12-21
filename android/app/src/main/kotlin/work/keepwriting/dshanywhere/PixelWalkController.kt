@@ -196,15 +196,14 @@ class PixelWalkController(
         }
         actors = next
         val freshTick = built.tick != lastSoundTick
-        if (freshTick && (stepped || (!reducedMotion && previous != null))) lastSoundTick = built.tick
-        if (freshTick && stepped) PixelSoundPlayer.play(PixelSoundKind.STEP, soundMuted, haptics, foreground = soundForeground)
-        if (freshTick && !reducedMotion && previous != null) {
-            val finished = built.bots.any { bot ->
-                val before = previous.bots.firstOrNull { it.botId == bot.botId }
-                before != null && before.status == "working" && bot.status != "working"
-            }
-            if (finished) PixelSoundPlayer.play(PixelSoundKind.DONE, soundMuted, haptics, foreground = soundForeground)
+        // lastSoundTick 只在真播音时记：未播音的同 tick 数据刷新不占用这一拍，之后同拍真的完工仍能播 DONE
+        val finished = !reducedMotion && previous != null && built.bots.any { bot ->
+            val before = previous.bots.firstOrNull { it.botId == bot.botId }
+            before != null && before.status == "working" && bot.status != "working"
         }
+        if (freshTick && (stepped || finished)) lastSoundTick = built.tick
+        if (freshTick && stepped) PixelSoundPlayer.play(PixelSoundKind.STEP, soundMuted, haptics, foreground = soundForeground)
+        if (freshTick && finished) PixelSoundPlayer.play(PixelSoundKind.DONE, soundMuted, haptics, foreground = soundForeground)
     }
 
     /** 角色当前应播放的动作：走动且非静态态取 walk；其余按状态动画（帧清单 stateAnims），没有登记取 idle。 */
