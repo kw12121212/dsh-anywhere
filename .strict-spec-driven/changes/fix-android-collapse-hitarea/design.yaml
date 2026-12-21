@@ -1,0 +1,48 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-collapse-hitarea
+approach:
+  - 单点修共享组件 CollapsibleMessage.kt：把长消息底部「展开全文 ▾ / 收起 ▴」由文字宽度 TextButton 改成占满内容行宽的独立可点击 Row（Modifier.fillMaxWidth().defaultMinSize(minWidth=48.dp,minHeight=48.dp).clickable(role=Role.Button,onClick=onToggle).semantics{contentDescription=a11yLabel;stateDescription=a11yState}），文本保持 labelLarge/buttonColor 与 8dp/4dp 内边距左对齐。这样同一 footer 行内任意位置（含此前落到外层气泡的文字右侧空白）都由切换按钮消费点击，展开态不会再误触到外层 combinedClickable 的无操作内容。保留折叠态点正文展开、展开态点正文无操作、长按复制/链接/阅读全文全部不变。新增 scripts/android-collapse-toggle-hitarea.test.mts 先红后绿并做 m1 去 fillMaxWidth / m2 降 minHeight 变异；构建 debug APK 在 Redmi 427076ea 的经典私聊（Bot/User 长消息）、像素私聊与像素房间群聊四处验证整行点击收起/再展开，最后装回 1.24.1 release、保留数据并清理 mock/reverse/stayon；完整回归走当前 497 字节严格命令，verify 8/8。
+decisions:
+  full-row-toggle-hit-target:
+    decision: CollapsibleMessageBody 的展开/收起控件由 TextButton 改为无外层点击依赖的 Row：Row(modifier = Modifier.fillMaxWidth().defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(role = Role.Button, onClick = onToggle).semantics { contentDescription = a11yLabel; stateDescription = a11yState }, verticalAlignment = Alignment.CenterVertically) { Text(label, style = labelLarge, color = buttonColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }。
+    rationale: 实测按钮中心能收起，但 clickable 仅 [69,1362][211,1494] 而气泡 combinedClickable 为 [33,177][1003,1519]；点同一行 x=500 空白处落到外层气泡无操作，这正是「容易按错/收起按到对话内容」。改成整行宽后的命中区约 898px 宽、48dp 高，左/中/右都能点；用 Row 直接 clickable（而非 TextButton.fillMaxWidth）可确保标签左对齐、内边距不变且可点节点明确带 Role.Button 与既有描述。
+  keep-content-click-semantics:
+    decision: 不改 BotChatPage/RoomChatPage 外层 Surface.combinedClickable 的 onClick 守卫：折叠态点正文仍调 onToggleCollapse 展开，展开态点正文仍无操作；长按仍走 onLongPress（LinkLongPress.recent() 守卫保持）；只扩大 footer 中切换控件自己的命中范围，不把展开态正文点击改成收起。
+    rationale: 保持主规范 android-long-message-collapse 与既有设计的展开/收起语义，不引入「误碰正文即折叠」的意外行为；用户要求解决的是收起按钮容易按到对话内容，按钮行整行独立可点后，行内任意点不再落到外层。
+  structural-red-baseline-test:
+    decision: 新增 scripts/android-collapse-toggle-hitarea.test.mts：解析 CollapsibleMessageBody 函数体，断言 a11yState 之后的切换控件源码包含 .fillMaxWidth()、minHeight = 48.dp、onToggle、contentDescription = a11yLabel、stateDescription = a11yState；并断言 BotChatPage/RoomChatPage 气泡保留 !expanded && onToggleCollapse != null && collapseEval.collapsible 守卫并调用 CollapsibleMessageBody。修复前跑必须红（缺 fillMaxWidth）；修复后绿；m1 去掉 .fillMaxWidth()、m2 把 minHeight 降为 24.dp 各自必须红，复原后绿且 porcelain 0。
+    rationale: Android :app 无 Compose 单测环境，沿用仓库既有 scripts/android-sectioncard-column.test.mts 的结构断言模式；该断言锁住整行宽与 48dp 热区两个修复要点，真机 uiautomator 实际 bounds 与点击行为另外留证。
+  device-verification-matrix:
+    decision: Redmi 427076ea（Android 9/API 28）用本 worktree 构建同签名 debug APK 覆盖 1.24.1，配合 /tmp/collapse-mock 的 13089 合成 mock（含长 Bot、长 User、长群聊消息；架构师已启动并 adb reverse），在经典私聊（Bot 长消息、User 长消息）、像素私聊、像素房间群聊四处检查：展开后收起/展开按钮的可点节点宽度接近气泡内容宽（约 898px，不再是 142px）；点按钮行的左侧文字中心、中部与右侧空白都能收起；收起后能再次展开并再次收起，不出现落到内容无反应。测完装回 1.24.1 release（versionCode 12401、firstInstallTime 2026-12-03 16:45:04 不变、pkgFlags 无 DEBUGGABLE、数据保留），停 mock、移除 reverse、stayon=false、回到像素办公室主界面。像素动画页 uiautomator 可能无法 idle，允许用 screencap + 坐标点击并在 notes 说明。
+    rationale: 老板要求真机验证展开→收起→再展开每次能点中；修复覆盖经典/像素私聊与群聊共享组件，故四处抽验。使用合成 mock 与 debug 同签名安装不污染真实数据，最终恢复发布版与清理环境。
+  strict-gate-and-scope:
+    decision: 完整回归按 .strict-spec-driven/config.yaml 当前 497 字节严格命令原样执行（先核对 497 字节/sha256 d5ed5f2bfb94c3974a7e108469314c756386c724e72698eaec49caeeeca40eca、不含 dsh-regression-android），退出 0 并保存 vitest/覆盖率/e2e/Android core/Go/像素校验计数与日志到 change 的 evidence/verification/；范围门只允许 CollapsibleMessage.kt、scripts/android-collapse-toggle-hitarea.test.mts 与 change 目录，android/core、其它 android/app 文件、config.yaml、specs/tech/scenes/scripts 其它文件、package/tag 等红线零改动；不运行发版，归档 --no-ff 合 dev 推 dev 后清 worktree/分支。
+    rationale: 当前 1.24.0 起已由 android-pixel-scene-golden-parity 恢复严格回归命令，不再有临时豁免；本 change 是 UI 命中区修复，不改门禁不绕断言。
+  no-delta-spec:
+    decision: 不新增 delta-spec：主规范 android-dsbot 的 android-long-message-collapse 已要求展开/收起入口支持双语、>=48dp 最小点击热区与无障碍描述；本修复恢复既有点击可达性/命中区，不改需求文本。
+    rationale: light lane bugfix 只修复既有 MUST 的可用性实现；不改变用户可观察契约的条款文字。
+  no-delta-tech:
+    decision: 不新增 delta-tech：沿用既有 android-client 的 Compose 共享组件与可访问性约定，未新增跨变更工程规则。
+    rationale: 修复只是把按钮改为整行可点 Row，无新架构/依赖/测试工具约定。
+  no-delta-scene:
+    decision: 不新增 delta-scene：android-long-message-collapse 场景的展开/收起流程不变，不新增角色或步骤。
+    rationale: 场景已覆盖点击展开与点击收起；本次只扩大点击命中区。
+alternatives:
+  - option: 保留 TextButton 只在文字外加一点 padding 把宽度增到约 120dp
+    reason: 仍会让同一行右侧大部分空白落在外层气泡内容上，没有根治「容易按错/按到内容」；整行宽让 footer 行内任意位置都属于按钮。
+  - option: 用 TextButton 加 fillMaxWidth() 而不改控件类型
+    reason: 可见效果相同，但 M3 TextButton 的内容 Row 可能随宽度居中且其默认最小宽度/内边距不可控；显式 Row clickable 保证标签左对齐、内边距 8dp/4dp 与旧外观一致，并把 Role.Button/描述合并到同一可点击节点。
+  - option: 展开态点击正文也切换为收起（让外层 combinedClickable 变成 toggle）
+    reason: 改变既有设计约定「展开态点按气泡正文保持无操作」，容易在阅读/长按复制/点链接附近误折叠，也与本次「保证按钮本身命中区」的口径不符；需要规范/评审升级，不属最小修复。
+  - option: 把切换按钮移出气泡 Surface 作为外部独立控件
+    reason: 破坏气泡视觉一体化与现有 padding/主题，且要重构 BotChatPage/RoomChatPage 的点击包裹；整行按钮已在共享 Surface 内成为完整子命中区，最小且够用。
+risks:
+  - Row clickable 的视觉/读屏与 M3 TextButton 有细微差异（ripple 范围整行、无默认 minWidth 58dp 填充）；通过样式/内边距保持一致，并在真机截图与 uiautomator 核对标签位置、可点节点和 content/state 描述。
+  - 整行可点后，用户点 footer 空白也会收起（这正是修复目的），但会改变「此前点空白无反应」的体验；已与老板「容易按错/按到内容」报障一致，符合 spec 最小 48dp 热区。
+  - 像素办公室界面持续动画时 uiautomator dump 可能报 could not get idle state / null root node；真机验证以 screencap + 坐标点击为主、静态页 dump 补充，并在 notes 说明，不伪造 dump。
+  - 本 change 改动只在 android/app（非 core），完整回归命令只跑 android/core JVM 测试而不编译 app；由独立 assembleDebug 任务编译并安装同签名 debug APK 到真机验证，避免漏编译。
+  - 设备收尾若忘记停 mock/reverse/stayon 或未装回 1.24.1 会污染后续任务；把恢复命令写进设备任务 text 并要求回报最终 versionName/versionCode/firstInstallTime/reverse/mock/stayon 状态。
+  - 结构测试依赖源码文本（a11yState 后段检查）；实现若重命名局部变量/改布局会使测试定位失效，因此测试和实现须同步匹配；红基线必须先于生产改动确认失败原因是指向 fillMaxWidth 缺失而非语法/定位错误。
