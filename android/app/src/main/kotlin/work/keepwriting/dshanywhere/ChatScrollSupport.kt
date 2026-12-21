@@ -79,6 +79,11 @@ fun BoxScope.ChatScrollSupport(
     restoreSignal: Int,
     restoreAnchor: () -> Pair<String, ScrollAnchorMemory.Anchor>?,
     onSave: (atBottom: Boolean, rowKey: Long?, offsetPx: Int) -> Unit,
+    /**
+     * 列表顶端（更早一端）进入接近范围时回调（边沿触发，离开后再次接近才再触发）：页面转给控制器提前预取更早一页
+     * （prefetch-buffer）。null 表示不预取。
+     */
+    onNearTop: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
     val density = LocalDensity.current
@@ -99,6 +104,7 @@ fun BoxScope.ChatScrollSupport(
     val latestRowKeys by rememberUpdatedState(rowKeys)
     val latestPrefix by rememberUpdatedState(bottomPrefixCount)
     val latestOnSave by rememberUpdatedState(onSave)
+    val latestOnNearTop by rememberUpdatedState(onNearTop)
 
     // 进入页面时已存在的信号值属于上一次进入，不据此恢复
     val initialRestore = remember(chatId) { restoreSignal }
@@ -159,6 +165,20 @@ fun BoxScope.ChatScrollSupport(
         }.collect { distance ->
             jump.onDistance(distance)
             syncJumpUi()
+        }
+    }
+
+    // 更早一页的提前预取（prefetch-buffer）：反向布局里列表末尾就是视觉顶端（更早一端），末尾只剩不到一屏的项没进入视口即「接近顶部」
+    LaunchedEffect(listState, jump) {
+        var near = false
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisible = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            info.totalItemsCount > 0 && info.totalItemsCount - 1 - lastVisible <= NEAR_TOP_ITEMS
+        }.collect { isNear ->
+            if (isNear == near) return@collect
+            near = isNear
+            if (isNear) latestOnNearTop?.invoke()
         }
     }
 
@@ -265,3 +285,5 @@ fun BoxScope.ChatScrollSupport(
         }
     }
 }
+/** 列表顶端之后还剩多少项没进入视口算「接近顶部」（提前预取更早一页的触发范围，约一屏）。 */
+private const val NEAR_TOP_ITEMS = 6

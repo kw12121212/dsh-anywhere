@@ -709,6 +709,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             onLoadFailure = { code -> graph.diagnostics.recordChatLoadError("bot", code) },
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
+            readCachedFirst = readCachedFirst,
             stageUpload = ::stageUpload,
             // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
             binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
@@ -767,6 +768,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             onLoadFailure = { code -> graph.diagnostics.recordChatLoadError("agent", code) },
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
+            readCachedFirst = readCachedFirst,
             agent = true,
             onStateRefresh = ::refreshStateQuietly,
             // 离线查看时发送的文字消息进离线队列，联网后由这里的补发循环补发（chat-offline-send-queue）
@@ -890,6 +892,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             onInfo = ::postSnackbar,
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
+            readCachedFirst = readCachedFirst,
             stageUpload = ::stageUpload,
             // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
             binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
@@ -1233,6 +1236,27 @@ class NativeShellConnection(private val graph: AppGraph) :
 
     override fun start() {
         executor.execute { evaluateTunnelGate { machine.beginConnect() } }
+        // 离线内容优先（offline-first-chat-display）：冷启动不等网络——本地有上次缓存的团队列表就先上屏，连接在后台进行
+        showCachedTeam()
+    }
+
+    /**
+     * 本地有当前源缓存的团队列表就先上屏（offline-first-chat-display 的冷启动）：读库在读线程、上屏在 executor；
+     * 只更新列表与派生项，不通知连接状态机（走正常 state 路径会被当成在线）。已经在显示的团队内容（在线 state 先到）不覆盖。
+     */
+    private fun showCachedTeam() {
+        val clean = graph.cleanUrl ?: return
+        readExecutor.execute {
+            val origin = offline.originOf(clean)
+            val cached = offline.loadState(origin) ?: return@execute
+            executor.execute {
+                if (stopped || clean != graph.cleanUrl || team != null) return@execute
+                val full = (DsbotApi.parseResponse(200, cached) as? DsbotApi.Result.Ok)?.value?.let { DsbotModels.decodeState(it) }
+                    ?: return@execute
+                syncOrigin(origin)
+                applyTeamContent(full, origin)
+            }
+        }
     }
 
     fun retry() {
@@ -1270,6 +1294,8 @@ class NativeShellConnection(private val graph: AppGraph) :
         val generation = offlineRetryGeneration.incrementAndGet()
         executor.execute {
             machine.onForeground()
+            // 回到前台且在线：全部会话首页的预取接着跑（退后台时暂停）
+            if (status == DsbotConnection.Status.ONLINE) prefetchQueue.resume()
             // 无论进后台前是 ONLINE 还是 OFFLINE，回前台均刷新网卡快照并立即探活（android-network-reconnect）；
             // 走 onRetryTick：原子读前台标志，期间已退后台即 DeferredInBackground（零 I/O、不改写标志）
             reconnectWorker.execute {
@@ -1287,6 +1313,8 @@ class NativeShellConnection(private val graph: AppGraph) :
         offlineRetryGeneration.incrementAndGet() // 未到点的不可达自动重连作废：后台不发重连请求
         executor.execute {
             machine.onBackground()
+            // 后台不预取（后台同步由后续 android-background-sync 承接）：在途的那一次跑完即停
+            prefetchQueue.pause()
         }
     }
 
@@ -1468,6 +1496,114 @@ class NativeShellConnection(private val graph: AppGraph) :
     } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
         false
+    }
+
+    /** 两阶段读通道（offline-first-chat-display，见 TwoPhaseRead）：先投回持久化离线缓存里的上次应答，再发带弱网重试的网络读。 */
+    private val readCachedFirst = TwoPhaseRead { endpoint, payloadJson, cachePayloadJson, onCached, onFresh ->
+        readExecutor.execute {
+            val origin = offline.originOf(graph.cleanUrl)
+            offline.cached(origin, endpoint, cachePayloadJson ?: payloadJson)?.let { cached -> executor.execute { onCached(cached) } }
+            val fresh = postBot(endpoint, payloadJson)
+            executor.execute { onFresh(fresh) }
+        }
+    }
+
+    // ---- 全部会话首页预取（all-chat-offline-cache-and-prefetch）----
+
+    /** 预取专用单线程（不占聊天读取池与状态 executor）；连接收尾后迟到的排空投递静默丢弃。 */
+    private val prefetchWorker = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-prefetch").apply { isDaemon = true } },
+    )
+
+    /** 串行预取队列：并发 1、相邻两次间隔不小于 200ms，可暂停 / 恢复 / 停止（调度逻辑在 core，JUnit 覆盖）。 */
+    private val prefetchQueue = work.keepwriting.core.SerialPrefetchQueue(
+        intervalMs = work.keepwriting.core.SerialPrefetchQueue.DEFAULT_INTERVAL_MS,
+        clock = System::currentTimeMillis,
+        sleeper = { ms ->
+            try {
+                Thread.sleep(ms)
+                true
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                false
+            }
+        },
+        dispatcher = { run -> prefetchWorker.execute { run() } },
+    )
+
+    /** 本轮在线期间已预取过的会话（kind:id）：恢复在线时清空，届时对全部缓存会话静默刷新一遍。 */
+    private val prefetchedThisSession: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
+
+    /**
+     * 以 state 里的全部 Bot / 群聊 / DSH Agent 为目标排预取计划（executor 线程，全量与增量 state 应用后各调一次）：
+     * 上次打开的优先、其余按最近活跃，交给串行队列；state 更新后新出现的会话自动补上。离线查看与退后台期间队列处于暂停，
+     * 计划照常更新，恢复在线 / 回前台后接着跑。
+     */
+    private fun scheduleAllChatPrefetch() {
+        val full = lastState ?: return
+        val targets = buildList {
+            for (section in team?.sections.orEmpty()) {
+                for (entry in section.entries) {
+                    val kind = if (entry.kind == TeamHome.Entry.Kind.ROOM) "room" else "bot"
+                    add(work.keepwriting.core.ChatPrefetchPlanner.Target(kind, entry.id, entry.lastAt ?: 0L))
+                }
+            }
+            for (agent in work.keepwriting.core.DshAgents.agents(full.raw)) {
+                add(work.keepwriting.core.ChatPrefetchPlanner.Target("agent", agent.id, agent.createdAt ?: 0L))
+            }
+        }
+        val prefs = runCatching { graph.chatPrefs }.getOrNull()
+        // 上次打开的聊天只记了 bot / room 两类：DSH Agent 会话被记成 bot，这里按 id 换成它在目标里的种类
+        var lastKind = prefs?.getString(LAST_CHAT_KIND, null)
+        val lastId = prefs?.getString(LAST_CHAT_ID, null)
+        if (lastKind == "bot" && lastId != null && targets.none { it.kind == "bot" && it.id == lastId } && targets.any { it.kind == "agent" && it.id == lastId }) {
+            lastKind = "agent"
+        }
+        val plan = work.keepwriting.core.ChatPrefetchPlanner.plan(targets, lastKind, lastId)
+        prefetchQueue.replace(plan.map { target -> "${target.kind}:${target.id}" to { prefetchConversation(target) } })
+    }
+
+    /** 预取一个会话的首页（预取线程）：本轮已预取过则跳过；读取带弱网重试，成功即落库并建消息索引。只预取最新一段的首页。 */
+    private fun prefetchConversation(target: work.keepwriting.core.ChatPrefetchPlanner.Target) {
+        if (stopped || !prefetchedThisSession.add("${target.kind}:${target.id}")) return
+        when (target.kind) {
+            "room" -> prefetchPage("room-chat", work.keepwriting.core.RoomChat.roomChatRequest(target.id))
+            "agent" -> prefetchPage("agent-chat", work.keepwriting.core.DshAgents.Requests.chat(target.id))
+            else -> prefetchPage("chat", work.keepwriting.core.BotParts.chatRequest(target.id))
+        }
+    }
+
+    /** 预取一页（预取线程）：postBot 带弱网重试、成功即落库；允许的网络下把页内图片预览一并预取。 */
+    private fun prefetchPage(endpoint: String, payloadJson: String) {
+        val res = postBot(endpoint, payloadJson)
+        if (res is DsbotApi.Result.Ok && mediaPrefetchAllowed()) prefetchPageMedia(endpoint, res)
+    }
+
+    /**
+     * 媒体预取的网络判定（prefetch-buffer，core 的 PrefetchPolicy）：不限量网络恒可；计费的移动网络仅当设置页打开
+     * 「移动网络预取媒体」（默认关）。文字类预取不受此限。拿不到网络管理器时按不计费处理（与没有网络回调时一致）。
+     */
+    private fun mediaPrefetchAllowed(): Boolean = work.keepwriting.core.PrefetchPolicy.allowMediaPrefetch(
+        metered = runCatching { graph.connectivityManager?.isActiveNetworkMetered }.getOrNull() ?: false,
+        mobileEnabled = graph.phone.prefetchMediaOnMobile,
+    )
+
+    /**
+     * 把页内图片的预览一并预取（视口媒体预取）：只取预览图，原图与文件分块下载不预取；经既有 image 通道读取，
+     * 成功即按媒体配额与 LRU 落库。没有会话归属的图片取不到，跳过。
+     */
+    private fun prefetchPageMedia(endpoint: String, res: DsbotApi.Result.Ok) {
+        val items: List<work.keepwriting.core.ChatRender.Item> = if (endpoint == "room-chat") {
+            work.keepwriting.core.RoomChat.renderRoom(work.keepwriting.core.RoomChat.decodeRoomPage(res.value), emptyMap())
+        } else {
+            work.keepwriting.core.ChatRender.render(DsbotModels.decodeChatPage(res.value)).items
+        }
+        for (item in items) {
+            val image = item as? work.keepwriting.core.ChatRender.Item.Image ?: continue
+            val ref = image.attachmentRefJson ?: continue
+            val sessionId = image.sessionId ?: continue
+            media.image(sessionId, ref, preview = true) {}
+        }
     }
 
     /** 读取在 IO 线程执行，结果投回状态 executor 回调（单线程持有状态的约定不变）。 */
@@ -1720,6 +1856,8 @@ class NativeShellConnection(private val graph: AppGraph) :
         offlineRetryGeneration.incrementAndGet()
         scheduler.shutdownNow()
         reconnectWorker.shutdownNow()
+        prefetchQueue.stop()
+        prefetchWorker.shutdownNow()
         readExecutor.shutdownNow()
         slowExecutor.shutdownNow()
         uploadExecutor.shutdownNow()
@@ -1769,6 +1907,9 @@ class NativeShellConnection(private val graph: AppGraph) :
         if (next == DsbotConnection.Status.OFFLINE) versionBanner = null
         if (next == DsbotConnection.Status.ONLINE) {
             offlineFailureGate.reset()
+            // 恢复在线（含第一次连上）：本轮已预取记录作废，对全部缓存会话的首页静默刷新一遍（auto-sync-on-reconnect）
+            prefetchedThisSession.clear()
+            prefetchQueue.resume()
             startPolling()
             prefetchLastChat()
             // 恢复在线（含带着排队消息启动后第一次连上）：按先后补发离线期间排队的消息，退避归零
@@ -1776,6 +1917,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             flushQueuedSends()
         } else {
             flushRetryGeneration.incrementAndGet() // 离开在线：未到点的补发重试作废，等下次恢复在线
+            prefetchQueue.pause() // 不在线（连接中、重连中、离线查看、会话失效）不预取
         }
         if (next != DsbotConnection.Status.OFFLINE) {
             errorMessage = null
@@ -2274,6 +2416,8 @@ class NativeShellConnection(private val graph: AppGraph) :
                     }
                     else -> return // 未知形态：降级不崩溃，等下一轮事件
                 }
+                // state（全量或增量）到手后排一遍全部会话首页的预取计划：新出现的会话自动补预取
+                scheduleAllChatPrefetch()
                 refreshAgentChat(quiet)
             }
             is DsbotApi.Result.BotError -> {}

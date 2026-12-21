@@ -10,7 +10,8 @@ package work.keepwriting.core
  *  - 回退只在网络失败时发生：拿不到 HTTP 状态（主机不可达、超时、安全连接失败）才用缓存；
  *    BotError、会话失效（401）与 Host 未受信任（403）照常交给调用方。
  *  - 缓存按 harness 源（scheme://host:port，不含 token）隔离；读应答按类别有条数与字节上限，
- *    超出后从该类别最旧的淘汰，刚写入的那条总是保留；单个媒体应答超过大小上限的不保存。
+ *    超出后从该类别最旧的淘汰（页面类每个会话的最近一页置顶保留，更早分页先走），刚写入的那条总是保留；
+ *  - 单个媒体应答超过大小上限的不保存。
  *  - 存储的任何异常都吞掉：缓存只是锦上添花，不能反过来弄坏在线读取。
  *
  * 本类不持有可变状态，同一个实例可以在线程间共用（[Store] 的实现自行保证线程安全）。
@@ -61,15 +62,16 @@ class OfflineCache(
 
     /**
      * 读应答上限，按类别分开计算与淘汰（媒体不会挤掉聊天页）：页面类一页聊天应答常见几十 KB，
-     * 400 条 / 8 MB；媒体应答大一两个数量级，单独 300 条 / 96 MB。单个媒体应答超过
-     * [mediaMaxItemBytes]（16 MB）的不保存，避免一个超大文件占满预算。超出后从该类别最旧的
-     * 淘汰，离线内容本来就是「上次看到的」，损失最小。
+     * 媒体应答大一两个数量级，两类各按字节配额（all-chat-offline-cache-and-prefetch，老板 12-21 20:10 定：
+     * 页面 128 MiB、媒体 256 MiB）、条数上限只作兜底。单个媒体应答超过 [mediaMaxItemBytes]（16 MiB）的不保存，
+     * 避免一个超大文件占满预算。超出后从该类别最旧的淘汰，页面类每个会话的最近一页置顶保留，离线内容
+     * 本来就是「上次看到的」，损失最小。
      */
     data class Limits(
-        val pageMaxEntries: Int = 400,
-        val pageMaxBytes: Long = 8L * 1024 * 1024,
-        val mediaMaxEntries: Int = 300,
-        val mediaMaxBytes: Long = 96L * 1024 * 1024,
+        val pageMaxEntries: Int = 4000,
+        val pageMaxBytes: Long = 128L * 1024 * 1024,
+        val mediaMaxEntries: Int = 1000,
+        val mediaMaxBytes: Long = 256L * 1024 * 1024,
         val mediaMaxItemBytes: Long = 16L * 1024 * 1024,
     ) {
         init {
@@ -99,6 +101,33 @@ class OfflineCache(
 
     /** 是否页面类端点（保存应答时顺带抽取消息索引的范围）。 */
     fun isPageEndpoint(endpoint: String): Boolean = endpoint in PAGE_ENDPOINTS
+
+    /**
+     * 是否更早分页的请求：`earlier` 端点，或首页端点带了游标（Bot 的更早记录走 chat{botId, cursor}、
+     * Agent 走 agent-chat{agentId, cursor}、群聊走 room-chat{roomId, cursor}）。
+     */
+    fun isEarlierPage(endpoint: String, payloadJson: String): Boolean {
+        if (endpoint == "earlier") return true
+        if (endpoint !in LATEST_PAGE_ENDPOINTS) return false
+        val payload = runCatching { Json.parse(payloadJson) as? Json.Value.Object }.getOrNull() ?: return false
+        return payload.members.containsKey("cursor")
+    }
+
+    /**
+     * 页面类请求所属的会话（置顶保留的最小单位）：chat 取请求体 botId、room-chat 取 roomId、agent-chat 取 agentId；
+     * `earlier` 与解析不出会话引用的请求返回 null（不置顶，按最旧先淘汰）。
+     */
+    fun conversationKey(endpoint: String, payloadJson: String): String? {
+        val field = when (endpoint) {
+            "chat" -> "botId"
+            "room-chat" -> "roomId"
+            "agent-chat" -> "agentId"
+            else -> return null
+        }
+        val payload = runCatching { Json.parse(payloadJson) as? Json.Value.Object }.getOrNull() ?: return null
+        val ref = (payload.members[field] as? Json.Value.StringValue)?.value?.takeIf { it.isNotEmpty() } ?: return null
+        return "$endpoint:$ref"
+    }
 
     /** 是否网络失败：没有 HTTP 状态的失败（传输层异常），区别于有状态码的失败与业务错误。 */
     fun isNetworkFailure(result: DsbotApi.Result): Boolean =
@@ -139,6 +168,17 @@ class OfflineCache(
         if (origin == null || !isCacheable(endpoint) || !isNetworkFailure(result)) return result
         val cached = runCatching { store.getResponse(cacheKey(origin, endpoint, payloadJson)) }.getOrNull() ?: return result
         return DsbotApi.parseResponse(200, cached) as? DsbotApi.Result.Ok ?: result
+    }
+
+    /**
+     * 读本地库里这条读取上次的成功应答（offline-first-chat-display 的两阶段读：先显示缓存、再后台刷新）。
+     * 命中且应答仍是合法的成功信封时返回 [DsbotApi.Result.Ok]，缺失、不可缓存、应答损坏或读库异常一律返回 null；
+     * 本方法不发网络。
+     */
+    fun cached(origin: String?, endpoint: String, payloadJson: String): DsbotApi.Result? {
+        if (origin == null || !isCacheable(endpoint)) return null
+        val stored = runCatching { store.getResponse(cacheKey(origin, endpoint, payloadJson)) }.getOrNull() ?: return null
+        return DsbotApi.parseResponse(200, stored) as? DsbotApi.Result.Ok
     }
 
     /** 团队列表（state 应答原文）整份保存；没有源或不合法的信封不写。 */
@@ -182,7 +222,8 @@ class OfflineCache(
 
     /**
      * 上限淘汰（按类别分别计算，媒体不挤页面）：该类别的条数或总字节数超出 [Limits] 时从该类别
-     * 最旧的删起；刚写入的 [justWritten] 总是保留（即使它自己就超过上限，最新读到的内容也比留空有用）。
+     * 最旧的删起；刚写入的 [justWritten] 总是保留（即使它自己就超过上限，最新读到的内容也比留空有用），
+     * 比它晚写入的也不动。页面类按 [evictionLayers] 分层：更早分页先走，每个会话的最近一页最后才动。
      */
     private fun evictOverLimit(origin: String, category: Category, justWritten: String) {
         val maxEntries = if (category == Category.PAGE) limits.pageMaxEntries else limits.mediaMaxEntries
@@ -192,16 +233,48 @@ class OfflineCache(
         var count = entries.size
         var bytes = entries.sumOf { it.bytes.toLong() }
         if (count <= maxEntries && bytes <= maxBytes) return
+        val cut = entries.indexOfFirst { it.key == justWritten }
+        val candidates = if (cut >= 0) entries.take(cut) else entries
+        val layers = evictionLayers(entries)
         val doomed = mutableListOf<String>()
-        for (entry in entries) {
+        // 稳定排序：同层保持从旧到新
+        for (entry in candidates.sortedBy { layers[it.key] ?: 0 }) {
             if (count <= maxEntries && bytes <= maxBytes) break
-            if (entry.key == justWritten) break
             doomed += entry.key
             count -= 1
             bytes -= entry.bytes
         }
         if (doomed.isNotEmpty()) store.deleteResponses(doomed)
     }
+
+    /**
+     * 页面类条目的淘汰层次（数字小的先淘汰）：0 更早分页、1 同一会话较旧的首页、2 每个会话的最近一页（置顶）。
+     * 媒体类恒为 0。置顶只在配额内有效——全部最近一页本身就超限时，第 2 层里仍是按最旧先淘汰，保留最近活跃的。
+     */
+    private fun evictionLayers(entries: List<Entry>): Map<String, Int> {
+        // 旧 → 新遍历，同一会话键最后留下的就是它的最近一页
+        val latestOf = LinkedHashMap<String, String>()
+        for (entry in entries) {
+            if (categoryOf(entry.endpoint) != Category.PAGE) continue
+            val payload = payloadOf(entry.key)
+            if (isEarlierPage(entry.endpoint, payload)) continue
+            conversationKey(entry.endpoint, payload)?.let { latestOf[it] = entry.key }
+        }
+        val pinned = latestOf.values.toSet()
+        return entries.associate { entry ->
+            val payload = payloadOf(entry.key)
+            val layer = when {
+                categoryOf(entry.endpoint) != Category.PAGE -> 0
+                isEarlierPage(entry.endpoint, payload) -> 0
+                entry.key in pinned -> 2
+                else -> 1
+            }
+            entry.key to layer
+        }
+    }
+
+    /** 缓存键里的请求体部分（键 = 源|端点|请求体；请求体自身可能含竖线，只按前两个分隔符切）。 */
+    private fun payloadOf(key: String): String = key.split('|', limit = 3).getOrNull(2) ?: ""
 
     /** 可缓存端点的类别：页面（聊天读取）与媒体（图片 / 文件分块 / 文件全文 / markdown 图片）。 */
     enum class Category { PAGE, MEDIA }
@@ -215,5 +288,8 @@ class OfflineCache(
 
         /** 全部可缓存端点（页面 + 媒体）。 */
         val CACHEABLE_ENDPOINTS = PAGE_ENDPOINTS + MEDIA_ENDPOINTS
+
+        /** 会话首页端点（每个会话的最近一页从这里来）；`earlier` 与带游标的翻页请求不算首页。 */
+        val LATEST_PAGE_ENDPOINTS = setOf("chat", "agent-chat", "room-chat")
     }
 }

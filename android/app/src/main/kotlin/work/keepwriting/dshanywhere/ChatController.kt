@@ -45,6 +45,11 @@ class ChatController(
      */
     private val readApi: (endpoint: String, payloadJson: String, onResult: (DsbotApi.Result) -> Unit) -> Unit = api,
     /**
+     * 两阶段读通道（offline-first-chat-display）：进入聊天而当前没有任何可显示的内容时，先读持久化离线缓存立即上屏
+     * （[applyCachedPage]），再后台刷新并原地合并。缺省 null——只走 [readApi]，行为同以前。
+     */
+    private val readCachedFirst: TwoPhaseRead? = null,
+    /**
      * 聊天对象种类（dsbot-member-agents）：bot（默认）读 chat{botId}、停止用 stop-member-work；agent 是团队的 DSH Agent，
      * 读 agent-chat{agentId}、停止用 stop-agent，不标已读（不记 newest），也不处理 feed stream/message（Agent 会话不推送）。
      */
@@ -240,6 +245,10 @@ class ChatController(
     @Volatile private var viewPart: Int? = null
     private var earlierCursor: Json.Value? = null
     private var openPending = false
+    /** 已提前预取过的更早页请求体（单飞去重：同一页不重复预取）；切换聊天时清空。 */
+    private val prefetchedEarlier = HashSet<String>()
+    /** 更早页的提前预取在途。 */
+    private var prefetchingEarlier = false
     /** 当前 notice 是否来自聊天加载失败：后台/回前台刷新成功时只清除加载失败，不覆盖附件超限或发送失败等用户操作提示。 */
     private var noticeIsLoadError = false
     private var nextRowKey = 0L
@@ -324,6 +333,7 @@ class ChatController(
             loadErrorCode = null
             loadErrorMessage = null
             offlineEmptyText = null
+            prefetchedEarlier.clear()
             startingNewPart = false
             recoveringSession = false
             attachments.clear() // 0.4.3 暂存池不绑定 sessionId，切换聊天必须清空草稿附件，避免跨会话串发
@@ -370,9 +380,9 @@ class ChatController(
         openPending = true
         openingEmpty = rows.isEmpty()
         val (endpoint, payload) = readRequest(id)
-        readApi(endpoint, payload) { res ->
+        val onFresh: (DsbotApi.Result) -> Unit = onFresh@{ res ->
             val fin = flight.finish(gen)
-            if (fin.stale || botId != id) return@readApi // 已被更新的 open 或分段切换取代
+            if (fin.stale || botId != id) return@onFresh // 已被更新的 open 或分段切换取代
             openPending = false
             val wasEmpty = rows.isEmpty()
             openingEmpty = false
@@ -444,7 +454,8 @@ class ChatController(
                     val hint = offlineHint
                     val offlineEmpty = if (hint != null && rows.isEmpty()) hint else null
                     offlineEmptyText = offlineEmpty
-                    notice = if (offlineEmpty != null) null else tr("加载聊天失败（网络）", "Could not load chat (network)")
+                    // 已经显示着缓存页（两阶段读的本地优先显示）：刷新失败不是错误，不报网络失败
+                    notice = if (offlineEmpty != null || rows.isNotEmpty()) null else tr("加载聊天失败（网络）", "Could not load chat (network)")
                     noticeIsLoadError = true
                     onLoadFailure?.invoke("network")
                 }
@@ -458,6 +469,57 @@ class ChatController(
                 openOnExecutor(id, nextDone, keepStream = true, jump = nextJump)
             }
         }
+        // 两阶段读（offline-first-chat-display）：当前没有可显示的内容且看的是最新分段时，先把持久化离线缓存里的
+        // 上次应答上屏，再后台刷新；内存缓存已命中、查看旧分段或没有注入通道时照旧只发网络读
+        val twoPhase = readCachedFirst
+        if (twoPhase != null && rows.isEmpty() && viewPart == null) {
+            twoPhase.read(
+                endpoint, payload, cachePayloadJson = null,
+                onCached = { cached -> if (botId == id && rows.isEmpty()) applyCachedPage(cached) },
+                onFresh = onFresh,
+            )
+        } else {
+            readApi(endpoint, payload, onFresh)
+        }
+    }
+
+    /**
+     * 首屏先用持久化离线缓存里的聊天页（offline-first-chat-display）：立即显示、可滚动，不置 loading 空态、不清流式气泡；
+     * 随后网络结果按既有 ChatRefresh.merge / reconcile / 代际规则原地合并。会话 id 只在网络读取确认后恢复（缓存里的可能已过期），
+     * 已读标记也不以缓存页为准。
+     */
+    private fun applyCachedPage(cached: DsbotApi.Result) {
+        if (cached !is DsbotApi.Result.Ok || rows.isNotEmpty()) return
+        val page = DsbotModels.decodeChatPage(cached.value)
+        val rendered = ChatRender.render(page)
+        if (rendered.items.isEmpty()) return
+        replaceAll(rendered.items)
+        earlierCursor = rendered.cursor
+        canLoadEarlier = rendered.cursor != null
+        notePage(page)
+        openingEmpty = false
+    }
+
+    /**
+     * 更早一页的提前预取（prefetch-buffer）：列表接近顶部时由页面调用。有更早游标、没有在加载或预取、这一页没预取过才读一次；
+     * 结果只写持久化离线缓存（读取成功即落库），不动当前列表。查看旧分段与离线查看中不预取。executor 线程。
+     */
+    fun prefetchEarlierPage() {
+        execute(Runnable {
+            val target = botId ?: return@Runnable
+            val cursor = earlierCursor ?: return@Runnable
+            if (!canLoadEarlier || loadingEarlier || prefetchingEarlier) return@Runnable
+            if (viewPart != null || offlineHint != null) return@Runnable
+            // 与 loadEarlier 相同的请求：Bot 走 chat{botId, cursor}（earlier 只读给定会话之前的分段，接不住当前段游标），Agent 走 agent-chat
+            val body = if (agent) {
+                work.keepwriting.core.DshAgents.Requests.chat(target, Json.encode(cursor))
+            } else {
+                work.keepwriting.core.BotParts.chatRequest(target, cursor)
+            }
+            if (!prefetchedEarlier.add(body)) return@Runnable
+            prefetchingEarlier = true
+            readApi(if (agent) "agent-chat" else "chat", body) { prefetchingEarlier = false }
+        })
     }
 
     /** 更早记录分页：earlier 端点取上一页并前插；应答无 cursor 即到最早。 */

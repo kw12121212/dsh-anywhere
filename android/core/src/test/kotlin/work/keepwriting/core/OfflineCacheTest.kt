@@ -324,6 +324,91 @@ class OfflineCacheTest {
         assertEquals(0, store.entries("http://other:1").size)
     }
 
+    /** 这个源里现存应答的请求体（键 = 源|端点|请求体）。 */
+    private fun storedPayloads(store: MemoryStore, origin: String): Set<String> =
+        store.responses.filterValues { it.first == origin }.keys.map { it.split('|', limit = 3)[2] }.toSet()
+
+    @Test
+    fun cachedResponseReturnsStoredOkOrNull() {
+        val store = MemoryStore()
+        val cache = cache(store)
+        val origin = "http://h:1"
+        val payload = """{"botId":"a"}"""
+        // 没存过、不可缓存的端点、没有源：都是 null（本方法只读本地库，没有网络可发）
+        assertNull(cache.cached(origin, "chat", payload))
+        assertNull(cache.cached(origin, "send", payload))
+        cache.recordResponse(origin, "chat", payload, DsbotApi.parseResponse(200, okBody), okBody)
+        assertNull(cache.cached(null, "chat", payload))
+        // 命中：返回解析出的成功结果，与当时写入的应答一致；重复读取结果相同
+        val hit = cache.cached(origin, "chat", payload)
+        assertTrue(hit is DsbotApi.Result.Ok)
+        assertEquals((DsbotApi.parseResponse(200, okBody) as DsbotApi.Result.Ok).value, (hit as DsbotApi.Result.Ok).value)
+        assertEquals(hit, cache.cached(origin, "chat", payload))
+        // 存进去的应答坏了：null，不抛
+        store.responses[cache.cacheKey(origin, "chat", """{"botId":"bad"}""")] = Triple(origin, "chat", "not-json")
+        assertNull(cache.cached(origin, "chat", """{"botId":"bad"}"""))
+        // 读库异常：null，不影响下一次正常读取
+        store.failNext = true
+        assertNull(cache.cached(origin, "chat", payload))
+        assertEquals(hit, cache.cached(origin, "chat", payload))
+    }
+
+    @Test
+    fun latestPagePerConversationSurvivesEviction() {
+        // 默认配额（老板 12-21 20:10 定）：页面 128MiB、媒体 256MiB、单条 ≤16MiB 不变；条数上限只是兜底
+        val defaults = OfflineCache.Limits()
+        assertEquals(128L * 1024 * 1024, defaults.pageMaxBytes)
+        assertEquals(256L * 1024 * 1024, defaults.mediaMaxBytes)
+        assertEquals(16L * 1024 * 1024, defaults.mediaMaxItemBytes)
+        assertEquals(4000, defaults.pageMaxEntries)
+        assertEquals(1000, defaults.mediaMaxEntries)
+
+        // 更早分页（earlier 端点、以及 chat / agent-chat / room-chat 带游标的翻页）先于任何会话的最近一页被淘汰
+        val store = MemoryStore()
+        var now = 0L
+        val cache = OfflineCache(store, OfflineCache.Limits(pageMaxEntries = 4)) { now }
+        fun put(endpoint: String, payload: String) {
+            now += 10
+            cache.recordResponse("http://h:1", endpoint, payload, DsbotApi.parseResponse(200, okBody), okBody)
+        }
+        put("chat", """{"botId":"a"}""")
+        put("chat", """{"botId":"a","cursor":{"part":0}}""")
+        put("earlier", """{"sessionId":"s-a","cursor":"c"}""")
+        put("chat", """{"botId":"b"}""")
+        put("room-chat", """{"roomId":"c"}""")
+        put("agent-chat", """{"agentId":"d"}""")
+        assertEquals(
+            setOf("""{"botId":"a"}""", """{"botId":"b"}""", """{"roomId":"c"}""", """{"agentId":"d"}"""),
+            storedPayloads(store, "http://h:1"),
+            "6 条 > 4：两条更早分页先淘汰，四个会话的最近一页全部还在",
+        )
+        // 剩下的全是各会话最近一页、再来一个新会话：置顶只在配额内有效，此时仍按最旧先（保留最近活跃的）
+        put("chat", """{"botId":"e"}""")
+        assertEquals(
+            setOf("""{"botId":"b"}""", """{"roomId":"c"}""", """{"agentId":"d"}""", """{"botId":"e"}"""),
+            storedPayloads(store, "http://h:1"),
+        )
+
+        // 同一会话里较旧的首页先于别的会话的最近一页：群 c 的首屏与带 after 的增量页同属一个会话
+        val store2 = MemoryStore()
+        var now2 = 0L
+        val cache2 = OfflineCache(store2, OfflineCache.Limits(pageMaxEntries = 3)) { now2 }
+        for ((endpoint, payload) in listOf(
+            "room-chat" to """{"roomId":"c"}""",
+            "room-chat" to """{"roomId":"c","after":{"time":1}}""",
+            "chat" to """{"botId":"b"}""",
+            "chat" to """{"botId":"d"}""",
+        )) {
+            now2 += 10
+            cache2.recordResponse("http://h:2", endpoint, payload, DsbotApi.parseResponse(200, okBody), okBody)
+        }
+        assertEquals(
+            setOf("""{"roomId":"c","after":{"time":1}}""", """{"botId":"b"}""", """{"botId":"d"}"""),
+            storedPayloads(store2, "http://h:2"),
+            "4 条 > 3：群 c 较旧的那页先淘汰，三个会话各留最近一页",
+        )
+    }
+
     @Test
     fun oldestEntriesAreEvictedOverTheByteLimit() {
         val store = MemoryStore()

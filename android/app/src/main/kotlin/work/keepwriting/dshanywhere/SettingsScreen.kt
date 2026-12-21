@@ -555,6 +555,17 @@ private fun OfflineCacheCard(graph: AppGraph) {
                     value = offlineCacheUsageText(usage),
                     hint = tr("聊天页、图片与附件和消息索引的本地缓存", "Local cache of chat pages, images and attachments, and the message index"),
                 )
+                // 「移动网络预取媒体」（all-chat-offline-cache-and-prefetch）：默认关；聊天文字始终预取，不受此开关影响
+                SwitchRow(
+                    label = tr("移动网络预取媒体", "Prefetch media on mobile networks"),
+                    hint = tr(
+                        "关闭时，图片等媒体只在不限量网络（如 Wi-Fi）预取；聊天文字始终预取",
+                        "When off, images and other media are prefetched only on unmetered networks such as Wi-Fi; chat text is always prefetched",
+                    ),
+                    on = graph.phone.prefetchMediaOnMobile,
+                    enabled = true,
+                    onChange = { graph.phone.choosePrefetchMediaOnMobile(it) },
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.End,

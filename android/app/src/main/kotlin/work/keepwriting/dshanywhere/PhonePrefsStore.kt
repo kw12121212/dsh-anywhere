@@ -46,6 +46,13 @@ class PhonePrefsStore(context: Context) {
     var pixelSoundMuted by mutableStateOf(prefs.getBoolean(KEY_PIXEL_SOUND_MUTED, false))
         private set
 
+    /**
+     * 「移动网络预取媒体」开关（all-chat-offline-cache-and-prefetch，老板 12-21 20:10 定）：默认关——图片 / 文件等媒体
+     * 只在不限量网络预取，打开后计费的移动网络也预取；聊天文字的预取不受此开关影响。
+     */
+    var prefetchMediaOnMobile by mutableStateOf(prefs.getBoolean(KEY_PREFETCH_MEDIA_ON_MOBILE, false))
+        private set
+
     init {
         I18n.source = { lang }
     }
@@ -69,6 +76,11 @@ class PhonePrefsStore(context: Context) {
     fun choosePixelSoundMuted(muted: Boolean) {
         pixelSoundMuted = muted
         prefs.edit().putBoolean(KEY_PIXEL_SOUND_MUTED, muted).apply()
+    }
+
+    fun choosePrefetchMediaOnMobile(enabled: Boolean) {
+        prefetchMediaOnMobile = enabled
+        prefs.edit().putBoolean(KEY_PREFETCH_MEDIA_ON_MOBILE, enabled).apply()
     }
 
     /** 系统语言可能在后台被改：回前台时重新解析（跟随系统时）。 */
@@ -209,6 +221,7 @@ class PhonePrefsStore(context: Context) {
         private const val KEY_LANGUAGE = "language"
         private const val KEY_PIXEL_OFFICE = "pixel_office_enabled"
         private const val KEY_PIXEL_SOUND_MUTED = "pixel_sound_muted"
+        private const val KEY_PREFETCH_MEDIA_ON_MOBILE = "prefetch_media_on_mobile"
 
         /** 建筑内部聊天对话框的收起记录前缀（后接目标 id；键名只在存储内部使用，不暴露给界面）。 */
         private const val KEY_PIXEL_ROOM_DIALOG_COLLAPSED = "pixel_room_dialog_collapsed."

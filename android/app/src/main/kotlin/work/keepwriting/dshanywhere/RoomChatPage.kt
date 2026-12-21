@@ -449,6 +449,7 @@ fun RoomChatPage(
                         restoreSignal = controller.restoreSignal,
                         restoreAnchor = { controller.restoreAnchor },
                         onSave = { atBottom, key, off -> controller.saveScrollAnchor(atBottom, key, off) },
+                        onNearTop = { controller.prefetchEarlierPage() },
                     )
                 }
             }

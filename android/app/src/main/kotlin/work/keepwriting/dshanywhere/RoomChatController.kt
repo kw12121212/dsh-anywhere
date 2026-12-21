@@ -34,6 +34,11 @@ class RoomChatController(
     private val hostOf: () -> String? = { null },
     /** 群历史读取通道：网络在独立 IO 线程、回调投回状态 executor（dsbot-chat-cache）；缺省退回 [api]。 */
     private val readApi: (endpoint: String, payloadJson: String, onResult: (DsbotApi.Result) -> Unit) -> Unit = api,
+    /**
+     * 两阶段读通道（offline-first-chat-display）：进入群聊而当前没有任何可显示的内容时，先读持久化离线缓存立即上屏
+     * （[applyCachedPage]），再后台刷新并原地合并。缺省 null——只走 [readApi]，行为同以前。
+     */
+    private val readCachedFirst: TwoPhaseRead? = null,
     /** 0.4.3 暂存上传通道（专用单线程顺序上传队列、长读超时，回调投回状态 executor；dsbot043-attachments）。 */
     private val stageUpload: (endpoint: String, buildPayload: () -> String, onResult: (DsbotApi.Result) -> Unit) -> Unit = { ep, build, onRes ->
         api(ep, build(), onRes)
@@ -273,6 +278,7 @@ class RoomChatController(
                 noticeIsLoadError = false
             }
             offlineEmptyText = null
+            prefetchedEarlier.clear()
             running = emptyList()
             stoppingMembers = emptySet()
             stoppingRoom = false
@@ -295,9 +301,10 @@ class RoomChatController(
         openingEmpty = rows.isEmpty()
         val reqKey = keyOf(id)
         val afterTip = if (rows.isNotEmpty() && cache[reqKey] != null) roomMeta[reqKey]?.tip else null
-        readApi("room-chat", RoomChat.roomChatRequest(id, afterTipJson = afterTip?.let(work.keepwriting.core.LiveSync::tipJson))) { res ->
+        val request = RoomChat.roomChatRequest(id, afterTipJson = afterTip?.let(work.keepwriting.core.LiveSync::tipJson))
+        val onFresh: (DsbotApi.Result) -> Unit = onFresh@{ res ->
             val fin = flight.finish(gen)
-            if (fin.stale || roomId != id) return@readApi
+            if (fin.stale || roomId != id) return@onFresh
             openPending = false
             openingEmpty = false
             val wasEmpty = rows.isEmpty()
@@ -366,13 +373,70 @@ class RoomChatController(
                     val hint = offlineHint
                     val offlineEmpty = if (hint != null && rows.isEmpty()) hint else null
                     offlineEmptyText = offlineEmpty
-                    notice = if (offlineEmpty != null) null else tr("加载群聊失败（网络）", "Could not load group chat (network)")
+                    // 已经显示着缓存页（两阶段读的本地优先显示）：刷新失败不是错误，不报网络失败
+                    notice = if (offlineEmpty != null || rows.isNotEmpty()) null else tr("加载群聊失败（网络）", "Could not load group chat (network)")
                     noticeIsLoadError = true
                     onLoadFailure?.invoke("network")
                 }
             }
             if (fin.rerun) openOnExecutor(id, keepStream = true)
         }
+        // 两阶段读（offline-first-chat-display）：当前没有可显示的内容时，先把持久化离线缓存里的上次应答上屏，再后台刷新。
+        // 查缓存用不带 after 的规范请求体（增量请求的键与预取写入的那条对不上）
+        val twoPhase = readCachedFirst
+        if (twoPhase != null && rows.isEmpty()) {
+            twoPhase.read(
+                "room-chat", request, cachePayloadJson = RoomChat.roomChatRequest(id),
+                onCached = { cached -> if (roomId == id && rows.isEmpty()) applyCachedPage(id, cached) },
+                onFresh = onFresh,
+            )
+        } else {
+            readApi("room-chat", request, onFresh)
+        }
+    }
+
+    /**
+     * 首屏先用持久化离线缓存里的群聊页（offline-first-chat-display）：立即显示、可滚动，不置 loading 空态、不清流式提示；
+     * 随后网络结果按既有合并规则原地更新。页面摘要（公告、用户行、最大时间、服务器行数）按内存缓存命中的同一口径补齐。
+     */
+    private fun applyCachedPage(id: String, cached: DsbotApi.Result) {
+        if (cached !is DsbotApi.Result.Ok || roomId != id || rows.isNotEmpty()) return
+        val page = RoomChat.decodeRoomPage(cached.value)
+        if (page.incremental) return
+        val rendered = RoomChat.renderRoom(page, roster)
+        if (rendered.isEmpty()) return
+        replaceRows(rendered)
+        cursor = page.cursor
+        canLoadEarlier = page.cursor != null
+        announcement = (cached.value as? Json.Value.Object)?.members?.get("announcement")?.let { (it as? Json.Value.StringValue)?.value }
+        pageMaxTime = page.items.maxOfOrNull { it.time ?: -1L } ?: -1L
+        pageUserRows = page.items.filter { it.kind == "user" }
+            .map { work.keepwriting.core.Outbox.UserRow(it.time ?: it.seq, it.text ?: "") }
+        serverCount = rendered.size
+        openingEmpty = false
+    }
+
+    /** 已提前预取过的更早页请求体（单飞去重：同一页不重复预取）；切换群聊时清空。 */
+    private val prefetchedEarlier = HashSet<String>()
+
+    /** 更早页的提前预取在途。 */
+    private var prefetchingEarlier = false
+
+    /**
+     * 更早一页的提前预取（prefetch-buffer）：列表接近顶部时由页面调用。有更早游标、没有在加载或预取、这一页没预取过才读一次；
+     * 结果只写持久化离线缓存（读取成功即落库），不动当前列表。离线查看中不预取。executor 线程。
+     */
+    fun prefetchEarlierPage() {
+        execute(Runnable {
+            val id = roomId ?: return@Runnable
+            val cur = cursor ?: return@Runnable
+            if (!canLoadEarlier || loadingEarlier || prefetchingEarlier) return@Runnable
+            if (offlineHint != null) return@Runnable
+            val body = RoomChat.roomChatRequest(id, Json.encode(cur))
+            if (!prefetchedEarlier.add(body)) return@Runnable
+            prefetchingEarlier = true
+            readApi("room-chat", body) { prefetchingEarlier = false }
+        })
     }
 
     private fun replaceRows(items: List<ChatRender.Item>) {
