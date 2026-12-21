@@ -16,7 +16,7 @@ sections:
   Testing:
     targeted-tests-green:
       text: 定向绿门：运行下方 command 必须退出 0、Test Files 1 passed (1)、Tests 2 passed (2)；确认断言确实覆盖 CollapsibleMessage 整行 48dp 按钮与 BotChatPage/RoomChatPage 的折叠态气泡点击守卫；贴输出与退出码。不改文件（仅标记本任务 complete 并按路径提交 tasks.yaml）。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-collapse-toggle-hitarea && npx vitest run scripts/android-collapse-toggle-hitarea.test.mts
   Verification:
     mutation-drill:
