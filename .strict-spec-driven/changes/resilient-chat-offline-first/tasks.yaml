@@ -34,7 +34,7 @@ sections:
         echo T1_WEAK_NETWORK_CORE_OK
     app-two-strike-and-bounded-read-retry:
       text: 'app 接线：①core 新增 OfflineFailureGate.kt（consecutiveFailures 计数、onNetworkFailure(): Boolean 第 ≥2 次返回 true、reset()）与 OfflineFailureGateTest.kt（测试函数 firstFailureKeepsReconnectingSecondGoesOffline）；DsbotConnection.kt 新增 onNetworkFailure()（首败把状态置 RECONNECTING 并保留 feedWanted 与已显示内容，不清同步态；仅确认离线时仍调 onUnreachable）。②NativeShell.kt 三条入口统一用 OfflineFailureGate：handleReconnectStep 收到 RetryScheduled 时按连续失败计数——1 次保持/转 RECONNECTING 并排下一次退避、不 enterOffline、不清内容；≥2 次才 enterOffline + machine.onUnreachable；probeAndGate 探活/建会话失败与 connectFeed 断流 unreachableReason 确认同口径（首败按断线/重连处理，二败才离线）；成功/ReachableWithAppError/在线时 reset；HTTP 401/403、TLS 与 HTTP 应答不按网络层失败计数。③读重试：NativeSession.kt 新增 retryReadRequest（用独立短超时 HttpSocket：connect ≤5s、read ≤10s）供重试尝试；NativeShell.postBot 对可缓存只读端点失败按 OfflineReadRetry.shouldRetry 判断，最多 2 次、按 OfflineReadRetry.delayMs 退避、总预算 OfflineReadRetry.RETRY_BUDGET_MS，成功写缓存；写请求与非可重试失败判定不变；slow 端点不重试。门：tasks.yaml 的 command 原文（在 worktree 根目录导出执行；缺 android/app/libs 的 gitignored tstunnel.aar 时先核对源哈希后从主仓 android/app/libs 复制），期望最后一行 T2_APP_RESILIENCE_OK、EXIT=0。'
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/dnr-rc
