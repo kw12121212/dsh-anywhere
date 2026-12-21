@@ -7,7 +7,7 @@ operations:
   ADDED:
     main_flow:
       background-sync:
-        action: App 退到后台后由 WorkManager 约每 15 分钟及联网可用/回前台/开机时同步：拉取团队 state 写入缓存并按既有计划预取全部会话首页与消息索引；前台 15 秒兜底轮询与前台自动重连仍仅在前台，后台不再发这些请求
+        action: App 退到后台后由 WorkManager 约每 15 分钟及联网可用/开机时同步，回到前台由前台连接立即同步：拉取团队 state 写入缓存并按既有计划预取全部会话首页与消息索引；前台 15 秒兜底轮询与前台自动重连仍仅在前台，后台不再发这些请求
         covered_by:
           - spec_id: android-dsbot
             requirement_id: background-sync

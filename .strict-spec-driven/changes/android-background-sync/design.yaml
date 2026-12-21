@@ -4,23 +4,29 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: android-background-sync
 approach:
-  - 在 Android :app 新增后台同步调度与无界面执行壳，复用 Phase 1/2 的既有连接、缓存与补发流水线而不是另写一套：①调度（androidx.work:work-runtime 2.12.0）：SyncScheduler 登记唯一周期任务（约 15 分钟、NetworkType.CONNECTED 约束、指数退避）与唯一即时任务（联网可用/回前台/开机触发、ExistingWorkPolicy.KEEP），新增 BootReceiver（RECEIVE_BOOT_COMPLETED）与进程内网络可用回调；不申请前台服务、不加默认通知、不请求电池白名单。②执行：SyncWorker 调 BackgroundSyncRunner，在应用进程内读取配置与持久化会话 cookie、按需在后台线程拉起已配置 tailnet 隧道（失败则不发起同步）、以无界面（headless）模式复用既有 NativeShellConnection 的探测/gate/state 拉取与缓存写入、全部会话首页预取（同一 ChatPrefetchPlanner、SerialPrefetchQueue、媒体网络策略与配额）和发送队列补发（同一 dispatchQueuedRow：文字/附件/语音转写；同一 requestId、失败语义与暂存文件清理）；用完成判据（state 已应用、预取队列空闲、发送队列无 QUEUED/SENDING 行）与超时收尾后关闭会话。③去重与协作：AppGraph 记录前台状态与进程级同步闸；前台活跃或已在线时后台任务跳过/退让；回前台立即由既有前台流程同步并取消/收尾在途后台同步；同一时刻只允许一个后台同步。④规格：delta-spec 修订 foreground-fallback-poll、offline-auto-reconnect、weak-network-chat-resilience 的后台口径并 ADDED background-sync；delta-scene 在 android-offline-viewing 与 android-offline-send-queue 增补后台同步步骤。不改远程协议、在线路径、配额与队列语义。
+  - 在 Android :app 新增后台同步调度与无界面执行壳，复用 Phase 1/2 既有连接、缓存与补发流水线而不另写一套：①调度（androidx.work:work-runtime 2.10.0）：SyncScheduler 登记唯一周期任务（约 15 分钟、NetworkType.CONNECTED、指数退避、ExistingPeriodicWorkPolicy.KEEP）与唯一即时任务（联网可用/开机触发、ExistingWorkPolicy.KEEP；退后台与离线入队时预先登记带联网约束的即时任务，进程被杀后仍可联网唤醒）；BootReceiver 用 RECEIVE_BOOT_COMPLETED、exported=true，只接收 ACTION_BOOT_COMPLETED/MY_PACKAGE_REPLACED，不注册 LOCKED_BOOT_COMPLETED（Direct Boot 下 filesDir 不可读）；不加常驻前台服务、不发默认通知、不申请电池白名单。②执行：SyncWorker 调 BackgroundSyncRunner，冷进程先 graph.load()；在应用进程内以 headless 模式复用既有 NativeShellConnection：按需在 worker 线程拉起已配置 tailnet 隧道（tunnel-single-worker：非 tailnet 跳过；NOT_CONFIGURED/NEEDS_KEY 零触碰 tstunnel.* 直接 success；已配置经 connectAndAwait(null) 串行拉起，失败 retry）；headless 跳过 registerNetworkCallback、graph 回调钩子与 teamPrefs/userThemes 覆写、startPolling/prefetchLastChat、长连接 SSE 与隧道面板，直接 probeAndGate→requestState/applyStateResult→预取+补发→stop()；完成判据 state 已应用、SerialPrefetchQueue.isIdle、!flushing 且无 SENDING 行；中止/前台接管先停领新行、短等在途单条结算，强停经 SendQueue.failSending() 把遗留 SENDING 置回未发送（绝不 requeue）；超时收尾。③去重与协作：AppGraph 前台状态与进程级同步闸；前台活跃/在线时后台任务跳过或退让，回前台由前台连接立即同步并取消/收尾在途后台同步（不空排 WorkManager 任务）；同一时刻只有一个后台同步；Worker 返回值按 BackgroundSyncPolicy 分类（无配置/401/403/前台跳过/隧道未配置/取消→success；网络/超时/隧道拉起失败→runAttemptCount<3 时 retry 否则 success）。④规格：delta-spec 修订 foreground-fallback-poll、offline-auto-reconnect、weak-network-chat-resilience 的后台口径并 ADDED background-sync；delta-scene 在 android-offline-viewing 与 android-offline-send-queue 增补后台同步步骤。core 下沉 BackgroundSyncPolicy、SerialPrefetchQueue.isIdle、SendQueue.failSending 与 JUnit 测试（pure-logic-in-core）。不改远程协议、在线路径、配额与队列语义。
 decisions:
   background-sync-runtime:
-    decision: 后台同步由 WorkManager 调度：唯一周期任务约 15 分钟（NetworkType.CONNECTED 约束、指数退避）与唯一即时任务（联网可用/回前台/开机触发，KEEP 去重）；不加常驻前台服务、不请求电池优化白名单、不发默认系统通知；周期任务在 App 启动与开机后保证已登记。
-    rationale: 老板 2026-12-21 20:10 已拍板 WorkManager 约 15 分钟 + 联网可用/回前台/开机触发、不加常驻前台服务、默认不发通知；WorkManager 统一处理 Doze、联网约束、退避与重启重排，比自建 AlarmManager/JobScheduler 更省电且可靠。
+    decision: 后台同步由 WorkManager 2.10.0 调度：唯一周期任务约 15 分钟（NetworkType.CONNECTED 约束、指数退避、ExistingPeriodicWorkPolicy.KEEP，避免冷启动/开机重置计时）与唯一即时任务（ExistingWorkPolicy.KEEP；联网可用/开机触发；退后台与离线入队时预先登记带联网约束的即时任务，进程被杀后联网恢复由系统唤醒）；不加常驻前台服务、不请求电池优化白名单、不发默认系统通知、不请求新运行时权限；App 启动与开机后保证周期任务已登记。
+    rationale: 老板 2026-12-21 20:10 已拍板 WorkManager 约 15 分钟 + 联网可用/开机触发、不加常驻前台服务、默认不发通知；WorkManager 统一处理 Doze、联网约束、退避与重启重排，2.10.0 为本机解析元数据已确认可用的版本。
   headless-pipeline-reuse:
-    decision: SyncWorker 在应用进程内以无界面（headless）模式复用既有 NativeShellConnection 流水线完成 state 同步、全部会话首页预取与发送队列补发（含附件/语音）；headless 模式不注册网络回调、不覆盖在役连接回调、不启动前台轮询/兜底/定时重连、不向界面发通知；读取配置与持久化 cookie，tailnet 目标在后台线程拉起已配置隧道，失败则不发起同步。完成判据为 state 已应用、预取队列空闲、发送队列无 QUEUED/SENDING 行且超时收尾。
-    rationale: Phase 1/2 的预取与补发逻辑（上传通道分流、语音先写回再删录音、requestId、失败三态、暂存清理）复杂且已被两道评审；另写一套后台引擎必然漂移，复用既有流水线可保持语义一致（此处对技能默认无冲突）。
+    decision: SyncWorker 在应用进程内以 headless 模式复用既有 NativeShellConnection 流水线完成 state 同步、全部会话首页预取与发送队列补发（含附件/语音）；headless 跳过 registerNetworkCallback、不覆写 graph 回调钩子/teamPrefs/userThemes 等界面状态、不启动 startPolling/prefetchLastChat/隧道面板、不开长连接 SSE（gate 后直接 requestState/applyStateResult），完成后 stop()；完成判据为 state 已应用、SerialPrefetchQueue.isIdle、!flushing 且无 SENDING 行，带超时收尾；中止/前台接管先停领新行、短等在途单条结算，强停经 SendQueue.failSending() 把遗留 SENDING 置回未发送（绝不 requeue）。
+    rationale: Phase 1/2 的预取与补发逻辑（上传通道分流、语音先写回再删录音、requestId、失败三态、暂存清理）复杂且已过两道评审；另写一套后台引擎必然漂移，复用既有流水线保持语义一致，并把可判定规则下沉 core 单测。
   sync-triggers-and-dedupe:
-    decision: 触发：WorkManager 周期约 15 分钟；联网可用经进程内 NetworkCallback 与 WorkManager 联网约束即时触发；回前台由既有前台连接流程立即同步并取消/收尾在途后台同步；开机由 BootReceiver 登记周期并排一次即时任务。进程级同步闸与前台状态保证同一时刻只有一个同步：前台活跃/在线时后台任务跳过或退让，回前台后后台在途工作放弃收尾；App 冷启动保证周期任务已登记。
-    rationale: 避免前后台两条流水线同时 claim 队列/写缓存造成重复发送或覆盖；也让回到前台立即看到最新数据，符合去重要求。
+    decision: 触发：周期约 15 分钟；联网可用经进程内 NetworkCallback 与 WorkManager 联网约束即时触发；退后台与离线入队时预登记带 NetworkType.CONNECTED 的唯一即时任务（KEEP），进程被杀后联网恢复仍能唤醒；开机 BootReceiver 登记周期并排一次即时任务；回到前台由前台连接立即同步并取消/收尾在途后台同步，不再空排 WorkManager 任务。进程级同步闸与前台状态保证同一时刻只有一个同步：前台活跃/在线时后台任务跳过或退让；取消由前台标志触发并等待 backgroundSyncActive 清零后再启动前台连接。
+    rationale: 避免前后台两条流水线同时 claim 队列/写缓存造成重复发送或覆盖；也补齐「进程被杀后联网可用即时同步」的缺口，并理顺回前台的触发归属。
   background-sync-spec-delta:
     decision: delta-spec 修订既有「后台零请求」口径：foreground-fallback-poll 明确 15 秒兜底轮询仍仅前台、后台改为后台同步；offline-auto-reconnect 明确退到后台停止前台重连循环、由后台同步按 background-sync 触发；weak-network-chat-resilience 把后台零请求语义改为后台同步口径；ADDED background-sync 覆盖周期与触发、同步内容、Doze/退避、权限、无前台服务无默认通知、去重与安全；delta-scene 在 android-offline-viewing 与 android-offline-send-queue 增补后台同步步骤。主制品在归档时合入。
     rationale: 现有规格明文写「进入后台后不再发起兜底同步」「退到后台期间不发重连请求」「后台零请求语义保持既有行为」，不修订会与新行为冲突。
   permissions-and-compat:
-    decision: 只按需新增安装期权限 RECEIVE_BOOT_COMPLETED 用于开机登记/触发同步；不新增运行时权限、不申请电池白名单、不使用前台服务、不依赖通知权限；沿用 minSdk 26 / targetSdk 36 与现有 WorkManager 2.12.0 兼容范围；不写日志、不写 cookie/令牌。
-    rationale: 后台同步不需要新的运行时权限；最小权限与无通知/无前台服务是老板已定口径，也降低商店与用户干扰。
+    decision: 只按需新增安装期权限 RECEIVE_BOOT_COMPLETED；BootReceiver 在清单 android:exported="true"、只响应 ACTION_BOOT_COMPLETED 与 ACTION_MY_PACKAGE_REPLACED、不注册 LOCKED_BOOT_COMPLETED（Direct Boot 下 filesDir 不可读）；不新增运行时权限、不申请电池白名单、不使用前台服务；既有 POST_NOTIFICATIONS 属自更新使用，本变更不使用也不请求；沿用 minSdk 26 / targetSdk 36 与 WorkManager 2.10.0 兼容范围；不写日志、不写 cookie/令牌。
+    rationale: 后台同步不需要新的运行时权限；最小权限、无通知、无前台服务是老板已定口径，也避免后续评审误判既有通知权限归属。
+  background-sync-core-logic:
+    decision: 按 pure-logic-in-core 将可判定规则下沉 android/core 并补 JUnit：①BackgroundSyncPolicy（workerOutcome(结果, attempt, maxAttempts=3)：OK/取消/401/403/前台跳过/隧道未配置→SUCCESS，网络/超时/隧道拉起失败在 attempt<3 时 RETRY 否则 SUCCESS；shouldSkip(foregroundActive, configReady)；quiescent(stateApplied, prefetchIdle, flushing, sendingRows)）；②SerialPrefetchQueue.isIdle（pending 为空且 !draining）；③SendQueue.failSending()（把遗留 SENDING 行转未发送 FAILED 并落库/发布、返回行或计数，绝不 requeue）。
+    rationale: android-client 的 pure-logic-in-core（SHOULD）要求不依赖 android.* 的判定逻辑下沉 core 并由 JUnit 覆盖；完成判据、worker 返回值分类与强停清理是最容易出错且可确定性测试的部分。
+  tunnel-background-policy:
+    decision: 遵守 tunnel-single-worker（MUST）：Worker 的 worker 线程先判目标是否 tailnet（TailnetRouting.isTailnetTarget）；非 tailnet 跳过隧道；tailnet 目标先查 tunnel.state，NOT_CONFIGURED/NEEDS_KEY 零触碰 tstunnel.* 并直接返回 success（本轮不同步、不重试）；已配置则经 graph.tunnel.connectAndAwait(null) 在后台线程串行拉起（等待只发生在后台 dispatcher，不在主线程或隧道线程），失败返回 retry、不发起同步；headless 模式不调用 ensureUp/connectWithKey/rebuildIfStale。
+    rationale: android-client 的 tunnel-single-worker 是 MUST 技术标准，后台同步不能并发双节点或绕过 NOT_CONFIGURED/NEEDS_KEY 守卫；此处遵守既有标准，无需 delta-tech。
 alternatives:
   - option: 自建 AlarmManager/JobScheduler 定时任务
     reason: 老板已拍板 WorkManager；自建需自行处理 Doze、重启重排、联网约束与退避，易在厂商省电下失效且重复造轮子，故拒绝。
@@ -40,3 +46,5 @@ risks:
   - 新增 WorkManager 依赖与 RECEIVE_BOOT_COMPLETED 会改变包体与清单：需在门里核对权限最小化（无新运行时权限/无前台服务/无通知新增）并验证 assembleDebug 出包。
   - 后台同步写缓存/队列时用户回到前台或换源/清缓存：前台接管并取消在途后台同步，写线程串行 + 源校验；换源清旧源，不串源。
   - 真机上的开机广播、联网触发、Doze 下的周期表现与后台补发无法在本机自动化验证，需老板侧真机逐项验收（工作流允许）。
+  - 中止/前台接管时若有在途排队行处于 SENDING：先停领新行、短等单条结算，强停经 SendQueue.failSending() 转未发送（绝不 requeue），不依赖进程重启恢复，避免行永久卡在发送中或重复发送。
+  - 联网可用即时触发在进程被杀后依赖退后台/离线入队时预登记的联网约束唯一即时任务；若用户强杀或厂商清后台导致 WorkManager 未执行，只能等下次触发或周期任务，属系统限制。
