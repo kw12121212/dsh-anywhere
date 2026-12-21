@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: android-app-clean-apk-fd2e64
+  title: Android 改代码后再出包取证：先 :app:clean，不能只凭 APK 大小判断新代码是否进包
+category: tooling
+status: active
+created_at: '2026-12-21T18:07:30.493Z'
+updated_at: '2026-12-21T18:07:30.493Z'
+context: android-background-sync 实现评审 R1 返工后用 Gradle :app:assembleDebug 为 t4 出包取证，构建目录此前已出过包（r0）。
+observation: 返工后第一次 t4 出包为 109,631,339 字节，比返工前 106,410,614 大 3.2MB；逐条目对比发现 Gradle 增量打包把新 dex 追加到末尾、旧 dex 留在 ZIP 中变成无引用空洞。:app:clean 后原样重出为 106,410,614 字节（与前次相同），但 sha256 由 9632406f… 变为 c3b252d5…，classes5.dex 为 3,220,683/8,339,540 字节（比 r0 多 449/1,112）且含返工新增的 waitMs、callbackRegistered；大小不变是因为 4096 字节对齐填充吸收了增量。
+takeaway: 同一 Android build 目录改过代码后再出包取证或留档，先跑 :app:clean（或核对 APK 大小与代码改动量相称、解包核对 dex 条目含新符号与无空洞）；不得仅凭 APK 总大小与前次相同/不同就判定新代码已在包中。
+applies_when: 在 dsh-anywhere（android/）用 :app:assembleDebug 或 assembleRelease 为验收/留档出 APK，且当前 build 目录此前已经构建过（尤其是评审返工、只改少量 Kotlin 代码之后）。
+occurrences:
+  - origin: android-background-sync
+    date: '2026-12-21'
+    evidence: ~/.local/share/dsh-handoff/android-background-sync/evidence/gate-t4-incremental.log、apk-incremental-note.txt；r0 APK 106,410,614B sha256 9632406f…，clean 重出 106,410,614B sha256 c3b252d5ca4f7b46bbaf5a6364edb273a0852ddf5a3cc022827c2c48e961e316，classes5.dex 3,220,683/8,339,540 字节（+449/+1,112）。

@@ -971,6 +971,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/must-b1d3e8.yaml
+    android-app-clean-apk-fd2e64:
+      title: Android 改代码后再出包取证：先 :app:clean，不能只凭 APK 大小判断新代码是否进包
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/android-app-clean-apk-fd2e64.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
