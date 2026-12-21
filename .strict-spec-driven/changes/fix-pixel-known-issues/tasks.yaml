@@ -83,7 +83,7 @@ sections:
         ③ NIT 2（顺手）：`positionAvatarPrompt` 首次挂载定位改用 `useLayoutEffect`（首帧绘制前同步写 left/top），避免首帧闪烁。
         不变项：其余任务（t1/t2/t4/t5 的修复与测试）不动；不改规格/golden/红线文件。
         门：锚点（`visibleDone` 在 PixelShell.tsx；`可见完成态仍重绘`、`未显示楼层完成态不重绘` 在 PixelShell.test.tsx）+ `PixelShell.test.tsx` 全过。期望 EXIT=0 且输出 `T_REWORK_FIX_PIXEL_OK`。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-known-issues && mkdir -p /tmp/dnr-fix-124 && grep -qF 'visibleDone' src/renderer/pixel/PixelShell.tsx && grep -qF '可见完成态仍重绘' src/renderer/pixel/PixelShell.test.tsx && grep -qF '未显示楼层完成态不重绘' src/renderer/pixel/PixelShell.test.tsx && npx vitest run src/renderer/pixel/PixelShell.test.tsx > /tmp/dnr-fix-124/rework.log 2>&1 && echo T_REWORK_FIX_PIXEL_OK
   Verification:
     final-regression-and-gates:
