@@ -7,7 +7,7 @@ sections:
   Implementation:
     core-weak-network-and-retry-policy:
       text: '在 core 纯逻辑层落地弱网策略：①NetworkReconnectCoordinator.kt 的 StepResult.RetryScheduled 增加 consecutiveFailures: Int（与 consecutiveNetworkFailures 一致），scheduleNextRetry 返回该值，现有测试适配；在 ReconnectLivenessTest.kt 新增测试函数 firstFailureSchedulesRetryWithConsecutiveFailures 断言首次网络层失败返回 RetryScheduled 且 consecutiveFailures=1、第二次=2。②新增 android/core/src/main/kotlin/work/keepwriting/core/OfflineReadRetry.kt：object OfflineReadRetry，常量 MAX_RETRIES=2、RETRY_BUDGET_MS=15_000L，val READ_RETRY_ENDPOINTS = OfflineCache.CACHEABLE_ENDPOINTS + "state"（显式含 state，不重复维护端点清单），fun shouldRetry(endpoint: String, status: Int?, botError: Boolean, slow: Boolean = false): Boolean（端点在 READ_RETRY_ENDPOINTS 且非 slow 且 botError=false 且 (status==null || status==408 || status==429 || status in 500..599) 返回 true；其他 4xx/401/403/BotError/写端点 false），fun delayMs(attempt: Int): Long（第 1 次 300ms、第 2 次 1000ms），fun budgetExceeded(elapsedMs: Long): Boolean；新增 OfflineReadRetryTest.kt，测试函数名 retryDecisionByStatusAndEndpoint 与 retryDelaysAndBudget 覆盖判定与预算（含 state 端点、slow 端点、4xx、BotError）。不改写请求行为。门：tasks.yaml 的 command 原文（在 worktree 根目录导出为文件 bash 执行，门内已设 JAVA_HOME），期望最后一行 T1_WEAK_NETWORK_CORE_OK、EXIT=0。'
-      status: pending
+      status: complete
       command: |
         set -e
         mkdir -p /tmp/dnr-rc
