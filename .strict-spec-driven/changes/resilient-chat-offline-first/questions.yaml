@@ -1,0 +1,66 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: resilient-chat-offline-first
+open:
+  - id: scope-clients
+    question: 本次范围是仅 Android，还是 Android + Electron 桌面端？
+    context: 建议：本次仅 Android。理由：老板场景是移动网络与行车，Android 已有离线查看/缓存/队列/自动重连底座，收益最大；桌面端多在稳定网络。成本：仅 Android 约 5–8 人日（含预取/续读等）；加 Electron 像素版需改主进程连接触发与渲染层离线优先显示，可能要动 preload 接口与技术标准，约 +2–4 人日、多一轮评审；桌面经典版是远程 DSH 网页、客户端无法控制。若选双端，请说明桌面最想要的点（如联网/唤醒即重连、缓存优先显示）。
+    status: open
+  - id: offline-send-scope
+    question: 离线时是否允许发送消息排队？是否要扩展到附件（图片/文件）或语音？
+    context: 现状：Android 已有纯文字离线队列（200 条上限，联网自动补发、requestId 去重、网络失败转未发送不自动重发、重启恢复）；Electron 像素版也有离线文字队列。建议：保持纯文字队列不变，附件/语音仍需在线（附件要先上传换回执，离线排队冲突/去重与存储成本高）。成本：扩展到附件约 +2–3 人日，有重复发送/存储膨胀/回执过期风险；语音还要考虑本地转写与失败重放，成本更高。请拍板：只保持文字 / 加附件 / 加语音。
+    status: open
+  - id: cache-content-and-limits
+    question: 离线缓存哪些内容、保留多少？预取是否允许消耗移动流量？
+    context: 现状：Android 已缓存团队列表、聊天页（私聊/Agent/群聊/更早分页）、查看过的媒体（图片/文件/全文/markdown 图），上限约页面 400 条/8MB、媒体 300 条/96MB、单条 ≤16MB，另有消息索引；清理入口与占用显示已有。建议：保持这些类别；为「缓冲/续读」新增预取最近约 10 个会话首页、当前会话更早一页、视口附近图片；页面配额提高到约 32MB（其余不变），清理入口与按源隔离不变。请拍板：保留哪些类别、总量或保留天数、是否在设置里可调；预取流量：建议文字类首页/分页任意网络预取、图片/文件默认仅 Wi‑Fi（不限量网络），蜂窝是否允许预取。成本：存储/流量/电量上升；不做预取则只做即时本地显示，成本低但缓冲体验弱。
+    status: open
+  - id: offline-write-actions
+    question: 离线时是否允许审批、停止/继续、改设置等操作？还是只读 + 文字消息排队？
+    context: 建议：离线只读 + 文字消息排队；审批、停止/继续、改设置、删除等写操作必须在线（后果不可逆或依赖服务端当前状态，离线排队有误操作与冲突风险）。已读标记是本地状态，不受影响。成本：若要离线审批/操作，约 +3–5 人日，且需设计冲突与撤销策略。请拍板。
+    status: open
+  - id: background-sync-notifications
+    question: 是否需要后台同步或系统通知（App 在后台/被杀时也自动同步、收到消息提醒）？
+    context: 建议：本次只做前台自动同步（Android 后台限制与保活/电池成本高，现有规格明确后台不发请求、零探测）；离线队列与缓存同步在回到前台或恢复在线时完成。若需要后台同步/通知（新消息提醒、排队发送完成通知），约 +3–5 人日，需要 WorkManager/通知权限与电池影响评估，建议另立变更。请拍板。
+    status: open
+  - id: video-like-experience
+    question: 「类似视频播放」的体验具体包含哪些？（打开即有内容 / 预取缓冲 / 断点续读 / 弱网续流不跳变）
+    context: 可选四项：①打开即有内容（冷启动与进入会话先显示本地缓存）；②预取/缓冲下一段（最近会话首页、更早分页、视口图片）；③断点续读（阅读位置持久化，重启后回到上次位置）；④弱网/断线时流式回复平滑续接不跳变、不整页清空。建议四项都做（②的范围/流量见缓存问题；若时间紧，①③④优先、②先只做 Wi‑Fi 预取）。成本：①③④约 +1–2 人日（在 Android 弱网基础项之上），②按范围另计。请拍板是否全做或先做哪几项。
+    status: open
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-21 19:15 原话：「我需要改善移动网络和开车时网络不稳定的情况下，使用更稳定，慢速网络下的可靠性，避免经常掉线的问题，尽可能体验类似视频播放，对话以离线内容优先，连线状态下自动同步更新」。老板在 Android 上使用、移动网络与行车场景明显：慢网/切换基站/隧道或 Wi-Fi↔蜂窝切换时容易掉线或进入离线查看；打开聊天要等网络、看不到本地内容；联网后只刷新当前页。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 老板原话的两条核心：①「更稳定，慢速网络下的可靠性，避免经常掉线」；②「尽可能体验类似视频播放，对话以离线内容优先，连线状态下自动同步更新」。Chief 12-21 19:18 派单细化：弱网连接稳定性（自动重连、心跳/超时、幂等重试、断线后会话/流恢复）；离线优先对话（本地缓存历史、进入会话先显示本地内容、离线可读、联网后增量同步与冲突处理）；类似视频播放（预加载/缓冲/断点续播/不打断已读位置）；缓存容量与清理、凭据与数据安全。完成后：慢网下不误判掉线、内容即开即见、预取/续读、联网自动同步且不打断阅读。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-21 19:15 在群里直接提出；移动网络/开车时网络不稳定、经常掉线且体验不如图视频播放顺畅，需要离线内容优先与联网自动同步。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: Chief 12-21 19:18 红线与边界：不破坏现有在线路径与安全口径（凭据不落明文、不改远程 harness 协议契约除非方案明确并经评审）；不改冻结的像素场景规格/golden；单仓 active change ≤2 且同时仅 1 个在实施；一 change 一 worktree 一短分支，只推 dev。产品口径待老板拍板（范围、离线发消息、缓存内容与保留、离线审批/操作、后台同步/通知、视频播放具体范围等），不擅自决定。默认范围仅 Android；不做后台常驻同步与离线写操作；桌面经典版不在范围。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按老板原话与现有 Android 离线能力组合理解：「更稳定、慢速网络可靠、避免经常掉线」= 不让单次慢探活/瞬时失败误判离线（两连败才进离线、幂等读请求小退避重试、网络切换/回前台立即恢复、保留已显示内容与流式续接）；「离线内容优先」= 冷启动与打开会话先显示本地缓存（团队列表、聊天页、更早分页与媒体），后台刷新并原地合并；「类似视频播放」= 预取/缓冲（范围待拍板）+ 断点续读（阅读位置持久化）+ 重连不打断（流式保留续接、不跳回底部）；「连线状态下自动同步更新」= 恢复在线自动增量同步 state、当前与最近缓存会话、离线队列补发与本地行对账。未拍板项（范围、离线发送范围、缓存内容与容量、离线操作、后台同步/通知、预取流量口径）写入 questions 待老板决定。
+    status: resolved
+    kind: requirement
+    answered_by: human

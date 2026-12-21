@@ -1,0 +1,69 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-dsbot
+operations:
+  ADDED:
+    weak-network-chat-resilience:
+      strength: MUST
+      statement: Android 客户端在移动/弱网环境下的连接与读取稳定性：探活不得因单次慢响应（2 秒内无结果/超时）就把界面切到离线查看——先保持「重连中」并保留当前显示内容，连续至少 2 次网络层探活失败后才进入离线查看；网络变化、回前台、发送触发的即时检查仍立即探活并在成功后退避归零。可缓存的幂等只读请求（chat、earlier、state、image、file-download、file-text、markdown-image 等）遇到网络失败或超时先在后台做最多 2 次带抖动的小退避自动重试，仍失败才回退本地缓存或向界面报网络失败；写操作（send 等）不自动重试；HTTP 401/403 与 Bot 业务错误不重试。feed 轮换续传、恢复在线后的 state/当前聊天刷新、离线自动重连节奏与后台零请求语义保持既有行为。
+      scenarios:
+        single-slow-probe-stays-reconnecting:
+          - GIVEN: 在线并显示团队或聊天内容，第一次探活在 2 秒内没有成功结果
+          - WHEN: 探活超时结束
+          - THEN: 不进入离线查看、不清空或替换当前显示的内容，连接状态显示重连中；下一次探活成功即保持在线，退避计数归零
+        two-probe-failures-enter-offline:
+          - GIVEN: 在线且连续两次网络层探活都超时或不可达
+          - WHEN: 第二次失败
+          - THEN: 进入离线查看（有缓存显示缓存内容，无缓存显示本地连接错误页），并按既有离线自动重连节奏继续
+        read-retry-before-fallback:
+          - GIVEN: 在线，打开聊天或团队页发起可缓存只读请求
+          - WHEN: 请求遇到网络失败或超时
+          - THEN: 自动退避重试最多 2 次；成功则正常显示与写缓存；全部失败才回退本地缓存或向界面报网络失败；写请求不自动重试
+        write-no-auto-retry:
+          - GIVEN: 在线发送消息遇到网络失败
+          - WHEN: 请求失败返回
+          - THEN: 不自动重发（按既有规则转未发送或等手动重试），只触发一次即时连接检查
+        http-and-business-errors-not-retried:
+          - GIVEN: 只读请求返回 HTTP 401/403 或 Bot 业务错误
+          - WHEN: 响应到达
+          - THEN: 不自动重试，按既有会话失效/Host 拒绝/业务错误路径处理
+        network-switch-and-foreground-immediate:
+          - GIVEN: 弱网中发生网络切换或 App 回到前台
+          - WHEN: 网络回调或前台事件到达
+          - THEN: 立即探活（不等退避到点），成功后恢复在线并同步、退避归零；失败才进入既有退避
+    offline-first-chat-display:
+      strength: MUST
+      statement: Android 客户端以本地缓存为优先显示并自动同步：冷启动时若当前源有缓存的团队列表，立即显示缓存团队列表并进入连接流程（不空白、不等待网络结果才显示）；进入团队页或打开会话时若本地有该源的聊天页缓存（含已缓存的更早分页与媒体），立即显示缓存内容并可滚动阅读，随后在后台刷新网络并把新数据原地合并（不清空正在显示的内容与流式气泡，不把阅读位置跳回底部，保持已加载的更早记录与游标规则）；离线时同一路径可读，没有缓存时按既有离线查看/加载失败规则显示。打开聊天时恢复上次阅读位置（滚动锚点按源与聊天持久化，App 重启后仍恢复；无记忆时按既有规则停在最新）；流式回复断线时保留已显示文本，恢复后整页或增量合并续接，不整页清空。恢复在线后自动同步：state 增量/全量、当前聊天刷新保持既有；对最近缓存的会话静默刷新首页并更新本地缓存与消息索引；离线文字队列按既有规则自动补发，本地排队行在服务器消息到达前保持显示、到达后按 requestId/消息去重消失；刷新不打断当前阅读位置与流式气泡。缓存按源隔离、不存 cookie/令牌与写应答，容量与清理沿用现有配额与设置页入口。
+      scenarios:
+        cold-start-shows-cached-team:
+          - GIVEN: 上次在线看过团队列表与聊天 A，之后重启 App 且网络慢或尚未连上
+          - WHEN: 启动 App
+          - THEN: 立即显示缓存的团队列表（不空白、不转圈等网络），连接在后台进行；恢复在线后以最新 state 更新
+        open-chat-shows-cached-page-first:
+          - GIVEN: 当前源有聊天 A 的缓存页（含部分消息），网络慢或未连上
+          - WHEN: 进入聊天 A
+          - THEN: 立即显示缓存消息并可滚动（含已缓存更早分页与媒体），不显示空态或加载中占位；网络刷新结果原地合并，已有内容不清空、流式气泡不丢失、阅读位置不跳回底部
+        restore-reading-position-after-restart:
+          - GIVEN: 用户在聊天 A 滚动到某条消息后离开并重启 App
+          - WHEN: 再次打开聊天 A
+          - THEN: 恢复该消息/阅读位置（而非每次到最新底部）；加载与刷新后仍保持
+        reconnect-auto-sync-cached-chats:
+          - GIVEN: 离线查看中看过缓存的聊天 A 与 B、队列里有消息 C
+          - WHEN: 恢复在线
+          - THEN: state 更新、当前聊天与最近缓存的会话自动静默刷新并更新本地缓存与消息索引、排队消息 C 自动补发；不打断用户当前阅读位置
+        queued-message-reconciles-with-server:
+          - GIVEN: 离线排队消息 Q 显示在聊天 A
+          - WHEN: 恢复在线补发成功且服务器消息到达
+          - THEN: 服务器消息出现后按 requestId/消息去重只显示一条，本地行退出
+        offline-read-and-media-unchanged:
+          - GIVEN: 离线查看中打开已缓存聊天与已缓存媒体
+          - WHEN: 查看
+          - THEN: 不发出网络请求、正常显示；未缓存内容按既有规则显示离线提示或加载失败
+        cache-safety-and-clear-unchanged:
+          - GIVEN: 缓存中存在聊天与媒体
+          - WHEN: 换到另一个源或清除缓存
+          - THEN: 按源隔离、旧源缓存不显示；清除后不再显示缓存内容；不存 cookie/令牌/写应答，发送队列与地址偏好不受清除影响
+  MODIFIED: {}
+  REMOVED: {}
