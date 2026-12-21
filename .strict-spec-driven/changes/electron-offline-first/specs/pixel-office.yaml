@@ -79,7 +79,7 @@ operations:
           - THEN: 不显示也不补发源 A 的排队消息，并清除源 A 的附件暂存文件
     pixel-office-background-sync:
       strength: MUST
-      statement: Electron 像素版在应用进程存活期间，窗口最小化、失焦或隐藏时不暂停同步：主进程继续维持连接、按计划限流预取全部会话首页并补发当前源离线队列（不依赖像素页面可见或聚焦）；主进程复用既有每 3 秒的 net.isOnline 轮询与 powerMonitor 事件作为统一网络/电源观察者（不重复定时器）：网络由离线恢复在线或系统唤醒（resume）时立即重连、刷新 state 并触发预取与队列补发；系统挂起（suspend）时暂停网络请求，恢复后重连；应用关闭主窗口即退出且不新增托盘/后台常驻、不发系统通知；像素页 preload 封闭清单由 23 键受控扩展为精确 28 键——仅新增/扩展本地离线库与队列的受控通道（offlineReadCache、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue 与扩展分享附件列表的 offlineEnqueue），不新增通用 invoke、不触发远端请求，dshPixel.call 仍严格按生成白名单校验、远程请求体不变、不向远端载荷加入本地标记；既有安全隔离不变。
+      statement: Electron 像素版在应用进程存活期间，窗口最小化、失焦或隐藏时不暂停同步：主进程继续维持连接、按计划限流预取全部会话首页并补发当前源离线队列（不依赖像素页面可见或聚焦）；主进程复用既有每 3 秒的 net.isOnline 轮询与 powerMonitor 事件作为统一网络/电源观察者（不重复定时器）：网络由离线恢复在线或系统唤醒（resume）时立即重连、刷新 state 并触发预取与队列补发；系统挂起（suspend）时暂停网络请求，恢复后重连；应用关闭主窗口即退出且不新增托盘/后台常驻、不发系统通知；像素页 preload 封闭清单由 23 键受控扩展为精确 28 键——仅新增/扩展本地离线库与队列的受控通道（offlineReadCache、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue 与扩展附件列表的 offlineEnqueue），不新增通用 invoke、不触发远端请求，dshPixel.call 仍严格按生成白名单校验、远程请求体不变、不向远端载荷加入本地标记；既有安全隔离不变。
       scenarios:
         minimized-keeps-syncing:
           - GIVEN: 像素版在线、当前源有全部会话与待补发队列
