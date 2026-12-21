@@ -208,11 +208,12 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
     setInstallNote(t.aboutOfficeInstalled)
   }
 
-  // 进度条只在下载 / 校验 / 重试 / 等待网络且已有进度时显示：检查中、已是最新不冒出 0% 进度条
+  // 进度条只在下载 / 校验 / 重试 / 等待网络且已有进度时显示（已校验后保留 100% 的完成态，与既有手动链路一致）：检查中、已是最新不冒出 0% 进度条
   const showProgress =
     progress !== null &&
-    (progress.phase === 'downloading' || progress.phase === 'verifying' || progress.phase === 'retrying' || progress.phase === 'waiting-network') &&
-    (progress.receivedBytes > 0 || progress.percent !== null)
+    ((progress.phase === 'downloading' || progress.phase === 'verifying' || progress.phase === 'retrying' || progress.phase === 'waiting-network') &&
+      (progress.receivedBytes > 0 || progress.percent !== null) ||
+      (progress.phase === 'verified' && progress.percent === 100))
   const retrySeconds = progress?.nextRetryMs !== undefined && progress.nextRetryMs !== null ? Math.max(1, Math.ceil(progress.nextRetryMs / 1000)) : 0
 
   return (

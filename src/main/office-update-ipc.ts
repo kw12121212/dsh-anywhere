@@ -677,6 +677,8 @@ export class OfficeUpdateService {
 
       req.on('error', () => done({ ok: false, code: 'network' }))
       req.on('response', (res) => {
+        // 响应对象一旦出错（连接中途断开、Content-Length 不符）必须有监听，否则 error 事件无人接会让主进程崩掉；done 幂等
+        res.on('error', () => done({ ok: false, code: 'network' }))
         if (isRedirectStatus(res.statusCode)) {
           const loc = headerFirst(res.headers, 'location')
           if (!loc || redirects >= MAX_REDIRECTS) {
@@ -713,7 +715,6 @@ export class OfficeUpdateService {
           }
           chunks.push(chunk)
         })
-        res.on('error', () => done({ ok: false, code: 'network' }))
         res.on('end', () => done({ ok: true, text: Buffer.concat(chunks).toString('utf8') }))
       })
       req.end()
@@ -781,6 +782,8 @@ export class OfficeUpdateService {
 
       req.on('error', () => failWith('network'))
       req.on('response', (res) => {
+        // 同 fetchText：响应流出错必须有监听（提前 return 的分支也不例外），failWith 对已结算的调用幂等
+        res.on('error', () => failWith('network'))
         if (isRedirectStatus(res.statusCode)) {
           const loc = headerFirst(res.headers, 'location')
           if (!loc || redirects >= MAX_REDIRECTS) {
@@ -882,7 +885,6 @@ export class OfficeUpdateService {
           const total = expectedTotal ?? p.total
           this.setState({ phase: 'downloading', receivedBytes: received, totalBytes: total, percent: percentOf(received, total) })
         })
-        res.on('error', () => failWith('network'))
         res.on('aborted', () => {
           if (!ended) failWith('network')
         })

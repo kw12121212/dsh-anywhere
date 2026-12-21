@@ -203,7 +203,7 @@ describe('SettingsAboutTab（关于 DSH Office 与自更新）', () => {
     emitProgress({ downloadId: 'dl-auto', receivedBytes: 1024, totalBytes: 1024, percent: 100, phase: 'verified', candidate: CANDIDATE, actionKind: 'linux-appimage-replace' })
     await flush()
     expect(q(host, 'about-update-verified')?.textContent).toContain('可安装')
-    expect(q(host, 'about-download-progress')).toBeNull() // 已校验后不再显示进度条
+    expect(q(host, 'about-download-progress')).not.toBeNull() // 已校验后保留 100% 完成态的进度条
     expect(installMock).not.toHaveBeenCalled()
     q(host, 'about-install-btn')!.click()
     await flush()

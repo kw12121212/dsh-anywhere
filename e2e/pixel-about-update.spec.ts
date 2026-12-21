@@ -70,7 +70,8 @@ async function startUpdateServer(): Promise<UpdateServer> {
 
 async function launchOffice(
   fake: FakeDsh,
-  lang: 'zh_CN.UTF-8' | 'en_US.UTF-8' = 'zh_CN.UTF-8'
+  lang: 'zh_CN.UTF-8' | 'en_US.UTF-8' = 'zh_CN.UTF-8',
+  opts: { beforeLaunch?(userDataDir: string): void } = {}
 ): Promise<{ app: ElectronApplication; page: Page; userDataDir: string; xdgDir: string; tempDir: string; close(): Promise<void> }> {
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-about-ud-'))
   const xdgDir = mkdtempSync(join(tmpdir(), 'dsh-about-xdg-'))
@@ -85,6 +86,8 @@ async function launchOffice(
   env['LC_ALL'] = lang
 
   seedPixelMode(userDataDir)
+  // 启动前于 userDataDir 预写文件（自动流程用例在这里预写 office-update-source.json，启动后零点击）
+  opts.beforeLaunch?.(userDataDir)
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, '--dsh-test-update-http'],
     env
@@ -112,6 +115,88 @@ async function launchOffice(
       rmSync(xdgDir, { recursive: true, force: true })
       rmSync(tempDir, { recursive: true, force: true })
     }
+  }
+}
+
+/**
+ * 自动重试与断点续传用的本地更新源：latest.json 前 4 次返回 503、第 5 次 200（检查自动退避重试）；
+ * 安装包首次请求写出前 CUT 字节后断开连接，之后带 Range 的请求返回 206 与正确的 Content-Range / ETag（下载自动重试与 Range 续传）。
+ */
+const CUT = 16 * 1024
+async function startAutoUpdateServer(): Promise<{
+  baseUrl: string
+  requests: { path: string; range?: string; ifRange?: string; cookie?: string; auth?: string; status: number }[]
+  stop(): Promise<void>
+}> {
+  let latestHits = 0
+  let packageHits = 0
+  const requests: { path: string; range?: string; ifRange?: string; cookie?: string; auth?: string; status: number }[] = []
+  const server: Server = createServer((req, res) => {
+    const path = req.url ?? '/'
+    const range = typeof req.headers.range === 'string' ? req.headers.range : undefined
+    const ifRange = typeof req.headers['if-range'] === 'string' ? req.headers['if-range'] : undefined
+    const record = (status: number): void => {
+      requests.push({
+        path,
+        range,
+        ifRange,
+        status,
+        cookie: typeof req.headers.cookie === 'string' ? req.headers.cookie : undefined,
+        auth: typeof req.headers.authorization === 'string' ? req.headers.authorization : undefined
+      })
+    }
+    if (path === '/latest.json') {
+      latestHits += 1
+      if (latestHits <= 4) {
+        record(503)
+        res.writeHead(503, { 'Content-Type': 'text/plain', 'Content-Length': String(Buffer.byteLength('busy')), 'Retry-After': '1' })
+        res.end('busy')
+        return
+      }
+      record(200)
+      const body = JSON.stringify({ 'office-linux': { version: '9.9.9', file: GOOD_FILE, sha256: sha256(GOOD_BODY), size: GOOD_BODY.length } })
+      res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': String(Buffer.byteLength(body)) })
+      res.end(body)
+      return
+    }
+    if (path === `/${GOOD_FILE}`) {
+      packageHits += 1
+      if (packageHits === 1 && range === undefined) {
+        // 首次请求：声明整份长度，写出前 CUT 字节后把连接掐断（不发完）
+        record(200)
+        res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(GOOD_BODY.length), ETag: '"v1"' })
+        res.write(GOOD_BODY.subarray(0, CUT))
+        setTimeout(() => req.socket.destroy(), 80)
+        return
+      }
+      const m = range === undefined ? null : /^bytes=(\d+)-$/.exec(range)
+      const start = m ? Number.parseInt(m[1]!, 10) : 0
+      if (m && start === CUT) {
+        record(206)
+        res.writeHead(206, {
+          'Content-Type': 'application/octet-stream',
+          'Content-Range': `bytes ${CUT}-${GOOD_BODY.length - 1}/${GOOD_BODY.length}`,
+          'Content-Length': String(GOOD_BODY.length - CUT),
+          ETag: '"v1"'
+        })
+        res.end(GOOD_BODY.subarray(CUT))
+        return
+      }
+      record(200)
+      res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(GOOD_BODY.length), ETag: '"v1"' })
+      res.end(GOOD_BODY)
+      return
+    }
+    record(404)
+    res.writeHead(404)
+    res.end('not found')
+  })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
+  const port = (server.address() as AddressInfo).port
+  return {
+    baseUrl: `http://127.0.0.1:${port}`,
+    requests,
+    stop: () => new Promise<void>((resolve) => server.close(() => resolve()))
   }
 }
 
@@ -243,6 +328,52 @@ test.describe('关于 DSH Office 与自更新（本地临时更新源）', () =>
       expect(text).not.toMatch(/[\u4e00-\u9fff]/)
     } finally {
       await enCtx.close()
+      await srv.stop()
+      await fake.stop()
+    }
+  })
+
+  test('自动重试与断点续传：启动前预写更新源，零点击由启动自动流程走完 latest.json 503 重试 → 下载断连 → Range 206 续传 → 重试状态可见 → 已校验可安装；请求零 Cookie / Authorization 且同一源', async () => {
+    test.setTimeout(120_000)
+    const fake = new FakeDsh()
+    await fake.start()
+    const srv = await startAutoUpdateServer()
+    const ctx = await launchOffice(fake, 'zh_CN.UTF-8', {
+      beforeLaunch: (userDataDir) => {
+        // 启动前预写更新源：主窗口创建后主进程自动检查一次，发现新版本自动下载，全程不点检查 / 下载按钮
+        writeFileSync(join(userDataDir, 'office-update-source.json'), `${JSON.stringify({ sourceUrl: srv.baseUrl }, null, 2)}\n`, 'utf8')
+      }
+    })
+    try {
+      // 立刻打开「关于 DSH Office」页签：latest.json 的 503 退避窗口（1s / 2s / 4s / 8s）里能看到自动重试状态
+      await ctx.page.getByTestId('open-settings').click()
+      await ctx.page.getByTestId('settings-tab-about').click()
+      await expect(ctx.page.getByTestId('settings-about-tab')).toBeVisible()
+      await expect(ctx.page.getByTestId('about-update-retrying')).toBeVisible({ timeout: 30000 })
+      await expect(ctx.page.getByTestId('about-update-retrying')).toContainText('自动重试')
+      // 自动流程自己走完：检查重试成功 → 自动下载 → 断连后 Range 续传 → 校验 → 已校验可安装（没有点过检查 / 下载按钮）
+      await expect(ctx.page.getByTestId('about-update-candidate')).toContainText('v9.9.9', { timeout: 60000 })
+      await expect(ctx.page.getByTestId('about-install-btn')).toBeVisible({ timeout: 60000 })
+      await expect(ctx.page.getByTestId('about-update-retrying')).toHaveCount(0)
+      await expect(ctx.page.getByTestId('about-install-confirm')).toHaveCount(0) // 安装仍需二次确认，不会自动弹
+
+      // 检查：latest.json 4 次 503 + 1 次 200；下载：首次无 Range 整份请求被断连，第二次带 Range: bytes=CUT- 与 If-Range 得到 206
+      const latest = srv.requests.filter((r) => r.path === '/latest.json')
+      expect(latest.map((r) => r.status)).toEqual([503, 503, 503, 503, 200])
+      const pkg = srv.requests.filter((r) => r.path === `/${GOOD_FILE}`)
+      expect(pkg.map((r) => [r.status, r.range, r.ifRange])).toEqual([
+        [200, undefined, undefined],
+        [206, `bytes=${CUT}-`, '"v1"']
+      ])
+      // 所有更新请求不带 Cookie / Authorization，且同一源
+      expect(srv.requests.length).toBeGreaterThanOrEqual(6)
+      for (const r of srv.requests) {
+        expect(r.cookie).toBeUndefined()
+        expect(r.auth).toBeUndefined()
+        expect(r.path === '/latest.json' || r.path === `/${GOOD_FILE}`).toBe(true)
+      }
+    } finally {
+      await ctx.close()
       await srv.stop()
       await fake.stop()
     }
