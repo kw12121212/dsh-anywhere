@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-avatar-wardrobe
+  milestone: pixel-town-home
+status: planned
+summary: 化身衣橱：在小屋衣柜调整发型、发色、衣服配色与已购服装，覆盖 avatarAppearance 的种子派生外观，三张地图一致生效；未定制时外观不变
+details: 现状：pixel-office-player-avatar 规定化身固定一套专属造型、不做换装（服装取主 Bot 专属造型 main，发型、肤色与体型由 localStorage 键 dsh.pixel.avatarSeed 的种子经 src/main/scene/appearance.ts 的 avatarAppearance 派生）；农场化身沿用同一造型。做法：新增纯函数 applyWardrobe(appearance, wardrobe, atlas)，wardrobe 字段为发型部件、发色与衣服色带名（取自图集已有 ramps）与已购服装 id；wardrobe 为空时返回原外观（单测断言逐字段相等），种子派生规则与 dsh.pixel.avatarSeed 不变。入口为小屋里的衣柜可点对象与设置页的「衣橱」按钮，浮层左侧为四向实时预览，右侧为选项；免费选项为既有部件与色带，服装来自 pixel-town-shop 的已购物品。存 player-save 的 wardrobe。小镇化身、农场化身与小屋化身同时生效；只影响玩家化身，不影响任何 Bot 的外观与场景输出。规格落点：pixel-office-player-avatar 经 MODIFY delta 把「不做换装」改为「默认固定专属造型，可经本机衣橱覆盖，衣橱为空时与原造型逐字段一致」；处置表落行。验收：单测覆盖空衣橱不变、各字段覆盖、未拥有的服装被忽略；e2e 覆盖更换后小镇、建筑内部、农场与小屋外观一致、重启保留；无障碍：选项有可读名称，颜色选项附名称不只靠色块；中英双语经 i18n.ts，pixel-i18n-scan 通过。
+depends_on:
+  - pixel-town-shop

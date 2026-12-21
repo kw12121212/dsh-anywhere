@@ -1,0 +1,59 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  pixel-town-home:
+    title: 像素小镇八：玩家自己的家——镇币、杂货铺、农舍小屋摆设、化身衣橱
+order: 4600
+goal: 给玩家一个由自己做决定的层：真实工作按带版本的公式确定性折算成镇币（不能刷），玩家在广场杂货铺用镇币买家具与衣服，走进农场的农舍布置自己的小屋，并在衣橱里换化身外观。收入只来自真实工作，花在哪里由玩家决定；买到的东西全是纯装饰，不换取任何功能、不改变 Bot 行为。本里程碑按需求方 2026-12-21 的决定推翻 pixel-town-growth 的「不做货币、商店与购买」。
+scope:
+  in:
+    - 镇币模型：收入从本机账本按带版本的公式推算，余额为收入减去已购总价，购买记录与拥有物品同存本机、原子写入
+    - 杂货铺：广场装饰层新增杂货铺摊位可点对象，商品表入库，只卖家具与衣服
+    - 农舍小屋：农场地图 (0,0) 的农舍可进入，独立的小屋内部地图（不进 scene-spec 与 golden），网格摆放已购家具，有键盘等价操作
+    - 化身衣橱：发型、发色、衣服配色与已购服装，覆盖 avatarAppearance 的种子派生外观，按主机存本机
+    - 经 ADD delta 为 pixel-office 新增镇币、商店、小屋与衣橱条款，修订成长条款中「不做货币」的结论，处置表与设计文档同步
+    - 农场画布与农场 DOM 继续遵守 pixel-office-farm-map 的无数值规则：镇币余额只在杂货铺、小屋与衣橱显示
+  out:
+    - 镇币不来自点击、钓鱼、登录或任何玩家操作，只来自账本；不做充值、交易、赠送与排行
+    - 商品只有纯装饰；不卖功能、不卖催熟、不影响 Bot 行为与场景输出
+    - 不新增 DS-Bot 端点、不上传本机数据；Android 在 android-pixel-parity-2 对齐
+done_criteria:
+  - 同一份远端数据在两台全新安装的机器上推算出相同的镇币收入；删除本机缓存后收入只会少不会多，且已购物品与购买记录一并重置，余额不会凭空增加
+  - 杂货铺能浏览、购买，余额不足时购买按钮禁用并说明原因；购买立即出现在小屋库存或衣橱
+  - 能进入农舍小屋，把库存家具放到网格、旋转、收回，重启后布局保留；只用键盘能完成摆放
+  - 衣橱更换的外观在小镇、建筑内部与农场一致生效，重启保留；未定制时外观与现在完全相同
+  - 每条变更验收无障碍与中英双语；完整回归 EXIT=0
+intake_questions:
+  - id: coin-formula
+    question: 镇币怎么算，会不会被刷？
+    context: 账本（pixel-town-ledger）已按主机推算完成任务数与往来日，且只会少不会多；镇币若来自玩家操作就能被刷
+    impact: 决定 pixel-town-coins 的公式与防刷口径
+    recommendation: 【已拍板 2026-12-21 需求方接受全部推荐】镇币收入 = 每个完成任务 10 + 每个与 Bot 有往来的日子 2（同一 Bot 同一天只记一次），公式带版本号，版本变更时整体重算；余额 = 收入 − 已购总价；购买记录与拥有物品存在同一条本机记录里原子写入，记录丢失时两者一起清空，余额回到收入
+  - id: shop-location
+    question: 杂货铺放哪里？
+    context: 在 scene-spec 里新增建筑会改布局并重冻 golden；公告栏与日历牌已用广场装饰层做可点对象
+    impact: 决定 pixel-town-shop 是否影响场景规格
+    recommendation: 【已拍板 2026-12-21】杂货铺为广场装饰层的摊位，沿用公告栏的做法，不进 scene-spec 与 golden，不改可走格；商品表入库 assets/pixel/shop-catalog.json，价格与解锁条件（部分商品需要小镇项目或心数）写在表里
+  - id: home-location
+    question: 玩家的家放在哪里？
+    context: 农场地图 (0,0) 已画了农舍但不可进入；新开地图会增加导航层级
+    impact: 决定 pixel-town-player-home 的导航与布局
+    recommendation: 【已拍板 2026-12-21】农舍就是玩家的家：化身走到农舍门或点农舍进入独立的小屋内部地图（12×9 格），面包屑为「小镇 › 农场 › 小屋」；小屋不进 scene-spec 与 golden
+  - id: data-portability
+    question: 本机存档能不能带走？
+    context: 镇币、物品与小屋布局只存本机，换机后收入可重算但物品会清空
+    impact: 决定是否提供导出导入
+    recommendation: 【已拍板 2026-12-21】提供本机存档导出与导入（JSON 文件，含物品、布局与衣橱，不含任务正文）；导入时以本机重算的收入为准重新校验余额，余额为负则拒绝导入并说明原因，防止伪造存档刷物品
+planned_changes: {}
+dependencies:
+  - pixel-town-collection
+risks:
+  - 镇币让成长数值变显眼，偏离「工作工具」定位；余额只在杂货铺、小屋与衣橱显示，不常驻 HUD
+  - 本机缓存丢失时收入变少且物品清空，用户会感到损失；在杂货铺与小屋说明「数据只在本机，可从真实工作重算」，并提供导出与导入本机存档
+  - 家具与服装瓦片量大，色板余量要与已有内容合计；先列商品表核算色数
+status: proposed
+notes:
+  - 2026-12-21 需求方决定放开「玩家自己的层」：资源只来自真实工作，花在哪里由玩家决定；推翻 pixel-town-growth 的「不做货币、商店与购买」，其余红线（不能刷、不影响 Bot 行为、不做惩罚与排行）保持
+details: 实施顺序：pixel-town-coins（纯逻辑、夹具与存档导出导入）→ pixel-town-shop（杂货铺与商品表）→ pixel-town-player-home（农舍小屋）与 pixel-town-avatar-wardrobe（衣橱）可并行。本地数据存像素页 localStorage，键按快照 hostId 隔离（同 town-ledger 的 ledgerStorageKey 做法）；导出用 ChatPanel.tsx 既有的 Blob 下载方式，导入用文件选择框，不新增 IPC、不改 preload。小屋是农场下的视图标志，与农场一样不进 scene-spec 与 golden。跨端夹具并入 scripts/pixel-scene.mts，完整回归命令不变。

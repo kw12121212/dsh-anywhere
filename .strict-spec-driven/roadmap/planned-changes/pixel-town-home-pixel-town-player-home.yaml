@@ -1,0 +1,12 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-player-home
+  milestone: pixel-town-home
+status: planned
+summary: 农舍小屋：农场 (0,0) 的农舍可进入，12×9 格独立小屋地图（不进 scene-spec 与 golden），已购家具网格摆放、旋转、收回，键盘等价操作，布局存本机
+details: 按里程碑 intake home-location 的拍板。入口：农舍在农场 (0,0) 且不可通行；农场化身（PixelShell 的 farmAvatarRef，方向键或 WASD 逐格移动）与农舍相邻时，farmAdjacentInteractables 增加「进入小屋」提示（English Enter home），Enter 进入；DOM 农场列表也提供「进入小屋」按钮。小屋与农场一样是视图标志（homeView），不改 Level 语义，不进 scene-spec、Scene 与 golden；面包屑「小镇 › 农场 › 小屋」，点「农场」返回农舍门前，Escape 依次关闭浮层再返回农场。地图：新模块 player-home.ts 定义 12×9 格、墙与门的固定布局与可通行格；小屋化身沿用农场化身做法（固定出生格在门内、方向键逐格移动、不点击寻路、不持久化位置）；摆放逻辑为纯函数（占格判定、放置后门到每个空格仍可达、旋转四向、收回进库存），布局存 player-save 的 homeLayout。编辑模式：鼠标拖放或键盘（方向键选格、Enter 放置、R 旋转、Delete 收回）。家具瓦片来自 pixel-town-shop 的商品表；小屋内显示余额，农场画布与农场 DOM 仍不显示镇币。规格落点：pixel-office-farm-map 经 MODIFY delta 增加农舍入口与小屋子视图；经 ADD delta 新增小屋条款（只存本机、不进 golden、通路不被堵死）；处置表落行。验收：单测覆盖占格、通路校验、旋转与收回；e2e 覆盖经化身 Enter 与 DOM 按钮进入、面包屑返回、拖放与纯键盘摆放、重启保留、堵门放置被拒并说明；减少动态效果时无过渡；无障碍：编辑模式有 DOM 网格等价视图，格坐标与物件名称可读；中英双语经 i18n.ts，pixel-i18n-scan 通过。
+depends_on:
+  - pixel-town-shop

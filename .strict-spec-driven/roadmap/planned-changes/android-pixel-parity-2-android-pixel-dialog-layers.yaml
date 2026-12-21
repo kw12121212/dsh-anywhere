@@ -1,0 +1,14 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-pixel-dialog-layers
+  milestone: android-pixel-parity-2
+status: planned
+summary: 对齐对话分层：Android 字体分工、对话框短消息折叠与「展开阅读」、阅读层为全屏底部抽屉；分类函数下沉 android/core 并移植源平台用例
+details: 以 Electron 的 pixel-dialog-font-split、pixel-dialog-reading-layer、pixel-dialog-short-box 归档后行为与规格 delta 为基线。core：移植 classifyDialogMessage（3 行折算、块类型、40 字字素截断）为纯 Kotlin 函数，按 ported-logic-locked-by-source-platform-tests 逐条移植 chat-rich 单测用例并在注释写明来源。:app：PixelRoomDialog.kt 与 PixelChatPanel.kt 的正文、代码与表格改用系统字体（代码 FontFamily.Monospace），名字、按钮与标签保持像素字体；对话框只显示短消息、提问卡与审批，folded 消息显示摘要与「展开阅读」；阅读层为 ModalBottomSheet 全屏抽屉，承载完整历史、附件与沙箱 HTML（沿用既有 WebView 沙箱设置），返回键关闭并恢复场景与对话框位置。验收：core 测试通过；assembleDebug 通过；模拟器上截图证据（中文与 English、长消息折叠与展开、提问卡作答）；TalkBack 能逐条读阅读层消息；新增文案经 Android 字符串资源双语。Electron 这三条变更登记的 Android 缺口追加到本 details。
+depends_on:
+  - pixel-dialog-font-split
+  - pixel-dialog-reading-layer
+  - pixel-dialog-short-box
