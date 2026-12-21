@@ -69,7 +69,7 @@ sections:
   Verification:
     final-regression-and-gates:
       text: 干净树在 worktree 根目录跑最终门（tasks.yaml 的 command 原文）：依次期望 T5_SCOPE_OK、T5_REDLINE_ZERO、T5_REGRESSION_EXIT=0、T5_ANDROID_CORE_OK、T5_GUARD_ZERO、T5_CLEAN_TREE_OK 且 EXIT=0；门内回归是 config.yaml 的 497 字节命令原文（vitest+coverage 门槛 80%、e2e、Android core、Go、像素校验）；范围正则仅放行本变更文件（src/main/office-update*.ts、pixel-channels.ts、index.ts、SettingsAboutTab.tsx/.test.tsx、i18n.ts、e2e/pixel-about-update.spec.ts、变更目录）；红线路径（testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/src/preload/roadmap）0 改动。把回归数字、门日志、范围统计写入 /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/PROGRAMMER_HANDOFF.md 与 evidence/；提交状态并标记 t5 完成后，单独跑 strict-spec-cli verify office-update-auto-retry-resume 期望 valid:true、5/5 complete、openQ 0、diagnostics []。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF 'waiting-network' src/main/pixel-channels.ts
