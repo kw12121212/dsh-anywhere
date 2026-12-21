@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: error-f1dcdf
+  title: 响应对象拿到手就先挂 error 监听
+category: coding
+status: active
+created_at: '2026-12-21T05:46:28.254Z'
+updated_at: '2026-12-21T05:46:28.254Z'
+context: Electron 主进程经 net.request 抽象拉取更新清单与安装包，非 2xx 与重定向分支会提前 return
+observation: 只给成功分支的响应流挂了 error 监听；503 响应声明的 Content-Length 比实际正文多 1 字节时，IncomingMessage 上发出的 error 事件无人接，主进程直接以退出码 7 崩溃。单测的假网络不会发这种 error，e2e 首跑才暴露
+takeaway: 拿到响应对象的第一时间就挂 res.on(error)，结算函数做成幂等；任何提前 return 的分支都不能跳过这一步
+applies_when: 给 http.IncomingMessage 或 Electron net 的响应流写异步读取代码，且存在提前 return 或非成功状态码分支时
+occurrences:
+  - origin: office-update-auto-retry-resume
+    date: '2026-12-21'
+    evidence: e2e/pixel-about-update.spec.ts 首跑 net::ERR_CONTENT_LENGTH_MISMATCH 与 Emitted error event on IncomingMessage instance，主进程 exit 7；修复在 src/main/office-update-ipc.ts 的 fetchText 与 streamAttempt

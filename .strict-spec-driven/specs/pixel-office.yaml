@@ -340,7 +340,7 @@ requirements:
         - THEN: 状态条先显示会话失效与 dsh-url 说明（不含 token），保存新地址后无需重启即恢复在线
   pixel-office-about-and-self-update:
     strength: MUST
-    statement: Electron 像素版系统设置提供「关于 DSH Office」页签（经 HUD 系统设置按钮或 Ctrl/Cmd+Shift+S 进入系统设置第 4 页签可达，不改变帮助菜单「关于 DSH Office」原生对话框）：展示来自 package.json 的版本号与诊断上报入口；支持配置与清除独立存储的更新源（正式环境仅允许 HTTPS）；检查更新与下载经独立无 cookie 通道发出（绝不携带认证 cookie），拒绝非 HTTPS 或跨源重定向，流式下载实时显示进度且受硬大小上限保护；下载完成后校验 sha256，不匹配时立即删除临时文件并拒绝安装；校验通过后点击安装须经二次确认框（点取消不发送安装请求），确认后由主进程复核哈希并执行安装动作（Linux AppImage 跨盘先复制到目标同目录临时文件再 chmod +x 原子替换并 relaunch/exit，无 APPIMAGE 或不可写、Linux deb 及 Windows/macOS 统一回退 shell.showItemInFolder）。
+    statement: Electron 像素版系统设置提供「关于 DSH Office」页签（经 HUD 系统设置按钮或 Ctrl/Cmd+Shift+S 进入系统设置第 4 页签可达，不改变帮助菜单「关于 DSH Office」原生对话框）：展示来自 package.json 的版本号与诊断上报入口；支持配置与清除独立存储的更新源（正式环境仅允许 HTTPS）；检查更新与下载经独立无 cookie 通道发出（绝不携带认证 cookie），拒绝非 HTTPS 或跨源重定向，流式下载实时显示进度且受硬大小上限保护；检查更新与下载遇到临时网络错误、超时或 HTTP 5xx/429 时按指数退避自动重试（其他失败不重试），下载中断后从已下载字节用 HTTP Range 续传并校验 206/Content-Range 与 ETag/Last-Modified，服务端不支持 Range 或文件已变时从头重下；配置更新源后，应用启动、网络由离线恢复在线、应用回到前台或系统唤醒时自动检查更新，发现新版本自动下载，下载中断或等待网络时恢复后自动续传，无需用户再点按钮；设置页显示下载进度、重试次数与倒计时、等待网络恢复状态、失败原因与已校验可安装状态；下载完成后校验 sha256，不匹配时立即删除临时文件并拒绝安装；校验通过后点击安装须经二次确认框（点取消不发送安装请求），确认后由主进程复核哈希并执行安装动作（Linux AppImage 跨盘先复制到目标同目录临时文件再 chmod +x 原子替换并 relaunch/exit，无 APPIMAGE 或不可写、Linux deb 及 Windows/macOS 统一回退 shell.showItemInFolder）。
     scenarios:
       about-update-https-and-no-cookie:
         - GIVEN: 用户在像素办公室打开「关于 DSH Office」页签
@@ -350,6 +350,22 @@ requirements:
         - GIVEN: 更新源返回合法候选包与 sha256 不匹配反例包
         - WHEN: 分别执行下载、校验与安装确认
         - THEN: 合法包显示流式下载进度并通过校验，点安装弹出二次确认框且点取消不触发安装；反例包返回 sha256 不匹配、立即删除临时文件并拒绝安装
+      about-update-auto-retry-backoff:
+        - GIVEN: 配置了合法更新源，检查更新或下载首次返回临时网络错误、超时或 HTTP 5xx/429，随后恢复正常
+        - WHEN: 服务自动重试
+        - THEN: 按指数退避自动重试直至成功（有限次数内）；HTTP 4xx（除 408/429）、sha256 不匹配、重定向被拒与超限等非临时失败不重试并如实返回
+      about-update-resume-range:
+        - GIVEN: 下载在写入部分字节后因临时网络错误中断并保留临时文件，服务端支持 Range
+        - WHEN: 重试同一候选下载
+        - THEN: 请求带 Range 与 If-Range，响应 206 且 Content-Range 起点等于已下载字节、总长合法、ETag/Last-Modified 未变时从已下载字节续传；服务端返回 200、校验器变化或 Content-Range 不符时从头重下；416 且已完整时交 sha256 校验；最终 sha256 校验失败时删除临时文件并拒绝安装
+      about-update-auto-start-and-resume:
+        - GIVEN: 已配置更新源且应用在线，更新源有更高版本
+        - WHEN: 应用启动、网络由离线恢复在线、应用回到前台或系统唤醒
+        - THEN: 自动检查更新并在发现新版本后自动下载；下载中断或等待网络后恢复联网时自动续传，无需用户再点按钮；安装仍需用户在二次确认框中确认
+      about-update-ui-retry-state:
+        - GIVEN: 自动检查、下载或重试正在进行，或已校验可安装
+        - WHEN: 用户打开设置「关于 DSH Office」页签
+        - THEN: 页面显示检查中、下载进度、校验中、第 N 次重试倒计时、等待网络恢复后自动继续、失败原因或已校验可安装状态；手动检查、下载、安装按钮仍可用且安装需二次确认
   pixel-office-animation-clock:
     strength: MUST
     statement: 像素办公室的场景画面在页面可见期间由常驻低频动画时钟驱动：待机、工作、举手的状态动画按帧清单登记的帧数逐拍轮播，走路的小人在格间按节拍进度平滑位移、每个节拍到达时对齐格坐标；完成打勾在场景规格 states-done 的 doneTicks 个节拍后消失；只要场景里存在处于空闲状态（idle）的 Bot，或存在巡游类环境生物（species 为 dog 或 butterfly），即使当前没有走动或完成态，场景 tick 仍按节拍持续推进以支持空闲踱步（pixel-office-data-driven-walk 的 states-idle-stroll）与环境生物巡游（pixel-office-ambient-actors），直到既无空闲 Bot 也无巡游类环境生物；小镇全景渲染环境生物时，每拍增量的动画相位同时驱动环境生物母版帧按 2 帧轮换（没有可见动画时不重绘不变）；没有任何可见动画需要推进时不重绘，窗口隐藏或最小化时停止并作废排队中的帧，恢复可见后补画一帧。系统开启减少动态效果或团队偏好 motion 为 quiet 时不播放帧轮播与格间位移，状态以首帧静态呈现，走动中的小人直接出现在目标位置，走动、完成态与空闲踱步的 tick 照常按节拍推进并结束，仅表现层不播放动画。
