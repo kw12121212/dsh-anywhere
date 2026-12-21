@@ -50,6 +50,11 @@ class ChatController(
      */
     private val readCachedFirst: TwoPhaseRead? = null,
     /**
+     * 阅读位置的持久化（reading-position-persistence）：滚动时按稳定行键落盘，重启后进入会话按它找回位置
+     * （找不到就沿本地缓存的更早分页链最多水合 3 页，仍未命中回落最新底部）。缺省 null——只用内存里的滚动记忆。
+     */
+    private val readingAnchors: ReadingAnchorStore? = null,
+    /**
      * 聊天对象种类（dsbot-member-agents）：bot（默认）读 chat{botId}、停止用 stop-member-work；agent 是团队的 DSH Agent，
      * 读 agent-chat{agentId}、停止用 stop-agent，不标已读（不记 newest），也不处理 feed stream/message（Agent 会话不推送）。
      */
@@ -208,6 +213,16 @@ class ChatController(
                 val k = keyOf(id)
                 if (atBottom || rowKey == null) scrollMemory.saveAtBottom(k)
                 else scrollMemory.saveRow(k, rowKey, offsetPx)
+                // 持久化（reading-position-persistence）：按稳定行键（序号或时间）落盘，重启后按它找回；
+                // 非消息行（时间分隔等）没有稳定键，按贴底记
+                val store = readingAnchors
+                if (store != null) {
+                    val stable = if (atBottom || rowKey == null) null else rows.firstOrNull { it.key == rowKey }?.let { stableKeyOf(it.item) }
+                    store.save(
+                        hostOf(),
+                        work.keepwriting.core.ChatReadingAnchor.Anchor(chatKind(), id, stable, if (atBottom) 0 else offsetPx, atBottom || stable == null),
+                    )
+                }
             }
         })
     }
@@ -249,6 +264,10 @@ class ChatController(
     private val prefetchedEarlier = HashSet<String>()
     /** 更早页的提前预取在途。 */
     private var prefetchingEarlier = false
+    /** 重启后要按持久化阅读位置找回的那一行（只在当前聊天、首屏到达后处理；切换聊天 / 分段时清空）。 */
+    private var pendingAnchor: work.keepwriting.core.ChatReadingAnchor.Anchor? = null
+    /** 为找回阅读位置读更早页在途。 */
+    private var hydratingAnchor = false
     /** 当前 notice 是否来自聊天加载失败：后台/回前台刷新成功时只清除加载失败，不覆盖附件超限或发送失败等用户操作提示。 */
     private var noticeIsLoadError = false
     private var nextRowKey = 0L
@@ -288,7 +307,9 @@ class ChatController(
      *  整页重取是在途缓冲之外的一致性兜底）。仅在 executor 线程内调用。 */
     fun refreshIfOpen() {
         val id = botId ?: return
-        openOnExecutor(id)
+        // 流式续接（stream-continuity-on-reconnect）：重连后的整页重取不清已显示的流式文本——
+        // 新首页与当前列表合并，未变条目与流式定格保留，恢复后的 feed 事件接着追加，不整页清空、气泡不重复不丢失
+        openOnExecutor(id, keepStream = true)
     }
 
     /**
@@ -334,6 +355,7 @@ class ChatController(
             loadErrorMessage = null
             offlineEmptyText = null
             prefetchedEarlier.clear()
+            pendingAnchor = null
             startingNewPart = false
             recoveringSession = false
             attachments.clear() // 0.4.3 暂存池不绑定 sessionId，切换聊天必须清空草稿附件，避免跨会话串发
@@ -355,13 +377,17 @@ class ChatController(
         } else if (!keepStream) {
             streamingText = null
         }
-        if (restore && rows.isNotEmpty()) {
-            val anchor = scrollMemory[keyOf(id)]
-            if (anchor != null) {
-                restoreAnchor = id to anchor
+        if (restore) {
+            val memory = if (rows.isNotEmpty()) scrollMemory[keyOf(id)] else null
+            if (memory != null) {
+                restoreAnchor = id to memory
                 restoreSignal++
             } else {
-                jumpSignal++
+                // 内存里没有（重启后，或还没有可显示的行）：按持久化的阅读位置恢复（reading-position-persistence）——
+                // 首屏到达后已显示的行里有就定位，没有就沿本地缓存的更早分页链最多水合 3 页，仍未命中回落最新底部
+                val persisted = readingAnchors?.load(hostOf(), chatKind(), id)
+                pendingAnchor = persisted?.takeIf { !it.atBottom && it.rowKey != null }
+                if (rows.isNotEmpty() && pendingAnchor == null) jumpSignal++
             }
         }
         val gen = when (val begin = flight.begin(id)) {
@@ -468,6 +494,8 @@ class ChatController(
                 queuedJump = false
                 openOnExecutor(id, nextDone, keepStream = true, jump = nextJump)
             }
+            // 重启后按持久化阅读位置找回（首屏已到；被重排的那次读取完成后再处理）
+            if (pendingAnchor != null && !openPending) resolvePendingAnchor()
         }
         // 两阶段读（offline-first-chat-display）：当前没有可显示的内容且看的是最新分段时，先把持久化离线缓存里的
         // 上次应答上屏，再后台刷新；内存缓存已命中、查看旧分段或没有注入通道时照旧只发网络读
@@ -520,6 +548,83 @@ class ChatController(
             prefetchingEarlier = true
             readApi(if (agent) "agent-chat" else "chat", body) { prefetchingEarlier = false }
         })
+    }
+
+    private fun chatKind(): String = if (agent) "agent" else "bot"
+
+    /** 行的稳定键（reading-position-persistence）：消息按序号或时间；分隔符等非消息行没有。 */
+    private fun stableKeyOf(item: ChatRender.Item): String? =
+        (item as? ChatRender.Item.Message)?.let { work.keepwriting.core.ChatReadingAnchor.stableRowKeyOf(it.seq, it.at) }
+
+    /**
+     * 按持久化的阅读位置找回这一行（reading-position-persistence，executor 线程）：已显示的行里有就定位到它；没有就沿本地缓存
+     * 的更早分页游标链再读一页前插，最多 [work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES] 页（读取经缓存回退，离线时沿
+     * 本地缓存链走）；仍未命中回落到最新底部。正在查看旧分段、或在加载更早页时不水合，直接回落。
+     */
+    private fun resolvePendingAnchor(pagesLeft: Int = work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES) {
+        val id = botId ?: return
+        val pending = pendingAnchor ?: return
+        val stableKeys = rows.map { stableKeyOf(it.item) ?: "" } // 没有稳定键的行（分隔符等）不会与锚点的行键相等
+        if (work.keepwriting.core.ChatReadingAnchor.findRow(pending, listOf(stableKeys))) {
+            val row = rows[stableKeys.indexOf(pending.rowKey)]
+            pendingAnchor = null
+            restoreAnchor = id to work.keepwriting.core.ScrollAnchorMemory.Anchor(atBottom = false, rowKey = row.key, offsetPx = pending.offsetPx)
+            restoreSignal++
+            return
+        }
+        val cursor = earlierCursor
+        if (pagesLeft <= 0 || cursor == null || loadingEarlier || viewPart != null) {
+            pendingAnchor = null
+            jumpSignal++
+            return
+        }
+        hydratingAnchor = true
+        fetchEarlierForAnchor(id) { ok ->
+            hydratingAnchor = false
+            if (botId != id) return@fetchEarlierForAnchor
+            if (ok) resolvePendingAnchor(pagesLeft - 1) else fallbackToBottom()
+        }
+    }
+
+    private fun fallbackToBottom() {
+        pendingAnchor = null
+        jumpSignal++
+    }
+
+    /**
+     * 为找回阅读位置读一页更早记录并前插（请求与 [loadEarlier] 相同；结果只进当前列表与内存缓存，持久化离线缓存由读取通道落库）。
+     * [onDone](是否读到了) 回到 executor 线程。
+     */
+    private fun fetchEarlierForAnchor(id: String, onDone: (Boolean) -> Unit) {
+        val cursor = earlierCursor ?: return onDone(false)
+        val (endpoint, payload) = if (agent) {
+            "agent-chat" to work.keepwriting.core.DshAgents.Requests.chat(id, Json.encode(cursor))
+        } else {
+            "chat" to work.keepwriting.core.BotParts.chatRequest(id, cursor)
+        }
+        readApi(endpoint, payload) { res ->
+            if (botId != id) return@readApi onDone(false)
+            val page = (res as? DsbotApi.Result.Ok)?.value?.let { DsbotModels.decodeChatPage(it) } ?: return@readApi onDone(false)
+            // agent-chat 总按「最新会话」翻页：其间别处新建了会话时这一页属于另一个会话，不拿它水合
+            if (agent && page.sessionId != null && page.sessionId != currentSessionId) return@readApi onDone(false)
+            val rendered = ChatRender.render(page)
+            if (rendered.items.isEmpty()) {
+                earlierCursor = null
+                canLoadEarlier = false
+                return@readApi onDone(false)
+            }
+            val cur = rows
+            val junction = ChatRender.junctionSeparator(rendered.items, cur.map { it.item })
+            val next = ArrayList<Row>(rendered.items.size + cur.size + 1)
+            rendered.items.forEach { next.add(Row(nextRowKey++, it)) }
+            junction?.let { next.add(Row(nextRowKey++, it)) }
+            next.addAll(cur)
+            rows = next
+            earlierCursor = rendered.cursor
+            canLoadEarlier = rendered.cursor != null
+            saveToCache()
+            onDone(true)
+        }
     }
 
     /** 更早记录分页：earlier 端点取上一页并前插；应答无 cursor 即到最早。 */
@@ -671,6 +776,8 @@ class ChatController(
         execute(Runnable {
             cache.clear()
             scrollMemory.clear()
+            // 阅读位置指向的缓存页已清：持久化的阅读位置一并清掉（reading-position-persistence）
+            readingAnchors?.clearAll()
         })
     }
 
@@ -1063,6 +1170,7 @@ class ChatController(
     private fun invalidate(id: String) {
         cache.invalidate(keyOf(id))
         scrollMemory.forget(keyOf(id))
+        pendingAnchor = null // 换了分段：旧分段的阅读位置不再适用
         flight.reset()
         openPending = false
         liveInFlight.clear() // 旧分段的在途实时条目不回放到新分段

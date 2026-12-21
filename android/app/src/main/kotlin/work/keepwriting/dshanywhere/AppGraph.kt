@@ -101,9 +101,14 @@ class AppGraph private constructor(context: Context) {
         val cleared = offlineCacheCleared
         offlineWriter.execute {
             offlineCache.clearAll()
+            // 阅读位置指向的缓存页随离线缓存一起没了：一并清掉（reading-position-persistence）
+            runCatching { readingAnchors.clearAll() }
             runCatching { cleared?.invoke() }
         }
     }
+
+    /** 阅读位置的持久化（reading-position-persistence）：私有文件 read-anchors.json，自带写线程，随清除离线缓存一起清。 */
+    val readingAnchors: ReadingAnchorStore by lazy { ReadingAnchorStore(appContext.filesDir) }
 
     /** 手机本机外观与语言（dsbot-phone-prefs）。 */
     val phone: PhonePrefsStore by lazy { PhonePrefsStore(appContext).also { PhonePrefsStore.current = it } }

@@ -710,6 +710,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             readCachedFirst = readCachedFirst,
+            readingAnchors = graph.readingAnchors,
             stageUpload = ::stageUpload,
             // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
             binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
@@ -769,6 +770,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             readCachedFirst = readCachedFirst,
+            readingAnchors = graph.readingAnchors,
             agent = true,
             onStateRefresh = ::refreshStateQuietly,
             // 离线查看时发送的文字消息进离线队列，联网后由这里的补发循环补发（chat-offline-send-queue）
@@ -893,6 +895,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             readCachedFirst = readCachedFirst,
+            readingAnchors = graph.readingAnchors,
             stageUpload = ::stageUpload,
             // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
             binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
@@ -1535,6 +1538,18 @@ class NativeShellConnection(private val graph: AppGraph) :
     private val prefetchedThisSession: MutableSet<String> = java.util.concurrent.ConcurrentHashMap.newKeySet()
 
     /**
+     * 恢复在线 / 重新连上后的自动同步（auto-sync-on-reconnect）：对全部缓存会话的首页静默刷新一遍——本轮已预取记录作废后
+     * 按 ChatPrefetchPlanner 重排计划（上次打开的优先、其余按最近活跃），交给串行预取队列限流执行（并发 1、间隔不小于 200ms，
+     * 失败按 OfflineReadRetry 有限重试）；读取成功即更新 OfflineCache 与消息索引。只写持久化缓存，不动任何聊天页面的列表、
+     * 阅读位置与流式气泡，不占聊天读取线程，与离线队列补发、当前聊天刷新并行且互不覆盖。executor 线程。
+     */
+    private fun refreshCachedChatsOnReconnect() {
+        prefetchedThisSession.clear()
+        scheduleAllChatPrefetch()
+        prefetchQueue.resume()
+    }
+
+    /**
      * 以 state 里的全部 Bot / 群聊 / DSH Agent 为目标排预取计划（executor 线程，全量与增量 state 应用后各调一次）：
      * 上次打开的优先、其余按最近活跃，交给串行队列；state 更新后新出现的会话自动补上。离线查看与退后台期间队列处于暂停，
      * 计划照常更新，恢复在线 / 回前台后接着跑。
@@ -1907,9 +1922,8 @@ class NativeShellConnection(private val graph: AppGraph) :
         if (next == DsbotConnection.Status.OFFLINE) versionBanner = null
         if (next == DsbotConnection.Status.ONLINE) {
             offlineFailureGate.reset()
-            // 恢复在线（含第一次连上）：本轮已预取记录作废，对全部缓存会话的首页静默刷新一遍（auto-sync-on-reconnect）
-            prefetchedThisSession.clear()
-            prefetchQueue.resume()
+            // 恢复在线（含第一次连上）：全部缓存会话的首页静默刷新一遍（auto-sync-on-reconnect）
+            refreshCachedChatsOnReconnect()
             startPolling()
             prefetchLastChat()
             // 恢复在线（含带着排队消息启动后第一次连上）：按先后补发离线期间排队的消息，退避归零
@@ -2005,6 +2019,8 @@ class NativeShellConnection(private val graph: AppGraph) :
         }
         graph.offlineWriter.execute {
             offline.purgeOtherOrigins(origin)
+            // 阅读位置同样按源隔离：旧源的记录没有意义（reading-position-persistence）
+            graph.readingAnchors.purgeOtherOrigins(origin)
             // 队列同样按源隔离：第一次指定源时读库并做启动恢复（遗留的发送中转未发送、已发送的删除）
             graph.sendQueue.activate(origin)
             // 回 executor 刷新页面看到的队列：启动恢复留下的行、新源的排队行这时才看得到
