@@ -23,6 +23,8 @@ class ApiLevelDisciplineTest {
             "InputStream/Reader 的这些方法是 Java 9 / API 33+，手写 read 循环或用 Kotlin 的 readBytes/readText",
         Regex("""(?<![A-Za-z])(List|Map|Set)\.of\(""") to
             "List.of/Map.of/Set.of 是 Java 9 / API 33+，用 Kotlin 的 listOf/mapOf/setOf",
+        Regex("""\bUNICODE_CHARACTER_CLASS\b""") to
+            "Pattern.UNICODE_CHARACTER_CLASS 在 Android 9/API 28 运行时报 Unsupported flags: 256（ExceptionInInitializerError），改用显式 Unicode 空白字符类",
     )
 
     /** Stream.toList() 是 Java 16 / API 34+（Collectors.toList() 是 API 24+，放行）。 */
@@ -105,6 +107,10 @@ class ApiLevelDisciplineTest {
                 "mapOf(\"a\" to 1)" to false,
                 // Kotlin 扩展函数定义处的合法形态
                 "fun <T> List<T>.of() = 1" to false,
+            ),
+            rules[4].first to listOf(
+                """Pattern.compile("[\\s\\x{FEFF}]+", Pattern.UNICODE_CHARACTER_CLASS)""" to true,
+                """private val BLANK_RUN = Regex("[\\s\u00A0\uFEFF]+")""" to false,
             ),
             streamToListRule.first to listOf(
                 "stream.toList()" to true,
