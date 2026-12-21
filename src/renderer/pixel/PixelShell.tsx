@@ -2085,8 +2085,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     if (trigger !== null && trigger.isConnected) trigger.focus()
     else farmStageFocus()
   }
-  // 出货箱面板打开时焦点进入面板内的关闭按钮（键盘与读屏可达）
-  useEffect(() => {
+  // 出货箱面板打开时焦点进入面板内的关闭按钮（键盘与读屏可达）。必须是 layout effect（DOM 提交后同步跑）：
+  // 若用 passive effect（下一帧后刷），机器慢时 Escape 紧跟在打开之后，Preact 会在关闭那次重绘之前先补刷这个挂起的 effect，
+  // 把焦点拉进即将卸载的面板，closeFarmBin 里同步的 trigger.focus() 被盖掉，面板卸载后焦点落到 body
+  useLayoutEffect(() => {
     if (farmBinOpen) farmBinRef.current?.querySelector<HTMLElement>('[data-testid="farm-bin-close"]')?.focus()
   }, [farmBinOpen])
   useEffect(

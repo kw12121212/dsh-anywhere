@@ -5352,6 +5352,25 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     expect(q<HTMLElement>(host, 'avatar-prompt')?.style.top).toBe(first?.style.top)
   })
 
+  it('出货箱面板经热区打开后不等下一帧立刻 Escape：焦点回到热区（打开时聚焦关闭按钮在 DOM 提交后同步完成；慢机器上关闭前不会被补刷的 effect 把焦点拉进已卸载的面板）', async () => {
+    const host = mountFarm(harvestTeam())
+    await flush()
+    await click(host, 'open-farm')
+    await wait(40)
+    const hit = q<HTMLButtonElement>(host, 'farm-bin-hit')
+    hit.focus()
+    // 不走 click 帮手（它内部 wait(40) 会让 passive effect 刷完）：只让渲染提交（微任务），不碰宏任务——
+    // happy-dom 的 requestAnimationFrame 是 setImmediate，等任何一次宏任务 passive effect 就刷了；
+    // 打开面板的 passive effect 若还没刷，Preact 会在下一次重绘前先补刷它
+    hit.click()
+    for (let i = 0; i < 5; i++) await Promise.resolve()
+    expect(q(host, 'farm-bin-panel')).not.toBeNull()
+    key('Escape')
+    await flush()
+    expect(q(host, 'farm-bin-panel')).toBeNull()
+    expect(document.activeElement).toBe(hit)
+  })
+
   it('出货箱面板：按钮 / 画布热区 / 化身相邻 Enter 都能打开；今天与昨天按固定种类顺序计数（data-species / data-count），空日空态，不显示金额；Escape 关闭焦点回触发按钮；计数不看本机标记', async () => {
     const host = mountFarm(harvestTeam())
     await flush()
