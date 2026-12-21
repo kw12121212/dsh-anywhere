@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-collapse-hitarea
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 Android 聊天气泡长消息底部的「展开全文 ▾ / 收起 ▴」切换按钮命中区过小：当前 TextButton 只有文字宽度（Redmi 实测 clickable 节点 [69,1362][211,1494]，约 51×48dp），而整个气泡 Surface 有 combinedClickable（[33,177][1003,1519]）。把切换控件改为占满气泡内容整行宽、>=48dp 高的独立可点击行（Role.Button，全宽 fillMaxWidth，保留中英双语 contentDescription/stateDescription 与 onToggle）；经典 BotChatPage、RoomChatPage 与像素办公室私聊/群聊复用该共享组件自动生效。
+  why:
+    - 老板 2026-12-21 20:01 维护群报障：「apk 版本的对话内容里，展开可以用，但收起不可以」，并补充「我的意思是容易按错，收起会直接按到对话内容，导致收起失效」。Redmi 427076ea（Android 9/API 28，1.24.1 release，临时合成 mock 长消息）实测：经典私聊展开后，长消息预览/全文正常显示「收起 ▴」；点文字中心 (140,1428) 可收起到预览态，但点同一行右侧空白 (500,1428) 落在外层气泡内容上（展开态设计为无操作）无法收起；折叠态时外层气泡任意位置可点击展开，所以表现为「展开能用、收起总按到内容/收起失效」。像素私聊（PixelBotChatView）、像素房间（PixelRoomDialog 内 RoomChatPage）与经典页共用 CollapsibleMessageBody/MessageBubble 点击包裹，同一根因；另实测 PixelRoomDialog 的「收起聊天/展开聊天」正常，不是它。根因是收起动作的可点宽度只有约 142px 而气泡宽约 970px，点偏即穿透到外层 combinedClickable 的 content 点击。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/CollapsibleMessage.kt：把展开/收起 TextButton 改为 Row 或等价可点行，Modifier.fillMaxWidth().defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(role = Role.Button, onClick = onToggle).semantics { contentDescription = a11yLabel; stateDescription = a11yState }；文本保持 labelLarge/buttonColor 与左右 8dp/上下 4dp 内边距、左对齐，整行宽度与气泡内容一致，点击整行都触发 onToggle，不依赖点中文字。
+    - 新增 scripts/android-collapse-toggle-hitarea.test.mts 结构回归：断言 CollapsibleMessageBody 的展开/收起控件含 fillMaxWidth()、minHeight = 48.dp、onToggle、contentDescription = a11yLabel、stateDescription = a11yState；并断言 BotChatPage/RoomChatPage 仍保留「仅折叠态点正文展开（!expanded）且复用 CollapsibleMessageBody」。先红基线（加测试后、改生产代码前失败）→ 修复后绿，及去除 fillMaxWidth / 降 minHeight 变异再红。
+    - Redmi 427076ea 真机验证：在本 worktree 构建同签名 debug APK 覆盖安装到 1.24.1（保留数据），使用 /tmp/collapse-mock 的 13089 合成 mock（长 Bot 消息、长 User 消息、长群聊消息，先由架构师起好并 reverse）；验证经典私聊 Bot/User、像素私聊、像素房间聊天四处：展开后收起按钮 clickable 节点宽度接近气泡内容宽（约 898px，非修复前 142px），点按钮行中部/右侧空白 (不再只点文字) 都能收起到预览态，再展开再收起循环稳定，不误触内容；截图/dump 存 change evidence/device 与 dsh-anywhere-diag 证据目录。测完装回 1.24.1 release（versionCode 12401、firstInstallTime 不变、数据保留），停 mock、移除 reverse、stayon=false。
+    - 完整回归按 config.yaml 当前 497 字节严格命令（sha256 d5ed5f2bfb94c3974a7e108469314c756386c724e72698eaec49caeeeca40eca，无临时豁免）原样执行退出 0（含新增 vitest 结构测试、Android core 严格无失败、diagfix/diagserve、6 项像素校验）；strict-spec-cli verify valid:true；范围门只允许 CollapsibleMessage.kt、新增测试与 change 目录。
+  out:
+    - 不改 MessageCollapse 阈值/状态逻辑，不改展开态点按气泡正文保持无操作的既有语义（不把整块气泡点击改成收起），不改长按复制菜单、链接打开、表格展开、群聊服务端阅读全文、PixelRoomDialog 收起聊天/展开聊天、TaskBar/PendingDock/分组委派等其它展开收起控件。
+    - 不改预览/全文内容、README/规范/技术标准/场景（无 delta-spec/delta-tech/delta-scene），不改 config.yaml 回归门禁、golden、依赖或版本号，不修改 MarkdownText.kt 或其它生产文件。
+    - 不在本 change 执行发版或改 main/tag；归档合 dev 推 dev 后仅回报未发布修复清点，发版等 Chief/老板通知。不清除设备数据、不卸载、不碰其它设备。
+unchanged_behavior:
+  - 长消息仍按 >400 字或 >8 行折叠，折叠显示前 6 行/约 240 字安全预览，展开显示全文；折叠态点正文或展开按钮均可展开；展开态点正文仍为无操作、仅经收起控件收起；展开/收起状态仍只存当前聊天页内存态。
+  - 按钮文案「展开全文 ▾ / 收起 ▴」、中英双语与读屏 contentDescription（展开全文/收起）、stateDescription（已折叠/已展开）保持；按钮视觉文字样式、颜色与至少 48dp 热区要求保持（只扩展到整行宽）。
+  - 长按复制菜单、链接普通点击/长按打开方式、代码块复制、表格「展开/关闭/复制表格」、群聊服务端 wholeFileJson「阅读全文」均不受影响；短消息、系统事件行、工具卡、审批/视图卡、流式回复仍不折叠。

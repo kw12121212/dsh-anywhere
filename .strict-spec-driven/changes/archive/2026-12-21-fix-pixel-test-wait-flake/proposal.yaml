@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-test-wait-flake
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 Electron 像素办公室渲染层测试的时序不稳定：src/renderer/pixel/ManageBotsPanel.test.tsx 与 src/renderer/pixel/SettingsPanel.test.tsx 在异步加载或 effect 注册后只用固定 sleep（flush 15ms/25ms）就同步断言 DOM/调用记录；src/renderer/pixel/PixelShell.test.tsx 的动画/镜头/热区用例按真实时钟固定 wait（如 520ms 等 3 拍、350ms 等 2 拍，节拍 150ms）后同步断言帧数/相位/重建次数/视角已推进；改为带超时的条件轮询等待（ManageBotsPanel/SettingsPanel 2000ms；PixelShell 4000ms；等元素出现、等调用记录、等 dsh-pixel-sound 监听注册后再派发事件、等动画相位/帧数/视角达到条件），并在 ManageBots/SettingsPanel 测试 mock 中加入 ≥80ms 确定延迟/立即派发条件锁定回归，不改任何生产代码。
+    - 修复后三个测试文件单独运行通过（ManageBotsPanel+SettingsPanel 17/17、PixelShell 186/186）、前两文件带 coverage 17/17；全量回归按 config.yaml 497 字节严格命令原样执行退出 0（vitest、e2e、android core、go、像素校验标记齐全）。
+  why:
+    - '2026-12-21 21:05–21:08 程序员实施 resilient-chat-offline-first 的 t6 最终门时，门内 config.yaml 497 字节完整回归在 vitest coverage 阶段两次失败（EXIT=1，129s/131s）：src/renderer/pixel/ManageBotsPanel.test.tsx ›「private-release 与 avatar-delete 两个不可逆操作均需二次确认：取消不发请求，确认才发」→ Error: missing testid avatar-delete-av-1（142/143 文件、2062/2063 条）。该变更只改 android/ 与本变更目录，git diff dev -- src package.json package-lock.json vitest.config.mts 为空，dev 上同类回归 13:33 为 143/2063 全过。'
+    - 程序员判别实验（只读）：该文件单跑不带/带 coverage 均 6/6 通过；只跑 src/renderer/pixel/ 不带 coverage 863/863 全过，带 coverage 时 2 条失败且漂移到 SettingsPanel.test.tsx 两条；干净 dev（dd7efa2c）上 npx vitest run --coverage src/renderer/pixel/ 本次 863/863 通过（仅覆盖率阈值 EXIT=1）。证明是既有测试时序不稳定，与本变更无关。
+    - 根因：两文件的 flush 是固定 setTimeout（15ms/25ms）；coverage 插桩 + 多 worker 负载下 setTimeout 到点时挂载 effect 尚未运行或异步 mock 尚未 resolve，随后同步 byId/读调用记录/断言事件效果失败。ManageBotsPanel 头像页签点击后需等 avatar-library 返回渲染 avatar-delete-av-1；SettingsPanel 挂载后需等 usage 调用、dsh-pixel-sound 监听需在 effect 中注册后再派发事件。
+    - 2026-12-21 21:27–21:29 本 bugfix 的 t4 全量回归在 vitest（coverage）阶段失败于 src/renderer/pixel/PixelShell.test.tsx › Shell › 动画时钟 ›「帧轮播：建筑内部里有多帧状态的 Bot 时，动画相位随节拍加一并逐拍重绘；场景 tick 不推进」：`await wait(520) // 至少 3 拍` 后 `expect(Math.max(...phases)).toBeGreaterThanOrEqual(3)` 收到 2（143/144 文件、2064/2065 条、110s）；该文件单跑不带 coverage 3/3、带 coverage 1/1 均 186/186 全过（63s）。BEAT_MS=150，520ms 等 3 拍仅 70ms 余量；同文件还有多处同类正向时序断言（650/600/350/450ms 等拍）。架构师裁决：并入本 change（同根因、测试层、不改生产代码），把 PixelShell 的正向时序断言一并改为条件轮询。
+scope:
+  in:
+    - src/renderer/pixel/ManageBotsPanel.test.tsx：新增 waitForId(root, id, timeoutMs = 2000) 轮询辅助（每 10ms 重试 byId，超时抛出最后错误），头像页签点击后用它等待 avatar-delete-av-1 等依赖 avatar-library 异步返回的节点；该用例的 avatar-library mock 改为延迟 ≥80ms 再 resolve（固定回归条件，旧 flush 15ms 必等不到）。
+    - src/renderer/pixel/SettingsPanel.test.tsx：新增 waitUntil(check, timeoutMs = 2000) 轮询辅助（每 10ms 重试，超时抛错）；「集成页 usage 传 IANA…」用例把 usage 调用等待改为轮询（mock 对 usage 延迟 ≥80ms 返回）；「偏好页音效区块跨入口同步…」用例挂载前用 vi.spyOn(window, 'addEventListener') 记录注册，waitUntil 确认 dsh-pixel-sound 监听已注册后再写 storage 并派发事件，随后断言并在用例结束恢复 spy。
+    - 定向验证：npx vitest run 两文件退出 0、Test Files 2 passed (2)、Tests 17 passed (17)；npx vitest run --coverage --reporter=json 两文件 JSON 断言 numTotalTests=17、numPassedTests=17、numFailedTests=0；全量回归按 config.yaml 497 字节命令原样执行退出 0（vitest、e2e、android core、go、像素校验标记齐全）。
+    - 'src/renderer/pixel/PixelShell.test.tsx：新增顶层 `async function waitUntil(check: () => boolean, timeoutMs = 4000, stepMs = 20): Promise<void>` 条件轮询辅助；把全文件依赖真实时钟固定 wait 后断言进度已发生的正向断言（至少：帧轮播的相位/重绘数 ≥3、未显示楼层有走动的 m.calls ≥3、未显示楼层完成态不重绘的 m.calls ≥3、可见完成态仍重绘的不同 tick ≥3、可见踱步换格、窗口隐藏恢复、小镇全景/跨分钟档位重绘、跨进傍晚重绘、静态模式首帧、镜头取景/缩放与场景热区重绘等）改为等原条件成立后再断言；负向断言（固定等待后断言不变/不重绘）与全部用例名、断言条件、用例数 186 保持不变。'
+  out:
+    - 不改 ManageBotsPanel.tsx、SettingsPanel.tsx、SettingsPrefsTab.tsx 等任何生产代码、组件行为或界面。
+    - 不改 vitest.config.mts、coverage 阈值 80、config.yaml 全量回归命令、package*.json、android/、e2e、脚本、golden、规范/场景/技术标准（无 delta-spec/delta-tech/delta-scene）。
+    - 不触碰 resilient-chat-offline-first 的 worktree/分支与 tasks（停在 HEAD 247e3918、5/6 complete）；不归档、不推 dev、不改 main/tag、不发版。
+    - 不改断言条件与场景语义、不把固定 sleep 调大（如 15/25ms→200ms 或 wait(520)→更长固定等待）、不新增/删除测试用例（ManageBotsPanel+SettingsPanel 保持 17 条、PixelShell 保持 186 条）、测试改动只限这三个文件与其它测试文件不改。
+unchanged_behavior:
+  - 生产代码与界面行为零改动；vitest include/testTimeout 15s、coverage 阈值 80 不变；config.yaml 497 字节回归命令原样执行。
+  - SettingsPrefsTab 的音效同步实现与其它像素/主进程/脚本测试文件不变；resilient-chat-offline-first 的 5 个已完成任务与 38 文件改动不变。
+  - 三个测试文件原有 203 条用例（ManageBotsPanel+SettingsPanel 17 条、PixelShell 186 条）的断言条件、mock 端点与 payload 期望、场景语义保持；只把固定 sleep/wait 后同步断言改为带超时的条件等待（PixelShell 保留负向等待），并加 ManageBots/SettingsPanel 的确定延迟条件。

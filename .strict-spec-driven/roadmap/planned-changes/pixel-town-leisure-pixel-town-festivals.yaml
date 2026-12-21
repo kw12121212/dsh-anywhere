@@ -6,8 +6,8 @@ planned_change:
   id: pixel-town-festivals
   milestone: pixel-town-leisure
 status: planned
-summary: 季节节日：4/15 花朝集、7/20 萤火夜、10/10 丰收祭、12/25 围炉夜，当天广场换装、村民出节日台词、化身到广场领取当季纪念物（每年一次，进图鉴与小屋陈列）
-details: 按里程碑 intake festival-dates 的拍板。新增数据 assets/pixel/festivals.json（id、月、日、季节、装饰瓦片、纪念物 id、台词键），纯逻辑 festivals.ts 按本机日期判定当天节日（与 town-weather 共用 dayKey）。当天：广场装饰层叠加节日装饰（不改 scene-spec 布局与可走格、不进 golden），villager-personality 的台词选取优先节日台词（中英各 3 句，单句不超过 40 字），信箱日报加一行节日提示；化身走到广场中心或点节日摊位领取当季纪念物，领取记录按「节日 id + 年份」存 player-save，一年一次；纪念物进图鉴（pixel-town-almanac 追加「节日」分类）与小屋库存。错过不惩罚，下一年照常。节日不绑定现实节假日名称。规格落点：pixel-office 经 ADD delta 新增节日条款（日期固定、错过不惩罚、不产生镇币），处置表落行。跨端：节日判定并入 weather 夹具，Android 在 android-pixel-parity-2 断言。验收：单测覆盖日期判定（时区注入、闰年无关）、领取一年一次；e2e 用注入日期覆盖节日当天的装饰、台词、领取与图鉴登记，非节日日不出现；无障碍：节日装饰有可读说明，领取按钮可键盘到达；中英双语经 i18n.ts，pixel-i18n-scan 通过；图集与色板校验通过。
+summary: 季节节日：4/15 花朝集、7/20 萤火夜、10/10 丰收祭、12/25 围炉夜，当天广场换装、村民出节日台词、化身到广场领取当季纪念物（每年一次，进图鉴；小屋陈列由 pixel-town-home-display 补）
+details: 按里程碑 intake festival-dates 的拍板。新增数据 assets/pixel/festivals.json（id、月、日、季节、装饰瓦片、纪念物 id、台词键），纯逻辑 festivals.ts 按本机日期判定当天节日（与 town-weather 共用 dayKey）。当天：广场装饰层叠加节日装饰（不改 scene-spec 布局与可走格、不进 golden），villager-personality 的台词选取优先节日台词（中英各 3 句，单句不超过 40 字），信箱日报加一行节日提示；化身走到广场中心或点节日摊位领取当季纪念物，领取记录按「节日 id + 年份」存 player-save，一年一次；纪念物进图鉴（pixel-town-almanac 追加「节日」分类）；领取记录供 pixel-town-home-display 派生小屋陈列物，本变更不改小屋。错过不惩罚，下一年照常。节日不绑定现实节假日名称。规格落点：pixel-office 经 ADD delta 新增节日条款（日期固定、错过不惩罚、不产生镇币），处置表落行。跨端：节日判定并入 weather 夹具，Android 在本里程碑的 android-pixel-leisure 断言。验收：单测覆盖日期判定（时区注入、闰年无关）、领取一年一次；e2e 用注入日期覆盖节日当天的装饰、台词、领取与图鉴登记，非节日日不出现；无障碍：节日装饰有可读说明，领取按钮可键盘到达；中英双语经 i18n.ts，pixel-i18n-scan 通过；图集与色板校验通过，节日装饰与纪念物瓦片最多新增 4 个场景色（按 pixel-town-content-expansion 登记的余量分配表）。
 depends_on:
   - pixel-town-weather
   - pixel-town-almanac

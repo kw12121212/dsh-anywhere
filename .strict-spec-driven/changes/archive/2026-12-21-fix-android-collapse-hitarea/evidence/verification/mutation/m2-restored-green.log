@@ -1,0 +1,10 @@
+
+ RUN  v5.0.5 /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-collapse-toggle-hitarea
+
+ ✓ scripts/android-collapse-toggle-hitarea.test.mts (2 tests) 6ms
+
+ Test Files  1 passed (1)
+      Tests  2 passed (2)
+   Start at  20:36:00
+   Duration  129ms (import 41%, tests 23%, transform 20%, worker 15%, environment 1%)
+

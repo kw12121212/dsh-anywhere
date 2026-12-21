@@ -28,6 +28,16 @@ const byId = (root: HTMLElement, id: string): HTMLElement => {
   return el as HTMLElement
 }
 
+// 等到条件成立（每 10ms 重试，超时抛错）：依赖异步返回或 effect 注册的断言不能靠固定 sleep——
+// coverage 插桩加并发时 sleep 到点往往还没就绪
+async function waitUntil(check: () => boolean, timeoutMs = 2000): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!check()) {
+    if (Date.now() >= deadline) throw new Error(`waitUntil timed out after ${timeoutMs}ms`)
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
 const SAMPLE_TEAM = {
   bots: [{ id: 'b1', name: 'Alice' }],
   sections: [{ id: 'sec-1', name: 'Core' }],
@@ -136,6 +146,8 @@ describe('SettingsPanel', () => {
     const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
       calls.push({ endpoint, payload })
       if (endpoint === 'usage') {
+        // usage 异步返回有延迟（≥80ms，大于一次 flush 的 25ms）：固定 sleep 后同步查调用记录查不到
+        await new Promise((r) => setTimeout(r, 80))
         return {
           ok: true,
           value: {
@@ -161,6 +173,8 @@ describe('SettingsPanel', () => {
       <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="integrations" onClose={() => {}} call={call} />
     )
     await flush()
+    // usage 延迟返回：等到统计提示渲染出来再查调用记录与指标（调用记录在发出时就有了，不能当等待条件）
+    await waitUntil(() => root1.querySelector('[data-testid="usage-scanning-hint"]') !== null)
     const usageCall = calls.find((c) => c.endpoint === 'usage')
     expect(usageCall).toBeTruthy()
     expect(typeof usageCall!.payload['timeZone']).toBe('string')
@@ -316,38 +330,44 @@ describe('SettingsPanel', () => {
     const store = new Map<string, string>()
     const storage = { getItem: (k: string) => store.get(k) ?? null, setItem: (k: string, v: string) => store.set(k, v) }
     const call = vi.fn(async (_endpoint: string, _payload: Record<string, unknown>): Promise<PixelCallResult> => ({ ok: true, value: null }))
+    // 监听在挂载后的 effect 里注册：记录 addEventListener，等它记到 dsh-pixel-sound 再派发，事件才不会早于监听丢失
+    const addSpy = vi.spyOn(window, 'addEventListener')
     const root = mount(<SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />)
-    await flush()
     const mute = byId(root, 'prefs-sound-mute-checkbox') as HTMLInputElement
     const range = byId(root, 'prefs-sound-volume-range') as HTMLInputElement
     expect(mute.checked).toBe(false)
     expect(range.value).toBe('70')
-    // 外部入口（顶栏静音按钮的做法）：写存储后派发 dsh-pixel-sound，面板不重挂
-    store.set('dsh.pixel.sound.muted', '1')
-    store.set('dsh.pixel.sound.volume', '50')
-    window.dispatchEvent(new Event('dsh-pixel-sound'))
-    await flush()
-    expect(mute.checked).toBe(true)
-    expect(range.value).toBe('50')
-    expect(byId(root, 'prefs-sound-volume-value').textContent).toBe('音量 50%')
-    // 面板里只调音量：以存储里的最新偏好合并，静音保持
-    range.value = '40'
-    range.dispatchEvent(new Event('input', { bubbles: true }))
-    await flush()
-    expect(store.get('dsh.pixel.sound.muted')).toBe('1')
-    expect(store.get('dsh.pixel.sound.volume')).toBe('40')
-    expect(mute.checked).toBe(true)
-    expect(byId(root, 'prefs-sound-volume-value').textContent).toBe('音量 40%')
-    // 卸载时移除两个监听
-    const removeSpy = vi.spyOn(window, 'removeEventListener')
     try {
-      render(null, root)
-      root.remove()
-      host = null
+      // 外部入口（顶栏静音按钮的做法）：写存储后派发 dsh-pixel-sound，面板不重挂
+      await waitUntil(() => addSpy.mock.calls.some((c) => c[0] === 'dsh-pixel-sound'))
+      store.set('dsh.pixel.sound.muted', '1')
+      store.set('dsh.pixel.sound.volume', '50')
+      window.dispatchEvent(new Event('dsh-pixel-sound'))
       await flush()
-      expect(removeSpy.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['dsh-pixel-sound', 'storage']))
+      expect(mute.checked).toBe(true)
+      expect(range.value).toBe('50')
+      expect(byId(root, 'prefs-sound-volume-value').textContent).toBe('音量 50%')
+      // 面板里只调音量：以存储里的最新偏好合并，静音保持
+      range.value = '40'
+      range.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+      expect(store.get('dsh.pixel.sound.muted')).toBe('1')
+      expect(store.get('dsh.pixel.sound.volume')).toBe('40')
+      expect(mute.checked).toBe(true)
+      expect(byId(root, 'prefs-sound-volume-value').textContent).toBe('音量 40%')
+      // 卸载时移除两个监听
+      const removeSpy = vi.spyOn(window, 'removeEventListener')
+      try {
+        render(null, root)
+        root.remove()
+        host = null
+        await flush()
+        expect(removeSpy.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['dsh-pixel-sound', 'storage']))
+      } finally {
+        removeSpy.mockRestore()
+      }
     } finally {
-      removeSpy.mockRestore()
+      addSpy.mockRestore()
     }
   })
 

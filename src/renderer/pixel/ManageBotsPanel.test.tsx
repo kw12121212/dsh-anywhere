@@ -29,6 +29,22 @@ const byId = (root: HTMLElement, id: string): HTMLElement => {
   return el as HTMLElement
 }
 
+// 等到带 data-testid 的节点出现（每 10ms 重试，超时抛出最后一次的错误）：
+// 依赖异步返回才渲染的节点不能靠固定 sleep 后同步查 DOM——coverage 插桩加并发时 sleep 到点往往还没渲染
+async function waitForId(root: HTMLElement, id: string, timeoutMs = 2000): Promise<HTMLElement> {
+  const deadline = Date.now() + timeoutMs
+  let last: Error = new Error(`missing testid ${id}`)
+  while (true) {
+    try {
+      return byId(root, id)
+    } catch (e) {
+      last = e as Error
+    }
+    if (Date.now() >= deadline) throw last
+    await new Promise((r) => setTimeout(r, 10))
+  }
+}
+
 const TEAM: PixelTeamPayload = {
   bots: [
     { id: 'bot-1', name: 'Alice', role: 'Dev', color: 'blue', main: true, model: 'deepseek/chat' },
@@ -120,10 +136,14 @@ describe('ManageBotsPanel', () => {
       privateArchives: [{ id: 'pa-1', name: 'OldPrivate' }]
     }
     const { call, calls } = makeCall({
-      'avatar-library': () => ({
-        ok: true,
-        value: { items: [{ id: 'av-1', name: 'pic.png', image: 'data:image/png;base64,AA==' }], total: 1, next: 1 }
-      })
+      // 头像库异步返回有延迟（≥80ms，大于一次 flush 的 15ms）：固定 sleep 后同步查 DOM 等不到头像行
+      'avatar-library': async (): Promise<PixelCallResult> => {
+        await new Promise((r) => setTimeout(r, 80))
+        return {
+          ok: true,
+          value: { items: [{ id: 'av-1', name: 'pic.png', image: 'data:image/png;base64,AA==' }], total: 1, next: 1 }
+        }
+      }
     })
     const root = mount(<ManageBotsPanel lang="zh" team={teamWithArchive} readOnly={false} onClose={() => {}} call={call} />)
     await flush()
@@ -143,7 +163,8 @@ describe('ManageBotsPanel', () => {
 
     // avatar-delete：取消不发，确认才发
     byId(root, 'tab-avatars').click()
-    await flush()
+    // 头像行要等 avatar-library 异步返回才渲染：等到它出现再点
+    await waitForId(root, 'avatar-delete-av-1')
     byId(root, 'avatar-delete-av-1').click()
     await flush()
     byId(root, 'manage-bots-confirm-cancel').click()
