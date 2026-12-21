@@ -51,6 +51,15 @@ main_flow:
         requirement_id: chat-offline-send-queue
       - spec_id: android-dsbot
         requirement_id: offline-media-outbox
+  background-flush:
+    action: App 在后台且联网时，后台同步按与前台相同的顺序、requestId 与失败语义补发当前源全部排队消息（含附件与离线语音）；成功行消失并删暂存文件，失败转未发送不自动重发
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: background-sync
+      - spec_id: android-dsbot
+        requirement_id: chat-offline-send-queue
+      - spec_id: android-dsbot
+        requirement_id: offline-media-outbox
 exception_flows:
   attachment-offline:
     trigger: 离线查看时输入框里带着附件点发送
