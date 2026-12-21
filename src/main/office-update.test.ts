@@ -4,10 +4,18 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
+  OFFICE_UPDATE_MAX_ATTEMPTS,
+  OFFICE_UPDATE_MAX_BYTES,
   buildIsolatedUpdateFetchInit,
+  classifyHttpStatus,
   compareSemver,
+  decideResume,
+  isTransientUpdateCode,
+  parseContentRange,
   pickOfficeUpdate,
   resolveOfficeInstallAction,
+  strongEtag,
+  updateRetryDelayMs,
   validateUpdateSourceUrl,
   verifyDownloadedFileSha256
 } from './office-update'
@@ -134,5 +142,54 @@ describe('office-update（DSH Office 自更新）', () => {
     expect(resolveOfficeInstallAction('linux', 'dsh-office_1.18.0_linux_amd64.deb')).toEqual({
       kind: 'linux-deb-open-dir'
     })
+  })
+
+  it('临时失败分类与退避：408→timeout、429→http-429、5xx→http-5xx、其余 4xx→http-4xx；只有 network/timeout/http-5xx/http-429 重试；退避 1s/2s/4s/8s/16s 封顶 30s、最多 5 次', () => {
+    expect(OFFICE_UPDATE_MAX_ATTEMPTS).toBe(5)
+    expect(classifyHttpStatus(408)).toBe('timeout')
+    expect(classifyHttpStatus(429)).toBe('http-429')
+    for (const status of [500, 503, 599]) expect(classifyHttpStatus(status)).toBe('http-5xx')
+    for (const status of [400, 401, 403, 404, 409, 413, 422]) expect(classifyHttpStatus(status)).toBe('http-4xx')
+    for (const code of ['network', 'timeout', 'http-5xx', 'http-429']) expect(isTransientUpdateCode(code)).toBe(true)
+    for (const code of ['http-4xx', 'sha256-mismatch', 'no-source', 'busy', 'redirect-blocked', 'size-exceeded', 'invalid-manifest']) {
+      expect(isTransientUpdateCode(code)).toBe(false)
+    }
+    expect([1, 2, 3, 4, 5].map((n) => updateRetryDelayMs(n))).toEqual([1000, 2000, 4000, 8000, 16000])
+    expect(updateRetryDelayMs(6)).toBe(30000)
+    expect(updateRetryDelayMs(0)).toBe(1000)
+    expect(OFFICE_UPDATE_MAX_BYTES).toBe(256 * 1024 * 1024)
+  })
+
+  it('Content-Range 解析与续传决策：206 正常追加、起点不符 / 总长不符 / 校验器变化 / 200 从头重下；416 已完整交校验、不完整从头；bytes */total 与弱 ETag', () => {
+    expect(parseContentRange('bytes 100-199/1000')).toEqual({ kind: 'range', start: 100, end: 199, total: 1000 })
+    expect(parseContentRange('bytes 0-0/*')).toEqual({ kind: 'range', start: 0, end: 0, total: null })
+    expect(parseContentRange('bytes */1000')).toEqual({ kind: 'unsatisfied', total: 1000 })
+    expect(parseContentRange('bytes */*')).toEqual({ kind: 'unsatisfied', total: null })
+    for (const bad of ['', 'items 0-1/2', 'bytes 5-4/10', 'bytes 10-20/10', 'bytes a-b/c', 'bytes 1-2', null, undefined]) {
+      expect(parseContentRange(bad as string | null | undefined)).toBeNull()
+    }
+    // 强 ETag 才算校验器；弱 ETag W/ 开头视为没有
+    expect(strongEtag('"abc"')).toBe('"abc"')
+    expect(strongEtag('W/"abc"')).toBeNull()
+    expect(strongEtag(null)).toBeNull()
+    const held = { etag: '"v1"', lastModified: 'Tue, 21 Dec 2026 00:00:00 GMT' }
+    const same = { etag: '"v1"', lastModified: 'Tue, 21 Dec 2026 00:00:00 GMT' }
+    const base = { contentRange: parseContentRange('bytes 500-999/1000'), existingBytes: 500, expectedSize: 1000, held, received: same }
+    expect(decideResume({ ...base, status: 206 })).toBe('append')
+    expect(decideResume({ ...base, status: 206, contentRange: parseContentRange('bytes 499-999/1000') })).toBe('restart') // 起点不符
+    expect(decideResume({ ...base, status: 206, contentRange: parseContentRange('bytes 500-999/2000') })).toBe('restart') // 总长与 expectedSize 不符
+    expect(decideResume({ ...base, status: 206, contentRange: parseContentRange('bytes 500-999/*') })).toBe('restart') // 总长未知不能追加
+    expect(decideResume({ ...base, status: 206, received: { etag: '"v2"', lastModified: same.lastModified } })).toBe('restart') // 校验器变化
+    expect(decideResume({ ...base, status: 206, received: { etag: 'W/"v1"', lastModified: same.lastModified } })).toBe('restart') // 响应只剩弱 ETag
+    expect(
+      decideResume({ ...base, status: 206, held: { etag: 'W/"v1"', lastModified: same.lastModified }, received: { etag: 'W/"v1"', lastModified: same.lastModified } })
+    ).toBe('append') // 没有强 ETag 时按同一 Last-Modified 判未变
+    expect(decideResume({ ...base, status: 206, held: { etag: 'W/"v1"', lastModified: null }, received: { etag: null, lastModified: null } })).toBe('restart') // 无法证明未变
+    expect(decideResume({ ...base, status: 206, existingBytes: 0 })).toBe('restart') // 没有可续传的部分
+    expect(decideResume({ ...base, status: 200 })).toBe('restart') // 服务端忽略 Range
+    expect(decideResume({ ...base, status: 416, contentRange: parseContentRange('bytes */1000'), existingBytes: 1000 })).toBe('complete') // 416 已完整
+    expect(decideResume({ ...base, status: 416, contentRange: parseContentRange('bytes */*'), existingBytes: 1000 })).toBe('complete') // total 未知但等于 expectedSize
+    expect(decideResume({ ...base, status: 416, contentRange: parseContentRange('bytes */1000'), existingBytes: 400 })).toBe('restart') // 416 不完整
+    expect(decideResume({ ...base, status: 416, contentRange: null, existingBytes: 1000 })).toBe('restart') // 非法 Content-Range
   })
 })

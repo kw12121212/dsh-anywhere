@@ -138,3 +138,114 @@ export function resolveOfficeInstallAction(
   }
   return { kind: 'linux-deb-open-dir' }
 }
+
+// ── 自动重试与断点续传的纯逻辑（office-update-auto-retry-resume）──────────────────
+
+/** 每次操作（检查 / 下载）最多尝试次数：首次 + 4 次退避重试。 */
+export const OFFICE_UPDATE_MAX_ATTEMPTS = 5
+/** 退避上限（毫秒）：1s / 2s / 4s / 8s / 16s，更远的尝试封顶 30s。 */
+export const OFFICE_UPDATE_RETRY_CAP_MS = 30_000
+/** 单个安装包累计下载字节上限（256 MiB），续传追加时同样按累计守。 */
+export const OFFICE_UPDATE_MAX_BYTES = 256 * 1024 * 1024
+
+/** HTTP 状态码的失败分类：只有 timeout / http-5xx / http-429 与网络层 network 算临时失败。 */
+export type UpdateHttpClass = 'timeout' | 'http-429' | 'http-5xx' | 'http-4xx'
+
+/** 非 2xx 的状态码分类：408→timeout、429→http-429、5xx→http-5xx、其余 4xx→http-4xx；非 4xx/5xx 归 http-4xx（不重试）。 */
+export function classifyHttpStatus(status: number): UpdateHttpClass {
+  if (status === 408) return 'timeout'
+  if (status === 429) return 'http-429'
+  if (status >= 500 && status <= 599) return 'http-5xx'
+  return 'http-4xx'
+}
+
+/** 临时失败码才自动退避重试：network / timeout / http-5xx / http-429；http-4xx、sha256-mismatch 等一律不重试。 */
+export function isTransientUpdateCode(code: string): boolean {
+  return code === 'network' || code === 'timeout' || code === 'http-5xx' || code === 'http-429'
+}
+
+/** 第 attempt 次尝试（从 1 起）失败后的退避毫秒：1000 · 2^(attempt-1)，封顶 30s；attempt ≤ 0 按 1 计。 */
+export function updateRetryDelayMs(attempt: number): number {
+  const n = Math.max(1, Math.trunc(attempt))
+  return Math.min(OFFICE_UPDATE_RETRY_CAP_MS, 1000 * 2 ** (n - 1))
+}
+
+/** 解析后的 Content-Range：206 的 `bytes start-end/total`（total 未知为 null）或 416 的 `bytes 星号/total`（请求范围不满足）。 */
+export type ParsedContentRange =
+  | { kind: 'range'; start: number; end: number; total: number | null }
+  | { kind: 'unsatisfied'; total: number | null }
+
+/**
+ * 解析 Content-Range 头：`bytes <start>-<end>/<total 或 星号>` → range（start ≤ end，均非负整数，total 已知时 end < total）；
+ * `bytes 星号/<total 或 星号>`（416 的形式）→ unsatisfied；其它形式一律 null。
+ */
+export function parseContentRange(raw: string | null | undefined): ParsedContentRange | null {
+  if (typeof raw !== 'string') return null
+  const m = /^bytes\s+(\*|\d+-\d+)\/(\d+|\*)\s*$/i.exec(raw.trim())
+  if (m === null) return null
+  const total = m[2] === '*' ? null : Number.parseInt(m[2], 10)
+  if (!Number.isSafeInteger(total === null ? 0 : total) || (total !== null && total < 0)) return null
+  if (m[1] === '*') return { kind: 'unsatisfied', total }
+  const [s, e] = m[1].split('-')
+  const start = Number.parseInt(s!, 10)
+  const end = Number.parseInt(e!, 10)
+  if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || end < start) return null
+  if (total !== null && end >= total) return null
+  return { kind: 'range', start, end, total }
+}
+
+/** 续传校验器：强 ETag（弱 ETag `W/` 开头视为没有）与 Last-Modified。 */
+export interface ResumeValidator {
+  etag: string | null
+  lastModified: string | null
+}
+
+/** 弱 ETag（`W/"…"`）不能进 If-Range，也不能证明资源未变：返回 null。 */
+export function strongEtag(etag: string | null | undefined): string | null {
+  if (typeof etag !== 'string') return null
+  const trimmed = etag.trim()
+  return trimmed.length > 0 && !trimmed.startsWith('W/') ? trimmed : null
+}
+
+export interface DecideResumeInput {
+  status: number
+  contentRange: ParsedContentRange | null
+  /** 临时文件已写入的字节数（0 表示没有可续传的部分）。 */
+  existingBytes: number
+  /** 候选给出的文件大小；未给出为 null。 */
+  expectedSize: number | null
+  /** 本地持有的校验器（发起续传时 If-Range 用的那一个）。 */
+  held: ResumeValidator
+  /** 本次响应头上的校验器。 */
+  received: ResumeValidator
+}
+
+/**
+ * 续传裁决：append（把本次响应体追加到临时文件）/ restart（截断从头写）/ complete（已完整，交 sha256 校验）。
+ * - 200：服务端忽略 Range，一律 restart。
+ * - 206：须 kind=range、start 等于已下载字节、total 合法且与 expectedSize 一致（若给出）、
+ *   强 ETag 或 Last-Modified 与本地一致（本地没有强校验器、或对不上）才 append，否则 restart。
+ * - 416：须 kind=unsatisfied 且已下载字节等于 total（或 expectedSize）才 complete，否则 restart。
+ */
+export function decideResume(input: DecideResumeInput): 'append' | 'restart' | 'complete' {
+  const { status, contentRange, existingBytes, expectedSize } = input
+  if (status === 416) {
+    if (contentRange === null || contentRange.kind !== 'unsatisfied' || existingBytes <= 0) return 'restart'
+    if (contentRange.total !== null && contentRange.total === existingBytes) return 'complete'
+    if (expectedSize !== null && expectedSize === existingBytes) return 'complete'
+    return 'restart'
+  }
+  if (status !== 206) return 'restart'
+  if (contentRange === null || contentRange.kind !== 'range') return 'restart'
+  if (existingBytes <= 0 || contentRange.start !== existingBytes || contentRange.end < contentRange.start) return 'restart'
+  if (contentRange.total === null || contentRange.total <= contentRange.end) return 'restart'
+  if (expectedSize !== null && contentRange.total !== expectedSize) return 'restart'
+  if (existingBytes + (contentRange.end - contentRange.start + 1) > OFFICE_UPDATE_MAX_BYTES) return 'restart'
+  // 校验器：有强 ETag 时只认强 ETag 相等；否则须双方都有同一 Last-Modified；都没有则无法证明未变
+  const heldEtag = strongEtag(input.held.etag)
+  if (heldEtag !== null) return strongEtag(input.received.etag) === heldEtag ? 'append' : 'restart'
+  if (input.held.lastModified !== null && input.held.lastModified !== '') {
+    return input.received.lastModified === input.held.lastModified ? 'append' : 'restart'
+  }
+  return 'restart'
+}
