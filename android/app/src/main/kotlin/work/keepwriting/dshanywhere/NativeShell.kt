@@ -2383,21 +2383,44 @@ class NativeShellConnection(private val graph: AppGraph) :
     /** state 应答：解码结果、应答原文（供离线缓存整份保存团队列表，offline-viewing）与发出请求时的源。 */
     private class StateReply(val parsed: DsbotApi.Result, val rawBody: String, val origin: String?)
 
-    /** state 请求（调用方线程执行网络）；网络异常返回 null（不动状态，下一轮事件重触发）。 */
+    /** state 请求（调用方线程执行网络）；弱网下按可缓存只读请求的小退避重试（weak-network-chat-resilience，state 不经 postBot），
+     *  仍失败按既有语义返回 null（不动状态，下一轮事件重触发）。 */
     private fun requestState(localRevision: String?, liveKey: String?): StateReply? {
         val clean = graph.cleanUrl ?: return null
         // 带上次的 modelsKey：服务商/key 写入只换模型目录、不推进 revision，不带则目录永不刷新（dsbot-models-providers）
         val payloadJson = DsbotModels.statePayload(localRevision, liveKey, DsbotModels.modelsKey(lastState?.raw))
-        val res = try {
-            graph.nativeSession.apiRequest(
-                "POST", DsbotApi.url(clean, "/api/bot"),
-                "application/json", DsbotApi.buildRequest("state", payloadJson).toByteArray(),
-            )
+        val url = DsbotApi.url(clean, "/api/bot")
+        val requestBody = DsbotApi.buildRequest("state", payloadJson).toByteArray()
+        val origin = offline.originOf(clean)
+        var rawBody: String? = null
+        var parsed: DsbotApi.Result = try {
+            val res = graph.nativeSession.apiRequest("POST", url, "application/json", requestBody)
+            val body = res.bodyText()
+            rawBody = body
+            DsbotApi.parseResponse(res.status, body)
         } catch (_: Exception) {
-            return null // 网络抖动：不动状态，下一轮事件重触发
+            DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK) // 网络抖动：先按弱网策略重试，仍失败则不动状态
         }
-        val rawBody = res.bodyText()
-        return StateReply(DsbotApi.parseResponse(res.status, rawBody), rawBody, offline.originOf(clean))
+        // 弱网下的小退避重试：网络失败、超时或 408 / 429 / 5xx 回退前先重试最多 MAX_RETRIES 次（300ms、1s 加抖动），
+        // 额外重试总预算有上限；重试尝试走短超时的独立连接（retryReadRequest）。其它 4xx 与 Bot 业务错误不重试（shouldRetryRead）
+        val retryStartedAt = android.os.SystemClock.elapsedRealtime()
+        var attempt = 1
+        while (attempt <= work.keepwriting.core.OfflineReadRetry.MAX_RETRIES && !stopped && shouldRetryRead("state", parsed, slow = false)) {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - retryStartedAt
+            if (work.keepwriting.core.OfflineReadRetry.budgetExceeded(elapsed)) break
+            if (!sleepForRetry(work.keepwriting.core.OfflineReadRetry.delayMs(attempt))) break
+            try {
+                val res = graph.nativeSession.retryReadRequest("POST", url, "application/json", requestBody)
+                val body = res.bodyText()
+                rawBody = body
+                parsed = DsbotApi.parseResponse(res.status, body)
+            } catch (_: Exception) {
+                rawBody = null
+                parsed = DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+            }
+            attempt += 1
+        }
+        return rawBody?.let { StateReply(parsed, it, origin) }
     }
 
     /** 应用 state 应答（executor 线程）。quiet=true：网络失败只放弃本次，不当作 feed 断线。 */
