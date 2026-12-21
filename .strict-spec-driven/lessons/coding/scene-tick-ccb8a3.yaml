@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: scene-tick-ccb8a3
+  title: 单帧但随 scene.tick 驱动的附加动效，必须在重绘门控里单独放行，且门控两侧都要有牙
+category: coding
+status: active
+created_at: '2026-12-21T03:11:26.043Z'
+updated_at: '2026-12-21T03:11:26.043Z'
+context: fix-pixel-known-issues t3：给像素办公室建筑内部加「场景只因 tick 推进而变、画面内容没变就不重绘」的门控，用 floorSceneSignature（当前楼层记录 JSON）+ hasVisibleAnimation（走动 / 多帧状态）判定。
+observation: done 动作只有 1 帧、不走动，不进 hasVisibleAnimation；doneSeen 是 Map 序列化为 {}，签名也不含 tick；但打勾跳动与四粒粒子由 doneEffectFor(bot, scene.tick) 随 tick 推进。门控把当前楼层可见的完成态动效在过期前整个冻结，而三条单测只覆盖「未显示楼层有完成态不重绘」这一侧，门是绿的。副脑实现评审判阻塞。
+takeaway: 按「画面签名 + 可见动画」做重绘门控时，先把画面里每一个随 tick 变化的来源列全（动画相位只是一类），每个来源单独放行；用例必须两侧都有牙——拦住的那侧和必须放行的那侧各一条修复前会红的用例。
+applies_when: 给按 tick 推进的场景加「内容没变就不重绘」类门控，且画面里有不依赖动画相位、按 tick 或时间参数驱动的附加动效（完成态打勾、粒子、计时类闪烁）时。
+occurrences:
+  - origin: fix-pixel-known-issues
+    date: '2026-12-21'
+    evidence: src/renderer/pixel/done-effect.ts doneEffectFor(bot, tick, …)；src/renderer/pixel/PixelShell.tsx [scene] effect visibleDone；evidence/rework-b1-before-fix.log（expected 0 to be >= 3）

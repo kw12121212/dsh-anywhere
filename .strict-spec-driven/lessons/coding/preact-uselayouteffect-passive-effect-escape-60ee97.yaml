@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: preact-uselayouteffect-passive-effect-escape-60ee97
+  title: Preact 弹窗打开时的初始聚焦要用 useLayoutEffect，passive effect 会在快速 Escape 时抢走回焦
+category: coding
+status: active
+created_at: '2026-12-21T03:11:26.348Z'
+updated_at: '2026-12-21T03:11:26.348Z'
+context: fix-pixel-known-issues：像素办公室出货箱面板打开时把焦点放进关闭按钮（useEffect([open])），关闭时同步把焦点还给学生发控件。
+observation: 机器慢时 Escape 紧跟打开之后：Preact 11 在关闭那次重绘之前先补刷挂起的 passive effect（options._render → _pendingEffects.some(invokeEffect)），把焦点拉进即将卸载的面板；同步的 trigger.focus() 被盖掉，面板卸载后焦点落到 body。e2e 单跑十次全绿，只在全量回归里命中。
+takeaway: 弹窗打开后的初始聚焦用 useLayoutEffect（DOM 提交后同步执行），不留挂起的 passive effect；关闭回焦保持同步。写单测复现时只让微任务跑、不碰宏任务（happy-dom 的 requestAnimationFrame 是 setImmediate，等一次宏任务 passive effect 就刷了）。
+applies_when: Preact/React 组件在打开面板时用 effect 聚焦面板内元素，并依赖关闭时把焦点还给触发控件；或 e2e 焦点断言只在慢机器 / 全量回归里偶发失败时。
+occurrences:
+  - origin: fix-pixel-known-issues
+    date: '2026-12-21'
+    evidence: node_modules/preact/hooks/src/index.js L44-58、L487-496；src/renderer/pixel/PixelShell.tsx useLayoutEffect([farmBinOpen])；evidence/t6-binrace-before-fix.log（expected <body> to be <button>）

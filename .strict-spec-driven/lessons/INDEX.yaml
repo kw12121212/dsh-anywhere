@@ -296,6 +296,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/compose-launchedeffect-rememberupdatedstate-432511.yaml
+    scene-tick-ccb8a3:
+      title: 单帧但随 scene.tick 驱动的附加动效，必须在重绘门控里单独放行，且门控两侧都要有牙
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/scene-tick-ccb8a3.yaml
+    preact-uselayouteffect-passive-effect-escape-60ee97:
+      title: Preact 弹窗打开时的初始聚焦要用 useLayoutEffect，passive effect 会在快速 Escape 时抢走回焦
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/preact-uselayouteffect-passive-effect-escape-60ee97.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
