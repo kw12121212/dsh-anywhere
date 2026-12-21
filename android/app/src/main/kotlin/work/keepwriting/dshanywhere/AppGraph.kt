@@ -113,6 +113,35 @@ class AppGraph private constructor(context: Context) {
     /** 阅读位置的持久化（reading-position-persistence）：私有文件 read-anchors.json，自带写线程，随清除离线缓存一起清。 */
     val readingAnchors: ReadingAnchorStore by lazy { ReadingAnchorStore(appContext.filesDir) }
 
+    /** 离线附件/语音队列被清除后通知在役连接刷新队列视图（写线程回调；NativeShell 启动时设置）。 */
+    @Volatile
+    var offlineMediaQueueCleared: (() -> Unit)? = null
+
+    /** 离线附件/语音队列的媒体字节占用（设置页显示用）：与入队上限同口径——排队、发送中与未发送行的媒体字节合计；写线程回调。 */
+    fun offlineMediaQueueUsageBytes(onRead: (Long) -> Unit) {
+        offlineWriter.execute { onRead(sendQueue.usedMediaBytes()) }
+    }
+
+    /**
+     * 清除离线附件与语音队列（设置页「清除附件与语音队列」确认后调用，offline-media-outbox）：写线程移除本源所有
+     * 带媒体或待转写、且不在发送中的队列行（排队中与未发送的），删掉它们的暂存文件；再以清理后剩余行（在途发送中的
+     * 媒体行）仍引用的文件名为参照做一次孤儿清理——被在途行引用的文件保留，只清未被引用的。不动文字队列、离线缓存库、
+     * 地址与偏好；完成后通知在役连接刷新队列视图。
+     */
+    fun clearOfflineMediaQueue() {
+        val cleared = offlineMediaQueueCleared
+        offlineWriter.execute {
+            val origin = sendQueue.origin
+            val removed = sendQueue.clearMediaRows()
+            if (origin != null) {
+                for (row in removed) for (m in row.media) offlineMediaStore.delete(origin, m.fileName)
+                val remainingReferenced = sendQueue.snapshot.flatMap { it.media }.map { it.fileName }.toSet()
+                offlineMediaStore.sweep(origin, remainingReferenced)
+            }
+            runCatching { cleared?.invoke() }
+        }
+    }
+
     /** 手机本机外观与语言（dsbot-phone-prefs）。 */
     val phone: PhonePrefsStore by lazy { PhonePrefsStore(appContext).also { PhonePrefsStore.current = it } }
 

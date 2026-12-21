@@ -1057,9 +1057,13 @@ class NativeShellConnection(private val graph: AppGraph) :
     /** 本连接注册到 AppGraph 的「离线缓存已清除」收尾（stop 时只在仍指向自己时撤掉，不误撤重建的新连接）。 */
     private val offlineCacheClearedHook = { onOfflineCacheCleared() }
 
+    /** 设置页「清除附件与语音队列」清完（写线程回调）：回 executor 刷新页面看到的队列与排队徽标（offline-media-outbox）。 */
+    private val offlineMediaQueueClearedHook = { executor.execute { onSendQueueChanged() } }
+
     init {
         // 设置页「清除缓存」经 AppGraph 编排（设置页叠在外壳上、不持有连接）：写线程清完三张表后回到这里收尾
         graph.offlineCacheCleared = offlineCacheClearedHook
+        graph.offlineMediaQueueCleared = offlineMediaQueueClearedHook
         registerNetworkCallback()
     }
 
@@ -1928,6 +1932,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             networkCallback = null
         }
         if (graph.offlineCacheCleared === offlineCacheClearedHook) graph.offlineCacheCleared = null
+        if (graph.offlineMediaQueueCleared === offlineMediaQueueClearedHook) graph.offlineMediaQueueCleared = null
         sideChatController.dispose()
         feedGeneration.incrementAndGet()
         offlineRetryGeneration.incrementAndGet()
