@@ -4,26 +4,32 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: resilient-chat-offline-first
 approach:
-  - 在现有 Android 离线/重连体系上做增量增强（不重写）：①弱网判定与重试：探活仍用 2 秒快速探活但首次网络层失败不直接进入离线查看（保持重连中并保留已显示内容），连续至少 2 次网络层探活失败才进入离线查看/重建（与既有隧道两连败重建一致）；可缓存的幂等只读请求（chat/earlier/state/image 等）在回退缓存或向界面报错前做最多 2 次带抖动小退避重试（只重试网络/超时/5xx），写请求不自动重试；网络变化/回前台立即探活、退避归零的既有行为不变；feed 轮换续传/重定向/后台零请求不变。②离线内容优先：冷启动与打开会话先从持久化离线缓存读取（团队列表、聊天页、已缓存更早分页与媒体）并立即上屏，后台刷新成功后用既有 ChatRefresh.merge/消息去重原地合并，不清空正在显示内容与流式气泡；阅读位置（滚动锚点）按源+聊天持久化并在进入会话/重启后恢复。③联网自动同步：恢复在线后既有 state 增量/全量、当前聊天刷新、离线队列补发保持不变，新增对最近缓存会话的静默刷新与消息索引更新，不打断阅读位置与流式气泡。④预取/缓冲与缓存配额（以老板对缓存/流量问题的答复为准）：最近 N 个会话首页 + 当前会话更早一页 + 视口附近图片写入现有离线缓存并遵守页面/媒体分开配额与 LRU/清理入口；建议文字类任意网络、图片默认仅 Wi‑Fi，页面上限由 8MB 提高到 32MB、媒体 96MB 不变（待拍板）。⑤安全：缓存按源隔离、明文仅私有目录、allowBackup=false，不存 cookie/令牌/写应答；凭据不进日志/诊断。
+  - 在现有 Android 离线/重连体系上做增量增强（不重写）：①弱网判定与重试：三条离线入口统一两连败阈值——NativeShell.handleReconnectStep 的 RetryScheduled（StepResult 暴露 consecutiveFailures）、probeAndGate 的探活/建会话失败、connectFeed 断流后的 unreachableReason 确认；首败保持重连中并保留已显示内容，连续至少 2 次网络层失败才进入离线查看；可缓存幂等只读请求（chat/earlier/state/image/file-download/file-text/markdown-image 等，非 slow 端点）在回退缓存/报错前最多 2 次带抖动小退避重试（约 300ms、1s；只对 status 为空/网络异常或 408/429/5xx 重试，4xx、401/403 与 Bot 业务错误不重试；重试尝试用较短超时 connect ≤5s、read ≤10s，额外重试总预算约 15 秒）；写请求不自动重试；网络变化/回前台立即探活、退避归零、feed 轮换续传、后台零请求的既有行为不变。②离线内容优先：两阶段读——进入团队页/打开会话先在读线程从 OfflineCache 读缓存页/团队列表立即上屏，再后台刷新并经 ChatRefresh.merge 原地合并（不清空内容与流式气泡、不跳阅读位置）；覆盖 ChatController（bot 与 agent 两个实例）、RoomChatController 与冷启动团队列表；流式回复断线保留显示文本、恢复后整页/增量合并续接。③联网自动同步：恢复在线后既有 state 增量/全量、当前聊天刷新、离线队列自动补发与本地行对账保持；最近缓存会话静默刷新为推荐项待老板拍板。④未拍板项（断点续读/预取缓冲/最近缓存会话刷新/配额调整/离线发送与操作扩展/后台同步/双端）只写入 questions 与 design 推荐，不进入当前 delta-spec 与 tasks；老板答复后经 /strict-spec-modify 定稿 delta-spec、补 delta-scene 与 tasks.yaml 再送下一轮预审。⑤安全：缓存按源隔离、明文仅私有目录、allowBackup=false，不存 cookie/令牌/写应答；凭据不进日志/诊断。
 decisions:
   offline-threshold-and-retry:
-    decision: 慢网不误判离线：探活首次网络层失败（含 2 秒超时）保持重连中并保留内容，连续 2 次网络层失败才进入离线查看；可缓存幂等只读请求在回退缓存/报错前最多 2 次小退避重试（约 300ms、1s + 抖动，仅 network/timeout/http-5xx），写请求（send 等）不自动重试；HTTP 401/403 与 Bot 业务错误不重试；网络变化/回前台立即探活；离线自动重连退避与前台/后台语义保持现有规格。
-    rationale: 现状单次 2 秒探活超时即 enterOffline 导致慢网频繁掉线；两连败与既有隧道重建判定一致；重试仅限幂等读取避免放大写风险。
+    decision: 慢网不误判离线，三条离线入口统一两连败阈值：①NativeShell.handleReconnectStep 的 StepResult.RetryScheduled（NetworkReconnectCoordinator 暴露 consecutiveFailures）——第 1 次网络层失败保持 RECONNECTING 并保留内容、排下一次退避重试，连续 ≥2 次才 enterOffline 且 machine.onUnreachable；②probeAndGate 的探活/建会话失败——首败只排重试并保持重连中，连续 ≥2 次才离线；③connectFeed 断流后的 unreachableReason 确认——首败按 feed 断线重连（RECONNECTING），连续 ≥2 次确认不可达才离线；HTTP 401/403、TLS 错与 HTTP 应答仍按可达处理不计数。网络变化/回前台/发送触发的即时探活与退避归零不变。
+    rationale: 现状单次 2 秒探活超时或 feed/probeAndGate 单次失败即 enterOffline，慢网/行车频繁掉线；三条入口统一两连败与既有隧道两连败重建语义一致；首败保持 RECONNECTING 而非 ONLINE/OFFLINE。
+  read-retry-budget:
+    decision: 幂等读重试边界：仅可缓存只读端点（chat/earlier/state/image/file-download/file-text/markdown-image 等，非 slow 端点）在回退缓存或报错前最多重试 2 次，退避约 300ms、1s + 抖动；只对 Result.Failure 且（status 为空/网络异常，或 status 为 408/429/5xx）重试；4xx（400/404/405 等）、401/403、Bot 业务错误（Result.BotError）不重试；写请求（send 等）不重试。每次重试尝试用较短超时（connect ≤5s、read ≤10s），首次尝试沿用既有超时，整请求额外重试预算上限约 15 秒；slow=true/长读超时端点不自动重试。与单飞 ReadFlight 协调：重试期间同聊天新请求仍按既有单飞/代际规则作废旧结果，不并发叠加。
+    rationale: 现状 HttpSocket 默认 connect 15s + read 30s 直接重试会把单次读拖到 90–135 秒；DsbotApi.parseResponse 把 404/400/405 与 5xx 都标为 Reason.NETWORK，必须按 status 过滤避免误重试 4xx；限定端点与预算既减少一次抖动导致的回退，也不把弱网等待放大。
   offline-first-display:
-    decision: 冷启动与打开会话先读持久化离线缓存并立即上屏（团队列表、聊天页、已缓存更早分页与媒体；可轻提示本地内容/时间），后台刷新结果原地合并（ChatRefresh.merge；不清空已有记录、不清流式气泡、不把阅读位置跳回底部；保留已加载更早记录与游标规则）；离线时同路径可读；流式回复断线保留已显示文本，恢复后整页/增量合并续接，不整页清空；离线缓存读取不在离线查看状态也可用。
-    rationale: 老板要求离线内容优先；现状持久化缓存只在离线查看或请求失败后回退，冷启动/慢网先等网络。
+    decision: 两阶段读与原地合并：进入团队页/打开会话时，先在读线程从 OfflineCache 读该源缓存页/团队列表并立即上屏（不等待网络），再在后台发网络读（带上述重试）；成功后写缓存并用 ChatRefresh.merge/消息去重原地合并到已显示内容，不清空已有记录、不清流式气泡、不把阅读位置跳回底部；保留已加载更早记录与游标规则；覆盖 ChatController（bot 与 agent 两个实例）与 RoomChatController；冷启动团队列表同样先显示缓存 state 再后台更新；离线时保持缓存内容；流式回复断线保留已显示文本，恢复后整页/增量合并续接。网络失败且无缓存内容时才按既有规则报网络失败/离线提示；两阶段结果都按既有代际/单飞规则作废过期结果。
+    rationale: 老板要求离线内容优先；现状 postBot 是单返回（在线等网络、离线只读库），持久化缓存只在离线查看或请求失败后回退，冷启动/慢网先等网络；需要显式的两阶段读接口与合并边界。
   persisted-reading-position:
-    decision: 阅读位置（滚动锚点：行键+偏移或底部）按 harness 源+聊天类型+聊天 id 持久化到私有状态文件（独立于缓存库，随缓存清空按既有清理规则清除），进入会话与 App 重启后恢复；已读状态沿用 ReadStore 不动。
-    rationale: 类似视频播放的断点续读；现状 ScrollAnchorMemory 只在内存，重启丢失。
+    decision: 阅读位置持久化（推荐项，待老板对 video-like-experience 拍板后落定）：滚动锚点按源+聊天类型+聊天 id 存私有状态文件（随缓存清空按清理规则处理），进入会话与重启后恢复；跨页锚点经本地缓存 cursor 链水合最多 3 页查找，找不到或服务器最新页已无该消息时回落到最新底部并保持不报错；已读状态沿用 ReadStore。当前 delta-spec 未包含此条。
+    rationale: 类似视频播放的断点续读；现状 ScrollAnchorMemory 只在内存，重启丢失；若老板选择不做则不落盘。
   auto-sync-on-reconnect:
-    decision: 恢复在线后：既有 state 增量/全量、当前聊天刷新、离线队列补发保持；新增对最近缓存会话（数量按缓存问题拍板，建议约 10 个）静默刷新首页并更新离线缓存与消息索引；本地排队行在服务器消息到达前保持显示、到达后按 requestId/消息去重消失；刷新不打断阅读位置与当前流式气泡。
-    rationale: 老板要求连线状态下自动同步更新；现状只刷新当前聊天与 state。
+    decision: 连线自动同步：恢复在线后既有 state 增量/全量、当前聊天刷新、离线文字队列自动补发与本地行对账保持；最近缓存会话的静默刷新与消息索引更新为推荐项，数量/范围待老板对 cache-content-and-limits 拍板后经 modify 写入 delta-spec 与 tasks；刷新不打断当前阅读位置与流式气泡。
+    rationale: 老板要求连线状态下自动同步更新；现状只刷新当前聊天与 state；范围待拍板。
   prefetch-buffer:
-    decision: 预取/缓冲：在线时把最近会话首页、当前会话更早一页（用户在列表顶部附近时提前预取）、视口附近图片写入现有离线缓存并遵守配额；预取按老板对缓存与流量问题答复执行（建议：文字类任意网络，图片默认仅 Wi‑Fi；是否可配置见 question）；流式文本渲染保持既有节流/合并，弱网下不增加重绘压力。
-    rationale: 类似视频播放的缓冲；复用现有离线缓存与索引、不新增端点；未拍板部分待 question 答复后经 modify 落定。
+    decision: 预取/缓冲（推荐项，待老板对 cache-content-and-limits 与 video-like-experience 拍板）：最近 N 个会话首页、当前会话更早一页（用户在列表顶部附近时提前预取）、视口附近图片写入现有离线缓存并遵守页面/媒体分开配额与 LRU；建议文字类任意网络、图片默认仅 Wi‑Fi；流式文本渲染保持既有节流/合并，弱网下不增加重绘压力。未拍板前不写入 delta-spec/tasks。
+    rationale: 类似视频播放的缓冲；复用现有离线缓存与索引、不新增端点；未拍板部分留待 question 答复后经 modify 落定。
   scope-and-safety:
-    decision: 默认范围仅 Android（android/core 纯逻辑与 android/app 接线），不改远程协议/端点、冻结规格/golden；Electron 像素版与经典版不纳入（scope-clients 拍板双端再 modify 追加）。缓存按源隔离、明文私有目录、allowBackup=false，不存 cookie/令牌/写应答；不改完整回归口径与真机验收归属。
-    rationale: 场景为移动网络；Android 已有完整离线底座，桌面经典版不受控；先控制系统范围。
+    decision: 默认范围仅 Android（android/core 纯逻辑与 android/app 接线），不改远程协议/端点、冻结规格/golden；Electron 像素版（即时重连可复用 office-update-auto-retry-resume 的主进程 net.isOnline/powerMonitor 模式、无需改 preload 23 接口；离线优先上屏需评估接口）与经典版不纳入（scope-clients 拍板双端再 modify 追加并拆独立变更）；缓存按源隔离、明文私有目录、allowBackup=false，不存 cookie/令牌/写应答；保持 6 秒 feed 轮换、15 秒前台兜底轮询与既有自动重连节奏。
+    rationale: 场景为移动网络；Android 已有完整离线底座，桌面经典版不受控；先控制系统范围；双端/附件/后台同步按老板答复拆独立变更。
+  pending-product-decisions:
+    decision: 当前 delta-spec 只含已定稿核心：weak-network-chat-resilience（ADDED）、offline-first-chat-display（ADDED，仅本地优先显示/合并/流式续接/既有自动同步与队列对账/安全）、offline-viewing 与 chat-cache-fast-switch（MODIFIED 修订冲突条款）。断点续读、预取/缓冲、最近缓存会话刷新范围、缓存配额调整、离线发送/操作扩展、后台同步/通知与双端范围等待老板对 questions.yaml 6 问的答复；答复后经 /strict-spec-modify 定稿 delta-spec、补 delta-scene（更新 android-offline-viewing / android-team-chat 或新增场景）与 tasks.yaml，再送下一轮方案预审后进入实施。
+    rationale: 需求问题必须先问老板，不擅自把未拍板项写成定稿规格；先锁定已明确的弱网稳定与离线优先核心，可避免返工。
 alternatives:
   - option: 整体重写为本地数据库驱动的同步引擎
     reason: 现有离线缓存/队列/feed 续传已具备，重写风险与成本高，超出需求。
@@ -44,3 +50,4 @@ risks:
   - 预取扩大存储/流量/电量占用，须遵守配额、网络类型条件与清理入口；未拍板前不得硬编码移动网络预取媒体。
   - 阅读位置与缓存含聊天内容：只放私有目录、不进日志/诊断；清缓存/换源时按规则清理。
   - 若 scope-clients 选双端，Electron 需动 preload/技术标准且需重新评审，范围与工期上升。
+  - 当前方案未包含断点续读/预取/最近会话刷新等推荐项；若老板全选，需在 modify 后补 delta-spec/delta-scene/tasks，工期与验收面扩大。
