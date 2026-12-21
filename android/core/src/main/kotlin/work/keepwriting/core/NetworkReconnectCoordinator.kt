@@ -75,7 +75,13 @@ class NetworkReconnectCoordinator(
         data object Connected : StepResult()
         /** 远端已穿透隧道返回 TLS 错或 HTTP 状态，隧道本身健康，不做僵死重建。 */
         data class ReachableWithAppError(val outcome: ProbeOutcome) : StepResult()
-        data class RetryScheduled(val delayMs: Long, val rebuilt: Boolean) : StepResult()
+        /**
+         * 退避重试已排。[consecutiveFailures] 是排它时累计的连续网络层失败次数（与
+         * [consecutiveNetworkFailures] 一致）：外壳据此区分「首败，保持重连中并保留内容」与
+         * 「连续至少 2 次失败，进入离线查看」（weak-network-chat-resilience）。HTTP 应答、TLS 错
+         * 与隧道重建成功后的复探不计入。
+         */
+        data class RetryScheduled(val delayMs: Long, val rebuilt: Boolean, val consecutiveFailures: Int) : StepResult()
         data object WaitingNetwork : StepResult()
         data object DeferredInBackground : StepResult()
     }
@@ -332,8 +338,12 @@ class NetworkReconnectCoordinator(
     }
 
     private fun scheduleNextRetry(rebuilt: Boolean): StepResult {
-        val delay = nextBackoffDelayMs()
-        return StepResult.RetryScheduled(delayMs = delay, rebuilt = rebuilt)
+        val (delay, failures) = synchronized(stateLock) {
+            val d = computeBackoffMs(attempt)
+            attempt += 1
+            d to consecutiveNetworkFailures
+        }
+        return StepResult.RetryScheduled(delayMs = delay, rebuilt = rebuilt, consecutiveFailures = failures)
     }
 
     companion object {
