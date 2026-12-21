@@ -79,6 +79,9 @@ class AppGraph private constructor(context: Context) {
     val sendQueueStore by lazy { SendQueueStore(appContext) }
     val sendQueue by lazy { work.keepwriting.core.SendQueue(sendQueueStore) }
 
+    /** 离线附件/录音的暂存文件（offline-media-outbox）：应用私有目录 filesDir/offline-outbox/<源哈希>/，与队列库、缓存库都分开。 */
+    val offlineMediaStore by lazy { OfflineMediaStore(appContext.filesDir) }
+
     /**
      * 在役连接注册的「离线缓存已清除」回调（offline-cache-manage）：清内存页缓存与重连编排归连接，
      * [clearOfflineCache] 在写线程清完三张表后调用（写线程上执行，连接自行切回状态 executor）。
