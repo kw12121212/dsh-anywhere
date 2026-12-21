@@ -142,6 +142,23 @@ class AppGraph private constructor(context: Context) {
         }
     }
 
+    // ---- 后台同步（background-sync）----
+
+    /** 应用是否在前台（MainActivity 的 onCreate / onStart 置真、onStop 置假）：为真时后台同步跳过，在途的让出。 */
+    @Volatile
+    var appForeground = false
+
+    /** 进程级同步闸：同一时刻只有一个后台同步；前台连接的 start / onForeground 等它归零后再接管。 */
+    val backgroundSyncActive = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * 预先登记一次带联网约束的即时同步（退后台、离线入队、发送遇网络失败时调用）：之后连不上、进程又被杀，
+     * 联网恢复仍能由系统唤醒。已有未执行的即时任务则沿用，不堆积。
+     */
+    fun enqueueBackgroundSyncNow() {
+        SyncScheduler.enqueueImmediate(appContext)
+    }
+
     /** 手机本机外观与语言（dsbot-phone-prefs）。 */
     val phone: PhonePrefsStore by lazy { PhonePrefsStore(appContext).also { PhonePrefsStore.current = it } }
 
@@ -164,6 +181,20 @@ class AppGraph private constructor(context: Context) {
                 configState = ConfigState.Ready
             }
         }
+    }
+
+    /** 加载是否已执行过（[ensureLoaded] 的标记；[requestReload] 重读配置不受它约束）。 */
+    private var loaded = false
+
+    /**
+     * 只加载一次（background-sync）：Activity 的 onCreate 与后台同步的 Worker 都可能先到，后到的直接返回。
+     * 加载全程持锁：两处同时到达时后到的等先到的加载完，不会双跑。
+     */
+    @Synchronized
+    fun ensureLoaded() {
+        if (loaded) return
+        load()
+        loaded = true
     }
 
     /** 校验并保存：成功返回干净地址并把原始地址交给主页面加载一次；校验失败抛

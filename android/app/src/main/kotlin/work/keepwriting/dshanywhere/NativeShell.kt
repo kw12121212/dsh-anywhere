@@ -1147,6 +1147,9 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         if (stopped) return
         // 无界面同步不另起连接检查：断线与失败由 runHeadlessSync 记结果收尾
         if (headless) return
+        // 离线入队或发送遇网络失败（background-sync）：预先登记一次带联网约束的后台同步——之后一直连不上、进程又被杀时，
+        // 联网恢复仍能由系统唤醒补发
+        graph.enqueueBackgroundSyncNow()
         val generation = offlineRetryGeneration.incrementAndGet()
         android.util.Log.i("DshReconnect", "event=nudge source=send")
         reconnectWorker.execute {
@@ -1312,7 +1315,10 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     // ---- UI 动作（主线程调用）----
 
     override fun start() {
-        executor.execute { evaluateTunnelGate { machine.beginConnect() } }
+        executor.execute {
+            awaitBackgroundSyncIdle()
+            evaluateTunnelGate { machine.beginConnect() }
+        }
         // 离线内容优先（offline-first-chat-display）：冷启动不等网络——本地有上次缓存的团队列表就先上屏，连接在后台进行
         showCachedTeam()
     }
@@ -1370,6 +1376,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         reconnectCoordinator.setForeground(true)
         val generation = offlineRetryGeneration.incrementAndGet()
         executor.execute {
+            awaitBackgroundSyncIdle()
             machine.onForeground()
             // 回到前台且在线：全部会话首页的预取接着跑（退后台时暂停）
             if (status == DsbotConnection.Status.ONLINE) prefetchQueue.resume()
@@ -2023,6 +2030,23 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
                 return BackgroundSyncPolicy.SyncResult.CANCELLED
+            }
+        }
+    }
+
+    /**
+     * 等在途的后台同步收尾（background-sync 的前台接管，executor 线程）：后台同步看到 [AppGraph.appForeground] 即让出，并在
+     * finally 里停连接、把遗留的发送中行置回未发送、最后放开同步闸。这里在 executor 内最多等约 2 秒、每 50ms 复查。
+     * [start] 与 [onForeground] 两处 executor 块开头都要调用：冷启动的 start 早于 onForeground，只挡一处不够。
+     */
+    private fun awaitBackgroundSyncIdle() {
+        val deadline = android.os.SystemClock.elapsedRealtime() + BACKGROUND_SYNC_TAKEOVER_WAIT_MS
+        while (graph.backgroundSyncActive.get() && android.os.SystemClock.elapsedRealtime() < deadline) {
+            try {
+                Thread.sleep(BACKGROUND_SYNC_TAKEOVER_POLL_MS)
+            } catch (_: InterruptedException) {
+                Thread.currentThread().interrupt()
+                return
             }
         }
     }
@@ -2937,6 +2961,9 @@ private const val LAST_CHAT_KIND = "lastChatKind"
 private const val POLL_SECONDS = 15L
 /** 无界面同步一轮的完成判定轮询间隔。 */
 private const val HEADLESS_POLL_MS = 100L
+/** 前台接管时等在途后台同步收尾的最长时长与复查间隔。 */
+private const val BACKGROUND_SYNC_TAKEOVER_WAIT_MS = 2_000L
+private const val BACKGROUND_SYNC_TAKEOVER_POLL_MS = 50L
 
 // offline-search：主界面搜索框的消息查询防抖
 private const val SEARCH_DEBOUNCE_MS = 150L
