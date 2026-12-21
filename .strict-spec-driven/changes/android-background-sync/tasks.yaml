@@ -1,0 +1,179 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-background-sync
+sections:
+  Implementation:
+    core-background-policy:
+      text: '在 android/core 下沉后台同步纯逻辑并补 JUnit：①新增 android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt：object BackgroundSyncPolicy，const val MAX_ATTEMPTS = 3；enum class SyncResult { OK, CANCELLED, AUTH_REQUIRED, FORBIDDEN, UNREACHABLE, TIMEOUT }；enum class SyncOutcome { SUCCESS, RETRY }；fun workerOutcome(result: SyncResult, attempt: Int, maxAttempts: Int = MAX_ATTEMPTS): SyncOutcome（OK/CANCELLED/AUTH_REQUIRED/FORBIDDEN → SUCCESS；UNREACHABLE/TIMEOUT 且 attempt < maxAttempts → RETRY，否则 SUCCESS）；fun shouldSkip(foregroundActive: Boolean, configReady: Boolean): Boolean（前台活跃或配置未就绪则跳过）；fun quiescent(stateApplied: Boolean, prefetchIdle: Boolean, flushing: Boolean, sendingRows: Int): Boolean（state 已应用且预取空闲且不在补发且无发送中行）。②android/core/src/main/kotlin/work/keepwriting/core/SerialPrefetchQueue.kt 新增 val isIdle: Boolean（锁内：pending.isEmpty() && !draining）。③android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt 新增 fun failSending(): List<Row>（把当前所有 SENDING 行置回 FAILED 并 store.update、publish，返回被改行；不 requeue、不删行、不动媒体/语音字段；强停/前台接管时把在途遗留 SENDING 转未发送）。④测试：新增 BackgroundSyncPolicyTest.kt 的 workerOutcomeClassifiesAndCapsRetries、skipAndQuiescentRules；SerialPrefetchQueueTest.kt 新增 isIdleTracksDrainAndPending；SendQueueTest.kt 新增 failSendingTurnsSendingRowsToFailedWithoutRequeue（SENDING→FAILED 且落库、QUEUED/FAILED 不受影响）。门：tasks.yaml 的 command 原文（worktree 根目录执行），期望最后一行 T1_CORE_POLICY_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
+      status: pending
+      command: |-
+        test -f android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt || exit 1
+        set -e
+        mkdir -p /tmp/bgs-rc
+        grep -qF 'object BackgroundSyncPolicy' android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt
+        grep -qF 'fun workerOutcome(' android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt
+        grep -qF 'fun shouldSkip(' android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt
+        grep -qF 'fun quiescent(' android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt
+        grep -qF 'val isIdle' android/core/src/main/kotlin/work/keepwriting/core/SerialPrefetchQueue.kt
+        grep -qF 'fun failSending(' android/core/src/main/kotlin/work/keepwriting/core/SendQueue.kt
+        grep -qF 'workerOutcomeClassifiesAndCapsRetries' android/core/src/test/kotlin/work/keepwriting/core/BackgroundSyncPolicyTest.kt
+        grep -qF 'skipAndQuiescentRules' android/core/src/test/kotlin/work/keepwriting/core/BackgroundSyncPolicyTest.kt
+        grep -qF 'isIdleTracksDrainAndPending' android/core/src/test/kotlin/work/keepwriting/core/SerialPrefetchQueueTest.kt
+        grep -qF 'failSendingTurnsSendingRowsToFailedWithoutRequeue' android/core/src/test/kotlin/work/keepwriting/core/SendQueueTest.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/bgs-rc/t1-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T1_CORE_POLICY_OK
+    headless-sync-mode:
+      text: 'NativeShell 无界面（headless）同步模式（android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt）：①NativeShellConnection 构造增加 headless: Boolean = false（默认 false 保持前台行为不变）；init 中 headless 为真时跳过 registerNetworkCallback() 与 graph.offlineCacheCleared/offlineMediaQueueCleared 钩子赋值（不覆盖在役连接）。②headless 模式跳过/守卫 UI 副作用：start()/showCachedTeam 不用于后台；connectFeed() 在 headless 时不打开 SSE，改为在 executor 直接 fetchStateOnce(null, null, quiet = true) 走既有 requestState/applyStateResult（state 已应用经 machine.onStateFetched 进入 ONLINE → 既有 onStatus ONLINE 触发 refreshCachedChatsOnReconnect 与 flushQueuedSends）；onStatus(ONLINE) 在 headless 时跳过 startPolling() 与 prefetchLastChat()，仍执行 refreshCachedChatsOnReconnect()、flushAttempt=0 与 flushQueuedSends()；跳过 evaluateTunnelGate 的隧道面板（隧道由调用方预先拉起）；updateTeamDerived/applyTeamContent 中写回 graph.teamPrefs/userThemes 的界面写回在 headless 时不执行，但保留 lastState/stateSnapshot/team/capabilities 供预取与补发。③新增 fun runHeadlessSync(timeoutMs: Long = 60_000, cancelled: () -> Boolean): work.keepwriting.core.BackgroundSyncPolicy.SyncResult：可在 worker 线程调用（内部用 executor 串行化状态读取）；记录进入时的 state 应用代际（applyStateResult 成功 full/delta 时递增），executor 上 machine.beginConnect() 启动既有 probeAndGate/gate；inForeground=false 以停用前台兜底轮询与退避重连；轮询（约 100ms）判定：cancelled() → CANCELLED；探活或 state 网络失败 → UNREACHABLE、401 → AUTH_REQUIRED、403 → FORBIDDEN（用 headless 结果字段记录，不依赖超时）；完成条件 BackgroundSyncPolicy.quiescent(stateApplied, prefetchQueue.isIdle, !flushing, snapshot 中 SENDING 行数==0) → OK；超时 → TIMEOUT。不在这里调 stop()；headless 路径不新建 SSE/长连接或前台轮询线程。门：tasks.yaml 的 command 原文（缺 gitignored android/app/libs/tstunnel.aar 时核对哈希后从主仓 /home/wx766/Code/dsh-anywhere/android/app/libs/ 复制），期望最后一行 T2_HEADLESS_SYNC_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/bgs-rc
+        grep -qF 'headless: Boolean = false' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'fun runHeadlessSync(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'BackgroundSyncPolicy.SyncResult' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'fetchStateOnce(null, null, quiet = true)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'prefetchQueue.isIdle' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'if (!headless)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/bgs-rc/t2-app.log 2>&1
+        echo T2_HEADLESS_SYNC_OK
+    background-sync-runner-and-scheduler:
+      text: '后台同步调度、执行壳与清单（android/app）：①android/app/build.gradle.kts 依赖新增 implementation("androidx.work:work-runtime:2.10.0")。②新增 android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt：object SyncScheduler（PERIODIC_NAME="dsh-background-sync-periodic"、IMMEDIATE_NAME="dsh-background-sync-now"、PERIOD_MINUTES=15L；fun ensureScheduled(context)：PeriodicWorkRequest.Builder(SyncWorker::class.java, 15, TimeUnit.MINUTES) + Constraints(NetworkType.CONNECTED) + setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS)，enqueueUniquePeriodicWork(..., ExistingPeriodicWorkPolicy.KEEP)；fun enqueueImmediate(context)：OneTimeWorkRequest.Builder(SyncWorker::class.java) + Constraints(NetworkType.CONNECTED)，enqueueUniqueWork(..., ExistingWorkPolicy.KEEP)；fun ensureNetworkCallback(context)：进程内只注册一次 registerDefaultNetworkCallback（onAvailable → enqueueImmediate），异常吞掉不崩）；class BootReceiver : BroadcastReceiver（onReceive 只处理 Intent.ACTION_BOOT_COMPLETED 与 Intent.ACTION_MY_PACKAGE_REPLACED → ensureScheduled + enqueueImmediate，不启动 Activity、不读取 filesDir、不注册 LOCKED_BOOT_COMPLETED）。③新增 android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt：object BackgroundSyncRunner { fun run(context: Context): BackgroundSyncPolicy.SyncResult }——AppGraph.get(context) + graph.ensureLoaded()；shouldSkip(graph.appForeground, 配置就绪) 时返回 OK；用 graph.backgroundSyncActive.compareAndSet(false, true) 做进程级同步闸（已有同步或前台时返回 OK），finally 置回 false；tailnet 目标按 tunnel-background-policy：用 SetupCheck.isTailnetUrl(graph.cleanUrl) 判定（不要给 TailnetRouting.isTailnetTarget 误传完整 URL），非 tailnet 跳过，NOT_CONFIGURED/NEEDS_KEY 直接返回 OK，已配置则 graph.tunnel.connectAndAwait(null) 在 worker 线程串行拉起、失败返回 UNREACHABLE；然后创建 NativeShellConnection(graph, headless = true)，调用 runHeadlessSync(60_000) { graph.appForeground }，finally 先 connection.stop() 再在 graph.offlineWriter 上执行 graph.sendQueue.failSending() 并等待完成（遗留 SENDING 置回未发送），返回结果。class SyncWorker(appContext, params) : Worker：doWork 调 BackgroundSyncRunner.run，按 BackgroundSyncPolicy.workerOutcome(result, runAttemptCount) 返回 Result.retry() 或 Result.success()。④AppGraph.kt：新增 ensureLoaded()（load 只执行一次，MainActivity 改用 ensureLoaded）、@Volatile var appForeground = false、val backgroundSyncActive = AtomicBoolean(false)、fun enqueueBackgroundSyncNow()（转调 SyncScheduler.enqueueImmediate(appContext)）。⑤MainActivity.kt：onCreate 用 ensureLoaded()；onStart 设 graph.appForeground = true 并调用 SyncScheduler.ensureScheduled(applicationContext) 与 ensureNetworkCallback(applicationContext)；onStop 设 graph.appForeground = false 并调用 graph.enqueueBackgroundSyncNow()。⑥NativeShell.kt：nudgeReconnect()（离线入队/发送网络失败触发的即时检查）追加 graph.enqueueBackgroundSyncNow() 预登记带联网约束的即时任务；onForeground 的 executor 块在 machine.onForeground 前等待 graph.backgroundSyncActive 归零（最多约 2 秒、每 50ms 复查）避免与在途后台同步并发。⑦AndroidManifest.xml：新增 RECEIVE_BOOT_COMPLETED 权限；注册 receiver android:name=".BootReceiver" android:exported="true"，intent-filter 含 android.intent.action.BOOT_COMPLETED 与 android.intent.action.MY_PACKAGE_REPLACED；不用 LOCKED_BOOT_COMPLETED、不新增运行时权限/前台服务/通知。门：tasks.yaml 的 command 原文（缺 gitignored android/app/libs/tstunnel.aar 时核对哈希后从主仓 /home/wx766/Code/dsh-anywhere/android/app/libs/ 复制），期望最后一行 T3_BACKGROUND_SYNC_OK、EXIT=0；完成后按路径提交并标记本任务 complete。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/bgs-rc
+        grep -qF 'work-runtime:2.10.0' android/app/build.gradle.kts
+        grep -qF 'RECEIVE_BOOT_COMPLETED' android/app/src/main/AndroidManifest.xml
+        grep -qF 'BootReceiver' android/app/src/main/AndroidManifest.xml
+        grep -qF 'android.intent.action.BOOT_COMPLETED' android/app/src/main/AndroidManifest.xml
+        grep -qF 'object SyncScheduler' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'PERIOD_MINUTES = 15' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'NetworkType.CONNECTED' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'ExistingPeriodicWorkPolicy.KEEP' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'ExistingWorkPolicy.KEEP' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'registerDefaultNetworkCallback' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'class BootReceiver' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'object BackgroundSyncRunner' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt
+        grep -qF 'class SyncWorker' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt
+        grep -qF 'connectAndAwait(null)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt
+        grep -qF 'SetupCheck.isTailnetUrl(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt
+        grep -qF 'failSending(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt
+        grep -qF 'runHeadlessSync(' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt
+        grep -qF 'backgroundSyncActive' android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt
+        grep -qF 'appForeground' android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt
+        grep -qF 'enqueueBackgroundSyncNow' android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt
+        grep -qF 'enqueueBackgroundSyncNow' android/app/src/main/kotlin/work/keepwriting/dshanywhere/MainActivity.kt
+        grep -qF 'enqueueBackgroundSyncNow' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'backgroundSyncActive' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        ! grep -qF 'startForeground' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        python3 -c "
+        import xml.etree.ElementTree as ET
+        A='{http://schemas.android.com/apk/res/android}'
+        r=ET.parse('android/app/src/main/AndroidManifest.xml').getroot()
+        b=[x for x in r.findall('.//receiver') if x.get(A+'name')=='.BootReceiver']
+        assert b and b[0].get(A+'exported')=='true', 'BootReceiver exported=true missing'
+        acts=[a.get(A+'name') for a in b[0].findall('.//action')]
+        assert 'android.intent.action.BOOT_COMPLETED' in acts and 'android.intent.action.MY_PACKAGE_REPLACED' in acts, acts
+        raw=open('android/app/src/main/AndroidManifest.xml').read()
+        assert 'LOCKED_BOOT_COMPLETED' not in raw and 'FOREGROUND_SERVICE' not in raw
+        "
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/bgs-rc/t3-app.log 2>&1
+        echo T3_BACKGROUND_SYNC_OK
+  Testing:
+    assemble-debug-and-evidence:
+      text: 在 worktree 干净树构建调试 APK 取证：导出 tasks.yaml 的 command 原文在 worktree 根目录执行（缺 gitignored android/app/libs/tstunnel.aar 时核对哈希后从主仓 /home/wx766/Code/dsh-anywhere/android/app/libs/ 复制；keystore 用 ~/.config/dsh-anywhere/keys/keystore.properties），期望产出 android/app/build/outputs/apk/debug/app-debug.apk 且最后一行 T4_ASSEMBLE_DEBUG_OK、EXIT=0。把 APK 路径/大小/sha256 与构建日志写入 ~/.local/share/dsh-handoff/android-background-sync/evidence/；真机逐项验收（联网可用触发、开机后登记与触发、退后台/离线入队后进程被杀联网恢复、后台约 15 分钟周期、后台补发文字/附件/语音、Doze 延迟表现、无前台服务与默认无通知）由老板侧完成并写入交接。
+      status: pending
+      command: |-
+        test -f android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt || exit 1
+        set -e
+        mkdir -p /tmp/bgs-rc
+        grep -qF 'object SyncScheduler' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'class SyncWorker' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt
+        grep -qF 'runHeadlessSync' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        test -f android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:assembleDebug > /tmp/bgs-rc/t4-assemble.log 2>&1
+        test -s android/app/build/outputs/apk/debug/app-debug.apk
+        ls -l android/app/build/outputs/apk/debug/app-debug.apk
+        echo T4_ASSEMBLE_DEBUG_OK
+  Verification:
+    final-regression-and-gates:
+      text: 干净树在 worktree 根目录跑最终门（tasks.yaml 的 command 原文）：依次期望 T5_SCOPE_OK、T5_REDLINE_ZERO、T5_REGRESSION_EXIT=0、T5_ANDROID_CORE_OK、T5_GUARD_ZERO、T5_CLEAN_TREE_OK 且 EXIT=0；门内回归是 config.yaml 497 字节命令原文（vitest+coverage、e2e、Android core、Go、像素校验）；范围只放行 android/ 与本变更目录，红线（src/testdata/assets/scripts/package*.json/tools/.github/workflows/docs/config.yaml/AGENTS.md/roadmap/lessons/specs/tech/scenes）0 改动。把回归数字、门日志、范围统计写入 ~/.local/share/dsh-handoff/android-background-sync/PROGRAMMER_HANDOFF.md 与 evidence/；提交状态并标记 t5 完成后单独跑 strict-spec-cli verify 期望 valid:true、6/6 complete、openQ 0、diagnostics []。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/bgs-rc
+        test -f android/core/src/main/kotlin/work/keepwriting/core/BackgroundSyncPolicy.kt
+        test -f android/app/src/main/kotlin/work/keepwriting/dshanywhere/SyncScheduler.kt
+        grep -qF 'runHeadlessSync' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'RECEIVE_BOOT_COMPLETED' android/app/src/main/AndroidManifest.xml
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/bgs-rc/base-cmd.txt
+        test "$(wc -c < /tmp/bgs-rc/base-cmd.txt)" = 497
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/bgs-rc/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/.*|\.strict-spec-driven/changes/android-background-sync/.*)$' | wc -l)" = 0
+        echo T5_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src testdata assets scripts package.json package-lock.json tools .github/workflows docs .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap .strict-spec-driven/lessons .strict-spec-driven/specs .strict-spec-driven/tech .strict-spec-driven/scenes | wc -l)" = 0
+        echo T5_REDLINE_ZERO
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/bgs-rc/base-cmd.txt)" > /tmp/bgs-rc/regression.log 2>&1
+        echo T5_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T5_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/bgs-rc/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/bgs-rc/guard.out
+        echo T5_GUARD_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T5_CLEAN_TREE_OK
+    final-verify:
+      text: 最终 verify 门：按 strict-spec-apply 把本任务标记 complete（6/6）并按路径提交 tasks.yaml 使树干净，然后原样运行下方 command：strict-spec-cli verify android-background-sync 必须退出 0，JSON valid=true、totalTasks=6、completeTasks=6、remainingPending=0、openQuestionCount=0，打印 T6_VERIFY_OK。贴原样 JSON 与退出码。通过后停手回报架构师验收，不归档、不合 dev、不推 dev。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/bgs-rc
+        strict-spec-cli verify android-background-sync > /tmp/bgs-rc/t6-verify.json 2>&1
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/bgs-rc/t6-verify.json'))
+        assert d['valid'] and d['totalTasks'] == 6 and d['completeTasks'] == 6 and d['remainingPending'] == 0 and d['openQuestionCount'] == 0, d
+        print('T6_VERIFY_OK')
+        "
