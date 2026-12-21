@@ -1,0 +1,21 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: tmp-mob-vals-lesson-title-txt-57998e
+  title: '@/tmp/mob_vals/lesson_title.txt'
+category: testing
+status: obsolete
+created_at: '2026-12-21T15:23:29.386Z'
+updated_at: '2026-12-21T15:24:05.242Z'
+context: '@/tmp/mob_vals/lesson_context.txt'
+observation: '@/tmp/mob_vals/lesson_obs.txt'
+takeaway: '@/tmp/mob_vals/lesson_take.txt'
+applies_when: '@/tmp/mob_vals/lesson_when.txt'
+occurrences:
+  - origin: fix-pixel-test-wait-flake
+    date: '2026-12-21'
+    evidence: '@/tmp/mob_vals/lesson_ev.txt'
+obsoleted_reason: 创建时误把 @文件路径 当标题与正文（lesson-create 不支持 @文件 取值），内容成了文件路径；废弃此条并按真实内容重建。
+obsoleted_at: '2026-12-21T15:24:05.242Z'

@@ -705,6 +705,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-85b6c6.yaml
+    tmp-mob-vals-lesson-title-txt-57998e:
+      title: '@/tmp/mob_vals/lesson_title.txt'
+      status: obsolete
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tmp-mob-vals-lesson-title-txt-57998e.yaml
+    wait-n-coverage-bed53e:
+      title: 真实时钟下的组件测试用固定 wait(N) 后同步断言异步进度，在 coverage 与并发负载下余量不足会偶发失败：断言前必须等条件成立
+      status: promoted
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/wait-n-coverage-bed53e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

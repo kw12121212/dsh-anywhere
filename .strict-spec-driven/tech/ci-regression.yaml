@@ -89,3 +89,10 @@ rules:
     enforcement:
       method: test
       detail: 完整回归命令末尾的 node scripts/pixel-reachability.mts：入口不可达且未登记的模块、已可达却仍留在 PENDING_WIRING 的模块（stalePending）、名单里登记但不存在的文件，三者任一出现即扫描失败；注释里的个数没有自动检查，由评审目视核对与数组长度一致。
+  pixel-vitest-wait-condition:
+    strength: SHOULD
+    statement: 以前端/像素组件测试用真实时钟（非 vi.useFakeTimers）断言异步进度（节拍数、重绘次数、相位、元素到位）时，必须先用带超时的条件轮询（等条件成立）再断言，不得只靠固定 wait(N) 后同步断言；改既有用例时保留原等待再追加等条件（不改既有观察窗口），等后断言不变/不重绘的负向等待与无断言的铺垫等待除外。
+    rationale: coverage 插桩与文件级并发下 setTimeout 到点往往还没推进/渲染（BEAT_MS=150 时 wait(520) 等 3 拍余量仅 70ms），固定等待造成全量回归偶发失败；条件轮询让等待与进度解耦，并用 mock 延迟（大于原 flush）做红基线证明改前确实红。
+    enforcement:
+      method: review
+      detail: 评审核对新增或改动的 src/renderer/pixel/*.test.tsx：await wait(N) 之后紧跟进度型 expect（>=、>、元素到位）应有条件轮询兜底；纯负向（断言不变/不重绘）与铺垫等待除外。
