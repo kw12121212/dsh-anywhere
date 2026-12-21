@@ -142,6 +142,28 @@ const atlas = {
 const spec = { int: () => 4 } as never // doneTicks 取自场景规格 states-done
 
 // Preact 的 effect 挂载与状态更新需要几轮 tick 才落到 DOM
+// 等到条件成立（每 stepMs 轮询，超时抛出带说明的错误）：替代「固定 sleep 后同步断言」——coverage 插桩加并发时
+// sleep 到点往往还没渲染 / 还没推进，等条件而不是等时间才确定。meets 把一条断言包成布尔，谓词里可逐字复用原断言。
+let lastMiss: unknown = null
+function meets(check: () => void): boolean {
+  try {
+    check()
+    return true
+  } catch (e) {
+    lastMiss = e
+    return false
+  }
+}
+async function waitUntil(check: () => boolean, timeoutMs = 4000, stepMs = 20): Promise<void> {
+  const deadline = Date.now() + timeoutMs
+  while (!check()) {
+    if (Date.now() >= deadline) {
+      const why = lastMiss instanceof Error ? `；最后一次未满足：${lastMiss.message.split('\n')[0]}` : ''
+      throw new Error(`waitUntil timed out after ${timeoutMs}ms${why}`)
+    }
+    await new Promise((r) => setTimeout(r, Math.min(stepMs, Math.max(0, deadline - Date.now()))))
+  }
+}
 async function flush(): Promise<void> {
   for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
 }
@@ -685,6 +707,15 @@ describe('Shell > 动画时钟', () => {
     vi.mocked(paint).mockClear()
     vi.mocked(drawFloor).mockClear()
     await wait(520) // 至少 3 拍
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const phases = draws().map((d) => d.animPhase ?? 0)
+        expect(Math.max(...phases)).toBeGreaterThanOrEqual(3)
+        expect(new Set(phases).size).toBeGreaterThanOrEqual(3) // 逐拍换相位，不是一拍多画
+        expect(paints()).toBeGreaterThanOrEqual(3)
+      }),
+    )
     const phases = draws().map((d) => d.animPhase ?? 0)
     expect(Math.max(...phases)).toBeGreaterThanOrEqual(3)
     expect(new Set(phases).size).toBeGreaterThanOrEqual(3) // 逐拍换相位，不是一拍多画
@@ -715,6 +746,12 @@ describe('Shell > 动画时钟', () => {
     const before = paints()
     const drawn = draws().length
     await wait(520) // 至少 3 拍
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进（needsSceneTick 语义不变）
+      }),
+    )
     expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进（needsSceneTick 语义不变）
     expect(paints()).toBe(before)
     expect(draws().length).toBe(drawn)
@@ -737,6 +774,12 @@ describe('Shell > 动画时钟', () => {
     const before = paints()
     const drawn = draws().length
     await wait(650) // 完成态 4 拍内至少推进 3 拍
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(m.calls.length).toBeGreaterThanOrEqual(3)
+      }),
+    )
     expect(m.calls.length).toBeGreaterThanOrEqual(3)
     expect(paints()).toBe(before)
     expect(draws().length).toBe(drawn)
@@ -759,6 +802,14 @@ describe('Shell > 动画时钟', () => {
     await enterRoom(host)
     const drawnAt = draws().length
     await wait(520) // 至少 3 拍
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const ticks = draws().slice(drawnAt).map((d) => d.scene.tick)
+        expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进
+        expect(new Set(ticks).size).toBeGreaterThanOrEqual(3) // 逐拍重绘，每帧拿到新的 scene.tick（doneEffectFor 按它算 age）
+      }),
+    )
     expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进
     const ticks = draws().slice(drawnAt).map((d) => d.scene.tick)
     expect(new Set(ticks).size).toBeGreaterThanOrEqual(3) // 逐拍重绘，每帧拿到新的 scene.tick（doneEffectFor 按它算 age）
@@ -805,14 +856,34 @@ describe('Shell > 动画时钟', () => {
     const host = mount()
     await enterRoom(host)
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(paints()).toBeGreaterThanOrEqual(2)
+      }),
+    )
     expect(paints()).toBeGreaterThanOrEqual(2)
     setVisibility('hidden')
     const hidden = { paints: paints(), phases: draws().length }
     await wait(500)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(paints()).toBe(hidden.paints)
+        expect(draws().length).toBe(hidden.phases)
+      }),
+    )
     expect(paints()).toBe(hidden.paints)
     expect(draws().length).toBe(hidden.phases)
     setVisibility('visible')
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(paints()).toBeGreaterThan(hidden.paints) // 补画一帧
+        expect(m.calls.length).toBeGreaterThanOrEqual(1)
+      }),
+    )
     expect(paints()).toBeGreaterThan(hidden.paints) // 补画一帧
     expect(m.calls.length).toBeGreaterThanOrEqual(1)
   })
@@ -824,6 +895,12 @@ describe('Shell > 动画时钟', () => {
     const host = mount() // 默认在小镇全景：画布常驻挂载
     expect(host.querySelector('[data-testid="town-canvas"]')).not.toBeNull()
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(m.calls.length).toBeGreaterThanOrEqual(2) // 时钟在走：场景 tick 已推进
+      }),
+    )
     expect(m.calls.length).toBeGreaterThanOrEqual(2) // 时钟在走：场景 tick 已推进
     setVisibility('hidden')
     const hiddenAt = m.calls.length
@@ -832,6 +909,12 @@ describe('Shell > 动画时钟', () => {
     const hiddenEnd = m.calls.length
     setVisibility('visible')
     await wait(400)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(m.calls.length).toBeGreaterThan(hiddenEnd) // 恢复可见：时钟续跑
+      }),
+    )
     expect(m.calls.length).toBeGreaterThan(hiddenEnd) // 恢复可见：时钟续跑
   })
 
@@ -841,6 +924,13 @@ describe('Shell > 动画时钟', () => {
     const m = machine((tick) => clockScene([{ botId: 'd', status: tick < 4 ? 'done' : 'offline', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }], [], tick))
     mount() // 小镇全景下场景 tick 照常推进：走动与完成态不因没人看而冻结
     await wait(800)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const ticks = m.calls.map((c) => c.tick)
+        expect(ticks).toEqual([0, 1, 2, 3, 4])
+      }),
+    )
     const ticks = m.calls.map((c) => c.tick)
     expect(ticks).toEqual([0, 1, 2, 3, 4])
     expect(m.calls.slice(1).every((c) => (c.previous as { tick: number } | null)?.tick !== undefined)).toBe(true) // 推进时传上一场景
@@ -853,6 +943,13 @@ describe('Shell > 动画时钟', () => {
     const m = machine((tick) => clockScene([{ botId: 'd', status: tick < 4 ? 'done' : 'idle', doneSeen: tick < 4 ? new Map([['del-1', 0]]) : new Map<string, number>() }], [], tick))
     mount()
     await wait(1100)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const ticks = m.calls.map((c) => c.tick)
+        expect(ticks.length).toBeGreaterThanOrEqual(7) // 打勾结束后（tick 4 起为 idle）仍按拍继续推进
+      }),
+    )
     const ticks = m.calls.map((c) => c.tick)
     expect(ticks.slice(0, 5)).toEqual([0, 1, 2, 3, 4]) // 打勾期间照常推进
     expect(ticks.length).toBeGreaterThanOrEqual(7) // 打勾结束后（tick 4 起为 idle）仍按拍继续推进
@@ -876,6 +973,15 @@ describe('Shell > 动画时钟', () => {
     vi.mocked(paint).mockClear()
     vi.mocked(drawFloor).mockClear()
     await wait(520)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const seen = draws()
+        const walker = seen[seen.length - 1].scene.bots.find((b) => b.botId === 'walk')
+        expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进
+        expect(seen.length).toBeGreaterThanOrEqual(1)
+      }),
+    )
     expect(m.calls.length).toBeGreaterThanOrEqual(3) // 场景 tick 照常推进
     expect(m.calls.slice(1).every((c) => (c.previous as { tick: number } | null)?.tick !== undefined)).toBe(true)
     const seen = draws()
@@ -896,14 +1002,34 @@ describe('Shell > 动画时钟', () => {
     })
     mount({ team: { ...team, prefs: { motion: 'quiet' } } }) // 默认在小镇全景
     await wait(450)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(m.calls.length).toBeGreaterThanOrEqual(2) // 有狗：场景 tick 在推进
+      }),
+    )
     expect(m.calls.length).toBeGreaterThanOrEqual(2) // 有狗：场景 tick 在推进
     vi.mocked(drawFloor).mockClear()
     const before = m.calls.length
     await wait(320) // 再过至少 2 拍：生物没换格
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(m.calls.length).toBeGreaterThanOrEqual(before + 2) // 场景照常重建
+      }),
+    )
     expect(m.calls.length).toBeGreaterThanOrEqual(before + 2) // 场景照常重建
     expect(draws()).toHaveLength(0) // 画面签名没变：一帧都不画
     dog = { cell: { x: 11, y: 2 }, moving: true } // 只有环境生物换了格
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const seen = draws()
+        expect(seen[0]?.scene.ambient.map((creature) => creature.cell)).toEqual([{ x: 11, y: 2 }])
+        expect(seen[0]?.scene.tick).toBeGreaterThan(before) // 画的是换格之后的那一拍
+      }),
+    )
     const seen = draws()
     expect(seen).toHaveLength(1) // 恰好请求重绘一帧
     expect(seen[0]?.quiet).toBe(true)
@@ -914,6 +1040,13 @@ describe('Shell > 动画时钟', () => {
     expect(draws()).toHaveLength(1) // 不重绘
     dog = { cell: null, moving: false } // 生物本拍不显示：签名变（少了这一条），补画一帧
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const hidden = draws()
+        expect(hidden[1]?.scene.ambient.map((creature) => creature.cell)).toEqual([null])
+      }),
+    )
     const hidden = draws()
     expect(hidden).toHaveLength(2)
     expect(hidden[1]?.scene.ambient.map((creature) => creature.cell)).toEqual([null])
@@ -939,10 +1072,24 @@ describe('Shell > 动画时钟', () => {
     await wait(600) // 让进房间后的初始帧画完（此时约第 4 拍，还没到转身那一拍）
     vi.mocked(drawFloor).mockClear()
     await wait(450) // 再过 3 拍：小人格子、状态、朝向都没变
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(m.calls.length).toBeGreaterThanOrEqual(5) // 有人在走：场景 tick 在推进
+      }),
+    )
     expect(m.calls.length).toBeGreaterThanOrEqual(5) // 有人在走：场景 tick 在推进
     expect(draws()).toHaveLength(0) // 画面签名没变：一帧都不画
     // 用真实节拍推进到转身那一拍（tick 10 起朝向由 down 变 left）
     await wait(900)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const seen = draws()
+        expect(seen[0]?.scene.bots.find((b) => b.botId === 'still')?.facing).toBe('left')
+        expect(seen[0]?.scene.tick).toBeGreaterThanOrEqual(10)
+      }),
+    )
     const seen = draws()
     expect(seen).toHaveLength(1) // 恰好请求重绘一帧
     expect(seen[0]?.quiet).toBe(true)
@@ -958,11 +1105,26 @@ describe('Shell > 动画时钟', () => {
     const host = mount()
     await enterRoom(host)
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const before = draws().length
+        expect(Math.max(...draws().map((d) => d.animPhase ?? 0))).toBeGreaterThanOrEqual(1)
+      }),
+    )
     expect(Math.max(...draws().map((d) => d.animPhase ?? 0))).toBeGreaterThanOrEqual(1)
     const before = draws().length
     mq.push(true)
     await flush()
     await wait(350)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const after = draws().slice(before)
+        const frozen = after[after.length - 1].animPhase ?? 0
+        expect(after.length).toBeGreaterThanOrEqual(1) // 设置变化即时生效：补画一帧
+      }),
+    )
     const after = draws().slice(before)
     expect(after.length).toBeGreaterThanOrEqual(1) // 设置变化即时生效：补画一帧
     expect(after.every((d) => d.reducedMotion === true)).toBe(true)
@@ -976,6 +1138,17 @@ describe('Shell > 动画时钟', () => {
     await enterRoom(host)
     vi.mocked(drawFloor).mockClear()
     await wait(520)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const seen = draws()
+        const progresses = seen.map((d) => d.stepProgress ?? 1)
+        expect(progresses.some((p) => p > 0 && p < 1)).toBe(true) // 两格之间
+        expect(progresses.some((p) => p >= 0.95)).toBe(true) // 到达时对齐
+        expect(seen.some((d) => d.scene.tick >= 1 && (d.prevScene as { tick: number } | null | undefined)?.tick === d.scene.tick - 1)).toBe(true)
+        expect(seen.filter((d) => d.stepProgress !== undefined && d.stepProgress < 0.95).length).toBeGreaterThanOrEqual(3) // 逐帧，不是只画两帧
+      }),
+    )
     const seen = draws()
     const progresses = seen.map((d) => d.stepProgress ?? 1)
     expect(progresses.some((p) => p > 0 && p < 1)).toBe(true) // 两格之间
@@ -1050,6 +1223,12 @@ describe('Shell > 镜头', () => {
     ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(canvasOf(host)).not.toBeNull()
+      }),
+    )
     expect(canvasOf(host)).not.toBeNull()
   }
   /** 面包屑「小镇」：从建筑内部回到小镇全景（整镇取景）。 */
@@ -1057,6 +1236,13 @@ describe('Shell > 镜头', () => {
     ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+        expect(host.querySelector('[data-testid="town-canvas"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="town-canvas"]')).not.toBeNull()
   }
@@ -1127,21 +1313,51 @@ describe('Shell > 镜头', () => {
     pointer(canvas, 'pointerdown', 500, 300)
     pointer(canvas, 'pointermove', 400, 300) // 内容左移 100 物理像素
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 260, scrollY: -48 })
+      }),
+    )
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 260, scrollY: -48 })
     pointer(canvas, 'pointermove', 0, 300) // 再左移 400：钳在楼层右边界（1600 − 1280）
     pointer(canvas, 'pointerup', 0, 300)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(320)
+      }),
+    )
     expect(lastView().scrollX).toBe(320)
     wheel(canvas, { deltaX: -120 }) // 滚轮向左：内容右移 120（滚轮平移与拖拽同向于内容、反向于滚轮）
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(200)
+      }),
+    )
     expect(lastView().scrollX).toBe(200)
     wheel(canvas, { deltaY: 300 }) // 短轴放得下：保持居中
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollY).toBe(-48)
+      }),
+    )
     expect(lastView().scrollY).toBe(-48)
     pointer(canvas, 'pointerdown', 300, 300)
     pointer(canvas, 'pointermove', 900, 300) // 向右拖 600：钳在左边界 0
     pointer(canvas, 'pointerup', 900, 300)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(0)
+      }),
+    )
     expect(lastView().scrollX).toBe(0)
     expect(host.querySelector('[data-testid="crumb-overview"]')).toBe(crumb) // 面包屑没有被重建
     expect(document.activeElement).toBe(crumb) // 焦点留在原元素
@@ -1156,9 +1372,22 @@ describe('Shell > 镜头', () => {
     const canvas = canvasOf(host)
     wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 }) // 中心锚点放大一步：2 倍
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 2, scrollX: 960, scrollY: 264 })
+      }),
+    )
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 2, scrollX: 960, scrollY: 264 })
     wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 })
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const zoomed = lastView()
+        expect(zoomed.scale).toBe(3)
+      }),
+    )
     const zoomed = lastView()
     expect(zoomed.scale).toBe(3)
     expect(zoomed.scrollX / zoomed.scale + 640 / zoomed.scale).toBeCloseTo(800, 5) // 锚点下的世界点 x = 160 + 640
@@ -1197,6 +1426,12 @@ describe('Shell > 镜头', () => {
     stageSize(1920, 1080)
     window.dispatchEvent(new Event('resize'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 5, scrollX: -160, scrollY: -100 })
+      }),
+    )
     expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 5, scrollX: -160, scrollY: -100 })
   })
 
@@ -1209,6 +1444,15 @@ describe('Shell > 镜头', () => {
     stageSize(640, 360)
     window.dispatchEvent(new Event('resize'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const world = worldOf(lastView())
+        expect(lastView()).toEqual({ width: 640, height: 360, scale: 3, scrollX: 48, scrollY: -60 })
+        expect(world.right).toBeGreaterThanOrEqual(112) // 房间右缘
+        expect(world.bottom).toBeGreaterThanOrEqual(96) // 房间底缘
+      }),
+    )
     // 没有放大过（6 = 旧适配倍数）：跟到新视口的适配倍数 min(4, 3) = 3；窄窗下对话框 288px、让位 304px，在左侧 336px 可用区居中后 scrollX = 48、scrollY = −60
     expect(lastView()).toEqual({ width: 640, height: 360, scale: 3, scrollX: 48, scrollY: -60 })
     const world = worldOf(lastView())
@@ -1228,6 +1472,15 @@ describe('Shell > 镜头', () => {
     stageSize(640, 360)
     window.dispatchEvent(new Event('resize'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const world = worldOf(lastView())
+        expect(lastView()).toEqual({ width: 640, height: 360, scale: 1, scrollX: -160, scrollY: -92 })
+        expect(world.right).toBe(480)
+        expect(world.bottom).toBe(268)
+      }),
+    )
     // 整镇 320×208 源像素（y 从 −16 起）：新适配倍数 min(2, 1) = 1，居中后两侧各留 160、上下各留 76
     expect(lastView()).toEqual({ width: 640, height: 360, scale: 1, scrollX: -160, scrollY: -92 })
     const world = worldOf(lastView())
@@ -1247,18 +1500,42 @@ describe('Shell > 镜头', () => {
     wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 })
     wheel(canvas, { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 }) // 中心锚点放大两步：3 倍
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scale).toBe(3)
+      }),
+    )
     expect(lastView().scale).toBe(3)
     wheel(canvas, { deltaX: 4000, deltaY: 4000 }) // 平移到楼层右下角：3 倍下 scrollX 上限 3520、scrollY 上限 1200
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: 3520, scrollY: 1200 })
+      }),
+    )
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: 3520, scrollY: 1200 })
     stageSize(640, 360)
     window.dispatchEvent(new Event('resize'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView()).toEqual({ width: 640, height: 360, scale: 3, scrollX: 3520, scrollY: 1200 })
+      }),
+    )
     // 放大过（3 > 上次适配倍数 1）：保留 3 倍，世界位置不动（缩小后可平移范围更宽，钳制不改位置）
     expect(lastView()).toEqual({ width: 640, height: 360, scale: 3, scrollX: 3520, scrollY: 1200 })
     stageSize(1920, 1080)
     window.dispatchEvent(new Event('resize'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 3, scrollX: 2880, scrollY: 840 })
+      }),
+    )
     // 窗口放大：仍保留 3 倍（新适配倍数 1），但按新视口重新钳制到楼层边界内
     expect(lastView()).toEqual({ width: 1920, height: 1080, scale: 3, scrollX: 2880, scrollY: 840 })
   })
@@ -1284,6 +1561,13 @@ describe('Shell > 镜头', () => {
     vi.mocked(drawFloor).mockClear()
     await backToTown(host)
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(new Set(views().map((v) => v.scale))).toEqual(new Set([3]))
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
+      }),
+    )
     expect(new Set(views().map((v) => v.scale))).toEqual(new Set([3]))
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
   })
@@ -1296,10 +1580,23 @@ describe('Shell > 镜头', () => {
     vi.mocked(drawFloor).mockClear()
     await backToTown(host) // 建筑内部 → 小镇全景：同一张常驻画布，播一次过渡
     await wait(120)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const middle = views()
+        expect(middle.some((v) => v.scale !== 6 && v.scale !== 3)).toBe(true) // 插值矩形的整数倍（4 或 5）
+      }),
+    )
     const middle = views()
     expect(middle.some((v) => v.scale !== 6 && v.scale !== 3)).toBe(true) // 插值矩形的整数倍（4 或 5）
     expect(middle.every((v) => Number.isInteger(v.scale))).toBe(true)
     await wait(260)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
+      }),
+    )
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
   })
 
@@ -1310,17 +1607,36 @@ describe('Shell > 镜头', () => {
     await openRoom(host)
     await backToTown(host)
     await wait(320) // 过渡结束
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const canvas = canvasOf(host)
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -48 })
+      }),
+    )
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 1, scrollX: 160, scrollY: -48 })
     const canvas = canvasOf(host)
     pointer(canvas, 'pointerdown', 500, 300)
     pointer(canvas, 'pointermove', 400, 300)
     pointer(canvas, 'pointerup', 400, 300)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(260)
+      }),
+    )
     expect(lastView().scrollX).toBe(260)
     vi.mocked(drawFloor).mockClear()
     // 数据更新：换一份团队快照（总览重算、场景重建）；场景 tick 由走动的 Bot 每拍推进
     render(<Shell lang="zh" platform="linux" team={{ ...team, revision: team.revision + 1 }} online={true} atlas={atlas} spec={spec} />, host)
     await wait(500)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(views().length).toBeGreaterThanOrEqual(2) // 确有重绘
+      }),
+    )
     expect(views().length).toBeGreaterThanOrEqual(2) // 确有重绘
     expect(new Set(views().map((v) => `${v.scale}:${v.scrollX}:${v.scrollY}`))).toEqual(new Set(['1:260:-48'])) // 取景纹丝不动
   })
@@ -1330,12 +1646,27 @@ describe('Shell > 镜头', () => {
     const host = mount({ team: { ...team, work: { approvals: [] }, userQuestions: {} } }) // 没有待处理卡：收起后列里只剩把手
     await openRoom(host)
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const canvas = canvasOf(host)
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
+      }),
+    )
     // 展开：对话框 352 + 间距 16 = 让出右侧 368px，房间在左侧 912px 可用区按 6 倍居中（两侧各留 216）
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
     const canvas = canvasOf(host)
     ;(host.querySelector('[data-testid="chat-dialog-toggle"]') as HTMLButtonElement).click()
     await flush()
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const between = views().filter((view) => view.scrollX !== -24 && view.scrollX !== -208 && view.scrollX > -208 && view.scrollX < -24)
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -208, scrollY: -120 })
+        expect(between.length).toBeGreaterThan(0) // 收起是导航目标改变：播了一次过渡，中间帧介于两个取景之间
+      }),
+    )
     // 收起：inset 为 0，房间回到整块 1280px 居中（两侧各留 400）；画布仍是同一个元素、物理尺寸不变
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -208, scrollY: -120 })
     expect(canvasOf(host)).toBe(canvas)
@@ -1344,22 +1675,50 @@ describe('Shell > 镜头', () => {
     ;(host.querySelector('[data-testid="chat-dialog-handle"]') as HTMLButtonElement).click()
     await flush()
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const before = views().length
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
+      }),
+    )
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
     // 数据更新（换一份团队快照）不重播：同一导航目标与展开状态下取景保持
     const before = views().length
     render(<Shell lang="zh" platform="linux" team={{ ...team, revision: team.revision + 1 }} online={true} atlas={atlas} spec={spec} />, host)
     await flush()
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const withDock = mount()
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
+        expect(views().slice(before).some((view) => view.scrollX !== -24)).toBe(false)
+      }),
+    )
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
     expect(views().slice(before).some((view) => view.scrollX !== -24)).toBe(false)
     // 有待处理审批（架构师裁定 A）：收起后审批浮层停在列顶，列仍让位——镜头不回整块，热区与气泡不会被它盖住
     const withDock = mount()
     await openRoom(withDock)
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(withDock.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
+      }),
+    )
     expect(withDock.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
     ;(withDock.querySelector('[data-testid="chat-dialog-toggle"]') as HTMLButtonElement).click()
     await flush()
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(withDock.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
+        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
+      }),
+    )
     expect(withDock.querySelector('[data-testid="approval-dock"]')).not.toBeNull()
     expect(lastView()).toEqual({ width: 1280, height: 720, scale: 6, scrollX: -24, scrollY: -120 })
   })
@@ -1434,6 +1793,12 @@ describe('Shell > 场景可点热区', () => {
   async function floorView(host: HTMLElement): Promise<void> {
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
   }
   /** 当前层级：主容器的 data-level（overview = 小镇全景，room = 建筑内部）。 */
@@ -1569,6 +1934,12 @@ describe('Shell > 场景可点热区', () => {
     const room = hitOf(host, 'room')
     room.dispatchEvent(new MouseEvent('pointerenter'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+      }),
+    )
     expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
     room.dispatchEvent(new MouseEvent('pointerleave'))
     await wait(60)
@@ -1580,6 +1951,12 @@ describe('Shell > 场景可点热区', () => {
     const bot = hitOf(host, 'bot', 'bot-alice')
     bot.dispatchEvent(new MouseEvent('pointerenter'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastDraw().highlight).toEqual({ kind: 'bot', id: 'bot-alice' })
+      }),
+    )
     expect(lastDraw().highlight).toEqual({ kind: 'bot', id: 'bot-alice' })
     bot.dispatchEvent(new MouseEvent('pointerleave'))
     hitOf(host, 'whiteboard').dispatchEvent(new MouseEvent('pointerenter'))
@@ -1600,6 +1977,14 @@ describe('Shell > 场景可点热区', () => {
     pointer(canvas, 'pointermove', 900, 300)
     pointer(canvas, 'pointerup', 900, 300)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const hit = hitOf(host, 'room')
+        expect(lastView().scrollX).toBe(0)
+        expect(box(hit)).toEqual({ left: 16, top: 48, width: 112, height: 128 })
+      }),
+    )
     expect(lastView().scrollX).toBe(0)
     const hit = hitOf(host, 'room')
     expect(box(hit)).toEqual({ left: 16, top: 48, width: 112, height: 128 })
@@ -1609,11 +1994,24 @@ describe('Shell > 场景可点热区', () => {
     pointer(hit, 'pointerdown', 600, 300)
     pointer(hit, 'pointermove', 597, 301)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(0)
+      }),
+    )
     expect(lastView().scrollX).toBe(0)
     // 越过阈值：只平移镜头（内容左移 100）
     pointer(hit, 'pointermove', 500, 300)
     pointer(hit, 'pointerup', 500, 300)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(100)
+        expect(level(host)).toBe('overview')
+      }),
+    )
     expect(lastView().scrollX).toBe(100)
     expect(level(host)).toBe('overview')
     expect(snapshot(lastDraw())).toBe(before) // 拖动小人（热区）不改变位置与场景快照
@@ -1635,6 +2033,13 @@ describe('Shell > 场景可点热区', () => {
     }
     hitWheel({ deltaX: -120 })
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(0)
+        expect(box(hit)).toEqual({ left: 16, top: 48, width: 112, height: 128 })
+      }),
+    )
     expect(lastView().scrollX).toBe(0)
     expect(hitOf(host, 'room')).toBe(hit)
     expect(box(hit)).toEqual({ left: 16, top: 48, width: 112, height: 128 })
@@ -1642,6 +2047,13 @@ describe('Shell > 场景可点热区', () => {
     // 换算后左上角越出视口，热区裁成 (0,0) 184×248，按钮仍是同一个、焦点还在
     hitWheel({ deltaY: -100, ctrlKey: true, clientX: 72, clientY: 104 })
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scale).toBe(2)
+        expect(box(hit)).toEqual({ left: 0, top: 0, width: 184, height: 248 })
+      }),
+    )
     expect(lastView().scale).toBe(2)
     expect(hitOf(host, 'room')).toBe(hit)
     expect(document.activeElement).toBe(hit)
@@ -1649,6 +2061,12 @@ describe('Shell > 场景可点热区', () => {
     // 回到适配倍数后短按（不超过阈值）释放，click 照常触发：进入房间
     hitWheel({ deltaY: 100, ctrlKey: true })
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scale).toBe(1)
+      }),
+    )
     expect(lastView().scale).toBe(1)
     pointer(hit, 'pointerdown', 600, 300)
     pointer(hit, 'pointermove', 603, 301)
@@ -1694,6 +2112,15 @@ describe('Shell > 场景可点热区', () => {
     cell.click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(level(host)).toBe('room')
+        expect(crumbRoom(host)).toContain('客服组')
+        expect(keys(host)).toContain('bot:bot-bob')
+        expect(lastDraw().floorId).toBe('sec-b')
+      }),
+    )
     expect(level(host)).toBe('room')
     expect(crumbRoom(host)).toContain('客服组')
     expect(keys(host)).toContain('bot:bot-bob')
@@ -1759,16 +2186,34 @@ describe('Shell > 场景可点热区', () => {
     pointer(canvas, 'pointermove', 900, 300)
     pointer(canvas, 'pointerup', 900, 300)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(0)
+      }),
+    )
     expect(lastView().scrollX).toBe(0)
     vi.mocked(drawFloor).mockClear()
     hitOf(host, 'room').dispatchEvent(new MouseEvent('pointerenter'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+      }),
+    )
     expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
     // 向左拖 160 把房间推出视口（指针没有离开热区、也没有 pointerleave）：热区消失，悬停随之清空
     pointer(canvas, 'pointerdown', 600, 300)
     pointer(canvas, 'pointermove', 440, 300)
     pointer(canvas, 'pointerup', 440, 300)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView().scrollX).toBe(160)
+      }),
+    )
     expect(lastView().scrollX).toBe(160)
     expect(hitButtons(host)).toHaveLength(0)
     expect(lastDraw().highlight ?? null).toBeNull()
@@ -1777,10 +2222,23 @@ describe('Shell > 场景可点热区', () => {
     pointer(canvas, 'pointermove', 540, 300)
     pointer(canvas, 'pointerup', 540, 300)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const room = hitOf(host, 'room')
+        expect(lastView().scrollX).toBe(0)
+      }),
+    )
     expect(lastView().scrollX).toBe(0)
     const room = hitOf(host, 'room')
     room.dispatchEvent(new MouseEvent('pointerenter'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
+      }),
+    )
     expect(lastDraw().highlight).toEqual({ kind: 'room', id: 'room-1' })
     // 上一步拖拽后的 click 会被拦下：先在房间热区上短按（位移为 0）再点击
     pointer(room, 'pointerdown', 72, 104)
@@ -1788,6 +2246,12 @@ describe('Shell > 场景可点热区', () => {
     room.click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(level(host)).toBe('room')
+      }),
+    )
     expect(level(host)).toBe('room')
     expect(keys(host)).not.toContain('room:room-1')
     expect(lastDraw().highlight ?? null).toBeNull()
@@ -1801,11 +2265,24 @@ describe('Shell > 场景可点热区', () => {
     vi.mocked(drawFloor).mockClear()
     hitOf(host, 'bot', 'bot-alice').dispatchEvent(new MouseEvent('pointerenter'))
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastDraw().highlight).toEqual({ kind: 'bot', id: 'bot-alice' })
+      }),
+    )
     expect(lastDraw().highlight).toEqual({ kind: 'bot', id: 'bot-alice' })
     // 指针没有离开小人热区（没有 pointerleave）：激活白板热区打开看板
     hitOf(host, 'whiteboard').click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
+        expect(keys(host)).toContain('bot:bot-alice')
+      }),
+    )
     expect(host.querySelector('[data-testid="room-board-view"]')).not.toBeNull()
     // 小人热区仍在集合里（不是靠集合变化清掉的），高亮框照样不再画
     expect(keys(host)).toContain('bot:bot-alice')
@@ -2040,6 +2517,12 @@ describe('Shell > 场景可点热区', () => {
     const host = mount({ team: single })
     await floorView(host)
     await wait(320)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(hitOf(host, 'bulletin-board').getAttribute('aria-label')).toBe('公告栏，1 项待处理')
+      }),
+    )
     expect(pendingFlag()).toBe(true)
     expect(hitOf(host, 'bulletin-board').getAttribute('aria-label')).toBe('公告栏，1 项待处理')
     // 0 项：空白板（与既有空态用例同口径）
@@ -2063,6 +2546,15 @@ describe('Shell > 场景可点热区', () => {
     ;(host.querySelector('[data-testid="search-hit"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(level(host)).toBe('room')
+        expect(crumbRoom(host)).toContain('Bob')
+        expect(host.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]')).not.toBeNull() // 画面仍是小镇全景
+        expect(keys(host)).toEqual(['room:room-1', 'project-board:project-board', 'bulletin-board:bulletin-board', 'mailbox:mailbox', 'calendar-board:calendar-board'])
+      }),
+    )
     expect(level(host)).toBe('room')
     expect(crumbRoom(host)).toContain('Bob')
     expect(host.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]')).not.toBeNull() // 画面仍是小镇全景
@@ -2076,6 +2568,12 @@ describe('Shell > 场景可点热区', () => {
     hitOf(host, 'room', 'room-1').click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(keys(host).some((key) => key.startsWith('bulletin-board:'))).toBe(false)
+      }),
+    )
     expect(keys(host).some((key) => key.startsWith('bulletin-board:'))).toBe(false)
   })
 
@@ -2263,6 +2761,18 @@ describe('Shell > 场景可点热区', () => {
     host.querySelector<HTMLButtonElement>('[data-testid="calendar-schedule"][data-schedule-id="s-bot"]')!.click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const target = host.querySelector<HTMLLIElement>('[data-testid="schedule-row-s-bot"]')!
+        expect(host.querySelector('[data-testid="settings-panel"]')).not.toBeNull()
+        expect(host.querySelector('[data-testid="settings-tab-integrations"]')?.getAttribute('aria-selected')).toBe('true')
+        expect(host.querySelector('[data-testid="settings-schedules-section"]')).not.toBeNull()
+        expect(target.getAttribute('data-target')).toBe('true')
+        expect(target.className).toContain('pixel-manage-panel__item--target')
+        expect(target.tabIndex).toBe(-1)
+      }),
+    )
     expect(host.querySelector('[data-testid="calendar-panel"]')).toBeNull()
     expect(host.querySelector('[data-testid="settings-panel"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="settings-tab-integrations"]')?.getAttribute('aria-selected')).toBe('true')
@@ -2294,6 +2804,13 @@ describe('Shell > 场景可点热区', () => {
     host.querySelector<HTMLButtonElement>('[data-testid="calendar-schedule"]')!.click()
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="schedule-row-s-other"]')).not.toBeNull()
+        expect(host.querySelectorAll('[data-target="true"]').length).toBe(0)
+      }),
+    )
     expect(host.querySelector('[data-testid="schedule-row-s-other"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="schedule-row-s-only-calendar"]')).toBeNull()
     expect(host.querySelectorAll('[data-target="true"]').length).toBe(0)
@@ -2313,6 +2830,12 @@ describe('Shell > 场景可点热区', () => {
       await floorView(host)
       await openCalendar(host)
       await wait(20)
+      // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+      await waitUntil(() =>
+        meets(() => {
+          expect(call.mock.calls.map((args) => args[0])).toEqual(['schedules'])
+        }),
+      )
       expect(host.querySelector(`[data-testid="${testid}"]`)?.textContent, testid).toBe(text)
       expect(host.querySelectorAll('[data-testid="calendar-day"], [data-testid="calendar-schedule"]')).toHaveLength(0)
       expect(host.innerHTML.includes(CAL_SENTINEL)).toBe(false)
@@ -2329,6 +2852,12 @@ describe('Shell > 场景可点热区', () => {
     await floorView(bare)
     await openCalendar(bare)
     await wait(20)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(bare.querySelector('[data-testid="calendar-error"]')?.textContent).toBe('定时日程加载失败')
+      }),
+    )
     expect(bare.querySelector('[data-testid="calendar-error"]')?.textContent).toBe('定时日程加载失败')
   })
 
@@ -2345,6 +2874,13 @@ describe('Shell > 场景可点热区', () => {
     row.click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="schedule-row-s-bot"][data-target="true"]')).not.toBeNull()
+        expect(host.querySelector('[data-testid="settings-readonly-banner"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="schedule-row-s-bot"][data-target="true"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="settings-readonly-banner"]')).not.toBeNull()
     for (const testid of ['schedule-pause-s-bot', 'schedule-delete-s-bot']) expect(host.querySelector<HTMLButtonElement>(`[data-testid="${testid}"]`)?.disabled, testid).toBe(true)
@@ -3078,6 +3614,14 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(level(host)).toBe('overview')
+        expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+        expect(overlayLayer(host).children.length).toBe(0)
+      }),
+    )
     expect(level(host)).toBe('overview')
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
     expect(bubbles(host)).toHaveLength(0)
@@ -3091,6 +3635,13 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     ;(host.querySelector('.pixel-floor__members button') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(level(host)).toBe('room')
+        expect(crumbRoom(host)).toContain('Alice')
+      }),
+    )
     expect(level(host)).toBe('room')
     expect(crumbRoom(host)).toContain('Alice')
     expect(bubbles(host)).toHaveLength(0)
@@ -3185,6 +3736,16 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     const before = lastView()
     wheel(canvasOf(host), { deltaY: -100, ctrlKey: true, clientX: 640, clientY: 360 })
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const after = lastView()
+        const k = after.scale
+        expect(bubble.style.transform).toBe('')
+        expect(bubble.dataset.side).toBe('above')
+        expect(bubble.style.length).toBe(3)
+      }),
+    )
     const after = lastView()
     expect(after.scale).not.toBe(before.scale)
     const k = after.scale
@@ -3216,6 +3777,13 @@ describe('Shell > 房间内部的名字标签与说话气泡（electron-office-s
     hit.click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(level(host)).toBe('room')
+        expect(crumbRoom(host)).toContain('Alice')
+      }),
+    )
     expect(level(host)).toBe('room')
     expect(crumbRoom(host)).toContain('Alice')
     // 气泡文本只在内存 DOM 与可读名称里：两种存储的任何键值都不含它
@@ -3307,6 +3875,13 @@ describe('Shell > 昼夜与四季', () => {
     mount({ now: () => clock.ms })
     await flush()
     await wait(350) // 至少 2 拍
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const draws = townInputs().length
+        expect(townInputs().length).toBeGreaterThan(0)
+      }),
+    )
     expect(townInputs().length).toBeGreaterThan(0)
     expect(townInputs().every((input) => DAYLIGHT(input)?.phase === 'day' && DAYLIGHT(input)?.season === 'spring')).toBe(true)
     expect(floorInputs()).toHaveLength(0) // 全景不画建筑内部
@@ -3325,11 +3900,26 @@ describe('Shell > 昼夜与四季', () => {
     mount({ now: () => clock.ms })
     await flush()
     await wait(350)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const before = townInputs().length
+        expect(before).toBeGreaterThan(0)
+      }),
+    )
     const before = townInputs().length
     expect(before).toBeGreaterThan(0)
     expect(townInputs().every((input) => DAYLIGHT(input)?.phase === 'day')).toBe(true)
     clock.ms = localMs(2026, 4, 15, 18, 0, 3) // 跨过 18:00：白天 → 傍晚
     await wait(450) // 至少 2 拍 + 一帧
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const after = townInputs()
+        const settled = after.length
+        expect(after.length).toBeGreaterThan(before)
+      }),
+    )
     const after = townInputs()
     expect(after.length).toBeGreaterThan(before)
     expect(after.slice(before).every((input) => DAYLIGHT(input)?.phase === 'dusk' && DAYLIGHT(input)?.season === 'spring')).toBe(true)
@@ -3345,6 +3935,12 @@ describe('Shell > 昼夜与四季', () => {
     mount({ now })
     await flush()
     await wait(350)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(now.mock.calls.length).toBeGreaterThan(0)
+      }),
+    )
     expect(now.mock.calls.length).toBeGreaterThan(0)
     setVisibility('hidden')
     await wait(200) // 让已排队的至多一拍落定
@@ -3356,6 +3952,13 @@ describe('Shell > 昼夜与四季', () => {
     expect(townInputs()).toHaveLength(hiddenDraws) // 隐藏不重画
     setVisibility('visible')
     await wait(450)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(now.mock.calls.length).toBeGreaterThan(hiddenReads)
+        expect(townInputs().slice(hiddenDraws).some((input) => DAYLIGHT(input)?.phase === 'night')).toBe(true)
+      }),
+    )
     expect(now.mock.calls.length).toBeGreaterThan(hiddenReads)
     expect(townInputs().slice(hiddenDraws).some((input) => DAYLIGHT(input)?.phase === 'night')).toBe(true)
   })
@@ -3367,11 +3970,26 @@ describe('Shell > 昼夜与四季', () => {
     mount({ now: () => clock.ms })
     await flush()
     await wait(350)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const before = townInputs().length
+        expect(before).toBeGreaterThan(0)
+      }),
+    )
     const before = townInputs().length
     expect(before).toBeGreaterThan(0)
     expect(townInputs().every((input) => input.reducedMotion === true)).toBe(true)
     clock.ms = localMs(2026, 4, 15, 19, 0, 0) // 傍晚
     await wait(450)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const after = townInputs()
+        const settled = after.length
+        expect(after.length).toBeGreaterThan(before)
+      }),
+    )
     const after = townInputs()
     expect(after.length).toBeGreaterThan(before)
     expect(after.slice(before).every((input) => DAYLIGHT(input)?.phase === 'dusk' && input.reducedMotion === true)).toBe(true)
@@ -3385,10 +4003,22 @@ describe('Shell > 昼夜与四季', () => {
     mount({ now: () => localMs(2026, 1, 15, 23, 0, 0) }) // 冬夜
     await flush()
     await wait(350)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(townInputs().some((input) => DAYLIGHT(input)?.phase === 'night' && DAYLIGHT(input)?.season === 'winter')).toBe(true)
+      }),
+    )
     expect(townInputs().some((input) => DAYLIGHT(input)?.phase === 'night' && DAYLIGHT(input)?.season === 'winter')).toBe(true)
     ;(document.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
     await flush()
     await wait(200)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(floorInputs().length).toBeGreaterThan(0)
+      }),
+    )
     expect(floorInputs().length).toBeGreaterThan(0)
     expect(floorInputs().every((input) => input.daylight === undefined)).toBe(true)
   })
@@ -4248,6 +4878,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     hitOf(host, 'room', 'room-1').click()
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(api.saveAvatarState).not.toHaveBeenCalled()
     ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
@@ -4269,6 +4905,13 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     clickCell(host, target)
     await flush()
     await wait(300)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false, roomId: null })
+        expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: target, roomId: null })
+      }),
+    )
     expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false, roomId: null })
     expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
     expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: target, roomId: null })
@@ -4282,6 +4925,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(team)
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
     ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
     await flush()
@@ -4292,6 +4941,13 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     key('KeyW')
     await flush()
     await wait(250)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const still = lastTownDraw()
+        expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+      }),
+    )
     const still = lastTownDraw()
     expect(still.avatar == null).toBe(true) // 室内的化身不画在全景上
     expect(still.view).toEqual(before)
@@ -4306,6 +4962,13 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     key('ArrowDown')
     await flush()
     await wait(250)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+        expect(host.querySelector('[data-testid="chat-placeholder"]')?.getAttribute('aria-label') ?? '').toContain('客服组')
+      }),
+    )
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="chat-placeholder"]')?.getAttribute('aria-label') ?? '').toContain('客服组')
     expect(api.saveAvatarState).not.toHaveBeenCalled()
@@ -4316,6 +4979,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     hitOf(host, 'room', 'room-1').click()
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1', moving: false })
+      }),
+    )
     expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1', moving: false })
     // 在 R1 里按键：化身在当前取景里，照常走一格
     key('ArrowDown')
@@ -4336,6 +5005,14 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(openTeam)
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const prompt = host.querySelector('[data-testid="avatar-prompt"]')
+        expect(prompt?.textContent).toBe('对话')
+        expect(prompt?.getAttribute('aria-hidden')).toBe('true')
+      }),
+    )
     const prompt = host.querySelector('[data-testid="avatar-prompt"]')
     expect(prompt?.textContent).toBe('对话')
     expect(prompt?.getAttribute('aria-hidden')).toBe('true')
@@ -4343,6 +5020,13 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     key('Enter')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+        expect(host.querySelector('[data-testid="chat-placeholder"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="chat-placeholder"]')).not.toBeNull()
     expect(api.saveAvatarState).not.toHaveBeenCalled()
@@ -4360,6 +5044,14 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     clickCell(host, target)
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const seen = draws().slice(drawnBefore).map((d) => d.avatar?.cell)
+        expect(seen.length).toBeGreaterThan(0)
+        expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: target, roomId: null })
+      }),
+    )
     const seen = draws().slice(drawnBefore).map((d) => d.avatar?.cell)
     expect(seen.length).toBeGreaterThan(0)
     expect(seen.every((cell) => cell !== undefined && cell.x === target.x && cell.y === target.y)).toBe(true)
@@ -4386,6 +5078,13 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     render(<Shell lang="zh" platform="linux" team={team} online={true} atlas={realAtlas} spec={realSpec} />, host)
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
+        expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
+      }),
+    )
     expect(api.getAvatarState).toHaveBeenCalledTimes(1)
     expect(api.saveAvatarState).not.toHaveBeenCalled() // 中途不保存，更不会写广场中心
     expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
@@ -4419,6 +5118,13 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     resolveRead({ cell: inside, roomId: 'room-1' })
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
+        expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
+      }),
+    )
     expect(api.saveAvatarState).not.toHaveBeenCalled()
     expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
     expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
@@ -4432,6 +5138,14 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(team)
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const smaller = { ...team, sections: [team.sections[1]!], rooms: [team.rooms[1]!], bots: [team.bots[1]!] }
+        expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
+        expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
+      }),
+    )
     expect(host.querySelector('[data-testid="floor-view"]'), '恢复在建筑内时直接切到该建筑内部').not.toBeNull()
     expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
     // 新快照：只剩 R2（R1 不在布局里）
@@ -4440,6 +5154,15 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     render(<Shell lang="zh" platform="linux" team={smaller} online={true} atlas={realAtlas} spec={realSpec} />, host)
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const next = buildFor(smaller).layout
+        expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: spawn(next), roomId: null })
+        expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+        expect(lastTownDraw().avatar).toMatchObject({ cell: spawn(next), roomId: null })
+      }),
+    )
     const next = buildFor(smaller).layout
     expect(api.getAvatarState).toHaveBeenCalledTimes(1)
     expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
@@ -4499,6 +5222,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     clickCell(host, target!)
     await flush()
     await wait(60) // 走到一半：已有中间格的绘制，但还没保存
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(draws().some((d) => d.avatar?.moving === true)).toBe(true)
+      }),
+    )
     expect(draws().some((d) => d.avatar?.moving === true)).toBe(true)
     expect(api.saveAvatarState).not.toHaveBeenCalled()
     await wait(150 * (target!.x - centre.x) + 200)
@@ -4515,6 +5244,15 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(team)
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+        expect(host.querySelector('[data-testid="floor-canvas"]')).not.toBeNull()
+        expect(host.querySelector('[data-testid="crumb-room"]')?.textContent ?? '').toContain('平台组')
+        expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1', moving: false })
+      }),
+    )
     expect(api.getAvatarState).toHaveBeenCalledTimes(1)
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="floor-canvas"]')).not.toBeNull()
@@ -4530,6 +5268,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     hitOf(host, 'room', 'room-1').click()
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
+      }),
+    )
     expect(lastRoomDraw().avatar).toMatchObject({ cell: inside, roomId: 'room-1' })
   })
 
@@ -4539,6 +5283,14 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(team)
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+        expect(lastTownDraw().avatar).toMatchObject({ cell: spawn(layout), roomId: null })
+        expect(api.saveAvatarState.mock.calls[0]![0]).toEqual({ cell: spawn(layout), roomId: null })
+      }),
+    )
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
     expect(lastTownDraw().avatar).toMatchObject({ cell: spawn(layout), roomId: null })
     expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
@@ -4550,6 +5302,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     mountReal(team)
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastTownDraw().avatar).toMatchObject({ cell: spawn(layout), roomId: null })
+      }),
+    )
     expect(lastTownDraw().avatar).toMatchObject({ cell: spawn(layout), roomId: null })
     expect(api.saveAvatarState).not.toHaveBeenCalled()
   })
@@ -4574,6 +5332,15 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     wheelStep()
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const startView = lastTownDraw().view
+        const target = { x: centre.x + 2, y: centre.y + 3 }
+        const drawnBefore = draws().length
+        expect(lastTownDraw().view.scale).toBeGreaterThanOrEqual(4)
+      }),
+    )
     expect(lastTownDraw().view.scale).toBeGreaterThanOrEqual(4)
     const startView = lastTownDraw().view
     // 沿广场往右再往下走 5 步
@@ -4604,13 +5371,34 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     clickCell(host, target)
     await flush()
     await wait(60) // 走到一半
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(draws().some((d) => d.avatar?.moving === true)).toBe(true)
+      }),
+    )
     expect(draws().some((d) => d.avatar?.moving === true)).toBe(true)
     hitOf(host, 'room', 'room-2').click()
     await flush()
     await wait(350) // 房间过渡落定
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const viewAfterNav = lastRoomDraw().view
+        expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     const viewAfterNav = lastRoomDraw().view
     await wait(600)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const stopped = api.saveAvatarState.mock.calls[0]![0] as { cell: Cell; roomId: string | null }
+        expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+        expect(Math.abs(stopped.cell.x - centre.x) + Math.abs(stopped.cell.y - centre.y)).toBe(1)
+      }),
+    )
     // 导航不变、镜头不变（步进循环不再跟随镜头）
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="overview"]')).toBeNull()
@@ -4625,6 +5413,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     ;(host.querySelector('[data-testid="crumb-overview"]') as HTMLButtonElement).click()
     await flush()
     await wait(300)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastTownDraw().avatar).toMatchObject({ cell: stopped.cell, roomId: null, moving: false })
+      }),
+    )
     expect(lastTownDraw().avatar).toMatchObject({ cell: stopped.cell, roomId: null, moving: false })
     expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
   })
@@ -4639,12 +5433,26 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(openTeam)
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const prompt = host.querySelector('[data-testid="avatar-prompt"]')
+        expect(prompt?.textContent).toBe('查看公告栏')
+        expect(prompt?.getAttribute('aria-hidden')).toBe('true')
+      }),
+    )
     const prompt = host.querySelector('[data-testid="avatar-prompt"]')
     expect(prompt?.textContent).toBe('查看公告栏')
     expect(prompt?.getAttribute('aria-hidden')).toBe('true')
     key('Enter')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="chat-placeholder"]')).toBeNull() // 不改导航
     expect(api.saveAvatarState).not.toHaveBeenCalled()
@@ -4661,12 +5469,26 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const host = mountReal(team, { projects })
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const prompt = host.querySelector('[data-testid="avatar-prompt"]')
+        expect(prompt?.textContent).toBe('查看社区告示')
+        expect(prompt?.getAttribute('aria-hidden')).toBe('true')
+      }),
+    )
     const prompt = host.querySelector('[data-testid="avatar-prompt"]')
     expect(prompt?.textContent).toBe('查看社区告示')
     expect(prompt?.getAttribute('aria-hidden')).toBe('true')
     key('Enter')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="projects-panel"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="projects-panel"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="chat-placeholder"]')).toBeNull() // 不改导航
     expect(api.saveAvatarState).not.toHaveBeenCalled() // 化身不动
@@ -4676,6 +5498,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const en = mountReal(team, { lang: 'en', projects })
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(en.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('Community board')
+      }),
+    )
     expect(en.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('Community board')
     render(null, en)
     // 不相邻（广场中心出生格）：不提示
@@ -4706,6 +5534,14 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     ;(host.querySelector('[data-testid="search-hit"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+        expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toContain('Bob')
+        expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('查看公告栏')
+      }),
+    )
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="crumb-room"]')?.textContent).toContain('Bob')
     expect(host.querySelector('[data-testid="overview"]')).toBeNull() // 不在全景导航层级
@@ -4714,6 +5550,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     key('Enter')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="bulletin-panel"]')).not.toBeNull()
     expect(api.saveAvatarState).not.toHaveBeenCalled() // 化身不动
     expect(lastTownDraw().avatar?.cell).toEqual(beside)
@@ -4741,12 +5583,25 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     ;(host.querySelector('[data-testid="search-hit"]') as HTMLButtonElement).click()
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastTownDraw().avatar).toMatchObject({ cell: beside, roomId: null, moving: false })
+        expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('查看日历')
+      }),
+    )
     expect(host.querySelector('[data-testid="overview"]')).toBeNull()
     expect(lastTownDraw().avatar).toMatchObject({ cell: beside, roomId: null, moving: false })
     expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('查看日历')
     key('Enter')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="calendar-panel"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="calendar-panel"]')).not.toBeNull()
     expect(call.mock.calls.map((args) => args[0]).filter((endpoint) => endpoint !== 'chat')).toEqual(['schedules']) // 进私聊读 chat 是只读调用
     expect(api.saveAvatarState).not.toHaveBeenCalled()
@@ -4757,6 +5612,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     hitOf(host, 'room', 'room-1').click()
     await flush()
     await wait(350)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()
     expect(host.querySelector('[data-testid="avatar-prompt"]')?.textContent).not.toBe('查看日历')
   })
@@ -4777,6 +5638,15 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     try {
       await flush()
       await wait(60)
+      // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+      await waitUntil(() =>
+        meets(() => {
+          const prompt = host.querySelector('[data-testid="avatar-prompt"]')
+          expect(lastTownDraw().avatar).toMatchObject({ cell: beside, roomId: null, moving: false })
+          expect(prompt?.textContent).toBe('查看小镇日报')
+          expect(prompt?.getAttribute('aria-hidden')).toBe('true')
+        }),
+      )
       expect(lastTownDraw().avatar).toMatchObject({ cell: beside, roomId: null, moving: false })
       const prompt = host.querySelector('[data-testid="avatar-prompt"]')
       expect(prompt?.textContent).toBe('查看小镇日报')
@@ -4785,6 +5655,13 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
       key('Enter')
       await flush()
       await wait(40)
+      // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+      await waitUntil(() =>
+        meets(() => {
+          expect(host.querySelector('[data-testid="daily-news-panel"]')).not.toBeNull()
+          expect(JSON.parse(localStorage.getItem(READ_KEY) ?? 'null')).toEqual({ version: DAILY_NEWS_VERSION, day: localDayKey(Date.now(), buildUsagePayload().timeZone) })
+        }),
+      )
       expect(host.querySelector('[data-testid="daily-news-panel"]')).not.toBeNull()
       expect(host.querySelector('[data-testid="chat-placeholder"]')).toBeNull() // 不改导航
       // 打开即写今日已读（按注入时钟缺省的当前时刻与本机时区）
@@ -4803,6 +5680,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     const en = mountReal(team, { lang: 'en' })
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(en.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('Open town daily news')
+      }),
+    )
     expect(en.querySelector('[data-testid="avatar-prompt"]')?.textContent).toBe('Open town daily news')
     render(null, en)
     // 不相邻（广场中心出生格）：不提示、也没有日报浮层
@@ -4929,6 +5812,13 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     const host = mountFarm(farmTeam())
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const drawsBefore = drawCalls.mock.calls.length
+        expect(q(host, 'open-farm')?.textContent).toBe(zh.farmEntry)
+      }),
+    )
     expect(q(host, 'open-farm')?.textContent).toBe(zh.farmEntry)
     const drawsBefore = drawCalls.mock.calls.length
     await click(host, 'open-farm')
@@ -4960,12 +5850,26 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     const host = mountFarm(farmTeam())
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const sign = host.querySelector<HTMLButtonElement>('[data-testid="scene-hit-target"][data-hit-kind="farm-sign"][data-target-id="farm-sign"]')
+        expect(sign).not.toBeNull()
+        expect(sign?.getAttribute('aria-label')).toBe(zh.farmSignLabel)
+      }),
+    )
     const sign = host.querySelector<HTMLButtonElement>('[data-testid="scene-hit-target"][data-hit-kind="farm-sign"][data-target-id="farm-sign"]')
     expect(sign).not.toBeNull()
     expect(sign?.getAttribute('aria-label')).toBe(zh.farmSignLabel)
     sign?.click()
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(q(host, 'farm-view')).not.toBeNull()
+      }),
+    )
     expect(q(host, 'farm-view')).not.toBeNull()
     expect(all(host, 'scene-hit-target')).toHaveLength(0)
   })
@@ -5122,6 +6026,14 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     key('ArrowRight')
     await flush()
     await wait(500)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const before = lastTownAvatar()
+        expect(api.saveAvatarState.mock.calls.length).toBeGreaterThan(0)
+        expect(before).not.toBeNull()
+      }),
+    )
     expect(api.saveAvatarState.mock.calls.length).toBeGreaterThan(0)
     const before = lastTownAvatar()
     expect(before).not.toBeNull()
@@ -5135,6 +6047,13 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     key('ArrowRight')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastFarm()?.avatar?.cell).toEqual({ x: 2, y: 2 })
+        expect(lastFarm()?.avatar?.facing).toBe('right')
+      }),
+    )
     expect(lastFarm()?.avatar?.cell).toEqual({ x: 2, y: 2 })
     expect(lastFarm()?.avatar?.facing).toBe('right')
     expect(q(host, 'avatar-prompt')).toBeNull()
@@ -5142,10 +6061,23 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     key('KeyA')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastFarm()?.avatar?.cell).toEqual({ x: 1, y: 2 })
+      }),
+    )
     expect(lastFarm()?.avatar?.cell).toEqual({ x: 1, y: 2 })
     key('KeyW')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastFarm()?.avatar?.cell).toEqual({ x: 1, y: 2 })
+        expect(lastFarm()?.avatar?.facing).toBe('up')
+      }),
+    )
     expect(lastFarm()?.avatar?.cell).toEqual({ x: 1, y: 2 })
     expect(lastFarm()?.avatar?.facing).toBe('up')
     // Enter：收获相邻的 p-2（updatedAt 回退为有效开始时间 = T0）
@@ -5153,6 +6085,14 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     key('Enter')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(api.markHarvested.mock.calls[0]?.[0]).toEqual({ id: 'p-2', updatedAt: T0 })
+        expect(soundLog.notes).toEqual([SOUND_PATTERNS.harvest])
+        expect(lastFarm()?.hidden).toEqual(new Set(['p-2']))
+      }),
+    )
     expect(api.markHarvested).toHaveBeenCalledTimes(1)
     expect(api.markHarvested.mock.calls[0]?.[0]).toEqual({ id: 'p-2', updatedAt: T0 })
     expect(host.querySelector('[data-testid="farm-garden-item"][data-task-id="p-2"]')).toBeNull()
@@ -5164,6 +6104,14 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     expect(host.querySelector('.pixel-panel')).toBeNull()
     await click(host, 'crumb-overview')
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const after = lastTownAvatar()
+        expect(after?.cell).toEqual(before?.cell)
+        expect(after?.facing).toEqual(before?.facing)
+      }),
+    )
     const after = lastTownAvatar()
     expect(after?.cell).toEqual(before?.cell)
     expect(after?.facing).toEqual(before?.facing)
@@ -5194,6 +6142,20 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     await flush()
     await click(host, 'open-farm')
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(all(host, 'farm-crop-item').map((el) => el.getAttribute('data-task-id')).sort()).toEqual(['t-review', 't-today', 't-yesterday'])
+        expect(all(host, 'farm-harvest-btn').map((b) => b.getAttribute('data-task-id')).sort()).toEqual(['t-today', 't-yesterday'])
+        expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')?.getAttribute('data-harvestable')).toBe('true')
+        expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-review"]')?.getAttribute('data-harvestable')).toBe('false')
+        expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')?.textContent).toContain(zh.farmHarvestable)
+        expect(host.querySelector('[data-testid="farm-harvest-btn"][data-task-id="t-today"]')?.getAttribute('aria-label')).toBe(zh.farmHarvestAria('平台组', zh.farmSpecies[speciesOf('t-today')]))
+        expect(all(host, 'farm-harvest-hit').map((b) => b.getAttribute('data-target-id')).sort()).toEqual(['harvest/plot/room-1/t-today', 'harvest/plot/room-1/t-yesterday'])
+        expect(q(host, 'farm-bin-hit')).not.toBeNull()
+        expect(q(host, 'farm-bin-button')?.textContent).toBe(zh.farmBinButton)
+      }),
+    )
     expect(all(host, 'farm-crop-item').map((el) => el.getAttribute('data-task-id')).sort()).toEqual(['t-review', 't-today', 't-yesterday'])
     expect(all(host, 'farm-harvest-btn').map((b) => b.getAttribute('data-task-id')).sort()).toEqual(['t-today', 't-yesterday'])
     expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')?.getAttribute('data-harvestable')).toBe('true')
@@ -5265,6 +6227,13 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     await flush()
     await click(host, 'open-farm')
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(api.getHarvested.mock.calls[0]).toEqual([])
+        expect(all(host, 'farm-harvest-btn').map((b) => b.getAttribute('data-task-id'))).toEqual(['t-today'])
+      }),
+    )
     expect(api.getHarvested).toHaveBeenCalledTimes(1)
     expect(api.getHarvested.mock.calls[0]).toEqual([])
     expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).toBeNull()
@@ -5284,6 +6253,12 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
       await flush()
       await click(host, 'open-farm')
       await wait(60)
+      // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+      await waitUntil(() =>
+        meets(() => {
+          expect(lastFarm()?.hidden).toContain('t-yesterday')
+        }),
+      )
       expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).toBeNull()
       expect(lastFarm()?.hidden).toContain('t-yesterday')
       // 回小镇，换到主机 b（它没有任何标记），再进农场：读到空集并整体替换，t-yesterday 重新可见
@@ -5294,6 +6269,12 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
       await flush()
       await click(host, 'open-farm')
       await wait(60)
+      // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+      await waitUntil(() =>
+        meets(() => {
+          expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).not.toBeNull()
+        }),
+      )
       expect(api.getHarvested).toHaveBeenCalledTimes(2)
       expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).not.toBeNull()
       expect(lastFarm()?.hidden).not.toContain('t-yesterday')
@@ -5327,6 +6308,12 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
       await flush()
       await click(host, 'open-farm')
       await wait(60)
+      // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+      await waitUntil(() =>
+        meets(() => {
+          expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).not.toBeNull()
+        }),
+      )
       expect(api.getHarvested).toHaveBeenCalledTimes(2)
       expect(lastFarm()?.hidden).not.toContain('t-yesterday')
       expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-yesterday"]')).not.toBeNull()
@@ -5396,6 +6383,15 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     key('ArrowLeft')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const first = q<HTMLElement>(host, 'avatar-prompt')
+        expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
+        expect(first?.textContent).toBe(zh.farmBinPrompt)
+        expect(labels).toContain(zh.farmHarvestPrompt)
+      }),
+    )
     const first = q<HTMLElement>(host, 'avatar-prompt')
     expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
     expect(first?.textContent).toBe(zh.farmBinPrompt)
@@ -5407,6 +6403,14 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     key('ArrowUp')
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
+        expect(q<HTMLElement>(host, 'avatar-prompt')?.style.left).toBe(first?.style.left)
+        expect(q<HTMLElement>(host, 'avatar-prompt')?.style.top).toBe(first?.style.top)
+      }),
+    )
     expect(lastFarm()?.avatar?.cell).toEqual({ x: 3, y: 0 })
     expect(q<HTMLElement>(host, 'avatar-prompt')?.style.left).toBe(first?.style.left)
     expect(q<HTMLElement>(host, 'avatar-prompt')?.style.top).toBe(first?.style.top)
@@ -5493,6 +6497,16 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     await flush()
     await click(host, 'open-farm')
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const btn = host.querySelector('[data-testid="farm-harvest-btn"][data-task-id="t-today"]')
+        expect(q(host, 'farm-bin-button')?.textContent).toBe(en.farmBinButton)
+        expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')?.textContent).toContain(en.farmHarvestable)
+        expect(btn?.textContent).toBe(en.farmHarvestable)
+        expect(btn?.getAttribute('aria-label')).toBe(en.farmHarvestAria('平台组', en.farmSpecies[speciesOf('t-today')]))
+      }),
+    )
     expect(q(host, 'farm-bin-button')?.textContent).toBe(en.farmBinButton)
     expect(host.querySelector('[data-testid="farm-crop-item"][data-task-id="t-today"]')?.textContent).toContain(en.farmHarvestable)
     const btn = host.querySelector('[data-testid="farm-harvest-btn"][data-task-id="t-today"]')
@@ -5548,6 +6562,12 @@ describe('Shell > 农场视图（pixel-town-farm-map）', () => {
     const host = mountFarm(farmTeam(), { lang: 'en' })
     await flush()
     await wait(40)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(q(host, 'open-farm')?.textContent).toBe(en.farmEntry)
+      }),
+    )
     expect(q(host, 'open-farm')?.textContent).toBe(en.farmEntry)
     await click(host, 'open-farm')
     expect(q(host, 'crumb-farm')?.textContent).toBe(en.farmCrumb)
@@ -5836,6 +6856,12 @@ describe('Shell > 小镇发展（pixel-town-development）', () => {
   async function townView(host: HTMLElement): Promise<void> {
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
   }
   /** 等账本累计数落定：社区告示浮层的总数文案出现给定数字。 */
@@ -6004,6 +7030,13 @@ describe('Shell > 小镇发展（pixel-town-development）', () => {
     const second = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
     await townView(second)
     await wait(80)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(timers.pending()).toBe(0)
+        expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+      }),
+    )
     expect(q(second, 'town-fireworks')).toBeNull()
     expect(timers.pending()).toBe(0)
     expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
@@ -6020,6 +7053,12 @@ describe('Shell > 小镇发展（pixel-town-development）', () => {
     const fourth = mount({ team: doneTeam(10), snapshot: snapshotOf(HOST_A), projects: PROJECTS })
     await townView(fourth)
     await wait(80)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+      }),
+    )
     expect(q(fourth, 'town-fireworks')).toBeNull()
     expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
   })
@@ -6032,6 +7071,14 @@ describe('Shell > 小镇发展（pixel-town-development）', () => {
     await townView(reduced)
     await boardTotal(reduced, 10)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
+        expect(text(reduced, 'projects-total')).toBe('全镇累计完成任务 10 个')
+        expect(q(reduced, 'projects-completed-item')?.dataset.projectId).toBe('fountain')
+      }),
+    )
     expect(q(reduced, 'town-fireworks')).toBeNull()
     expect(celebrated(CELEBRATED_KEY_A)).toEqual(['fountain'])
     expect(text(reduced, 'projects-total')).toBe('全镇累计完成任务 10 个')
@@ -6043,6 +7090,12 @@ describe('Shell > 小镇发展（pixel-town-development）', () => {
     await townView(quiet)
     await boardTotal(quiet, 10)
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(celebrated(CELEBRATED_KEY_B)).toEqual(['fountain'])
+      }),
+    )
     expect(q(quiet, 'town-fireworks')).toBeNull()
     expect(celebrated(CELEBRATED_KEY_B)).toEqual(['fountain'])
   })
@@ -6144,6 +7197,13 @@ describe('Shell > 小镇发展（pixel-town-development）', () => {
     render(<Shell lang="zh" platform="linux" team={{ ...doneTeam(10), prefs: { motion: 'quiet' } } as never} online={true} atlas={atlas} spec={spec} snapshot={snapshotOf(HOST_A) as never} projects={PROJECTS} />, host)
     await expect.poll(() => drawCalls.mock.calls.length).toBeGreaterThanOrEqual(1)
     await wait(150)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const frames = drawCalls.mock.calls.map((call) => (call as unknown as [{ projects?: readonly TownProject[]; totalCompleted?: number }])[0])
+        expect(frames[frames.length - 1]?.totalCompleted).toBe(10)
+      }),
+    )
     const frames = drawCalls.mock.calls.map((call) => (call as unknown as [{ projects?: readonly TownProject[]; totalCompleted?: number }])[0])
     expect(frames[frames.length - 1]?.projects).toBe(PROJECTS)
     expect(frames[frames.length - 1]?.totalCompleted).toBe(10)
@@ -6316,6 +7376,12 @@ describe('Shell > 村民好感度（pixel-town-friendship）', () => {
     rerender(host, { team: friendTeam(20, 50), snapshot: snapshotOf() })
     await flush()
     await wait(80)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(cardOf(host, 'bot-alice')?.dataset.hearts).toBe('0')
+      }),
+    )
     expect(cardOf(host, 'bot-alice')?.dataset.hearts).toBe('0')
     expect(heartsOf(lastFrame(inRoom), 'bot-alice')).toBeUndefined()
     // 切回主机 A：A 的账本恢复（缓存里记着 Alice 的 20 个任务）
@@ -6405,6 +7471,14 @@ describe('Shell > 村民好感度（pixel-town-friendship）', () => {
     rerender(host, { team: friendTeam(45, 50, { prefs: { motion: 'quiet' } }), snapshot: snapshotOf(HOST_A) })
     await expect.poll(() => heartsOf(lastFrame(inRoom), 'bot-alice')).toBe(9)
     await wait(150)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        const roomFrames = frames().filter(inRoom)
+        const crossed = roomFrames.filter((frame) => heartsOf(frame, 'bot-alice') === 9)
+        expect(crossed.length).toBeGreaterThanOrEqual(1)
+      }),
+    )
     const roomFrames = frames().filter(inRoom)
     const crossed = roomFrames.filter((frame) => heartsOf(frame, 'bot-alice') === 9)
     expect(crossed.length).toBeGreaterThanOrEqual(1)
@@ -6419,6 +7493,12 @@ describe('Shell > 村民好感度（pixel-town-friendship）', () => {
     rerender(host, { team: friendTeam(50, 50, { prefs: { motion: 'quiet' } }), snapshot: snapshotOf(HOST_A) })
     await expect.poll(() => heartsOf(lastFrame(inTown), 'bot-alice')).toBe(10)
     await wait(150)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(frames().filter(inTown).filter((frame) => heartsOf(frame, 'bot-alice') === 10).length).toBeGreaterThanOrEqual(1)
+      }),
+    )
     expect(frames().filter(inTown).filter((frame) => heartsOf(frame, 'bot-alice') === 10).length).toBeGreaterThanOrEqual(1)
     expect(frames().filter(inTown).every((frame) => heartsOf(frame, 'bot-bob') === 10)).toBe(true)
   })
@@ -6497,6 +7577,12 @@ describe('Shell > 信箱与小镇日报（pixel-town-daily-news）', () => {
   async function townView(host: HTMLElement): Promise<void> {
     await flush()
     await wait(60)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
+      }),
+    )
     expect(host.querySelector('[data-testid="overview"]')).not.toBeNull()
   }
   /** drawFloor 与 drawTown 共用记录桩：全景帧带 daylight。 */
@@ -6549,6 +7635,13 @@ describe('Shell > 信箱与小镇日报（pixel-town-daily-news）', () => {
     // 打开即已读：之后的每一张全景帧都是普通信箱
     await expect.poll(() => townFrames().at(-1)).toMatchObject({ mailboxUnread: false })
     await wait(120)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(townFrames().filter((frame) => unreadOf(frame) === true).length).toBeGreaterThan(0) // 打开前的帧确实带旗标
+        expect(call.mock.calls.map((args) => args[0]).filter((endpoint) => endpoint === 'schedules')).toEqual(['schedules'])
+      }),
+    )
     expect(townFrames().filter((frame) => unreadOf(frame) === true).length).toBeGreaterThan(0) // 打开前的帧确实带旗标
     expect(townFrames().slice(townFrames().findIndex((frame) => unreadOf(frame) === false)).every((frame) => unreadOf(frame) === false)).toBe(true)
     // 打开只读一次 schedules
@@ -6646,6 +7739,13 @@ describe('Shell > 信箱与小镇日报（pixel-town-daily-news）', () => {
     // 未读 → 已读：签名变化请求重绘，重绘后的全景帧都是普通信箱
     await expect.poll(() => townFrames().length).toBeGreaterThanOrEqual(1)
     await wait(150)
+    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(townFrames().length).toBeGreaterThanOrEqual(1)
+        expect(q(host, 'daily-news-panel')).not.toBeNull()
+      }),
+    )
     expect(townFrames().length).toBeGreaterThanOrEqual(1)
     expect(townFrames().every((frame) => unreadOf(frame) === false)).toBe(true)
     expect(q(host, 'daily-news-panel')).not.toBeNull()
