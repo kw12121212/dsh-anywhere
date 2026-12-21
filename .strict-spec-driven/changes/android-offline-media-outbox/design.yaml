@@ -4,29 +4,29 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: android-offline-media-outbox
 approach:
-  - 在现有 SendQueue / send_queue.db / NativeShell 补发循环上增量扩展（不重写）：①存储：send_queue.db v1→v2 逐版迁移加 media 列（图片/文件/语音的本地文件名、显示名、媒体类型、字节数；语音行标记为待转写），媒体字节放应用私有目录独立文件（不存 SQLite BLOB），启动孤儿清理、删除/成功/换源/清除时删文件；②离线附件入队：ChatController 与 RoomChatController 在离线查看时不再拒绝附件，先把（选时已压缩并校验过的）附件字节写入暂存目录，与文字一起入队（同一队列、同一行、入队时生成 requestId）；本地行显示附件名与「排队中，联网后自动发送」；同时校验 200 条与 512MiB 媒体字节上限，满则拒绝并保留输入/附件栏；③补发：flushQueuedSends 仍按行顺序认领；附件行先用当前远端模式的上传通道（stage-image / stage-file / 0.4.7 二进制 file 上传 / 旧版 uploadFileBinary 回执）逐个上传，成功后带 ids/stagedIds 走既有 send/session prompt 载荷并复用入队 requestId；语音行在慢执行器调 speech-transcribe，取到文字后按该行聊天通道发送文字、成功后删录音；每步失败按既有 SendOutcome 三态（网络失败→未发送并停止本轮、业务拒绝/超限→未发送并继续、会话失效/Host→停止），已发出不自动重发；④离线语音：VoiceDictation 在离线查看时改走「录音写私有暂存文件＋入队语音行」路径（在线仍内存转写入输入框），沿用 120s/8MiB 截断与 speech 门控；⑤容量与设置：SendQueue 加每源 512MiB 媒体字节上限与占用统计，SettingsScreen 的离线缓存卡新增「离线附件/语音队列」占用与「清除附件与语音队列」（确认后只清本源的媒体行与文件，不动文字队列与缓存）；⑥安全：私有目录、allowBackup=false、不进日志/诊断、不存 cookie/令牌；不改远端协议、在线路径与 Phase 1 缓存口径。
+  - 在现有 SendQueue / send_queue.db / NativeShell 补发循环上增量扩展（不重写）：①存储：send_queue.db v1→v2 逐版迁移加 media 列（图片/文件/语音的本地文件名、显示名、媒体类型、字节数；语音行记待转写标记），媒体字节放应用私有目录独立文件（不存 SQLite BLOB），启动孤儿清理、发送成功/删除/换源/清除时删文件；②离线附件入队（私聊与群聊，Agent 保持纯文字）：离线查看时选附件不立即上传（保持待发态），发送时把（选时已压缩并校验过的）字节写入暂存目录，与文字一起入队（同一队列、同一行、入队时生成 requestId）；离线→在线后输入栏未发送的本地附件按在线路径上传、不自动发消息；本地行显示附件名与「排队中，联网后自动发送」；同时校验 200 条与 512MiB 媒体字节上限与无会话前置，满/无会话则拒绝并保留输入/附件栏；选文件/拍照取消不留暂存；③补发：flushQueuedSends 仍按行顺序认领；附件行先按当前远端模式的上传通道（stage-image / stage-file / 0.4.7 二进制 file 上传 / 旧版 uploadFileBinary 回执）逐个上传，成功后按模式分流提交（STAGED_* 走 send/session；LEGACY 走 session/prompt；私聊与群聊同一分流）并复用入队 requestId；语音行在慢执行器调 speech-transcribe，非空文字先写回队列行并清待转写标记，再删录音，再按该行聊天通道发送文字；转写空/失败或 speech 不可用标未发送并保留录音继续下一条；FAILED 媒体行手动重试从 FAILED→SENDING 复用同一流水线与同一 requestId（不经 takeFailed 删行）；每步失败按既有 SendOutcome 三态（网络失败→未发送并停止本轮、业务拒绝/超限→未发送并继续、会话失效/Host→停止），已发出不自动重发；④离线语音（私聊与群聊）：按住录音前拦截无会话/队列已满；录音写私有暂存文件（>>120s 截断提示、<300ms 或中途取消不落盘），松开入队为语音行（可删除），在线仍内存听写入输入框；Agent 无麦克风；⑤容量与设置：每源 512MiB 媒体字节上限与占用统计；发送成功即删暂存文件；设置页离线缓存卡新增「离线附件/语音队列」占用与「清除附件与语音队列」（确认后清本源媒体行（发送中的行跳过）与文件，不动文字队列与缓存）；⑥安全：私有目录、allowBackup=false、不进日志/诊断、不存 cookie/令牌；不改远端协议、在线路径与 Phase 1 缓存口径；老板确认 offline-voice-retention 后同步补 tech/dsbot-api.yaml 的 delta-tech（speech-endpoints-043 从「只在内存」改为「在线内存；离线私有目录暂存、转写成功后删除、不进日志/备份」）。
 decisions:
   media-queue-storage:
-    decision: SendQueue 行增加媒体列表（kind image/file/voice、本地文件名、显示名、媒体类型、字节数），send_queue.db 升 v2 用逐版 ALTER TABLE 加 media 列保留既有文字行；媒体字节独立存应用私有目录（offline-outbox 子目录，按源分组），不存 SQLite BLOB；启动扫描删除未引用孤儿文件，行删除/发送成功/换源/设置清除时删对应文件；继续满足 user-content-separate-from-cache-store 与 persisted-enum-unknown-fails-safe。
+    decision: SendQueue 行增加媒体列表（kind image/file/voice、本地文件名、显示名、媒体类型、字节数）与语音待转写标记（转写成功后写回 text/display 并清标记）；send_queue.db 升 v2 用逐版 ALTER TABLE 加 media/相关列保留既有文字行；媒体字节独立存应用私有目录（offline-outbox 子目录，按源分组），不存 SQLite BLOB；启动扫描删除未引用孤儿文件，行删除/发送成功/换源/设置清除时删对应文件；继续满足 user-content-separate-from-cache-store 与 persisted-enum-unknown-fails-safe。
     rationale: SendQueue 是唯一的按序补发队列，扩展同一行模型保留文字/附件/语音之间的先后顺序；BLOB 存 SQLite 会让用户数据库膨胀并放大损坏搁置与迁移成本。
   offline-attach-enqueue:
-    decision: 离线查看时 ChatController.sendOrAttach / RoomChatController 不再拒绝附件：附件字节（沿用 photo-compress 与上次已知 imageLimits 的本地预校验）写入暂存目录，与文字组成同一条 SendQueue 行入队（requestId 入队时生成、mode/via/sessionId 记录不变），输入框与附件栏立即清空，本地行显示附件名与「排队中，联网后自动发送」；200 条或 512MiB 任一满则拒绝并提示先删除，输入与附件栏保留；附件按既有发送链路在补发时上传（按当时远端模式）。
-    rationale: 老板拍板离线发送扩展到附件；在线附件上传依赖联网，只有把字节先暂存、把上传推迟到联网后，离线消息才不丢且能按序补发。
+    decision: 离线查看时（私聊与群聊；Agent 会话保持纯文字、无附件栏与麦克风）ChatController / RoomChatController：选附件不立即上传（跳过 uploadAttachment，保持待发态；选文件/拍照取消不留暂存）；发送时把附件字节（沿用 photo-compress 与上次已知 imageLimits 的本地预校验）写入暂存目录，与文字组成同一条 SendQueue 行入队（requestId 入队时生成、mode/via/sessionId 记录不变），输入框与附件栏立即清空，本地行显示附件名与「排队中，联网后自动发送」；离线→在线后输入栏里尚未发送的本地附件按在线路径上传且不自动发消息；200 条或 512MiB 任一满则拒绝并提示先删除，输入与附件栏保留。
+    rationale: 老板拍板离线发送扩展到附件；现网选附件即上传（uploadAttachment），离线必须跳过即时上传、把字节暂存到发送时入队；Agent 无附件入口保持纯文字。
   media-flush-pipeline:
-    decision: 补发循环对带附件行先按当前远端模式逐个上传附件（STAGED_ALL：图片 stage-image、文件 stage-file 或 0.4.7 state.imageLimits.maxFileBytes>16MB 时二进制 POST /api/bot/upload 失败回退 stage-file；STAGED_IMAGES_ONLY：纯图片 stage-image，含文件批次回退旧版 uploadFileBinary 回执；LEGACY：uploadFileBinary 回执），成功后带 ids/stagedIds 走既有 send 请求体（images/files/receipts + 入队时 requestId）或 session/prompt；语音行在慢执行器调 speech-transcribe 取 text 后按该行的聊天通道发送文字（requestId 沿用）；失败按 SendOutcome：网络失败→整行未发送并停止本轮，服务器拒绝/上传超限→整行未发送并继续下一条，会话失效/Host→未发送并停止；已发出的请求永不自动重发；SENDING 启动转未发送。
-    rationale: 复用在线附件的上传/发送链路与错分语义，保证同一条消息不会因重试重复投递；按序补发沿用既有队列规则。
+    decision: 补发循环对带附件行先按当前远端模式逐个上传附件（STAGED_ALL：图片 stage-image、文件 stage-file 或 0.4.7 state.imageLimits.maxFileBytes>16MB 时二进制 POST /api/bot/upload 失败回退 stage-file；STAGED_IMAGES_ONLY：纯图片 stage-image，含文件批次回退旧版 uploadFileBinary 回执；LEGACY：uploadFileBinary 回执），成功后提交：STAGED_* 模式经 POST /api/bot send（images/files 的 stagedIds + 入队时 requestId），LEGACY 经 session/prompt（receipts）；私聊与群聊同一分流；语音行在慢执行器调 speech-transcribe，非空文字先把 text/display 写回队列行并清待转写标记，再删录音，再按该行聊天通道发送文字（requestId 沿用）；转写为空/失败或 speech 不可用（bot/unavailable）→ 行转未发送并保留录音、继续下一条；失败按 SendOutcome：网络失败→整行未发送并停止本轮，服务器拒绝/上传超限→整行未发送并继续下一条，会话失效/Host→未发送并停止；已发出请求永不自动重发；SENDING 启动转未发送；FAILED 媒体/语音行手动重试从 FAILED→SENDING 复用同一流水线与同一 requestId（不经 takeFailed 删行、不丢暂存文件）；markSent 即删暂存文件。
+    rationale: 复用在线附件的上传/发送链路与错分语义，群聊 STAGED 走 send、LEGACY 走 session/prompt 与现网一致；语音转写成功必须先把文字写回队列行再删录音，保证发送失败/进程被杀不双丢；FAILED 媒体行不得走 takeFailed 删行。
   offline-voice-queue:
-    decision: 离线查看时按住麦克风录音不再走语音听写：WAV（16kHz 单声道 16-bit，120 秒/8MiB 截断不变）写入应用私有暂存文件，松开即入队为一条待转写语音行（可删除、本地行显示「语音（联网后转写发送）」），不发出转写请求；补发时先 speech-transcribe 转写为文字再发送，成功后删除录音，失败转未发送；不做音频消息发送；在线听写仍内存处理、转写文字插入输入框、不自动发送；麦克风仍受 live.speech 门控。
-    rationale: 老板 12-21 20:10 拍板离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送、不做音频语音消息；离线无法转写，必须把录音留存到联网。
+    decision: 离线查看时（私聊与群聊；Agent 无麦克风）按住麦克风录音前先拦截无会话（会话未就绪）与队列已满（提示先删除），不白录；通过后录音写应用私有暂存文件（16kHz 单声道 16-bit，120 秒本地截断并提示，<300ms 或中途取消不落盘不入队），松开即入队为待转写语音行（可删除、本地行显示「语音（联网后转写发送）」，不发出转写请求）；不做音频消息发送；在线听写仍内存处理、转写文字插入输入框、不自动发送；麦克风仍受 live.speech 门控。
+    rationale: 老板 12-21 20:10 拍板离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送、不做音频语音消息；离线无法转写必须把录音留存，过短/取消不应产生空录音。
   queue-cap-and-settings:
-    decision: SendQueue 增加每源媒体字节上限 512MiB（统计排队/发送中/未发送行的媒体字节，已发送待确认与文字不计字节）与占用统计；入队同时校验 200 条与 512MiB，满则拒绝新附件/语音/消息并提示先删除、不自动淘汰已排队用户内容；换源清除上一个源的媒体暂存文件；设置页「离线缓存」卡新增「离线附件与语音队列」占用（字节）与「清除附件与语音队列」按钮（确认后删除本源全部媒体排队行（含未发送）与暂存文件，不动文字队列、离线缓存、地址与偏好），中英双语。
+    decision: SendQueue 增加每源媒体字节上限 512MiB（统计排队/发送中/未发送行的媒体字节，已发送待确认与文字不计字节）与占用统计；入队同时校验 200 条与 512MiB，满则拒绝新附件/语音/消息并提示先删除、不自动淘汰已排队用户内容；发送成功（markSent）即删暂存文件释放配额；换源清除上一个源的媒体暂存文件；设置页「离线缓存」卡新增「离线附件与语音队列」占用（字节）与「清除附件与语音队列」按钮（确认后删除本源全部媒体排队行（发送中的行跳过）与暂存文件，不动文字队列、离线缓存、地址与偏好），中英双语。
     rationale: 老板已定队列上限 512MiB 与设置页占用入口沿用现有口径；用户创作内容不应被自动淘汰，沿用文字队列「满则拒绝、用户手动删除」的口径。
   pending-product-decisions:
-    decision: 待老板确认 1 条：offline-voice-retention —— 离线录音需写入应用私有暂存目录（原 voice-input 规定录音只在内存、不写磁盘）；建议：只存应用私有目录（不写日志/诊断、allowBackup=false、不进备份），联网转写成功后立即删除录音、转写失败保留到用户重试成功或删除，不做音频语音消息；答复后经 /strict-spec-modify 定稿 delta-spec/delta-scene 与 tasks。其余口径（离线附件/语音队列 512MiB、离线语音=录音暂存+自动转写文字随队列发送、不做音频消息、失败转未发送不自动重发、重启恢复）已按老板/Chief 已定口径写入。
+    decision: 待老板确认 1 条：offline-voice-retention —— 离线录音需写入应用私有暂存目录（原 voice-input 与 tech/dsbot-api 的 speech-endpoints-043 MUST 均规定录音只在内存、不落盘）；建议：只存应用私有目录（不写日志/诊断、allowBackup=false、不进备份），联网转写成功后立即删除录音（先把转写文字写回队列行）、转写失败或为空保留录音，不做音频语音消息；答复后经 /strict-spec-modify 定稿 delta-spec/delta-scene 与 tasks，并同步补 tech/dsbot-api.yaml 的 delta-tech 修改 speech-endpoints-043（在线内存 / 离线私有目录暂存并删除），否则 spec 与 tech 冲突；其余口径（512MiB、离线语音=录音暂存+自动转写文字随队列发送、不做音频消息、失败不自动重发、重启恢复）已按老板/Chief 已定口径写入。
     rationale: 录音落盘改变了既有隐私口径（原规格明确不写磁盘），属需求问题；先列建议与开放问题，不擅自把隐私口径写成定稿。
   scope-and-safety:
-    decision: 只做 Android 端离线队列扩展（附件/语音），不改远端协议、在线附件链路、在线听写与 Phase 1 离线缓存口径；不新增权限；暂存文件私有目录、allowBackup=false、不进日志/诊断；Electron 与后台同步分别留待 Phase 4、Phase 3；一 change 一 worktree 一短分支只推 dev。
-    rationale: 按拆分计划每条变更自洽顺序推进；Phase 1 已归档，本变更依赖其离线优先、队列与缓存语义。
+    decision: 只做 Android 端离线队列扩展（附件/语音，适用于私聊与群聊；Agent 会话保持纯文字），不改远端协议、在线附件链路、在线听写与 Phase 1 离线缓存口径；不新增权限；暂存文件私有目录、allowBackup=false、不进日志/诊断；Electron 与后台同步分别留待 Phase 4、Phase 3；一 change 一 worktree 一短分支只推 dev。
+    rationale: 按拆分计划每条变更自洽顺序推进；Phase 1 已归档，本变更依赖其离线优先、队列与缓存语义；Agent 在线无附件栏与麦克风，纳入会改交互超出范围。
 alternatives:
   - option: 把附件/语音另起一条独立队列与独立数据库，与文字队列分开
     reason: 会破坏按先后顺序补发的既有语义，并多出一套恢复/换源/计数逻辑；扩展同一 SendQueue 行模型更简单且保留顺序。
@@ -36,12 +36,15 @@ alternatives:
     reason: 老板 12-21 20:10 已拍板不做音频语音消息发送；远端无此能力，转写为文字随队列发送才是定稿口径。
   - option: 离线时仍拒绝附件、只允许联网后发（保持现状）
     reason: 违背老板 12-21 19:50「离线发送：扩展」的拍板；本变更就是要消除该限制。
+  - option: 让 Agent 会话也支持附件与离线语音
+    reason: 现网 Agent 会话页与 Agent 控制器在线就没有附件栏与麦克风，超出本次范围，且会改变 Agent 交互；保持 Agent 纯文字队列。
 risks:
   - send_queue.db 升级 v2 必须逐版迁移保留既有文字行；库损坏时按既有 shelve 改名重建，旧行留在 .corrupt 文件可找回。
   - 暂存文件与队列行可能不一致（崩溃、删除、发送成功、换源），需要启动孤儿清理与所有删除路径同步删文件；清理 bug 会残留占用或误删排队文件，需单测与真机验证。
   - 512MiB 字节上限统计与 200 条同时生效；统计口径（是否含已发送/文字）若与实现不一致会产生误拒或超限。
-  - 离线录音落盘改变既有隐私口径（原 voice-input 规定录音只在内存），需老板确认（open question）；实现必须保证不写日志/诊断、不进备份、转写成功后删除。
   - 补发失败分类错误可能导致已发出的消息自动重发（重复投递）或该停不停；沿用 SendOutcome 三态与 requestId 去重，并用单测/真机覆盖。
-  - 私聊/Agent/群聊三种通道都要接入附件与语音排队，遗漏会体验不一致；任务与测试需覆盖三类与 0.4.3/0.4.7/旧版模式。
   - 大文件上传与慢转写串行在补发循环里，可能拖长本轮补发；沿用慢执行器/上传执行器与已有超时/预算，不阻塞 UI。
   - 离线媒体暂存与 Phase 1 离线缓存媒体配额（256MiB）是两套占用，设置页需分别显示避免混淆。
+  - tech/dsbot-api.yaml 的 MUST 规则 speech-endpoints-043（录音只在内存、不落盘）与离线语音暂存冲突；老板确认 offline-voice-retention 后必须同步补 delta-tech 修改该规则，否则规格与技术标准互相矛盾、评审不能放行。
+  - 私聊与群聊两种通道都要接入附件与语音排队（Agent 保持纯文字，不参与），遗漏会体验不一致；任务与测试需覆盖私聊/群聊与 0.4.3/0.4.7/旧版模式。
+  - 离线录音落盘改变既有隐私口径（原 voice-input 与 tech/dsbot-api 的 speech-endpoints-043 均规定录音只在内存），需老板确认（open question）；实现必须保证不写日志/诊断、不进备份、转写成功后删除。

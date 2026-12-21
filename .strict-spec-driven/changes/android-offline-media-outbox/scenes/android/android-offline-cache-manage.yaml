@@ -12,7 +12,7 @@ operations:
           - spec_id: android-dsbot
             requirement_id: offline-media-outbox
       clear-media-queue:
-        action: 用户点「清除附件与语音队列」并确认：本源的离线附件/语音排队行（含未发送）与暂存文件被删除，文字队列与离线缓存不受影响
+        action: 用户点「清除附件与语音队列」并确认：本源的离线附件/语音排队行（发送中的行跳过）与暂存文件被删除，文字队列与离线缓存不受影响
         covered_by:
           - spec_id: android-dsbot
             requirement_id: offline-media-outbox

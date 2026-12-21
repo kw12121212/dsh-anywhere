@@ -10,7 +10,7 @@ operations:
         trigger: 离线查看时按住麦克风录音并松开
         steps:
           queue-voice:
-            action: 录音写入应用私有暂存目录并作为待转写语音行入队；恢复在线后自动转写为文字并发送，成功后删除录音；不发出音频消息
+            action: 按住录音前先拦截无会话与队列已满；录音写入应用私有暂存目录并作为待转写语音行入队（过短 <300ms 或中途取消不落盘不入队）；恢复在线后自动转写为文字并发送，成功后删除录音；不发出音频消息
             covered_by:
               - spec_id: android-dsbot
                 requirement_id: chat-offline-send-queue
@@ -22,7 +22,7 @@ operations:
         trigger: 补发时某条附件上传或语音转写失败/被拒绝，或网络失败
         steps:
           mark-media-failed:
-            action: 该条转「未发送，点按重试」并可删除，之后不再自动重发；服务器拒绝时继续补发后面的消息，网络失败时停止本轮并按既有自动重连继续
+            action: 该条转「未发送，点按重试」并可删除，之后不再自动重发；服务器拒绝、转写为空或 speech 不可用时继续补发后面的消息，网络失败时停止本轮并按既有自动重连继续
             covered_by:
               - spec_id: android-dsbot
                 requirement_id: chat-offline-send-queue
@@ -32,15 +32,23 @@ operations:
         trigger: 用户在设置页清除离线附件与语音队列并确认
         steps:
           drop-media:
-            action: 只删除本源离线附件/语音排队行（含未发送）与暂存文件；文字队列、离线缓存、地址与偏好不受影响
+            action: 只删除本源离线附件/语音排队行（发送中的行跳过）与暂存文件；文字队列、离线缓存、地址与偏好不受影响
             covered_by:
               - spec_id: android-dsbot
                 requirement_id: offline-media-outbox
               - spec_id: android-dsbot
                 requirement_id: chat-offline-send-queue
+      failed-media-manual-retry:
+        trigger: 用户点按未发送的带附件或语音行的重试
+        steps:
+          retry-media:
+            action: 该行从「未发送」回到「发送中」并按同一上传/转写/发送流水线与同一 requestId 重发，不进入纯文字内存发送箱、不丢暂存文件；失败再转未发送不自动重发
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: chat-offline-send-queue
     main_flow:
       upload-and-send-media:
-        action: 恢复在线后按先后顺序补发：带附件消息先用当前远端模式的上传链路逐个上传附件再带 requestId 提交 send；语音行先经 speech-transcribe 转写为文字再发送到原聊天；成功后随服务器消息出现本地行消失并删除暂存文件
+        action: 恢复在线后按先后顺序补发：带附件消息先用当前远端模式的上传链路逐个上传附件，STAGED_* 走 POST /api/bot send（带附件 ids 与入队 requestId）、LEGACY 走 session/prompt（回执）；语音行先经 speech-transcribe 转写，非空时把文字写回队列行再删录音再发送到原聊天；成功后随服务器消息出现本地行消失并删除暂存文件
         covered_by:
           - spec_id: android-dsbot
             requirement_id: chat-offline-send-queue
@@ -61,7 +69,7 @@ operations:
       attachment-offline:
         steps:
           reject-attachment:
-            action: 不再拒绝：附件字节写入应用私有暂存目录并随消息入队，输入框与附件栏清空，本地行显示「排队中，联网后自动发送」与附件名
+            action: 离线选附件时不立即上传；发送时不再拒绝：附件字节写入应用私有暂存目录并随消息入队，输入框与附件栏清空，本地行显示「排队中，联网后自动发送」与附件名；选文件/拍照取消不留暂存
             covered_by:
               - spec_id: android-dsbot
                 requirement_id: chat-offline-send-queue
@@ -87,7 +95,7 @@ operations:
                 requirement_id: offline-media-outbox
     main_flow:
       write-offline:
-        action: 用户打开一个有缓存的聊天，输入文字、带附件或按住麦克风录一段语音并发送（离线查看中）
+        action: 用户打开一个有缓存的聊天（私聊或群聊），输入文字、带附件或按住麦克风录一段语音并发送（离线查看中；Agent 会话仅纯文字）
         covered_by:
           - spec_id: android-dsbot
             requirement_id: chat-offline-send-queue
