@@ -1,0 +1,106 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-test-wait-flake
+sections:
+  Implementation:
+    red-baseline-delayed-condition:
+      text: 红基线（未改任何等待方式前必须先红）：只在两个测试文件加入确定性时序条件，不改任何等待实现与生产文件——①src/renderer/pixel/ManageBotsPanel.test.tsx 的用例「private-release 与 avatar-delete 两个不可逆操作均需二次确认：取消不发请求，确认才发」中把 makeCall 的 avatar-library 覆盖改为 async 延迟 ≥80ms 再返回原对象（`item id av-1` 等原样，`await new Promise((r) => setTimeout(r, 80))`），保持点击头像页签后原 `await flush()`（15ms）与同步 `byId(root, 'avatar-delete-av-1')` 不变；②src/renderer/pixel/SettingsPanel.test.tsx 的用例「集成页 usage 传 IANA 时区名…」中 call mock 对 usage 端点先 `await new Promise((r) => setTimeout(r, 80))` 再返回原对象，保持 `await flush()`（25ms）后 `calls.find((c) => c.endpoint === 'usage')` 断言不变；③同文件用例「偏好页音效区块跨入口同步…」：挂载后不先 flush，立即 `store.set('dsh.pixel.sound.muted', '1')`、`store.set('dsh.pixel.sound.volume', '50')`、`window.dispatchEvent(new Event('dsh-pixel-sound'))`，再 `await flush()` 后断言 `mute.checked` 为 true（旧实现事件早于 effect 注册必失败）。运行下方 command 必须退出 0 并打印 T1_RED_BASELINE_OK（内部断言测试进程退出码非 0、两文件 2 failed、Tests 3 failed | 14 passed (17)、日志含 `missing testid avatar-delete-av-1`、`expected undefined to be truthy`、`expected false to be true`）。若测试未按预期失败（例如某处时序不成立），停手保留输出回报架构师，不放宽断言。只暂存两个测试文件并提交。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/pixfix-rc
+        TEST_RC=0
+        npx vitest run src/renderer/pixel/ManageBotsPanel.test.tsx src/renderer/pixel/SettingsPanel.test.tsx > /tmp/pixfix-rc/t1-red.log 2>&1 || TEST_RC=$?
+        echo TEST_RC=$TEST_RC
+        test "$TEST_RC" = 1
+        grep -qE 'Test Files[[:space:]]+2 failed \(2\)' /tmp/pixfix-rc/t1-red.log
+        grep -qE 'Tests[[:space:]]+3 failed \| 14 passed \(17\)' /tmp/pixfix-rc/t1-red.log
+        grep -qF 'missing testid avatar-delete-av-1' /tmp/pixfix-rc/t1-red.log
+        grep -qF 'expected undefined to be truthy' /tmp/pixfix-rc/t1-red.log
+        grep -qF 'expected false to be true' /tmp/pixfix-rc/t1-red.log
+        echo T1_RED_BASELINE_OK
+    wait-based-test-fix:
+      text: '等待方式修复（只改两个测试文件，不改生产代码、不放宽断言、不增删用例，保持 17 条）：①ManageBotsPanel.test.tsx 新增 `async function waitForId(root: HTMLElement, id: string, timeoutMs = 2000): Promise<HTMLElement>`（每 10ms 重试 byId，超时抛出最后一次错误）；头像页签点击后用它等待 `avatar-delete-av-1`（以及同处依赖 avatar-library 异步返回的节点），删掉该处固定 `await flush()` 等待；保留 T1 的 ≥80ms 延迟 mock。②SettingsPanel.test.tsx 新增 `async function waitUntil(check: () => boolean, timeoutMs = 2000): Promise<void>`（每 10ms 重试，超时抛错）；「集成页 usage…」用例改为 `await waitUntil(() => calls.some((c) => c.endpoint === ''usage''))` 后再断言（保留 usage 延迟 mock 与原断言）；「偏好页音效区块跨入口同步…」用例改为挂载前 `const addSpy = vi.spyOn(window, ''addEventListener'')`，挂载后 `await waitUntil(() => addSpy.mock.calls.some((c) => c[0] === ''dsh-pixel-sound''))`（确认监听已注册）再写 storage 并派发 `dsh-pixel-sound`，随后断言，用例结束恢复 addSpy（与用例末尾原有 removeEventListener spy 互不冲突）；不改其它断言与场景语义。运行下方 command 必须退出 0 并打印 T2_WAIT_FIX_OK（Test Files 2 passed (2)、Tests 17 passed (17)、两文件含 waitForId/waitUntil 定义）。若文件出现语法或类型错误先修到通过再跑，不放宽断言；只暂存两个测试文件并提交。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/pixfix-rc
+        npx vitest run src/renderer/pixel/ManageBotsPanel.test.tsx src/renderer/pixel/SettingsPanel.test.tsx > /tmp/pixfix-rc/t2-green.log 2>&1
+        grep -qE 'Test Files[[:space:]]+2 passed \(2\)' /tmp/pixfix-rc/t2-green.log
+        grep -qE 'Tests[[:space:]]+17 passed \(17\)' /tmp/pixfix-rc/t2-green.log
+        grep -qF 'function waitForId(' src/renderer/pixel/ManageBotsPanel.test.tsx
+        grep -qF 'function waitUntil(' src/renderer/pixel/SettingsPanel.test.tsx
+        echo T2_WAIT_FIX_OK
+  Testing:
+    coverage-targeted-regression:
+      text: 带 coverage 的定向回归（门按 JSON 判定，coverage 全局阈值会让退出码为 1 属预期）：运行下方 command，两文件 17 条用例在 coverage 插桩下必须 0 失败且总数仍为 17；打印 T3_COVERAGE_REGRESSION_OK。若失败：保留 /tmp/pixfix-rc/t3-coverage.log 与 JSON，停手回报架构师，不改断言或删用例。只暂存 tasks/证据（如有）并提交后标记本任务 complete。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/pixfix-rc
+        COV_RC=0
+        npx vitest run --coverage --reporter=json --outputFile=/tmp/pixfix-rc/t3-coverage.json src/renderer/pixel/ManageBotsPanel.test.tsx src/renderer/pixel/SettingsPanel.test.tsx > /tmp/pixfix-rc/t3-coverage.log 2>&1 || COV_RC=$?
+        echo COV_RC=$COV_RC
+        python3 -c "
+        import json, sys
+        d = json.load(open('/tmp/pixfix-rc/t3-coverage.json'))
+        bad = [t['fullName'] for r in d['testResults'] for t in r.get('assertionResults', []) if t.get('status') == 'failed']
+        print('total', d['numTotalTests'], 'passed', d['numPassedTests'], 'failed', d['numFailedTests'])
+        if d['numTotalTests'] != 17 or d['numPassedTests'] != 17 or d['numFailedTests'] != 0 or bad:
+            print(bad)
+            sys.exit(1)
+        "
+        grep -qF 'function waitForId(' src/renderer/pixel/ManageBotsPanel.test.tsx
+        grep -qF 'function waitUntil(' src/renderer/pixel/SettingsPanel.test.tsx
+        echo T3_COVERAGE_REGRESSION_OK
+  Verification:
+    full-regression-and-scope:
+      text: 全量回归与范围门：先确认前面提交已完成、git status --porcelain 为空。运行下方 command：①范围断言只允许两个测试文件与本变更目录，且两测试文件确实都有改动，android/、其它 src 文件、vitest.config.mts、package*.json、config.yaml 零改动，打印 T4_SCOPE_OK；②断言 config.yaml 回归命令为 497 字节严格命令（sha256 d5ed5f2bfb94c3974a7e108469314c756386c724e72698eaec49caeeeca40eca、不含 dsh-regression-android）后原样 bash -c 执行，约 15–18 分钟，后台作业跟踪；③断言 T4_REGRESSION_EXIT=0 与标记齐全（vitest Test Files/Tests passed、All files、e2e passed、go diagfix/diagserve、6 项像素校验），打印 T4_MARKERS_OK。把日志与摘要写入 ~/.local/share/dsh-handoff/fix-pixel-test-wait-flake/evidence/（t4-regression.log、t4-summary.md）。若失败或标记不符：保留日志停手回报架构师，不改门禁/断言/用例。完成后只暂存 tasks/证据并提交，标记本任务 complete。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/pixfix-rc
+        test -z "$(git status --porcelain)"
+        base=$(git merge-base HEAD dev)
+        test "$(git diff --name-only "$base" | grep -vE '^(\.strict-spec-driven/changes/fix-pixel-test-wait-flake/.*|src/renderer/pixel/ManageBotsPanel\.test\.tsx|src/renderer/pixel/SettingsPanel\.test\.tsx)$' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- src/renderer/pixel/ManageBotsPanel.test.tsx src/renderer/pixel/SettingsPanel.test.tsx | wc -l)" = 2
+        test "$(git diff --name-only "$base" -- android src vitest.config.mts package.json package-lock.json .strict-spec-driven/config.yaml | grep -vE '^src/renderer/pixel/(ManageBotsPanel|SettingsPanel)\.test\.tsx$' | wc -l)" = 0
+        echo T4_SCOPE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 497 and hashlib.sha256(b).hexdigest() == 'd5ed5f2bfb94c3974a7e108469314c756386c724e72698eaec49caeeeca40eca' and 'dsh-regression-android' not in c, (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > /tmp/pixfix-rc/base-cmd.txt
+        bash -n /tmp/pixfix-rc/base-cmd.txt
+        bash -c "$(cat /tmp/pixfix-rc/base-cmd.txt)" > /tmp/pixfix-rc/t4-regression.log 2>&1
+        echo T4_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/pixfix-rc/t4-regression.log
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/pixfix-rc/t4-regression.log
+        grep -qE '^All files' /tmp/pixfix-rc/t4-regression.log
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' /tmp/pixfix-rc/t4-regression.log
+        grep -qE '^ok[[:space:]]+diagfix' /tmp/pixfix-rc/t4-regression.log
+        grep -qE '^ok[[:space:]]+diagserve' /tmp/pixfix-rc/t4-regression.log
+        grep -qxF '像素令牌校验通过' /tmp/pixfix-rc/t4-regression.log
+        grep -qxF '像素图集校验通过' /tmp/pixfix-rc/t4-regression.log
+        grep -qxF '场景规格与夹具校验通过' /tmp/pixfix-rc/t4-regression.log
+        grep -qxF '原型图校验通过' /tmp/pixfix-rc/t4-regression.log
+        grep -qE '^未本地化中文扫描通过' /tmp/pixfix-rc/t4-regression.log
+        grep -qE '^入口可达性扫描通过' /tmp/pixfix-rc/t4-regression.log
+        echo T4_MARKERS_OK
+    final-verify:
+      text: 最终 verify 门：按 strict-spec-apply 把本任务标记 complete（5/5）并按路径提交 tasks.yaml 使树干净，然后原样运行下方 command：strict-spec-cli verify fix-pixel-test-wait-flake 必须退出 0，JSON valid=true、totalTasks=5、completeTasks=5、remainingPending=0、openQuestionCount=0，打印 T5_VERIFY_OK。贴原样 JSON 与退出码。通过后停手回报架构师验收，不归档、不合 dev、不推 dev；由架构师验收并安排副脑实现评审后再归档。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/pixfix-rc
+        strict-spec-cli verify fix-pixel-test-wait-flake > /tmp/pixfix-rc/t5-verify.json 2>&1
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/pixfix-rc/t5-verify.json'))
+        assert d['valid'] and d['totalTasks'] == 5 and d['completeTasks'] == 5 and d['remainingPending'] == 0 and d['openQuestionCount'] == 0, d
+        print('T5_VERIFY_OK')
+        "
