@@ -36,7 +36,7 @@ resolved:
   - id: requirement-interpretation
     question: Which reading of the request is intended, where more than one is possible?
     context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
-    answer: Phase 2 范围 = Android 离线发送队列扩展到附件（图片/文件）与语音：离线选择/拍摄附件本地暂存、联网后自动上传并发送；离线录音暂存、联网后自动转写为文字随队列发送；不做音频语音消息；队列上限 512MiB；权限申请、失败/超限/取消/删除边界写清。仍在待老板确认：offline-voice-retention（离线录音写入私有目录、转写成功后删除、失败保留待重试/删除——隐私口径变化，见开放问题）。
+    answer: Phase 2 范围 = Android 离线发送队列扩展到附件（图片/文件）与语音：离线选择/拍摄附件本地暂存、联网后自动上传并发送；离线录音暂存、联网后自动转写为文字随队列发送；不做音频语音消息；队列上限 512MiB；权限申请、失败/超限/取消/删除边界写清。老板 12-21 23:41 已就「接受建议」落定 offline-voice-retention：离线录音只存应用私有目录（不写日志/诊断、不进备份）、转写成功后先写回文字再删录音、失败/为空保留可重试或删除、松开即入队且发前可删、不做音频消息；已补 tech/dsbot-api.yaml 的 delta-tech 修订 speech-endpoints-043。
     status: resolved
     kind: requirement
     answered_by: human
