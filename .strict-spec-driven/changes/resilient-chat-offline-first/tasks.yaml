@@ -110,7 +110,7 @@ sections:
         echo T3_OFFLINE_FIRST_PREFETCH_OK
     reading-anchor-persistence-and-stream-continuity:
       text: '①core 新增 ChatReadingAnchor.kt（object ChatReadingAnchor：data class Anchor(chatKind, chatId, rowKey: String?, offsetPx: Int, atBottom: Boolean)；encode(anchors: Map<String, Anchor>): String、decode(json: String): Map<String, Anchor>（容错：非法返回空）、findRow(anchor: Anchor, pages: List<List<String>>, maxPages: Int = 3): Boolean——按页序最多查 3 页找 rowKey 命中，atBottom 为 true 时返回 true，未命中 false）；ChatReadingAnchorTest.kt 测试函数 anchorRoundTripAndHydrationLimit。②app 新增 ReadingAnchorStore.kt（私有文件 read-anchors.json，原子写/容错读，按源隔离、随 clearOfflineCache 清理，不存消息正文）；ChatController.kt 与 RoomChatController.kt 接入：进入会话恢复锚点（先读本地缓存首页，锚点不在首页时沿本地缓存分页游标链水合最多 3 页；未命中回落最新底部），滚动时保存（行键+偏移或底部）；清除缓存/换源按规则清除。③流式续接：ChatController.kt 的 feed 重连 refreshIfOpen/整页刷新路径保持已显示流式文本与气泡（保留 keepStream/liveInFlight 逻辑并修正合并去重），在 ChatCacheTest.kt 新增测试函数 refreshMergeKeepsExistingStream 验证 ChatRefresh.merge 保留既有流式/未变条目；断线不整页清空、恢复后合并续接。④联网自动同步全部缓存会话：NativeShell.kt 新增 refreshCachedChatsOnReconnect（恢复在线/重新连上后按 ChatPrefetchPlanner 对全部缓存会话首页静默刷新并更新 OfflineCache 与消息索引，限流、不阻塞当前阅读位置与流式气泡；与离线队列补发、当前聊天刷新并行且互不覆盖；失败按 OfflineReadRetry 有限重试）。门：tasks.yaml 的 command 原文（worktree 根目录导出执行），期望最后一行 T4_READING_ANCHOR_OK、EXIT=0。'
-      status: pending
+      status: complete
       command: |
         set -e
         mkdir -p /tmp/dnr-rc
