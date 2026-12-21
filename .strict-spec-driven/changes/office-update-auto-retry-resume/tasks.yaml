@@ -54,6 +54,21 @@ sections:
         grep -qF '重试与等待网络状态可见' src/renderer/pixel/SettingsAboutTab.test.tsx
         grep -qF '自动下载校验通过后显示安装入口' src/renderer/pixel/SettingsAboutTab.test.tsx
         echo T3_UPDATE_UI_OK
+    fix-impl-review-r1:
+      text: '按副脑实现评审 R1 返工（3 阻塞 + 2 NIT），在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-office-update-auto-retry-resume 根目录修改：B1 UI：SettingsAboutTab.tsx 的 applyUpdate 中 case ''waiting-network'' 改 setDownloading(false)；case ''retrying'' 仅当下载重试（Boolean(ev.downloadId)）置 downloading=true，检查重试置 false；保证 waiting-network 静止态下手动「检查更新」「下载更新」按钮均可用（不 disabled）。SettingsAboutTab.test.tsx 新增用例名含「等待网络时手动检查与下载按钮可用」断言两按钮未禁用。B2 主进程重定向：office-update-ipc.ts 的 streamAttempt 改为 streamAttempt(p: PendingDownload, url: string, timeoutMs: number, redirects = 0)，递归调用 this.streamAttempt(p, nextUrl.toString(), timeoutMs, redirects + 1) 传原 p（不浅拷贝），保留 bytes/etag/lastModified/total；office-update-ipc.test.ts 新增用例名含「重定向后断连再 Range 续传」：同源 302 重定向后首次断连、再次带 Range/If-Range 得 206 续传成功，并断言 verifying/verified 事件 receivedBytes 等于完整文件长度。B3 取消/并发：office-update-ipc.ts 引入显式取消语义（withRetry 在 elapsed === false 时不再回写 this.waiting；取消方负责清 waiting）；resumeOrAutoCheck 命中等待时先清 this.waiting 再触发，并加 private checking = false 在途检查锁防连续 onForeground 并发重查；退避期手动 downloadUpdate() 先取消挂起定时器并等待旧退避释放（不误报 busy）后再开始手动下载。office-update-ipc.test.ts 新增用例名含「退避期清源后前台不再触发旧检查」与「连续前台触发不并发检查」。NIT1：office-update.ts 的 decideResume 416 分支改为 if (contentRange.total !== null) return contentRange.total === existingBytes ? ''complete'' : ''restart''，仅 bytes */* 时回退 expectedSize；office-update.test.ts 新增用例名含「416 total 不符时从头重下」。NIT2：SettingsAboutTab.tsx 对检查失败（!ev.downloadId）的 phase failed 显示 t.aboutOfficeCheckFailed。完成后提交实现并跑门（tasks.yaml 的 command 原文，导出为文件在 worktree 根目录 bash 执行），期望最后一行 T6_REWORK_OFFICE_UPDATE_OK、EXIT=0；再在干净树跑 t5（final-regression-and-gates 已重开）完整回归，期望六标记 T5_* 齐全（新证据文件名 gate-t5-r2.log、t5-regression-r2.log），随后 strict-spec-cli apply 依次标记 t6、t5 完成并单独 verify 期望 valid:true、6/6 complete、openQ 0、diagnostics []；只暂存显式路径，不归档不 push。'
+      status: pending
+      command: |-
+        set -e
+        grep -qF '等待网络时手动检查与下载按钮可用' src/renderer/pixel/SettingsAboutTab.test.tsx
+        grep -qF '重定向后断连再 Range 续传' src/main/office-update-ipc.test.ts
+        grep -qF '退避期清源后前台不再触发旧检查' src/main/office-update-ipc.test.ts
+        grep -qF '连续前台触发不并发检查' src/main/office-update-ipc.test.ts
+        grep -qF '416 total 不符时从头重下' src/main/office-update.test.ts
+        grep -qF 'streamAttempt(p, nextUrl.toString()' src/main/office-update-ipc.ts
+        grep -qF 'private checking = false' src/main/office-update-ipc.ts
+        npm run typecheck
+        npx vitest run src/main/office-update.test.ts src/main/office-update-ipc.test.ts src/renderer/pixel/SettingsAboutTab.test.tsx
+        echo T6_REWORK_OFFICE_UPDATE_OK
   Testing:
     test-update-retry-resume-e2e:
       text: 在 e2e/pixel-about-update.spec.ts 增加一条端到端用例（测试名含「自动重试与断点续传」）：在 electron.launch 前于 userDataDir 预写 office-update-source.json（指向本地更新源），启动后不点击检查与下载按钮，由启动自动流程完整走完：latest.json 前两次返回 HTTP 503、第三次返回 200（检查自动退避重试），候选包首次请求写入部分字节后断开连接、随后带 Range 的请求返回 206 与正确 Content-Range/ETag（下载自动重试与断点续传），页面显示重试/等待网络状态并最终显示已校验可安装（可点安装按钮）；断言所有更新请求不带 Cookie/Authorization、同一源；既有 23 接口与手动链路用例保持通过（保存源后不立即自动下载）。退避默认 1s/2s/4s/8s 不得改；e2e 用真实等待即可。完成后跑门（tasks.yaml 的 command 原文，在 worktree 根目录导出为文件后 bash 执行，build + 该 spec），期望最后一行 T4_UPDATE_E2E_OK、EXIT=0。
@@ -69,7 +84,7 @@ sections:
   Verification:
     final-regression-and-gates:
       text: 干净树在 worktree 根目录跑最终门（tasks.yaml 的 command 原文）：依次期望 T5_SCOPE_OK、T5_REDLINE_ZERO、T5_REGRESSION_EXIT=0、T5_ANDROID_CORE_OK、T5_GUARD_ZERO、T5_CLEAN_TREE_OK 且 EXIT=0；门内回归是 config.yaml 的 497 字节命令原文（vitest+coverage 门槛 80%、e2e、Android core、Go、像素校验）；范围正则仅放行本变更文件（src/main/office-update*.ts、pixel-channels.ts、index.ts、SettingsAboutTab.tsx/.test.tsx、i18n.ts、e2e/pixel-about-update.spec.ts、变更目录）；红线路径（testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/src/preload/roadmap）0 改动。把回归数字、门日志、范围统计写入 /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/PROGRAMMER_HANDOFF.md 与 evidence/；提交状态并标记 t5 完成后，单独跑 strict-spec-cli verify office-update-auto-retry-resume 期望 valid:true、5/5 complete、openQ 0、diagnostics []。
-      status: complete
+      status: pending
       command: |-
         set -e
         grep -qF 'waiting-network' src/main/pixel-channels.ts
