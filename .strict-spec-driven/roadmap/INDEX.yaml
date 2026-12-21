@@ -23,7 +23,3 @@ milestones:
     title: 像素小镇九：闲暇——天气与每日小事、钓鱼、季节节日
     path: roadmap/milestones/pixel-town-leisure.yaml
     status: proposed
-  android-pixel-parity-2:
-    title: Android 像素版对齐像素小镇五到九（已拆分：计划变更已移入各 Electron 里程碑，本里程碑为空壳）
-    path: roadmap/milestones/android-pixel-parity-2.yaml
-    status: proposed
