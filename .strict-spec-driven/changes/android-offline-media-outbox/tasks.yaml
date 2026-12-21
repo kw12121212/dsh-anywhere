@@ -223,7 +223,7 @@ sections:
         echo T8_CLEAN_TREE_OK
     final-verify:
       text: 最终 verify 门：按 strict-spec-apply 把本任务标记 complete（9/9）并按路径提交 tasks.yaml 使树干净，然后原样运行下方 command：strict-spec-cli verify android-offline-media-outbox 必须退出 0，JSON valid=true、totalTasks=9、completeTasks=9、remainingPending=0、openQuestionCount=0，打印 T9_VERIFY_OK。贴原样 JSON 与退出码。通过后停手回报架构师验收，不归档、不合 dev、不推 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/mob-rc
