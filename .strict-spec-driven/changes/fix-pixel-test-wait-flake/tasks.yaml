@@ -35,7 +35,7 @@ sections:
         echo T2_WAIT_FIX_OK
     pixelshell-timing-wait-fix:
       text: '只改 src/renderer/pixel/PixelShell.test.tsx（不改生产代码、不放宽断言、不增删用例，保持 186 条）：①在该文件顶层新增 `async function waitUntil(check: () => boolean, timeoutMs = 4000, stepMs = 20): Promise<void>`（每 stepMs 轮询直到 check() 为 true，超时抛出带说明的错误）；②把全文件依赖真实时钟『固定 await wait(N) 后同步断言某进度已发生』的正向断言改为 `await waitUntil(() => <原应成立的条件>)` 后再断言，至少覆盖动画时钟 describe 的「帧轮播」（原 wait(520) 后 Math.max(phases) ≥ 3）、「未显示楼层有走动」（原 wait(520) 后 m.calls.length ≥ 3）、「未显示楼层完成态不重绘」（原 wait(650) 后 m.calls.length ≥ 3）、「可见完成态仍重绘」（原 wait(520) 后不同 scene.tick ≥ 3）、「可见踱步换格」、「窗口隐藏恢复」、「静态模式首帧」，以及小镇全景/跨分钟档位重绘、跨进傍晚重绘、镜头取景/缩放、场景可点热区重绘等同样形态的正向时序断言（同文件其它 describe 若有局部 wait 辅助可直接调用顶层 waitUntil）；③保留负向断言（固定等待后断言不变/不重绘，如 wait(400) 后 draws().length 不变、wait(500) 后 paints() 不变）与「场景 tick 不推进」（m.calls 长度 1）等场景语义，保留全部用例名、断言条件与用例数 186；④不改其它文件。运行下方 command 必须退出 0 并打印 T3_PIXELSHELL_OK（Test Files 1 passed (1)、Tests 186 passed (186)、文件含顶层 waitUntil 定义）。若某用例改成轮询后语义或断言需要变化，先停下回报架构师，不擅自改断言。完成后只暂存该测试文件与 tasks 并提交，标记本任务 complete。'
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/pixfix-rc
