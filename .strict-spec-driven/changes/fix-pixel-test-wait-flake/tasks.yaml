@@ -36,7 +36,7 @@ sections:
   Testing:
     coverage-targeted-regression:
       text: 带 coverage 的定向回归（门按 JSON 判定，coverage 全局阈值会让退出码为 1 属预期）：运行下方 command，两文件 17 条用例在 coverage 插桩下必须 0 失败且总数仍为 17；打印 T3_COVERAGE_REGRESSION_OK。若失败：保留 /tmp/pixfix-rc/t3-coverage.log 与 JSON，停手回报架构师，不改断言或删用例。只暂存 tasks/证据（如有）并提交后标记本任务 complete。
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/pixfix-rc
