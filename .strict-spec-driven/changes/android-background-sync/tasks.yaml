@@ -135,7 +135,7 @@ sections:
   Verification:
     final-regression-and-gates:
       text: 干净树在 worktree 根目录跑最终门（tasks.yaml 的 command 原文）：依次期望 T5_SCOPE_OK、T5_REDLINE_ZERO、T5_REGRESSION_EXIT=0、T5_ANDROID_CORE_OK、T5_GUARD_ZERO、T5_CLEAN_TREE_OK 且 EXIT=0；门内回归是 config.yaml 497 字节命令原文（vitest+coverage、e2e、Android core、Go、像素校验）；范围只放行 android/ 与本变更目录，红线（src/testdata/assets/scripts/package*.json/tools/.github/workflows/docs/config.yaml/AGENTS.md/roadmap/lessons/specs/tech/scenes）0 改动。把回归数字、门日志、范围统计写入 ~/.local/share/dsh-handoff/android-background-sync/PROGRAMMER_HANDOFF.md 与 evidence/；提交状态并标记 t5 完成（此时 remainingPending 1）；最终 verify（valid:true、6/6 complete、openQ 0、diagnostics []）由 t6 final-verify 执行。
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/bgs-rc
