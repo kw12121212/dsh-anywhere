@@ -2011,20 +2011,34 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             if (stopped) return BackgroundSyncPolicy.SyncResult.CANCELLED
             if (cancelled()) return BackgroundSyncPolicy.SyncResult.CANCELLED
             headlessFailure?.let { return it }
+            val remainingMs = timeoutMs - (android.os.SystemClock.elapsedRealtime() - startedAt)
             val stateApplied = headlessStateGeneration.get() != generationAtStart
-            // flushing 只在 executor 上读写：判定（连同队列快照）投到 executor 上读，和状态变化串行
-            val quiet = try {
-                executor.submit<Boolean> {
+            // flushing 只在 executor 上读写：判定（连同队列快照）投到 executor 上读，和状态变化串行。
+            // state 未应用时 quiescent 必为 false，不往 executor 排队：它正阻塞在探测 / state 的 HTTP I/O 上，
+            // 无超时地等它会让取消与本轮时限失效（前台接管后还会误伤在途行）；直接进入下一轮，每 HEADLESS_POLL_MS 都能响应。
+            val quiet = if (!stateApplied) {
+                false
+            } else {
+                // state 已应用才判定，且限时等待：补发期的上传 / RPC 等慢调用挡不住取消与时限
+                val waitMs = remainingMs.coerceAtMost(HEADLESS_POLL_MS).coerceAtLeast(1L)
+                val probe = executor.submit<Boolean> {
                     val sendingRows = graph.sendQueue.snapshot.count { it.state == work.keepwriting.core.SendQueue.State.SENDING }
                     BackgroundSyncPolicy.quiescent(stateApplied, prefetchQueue.isIdle, flushing, sendingRows)
-                }.get()
-            } catch (_: java.util.concurrent.CancellationException) {
-                return BackgroundSyncPolicy.SyncResult.CANCELLED // executor 已关闭：连接已收尾
-            } catch (_: java.util.concurrent.ExecutionException) {
-                return BackgroundSyncPolicy.SyncResult.CANCELLED
+                }
+                try {
+                    probe.get(waitMs, TimeUnit.MILLISECONDS)
+                } catch (_: java.util.concurrent.TimeoutException) {
+                    // 这一轮没等到判定：取消它（不打断在途调用），下一轮再看
+                    probe.cancel(false)
+                    false
+                } catch (_: java.util.concurrent.CancellationException) {
+                    return BackgroundSyncPolicy.SyncResult.CANCELLED // executor 已关闭：连接已收尾
+                } catch (_: java.util.concurrent.ExecutionException) {
+                    return BackgroundSyncPolicy.SyncResult.CANCELLED
+                }
             }
             if (quiet) return BackgroundSyncPolicy.SyncResult.OK
-            if (android.os.SystemClock.elapsedRealtime() - startedAt >= timeoutMs) return BackgroundSyncPolicy.SyncResult.TIMEOUT
+            if (remainingMs <= 0) return BackgroundSyncPolicy.SyncResult.TIMEOUT
             try {
                 Thread.sleep(HEADLESS_POLL_MS)
             } catch (_: InterruptedException) {
