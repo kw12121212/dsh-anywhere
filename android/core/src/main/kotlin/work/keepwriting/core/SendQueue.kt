@@ -11,6 +11,8 @@ package work.keepwriting.core
  * - 启动恢复（第一次 [activate] 时读库）：上次遗留的发送中转未发送——结果未知，不自动重发；已发送的行直接删除。
  * - 每个源的排队、发送中与未发送合计不超过上限，已发送待确认的不计入。
  * - 换源（[activate] 到另一个源）清除其它源的行。
+ * - 离线附件与离线录音（offline-media-outbox）随行排队：行记媒体清单（[Row.media]，字节在私有暂存文件里），语音行带
+ *   [Row.voicePending] 待转写标记；每源媒体字节合计不超过 [MEDIA_QUEUE_MAX_BYTES]，与条数上限同时生效。
  * 存储的任何异常都不外抛：写失败的行只在本次进程内保留（[storageFailed] 置位），读失败当作没有队列。
  * 非线程安全：所有方法由调用方在单一线程上收敛（:app 在进程级写线程上调用）；其它线程只读 [snapshot] 等只读属性。
  */
@@ -43,9 +45,11 @@ class SendQueue(
         val via: Via,
         val state: State,
         val createdAt: Long,
+        val media: List<QueuedMedia> = emptyList(),
+        val voicePending: Boolean = false,
     )
 
-    /** 待入队的一行。 */
+    /** 待入队的一行。[media] 为离线附件/录音（字节已写入私有暂存文件），语音行 [voicePending] 为真。 */
     data class Draft(
         val outboxId: Long,
         val chatKey: String,
@@ -57,6 +61,8 @@ class SendQueue(
         val requestId: String?,
         val mode: String?,
         val via: Via,
+        val media: List<QueuedMedia> = emptyList(),
+        val voicePending: Boolean = false,
     )
 
     interface Store {
@@ -99,8 +105,15 @@ class SendQueue(
     /** 排队、发送中与未发送的条数（计入上限；已发送待确认的不计）。 */
     fun pendingCount(): Int = snapshot.count { it.state != State.SENT }
 
-    /** 当前源的队列已到上限，新消息不再入队。 */
-    val isFull: Boolean get() = pendingCount() >= maxPending
+    /** 排队、发送中与未发送行的媒体字节合计（已发送待确认的不计；文字行 0）。 */
+    fun usedMediaBytes(): Long = snapshot.filter { it.state != State.SENT }.sumOf { row -> row.media.sumOf { it.bytes } }
+
+    /** 还能不能再入队一条带 [mediaBytes] 媒体字节的行：条数与媒体字节两个上限都没到。 */
+    fun canAccept(mediaBytes: Long = 0): Boolean =
+        pendingCount() < maxPending && usedMediaBytes() + mediaBytes <= MEDIA_QUEUE_MAX_BYTES
+
+    /** 当前源的队列已到上限（条数或媒体字节），新的附件/语音不再入队。 */
+    val isFull: Boolean get() = !canAccept(0)
 
     /** 当前源的某个聊天的队列行，按创建先后。 */
     fun rows(chatKey: String): List<Row> = snapshot.filter { it.chatKey == chatKey }
@@ -144,7 +157,7 @@ class SendQueue(
     /** 入队一条离线发送的消息：请求不发出，等联网后补发。队列已满或还没有指定源时返回 null。 */
     fun enqueue(draft: Draft): Row? {
         val origin = origin ?: return null
-        if (pendingCount() >= maxPending) return null
+        if (!canAccept(draft.media.sumOf { it.bytes })) return null
         val base = Row(
             id = 0,
             outboxId = draft.outboxId,
@@ -160,11 +173,42 @@ class SendQueue(
             via = draft.via,
             state = State.QUEUED,
             createdAt = now(),
+            media = draft.media,
+            voicePending = draft.voicePending,
         )
         val id = guard { store.insert(base) }
         val row = if (id != null) base.copy(id = id) else base.copy(id = --synthetic)
         if (id == null) storageFailed = true
         rows.add(row)
+        publish()
+        return row
+    }
+
+    /**
+     * 离线语音转写成功：把转写文字写回发送中的语音行（[text]/[display]）、清待转写标记，并把该行的 [Row.media] 清空——
+     * 录音文件随后由调用方删除，这里同步释放媒体字节占用，也让该行之后不再被当作附件/语音行重传。
+     * 只对发送中的行有效；行已不在队列或不在发送中时什么也不做，返回 false。
+     */
+    fun updateTranscribed(id: Long, text: String, display: String): Boolean {
+        val i = rows.indexOfFirst { it.id == id && it.state == State.SENDING }
+        if (i < 0) return false
+        val row = rows[i].copy(text = text, display = display, voicePending = false, media = emptyList())
+        rows[i] = row
+        if (row.id > 0) guard { store.update(row) }
+        publish()
+        return true
+    }
+
+    /**
+     * 未发送的媒体/语音行点按重试：行从「未发送」回到「发送中」并原样留在队列（媒体清单与 requestId 不变，
+     * 不经 [takeFailed] 删行、不丢暂存文件），由调用方按同一补发流水线重发。只对未发送的行有效，其它状态返回 null。
+     */
+    fun retryFailed(outboxId: Long): Row? {
+        val i = rows.indexOfFirst { it.outboxId == outboxId && it.state == State.FAILED }
+        if (i < 0) return null
+        val row = rows[i].copy(state = State.SENDING)
+        rows[i] = row
+        if (row.id > 0) guard { store.update(row) }
         publish()
         return row
     }
@@ -240,6 +284,9 @@ class SendQueue(
     companion object {
         /** 每个源最多保留的排队、发送中与未发送条数。 */
         const val MAX_PENDING = 200
+
+        /** 每个源的离线附件/语音队列媒体字节上限（排队、发送中与未发送行合计；已发送待确认的不计）。 */
+        const val MEDIA_QUEUE_MAX_BYTES = 512L * 1024 * 1024
 
         /**
          * 队列行映射成发送箱行时用的行号偏移：界面上的行号 = [QUEUE_ID_BASE] + 行的 outboxId，

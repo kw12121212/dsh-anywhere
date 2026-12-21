@@ -311,4 +311,118 @@ class SendQueueTest {
         assertEquals(SendQueue.Via.PROMPT, SendQueue.viaOf("PROMPT"))
         assertNull(SendQueue.viaOf("WARP_SEND"))
     }
+
+    // ---- offline-media-outbox：媒体字节上限、语音转写写回、未发送媒体行重试 ----
+
+    private val mib = 1024L * 1024
+
+    private fun media(bytes: Long, name: String = "a.jpg") =
+        listOf(QueuedMedia(MediaKind.IMAGE, name, "image/jpeg", "f-$bytes", bytes))
+
+    @Test
+    fun mediaByteLimitCountsQueuedAndFailedNotSent() {
+        // 媒体字节上限按排队/发送中/未发送行合计：已发送待确认的不计，纯文字行 0 字节不受它影响
+        val q = queue()
+        q.activate("o")
+        val a = q.enqueue(draft(1).copy(media = media(300 * mib)))
+        assertNotNull(a)
+        assertEquals(300 * mib, q.usedMediaBytes())
+        // 300 + 213 = 513MiB 超 512MiB 上限：拒绝，行不进队列
+        assertNull(q.enqueue(draft(2).copy(media = media(213 * mib, "b.jpg"))))
+        assertEquals(1, q.pendingCount())
+        // 纯文字行 0 字节：条数没满就能进
+        assertNotNull(q.enqueue(draft(3)))
+        // 未发送的行仍占字节
+        val claimed = checkNotNull(q.claimNext())
+        assertEquals(SendQueue.State.SENDING, claimed.state)
+        q.markFailed(claimed.id)
+        assertEquals(300 * mib, q.usedMediaBytes())
+        assertNull(q.enqueue(draft(2).copy(media = media(213 * mib, "b.jpg"))))
+        // 重试回发送中再发送成功：已发送的行不再计字节，213MiB 就能进了
+        val retried = checkNotNull(q.retryFailed(a.outboxId))
+        assertEquals(SendQueue.State.SENDING, retried.state)
+        q.markSent(retried.id)
+        assertEquals(0, q.usedMediaBytes())
+        assertNotNull(q.enqueue(draft(2).copy(media = media(213 * mib, "b.jpg"))))
+        assertEquals(213 * mib, q.usedMediaBytes())
+        // 条数上限仍单独生效
+        val small = queue(max = 2)
+        small.activate("o")
+        assertNotNull(small.enqueue(draft(1)))
+        assertNotNull(small.enqueue(draft(2)))
+        assertNull(small.enqueue(draft(3).copy(media = media(1))))
+        assertTrue(small.isFull)
+    }
+
+    @Test
+    fun voiceTranscriptionWritesBackAndClearsPending() {
+        val store = MemoryStore()
+        val q = queue(store)
+        q.activate("o")
+        val row = q.enqueue(
+            draft(1).copy(
+                text = "",
+                display = "语音（联网后转写发送）",
+                voicePending = true,
+                media = listOf(QueuedMedia(MediaKind.VOICE, "语音", "audio/wav", "v-1.wav", 12_345L)),
+            ),
+        )
+        assertNotNull(row)
+        assertTrue(row.voicePending)
+        assertEquals(12_345L, q.usedMediaBytes())
+        // 只对发送中的行有效：排队中不能写回
+        assertFalse(q.updateTranscribed(row.id, "你好", "你好"))
+        assertEquals(12_345L, q.usedMediaBytes())
+        val claimed = checkNotNull(q.claimNext())
+        assertTrue(q.updateTranscribed(claimed.id, "你好", "你好"))
+        val after = checkNotNull(q.get(row.outboxId))
+        assertNotNull(after)
+        assertEquals("你好", after.text)
+        assertEquals("你好", after.display)
+        assertEquals(SendQueue.State.SENDING, after.state)
+        assertFalse(after.voicePending)
+        assertTrue(after.media.isEmpty())
+        assertEquals(0, q.usedMediaBytes())
+        // 写回也落了库，库里那一行同样不再带媒体
+        val stored = store.table.getValue(row.id)
+        assertEquals("你好", stored.text)
+        assertFalse(stored.voicePending)
+        assertTrue(stored.media.isEmpty())
+        // 行已不是发送中（这里仍在发送中）：换一行结算后再写回应无效
+        q.markFailed(after.id)
+        assertFalse(q.updateTranscribed(after.id, "再写", "再写"))
+    }
+
+    @Test
+    fun failedMediaRowRetriesFromFailedToSending() {
+        val store = MemoryStore()
+        val q = queue(store)
+        q.activate("o")
+        val row = q.enqueue(draft(1).copy(media = media(2048L)))
+        assertNotNull(row)
+        val claimed = checkNotNull(q.claimNext())
+        q.markFailed(claimed.id)
+        // 不是未发送的行取不到；不存在的行也取不到
+        assertNull(q.retryFailed(999L))
+        val retried = checkNotNull(q.retryFailed(row.outboxId))
+        assertNotNull(retried)
+        assertEquals(SendQueue.State.SENDING, retried.state)
+        assertEquals(row.id, retried.id)
+        assertEquals(row.requestId, retried.requestId)
+        assertEquals(row.media, retried.media)
+        // 行仍在队列里（没有走 takeFailed 删行），库里的行也还在
+        assertEquals(1, q.pendingCount())
+        assertEquals(SendQueue.State.SENDING, store.table.getValue(row.id).state)
+        assertEquals(2048L, q.usedMediaBytes())
+        // 已经是发送中：再重试取不到
+        assertNull(q.retryFailed(row.outboxId))
+        // 纯文字的未发送行不走这条路径：状态机一样，但没有媒体
+        val text = checkNotNull(q.enqueue(draft(2)))
+        q.claimNext()
+        q.markFailed(text.id)
+        val r = checkNotNull(q.retryFailed(text.outboxId))
+        assertNotNull(r)
+        assertTrue(r.media.isEmpty())
+        assertFalse(r.voicePending)
+    }
 }
