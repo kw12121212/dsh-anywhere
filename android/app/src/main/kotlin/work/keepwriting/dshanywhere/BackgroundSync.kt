@@ -5,6 +5,7 @@ import androidx.work.Worker
 import androidx.work.WorkerParameters
 import work.keepwriting.core.BackgroundSyncPolicy
 import work.keepwriting.core.TunnelStateMachine
+import java.util.concurrent.TimeUnit
 
 /**
  * 后台同步的一轮（background-sync）：在应用进程内以无界面模式复用既有连接流水线——拉取团队 state、预取全部会话首页、
@@ -25,16 +26,21 @@ object BackgroundSyncRunner {
         // 进程级同步闸：同一时刻只有一个后台同步；已有同步在途时本轮直接让过
         if (!graph.backgroundSyncActive.compareAndSet(false, true)) return BackgroundSyncPolicy.SyncResult.OK
         try {
+            // 拿到闸后复查前台：shouldSkip 与拿闸之间用户可能已打开应用，此时由前台连接负责同步——本轮让出，不建连接也不碰队列
+            if (graph.appForeground) return BackgroundSyncPolicy.SyncResult.CANCELLED
             val clean = graph.cleanUrl ?: return BackgroundSyncPolicy.SyncResult.OK
             val tunnelResult = prepareTunnel(graph, clean)
             if (tunnelResult != BackgroundSyncPolicy.SyncResult.OK) return tunnelResult
+            // 拉隧道可能耗时数秒：建连接前再复查一次前台
+            if (graph.appForeground) return BackgroundSyncPolicy.SyncResult.CANCELLED
             val connection = NativeShellConnection(graph, headless = true)
             val result = try {
                 connection.runHeadlessSync(SYNC_TIMEOUT_MS) { graph.appForeground }
             } finally {
-                // 先停连接（停领新行、停预取与各线程池），再把遗留的发送中行置回未发送并等它落库
+                // 先停连接（停领新行、停预取与各线程池），再把遗留的发送中行置回未发送并等它落库；
+                // 限时并容错：极端卡顿时不让这一步把同步闸锁死
                 connection.stop()
-                graph.offlineWriter.submit { graph.sendQueue.failSending() }.get()
+                runCatching { graph.offlineWriter.submit { graph.sendQueue.failSending() }.get(5, TimeUnit.SECONDS) }
             }
             return result
         } finally {

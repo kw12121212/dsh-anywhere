@@ -53,7 +53,12 @@ object SyncScheduler {
     fun ensureNetworkCallback(context: Context) {
         if (!callbackRegistered.compareAndSet(false, true)) return
         runCatching {
-            val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            val cm = context.getSystemService(android.net.ConnectivityManager::class.java)
+            if (cm == null) {
+                // 拿不到管理器：复位标志，下次再试
+                callbackRegistered.set(false)
+                return
+            }
             cm.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     runCatching { enqueueImmediate(context.applicationContext) }
