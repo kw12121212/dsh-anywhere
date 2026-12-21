@@ -40,7 +40,7 @@ resolved:
   - id: requirement-interpretation
     question: Which reading of the request is intended, where more than one is possible?
     context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
-    answer: 按老板原话与现有 Android 离线能力组合理解：「更稳定、慢速网络可靠、避免经常掉线」= 不让单次慢探活/瞬时失败误判离线（两连败才进离线、幂等读请求小退避重试、网络切换/回前台立即恢复、保留已显示内容与流式续接）；「离线内容优先」= 冷启动与打开会话先显示本地缓存（团队列表、聊天页、更早分页与媒体），后台刷新并原地合并；「类似视频播放」= 预取/缓冲（范围待拍板）+ 断点续读（阅读位置持久化）+ 重连不打断（流式保留续接、不跳回底部）；「连线状态下自动同步更新」= 恢复在线自动增量同步 state、当前与最近缓存会话、离线队列补发与本地行对账。未拍板项（范围、离线发送范围、缓存内容与容量、离线操作、后台同步/通知、预取流量口径）写入 questions 待老板决定。
+    answer: 老板 2026-12-21 19:50 逐条拍板（范围双端、离线发送扩展、每个会话都缓存、离线只读+队列、要做后台同步、视频播放四项全做）；按团队规矩拆成 4 条变更顺序交付（① 本变更 Android 弱网+离线优先核心/全部会话缓存/预取/断点续读/续流；② Android 离线附件/语音队列；③ Android 后台同步；④ Electron 双端）。剩余待老板拍板：缓存总量/保留/蜂窝预取口径（cache-quota-and-cellular）、经典版远程网页边界、离线语音含义、后台同步节奏与是否通知。
     status: resolved
     kind: requirement
     answered_by: human
