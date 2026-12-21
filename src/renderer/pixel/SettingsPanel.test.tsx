@@ -444,6 +444,53 @@ describe('SettingsPanel', () => {
     expect(calls.some((c) => c.endpoint === 'schedule-pause')).toBe(false)
   })
 
+  it('schedules status 优先于 active / paused 旧字段：status=paused 且 active=true 显示「恢复」、status=active 且 paused=true 显示「暂停」、无 status 按旧字段回退；点暂停 / 恢复时 schedule-pause 的 active 取 !isActive（fix-settings-schedule-status）', async () => {
+    const calls: Array<{ endpoint: string; payload: Record<string, unknown> }> = []
+    const call = async (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
+      calls.push({ endpoint, payload })
+      if (endpoint === 'schedules') {
+        return {
+          ok: true,
+          value: {
+            tasks: [
+              { id: 'sc-st-paused', sessionId: 'sess-1', title: '状态暂停日程', status: 'paused', active: true },
+              { id: 'sc-st-active', sessionId: 'sess-1', title: '状态启用日程', status: 'active', paused: true },
+              { id: 'sc-st-legacy', sessionId: 'sess-1', title: '旧字段日程', paused: true }
+            ]
+          }
+        }
+      }
+      return { ok: true, value: {} }
+    }
+    const root = mount(
+      <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="integrations" onClose={() => {}} call={call} />
+    )
+    // 有界等待异步 schedules 加载完成：默认并发 + v8 覆盖率下固定 flush(25ms) 会抢跑。
+    const deadline = Date.now() + 2000
+    while (root.querySelector('[data-testid="schedule-row-sc-st-legacy"]') === null) {
+      if (Date.now() >= deadline) {
+        throw new Error('timed out waiting for schedule-row-sc-st-legacy')
+      }
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    // status 优先：旧字段与 status 相反时仍按 status 显示
+    expect(byId(root, 'schedule-pause-sc-st-paused').textContent).toBe('恢复')
+    expect(byId(root, 'schedule-pause-sc-st-active').textContent).toBe('暂停')
+    // 无 status：按旧字段回退（active 缺失 → !paused）
+    expect(byId(root, 'schedule-pause-sc-st-legacy').textContent).toBe('恢复')
+    calls.length = 0
+    ;(byId(root, 'schedule-pause-sc-st-paused') as HTMLButtonElement).click()
+    await flush()
+    // 「恢复」= 重新启用：schedule-pause 的 active 与 status 口径一致（isActive=false → 发 active:true）
+    expect(calls.filter((c) => c.endpoint === 'schedule-pause').map((c) => c.payload)).toEqual([{ sessionId: 'sess-1', id: 'sc-st-paused', active: true }])
+    ;(byId(root, 'schedule-pause-sc-st-active') as HTMLButtonElement).click()
+    await flush()
+    expect(calls.filter((c) => c.endpoint === 'schedule-pause').map((c) => c.payload)).toEqual([
+      { sessionId: 'sess-1', id: 'sc-st-paused', active: true },
+      { sessionId: 'sess-1', id: 'sc-st-active', active: false }
+    ])
+  })
+
   it('小镇日历跳转的目标行（pixel-town-calendar）：focusScheduleId 对应的 schedule-row 带 data-target、高亮类与 tabIndex=-1，schedules 加载后获得焦点；其它行没有目标标记，不带 focusScheduleId 时没有目标行', async () => {
     const call = vi.fn(async (endpoint: string): Promise<PixelCallResult> =>
       endpoint === 'schedules'
