@@ -975,6 +975,12 @@ class NativeShellConnection(private val graph: AppGraph) :
     private var offlineReconnectActive = false
     /** 不可达自动重连的代际：退到后台或恢复在线后，未到点的定时一律作废。 */
     private val offlineRetryGeneration = AtomicLong(0)
+    /**
+     * 离线判定的两连败闸（weak-network-chat-resilience）：三条离线入口（重试步、探活与建会话、feed 断流后的不可达确认）
+     * 共用的连续网络层失败计数，首次失败只保持「重连中」，连续第 2 次才进入离线查看；探测成功、回到在线与手动重试时归零。
+     * 不复用协调器的计数：首败转「重连中」会经 onStatus → leaveOffline 把协调器的退避与连败一起归零。
+     */
+    private val offlineFailureGate = work.keepwriting.core.OfflineFailureGate()
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null
     private val reconnectCoordinator = work.keepwriting.core.NetworkReconnectCoordinator(
         tunnel = object : work.keepwriting.core.NetworkReconnectCoordinator.TunnelController {
@@ -1236,6 +1242,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             versionBannerDismissed = false
             // 手动重试：立即连接并作废未到点的自动重连，之后的自动重连从 1 秒重新起步（offline-auto-reconnect）
             reconnectCoordinator.reset()
+            offlineFailureGate.reset()
             offlineRetryGeneration.incrementAndGet()
             evaluateTunnelGate { machine.beginConnect() }
         }
@@ -1399,24 +1406,68 @@ class NativeShellConnection(private val graph: AppGraph) :
         if (offline.isCacheable(endpoint) && offlineNotice != null) {
             return offline.fallback(origin, endpoint, payloadJson, DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK))
         }
-        val parsed = try {
-            val res = graph.nativeSession.apiRequest(
-                "POST", DsbotApi.url(clean, "/api/bot"),
-                "application/json", DsbotApi.buildRequest(endpoint, payloadJson).toByteArray(),
-                // 同步等模型的端点（dsbot-memory）与等邮箱/OAuth 验证的端点（dsbot-connectors-mail）用长读超时
-                slow = endpoint in work.keepwriting.core.MemoryPanel.SLOW_ENDPOINTS || isSlowEndpoint(endpoint),
-            )
+        // 同步等模型的端点（dsbot-memory）与等邮箱/OAuth 验证的端点（dsbot-connectors-mail）用长读超时
+        val slow = endpoint in work.keepwriting.core.MemoryPanel.SLOW_ENDPOINTS || isSlowEndpoint(endpoint)
+        var result = postBotOnce(endpoint, payloadJson, slow, retry = false)
+        if (!shouldRetryRead(endpoint, result, slow)) return offline.fallback(origin, endpoint, payloadJson, result)
+        // 弱网下的小退避重试（weak-network-chat-resilience）：可缓存的幂等只读请求遇到网络失败、超时或 408 / 429 / 5xx，
+        // 回退缓存或报错前先重试最多 2 次（300ms、1s 加抖动），额外重试总预算有上限；写请求、慢端点、
+        // 其它 4xx 与 Bot 业务错误不重试（shouldRetryRead）
+        val retryStartedAt = android.os.SystemClock.elapsedRealtime()
+        var attempt = 1
+        while (attempt <= work.keepwriting.core.OfflineReadRetry.MAX_RETRIES && !stopped) {
+            val elapsed = android.os.SystemClock.elapsedRealtime() - retryStartedAt
+            if (work.keepwriting.core.OfflineReadRetry.budgetExceeded(elapsed)) break
+            if (!sleepForRetry(work.keepwriting.core.OfflineReadRetry.delayMs(attempt))) break
+            result = postBotOnce(endpoint, payloadJson, slow = false, retry = true)
+            if (!shouldRetryRead(endpoint, result, slow)) break
+            attempt += 1
+        }
+        return offline.fallback(origin, endpoint, payloadJson, result)
+    }
+
+    /** 单次 POST /api/bot；成功且可缓存时在写线程落库。[retry] 为 true 表示这是弱网重试尝试，改走短超时的独立连接。 */
+    private fun postBotOnce(endpoint: String, payloadJson: String, slow: Boolean, retry: Boolean): DsbotApi.Result {
+        val clean = graph.cleanUrl ?: return DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
+        val origin = offline.originOf(clean)
+        val requestBody = DsbotApi.buildRequest(endpoint, payloadJson).toByteArray()
+        return try {
+            val res = if (retry) {
+                graph.nativeSession.retryReadRequest("POST", DsbotApi.url(clean, "/api/bot"), "application/json", requestBody)
+            } else {
+                graph.nativeSession.apiRequest(
+                    "POST", DsbotApi.url(clean, "/api/bot"),
+                    "application/json", requestBody,
+                    slow = slow,
+                )
+            }
             val status = res.status
-            val body = res.bodyText()
-            val result = DsbotApi.parseResponse(status, body)
+            val bodyText = res.bodyText()
+            val result = DsbotApi.parseResponse(status, bodyText)
             if (offline.isCacheable(endpoint) && result is DsbotApi.Result.Ok) {
-                graph.offlineWriter.execute { offline.recordReadResponse(origin, endpoint, payloadJson, result, body) }
+                graph.offlineWriter.execute { offline.recordReadResponse(origin, endpoint, payloadJson, result, bodyText) }
             }
             result
         } catch (_: Exception) {
             DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
         }
-        return offline.fallback(origin, endpoint, payloadJson, parsed)
+    }
+
+    /** 这次读取失败后要不要按弱网策略重试：只看结果类别与状态码（core 的 OfflineReadRetry）；写端点与慢端点恒为 false。 */
+    private fun shouldRetryRead(endpoint: String, result: DsbotApi.Result, slow: Boolean): Boolean = when (result) {
+        is DsbotApi.Result.Ok -> false
+        is DsbotApi.Result.BotError -> work.keepwriting.core.OfflineReadRetry.shouldRetry(endpoint, status = null, botError = true, slow = slow)
+        is DsbotApi.Result.Failure -> work.keepwriting.core.OfflineReadRetry.shouldRetry(endpoint, status = result.status, botError = false, slow = slow)
+    }
+
+    /** 重试前的退避等待（附加 0–25% 抖动）；线程被中断（连接收尾）时恢复中断位并返回 false，调用方停止重试。 */
+    private fun sleepForRetry(delayMs: Long): Boolean = try {
+        val jitter = (delayMs * java.util.concurrent.ThreadLocalRandom.current().nextDouble(0.0, 0.25)).toLong()
+        Thread.sleep(delayMs + jitter)
+        true
+    } catch (_: InterruptedException) {
+        Thread.currentThread().interrupt()
+        false
     }
 
     /** 读取在 IO 线程执行，结果投回状态 executor 回调（单线程持有状态的约定不变）。 */
@@ -1717,6 +1768,7 @@ class NativeShellConnection(private val graph: AppGraph) :
         status = next
         if (next == DsbotConnection.Status.OFFLINE) versionBanner = null
         if (next == DsbotConnection.Status.ONLINE) {
+            offlineFailureGate.reset()
             startPolling()
             prefetchLastChat()
             // 恢复在线（含带着排队消息启动后第一次连上）：按先后补发离线期间排队的消息，退避归零
@@ -1942,12 +1994,14 @@ class NativeShellConnection(private val graph: AppGraph) :
             android.util.Log.i("DshReconnect", "event=step result=${step.javaClass.simpleName} delayMs=${(step as? work.keepwriting.core.NetworkReconnectCoordinator.StepResult.RetryScheduled)?.delayMs ?: 0} rebuilt=${(step as? work.keepwriting.core.NetworkReconnectCoordinator.StepResult.RetryScheduled)?.rebuilt ?: false} foreground=$inForeground")
             when (step) {
                 work.keepwriting.core.NetworkReconnectCoordinator.StepResult.Connected -> {
+                    offlineFailureGate.reset()
                     offlineReconnectActive = false
                     if (status != DsbotConnection.Status.ONLINE) {
                         machine.beginConnect()
                     }
                 }
                 is work.keepwriting.core.NetworkReconnectCoordinator.StepResult.ReachableWithAppError -> {
+                    offlineFailureGate.reset()
                     offlineReconnectActive = false
                     if (status != DsbotConnection.Status.ONLINE) {
                         machine.beginConnect()
@@ -1955,10 +2009,17 @@ class NativeShellConnection(private val graph: AppGraph) :
                 }
                 is work.keepwriting.core.NetworkReconnectCoordinator.StepResult.RetryScheduled -> {
                     offlineReconnectActive = true
+                    // 两连败阈值（weak-network-chat-resilience）：闸跨三条离线入口累计，协调器的计数作补充；
+                    // 首次网络层失败保持「重连中」并保留已显示内容，连续至少 2 次才进入离线查看
+                    val confirmedOffline = offlineFailureGate.onNetworkFailure() || step.consecutiveFailures >= 2
                     if (status != DsbotConnection.Status.OFFLINE) {
                         refreshing = false
-                        graph.cleanUrl?.let { enterOffline(it, ProbeFailure.Reason.TIMEOUT) }
-                        machine.onUnreachable()
+                        if (confirmedOffline) {
+                            graph.cleanUrl?.let { enterOffline(it, ProbeFailure.Reason.TIMEOUT) }
+                            machine.onUnreachable()
+                        } else {
+                            machine.onNetworkFailure()
+                        }
                     }
                     if (inForeground) {
                         val nextGen = offlineRetryGeneration.incrementAndGet()
@@ -1999,9 +2060,7 @@ class NativeShellConnection(private val graph: AppGraph) :
             val reason = (probe as DialProbe.ProbeResult.Unreachable).reason
             // 不可达一律产生错误态报告（显示错误页与进入离线查看都一样，不含载荷与聊天内容）
             graph.diagnostics.recordLoadError(clean, reason)
-            refreshing = false
-            enterOffline(clean, reason)
-            machine.onUnreachable()
+            onNetworkLayerFailure(clean, reason)
             scheduleOfflineRetry()
             return
         }
@@ -2015,10 +2074,8 @@ class NativeShellConnection(private val graph: AppGraph) :
                     return
                 }
                 NativeSession.EstablishResult.NetworkError -> {
-                    // 探测通但建会话时网络失败：与不可达同样处理（有内容就离线查看，否则错误页），说明仍是「连接失败」
-                    refreshing = false
-                    enterOffline(clean, ProbeFailure.Reason.OTHER)
-                    machine.onUnreachable()
+                    // 探测通但建会话时网络失败：按网络层失败过两连败闸（有内容就离线查看，否则错误页），说明仍是「连接失败」
+                    onNetworkLayerFailure(clean, ProbeFailure.Reason.OTHER)
                     scheduleOfflineRetry()
                     return
                 }
@@ -2031,6 +2088,22 @@ class NativeShellConnection(private val graph: AppGraph) :
         if (gate == DsbotConnection.NativeGate.AUTH_EXPIRED) gate = gateOf(clean)
         machine.onGate(gate)
         if (gate == DsbotConnection.NativeGate.OK) checkVersion(clean)
+    }
+
+    /**
+     * 探活或建会话遇到一次网络层失败（weak-network-chat-resilience）：首次只保持「重连中」并保留已显示内容，
+     * 由调用方续排下一次探活；连续第 2 次（core 的 OfflineFailureGate）才判定不可达、进入离线查看并通知状态机。
+     * 已处于离线查看时保持不动。executor 线程。
+     */
+    private fun onNetworkLayerFailure(clean: String, reason: ProbeFailure.Reason) {
+        refreshing = false
+        if (status == DsbotConnection.Status.OFFLINE) return
+        if (offlineFailureGate.onNetworkFailure()) {
+            enterOffline(clean, reason)
+            machine.onUnreachable()
+        } else {
+            machine.onNetworkFailure()
+        }
     }
 
     private fun gateOf(clean: String): DsbotConnection.NativeGate = try {
@@ -2093,10 +2166,24 @@ class NativeShellConnection(private val graph: AppGraph) :
                     if (unreachable != null) {
                         // 探测期间连接已被取代或 App 已退后台：旧订阅迟到的结论作废
                         if (feedGeneration.get() != generation) return@execute
-                        refreshing = false
-                        enterOffline(clean, unreachable)
-                        machine.onUnreachable()
-                        scheduleOfflineRetry()
+                        val confirmedOffline = offlineFailureGate.onNetworkFailure()
+                        if (confirmedOffline || status == DsbotConnection.Status.OFFLINE) {
+                            // 连续至少 2 次确认不可达（或本来就在离线查看中）：转入离线查看并交给不可达自动重连
+                            refreshing = false
+                            enterOffline(clean, unreachable)
+                            machine.onUnreachable()
+                            scheduleOfflineRetry()
+                            return@execute
+                        }
+                        // 首次确认不到可达（weak-network-chat-resilience）：按 feed 断线退避重连，保持重连中与已显示内容；
+                        // 重连后仍确认不到才离线
+                        android.util.Log.i("DshReconnect", "event=feed-unreachable confirmed=false")
+                        val delay = machine.onFeedDisconnected()
+                        if (delay == 0L) {
+                            if (feedGeneration.get() == generation) connectFeed()
+                        } else {
+                            scheduleReconnect(delay, generation)
+                        }
                         return@execute
                     }
                     val delay = if (ended != null) {

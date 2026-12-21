@@ -111,6 +111,37 @@ class DsbotConnectionTest {
     }
 
     @Test
+    fun `首次网络层失败保持重连中并保留 feed 意愿与同步态，确认离线后不再改状态`() {
+        val r = Recorder()
+        val m = machine(r)
+        m.beginConnect()
+        m.onGate(DsbotConnection.NativeGate.OK)
+        m.onFeedConnected()
+        m.onFeedEvent("hello", """{"revision":1694}""")
+        m.onStateFetched(checkNotNull(DsbotModels.decodeState(stateValue())))
+        assertEquals(DsbotConnection.Status.ONLINE, m.status)
+        val revisionBefore = m.localRevisionForTest()
+        r.actions.clear()
+
+        // 首次网络层失败（探活超时 / feed 断流后一次确认不到可达）：转重连中，不进离线
+        m.onNetworkFailure()
+        assertEquals(DsbotConnection.Status.RECONNECTING, m.status, "首败应保持重连中")
+        assertEquals(emptyList<String>(), r.actions, "首败不自行触发探测或重连动作")
+        assertEquals(revisionBefore, m.localRevisionForTest(), "首败不清同步态")
+        // feed 意愿仍在：退避到点照常重订阅
+        m.onBackoffElapsed()
+        assertEquals(listOf("feed"), r.actions)
+
+        // 确认离线后：同样的首败处理不再改状态
+        m.onUnreachable()
+        assertEquals(DsbotConnection.Status.OFFLINE, m.status)
+        r.actions.clear()
+        m.onNetworkFailure()
+        assertEquals(DsbotConnection.Status.OFFLINE, m.status, "已确认离线时不得被首败处理拉回重连中")
+        assertEquals(emptyList<String>(), r.actions)
+    }
+
+    @Test
     fun `OFFLINE 重试恢复环回到在线`() {
         val r = Recorder()
         val m = machine(r)

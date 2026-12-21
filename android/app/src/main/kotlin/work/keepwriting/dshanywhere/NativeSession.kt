@@ -26,6 +26,10 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
     private companion object {
         /** 可跟随的重定向码（304 Not Modified 与 305/306 不是导航重定向）。 */
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
+
+        /** 弱网读重试尝试的短超时（weak-network-chat-resilience）：连接 5 秒、读 10 秒。 */
+        const val RETRY_CONNECT_TIMEOUT_MS = 5_000
+        const val RETRY_READ_TIMEOUT_MS = 10_000
     }
 
     private val appContext = context.applicationContext
@@ -146,12 +150,32 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
         extraHeaders: List<Pair<String, String>>,
         slow: Boolean = false,
     ): HttpSocket.Response {
-        val headers = buildList {
-            cookieHeader()?.let { add("Cookie" to it) }
-            contentType?.let { add("Content-Type" to it) }
-            addAll(extraHeaders)
-        }
+        val headers = apiHeaders(contentType, extraHeaders)
         return (if (slow) slowHttp else http).request(method, url, headers, body)
+    }
+
+    /**
+     * 弱网读重试专用的短超时连接（weak-network-chat-resilience）：连接 5 秒、读 10 秒。首次尝试沿用默认的
+     * 15 秒 / 30 秒，重试尝试改走这里，免得两次重试把单次读取拖到一分钟以上。
+     */
+    private val retryHttp = HttpSocket(dial, connectTimeoutMs = RETRY_CONNECT_TIMEOUT_MS, readTimeoutMs = RETRY_READ_TIMEOUT_MS)
+
+    /**
+     * 重试尝试用的请求：与 [apiRequest] 同样的 cookie 与请求头，只是超时更短。调用方线程执行。
+     * 只用于可缓存的幂等只读请求（是否重试由 core 的 OfflineReadRetry 判定）。
+     */
+    fun retryReadRequest(
+        method: String,
+        url: String,
+        contentType: String?,
+        body: ByteArray?,
+        extraHeaders: List<Pair<String, String>> = emptyList(),
+    ): HttpSocket.Response = retryHttp.request(method, url, apiHeaders(contentType, extraHeaders), body)
+
+    private fun apiHeaders(contentType: String?, extraHeaders: List<Pair<String, String>>): List<Pair<String, String>> = buildList {
+        cookieHeader()?.let { add("Cookie" to it) }
+        contentType?.let { add("Content-Type" to it) }
+        addAll(extraHeaders)
     }
 
     /**
