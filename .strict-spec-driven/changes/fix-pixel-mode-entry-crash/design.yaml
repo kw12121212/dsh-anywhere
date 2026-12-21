@@ -16,8 +16,8 @@ decisions:
     decision: 红基线：先只改测试（守卫规则+自检+功能用例）并运行 android/core 定向测试，必须看到 ApiLevelDisciplineTest 失败并指出 PixelTownDailyNews.kt:27；不得先改生产源码。修复后同测试转绿。变异：m1 把 BLANK_RUN 改回带 Pattern.UNICODE_CHARACTER_CLASS 的写法（守卫必须红）；m2 把字符类缩减为只余 ASCII \s（或删去 Unicode 空白与 U+FEFF 项；功能测试对 NBSP/U+2028/U+FEFF 等断言必须红），每项复原后测试绿且 git status --porcelain 为 0。
     rationale: 只靠修复后的绿不能证明守卫在原缺陷上有效；先红后绿确认结构断言命中根因，两个变异分别锁住 flag 禁止与功能字符集完整性，避免删掉字符后仍绿。
   full-regression-with-known-gap-gate:
-    decision: 完整回归按 config.yaml 当前 project_regression.command 原样执行（1.24.0 起的临时 JUnit 允许集仍只允许两条已登记 golden 缺口），不修改 config.yaml、不额外包装；预期完整命令退出 0、Android 引擎输出 ANDROID_CORE_TOTAL>0、FAILS 恰为两条登记名、KNOWN_GAP_ONLY=True，其他步全过并保存日志/摘要到 change evidence/verification/。
-    rationale: 门禁变更属前序 release-gate-known-golden-gap 的正式登记，Chief 明确本 P0「照它跑，别再动门」；本修复不得扩大/缩小豁免或改 golden。
+    decision: 完整回归按 config.yaml 当前 project_regression.command（497 字节严格命令，sha256 d5ed5f2bfb94c3974a7e108469314c756386c724e72698eaec49caeeeca40eca；1.24.0 已由 android-pixel-scene-golden-parity 补齐缺口并经 c92be8a1 恢复严格门禁，无临时 JUnit 允许集）原样执行，不修改 config.yaml、不额外包装；先断言命令为严格 497 字节/hash 且不含 dsh-regression-android，再 bash -c 执行并断言整体退出 0、vitest Test Files/Tests、% Lines、e2e passed、diagfix/diagserve、6 项像素校验 marker；Android core 通过由整条严格命令退出码（含 android/gradlew -p android/core test 段）保证，保存日志/摘要到 change evidence/verification/。
+    rationale: 1.24.0 已归档 android-pixel-scene-golden-parity 并通过 c92be8a1 恢复 497 字节严格命令（git log config.yaml 可证）；旧草案依 Chief 转述误以为仍是临时 JUnit 允许集，现按 /strict-spec-modify 纠正事实，不改门禁、不缩短或放宽断言。
   no-delta-spec:
     decision: 不新增 delta-spec：这是恢复主规范 pixel-office 已规定的入口行为（打开像素办公室开关后主界面切换为像素办公室，保持连接、不出现重连提示或空白画面），不修改任何需求文本。
     rationale: light lane bugfix 只恢复既有契约；崩溃修复后行为与主规范一致，无需改写 REQUIREMENT。
@@ -45,6 +45,6 @@ risks:
   - 显式字符类若与 JS \s 集合不一致会让 truncateGoal 的压缩行为在不同字符上变化；已用逐字符断言锁定，修复后在 JVM 与 API 28 真机（1.24.1）验证。
   - Kotlin 字符串转义（\\uXXXX）写错或编译器处理差异可能导致运行时正则语法/匹配异常；本修复只用基础字符类转义与默认 \s，并在 JVM 测试与 Android 9 真机发布验证。
   - ApiLevelDisciplineTest 仅扫描 core main，会漏掉 :app 层同类不支持的 Pattern flag；本 bug 在 core 已修复并登记，不扩大守卫范围。
-  - 完整回归耗时约 15 分钟且存在两条已登记 golden 缺口训练；发布 1.24.1 时热修窗口受流程耗时影响；已按 Chief 授权固定入口发布并在发布后用 Redmi 实测闭环。
   - ApiLevelDisciplineTest 注释跳过规则按行首判定：若在代码行尾加注释包含禁止词仍可能误报；实现时把说明放独立注释行并在变异/验证中确认。
   - 修复提交前不改生产文件，红基线必须来自测试新增规则对当前源码的真实命中；若红基线不是 PixelTownDailyNews.kt:27 或错误原因不同，停手回报而非强改断言。
+  - 完整回归耗时约 15–18 分钟；发布 1.24.1 热修窗口受流程耗时影响，已按 Chief 授权固定入口发布并在发布后用 Redmi 实测闭环。

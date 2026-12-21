@@ -16,7 +16,7 @@ scope:
     - android/core/src/main/kotlin/work/keepwriting/core/PixelTownDailyNews.kt：将 BLANK_RUN 改为无 flag 的正则并移除对 Pattern 的依赖/导入，显式包含 JS/Electron \s 的全部空白字符（ASCII \s + U+00A0、U+1680、U+2000–U+200A、U+2028、U+2029、U+202F、U+205F、U+3000、U+FEFF），保留 truncateGoal 现有 trim（isWhitespace 或 U+FEFF）、连续空白压单空格与 40 码点截断语义。
     - android/core/src/test/kotlin/work/keepwriting/core/ApiLevelDisciplineTest.kt：在既有 API 级别守卫中新增禁止 Pattern.UNICODE_CHARACTER_CLASS/UNICODE_CHARACTER_CLASS 形态的规则（注释行跳过；附正反样本自检），修复前对 PixelTownDailyNews.kt:27 打出红基线，修复后保持全绿，防止 core 其他文件回退该 flag。
     - android/core/src/test/kotlin/work/keepwriting/core/PixelTownDailyNewsTest.kt：在既有 truncateGoal 测试中补充 JS \s 全字符集（NBSP/欧甘空格/各类 Unicode 空格/行分隔符/BOM 等）的首尾裁剪与内部连续空白压缩断言，锁定显式字符类覆盖范围；修复前该行为测试在 JVM 绿（因 JDK 接受 flag），由 ApiLevelDisciplineTest 规则提供红基线。
-    - 验证：修复前 Android core 定向测试出现 ApiLevelDisciplineTest 红（命中 PixelTownDailyNews.kt:27）；修复后定向测试绿；变异 m1 恢复 UNICODE_CHARACTER_CLASS、m2 把字符类缩减为仅 ASCII \s/FEFF 缺失 Unicode 空白均必须打红，复原后绿；完整回归按 config.yaml 现有命令（沿用两条已登记 golden 缺口豁免，不改门禁）退出 0；strict verify valid:true；归档合 dev 后按 Chief 指派发布 1.24.1 并在 Redmi 实测从经典界面切到像素办公室不再崩（保留数据）。
+    - 验证：修复前 Android core 定向测试出现 ApiLevelDisciplineTest 红（命中 PixelTownDailyNews.kt:27）；修复后定向测试绿；变异 m1 恢复 UNICODE_CHARACTER_CLASS、m2 把字符类缩减为仅 ASCII \s 且缺失 Unicode 空白/FEFF 均必须打红，复原后绿；完整回归按 config.yaml 当前 497 字节严格命令原样执行（sha256 d5ed5f2bfb94c3974a7e108469314c756386c724e72698eaec49caeeeca40eca；1.24.0 已由 android-pixel-scene-golden-parity 补齐 golden 并经 c92be8a1 恢复严格门禁，无临时豁免），整条退出 0 且 vitest/e2e/diagfix/diagserve/6 项像素校验标记全过；strict verify valid:true；归档合 dev 后按 Chief 指派发布 1.24.1 并在 Redmi 实测从经典界面切到像素办公室不再崩（保留数据）。
   out:
     - 不修改 PixelOfficeScreen.kt、PhonePrefsStore、NativeShell 或任何 UI/交互/样式；不改变日报四栏、日历、信箱位置、truncateGoal 语义以外的其它逻辑；不触碰其它包含 Pattern.* 的文件（GroupSearch 的 CASE_INSENSITIVE/UNICODE_CASE 为现有可用形态）。
     - 不改 gradle/依赖/compileSdk/minSdk/targetSdk、不引入新库、不改 android/app；不改主规范、技术标准或场景（无 delta-spec/delta-tech/delta-scene，恢复既有行为）；不改 config.yaml/回归门禁/发版脚本/版本号。
@@ -24,4 +24,4 @@ scope:
 unchanged_behavior:
   - truncateGoal 对普通文本、ASCII 空白、U+FEFF、Unicode 空白、表情码点 40 上限与省略号的结果与修复前 JDK 行为逐字一致；日报其它导出函数行为不变。
   - ApiLevelDisciplineTest 既有规则与自检样本保持，新增规则只扩展防线；PixelTownDailyNewsTest 既有断言全保留。
-  - 像素办公室进入/切换/退出流程、设置开关、连接与其它界面不变；1.24.0 的两条已登记 android/core golden 过渡缺口豁免与回归命令不变（本修复不新增/减少失败集）。
+  - 主规范 pixel-office 入口行为（打开像素办公室开关后切换成功、不崩不空白）与既有回归门禁不变；1.24.0 已恢复的 497 字节严格命令（无临时豁免）与补齐后的 android/core golden 场景保持不变，本修复不新增或减少任何测试失败集。
