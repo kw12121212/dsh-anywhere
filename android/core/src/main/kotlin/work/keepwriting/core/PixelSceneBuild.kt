@@ -558,6 +558,12 @@ fun buildScene(
     // movers 已按 botId 码点升序（goals 来自按 botId 升序的 model.botFacts）。
     for ((goal, prev) in movers) {
         val prevCell = prev.cell ?: continue
+        if (previous.tick >= tick) {
+            // 同 tick 重建（数据推送）：原样沿用上一拍的格、朝向、走动与等待计数，不重新寻路、不再走一步。
+            resolved[goal.botId] = ResolvedMove(prev.floorId, prevCell, prev.facing, prev.moving, prev.waitTicks)
+            markOccupied(prevCell)
+            continue
+        }
         // 跨街区移动（pathfinding-cross-block）：不跳入口格，在同一张小镇地图上从当前格寻路；
         // 开始走动的 tick 把 floorId 置为目标街区，停在原格等待时仍留在原街区。
         val layout = town

@@ -3,8 +3,11 @@ package work.keepwriting.core
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
+import work.keepwriting.core.PixelSceneTestkit.changed
+import work.keepwriting.core.PixelSceneTestkit.work
 
 class PixelSceneTest {
     private fun repoRoot(): File {
@@ -98,5 +101,55 @@ class PixelSceneTest {
         val manifest = PixelFramesManifest.parse(json)
         assertTrue(manifest.width > 0 && manifest.height > 0)
         assertTrue(manifest.paletteArgb.size > 1)
+    }
+
+    @Test
+    fun sameTickRebuildKeepsMoverExactlyAsPreviousTick() {
+        // 同 tick 重建的寻路者：数据推送用同一 tick 再建一次场景时，走动中的寻路者原样沿用上一拍
+        // （格、朝向、走动、等待计数），不重新寻路、不再走一步；下一 tick 才正常推进一格。
+        // 与 Electron walk.test.ts 的同名用例同一口径。
+        val spec = PixelSceneTestkit.loadSceneSpec()
+        val atlas = PixelSceneTestkit.loadAtlas()
+        val state = PixelSceneTestkit.baseState()
+        // 工作目标房间改为 r2：b 离开 r1 的工位去 r2 的访客位
+        val live = PixelSceneTestkit.idleLive().changed { it.work()["bots"] = mapOf("b" to mapOf("roomId" to "r2")) }
+        fun build(previous: PreviousSceneSnapshot?, tick: Int, work: Json.Value.Object = live): PixelBuiltScene =
+            buildScene(spec, atlas, state, work, previous, tick)
+        fun botOf(scene: PixelBuiltScene): SceneBot = scene.bots.first { it.botId == "b" }
+        fun snapshotOf(scene: PixelBuiltScene): PreviousSceneSnapshot = PreviousSceneSnapshot(scene.tick, scene.bots, scene.ambient)
+        fun manhattan(a: Cell, b: Cell): Int = kotlin.math.abs(a.x - b.x) + kotlin.math.abs(a.y - b.y)
+
+        // 先让 b 走动一格：首帧空闲、坐在 r1 的工位，工作目标改为 r2 后出发
+        val s0 = build(null, 0, PixelSceneTestkit.idleLive())
+        val s1 = build(snapshotOf(s0), 1)
+        val a0 = botOf(s0)
+        val a1 = botOf(s1)
+        assertTrue(a1.moving)
+        assertEquals(1, manhattan(a0.cell!!, a1.cell!!))
+
+        // 同 tick 重建：格、朝向、走动、等待计数与上一拍逐项相同，没有多走一步
+        val rebuilt = build(snapshotOf(s1), 1)
+        val same = botOf(rebuilt)
+        assertEquals(1, rebuilt.tick)
+        assertEquals(a1.cell, same.cell)
+        assertEquals(a1.facing, same.facing)
+        assertEquals(a1.moving, same.moving)
+        assertEquals(a1.waitTicks, same.waitTicks)
+
+        // 等待中的寻路者：同 tick 重建不递增等待计数
+        val waiting = PreviousSceneSnapshot(
+            s1.tick,
+            s1.bots.map { if (it.botId == "b") it.copy(moving = false, waitTicks = 7) else it },
+            s1.ambient
+        )
+        val wSame = botOf(build(waiting, 1))
+        assertEquals(a1.cell, wSame.cell)
+        assertFalse(wSame.moving)
+        assertEquals(7, wSame.waitTicks)
+
+        // 下一 tick 正常推进：相对上一拍恰好走一格，仍在走动
+        val a2 = botOf(build(snapshotOf(rebuilt), 2))
+        assertEquals(1, manhattan(a1.cell!!, a2.cell!!))
+        assertTrue(a2.moving)
     }
 }
