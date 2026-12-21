@@ -6,24 +6,104 @@ change: office-update-auto-retry-resume
 sections:
   Implementation:
     implement-retry-resume-logic:
-      text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-office-update-auto-retry-resume（分支 feat/office-update-auto-retry-resume，base dev fe1350df；由你创建 worktree）实施纯逻辑：src/main/office-update.ts 新增并导出 OFFICE_UPDATE_MAX_ATTEMPTS=5、isTransientUpdateCode(code)（network/timeout/http-5xx/http-429 返回 true，其余 false）、updateRetryDelayMs(attempt)（1→1000、2→2000、3→4000、4→8000、5→16000，上限 30000）、parseContentRange(raw)（解析 bytes start-end/total，total 为 * 时 null，非法返回 null）、decideResume(input)（返回 append | restart | complete：206 需 Content-Range 起点等于 existingBytes、总长合法且与 expectedSize 一致（若给出）、ETag/Last-Modified 未变才 append，否则 restart；200 一律 restart；416 且 existingBytes 等于 Content-Range total 或 expectedSize 时 complete，否则 restart；校验器变化 restart）。在 src/main/office-update.test.ts 新增用例名含「临时失败分类与退避」与「Content-Range 解析与续传决策」（覆盖 206 正常/起点不符/总长不符/校验器变化/200/416 已完整/416 不完整/非法 Content-Range）。不改既有导出与行为。完成后提交实现并跑门 bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t1.sh，期望最后一行 T1_UPDATE_RETRY_OK、EXIT=0；门未过不得标记任务完成。不得改红线路径（testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/src/preload/roadmap）；提交只暂存本任务文件。
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-office-update-auto-retry-resume（分支 feat/office-update-auto-retry-resume，base dev fe1350df；worktree 已由架构师创建并含变更目录）实施纯逻辑：src/main/office-update.ts 新增并导出 OFFICE_UPDATE_MAX_ATTEMPTS=5、classifyHttpStatus(status)（408→timeout、429→http-429、500..599→http-5xx、其余 4xx→http-4xx）、isTransientUpdateCode(code)（network/timeout/http-5xx/http-429 返回 true，其余 false）、updateRetryDelayMs(attempt)（1→1000、2→2000、3→4000、4→8000、5→16000，上限 30000）、parseContentRange(raw) 返回判别联合 { kind: ''range'', start, end, total: number|null } | { kind: ''unsatisfied'', total: number|null } | null（同时支持 bytes start-end/total 与 416 的 bytes */total，非法 null）、decideResume(input)（返回 append | restart | complete：206 需 kind=range、start 等于 existingBytes、end>=start、total 合法且与 expectedSize 一致（若给出）、强 ETag（W/ 开头视为无强 ETag）与 Last-Modified 未变才 append，否则 restart；200 一律 restart；416 需 kind=unsatisfied 且 existingBytes 等于 total 或 expectedSize 时 complete，否则 restart；校验器变化 restart）。在 src/main/office-update.test.ts 新增用例名含「临时失败分类与退避」与「Content-Range 解析与续传决策」（覆盖 206 正常/起点不符/总长不符/校验器变化/200/416 已完整/416 不完整/非法 Content-Range、bytes */total 与弱 ETag）。不改既有导出与行为。完成后提交实现并跑门（tasks.yaml 的 command 原文，在 worktree 根目录导出为文件后 bash 执行），期望最后一行 T1_UPDATE_RETRY_OK、EXIT=0；门未过不得标记任务完成。不得改红线路径（testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/src/preload/roadmap）；提交只暂存本任务文件。'
       status: pending
-      command: bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t1.sh
+      command: |-
+        set -e
+        grep -qF 'isTransientUpdateCode' src/main/office-update.ts
+        grep -qF 'classifyHttpStatus' src/main/office-update.ts
+        grep -qF 'decideResume' src/main/office-update.ts
+        npm run typecheck
+        npx vitest run src/main/office-update.test.ts
+        grep -qF 'updateRetryDelayMs' src/main/office-update.ts
+        grep -qF 'parseContentRange' src/main/office-update.ts
+        grep -qF '临时失败分类与退避' src/main/office-update.test.ts
+        grep -qF 'Content-Range 解析与续传决策' src/main/office-update.test.ts
+        echo T1_UPDATE_RETRY_OK
     implement-update-service-auto:
-      text: '在 src/main/office-update-ipc.ts、src/main/pixel-channels.ts、src/main/index.ts 实施自动重试/断点续传/自动流程：①OfficeUpdateService 依赖新增可注入 now() 与 scheduleRetry(delayMs, run)（默认 setTimeout，返回取消函数），测试用假实现；checkUpdate() 手动检查与 downloadUpdate() 对临时失败（network/timeout/http-5xx/http-429）自动退避重试最多 5 次，重试前 emit 进度事件 phase retrying（attempt、nextRetryMs），非临时失败不重试；下载失败保留同一下载的临时文件，重试带 Range: bytes=<已下载字节>- 与 If-Range（强 ETag 优先，否则 Last-Modified），用 parseContentRange/decideResume 处理 206 append / 200 截断重写 / 416 完整交校验 / 校验器变化截断重下；请求与响应仍走既有 requestFactory（隔离会话、零 cookie、同源 https 重定向规则不变），下载总字节仍受 OFFICE_UPDATE_MAX_BYTES 限制，最终仍 verifyDownloadedFileSha256，不匹配删除临时文件并返回 sha256-mismatch。②自动流程：新增 startAutoCheck()（配置了更新源且在线时自动检查一次；发现新版本自动调用下载，自动流程下载校验通过后 emit verified 事件携带 downloadId、candidate 与 actionKind；手动检查不自动下载）、setNetworkOnline(online)（离线→在线转换时：有等待中的下载/检查则立即续传/重试，否则自动检查）、onForeground()（应用回到前台/唤醒时：有等待则续传/重试，否则自动检查，自动检查 5 分钟内不重复）、getUpdateState()（当前 phase/candidate/downloadId/actionKind/receivedBytes/totalBytes/percent/attempt/nextRetryMs/code 快照，aboutInfo() 返回的 OfficeAboutInfo 增加 update 字段）；重试耗尽或离线时进入 waiting-network 状态并保留待续传候选与临时文件，由联网/回前台再次触发；换源/清源/安装消费/清理时取消等待并删除临时文件。③pixel-channels.ts 扩展 OfficeUpdateProgressEvent 的 phase 为 checking | available | downloading | retrying | waiting-network | verifying | verified | failed | up-to-date 并增加可选字段 attempt、nextRetryMs、code、candidate、actionKind，新增 OfficeUpdateState 并在 OfficeAboutInfo 加 update?: OfficeUpdateState；不新增 preload 接口（仍 23 个）。④src/main/index.ts：主窗口创建后调用 officeUpdateService.startAutoCheck()；每 3 秒轮询 net.isOnline() 调用 setNetworkOnline；app.on(''browser-window-focus'') 与 powerMonitor.on(''resume'') 调用 onForeground()；will-quit 清理定时器并保持 cleanupTempDir()。⑤在 src/main/office-update-ipc.test.ts 新增用例名含「临时失败自动退避重试」「下载中断后 Range 续传」「服务端忽略 Range 时从头重下」「校验器变化时从头重下」「联网恢复自动续传与自动检查」「自动检查发现新版本自动下载」「进度事件包含重试与等待状态」「关于信息包含更新状态快照」（用注入的假调度器/网络/请求工厂驱动，不真实等待）。完成后跑门 bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t2.sh，期望最后一行 T2_UPDATE_SERVICE_OK、EXIT=0。'
+      text: '在 src/main/office-update-ipc.ts、src/main/pixel-channels.ts、src/main/index.ts 实施自动重试/断点续传/自动流程：①OfficeUpdateService 依赖新增可注入 now() 与 scheduleRetry(delayMs, run)（默认 setTimeout，返回取消函数），测试用假实现；fetchText/streamToFile 的非 2xx 经 classifyHttpStatus 分类（408→timeout、429→http-429、5xx→http-5xx、其余 4xx→http-4xx），只有临时码（network/timeout/http-5xx/http-429）自动退避重试最多 5 次；checkUpdate() 手动检查与 downloadUpdate() 均按此重试，重试前 emit 进度事件 phase retrying（attempt、nextRetryMs），非临时失败（含 404/403）不重试并返回分类码；下载失败保留同一下载的临时文件，重试带 Range: bytes=<已下载字节>- 与 If-Range（仅强 ETag 或 Last-Modified；弱 ETag 不发 If-Range），用 parseContentRange/decideResume 处理 206 append（按累计字节守 256MiB）、200 截断重写、416 完整交校验、校验器变化截断重下；重定向须同源且透传 Range/If-Range；响应流提前结束/aborted/close 且未收齐预期字节按临时 network 保留部分文件供续传；请求仍走既有 requestFactory（隔离会话、零 cookie、同源 https 重定向规则不变），最终仍 verifyDownloadedFileSha256，不匹配删除临时文件并返回 sha256-mismatch。②自动流程：新增 startAutoCheck()（配置了更新源且在线时自动检查一次；发现新版本自动调用下载，自动流程下载校验通过后 emit verified 事件携带 downloadId、candidate 与 actionKind；手动检查不自动下载）、setNetworkOnline(online)（离线→在线转换时：有等待中的下载/检查则立即续传/重试，否则自动检查）、onForeground()（应用回到前台/唤醒时：有等待则续传/重试，否则自动检查，自动检查 5 分钟内不重复）、getUpdateState()（当前 phase/candidate/downloadId/actionKind/receivedBytes/totalBytes/percent/attempt/nextRetryMs/code 快照，aboutInfo() 返回的 OfficeAboutInfo 增加 update 字段）；并发边界：no-source 不记 lastAutoCheckAt；同一候选已 verified 不重复自动下载；手动检查/下载先取消挂起的重试定时器；setUpdateSource 不立即自动下载、只清旧等待与临时文件；重试耗尽或离线时进入 waiting-network 状态并保留待续传候选与临时文件，由联网/回前台再次触发；换源/清源/安装消费/清理时取消等待并删除临时文件。③pixel-channels.ts 扩展 OfficeUpdateProgressEvent 的 phase 为 checking | available | downloading | retrying | waiting-network | verifying | verified | failed | up-to-date 并增加可选字段 attempt、nextRetryMs、code、candidate、actionKind，新增 OfficeUpdateState 并在 OfficeAboutInfo 加 update?: OfficeUpdateState；OfficeCheckUpdateResult 与 OfficeDownloadUpdateResult 的错误码联合类型增加 http-4xx、http-5xx、http-429（408 归 timeout）；不新增 preload 接口（仍 23 个）。④src/main/index.ts：主窗口创建后调用 officeUpdateService.startAutoCheck()；每 3 秒轮询 net.isOnline() 调用 setNetworkOnline；app.on(''browser-window-focus'') 与 powerMonitor.on(''resume'') 调用 onForeground()；will-quit 清理定时器并保持 cleanupTempDir()。⑤在 src/main/office-update-ipc.test.ts 新增用例名含「临时失败自动退避重试」「下载中断后 Range 续传」「服务端忽略 Range 时从头重下」「校验器变化时从头重下」「联网恢复自动续传与自动检查」「自动检查发现新版本自动下载」「进度事件包含重试与等待状态」「关于信息包含更新状态快照」「404 与 403 不重试」（用注入的假调度器/网络/请求工厂驱动，不真实等待）。完成后跑门（tasks.yaml 的 command 原文，在 worktree 根目录导出为文件后 bash 执行），期望最后一行 T2_UPDATE_SERVICE_OK、EXIT=0。'
       status: pending
-      command: bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t2.sh
+      command: |-
+        set -e
+        grep -qF 'setNetworkOnline' src/main/office-update-ipc.ts
+        grep -qF 'onForeground' src/main/office-update-ipc.ts
+        npm run typecheck
+        npx vitest run src/main/office-update-ipc.test.ts
+        grep -qF 'startAutoCheck' src/main/office-update-ipc.ts
+        grep -qF 'waiting-network' src/main/pixel-channels.ts
+        grep -qF 'net.isOnline()' src/main/index.ts
+        grep -qF '临时失败自动退避重试' src/main/office-update-ipc.test.ts
+        grep -qF '下载中断后 Range 续传' src/main/office-update-ipc.test.ts
+        grep -qF '服务端忽略 Range 时从头重下' src/main/office-update-ipc.test.ts
+        grep -qF '校验器变化时从头重下' src/main/office-update-ipc.test.ts
+        grep -qF '联网恢复自动续传与自动检查' src/main/office-update-ipc.test.ts
+        grep -qF '自动检查发现新版本自动下载' src/main/office-update-ipc.test.ts
+        grep -qF '进度事件包含重试与等待状态' src/main/office-update-ipc.test.ts
+        grep -qF '关于信息包含更新状态快照' src/main/office-update-ipc.test.ts
+        grep -qF '404 与 403 不重试' src/main/office-update-ipc.test.ts
+        echo T2_UPDATE_SERVICE_OK
     implement-settings-ui-states:
-      text: 在 src/renderer/pixel/SettingsAboutTab.tsx、src/renderer/pixel/i18n.ts 实施 UI：订阅既有 onOfficeUpdateProgress 事件并处理新 phase（checking/available/downloading/retrying/waiting-network/verifying/verified/failed/up-to-date）：available 更新候选并显示下载按钮；downloading/verifying 显示进度；retrying 显示第 N 次重试与倒计时；waiting-network 显示等待网络恢复后自动继续；verified 显示已校验可安装（带 downloadId 供安装确认，安装仍需二次确认）；failed 显示错误。挂载时调用 officeAboutInfo() 读 update 快照恢复进行中/已校验状态。i18n 的 SETTINGS_STRINGS 中英双语新增 aboutOfficeRetrying（含 attempt 与 seconds 的文案）与 aboutOfficeWaitingNetwork，并补检查中/自动检查文案。保留手动「检查更新」「下载」「安装」按钮、二次确认与现有 data-testid；新增状态元素带 data-testid（about-update-retrying、about-update-waiting-network）。SettingsAboutTab.test.tsx 新增用例名含「重试与等待网络状态可见」「自动下载校验通过后显示安装入口」（含事件驱动与挂载快照两种路径）。完成后跑门 bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t3.sh，期望最后一行 T3_UPDATE_UI_OK、EXIT=0。
+      text: 在 src/renderer/pixel/SettingsAboutTab.tsx、src/renderer/pixel/i18n.ts 实施 UI：订阅既有 onOfficeUpdateProgress 事件并处理新 phase（checking/available/downloading/retrying/waiting-network/verifying/verified/failed/up-to-date）：available 更新候选并显示下载按钮；downloading/verifying 显示进度；retrying 显示第 N 次重试与倒计时；waiting-network 显示等待网络恢复后自动继续；verified 显示已校验可安装（带 downloadId 供安装确认，安装仍需二次确认）；failed 显示错误。挂载时调用 officeAboutInfo() 读 update 快照恢复进行中/已校验状态。进度条（about-download-progress）只在 downloading/verifying/retrying/waiting-network 且已有进度时显示，checking/up-to-date 不显示 0% 进度条。i18n 的 SETTINGS_STRINGS 中英双语新增 aboutOfficeRetrying（含 attempt 与 seconds 的文案）与 aboutOfficeWaitingNetwork，并补检查中/自动检查文案；English 侧零 CJK。保留手动「检查更新」「下载」「安装」按钮、二次确认与现有 data-testid；新增状态元素带 data-testid（about-update-retrying、about-update-waiting-network）。SettingsAboutTab.test.tsx 新增用例名含「重试与等待网络状态可见」「自动下载校验通过后显示安装入口」（含事件驱动与挂载快照两种路径）。完成后跑门（tasks.yaml 的 command 原文，在 worktree 根目录导出为文件后 bash 执行），期望最后一行 T3_UPDATE_UI_OK、EXIT=0。
       status: pending
-      command: bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t3.sh
+      command: |-
+        set -e
+        grep -qF 'aboutOfficeRetrying' src/renderer/pixel/i18n.ts
+        grep -qF 'aboutOfficeWaitingNetwork' src/renderer/pixel/i18n.ts
+        npm run typecheck
+        npx vitest run src/renderer/pixel/SettingsAboutTab.test.tsx
+        grep -qF '重试与等待网络状态可见' src/renderer/pixel/SettingsAboutTab.test.tsx
+        grep -qF '自动下载校验通过后显示安装入口' src/renderer/pixel/SettingsAboutTab.test.tsx
+        echo T3_UPDATE_UI_OK
   Testing:
     test-update-retry-resume-e2e:
-      text: 在 e2e/pixel-about-update.spec.ts 增加一条端到端用例（测试名含「自动重试与断点续传」）：本地更新源对 latest.json 前两次返回 HTTP 503、第三次返回 200（验证检查更新自动退避重试），候选包首次请求写入部分字节后断开连接、随后带 Range 的请求返回 206 与正确 Content-Range/ETag（验证下载自动重试与断点续传），页面最终显示已校验可安装（可点安装按钮），并在重试/等待期间显示重试或等待网络状态；断言所有更新请求仍不带 Cookie/Authorization、仍为同一源；既有 23 接口与手动链路用例保持通过。退避默认 1s/2s/4s/8s 不得改；e2e 用真实等待即可。完成后跑门 bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t4.sh（build + 该 spec），期望最后一行 T4_UPDATE_E2E_OK、EXIT=0。
+      text: 在 e2e/pixel-about-update.spec.ts 增加一条端到端用例（测试名含「自动重试与断点续传」）：在 electron.launch 前于 userDataDir 预写 office-update-source.json（指向本地更新源），启动后不点击检查与下载按钮，由启动自动流程完整走完：latest.json 前两次返回 HTTP 503、第三次返回 200（检查自动退避重试），候选包首次请求写入部分字节后断开连接、随后带 Range 的请求返回 206 与正确 Content-Range/ETag（下载自动重试与断点续传），页面显示重试/等待网络状态并最终显示已校验可安装（可点安装按钮）；断言所有更新请求不带 Cookie/Authorization、同一源；既有 23 接口与手动链路用例保持通过（保存源后不立即自动下载）。退避默认 1s/2s/4s/8s 不得改；e2e 用真实等待即可。完成后跑门（tasks.yaml 的 command 原文，在 worktree 根目录导出为文件后 bash 执行，build + 该 spec），期望最后一行 T4_UPDATE_E2E_OK、EXIT=0。
       status: pending
-      command: bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t4.sh
+      command: |-
+        set -e
+        grep -qF '自动重试与断点续传' e2e/pixel-about-update.spec.ts
+        npm run build
+        xvfb-run -a npx playwright test e2e/pixel-about-update.spec.ts
+        grep -qF '503' e2e/pixel-about-update.spec.ts
+        grep -qF 'Range' e2e/pixel-about-update.spec.ts
+        echo T4_UPDATE_E2E_OK
   Verification:
     final-regression-and-gates:
-      text: 干净树在 worktree 跑完整严格回归与最终门：bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t5.sh，期望依次 T5_SCOPE_OK、T5_REDLINE_ZERO、T5_REGRESSION_EXIT=0、T5_ANDROID_CORE_OK、T5_GUARD_ZERO、T5_VERIFY_OK、T5_CLEAN_TREE_OK 且 EXIT=0。门内回归是 config.yaml 的 497 字节命令原文（vitest+coverage 门槛 80%、e2e、Android core、Go、像素校验）；范围正则仅放行本变更文件（src/main/office-update*.ts、pixel-channels.ts、index.ts、SettingsAboutTab.tsx/.test.tsx、i18n.ts、e2e/pixel-about-update.spec.ts、变更目录）；红线路径（testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/src/preload/roadmap）0 改动。把回归数字、门日志、范围统计写入 /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/PROGRAMMER_HANDOFF.md 与 evidence/；完成后提交状态并标记任务。
+      text: 干净树在 worktree 根目录跑最终门（tasks.yaml 的 command 原文）：依次期望 T5_SCOPE_OK、T5_REDLINE_ZERO、T5_REGRESSION_EXIT=0、T5_ANDROID_CORE_OK、T5_GUARD_ZERO、T5_CLEAN_TREE_OK 且 EXIT=0；门内回归是 config.yaml 的 497 字节命令原文（vitest+coverage 门槛 80%、e2e、Android core、Go、像素校验）；范围正则仅放行本变更文件（src/main/office-update*.ts、pixel-channels.ts、index.ts、SettingsAboutTab.tsx/.test.tsx、i18n.ts、e2e/pixel-about-update.spec.ts、变更目录）；红线路径（testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/src/preload/roadmap）0 改动。把回归数字、门日志、范围统计写入 /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/PROGRAMMER_HANDOFF.md 与 evidence/；提交状态并标记 t5 完成后，单独跑 strict-spec-cli verify office-update-auto-retry-resume 期望 valid:true、5/5 complete、openQ 0、diagnostics []。
       status: pending
-      command: bash /home/wx766/.local/share/dsh-handoff/office-update-auto-retry-resume/gates/t5.sh
+      command: |-
+        set -e
+        grep -qF 'waiting-network' src/main/pixel-channels.ts
+        grep -qF 'aboutOfficeRetrying' src/renderer/pixel/i18n.ts
+        mkdir -p /tmp/dnr-ou-124
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-ou-124/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-ou-124/base-cmd.txt)" = 497
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-ou-124/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/main/office-update(\.test|-ipc\.test)?\.ts|src/main/office-update-ipc\.ts|src/main/pixel-channels\.ts|src/main/index\.ts|src/renderer/pixel/SettingsAboutTab(\.test)?\.tsx|src/renderer/pixel/i18n\.ts|e2e/pixel-about-update\.spec\.ts|\.strict-spec-driven/changes/office-update-auto-retry-resume/.*)$' | wc -l)" = 0
+        echo T5_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md src/preload .strict-spec-driven/roadmap | wc -l)" = 0
+        echo T5_REDLINE_ZERO
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-ou-124/base-cmd.txt)" > /tmp/dnr-ou-124/regression.log 2>&1
+        echo T5_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T5_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-ou-124/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-ou-124/guard.out
+        echo T5_GUARD_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T5_CLEAN_TREE_OK

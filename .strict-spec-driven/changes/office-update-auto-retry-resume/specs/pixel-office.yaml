@@ -21,7 +21,7 @@ operations:
         about-update-auto-retry-backoff:
           - GIVEN: 配置了合法更新源，检查更新或下载首次返回临时网络错误、超时或 HTTP 5xx/429，随后恢复正常
           - WHEN: 服务自动重试
-          - THEN: 按指数退避自动重试直至成功（有限次数内）；HTTP 4xx、sha256 不匹配、重定向被拒与超限等非临时失败不重试并如实返回
+          - THEN: 按指数退避自动重试直至成功（有限次数内）；HTTP 4xx（除 408/429）、sha256 不匹配、重定向被拒与超限等非临时失败不重试并如实返回
         about-update-resume-range:
           - GIVEN: 下载在写入部分字节后因临时网络错误中断并保留临时文件，服务端支持 Range
           - WHEN: 重试同一候选下载

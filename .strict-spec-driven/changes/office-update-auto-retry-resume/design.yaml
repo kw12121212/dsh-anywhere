@@ -4,19 +4,19 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: office-update-auto-retry-resume
 approach:
-  - 在现有 Electron 自更新链路上增强主进程 OfficeUpdateService 与纯逻辑 office-update.ts：新增可注入的失败分类与退避策略（临时网络错误/超时/HTTP 5xx/429 重试，其他立即失败）、Range 续传协议（Range + If-Range、206/Content-Range 与 ETag/Last-Modified 校验、200/416 处理）、自动流程触发（配置更新源后启动、网络离线→在线、应用回到前台/系统唤醒时自动检查；发现新版本自动下载；下载等待网络/失败后恢复自动续传）与状态事件；渲染层 SettingsAboutTab 通过既有 onOfficeUpdateProgress 通道与 officeAboutInfo 状态快照展示进度、重试倒计时与等待网络状态；主进程 index.ts 接入 net.isOnline() 轮询、browser-window-focus 与 powerMonitor resume；preload 接口保持 23 个不变，更新源与发布流程不变，安装仍二次确认。
+  - 在现有 Electron 自更新链路上增强主进程 OfficeUpdateService 与纯逻辑 office-update.ts：新增可注入的失败分类与退避策略（classifyHttpStatus：408→timeout、429→http-429、5xx→http-5xx、其余 4xx→http-4xx；isTransientUpdateCode 对 network/timeout/http-5xx/http-429 重试，其他立即失败；每次操作最多 5 次尝试，指数退避 1s/2s/4s/8s 上限 30s，可注入调度器与时钟）、Range 续传协议（Range + If-Range 仅强 ETag 或 Last-Modified、206/Content-Range 与 ETag/Last-Modified 校验、200 截断重写、416 的 bytes */total 处理、弱 ETag 不发 If-Range、重定向透传 Range/If-Range、206 追加与累计字节受 256MiB 限制、流提前结束按临时 network 保留部分文件）、自动流程触发（配置更新源后启动自动检查一次、net.isOnline() 离线→在线、browser-window-focus 与 powerMonitor resume 触发，自动检查 5 分钟节流；发现新版本自动下载；等待网络/失败后恢复自动续传）与状态事件；并发边界（setUpdateSource 不立即自动下载、只清旧等待与临时文件；no-source 不记节流时间；已校验同候选不重复自动下载；手动检查/下载先取消挂起重试定时器）；渲染层 SettingsAboutTab 通过既有 onOfficeUpdateProgress 通道与 officeAboutInfo 状态快照展示进度、重试倒计时与等待网络状态（进度条仅在 downloading/verifying/retrying/waiting-network 且已有进度时显示）；主进程 index.ts 接入 net.isOnline() 轮询、browser-window-focus 与 powerMonitor resume；preload 接口保持 23 个不变，更新源与发布流程不变，安装仍二次确认。
 decisions:
   retry-policy:
-    decision: 临时失败=网络错误、超时、HTTP 5xx/429；每次操作最多 5 次尝试，指数退避 1s/2s/4s/8s（上限 30s），可注入调度器与时钟供测试；4xx（除 408/429）、redirect-blocked、size-exceeded、sha256-mismatch、invalid-manifest、invalid-candidate、no-source、busy 不重试。自动流程在重试耗尽后进入等待网络状态，由网络恢复或回前台/唤醒重新触发。
+    decision: 临时失败=network/timeout/http-5xx/http-429；classifyHttpStatus：408→timeout、429→http-429、5xx→http-5xx、其余 4xx→http-4xx；每次操作最多 5 次尝试，指数退避 1s/2s/4s/8s（上限 30s），可注入调度器与时钟供测试；http-4xx、redirect-blocked、size-exceeded、sha256-mismatch、invalid-manifest、invalid-candidate、no-source、busy 不重试。自动流程在重试耗尽后进入等待网络状态，由网络恢复或回前台/唤醒重新触发。
     rationale: 需求要求对临时错误/超时/5xx 自动退避重试；有限次退避避免长时间无谓占用，同时用联网/前台事件兜底长时间断网；可注入调度器让单测无需真实等待。
   resume-protocol:
-    decision: '下载失败保留同一下载的临时文件；重试请求带 Range: bytes=<已下载字节>- 与 If-Range（优先强 ETag，否则 Last-Modified）；206 须 Content-Range 起点等于已下载字节且总长合法、校验器未变才追加；200 视为服务端忽略 Range 并截断重写；416 且总长等于已下载字节则交 sha256 校验，否则从头重下；校验器变化即截断从头；完成后仍按候选 sha256 校验，失败删除临时文件并拒绝安装；非临时错误/换源/退出清理临时文件。'
+    decision: '下载失败保留同一下载的临时文件；重试请求带 Range: bytes=<已下载字节>- 与 If-Range（仅当已有强 ETag 或 Last-Modified；弱 ETag W/ 不发 If-Range）；206 须 Content-Range 为 bytes start-end/total 且起点等于已下载字节、总长合法且与 expectedSize 一致（若给出）、校验器未变才追加（按累计字节守 256MiB）；200 视为服务端忽略 Range 并截断重写；416 的 Content-Range 为 bytes */total，若 total 等于已下载字节或 expectedSize 等于已下载字节则视为已完整交 sha256 校验，否则从头重下；校验器变化即截断从头；响应流提前结束/aborted/close 且未收齐预期字节按临时 network 处理并保留部分文件供续传；重定向须同源且透传 Range/If-Range；完成后仍按候选 sha256 校验，失败删除临时文件并拒绝安装；非临时错误/换源/退出清理临时文件。'
     rationale: 需求明确要求 Range 续传并校验 206/Content-Range 与 ETag/Last-Modified，服务端不支持 Range 或文件已变则从头重下；If-Range + 响应校验 + 最终 sha256 三重保证不会拼接旧文件。
   auto-flow-triggers:
-    decision: 配置了更新源时：服务初始化后自动检查一次；主进程以约 3 秒间隔轮询 net.isOnline()，离线→在线转换时若有等待中的下载/检查则自动续传/重试，否则自动检查；browser-window-focus 与 powerMonitor resume 时同样触发（自动检查按 5 分钟节流）；自动检查发现新版本后自动下载（不自动安装）；手动「检查更新」「下载」按钮保持原语义，手动检查不自动下载。
+    decision: 配置了更新源时：服务初始化后自动检查一次（no-source 不记 lastAutoCheckAt）；主进程以约 3 秒间隔轮询 net.isOnline()，离线→在线转换时若有等待中的下载/检查则自动续传/重试，否则自动检查；browser-window-focus 与 powerMonitor resume 时同样触发（自动检查按 5 分钟节流）；自动检查发现新版本后自动下载（不自动安装）；同一候选已校验可安装时不重复自动下载；手动「检查更新」「下载」先取消挂起的重试定时器并保持原语义（手动检查不自动下载）；setUpdateSource 不立即自动下载，只清旧等待与临时文件。
     rationale: 需求要求连上网就自动开始/续传，不需要用户再点按钮；把自动检查与手动检查分开可保留既有手动交互与 e2e 断言，自动下载在安装前仍需用户确认符合既有安全口径。
   state-contract:
-    decision: 不新增 preload 接口：OfficeUpdateProgressEvent 增加 phase（checking/available/downloading/retrying/waiting-network/verifying/verified/failed/up-to-date）与可选字段（candidate、attempt、nextRetryMs、code、actionKind）；OfficeAboutInfo 增加 update 状态快照（phase、candidate、downloadId、actionKind、receivedBytes、totalBytes、percent、attempt、nextRetryMs、code）。渲染层挂载时读快照并订阅进度事件，自动流程下载校验通过后直接显示安装入口（仍需二次确认）。
+    decision: 不新增 preload 接口：OfficeUpdateProgressEvent 增加 phase（checking/available/downloading/retrying/waiting-network/verifying/verified/failed/up-to-date）与可选字段（candidate、attempt、nextRetryMs、code、actionKind）；OfficeAboutInfo 增加 update 状态快照（phase、candidate、downloadId、actionKind、receivedBytes、totalBytes、percent、attempt、nextRetryMs、code）；OfficeCheckUpdateResult 与 OfficeDownloadUpdateResult 的错误码联合类型增加 http-4xx/http-5xx/http-429（408 归 timeout）；渲染层挂载时读快照并订阅进度事件，自动流程下载校验通过后直接显示安装入口（仍需二次确认）；进度条仅在 downloading/verifying/retrying/waiting-network 且已有进度时显示，checking/up-to-date 不显示 0% 进度条。
     rationale: preload 封闭清单 23 个接口是 MUST 且被 e2e 精确断言；自动流程由主进程拥有、设置页可随时关闭，复用既有事件通道与 aboutInfo 快照即可满足 UI 可见，不需要扩接口。
   in-session-resume:
     decision: 断点续传在应用进程内生效：临时文件仍在 tempDir（按进程创建），退出清理行为不变；应用重启后自动检查并重新下载，不持久化部分文件。
@@ -37,7 +37,7 @@ alternatives:
     reason: Android 已有 Range 续传与自动下载，剩余缺口需 app 层改动与真机验证，不在全局回归内；另立变更更可控。
 risks:
   - 自动下载会在用户未打开设置页时启动；必须只在配置了更新源且发现更高版本时自动开始，并在 UI 可见处显示进度/等待状态，安装仍需二次确认。
-  - 续传拼接错误文件的风险：需同时校验 If-Range、206 Content-Range 起点与总长、ETag/Last-Modified 一致性，并以最终 sha256 兜底；任何不一致立即截断重下或删除。
+  - 续传拼接/误判风险：需同时校验 If-Range（弱 ETag 不发）、206 Content-Range 起点与总长、ETag/Last-Modified 一致性、416 的 bytes */total、流提前结束按临时 network 保留部分文件，并以最终 sha256 兜底；任何不一致立即截断重下或删除。
   - 自动检查/重试定时器在测试中可能引入等待或竞态：所有调度、网络状态与时钟必须可注入，测试用假定时器/假网络驱动。
   - 既有 e2e 手动链路与 23 接口断言可能因新增事件或自动触发受影响：自动触发只在配置了更新源后发生，e2e 的保存源→手动检查路径保持原语义，需回归验证。
   - 大文件（上限 256MiB）自动重试与续传的流量/磁盘占用：退避、上限与临时文件清理需保持；非临时错误不重试。
