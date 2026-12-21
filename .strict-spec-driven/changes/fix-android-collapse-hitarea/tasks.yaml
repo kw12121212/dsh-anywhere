@@ -11,7 +11,7 @@ sections:
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-collapse-toggle-hitarea && npm ci && npx vitest run scripts/android-collapse-toggle-hitarea.test.mts
     full-row-toggle-button:
       text: 按 design 修生产代码（只改 android/app/src/main/kotlin/work/keepwriting/dshanywhere/CollapsibleMessage.kt）：把展开/收起 TextButton 改为占满内容行宽的独立可点 Row，保留 label/a11yLabel/a11yState 与 buttonColor：Row(modifier = Modifier.fillMaxWidth().defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).clickable(role = Role.Button, onClick = onToggle).semantics { contentDescription = a11yLabel; stateDescription = a11yState }, verticalAlignment = Alignment.CenterVertically) { Text(text = label, style = MaterialTheme.typography.labelLarge, color = buttonColor, modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)) }。import 调整：新增 androidx.compose.foundation.clickable、androidx.compose.foundation.layout.Row、androidx.compose.foundation.layout.fillMaxWidth、androidx.compose.foundation.layout.padding、androidx.compose.ui.Alignment、androidx.compose.ui.semantics.Role；移除不再使用的 TextButton、PaddingValues。可加简短注释说明整行热区避免落回外层气泡点击；不改文件内阈值/预览/文案/其它逻辑，不改 BotChatPage/RoomChatPage 的点击守卫，不改其它文件。运行下方 command 必须退出 0、Test Files 1 passed (1)、Tests 2 passed (2)；贴输出。提交实现（按路径暂存该源码与 tasks）并标记本任务 complete。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-collapse-toggle-hitarea && npx vitest run scripts/android-collapse-toggle-hitarea.test.mts
   Testing:
     targeted-tests-green:
