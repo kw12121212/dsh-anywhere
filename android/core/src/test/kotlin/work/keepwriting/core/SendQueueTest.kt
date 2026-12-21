@@ -425,4 +425,44 @@ class SendQueueTest {
         assertTrue(r.media.isEmpty())
         assertFalse(r.voicePending)
     }
+
+    @Test
+    fun clearMediaRowsRemovesQueuedAndFailedMediaOnly() {
+        // 设置页「清除附件与语音队列」：删排队中/未发送的媒体行与语音行，保留纯文字行，跳过发送中的媒体行
+        val store = MemoryStore()
+        val q = queue(store)
+        q.activate("o")
+        val textQueued = checkNotNull(q.enqueue(draft(1)))
+        val imageQueued = checkNotNull(q.enqueue(draft(2).copy(media = media(100L, "a.jpg"))))
+        val voiceQueued = checkNotNull(
+            q.enqueue(draft(3).copy(text = "", display = "语音（联网后转写发送）", voicePending = true, media = listOf(QueuedMedia(MediaKind.VOICE, "语音", "audio/wav", "v.wav", 50L)))),
+        )
+        val fileFailed = checkNotNull(q.enqueue(draft(4).copy(media = media(200L, "b.pdf"))))
+        checkNotNull(q.claimNext()) // textQueued → SENDING
+        q.markSent(textQueued.id)
+        checkNotNull(q.claimNext()) // imageQueued → SENDING
+        q.markFailed(imageQueued.id) // 图片行：未发送
+        checkNotNull(q.claimNext()) // voiceQueued → SENDING（发送中，清除要跳过）
+        // fileFailed 还在排队：先把它认领再标失败，凑出「未发送的文件行」
+        val sentLater = checkNotNull(q.claimNext()) // fileFailed → SENDING
+        q.markFailed(sentLater.id)
+        val textFailed = checkNotNull(q.enqueue(draft(5)))
+        checkNotNull(q.claimNext())
+        q.markFailed(textFailed.id) // 纯文字的未发送行：保留
+        assertEquals(4, q.pendingCount()) // 已发送的文字行不计
+        assertEquals(350L, q.usedMediaBytes())
+
+        val removed = q.clearMediaRows()
+        // 被删：排队中的（无）、未发送的图片行 a.jpg、未发送的文件行 b.pdf；语音行在发送中——跳过
+        assertEquals(setOf(imageQueued.id, fileFailed.id), removed.map { it.id }.toSet())
+        assertEquals(setOf(imageQueued.outboxId, fileFailed.outboxId), removed.map { it.outboxId }.toSet())
+        assertTrue(removed.all { it.media.isNotEmpty() })
+        // 保留：已发送的文字行、发送中的语音行、未发送的纯文字行
+        assertEquals(setOf(textQueued.id, voiceQueued.id, textFailed.id), q.snapshot.map { it.id }.toSet())
+        assertEquals(SendQueue.State.SENDING, q.get(voiceQueued.outboxId)?.state)
+        assertEquals(50L, q.usedMediaBytes())
+        // 库里也删了
+        assertEquals(setOf(textQueued.id, voiceQueued.id, textFailed.id), store.table.keys)
+        assertTrue(q.clearMediaRows().isEmpty())
+    }
 }

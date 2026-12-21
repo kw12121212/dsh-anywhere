@@ -1204,7 +1204,10 @@ class NativeShellConnection(private val graph: AppGraph) :
 
             override fun remove(outboxId: Long) {
                 graph.offlineWriter.execute {
-                    graph.sendQueue.remove(outboxId)
+                    // 删除队列行时一并删掉它引用的暂存文件（offline-media-outbox：用户删除、对账命中、清除都走这里）
+                    val row = graph.sendQueue.get(outboxId)
+                    val removed = graph.sendQueue.remove(outboxId)
+                    if (removed && row != null) deleteStagedMedia(row)
                     executor.execute { onSendQueueChanged() }
                 }
             }
@@ -1223,6 +1226,16 @@ class NativeShellConnection(private val graph: AppGraph) :
             override fun stageMedia(bytes: ByteArray, ext: String): String? {
                 val origin = offline.originOf(graph.cleanUrl) ?: return null
                 return graph.offlineMediaStore.stage(origin, bytes, ext)
+            }
+
+            /** 读回一段暂存媒体（补发上传/转写用）；没有源或文件不存在返回 null。调用方在 executor 线程。 */
+            override fun readMedia(fileName: String): ByteArray? {
+                val origin = offline.originOf(graph.cleanUrl) ?: return null
+                return try {
+                    graph.offlineMediaStore.file(origin, fileName).takeIf { it.isFile }?.readBytes()
+                } catch (_: Exception) {
+                    null
+                }
             }
 
             /** 删除一组媒体对应的暂存文件（写线程）。 */
@@ -2070,8 +2083,14 @@ class NativeShellConnection(private val graph: AppGraph) :
             offline.purgeOtherOrigins(origin)
             // 阅读位置同样按源隔离：旧源的记录没有意义（reading-position-persistence）
             graph.readingAnchors.purgeOtherOrigins(origin)
+            // 换源：上一个源的离线附件/录音暂存文件随其队列行一起清除（offline-media-outbox）；先取旧源再 activate
+            graph.sendQueue.origin?.takeIf { it != origin }?.let { old -> graph.offlineMediaStore.deleteAll(old) }
             // 队列同样按源隔离：第一次指定源时读库并做启动恢复（遗留的发送中转未发送、已发送的删除）
             graph.sendQueue.activate(origin)
+            // 启动孤儿扫描（offline-media-outbox）：删掉当前源暂存目录里没有被任何队列行引用的文件（崩溃残留），
+            // 队列行引用的文件保留
+            val referenced = graph.sendQueue.snapshot.filter { it.origin == origin }.flatMap { it.media }.map { it.fileName }.toSet()
+            graph.offlineMediaStore.sweep(origin, referenced)
             // 回 executor 刷新页面看到的队列：启动恢复留下的行、新源的排队行这时才看得到
             executor.execute { onSendQueueChanged() }
         }
@@ -2135,6 +2154,15 @@ class NativeShellConnection(private val graph: AppGraph) :
     private fun dispatchQueuedRow(row: work.keepwriting.core.SendQueue.Row, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
         if (row.voicePending) {
             transcribeQueuedRow(row, onDone)
+            return
+        }
+        if (row.media.isNotEmpty()) {
+            // 带附件的行（offline-media-outbox）：交对应聊天控制器按当前远端模式逐个上传再提交，私聊与群聊同一分流
+            when (row.via) {
+                work.keepwriting.core.SendQueue.Via.PROMPT -> roomChatController.dispatchQueuedMedia(row, onDone)
+                work.keepwriting.core.SendQueue.Via.BOT_SEND -> chatController.dispatchQueuedMedia(row, onDone)
+                work.keepwriting.core.SendQueue.Via.AGENT_SEND -> onDone(work.keepwriting.core.SendOutcome.REJECTED) // Agent 会话保持纯文字，不会有媒体行
+            }
             return
         }
         when (row.via) {

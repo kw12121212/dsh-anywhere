@@ -269,6 +269,19 @@ class SendQueue(
         return row
     }
 
+    /**
+     * 设置页「清除附件与语音队列」（offline-media-outbox）：移除所有带媒体或待转写、且不在发送中的行（排队中与未发送的），
+     * 逐行落库删除，返回被删的行（调用方据此删暂存文件）。纯文字行与发送中的行保留——发送中的行正在上传读取文件，删了会出错。
+     */
+    fun clearMediaRows(): List<Row> {
+        val removed = rows.filter { (it.media.isNotEmpty() || it.voicePending) && it.state != State.SENDING }
+        if (removed.isEmpty()) return emptyList()
+        for (row in removed) if (row.id > 0) guard { store.delete(row.id) }
+        rows.removeAll { removed.contains(it) }
+        publish()
+        return removed
+    }
+
     private fun publish() {
         snapshot = rows.toList()
     }
@@ -351,6 +364,9 @@ class SendQueue(
 
         /** 把一段离线附件/录音的字节写进应用私有暂存目录，返回暂存文件名；失败返回 null。 */
         abstract fun stageMedia(bytes: ByteArray, ext: String): String?
+
+        /** 读回一段暂存媒体的字节；文件不存在或读失败返回 null（补发时由聊天控制器上传/转写）。 */
+        abstract fun readMedia(fileName: String): ByteArray?
 
         /** 删除一组媒体对应的暂存文件（删除队列行、入队失败回滚、清除时用）。 */
         abstract fun deleteMedia(media: List<QueuedMedia>)

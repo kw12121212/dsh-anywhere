@@ -751,7 +751,7 @@ class ChatController(
     }
 
     /** 「离线队列已满」的提示文案：发送处与结束离线查看处共用。 */
-    private fun offlineQueueFullNotice() = tr("离线排队的消息已满（200 条），请先删除一些", "The offline queue is full (200). Delete some queued messages first")
+    private fun offlineQueueFullNotice() = tr("离线排队的消息已满（200 条或 512MiB），请先删除一些", "The offline queue is full (200 items or 512MiB). Delete some queued messages first")
 
     private fun showQueueFullNotice() {
         noticeState.value = offlineQueueFullNotice()
@@ -992,6 +992,169 @@ class ChatController(
         } else {
             tr("排队消息发送失败（网络），可点按重试", "A queued message could not be sent (network). Tap to retry")
         }
+        noticeIsLoadError = false
+    }
+
+    /** 补发带附件行的上传结果：暂存 id（STAGED）、旧版回执（LEGACY）或失败。 */
+    private sealed interface QueuedUploads {
+        data class Staged(val images: List<String>, val files: List<String>) : QueuedUploads
+        data class Legacy(val receipts: List<String>) : QueuedUploads
+        data class Failed(val outcome: work.keepwriting.core.SendOutcome, val why: String) : QueuedUploads
+    }
+
+    /**
+     * 补发一条带附件的离线排队消息（offline-media-outbox）：按当前远端模式逐个上传暂存目录里的附件字节——
+     * STAGED_ALL：图片 stage-image、文件 stage-file（0.4.7 二进制上传可用时先二进制上传、失败回退 stage-file）；
+     * STAGED_IMAGES_ONLY：纯图片 stage-image、含文件走旧版回执；LEGACY：全部旧版回执——成功后按模式分流提交
+     * （STAGED_* 经 POST send，LEGACY 经 session/prompt），复用入队时的 requestId。附件文件缺失或上传被拒整行转未发送
+     * （REJECTED），网络失败停止本轮（CONNECTION_LOST），会话失效/Host 未受信停止（BLOCKED）。不走内存发送箱。
+     */
+    fun dispatchQueuedMedia(row: work.keepwriting.core.SendQueue.Row, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        execute(Runnable {
+            if (agent || row.via != work.keepwriting.core.SendQueue.Via.BOT_SEND) {
+                onDone(work.keepwriting.core.SendOutcome.REJECTED)
+                return@Runnable
+            }
+            val mode = attachmentMode()
+            val hasFile = row.media.any { it.kind != work.keepwriting.core.MediaKind.IMAGE }
+            val useStaged = when (mode) {
+                work.keepwriting.core.StagedAttachments.Mode.STAGED_ALL -> true
+                work.keepwriting.core.StagedAttachments.Mode.STAGED_IMAGES_ONLY -> !hasFile
+                work.keepwriting.core.StagedAttachments.Mode.LEGACY -> false
+            }
+            uploadQueuedMedia(row, useStaged) { uploaded ->
+                when (uploaded) {
+                    is QueuedUploads.Failed -> {
+                        noteQueuedUploadFailure(row.chatId, uploaded.why)
+                        onDone(uploaded.outcome)
+                    }
+                    else -> submitQueuedMedia(row, uploaded, useStaged, onDone)
+                }
+            }
+        })
+    }
+
+    /** 逐个（串行）上传行内附件；结果经 [onDone] 一次交回。 */
+    private fun uploadQueuedMedia(row: work.keepwriting.core.SendQueue.Row, useStaged: Boolean, onDone: (QueuedUploads) -> Unit) {
+        val media = row.media
+        val images = ArrayList<String>()
+        val files = ArrayList<String>()
+        val receipts = ArrayList<String>()
+        val limits = imageLimits()
+        val binaryFirst = binaryUpload != null && work.keepwriting.core.StagedAttachments.binaryUploadAvailable(limits)
+
+        fun fail(outcome: work.keepwriting.core.SendOutcome, why: String) = onDone(QueuedUploads.Failed(outcome, why))
+
+        fun stageFile(m: work.keepwriting.core.QueuedMedia, bytes: ByteArray, next: () -> Unit) {
+            val payload = { work.keepwriting.core.StagedAttachments.stageFileRequest(m.name, work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(bytes)) }
+            stageUpload("stage-file", payload) { res ->
+                when (res) {
+                    is DsbotApi.Result.Ok ->
+                        work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)?.let { files += it; next() }
+                            ?: fail(work.keepwriting.core.SendOutcome.REJECTED, tr("暂存应答无法解析", "Stage response could not be read"))
+                    is DsbotApi.Result.BotError ->
+                        fail(work.keepwriting.core.SendOutcome.REJECTED, work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = true))
+                    is DsbotApi.Result.Failure -> fail(failureOutcome(res), tr("上传失败（网络）", "Upload failed (network)"))
+                }
+            }
+        }
+
+        fun next(i: Int) {
+            if (i >= media.size) {
+                onDone(if (useStaged) QueuedUploads.Staged(images.toList(), files.toList()) else QueuedUploads.Legacy(receipts.toList()))
+                return
+            }
+            val m = media[i]
+            val bytes = sendQueue?.readMedia(m.fileName)
+            if (bytes == null) {
+                fail(work.keepwriting.core.SendOutcome.REJECTED, tr("附件暂存文件缺失", "The staged attachment is missing"))
+                return
+            }
+            if (!useStaged) {
+                upload(row.sessionId, m.name, m.mediaType, bytes) { res ->
+                    when (res) {
+                        is DsbotApi.Result.Ok ->
+                            work.keepwriting.core.AttachmentMessages.decodeUpload(res.value)?.let { receipts += it.receiptId; next(i + 1) }
+                                ?: fail(work.keepwriting.core.SendOutcome.REJECTED, tr("上传应答无法解析", "Upload response could not be read"))
+                        is DsbotApi.Result.BotError -> fail(work.keepwriting.core.SendOutcome.REJECTED, tr("上传被拒：${res.code}", "Upload rejected: ${res.code}"))
+                        is DsbotApi.Result.Failure -> fail(failureOutcome(res), tr("上传失败（网络）", "Upload failed (network)"))
+                    }
+                }
+                return
+            }
+            if (m.kind == work.keepwriting.core.MediaKind.IMAGE) {
+                val payload = { work.keepwriting.core.StagedAttachments.stageImageRequest(m.mediaType ?: "image/jpeg", work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(bytes), m.name) }
+                stageUpload("stage-image", payload) { res ->
+                    when (res) {
+                        is DsbotApi.Result.Ok ->
+                            work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)?.let { images += it; next(i + 1) }
+                                ?: fail(work.keepwriting.core.SendOutcome.REJECTED, tr("暂存应答无法解析", "Stage response could not be read"))
+                        is DsbotApi.Result.BotError ->
+                            fail(work.keepwriting.core.SendOutcome.REJECTED, work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = false))
+                        is DsbotApi.Result.Failure -> fail(failureOutcome(res), tr("上传失败（网络）", "Upload failed (network)"))
+                    }
+                }
+                return
+            }
+            val channel = binaryUpload
+            if (binaryFirst && channel != null) {
+                channel(m.name, m.mediaType, bytes) { res ->
+                    val id = (res as? DsbotApi.Result.Ok)?.let { work.keepwriting.core.StagedAttachments.decodeStagedId(it.value) }
+                    if (id != null) {
+                        files += id
+                        next(i + 1)
+                    } else {
+                        stageFile(m, bytes) { next(i + 1) }
+                    }
+                }
+            } else {
+                stageFile(m, bytes) { next(i + 1) }
+            }
+        }
+        next(0)
+    }
+
+    /** 上传完成后的提交：STAGED_* 经 POST send（附件 id + 入队 requestId），LEGACY 经 session/prompt（回执）。 */
+    private fun submitQueuedMedia(row: work.keepwriting.core.SendQueue.Row, uploaded: QueuedUploads, useStaged: Boolean, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        if (useStaged) {
+            val staged = uploaded as? QueuedUploads.Staged ?: return onDone(work.keepwriting.core.SendOutcome.REJECTED)
+            api("send", botSendPayload(row.sessionId, row.text, row.requestId, row.mode, staged.images, staged.files)) { res ->
+                if (res is DsbotApi.Result.Failure && res.reason == DsbotApi.Reason.NETWORK) onSendNetworkFailure?.invoke()
+                val outcome = when (res) {
+                    is DsbotApi.Result.Ok -> {
+                        if (row.mode != null) onStateRefresh?.invoke()
+                        if (botId == row.chatId) sentSignal++
+                        work.keepwriting.core.SendOutcome.SENT
+                    }
+                    is DsbotApi.Result.BotError -> work.keepwriting.core.SendOutcome.REJECTED
+                    is DsbotApi.Result.Failure -> failureOutcome(res)
+                }
+                noteQueuedFailure(row.chatId, outcome)
+                onDone(outcome)
+            }
+            return
+        }
+        val legacy = uploaded as? QueuedUploads.Legacy ?: return onDone(work.keepwriting.core.SendOutcome.REJECTED)
+        muxCall("session/prompt", work.keepwriting.core.AttachmentMessages.promptRequest(row.requestId ?: java.util.UUID.randomUUID().toString(), row.sessionId, legacy.receipts, row.text.trim())) { res ->
+            // mux 通道把断连、超时等传输层失败统一报成 gateway/closed
+            if (res is work.keepwriting.core.DshMux.Result.Err && res.code == "gateway/closed") onSendNetworkFailure?.invoke()
+            val outcome = when (res) {
+                is work.keepwriting.core.DshMux.Result.Ok -> {
+                    if (botId == row.chatId) sentSignal++
+                    work.keepwriting.core.SendOutcome.SENT
+                }
+                is work.keepwriting.core.DshMux.Result.Err ->
+                    if (res.code == "gateway/closed") work.keepwriting.core.SendOutcome.CONNECTION_LOST else work.keepwriting.core.SendOutcome.REJECTED
+            }
+            noteQueuedFailure(row.chatId, outcome)
+            onDone(outcome)
+        }
+    }
+
+    /** 附件上传失败的提示只给正开着这个聊天的人看（行本身转「未发送，点按重试」，暂存文件保留）。 */
+    private fun noteQueuedUploadFailure(chatId: String, why: String) {
+        if (botId != chatId) return
+        notice = tr("$why，附件已保留，可点按重试", "$why. The attachment is kept; tap to retry")
         noticeIsLoadError = false
     }
 
