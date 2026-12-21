@@ -7,7 +7,7 @@ operations:
   ADDED:
     main_flow:
       offline-route-to-queue:
-        action: 离线查看时按住麦克风录音松开：不走听写，把 WAV 录音写入应用私有目录并作为待转写语音行入队（过短 <300ms 或中途取消不落盘不入队）；在线听写不变；Agent 会话无麦克风
+        action: 离线查看时按住麦克风录音松开：不走听写，把 WAV 录音写入应用私有目录并作为待转写语音行入队（过短 <300ms 不落盘不入队）；在线听写不变；Agent 会话无麦克风
         covered_by:
           - spec_id: android-dsbot
             requirement_id: voice-input

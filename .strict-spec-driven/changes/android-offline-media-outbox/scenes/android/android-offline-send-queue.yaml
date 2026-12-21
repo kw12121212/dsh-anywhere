@@ -10,7 +10,7 @@ operations:
         trigger: 离线查看时按住麦克风录音并松开
         steps:
           queue-voice:
-            action: 按住录音前先拦截无会话与队列已满；录音写入应用私有暂存目录并作为待转写语音行入队（过短 <300ms 或中途取消不落盘不入队）；恢复在线后自动转写为文字并发送，成功后删除录音；不发出音频消息
+            action: 按住录音前先拦截无会话与队列已满；录音写入应用私有暂存目录并作为待转写语音行入队（过短 <300ms 不落盘不入队）；恢复在线后自动转写为文字并发送，成功后删除录音；不发出音频消息
             covered_by:
               - spec_id: android-dsbot
                 requirement_id: chat-offline-send-queue
