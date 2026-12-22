@@ -26,6 +26,8 @@ data class Discovery(val dsh: HomeService, val updates: HomeService, val diagnos
             val diagnostics = service(services["diagnostics"], config) ?: return null
             // 信任方式按端口区分，dsh 不能与只认系统证书的入口共用端口
             if (dsh.port in setOf(config.port, updates.port, diagnostics.port)) return null
+            // 选路按端口查路线，同一端口不能有两份不同的路线
+            if (updates.port == diagnostics.port && updates.routes != diagnostics.routes) return null
             return Discovery(dsh, updates, diagnostics)
         }
 

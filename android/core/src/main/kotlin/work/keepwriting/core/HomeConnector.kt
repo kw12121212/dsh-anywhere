@@ -47,7 +47,8 @@ data class RouteStatus(val phase: Phase, val route: RouteKind? = null) {
  * 直到它失败或收到 [networkChanged]。拿到连接之后的事（包括 401、403）与选路无关。
  *
  * [target] 决定某个主机:端口能走哪些路线，返回 null 表示不归这里管。[dialDirect] 用于局域网与公网中转，
- * [dialTailnet] 用于 Tailscale；第三个参数是建连超时毫秒数。
+ * [dialTailnet] 用于 Tailscale；第三个参数是建连超时毫秒数。[onStatus] 按状态变化的先后逐个调用，
+ * 调用时不持锁，可能在任一连接线程上，不应抛异常。
  */
 class HomeConnector(
     private val target: (host: String, port: Int) -> HomeTarget?,
@@ -61,26 +62,50 @@ class HomeConnector(
     private val lock = Any()
     private var generation = 0
     private val statuses = mutableMapOf<Pair<String, Int>, RouteStatus>()
+    private val notices = ArrayDeque<Pair<Pair<String, Int>, RouteStatus>>()
+    private var notifying = false
 
     fun status(host: String, port: Int): RouteStatus =
         synchronized(lock) { statuses[host.lowercase() to port] } ?: RouteStatus(RouteStatus.Phase.IDLE)
 
     /** 网络变化或回到前台时调用：忘掉已选路线，下一次连接重新从局域网比起。 */
     fun networkChanged() {
-        val keys = synchronized(lock) {
+        synchronized(lock) {
             generation++
-            statuses.keys.toList().onEach { statuses[it] = RouteStatus(RouteStatus.Phase.SWITCHING) }
+            statuses.keys.toList().forEach { record(it, RouteStatus(RouteStatus.Phase.SWITCHING)) }
         }
-        keys.forEach { onStatus(it.first, it.second, RouteStatus(RouteStatus.Phase.SWITCHING)) }
+        notifyInOrder()
+    }
+
+    /** 持锁调用：状态与待通知的顺序一起定下来。 */
+    private fun record(key: Pair<String, Int>, status: RouteStatus) {
+        statuses[key] = status
+        notices += key to status
+    }
+
+    /** 同一时刻只有一个线程在通知，其他线程把自己的变化留给它，不等待。 */
+    private fun notifyInOrder() {
+        while (true) {
+            val (key, status) = synchronized(lock) {
+                if (notifying || notices.isEmpty()) return
+                notifying = true
+                notices.removeFirst()
+            }
+            try {
+                onStatus(key.first, key.second, status)
+            } finally {
+                synchronized(lock) { notifying = false }
+            }
+        }
     }
 
     /** 通知之前开始的连接（[startedIn] 较旧）不得改写通知之后的选择。 */
     private fun update(key: Pair<String, Int>, startedIn: Int, status: RouteStatus) {
         synchronized(lock) {
             if (generation != startedIn || statuses[key] == status) return
-            statuses[key] = status
+            record(key, status)
         }
-        onStatus(key.first, key.second, status)
+        notifyInOrder()
     }
 
     override fun open(host: String, port: Int, secure: Boolean, readTimeoutMs: Int): Socket {
@@ -117,6 +142,7 @@ class HomeConnector(
             var error: Exception? = null
 
             override fun run() {
+                if (synchronized(this) { cancelled }) return
                 try {
                     val tailscale = route.kind == RouteKind.TAILSCALE
                     val s = (if (tailscale) dialTailnet else dialDirect)(route.host, route.port, remainingMs().toInt())
