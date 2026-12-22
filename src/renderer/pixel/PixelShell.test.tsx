@@ -527,8 +527,10 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     ;(window as { dshPixel?: unknown }).dshPixel = { offlineListQueue, offlineQueueUsage, offlineClearAttachmentQueue, offlineClearCache }
     const host = mount({ online: false })
     await flush()
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="open-offline"]')).not.toBeNull())
     ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(offlineQueueUsage).toHaveBeenCalledTimes(1))
     // 打开面板即显示当前源的条数 / 上限与附件字节 / 上限
     expect(offlineQueueUsage).toHaveBeenCalledTimes(1)
     const usage = host.querySelector('[data-testid="offline-queue-usage"]')?.textContent ?? ''
@@ -553,8 +555,10 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     // 确认后调用一次、显示结果并刷新队列与占用；清缓存是另一个按钮，不受影响
     clearBtn.click()
     await flush()
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="offline-clear-attachments-confirm-btn"]')).not.toBeNull())
     ;(host.querySelector('[data-testid="offline-clear-attachments-confirm-btn"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(offlineClearAttachmentQueue).toHaveBeenCalledTimes(1))
     expect(offlineClearAttachmentQueue).toHaveBeenCalledTimes(1)
     expect(host.querySelector('[data-testid="offline-attachments-cleared"]')?.textContent).toContain('离线附件队列已清除')
     expect(offlineQueueUsage.mock.calls.length).toBeGreaterThanOrEqual(2)
@@ -580,8 +584,10 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     ;(window as { dshPixel?: unknown }).dshPixel = { offlineListQueue, offlineRetryQueueItem, offlineRemoveQueueItem }
     const host = mount({ online: false })
     await flush()
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="open-offline"]')).not.toBeNull())
     ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="offline-queue-row"]')?.getAttribute('data-status')).toBe('failed'))
     const row = host.querySelector('[data-testid="offline-queue-row"]')
     expect(row?.getAttribute('data-status')).toBe('failed')
     expect(host.querySelector('[data-testid="offline-queue-item"]')?.textContent).toBe('bad note · 未发出')
@@ -590,11 +596,13 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     const listsAfterOpen = offlineListQueue.mock.calls.length
     ;(host.querySelector('[data-testid="offline-retry-btn"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(offlineRetryQueueItem).toHaveBeenCalledTimes(1))
     expect(offlineRetryQueueItem).toHaveBeenCalledTimes(1)
     expect(offlineRetryQueueItem).toHaveBeenCalledWith('f1')
     expect(offlineListQueue.mock.calls.length).toBe(listsAfterOpen + 1)
     ;(host.querySelector('[data-testid="offline-remove-btn"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(offlineRemoveQueueItem).toHaveBeenCalledTimes(1))
     expect(offlineRemoveQueueItem).toHaveBeenCalledTimes(1)
     expect(offlineRemoveQueueItem).toHaveBeenCalledWith('f1')
     expect(offlineListQueue.mock.calls.length).toBe(listsAfterOpen + 2)
@@ -629,8 +637,10 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     }
     const host = mount({ online: true })
     await flush()
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="open-offline"]')).not.toBeNull())
     ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect([...host.querySelectorAll<HTMLElement>('[data-testid="offline-queue-row"]')].map((r) => r.getAttribute('data-status'))).toEqual(['sending', 'queued']))
     const rows = [...host.querySelectorAll<HTMLElement>('[data-testid="offline-queue-row"]')]
     expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(['sending', 'queued'])
     expect(rows[0]!.querySelector('[data-testid="offline-queue-actions"] button')).toBeNull()
@@ -640,8 +650,10 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     // 清除附件队列经二次确认后调用一次；刷新后发送中行仍在（主进程保留），渲染层不替它做删除 / 重试
     ;(host.querySelector('[data-testid="offline-clear-attachments-btn"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(host.querySelector('[data-testid="offline-clear-attachments-confirm-btn"]')).not.toBeNull())
     ;(host.querySelector('[data-testid="offline-clear-attachments-confirm-btn"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(offlineClearAttachmentQueue).toHaveBeenCalledTimes(1))
     expect(offlineClearAttachmentQueue).toHaveBeenCalledTimes(1)
     expect(host.querySelector('[data-testid="offline-queue-row"][data-status="sending"]')).not.toBeNull()
     expect(offlineRetryQueueItem).not.toHaveBeenCalled()

@@ -398,12 +398,15 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     // 取消选择（无文件）不产生任何暂存
     selectFile(null)
     await flush()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件'))
     expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件')
     // 发送：文字与附件一起进本地队列（附件为 base64，不经远端），不调用 send
     typeDraft('offline with pic')
     await flush()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
     ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(1))
     expect(offlineEnqueue).toHaveBeenCalledTimes(1)
     expect(enqueued[0]).toMatchObject({ targetId: 'r1', mode: 'room', text: 'offline with pic' })
     expect(typeof enqueued[0]!.requestId).toBe('string')
@@ -443,8 +446,10 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     await flush()
     typeDraft('keep me')
     await flush()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
     ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(1))
     // 队列满：不新增排队行，输入文本与待发送附件栏保留，横幅提示可重试；不算真实发送失败
     expect(offlineEnqueue).toHaveBeenCalledTimes(1)
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
@@ -456,6 +461,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     reason = 'error'
     ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
+    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(2))
     expect(offlineEnqueue).toHaveBeenCalledTimes(2)
     expect(document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent).toContain('离线入队失败')
     expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('notes.bin')
@@ -766,6 +772,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={true} />, document.body)
     await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1']))
     // 刷新尚未返回时缓存页已上屏；先读缓存再请求，载荷与刷新一致
     expect(msgRows().map((r) => r.id)).toEqual(['m1'])
     expect(msgRows()[0]!.text).toContain('cached reply')
@@ -773,6 +780,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     expect(offlineReadCache).toHaveBeenCalledWith('chat', { botId: 'b1' })
     releaseRefresh()
     await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
     // 刷新按消息 id 原地合并：m1 原位更新、m2 追加，不清空已显示内容
     expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
     expect(msgRows()[0]!.text).toContain('fresh reply')
@@ -812,18 +820,21 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     const props = { lang: 'en' as const, mode: 'chat' as const, targetId: 'b1', title: 'Bot 1', readOnly: false, roster: new Map() }
     render(<ChatPanel {...props} online={true} />, document.body)
     await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
     expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
     expect(msgRows()[1]!.text).toContain('streaming par')
     // 断线：已显示内容与进行中的回复保留，不清空
     online = false
     render(<ChatPanel {...props} online={false} />, document.body)
     await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
     expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
     expect(msgRows()[1]!.text).toContain('streaming par')
     // 恢复在线后 feed 推送触发刷新：按消息 id 合并续接，不重复不丢失
     online = true
     render(<ChatPanel {...props} online={true} feedTick={1} />, document.body)
     await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2', 'm3']))
     expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2', 'm3'])
     expect(msgRows()[1]!.text).toContain('streaming partial and complete')
     expect(msgRows().filter((r) => r.id === 'm2')).toHaveLength(1)
@@ -847,6 +858,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} />, document.body)
     await flush(40)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['mid', 'n1']))
     // 首页缓存上屏 → 从最近的游标 c2 水合一页即找到锚点并停止，不再试 c3
     expect(msgRows().map((r) => r.id)).toEqual(['mid', 'n1'])
     expect(readKeys).toEqual(['chat:{"botId":"b1"}', 'chat:{"botId":"b1","cursor":"c2"}'])
@@ -872,6 +884,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} />, document.body)
     await flush(60)
+    await vi.waitFor(() => expect(readKeys.filter((k) => k.includes('cursor'))).toEqual(['chat:{"botId":"b1","cursor":"c1"}', 'chat:{"botId":"b1","cursor":"c2"}', 'chat:{"botId":"b1","cursor":"c3"}']))
     const earlierReads = readKeys.filter((k) => k.includes('cursor'))
     expect(earlierReads).toEqual(['chat:{"botId":"b1","cursor":"c1"}', 'chat:{"botId":"b1","cursor":"c2"}', 'chat:{"botId":"b1","cursor":"c3"}'])
     // loadLatest 自身的 1 次刷新 + 水合 3 页各 1 次（缓存未命中且离线）

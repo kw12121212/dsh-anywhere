@@ -139,11 +139,13 @@ describe('ManageAgentsPanel', () => {
       <ManageAgentsPanel lang="zh" team={TEAM_WITH_AGENT} capabilities={['agents']} readOnly={false} pollIntervalMs={10_000} onClose={() => {}} call={call} />
     )
     await flush()
+    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply'))
     // 刷新尚未返回时缓存已上屏
     expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply')
     expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-1' })
     releaseRefresh()
     await flush()
+    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
     expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply')
     // 离线时刷新失败不清空缓存显示（不把缓存当在线成功，只是保留）
     fail = true
@@ -152,6 +154,7 @@ describe('ManageAgentsPanel', () => {
       root
     )
     await flush(40)
+    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
     expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply')
   })
 })
