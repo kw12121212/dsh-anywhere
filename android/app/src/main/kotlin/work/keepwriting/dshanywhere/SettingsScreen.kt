@@ -216,6 +216,9 @@ private fun OldWayCard(graph: AppGraph) {
             )
         }
         if (open) {
+            graph.savedOldUrl()?.let {
+                Text(tr("原来的地址：$it", "Previous address: $it"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
             Spacer(Modifier.height(12.dp))
             DiagnosticsCard(graph.diagnostics)
             Spacer(Modifier.height(12.dp))

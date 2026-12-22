@@ -84,7 +84,14 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.CompositionLocalProvider(LocalTeamPrefs provides (team ?: work.keepwriting.core.TeamPrefs.DEFAULT)) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var screen by remember {
-                        mutableStateOf(if (graph.configState == AppGraph.ConfigState.Ready) Screen.Main else Screen.FirstRun)
+                        mutableStateOf(
+                            when {
+                                graph.configState != AppGraph.ConfigState.Ready -> Screen.FirstRun
+                                // 绑定途中界面被重建：回到设置页，由它接着显示绑定进度
+                                graph.homeBinding.busy -> Screen.Settings
+                                else -> Screen.Main
+                            },
+                        )
                     }
                     when (screen) {
                         Screen.FirstRun -> FirstRunScreen(graph, onComplete = { screen = Screen.Main })

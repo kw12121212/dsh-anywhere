@@ -264,6 +264,9 @@ class AppGraph private constructor(context: Context) {
         diagnostics.setHome(home.diagnosticsUrl)
     }
 
+    /** 绑定前保存的旧地址（不含 token），解除绑定后恢复使用；没有则为 null。 */
+    fun savedOldUrl(): String? = (harnessConfig.load() as? HarnessConfig.Load.Ok)?.url
+
     /** 目标要等手机上的 Tailscale 隧道连上才能访问：绑定了家里电脑时不需要，它只是其中一条路线。 */
     fun needsTunnel(url: String): Boolean = !home.handles(url) && SetupCheck.isTailnetUrl(url)
 

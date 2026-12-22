@@ -59,6 +59,7 @@ internal fun HomeCard(graph: AppGraph, onBind: () -> Unit) {
                         else -> tr("${timeText(found)}取得", "Fetched ${timeText(found)}")
                     },
                 )
+                SettingsRow(title = tr("更新与诊断上报", "Updates and diagnostics"), hint = tr("由家里电脑提供，已自动开启", "Provided by your home computer and turned on automatically"))
             }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
