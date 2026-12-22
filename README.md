@@ -35,6 +35,23 @@
 
 运行安装器或首次启动时，SmartScreen 可能提示「Windows 已保护你的电脑」。点击 **「更多信息」**，再点击 **「仍要运行」** 即可继续。
 
+## 桌面端绑定家里电脑
+
+绑定后，在家和在外都能直接使用，不用再粘贴 `dsh-url`。桌面端自动在局域网、公网中转、Tailscale 之间选路，远程页面、更新和诊断上报都走同一条带设备证书的路线。
+
+1. 让这台电脑连着家里的网络，在家里电脑上运行 `dsh-authgw onboard --label <名称> --text`。
+2. 把显示的那一行文字粘贴到桌面端首次设置页或「设置」里的「家里电脑」。
+3. 核对两边的指纹，一致就在家里电脑上按 `y`。
+
+不再使用时，在「设置」里解除绑定，并在家里电脑上运行 `dsh-authgw device revoke <设备编号>`。解除后恢复使用原来的地址；原来的登录可能需要重新粘贴带 token 的地址。
+
+**安全说明：桌面端的保护比手机弱。**
+
+- 设备私钥和动态码密钥加密后才写入磁盘，加密钥匙由系统保管：Windows 用当前用户的 DPAPI，macOS 用登录钥匙串，Linux 用 Secret Service（如 GNOME 钥匙串）或 KWallet。使用时会在应用内存中解开，能以你的系统账号运行的程序有可能取得它们。手机的私钥无法导出，桌面端做不到。
+- 登录到期后（7 天没用，或满 30 天）会自动重新登录，不像手机那样要求按指纹。请给系统账号设置密码，并开启自动锁屏。电脑丢失时，尽快在家里电脑上吊销它。
+- Linux 没有启用钥匙串时不能绑定，不会改用明文保存。
+- macOS 安装包是临时签名，升级后系统可能再次询问是否允许使用钥匙串，请选择允许。
+
 ## 从源码构建
 
 需要 Node.js 22+（`engines` 约束见 `package.json`）：
@@ -42,7 +59,7 @@
 ```bash
 npm install               # 安装依赖
 npm run dev               # 开发模式（electron-vite）
-npm run build             # 生产构建（输出 out/）
+npm run build             # 生产构建（输出 out/）；绑定家里电脑需要家里根证书：DSH_HOME_ROOTS 或 ~/.config/dsh-anywhere/home-roots.pem
 npm run dist:linux        # 打包当前版本 Linux AppImage / deb
 npm run dist:win          # 打包当前版本 Windows NSIS 安装包（需 Windows）
 npm run dist:mac:electron # 打包当前版本 macOS universal dmg / zip（需 macOS）

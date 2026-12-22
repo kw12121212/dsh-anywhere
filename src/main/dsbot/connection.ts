@@ -8,6 +8,7 @@ import { SseParser, backoffMs, isRotation, sendableEventId } from './sse'
 import type { SseFrame } from './sse'
 import { applyState, statePayload, teamCounts } from './state'
 import type { TeamCounts, TeamState } from './state'
+import type { HomeProblem } from '../home/types'
 import { hostId } from '../host-id'
 
 export type ConnectionStatus =
@@ -31,6 +32,8 @@ export interface ConnectionSnapshot {
   configInvalid?: boolean
   /** 当前 harness 主机的不透明标识（hostKey 的 SHA-256 小写十六进制，pixel-town-ledger）；未配置或 base 非法时不含。不含 URL / 端口明文、cookie 或令牌。 */
   hostId?: string
+  /** 绑定了家里电脑、且需要用户处理的问题（仅在 status === 'auth-expired' 时有意义）。 */
+  homeProblem?: HomeProblem
 }
 
 export interface FeedCallbacks {
@@ -45,11 +48,16 @@ export interface FeedHandle {
   abort(): void
 }
 
+// Prepared：problem 需要用户处理，停止自动重连；retry 按断线重试。
+export type Prepared = { kind: 'ready' } | { kind: 'problem'; problem: HomeProblem } | { kind: 'retry' }
+
 export interface ConnectionDeps {
   // loadBase 返回已保存的干净 harness 地址；未配置或配置无效为 null。
   loadBase(): string | null
   // 可选：当 loadBase 返回 null 时区分「缺失」与「配置无效」。
   isConfigInvalid?(): boolean
+  // 可选：绑定了家里电脑时，每次握手与重连之前的检查；没有绑定时返回 null，流程与以前一样。
+  prepare?(): Promise<Prepared> | null
   post(base: string, endpoint: string, payload: unknown, timeoutMs?: number): Promise<ApiResult>
   openFeed(base: string, lastEventId: string | null, callbacks: FeedCallbacks): FeedHandle
   // exchangeToken 以带 token 的原始地址换取会话 cookie；只返回分类结果，不回显地址。
@@ -82,6 +90,7 @@ export class DsbotConnection {
   private lastEventAt: number | null = null
   private configInvalid = false
   private resumeId: string | null = null
+  private homeProblem: HomeProblem | null = null
   private attempt = 0
   private feed: FeedHandle | null = null
   // 每个控制器至多一条在役 feed 与一个重连定时器、一个 state 重试定时器：开新流先中止旧流，
@@ -129,6 +138,7 @@ export class DsbotConnection {
       revision: typeof this.state?.['revision'] === 'number' || typeof this.state?.['revision'] === 'string' ? this.state['revision'] : null,
       lastEventAt: this.lastEventAt,
       ...(hid !== null ? { hostId: hid } : {}),
+      ...(this.status === 'auth-expired' && this.homeProblem !== null ? { homeProblem: this.homeProblem } : {}),
       ...(this.status === 'unconfigured' && this.configInvalid ? { configInvalid: true } : {})
     }
   }
@@ -173,6 +183,25 @@ export class DsbotConnection {
     }
     this.configInvalid = false
     this.setStatus(this.status === 'reconnecting' ? 'reconnecting' : 'connecting')
+    this.homeProblem = null
+    const preparing = this.deps.prepare?.() ?? null
+    if (preparing !== null) {
+      const prepared = await preparing
+      if (gen !== this.generation) {
+        return
+      }
+      if (prepared.kind === 'problem') {
+        this.homeProblem = prepared.problem
+        this.fail('auth-expired')
+        return
+      }
+      if (prepared.kind === 'retry') {
+        this.retryLater(gen)
+        return
+      }
+      // 检查时可能刚取得新的地址
+      this.base = this.deps.loadBase() ?? this.base
+    }
     const base = this.base
     const hello = await this.deps.post(base, 'hello', HELLO_PAYLOAD)
     if (gen !== this.generation) {
@@ -456,13 +485,35 @@ export class DsbotConnection {
       if (gen !== this.generation) {
         return
       }
-      // 已同步过 state 时只重连 feed；否则重走握手。
-      if (this.state !== null) {
+      // 已同步过 state 时只重连 feed；否则重走握手。绑定了家里电脑时先检查，才能得知会话失效或已被吊销。
+      if (this.state === null) {
+        void this.start(false)
+        return
+      }
+      const preparing = this.deps.prepare?.() ?? null
+      if (preparing === null) {
         this.connectFeed(gen)
       } else {
-        void this.start(false)
+        void this.resumeAfterCheck(gen, preparing)
       }
     }, delay)
+  }
+
+  private async resumeAfterCheck(gen: number, preparing: Promise<Prepared>): Promise<void> {
+    const prepared = await preparing
+    if (gen !== this.generation) {
+      return
+    }
+    if (prepared.kind === 'problem') {
+      this.homeProblem = prepared.problem
+      this.fail('auth-expired')
+    } else if (prepared.kind === 'retry') {
+      this.retryLater(gen)
+    } else if (this.deps.loadBase() !== this.base) {
+      void this.start(false)
+    } else {
+      this.connectFeed(gen)
+    }
   }
 
   private fail(reason: FailureReason): void {

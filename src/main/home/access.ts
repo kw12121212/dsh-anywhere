@@ -12,29 +12,12 @@ import { RouteError } from './routes'
 import type { Dial, HomeTrust, RouteFailure, RouteKind, RouteStatus, RouteTimings } from './routes'
 import { ServiceConfigStore, parseServiceConfig } from './service-config'
 import type { ServiceConfig } from './service-config'
-
-export type BindReason = 'no-roots' | 'no-keyring' | 'no-code' | 'other-home' | 'save-failed'
+import type { BindReason, HomeProblem, HomeProblemKind } from './types'
 
 export class BindError extends Error {
   constructor(readonly reason: BindReason) {
     super(`不能绑定：${reason}`)
   }
-}
-
-export type HomeProblemKind =
-  | 'code-rejected'
-  | 'throttled'
-  | 'revoked'
-  | 'certificate-expired'
-  | 'unknown-device'
-  | 'key-lost'
-  | 'impostor'
-
-// HomeProblem 需要用户处理，不自动重试。
-export interface HomeProblem {
-  kind: HomeProblemKind
-  retryAfterSeconds?: number
-  route?: RouteKind
 }
 
 export type CheckIn = { kind: 'ready' } | { kind: 'problem'; problem: HomeProblem } | { kind: 'unreachable'; reason: RouteFailure }
@@ -48,6 +31,8 @@ export interface HomeAccessDeps {
   jar(host: string): SessionJar
   // 清除这台主机原有的 dsh 会话（旧的 token 方式）。
   clearLegacyCookies(host: string): Promise<void>
+  // 新绑定已保存、开始使用之前：在这里装好本机转发口。失败不影响绑定，下次连接前再装。
+  onBound?(): Promise<void>
   onRoute?(status: RouteStatus): void
   // 设备证书换新之后。
   onRenewed?(): void
@@ -239,6 +224,7 @@ export class HomeAccess {
     this.held = null
     const previous = this.active
     this.active = this.open(config)
+    await this.deps.onBound?.().catch(() => {})
     await previous?.jar.clear().catch(() => {})
     await this.active.jar.clear().catch(() => {})
     await this.deps.clearLegacyCookies(config.host).catch(() => {})

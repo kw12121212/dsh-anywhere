@@ -19,6 +19,11 @@ const USE_CHROMIUM = -3
 const READY_TRIES = 100
 const READY_GAP_MS = 50
 
+// guardHome 让发往 host 的请求一律因证书失败，直到 attachDoor 装好转发口。
+export function guardHome(session: PartitionSession, host: string): void {
+  session.setCertificateVerifyProc((request, callback) => callback(request.hostname.toLowerCase() === host ? REJECT : USE_CHROMIUM))
+}
+
 // attachDoor 先换成只认转发口证书，再设代理，直到代理确实生效才返回。这期间即使有请求直连出去，
 // 也会因为证书不是转发口那一张而失败。没能生效时抛错，核对方式保持不变，不会退回直接连接。
 export async function attachDoor(session: PartitionSession, door: LocalDoor, sleep: (ms: number) => Promise<void>): Promise<void> {

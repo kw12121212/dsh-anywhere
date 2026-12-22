@@ -4,11 +4,12 @@ import type { Session, WebContentsView } from 'electron'
 import type { ConfigLoad } from './config'
 import { ClassicShell } from './classic-shell'
 import type { ClassicShellHost } from './classic-shell'
+import type { CheckIn } from './home/access'
 import type { ProbeRequest } from './probe'
 import type { LocalState } from './view-state'
 
 // 可控的假 Electron 运行时：记录每次调用，探测由测试决定何时完成。
-function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean; expiredDoc?: unknown } = {}) {
+function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean; expiredDoc?: unknown; home?: () => Promise<CheckIn>; now?: () => number } = {}) {
   const log: string[] = []
   const probes: { url: string; respond: () => void; fail: () => void }[] = []
   const localStates: LocalState[] = []
@@ -90,6 +91,8 @@ function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean; expiredDoc
   const shell = new ClassicShell({
     host,
     loadConfig: () => config,
+    ...(opts.home === undefined ? {} : { homeCheck: () => opts.home! }),
+    ...(opts.now === undefined ? {} : { now: opts.now }),
     fromPartition: (partition) => {
       log.push(`fromPartition:${partition}`)
       return fakeSession as unknown as Session
@@ -408,5 +411,64 @@ describe('ClassicShell（electron-classic-shell-restore）', () => {
     expect(r.host.children).toHaveLength(1)
     expect(r.shell.currentMode).toBe('remote')
     expect(r.shell.localState).toBeNull()
+  })
+})
+
+describe('ClassicShell 绑定家里电脑（desktop-home-access）', () => {
+  const homeShell = async (first: CheckIn = { kind: 'ready' }) => {
+    const state = { result: first, checks: 0, now: 1_000_000 }
+    const r = fakeRuntime(saved, {
+      home: async () => {
+        state.checks += 1
+        return state.result
+      },
+      now: () => state.now
+    })
+    r.shell.start()
+    await r.shell.open()
+    return { ...r, state }
+  }
+
+  it('用连接前检查代替探测；问题与连不上分别说明', async () => {
+    const ready = await homeShell()
+    expect([ready.probes.length, ready.state.checks, ready.loaded]).toEqual([0, 1, ['https://dsh.example.test/']])
+    const revoked = await homeShell({ kind: 'problem', problem: { kind: 'revoked' } })
+    expect(revoked.localStates.at(-1)).toMatchObject({ view: 'home-problem', title: '这台电脑已被吊销' })
+    expect(revoked.loaded).toEqual([])
+    expect((await homeShell({ kind: 'unreachable', reason: 'timeout' })).localStates.at(-1)).toMatchObject({ view: 'error', reason: 'timeout' })
+    expect((await homeShell({ kind: 'unreachable', reason: 'untrusted' })).localStates.at(-1)).toMatchObject({ reason: 'tls' })
+  })
+
+  it('页面的请求被拒绝：检查通过就不打扰，被吊销就说明原因', async () => {
+    const r = await homeShell()
+    await r.shell.homeRefused(false)
+    expect([r.state.checks, r.loaded.length, r.shell.showsHarness]).toEqual([2, 1, true])
+    r.state.result = { kind: 'problem', problem: { kind: 'revoked' } }
+    await Promise.all([r.shell.homeRefused(false), r.shell.homeRefused(false)])
+    expect(r.state.checks).toBe(3)
+    expect(r.localStates.at(-1)).toMatchObject({ view: 'home-problem' })
+    await r.shell.homeRefused(false)
+    expect(r.state.checks).toBe(3)
+  })
+
+  it('主页面被拒绝：重新登录后重新打开，短时间内又被拒绝就停下', async () => {
+    const r = await homeShell()
+    await r.shell.homeRefused(true)
+    await settled()
+    expect(r.loaded).toHaveLength(2)
+    r.state.now += 5_000
+    await r.shell.homeRefused(true)
+    expect(r.localStates.at(-1)).toMatchObject({ view: 'error', reason: 'other' })
+    expect(r.loaded).toHaveLength(2)
+  })
+
+  it('没有绑定时不做检查，会话失效仍显示重新认证页', async () => {
+    const r = fakeRuntime(saved)
+    r.shell.start()
+    const opening = r.shell.open()
+    r.probes[0]?.respond()
+    await opening
+    await r.shell.homeRefused(true)
+    expect(r.loaded).toHaveLength(1)
   })
 })

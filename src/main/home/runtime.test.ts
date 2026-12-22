@@ -1,0 +1,310 @@
+import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { connect } from 'node:net'
+import { SESSION_COOKIE } from './gateway'
+import { clearLegacyCookies, sessionJar } from './cookies'
+import type { CookieStore } from './cookies'
+import { bindMessage, problemText, routeText } from './messages'
+import type { PartitionSession } from './partition'
+import { HomeRuntime } from './runtime'
+import { TEST_HOME_ARG, testHomeOverrides } from './test-overrides'
+import { CODE, Computer, FAST, FakeHome, HOST, LINE, RELAY, homeCA, publicCA, refusal } from './testkit'
+
+class Partition implements PartitionSession {
+  verify: Parameters<PartitionSession['setCertificateVerifyProc']>[0] = null
+  proxy = 'DIRECT'
+  log: string[] = []
+  stuck = false
+  setCertificateVerifyProc(proc: Parameters<PartitionSession['setCertificateVerifyProc']>[0]): void {
+    this.verify = proc
+    this.log.push(proc === null ? 'verify:default' : 'verify')
+  }
+  async setProxy(c: { mode?: string; pacScript?: string }): Promise<void> {
+    const pac = Buffer.from(c.pacScript?.split('base64,')[1] ?? '', 'base64').toString()
+    this.proxy = this.stuck ? 'DIRECT' : (/PROXY 127\.0\.0\.1:\d+/.exec(pac)?.[0] ?? 'DIRECT')
+    this.log.push(`proxy:${c.mode}`)
+  }
+  async resolveProxy(): Promise<string> {
+    return this.proxy
+  }
+  async closeAllConnections(): Promise<void> {
+    this.log.push('close')
+  }
+  get port(): number {
+    return Number(this.proxy.split(':')[1])
+  }
+  accepts(data: string): number {
+    let r = 99
+    this.verify!({ hostname: HOST, certificate: { data } }, (x) => (r = x))
+    return r
+  }
+}
+
+let home: FakeHome
+let pc: Computer
+let parts: Partition[]
+let switched: number
+let running: HomeRuntime[]
+beforeEach(async () => {
+  home = await FakeHome.start()
+  pc = new Computer(home)
+  parts = [new Partition(), new Partition(), new Partition()]
+  switched = 0
+  running = []
+})
+afterEach(() => {
+  running.forEach((r) => r.close())
+  home.close()
+})
+
+async function runtime(roots = [homeCA.cert]): Promise<HomeRuntime> {
+  const r = new HomeRuntime({
+    dir: pc.dir,
+    vault: pc.vault,
+    roots,
+    dial: (host, port) => {
+      pc.dials.push(`${host}:${port}`)
+      if (!pc.reachable(host)) throw Object.assign(new Error('refused'), { code: 'ECONNREFUSED' })
+      return connect(home.port, '127.0.0.1')
+    },
+    jar: () => pc.jar,
+    clearLegacyCookies: async () => {},
+    clock: () => pc.now,
+    sleep: async (ms) => void (pc.now += ms),
+    timings: FAST,
+    partitions: parts,
+    onView: () => {},
+    onSwitched: () => (switched += 1)
+  })
+  running.push(r)
+  await r.start()
+  return r
+}
+const settled = (r: HomeRuntime): Promise<void> =>
+  expect.poll(() => r.view().step.kind !== 'waiting' && !r.view().unbinding).toBe(true) as unknown as Promise<void>
+async function bound(): Promise<HomeRuntime> {
+  const r = await runtime()
+  expect(await r.bind(CODE)).toEqual({ ok: true })
+  await settled(r)
+  return r
+}
+const open = (port: number): Promise<boolean> =>
+  new Promise((resolve) => {
+    const s = connect(port, '127.0.0.1')
+    s.once('connect', () => (s.destroy(), resolve(true)))
+    s.once('error', () => resolve(false))
+  })
+
+describe('没有绑定时（unbound-unchanged）', () => {
+  it('不碰任何会话分区，不开转发口，不建目录里的文件', async () => {
+    const r = await runtime()
+    expect(parts.map((p) => p.log)).toEqual([[], [], []])
+    expect([r.bound, r.dshURL, r.updatesURL, r.diagnosticsURL, r.serves(`https://${HOST}:13080/`)]).toEqual([false, null, null, null, false])
+    expect(r.proxyLogin({ isProxy: true, host: '127.0.0.1', port: 1 })).toBeNull()
+    expect(readdirSync(pc.dir)).toEqual([])
+    r.networkChanged()
+    expect(pc.dials).toEqual([])
+  })
+})
+
+describe('绑定后', () => {
+  it('每个分区都装上转发口，之后才切换连接；重启后同样装好', async () => {
+    const r = await bound()
+    expect(switched).toBe(1)
+    for (const p of parts) {
+      expect(p.proxy).toMatch(/^PROXY 127\.0\.0\.1:\d+$/)
+      expect(p.log.slice(0, 2)).toEqual(['verify', 'verify'])
+      expect(p.accepts(homeCA.cert)).toBe(-2)
+    }
+    expect(r.proxyLogin({ isProxy: true, host: '127.0.0.1', port: parts[0]!.port })?.password).toHaveLength(43)
+    expect([r.serves(`https://${HOST}:13080/x`), r.serves(`https://${HOST}:18791/`), r.serves('不是地址')]).toEqual([true, false, false])
+    expect(r.view()).toMatchObject({ host: HOST, route: '局域网', stale: false, step: { kind: 'idle' } })
+    r.close()
+    parts = [new Partition(), new Partition(), new Partition()]
+    const again = await runtime()
+    expect(parts.every((p) => p.proxy.startsWith('PROXY'))).toBe(true)
+    expect(await again.checkIn()).toEqual({ kind: 'ready' })
+  })
+
+  it('转发口装不上时不放行，也不退回直接连接；恢复后自动装好', async () => {
+    const r = await bound()
+    r.close()
+    parts = [new Partition(), new Partition(), new Partition()]
+    parts[2]!.stuck = true
+    const again = await runtime()
+    expect(await again.checkIn()).toEqual({ kind: 'unreachable', reason: 'other' })
+    expect(parts.map((p) => p.accepts(publicCA.cert))).toEqual([-2, -2, -2])
+    parts[2]!.stuck = false
+    expect(await again.checkIn()).toEqual({ kind: 'ready' })
+  })
+
+  it('显示指纹，取消后回到原样；失败说明原因；同时只进行一次', async () => {
+    const r = await runtime()
+    let answer = (): void => {}
+    home.enrollReply = async () => {
+      await new Promise<void>((resolve) => (answer = resolve))
+      return refusal(403, 'declined')
+    }
+    await r.bind(CODE)
+    await expect.poll(() => (r.view().step as { fingerprint?: string | null }).fingerprint ?? '').toMatch(/^[0-9A-F ]{19}$/)
+    expect(await r.bind(CODE)).toEqual({ ok: false, error: '上一次操作还没有结束。' })
+    r.cancelBind()
+    expect(r.view().step).toEqual({ kind: 'idle' })
+    answer()
+    home.enrollReply = () => refusal(403, 'declined')
+    await r.bind(CODE)
+    await settled(r)
+    expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage('declined') })
+    expect([switched, r.bound]).toEqual([0, false])
+  })
+
+  it('不能用的文字与缺少条件时给出可读原因', async () => {
+    const r = await runtime()
+    const error = async (x: HomeRuntime, text: string): Promise<string> => ((await x.bind(text)) as { error: string }).error
+    expect(await error(r, 'https://a.test/?token=1')).toContain('这不是绑定码')
+    expect(await error(r, 'dsh1;origin=x')).toContain('不完整')
+    expect(await error(r, LINE)).toBe(bindMessage('no-code'))
+    pc.vault.ok = false
+    expect(await error(r, CODE)).toContain('GNOME 钥匙串')
+    const bare = await runtime([])
+    expect([bare.view().available, await error(bare, CODE)]).toEqual([false, bindMessage('no-roots')])
+    expect(pc.dials).toEqual([])
+  })
+
+  it('已绑定时粘贴不含注册码的一行只更新地址', async () => {
+    const r = await bound()
+    expect(await r.bind(LINE.replace(RELAY, '203.0.113.99'))).toEqual({ ok: true })
+    expect(r.view().notice).toBe('地址已更新。')
+    expect(switched).toBe(2)
+    expect(await r.bind(LINE.replace(HOST, 'other.test'))).toEqual({ ok: false, error: bindMessage('other-home') })
+  })
+
+  it('换证、重新绑定与网络变化后，旧连接都会断开', async () => {
+    const r = await bound()
+    const door = (): Set<unknown> => (r as unknown as { door: { sockets: Set<unknown> } }).door.sockets
+    const hold = async (): Promise<void> => {
+      connect(parts[0]!.port, '127.0.0.1')
+      await expect.poll(() => door().size).toBe(1)
+    }
+    await hold()
+    r.networkChanged()
+    await expect.poll(() => door().size).toBe(0)
+    await hold()
+    pc.now += 60_000
+    await r.bind(CODE)
+    await settled(r)
+    await expect.poll(() => door().size).toBe(0)
+    const port = parts[0]!.port
+    await hold()
+    home.renewDue = true
+    const { deviceCertificate, deviceCA } = await import('./testkit')
+    home.renewReply = (key) => ({ status: 200, body: JSON.stringify({ cert_chain: [deviceCertificate(key, 'n'), deviceCA.cert] }) })
+    expect(await r.checkIn()).toEqual({ kind: 'ready' })
+    await expect.poll(() => door().size).toBe(0)
+    expect(parts[0]!.port).toBe(port)
+  })
+
+  it('解除绑定：关闭转发口，分区恢复原样，说明家里仍要吊销', async () => {
+    const r = await bound()
+    const port = parts[0]!.port
+    expect(await open(port)).toBe(true)
+    await r.unbind()
+    expect(await open(port)).toBe(false)
+    for (const p of parts) expect([p.log.slice(-3), p.verify, p.proxy]).toEqual([['close', 'proxy:system', 'verify:default'], null, 'DIRECT'])
+    expect(r.view()).toMatchObject({ host: null, notice: '已解除绑定。请在家里电脑上吊销这台电脑。' })
+    expect(switched).toBe(2)
+    pc.now += 60_000
+    await r.bind(CODE)
+    await settled(r)
+    pc.reachable = () => false
+    await r.unbind()
+    expect(r.view().notice).toContain('没能通知家里')
+  })
+})
+
+describe('会话 cookie', () => {
+  class Store implements CookieStore {
+    all: { name: string; value: string; domain: string; path: string; secure: boolean }[] = []
+    removed: string[] = []
+    lastSet: object = {}
+    async get(f: { url?: string; name?: string }): Promise<Store['all']> {
+      return this.all.filter((c) => (f.name === undefined || c.name === f.name) && (f.url === undefined || new URL(f.url).hostname === c.domain))
+    }
+    async set(d: Parameters<CookieStore['set']>[0]): Promise<void> {
+      this.lastSet = d
+      this.all.push({ name: d.name, value: d.value, domain: new URL(d.url).hostname, path: d.path, secure: d.secure })
+    }
+    async remove(url: string, name: string): Promise<void> {
+      this.removed.push(`${url} ${name}`)
+      this.all = this.all.filter((c) => c.name !== name)
+    }
+    async flushStore(): Promise<void> {}
+  }
+
+  it('按网关给的有效期保存，只属于这台主机', async () => {
+    const store = new Store()
+    const jar = sessionJar(store, HOST)
+    expect(await jar.get()).toBeNull()
+    await jar.set('v', 3600)
+    expect(store.lastSet).toMatchObject({ url: `https://${HOST}/`, name: SESSION_COOKIE, path: '/', secure: true, httpOnly: true, sameSite: 'strict' })
+    expect((store.lastSet as { expirationDate: number }).expirationDate).toBeGreaterThan(Date.now() / 1000 + 3500)
+    expect(await jar.get()).toBe('v')
+    await jar.clear()
+    expect(await jar.get()).toBeNull()
+  })
+
+  it('只清除这台主机上旧方式的会话', async () => {
+    const store = new Store()
+    const c = (name: string, domain: string, secure = true): Store['all'][number] => ({ name, value: 'x', domain, path: '/', secure })
+    store.all = [c('dsh-auth-13080', HOST), c('dsh-auth-b', HOST, false), c('dsh-auth-c', 'other.test'), c('theme', HOST)]
+    await clearLegacyCookies(store, HOST)
+    expect(store.removed).toEqual([`https://${HOST}/ dsh-auth-13080`, `http://${HOST}/ dsh-auth-b`])
+    expect(store.all.map((x) => x.name)).toEqual(['dsh-auth-c', 'theme'])
+  })
+})
+
+describe('说明文字', () => {
+  it('问题说明带上秒数与路线，英文不含中文', () => {
+    expect(problemText({ kind: 'throttled', retryAfterSeconds: 61 }).detail).toBe('请 61 秒后重试。')
+    expect(problemText({ kind: 'throttled' }).detail).toBe('请稍后重试。')
+    expect(problemText({ kind: 'impostor', route: 'relay' }).detail).toContain('公网中转路线上的服务器')
+    expect(problemText({ kind: 'impostor', route: 'relay' }, 'en').detail).toContain('the relay route')
+    for (const kind of ['code-rejected', 'throttled', 'revoked', 'certificate-expired', 'unknown-device', 'key-lost', 'impostor'] as const) {
+      const t = problemText({ kind, retryAfterSeconds: 5, route: 'lan' }, 'en')
+      expect(t.title + t.detail).not.toMatch(/[一-鿿]/)
+    }
+    expect(problemText({ kind: 'revoked' }).action).toBe('settings')
+    expect(problemText({ kind: 'code-rejected' }).action).toBe('retry')
+  })
+
+  it('路线', () => {
+    const t = (phase: Parameters<typeof routeText>[0]['phase'], route: Parameters<typeof routeText>[0]['route'] = null): string => routeText({ phase, route })
+    expect([t('connected', 'lan'), t('connected', 'relay'), t('connected', 'tailscale'), t('switching'), t('offline'), t('untrusted'), t('idle')]).toEqual([
+      '局域网',
+      '公网中转',
+      'Tailscale',
+      '正在切换',
+      '连不上家里',
+      '已停止：对方不是你家的电脑',
+      '未连接'
+    ])
+  })
+})
+
+describe('测试替身只在未打包时生效（desktop-secrets-need-os-keyring）', () => {
+  it('打包后忽略开关', async () => {
+    const path = join(mkdtempSync(join(tmpdir(), 'ov-')), 'o.json')
+    writeFileSync(path, JSON.stringify({ roots: ['x'], dial: { 'a:1': 2 } }))
+    expect(testHomeOverrides(true, [`${TEST_HOME_ARG}${path}`])).toBeNull()
+    expect(testHomeOverrides(false, [])).toBeNull()
+    const o = testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!
+    expect(o.dial).toEqual({ 'a:1': 2 })
+    const sealed = await o.vault!.seal('秘密')
+    expect(sealed.toString('utf8')).not.toContain('秘密')
+    expect(await o.vault!.open(sealed)).toBe('秘密')
+    writeFileSync(path, JSON.stringify({ roots: [], dial: {}, systemVault: true }))
+    expect(testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!.vault).toBeNull()
+  })
+})

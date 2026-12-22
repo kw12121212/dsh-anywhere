@@ -74,3 +74,14 @@ describe('statusView', () => {
     expect(statusView({ ...base, status: 'connecting', capabilityMode: 'legacy' }, 'zh').legacy).toBeNull()
   })
 })
+
+describe('statusView 绑定家里电脑（desktop-home-access）', () => {
+  it('按原因说明并给出对应操作，不提示粘贴 dsh-url', () => {
+    const view = (kind: 'revoked' | 'code-rejected', lang: 'zh' | 'en') => statusView({ ...base, status: 'auth-expired', homeProblem: { kind } }, lang)
+    expect(view('revoked', 'zh')).toMatchObject({ label: '这台电脑已被吊销', tone: 'bad', actions: [{ action: 'open-settings' }] })
+    expect(view('code-rejected', 'zh').actions.map((a) => a.action)).toEqual(['retry', 'open-settings'])
+    expect(view('revoked', 'zh').detail).not.toContain('dsh-url')
+    expect(`${view('revoked', 'en').label}${view('revoked', 'en').detail}`).not.toMatch(HAN)
+    expect(statusView({ ...base, status: 'reconnecting', homeProblem: { kind: 'revoked' } }, 'zh').label).toBe('重连中')
+  })
+})

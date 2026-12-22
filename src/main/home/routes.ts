@@ -3,8 +3,9 @@
 import type { Socket } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import type { TLSSocket } from 'node:tls'
+import type { RouteKind, RouteStatus } from './types'
 
-export type RouteKind = 'lan' | 'relay' | 'tailscale'
+export type { RouteKind, RouteStatus }
 const ORDER: readonly RouteKind[] = ['lan', 'relay', 'tailscale']
 export const isRouteKind = (value: unknown): value is RouteKind => ORDER.includes(value as RouteKind)
 
@@ -32,11 +33,6 @@ export class RouteError extends Error {
   ) {
     super(untrusted !== null ? `路线 ${untrusted} 的证书不受信任` : `没有可用路线 ${JSON.stringify(failures)}`)
   }
-}
-
-export interface RouteStatus {
-  phase: 'idle' | 'switching' | 'connected' | 'offline' | 'untrusted'
-  route: RouteKind | null
 }
 
 export interface DeviceCredential {

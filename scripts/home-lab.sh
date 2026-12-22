@@ -108,7 +108,7 @@ while read -r word rest <&4; do
       revoke) ./dsh-authgw device list --state state | awk 'NR>1 && /有效/ {print $1}' | while read -r id; do ./dsh-authgw device revoke "$id" --state state; done ;;
       expire) ./dsh-authgw sessions revoke --all --state state ;;
       devices) ./dsh-authgw device list --state state ;;
-      reports) curl -s http://127.0.0.1:18791/api/diagnostics/status ;;
+      reports) curl -s http://127.0.0.1:18791/api/diagnostics/issues | grep -o '"event_count": *[0-9]*' | awk -F: '{n+=$2} END {print n+0}' ;;
       mock) curl -s "http://127.0.0.1:13070$rest" ;;
       *) echo "没有这个动作：$word" ;;
     esac

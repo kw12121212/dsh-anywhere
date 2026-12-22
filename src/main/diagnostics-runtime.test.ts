@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
 import { DiagnosticsQueue } from './diagnostics-store'
 import { DiagnosticsRuntime, type DiagSendOutcome } from './diagnostics-runtime'
+import { reportOutcome } from './home/refusal'
 
 // 运行时编排测试：未配置零行为、崩溃同步落盘、错误态同会话去重、
 // 发送成功删除/失败保留/4xx 丢弃。发送经注入的假实现，不触网络。
@@ -52,6 +53,42 @@ function setup(endpoint: string | null = 'https://gamepc.example.ts.net:18790/')
   h.runtime = runtime
   return h
 }
+
+describe('DiagnosticsRuntime 绑定家里电脑（desktop-home-access）', () => {
+  it('上报到家里给出的完整地址', async () => {
+    const h = setup('https://home.test:18791/api/diagnostics/reports')
+    const runtime = new DiagnosticsRuntime({
+      queue: h.queue,
+      loadEndpoint: () => h.endpoint,
+      reportsURL: () => 'https://home.test:18791/api/diagnostics/reports',
+      send: async (url) => {
+        h.sent.push(url)
+        return 'delivered'
+      },
+      appVersion: '1',
+      device: 'x',
+      osVersion: '1'
+    })
+    runtime.recordLoadError('network', 'https://home.test:13080/')
+    await runtime.flush()
+    expect(h.sent).toEqual(['https://home.test:18791/api/diagnostics/reports'])
+  })
+
+  it('家里因证书或限流拒绝时保留，其他 4xx 丢弃；没有绑定时照旧', () => {
+    expect([200, 204, 400, 401, 403, 413, 429, 302, 500].map((s) => reportOutcome(s, true))).toEqual([
+      'delivered',
+      'delivered',
+      'rejected',
+      'failed',
+      'failed',
+      'rejected',
+      'failed',
+      'failed',
+      'failed'
+    ])
+    expect([401, 403, 429, 503].map((s) => reportOutcome(s, false))).toEqual(['rejected', 'rejected', 'rejected', 'failed'])
+  })
+})
 
 describe('DiagnosticsRuntime', () => {
   it('未配置端点时零行为：不落盘、不发送', () => {

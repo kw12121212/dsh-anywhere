@@ -1,13 +1,21 @@
 import { join, resolve as resolvePath } from 'node:path'
 import os from 'node:os'
-import { BrowserWindow, Menu, app, dialog, ipcMain, net, powerMonitor, protocol, screen, session, shell } from 'electron'
+import { connect as tcpConnect } from 'node:net'
+import { BrowserWindow, Menu, app, dialog, ipcMain, net, powerMonitor, protocol, safeStorage, screen, session, shell } from 'electron'
+import type { ClientRequest } from 'electron'
 import { ABOUT_TITLE, aboutMessage } from './app-info'
 import { buildMenuTemplate } from './app-menu'
 import { APP_HOST, APP_SCHEME, createAppProtocolHandler } from './app-protocol'
 import { ClassicShell } from './classic-shell'
 import { warmUpWebGlobals } from './web-globals'
 import { APP_VERSION } from './version'
-import { CONFIG_FILE_NAME, ensurePrivateDir, loadConfig, saveConfig } from './config'
+import { CONFIG_FILE_NAME, ensurePrivateDir, loadConfig, saveConfig, type ConfigLoad } from './config'
+import { clearLegacyCookies, sessionJar } from './home/cookies'
+import { systemVault } from './home/identity'
+import { pageRefusal, reportOutcome, softenRefusal } from './home/refusal'
+import { HOME_ROOTS } from './home/roots'
+import { BOUND_READ_ONLY, HomeRuntime } from './home/runtime'
+import { testHomeOverrides } from './home/test-overrides'
 import {
   DIAGNOSTICS_CONFIG_FILE_NAME,
   DiagnosticsQueue,
@@ -89,6 +97,64 @@ let nudgeOfflineFlush: (() => void) | null = null
 let pixelPrefetch: PrefetchScheduler | null = null
 let mainWindow: BrowserWindow | null = null
 let diagRuntime: DiagnosticsRuntime | null = null
+// 家里电脑（desktop-home-access）：没有绑定时不影响任何一条网络路径。
+let home: HomeRuntime | null = null
+const OFFICE_UPDATE_PARTITION = 'office-update-isolated'
+const HOME_DIAGNOSTICS_PARTITION = 'home-diagnostics'
+
+// currentConfig 是当前要连接的地址：绑定了家里电脑时用家里的，否则用保存的。
+function currentConfig(configPath: string): ConfigLoad {
+  const url = home?.dshURL ?? null
+  return url === null ? loadConfig(configPath) : { status: 'ok', url }
+}
+
+// viaHome 让主进程请求能回答本机转发口的口令询问；没有绑定时询问不会出现。
+function viaHome(request: ClientRequest): ClientRequest {
+  request.on('login', (info, callback) => {
+    const answer = home?.proxyLogin(info) ?? null
+    if (answer === null) callback()
+    else callback(answer.username, answer.password)
+  })
+  return request
+}
+
+// createHome 装配绑定所需的系统能力。三个会访问家里的会话分区都列在这里
+// （electron-layout-security/home-traffic-through-local-door）。
+function createHome(): HomeRuntime {
+  const overrides = testHomeOverrides(app.isPackaged, process.argv)
+  const main = session.fromPartition(SESSION_PARTITION)
+  return new HomeRuntime({
+    dir: join(app.getPath('userData'), 'home'),
+    vault: overrides?.vault ?? systemVault(safeStorage, process.platform),
+    roots: overrides?.roots ?? HOME_ROOTS,
+    dial: (host, port) => {
+      const local = overrides?.dial[`${host}:${port}`]
+      if (overrides !== null) return tcpConnect({ host: '127.0.0.1', port: local ?? 1 })
+      return tcpConnect({ host, port })
+    },
+    jar: (host) => sessionJar(main.cookies, host),
+    clearLegacyCookies: (host) => clearLegacyCookies(main.cookies, host),
+    partitions: [main, session.fromPartition(OFFICE_UPDATE_PARTITION), session.fromPartition(HOME_DIAGNOSTICS_PARTITION)],
+    onView: pushHomeView,
+    onSwitched: () => {
+      officeUpdates?.sourceChanged()
+      officeUpdates?.startAutoCheck()
+      void diagRuntime?.flush().catch(() => {})
+      handleReload()
+    }
+  })
+}
+
+// pushHomeView 只发给挂着本地页面 preload 的窗口：经典模式主窗口与设置窗口。
+function pushHomeView(): void {
+  if (home === null) return
+  const view = home.view()
+  for (const window of BrowserWindow.getAllWindows()) {
+    if (!window.isDestroyed()) window.webContents.send(IPC_CHANNELS.homeView, view)
+  }
+}
+
+let officeUpdates: OfficeUpdateService | null = null
 const activator = new SingleInstanceActivator()
 const settingsManager = new SettingsWindowManager()
 
@@ -96,7 +162,10 @@ const settingsManager = new SettingsWindowManager()
 // 经系统网络直连）；目标地址由 runtime 拼好；15 秒超时或网络错误按 failed（保留队列重试），不读正文。
 function sendDiagBatch(url: string, body: string): Promise<DiagSendOutcome> {
   return new Promise((resolve) => {
-    const request = net.request({ url, method: 'POST' })
+    const bound = home?.bound === true
+    const request = bound
+      ? viaHome(net.request({ url, method: 'POST', session: session.fromPartition(HOME_DIAGNOSTICS_PARTITION), useSessionCookies: false }))
+      : net.request({ url, method: 'POST' })
     const timer = setTimeout(() => {
       request.abort()
       resolve('failed')
@@ -105,7 +174,7 @@ function sendDiagBatch(url: string, body: string): Promise<DiagSendOutcome> {
       clearTimeout(timer)
       const code = response.statusCode
       request.abort()
-      resolve(code >= 200 && code < 300 ? 'delivered' : code >= 400 && code < 500 ? 'rejected' : 'failed')
+      resolve(reportOutcome(code, bound))
     })
     request.on('error', () => {
       clearTimeout(timer)
@@ -335,7 +404,11 @@ function wireClassicWindow(window: BrowserWindow): void {
         window.once('closed', dispose)
       }
     },
-    loadConfig: () => loadConfig(join(app.getPath('userData'), CONFIG_FILE_NAME)),
+    loadConfig: () => currentConfig(join(app.getPath('userData'), CONFIG_FILE_NAME)),
+    homeCheck: () => {
+      const h = home
+      return h?.bound === true ? () => h.checkIn() : null
+    },
     fromPartition: (partition) => session.fromPartition(partition),
     openExternal: (url) => {
       shell.openExternal(url).catch(() => console.error(`failed to open external url ${redactURL(url)}`))
@@ -349,6 +422,15 @@ function wireClassicWindow(window: BrowserWindow): void {
     }
   })
   classicShell = shellInstance
+  // 家里拒绝远程页面的请求：会话失效会转到网关的登录页，电脑被吊销时返回 403。
+  let lastRefusal = 0
+  session.fromPartition(SESSION_PARTITION).webRequest.onCompleted({ urls: ['https://*/*'] }, (details) => {
+    if (home?.serves(details.url) !== true) return
+    const refusal = pageRefusal(details)
+    if (refusal === null || (refusal === 'request' && Date.now() - lastRefusal < 3000)) return
+    lastRefusal = Date.now()
+    void shellInstance.homeRefused(refusal === 'page')
+  })
   window.on('closed', () => {
     shellInstance.dispose()
     if (classicShell === shellInstance) {
@@ -453,7 +535,7 @@ function wirePixelWindow(window: BrowserWindow): void {
       }
     }
   }
-  const initialConfig = loadConfig(configPath)
+  const initialConfig = currentConfig(configPath)
   noteOriginChange(initialConfig.status === 'ok' ? initialConfig.url : null)
   // 离线读缓存：只缓存只读应答（state 的只读字段投影、chat、room-chat）与图片附件；
   // cookie 与任何写操作应答从不进入，缓存异常不影响主流程。聊天应答同时进入离线消息索引。
@@ -495,13 +577,15 @@ function wirePixelWindow(window: BrowserWindow): void {
     }
   }
   const create: RequestFactory = (options) =>
-    net.request({
-      method: options.method,
-      url: options.url,
-      session: remoteSession,
-      useSessionCookies: true,
-      redirect: 'manual'
-    }) as unknown as TransportRequest
+    viaHome(
+      net.request({
+        method: options.method,
+        url: options.url,
+        session: remoteSession,
+        useSessionCookies: true,
+        redirect: 'manual'
+      })
+    ) as unknown as TransportRequest
   pixelRequestFactory = create
   // 未读已读按 harness 主机隔离（state-persistence 的 pixel-unread-host-isolated）：
   // 读写只在主进程一处，页面经只读订阅拿到派生结果，经 markRead(chatId) 标记本地已读（参数经主进程校验）。
@@ -551,12 +635,17 @@ function wirePixelWindow(window: BrowserWindow): void {
   }
   const connection = new DsbotConnection({
     loadBase: () => {
-      const config = loadConfig(configPath)
+      const config = currentConfig(configPath)
       const url = config.status === 'ok' ? config.url : null
       noteOriginChange(url)
       return url
     },
-    isConfigInvalid: () => loadConfig(configPath).status === 'invalid',
+    isConfigInvalid: () => currentConfig(configPath).status === 'invalid',
+    prepare: () => {
+      const h = home
+      if (h?.bound !== true || pixelOfflineSimulated) return null
+      return h.checkIn().then((r) => (r.kind === 'unreachable' ? { kind: 'retry' as const } : r))
+    },
     onError: (reason) => {
       const base = connection.baseUrl()
       if (base !== null) {
@@ -566,7 +655,7 @@ function wirePixelWindow(window: BrowserWindow): void {
     post: async (base, endpoint, payload, timeoutMs) => {
       const origin = originOf(base)
       const cacheKey = `${endpoint}:${JSON.stringify(payload ?? {})}`
-      const res = await post(create, base, endpoint, payload, timeoutMs)
+      const res = softenRefusal(await post(create, base, endpoint, payload, timeoutMs), home?.bound === true)
       if (res.ok) {
         if (origin !== null) cacheRead(origin, endpoint, cacheKey, payload, res.value)
         return res
@@ -578,7 +667,7 @@ function wirePixelWindow(window: BrowserWindow): void {
       }
       return res
     },
-    openFeed: (base, lastEventId, callbacks) => openFeed(create, base, lastEventId, callbacks),
+    openFeed: (base, lastEventId, callbacks) => openFeed(create, base, lastEventId, { ...callbacks, onResponse: (r) => callbacks.onResponse(softenRefusal(r, home?.bound === true)) }),
     exchangeToken: (raw) => exchangeToken(create, raw),
     emit: (snapshot) => {
       if (!local.isDestroyed()) {
@@ -736,10 +825,23 @@ if (app.requestSingleInstanceLock()) {
     { scheme: APP_SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true } }
   ])
 
-  void app.whenReady().then(() => {
+  // 远程页面经本机转发口时的口令询问；其他询问保持 Electron 的默认处理
+  app.on('login', (event, _contents, _details, info, callback) => {
+    const answer = home?.proxyLogin(info) ?? null
+    if (answer !== null) {
+      event.preventDefault()
+      callback(answer.username, answer.password)
+    }
+  })
+
+  void app.whenReady().then(async () => {
     ensurePrivateDir(app.getPath('userData'))
     protocol.handle(APP_SCHEME, createAppProtocolHandler(join(__dirname, '../renderer'), (url) => net.fetch(url)))
     const configPath = join(app.getPath('userData'), CONFIG_FILE_NAME)
+
+    // 绑定了家里电脑时，在任何请求发出之前装好本机转发口
+    home = createHome()
+    await home.start().catch(() => console.error('failed to load the home binding'))
 
     // 诊断上报装配（diagnostics-reporting）：未配置端点时 runtime 内部全部零行为。
     const diagConfigPath = join(app.getPath('userData'), DIAGNOSTICS_CONFIG_FILE_NAME)
@@ -747,9 +849,12 @@ if (app.requestSingleInstanceLock()) {
     diagRuntime = new DiagnosticsRuntime({
       queue: diagQueue,
       loadEndpoint: () => {
+        const reports = home?.diagnosticsURL ?? null
+        if (reports !== null) return reports
         const load = loadDiagEndpoint(diagConfigPath)
         return load.status === 'ok' ? load.endpoint : null
       },
+      reportsURL: () => home?.diagnosticsURL ?? null,
       send: sendDiagBatch,
       appVersion: APP_VERSION,
       device: `${process.platform}/${process.arch}`,
@@ -768,6 +873,7 @@ if (app.requestSingleInstanceLock()) {
       allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
       getState: () => classicShell?.localState ?? { view: 'connecting' },
       retry: () => {
+        home?.askAgain()
         if (currentUiMode === 'classic') {
           return classicShell?.open()
         }
@@ -775,6 +881,7 @@ if (app.requestSingleInstanceLock()) {
       },
       openSettings,
       completeSetup: (raw) => {
+        if (home?.bound === true) return { ok: false, error: BOUND_READ_ONLY }
         try {
           saveConfig(configPath, raw)
         } catch (err) {
@@ -793,6 +900,7 @@ if (app.requestSingleInstanceLock()) {
         return config.status === 'ok' ? config.url : ''
       },
       saveSettings: (raw) => {
+        if (home?.bound === true) return { ok: false, error: BOUND_READ_ONLY }
         const previous = loadConfig(configPath)
         let clean: string
         try {
@@ -824,6 +932,7 @@ if (app.requestSingleInstanceLock()) {
         return load.status === 'ok' ? load.endpoint : ''
       },
       saveDiagEndpoint: (raw) => {
+        if (home?.bound === true) return { ok: false, error: BOUND_READ_ONLY }
         try {
           saveDiagEndpoint(diagConfigPath, raw)
         } catch {
@@ -833,9 +942,14 @@ if (app.requestSingleInstanceLock()) {
         return { ok: true }
       },
       clearDiagEndpoint: () => {
+        if (home?.bound === true) return
         clearDiagEndpoint(diagConfigPath)
         diagQueue.clear()
-      }
+      },
+      getHome: () => home!.view(),
+      bindHome: (raw) => home!.bind(raw),
+      cancelBindHome: () => home!.cancelBind(),
+      unbindHome: () => home!.unbind()
     })
     // 当前连接的 origin（离线库 / 队列 / 附件目录都按源隔离）；未配置或地址非法时为 null，各离线通道据此返回默认值。
     const currentOrigin = (): string | null => {
@@ -851,7 +965,10 @@ if (app.requestSingleInstanceLock()) {
         allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
         call: (endpoint, payload) => pixelConnection?.call(endpoint, payload) ?? Promise.resolve({ ok: false, reason: 'network' }),
         getSnapshot: () => pixelConnection?.snapshot() ?? DsbotConnection.initialSnapshot(),
-        retry: () => void pixelConnection?.start(),
+        retry: () => {
+          home?.askAgain()
+          void pixelConnection?.start()
+        },
         openSettings,
         markRead: (chatId) => pixelMarkRead?.(chatId) ?? false,
         onGetSnapshot: () => pixelTeamPush?.(),
@@ -964,7 +1081,7 @@ if (app.requestSingleInstanceLock()) {
           pixelConnection?.refresh()
         }
       })
-    const officeUpdateSession = session.fromPartition('office-update-isolated')
+    const officeUpdateSession = session.fromPartition(OFFICE_UPDATE_PARTITION)
     const officeUpdateService = new OfficeUpdateService({
       appName: app.getName(),
       version: APP_VERSION,
@@ -973,17 +1090,22 @@ if (app.requestSingleInstanceLock()) {
       tempDir: join(app.getPath('temp'), `dsh-office-updates-${process.pid}`),
       allowHttpLoopback: pixelUpdateHttpTestEnabled(app.isPackaged, process.argv),
       getDiagEndpoint: () => {
+        const reports = home?.diagnosticsURL ?? null
+        if (reports !== null) return reports
         const load = loadDiagEndpoint(diagConfigPath)
         return load.status === 'ok' ? load.endpoint : ''
       },
+      homeSource: () => home?.updatesURL ?? null,
       requestFactory: ({ method, url }) =>
-        net.request({
-          method,
-          url,
-          session: officeUpdateSession,
-          useSessionCookies: false,
-          redirect: 'manual'
-        }) as unknown as OfficeHttpRequest,
+        viaHome(
+          net.request({
+            method,
+            url,
+            session: officeUpdateSession,
+            useSessionCookies: false,
+            redirect: 'manual'
+          })
+        ) as unknown as OfficeHttpRequest,
       installExecutor: createDefaultInstallExecutor({
         showItemInFolder: (filePath) => shell.showItemInFolder(filePath),
         relaunch: () => app.relaunch(),
@@ -995,6 +1117,7 @@ if (app.requestSingleInstanceLock()) {
         }
       }
     })
+    officeUpdates = officeUpdateService
     registerOfficeUpdateIpc(ipcMain, {
       allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
       service: officeUpdateService
@@ -1005,6 +1128,7 @@ if (app.requestSingleInstanceLock()) {
     // 像素侧：离线→在线与系统唤醒立即重连、刷新 state、触发预取与队列补发；suspend 暂停预取；窗口最小化 / 失焦不暂停。
     // 经典外壳（classic-shell-network-recovery）：本地错误页 / 连接中提示在役时自动走手动重试同一路径，其余视图不动。
     const resumePixelSync = (): void => {
+      home?.networkChanged()
       void pixelConnection?.start()
       pixelPrefetch?.resume()
       const team = pixelConnection?.team()
@@ -1031,6 +1155,7 @@ if (app.requestSingleInstanceLock()) {
       networkPower.stop()
       pixelPrefetch?.stop()
       officeUpdateService.cleanupTempDir()
+      home?.close()
     })
     currentUiMode = loadUiMode(join(app.getPath('userData'), UI_MODE_FILE_NAME))
     refreshAppMenu()

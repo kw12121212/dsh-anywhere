@@ -208,6 +208,8 @@ export interface OfficeUpdateServiceDeps {
   tempDir: string
   allowHttpLoopback: boolean
   getDiagEndpoint(): string
+  /** 绑定了家里电脑时的更新源；没有绑定时为 null，使用手工填写的（desktop-home-access）。 */
+  homeSource?(): string | null
   requestFactory: OfficeUpdateRequestFactory
   installExecutor: OfficeInstallExecutor
   emitProgress?(event: OfficeUpdateProgressEvent): void
@@ -279,6 +281,15 @@ export class OfficeUpdateService {
     return () => clearTimeout(timer)
   }
 
+  /** 当前生效的更新源：绑定了家里电脑时用家里的，否则用手工填写的。 */
+  private effectiveSource(): string | null {
+    const home = this.deps.homeSource?.() ?? null
+    if (home === null) return this.loadUpdateSource()
+    const check = validateOfficeSourceUrlWithGate(home, false)
+    return check.ok ? check.url : null
+  }
+
+  /** 手工填写的更新源；绑定期间保留但不使用。 */
   loadUpdateSource(): string | null {
     if (!existsSync(this.sourcePath)) return null
     try {
@@ -303,13 +314,13 @@ export class OfficeUpdateService {
       platform: this.deps.platform,
       updateSource: this.loadUpdateSource(),
       diagEndpoint: this.deps.getDiagEndpoint(),
+      ...((this.deps.homeSource?.() ?? null) === null ? {} : { homeBound: true }),
       update: this.state ?? undefined
     }
   }
 
-  setUpdateSource(raw: string): OfficeUpdateSourceResult {
-    const trimmed = raw.trim()
-    // 换源 / 清源：取消挂起的重试与等待、删掉待续传的临时文件；不立即自动下载（下次联网 / 回前台 / 重启时再自动检查）
+  /** 换源 / 清源 / 绑定或解除绑定家里电脑：取消挂起的重试与等待、删掉待续传的临时文件；不立即自动下载（下次联网 / 回前台 / 重启时再自动检查）。 */
+  sourceChanged(): void {
     this.cancelPendingRetry()
     this.sourceGeneration += 1
     this.discardPending()
@@ -317,6 +328,12 @@ export class OfficeUpdateService {
     this.verifiedKey = null
     this.lastAutoCheckAt = 0
     this.state = null
+  }
+
+  setUpdateSource(raw: string): OfficeUpdateSourceResult {
+    if ((this.deps.homeSource?.() ?? null) !== null) return { ok: false, reason: 'home-bound' }
+    const trimmed = raw.trim()
+    this.sourceChanged()
     if (trimmed === '') {
       try {
         if (existsSync(this.sourcePath)) unlinkSync(this.sourcePath)
@@ -343,7 +360,7 @@ export class OfficeUpdateService {
   // ── 自动流程（office-update-auto-retry-resume）────────────────────────────────
   /** 启动后自动检查一次：须已配置更新源且在线；离线时等离线→在线转换再查。no-source 不记节流时间。 */
   startAutoCheck(): void {
-    if (this.loadUpdateSource() === null || !this.online) return
+    if (this.effectiveSource() === null || !this.online) return
     void this.autoCheck()
   }
 
@@ -389,7 +406,7 @@ export class OfficeUpdateService {
   }
 
   private async autoCheck(force = false): Promise<void> {
-    const sourceUrl = this.loadUpdateSource()
+    const sourceUrl = this.effectiveSource()
     if (!sourceUrl) return
     if (this.checking) return
     const now = this.now()
@@ -417,7 +434,7 @@ export class OfficeUpdateService {
       // 被取消的检查由这次手动检查接替，不留等待标记
       if (this.cancelPendingRetry() === 'download' && this.pending !== null) this.waiting = 'download'
     }
-    const sourceUrl = this.loadUpdateSource()
+    const sourceUrl = this.effectiveSource()
     if (!sourceUrl) {
       return { ok: false, code: 'no-source' }
     }
@@ -469,7 +486,7 @@ export class OfficeUpdateService {
         }
       }
     }
-    const sourceUrl = this.loadUpdateSource()
+    const sourceUrl = this.effectiveSource()
     if (!sourceUrl) {
       return { ok: false, code: 'no-source' }
     }

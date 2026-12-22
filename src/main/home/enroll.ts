@@ -7,8 +7,7 @@ import { classifyRouteError, secureToHome } from './routes'
 import type { Dial, HomeTrust } from './routes'
 import type { ServiceConfig } from './service-config'
 import { decodeTotpSecret } from './totp'
-
-export type EnrollReason = 'no-lan-address' | 'unreachable' | 'not-home' | 'bad-code' | 'declined' | 'interrupted' | 'bad-reply'
+import type { EnrollReason } from './types'
 
 // EnrollError 的信息里不含注册码，也不含家里返回的原文。
 export class EnrollError extends Error {

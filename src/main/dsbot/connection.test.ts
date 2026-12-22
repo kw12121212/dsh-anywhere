@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { classifyResponse } from './api'
 import type { ApiResult, FailureReason } from './api'
 import { DsbotConnection } from './connection'
-import type { ConnectionDeps, ConnectionSnapshot, FeedCallbacks } from './connection'
+import type { ConnectionDeps, ConnectionSnapshot, FeedCallbacks, Prepared } from './connection'
 import { hostId } from '../host-id'
 
 const fixtureText = (name: string): string => readFileSync(join(__dirname, '../../../testdata/dsbot', name), 'utf8')
@@ -586,5 +586,65 @@ describe('DsbotConnection.call 与初始快照', () => {
     await new DsbotConnection(deps).start()
     expect(remote.last.status).toBe('unconfigured')
     expect(remote.last.configInvalid).toBe(true)
+  })
+})
+
+describe('DsbotConnection 绑定家里电脑（desktop-home-access）', () => {
+  const prepared = (remote: FakeRemote, results: Prepared[]) => {
+    const calls: number[] = []
+    const connection = new DsbotConnection({
+      ...remote.deps,
+      prepare: () => {
+        calls.push(remote.posts.length)
+        return Promise.resolve(results.length > 1 ? results.shift()! : results[0]!)
+      }
+    })
+    return { connection, calls }
+  }
+
+  it('握手之前先检查；检查时取得的新地址立即生效', async () => {
+    const remote = new FakeRemote()
+    const { connection, calls } = prepared(remote, [{ kind: 'ready' }])
+    const starting = connection.start()
+    remote.base = 'https://dsh.example.test:13443/'
+    await starting
+    expect(calls).toEqual([0])
+    expect(connection.baseUrl()).toBe('https://dsh.example.test:13443/')
+  })
+
+  it('需要用户处理时停下并带上原因，不再重试；重新开始后清除', async () => {
+    const remote = new FakeRemote()
+    const { connection, calls } = prepared(remote, [{ kind: 'problem', problem: { kind: 'revoked' } }, { kind: 'ready' }])
+    await connection.start()
+    expect(remote.last).toMatchObject({ status: 'auth-expired', homeProblem: { kind: 'revoked' } })
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect([calls.length, remote.posts.length]).toEqual([1, 0])
+    await connection.start()
+    expect(remote.last.homeProblem).toBeUndefined()
+  })
+
+  it('连不上时按断线退避，再次检查通过后继续', async () => {
+    const remote = new FakeRemote()
+    const { connection, calls } = prepared(remote, [{ kind: 'retry' }, { kind: 'ready' }])
+    await connection.start()
+    expect(remote.last.status).toBe('reconnecting')
+    expect(remote.posts).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(calls).toHaveLength(2)
+    expect(remote.feeds).toHaveLength(1)
+  })
+
+  it('在线空闲时长连接断开：先检查再重连，已被吊销就不再开新的长连接', async () => {
+    const remote = new FakeRemote()
+    const { connection } = prepared(remote, [{ kind: 'ready' }, { kind: 'ready' }, { kind: 'problem', problem: { kind: 'revoked' } }])
+    await connection.start()
+    remote.feed.callbacks.onResponse({ ok: true })
+    remote.feed.callbacks.onEnd(false)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(remote.feeds).toHaveLength(2)
+    remote.feed.callbacks.onEnd(false)
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(remote.feeds).toHaveLength(2)
+    expect(remote.last).toMatchObject({ status: 'auth-expired', homeProblem: { kind: 'revoked' } })
   })
 })
