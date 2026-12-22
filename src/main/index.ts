@@ -667,7 +667,8 @@ function wirePixelWindow(window: BrowserWindow): void {
       }
       return res
     },
-    openFeed: (base, lastEventId, callbacks) => openFeed(create, base, lastEventId, { ...callbacks, onResponse: (r) => callbacks.onResponse(softenRefusal(r, home?.bound === true)) }),
+    openFeed: (base, lastEventId, callbacks, confirmed) =>
+      openFeed(create, base, lastEventId, { ...callbacks, onResponse: (r) => callbacks.onResponse(softenRefusal(r, home?.bound === true, confirmed)) }),
     exchangeToken: (raw) => exchangeToken(create, raw),
     emit: (snapshot) => {
       if (!local.isDestroyed()) {

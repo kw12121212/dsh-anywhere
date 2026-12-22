@@ -59,7 +59,8 @@ export interface ConnectionDeps {
   // 可选：绑定了家里电脑时，每次握手与重连之前的检查；没有绑定时返回 null，流程与以前一样。
   prepare?(): Promise<Prepared> | null
   post(base: string, endpoint: string, payload: unknown, timeoutMs?: number): Promise<ApiResult>
-  openFeed(base: string, lastEventId: string | null, callbacks: FeedCallbacks): FeedHandle
+  // confirmed：刚检查过没有问题，这时的 403 是 dsh 自己的拒绝。
+  openFeed(base: string, lastEventId: string | null, callbacks: FeedCallbacks, confirmed: boolean): FeedHandle
   // exchangeToken 以带 token 的原始地址换取会话 cookie；只返回分类结果，不回显地址。
   exchangeToken(raw: string): Promise<{ ok: true } | { ok: false; reason: FailureReason }>
   emit(snapshot: ConnectionSnapshot): void
@@ -91,6 +92,7 @@ export class DsbotConnection {
   private configInvalid = false
   private resumeId: string | null = null
   private homeProblem: HomeProblem | null = null
+  // 本代次里正在进行的检查；换代时作废，旧代的结果不影响新代。
   private rechecking: Promise<Prepared> | null = null
   private attempt = 0
   private feed: FeedHandle | null = null
@@ -131,16 +133,24 @@ export class DsbotConnection {
   // recheck：使用中的请求被家里拒绝时立即检查一次，同时被拒绝的共用一次。返回 true 表示没有问题，可以重发；
   // 需要用户处理就停下并说明原因；没有连上时返回 false，由原有的重试继续。没有绑定或已经停下时什么都不做。
   recheck(): Promise<boolean> {
-    const preparing = this.disposed || this.status === 'auth-expired' ? null : (this.rechecking ?? this.deps.prepare?.() ?? null)
-    if (preparing === null) {
+    if (this.disposed || this.status === 'auth-expired') {
       return Promise.resolve(false)
     }
     const gen = this.generation
-    this.rechecking = preparing
-    return preparing.then((prepared) => {
-      this.rechecking = null
-      return this.settle(gen, prepared)
-    })
+    if (this.rechecking === null) {
+      const preparing = this.deps.prepare?.() ?? null
+      if (preparing === null) {
+        return Promise.resolve(false)
+      }
+      const shared = preparing.catch((): Prepared => ({ kind: 'retry' }))
+      this.rechecking = shared
+      void shared.then(() => {
+        if (this.rechecking === shared) {
+          this.rechecking = null
+        }
+      })
+    }
+    return this.rechecking.then((prepared) => this.settle(gen, prepared))
   }
 
   snapshot(): ConnectionSnapshot {
@@ -257,6 +267,7 @@ export class DsbotConnection {
     this.clearTimers()
     this.stateInFlight = false
     this.statePending = false
+    this.rechecking = null
     return this.generation
   }
 
@@ -350,7 +361,7 @@ export class DsbotConnection {
     }, delay)
   }
 
-  private connectFeed(gen: number): void {
+  private connectFeed(gen: number, confirmed = false): void {
     const base = this.base
     if (base === null || gen !== this.generation) {
       return
@@ -402,7 +413,7 @@ export class DsbotConnection {
         }
         this.retryLater(gen)
       }
-    })
+    }, confirmed)
   }
 
   private handleFrame(gen: number, frame: SseFrame): void {
@@ -517,7 +528,7 @@ export class DsbotConnection {
 
   private async resumeAfterCheck(gen: number, preparing: Promise<Prepared>): Promise<void> {
     if (this.settle(gen, await preparing)) {
-      this.connectFeed(gen)
+      this.connectFeed(gen, true)
     } else {
       this.retryLater(gen)
     }
