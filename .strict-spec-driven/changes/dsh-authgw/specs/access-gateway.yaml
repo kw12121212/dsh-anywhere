@@ -98,7 +98,7 @@ operations:
           - THEN: dsh 收到完全相同的路径与查询串
     transparent-proxying:
       strength: MUST
-      statement: 登录后，请求方法、路径、查询串、正文和响应原样经过：实时流逐条送达、WebSocket 双向可用、上传下载不整体缓冲、Range 续传可用；dsh 看到的 Host 为规范主机名，客户端自报的转发头被去掉。Host 不是规范主机名返回 421，Origin 存在且不是规范来源返回 403。dsh 登录失效时网关自动更换，客户端不会看到 dsh 自己的未登录响应；dsh 的业务 401 原样返回，对没有正文可辨认的 HEAD 请求同样如此，且不会因此更换登录；dsh 不可用时返回 502。
+      statement: 登录后，请求方法、路径、查询串、正文和响应原样经过：实时流逐条送达、WebSocket 双向可用、上传下载不整体缓冲、Range 续传可用；dsh 看到的 Host 为规范主机名，客户端自报的转发头被去掉。Host 不是规范主机名返回 421，Origin 存在且不是规范来源返回 403。dsh 登录失效时网关自动更换，客户端不会看到 dsh 自己的未登录响应；dsh 的业务 401 原样返回，对没有正文可辨认的 HEAD 请求同样如此，且不会因此更换登录；dsh 不可用，或无法判断 401 来自登录失效还是业务时，返回 502，且不更换登录。
       scenarios:
         stream-is-live:
           - GIVEN: 已登录设备打开实时流
@@ -120,6 +120,10 @@ operations:
           - GIVEN: 该设备的 dsh 登录已失效
           - WHEN: 设备打开首页
           - THEN: 得到正常首页，看不到 dsh 自己的登录页
+        login-check-inconclusive:
+          - GIVEN: dsh 返回 401，登录检查地址返回 500
+          - WHEN: 设备发出请求
+          - THEN: 返回 502，网关没有更换 dsh 登录
     real-source-address:
       strength: MUST
       statement: 本机入口只接受以合法 PROXY protocol v2 头开始的连接，否则立即断开；来源地址取自该头，局域网入口取自连接本身；来源地址只用于限流和审计，客户端请求头里自报的地址无效。
@@ -130,7 +134,7 @@ operations:
           - THEN: 连接被断开
     certificate-renewal:
       strength: MUST
-      statement: 设备证书有效期一年；剩余不足 60 天、设备未吊销且会话有效时，设备可以在线换发新证书，公钥与设备身份不变，会话保持；新证书首次使用后旧证书失效；这次切换无法存盘或导出时返回 503 state_unavailable，不访问 dsh，旧证书保持可用（重启网关后仍然如此），下次请求重试。已过期或已吊销的设备只能回家重新登记。
+      statement: 设备证书有效期一年；剩余不足 60 天、设备未吊销且会话有效时，设备可以在线换发新证书，公钥与设备身份不变，会话保持；新证书首次使用后旧证书失效；这次切换无法存盘或导出时返回 503 state_unavailable，不访问 dsh，旧证书保持可用（重启网关后仍然如此，只有恢复时仍写不进文件才例外），下次请求重试。已过期或已吊销的设备只能回家重新登记。
       scenarios:
         renew-keeps-session:
           - GIVEN: 证书剩余 30 天且已登录
@@ -182,7 +186,7 @@ operations:
           - THEN: 非零退出并说明缺少注册码，目录里没有新文件
     device-exports:
       strength: MUST
-      statement: '''网关为其他程序导出两个只读名单，均只有本人可读写。ssh-allow 每行一个允许使用 SSH 且未吊销的设备证书的 SHA-256（小写十六进制），以 # 开头的行是注释。devices.json 的 schema 为 dsh-devices/1，devices 数组每项对应一张证书，含 sha256、device_id、status（active 或 revoked）与 not_after，不含设备名和任何密钥；不在其中的证书视为未登记，两个名单都不剔除已过期的证书：是否过期，devices.json 的读取方按 not_after 判断，ssh-allow 的读取方在 TLS 校验证书有效期时判断。登记、换发、换发后旧证书作废、吊销以及网关启动时更新。每个文件各自原子替换，读取方不会看到半份内容，两个文件之间允许短暂不一致。写出失败时，触发它的操作必须报告失败；登记、换发与旧证书作废失败时，状态文件和两个名单都恢复到操作之前，重启网关后仍然如此；吊销失败时不恢复，内存中保持已吊销并断开设备，须重试到成功。'''
+      statement: '网关为其他程序导出两个只读名单，均只有本人可读写。ssh-allow 每行一个允许使用 SSH 且未吊销的设备证书的 SHA-256（小写十六进制），以 # 开头的行是注释。devices.json 的 schema 为 dsh-devices/1，devices 数组每项对应一张证书，含 sha256、device_id、status（active 或 revoked）与 not_after，不含设备名和任何密钥；不在其中的证书视为未登记，两个名单都不剔除已过期的证书：是否过期，devices.json 的读取方按 not_after 判断，ssh-allow 的读取方在 TLS 校验证书有效期时判断。登记、换发、换发后旧证书作废、吊销以及网关启动时更新。每个文件各自原子替换，读取方不会看到半份内容，两个文件之间允许短暂不一致。写出失败时，触发它的操作必须报告失败；登记、换发与旧证书作废失败时，状态文件和两个名单都恢复到操作之前，重启网关后仍然如此，只有恢复时仍写不进文件才例外，此时操作同样报告失败；吊销失败时不恢复，内存中保持已吊销并断开设备，须重试到成功。'
       scenarios:
         revoke-updates-both:
           - GIVEN: 一台允许 SSH 的设备已登记
