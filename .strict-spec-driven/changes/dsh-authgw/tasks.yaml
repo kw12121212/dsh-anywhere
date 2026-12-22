@@ -10,7 +10,7 @@ sections:
       status: complete
     implement-gateway:
       text: 实现 serve、onboard、device、sessions、enroll、wrap、init，满足 access-gateway 全部要求。
-      status: pending
+      status: complete
     deploy-files:
       text: 提供 deploy 单元文件与 RUNBOOK.md（初始化、登记、吊销、上线切换、回退、dsh 升级检查项）；.gitignore 忽略编译产物；完整回归命令在 config.yaml 与 AGENTS.md 两处同步追加。不执行部署。
       status: pending
