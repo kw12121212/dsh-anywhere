@@ -15,7 +15,10 @@ internal class SoftKeys : DeviceKeys {
     val issued = ConcurrentHashMap<String, TestPki.Issued>()
     val created = CopyOnWriteArrayList<String>()
 
+    @Volatile var broken = false
+
     override fun create(): DeviceKey {
+        if (broken) throw java.security.ProviderException("keystore")
         val d = TestPki.newDevice()
         issued[d.name] = d
         created += d.name
@@ -91,7 +94,7 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
         val body = r.substringAfter("\r\n\r\n")
         if (r.startsWith("POST /enroll ")) return enroll(body)
         deviceError?.let { return error(403, it) }
-        val cookie = Regex("(?i)\r\nCookie: __Host-dsh_gw_session=([^\r]*)").find(r)?.groupValues?.get(1)
+        val cookie = Regex("(?i)\r\nCookie: __Host-dsh_gw_session=([^\r]*)").find(r)?.groupValues?.get(1).orEmpty()
         val authed = cookie in sessions
         return when (r.substringBefore(" HTTP/")) {
             "GET /__gw/api/status" -> TestHome.ok("""{"authenticated":$authed,"device":"手机","cert_not_after":"2027-01-01T00:00:00Z","renew_due":$renewDue}""")

@@ -45,8 +45,6 @@ data class Discovery(val dsh: HomeService, val updates: HomeService, val diagnos
             }
             return if (routes.isEmpty()) null else HomeService(url, u.port, routes.sortedBy { it.kind })
         }
-
-        private fun Map<String, Json.Value>.string(key: String) = (this[key] as? Json.Value.StringValue)?.value
     }
 }
 

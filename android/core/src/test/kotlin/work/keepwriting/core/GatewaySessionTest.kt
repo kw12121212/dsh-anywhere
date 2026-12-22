@@ -93,14 +93,14 @@ class GatewaySessionTest {
         gateway.sessions.clear()
         phone.now += 60_000
         val pool = Executors.newFixedThreadPool(5)
-        pool.invokeAll(List(5) { Callable { phone.session.check(expired, old); phone.session.login() } }).forEach { it.get() }
+        pool.invokeAll(List(5) { Callable { phone.session.inspect(expired, old); phone.session.login() } }).forEach { it.get() }
         pool.shutdown()
         assertEquals(2, vault.prompts.get())
         assertEquals(2, logins())
         // 用旧会话发出的请求这时才返回
         val current = phone.session.cookieFor(url)
         assertNotEquals(old, current)
-        assertEquals(GatewayError.Code.LOGIN_REQUIRED, phone.session.check(expired, old)?.code)
+        assertEquals(GatewayError.Code.LOGIN_REQUIRED, phone.session.inspect(expired, old)?.code)
         assertEquals(current, phone.session.cookieFor(url))
     }
 
@@ -196,10 +196,10 @@ class GatewaySessionTest {
         phone.session.login()
         val cookie = phone.session.cookieFor(url)
         for (business in listOf(response(401, "unauthorized"), response(401, """{"ok":false,"code":"bot_auth","error":"x"}"""), response(401, ""), response(403, """{"ok":false}"""), response(200, "{}"))) {
-            assertNull(phone.session.check(business, cookie))
+            assertNull(phone.session.inspect(business, cookie))
         }
         assertEquals(cookie, phone.session.cookieFor(url))
-        phone.session.check(expired, cookie)
+        phone.session.inspect(expired, cookie)
         assertNull(phone.session.cookieFor(url))
         assertNull(phone.restart().session.cookieFor(url))
     }
@@ -261,11 +261,11 @@ class GatewaySessionTest {
     fun rejectionOfOldCertificateIsDoubleChecked() {
         phone.session.login()
         val refused = response(403, """{"ok":false,"code":"device_unknown","error":"x"}""")
-        assertNull(phone.session.check(refused, null), "当前证书仍然有效，不当作吊销")
+        assertNull(phone.session.inspect(refused, null), "当前证书仍然有效，不当作吊销")
         gateway.deviceError = "device_revoked"
-        assertEquals(GatewayError.Code.DEVICE_REVOKED, phone.session.check(refused, null)?.code)
+        assertEquals(GatewayError.Code.DEVICE_REVOKED, phone.session.inspect(refused, null)?.code)
         phone.online = false
-        assertEquals(GatewayError.Code.DEVICE_UNKNOWN, phone.session.check(refused, null)?.code, "核实不了就按收到的原因报告")
+        assertEquals(GatewayError.Code.DEVICE_UNKNOWN, phone.session.inspect(refused, null)?.code, "核实不了就按收到的原因报告")
     }
 
     @Test

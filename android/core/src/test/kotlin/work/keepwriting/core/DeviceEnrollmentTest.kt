@@ -100,6 +100,9 @@ class DeviceEnrollmentTest {
         phone.vault.lockScreen = false
         assertEquals(Reason.NO_LOCK_SCREEN, fails().reason)
         phone.vault.lockScreen = true
+        keys.broken = true
+        assertEquals(Reason.NO_SECURE_KEYS, fails().reason)
+        keys.broken = false
         fun config(s: String) = phone.enrollment(ServiceConfig.parse("dsh1;origin=https://${TestPki.HOST}:18791$s"))
         assertEquals(Reason.NO_LAN_ADDRESS, fails(config(";enroll=${gateway.token}")).reason)
         assertEquals(Reason.BAD_CODE, fails(config(";lan=192.168.0.122:18791")).reason)
