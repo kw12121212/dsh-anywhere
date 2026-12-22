@@ -1,0 +1,46 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: desktop-auth-discovery
+sections:
+  Implementation:
+    direction-review:
+      text: 把验证结果与设计决定交架构师确认：本机转发口、系统加密的私钥、到期自动登录。确认之前不写产品代码。
+      status: pending
+    red-baseline:
+      text: 先提交单元测试（一行配置、发现、选路、证书核对、动态码、登记、登录、换证、转发口、绑定与解除），此时没有实现，必须失败。
+      status: pending
+    protocol-core:
+      text: 实现协议部分：一行配置、发现与缓存、三路选路与信任、动态码、登记、网关会话与换证。
+      status: pending
+    local-door:
+      text: 实现本机转发口与分区安装、口令应答、关闭。
+      status: pending
+    home-access:
+      text: 实现绑定、连接前检查、问题分类、解除绑定，以及加密存放。
+      status: pending
+    app-wiring:
+      text: 主进程接线：经典外壳、像素连接、更新、诊断、网络与唤醒；构建时注入根证书。
+      status: pending
+    app-ui:
+      text: 设置窗口「家里电脑」、首次设置入口、问题说明页。
+      status: pending
+  Testing:
+    unit-tests:
+      text: 桌面端单元测试与类型检查。
+      status: pending
+      command: npm run typecheck && npx vitest run src/main
+    e2e-home:
+      text: 端到端：Electron 对接真实网关、中转、发现服务的隔离环境，走绑定、远程页面、像素办公室、换路、到期、吊销、更新、诊断、解除绑定，并核对家里收到的每个请求都带设备证书；另跑没有绑定时的原有用例。
+      status: pending
+    mutation-check:
+      text: 变异核验：不核对证书指纹、不验口令、放行其他目标、漏装分区、basic_text 也接受、换证换公钥、吊销仍重连、解除绑定留下登记等，每项都必须被测试打红；写入 evidence/mutations.md。
+      status: pending
+  Verification:
+    platform-smoke:
+      text: Linux 打包后冒烟；Windows 与 macOS 按批准范围执行，没有执行的写明。
+      status: pending
+    full-regression:
+      text: 跑 config.yaml 的完整回归命令，原始输出存 evidence/verification/。
+      status: pending

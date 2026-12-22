@@ -1,0 +1,42 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: desktop-auth-discovery
+approach:
+  - 协议规则照 Android core 移植成 TypeScript，用同一份 testdata 向量核对；网络与存储都由参数传入，单元测试用真实 TLS 和假网关
+  - Chromium 不能指定拨号地址，也不能直接使用应用自己保存的客户端证书，所以在本机开一个只供自己用的转发口，由主进程选路并完成双向证书核对。/tmp 里的验证已跑通远程页面、net.request、实时推送、WebSocket 和会话 cookie
+decisions:
+  local-door:
+    decision: 绑定后，会话分区只对家里主机名使用本机转发口。转发口在 127.0.0.1 的随机端口，每次启动换口令，只接受发往家里已知端口的 CONNECT，其他一律拒绝
+    rationale: 不带口令的本机其他程序不能借用设备证书；限定目标后它也不会成为通用代理
+  throwaway-local-cert:
+    decision: 转发口用每次启动现生成的证书与 Chromium 建立 TLS，会话分区只认这一张证书的指纹；转发口再用设备证书连家里，核对家里的根证书和规范主机名
+    rationale: 本机这一段也不走明文；万一转发设置没有生效，直连看到的是别的证书，会被拒绝，不会悄悄绕过
+  bytes-only:
+    decision: 转发口只在两条 TLS 之间搬运字节，不解析也不改写 HTTP
+    rationale: 实时推送、WebSocket 和大文件下载不用逐个适配，也不会引入解析差异
+  os-encrypted-key:
+    decision: 设备私钥、动态码密钥用 Electron safeStorage 加密后存在用户目录；Linux 没有系统钥匙串时拒绝绑定，按后端名称判断，不采信「可以加密」的返回值
+    rationale: 三个系统可以用同一套做法，不必分别对接证书库；验证中发现 Linux 没有钥匙串时新接口仍返回可用，实际用的是固定口令
+  silent-sign-in:
+    decision: 会话到期时自动重新登录，不要求用户再确认
+    rationale: Electron 没有三个系统通用的确认界面；方案 5.7 允许以系统登录和钥匙串保护代替，并要求写明与手机的差异
+  cookie-in-partition:
+    decision: 登录请求从会话分区发出，会话 cookie 由分区自己保存，主进程只按名称查询有没有
+    rationale: 远程页面和主进程天然共用，不另存一份明文
+  roots-at-build:
+    decision: 根证书沿用 DSH_HOME_ROOTS 与缺省路径，由 electron-vite 构建时写入
+    rationale: 与 Android 同一份文件，发版时只准备一次；不进仓库
+alternatives:
+  - option: 把设备证书导入 Windows 证书库、macOS 钥匙串和 Linux NSS，由 Chromium 出示
+    reason: 仍然解决不了按路线拨号，三个系统要各写一套导入和清除，Linux 的 NSS 还没有口令保护
+  - option: 用 protocol.handle 接管 https 请求
+    reason: WebSocket 不经过它，远程页面会缺一部分流量
+  - option: 转发口只透传，让 Chromium 自己与家里做双向证书核对
+    reason: 客户端证书仍须来自系统证书库
+risks:
+  - 私钥在使用时会出现在主进程内存里，拿到当前系统用户权限的程序可以解出来；手机的私钥不能导出，桌面端做不到同样强度
+  - macOS 安装包是临时签名，升级后系统可能再次询问是否允许使用钥匙串，要在真机上确认
+  - 绑定后，会话分区里发往其他网站的请求不再使用系统代理
+  - Windows 与 macOS 的 safeStorage 和三平台安装包还没有实测
