@@ -11,8 +11,10 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -44,11 +46,12 @@ func validateLoopbackListen(addr string) error {
 	return nil
 }
 
-// Handler 提供 /api/diagnostics/ 下的报告提交、问题列表、详情、状态变更与导入端点，
-// 以及 /dsh-updates/ 只读静态应用更新分发。不做任何应用层鉴权（tailnet 网络边界即信任边界）。
+// Handler 是管理入口：/api/diagnostics/ 下的报告提交、问题列表、详情、状态变更与导入端点，
+// 以及 /dsh-updates/ 只读静态应用更新分发。没有应用层鉴权，所以只监听本机地址；对外入口见 public.go。
 type Handler struct {
 	store           *Store
 	updatesDir      string
+	discovery       http.HandlerFunc // 启用对外入口时才有
 	logger          *slog.Logger
 	rejectedBatches atomic.Int64
 }
@@ -81,6 +84,9 @@ func (h *Handler) Routes() http.Handler {
 	mux.HandleFunc("POST /api/diagnostics/issues/{id}/status", h.setStatus)
 	mux.HandleFunc("POST /api/diagnostics/import", h.importIssues)
 	mux.HandleFunc("GET /dsh-updates/", h.serveUpdates)
+	if h.discovery != nil {
+		mux.HandleFunc("GET "+discoveryPath, h.discovery)
+	}
 	return h.accessLog(mux)
 }
 
@@ -274,21 +280,43 @@ func resolveListenAddr(explicit string) string {
 	return defaultListenAddr
 }
 
-// serveContext 启动本机 loopback HTTP 服务直到 ctx 取消后优雅退出；ready 非 nil 时在监听建立后通知实际地址。
-func serveContext(ctx context.Context, listenAddr, storePath, updatesDir string, logger *slog.Logger, ready func(net.Addr)) error {
-	if err := validateLoopbackListen(listenAddr); err != nil {
+type serveOptions struct {
+	listen, store, updates string
+	public                 *publicConfig // nil 表示只开管理入口
+}
+
+// listening 是实际监听地址；未启用或尚未就绪的入口为空。
+type listening struct {
+	management, lan, relay, tailnet string
+}
+
+func newHTTPServer(h http.Handler) *http.Server {
+	return &http.Server{
+		Handler:           h,
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       30 * time.Second,
+		WriteTimeout:      30 * time.Second,
+		IdleTimeout:       60 * time.Second,
+		MaxHeaderBytes:    64 << 10,
+		ErrorLog:          slog.NewLogLogger(slog.DiscardHandler, slog.LevelError), // 标准库的错误文本带来访者可控内容
+	}
+}
+
+// serveContext 启动管理入口与（可选的）对外入口，直到 ctx 取消后优雅退出；ready 非 nil 时在监听建立后通知实际地址。
+func serveContext(ctx context.Context, o serveOptions, logger *slog.Logger, ready func(listening)) error {
+	if err := validateLoopbackListen(o.listen); err != nil {
 		return err
 	}
-	if storePath == "" {
+	if o.store == "" {
 		var err error
-		storePath, err = defaultStorePath()
+		o.store, err = defaultStorePath()
 		if err != nil {
 			return err
 		}
 	}
-	if updatesDir == "" {
+	if o.updates == "" {
 		var err error
-		updatesDir, err = defaultUpdatesDir()
+		o.updates, err = defaultUpdatesDir()
 		if err != nil {
 			return err
 		}
@@ -296,64 +324,84 @@ func serveContext(ctx context.Context, listenAddr, storePath, updatesDir string,
 	if logger == nil {
 		logger = slog.New(slog.NewJSONHandler(os.Stderr, nil))
 	}
-	store, err := OpenStore(storePath, logger)
+	store, err := OpenStore(o.store, logger)
 	if err != nil {
 		return err
 	}
-
-	ln, err := net.Listen("tcp", listenAddr)
+	ln, err := net.Listen("tcp", o.listen)
 	if err != nil {
-		return fmt.Errorf("监听 %s 失败: %w", listenAddr, err)
+		return fmt.Errorf("监听 %s 失败: %w", o.listen, err)
 	}
+	defer ln.Close()
+
+	var mu sync.Mutex
+	var servers []*http.Server
+	stopped := false
+	errCh := make(chan error, 4)
+	serve := func(ln net.Listener, h http.Handler) {
+		srv := newHTTPServer(h)
+		mu.Lock()
+		defer mu.Unlock()
+		if stopped { // 局域网入口可能在停止过程中才就绪
+			ln.Close()
+			return
+		}
+		servers = append(servers, srv)
+		go func() { errCh <- srv.Serve(ln) }()
+	}
+	stop := func() {
+		mu.Lock()
+		stopped = true
+		list := slices.Clone(servers)
+		mu.Unlock()
+		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer cancel()
+		var wg sync.WaitGroup
+		for _, srv := range list {
+			wg.Go(func() {
+				if srv.Shutdown(shutCtx) != nil {
+					srv.Close() // 大文件下载不会自己结束
+				}
+			})
+		}
+		wg.Wait()
+	}
+	defer stop()
+
+	handler := NewHandler(store, logger).WithUpdatesDir(o.updates)
+	at := listening{management: ln.Addr().String()}
+	if o.public != nil {
+		handler.discovery = o.public.serveDiscovery(time.Now())
+		if at.lan, at.relay, at.tailnet, err = startPublic(ctx, *o.public, handler, serve, logger); err != nil {
+			return err
+		}
+	}
+	serve(ln, handler.Routes())
+	logger.Info("diagserve 已启动", "listen", at.management, "store", o.store, "updates_dir", o.updates, "public", o.public != nil)
 	if ready != nil {
-		ready(ln.Addr())
+		ready(at)
 	}
-
-	handler := NewHandler(store, logger).WithUpdatesDir(updatesDir)
-	srv := &http.Server{
-		Handler:           handler.Routes(),
-		ReadHeaderTimeout: 10 * time.Second,
-		ReadTimeout:       30 * time.Second,
-		WriteTimeout:      30 * time.Second,
-		IdleTimeout:       60 * time.Second,
-	}
-
-	logger.Info("diagserve 已启动", "listen", ln.Addr().String(), "store", storePath, "updates_dir", updatesDir)
-
-	errCh := make(chan error, 1)
-	go func() {
-		errCh <- srv.Serve(ln)
-	}()
 
 	select {
 	case err := <-errCh:
-		if errors.Is(err, http.ErrServerClosed) {
-			return nil
-		}
 		return err
 	case <-ctx.Done():
-		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
-		_ = srv.Shutdown(shutCtx)
-		err := <-errCh
-		if errors.Is(err, http.ErrServerClosed) {
-			logger.Info("diagserve 已优雅停止")
-			return nil
-		}
-		return err
+		stop()
+		logger.Info("diagserve 已优雅停止")
+		return nil
 	}
 }
 
-func runServe(listenFlag, storeFlag, updatesDirFlag string, stderr io.Writer) int {
-	listenAddr := resolveListenAddr(listenFlag)
-	if err := validateLoopbackListen(listenAddr); err != nil {
+func runServe(o serveOptions, stderr io.Writer) int {
+	o.listen = resolveListenAddr(o.listen)
+	if err := validateLoopbackListen(o.listen); err != nil {
 		fmt.Fprintf(stderr, "diagserve serve: %v\n", err)
 		return exitUsage
 	}
 	logger := slog.New(slog.NewJSONHandler(stderr, nil))
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := serveContext(ctx, listenAddr, storeFlag, updatesDirFlag, logger, nil); err != nil {
+	if err := serveContext(ctx, o, logger, nil); err != nil {
 		fmt.Fprintf(stderr, "diagserve serve: %v\n", err)
 		return exitFailure
 	}

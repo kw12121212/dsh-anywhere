@@ -262,11 +262,11 @@ func reportBody(id int) string {
 func (r *publicRig) issueCount() int {
 	r.t.Helper()
 	x := r.do("management", nil, "GET", "/api/diagnostics/issues", "")
-	var v struct{ Items []json.RawMessage }
+	var v struct{ Issues []json.RawMessage }
 	if x.status != 200 || json.Unmarshal([]byte(x.body), &v) != nil {
 		r.t.Fatalf("管理入口读问题列表: %+v", x)
 	}
-	return len(v.Items)
+	return len(v.Issues)
 }
 
 const (
