@@ -41,7 +41,14 @@ update -> HTTP 401 DEVICE_CERTIFICATE_REQUIRED  [11 ms, dsh=RouteStatus(phase=CO
 - 没有设备证书时直接连 dsh，对方在握手后断开，得到的是普通连接错误，看不出原因。App 自己知道有没有登记过，应在 android-auth 里先判断，不发起连接
 
 ## 完整回归
-一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，见 full-regression.log。分支叠在已归档、待合入的 C2、C3 之上，其下是 dev 8b8864d9。
+被测提交 2fe4ea8a，一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，见 full-regression.log。分支叠在已归档、待合入的 C2、C3 之上，其下是 dev 8b8864d9。
+
+## 架构师复审后的修正
+- 红：`bf80de83`，33 个定向用例中 3 个失败（routeAbandonedBeforeItStartsNeverDials、statusIsReportedInOrder、rejectsWholeDocument）
+- 绿：`9129e398`，core 1460 个用例、0 失败；`:app:compileDebugKotlin --rerun` 退出 0
+- 变异 42 项全红（见 mutations.md 末节）
+- 两条技术标准收窄到本 change 范围，规格 one-line-config、discovery-cache、sticky-route 按实际行为补全（`2fe4ea8a`）
+- 「与真实服务互通」没有重跑：这次改动只涉及已放弃路线的启动、状态通知顺序与发现内容的一项新拒绝条件，由上面的单测覆盖
 
 ## 未验证
 - 真机：Android 的 TLS 实现、Keystore 私钥、Wi-Fi 与蜂窝切换

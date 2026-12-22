@@ -46,3 +46,13 @@
 † 首轮结果不算数，修正后单独重跑：r26、r27 首轮变异写法不能编译；r28 首轮没有打红，因为测试用的超长样例本来就不合法，已换成合法但过长的内容。
 
 没有单独变异的一处：系统信任连接不出示设备证书，是因为 TlsTrust 根本没有把设备密钥交给它，改坏需要新增代码；对应行为由 trustMatrix 与 servicesUseTheirOwnTrustAndRoutes 断言。
+
+## 复审修正后（被测提交 2fe4ea8a）
+原有 38 项全部重跑，仍全红（r7 按新写法改写）；另加 4 项，编号 r42 未使用。基线与复原后均退出 0。
+
+| 变异 | 退出码 | 打红的测试 |
+|---|---|---|
+| r39 已放弃的路线仍拨号 | 1 | HomeConnectorTest.routeAbandonedBeforeItStartsNeverDials |
+| r40 不串行通知 | 1 | HomeConnectorTest.statusIsReportedInOrder |
+| r41 接受同端口不同路线 | 1 | HomeDirectoryTest.rejectsWholeDocument |
+| r43 别的目录里同名文件自建 TLS | 1 | ConnectorTest.tlsIsOnlyCreatedInConnector |
