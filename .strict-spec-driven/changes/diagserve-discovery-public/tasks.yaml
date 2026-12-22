@@ -14,6 +14,9 @@ sections:
     deploy-docs:
       text: 新增 RUNBOOK.md 与 systemd 附加配置样例：启用顺序、证书与重载、切换与回退命令、验收命令。不执行部署。
       status: complete
+    review-round-1:
+      text: 按架构师审核修正：公共请求不写内容细节日志；名单每次完整校验，缺字段按 503；404、412、416 统一 JSON 格式；ETag 加入状态变更时间；启动失败与停止时取消局域网重试；规格与设计口径同步。先提交失败的测试，再改实现。
+      status: pending
   Testing:
     unit-and-race:
       text: 竞态检测与静态检查。

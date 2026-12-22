@@ -5,8 +5,8 @@ schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: diagserve-discovery-public
 approach:
   - 对外参数是一个整体：给了其中任何一个就必须给全（公网中转地址可省略）。三个对外入口共用一个手写的处理函数，构造时指明入口类型；管理入口继续用原有路由，两者不共享路由表
-  - 处理顺序固定：路径与方法 → 设备证书与名单 → 频率与并发 → 业务处理。业务处理复用现有的上报与下载逻辑
   - 测试在本机起真实的三个入口，证书现场签发，用原始字节发送路径，不经过会规范化路径的客户端
+  - 处理顺序固定：请求频率 → 设备证书与名单（局域网的发现内容除外）→ 路径 → 方法 → 上报频率或下载名额 → 业务处理。先限流是为了让反复试探证书的请求也受限；没有证书的局域网请求因此先得到 401 而不是 404
 decisions:
   separate-handler:
     decision: 对外入口不用 http.ServeMux，按原样路径逐字比较三类地址；更新文件名先过白名单
@@ -15,11 +15,11 @@ decisions:
     decision: 局域网入口上，发现内容对所有人开放，包括证书已吊销、过期或未登记的设备；更新与诊断则按设备状态返回 403。出示了证书但不是本家设备 CA 签发时，TLS 直接失败
     rationale: 发现内容本来就允许没有证书的人读，拒绝持旧证书的设备没有意义，反而妨碍它回家重新绑定。签发者不对时与认证网关一致
   devices-file-fail-closed:
-    decision: 每个需要证书的请求都检查 devices.json 是否变化并按内容判断；文件缺失、损坏或格式不符时返回 503 device_list_unavailable，不沿用旧名单
-    rationale: 沿用旧名单会让吊销在文件出问题时失效。Tailscale 入口与管理入口不依赖名单，更新仍有出路
+    decision: 每个需要证书的请求都重新读取并完整校验 devices.json；文件缺失、损坏、缺字段或含不认识的内容时返回 503 device_list_unavailable，不沿用旧名单
+    rationale: 沿用旧名单会让吊销在文件出问题时失效。名单只有几 KB，每次重读比按修改时间判断是否变化更可靠，也更简单
   same-error-shape:
-    decision: 对外入口的拒绝响应与认证网关同形：{ok:false, code, error}；诊断上报自身的校验错误保持原格式
-    rationale: 客户端可以用同一套代码处理 device_revoked 等错误码；上报的错误格式已有客户端在用
+    decision: 对外入口自身的拒绝响应与认证网关同形：{ok:false, code, error}，标准库产生的 404、412、416 也改写成同样格式；诊断上报的内容校验错误保持原格式
+    rationale: 客户端可以用同一套代码处理错误码；上报的错误格式已有客户端在用
   copied-proxy-parser:
     decision: 来源地址头解析与连接限制直接复制 dsh-authgw 的 proxyproto.go，并用测试断言两个文件逐字一致
     rationale: 两个工具是独立模块、各自单文件交付；为一个 150 行文件引入共享模块会改变构建方式。逐字一致的测试防止只修一边
@@ -32,6 +32,9 @@ decisions:
   open-then-verify:
     decision: 下载时先确认目录项是普通文件，再用 os.OpenInRoot 打开，并核对打开的就是刚才检查的那个文件
     rationale: 原先检查与打开分两步，中间可能被换成符号链接；限定在目录内打开可以堵住
+  update-etag:
+    decision: 更新文件的 ETag 由修改时间、长度和系统记录的状态变更时间组成，不计算内容哈希
+    rationale: 安装包一两百 MB，每次请求算哈希太慢。状态变更时间不能被 cp -p 或 touch 伪造，保留原修改时间的替换也能识别
 alternatives:
   - option: 在 tailscale 入口也要求设备证书
     reason: tailscale serve 的 HTTPS 模式不会把客户端证书传到后端；而且证书过期后就没有任何途径更新 App

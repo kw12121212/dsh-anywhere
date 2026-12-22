@@ -19,6 +19,7 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -359,7 +360,12 @@ func TestDeviceListIsCheckedPerRequest(t *testing.T) {
 	}
 	r.list[0].Status = "active"
 	r.writeList()
-	for name, content := range map[string]string{"截断": `{"schema":"dsh-devices/1","devices":[{"sha`, "版本不符": `{"schema":"dsh-devices/2","devices":[]}`, "状态不认识": `{"schema":"dsh-devices/1","devices":[{"sha256":"` + fp(dev) + `","device_id":"d","status":"maybe"}]}`, "空文件": "", "缺失": "-"} {
+	broken := map[string]string{"截断": `{"schema":"dsh-devices/1","devices":[{"sha`, "版本不符": `{"schema":"dsh-devices/2","devices":[]}`, "状态不认识": `{"schema":"dsh-devices/1","devices":[{"sha256":"` + fp(dev) + `","device_id":"d","status":"maybe"}]}`, "空文件": "", "缺失": "-",
+		"没有 devices": `{"schema":"dsh-devices/1"}`, "devices 为 null": `{"schema":"dsh-devices/1","devices":null}`, "没有到期时间": `{"schema":"dsh-devices/1","devices":[{"sha256":"` + fp(dev) + `","device_id":"d","status":"active"}]}`,
+		"指纹是大写":   `{"schema":"dsh-devices/1","devices":[{"sha256":"` + strings.ToUpper(fp(dev)) + `","device_id":"d","status":"active","not_after":"2030-01-01T00:00:00Z"}]}`,
+		"重复条目":    `{"schema":"dsh-devices/1","devices":[{"sha256":"` + fp(dev) + `","device_id":"d","status":"active","not_after":"2030-01-01T00:00:00Z"},{"sha256":"` + fp(dev) + `","device_id":"d","status":"revoked","not_after":"2030-01-01T00:00:00Z"}]}`,
+		"后面有多余内容": `{"schema":"dsh-devices/1","devices":[]} x`}
+	for name, content := range broken {
 		if x := r.do("relay", &dev, "GET", pathLatest, ""); x.status != 200 {
 			t.Fatalf("%s 之前应可用: %+v", name, x)
 		}
@@ -377,6 +383,21 @@ func TestDeviceListIsCheckedPerRequest(t *testing.T) {
 			t.Errorf("名单%s不应影响不依赖它的入口", name)
 		}
 		r.writeList()
+	}
+	// 原地改写、长度与修改时间都不变，也要立即生效
+	if x := r.do("lan", &dev, "GET", pathLatest, ""); x.status != 200 {
+		t.Fatalf("%+v", x)
+	}
+	info := must(os.Stat(r.devices))
+	b := must(os.ReadFile(r.devices))
+	must(0, os.WriteFile(r.devices, bytes.Replace(b, []byte(fp(dev)[:4]), []byte("0000"), 1), 0o600))
+	must(0, os.Chtimes(r.devices, info.ModTime(), info.ModTime()))
+	if x := r.do("lan", &dev, "GET", pathLatest, ""); x.status != 403 || x.code() != "device_unknown" {
+		t.Errorf("原地改写后: %+v", x)
+	}
+	r.writeList()
+	if s := r.log.String(); strings.Count(s, "设备名单不可用") != len(broken) || strings.Count(s, "设备名单已恢复") != len(broken) {
+		t.Errorf("名单不可用与恢复应各记 %d 次:\n%s", len(broken), s)
 	}
 	// TLS 会话恢复
 	cache := tls.NewLRUClientSessionCache(4)
@@ -486,6 +507,37 @@ func TestPublicPathVariantsAre404(t *testing.T) {
 			}
 		}
 	}
+	// 诊断提交地址的各种写法
+	for _, target := range []string{"/api/diagnostics//reports", "/api//diagnostics/reports", "//api/diagnostics/reports", "/api/diagnostics/./reports", "/api/diagnostics/x/../reports", "/api/diagnostics/reports/.",
+		"/api/diagnostics/reports/..", "/api/diagnostics/%72eports", "/api/diagnostics%2freports", "/api/diagnostics/%2e/reports", "/api/diagnostics/%2572eports", `/api/diagnostics\reports`, "/api/diagnostics/%5creports", "/api/diagnostics/Reports", "/api/diagnostics/reports;x"} {
+		for entry, cert := range map[string]*tls.Certificate{"relay": &dev, "tailnet": nil} {
+			if x := r.do(entry, cert, "POST", target, reportBody(600)); x.err != nil || x.status != 404 || x.code() != "not_found" || x.header.Get("Location") != "" {
+				t.Errorf("%s POST %s: %+v", entry, target, x)
+			}
+		}
+	}
+	if n := r.issueCount(); n != 0 {
+		t.Errorf("变体写法存进了 %d 个问题", n)
+	}
+	// 拒绝响应都是同一种 JSON
+	const missing, present = "/dsh-updates/DSH-Anywhere-7.7.7.apk", "/dsh-updates/DSH-Anywhere-1.14.0.apk"
+	for _, tc := range []struct {
+		target, code string
+		status       int
+		header       []string
+	}{{missing, "not_found", 404, nil}, {missing, "not_found", 404, []string{"Range", "bytes=0-1"}}, {"/dsh-updates/DSH-Anywhere-9.9.9.apk", "not_found", 404, nil},
+		{present, "range_not_satisfiable", 416, []string{"Range", "bytes=999999-"}}, {present, "precondition_failed", 412, []string{"If-Match", `"other"`}}} {
+		x := r.do("tailnet", nil, "GET", tc.target, "", tc.header...)
+		if x.status != tc.status || x.code() != tc.code || !strings.HasPrefix(x.header.Get("Content-Type"), "application/json") || x.header.Get("Etag") != "" {
+			t.Errorf("%s %v: %+v", tc.target, tc.header, x)
+		}
+		if h := r.do("tailnet", nil, "HEAD", tc.target, "", tc.header...); h.err != nil || h.status != tc.status || h.body != "" {
+			t.Errorf("HEAD %s %v: %+v", tc.target, tc.header, h)
+		}
+	}
+	if x := r.do("tailnet", nil, "POST", pathReports, `{"reports":[]}`); x.status != 400 || !strings.Contains(x.body, `"message"`) {
+		t.Errorf("上报校验错误应保持原格式: %+v", x)
+	}
 	for _, tc := range []struct{ method, path, allow string }{{"POST", pathDiscovery, "GET, HEAD"}, {"DELETE", pathLatest, "GET, HEAD"}, {"OPTIONS", pathReports, "POST"}, {"GET", pathReports, "POST"}} {
 		if x := r.do("tailnet", nil, tc.method, tc.path, ""); x.status != 405 || x.header.Get("Allow") != tc.allow {
 			t.Errorf("%s %s: %+v", tc.method, tc.path, x)
@@ -544,8 +596,12 @@ func TestUpdatesETagAndResume(t *testing.T) {
 		if y := r.do(entry, nil, "GET", apk, "", "If-None-Match", tag); y.status != 304 {
 			t.Errorf("If-None-Match: %+v", y)
 		}
+		// 最难识别的替换：长度相同，修改时间也被保留（例如 cp -p）
+		file := filepath.Join(r.updates, "DSH-Anywhere-1.14.0.apk")
+		info := must(os.Stat(file))
 		time.Sleep(10 * time.Millisecond)
 		r.asset("DSH-Anywhere-1.14.0.apk", []byte("zyxwvutsrqponmlkjihgfedcba9876543210"))
+		must(0, os.Chtimes(file, info.ModTime(), info.ModTime()))
 		if y := r.do(entry, nil, "GET", apk, "", "Range", "bytes=16-", "If-Range", tag); y.status != 200 || y.body != "zyxwvutsrqponmlkjihgfedcba9876543210" {
 			t.Errorf("同名同长度的文件被替换后不能拼接: %+v", y)
 		}
@@ -731,8 +787,23 @@ func TestPublicLogs(t *testing.T) {
 	r.do("relay", &dev, "GET", pathDiscovery+"?token=xyz123", "")
 	r.do("relay", &dev, "POST", pathReports, reportBody(700), "Authorization", "Bearer hdr456")
 	r.do("lan", nil, "GET", pathLatest, "")
+	bad := testReport(fixedUUID(701), PlatformDshAndroid, "SECRET-KIND", "2026-12-08T10:00:00Z", "1.14.0", "m", "")
+	badPlatform := testReport(fixedUUID(702), "SECRET-PLATFORM", KindCrash, "2026-12-08T10:00:00Z", "1.14.0", "m", "")
+	lines := strings.Count(r.log.String(), "\n")
+	for i, body := range []string{string(must(json.Marshal(submitRequest{Reports: []Report{bad}}))), string(must(json.Marshal(submitRequest{Reports: []Report{badPlatform}}))),
+		`{"SECRET-FIELD":1}`, `{"reports": SECRET-JUNK`, `{"reports":[]} SECRET-TAIL`} {
+		if x := r.do("relay", &dev, "POST", pathReports, body); x.status != 400 {
+			t.Errorf("第 %d 个应被拒绝: %+v", i, x)
+		}
+	}
+	if x := r.do("relay", &dev, "POST", pathReports, strings.Repeat(" ", MaxSubmitBytes+1)); x.err == nil && x.status != 413 {
+		t.Errorf("超长上报: %+v", x)
+	}
 	s := r.log.String()
-	for _, bad := range []string{"secret-token-abc", "xyz123", "hdr456", "boom"} {
+	if n := strings.Count(s, "\n") - lines; n != 6 {
+		t.Errorf("6 个请求写了 %d 条日志:\n%s", n, s)
+	}
+	for _, bad := range []string{"secret-token-abc", "xyz123", "hdr456", "boom", "SECRET"} {
 		if strings.Contains(s, bad) {
 			t.Errorf("日志里出现了 %q", bad)
 		}
@@ -844,6 +915,64 @@ func TestLANAddressMayComeLater(t *testing.T) {
 			t.Fatal("地址就绪后局域网入口没有打开")
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+}
+
+// 任何一个入口打不开都要报错退出，并且不留下其他监听。
+func TestStartFailureReleasesEverything(t *testing.T) {
+	r := newPublicRig(t)
+	r.stop()
+	for _, which := range []string{"relay", "tailnet"} {
+		busy := must(net.Listen("tcp4", "127.0.0.1:0"))
+		cfg, free := r.cfg, freeAddr()
+		cfg.relayListen, cfg.tailnetListen = free, busy.Addr().String()
+		if which == "relay" {
+			cfg.relayListen, cfg.tailnetListen = busy.Addr().String(), free
+		}
+		manage := freeAddr()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		err := serveContext(ctx, serveOptions{listen: manage, store: r.storePath, updates: r.updates, public: &cfg}, discardLogger(), nil)
+		if err == nil || ctx.Err() != nil {
+			t.Errorf("%s 端口被占应立即报错: %v", which, err)
+		}
+		cancel()
+		busy.Close()
+		for _, a := range []string{manage, free} {
+			ln, err := net.Listen("tcp4", a)
+			if err != nil {
+				t.Errorf("%s 失败后 %s 仍被占用: %v", which, a, err)
+				continue
+			}
+			ln.Close()
+		}
+	}
+}
+
+// 局域网地址还没就绪时停止服务：重试必须一起停下，之后不能再打开入口。
+func TestStopCancelsLANRetry(t *testing.T) {
+	busy := must(net.Listen("tcp4", "127.0.0.1:0"))
+	old := lanRetry
+	lanRetry = 30 * time.Millisecond
+	defer func() { lanRetry = old }()
+	r := newPublicRig(t, func(c *publicConfig) { c.lanListen = busy.Addr().String() })
+	r.stop()
+	busy.Close()
+	time.Sleep(300 * time.Millisecond)
+	if ln, err := net.Listen("tcp4", busy.Addr().String()); err != nil {
+		t.Errorf("停止后局域网入口又被打开: %v", err)
+	} else {
+		ln.Close()
+	}
+}
+
+// freeAddr 避开系统临时端口段，免得被并发测试的出站连接占走。
+func freeAddr() string {
+	for {
+		ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", 20000+mrand.IntN(10000)))
+		if err == nil {
+			defer ln.Close()
+			return ln.Addr().String()
+		}
 	}
 }
 
