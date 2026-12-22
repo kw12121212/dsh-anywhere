@@ -724,7 +724,7 @@ categories:
     e2e-spec-5545d8:
       title: 新增后台预取/自动请求类行为前，先排查既有 e2e 的启动期端点白名单与精确枚举断言，把受波及的 spec 列入影响面
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-spec-5545d8.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
