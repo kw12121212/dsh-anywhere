@@ -347,18 +347,71 @@ describe('PixelOfflineStore（electron-office-offline → offline-first 存储�
     const dbPath = tempDb()
     const store = openOfflineStore(dbPath)
     store.enqueueSend(ORIGIN, { localId: 'l1', targetId: 'b1', mode: 'chat', requestId: 'r1', text: 'odd status', createdAt: 1 })
+    store.enqueueSend(ORIGIN, { localId: 'l2', targetId: 'b1', mode: 'chat', requestId: 'r2', text: 'odd with attachment', createdAt: 2 }, [attachment(10)])
+    store.enqueueSend(ORIGIN, { localId: 'l3', targetId: 'b1', mode: 'chat', requestId: 'r3', text: 'odd with attachment 2', createdAt: 3 }, [attachment(10)])
     const raw = new DatabaseSync(queuePathOf(dbPath))
-    raw.prepare("UPDATE offline_queue SET status = 'weird' WHERE local_id = 'l1'").run()
+    raw.prepare("UPDATE offline_queue SET status = 'weird' WHERE local_id IN ('l1', 'l2', 'l3')").run()
     raw.close()
 
-    expect(store.listQueue(ORIGIN).map((i) => i.status)).toEqual(['failed'])
+    expect(store.listQueue(ORIGIN).map((i) => i.status)).toEqual(['failed', 'failed', 'failed'])
     // 只在读取时降级，磁盘上的值不改
     const check = new DatabaseSync(queuePathOf(dbPath))
     expect(check.prepare("SELECT status FROM offline_queue WHERE local_id = 'l1'").get()).toEqual({ status: 'weird' })
     check.close()
-    // 降级后的行按未发送处理：可重试
+    // 降级后的行按未发送处理：可重试（写路径与 normalizeStatus 一致，只拒绝 queued / sending）
+    expect(store.retryQueueItem(ORIGIN, 'l1')).toBe(true)
+    expect(store.listQueue(ORIGIN).map((i) => `${i.localId}:${i.status}`)).toEqual(['l1:queued', 'l2:failed', 'l3:failed'])
     expect(store.retryQueueItem(ORIGIN, 'l1')).toBe(false)
+    // 未知状态带附件的行可删除，也可被「清除附件队列」清掉（只跳过发送中）
+    expect(store.removeQueueItem(ORIGIN, 'l2')).toBe(true)
+    expect(store.readAttachment(ORIGIN, 'l2', 0)).toBeNull()
+    expect(store.clearAttachmentQueue(ORIGIN)).toEqual({ removed: 1 })
+    expect(store.listQueue(ORIGIN).map((i) => `${i.localId}:${i.status}`)).toEqual(['l1:queued'])
     store.close()
+  })
+
+  it('重启恢复把发送中行转未发送', async () => {
+    const dbPath = tempDb()
+    const store = openOfflineStore(dbPath)
+    const item = (localId: string, createdAt: number) => ({ localId, targetId: 'b1', mode: 'chat' as const, requestId: `r-${localId}`, text: localId, createdAt })
+    store.enqueueSend(ORIGIN, item('s1', 1), [attachment(10)])
+    store.enqueueSend(ORIGIN, item('q1', 2))
+    store.enqueueSend(OTHER, item('x1', 3), [attachment(10)])
+    // 模拟补发途中崩溃 / 被杀：带附件的行停在 sending（两个源各一行），排队行照旧
+    const raw = new DatabaseSync(queuePathOf(dbPath))
+    raw.prepare("UPDATE offline_queue SET status = 'sending' WHERE local_id IN ('s1', 'x1')").run()
+    raw.close()
+    store.close()
+
+    // 同一路径重开：sending 行转为未发送（行与附件保留），queued 行保持排队
+    const reopened = openOfflineStore(dbPath)
+    expect(reopened.listQueue(ORIGIN).map((i) => `${i.localId}:${i.status}`)).toEqual(['s1:failed', 'q1:queued'])
+    expect(reopened.listQueue(OTHER).map((i) => `${i.localId}:${i.status}`)).toEqual(['x1:failed'])
+    expect(reopened.readAttachment(ORIGIN, 's1', 0)?.data.byteLength).toBe(10)
+    expect(reopened.queueUsage(ORIGIN).attachmentBytes).toBe(10)
+    // 不会被自动补发：本轮只领取排队行
+    const seen: string[] = []
+    const res = await reopened.flushQueue(ORIGIN, async (queued) => {
+      seen.push(queued.localId)
+      return 'ok'
+    })
+    expect(seen).toEqual(['q1'])
+    expect(res).toEqual({ sent: 1, failed: 0 })
+    expect(reopened.listQueue(ORIGIN).map((i) => `${i.localId}:${i.status}`)).toEqual(['s1:failed'])
+    // 可手动重试，也可删除（删除连带附件文件）
+    expect(reopened.retryQueueItem(ORIGIN, 's1')).toBe(true)
+    expect(reopened.listQueue(ORIGIN).map((i) => `${i.localId}:${i.status}`)).toEqual(['s1:queued'])
+    expect(reopened.removeQueueItem(ORIGIN, 's1')).toBe(true)
+    expect(reopened.listQueue(ORIGIN)).toEqual([])
+    expect(reopened.readAttachment(ORIGIN, 's1', 0)).toBeNull()
+    // 再次重开幂等；公开的单源恢复方法保持不变
+    reopened.close()
+    const again = openOfflineStore(dbPath)
+    expect(again.listQueue(ORIGIN)).toEqual([])
+    expect(again.listQueue(OTHER).map((i) => i.status)).toEqual(['failed'])
+    again.recoverSendingOnStartup(OTHER)
+    expect(again.listQueue(OTHER).map((i) => i.status)).toEqual(['failed'])
+    again.close()
   })
 
   it('冷启动读取最新缓存团队', () => {

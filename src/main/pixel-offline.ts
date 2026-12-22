@@ -691,7 +691,7 @@ export class PixelOfflineStore {
     this.queueDb.prepare('DELETE FROM offline_queue WHERE origin = ? AND local_id = ?').run(origin, localId)
   }
 
-  /** 删除排队行及其附件文件：只允许 queued / failed；发送中返回 false 且不删。不存在同样返回 false。 */
+  /** 删除排队行及其附件文件：除发送中外都可删（未知状态按未发送处理，与 normalizeStatus 一致）；发送中返回 false 且不删。不存在同样返回 false。 */
   removeQueueItem(origin: string, localId: string): boolean {
     const row = this.queueDb.prepare('SELECT status FROM offline_queue WHERE origin = ? AND local_id = ?').get(origin, localId) as
       | { status: string }
@@ -702,19 +702,19 @@ export class PixelOfflineStore {
     return true
   }
 
-  /** 手动重试：只把 failed 改回 queued；queued / sending 返回 false。 */
+  /** 手动重试：把未发送（failed，含按未发送降级的未知状态）改回 queued；queued / sending 返回 false。 */
   retryQueueItem(origin: string, localId: string): boolean {
     const res = this.queueDb
-      .prepare("UPDATE offline_queue SET status = 'queued' WHERE origin = ? AND local_id = ? AND status = 'failed'")
+      .prepare("UPDATE offline_queue SET status = 'queued' WHERE origin = ? AND local_id = ? AND status NOT IN ('queued', 'sending')")
       .run(origin, localId)
     return Number(res.changes) === 1
   }
 
-  /** 清除离线附件队列：只删本源带附件的 queued / failed 行及其附件文件；sending 行、纯文字行与缓存不受影响。 */
+  /** 清除离线附件队列：只删本源带附件的非发送中行（queued / failed / 未知状态）及其附件文件；sending 行、纯文字行与缓存不受影响。 */
   clearAttachmentQueue(origin: string): { removed: number } {
     const rows = this.queueDb
       .prepare(
-        "SELECT local_id FROM offline_queue WHERE origin = ? AND status IN ('queued', 'failed') AND EXISTS (SELECT 1 FROM queue_attachments qa WHERE qa.origin = offline_queue.origin AND qa.local_id = offline_queue.local_id) ORDER BY created_at ASC"
+        "SELECT local_id FROM offline_queue WHERE origin = ? AND status != 'sending' AND EXISTS (SELECT 1 FROM queue_attachments qa WHERE qa.origin = offline_queue.origin AND qa.local_id = offline_queue.local_id) ORDER BY created_at ASC"
       )
       .all(origin) as { local_id: string }[]
     for (const row of rows) {
@@ -737,6 +737,21 @@ export class PixelOfflineStore {
   /** 异常退出恢复：上次停在 sending 的条目转为 failed 等用户处理，其余 queued 保持排队。 */
   recoverSendingOnStartup(origin: string): void {
     this.queueDb.prepare("UPDATE offline_queue SET status = 'failed' WHERE origin = ? AND status = 'sending'").run(origin)
+  }
+
+  /**
+   * 启动恢复（打开队列库并完成迁移后调用一次）：应用在上次补发途中崩溃 / 被杀 / 关闭时，所有源里停在 sending 的行
+   * 一律转为 failed——保留行与附件，可手动重试 / 删除，不会被本轮自动补发；queued 行保持排队。事务内完成。
+   */
+  recoverSendingOnStartupForAllOrigins(): void {
+    this.queueDb.exec('BEGIN')
+    try {
+      this.queueDb.prepare("UPDATE offline_queue SET status = 'failed' WHERE status = 'sending'").run()
+      this.queueDb.exec('COMMIT')
+    } catch (err) {
+      this.queueDb.exec('ROLLBACK')
+      throw err
+    }
   }
 
   /**
@@ -807,9 +822,17 @@ export function openOfflineStore(dbPath: string, options: OfflineStoreOptions = 
   if (userVersion(cacheDb) < SCHEMA_VERSION || !hasColumn(cacheDb, 'read_cache', 'pinned')) {
     migrateCacheDb(cacheDb, queueDb)
   }
+  const store = new PixelOfflineStore(cacheDb, queueDb, attachmentsDir, options)
+  // 启动恢复：迁移与旧队列复制都完成后、库对外可用之前，把上次补发途中停在 sending 的行转为未发送
+  try {
+    store.recoverSendingOnStartupForAllOrigins()
+  } catch (err) {
+    store.close()
+    throw err
+  }
   chmodPrivate(dbPath)
   chmodPrivate(queueDbPath)
-  return new PixelOfflineStore(cacheDb, queueDb, attachmentsDir, options)
+  return store
 }
 
 /**
