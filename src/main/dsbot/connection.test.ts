@@ -707,7 +707,7 @@ describe('DsbotConnection 绑定家里电脑（desktop-home-access）', () => {
 
   it('直接调用被拒绝：重新登录后重发并得到结果；已被吊销就说明原因', async () => {
     const remote = new FakeRemote()
-    const { connection } = await guarded(remote, [{ kind: 'ready' }, { kind: 'ready' }, { kind: 'problem', problem: { kind: 'revoked' } }])
+    const { connection, checks } = await guarded(remote, [{ kind: 'ready' }, { kind: 'ready' }, { kind: 'problem', problem: { kind: 'revoked' } }])
     refuseOnce(remote, 'send', { ok: true, value: { ok: 1 } })
     expect(await connection.call('send', { text: 'a' })).toEqual({ ok: true, value: { ok: 1 } })
     remote.answer('send', REFUSED)
@@ -715,7 +715,7 @@ describe('DsbotConnection 绑定家里电脑（desktop-home-access）', () => {
     expect(remote.postsOf('send')).toHaveLength(3)
     expect(remote.last).toMatchObject({ status: 'auth-expired', homeProblem: { kind: 'revoked' } })
     // 已经说明原因之后不再检查
-    expect(await connection.recheck()).toBe(false)
+    expect([await connection.recheck(), checks.length]).toEqual([false, 3])
   })
 
   it('同时被拒绝的多个请求共用一次检查；检查没有连上时不重发，连接照旧', async () => {
