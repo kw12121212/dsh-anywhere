@@ -23,6 +23,23 @@ sections:
         npx vitest run scripts/android-pixel-private-chat-collapse.test.mts
         env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
         echo T1_PRIVATE_CHAT_COLLAPSE_OK
+    t3-private-chat-review-rework:
+      text: 铁匠实现评审返工（fix-android-pixel-private-chat-collapse，2 条阻塞 + V1 键盘风险 + N1 口径；worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-private-chat-collapse，分支 fix/android-pixel-private-chat-collapse）：B1 点「收起聊天」收不起来：PixelOfficeScreen.kt onToggleCollapsed 先 `botDialogCollapsed = !botDialogCollapsed` 再 `setPixelBotDialogCollapsed(botChatId, !botDialogCollapsed)`，状态翻转后 !botDialogCollapsed 已是旧值 false，落盘触发 tick 重读回 false；改为先算 `val next = !botDialogCollapsed`，再 `botDialogCollapsed = next` 与 `setPixelBotDialogCollapsed(botChatId, next)`（与房间 setCollapsed 同写法）。B2 测试锁错：scripts/android-pixel-private-chat-collapse.test.mts 里断言源码含 `setPixelBotDialogCollapsed(botChatId, !botDialogCollapsed)` 的旧断言必须删改为新断言（同一 next 用于状态与落盘），并补变异「落盘写成 !next」必须变红。V1 竖屏键盘：PixelBotChatOverlay 竖屏外层 `Column(modifier = Modifier.fillMaxSize())` 加 `.imePadding()`（消费 IME insets，让背景收缩、贴底对话框保住 0.42 屏高；内层 BotChatPage imePadding 不再挤在固定框内；宽屏分支与房间视图保持不动），并新增测试标记 private-chat-ime-padding 断言竖屏外层 Column 含 imePadding()，做移除该调用的变异须红。N1：私聊开着时点小镇建筑/搜索进房等会切到房间但群聊对话框仍被 suppressDialog 压住；在所有主动进入房间的入口同时清 `activePixelBotId = null`：openInboxTarget 的 room 分支、农场 onOpenRoomBoard、小镇 onOpenRoom、onOpenRoomFromSearch、syncNavWithAvatar 切到 Room（可抽统一 helper 如 openPixelRoom(floorId, roomId) 供这些入口调用）；新增测试标记 private-chat-nav-closes-dialog 断言所有进入房间的 `navLevel = PixelNavLevel.Room(` 路径都清 activePixelBotId（或统一 helper），并做移除清理的变异须红。结构测试新增三个标记 private-chat-toggle-next、private-chat-ime-padding、private-chat-nav-closes-dialog（字符串须出现在测试文件供门 grep）；保留既有其余断言，先红后绿并记录红/绿/变异（B1、B2 的 !next、V1 移除 imePadding、N1 移除清理；既有 25 项变异按新锚点复跑或说明）。V1 返工后须在 Windows 侧模拟器（API 35+ 竖屏）实走并留截图/记录：收起 → 把手展开 → 收起后退出 → 从入口重开应展开 → 弹键盘并发送（证据存 ~/.local/share/dsh-handoff/fix-android-pixel-private-chat-collapse/evidence/emulator/）；若模拟器环境不可用，停手报告缺失与已尝试命令，不得口头声称通过（代码修复仍须落盘并通过 t3 门）。显式暂存本任务文件提交（只暂存本变更文件），原样跑 t3 门（greps `val next = !botDialogCollapsed`/`setPixelBotDialogCollapsed(botChatId, next)`/`imePadding()` + 三个测试标记 + npx vitest run scripts/android-pixel-private-chat-collapse.test.mts + env 一致的 android/gradlew -p android assembleDebug；tstunnel.aar 缺失先 mkdir -p android/app/libs 再 cp），期望 T3_PRIVATE_CHAT_REWORK_OK、EXIT=0；门未过不得 apply。不改 Electron、群聊 PixelRoomDialog 既有行为、CollapsibleMessageBody、android/core。
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-pixel-private-chat-collapse.test.mts
+        grep -qF 'val next = !botDialogCollapsed' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        grep -qF 'setPixelBotDialogCollapsed(botChatId, next)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        grep -qF 'imePadding()' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        grep -qF 'private-chat-toggle-next' scripts/android-pixel-private-chat-collapse.test.mts
+        grep -qF 'private-chat-ime-padding' scripts/android-pixel-private-chat-collapse.test.mts
+        grep -qF 'private-chat-nav-closes-dialog' scripts/android-pixel-private-chat-collapse.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-pixel-private-chat-collapse.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T3_PRIVATE_CHAT_REWORK_OK
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门：在 worktree 根目录确认 t1 complete、树干净后先 strict-spec-cli apply fix-android-pixel-private-chat-collapse 标记 t2 完成，再原样执行本任务 command（gates/t2.sh）：顶部存在性护栏（scripts/android-pixel-private-chat-collapse.test.mts 存在、PhonePrefsStore.kt 含 isPixelBotDialogCollapsed、PixelChatPanel.kt 含「收起聊天」，缺失即 <1s 退出 1，不拉起回归）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数；范围白名单仅放行 PixelChatPanel.kt、PixelOfficeScreen.kt、PhonePrefsStore.kt、scripts/android-pixel-private-chat-collapse.test.mts、docs/pixel-office-must-disposition.md 与变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/e2e 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test 清旧 XML；原样执行 580 字节完整回归 → T2_REGRESSION_EXIT=0；Android core XML 无失败 → T2_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T2_GUARD_ZERO；verify 断言 valid:true、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics=[] → T2_VERIFY_OK。把 gate-t2.log、regression.log、verify.json 复制到 ~/.local/share/dsh-handoff/fix-android-pixel-private-chat-collapse/evidence/；失败保留日志报架构师，不放宽断言；不 archive、不 push、不合 dev。
@@ -76,4 +93,61 @@ sections:
         assert d.get('openQuestionCount') == 0
         assert d.get('diagnostics') == []
         print('T2_VERIFY_OK')
+        "
+    t4-final-regression-after-rework:
+      text: 评审返工后的最终回归与 verify 门：在 worktree 根目录确认 t3 complete、树干净（t1/t2 保持已完成）后先 strict-spec-cli apply fix-android-pixel-private-chat-collapse 标记 t4 完成，再原样执行本任务 command（gates/t4.sh）：顶部存在性护栏（scripts/android-pixel-private-chat-collapse.test.mts 存在、PixelOfficeScreen.kt 含 `val next = !botDialogCollapsed`/`setPixelBotDialogCollapsed(botChatId, next)`/`imePadding()`、测试含 private-chat-toggle-next/private-chat-ime-padding/private-chat-nav-closes-dialog，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数（dev 仍 580）；范围白名单相对 `git merge-base HEAD dev`（=dev eb9208cd）仅放行 PixelChatPanel.kt、PixelOfficeScreen.kt、PhonePrefsStore.kt、scripts/android-pixel-private-chat-collapse.test.mts、docs/pixel-office-must-disposition.md 与变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/e2e 0；树干净；回归前 rm -rf android/core/build/test-results/test；原样执行 580 字节完整回归 → T4_REGRESSION_EXIT=0；Android core XML 无失败 → T4_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T4_GUARD_ZERO；verify 断言 valid:true、totalTasks=4、completeTasks=4、remainingPending=0、openQuestionCount=0、diagnostics=[] → T4_VERIFY_OK。把 gate-t4.log、regression-rework.log、verify-rework.json、模拟器证据（如有）复制到 ~/.local/share/dsh-handoff/fix-android-pixel-private-chat-collapse/evidence/；失败保留日志回报架构师，不放宽断言；不 archive、不 push、不合 dev。
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-pixel-private-chat-collapse.test.mts
+        grep -qF 'val next = !botDialogCollapsed' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        grep -qF 'setPixelBotDialogCollapsed(botChatId, next)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        grep -qF 'imePadding()' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        grep -qF 'private-chat-toggle-next' scripts/android-pixel-private-chat-collapse.test.mts
+        grep -qF 'private-chat-ime-padding' scripts/android-pixel-private-chat-collapse.test.mts
+        grep -qF 'private-chat-nav-closes-dialog' scripts/android-pixel-private-chat-collapse.test.mts
+        mkdir -p /tmp/dnr-private-chat-collapse
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-private-chat-collapse/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-private-chat-collapse/base-cmd.txt)" = 580
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-private-chat-collapse/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(PixelChatPanel|PixelOfficeScreen|PhonePrefsStore)\.kt|scripts/android-pixel-private-chat-collapse\.test\.mts|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/fix-android-pixel-private-chat-collapse/.*)$' | wc -l)" = 0
+        echo T4_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src e2e | wc -l)" = 0
+        echo T4_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T4_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-private-chat-collapse/base-cmd.txt)" > /tmp/dnr-private-chat-collapse/regression-rework.log 2>&1
+        echo T4_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T4_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-private-chat-collapse/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-private-chat-collapse/guard.out
+        echo T4_GUARD_ZERO
+        strict-spec-cli verify fix-android-pixel-private-chat-collapse > /tmp/dnr-private-chat-collapse/verify-rework.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-private-chat-collapse/verify-rework.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 4
+        assert d.get('completeTasks') == 4
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T4_VERIFY_OK')
         "
