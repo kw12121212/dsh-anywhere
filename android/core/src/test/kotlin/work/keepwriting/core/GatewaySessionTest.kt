@@ -182,6 +182,70 @@ class GatewaySessionTest {
     }
 
     @Test
+    fun rejectedDeviceLosesItsSession() {
+        fun refused(code: String) = TestHome.response(403, """{"ok":false,"code":"$code","error":"x"}""")
+        fun expectEnded(name: String, run: () -> Unit) {
+            assertTrue(assertFailsWith<GatewayException>(name) { run() }.error.needsRebinding, name)
+            assertNull(phone.session.cookieFor(url), name)
+            assertNull(phone.restart().session.cookieFor(url), name)
+        }
+        for (code in listOf("device_revoked", "device_expired", "device_unknown")) for ((name, run) in mapOf("status" to { phone.session.status(); Unit }, "renew" to { phone.session.renewIfDue(); Unit })) {
+            phone.now += 60_000
+            phone.session.login()
+            gateway.deviceError = code
+            expectEnded("$name $code", run)
+            assertFailsWith<GatewayException> { phone.session.login() }
+            gateway.deviceError = null
+        }
+        // 查状态时还好好的，换证那一步才被拒绝
+        phone.now += 60_000
+        phone.session.login()
+        gateway.renewDue = true
+        gateway.renewReply = refused("device_revoked")
+        expectEnded("换证答复") { phone.session.renewIfDue() }
+        assertEquals(7, vault.prompts.get())
+    }
+
+    @Test
+    fun requestSentBeforeRenewalDoesNotEndTheSession() {
+        phone.session.login()
+        val cookie = phone.session.cookieFor(url)
+        val next = TestPki.reissue(keys.issued.values.single())
+        gateway.nextStatus = {
+            phone.identity.replace(phone.identity.registered(TestPki.HOST)!!.copy(chain = next.chain))
+            TestHome.response(403, """{"ok":false,"code":"device_unknown","error":"x"}""")
+        }
+        assertTrue(phone.session.status().authenticated)
+        assertEquals(cookie, phone.session.cookieFor(url))
+        assertEquals(next.chain[0], gateway.server.clientLeaves.last())
+    }
+
+    @Test
+    fun waitingLoginsShareOneCancellation() {
+        vault.answerAfterMs = 700
+        vault.outcomes += VaultException.Reason.CANCELLED
+        val pool = Executors.newFixedThreadPool(5)
+        val results = pool.invokeAll(List(5) { Callable { runCatching { phone.session.login() }.exceptionOrNull() } }).map { it.get() }
+        pool.shutdown()
+        assertEquals(List(5) { VaultException.Reason.CANCELLED }, results.map { (it as? VaultException)?.reason })
+        assertEquals(1, vault.prompts.get(), "用户只该被问一次")
+        assertEquals(0, logins())
+        // 之后重新发起时照常询问
+        phone.session.login()
+        assertEquals(2, vault.prompts.get())
+    }
+
+    @Test
+    fun unreadableStatusKeepsTheSession() {
+        phone.session.login()
+        for (body in listOf("{}", """{"authenticated":"no"}""", "<html>")) {
+            gateway.nextStatus = { TestHome.ok(body) }
+            assertFailsWith<HttpException>(body) { phone.session.status() }
+            assertNotNull(phone.session.cookieFor(url), body)
+        }
+    }
+
+    @Test
     fun unregisteredPhoneDoesNotConnect() {
         val stranger = Phone(gateway, SoftKeys())
         for (run in listOf<() -> Unit>({ stranger.session.login() }, { stranger.session.status() }, { stranger.session.renewIfDue() })) {

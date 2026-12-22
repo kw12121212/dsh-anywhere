@@ -138,7 +138,10 @@ class DeviceEnrollmentTest {
         phone.session.login()
         assertNotNull(phone.session.cookieFor("https://${TestPki.HOST}:13080/"))
         gateway.enrollReply = { TestHome.ok(gateway.enrolled(keys.issued.values.single { it.name == keys.created.last() }.chain, id = "aaaaaaaaaaaaaaaa")) }
+        val old = phone.session.cookieFor("https://${TestPki.HOST}:13080/")!!.substringAfter('=')
+        assertTrue(old in files())
         phone.enroll()
+        assertTrue(old !in files(), "旧会话不应留在文件里")
         assertEquals(listOf(keys.created.last()), keys.issued.keys.toList(), "旧密钥应删除")
         assertNull(phone.session.cookieFor("https://${TestPki.HOST}:13080/"), "旧会话应清除")
         assertNull(phone.restart().session.cookieFor("https://${TestPki.HOST}:13080/"))
@@ -192,7 +195,9 @@ class DeviceEnrollmentTest {
     @Test
     fun forgetRemovesEverything() {
         phone.enroll()
+        phone.session.login()
         phone.identity.forget()
+        assertEquals("", files(), "不留下任何文件内容")
         assertEquals(0, keys.issued.size)
         assertNull(phone.identity.registered(TestPki.HOST))
         assertNull(phone.restart().identity.registered(TestPki.HOST))

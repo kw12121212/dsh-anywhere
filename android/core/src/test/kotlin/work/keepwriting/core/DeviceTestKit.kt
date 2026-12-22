@@ -37,9 +37,12 @@ internal class SoftVault : SecretVault {
     /** 依次对每次确认生效；用完后都成功。 */
     val outcomes = ArrayDeque<VaultException.Reason?>()
     val prompts = java.util.concurrent.atomic.AtomicInteger()
+    /** 用户多久才作答。 */
+    @Volatile var answerAfterMs = 0L
 
     private fun confirm() {
         prompts.incrementAndGet()
+        Thread.sleep(answerAfterMs)
         synchronized(outcomes) { outcomes.removeFirstOrNull() }?.let { throw VaultException(it) }
     }
 
@@ -74,6 +77,8 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
     @Volatile var deviceError: String? = null
     @Volatile var renewDue = false
     @Volatile var renewReply: String? = null
+    /** 替换下一次状态答复，只用一次。 */
+    @Volatile var nextStatus: (() -> String)? = null
     /** 前几次登录照常处理，但不送回答复。 */
     @Volatile var dropLoginReplies = 0
     @Volatile var loginReply: String? = null
@@ -97,7 +102,7 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
         val cookie = Regex("(?i)\r\nCookie: __Host-dsh_gw_session=([^\r]*)").find(r)?.groupValues?.get(1).orEmpty()
         val authed = cookie in sessions
         return when (r.substringBefore(" HTTP/")) {
-            "GET /__gw/api/status" -> TestHome.ok("""{"authenticated":$authed,"device":"手机","cert_not_after":"2027-01-01T00:00:00Z","renew_due":$renewDue}""")
+            "GET /__gw/api/status" -> nextStatus?.also { nextStatus = null }?.invoke() ?: TestHome.ok("""{"authenticated":$authed,"device":"手机","cert_not_after":"2027-01-01T00:00:00Z","renew_due":$renewDue}""")
             "POST /__gw/api/login" -> login(field(body, "code"))
             "POST /__gw/api/logout" -> { sessions.remove(cookie); TestHome.ok("""{"ok":true}""") }
             "POST /__gw/api/renew" -> renewReply ?: if (!authed) error(401, "login_required") else error(409, "not_due")
