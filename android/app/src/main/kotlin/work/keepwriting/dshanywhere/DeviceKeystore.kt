@@ -27,6 +27,7 @@ import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
 import java.security.ProviderException
+import java.security.UnrecoverableKeyException
 import java.security.spec.ECGenParameterSpec
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -69,8 +70,13 @@ class KeystoreDeviceKeys : DeviceKeys {
  * 因此改用系统的确认锁屏界面，确认后 [CONFIRMED_SECONDS] 秒内有效。
  *
  * [foreground] 返回正在前台的界面；没有时不弹出确认，直接报 NEEDS_FOREGROUND。
+ * [perUse] 只决定新密钥的授权方式，仪器测试用它在新系统上核对旧做法。
  */
-class KeystoreSecretVault(context: Context, private val foreground: () -> ComponentActivity?) : SecretVault {
+class KeystoreSecretVault(
+    context: Context,
+    private val perUse: Boolean = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R,
+    private val foreground: () -> ComponentActivity?,
+) : SecretVault {
     private val keyguard = context.applicationContext.getSystemService(KeyguardManager::class.java)
     private val main = Handler(Looper.getMainLooper())
 
@@ -112,7 +118,12 @@ class KeystoreSecretVault(context: Context, private val foreground: () -> Compon
             throw VaultException(VaultException.Reason.FAILED)
         }
 
-    private fun findKey(): SecretKey? = keystore().getKey(ALIAS, null) as? SecretKey
+    /** 移除锁屏后，Android 9 上旧密钥仍在，但一取就报内容损坏：当作已经丢失。 */
+    private fun findKey(): SecretKey? = try {
+        keystore().getKey(ALIAS, null) as? SecretKey
+    } catch (_: UnrecoverableKeyException) {
+        null
+    }
 
     @Suppress("DEPRECATION") // Android 11 以前只有这个写法
     private fun createKey(): SecretKey {
@@ -121,7 +132,7 @@ class KeystoreSecretVault(context: Context, private val foreground: () -> Compon
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
             .setKeySize(256)
             .setUserAuthenticationRequired(true)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && perUse) {
             spec.setUserAuthenticationParameters(0, KeyProperties.AUTH_BIOMETRIC_STRONG or KeyProperties.AUTH_DEVICE_CREDENTIAL)
         } else {
             spec.setUserAuthenticationValidityDurationSeconds(CONFIRMED_SECONDS)
@@ -169,7 +180,12 @@ class KeystoreSecretVault(context: Context, private val foreground: () -> Compon
             launcher.unregister()
             done(if (it.resultCode == Activity.RESULT_OK) null else VaultException.Reason.CANCELLED)
         }
-        launcher.launch(intent)
+        try {
+            launcher.launch(intent)
+        } catch (e: Exception) {
+            launcher.unregister()
+            throw e
+        }
         launcher::unregister
     }
 
