@@ -100,3 +100,23 @@
 - h23：首轮靠测试超时才失败，已给登记窗口加 20 秒时限。
 
 上面表格里的 g22、g23、g24 针对旧的「看正文判断 401」写法。该写法已整段替换，对应的是 h1–h4。
+
+## 第二轮复审后追加
+
+方法同上，9 项；基线与复原后均退出 0。
+
+| 变异 | 退出码 | 打红的测试 |
+|---|---|---|
+| k1 撤回后不重写状态文件 | 1 | TestCertificateSwitchRollsBack, TestExportFailureIsReported, TestFailedWritesLeaveNoTrace |
+| k2 撤回后不重写名单 | 1 | TestCertificateSwitchRollsBack, TestFailedWritesLeaveNoTrace |
+| k3 不撤回内存改动 | 1 | TestCertificateRenewal, TestCertificateSwitchRollsBack, TestExportFailureIsReported, TestFailedWritesLeaveNoTrace |
+| k4 切换失败仍放行 | 1 | TestCertificateRenewal, TestCertificateSwitchRollsBack |
+| k5 吊销失败时恢复设备 | 1 | TestExportFailureIsReported, TestFailedWritesLeaveNoTrace |
+| k6 检查地址非 401 都算有效 | 1 | TestUpstream401 |
+| k7 检查地址异常当登录失效 § | 1 | TestUpstream401 |
+| k8 导出时剔除过期证书 | 1 | TestExportsKeepExpiredCertificates |
+| k9 提交内容附带私钥 | 1 | TestEnrollRejectsMismatchedCertificate |
+
+§ 首轮没有打红：客户端看到的结果相同，但会多换一次 dsh 登录。已补「判断不了时不更换登录」的断言。
+
+上面的 h6、h7 针对旧的分散回滚写法，现在由 k1–k3 覆盖。
