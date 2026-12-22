@@ -8,10 +8,10 @@ lesson:
 category: tooling
 status: active
 created_at: '2026-11-23T14:01:13.824Z'
-updated_at: '2026-12-22T05:37:15.095Z'
+updated_at: '2026-12-22T06:35:27.885Z'
 context: dsbot-rich-render：在同一条 Bash 命令里先 pkill -f "mock-dsh-server.mjs --port 13090" 再改 mock 文件、重启 mock
 observation: pkill -f 按完整命令行匹配，执行它的 bash -c 命令行里也含同一字符串，于是把自己杀掉：命令以 exit 144 结束，pkill 之后的 python 改文件没有执行，随后另起的 mock 仍是旧代码，设备验收看到的还是旧行为。
-takeaway: 停后台进程用 ps aux | grep "[n]ode scripts/…" | awk '{print $2}' | xargs -r kill 这类不会匹配自身的写法（方括号技巧），或单独一条命令执行 pkill；看到 144 退出要检查同一命令里 pkill 之后的步骤是否生效。
+takeaway: 停后台进程用自己启动时记下的 PID（或按监听端口取 PID），不要用 pkill -f 按命令行匹配：它会匹配到执行它的 shell 自身，也会误杀其他会话里命令行相同的进程（完整回归、mock、electron 都是）。看到 144 或 143 退出，要检查同一命令里后续步骤是否生效。
 applies_when: 在同一条 shell 命令里用 pkill -f/killall 停进程后还要继续做别的事，或命令意外以 144/143 退出时
 occurrences:
   - origin: dsbot-rich-render
@@ -26,3 +26,6 @@ occurrences:
   - origin: fix-pixel-chat-rich-image-race 收尾（2026-12-22）
     date: '2026-12-22'
     evidence: 架构师派单收尾主仓回归：程序员清理残留 electron 进程时用不带行首锚定的 pkill -f <electron 路径>，模式匹配到执行它的 shell 命令自身并把该命令杀掉（EXIT=143，命令链中断）；改为按 PID 精确清理、主仓回归用 setsid 脱离会话重跑（EXIT=0，685s，meta 记录）。见 ~/.local/share/dsh-handoff/fix-pixel-chat-rich-image-race/CLOSURE.md §3、evidence/main-repo-regression-killed-r1.log、main-repo-regression.meta
+  - origin: dsh-authgw（2026-12-22）
+    date: '2026-12-22'
+    evidence: 停自己的完整回归时用 pkill -f 'npm ci'，把主仓库里另一个会话正在跑的完整回归也杀了（13:22:52，对方记为来源不明的 SIGTERM，EXIT=143，被迫重跑 685 秒）。完整回归的命令行在各会话间一字不差，按命令行匹配必然误伤；只能按自己启动时记下的 PID 停
