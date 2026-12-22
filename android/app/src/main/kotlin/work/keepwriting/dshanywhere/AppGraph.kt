@@ -4,9 +4,16 @@ import android.content.Context
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import work.keepwriting.core.Connector
+import work.keepwriting.core.DeviceIdentity
 import work.keepwriting.core.DialProbe
+import work.keepwriting.core.DirectConnector
 import work.keepwriting.core.HarnessConfig
+import work.keepwriting.core.HomeAccess
+import work.keepwriting.core.RouteStatus
 import work.keepwriting.core.SetupCheck
+import work.keepwriting.core.TailnetRouting
+import work.keepwriting.core.TlsTrust
 import java.io.File
 
 /**
@@ -25,16 +32,50 @@ class AppGraph private constructor(context: Context) {
     /** 原生分流拨号（dsbot-native-shell）：tailnet 目标经内嵌节点 SOCKS5、其余直连。 */
     val nativeDial = NativeDial(tunnel)
 
-    /** 原生会话（dsbot-api-client）：建会话/cookie 持久化/WebView 迁移与 gate 判定。 */
-    val nativeSession = NativeSession(context.applicationContext) { h, p -> nativeDial.dial(h, p) }
+    /** 正在前台的界面，确认身份时用（MainActivity 的 onStart / onStop 维护）。 */
+    @Volatile
+    var activity: androidx.activity.ComponentActivity? = null
 
-    /** 自更新（android-self-update；经分流拨号访问自托管更新源）。 */
-    val updates = UpdateManager(context) { h, p -> nativeDial.dial(h, p) }
+    /** 绑定后 dsh 当前走的路线（设置页与连接详情显示）。 */
+    var homeRoute by mutableStateOf(RouteStatus(RouteStatus.Phase.IDLE))
+        private set
+
+    /** 绑定家里电脑（phone-home-access）。文件放在系统不备份、换机不传输的目录。 */
+    val home: HomeAccess = run {
+        val dir = File(context.applicationContext.noBackupFilesDir, "home").toPath()
+        val identity = DeviceIdentity(dir, KeystoreDeviceKeys(), KeystoreSecretVault(context.applicationContext) { activity })
+        val trust = BuildConfig.HOME_ROOTS_PEM.takeIf { it.isNotEmpty() }?.let { TlsTrust(TlsTrust.parseRoots(it), identity::keyManager) }
+        HomeAccess(
+            dir, identity, trust,
+            dialDirect = { h, p, t -> TailnetRouting.directConnect(h, p, t) },
+            dialTailnet = { h, p, t -> nativeDial.dial(h, p, t) },
+            onRoute = { homeRoute = it },
+        )
+    }
+
+    /** 手头的发现内容（可观察），供设置页显示来源与时间。 */
+    var homeDiscovery by mutableStateOf(home.discovery())
+        private set
+
+    /** 是否已绑定家里电脑（可观察）；以 [home] 为准，由 [homeChanged] 更新。 */
+    var homeBound by mutableStateOf(home.bound)
+        private set
+
+    /** App 唯一的连接入口（native-network-path）：发往家里主机名的走家里的路线，其余分流拨号。 */
+    val connector: Connector = home.connector(DirectConnector({ h, p -> nativeDial.dial(h, p) }))
+
+    /** 绑定流程：属于进程，界面重建后继续。 */
+    val homeBinding = HomeBindingFlow(this)
+
+    /** 原生会话（dsbot-api-client）：建会话/cookie 持久化/WebView 迁移与 gate 判定。 */
+    val nativeSession = NativeSession(context.applicationContext, connector, home)
+
+    /** 自更新（android-self-update）。 */
+    val updates = UpdateManager(context, connector, home)
 
     /** 诊断上报（diagnostics-reporting）：未配置端点时零行为。 */
     val diagnostics = DiagnosticsManager.get(context).also {
-        // tailnet 端点经分流拨号上报（HttpSocket：域名由代理侧解析）
-        it.attachDial { h, p -> nativeDial.dial(h, p) }
+        it.attachConnector(connector)
         // 检查更新失败也进错误态上报（自托管源/GitHub 查询失败可观测）
         updates.attachFailureReporter(it::recordUpdateFailure)
     }
@@ -171,17 +212,69 @@ class AppGraph private constructor(context: Context) {
         readStore // 已读文件在 onCreate 时读入，而不是首次组合团队页时
         // 24 小时前的下载目录在后台线程清理（dsbot-reader-files）
         Thread({ ChatMedia.cleanup(appContext.cacheDir) }, "downloads-cleanup").apply { isDaemon = true }.start()
+        diagnostics.setHome(home.diagnosticsUrl)
         diagnostics.start(diagnosticsBuildInfo(appContext))
         nativeSession.load()
+        if (home.bound) {
+            // 绑定后地址来自家里的发现内容；原来保存的地址留着，解除绑定后恢复
+            cleanUrl = home.dshUrl
+            configState = ConfigState.Ready
+            return
+        }
         when (val load = harnessConfig.load()) {
-            HarnessConfig.Load.Missing -> configState = ConfigState.NeedsSetup
-            HarnessConfig.Load.Invalid -> configState = ConfigState.InvalidConfig
+            HarnessConfig.Load.Missing -> {
+                cleanUrl = null
+                configState = ConfigState.NeedsSetup
+            }
+            HarnessConfig.Load.Invalid -> {
+                cleanUrl = null
+                configState = ConfigState.InvalidConfig
+            }
             is HarnessConfig.Load.Ok -> {
                 cleanUrl = load.url
                 configState = ConfigState.Ready
             }
         }
     }
+
+    /** 绑定或解除绑定之后（主线程）：更新各处使用的地址，并让外壳按新的方式重新连接。 */
+    fun homeChanged() {
+        homeBound = home.bound
+        homeRoute = home.route()
+        homeDiscovery = home.discovery()
+        requestReload()
+    }
+
+    /** 正在解除绑定（要联网告知家里，最长十几秒）。 */
+    var homeUnbinding by mutableStateOf(false)
+        private set
+
+    /** 解除绑定：属于进程，离开设置页也会做完。 */
+    fun unbindHome() {
+        if (homeUnbinding) return
+        homeUnbinding = true
+        Thread({
+            runCatching { home.unbind() }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                homeUnbinding = false
+                homeChanged()
+            }
+        }, "home-unbind").start()
+    }
+
+    /** 发现内容可能改了 dsh 与诊断地址：连接前检查之后调用。 */
+    fun refreshHomeAddresses() {
+        if (!home.bound) return
+        if (cleanUrl != home.dshUrl) cleanUrl = home.dshUrl
+        diagnostics.setHome(home.diagnosticsUrl)
+        homeDiscovery = home.discovery()
+    }
+
+    /** 绑定前保存的旧地址（不含 token），解除绑定后恢复使用；没有则为 null。 */
+    fun savedOldUrl(): String? = (harnessConfig.load() as? HarnessConfig.Load.Ok)?.url
+
+    /** 目标要等手机上的 Tailscale 隧道连上才能访问：绑定了家里电脑时不需要，它只是其中一条路线。 */
+    fun needsTunnel(url: String): Boolean = !home.handles(url) && SetupCheck.isTailnetUrl(url)
 
     /** 加载是否已执行过（[ensureLoaded] 的标记；[requestReload] 重读配置不受它约束）。 */
     private var loaded = false
@@ -216,7 +309,7 @@ class AppGraph private constructor(context: Context) {
         SetupCheck.verify(
             rawUrl, keyInput, tunnel.state,
             connectTunnel = { key -> tunnel.connectAndAwait(key) },
-            probe = { clean -> DialProbe.probe(clean, DialProbe.Dial { h, p -> nativeDial.dial(h, p) }) },
+            probe = { clean -> DialProbe.probe(clean, connector) },
             onStage = onStage,
         )
 

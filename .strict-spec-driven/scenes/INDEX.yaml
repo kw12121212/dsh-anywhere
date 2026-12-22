@@ -224,6 +224,10 @@ areas:
       title: 离家和回家时连接自动换路
       status: draft
       path: .strict-spec-driven/scenes/remote-access/stay-connected-while-moving.yaml
+    use-app-home-and-away:
+      title: 绑定家里电脑后，在家和在外都能直接用
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/use-app-home-and-away.yaml
     use-dsh-through-gateway:
       title: 用登记过的设备打开家里的 dsh
       status: draft

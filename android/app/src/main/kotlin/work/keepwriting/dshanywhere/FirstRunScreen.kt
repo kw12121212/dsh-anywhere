@@ -53,6 +53,11 @@ import work.keepwriting.core.TunnelStateMachine
  */
 @Composable
 fun FirstRunScreen(graph: AppGraph, onComplete: () -> Unit) {
+    var binding by remember { mutableStateOf(graph.homeBinding.busy) }
+    if (binding) {
+        HomeBindScreen(graph, onDone = { binding = false; onComplete() }, onClose = { binding = false })
+        return
+    }
     var input by remember { mutableStateOf("") }
     var keyInput by remember { mutableStateOf("") }
     var saveError by remember { mutableStateOf(false) }
@@ -99,6 +104,13 @@ fun FirstRunScreen(graph: AppGraph, onComplete: () -> Unit) {
                 Spacer(Modifier.height(8.dp))
             }
 
+            // 绑定家里电脑（phone-home-access）：安装包内置了家里根证书才出现；下面的手工填写照旧
+            if (graph.home.available) {
+                Button(onClick = { binding = true }, enabled = !verifying) { Text(tr("扫码绑定家里电脑", "Scan to bind your home computer")) }
+                Spacer(Modifier.height(8.dp))
+                Text(tr("或者手工填写地址", "Or enter an address yourself"), style = MaterialTheme.typography.bodySmall)
+                Spacer(Modifier.height(12.dp))
+            }
             Column(modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp)) {
                 Text(stringResource(R.string.first_run_tunnel_section), style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(4.dp))

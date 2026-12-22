@@ -6,9 +6,9 @@ lesson:
   id: executor-3f9363
   title: 单线程状态 executor 上同步发网络请求时，「立即显示缓存」做不到
 category: architecture
-status: active
+status: promoted
 created_at: '2026-11-23T03:15:03.416Z'
-updated_at: '2026-11-23T03:15:03.416Z'
+updated_at: '2026-12-22T19:23:08.413Z'
 context: dsbot-chat-cache 给私聊/群聊加内存缓存，要求切换聊天时立即显示缓存再后台刷新；NativeShellConnection 的所有网络调用（chat、state、写操作）都在唯一的状态 executor 上同步执行。
 observation: 初版把缓存上屏也放在同一 executor：慢网络下进入 B 时，open(B) 排在 A 的 chat 读取（连接超时 15 秒、读超时 30 秒）之后，页面显示 B 的标题却还是 A 的列表，单飞的过期丢弃形同虚设；15 秒兜底轮询的 state 请求同样阻塞，scheduleWithFixedDelay 只投递 tick，网络半通时 tick 会无界堆积。独立评审两轮才全部指出。
 takeaway: 需要即时 UI 响应的路径（缓存上屏、切换）与慢网络读取不能共用一个同步执行的单线程队列：读取网络放独立 IO 线程，结果投回状态 executor 处理（单线程持有状态的约定不变）；周期任务投递到队列前用 AtomicBoolean 保证上一轮处理完。
@@ -17,3 +17,9 @@ occurrences:
   - origin: dsbot-chat-cache
     date: '2026-11-23'
     evidence: 评审 MUST 4 与复审 SHOULD 2；修复后模拟器 mock（chat 延迟 1.5s）：进入无缓存的 B 0.6s 后退回进入有缓存的 A，0.3s 截图 A 已上屏且 B 的应答未覆盖
+  - origin: fix-offline-first-display
+    date: '2026-12-23'
+    evidence: 连接建立阶段的探活、建会话、连接前检查与版本读取同样同步占着状态 executor，弱网下缓存要等它们结束才上屏（连接前检查最长 2 分钟、版本读取两个请求各 10 秒读超时）；修法为前台网络阶段交专用单线程 probeWorker、结果按代际回 executor，在途等用户的检查留存全部 Future 并在 stop() 全部中断；结构测试 scripts/android-offline-first-paint.test.mts 19 条与完整回归通过，实现评审 R1–R3 关闭 4 条阻塞
+promoted_to:
+  standard: android-client
+  rule: android-connect-io-off-state-executor

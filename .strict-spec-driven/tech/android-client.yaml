@@ -65,8 +65,8 @@ rules:
         - 在主线程直接调用 connectAndAwait(key)，或在常规 ensureUp() 中无条件 close 旧节点，或在 NOT_CONFIGURED/NEEDS_KEY 时触发 rebuildIfStale，或先 new tstunnel.Node 再 close 旧节点造成瞬时双节点
   native-network-path:
     strength: MUST
-    statement: Android 的原生网络请求中，探测、会话、API、feed 一律经 core 的连接入口（Connector）与 HttpSocket/WsClient/DialProbe 类手写客户端发出：目标是一行配置的 origin 主机名时用 HomeConnector 选路，其余用分流拨号原语 TailnetRouting.splitDial（tailnet 目标经内嵌节点 SOCKS5、其余直连）；请求目标限定已保存 harness 的源或一行配置的 origin 主机名并携带同源 Host，路径拼接经 DsbotApi.url；更新与诊断上报的连接方式不在本条范围；不得再引入面向 WebView 的本机代理桥（ProxyBridge/ProxyController）或恢复 androidx.webkit 依赖承载远程页面（沙箱卡片视图由 dsbot-interactive-cards 以禁网隔离用法单独评估）
-    rationale: WebView 承载移除后代理桥失去唯一消费者；公网接入后同一个主机名对应三条路线，拨号目标、证书信任与设备证书必须在一处一起决定。更新与诊断目前仍有平台自带的连接方式，等 android-discovery-app 接入新路线时再纳入
+    statement: Android 的原生网络请求（探测、会话、API、feed、自托管更新、诊断上报）一律经 AppGraph 提供的唯一连接入口 Connector 与 HttpSocket/WsClient/DialProbe 类手写客户端发出：绑定了家里电脑且目标是家里主机名时由 HomeAccess 选路并决定证书信任，其余用分流拨号原语 TailnetRouting.splitDial（tailnet 目标经内嵌节点 SOCKS5、其余直连）；请求目标限定已保存 harness 的源、家里主机名，或用户填写的更新源与诊断地址，携带同源 Host，路径拼接经 DsbotApi.url。唯一例外是没有绑定、也没有填更新源时从 GitHub 检查与下载更新，使用平台 HttpsURLConnection；不得再引入面向 WebView 的本机代理桥（ProxyBridge/ProxyController）或恢复 androidx.webkit 依赖承载远程页面（沙箱卡片视图由 dsbot-interactive-cards 以禁网隔离用法单独评估）
+    rationale: WebView 承载移除后代理桥失去唯一消费者；公网接入后同一个主机名对应三条路线，拨号目标、证书信任与设备证书必须在一处一起决定，任何一个出口绕过它就会漏掉其中一项
     enforcement:
       method: review
   server-image-handling:
@@ -334,3 +334,23 @@ rules:
     enforcement:
       method: review
       detail: 评审检查新增的设备脚本是否强制要求序列号，如 scripts/android-sign-in-check.sh 的 --serial
+  android-connect-io-off-state-executor:
+    strength: SHOULD
+    statement: |
+      Android 前台（非 headless）连接建立阶段的阻塞网络 I/O 不得在持有连接状态的单线程 executor 上同步执行：探活与拨号、用待建会话地址建会话、绑定家里电脑时的连接前检查（刷新发现、确认已登录、必要时等用户确认身份）以及随后的版本与能力读取，一律交给 NativeShellConnection 自持的专用单线程 probeWorker，状态只在状态 executor 上写；probeWorker 上的结果回状态 executor 前必须先校验 stopped 与连接代际（每个连接周期开新代际，stop、退后台、手动重试与下一个周期都会作废旧代际，排队期间被取代的任务不再白跑网络、不再弹确认）。可能在等用户的在途任务逐个留存 Future（集合，在交接锁内读写，提交时只清已完成的），stop() 在交接锁内对全部在途项 cancel(true) 后再清空——被新周期取代的旧任务不会自行结束，只留最新一个会漏掉它。用 submit 提交的任务要兜底未捕获的异常并把结论照常回状态 executor（submit 会吞掉异常，不兜底连接会静默停在连接中；日志只带异常类型，不带地址、正文与密钥）。无界面同步（headless）连接保持原同步实现。
+    rationale: |
+      连接状态由单线程 executor 持有，冷启动与回前台的缓存上屏（团队列表、聊天两阶段读的 onCached）与它排在同一个队列：fix-offline-first-display 之前，探活、建会话、连接前检查与版本读取都在这个 executor 上同步执行，弱网下连接前检查最长两分钟、版本读取两个请求各 10 秒读超时，缓存要等它们结束才能上屏，「确认身份」的 askAgain 还会在 executor 上与 checkIn 争同一把流程锁。lesson executor-3f9363 已在 dsbot-chat-cache 记过同一根因（聊天与 state 读取占住状态 executor），一个月后同类问题在连接建立阶段再次出现，只靠 lesson 拦不住。停用时的中断同样依赖跟踪全部在途任务：单值 Future 引用会被新周期覆盖，实现评审用真实 ShutdownTolerantExecutor 复现了被取代的旧检查等满超时、新连接拿不到流程锁。
+    enforcement:
+      method: review
+      detail: |
+        评审检查 NativeShell.kt 的前台连接路径：probeAndGate 的探活与拨号、onProbeReachable 的建会话第二段、probeHomeCheckIn、probeHomeVersion 跑在 probeWorker 上且函数体内没有状态写入（连接状态机、源同步、诊断上报、状态字段赋值、离线查看与重连排期），回状态 executor 的续段先校验 stopped 与 probeGeneration 再应用；无界面同步路径保持 probeAndGateSync / checkInAtHomeSync；stop() 对可能在等用户确认的检查全部 cancel(true)，probeWorker 仍优雅关闭（已入队的待建会话第二段要跑完）。结构由 scripts/android-offline-first-paint.test.mts（完整回归的 vitest 段）按函数体锁定，并经变异演练验证回退写法会变红；「缓存确实先于连接上屏」的时序仍需真机弱网验收。
+    examples:
+      good:
+        - |
+          前台连接：val gen = probeGeneration.incrementAndGet() 后 probeWorker.execute { probeReachability(clean, gen) }；结果 executor.execute { if (stopped || probeGeneration.get() != gen) return@execute; applyProbeOutcome(clean, gen, outcome) }；stop() 在交接锁内 homeCheckInFuture.forEach { it.cancel(true) } 后 clear()
+      bad:
+        - |
+          在状态 executor 上直接调 graph.home.checkIn(foreground = true) 或 fetchRemoteVersion(clean)；用 submit 提交却不兜底异常，连接静默停在连接中；stop() 只取消最新一个：homeCheckInFuture.last().cancel(true)
+    exceptions:
+      - |
+        无界面同步（headless）连接：没有界面要先上屏，保持 probeAndGateSync / checkInAtHomeSync 的同步实现。

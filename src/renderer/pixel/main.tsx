@@ -139,14 +139,20 @@ export function App() {
   }, [])
   const platform = useRef(navigator.platform.includes('Mac') ? 'darwin' : 'linux').current
   document.documentElement.lang = lang === 'en' ? 'en' : 'zh-CN'
-  // 在线时连接状态收成外壳顶栏的状态灯，不再渲染完整状态面板（online-status-lamp-layout）；
-  // 像素资产缺失时 Shell 不挂载，此时仍保留完整面板承载状态与操作（degrade-missing-field）。非在线保持面板在 Shell 上方。
+  // 完整状态面板只承担「确实没有内容可看 / 必须用户操作」的状态（online-status-lamp-layout、pixel-office-hud-skin）：
+  // 未配置、会话失效、请求被拒，或本地没有任何可显示内容（没有缓存的团队）且非在线。像素资产缺失时 Shell 不挂载，
+  // 此时仍保留完整面板承载状态与操作（degrade-missing-field）。
+  // 有本地缓存的团队内容或在线时直接显示 Shell（fix-offline-first-display）：连接中、重连中、离线都不展开完整面板等网络，
+  // 缓存内容先上屏，连接状态由外壳顶栏的状态灯如实显示，恢复后原地更新。
+  const mustAct = snapshot.status === 'unconfigured' || snapshot.status === 'auth-expired' || snapshot.status === 'forbidden-host'
   const online = snapshot.status === 'online'
-  const showStatusPanel = !online || assets === null
+  const showStatusPanel = assets === null || mustAct || (!online && team === null)
+  // 完整面板与外壳互斥，绝不同时挂载
+  const showShell = assets !== null && !showStatusPanel
   return (
     <div>
       {showStatusPanel && <StatusPanel snapshot={snapshot} lang={lang} onAction={onAction} />}
-      {assets !== null && <Shell lang={lang} platform={platform} team={team} online={online} snapshot={snapshot} atlas={assets.atlas} spec={assets.spec} projects={assets.projects} />}
+      {showShell && <Shell lang={lang} platform={platform} team={team} online={online} snapshot={snapshot} atlas={assets.atlas} spec={assets.spec} projects={assets.projects} />}
     </div>
   )
 }

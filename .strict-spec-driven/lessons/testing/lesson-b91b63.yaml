@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-b91b63
+  title: 验收会话失效或吊销时，必须在线停着不操作：别的请求会掩盖长连接这条路径
+category: testing
+status: active
+created_at: '2026-12-22T16:52:05.916Z'
+updated_at: '2026-12-22T16:52:05.916Z'
+context: Android 绑定家里电脑后，在模拟器上验收使用中被吊销的提示
+observation: 第一轮验收约 2 秒就显示已被吊销，判为通过；审核指出那是普通请求触发的。应用在线停着时只有实时更新的长连接会收到 403，它没有走重新检查，旧版 75 秒没有说明并一直重连
+takeaway: 应用有多个出口（普通请求、长连接、轮询）时，每个出口都要单独触发一次拒绝。长连接的用例要先停着十几秒不操作再吊销，并在服务端日志里核对之后没有新请求
+applies_when: 验收或改动会话失效、吊销、权限被拒的处理，而客户端同时有普通请求和长连接
+occurrences:
+  - origin: android-discovery-app
+    date: '2026-12-22'
+    evidence: evidence/verification/device.md 的审核后补充；修正 e61bbaaa；HomeAccessTest.rejectedFeedIsReported

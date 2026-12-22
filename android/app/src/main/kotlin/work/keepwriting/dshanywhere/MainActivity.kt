@@ -84,7 +84,14 @@ class MainActivity : ComponentActivity() {
                 androidx.compose.runtime.CompositionLocalProvider(LocalTeamPrefs provides (team ?: work.keepwriting.core.TeamPrefs.DEFAULT)) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     var screen by remember {
-                        mutableStateOf(if (graph.configState == AppGraph.ConfigState.Ready) Screen.Main else Screen.FirstRun)
+                        mutableStateOf(
+                            when {
+                                graph.configState != AppGraph.ConfigState.Ready -> Screen.FirstRun
+                                // 绑定途中界面被重建：回到设置页，由它接着显示绑定进度
+                                graph.homeBinding.busy -> Screen.Settings
+                                else -> Screen.Main
+                            },
+                        )
                     }
                     when (screen) {
                         Screen.FirstRun -> FirstRunScreen(graph, onComplete = { screen = Screen.Main })
@@ -131,6 +138,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        graph.activity = this
         graph.updates.appInForeground = true
         // 后台同步（background-sync）：前台期间由前台连接负责同步；保证周期任务已登记，并在进程内监听网络可用
         graph.appForeground = true
@@ -140,6 +148,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (graph.activity === this) graph.activity = null
         graph.updates.appInForeground = false
         graph.updates.onLeftForeground()
         // 退到后台（background-sync）：预先登记一次带联网约束的即时同步——进程被杀后联网恢复仍可由系统唤醒

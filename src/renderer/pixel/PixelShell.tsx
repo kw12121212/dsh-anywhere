@@ -1711,8 +1711,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   inworldDataRef.current = { roomRaw: currentRoom ?? undefined, work: team?.work }
   const roomCrumb: string =
     roomName ?? (hasRoom ? s.roomFallback : (botName ?? (hasBot ? s.chatFallback : s.roomFallback)))
-  // 在线时的紧凑状态（online-status-lamp-layout）：顶栏状态灯与顶栏下方的版本/旧远端提示条，文案取 statusView。
-  const statusLite = online && snapshot !== undefined ? statusView(snapshot, lang) : null
+  // 顶栏的紧凑状态（online-status-lamp-layout）：有连接快照就显示状态灯与顶栏下方的版本/旧远端提示条，文案取 statusView。
+  // 缓存内容先上屏时连接可能还在进行（fix-offline-first-display）：状态灯如实反映连接中/重连中/在线，data-status 是真实状态，不伪装在线。
+  const statusLite = snapshot !== undefined ? statusView(snapshot, lang) : null
+  // 离线徽标与面包屑只在真实断开（重连中）时显示，连接中不算离线；没有快照（既有挂法）时退回 online 入参。
+  // 发送与离线队列仍只用 online 入参（快照状态为在线），行为不变。
+  const offlineShown = snapshot !== undefined ? snapshot.status === 'reconnecting' : !online
   const chatTarget: ChatTarget | null =
     nav.level === 'room' && nav.roomId !== null ? (currentRoom !== undefined ? { kind: 'room', id: nav.roomId } : { kind: 'bot', id: nav.roomId }) : null
   const targetKey = chatTarget === null ? '' : `${chatTarget.kind}:${chatTarget.id}`
@@ -2777,7 +2781,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               {s.farmCrumb}
             </span>
           )}
-          {!online && (
+          {offlineShown && (
             // 离线提示同时在状态条与面包屑出现；像素场景内不画水印
             <span class="pixel-shell__crumb pixel-shell__crumb--offline" data-testid="crumb-offline">
               {s.offline}
@@ -2790,7 +2794,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               {s.unread(unread.total)}
             </span>
           )}
-          {!online && (
+          {offlineShown && (
             <span class="pixel-shell__offline" data-testid="shell-offline-badge">
               {s.offline}
             </span>

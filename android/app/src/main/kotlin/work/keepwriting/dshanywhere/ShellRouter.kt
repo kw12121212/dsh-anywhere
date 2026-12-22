@@ -76,15 +76,21 @@ internal fun ShellRouter(connection: NativeShellConnection, onOpenSettings: () -
                     url = connection.cleanUrlText,
                     message = connection.errorMessage!!,
                     hintText = stringResource(
-                        when (SetupCheck.errorHint(connection.cleanUrlText)) {
-                            SetupCheck.Hint.CHECK_TAILSCALE -> R.string.error_hint_tailscale
-                            SetupCheck.Hint.CHECK_ADDRESS -> R.string.error_hint_address
+                        when {
+                            connection.atHome -> R.string.error_hint_home
+                            SetupCheck.errorHint(connection.cleanUrlText) == SetupCheck.Hint.CHECK_TAILSCALE -> R.string.error_hint_tailscale
+                            else -> R.string.error_hint_address
                         },
                     ),
                     onRetry = { connection.retry() },
                     onChangeAddress = onOpenSettings,
                 )
-                connection.status == DsbotConnection.Status.AUTH_EXPIRED -> ReauthPanel(onOpenSettings)
+                connection.status == DsbotConnection.Status.AUTH_EXPIRED -> {
+                    val problem = connection.homeProblem
+                    if (problem != null) HomeProblemPanel(problem, connection, onOpenSettings)
+                    // 绑定后正在重新检查：不显示旧的「粘贴新地址」提示
+                    else if (!connection.atHome) ReauthPanel(onOpenSettings)
+                }
                 connection.status == DsbotConnection.Status.FORBIDDEN_HOST -> ForbiddenPanel(onOpenSettings)
                 current is ShellPage.Chat -> {
                     // working/parts 联动：state 刷新的 Entry 字段同步进控制器与分段入口；
@@ -593,8 +599,27 @@ private fun NativeErrorPage(url: String, message: String, hintText: String, onRe
     )
 }
 
+/** 绑定家里电脑后不能继续的说明（phone-home-access/problems-are-named）：确认身份、重新绑定或换网络重试。 */
 @Composable
+private fun HomeProblemPanel(problem: work.keepwriting.core.HomeAccess.CheckIn, connection: NativeShellConnection, onOpenSettings: () -> Unit) {
+    val (title, hint) = homeProblemText(problem)
+    work.keepwriting.dshanywhere.ui.components.StatusPanel(
+        modifier = Modifier.fillMaxSize(),
+        title = title,
+        body = listOf(hint),
+        actions = listOf(homeProblemAction(problem, connection, onOpenSettings).let { (label, run) -> work.keepwriting.dshanywhere.ui.components.StatusAction(label, run) }),
+        error = problem is work.keepwriting.core.HomeAccess.CheckIn.Impostor,
+    )
+}
 
+/** 说明页与连接详情共用的动作。 */
+internal fun homeProblemAction(problem: work.keepwriting.core.HomeAccess.CheckIn, connection: NativeShellConnection, onOpenSettings: () -> Unit): Pair<String, () -> Unit> = when (problem) {
+    is work.keepwriting.core.HomeAccess.CheckIn.Confirm -> tr("确认身份", "Confirm identity") to { connection.confirmIdentity() }
+    is work.keepwriting.core.HomeAccess.CheckIn.Rebind -> tr("重新绑定", "Bind again") to onOpenSettings
+    else -> tr("重试", "Retry") to { connection.retry() }
+}
+
+@Composable
 private fun ReauthPanel(onOpenSettings: () -> Unit) {
     work.keepwriting.dshanywhere.ui.components.StatusPanel(
         modifier = Modifier.fillMaxSize(),

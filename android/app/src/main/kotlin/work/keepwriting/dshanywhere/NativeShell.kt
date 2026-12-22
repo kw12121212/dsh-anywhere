@@ -41,11 +41,12 @@ import work.keepwriting.core.DsbotHello
 import work.keepwriting.core.DsbotVersions
 import work.keepwriting.core.DialProbe
 import work.keepwriting.core.FeedSync
+import work.keepwriting.core.HomeAccess
 import work.keepwriting.core.MessageIndex
 import work.keepwriting.core.ProbeFailure
-import work.keepwriting.core.TailnetRouting
 import work.keepwriting.core.TunnelStateMachine
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -140,6 +141,11 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
             queuedSends = connection.queuedSends,
             versionBanner = connection.versionBanner,
             versionBannerDismissed = connection.versionBannerDismissed,
+            route = if (connection.atHome) routeText(graph.homeRoute) else null,
+            problem = connection.homeProblem?.let { p ->
+                val (label, run) = homeProblemAction(p, connection, onOpenSettings)
+                Triple(homeProblemText(p).toList().joinToString(tr("。", ". ")), label) { showConnectionDetails = false; run() }
+            },
             onRetry = {
                 showConnectionDetails = false
                 connection.retry()
@@ -156,15 +162,10 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
     val tunnelState = graph.tunnel.state
     LaunchedEffect(tunnelState) {
         val clean = graph.cleanUrl ?: return@LaunchedEffect
-        val host = try {
-            java.net.URI(clean).host ?: ""
-        } catch (_: Exception) {
-            ""
-        }
         if (tunnelState == TunnelStateMachine.State.CONNECTED) {
             // 更新检查曾因隧道未就绪而失败：连上后自动补查（tailnet 更新源）
             graph.updates.onTunnelConnected()
-            if (TailnetRouting.isTailnetTarget(host)) {
+            if (graph.needsTunnel(clean)) {
                 connection.retry()
             }
         }
@@ -974,6 +975,29 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     private val reconnectWorker = work.keepwriting.core.ShutdownTolerantExecutor(
         Executors.newSingleThreadExecutor { r -> Thread(r, "reconnect-worker").apply { isDaemon = true } },
     )
+    // 前台探活的网络工作线程（fix-offline-first-display）：探活、建会话或迁移、gate、版本与能力读取都是阻塞网络 I/O，
+    // 曾同步跑在唯一的状态 executor 上，showCachedTeam 的团队上屏与聊天两阶段读的 onCached 都排在它后面（慢网下
+    // 缓存要等探活结束才上屏）。现在前台连接把这些网络阶段交给本线程，状态 executor 只做快速的状态应用，缓存立即上屏；
+    // 无界面同步（headless）不经本线程，保持原同步路径。
+    private val probeWorker = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-probe").apply { isDaemon = true } },
+    )
+    /**
+     * 前台探活的代际（每个连接周期自增，应用结果前比对）：停用、退后台、手动重试与新的连接周期都会让在途的旧结果作废——
+     * 迟到的旧探活不得覆盖新周期，停用后不得再回调状态。
+     */
+    private val probeGeneration = AtomicLong(0)
+    /**
+     * 「取走待建会话的地址 + 投递第二段」（[onProbeReachable]）与 [stop] 互斥：停用一旦开始就不再取地址（地址留给下一个
+     * 连接），否则第二段一定入队；[stop] 对 probeWorker 只做优雅关闭，入队的第二段会把建会话跑完，只此一份的 token 地址不丢。
+     */
+    private val probeHandoff = Any()
+    /**
+     * 在途的连接前检查（home-checkin-cancel、home-checkin-cancel-all）：它可能在等用户确认身份，[stop] 在交接锁内取消并中断它，
+     * 收起确认框、放掉 HomeAccess 的流程锁。每个连接周期各留一份：被新周期取代的旧检查不会自己结束（仍在等用户确认、
+     * 仍占着流程锁），所以全部留着、只在提交前清掉已完成的，不覆盖仍在途的；只在交接锁内读写。只取消这些，probeWorker 仍是优雅关闭。
+     */
+    private val homeCheckInFuture = mutableSetOf<Future<*>>()
     /** 网络事件探测合并标记：已有一个探测任务在 reconnectWorker 上排队时，新事件只更新状态不重复投递。 */
     private val probeQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -1013,7 +1037,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         probeDialer = work.keepwriting.core.NetworkReconnectCoordinator.ProbeDialer { timeoutMs ->
             val clean = graph.cleanUrl ?: return@ProbeDialer work.keepwriting.core.NetworkReconnectCoordinator.ProbeOutcome.NetworkFailure
             var loopbackSocksFailure = false
-            val res = runCatching {
+            val res = if (graph.home.handles(clean)) DialProbe.probe(clean, graph.connector, timeoutMs) else runCatching {
                 DialProbe.probe(
                     clean,
                     DialProbe.Dial { h, p ->
@@ -1063,20 +1087,37 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     /** 设置页「清除附件与语音队列」清完（写线程回调）：回 executor 刷新页面看到的队列与排队徽标（offline-media-outbox）。 */
     private val offlineMediaQueueClearedHook = { executor.execute { onSendQueueChanged() } }
 
+    /** 使用中得知家里的会话失效或手机被吊销（请求线程）：重新检查一次，同一波请求只排一次（phone-home-access）。 */
+    private val homeRecheckPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private val homeRejectedHook = {
+        if (homeRecheckPending.compareAndSet(false, true)) {
+            executor.execute {
+                homeRecheckPending.set(false)
+                machine.beginConnect()
+            }
+        }
+    }
+
+    /** 是否经绑定的家里电脑连接（phone-home-access）。 */
+    val atHome: Boolean get() = graph.homeBound
+
+    /** 绑定后不能继续的原因（确认身份、重新绑定、有人冒充）；为 null 时没有问题。 */
+    var homeProblem by mutableStateOf<HomeAccess.CheckIn?>(null)
+        private set
+
     init {
         if (!headless) {
             // 设置页「清除缓存」经 AppGraph 编排（设置页叠在外壳上、不持有连接）：写线程清完三张表后回到这里收尾。
             // 无界面同步不注册：不覆盖在役前台连接的收尾钩子，也不收网络回调
             graph.offlineCacheCleared = offlineCacheClearedHook
             graph.offlineMediaQueueCleared = offlineMediaQueueClearedHook
+            graph.nativeSession.onHomeRejected = homeRejectedHook
             registerNetworkCallback()
         }
     }
 
     private fun isCurrentTargetTailnet(): Boolean {
-        val clean = graph.cleanUrl ?: return false
-        val host = try { java.net.URI(clean).host ?: "" } catch (_: Exception) { "" }
-        return TailnetRouting.isTailnetTarget(host)
+        return graph.needsTunnel(graph.cleanUrl ?: return false)
     }
 
     private fun registerNetworkCallback() {
@@ -1084,6 +1125,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             val cm = graph.connectivityManager ?: return
             val cb = object : android.net.ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: android.net.Network) {
+                    graph.home.networkChanged()
                     val ifname = runCatching { cm.getLinkProperties(network)?.interfaceName.orEmpty() }.getOrDefault("")
                     dispatchNetworkEvent(
                         work.keepwriting.core.NetworkReconnectCoordinator.NetworkState(
@@ -1105,6 +1147,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                 }
 
                 override fun onLost(network: android.net.Network) {
+                    graph.home.networkChanged()
                     dispatchNetworkEvent(
                         work.keepwriting.core.NetworkReconnectCoordinator.NetworkState(
                             available = false,
@@ -1315,12 +1358,17 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     // ---- UI 动作（主线程调用）----
 
     override fun start() {
-        executor.execute {
-            awaitBackgroundSyncIdle()
-            evaluateTunnelGate { machine.beginConnect() }
-        }
         // 离线内容优先（offline-first-chat-display）：冷启动不等网络——本地有上次缓存的团队列表就先上屏，连接在后台进行
         showCachedTeam()
+        // 等后台同步让出与随后的探活都不占状态 executor（fix-offline-first-display）：executor 空出来，缓存团队与聊天
+        // 两阶段读的 onCached 立即上屏；worker 等完再投 executor 续接连接
+        probeWorker.execute {
+            awaitBackgroundSyncIdle()
+            executor.execute {
+                if (stopped) return@execute
+                evaluateTunnelGate { machine.beginConnect() }
+            }
+        }
     }
 
     /**
@@ -1351,8 +1399,19 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             reconnectCoordinator.reset()
             offlineFailureGate.reset()
             offlineRetryGeneration.incrementAndGet()
+            probeGeneration.incrementAndGet() // 在途的前台探活作废：手动重试重新探活（fix-offline-first-display）
             evaluateTunnelGate { machine.beginConnect() }
         }
+    }
+
+    /**
+     * 用户点了「确认身份」：可以再弹一次系统确认，并立即重新检查。
+     * askAgain 要拿 HomeAccess 的流程锁，锁可能正被一次 checkIn 持有：把它排到 probeWorker，与 checkIn 串行，
+     * 不在状态 executor 上等锁（home-checkin-rework）；单线程保证它排在旧 checkIn 之后、retry 触发的新 checkIn 之前。
+     */
+    fun confirmIdentity() {
+        probeWorker.execute { graph.home.askAgain() }
+        retry()
     }
 
     /** 刷新指示兜底（android-state-feedback）：gate/隧道面板与失败路径不经 applyStateResult，出现面板即复位。 */
@@ -1370,22 +1429,31 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
 
     fun onForeground() {
         inForeground = true
+        graph.home.networkChanged() // 回到前台重新从局域网选起
         // 协调器前台标志只由主线程生命周期回调同步写入（单一写者），且必须先于任何代际/异步任务：
         // 否则回前台首探失败递增代际后，下方 worker 被跳过、协调器仍当自己在后台，
         // 定时重试全部返回 DeferredInBackground，自动重连停摆（android-reconnect-foreground-deadend）
         reconnectCoordinator.setForeground(true)
         val generation = offlineRetryGeneration.incrementAndGet()
-        executor.execute {
+        // 等后台同步让出不在状态 executor 上（fix-offline-first-display）：probeWorker 等完再投 executor，
+        // 回前台期间的缓存上屏与聊天读取不被这最长 2 秒的等待挡住
+        probeWorker.execute {
             awaitBackgroundSyncIdle()
-            machine.onForeground()
-            // 回到前台且在线：全部会话首页的预取接着跑（退后台时暂停）
-            if (status == DsbotConnection.Status.ONLINE) prefetchQueue.resume()
-            // 无论进后台前是 ONLINE 还是 OFFLINE，回前台均刷新网卡快照并立即探活（android-network-reconnect）；
-            // 走 onRetryTick：原子读前台标志，期间已退后台即 DeferredInBackground（零 I/O、不改写标志）
-            reconnectWorker.execute {
-                if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute
-                val result = reconnectCoordinator.onRetryTick()
-                handleReconnectStep(generation, result)
+            executor.execute {
+                // 这段只看「还活着且仍在前台」（foreground-renewal-guard）：弱网下探活占着 probeWorker 时续段要排队，
+                // 排队期间的重试、发消息或网络变化都会递增 offlineRetryGeneration——不能因此把 machine.onForeground()
+                // 整段丢掉，否则状态机一直以为自己在后台，feed 轮换后停在连接中、不再自动重连
+                if (stopped || !inForeground) return@execute
+                machine.onForeground()
+                // 回到前台且在线：全部会话首页的预取接着跑（退后台时暂停）
+                if (status == DsbotConnection.Status.ONLINE) prefetchQueue.resume()
+                // 无论进后台前是 ONLINE 还是 OFFLINE，回前台均刷新网卡快照并立即探活（android-network-reconnect）；
+                // 走 onRetryTick：原子读前台标志，期间已退后台即 DeferredInBackground（零 I/O、不改写标志）
+                reconnectWorker.execute {
+                    if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute
+                    val result = reconnectCoordinator.onRetryTick()
+                    handleReconnectStep(generation, result)
+                }
             }
         }
     }
@@ -1395,6 +1463,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         reconnectCoordinator.setForeground(false) // 同步清除，避免迟到的异步任务盖掉之后回前台的恢复
         feedGeneration.incrementAndGet() // 代际作废：feed 线程靠谓词+读超时自然退出
         offlineRetryGeneration.incrementAndGet() // 未到点的不可达自动重连作废：后台不发重连请求
+        probeGeneration.incrementAndGet() // 在途的前台探活结果作废：回前台会重新探活（fix-offline-first-display）
         executor.execute {
             machine.onBackground()
             // 后台不预取（后台同步由后续 android-background-sync 承接）：在途的那一次跑完即停
@@ -1715,7 +1784,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         // image-preview 能力只来自 hello：离线查看（尤其冷启动后）拿不到能力集合，而缩略图的预览应答已经存在
         // 本地缓存里（offline-media-cache）。离线查看时照常请求预览——postBot 只查本地库，库里没有再按原逻辑回退到原图
         val canPreview = { capabilities.has("image-preview") || offlineNotice != null }
-        ChatMedia(::readOffExecutor, executor::execute, graph.cacheDir, canPreview, { h, p -> graph.nativeDial.dial(h, p) })
+        ChatMedia(::readOffExecutor, executor::execute, graph.cacheDir, canPreview, graph.connector)
     }
 
     private fun cacheHost(): String? = graph.cleanUrl?.let { runCatching { java.net.URI(it).authority }.getOrNull() }
@@ -1939,7 +2008,16 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     }
 
     override fun stop() {
-        stopped = true
+        // 与「取走待建会话的地址 + 投递第二段」互斥（见 onProbeReachable）：停用一旦开始就不再取地址，地址留给下一个连接
+        synchronized(probeHandoff) {
+            stopped = true
+            probeGeneration.incrementAndGet()
+            // 等用户确认的连接前检查在 probeWorker 上，优雅关闭打断不了它：取消并中断，收起确认框、放掉
+            // HomeAccess 的流程锁（home-checkin-cancel、home-checkin-cancel-all）。被新周期取代、仍在等用户确认的旧检查也留着，
+            // 只取消最新一个会漏掉它；只取消这些，已入队的 token 第二段仍要跑完
+            homeCheckInFuture.forEach { it.cancel(true) }
+            homeCheckInFuture.clear()
+        }
         networkCallback?.let { cb ->
             runCatching {
                 graph.connectivityManager?.unregisterNetworkCallback(cb)
@@ -1948,12 +2026,16 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         }
         if (graph.offlineCacheCleared === offlineCacheClearedHook) graph.offlineCacheCleared = null
         if (graph.offlineMediaQueueCleared === offlineMediaQueueClearedHook) graph.offlineMediaQueueCleared = null
+        if (graph.nativeSession.onHomeRejected === homeRejectedHook) graph.nativeSession.onHomeRejected = null
         // 无界面同步从不打开侧问面板：不为收尾去初始化它
         if (!headless) sideChatController.dispose()
         feedGeneration.incrementAndGet()
         offlineRetryGeneration.incrementAndGet()
         scheduler.shutdownNow()
         reconnectWorker.shutdownNow()
+        // 优雅关闭：已入队的第二段探活带着只此一份的 token 地址，要让它把建会话跑完（fix-offline-first-display）；
+        // 之后迟到的投递由 ShutdownTolerantExecutor 静默丢弃
+        probeWorker.shutdown()
         prefetchQueue.stop()
         prefetchWorker.shutdownNow()
         readExecutor.shutdownNow()
@@ -2049,9 +2131,10 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     }
 
     /**
-     * 等在途的后台同步收尾（background-sync 的前台接管，executor 线程）：后台同步看到 [AppGraph.appForeground] 即让出，并在
-     * finally 里停连接、把遗留的发送中行置回未发送、最后放开同步闸。这里在 executor 内最多等约 2 秒、每 50ms 复查。
-     * [start] 与 [onForeground] 两处 executor 块开头都要调用：冷启动的 start 早于 onForeground，只挡一处不够。
+     * 等在途的后台同步收尾（background-sync 的前台接管）：后台同步看到 [AppGraph.appForeground] 即让出，并在
+     * finally 里停连接、把遗留的发送中行置回未发送、最后放开同步闸。这里在调用线程上最多等约 2 秒、每 50ms 复查。
+     * [start] 与 [onForeground] 两处都要调用（冷启动的 start 早于 onForeground，只挡一处不够），且都在 probeWorker 上等、
+     * 等完再投 executor（fix-offline-first-display）：状态 executor 不为这最长 2 秒的等待停摆。
      */
     private fun awaitBackgroundSyncIdle() {
         val deadline = android.os.SystemClock.elapsedRealtime() + BACKGROUND_SYNC_TAKEOVER_WAIT_MS
@@ -2074,12 +2157,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             return
         }
         val clean = graph.cleanUrl ?: return
-        val host = try {
-            java.net.URI(clean).host ?: ""
-        } catch (_: Exception) {
-            ""
-        }
-        if (!TailnetRouting.isTailnetTarget(host) || tunnel.state == TunnelStateMachine.State.CONNECTED) {
+        if (!graph.needsTunnel(clean) || tunnel.state == TunnelStateMachine.State.CONNECTED) {
             tunnelPanel = null
             ready()
             return
@@ -2515,11 +2593,211 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         handleReconnectStep(generation, step)
     }
 
-    override fun probeAndGate() {
+    /** 前台探活第一段（probeWorker，纯网络 I/O）：只拨号探活，不碰任何状态；结果回 [onProbeReachable]。 */
+    private fun probeReachability(clean: String, gen: Long) {
+        val probe = DialProbe.probe(clean, graph.connector)
+        val reason = (probe as? DialProbe.ProbeResult.Unreachable)?.reason
+        executor.execute { onProbeReachable(clean, gen, reason) }
+    }
+
+    /**
+     * 探活结果回到状态 executor：连接已停用或代际已变即丢。不可达按原同步路径收尾（错误态报告、两连败闸、续排自动重连）；
+     * 可达则取走待建会话的地址（只在 executor 消费一次）并把第二段交回 probeWorker。
+     */
+    private fun onProbeReachable(clean: String, gen: Long, reason: ProbeFailure.Reason?) {
+        if (stopped || probeGeneration.get() != gen) return
+        if (reason != null) {
+            // 不可达一律产生错误态报告（显示错误页与进入离线查看都一样，不含载荷与聊天内容）
+            graph.diagnostics.recordLoadError(clean, reason)
+            onNetworkLayerFailure(clean, reason)
+            scheduleOfflineRetry()
+            return
+        }
+        synchronized(probeHandoff) {
+            if (!stopped && probeGeneration.get() == gen) {
+                val pendingRaw = graph.consumePendingRawUrl()
+                probeWorker.execute { probeGate(clean, gen, pendingRaw) }
+            }
+        }
+    }
+
+    /** probeWorker 第二段的纯网络结果（不携带状态；状态由 [applyProbeOutcome] 在 executor 应用）。 */
+    private sealed interface ProbeOutcome {
+        /** 带 token 地址建会话被拒（token 无效或跨源重定向截断）：按会话未建立分流。 */
+        data object SessionRejected : ProbeOutcome
+
+        /** 建会话时网络失败。 */
+        data object SessionNetworkError : ProbeOutcome
+
+        /** gate 判定；[remote] 只在 gate 为 OK 时读取（与原同步路径的 gate 为 OK 才读版本与能力一致）。 */
+        data class Gate(val gate: DsbotConnection.NativeGate, val remote: RemoteVersionInfo?) : ProbeOutcome
+    }
+
+    /**
+     * 前台探活第二段（probeWorker，纯网络 I/O）：建会话或迁移 → gate（401 自动重试一次）→ 版本与能力集合，
+     * 结果回 [applyProbeOutcome]。带着已取走的 token 地址时先把建会话做完（地址只此一份，这一步不看代际）；
+     * 建完会话若连接已停用或代际已变就不再往下走，结果也不会被应用。
+     */
+    private fun probeGate(clean: String, gen: Long, pendingRaw: String?) {
+        if (pendingRaw == null && !probeCurrent(gen)) return
+        var outcome: ProbeOutcome? = null
+        if (pendingRaw != null) {
+            when (graph.nativeSession.establish(pendingRaw)) {
+                NativeSession.EstablishResult.Ok -> {} // 成功：落到下方 gate
+                is NativeSession.EstablishResult.Rejected -> outcome = ProbeOutcome.SessionRejected
+                NativeSession.EstablishResult.NetworkError -> outcome = ProbeOutcome.SessionNetworkError
+            }
+        } else {
+            graph.nativeSession.migrateFromWebViewIfNeeded(originOf(clean))
+        }
+        if (outcome == null) {
+            if (!probeCurrent(gen)) return
+            // gate：401 自动重试一次（session-expired-reauth）
+            var gate = gateOf(clean)
+            if (gate == DsbotConnection.NativeGate.AUTH_EXPIRED) gate = gateOf(clean)
+            outcome = ProbeOutcome.Gate(gate, if (gate == DsbotConnection.NativeGate.OK) fetchRemoteVersion(clean) else null)
+        }
+        val result = outcome ?: return
+        executor.execute { applyProbeOutcome(clean, gen, result) }
+    }
+
+    /** 探活结果是否仍属于当前连接周期（executor 或 probeWorker 线程只读）：停用或代际已变的结果一律丢弃。 */
+    private fun probeCurrent(gen: Long): Boolean = !stopped && probeGeneration.get() == gen
+
+    /**
+     * 应用前台探活第二段的结果（状态 executor）：与原同步路径逐支对应——建会话被拒分流会话失效；建会话的网络失败过
+     * 两连败闸并续排自动重连；gate 为 OK 才接着应用版本与能力集合（顺序与原路径一致：先 gate，后版本与能力）。
+     */
+    private fun applyProbeOutcome(clean: String, gen: Long, outcome: ProbeOutcome) {
+        if (stopped || probeGeneration.get() != gen) return
+        when (outcome) {
+            ProbeOutcome.SessionRejected -> machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED)
+            ProbeOutcome.SessionNetworkError -> {
+                // 探测通但建会话时网络失败：按网络层失败过两连败闸（有内容就离线查看，否则错误页），说明仍是「连接失败」
+                onNetworkLayerFailure(clean, ProbeFailure.Reason.OTHER)
+                scheduleOfflineRetry()
+            }
+            is ProbeOutcome.Gate -> {
+                machine.onGate(outcome.gate)
+                outcome.remote?.let { applyRemoteVersion(it) }
+            }
+        }
+    }
+
+    /**
+     * 绑定了家里电脑时的连接前检查（probeWorker，纯网络与等待）：刷新发现内容、确认已登录、必要时等用户确认身份，
+     * 全在 [HomeAccess.checkIn] 里；这里不碰任何状态，结论回 [applyHomeCheckIn] 应用（home-checkin-async）。
+     * checkIn 抛出的异常兜底为不可达（home-checkin-cancel-all）：submit 会吞掉未捕获的异常，不兜底连接会静默停在「连接中」。
+     */
+    private fun probeHomeCheckIn(gen: Long) {
+        // 排队期间已被取代或连接已停用：不再白跑一次网络，也不再弹确认
+        if (!probeCurrent(gen)) return
+        val result = try {
+            graph.home.checkIn(foreground = !headless && inForeground)
+        } catch (e: Exception) {
+            // 按不可达回 executor，走既有的网络层失败处理（错误态报告、重连排期）。日志只带异常类型，不带正文与地址；
+            // stop() 的中断也落在这里，回 executor 由代际守卫丢弃
+            android.util.Log.w("DshReconnect", "event=home-checkin-failed error=${e.javaClass.simpleName}")
+            HomeAccess.CheckIn.Unreachable(ProbeFailure.Reason.OTHER)
+        }
+        executor.execute { applyHomeCheckIn(gen, result) }
+    }
+
+    /**
+     * 应用连接前检查的结论（状态 executor；无界面同步的同步路径见 [checkInAtHomeSync]，两者逐支对应）：可以连接就交给
+     * [probeHomeVersion] 先取版本与能力、再进 gate 应用（home-version-before-gate）；家里不可达按网络层失败处理
+     * （错误态报告、两连败闸、续排自动重连）；要确认身份、重新绑定或发现冒充者时结束刷新并分流会话失效，
+     * 原因由 homeProblem 给出说明与操作。
+     */
+    private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {
+        if (stopped || probeGeneration.get() != gen) return
+        graph.refreshHomeAddresses()
         val clean = graph.cleanUrl ?: return
         syncOrigin(offline.originOf(clean))
-        val dial = DialProbe.Dial { h, p -> graph.nativeDial.dial(h, p) }
-        val probe = DialProbe.probe(clean, dial)
+        homeProblem = result.takeIf { it != HomeAccess.CheckIn.Ready && it !is HomeAccess.CheckIn.Unreachable }
+        when (result) {
+            HomeAccess.CheckIn.Ready -> {
+                // 先取完版本与能力再进 gate（home-version-before-gate）：gate 会开 feed，首帧 hello 若先于能力集合到达，
+                // onFeedHello 会在状态 executor 上同步重读版本
+                probeWorker.execute { probeHomeVersion(clean, gen) }
+            }
+            is HomeAccess.CheckIn.Unreachable -> {
+                graph.diagnostics.recordLoadError(clean, result.reason)
+                onNetworkLayerFailure(clean, result.reason)
+                scheduleOfflineRetry()
+            }
+            else -> {
+                endRefresh()
+                machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED)
+            }
+        }
+    }
+
+    /**
+     * 连接前检查通过后读版本与能力（probeWorker，纯网络：update-check 与 hello 两个请求）；结果带着代际守卫回状态 executor
+     * 先进 gate 再应用（home-version-before-gate：与非 home 路径同一顺序，feed 首帧 hello 到达时能力集合已就绪）。
+     */
+    private fun probeHomeVersion(clean: String, gen: Long) {
+        // 排队期间已被取代或连接已停用：不再白跑两次网络
+        if (!probeCurrent(gen)) return
+        val remote = fetchRemoteVersion(clean)
+        executor.execute {
+            if (probeCurrent(gen)) {
+                machine.onGate(DsbotConnection.NativeGate.OK)
+                applyRemoteVersion(remote)
+            }
+        }
+    }
+
+    /**
+     * 连接流程的探活与 gate（状态机在 executor 上回调；启动、重试、回前台、网络恢复都会走到）。
+     * 无界面同步（headless）保持原同步路径 [probeAndGateSync]；前台连接在这里只做源同步并开新代际，阻塞网络 I/O
+     * 交给 probeWorker（fix-offline-first-display），结果按代际回 executor 应用，状态 executor 不再被网络占住。
+     */
+    override fun probeAndGate() {
+        if (headless) {
+            probeAndGateSync()
+            return
+        }
+        // 每个连接周期一个新代际：退后台、手动重试、停用与下一次连接都会让在途的旧结果作废（在途的连接前检查同样受它守卫）
+        val gen = probeGeneration.incrementAndGet()
+        if (graph.home.bound) {
+            // 绑定了家里电脑：连接前检查（刷新发现、确认已登录、必要时等用户确认身份）全是网络与等待，同样不在状态 executor 上做。
+            // 在交接锁内提交并登记它的 Future（home-checkin-cancel）：stop() 不会夹在「提交」与「登记」之间漏掉取消，
+            // 停用一旦开始也不再提交。每个周期各留一份（home-checkin-cancel-all）：被新周期取代的旧检查不会自己结束，
+            // 仍在等用户确认时还占着 HomeAccess 的流程锁，stop() 要能逐个中断；提交前只清掉已完成的，不覆盖仍在途的
+            synchronized(probeHandoff) {
+                if (!stopped) {
+                    homeCheckInFuture.removeAll { it.isDone }
+                    homeCheckInFuture.add(probeWorker.submit { probeHomeCheckIn(gen) })
+                }
+            }
+            return
+        }
+        homeProblem = null
+        val clean = graph.cleanUrl ?: return
+        syncOrigin(offline.originOf(clean))
+        probeWorker.execute {
+            // 排队期间已被取代或连接已停用：不再白跑一次网络
+            if (stopped || probeGeneration.get() != gen) return@execute
+            probeReachability(clean, gen)
+        }
+    }
+
+    /**
+     * 原同步探活路径（仅无界面同步，background-sync）：探活 → 取走待建会话的地址 → 建会话或迁移 → gate → 版本与能力，
+     * 全部在调用线程（状态 executor）上顺序完成。无界面同步的 Worker 线程等的就是这批状态与结果，不经前台的异步探活；
+     * 两连败闸与离线查看是前台的事，这里只记结果收尾。
+     */
+    private fun probeAndGateSync() {
+        if (graph.home.bound) {
+            checkInAtHomeSync()
+            return
+        }
+        homeProblem = null
+        val clean = graph.cleanUrl ?: return
+        syncOrigin(offline.originOf(clean))
+        val probe = DialProbe.probe(clean, graph.connector)
         if (probe !is DialProbe.ProbeResult.Reachable) {
             val reason = (probe as DialProbe.ProbeResult.Unreachable).reason
             // 不可达一律产生错误态报告（显示错误页与进入离线查看都一样，不含载荷与聊天内容）
@@ -2558,6 +2836,34 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     }
 
     /**
+     * 绑定了家里电脑时的连接前检查（phone-home-access）：结论决定进入连接、离线还是说明页。
+     * 只供无界面同步的同步路径调用；前台连接走 [probeHomeCheckIn] → [applyHomeCheckIn]，check-in 的网络与等待不在状态 executor 上。
+     */
+    private fun checkInAtHomeSync() {
+        val result = graph.home.checkIn(foreground = !headless && inForeground)
+        graph.refreshHomeAddresses()
+        val clean = graph.cleanUrl ?: return
+        syncOrigin(offline.originOf(clean))
+        homeProblem = result.takeIf { it != HomeAccess.CheckIn.Ready && it !is HomeAccess.CheckIn.Unreachable }
+        when (result) {
+            HomeAccess.CheckIn.Ready -> {
+                machine.onGate(DsbotConnection.NativeGate.OK)
+                checkVersion(clean)
+            }
+            is HomeAccess.CheckIn.Unreachable -> {
+                graph.diagnostics.recordLoadError(clean, result.reason)
+                if (headless) failHeadless(BackgroundSyncPolicy.SyncResult.UNREACHABLE)
+                onNetworkLayerFailure(clean, result.reason)
+                scheduleOfflineRetry()
+            }
+            else -> {
+                endRefresh()
+                machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED)
+            }
+        }
+    }
+
+    /**
      * 探活或建会话遇到一次网络层失败（weak-network-chat-resilience）：首次只保持「重连中」并保留已显示内容，
      * 由调用方续排下一次探活；连续第 2 次（core 的 OfflineFailureGate）才判定不可达、进入离线查看并通知状态机。
      * 已处于离线查看时保持不动。executor 线程。
@@ -2586,8 +2892,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
 
     override fun connectFeed() {
         if (headless) {
-            // 无界面同步不开 SSE 长连接，state 直接拉一次。状态机在 onGate(OK) 里同步调到这里，而探测流程里的
-            // checkVersion / readCapabilities 排在后面：投到 executor 队尾，等能力集合就绪后再取 state
+            // 无界面同步不开 SSE 长连接，state 直接拉一次。状态机在 onGate(OK) 里同步调到这里，而
+            // 探测流程里的 checkVersion 排在后面：投到 executor 队尾，等能力集合就绪后再取 state
             executor.execute { fetchStateOnce(null, null, quiet = true) }
             return
         }
@@ -2618,10 +2924,15 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                         forwardChatEvent(event, data)
                     }
                 }
+            } catch (_: NativeSession.HomeRejectedException) {
+                // 家里的网关拒绝：重新检查并说明原因，不按断线重试（phone-home-access）
+                if (feedGeneration.get() == generation) homeRejectedHook()
+                return@Thread
             } catch (e: Exception) {
                 // feed HTTP 401：会话中途失效——路由 gate 复查（AUTH_EXPIRED 分流）而非盲退避；
                 // 只信当前代际（复审修复：被取代的旧订阅迟到 401 不得误伤新会话）
-                if (e is work.keepwriting.core.FeedHttpException && e.status == 401 &&
+                // 绑定后 dsh 地址与 token 都由家里代管，dsh 自己的 401 按断线退避重试
+                if (e is work.keepwriting.core.FeedHttpException && e.status == 401 && !graph.home.bound &&
                     feedGeneration.get() == generation
                 ) {
                     executor.execute { machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED) }
@@ -2686,7 +2997,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
 
     /** harness 当前是否不可达（feed 线程调用）：返回不可达原因，可达返回 null。 */
     private fun unreachableReason(clean: String): ProbeFailure.Reason? =
-        (DialProbe.probe(clean, DialProbe.Dial { h, p -> graph.nativeDial.dial(h, p) }) as? DialProbe.ProbeResult.Unreachable)?.reason
+        (DialProbe.probe(clean, graph.connector) as? DialProbe.ProbeResult.Unreachable)?.reason
 
     override fun fetchState(localRevision: String?, liveKey: String?) = fetchStateOnce(localRevision, liveKey, quiet = false)
 
@@ -2803,6 +3114,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             is DsbotApi.Result.Failure -> when (parsed.reason) {
                 DsbotApi.Reason.AUTH_EXPIRED -> {
                     if (headless) failHeadless(BackgroundSyncPolicy.SyncResult.AUTH_REQUIRED)
+                    // 绑定后由 NativeSession 按网关错误码判断并触发重新检查，这里不当作旧的 token 会话失效
+                    if (graph.home.bound) return
                     machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED)
                 }
                 else -> {
@@ -2827,8 +3140,18 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         lastUpdate = update
     }
 
-    private fun checkVersion(clean: String) {
-        // update-check 读不到 → remote 为 null（UNKNOWN：不按版本提示）
+    /** update-check 与 hello 能力集合的网络读取结果（不携带状态；由 [applyRemoteVersion] 在状态 executor 应用）。 */
+    private class RemoteVersionInfo(
+        val update: work.keepwriting.core.DsbotSystem.Update?,
+        val remote: DsbotVersions.Remote?,
+        val capabilities: Capabilities,
+    )
+
+    /**
+     * 读 update-check 与 hello 能力集合（调用方线程执行，只做网络 I/O、不碰状态；fix-offline-first-display 起可跑在 probeWorker 上）：
+     * update-check 读不到 → remote 为 null（UNKNOWN：不按版本提示）；hello 读不到 → 按旧远端的能力集合。
+     */
+    private fun fetchRemoteVersion(clean: String): RemoteVersionInfo {
         var decodedUpdate: work.keepwriting.core.DsbotSystem.Update? = null
         val remote = try {
             val res = graph.nativeSession.apiRequest(
@@ -2843,20 +3166,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         } catch (_: Exception) {
             null
         }
-        lastUpdate = decodedUpdate
-        lastRemoteVersion = remote
-        readCapabilities(clean)
-    }
-
-    /** 最近一次 update-check 读到的远端版本（能力重读后重算提示条用）。 */
-    private var lastRemoteVersion: DsbotVersions.Remote? = null
-
-    /** 读 hello 能力集合并重算版本提示条（executor 线程）；新连接或远端重启时重置 session-queue-update 可用性探测。 */
-    private fun readCapabilities(clean: String) {
-        debugHandshakeCount.incrementAndGet()
-        logPixelConnEvent("handshake")
-        mainHandler.post { queueUpdateSupported = true }
-        capabilities = try {
+        val caps = try {
             val res = graph.nativeSession.apiRequest(
                 "POST", DsbotApi.url(clean, "/api/bot"),
                 "application/json", DsbotApi.buildRequest("hello", DsbotHello.REQUEST_PAYLOAD).toByteArray(),
@@ -2865,6 +3175,23 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         } catch (_: Exception) {
             Capabilities.LEGACY
         }
+        return RemoteVersionInfo(decodedUpdate, remote, caps)
+    }
+
+    /** 最近一次 update-check 读到的远端版本（能力重读后重算提示条用）。 */
+    private var lastRemoteVersion: DsbotVersions.Remote? = null
+
+    /** 读 update-check 与 hello 能力集合并应用到状态：executor 线程上的既有调用方（feed 首帧 hello 的整体重读）。 */
+    private fun checkVersion(clean: String) = applyRemoteVersion(fetchRemoteVersion(clean))
+
+    /** 应用版本与能力集合并重算版本提示条（executor 线程）；新连接或远端重启时重置 session-queue-update 可用性探测。 */
+    private fun applyRemoteVersion(info: RemoteVersionInfo) {
+        lastUpdate = info.update
+        lastRemoteVersion = info.remote
+        debugHandshakeCount.incrementAndGet()
+        logPixelConnEvent("handshake")
+        mainHandler.post { queueUpdateSupported = true }
+        capabilities = info.capabilities
         versionBanner = DsbotVersions.banner(lastRemoteVersion, capabilities)
     }
 
