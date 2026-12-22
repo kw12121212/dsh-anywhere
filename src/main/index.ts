@@ -997,12 +997,14 @@ if (app.requestSingleInstanceLock()) {
     // 不再另设 officeUpdateOnlinePoll（office-update-auto-retry-resume 的口径不变：离线→在线时续传 / 重试等待中的下载，
     // 回到前台与系统唤醒同样触发，自动检查 5 分钟内不重复，安装仍需用户在设置页二次确认）。
     // 像素侧：离线→在线与系统唤醒立即重连、刷新 state、触发预取与队列补发；suspend 暂停预取；窗口最小化 / 失焦不暂停。
+    // 经典外壳（classic-shell-network-recovery）：本地错误页 / 连接中提示在役时自动走手动重试同一路径，其余视图不动。
     const resumePixelSync = (): void => {
       void pixelConnection?.start()
       pixelPrefetch?.resume()
       const team = pixelConnection?.team()
       if (team !== null && team !== undefined) pixelPrefetch?.schedule(conversationTargets(team))
       nudgeOfflineFlush?.()
+      classicShell?.recoverIfLocalFailure()
     }
     const networkPower = createNetworkPowerObserver({
       isOnline: () => net.isOnline(),

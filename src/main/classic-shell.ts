@@ -128,6 +128,21 @@ export class ClassicShell {
     this.nav.openRemote(raw)
   }
 
+  // recoverIfLocalFailure 联网恢复（electron-offline-first，classic-shell-network-recovery）：经典模式的本地错误页或
+  // 「连接中」提示在役时，不等用户点按，走与手动重试同一条路径（重新读配置 → 探测 → 可达则重载远程页，不可达保持本地页）。
+  // 首次启动、配置无效、会话过期与远程页在役时直接返回 false：不重探、不覆盖、不强刷、不改变远程页。
+  recoverIfLocalFailure(): boolean {
+    if (this.disposed || !this.started || this.mode !== 'local') {
+      return false
+    }
+    const view = this.lastLocalState?.view
+    if (view !== 'error' && view !== 'connecting') {
+      return false
+    }
+    void this.open()
+    return true
+  }
+
   // shouldReloadAfterSettingsSave 把 settings-policy 的判定暴露给调用方（设置保存后是否需重开远程）。
   shouldReloadAfterSettingsSave(input: SettingsSaveInput): boolean {
     return shouldOpenRemoteAfterSettingsSave({ ...input, mainShowsHarness: this.showsHarness })

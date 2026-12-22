@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { EXPIRED_MARKER } from './session'
 import type { Session, WebContentsView } from 'electron'
 import type { ConfigLoad } from './config'
 import { ClassicShell } from './classic-shell'
@@ -7,9 +8,9 @@ import type { ProbeRequest } from './probe'
 import type { LocalState } from './view-state'
 
 // 可控的假 Electron 运行时：记录每次调用，探测由测试决定何时完成。
-function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean } = {}) {
+function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean; expiredDoc?: unknown } = {}) {
   const log: string[] = []
-  const probes: { url: string; respond: () => void }[] = []
+  const probes: { url: string; respond: () => void; fail: () => void }[] = []
   const localStates: LocalState[] = []
   const loaded: string[] = []
   const attachedHandlers: Record<string, ((...args: unknown[]) => void)[]> = {}
@@ -39,7 +40,8 @@ function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean } = {}) {
       log.push('wc.close')
     },
     navigationHistory: { getAllEntries: () => [], getActiveIndex: () => 0, removeEntryAtIndex: () => {} },
-    executeJavaScriptInIsolatedWorld: () => Promise.resolve(null)
+    // 会话过期检测读取远程页正文：测试可注入 401 text/plain 的过期标记
+    executeJavaScriptInIsolatedWorld: () => Promise.resolve(opts.expiredDoc ?? null)
   }
   const view = {
     webContents,
@@ -109,7 +111,12 @@ function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean } = {}) {
         abort() {},
         end() {}
       }
-      probes.push({ url: target, respond: () => listeners['response']?.(new Error('response')) })
+      probes.push({
+        url: target,
+        respond: () => listeners['response']?.(new Error('response')),
+        // 探测失败：触发 error 事件（连接被拒），与断网时的真实表现一致
+        fail: () => listeners['error']?.(new Error('net::ERR_CONNECTION_REFUSED'))
+      })
       return req
     },
     onLocalState: (state) => localStates.push(state)
@@ -119,6 +126,9 @@ function fakeRuntime(config: ConfigLoad, opts: { destroyed?: boolean } = {}) {
 }
 
 const saved: ConfigLoad = { status: 'ok', url: 'https://dsh.example.test/' }
+
+// 等待 open() 内部的异步探测链路跑完（recoverIfLocalFailure 不返回 Promise）
+const settled = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0))
 
 describe('ClassicShell（electron-classic-shell-restore）', () => {
   it('默认不启动：构造后不创建视图、不装权限策略、不探测、不加载远程', () => {
@@ -278,6 +288,125 @@ describe('ClassicShell（electron-classic-shell-restore）', () => {
     failHandlers[0]?.({}, -102, 'net::ERR_CONNECTION_REFUSED', 'https://dsh.example.test/', true)
     expect(r.shell.localState).toEqual({ view: 'error', url: 'https://dsh.example.test/', reason: 'refused' })
     r.shell.dispose()
+    expect(r.shell.localState).toBeNull()
+  })
+
+  it('联网恢复仅本地错误与连接中触发', async () => {
+    // 错误页：探测被拒 → 本地 error；恢复联网后自动重探，可达则重载远程页
+    const r = fakeRuntime(saved)
+    r.shell.start()
+    const opening = r.shell.open()
+    r.probes[0]?.fail()
+    await opening
+    expect(r.shell.currentMode).toBe('local')
+    expect(r.shell.localState).toEqual({ view: 'error', url: 'https://dsh.example.test/', reason: 'refused' })
+    expect(r.shell.recoverIfLocalFailure()).toBe(true)
+    expect(r.probes).toHaveLength(2)
+    r.probes[1]?.respond()
+    await settled()
+    expect(r.loaded).toEqual(['https://dsh.example.test/'])
+    expect(r.shell.currentMode).toBe('remote')
+    expect(r.shell.localState).toBeNull()
+
+    // 不可达：保持本地错误页，不加载远程页，不改变视图种类
+    const u = fakeRuntime(saved)
+    u.shell.start()
+    const first = u.shell.open()
+    u.probes[0]?.fail()
+    await first
+    const errorsBefore = u.localStates.filter((s) => s.view === 'error').length
+    expect(u.shell.recoverIfLocalFailure()).toBe(true)
+    expect(u.probes).toHaveLength(2)
+    u.probes[1]?.fail()
+    await settled()
+    expect(u.shell.currentMode).toBe('local')
+    expect(u.shell.localState?.view).toBe('error')
+    expect(u.localStates.filter((s) => s.view === 'error')).toHaveLength(errorsBefore + 1)
+    expect(u.loaded).toEqual([])
+    expect(u.host.children).toHaveLength(0)
+
+    // 连接中：探测挂起时恢复联网 → 重新探测，旧代次的晚到结果被丢弃
+    const c = fakeRuntime(saved)
+    c.shell.start()
+    void c.shell.open()
+    expect(c.shell.localState).toEqual({ view: 'connecting' })
+    expect(c.shell.recoverIfLocalFailure()).toBe(true)
+    expect(c.probes).toHaveLength(2)
+    c.probes[0]?.respond()
+    await settled()
+    expect(c.loaded).toEqual([])
+    c.probes[1]?.respond()
+    await settled()
+    expect(c.loaded).toEqual(['https://dsh.example.test/'])
+    expect(c.shell.currentMode).toBe('remote')
+
+    // 未启动 / 已销毁：不触发、无副作用
+    const idle = fakeRuntime(saved)
+    expect(idle.shell.recoverIfLocalFailure()).toBe(false)
+    expect(idle.probes).toHaveLength(0)
+    expect(idle.log).toEqual([])
+    const gone = fakeRuntime(saved)
+    gone.shell.start()
+    gone.shell.dispose()
+    expect(gone.shell.recoverIfLocalFailure()).toBe(false)
+    expect(gone.probes).toHaveLength(0)
+  })
+
+  it('其他本地视图不被自动重探', async () => {
+    // 方案里的 first-run / invalid-config / session-expired 对应现网 LocalState：
+    // unconfigured(invalidConfig=false) / unconfigured(invalidConfig=true) / reauth
+    // first-run：从未保存地址
+    const firstRun = fakeRuntime({ status: 'missing' })
+    firstRun.shell.start()
+    await firstRun.shell.open()
+    expect(firstRun.shell.localState).toEqual({ view: 'unconfigured', invalidConfig: false })
+    // invalid-config：地址无效
+    const invalid = fakeRuntime({ status: 'invalid' })
+    invalid.shell.start()
+    await invalid.shell.open()
+    expect(invalid.shell.localState).toEqual({ view: 'unconfigured', invalidConfig: true })
+    // session-expired：远程页以 401 text/plain 返回过期标记
+    const expired = fakeRuntime(saved, { expiredDoc: { contentType: 'text/plain', text: EXPIRED_MARKER } })
+    expired.shell.start()
+    expired.shell.openRemote('https://dsh.example.test/?token=t')
+    ;(expired.attachedHandlers['did-navigate'] ?? [])[0]?.({}, 'https://dsh.example.test/', 401)
+    ;(expired.attachedHandlers['did-finish-load'] ?? [])[0]?.()
+    await settled()
+    expect(expired.shell.localState).toEqual({ view: 'reauth' })
+
+    // 三种视图都不调用 probe / loadURL，视图不变
+    for (const r of [firstRun, invalid, expired]) {
+      const probesBefore = r.probes.length
+      const loadsBefore = r.loaded.length
+      const logBefore = r.log.length
+      expect(r.shell.recoverIfLocalFailure()).toBe(false)
+      await settled()
+      expect(r.probes).toHaveLength(probesBefore)
+      expect(r.loaded).toHaveLength(loadsBefore)
+      expect(r.log).toHaveLength(logBefore)
+      expect(r.shell.currentMode).toBe('local')
+    }
+    expect(firstRun.shell.localState).toEqual({ view: 'unconfigured', invalidConfig: false })
+    expect(invalid.shell.localState).toEqual({ view: 'unconfigured', invalidConfig: true })
+    expect(expired.shell.localState).toEqual({ view: 'reauth' })
+  })
+
+  it('远程页在役不覆盖不强刷', async () => {
+    const r = fakeRuntime(saved)
+    r.shell.start()
+    const opening = r.shell.open()
+    r.probes[0]?.respond()
+    await opening
+    expect(r.shell.currentMode).toBe('remote')
+    const logBefore = r.log.length
+    expect(r.shell.recoverIfLocalFailure()).toBe(false)
+    await settled()
+    // 没有再探测、没有再 loadURL、远程视图仍在窗口里
+    expect(r.probes).toHaveLength(1)
+    expect(r.loaded).toEqual(['https://dsh.example.test/'])
+    expect(r.log).toHaveLength(logBefore)
+    expect(r.host.children).toHaveLength(1)
+    expect(r.shell.currentMode).toBe('remote')
     expect(r.shell.localState).toBeNull()
   })
 })
