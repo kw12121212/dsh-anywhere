@@ -10,10 +10,15 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/base32"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
+	"net/http/httptest"
+	"net/netip"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -307,6 +312,149 @@ func TestOnboardAndEnrollCommands(t *testing.T) {
 	}
 	if code := runMain([]string{"device", "revoke", id, "--state", r.state}, nil, &out, &errOut); code != exitOK {
 		t.Errorf("revoke: %d %s", code, errOut.String())
+	}
+}
+
+// enrollRig 把注册口放在 enroll 命令固定使用的端口上，用随机的回环地址避免互相冲突。
+func enrollRig(t *testing.T) (*rig, string) {
+	host := fmt.Sprintf("127.0.0.%d", 2+mrand.IntN(250))
+	return newRigWith(t, func(c *serveConfig) {
+		c.enroll = net.JoinHostPort(host, enrollPort)
+		c.configLine = "dsh1;origin=https://home.example:18791;lan=" + host + ":18791"
+	}), host
+}
+
+func enrollCLI(stdin string, args ...string) (int, string, string) {
+	var out, errOut bytes.Buffer
+	code := runMain(append([]string{"enroll"}, args...), strings.NewReader(stdin), &out, &errOut)
+	return code, out.String(), errOut.String()
+}
+
+func dirNames(dir string) (names []string) {
+	es, _ := os.ReadDir(dir)
+	for _, e := range es {
+		names = append(names, e.Name())
+	}
+	return
+}
+
+// 电脑申请证书：真实命令行，从粘贴整行到用写出的文件通过网关校验。
+func TestEnrollCommand(t *testing.T) {
+	r, host := enrollRig(t)
+	seen := ""
+	open := func(answer string) (string, chan error) {
+		token, result := r.window(context.Background(), true, func(e controlEvent) string { seen = e.Fingerprint; return answer })
+		return "dsh1;origin=https://home.example:18791;lan=" + host + ":18791;enroll=" + token, result
+	}
+	for i, viaStdin := range []bool{false, true} {
+		dir := filepath.Join(t.TempDir(), "new", "dir")
+		line, result := open("y")
+		arg, stdin := line, ""
+		if viaStdin {
+			arg, stdin = "-", line+"\n"
+		}
+		code, out, errOut := enrollCLI(stdin, "--code", arg, "--ca", r.caFile, "--out", dir)
+		if err := <-result; code != exitOK || err != nil {
+			t.Fatalf("code=%d %s %v", code, errOut, err)
+		}
+		if !strings.Contains(out, shortFingerprint(seen)) {
+			t.Errorf("屏幕上的指纹与终端不一致: %s / %s", out, seen)
+		}
+		certPath, keyPath := filepath.Join(dir, "device.pem"), filepath.Join(dir, "device-key.pem")
+		if m := must(os.Stat(keyPath)).Mode().Perm(); m != 0o600 {
+			t.Errorf("私钥权限 %o", m)
+		}
+		if n := dirNames(dir); len(n) != 2 {
+			t.Errorf("多出了文件: %v", n)
+		}
+		pair, err := tls.LoadX509KeyPair(certPath, keyPath)
+		if err != nil || len(pair.Certificate) != 2 || !bytes.Equal(pair.Certificate[1], r.run.gw.ca.cert.Raw) {
+			t.Fatalf("应是设备证书在前、设备 CA 在后: %v", err)
+		}
+		c := &client{t: t, r: r, cert: pair}
+		if x := c.get("/__gw/api/status"); x.status != 200 {
+			t.Errorf("写出的证书不能通过网关: %+v", x)
+		}
+		if b := string(must(os.ReadFile(filepath.Join(r.state, exportDir, sshAllowFile)))); strings.Count(b, fingerprint(pair.Certificate[0])) != 1 {
+			t.Errorf("第 %d 台没有进入 SSH 名单: %q", i, b)
+		}
+		// 再来一次：不覆盖，也不消耗注册码
+		before := must(os.ReadFile(keyPath))
+		if code, _, errOut := enrollCLI("", "--code", line, "--ca", r.caFile, "--out", dir); code != exitFailure || !strings.Contains(errOut, "已存在") || !bytes.Equal(before, must(os.ReadFile(keyPath))) {
+			t.Errorf("已有文件时应拒绝: %d %s", code, errOut)
+		}
+	}
+	// 家里拒绝
+	dir := t.TempDir()
+	line, result := open("n")
+	if code, _, errOut := enrollCLI("", "--code", line, "--ca", r.caFile, "--out", dir); code != exitFailure || errOut == "" || len(dirNames(dir)) != 0 {
+		t.Errorf("被拒绝后: %d %s %v", code, errOut, dirNames(dir))
+	}
+	<-result
+	// 服务端证书不可信：注册码不发出，窗口仍可用
+	otherCA := filepath.Join(t.TempDir(), "other.pem")
+	os.WriteFile(otherCA, certPEM(newWebCA().cert.Raw), 0o600)
+	line, result = open("y")
+	if code, _, errOut := enrollCLI("", "--code", line, "--ca", otherCA, "--out", dir); code != exitFailure || !strings.Contains(errOut, "证书校验失败") || len(dirNames(dir)) != 0 {
+		t.Errorf("对方不可信: %d %s %v", code, errOut, dirNames(dir))
+	}
+	if code, _, errOut := enrollCLI("", "--code", line, "--ca", r.caFile, "--out", dir); code != exitOK {
+		t.Errorf("注册码应还没被用掉: %d %s", code, errOut)
+	}
+	<-result
+	// 只有地址、没有注册码
+	empty := t.TempDir()
+	noToken, _, _ := strings.Cut(line, ";enroll=")
+	if code, _, errOut := enrollCLI("", "--code", noToken, "--ca", r.caFile, "--out", empty); code != exitFailure || !strings.Contains(errOut, "没有注册码") || len(dirNames(empty)) != 0 {
+		t.Errorf("没有注册码: %d %s", code, errOut)
+	}
+}
+
+// 对方返回的证书与本机密钥不符，或不是所附 CA 签发时，什么都不写。
+func TestEnrollRejectsMismatchedCertificate(t *testing.T) {
+	web := newWebCA()
+	ca, stranger := must(newDeviceCA(time.Now())), must(newDeviceCA(time.Now()))
+	otherKey := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
+	var reply func(pub *ecdsa.PublicKey) []string
+	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		var req enrollRequest
+		json.NewDecoder(q.Body).Decode(&req)
+		pub := must(parseDeviceKey(must(base64.StdEncoding.DecodeString(req.SPKI))))
+		writeJSON(w, 200, enrollResponse{OK: true, DeviceID: "x", CertChain: reply(pub)})
+	}))
+	host := fmt.Sprintf("127.0.0.%d", 2+mrand.IntN(250))
+	srv.Listener.Close()
+	srv.Listener = must(net.Listen("tcp4", net.JoinHostPort(host, enrollPort)))
+	srv.TLS = &tls.Config{Certificates: []tls.Certificate{web.leaf("home.example")}}
+	srv.StartTLS()
+	defer srv.Close()
+	caFile := filepath.Join(t.TempDir(), "ca.pem")
+	os.WriteFile(caFile, certPEM(web.cert.Raw), 0o600)
+	line := "dsh1;origin=https://home.example:1;lan=" + host + ":1;enroll=" + strings.Repeat("0", 32)
+	for name, tc := range map[string]struct {
+		reply func(*ecdsa.PublicKey) []string
+		code  int
+	}{
+		"正常":      {func(p *ecdsa.PublicKey) []string { return ca.chain(must(ca.issue("x", p, time.Now()))) }, exitOK},
+		"别人的公钥":   {func(*ecdsa.PublicKey) []string { return ca.chain(must(ca.issue("x", &otherKey.PublicKey, time.Now()))) }, exitFailure},
+		"不是所附 CA": {func(p *ecdsa.PublicKey) []string { return ca.chain(must(stranger.issue("x", p, time.Now()))) }, exitFailure},
+		"没有证书":    {func(*ecdsa.PublicKey) []string { return nil }, exitFailure},
+		"内容无法解析":  {func(*ecdsa.PublicKey) []string { return []string{"x", "y"} }, exitFailure},
+	} {
+		reply = tc.reply
+		dir := t.TempDir()
+		if code, _, errOut := enrollCLI("", "--code", line, "--ca", caFile, "--out", dir); code != tc.code || (code != exitOK && len(dirNames(dir)) != 0) {
+			t.Errorf("%s: %d %s %v", name, code, errOut, dirNames(dir))
+		}
+	}
+}
+
+func TestLANPrefixFollowsInterface(t *testing.T) {
+	if p := lanPrefix(netip.MustParseAddr("127.0.0.1")); p.String() != "127.0.0.0/8" {
+		t.Errorf("应采用网卡自己的网段: %v", p)
+	}
+	if p := lanPrefix(netip.MustParseAddr("203.0.113.9")); p.String() != "203.0.113.0/24" {
+		t.Errorf("找不到网卡时按 /24: %v", p)
 	}
 }
 

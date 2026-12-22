@@ -37,6 +37,9 @@ decisions:
   throttle-in-memory:
     decision: 失败计数与锁定只放内存；动态码最近使用的时间步存盘
     rationale: 能走到动态码这一步的都已持有合法证书，网关重启清零锁定的风险很小；防重放必须跨重启，所以存盘
+  head-401-probe:
+    decision: HEAD 得到 401 时，用同一份 dsh 登录对同一地址补发一次 GET，看固定正文判断是不是登录失效；只有确认失效才更换登录并重试
+    rationale: HEAD 没有正文，无法直接区分。GET 与 HEAD 语义相同且安全；若改为先换登录再重试，每次业务 401 都会多换一份 dsh 登录
 alternatives:
   - option: 网关进程不持有状态，每个子命令直接改文件并发信号
     reason: 吊销要立即断开连接、注册要等终端确认，都需要与运行中的进程双向通信

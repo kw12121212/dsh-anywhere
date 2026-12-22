@@ -225,6 +225,24 @@ func TestSessionRules(t *testing.T) {
 	if a.get("/api/x").status != 401 || b.get("/api/x").status != 200 {
 		t.Error("退出后自己应失效、别人应不受影响")
 	}
+	// 退出断开本会话的长连接，同一设备的另一个会话不受影响
+	first := r.addDevice("c")
+	if s := first.login(first.code()); s != 200 {
+		t.Fatal(s)
+	}
+	advance(30 * time.Second)
+	second := *first
+	if s := second.login(second.code()); s != 200 || second.cookie == first.cookie {
+		t.Fatal(s)
+	}
+	gone, kept := first.stream(), second.stream()
+	first.do("POST", "/__gw/api/logout", nil)
+	if !closedWithin(gone, time.Second) {
+		t.Error("退出后本会话的流没有断开")
+	}
+	if closedWithin(kept, 300*time.Millisecond) {
+		t.Error("退出影响了同一设备的其他会话")
+	}
 	// 空闲：每 6 天用一次可以一直保持，直到满 30 天
 	for range 4 {
 		advance(6 * 24 * time.Hour)
@@ -440,6 +458,66 @@ func TestUpstreamLoginRecovery(t *testing.T) {
 	}
 }
 
+// HEAD 没有正文，业务 401 与登录失效要靠同址 GET 区分。
+func TestUpstreamHead401(t *testing.T) {
+	r := newRig(t)
+	c := r.loggedIn("a", "")
+	c.get("/api/x")
+	exchanges := func() (n int) {
+		for _, x := range r.dsh.seen() {
+			if strings.HasPrefix(x, "GET /?token=") {
+				n++
+			}
+		}
+		return
+	}
+	before := exchanges()
+	for range 2 {
+		if x := c.do("HEAD", "/api/business-401", nil); x.err != nil || x.status != 401 || x.header.Get("Content-Type") != "application/json" {
+			t.Errorf("HEAD 业务 401 应原样返回: %+v", x)
+		}
+	}
+	if n := exchanges() - before; n != 0 {
+		t.Errorf("业务 401 不应更换登录，却换了 %d 次", n)
+	}
+	for _, p := range []string{"/api/x", "/page"} {
+		r.dsh.expireLogins()
+		before = exchanges()
+		if x := c.do("HEAD", p, nil); x.err != nil || x.status != 200 {
+			t.Errorf("HEAD %s 登录失效应自动恢复: %+v", p, x)
+		}
+		if n := exchanges() - before; n != 1 {
+			t.Errorf("HEAD %s 应只换一次登录，实际 %d", p, n)
+		}
+	}
+	// 登录刚失效、对象本身又是业务 401：换登录后仍要如实返回 401
+	r.dsh.expireLogins()
+	if x := c.do("HEAD", "/api/business-401", nil); x.status != 401 || x.code() != "" {
+		t.Errorf("换登录后的业务 401: %+v", x)
+	}
+}
+
+// 业务 401 的正文可能很慢：看出不是登录失效后要立即放行，不能等正文读满；迟迟没有正文则有上限。
+func TestUpstreamSlow401(t *testing.T) {
+	r := newRig(t)
+	c := r.loggedIn("a", "")
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	resp, err := c.roundTrip(c.request("GET", "/api/slow-401", nil).WithContext(ctx))
+	if err != nil || resp.StatusCode != 401 {
+		t.Fatalf("慢 401 应立即返回: %v %+v", err, resp)
+	}
+	b := make([]byte, 5)
+	if _, err := io.ReadFull(resp.Body, b); err != nil || string(b) != `{"a":` {
+		t.Errorf("%q %v", b, err)
+	}
+	resp.Body.Close()
+	start := time.Now()
+	if x := c.get("/api/silent-401"); x.status != 502 || time.Since(start) > reject401Wait+2*time.Second {
+		t.Errorf("一直没有正文的 401 应限时放弃: %+v %v", x, time.Since(start))
+	}
+}
+
 func TestUpstreamLoginRenewedBeforeExpiry(t *testing.T) {
 	r := newRig(t)
 	r.dsh.maxAge = 20 * 86400
@@ -596,8 +674,19 @@ func TestCertificateRenewal(t *testing.T) {
 	}
 	renewed := *c
 	renewed.cert = must(tls.X509KeyPair([]byte(v.CertChain[0]), must(marshalKey(c.cert.PrivateKey))))
+	restore, seen := r.blockExport(), len(r.dsh.seen())
+	if x := renewed.get("/api/x"); x.status != 503 || x.code() != "state_unavailable" || len(r.dsh.seen()) != seen {
+		t.Errorf("切换无法存盘时应 503 且不访问 dsh: %+v", x)
+	}
+	if s := c.get("/api/x").status; s != 200 {
+		t.Errorf("切换没成功，旧证书应继续可用: %d", s)
+	}
+	restore()
 	if s := renewed.get("/api/x").status; s != 200 {
 		t.Errorf("新证书加原会话应可用: %d", s)
+	}
+	if b := string(must(os.ReadFile(filepath.Join(r.state, exportDir, devicesFile)))); strings.Count(b, `"sha256"`) != 1 || !strings.Contains(b, fingerprint(renewed.cert.Certificate[0])) {
+		t.Errorf("切换后名单里应只剩新证书: %s", b)
 	}
 	if x := c.get("/api/x"); x.status != 403 || x.code() != "device_unknown" {
 		t.Errorf("新证书启用后旧证书应失效: %+v", x)
@@ -690,5 +779,52 @@ func TestExportsFollowDeviceChanges(t *testing.T) {
 	}
 	if strings.Contains(read(devicesFile), "phone") || strings.Contains(read(devicesFile), "totp") {
 		t.Error("导出文件不应含设备名或密钥")
+	}
+}
+
+func TestExportFailureIsReported(t *testing.T) {
+	r := newRig(t)
+	c := r.loggedIn("a", "")
+	flow := c.stream()
+	restore := r.blockExport()
+	if _, err := r.control(controlRequest{Op: "revoke", ID: c.id}); err == nil {
+		t.Error("名单写不出去时吊销不应报成功")
+	}
+	if !closedWithin(flow, time.Second) || c.get("/api/x").code() != "device_revoked" {
+		t.Error("即使写盘失败也要当场断开并拒绝")
+	}
+	if err := r.run.gw.st.addDevice(device{ID: "x", Certs: []deviceCert{{strings.Repeat("cd", 32), nowFunc().Add(time.Hour)}}}); err == nil {
+		t.Error("名单写不出去时登记不应成功")
+	}
+	restore()
+	if _, err := r.control(controlRequest{Op: "revoke", ID: c.id}); err != nil {
+		t.Errorf("恢复后重试应成功: %v", err)
+	}
+	if b := string(must(os.ReadFile(filepath.Join(r.state, exportDir, devicesFile)))); !strings.Contains(b, statusRevoked) || strings.Contains(b, "cdcd") {
+		t.Errorf("名单: %s", b)
+	}
+	if b := string(must(os.ReadFile(filepath.Join(r.state, stateFile)))); strings.Contains(b, "cdcd") {
+		t.Error("登记失败的设备留在了状态文件里")
+	}
+}
+
+// 握手时要告诉客户端接受哪个 CA，浏览器与 Android 才能挑出正确的证书。
+func TestHandshakeNamesDeviceCA(t *testing.T) {
+	r := newRig(t)
+	c := r.addDevice("a")
+	conf := c.tlsConfig()
+	var offered [][]byte
+	conf.Certificates = nil
+	conf.GetClientCertificate = func(i *tls.CertificateRequestInfo) (*tls.Certificate, error) {
+		offered = i.AcceptableCAs
+		return &c.cert, nil
+	}
+	conn := tls.Client(must(c.dial(context.Background())), conf)
+	defer conn.Close()
+	if err := conn.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if len(offered) != 1 || !bytes.Equal(offered[0], r.run.gw.ca.cert.RawSubject) {
+		t.Errorf("CA 提示: %d 项", len(offered))
 	}
 }

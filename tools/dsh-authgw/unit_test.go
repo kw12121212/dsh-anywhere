@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"io"
 	"net/netip"
 	"net/url"
@@ -71,6 +72,20 @@ func TestThrottleSchedule(t *testing.T) {
 		if th.fail("c", now) {
 			t.Fatal("窗口外的失败被累计")
 		}
+	}
+}
+
+// 来源再多，表也不会超过上限；正在锁定的键最后才淘汰。
+func TestThrottleIsBounded(t *testing.T) {
+	th, now := newThrottle(ipLock), time.Unix(1000, 0)
+	for range failLimit {
+		th.fail("locked", now)
+	}
+	for i := range 2 * maxThrottle {
+		th.fail(fmt.Sprint(i), now)
+	}
+	if len(th.m) > maxThrottle || th.wait("locked", now) == 0 {
+		t.Errorf("条目 %d，锁定剩余 %v", len(th.m), th.wait("locked", now))
 	}
 }
 
@@ -154,6 +169,17 @@ func TestStateFilesArePrivateAndFailClosed(t *testing.T) {
 			t.Errorf("%q 权限 %o，应为 %o", p, m, want)
 		}
 	}
+	keyPath := filepath.Join(dir, caKeyFile)
+	os.Chmod(keyPath, 0o644)
+	if _, err := loadDeviceCA(filepath.Join(dir, caCertFile), keyPath); err == nil || !strings.Contains(err.Error(), "权限") {
+		t.Errorf("设备 CA 私钥权限过宽应拒绝: %v", err)
+	}
+	os.Chmod(keyPath, 0o600)
+	os.Chmod(dir, 0o755)
+	if _, err := openStore(dir, time.Now); err == nil || !strings.Contains(err.Error(), "权限") {
+		t.Errorf("状态目录权限过宽应拒绝: %v", err)
+	}
+	os.Chmod(dir, 0o700)
 	path := filepath.Join(dir, stateFile)
 	os.Chmod(path, 0o644)
 	if _, err := openStore(dir, time.Now); err == nil {

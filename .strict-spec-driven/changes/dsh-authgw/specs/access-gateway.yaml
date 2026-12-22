@@ -46,7 +46,7 @@ operations:
           - THEN: 设备 B 成功
     session-rules:
       strength: MUST
-      statement: 会话 cookie 名为 __Host-dsh_gw_session，带 HttpOnly、Secure、SameSite=Strict、Path=/，不带 Domain；空闲 7 天或登录满 30 天失效，满 30 天时正在进行的长连接也会断开；会话只对登录它的那台设备有效；未登录时页面导航跳到登录页，其他请求返回 401 与错误码 login_required。退出只影响当前会话。
+      statement: 会话 cookie 名为 __Host-dsh_gw_session，带 HttpOnly、Secure、SameSite=Strict、Path=/，不带 Domain；空闲 7 天或登录满 30 天失效，满 30 天时正在进行的长连接也会断开；会话只对登录它的那台设备有效；未登录时页面导航跳到登录页，其他请求返回 401 与错误码 login_required。退出只影响当前会话，并在 1 秒内断开该会话正在进行的连接，同一设备的其他会话不受影响。
       scenarios:
         cookie-bound-to-device:
           - GIVEN: 设备 A 的会话 cookie 被复制到设备 B
@@ -56,6 +56,10 @@ operations:
           - GIVEN: 已登录
           - WHEN: 空闲超过 7 天，或一直使用但登录满 30 天
           - THEN: 返回 401，需要重新提交动态码
+        logout-drops-stream:
+          - GIVEN: 同一设备有两个会话，各开着一条实时流
+          - WHEN: 其中一个会话退出
+          - THEN: 它的流在 1 秒内断开，另一个会话的流继续
     home-only-enrollment:
       strength: MUST
       statement: 新设备只能在家里终端运行登记命令期间注册：注册口只在命令运行时监听局域网地址，最长 5 分钟，注册码 128 位随机且只能用一次，设备须证明持有私钥，终端显示设备名与公钥指纹并由人输入 y 后才签发；没有跳过确认的选项。拒绝、超时、命令退出时不返回任何证书或密钥，注册口立即关闭。动态码密钥只在成功响应中出现一次。
@@ -94,7 +98,7 @@ operations:
           - THEN: dsh 收到完全相同的路径与查询串
     transparent-proxying:
       strength: MUST
-      statement: 登录后，请求方法、路径、查询串、正文和响应原样经过：实时流逐条送达、WebSocket 双向可用、上传下载不整体缓冲、Range 续传可用；dsh 看到的 Host 为规范主机名，客户端自报的转发头被去掉。Host 不是规范主机名返回 421，Origin 存在且不是规范来源返回 403。dsh 登录失效时网关自动更换，客户端不会看到 dsh 自己的未登录响应；dsh 的业务 401 原样返回；dsh 不可用时返回 502。
+      statement: 登录后，请求方法、路径、查询串、正文和响应原样经过：实时流逐条送达、WebSocket 双向可用、上传下载不整体缓冲、Range 续传可用；dsh 看到的 Host 为规范主机名，客户端自报的转发头被去掉。Host 不是规范主机名返回 421，Origin 存在且不是规范来源返回 403。dsh 登录失效时网关自动更换，客户端不会看到 dsh 自己的未登录响应；dsh 的业务 401 原样返回，对没有正文可辨认的 HEAD 请求同样如此，且不会因此更换登录；dsh 不可用时返回 502。
       scenarios:
         stream-is-live:
           - GIVEN: 已登录设备打开实时流
@@ -103,6 +107,14 @@ operations:
         upstream-login-expired:
           - GIVEN: 该设备的 dsh 登录已失效
           - WHEN: 设备发出 GET 请求
+          - THEN: 网关换新登录后返回正常结果
+        head-business-401:
+          - GIVEN: 已登录设备，dsh 对某地址返回业务 401
+          - WHEN: 设备发出 HEAD 请求
+          - THEN: 收到 401，网关没有更换 dsh 登录
+        head-login-expired:
+          - GIVEN: 该设备的 dsh 登录已失效
+          - WHEN: 设备发出 HEAD 请求
           - THEN: 网关换新登录后返回正常结果
     real-source-address:
       strength: MUST
@@ -114,20 +126,28 @@ operations:
           - THEN: 连接被断开
     certificate-renewal:
       strength: MUST
-      statement: 设备证书有效期一年；剩余不足 60 天、设备未吊销且会话有效时，设备可以在线换发新证书，公钥与设备身份不变，会话保持；新证书首次使用后旧证书失效。已过期或已吊销的设备只能回家重新登记。
+      statement: 设备证书有效期一年；剩余不足 60 天、设备未吊销且会话有效时，设备可以在线换发新证书，公钥与设备身份不变，会话保持；新证书首次使用后旧证书失效；这次切换无法存盘或导出时返回 503 state_unavailable，不访问 dsh，旧证书保持可用，下次请求重试。已过期或已吊销的设备只能回家重新登记。
       scenarios:
         renew-keeps-session:
           - GIVEN: 证书剩余 30 天且已登录
           - WHEN: 申请换发并改用新证书
           - THEN: 原会话继续有效，旧证书随后被拒绝
+        switch-not-saved:
+          - GIVEN: 已换发新证书，但状态目录写不进去
+          - WHEN: 首次使用新证书
+          - THEN: 返回 503 state_unavailable，dsh 没有收到请求；恢复可写后重试成功
     secrets-not-exposed:
       strength: MUST
-      statement: 动态码、动态码密钥、会话 cookie、dsh token、注册码和请求查询串不出现在任何日志里；状态、私钥与导出文件只有本人可读写。
+      statement: 动态码、动态码密钥、会话 cookie、dsh token、注册码和请求查询串不出现在任何日志里；状态、私钥与导出文件只有本人可读写。状态目录、状态文件或设备 CA 私钥对本人以外开放时，网关拒绝启动。
       scenarios:
         logs-clean:
           - GIVEN: 完成一次登记、登录、访问带 token 参数的地址和吊销
           - WHEN: 检查网关日志
           - THEN: 找不到上述任何一项的内容
+        loose-permissions:
+          - GIVEN: 设备 CA 私钥文件权限为 0644
+          - WHEN: 启动网关
+          - THEN: 报错退出，不监听任何端口
     launch-url-capture:
       strength: MUST
       statement: 启动包装命令原样运行被包住的程序并返回它的退出码；把启动地址写入只有本人可读的文件；输出中的 token 值替换为 ***，其余内容不变。
@@ -136,5 +156,37 @@ operations:
           - GIVEN: 被包住的程序打印带 token 的启动地址
           - WHEN: 查看包装命令的输出与文件
           - THEN: 输出里没有 token，文件里有完整地址且权限为 0600
+    computer-enrollment:
+      strength: MUST
+      statement: 电脑可以用登记命令打印的整行文字在本机申请设备证书：私钥在本机生成且不离开本机；先用指定的 LAN CA 按规范主机名校验家里主机，不可信时不提交注册码；显示公钥指纹供两边核对；成功后写出 device.pem（设备证书在前、设备 CA 在后）与 device-key.pem，私钥文件只有本人可读写。目标目录已有同名文件、文字里没有注册码、家里终端拒绝、返回的证书与本机密钥不符时，命令以非零退出，不改动已有文件，也不留下新的证书或私钥。整行文字可以从标准输入提供，避免注册码进入命令历史。
+      scenarios:
+        issued:
+          - GIVEN: 家里终端正在等待登记
+          - WHEN: 电脑运行 enroll，终端核对指纹后输入 y
+          - THEN: 得到能通过网关设备校验的证书与 0600 的私钥，两边显示的指纹相同
+        untrusted-host:
+          - GIVEN: 对方出示的服务端证书不是指定 LAN CA 签发
+          - WHEN: 运行 enroll
+          - THEN: 非零退出，注册码没有发出，目录里没有新文件
+        existing-files:
+          - GIVEN: 目标目录里已有 device-key.pem
+          - WHEN: 运行 enroll
+          - THEN: 非零退出，已有文件内容不变
+        address-only-line:
+          - GIVEN: 粘贴的文字只有地址，没有注册码
+          - WHEN: 运行 enroll
+          - THEN: 非零退出并说明缺少注册码，目录里没有新文件
+    device-exports:
+      strength: MUST
+      statement: '网关为其他程序导出两个只读名单，均只有本人可读写。ssh-allow 每行一个允许使用 SSH 且未吊销的设备证书的 SHA-256（小写十六进制），以 # 开头的行是注释。devices.json 的 schema 为 dsh-devices/1，devices 数组每项对应一张证书，含 sha256、device_id、status（active 或 revoked）与 not_after，不含设备名和任何密钥；不在其中的证书视为未登记，是否过期由读取方按 not_after 判断。登记、换发、换发后旧证书作废、吊销以及网关启动时更新。每个文件各自原子替换，读取方不会看到半份内容，两个文件之间允许短暂不一致。写出失败时，触发它的操作必须报告失败。'
+      scenarios:
+        revoke-updates-both:
+          - GIVEN: 一台允许 SSH 的设备已登记
+          - WHEN: 吊销它
+          - THEN: ssh-allow 不再含它的指纹，devices.json 中它的状态为 revoked
+        export-failure-reported:
+          - GIVEN: 导出目录写不进去
+          - WHEN: 吊销设备
+          - THEN: 命令报告失败，但设备当场被断开且后续请求得到 403
   MODIFIED: {}
   REMOVED: {}

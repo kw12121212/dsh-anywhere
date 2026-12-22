@@ -186,6 +186,13 @@ func (d *fakeDsh) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		io.WriteString(w, `{"error":"provider key rejected"}`+strings.Repeat(" ", 300))
+	case "/api/slow-401", "/api/silent-401":
+		w.WriteHeader(http.StatusUnauthorized)
+		if r.URL.Path == "/api/slow-401" {
+			io.WriteString(w, `{"a":`)
+		}
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
 	default:
 		h := sha256.New()
 		n, _ := io.Copy(h, r.Body)
@@ -231,7 +238,9 @@ func freePort() string {
 	}
 }
 
-func newRig(t *testing.T) *rig {
+func newRig(t *testing.T) *rig { return newRigWith(t, func(*serveConfig) {}) }
+
+func newRigWith(t *testing.T, adjust func(*serveConfig)) *rig {
 	t.Helper()
 	clockOffset.Store(0)
 	dir := must(os.MkdirTemp("", "gw")) // 控制 socket 路径有长度上限，不用 t.TempDir
@@ -249,6 +258,8 @@ func newRig(t *testing.T) *rig {
 	cfg := serveConfig{lan: "127.0.0.1:0", loopback: "127.0.0.1:0", enroll: r.enroll, upstream: r.dsh.Listener.Addr().String(), host: canonical,
 		tlsCert: certFile, tlsKey: keyFile, upstreamCA: r.caFile, launchURL: r.launch, state: r.state,
 		configLine: "dsh1;origin=https://home.example:18791;lan=127.0.0.1:18791"}
+	adjust(&cfg)
+	r.enroll = cfg.enroll
 	r.restart = func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		up, done := make(chan running, 1), make(chan error, 1)
@@ -440,6 +451,14 @@ func closedWithin(ch chan struct{}, d time.Duration) bool {
 	case <-time.After(d):
 		return false
 	}
+}
+
+// blockExport 让 devices.json 无法替换，模拟导出写失败；返回的函数恢复原状。
+func (r *rig) blockExport() (restore func()) {
+	p := filepath.Join(r.state, exportDir, devicesFile)
+	os.Remove(p)
+	os.MkdirAll(filepath.Join(p, "x"), 0o700)
+	return func() { os.RemoveAll(p) }
 }
 
 func (r *rig) control(req controlRequest) (last controlEvent, err error) {
