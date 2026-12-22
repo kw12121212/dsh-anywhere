@@ -67,3 +67,8 @@
 - f2：第二轮因代码改写而没有匹配上，更新写法后单独重跑
 
 DeviceKeystore.kt 不在表里：它依赖系统 Keystore，JVM 上跑不了，由 verification/device.md 的仪器测试覆盖。「取不出密钥当作丢失」这一处有先红后绿的记录。
+
+## 第二次审核后（被测提交 93f7c715）
+只重跑改动处的两项，跑 DeviceEnrollmentTest 与 GatewaySessionTest，基线与复原后均退出 0：
+- i4 重新登记不删旧会话文件：打红 reEnrollmentReplacesDeviceAndSession、reEnrollmentDropsSessionOfUnreadableRegistration
+- i4b 恢复成旧条件（旧登记读不出时不删）：打红 reEnrollmentDropsSessionOfUnreadableRegistration

@@ -64,8 +64,14 @@ gw.log 里 code/cookie 字样：4
 - 红：两处阻塞项与几处非阻塞项共 6 个用例先失败；修正后 android/core 1498 个用例，0 失败
 - 变异 56 项全红，见 mutations.md
 - Android 9 与 12 模拟器上的仪器测试与真实网关联调全部通过，见 device.md
-- 完整回归一次通过，退出 0（20:49–21:01）：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok（没有改动，用的缓存结果）。full-regression.log 已换成这一次的
+- 完整回归一次通过，退出 0（20:49–21:01）：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok（没有改动，用的缓存结果）。当时的日志已被后一次替换
 - 上文与真实 dsh 的 JVM 联调是第一次送审前做的，没有重跑
+
+## 第二次审核后（被测提交 93f7c715）
+- 旧登记读不出（文件损坏或私钥丢失）时重新登记，旧会话文件原来没有删。先补测试确认失败，再改条件
+- android/core 1499 个用例，0 失败；改动处的变异见 mutations.md 末节
+- 完整回归一次通过，退出 0（21:14–21:27）：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok（缓存结果），见 full-regression.log
+- 设备验证没有重跑：这次只改了一个条件，不涉及 Keystore、确认界面与网络
 
 ## 未验证
 见 device.md。真机验证等老板确认「开始」。
