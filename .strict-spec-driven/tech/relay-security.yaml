@@ -1,0 +1,30 @@
+schema: strict-spec-driven/main-tech/v1
+schema_version: 1
+artifact_type: main_tech
+schema_file: templates/strict-spec-driven/schemas/main-tech.yaml
+standard:
+  id: relay-security
+  title: 公网中转安全
+  category: security
+rules:
+  relay-is-not-auth-boundary:
+    strength: MUST
+    statement: 公网主机一律视为不可信：中转服务端不得持有 dsh-web LAN CA 或设备 CA 的私钥，不得终结 dsh、discovery、ssh 的 TLS，不得做任何授权判断；它提供的来源地址只能用于限流和审计。
+    rationale: 公网主机被攻破时只应损失可用性和元数据，不应损失内容或访问权
+    enforcement:
+      method: review
+      detail: 检查 server 子命令的参数与 systemd 单元只引用中转 CA 公钥和 server 自己的证书；检查使用来源地址的代码没有放行逻辑
+  relay-targets-hardcoded:
+    strength: MUST
+    statement: agent 的本机目标写死为 127.0.0.1:13081、127.0.0.1:18792、127.0.0.1:2222，不提供参数、环境变量或配置文件覆盖；尤其不得指向 dsh-web 的 13080。
+    rationale: 可配置的目标会让回退操作把没有网关保护的 dsh-web 直接放上公网
+    enforcement:
+      method: test
+      detail: 测试断言生产目标表的取值，并断言 agent 用法文本与参数集中没有目标类参数
+  tls-revocation-in-verify-connection:
+    strength: MUST
+    statement: Go 服务端按允许列表或吊销状态判断客户端证书时，必须在 tls.Config.VerifyConnection 中判断，不得只放在 VerifyPeerCertificate；并须有一条带客户端会话缓存、吊销后重连的测试。
+    rationale: VerifyPeerCertificate 在 TLS 会话恢复时不会被调用，2026-12-22 实测被吊销的证书仍能恢复会话并收发数据
+    enforcement:
+      method: test
+      detail: 带 ClientSessionCache 的客户端先连接成功，移除允许后重连必须失败

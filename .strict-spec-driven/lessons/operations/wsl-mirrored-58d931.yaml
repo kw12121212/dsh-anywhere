@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: wsl-mirrored-58d931
+  title: WSL mirrored 模式下连接未监听的本机端口会挂起而不是立即拒绝
+category: operations
+status: active
+created_at: '2026-12-22T03:31:23.497Z'
+updated_at: '2026-12-22T03:31:23.497Z'
+context: dsh-relay 的 agent 收到公网请求后拨家里本机目标；目标服务没有启动时，预期内核立即回拒绝并让连接快速关闭。
+observation: 真实二进制冒烟时目标 127.0.0.1:13081 没有监听，拨号没有得到 connection refused，而是等满 3 秒超时，连接关闭耗时 3002 毫秒；单元测试用刚关闭的随机端口会立即拒绝，所以没有发现。
+takeaway: 本机回环拨号也必须设短超时，并让它小于对外承诺的失败时限；不要依赖「端口没监听就会立刻被拒绝」。单元测试要断言超时常量本身，再用真实二进制对未监听的固定端口跑一次。
+applies_when: 在 GAMEPC 的 WSL mirrored 环境里，用 Go 或其他语言编写会连接本机回环端口的代理、网关或探活逻辑时
+occurrences:
+  - origin: dsh-relay
+    date: '2026-12-22'
+    evidence: 冒烟日志 service=dsh reason=target_unavailable duration_ms=3002；改为 700ms 后 duration_ms=700

@@ -352,6 +352,12 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/delta-21d5c0.yaml
+  operations:
+    wsl-mirrored-58d931:
+      title: WSL mirrored 模式下连接未监听的本机端口会挂起而不是立即拒绝
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/operations/wsl-mirrored-58d931.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
