@@ -783,7 +783,7 @@ if (app.requestSingleInstanceLock()) {
         offlineEnqueue: (item) => {
           const base = pixelConnection?.baseUrl()
           if (!base || !pixelOfflineStore) return false
-          return pixelOfflineStore.enqueueSend(new URL(base).origin, { ...item, createdAt: Date.now() })
+          return pixelOfflineStore.enqueueSend(new URL(base).origin, { ...item, createdAt: Date.now() }).ok
         },
         offlineListQueue: () => {
           const base = pixelConnection?.baseUrl()
