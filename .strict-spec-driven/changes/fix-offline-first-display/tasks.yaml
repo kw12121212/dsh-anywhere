@@ -115,7 +115,7 @@ sections:
         "
     t5-post-merge-regression-and-verify:
       text: 合并 dev 后的最终回归与 verify 门：在 worktree 根目录确认 t4 complete、树干净（t1/t2/t3 保持已完成）后先 strict-spec-cli apply fix-offline-first-display 标记 t5 完成，再原样执行本任务 command（gates/t5.sh）：顶部存在性护栏（git merge-base --is-ancestor dev HEAD、scripts/android-offline-first-paint.test.mts 存在、NativeShell.kt 含 probeHomeCheckIn/applyHomeCheckIn/checkInAtHomeSync、main.tsx 含 mustAct、scripts 测试含 home-checkin-async，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数（dev 7451233a 仍为 580）；范围白名单相对 `git merge-base HEAD dev`（合并后即 dev）仅放行本变更文件：renderer main/PixelShell/StatusPanel/status 及测试、scripts/android-offline-first-paint.test.mts、NativeShell.kt、DsbotConnection.kt/core 测试、e2e/*.ts、变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 0；树干净；回归前 rm -rf android/core/build/test-results/test；原样执行 580 字节完整回归 → T5_REGRESSION_EXIT=0；Android core XML 无失败 → T5_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T5_GUARD_ZERO；verify 断言 valid:true、totalTasks=5、completeTasks=5、remainingPending=0、openQuestionCount=0、diagnostics=[] → T5_VERIFY_OK。把 gate-t5.log、regression-postmerge.log、verify-postmerge.json 复制到 ~/.local/share/dsh-handoff/fix-offline-first-display/evidence/；失败保留日志回报架构师，不放宽断言；不 archive、不 push、不合 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         git merge-base --is-ancestor dev HEAD
