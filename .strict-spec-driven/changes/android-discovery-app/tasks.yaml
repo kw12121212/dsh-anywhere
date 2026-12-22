@@ -7,34 +7,34 @@ sections:
   Implementation:
     red-baseline:
       text: 先提交 core 测试（绑定、连接前检查、只问一次、问题分类、分流、解除绑定、二维码识别、诊断结果判断），此时没有实现，编译必须失败。
-      status: pending
+      status: complete
     home-access:
       text: 实现 HomeAccess、二维码识别与诊断结果判断。
-      status: pending
+      status: complete
     app-wiring:
       text: App 接线：根证书构建注入、唯一连接入口、会话、连接流程、网络变化、后台同步、更新与诊断；删除诊断的 HttpsURLConnection 分支。
-      status: pending
+      status: complete
     app-ui:
       text: 绑定页与扫码、首次设置入口、设置卡片与「旧的连接方式」折叠、状态说明页、连接详情里的路线。
-      status: pending
+      status: complete
   Testing:
     core-tests:
       text: core 全部 JUnit 测试。
-      status: pending
+      status: complete
       command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
     mutation-check:
       text: 变异核验：取消后仍自动弹、后台也弹、被吊销仍重连、会话发往别的主机、解除绑定残留登记、绑定失败破坏原有绑定、403 丢弃报告、接受非 dsh1 二维码、错误带注册码等，每项都必须被测试打红；结果写入 evidence/mutations.md。
-      status: pending
+      status: complete
     device-flow:
       text: 在 Android 9 与 12 模拟器上，用隔离环境里真实的网关、中转、发现服务走界面：绑定、进入团队页、切断局域网、会话到期与取消、吊销、解除绑定；另核对没有绑定时旧地址流程不变。
-      status: pending
+      status: complete
   Verification:
     visual-evidence:
       text: 按 android-visual-evidence 截取首次设置页、设置页、绑定页、说明页的浅色与深色对照图，存入 evidence。
-      status: pending
+      status: complete
     app-lint:
       text: ':app 编译与 lint，新文件没有告警。'
-      status: pending
+      status: complete
     full-regression:
       text: 跑 config.yaml 的完整回归命令，原始输出存 evidence/verification/。
-      status: pending
+      status: complete
