@@ -174,6 +174,9 @@ class HomeAccessTest {
         dir.resolve(HomeDirectory.CACHE_FILE).toFile().delete()
         val again = phone()
         assertEquals("https://${TestPki.HOST}:13080", again.dshUrl)
+        assertNull(again.discovery())
+        assertIs<HomeAccess.CheckIn.Ready>(again.checkIn(foreground = true))
+        assertTrue("$lan:13080" in dials)
         gateway.discovery = { document(dshPort = 13443) }
         assertIs<HomeAccess.CheckIn.Ready>(again.checkIn(foreground = true))
         assertEquals("https://${TestPki.HOST}:13443", again.dshUrl, "取到发现内容后以它为准")
@@ -323,6 +326,7 @@ class HomeAccessTest {
         assertNull(home.cookieFor(url))
         assertFalse(phone().bound)
         // 连不上家里也能解除
+        now += 60_000 // 假网关不接受上一台设备用过的时间步
         val offline = phone().bound()
         reachable = { false }
         assertFalse(offline.unbind())
