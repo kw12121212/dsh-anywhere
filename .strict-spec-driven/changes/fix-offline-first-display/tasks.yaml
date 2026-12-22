@@ -91,6 +91,22 @@ sections:
         npm run typecheck
         env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
         echo T8_HOME_REVIEW_REWORK_OK
+    t10-home-cancel-all-rework:
+      text: 铁匠 R2 复审阻塞返工（fix-offline-first-display，1 条阻塞 + 1 条 NIT）：B3 残留：`homeCheckInFuture` 目前是 AtomicReference 只存最新一个；旧 check-in 正在等用户确认时，新周期（回前台首探/网络回调探活成功后的 beginConnect）会覆盖引用，stop() 取消的是排队的新任务，占着 HomeAccess 流程锁的旧任务没被中断，最长仍等 2 分钟（铁匠用真实 ShutdownTolerantExecutor 建模复现：未被取代 1ms、被取代 4000ms 等满、跟踪全部 Future 0ms）。修法（worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-offline-first-display，分支 fix/offline-first-display）：1) NativeShell.kt 把 `homeCheckInFuture` 改为 Future 集合（字段名保持 homeCheckInFuture，如 `private val homeCheckInFuture = mutableSetOf<java.util.concurrent.Future<*>>()`，只在 probeHandoff 锁内读写）；home 分支改为 `synchronized(probeHandoff) { if (!stopped) { homeCheckInFuture.removeAll { it.isDone }; homeCheckInFuture.add(probeWorker.submit { probeHomeCheckIn(gen) }) } }`；stop() 的 synchronized(probeHandoff) 内 `stopped = true; probeGeneration.incrementAndGet()` 后对集合全部 `cancel(true)` 并 `clear()`；删除 applyHomeCheckIn 里的 `synchronized(probeHandoff) { homeCheckInFuture.set(null) }` 清理（改集合后不需要，且不能只留最新；不要在这里清空集合以免漏掉仍在途的旧任务）；保留 probeWorker.shutdown()（不得改 shutdownNow()）。2) NIT：probeHomeCheckIn 对 `graph.home.checkIn(...)` 抛出的未捕获异常兜底为 `HomeAccess.CheckIn.Unreachable(ProbeFailure.Reason.OTHER)`，随后照常 `executor.execute { applyHomeCheckIn(gen, result) }`（submit 会吞未捕获异常，避免静默停在连接中；不打印 token/正文/密钥，可沿用既有日志）。3) scripts/android-offline-first-paint.test.mts 扩展，测试文件必须出现字符串 `home-checkin-cancel-all`：断言 home 分支提交不覆盖旧 Future（先清理已完成再 add，而非 set/赋值单值）、stop 在 probeHandoff 锁内对集合全部 cancel(true) 并 clear、applyHomeCheckIn 不做 Future 清理、probeHomeCheckIn 对 checkIn 异常有兜底（Unreachable/OTHER）；保留既有 home-checkin-cancel 等断言；并做变异演练：把实现改回「只取消最新一个」（如 stop 只 cancel 最后一个或提交用覆盖赋单值）必须使新断言变红，记录红/绿/变异日志；改动前先红、改后绿。4) 显式暂存本任务文件提交（只暂存本变更文件），原样跑 t10 门（git merge-base + greps homeCheckInFuture/cancel(true)/home-checkin-cancel-all + scripts 测试 + npm run typecheck + env 一致的 android/gradlew -p android assembleDebug；tstunnel.aar 缺失先 mkdir -p android/app/libs 再 cp），期望 T10_HOME_CANCEL_ALL_OK、EXIT=0；门未过不得 apply。不改其它文件、不改 AppGraph/NativeSession/BackgroundSync/e2e。
+      status: pending
+      command: |-
+        set -e
+        git merge-base --is-ancestor dev HEAD
+        test -f scripts/android-offline-first-paint.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        grep -qF 'homeCheckInFuture' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'cancel(true)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'home-checkin-cancel-all' scripts/android-offline-first-paint.test.mts
+        npx vitest run scripts/android-offline-first-paint.test.mts
+        npm run typecheck
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T10_HOME_CANCEL_ALL_OK
   Verification:
     t3-final-regression-and-verify:
       text: |
@@ -314,4 +330,60 @@ sections:
         assert d.get('openQuestionCount') == 0
         assert d.get('diagnostics') == []
         print('T9_VERIFY_OK')
+        "
+    t11-final-regression-after-cancel-all-rework:
+      text: R2 返工后的最终回归与 verify 门：在 worktree 根目录确认 t10 complete、树干净（t1–t9 保持已完成）后先 strict-spec-cli apply fix-offline-first-display 标记 t11 完成，再原样执行本任务 command（gates/t11.sh）：顶部存在性护栏（git merge-base --is-ancestor dev HEAD、scripts/android-offline-first-paint.test.mts 存在、NativeShell.kt 含 homeCheckInFuture/cancel(true)、scripts 测试含 home-checkin-cancel-all、main.tsx 含 mustAct，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数；范围白名单相对 `git merge-base HEAD dev`（即 dev）仅放行本变更文件：renderer main/PixelShell/StatusPanel/status 及测试、scripts/android-offline-first-paint.test.mts、NativeShell.kt、DsbotConnection.kt/core 测试、e2e/*.ts、变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 0；树干净；回归前 rm -rf android/core/build/test-results/test；原样执行 580 字节完整回归 → T11_REGRESSION_EXIT=0；Android core XML 无失败 → T11_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T11_GUARD_ZERO；verify 断言 valid:true、totalTasks=11、completeTasks=11、remainingPending=0、openQuestionCount=0、diagnostics=[] → T11_VERIFY_OK。把 gate-t11.log、regression-cancel-all-rework.log、verify-cancel-all-rework.json 复制到 ~/.local/share/dsh-handoff/fix-offline-first-display/evidence/；失败保留日志回报架构师，不放宽断言；不 archive、不 push、不合 dev。
+      status: pending
+      command: |-
+        set -e
+        git merge-base --is-ancestor dev HEAD
+        test -f scripts/android-offline-first-paint.test.mts
+        grep -qF 'homeCheckInFuture' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'cancel(true)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'home-checkin-cancel-all' scripts/android-offline-first-paint.test.mts
+        grep -qF 'mustAct' src/renderer/pixel/main.tsx
+        mkdir -p /tmp/dnr-offline-first-display
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-offline-first-display/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-offline-first-display/base-cmd.txt)" = 580
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-offline-first-display/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/(main|main\.test|PixelShell|PixelShell\.test|StatusPanel|StatusPanel\.test)\.tsx|src/renderer/pixel/(status|status\.test)\.ts|scripts/android-offline-first-paint\.test\.mts|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(NativeShell|NativeShellConnection)\.kt|android/core/src/main/kotlin/work/keepwriting/core/DsbotConnection\.kt|android/core/src/test/kotlin/work/keepwriting/core/.*\.kt|e2e/.*\.ts|\.strict-spec-driven/changes/fix-offline-first-display/.*)$' | wc -l)" = 0
+        echo T11_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap | wc -l)" = 0
+        echo T11_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T11_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-offline-first-display/base-cmd.txt)" > /tmp/dnr-offline-first-display/regression-cancel-all-rework.log 2>&1
+        echo T11_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T11_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-offline-first-display/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-offline-first-display/guard.out
+        echo T11_GUARD_ZERO
+        strict-spec-cli verify fix-offline-first-display > /tmp/dnr-offline-first-display/verify-cancel-all-rework.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-offline-first-display/verify-cancel-all-rework.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 11
+        assert d.get('completeTasks') == 11
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T11_VERIFY_OK')
         "
