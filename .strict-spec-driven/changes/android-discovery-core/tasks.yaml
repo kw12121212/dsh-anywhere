@@ -1,0 +1,37 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-discovery-core
+sections:
+  Implementation:
+    red-baseline:
+      text: 先提交测试与共享向量（配置、发现与缓存、错开并行、粘滞与切回、证书信任矩阵、错误码、旧行为不变、源码扫描），此时没有实现，编译必须失败。
+      status: pending
+    connector-refactor:
+      text: 把 HttpSocket、WsClient、DialProbe 的 TLS 分层收拢到 Connector，旧构造方式保持不变，现有测试不改且全部通过。
+      status: pending
+    config-and-discovery:
+      text: 实现一行配置解析与保存、发现内容解析、缓存与刷新、网关错误码解析。
+      status: pending
+    route-selection:
+      text: 实现 TlsTrust 与 HomeConnector：错开并行、粘滞、网络变化、错误分类与状态。
+      status: pending
+  Testing:
+    core-tests:
+      text: core 全部 JUnit 测试。
+      status: pending
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
+    mutation-check:
+      text: 变异核验：关掉主机名校验、Tailscale 发现之外也认系统证书、局域网错证书当安全错误、公网错证书继续换路、去掉错开、不粘滞、网络变化不清记忆、响应后换路、向系统信任连接出示设备证书、接受别的主机名、保存注册码等，每项都必须被测试打红；结果写入 evidence/mutations.md。
+      status: pending
+  Verification:
+    interop-smoke:
+      text: 在隔离网络命名空间里，用本 change 的代码直接连真实的 dsh-authgw、dsh-relay、diagserve：带设备证书走局域网与公网中转，切断局域网后自动改走公网中转，吊销后得到 device_revoked。
+      status: pending
+    app-compiles:
+      text: 确认 :app 仍能编译（只编译，不出包、不安装）。
+      status: pending
+    full-regression:
+      text: 跑 config.yaml 的完整回归命令，原始输出存 evidence/verification/。
+      status: pending

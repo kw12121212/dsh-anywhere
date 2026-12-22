@@ -1,0 +1,42 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-discovery-core
+approach:
+  - 新增 HomeConnector：给它一个目标地址，它返回一条已完成 TLS 的连接。HttpSocket、WsClient、DialProbe 改为通过连接入口拿连接；旧的构造参数包装成直连实现，行为不变
+  - 选路器为每条候选路线起一个后台线程，按错开时间启动；某条路线提前失败时立即启动下一条。第一条完成 TLS 的胜出，其余关闭
+  - 测试在本机起真实的 TLS 服务端，证书由 JDK 的 keytool 现场签发；三条路线用可控的拨号函数模拟超时、拒绝、错证书与延迟
+decisions:
+  route-after-tls:
+    decision: 以完成 TLS 握手作为路线可用的标准，而不是 TCP 连上；拿到 HTTP 响应之后，任何状态码都不触发换路
+    rationale: 陌生 Wi-Fi 里的 192.168.0.122 可能是别的设备，TCP 能连上但证书不对。401 与 403 是家里明确给出的答复，换路不会改变结果
+  sticky-until-change:
+    decision: 选中的路线先独占 3 秒，仍没连上才启动其他路线；网络变化或回到前台时清除记忆，下一次连接从局域网比起。不做后台探测
+    rationale: App 每个请求都新建连接，每次都并行会让公网中转的连接数翻倍并反复跳线。清除记忆后，在家时局域网自然胜出，在外最多多等 0.8 秒一次，不需要单独的探测逻辑
+  security-stop:
+    decision: 公网中转或 Tailscale 出示了不受信任的证书或主机名不符时，不再启动新路线并关闭其他公网路线，只等已经在进行的局域网尝试；都不成功就报安全错误
+    rationale: 说明有人在冒充家里。继续换到只核对系统证书的 Tailscale 发现路线，等于静默降级
+  trust-table:
+    decision: 信任方式由服务与路线查表决定：发现、更新、诊断经 Tailscale 时用系统证书，其余组合只认内置根证书列表；设备证书只在后一类连接上出示
+    rationale: Tailscale 的 HTTPS 入口由 tailscale serve 用公共证书终结，这是老板确认保留的逃生口；设备证书没有必要交给它
+  origin-bound-discovery:
+    decision: 发现内容里三个服务的主机名必须与一行配置的 origin 主机名相同，否则整份拒绝；不认识的路线种类忽略
+    rationale: 发现内容决定把请求和会话发往哪里，不允许它把 App 引到别的主机。忽略新种类便于以后扩展
+  cache-not-expiring:
+    decision: 缓存 300 秒内直接用；过期后先请求，失败就继续用旧内容并标明是缓存。缓存与配置绑定，换配置即作废
+    rationale: 家里地址很少变，取不到发现内容时用旧地址通常仍能连上；直接报错反而让 App 不可用
+  shared-vectors:
+    decision: 一行配置的合法与非法样例写成 testdata 里的共享向量
+    rationale: 沿用 harness-url-vectors 的做法，桌面端实现时读同一份，避免两端不一致
+alternatives:
+  - option: 只给 HttpSocket 换一个拨号函数
+    reason: 拨号函数只负责 TCP，选路需要知道证书对不对；而且不同路线的信任方式不同，必须和 TLS 一起决定
+  - option: 启动时探测一次路线，之后固定使用
+    reason: 离开家后要等到下次启动或手工刷新才会换路
+  - option: 引入 OkHttp，用它的连接复用与拦截器
+    reason: 技术标准要求核心库保持极少依赖，现有网络层都基于手写客户端；连接复用留给后续 change
+risks:
+  - 真实手机上网络切换与系统 TLS 实现的行为与 JVM 不同，要在「开始」后的真机验证里确认
+  - 每个请求新建连接，经公网中转时每次多两到三个往返；中转的连接限额要按实测校准
+  - 用户在外网时局域网地址可能恰好是别人的设备，会向它发起一次 TLS 握手；握手里只暴露家里的主机名
