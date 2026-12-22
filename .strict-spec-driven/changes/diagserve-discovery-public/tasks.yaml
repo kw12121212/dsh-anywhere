@@ -1,0 +1,35 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: diagserve-discovery-public
+sections:
+  Implementation:
+    red-baseline:
+      text: 先提交测试（权限矩阵、设备状态、发现内容、路径变体、限流、来源地址头、参数校验、日志、下载续传、解析器一致性），此时没有实现，go test 必须失败。
+      status: pending
+    implement-entries:
+      text: 实现三个对外入口、发现内容、设备名单、限流与空闲断开、下载校验和 ETag；serve 增加对外参数。
+      status: pending
+    deploy-docs:
+      text: 新增 RUNBOOK.md 与 systemd 附加配置样例：启用顺序、证书与重载、切换与回退命令、验收命令。不执行部署。
+      status: pending
+  Testing:
+    unit-and-race:
+      text: 竞态检测与静态检查。
+      status: pending
+      command: cd tools/diagserve && go vet ./... && go test -race -count=1 ./...
+    fuzz-smoke:
+      text: 对外路径匹配模糊测试 10 秒：任何输入都不得得到重定向，也不得到达管理接口。
+      status: pending
+      command: cd tools/diagserve && go test -run '^$' -fuzz '^FuzzPublicPath$' -fuzztime 10s .
+    mutation-check:
+      text: 变异核验：改用 ServeMux、去掉证书要求、暴露管理路由、沿用旧名单、来源头可选、不限流、放行符号链接、发现内容带内部地址等，每项都必须被测试打红；结果写入 evidence/mutations.md。
+      status: pending
+  Verification:
+    isolated-smoke:
+      text: 在隔离网络命名空间用真实二进制串起 dsh-authgw、dsh-relay 与 diagserve：登记设备后经局域网、公网中转、Tailscale 三个入口读取发现、下载、上报，再吊销并确认被拒；不接触现网服务与真实诊断数据。
+      status: pending
+    full-regression:
+      text: 跑 config.yaml 的完整回归命令，原始输出存 evidence/verification/。
+      status: pending
