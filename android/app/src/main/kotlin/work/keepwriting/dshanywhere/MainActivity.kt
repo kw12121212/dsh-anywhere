@@ -131,6 +131,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
+        graph.activity = this
         graph.updates.appInForeground = true
         // 后台同步（background-sync）：前台期间由前台连接负责同步；保证周期任务已登记，并在进程内监听网络可用
         graph.appForeground = true
@@ -140,6 +141,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        if (graph.activity === this) graph.activity = null
         graph.updates.appInForeground = false
         graph.updates.onLeftForeground()
         // 退到后台（background-sync）：预先登记一次带联网约束的即时同步——进程被杀后联网恢复仍可由系统唤醒

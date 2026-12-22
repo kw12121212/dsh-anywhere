@@ -8,7 +8,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import work.keepwriting.core.AnrDetection
+import work.keepwriting.core.Connector
 import work.keepwriting.core.DiagBatching
+import work.keepwriting.core.DiagDelivery
 import work.keepwriting.core.DiagEndpoint
 import work.keepwriting.core.DiagEndpointConfig
 import work.keepwriting.core.DiagErrorDedup
@@ -18,32 +20,31 @@ import work.keepwriting.core.DiagLimits
 import work.keepwriting.core.DiagQueue
 import work.keepwriting.core.DiagReport
 import work.keepwriting.core.DiagText
+import work.keepwriting.core.HttpSocket
 import work.keepwriting.core.ProbeFailure
-import work.keepwriting.core.Socks5Dialer
-import work.keepwriting.core.TailnetRouting
 import work.keepwriting.core.TunnelStateMachine
 import work.keepwriting.core.diagTimestamp
 import java.io.File
-import java.net.HttpURLConnection
-import java.net.InetAddress
-import java.net.Socket
-import java.net.URI
 import java.util.UUID
-import javax.net.ssl.HttpsURLConnection
-import javax.net.ssl.SSLSocketFactory
 
 /**
  * 诊断上报装配（diagnostics-reporting 规格）：崩溃类捕获（未捕获异常链回系统默认处理、
  * ANR 看门狗）与错误态捕获（加载失败按原因分类、隧道失败按原因分类，同会话同类一次），
- * 报告经 core 的构造/脱敏/有界队列组包后发送到用户配置的 pca 端点。发送分流复用
- * TailnetRouting 判定：tailnet 端点经内嵌节点 SOCKS5 + TLS 包装，其余直连；失败静默
- * 入队、下次启动或下次错误触发点重试；4xx 丢弃；任何路径不得阻塞界面或触发隧道启动。
+ * 报告经 core 的构造/脱敏/有界队列组包后，经 App 唯一的连接入口发送到用户配置的端点，或绑定的
+ * 家里电脑；失败静默入队、下次启动或下次错误触发点重试；任何路径不得阻塞界面或触发隧道启动。
  * 未配置端点时零行为：不产生、不保存、不发送任何报告。
  */
 class DiagnosticsManager private constructor(private val appContext: Context) {
-    /** 已配置的规范化端点；null 为未配置（设置卡片显示用）。 */
-    var endpoint by mutableStateOf<String?>(null)
+    /** 用户填写的规范化端点；null 为未配置（设置卡片显示用）。 */
+    var configured by mutableStateOf<String?>(null)
         private set
+
+    /** 绑定家里电脑后由发现服务给出的上报地址（phone-home-access），优先于 [configured]。 */
+    @Volatile
+    private var homeUrl: String? = null
+
+    /** 当前生效的上报地址；null 时零行为。 */
+    private val endpoint: String? get() = homeUrl ?: configured
 
     private val endpointConfig = DiagEndpointConfig(File(appContext.filesDir, "config").toPath())
     private val queue = DiagQueue(File(appContext.filesDir, "diagnostics-queue").toPath())
@@ -72,12 +73,26 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
         buildInfo = info
         when (val load = endpointConfig.load()) {
             is DiagEndpointConfig.Load.Ok -> {
-                endpoint = load.endpoint
-                installCapture()
-                triggerSend()
+                configured = load.endpoint
             }
             DiagEndpointConfig.Load.Missing -> {}
             DiagEndpointConfig.Load.Invalid -> {} // 配置损坏视同未配置：零行为，用户可重新保存
+        }
+        if (endpoint != null) {
+            installCapture()
+            triggerSend()
+        }
+    }
+
+    /** 绑定、解除绑定或家里地址变化时调用；[url] 为 null 表示没有绑定。解除后又没有手工地址时，回到未配置。 */
+    fun setHome(url: String?) {
+        if (url == homeUrl) return
+        homeUrl = url
+        if (endpoint == null) {
+            handler.post { if (endpoint == null) queue.clear() }
+        } else if (buildInfo.versionName != "?") {
+            installCapture()
+            triggerSend()
         }
     }
 
@@ -88,17 +103,17 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
         } catch (_: IllegalArgumentException) {
             return null
         }
-        endpoint = normalized
+        configured = normalized
         installCapture()
         triggerSend()
         return normalized
     }
 
-    /** 清除端点与待发队列，回到未配置（此后不再有任何上报行为）。 */
+    /** 清除手工端点；没有绑定家里电脑时连同待发队列一起清除，回到未配置（此后不再有任何上报行为）。 */
     fun clearEndpoint() {
         endpointConfig.clear()
-        queue.clear()
-        endpoint = null
+        configured = null
+        if (endpoint == null) queue.clear()
     }
 
     /** 主页面显示本地错误页时的错误态报告（同会话同原因一次）。 */
@@ -255,17 +270,18 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
         handler.post(this::sendRound)
     }
 
-    /** 一轮发送：分批发送待发队列；网络失败保留剩余并结束本轮，4xx 丢弃该批。 */
+    /** 一轮发送：分批发送待发队列；去留按 [DiagDelivery]，要保留时结束本轮。 */
     private fun sendRound() {
         if (endpoint == null || sendInFlight) return
         sendInFlight = true
         try {
-            val configured = (endpointConfig.load() as? DiagEndpointConfig.Load.Ok)?.endpoint ?: return
+            val home = homeUrl
+            val url = home ?: ((endpointConfig.load() as? DiagEndpointConfig.Load.Ok)?.endpoint ?: return).trimEnd('/') + "/api/diagnostics/reports"
             val items = queue.load()
             for (batch in DiagBatching.batches(items)) {
-                when (postReports(configured, DiagJson.encodeBatch(batch.map { it.report }))) {
-                    SendOutcome.DELIVERED, SendOutcome.REJECTED -> queue.remove(batch.map { it.name })
-                    SendOutcome.FAILED -> return
+                when (DiagDelivery.of(post(url, DiagJson.encodeBatch(batch.map { it.report })), home != null)) {
+                    DiagDelivery.DONE, DiagDelivery.DISCARD -> queue.remove(batch.map { it.name })
+                    DiagDelivery.KEEP -> return
                 }
             }
         } catch (_: Throwable) {
@@ -274,85 +290,17 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
         }
     }
 
-    private enum class SendOutcome { DELIVERED, REJECTED, FAILED }
-
-    /** 分流拨号（AppGraph 装配时注入）：tailnet 端点必须经它上报——Android
-     *  HttpURLConnection 会先本地解析目标主机，ts.net 公网不可解析（曾长期静默失败）。 */
+    /** App 唯一的连接入口（AppGraph 装配时注入）：tailnet 端点的域名由代理侧解析，家里的地址自己选路。 */
     @Volatile
-    private var dial: ((String, Int) -> java.net.Socket)? = null
+    private var connector: Connector? = null
 
-    fun attachDial(dial: (String, Int) -> java.net.Socket) {
-        this.dial = dial
+    fun attachConnector(connector: Connector) {
+        this.connector = connector
     }
 
-    /** POST 报告批次：有注入拨号时经 HttpSocket（域名由代理侧解析）；否则退回
-     *  URLConnection（非 tailnet 端点可用；tailnet 端点按失败入队待补发）。 */
-    private fun postReports(configuredEndpoint: String, body: String): SendOutcome {
-        val url = configuredEndpoint.trimEnd('/') + "/api/diagnostics/reports"
-        val dialFn = dial
-        if (dialFn != null) {
-            val res = runCatching {
-                work.keepwriting.core.HttpSocket(dialFn).request(
-                    "POST", url,
-                    listOf("Content-Type" to "application/json; charset=utf-8"),
-                    body.toByteArray(Charsets.UTF_8),
-                )
-            }.getOrNull()
-            return when (res?.status) {
-                null -> SendOutcome.FAILED
-                in 200..299 -> SendOutcome.DELIVERED
-                in 400..499 -> SendOutcome.REJECTED
-                else -> SendOutcome.FAILED
-            }
-        }
-        var connection: HttpsURLConnection? = null
-        return try {
-            val parsed = URI(url).toURL()
-            val conn = parsed.openConnection() as HttpsURLConnection
-            connection = conn
-            if (TailnetRouting.isTailnetTarget(parsed.host)) {
-                val endpoint = TunnelManager.get(appContext).socksEndpoint ?: return SendOutcome.FAILED
-                conn.sslSocketFactory = socksTlsFactory(endpoint.addr, endpoint.credential)
-            }
-            conn.requestMethod = "POST"
-            conn.setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            conn.connectTimeout = CONNECT_TIMEOUT_MS
-            conn.readTimeout = READ_TIMEOUT_MS
-            conn.doOutput = true
-            conn.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
-            when (conn.responseCode) {
-                in 200..299 -> SendOutcome.DELIVERED
-                in 400..499 -> SendOutcome.REJECTED
-                else -> SendOutcome.FAILED
-            }
-        } catch (_: Throwable) {
-            SendOutcome.FAILED
-        } finally {
-            runCatching { connection?.disconnect() }
-        }
-    }
-
-    /** 经内嵌节点 SOCKS5 的 TLS 套接字工厂：域名字节交给代理侧解析（ts.net 走 MagicDNS）。 */
-    private fun socksTlsFactory(socksAddr: String, credential: String): SSLSocketFactory {
-        val host = socksAddr.substringBefore(':')
-        val port = socksAddr.substringAfter(':').toInt()
-        val dialer = Socks5Dialer(host, port, "tsnet", credential)
-        val delegate = HttpsURLConnection.getDefaultSSLSocketFactory()
-        return object : SSLSocketFactory() {
-            override fun getDefaultCipherSuites(): Array<String> = delegate.defaultCipherSuites
-            override fun getSupportedCipherSuites(): Array<String> = delegate.supportedCipherSuites
-            override fun createSocket(s: Socket, h: String, port: Int, autoClose: Boolean) =
-                delegate.createSocket(s, h, port, autoClose)
-            override fun createSocket(h: String, port: Int): Socket =
-                delegate.createSocket(dialer.connect(h, port), h, port, true)
-            override fun createSocket(h: String, port: Int, localHost: InetAddress, localPort: Int): Socket =
-                delegate.createSocket(dialer.connect(h, port), h, port, true)
-            override fun createSocket(host: InetAddress, port: Int): Socket =
-                createSocket(host.hostName, port)
-            override fun createSocket(host: InetAddress, port: Int, localHost: InetAddress, localPort: Int): Socket =
-                createSocket(host.hostName, port)
-        }
-    }
+    private fun post(url: String, body: String): Int? = runCatching {
+        HttpSocket(connector!!).request("POST", url, listOf("Content-Type" to "application/json; charset=utf-8"), body.toByteArray(Charsets.UTF_8)).status
+    }.getOrNull()
 
     private fun reasonText(reason: ProbeFailure.Reason): String = when (reason) {
         ProbeFailure.Reason.DNS -> "无法解析主机名"
@@ -363,9 +311,6 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
     }
 
     companion object {
-        private const val CONNECT_TIMEOUT_MS = 15_000
-        private const val READ_TIMEOUT_MS = 15_000
-
         @Volatile
         private var instance: DiagnosticsManager? = null
 

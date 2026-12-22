@@ -87,6 +87,7 @@
     <string name="settings_verify_missing_tunnel">该地址位于 tailnet，需要 Tailscale 隧道：请先在下方 Tailscale 卡片连接</string>
     <string name="settings_verify_tunnel_failed">Tailscale 隧道未连接（%1$s）：请在下方 Tailscale 卡片检查</string>
     <string name="error_hint_address">请到设置检查 dsh 地址是否正确，并确认 DSH 主机上的服务在运行</string>
+    <string name="error_hint_home">请检查手机网络，并确认家里电脑开着</string>
     <string name="error_hint_tailscale">请到设置检查 Tailscale 隧道状态与 dsh 地址</string>
     <string name="tunnel_wait_hint">请到设置检查 Tailscale auth key 与隧道状态</string>
     <string name="diag_title">诊断上报</string>
