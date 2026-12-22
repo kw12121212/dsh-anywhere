@@ -584,8 +584,14 @@ function wirePixelWindow(window: BrowserWindow): void {
       if (!local.isDestroyed()) {
         local.send(PIXEL_CHANNELS.snapshot, snapshot)
       }
-      // 快照进入在线（且不在离线模拟中）后按 FIFO 补发离线队列；在线失败的条目从不自动重发
-      if (snapshot.status === 'online') flushOfflineQueue()
+      // 快照进入在线（且不在离线模拟中）后：恢复预取并重新安排当前团队（断线期间调度器自暂停，任何进入在线的
+      // 路径——重连、离线模拟解除——都要能唤醒它）、按 FIFO 补发离线队列；在线失败的条目从不自动重发
+      if (snapshot.status === 'online') {
+        pixelPrefetch?.resume()
+        const team = connection.team()
+        if (team !== null && team !== undefined) pixelPrefetch?.schedule(conversationTargets(team))
+        flushOfflineQueue()
+      }
     },
     // 只读数据订阅：payload 按 scene-read-fields 顶层键白名单构造，凭据与地址从不放入
     onTeam: pushTeam,

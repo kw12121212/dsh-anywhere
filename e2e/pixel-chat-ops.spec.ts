@@ -431,9 +431,12 @@ test.describe('electron-office-chat-ops-wiring', () => {
   })
 
   test('⑨ 群聊看图调用 image { sessionId: roomId, attachmentId } 并打开放大灯箱', async () => {
+    // 主进程会对各会话页内的图片做预取（electron-offline-first），image 请求不再只有点击产生的那一次；
+    // 这里只断言点击「查看图片」新增的那一次载荷精确不变。
+    const imageRequestsBefore = s.payloadsOf('image').length
     await s.page.getByTestId('chat-load-image-btn').first().click()
     await expect(s.page.getByTestId('rich-img-thumb').first()).toBeVisible()
-    expect(s.payloadsOf('image')).toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])
+    expect(s.payloadsOf('image').slice(imageRequestsBefore)).toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])
     await s.page.getByTestId('rich-img-thumb').first().click()
     await expect(s.page.getByTestId('rich-img-lightbox')).toBeVisible()
     await s.page.getByTestId('rich-img-close').click()

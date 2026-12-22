@@ -56,6 +56,8 @@ export class FakeDsh {
   // liveFields 随下一次起的 state 应答下发（live-sync-043：unchanged 应答可只覆盖随附的 live 字段）。
   private liveFields: Record<string, unknown> = {}
   private forcedApiStatus: number | null = null
+  // 网络不通开关（setPaused）：为真时入站连接直接断开，端口仍监听、会话保留。
+  private paused = false
   private chatResponse: Record<string, unknown> = { items: [], cursor: null }
   // 私聊 chat 带 cursor 翻页时的应答（null 表示沿用首屏应答）；0.4.7 的 cursor 是 {part, beforeSeq} 对象
   private chatEarlierResponse: Record<string, unknown> | null = null
@@ -174,6 +176,19 @@ export class FakeDsh {
     this.forcedApiStatus = status
   }
 
+  // setPaused 让服务进入 / 退出「网络不通」状态（electron-offline-first e2e 用）：期间所有入站连接直接断开
+  //（页面、API、feed 一律失败，在役 feed 也断开），但端口仍监听、已签发的会话保留；setPaused(false) 后
+  // 同一会话 cookie 仍有效，可用来验证「地址不可达 → 恢复后自动重连且免重新认证」。
+  setPaused(paused: boolean): void {
+    this.paused = paused
+    if (paused) {
+      for (const res of this.feeds) {
+        res.destroy()
+      }
+      this.feeds.clear()
+    }
+  }
+
   pushFeed(event: string, data: unknown): void {
     this.feedSeq += 1
     for (const res of this.feeds) {
@@ -209,6 +224,10 @@ export class FakeDsh {
   }
 
   private handle(req: IncomingMessage, res: ServerResponse): void {
+    if (this.paused) {
+      req.socket.destroy()
+      return
+    }
     const url = new URL(req.url ?? '/', this.baseURL)
     const session = /(?:^|;\s*)dsh_session=([^;]+)/.exec(req.headers.cookie ?? '')?.[1]
     const valid = session !== undefined && this.sessions.has(session)

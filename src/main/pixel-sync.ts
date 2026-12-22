@@ -87,7 +87,8 @@ export function conversationTargets(team: unknown): PrefetchTarget[] {
 
 /**
  * 从一页消息里取图片预取目标：items[].imageRefs[].attachmentId（非空字符串、去重、最多 limit 条），
- * payload {sessionId: 所属会话, attachmentId}；单条大小与配额由离线存储在写入时保证。
+ * payload {sessionId: 所属会话, attachmentId}——sessionId 取消息自带的会话 id（私聊为该 Bot 的当前会话），
+ * 缺失时回退目标键（群聊即群 id）；单条大小与配额由离线存储在写入时保证。
  */
 export function imageTargetsOf(target: PrefetchTarget, page: unknown, limit = 5): PrefetchTarget[] {
   if (!isRecord(page) || !Array.isArray(page['items'])) return []
@@ -95,13 +96,15 @@ export function imageTargetsOf(target: PrefetchTarget, page: unknown, limit = 5)
   const seen = new Set<string>()
   for (const raw of page['items']) {
     if (!isRecord(raw) || !Array.isArray(raw['imageRefs'])) continue
+    const ownSession = raw['sessionId']
+    const sessionId = typeof ownSession === 'string' && ownSession !== '' ? ownSession : target.key
     for (const ref of raw['imageRefs']) {
       if (out.length >= limit) return out
       if (!isRecord(ref)) continue
       const attachmentId = ref['attachmentId']
       if (typeof attachmentId !== 'string' || attachmentId === '' || seen.has(attachmentId)) continue
       seen.add(attachmentId)
-      out.push({ endpoint: 'image', key: target.key, payload: { sessionId: target.key, attachmentId } })
+      out.push({ endpoint: 'image', key: target.key, payload: { sessionId, attachmentId } })
     }
   }
   return out

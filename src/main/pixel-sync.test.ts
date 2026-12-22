@@ -223,18 +223,18 @@ describe('主进程同步管线（electron-offline-first）', () => {
     const page = {
       items: [
         { imageRefs: [{ attachmentId: 'a' }, { attachmentId: 'a' }, { attachmentId: '' }, { mime: 'image/png' }] },
-        { imageRefs: [{ attachmentId: 'b' }, { attachmentId: 'c' }, { attachmentId: 'd' }, { attachmentId: 'e' }, { attachmentId: 'f' }, { attachmentId: 'g' }] },
+        { sessionId: 'sess-b1-current', imageRefs: [{ attachmentId: 'b' }, { attachmentId: 'c' }, { attachmentId: 'd' }, { attachmentId: 'e' }, { attachmentId: 'f' }, { attachmentId: 'g' }] },
         { text: 'no refs' },
         { imageRefs: 'not-a-list' }
       ]
     }
-    // 去重、跳过空 / 非字符串、最多 limit 条；payload 带所属会话
+    // 去重、跳过空 / 非字符串、最多 limit 条；sessionId 取消息自带的会话 id，缺失时回退目标键
     expect(imageTargetsOf(target, page).map((t) => t.payload)).toEqual([
       { sessionId: 'b1', attachmentId: 'a' },
-      { sessionId: 'b1', attachmentId: 'b' },
-      { sessionId: 'b1', attachmentId: 'c' },
-      { sessionId: 'b1', attachmentId: 'd' },
-      { sessionId: 'b1', attachmentId: 'e' }
+      { sessionId: 'sess-b1-current', attachmentId: 'b' },
+      { sessionId: 'sess-b1-current', attachmentId: 'c' },
+      { sessionId: 'sess-b1-current', attachmentId: 'd' },
+      { sessionId: 'sess-b1-current', attachmentId: 'e' }
     ])
     expect(imageTargetsOf(target, page, 2)).toHaveLength(2)
     expect(imageTargetsOf(target, page, 0)).toEqual([])
@@ -266,10 +266,10 @@ describe('主进程同步管线（electron-offline-first）', () => {
     expect(ran).toEqual([
       'chat:{"botId":"b1"}',
       'image:{"sessionId":"b1","attachmentId":"a"}',
-      'image:{"sessionId":"b1","attachmentId":"b"}',
-      'image:{"sessionId":"b1","attachmentId":"c"}',
-      'image:{"sessionId":"b1","attachmentId":"d"}',
-      'image:{"sessionId":"b1","attachmentId":"e"}'
+      'image:{"sessionId":"sess-b1-current","attachmentId":"b"}',
+      'image:{"sessionId":"sess-b1-current","attachmentId":"c"}',
+      'image:{"sessionId":"sess-b1-current","attachmentId":"d"}',
+      'image:{"sessionId":"sess-b1-current","attachmentId":"e"}'
     ])
     expect(sched.isIdle()).toBe(true)
   })
