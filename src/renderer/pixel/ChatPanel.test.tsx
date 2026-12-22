@@ -531,11 +531,12 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
     ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
 
     render(<ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
-    await flush()
+    // 条件等待：全量并发下固定 10ms 可能等不到首屏（t8b）
+    await vi.waitFor(() => expect(document.body.textContent).toContain('first'))
     expect(document.body.textContent).toContain('first')
 
     render(<ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
-    await flush()
+    await vi.waitFor(() => expect(document.body.textContent).toContain('room live msg'))
     expect(calls.at(-1)).toEqual({ roomId: 'r1', after: { seq: 1 } })
     expect(document.body.textContent).toContain('room live msg')
   })
