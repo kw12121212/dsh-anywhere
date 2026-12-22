@@ -343,7 +343,9 @@ func TestEnrollCommand(t *testing.T) {
 	r, host := enrollRig(t)
 	seen := ""
 	open := func(answer string) (string, chan error) {
-		token, result := r.window(context.Background(), true, func(e controlEvent) string { seen = e.Fingerprint; return answer })
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second) // 命令没提交时不必等满 5 分钟
+		t.Cleanup(cancel)
+		token, result := r.window(ctx, true, func(e controlEvent) string { seen = e.Fingerprint; return answer })
 		return "dsh1;origin=https://home.example:18791;lan=" + host + ":18791;enroll=" + token, result
 	}
 	for i, viaStdin := range []bool{false, true} {

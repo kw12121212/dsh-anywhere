@@ -805,15 +805,15 @@ func TestExportFailureIsReported(t *testing.T) {
 	if err := r.run.gw.st.addDevice(device{ID: "x", Certs: []deviceCert{{strings.Repeat("cd", 32), nowFunc().Add(time.Hour)}}}); err == nil {
 		t.Error("名单写不出去时登记不应成功")
 	}
+	if b := string(must(os.ReadFile(filepath.Join(r.state, stateFile)))); strings.Contains(b, "cdcd") {
+		t.Error("登记失败的设备留在了状态文件里，重启后会生效")
+	}
 	restore()
 	if _, err := r.control(controlRequest{Op: "revoke", ID: c.id}); err != nil {
 		t.Errorf("恢复后重试应成功: %v", err)
 	}
 	if b := string(must(os.ReadFile(filepath.Join(r.state, exportDir, devicesFile)))); !strings.Contains(b, statusRevoked) || strings.Contains(b, "cdcd") {
 		t.Errorf("名单: %s", b)
-	}
-	if b := string(must(os.ReadFile(filepath.Join(r.state, stateFile)))); strings.Contains(b, "cdcd") {
-		t.Error("登记失败的设备留在了状态文件里")
 	}
 }
 
