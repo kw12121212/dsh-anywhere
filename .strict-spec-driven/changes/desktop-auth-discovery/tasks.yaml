@@ -7,7 +7,7 @@ sections:
   Implementation:
     direction-review:
       text: 把验证结果与设计决定交架构师确认：本机转发口、系统加密的私钥、到期自动登录。确认之前不写产品代码。
-      status: pending
+      status: complete
     red-baseline:
       text: 先提交单元测试（一行配置、发现、选路、证书核对、动态码、登记、登录、换证、转发口、绑定与解除），此时没有实现，必须失败。
       status: pending
@@ -28,11 +28,11 @@ sections:
       status: pending
   Testing:
     unit-tests:
-      text: 桌面端单元测试与类型检查。
+      text: 桌面端单元测试与类型检查：共享向量、信任表各格、并发与跨重启的动态码、答复丢失、换证、取消与保存竞争、解除与登录互斥、保存失败回退、钥匙串三种拒绝、文件权限、转发口拒绝项、分区装上与拆下的顺序。
       status: pending
       command: npm run typecheck && npx vitest run src/main
     e2e-home:
-      text: 端到端：Electron 对接真实网关、中转、发现服务的隔离环境，走绑定、远程页面、像素办公室、换路、到期、吊销、更新、诊断、解除绑定，并核对家里收到的每个请求都带设备证书；另跑没有绑定时的原有用例。
+      text: 端到端：Electron 对接 scripts/home-lab.sh 的真实网关、中转、发现服务，走绑定、远程页面、像素办公室、换路、到期、在线空闲时吊销、更新、诊断、解除绑定，并核对家里收到的每个 dsh 请求都带设备证书；没有绑定时的原有用例全部照旧。
       status: pending
     mutation-check:
       text: 变异核验：不核对证书指纹、不验口令、放行其他目标、漏装分区、basic_text 也接受、换证换公钥、吊销仍重连、解除绑定留下登记等，每项都必须被测试打红；写入 evidence/mutations.md。
@@ -40,6 +40,9 @@ sections:
   Verification:
     platform-smoke:
       text: Linux 打包后冒烟；Windows 与 macOS 按批准范围执行，没有执行的写明。
+      status: pending
+    delivery-notes:
+      text: 在 README 写明与手机的强度差异、依赖系统账号与锁屏、各系统的密钥保管方式、macOS 升级后可能再次询问钥匙串。
       status: pending
     full-regression:
       text: 跑 config.yaml 的完整回归命令，原始输出存 evidence/verification/。

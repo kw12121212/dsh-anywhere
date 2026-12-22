@@ -7,10 +7,10 @@ operations:
   ADDED:
     home-traffic-through-local-door:
       strength: MUST
-      statement: 绑定家里电脑后，所有会向家里主机名发请求的 Electron 会话分区都必须先装好本机转发口（代理规则、单张证书核对、代理口令）再放行请求；主进程不得用 Node 的 https 或另建未安装的分区直接访问家里主机名。新增分区或 net.request 调用时必须同时说明它是否会访问家里。登记口是唯一例外，它只走局域网且单向核对证书。
+      statement: 绑定家里电脑后，所有会向家里主机名发请求的 Electron 会话分区都必须先装好本机转发口（单张证书核对、代理规则、确认代理已生效）再放行请求，解除绑定时恢复原样；主进程不得用 Node 的 https 或未安装的分区直接访问家里主机名。新增分区或 net.request 调用时必须写明它是否会访问家里。转发口两侧只协商 http/1.1。登记口是唯一例外，它只走局域网，只核对家里证书，不出示设备证书。
       rationale: Chromium 的几条网络路径互相独立，漏装一个分区就会绕过设备证书和选路，而且平时看不出来
       enforcement:
-        method: review
-        detail: 审核新增的 session.fromPartition 与 net.request，核对端到端用例里家里收到的每个请求都带设备证书
+        method: test
+        detail: 端到端用例核对家里收到的每个 dsh 请求都带设备证书；审核新增的 session.fromPartition、默认会话与 net.request
   MODIFIED: {}
   REMOVED: {}

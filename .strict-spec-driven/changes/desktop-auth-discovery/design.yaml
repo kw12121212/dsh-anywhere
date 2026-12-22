@@ -28,6 +28,21 @@ decisions:
   roots-at-build:
     decision: 根证书沿用 DSH_HOME_ROOTS 与缺省路径，由 electron-vite 构建时写入
     rationale: 与 Android 同一份文件，发版时只准备一次；不进仓库
+  which-partitions:
+    decision: 三处会访问家里：persist:dsh（远程页面与 DS-Bot 请求）、office-update-isolated（更新）、诊断（现在用默认会话，改为新的无痕分区 home-diagnostics）。绑定后三处都装转发口；登录与换证请求走 persist:dsh。其他分区不访问家里，不装
+    rationale: 点名列出才能逐个核对；诊断留在默认会话会影响不相关的请求
+  fail-closed-order:
+    decision: 装上的顺序：先换成只认本机证书的核对方式，再设代理，反复查询直到结果是转发口，之后才允许发请求；等待期间与失败时主进程请求直接报连接失败。拆下时先断开现有连接，再恢复代理为系统方式、核对方式为默认，最后关闭转发口
+    rationale: setProxy 返回后仍会短暂显示直连。先换核对方式，即使这段时间直连出去也会因证书不符失败，发不出请求内容
+  http11-only:
+    decision: 转发口两侧的 TLS 都只协商 http/1.1，并只用于一条上游连接
+    rationale: 两侧协议不一致时，按字节搬运会损坏内容；网关也只提供 http/1.1
+  trust-in-door:
+    decision: 转发口按目标端口与胜出路线决定信任：沿用 home-route-selection 的表，Tailscale 上的发现、更新、诊断只认系统证书且不出示设备证书
+    rationale: Chromium 只看得到本机证书，信任判断只能放在真正连出去的这一侧
+  old-values-read-only:
+    decision: 绑定期间旧地址、手工诊断端点、手工更新源只读，主进程也拒绝修改
+    rationale: 可改但不生效会让人以为改了就有用，也和「保存后立即生效」的现有要求矛盾
 alternatives:
   - option: 把设备证书导入 Windows 证书库、macOS 钥匙串和 Linux NSS，由 Chromium 出示
     reason: 仍然解决不了按路线拨号，三个系统要各写一套导入和清除，Linux 的 NSS 还没有口令保护
@@ -36,7 +51,8 @@ alternatives:
   - option: 转发口只透传，让 Chromium 自己与家里做双向证书核对
     reason: 客户端证书仍须来自系统证书库
 risks:
-  - 私钥在使用时会出现在主进程内存里，拿到当前系统用户权限的程序可以解出来；手机的私钥不能导出，桌面端做不到同样强度
-  - macOS 安装包是临时签名，升级后系统可能再次询问是否允许使用钥匙串，要在真机上确认
   - 绑定后，会话分区里发往其他网站的请求不再使用系统代理
   - Windows 与 macOS 的 safeStorage 和三平台安装包还没有实测
+  - 桌面端强度低于手机：私钥与动态码密钥使用时会在主进程内存中解开，能以当前系统用户运行的程序可以解出；到期自动登录，没有按次确认。依赖系统账号密码与锁屏
+  - macOS 安装包是临时签名，升级后系统可能再次询问是否允许使用登录钥匙串，要在真机上确认
+  - 本机受控转发是方案 5.7 的备选路径，工作量比直接使用系统证书库多，已报 Chief
