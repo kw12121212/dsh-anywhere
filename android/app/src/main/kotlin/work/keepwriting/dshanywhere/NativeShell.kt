@@ -1066,7 +1066,12 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     /** 使用中得知家里的会话失效或手机被吊销（请求线程）：重新检查一次，同一波请求只排一次（phone-home-access）。 */
     private val homeRecheckPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val homeRejectedHook = {
-        if (homeRecheckPending.compareAndSet(false, true)) executor.execute { machine.beginConnect() }
+        if (homeRecheckPending.compareAndSet(false, true)) {
+            executor.execute {
+                homeRecheckPending.set(false)
+                machine.beginConnect()
+            }
+        }
     }
 
     /** 是否经绑定的家里电脑连接（phone-home-access）。 */
@@ -2577,7 +2582,6 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
 
     /** 绑定了家里电脑时的连接前检查（phone-home-access）：结论决定进入连接、离线还是说明页。 */
     private fun checkInAtHome() {
-        homeRecheckPending.set(false)
         val result = graph.home.checkIn(foreground = !headless && inForeground)
         graph.refreshHomeAddresses()
         val clean = graph.cleanUrl ?: return
@@ -2662,13 +2666,18 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                         forwardChatEvent(event, data)
                     }
                 }
+            } catch (_: NativeSession.HomeRejectedException) {
+                // 家里的网关拒绝：重新检查并说明原因，不按断线重试（phone-home-access）
+                if (feedGeneration.get() == generation) homeRejectedHook()
+                return@Thread
             } catch (e: Exception) {
                 // feed HTTP 401：会话中途失效——路由 gate 复查（AUTH_EXPIRED 分流）而非盲退避；
                 // 只信当前代际（复审修复：被取代的旧订阅迟到 401 不得误伤新会话）
-                if (e is work.keepwriting.core.FeedHttpException && e.status == 401 &&
+                // 绑定后 dsh 地址与 token 都由家里代管，dsh 自己的 401 按断线退避重试
+                if (e is work.keepwriting.core.FeedHttpException && e.status == 401 && !graph.home.bound &&
                     feedGeneration.get() == generation
                 ) {
-                    executor.execute { if (graph.home.bound) machine.beginConnect() else machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED) }
+                    executor.execute { machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED) }
                     return@Thread
                 }
             }

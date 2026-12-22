@@ -53,6 +53,10 @@ class AppGraph private constructor(context: Context) {
         )
     }
 
+    /** 手头的发现内容（可观察），供设置页显示来源与时间。 */
+    var homeDiscovery by mutableStateOf(home.discovery())
+        private set
+
     /** 是否已绑定家里电脑（可观察）；以 [home] 为准，由 [homeChanged] 更新。 */
     var homeBound by mutableStateOf(home.bound)
         private set
@@ -237,6 +241,7 @@ class AppGraph private constructor(context: Context) {
     fun homeChanged() {
         homeBound = home.bound
         homeRoute = home.route()
+        homeDiscovery = home.discovery()
         requestReload()
     }
 
@@ -262,6 +267,7 @@ class AppGraph private constructor(context: Context) {
         if (!home.bound) return
         if (cleanUrl != home.dshUrl) cleanUrl = home.dshUrl
         diagnostics.setHome(home.diagnosticsUrl)
+        homeDiscovery = home.discovery()
     }
 
     /** 绑定前保存的旧地址（不含 token），解除绑定后恢复使用；没有则为 null。 */

@@ -275,7 +275,7 @@ class HomeAccessTest {
         assertEquals(device, keys.issued.keys.toSet(), "不重新登记")
         assertIs<HomeAccess.CheckIn.Ready>(home.checkIn(foreground = true))
         assertEquals(1, vault.prompts.get())
-        assertEquals(HomeAccess.BindException.Reason.NO_CODE, assertFailsWith<HomeAccess.BindException> { home.updateAddresses(line.replace(TestPki.HOST, "other.test")) }.reason)
+        assertEquals(HomeAccess.BindException.Reason.OTHER_HOME, assertFailsWith<HomeAccess.BindException> { home.updateAddresses(line.replace(TestPki.HOST, "other.test")) }.reason)
         assertEquals(moved, home.config!!.line)
     }
 

@@ -155,8 +155,18 @@ class NativeSession(context: Context, connector: Connector, private val home: Ho
         stop: () -> Boolean,
         onFrameId: (String) -> Unit,
         onFrame: (String, String) -> Unit,
-    ): work.keepwriting.core.HttpSocket.FeedEnd =
-        http.feed(url, listOfNotNull(cookieFor(url)?.let { "Cookie" to it }), stop, lastEventId = lastEventId, onFrameId = onFrameId, onFrame = onFrame)
+    ): work.keepwriting.core.HttpSocket.FeedEnd {
+        val cookie = cookieFor(url)
+        return try {
+            http.feed(url, listOfNotNull(cookie?.let { "Cookie" to it }), stop, lastEventId = lastEventId, onFrameId = onFrameId, onFrame = onFrame)
+        } catch (e: work.keepwriting.core.FeedHttpException) {
+            if (home.handles(url) && e.response?.let { home.inspect(it, cookie) } == true) throw HomeRejectedException()
+            throw e
+        }
+    }
+
+    /** [feed] 被家里的网关拒绝：会话失效，或手机不再受信任。要重新检查，不能按断线重试。 */
+    class HomeRejectedException : Exception("家里拒绝了这条连接")
 
     /** 供后续原生界面的 API 调用入口（本变更先由核心逻辑测试覆盖，界面在后续变更接入）。 */
     fun apiRequest(method: String, url: String, contentType: String?, body: ByteArray?, slow: Boolean = false): HttpSocket.Response =

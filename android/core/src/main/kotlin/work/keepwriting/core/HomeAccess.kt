@@ -29,6 +29,8 @@ class HomeAccess(
             NO_ROOTS,
             /** 只有地址、没有注册码，而这台手机没有绑定过这个家。 */
             NO_CODE,
+            /** 只有地址、没有注册码，而且是另一个家的。 */
+            OTHER_HOME,
         }
     }
 
@@ -85,23 +87,43 @@ class HomeAccess(
         return Binding(scanned, DeviceEnrollment(scanned, identity, trust, dialDirect))
     }
 
-    /** 依次调用 [request]、[finish]；用户取消确认时可以再次 [finish]，不要了就 [abandon]。 */
+    /**
+     * 依次调用 [request]、[finish]；[finish] 失败可以再来一次，不要了就 [abandon]。
+     * [abandon] 可以在任何时刻、任何线程调用：开始保存之前放弃的一定不会保存，开始保存之后不再受理。
+     */
     inner class Binding internal constructor(private val scanned: ServiceConfig.Parsed, private val enrollment: DeviceEnrollment) {
+        private val lock = Any() // 只保护下面三项，不在持有时联网或等用户
         private var grant: DeviceEnrollment.Grant? = null
+        private var abandoned = false
+        private var saving = false
 
         /** 提交登记并等家里电脑作答，最长约 5 分钟；[onFingerprint] 收到供人核对的指纹。 */
-        fun request(onFingerprint: (String) -> Unit) { grant = enrollment.request(onFingerprint) }
+        fun request(onFingerprint: (String) -> Unit) {
+            val g = enrollment.request(onFingerprint)
+            if (synchronized(lock) { if (!abandoned) grant = g; abandoned }) {
+                discard(g)
+                throw EnrollException(EnrollException.Reason.INTERRUPTED)
+            }
+        }
 
-        /** 从其他线程停止 [request] 的等待。 */
-        fun cancel() = enrollment.cancel()
-
-        /** 请用户确认一次，保存并登录。返回后绑定即生效；登录没成功时，下次连接再请用户确认。 */
+        /** 请用户确认一次，保存并登录。返回后绑定即生效；登录没成功时，下次连接再请用户确认。抛异常时原有绑定不变。 */
         fun finish() = synchronized(flow) {
-            val g = checkNotNull(grant) { "家里还没有同意" }
-            enrollment.finish(g)
-            grant = null
+            val g = synchronized(lock) { checkNotNull(grant) { "家里还没有同意，或已经放弃" } }
+            val old = store.load()
             try {
-                store.save(scanned.config.line)
+                enrollment.finish(g) {
+                    synchronized(lock) { check(!abandoned) { "已经放弃" }; saving = true }
+                    store.save(scanned.config.line)
+                }
+            } catch (e: Exception) {
+                if (synchronized(lock) { saving }) {
+                    runCatching { if (old is ServiceConfigStore.Load.Ok) store.save(old.config.line) else store.clear() }
+                    synchronized(lock) { saving = false }
+                }
+                throw e
+            }
+            synchronized(lock) { grant = null }
+            try {
                 declined = null
                 val a = open(scanned.config)!!.also { active = it }
                 runCatching { a.directory.discover(force = true) }
@@ -112,14 +134,26 @@ class HomeAccess(
             Unit
         }
 
-        /** 放弃家里已经同意、但还没保存的登记。 */
-        fun abandon() { grant?.let(enrollment::discard); grant = null }
+        /** 停止等待并放弃这次绑定，返回是否受理；已经开始保存时不受理。家里若已同意，要在那里吊销这台设备。 */
+        fun abandon(): Boolean {
+            val g = synchronized(lock) {
+                if (saving) return false
+                abandoned = true
+                grant.also { grant = null }
+            }
+            enrollment.cancel()
+            g?.let(::discard)
+            return true
+        }
+
+        /** 密钥删不掉时只是多留一把用不到的，不影响放弃。 */
+        private fun discard(g: DeviceEnrollment.Grant) { runCatching { enrollment.discard(g) } }
     }
 
     /** 家里地址变了：[text] 是同一个家、不含注册码的一行配置。登记与会话不变。 */
     fun updateAddresses(text: String) = synchronized(flow) {
         val next = ServiceConfig.parse(text).config
-        if (next.host != active?.config?.host) throw BindException(BindException.Reason.NO_CODE)
+        if (next.host != active?.config?.host) throw BindException(BindException.Reason.OTHER_HOME)
         store.save(next.line)
         active = open(next)
     }
@@ -141,7 +175,13 @@ class HomeAccess(
                 declined?.let { return it }
                 a.session.login()
             }
-            if (status.renewDue) runCatching { a.session.renewIfDue() }
+            if (status.renewDue) {
+                try {
+                    a.session.renewIfDue()
+                } catch (e: Exception) { // 换新失败不影响使用，除非手机已经不受信任
+                    if (e is GatewayException && e.error.needsRebinding) throw e
+                }
+            }
             CheckIn.Ready
         } catch (e: Exception) {
             judge(e)

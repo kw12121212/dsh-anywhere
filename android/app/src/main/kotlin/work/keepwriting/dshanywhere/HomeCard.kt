@@ -50,7 +50,7 @@ internal fun HomeCard(graph: AppGraph, onBind: () -> Unit) {
             } else {
                 SettingsRow(title = config.host, hint = tr("已绑定", "Bound"))
                 SettingsRow(title = tr("当前路线", "Current route"), value = routeText(graph.homeRoute))
-                val found = graph.home.discovery()
+                val found = graph.homeDiscovery
                 SettingsRow(
                     title = tr("家里地址", "Home addresses"),
                     hint = when {

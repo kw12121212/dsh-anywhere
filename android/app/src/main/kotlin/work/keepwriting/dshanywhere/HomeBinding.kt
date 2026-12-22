@@ -53,45 +53,50 @@ class HomeBindingFlow(private val graph: AppGraph) {
         }
         binding = b
         step = Step.Waiting(null)
-        work(b) {
-            b.request { show(b, Step.Waiting(it)) }
-            show(b, Step.Confirming)
-            finish(b)
-        }
+        Thread({
+            try {
+                b.request { show(b, Step.Waiting(it)) }
+            } catch (e: Exception) {
+                show(b, Step.Failed(bindMessage(e)))
+                return@Thread
+            }
+            main.post { if (binding === b) confirm(b) } // 与取消都在主线程，先取消就不会再请用户确认
+        }, "home-bind").start()
     }
 
     /** 再请用户确认一次。 */
     fun confirmAgain() {
         val b = binding ?: return
-        if (step !is Step.Unconfirmed) return
-        step = Step.Confirming
-        work(b) { finish(b) }
+        if (step is Step.Unconfirmed) confirm(b)
     }
 
-    /** 停止等待，或放弃还没保存的登记。正在保存时不受理。 */
+    /** 停止等待，或放弃还没保存的登记。系统确认界面已经弹出或正在保存时不受理。 */
     fun cancel() {
-        val b = binding
-        if (step is Step.Confirming) return
+        if (step is Step.Confirming || binding?.abandon() == false) return
         binding = null
         step = Step.Idle
-        if (b != null) Thread({ b.cancel(); runCatching { b.abandon() } }, "home-bind-cancel").start()
     }
 
     /** 看过结果后回到初始状态。 */
     fun reset() { if (!busy) step = Step.Idle }
 
-    private fun finish(b: HomeAccess.Binding) {
-        try {
-            b.finish()
-        } catch (e: VaultException) {
-            show(b, Step.Unconfirmed(bindMessage(e)))
-            return
-        }
-        main.post {
-            binding = null
-            step = Step.Done
-            graph.homeChanged()
-        }
+    private fun confirm(b: HomeAccess.Binding) {
+        step = Step.Confirming
+        Thread({
+            try {
+                b.finish()
+            } catch (e: Exception) { // 什么都没有改，可以再来一次
+                show(b, Step.Unconfirmed(bindMessage(e)))
+                return@Thread
+            }
+            main.post {
+                if (binding === b) {
+                    binding = null
+                    step = Step.Done
+                }
+                graph.homeChanged()
+            }
+        }, "home-bind").start()
     }
 
     private fun updateAddresses(text: String) {
@@ -110,14 +115,6 @@ class HomeBindingFlow(private val graph: AppGraph) {
         }, "home-bind").start()
     }
 
-    private fun work(b: HomeAccess.Binding, run: () -> Unit) = Thread({
-        try {
-            run()
-        } catch (e: Exception) {
-            show(b, Step.Failed(bindMessage(e)))
-        }
-    }, "home-bind").start()
-
     /** 已被取消或取代的那次绑定，迟到的进展不再显示。 */
     private fun show(b: HomeAccess.Binding, next: Step) = main.post {
         if (binding !== b) return@post
@@ -135,6 +132,7 @@ internal fun bindMessage(e: Exception): String = when (e) {
     is HomeAccess.BindException -> when (e.reason) {
         HomeAccess.BindException.Reason.NO_ROOTS -> tr("这个安装包没有内置家里的根证书，不能绑定。请换用正式发布的安装包", "This build has no home root certificate, so it cannot bind. Install an official release")
         HomeAccess.BindException.Reason.NO_CODE -> tr("这一行只有地址，没有注册码。请在家里电脑上重新运行登记命令", "This line has addresses but no enroll code. Run the enroll command again on your home computer")
+        HomeAccess.BindException.Reason.OTHER_HOME -> tr("这一行是另一个家的地址，而且没有注册码，没有改动。要换到那个家，请在那边的电脑上运行登记命令", "This line belongs to another home and has no enroll code. Nothing changed. To switch, run the enroll command on that home's computer")
     }
     is EnrollException -> when (e.reason) {
         EnrollException.Reason.NO_LAN_ADDRESS -> tr("绑定码里没有家里的局域网地址，请检查家里电脑的设置", "The code has no home LAN address. Check the setup on your home computer")
@@ -152,7 +150,7 @@ internal fun bindMessage(e: Exception): String = when (e) {
         VaultException.Reason.NEEDS_FOREGROUND -> tr("还没有保存：请回到这个页面再确认一次", "Not saved yet: come back to this page and confirm again")
         VaultException.Reason.FAILED, VaultException.Reason.KEY_LOST -> tr("还没有保存：没有通过确认，请再试一次", "Not saved yet: confirmation failed. Try again")
     }
-    else -> tr("保存失败，请重试", "Could not save. Try again")
+    else -> tr("还没有保存：手机存储出错，请再试一次", "Not saved yet: phone storage failed. Try again")
 }
 
 /** 说明页的标题与说明；[problem] 来自连接前检查。 */
