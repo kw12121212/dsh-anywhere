@@ -208,6 +208,10 @@ areas:
       title: 在家里登记一台新设备
       status: draft
       path: .strict-spec-driven/scenes/remote-access/bind-new-device.yaml
+    find-home-addresses:
+      title: 设备自动找到家里的三条路线
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/find-home-addresses.yaml
     reach-home-through-relay:
       title: 在外面经公网中转连回家里
       status: draft

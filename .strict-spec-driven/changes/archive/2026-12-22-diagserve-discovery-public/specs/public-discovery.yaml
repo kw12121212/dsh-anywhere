@@ -26,7 +26,7 @@ operations:
           - THEN: 全部返回 404，诊断存储没有被读取或修改
     device-status-enforced:
       strength: MUST
-      statement: 需要设备证书的请求，每次都按认证网关导出的设备名单判断：名单里没有返回 403 device_unknown，已吊销返回 403 device_revoked，证书过期返回 403 device_expired；名单更新后的下一个请求就生效，恢复 TLS 会话或复用连接不能绕过。名单缺失、损坏、缺少必需字段或含不认识的内容时返回 503 device_list_unavailable，不沿用旧名单。局域网入口的发现内容不受设备状态影响。
+      statement: 需要设备证书的请求，每次都按认证网关导出的设备名单判断：名单里没有返回 403 device_unknown，已吊销返回 403 device_revoked，证书过期返回 403 device_expired；名单更新后的下一个请求就生效，恢复 TLS 会话或复用连接不能绕过。名单缺失、损坏、缺少必需字段，或版本、状态、指纹、重复条目不合规时返回 503 device_list_unavailable，不沿用旧名单；名单里多出的字段忽略不计。局域网入口的发现内容不受设备状态影响。
       scenarios:
         revoked-on-open-connection:
           - GIVEN: 设备用同一条连接刚成功读取 latest.json
