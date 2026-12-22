@@ -7,7 +7,7 @@ sections:
   Implementation:
     t1-fix-image-request-assertion:
       text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-rich-image-race（分支 fix/pixel-chat-rich-image-race，base dev eedd3c8b）修 e2e/pixel-chat-rich.spec.ts 第 ③ 用例（约 L205-L213）：在 `const loadImageButton = ...` 后、`await loadImageButton.click()` 前记录 `const imageRequestsBefore = session.fake.apiRequests.filter((r) => r.endpoint === ''image'').length`；点击并 `await expect(thumb).toBeVisible()` 后，把原来的 `const imgReq = session.fake.apiRequests.find(...)` 与两条 expect 改为取新增请求 `const addedImageRequests = session.fake.apiRequests.filter((r) => r.endpoint === ''image'').slice(imageRequestsBefore)`，断言 `expect(addedImageRequests.map((r) => r.payload)).toContainEqual({ sessionId: ''room-1'', attachmentId: ''att-1'' })`（不数条数：整份 spec 连跑时点击后新增请求确定性地含预取 bot-1 页的 {bot-1, att-1} 与 room-1 的 {room-1, att-1} 两条，且预取 room-1 页的载荷与点击请求相同、请求层面无法区分；只断言新增 payload 列表包含该精确载荷，另保留其后 thumb 可见与 lightbox img src=data:image 断言）。；保留其后全部断言（lightbox、data:image、fetchFile 302/跨源/413 等）与其它用例不变；不改产品代码、不改夹具/其它 spec、不放宽载荷断言。完成后只暂存该 spec 与变更目录显式路径提交（禁 git add -A、不 push、不 archive），在 worktree 根目录原样执行本任务 command（与门镜像 gates/t1.sh 逐字节一致；首次 npm ci 会安装依赖，属预期）：grep 新变量/切片/精确载荷断言 → npm ci → npm run build → xvfb-run -a npx playwright test e2e/pixel-chat-rich.spec.ts → 末行 T1_CHAT_RICH_OK、EXIT=0；门未过不得 apply 标记完成。'
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF 'imageRequestsBefore' e2e/pixel-chat-rich.spec.ts
