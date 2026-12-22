@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	mrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -176,6 +177,11 @@ func (d *fakeDsh) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		io.Copy(c, rw)
 	case "/api/file":
 		http.ServeContent(w, r, "f.bin", time.Unix(1, 0), bytes.NewReader(bigFile))
+	case "/api/slow": // 已知长度但分两次写出
+		w.Header().Set("Content-Length", "10")
+		io.WriteString(w, "first")
+		w.(http.Flusher).Flush()
+		<-r.Context().Done()
 	case "/api/business-401":
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
@@ -214,10 +220,15 @@ type rig struct {
 	restart func()
 }
 
+// freePort 选一个稍后才监听的端口。避开系统临时端口段，否则会被并发测试的出站连接占走。
 func freePort() string {
-	ln := must(net.Listen("tcp4", "127.0.0.1:0"))
-	defer ln.Close()
-	return ln.Addr().String()
+	for {
+		ln, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", 20000+mrand.IntN(10000)))
+		if err == nil {
+			defer ln.Close()
+			return ln.Addr().String()
+		}
+	}
 }
 
 func newRig(t *testing.T) *rig {

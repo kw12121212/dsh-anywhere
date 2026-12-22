@@ -416,20 +416,22 @@ func TestUpstreamLoginRecovery(t *testing.T) {
 		t.Errorf("dsh 重启后旧登录应继续可用: %+v", x)
 	}
 	r.dsh.expireLogins()
-	if x := c.get("/api/x"); x.status != 502 {
-		t.Errorf("启动 token 过时应 502: %+v", x)
-	}
-	r.setLaunch("LAUNCH-TOKEN-2")
 	exchanges := count("GET /?token=")
 	for range 5 {
-		c.get("/api/x")
+		if x := c.get("/api/x"); x.status != 502 {
+			t.Errorf("启动 token 过时应 502: %+v", x)
+		}
 	}
-	if n := count("GET /?token=") - exchanges; n > 1 {
+	if n := count("GET /?token=") - exchanges; n != 1 {
 		t.Errorf("换登录失败后应退避，5 个请求却换了 %d 次", n)
 	}
+	r.setLaunch("LAUNCH-TOKEN-2")
 	time.Sleep(exchangeBackoff)
 	if x := c.get("/api/x"); x.status != 200 {
 		t.Errorf("启动地址更新后应恢复: %+v", x)
+	}
+	if upstreamDialTimeout > time.Second { // WSL 下未监听的端口会挂起，全靠这个超时
+		t.Errorf("本机拨号超时过长: %v", upstreamDialTimeout)
 	}
 	r.dsh.Close()
 	start := time.Now()
@@ -465,6 +467,21 @@ func TestTransparentProxying(t *testing.T) {
 		c := r.loggedIn("dev"+src, src)
 		c.stream()
 		c.webSocket()
+		slow, err := c.roundTrip(c.request("GET", "/api/slow", nil))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := make(chan string, 1)
+		go func() { b := make([]byte, 5); io.ReadFull(slow.Body, b); got <- string(b) }()
+		select {
+		case s := <-got:
+			if s != "first" {
+				t.Errorf("分段响应: %q", s)
+			}
+		case <-time.After(time.Second):
+			t.Error("已知长度的响应被缓冲，没有及时送达")
+		}
+		slow.Body.Close()
 		if x := c.get("/api/file"); x.status != 200 || x.body != string(bigFile) {
 			t.Errorf("下载: %d %d", x.status, len(x.body))
 		}
