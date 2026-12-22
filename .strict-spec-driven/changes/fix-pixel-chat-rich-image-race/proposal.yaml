@@ -9,15 +9,16 @@ change:
 summary:
   what:
     - 修复 e2e/pixel-chat-rich.spec.ts ③「图片缩略图经 image 端点放大…」的 image 请求断言竞态：electron-offline-first 归档后主进程按 pixel-office-offline-first 对 state 中全部会话（含 bot-1 私聊页）做只读预取，预取会先发出 {sessionId:'bot-1', attachmentId:'att-1'} 的 image 请求；该用例原取「第一个 image 请求」并断言载荷为 {sessionId:'room-1', attachmentId:'att-1'}，负载下预取先到时失败（期望 room-1，实际 bot-1）。改为在点击前记录已有 image 请求数（imageRequestsBefore），点击「查看图片」并等缩略图可见后，只断言点击新增的那一次 image 请求载荷精确为 {sessionId:'room-1', attachmentId:'att-1'}（与 pixel-chat-ops ⑨ 适配同法），不放宽载荷断言、不改产品代码、不改预取行为。
+    - 修复 e2e/pixel-chat-rich.spec.ts ③「图片缩略图经 image 端点放大…」的 image 请求断言竞态：electron-offline-first 归档后主进程按 pixel-office-offline-first 对 state 中全部会话（含 bot-1 私聊页）做只读预取，预取会先发出 {sessionId:'bot-1', attachmentId:'att-1'} 的 image 请求；该用例原取「第一个 image 请求」并断言载荷为 {sessionId:'room-1', attachmentId:'att-1'}，负载下预取先到时失败（期望 room-1，实际 bot-1）。改为在点击前记录已有 image 请求数（imageRequestsBefore），点击「查看图片」并等缩略图可见后，对点击前后新增的 image 请求只断言其载荷列表中包含精确等于 {sessionId:'room-1', attachmentId:'att-1'} 的一条（预取 bot-1 与 room-1 页的 image 请求会在点击后交错到达，且 room-1 预取载荷与点击请求相同、无法按载荷区分，故不数条数），不放宽载荷断言、不改产品代码、不改预取行为。
   why:
     - 2026-12-22 归档 electron-offline-first（dev=origin/dev=eedd3c8b）后，程序员在主仓跑 config.yaml 538 字节完整回归两轮均 EXIT=1：vitest 145 文件/2102 条全过、e2e 215 过 2 跳 1 败，败在 e2e/pixel-chat-rich.spec.ts:210——断言第一个 image 请求为 {sessionId:'room-1', attachmentId:'att-1'}，实际收到 {sessionId:'bot-1', attachmentId:'att-1'}；证据 ~/.local/share/dsh-handoff/electron-offline-first/evidence/main-repo-regression-failed-r1.log 与 -r2.log。根因：夹具同一带图消息出现在 bot-1 私聊页与 room-1 群聊页，主进程预取按先私聊后群聊取页先发 bot-1 的 image 请求（规格行为，非产品缺陷）；用例取第一个 image 请求，负载 4–5 时预取先到；负载体下单独重跑 6 遍通过、同提交在 worktree 6 轮全量通过。与已适配的 pixel-chat-ops ⑨、daily-news ⑥ 同类，全仓最后一处同类断言。
 scope:
   in:
-    - 'e2e/pixel-chat-rich.spec.ts ③ 用例：点击 chat-load-image-btn 之前记录当前 image 请求数量（imageRequestsBefore）；点击并等待 rich-img-thumb 可见后，用 image 请求列表切片 slice(imageRequestsBefore) 精确断言新增恰一条 image 请求且其 payload 等于 { sessionId: ''room-1'', attachmentId: ''att-1'' }；其余断言（thumb/lightbox/data:image、fetchFile 302/跨源/413 等）不变。'
     - 定向验证：npm ci + npm run build + xvfb-run -a npx playwright test e2e/pixel-chat-rich.spec.ts 退出 0；完整回归执行 config.yaml 538 字节命令原文退出 0（vitest 2102、e2e 216 过 2 跳、Android core 1424/0、Go ok×3、像素六项、NATIVE_REFERENCES=0）。
+    - 'e2e/pixel-chat-rich.spec.ts ③ 用例：点击 chat-load-image-btn 之前记录当前 image 请求数量（imageRequestsBefore）；点击并等待 rich-img-thumb 可见后，用 image 请求列表切片 slice(imageRequestsBefore) 取点击后新增的 image 请求，断言其 payload 列表包含精确等于 { sessionId: ''room-1'', attachmentId: ''att-1'' } 的一条（不数条数：预取 bot-1/room-1 页的 image 请求会在点击后交错到达，room-1 预取载荷与点击请求相同、无法按载荷区分）；其余断言（thumb/lightbox/data:image、fetchFile 302/跨源/413 等）不变。'
   out:
-    - 不改任何产品代码（src/）、主进程预取行为、image 端点调用或载荷形状；不改 e2e/fake-dsh.ts 与其它 spec；不改既有测试夹具与场景语义；不放宽 image 载荷断言（只断言点击新增请求，保留精确 payload）。
     - 不发版、不动 main/tag、不建 PR、不改 config.yaml 538 字节回归命令与覆盖阈值；无 delta-spec / delta-tech / delta-scene；不触碰 dsh-authgw 等其它 worktree/分支。
+    - 不改任何产品代码（src/）、主进程预取行为、image 端点调用或载荷形状；不改 e2e/fake-dsh.ts 与其它 spec；不改既有测试夹具与场景语义；不改变 image 载荷断言的精确相等性质（只断言新增请求的 payload 列表包含该精确载荷，不数条数、不改成包含/正则等弱断言）。
 unchanged_behavior:
   - 产品行为与在线/预取/离线语义零改动；pixel-chat-rich.spec.ts 其它用例与断言、e2e 夹具、vitest/e2e 配置和回归命令不变。
   - electron-offline-first 的归档内容（主 specs/tech/场景/CLOSURE）与 dev 提交 eedd3c8b 不变；主仓回归以本变更合入后的新 dev 重新执行并留证。

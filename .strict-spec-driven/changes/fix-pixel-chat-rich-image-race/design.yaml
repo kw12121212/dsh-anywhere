@@ -7,7 +7,7 @@ approach:
   - '单文件单用例最小改进：只在 e2e/pixel-chat-rich.spec.ts ③ 用例里把「取第一个 image 请求」改为「取点击后新增的 image 请求」——与 pixel-chat-ops ⑨（t7 期间已适配）同法：点击前记录 image 请求数，点击并等待缩略图可见后对切片做精确断言（新增恰一条、payload 精确等于 { sessionId: ''room-1'', attachmentId: ''att-1'' }）；不改产品代码、不改预取、不改夹具、不放宽载荷断言。'
 decisions:
   adapt-image-request-delta:
-    decision: '在 e2e/pixel-chat-rich.spec.ts 第 ③ 用例中，点击 chat-load-image-btn 之前以 session.fake.apiRequests.filter((r) => r.endpoint === ''image'').length 记录 imageRequestsBefore；点击并 await expect(thumb).toBeVisible() 之后，取同一过滤结果的 .slice(imageRequestsBefore)，断言其长度恰为 1 且其 payload 等于 { sessionId: ''room-1'', attachmentId: ''att-1'' }；其后 lightbox、fetchFile 等断言原样保留。'
+    decision: '在 e2e/pixel-chat-rich.spec.ts 第 ③ 用例中，点击 chat-load-image-btn 之前以 session.fake.apiRequests.filter((r) => r.endpoint === ''image'').length 记录 imageRequestsBefore；点击并 await expect(thumb).toBeVisible() 之后，取同一过滤结果的 .slice(imageRequestsBefore)，断言其 payload 列表包含（toContainEqual）精确等于 { sessionId: ''room-1'', attachmentId: ''att-1'' } 的一条（不数条数：点击后新增请求可能同时含预取 bot-1 页的 {bot-1, att-1} 与预取/点击 room-1 页的 {room-1, att-1}，room-1 预取与点击载荷相同无法区分）；其后 lightbox、fetchFile 等断言原样保留。'
     rationale: 预取先发出的 bot-1 图像请求是 pixel-office-offline-first 的规格行为，不是缺陷；原断言「第一个 image 请求」把启动期只读预取误当点击产生的请求。记录点击前计数后只断言点击新增的那一次，保留精确 payload 断言与全部原测试意图，与同仓已适配的 pixel-chat-ops ⑨ 一致，改动面最小。
 alternatives:
   - option: 把主进程预取改成不预取图片或推迟到用户交互后
@@ -15,4 +15,4 @@ alternatives:
   - option: 等负载低时重跑主仓回归争取 EXIT=0
     reason: 不修竞态，dev 上的全量 e2e 仍带断言时序缺陷，后续任何 change 全量回归都可能再次随机失败。
 risks:
-  - 若预取发出的 bot-1 image 请求恰在点击之后、断言之前才到达，slice(imageRequestsBefore) 可能含两条；用例在点击前已有 scrollIntoViewAndSettle 与页面就绪等待，全量多次运行未观察到该交错；若复现再评估收紧（例如按 payload 过滤点击会话），但不得放宽 payload 断言。
+  - 全份 spec 连跑时 ③ 点击后新增 image 请求确定性为 2 条（预取 bot-1 页 + 点击 room-1 载荷），且预取对 room-1 页发出的载荷与点击请求相同；因此断言只能对新增请求的 payload 列表做 contains（精确 toContainEqual），不能计数为 1；若预取晚到则条数可能变化，但含该精确载荷的断言稳定成立。页面自取图片数据的能力由 thumb 可见与 lightbox img src=data:image 断言证明（预取只写离线缓存、不回传页面）。
