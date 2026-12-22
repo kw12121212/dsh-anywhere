@@ -1397,9 +1397,13 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         }
     }
 
-    /** 用户点了「确认身份」：可以再弹一次系统确认，并立即重新检查。 */
+    /**
+     * 用户点了「确认身份」：可以再弹一次系统确认，并立即重新检查。
+     * askAgain 要拿 HomeAccess 的流程锁，锁可能正被一次 checkIn 持有：把它排到 probeWorker，与 checkIn 串行，
+     * 不在状态 executor 上等锁（home-checkin-rework）；单线程保证它排在旧 checkIn 之后、retry 触发的新 checkIn 之前。
+     */
     fun confirmIdentity() {
-        executor.execute { graph.home.askAgain() }
+        probeWorker.execute { graph.home.askAgain() }
         retry()
     }
 
@@ -2677,9 +2681,9 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     }
 
     /**
-     * 应用连接前检查的结论（状态 executor；无界面同步的同步路径见 [checkInAtHomeSync]，两者逐支对应）：可以连接就进 gate
-     * 并读版本与能力；家里不可达按网络层失败处理（错误态报告、两连败闸、续排自动重连）；要确认身份、重新绑定或发现
-     * 冒充者时结束刷新并分流会话失效，原因由 homeProblem 给出说明与操作。
+     * 应用连接前检查的结论（状态 executor；无界面同步的同步路径见 [checkInAtHomeSync]，两者逐支对应）：可以连接就进 gate，
+     * 版本与能力交给 [probeHomeVersion] 去读（home-checkin-rework）；家里不可达按网络层失败处理（错误态报告、两连败闸、
+     * 续排自动重连）；要确认身份、重新绑定或发现冒充者时结束刷新并分流会话失效，原因由 homeProblem 给出说明与操作。
      */
     private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {
         if (stopped || probeGeneration.get() != gen) return
@@ -2690,7 +2694,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         when (result) {
             HomeAccess.CheckIn.Ready -> {
                 machine.onGate(DsbotConnection.NativeGate.OK)
-                checkVersion(clean)
+                probeWorker.execute { probeHomeVersion(clean, gen) }
             }
             is HomeAccess.CheckIn.Unreachable -> {
                 graph.diagnostics.recordLoadError(clean, result.reason)
@@ -2702,6 +2706,17 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                 machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED)
             }
         }
+    }
+
+    /**
+     * 连接前检查通过后读版本与能力（probeWorker，纯网络：update-check 与 hello 两个请求）；结果带着代际守卫回状态 executor
+     * 应用（home-checkin-rework）。
+     */
+    private fun probeHomeVersion(clean: String, gen: Long) {
+        // 排队期间已被取代或连接已停用：不再白跑两次网络
+        if (!probeCurrent(gen)) return
+        val remote = fetchRemoteVersion(clean)
+        executor.execute { if (probeCurrent(gen)) applyRemoteVersion(remote) }
     }
 
     /**
