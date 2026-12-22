@@ -2666,6 +2666,45 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     }
 
     /**
+     * 绑定了家里电脑时的连接前检查（probeWorker，纯网络与等待）：刷新发现内容、确认已登录、必要时等用户确认身份，
+     * 全在 [HomeAccess.checkIn] 里；这里不碰任何状态，结论回 [applyHomeCheckIn] 应用（home-checkin-async）。
+     */
+    private fun probeHomeCheckIn(gen: Long) {
+        // 排队期间已被取代或连接已停用：不再白跑一次网络，也不再弹确认
+        if (!probeCurrent(gen)) return
+        val result = graph.home.checkIn(foreground = !headless && inForeground)
+        executor.execute { applyHomeCheckIn(gen, result) }
+    }
+
+    /**
+     * 应用连接前检查的结论（状态 executor；无界面同步的同步路径见 [checkInAtHomeSync]，两者逐支对应）：可以连接就进 gate
+     * 并读版本与能力；家里不可达按网络层失败处理（错误态报告、两连败闸、续排自动重连）；要确认身份、重新绑定或发现
+     * 冒充者时结束刷新并分流会话失效，原因由 homeProblem 给出说明与操作。
+     */
+    private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {
+        if (stopped || probeGeneration.get() != gen) return
+        graph.refreshHomeAddresses()
+        val clean = graph.cleanUrl ?: return
+        syncOrigin(offline.originOf(clean))
+        homeProblem = result.takeIf { it != HomeAccess.CheckIn.Ready && it !is HomeAccess.CheckIn.Unreachable }
+        when (result) {
+            HomeAccess.CheckIn.Ready -> {
+                machine.onGate(DsbotConnection.NativeGate.OK)
+                checkVersion(clean)
+            }
+            is HomeAccess.CheckIn.Unreachable -> {
+                graph.diagnostics.recordLoadError(clean, result.reason)
+                onNetworkLayerFailure(clean, result.reason)
+                scheduleOfflineRetry()
+            }
+            else -> {
+                endRefresh()
+                machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED)
+            }
+        }
+    }
+
+    /**
      * 连接流程的探活与 gate（状态机在 executor 上回调；启动、重试、回前台、网络恢复都会走到）。
      * 无界面同步（headless）保持原同步路径 [probeAndGateSync]；前台连接在这里只做源同步并开新代际，阻塞网络 I/O
      * 交给 probeWorker（fix-offline-first-display），结果按代际回 executor 应用，状态 executor 不再被网络占住。
@@ -2675,12 +2714,16 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             probeAndGateSync()
             return
         }
-        if (graph.home.bound) return checkInAtHome()
+        // 每个连接周期一个新代际：退后台、手动重试、停用与下一次连接都会让在途的旧结果作废（在途的连接前检查同样受它守卫）
+        val gen = probeGeneration.incrementAndGet()
+        if (graph.home.bound) {
+            // 绑定了家里电脑：连接前检查（刷新发现、确认已登录、必要时等用户确认身份）全是网络与等待，同样不在状态 executor 上做
+            probeWorker.execute { probeHomeCheckIn(gen) }
+            return
+        }
         homeProblem = null
         val clean = graph.cleanUrl ?: return
         syncOrigin(offline.originOf(clean))
-        // 每个连接周期一个新代际：退后台、手动重试、停用与下一次连接都会让在途的旧结果作废
-        val gen = probeGeneration.incrementAndGet()
         probeWorker.execute {
             // 排队期间已被取代或连接已停用：不再白跑一次网络
             if (stopped || probeGeneration.get() != gen) return@execute
@@ -2694,7 +2737,10 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
      * 两连败闸与离线查看是前台的事，这里只记结果收尾。
      */
     private fun probeAndGateSync() {
-        if (graph.home.bound) return checkInAtHome()
+        if (graph.home.bound) {
+            checkInAtHomeSync()
+            return
+        }
         homeProblem = null
         val clean = graph.cleanUrl ?: return
         syncOrigin(offline.originOf(clean))
@@ -2736,8 +2782,11 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         if (gate == DsbotConnection.NativeGate.OK) checkVersion(clean)
     }
 
-    /** 绑定了家里电脑时的连接前检查（phone-home-access）：结论决定进入连接、离线还是说明页。 */
-    private fun checkInAtHome() {
+    /**
+     * 绑定了家里电脑时的连接前检查（phone-home-access）：结论决定进入连接、离线还是说明页。
+     * 只供无界面同步的同步路径调用；前台连接走 [probeHomeCheckIn] → [applyHomeCheckIn]，check-in 的网络与等待不在状态 executor 上。
+     */
+    private fun checkInAtHomeSync() {
         val result = graph.home.checkIn(foreground = !headless && inForeground)
         graph.refreshHomeAddresses()
         val clean = graph.cleanUrl ?: return

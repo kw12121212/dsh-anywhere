@@ -4,6 +4,8 @@
 // 两阶段读的 onCached 都只能排在它后面；start()/onForeground() 还在这个 executor 里等后台同步让出（最长 2 秒）。
 // 修法：前台连接把网络阶段交给专用单线程 probeWorker，结果按代际（probeGeneration）回状态 executor 应用，
 // stop()/退后台/手动重试/新连接周期都会让旧代际的结果作废；无界面同步（headless）保持原同步路径不变。
+// 合并 dev（android-discovery-app）后，绑定家里电脑的连接前检查（home-checkin-async）同样如此：前台把 check-in 的
+// 网络与等待交给 probeWorker，结论按代际回 executor 应用；无界面同步保持同步路径（checkInAtHomeSync）。
 // Android :app 没有 Compose 单测环境，本测试按项目既有 scripts/*.test.mts 做法锁定端侧结构契约；
 // 「缓存确实先于连接上屏」的时序仍需真机弱网验收。
 import { readFileSync } from 'node:fs'
@@ -33,7 +35,7 @@ const STATE_WRITES: Array<[string, RegExp]> = [
   ['源同步', /syncOrigin\(/],
   ['诊断上报', /graph\.diagnostics/],
   ['待建会话地址的消费', /consumePendingRawUrl\(/],
-  ['状态字段赋值', /\b(team|stateSnapshot|lastState|contentOrigin|versionBanner|capabilities|lastUpdate|lastRemoteVersion|offlineNotice|errorMessage|offlineReconnectActive|refreshing|shownQueueRows)\s*=[^=]/],
+  ['状态字段赋值', /\b(team|stateSnapshot|lastState|contentOrigin|versionBanner|capabilities|lastUpdate|lastRemoteVersion|offlineNotice|errorMessage|offlineReconnectActive|refreshing|shownQueueRows|homeProblem)\s*=[^=]/],
   ['离线查看与重连排期', /\b(enterOffline|onNetworkLayerFailure|scheduleOfflineRetry)\(/],
 ]
 
@@ -211,5 +213,122 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     expect(body).toContain('applyTeamContent(full, origin)')
     expect(body).not.toMatch(/\bmachine\./)
     expect(body).not.toContain('onStatus(')
+  })
+
+  it('home-checkin-async：绑定家里电脑时前台连接前检查交给 probeWorker，状态 executor 不再同步等 check-in', () => {
+    const src = read(appShell)
+    const body = methodBody(src, '    override fun probeAndGate() {')
+    const headlessAt = body.indexOf('if (headless)')
+    expect(headlessAt, 'probeAndGate 必须先判断 headless').toBeGreaterThanOrEqual(0)
+    const foreground = body.slice(headlessAt)
+    // check-in 会刷新发现、确认登录，前台时还会等用户确认身份：这些都不能在状态 executor 上同步做
+    expect(foreground, '前台路径不得在状态 executor 上同步做连接前检查').not.toMatch(/checkInAtHome(Sync)?\(\)/)
+    expect(foreground, '前台路径不得直接调 home.checkIn').not.toContain('graph.home.checkIn(')
+    const bump = foreground.indexOf('probeGeneration.incrementAndGet()')
+    const bound = foreground.indexOf('if (graph.home.bound)')
+    const dispatch = foreground.indexOf('probeWorker.execute { probeHomeCheckIn(gen) }')
+    expect(bound, '前台路径必须在 executor 上判断是否绑定了家里电脑').toBeGreaterThan(headlessAt)
+    expect(dispatch, '绑定后必须把连接前检查投到 probeWorker').toBeGreaterThan(bound)
+    expect(bump, '连接前检查同样要开新代际：先开代际再投递').toBeGreaterThan(headlessAt)
+    expect(bump).toBeLessThan(dispatch)
+    // home 分支投递后直接返回，不落入非 home 的拨号探活
+    const afterDispatch = foreground.slice(dispatch + 'probeWorker.execute { probeHomeCheckIn(gen) }'.length)
+    expect(afterDispatch, 'home 分支投递后必须直接返回').toMatch(/^\s*return/)
+    // 只有非 home 分支清空「绑定后不能继续的原因」，且仍在 executor 上（homeProblem 只在 executor 写）
+    const clear = foreground.indexOf('homeProblem = null')
+    const reach = foreground.indexOf('probeReachability(clean, gen)')
+    expect(clear).toBeGreaterThan(bound)
+    expect(clear).toBeLessThan(reach)
+  })
+
+  it('home-checkin-async：probeHomeCheckIn 在 probeWorker 上只做连接前检查的网络与等待，不写任何状态', () => {
+    const src = read(appShell)
+    const probe = methodBody(src, '    private fun probeHomeCheckIn(gen: Long) {')
+    const guard = probe.indexOf('if (!probeCurrent(gen)) return')
+    const checkIn = probe.indexOf('graph.home.checkIn(foreground = !headless && inForeground)')
+    // 排队期间已被取代或连接已停用：不再白跑一次网络，也不再弹确认
+    expect(guard, '连接前检查前先确认仍属于当前连接周期').toBeGreaterThanOrEqual(0)
+    expect(checkIn).toBeGreaterThanOrEqual(0)
+    expect(guard).toBeLessThan(checkIn)
+    expect(probe).toContain('executor.execute { applyHomeCheckIn(gen, result) }')
+    expect(count(probe, 'graph.home.checkIn(')).toBe(1)
+    for (const [what, re] of STATE_WRITES) {
+      expect(probe, `probeHomeCheckIn 跑在 probeWorker 上，不得写${what}`).not.toMatch(re)
+    }
+    for (const [what, needle] of [
+      ['刷新家里地址', 'refreshHomeAddresses('],
+      ['结束刷新指示', 'endRefresh('],
+      ['读版本与能力', 'checkVersion('],
+      ['消费待建会话地址', 'consumePendingRawUrl('],
+    ] as const) {
+      expect(probe, `probeHomeCheckIn 跑在 probeWorker 上，不得${what}`).not.toContain(needle)
+    }
+  })
+
+  it('home-checkin-async：连接前检查的结论回状态 executor 才应用，先校验 stopped 与代际，各分支与无界面同步路径一致', () => {
+    const src = read(appShell)
+    const apply = methodBody(src, '    private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {')
+    const guard = apply.indexOf('if (stopped || probeGeneration.get() != gen) return')
+    expect(guard, '应用结论前必须先校验 stopped 与代际').toBeGreaterThanOrEqual(0)
+    // 一切状态应用都在守卫之后，顺序与 dev 的同步路径一致：刷新地址 → 取地址 → 源同步 → 记录不能继续的原因 → 分支
+    const refresh = apply.indexOf('graph.refreshHomeAddresses()')
+    const clean = apply.indexOf('val clean = graph.cleanUrl ?: return')
+    const origin = apply.indexOf('syncOrigin(offline.originOf(clean))')
+    const problem = apply.indexOf('homeProblem = result.takeIf { it != HomeAccess.CheckIn.Ready && it !is HomeAccess.CheckIn.Unreachable }')
+    const steps = [guard, refresh, clean, origin, problem]
+    for (let i = 1; i < steps.length; i += 1) {
+      expect(steps[i], `第 ${i} 步必须在守卫之后，且顺序不变`).toBeGreaterThan(steps[i - 1])
+    }
+    // Ready：先进 gate，再读版本与能力
+    const ready = apply.indexOf('HomeAccess.CheckIn.Ready -> {')
+    const ok = apply.indexOf('machine.onGate(DsbotConnection.NativeGate.OK)')
+    const version = apply.indexOf('checkVersion(clean)')
+    expect(ready, 'Ready 分支').toBeGreaterThan(problem)
+    expect(ok, 'Ready 必须进 gate').toBeGreaterThan(ready)
+    expect(version, 'gate 之后才读版本与能力').toBeGreaterThan(ok)
+    // Unreachable：错误态报告 → 网络层失败（两连败闸）→ 续排自动重连
+    const unreachable = apply.indexOf('is HomeAccess.CheckIn.Unreachable -> {')
+    const record = apply.indexOf('graph.diagnostics.recordLoadError(clean, result.reason)')
+    const failure = apply.indexOf('onNetworkLayerFailure(clean, result.reason)')
+    const retry = apply.indexOf('scheduleOfflineRetry()')
+    expect(unreachable, 'Unreachable 分支').toBeGreaterThan(version)
+    expect(record, '不可达必须产生错误态报告').toBeGreaterThan(unreachable)
+    expect(failure, '不可达必须按网络层失败处理').toBeGreaterThan(record)
+    expect(retry, '不可达必须续排自动重连').toBeGreaterThan(failure)
+    // 其余（要确认身份、重新绑定、有人冒充）：结束刷新并分流会话失效，原因由 homeProblem 给出
+    const otherwise = apply.indexOf('else -> {')
+    const endRefresh = apply.indexOf('endRefresh()')
+    const expired = apply.indexOf('machine.onGate(DsbotConnection.NativeGate.AUTH_EXPIRED)')
+    expect(otherwise, '其余结论的分支').toBeGreaterThan(retry)
+    expect(endRefresh).toBeGreaterThan(otherwise)
+    expect(expired).toBeGreaterThan(endRefresh)
+    // 前台应用不做无界面同步的「记结果收尾」：那条路径只属于 checkInAtHomeSync
+    expect(apply).not.toContain('failHeadless(')
+  })
+
+  it('home-checkin-async：无界面同步保持同步路径（graph.home.bound → checkInAtHomeSync），探活沿用 dev 的 graph.connector', () => {
+    const src = read(appShell)
+    const sync = methodBody(src, '    private fun probeAndGateSync() {')
+    const head = sync.slice(sync.indexOf('{') + 1, sync.indexOf('homeProblem = null'))
+    expect(head.trimStart(), '无界面同步路径开头必须先判断是否绑定了家里电脑').toMatch(
+      /^if \(graph\.home\.bound\) \{\s*checkInAtHomeSync\(\)\s*return\s*\}/,
+    )
+    expect(sync).not.toContain('probeWorker')
+    expect(sync).not.toContain('executor.execute')
+    // dev 原来的同步 checkInAtHome 已改名，且只被这条同步路径调用一次
+    expect(src).not.toMatch(/\bcheckInAtHome\(/)
+    expect(src.match(/(?<!fun )checkInAtHomeSync\(\)/g)?.length, 'checkInAtHomeSync 只能有一个调用点（无界面同步路径）').toBe(1)
+    expect(sync.match(/(?<!fun )checkInAtHomeSync\(\)/g)?.length).toBe(1)
+    const checkIn = methodBody(src, '    private fun checkInAtHomeSync() {')
+    expect(checkIn).toContain('graph.home.checkIn(foreground = !headless && inForeground)')
+    expect(checkIn).toContain('if (headless) failHeadless(BackgroundSyncPolicy.SyncResult.UNREACHABLE)')
+    expect(checkIn).toContain('homeProblem = result.takeIf { it != HomeAccess.CheckIn.Ready && it !is HomeAccess.CheckIn.Unreachable }')
+    expect(checkIn).not.toContain('probeWorker')
+    // 探活拨号：前台第一段与同步路径都用 dev 的 graph.connector（发往家里主机名的连接走家里的路线），不再手工拼 nativeDial
+    const reach = methodBody(src, '    private fun probeReachability(clean: String, gen: Long) {')
+    expect(reach).toContain('DialProbe.probe(clean, graph.connector)')
+    expect(sync).toContain('DialProbe.probe(clean, graph.connector)')
+    expect(reach).not.toContain('nativeDial.dial')
+    expect(sync).not.toContain('nativeDial.dial')
   })
 })
