@@ -22,7 +22,7 @@ sections:
       status: complete
     review-fixes:
       text: 按架构师第一次审核修正：设备被拒后清除会话、并发登录共享结果，以及非阻塞项。
-      status: pending
+      status: complete
   Testing:
     core-tests:
       text: core 全部 JUnit 测试。
@@ -37,7 +37,7 @@ sections:
       status: complete
     device-tests:
       text: 在 Android 9 与 12 的模拟器上跑仪器测试 DeviceKeystoreTest，并用 scripts/android-sign-in-check.sh 对真实网关走完登记、登录、换证、退出、吊销；锁屏密码与指纹各一遍。结果写入 evidence/verification/device.md。
-      status: pending
+      status: complete
   Verification:
     interop-smoke:
       text: 在隔离网络命名空间里，用本 change 的代码对真实 dsh-authgw 完成登记、登录、访问、换证、退出与吊销。

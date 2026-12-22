@@ -60,6 +60,12 @@ gw.log 里 code/cookie 字样：4
 - 第一次退出 1：e2e 215 通过、1 失败，`pixel-player-avatar.spec.ts:291`（桌面端像素小镇，等人物走到座位旁的提示超过 5 秒）。本分支没有改 src 与 e2e；这条单独重复 12 次全过，在 C4 和 1.24.3 的完整回归里也通过，判断为偶发超时，没有找到更具体的原因，没有改动它
 - 第二次同一提交、不做任何改动：退出 0，vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，见 full-regression.log
 
+## 第一次审核后（被测提交 a2eac61b）
+- 红：两处阻塞项与几处非阻塞项共 6 个用例先失败；修正后 android/core 1498 个用例，0 失败
+- 变异 56 项全红，见 mutations.md
+- Android 9 与 12 模拟器上的仪器测试与真实网关联调全部通过，见 device.md
+- 完整回归一次通过，退出 0（20:49–21:01）：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok（没有改动，用的缓存结果）。full-regression.log 已换成这一次的
+- 上文与真实 dsh 的 JVM 联调是第一次送审前做的，没有重跑
+
 ## 未验证
-- DeviceKeystore.kt 从未运行过：Keystore 私钥做 TLS 客户端认证、两种确认方式、锁屏移除后密钥作废，都要在手机或模拟器上验证（方案 POC 的 P2），等老板确认「开始」
-- Android 9 上系统确认锁屏界面是否同时提供指纹，取决于厂商实现
+见 device.md。真机验证等老板确认「开始」。
