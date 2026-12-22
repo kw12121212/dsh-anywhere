@@ -106,7 +106,7 @@ class HomeDirectoryTest {
         net.behaviour = { home }
         val d = directory()
         d.discover()
-        for (bad in listOf(TestHome.ok(document(dsh = service("https://evil.test:13080", 13080))), TestHome.response(500, "x"), TestHome.ok("x".repeat(70_000)), TestHome.response(302, "", "Location: https://evil.test/\r\n"))) {
+        for (bad in listOf(TestHome.ok(document(dsh = service("https://evil.test:13080", 13080))), TestHome.response(500, "x"), TestHome.ok(document() + " ".repeat(70_000)), TestHome.response(302, "", "Location: https://evil.test/\r\n"))) {
             now += 301_000
             reply = bad
             val r = d.discover()
