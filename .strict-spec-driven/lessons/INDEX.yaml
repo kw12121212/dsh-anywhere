@@ -92,8 +92,8 @@ categories:
       path: .strict-spec-driven/lessons/architecture/activity-6a9786.yaml
     executor-3f9363:
       title: 单线程状态 executor 上同步发网络请求时，「立即显示缓存」做不到
-      status: active
-      occurrences: 1
+      status: promoted
+      occurrences: 2
       path: .strict-spec-driven/lessons/architecture/executor-3f9363.yaml
     lesson-9b57a1:
       title: 多线程共用的连接对象收尾：线程池关闭后别的线程的迟到投递会以未捕获异常杀掉进程
@@ -128,7 +128,7 @@ categories:
     android-fb4210:
       title: Android 生命周期状态标志不能挂在受代际校验的异步探测任务里更新
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/architecture/android-fb4210.yaml
     effect-d7be7d:
       title: 只推不拉的订阅只在页面就绪事件补推不够：页面被动 effect 注册监听可能晚于推送，应以主动请求为确定性锚点
