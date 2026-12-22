@@ -1,0 +1,41 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-discovery-app
+approach:
+  - 先写 core 的 HomeAccess 与测试，再接 App；App 改动集中在 AppGraph、NativeSession、NativeShell 的连接入口
+  - 真实网关、中转、发现服务的联调沿用上一个 change 的隔离环境脚本，扩展为走界面
+decisions:
+  one-door-in-core:
+    decision: core 新增 HomeAccess，App 只和它打交道：绑定、连接前检查、取 cookie、检查响应、选路、解除绑定
+    rationale: App 没有单元测试，判断放在 App 里就没有回归保护。把流程收进 core 后，界面只剩显示和转发
+  bound-wins-by-host:
+    decision: 保存了一行配置就进入绑定模式：dsh 地址取自发现内容，发往这个主机名的请求都经 HomeConnector，其他主机照旧
+    rationale: 按主机名分流，旧地址、GitHub 更新与网页图片的取用都不受影响；解除绑定即恢复原状
+  check-before-connect:
+    decision: 绑定模式下，连接前依次刷新发现内容、查询登录状态、必要时登录，再进入原有的实时连接流程；不再用「带 token 地址」和 401 正文判断
+    rationale: 网关给出的状态比探测首页可靠，也不用下载整页首页；没有登记的手机不发起注定失败的连接
+  ask-once:
+    decision: 只有 App 在前台才弹出确认；用户取消或确认失败后记住，直到用户点按钮才再问
+    rationale: Android 11 以前的确认界面会让 App 短暂离开前台，回来就重连；不记住就会一直弹
+  roots-at-build:
+    decision: 家里根证书由构建机的文件提供（DSH_HOME_ROOTS，缺省 ~/.config/dsh-anywhere/home-roots.pem），构建时写入安装包，不进仓库
+    rationale: 根证书必须随安装包分发才可信，又是个人环境的内容；做法与签名密钥一致
+  camerax-for-scan:
+    decision: 扫码用 CameraX 取画面，识别用 core 里已有的 ZXing
+    rationale: 直接用 Camera2 要自己处理各厂商的方向与尺寸差异；CameraX 是官方库。识别放在 core 可以用生成的二维码图测试
+  home-diagnostics-on:
+    decision: 绑定后诊断上报自动使用家里的地址；证书问题、限流和临时故障时保留报告
+    rationale: 家里的地址由发现服务给出，用户不用另填；原来遇到 4xx 就丢弃，会让一次吊销清空积压的报告
+alternatives:
+  - option: 让 App 把一行配置翻译成旧的单地址加 token
+    reason: 旧模式没有设备证书和选路，等于没有接入
+  - option: 用系统相机拍照再识别，省去相机权限
+    reason: 拍照后才知道有没有扫到，对不准要反复来回；保留手动粘贴作为没有权限时的办法
+  - option: 把根证书放进仓库
+    reason: 那是个人环境的内容，项目约定不把这类配置写进仓库
+risks:
+  - 真机相机、厂商确认界面、Wi-Fi 与蜂窝切换要等「开始」后验证
+  - CameraX 使安装包变大
+  - 绑定模式下发现内容取不到且没有缓存时，按约定端口 13080 访问 dsh；家里若改了端口，要能连上一次发现服务才会更新
