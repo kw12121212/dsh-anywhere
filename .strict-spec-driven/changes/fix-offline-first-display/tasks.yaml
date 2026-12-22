@@ -45,7 +45,7 @@ sections:
     t3-final-regression-and-verify:
       text: |
         最终回归与 verify 门：在 worktree 根目录，确认 t1/t2 complete、树干净后先 strict-spec-cli apply fix-offline-first-display 标记 t3 完成，再原样执行本任务 command（gates/t3.sh）：顶部存在性护栏（scripts/android-offline-first-paint.test.mts 存在、NativeShell.kt 含 probeWorker、main.tsx 含 mustAct，缺失即 <1s 退出 1，不拉起回归）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数；范围白名单仅放行本变更文件（renderer main/PixelShell/StatusPanel/status 及其测试、scripts/android-offline-first-paint.test.mts、NativeShell.kt、DsbotConnection.kt/core 测试、e2e/*.ts、变更目录）；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test 清旧 XML；原样执行 580 字节完整回归（npm ci/typecheck/build/test:coverage/xvfb e2e/Android core/Go/像素六项）→ T3_REGRESSION_EXIT=0；Android core XML 无失败 → T3_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T3_GUARD_ZERO；verify 输出断言 valid:true、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics=[] → T3_VERIFY_OK。把 gate-t3.log、regression.log、verify.json 复制到 ~/.local/share/dsh-handoff/fix-offline-first-display/evidence/；失败保留日志回报架构师，不放宽断言；不 archive、不 push、不合 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f scripts/android-offline-first-paint.test.mts
