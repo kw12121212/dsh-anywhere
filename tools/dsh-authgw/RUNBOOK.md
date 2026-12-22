@@ -1,0 +1,131 @@
+# dsh-authgw 运维手册
+
+> 状态：初版代码，**未部署**。老板确认「开始」之前，不要执行第 2 节以后的任何步骤。
+
+## 1. 它做什么
+
+放在本机 dsh-web 前面。每个请求都要过三关：设备证书 → 设备没有被吊销或过期 → 有效会话（六位动态码换来的）。
+
+| 入口 | 谁用 | 来源地址怎么来 |
+|---|---|---|
+| `<局域网IP>:13080` | 家里 Wi-Fi 直连 | 连接本身 |
+| `127.0.0.1:13081` | dsh-relay agent、`tailscale serve --tcp` | 必须带的 PROXY protocol v2 头 |
+| `<局域网IP>:13082` | 新设备登记，只在 `onboard` 运行期间打开 | 连接本身 |
+
+上游固定为 `127.0.0.1:13080`。
+
+## 2. 首次准备
+
+```sh
+dsh-authgw init
+```
+
+- 状态在 `~/.config/dsh-authgw`，只有本人可读。
+- `device-ca-key.pem` 要离线备份。丢了它，所有设备到期后都要重新登记。
+- 不要手改 `state.json`。它损坏时，网关拒绝启动，不会当作空状态继续。
+- 状态目录、`state.json` 或 `device-ca-key.pem` 对别人开放时也拒绝启动：目录改回 700，文件改回 600。
+
+## 3. 启用包装命令（需要重启 dsh-web）
+
+先经老板批准。用 `deploy/dsh-web-wrap.conf` 作为附加配置，重启后检查：
+
+```sh
+journalctl --user -u dsh-web -n 50 -o cat | grep -c 'token=\*\*\*'   # 应大于 0
+stat -c %a "$XDG_RUNTIME_DIR/dsh-authgw/dsh-web-url"                 # 应为 600
+```
+
+`~/.local/bin/dsh-url` 从日志取 token，启用包装后会失效，要同步改成读这个文件。
+
+不想重启 dsh-web 时，可以先手工准备这个文件：网关给每台设备换到登录后会保存，之后 dsh-web 重启也不需要重换。
+
+```sh
+umask 077; mkdir -p "$XDG_RUNTIME_DIR/dsh-authgw"; dsh-url > "$XDG_RUNTIME_DIR/dsh-authgw/dsh-web-url"
+```
+
+## 4. 部署网关
+
+1. 防火墙：Windows 与 Hyper-V **两道**都要放行局域网到 TCP 13080 和 13082。
+2. 安装 `deploy/dsh-authgw.service`，填好尖括号。
+3. `dsh-lan.socket` 占着 `<局域网IP>:13080`。网关拿不到该地址时会每 5 秒重试，本机入口不受影响。切换时先停 `dsh-lan.socket`，几秒内网关自动接管。
+4. Tailscale 先用备用端口验证，再换正式端口：
+   ```sh
+   sudo tailscale serve --bg --tcp=13084 --proxy-protocol=2 tcp://127.0.0.1:13081
+   ```
+
+网关证书每次握手重读，续期后不用重启。证书主机名必须是 `--host` 里的主机名；有效期不超过 800 天。
+
+## 5. 登记设备
+
+```sh
+dsh-authgw onboard --label "老板的手机"            # 手机扫码
+dsh-authgw onboard --label "办公电脑" --ssh --text  # 电脑粘贴文字，并允许 SSH
+```
+
+**核对两边显示的指纹一致**再按 `y`。没有跳过的选项，也不能在脚本里运行。
+
+电脑命令行用途（SSH）在那台电脑上申请证书，私钥不离开它：
+
+```sh
+dsh-authgw enroll --code - --ca <LAN CA.pem> --out ~/.config/dsh-relay   # 运行后粘贴整行文字，再回车
+```
+
+- `--code -` 从标准输入读，注册码不会留在命令历史里。
+- `--ca` 是签发家里**服务端**证书的 LAN CA。
+- 写出 `device.pem`（设备证书在前，设备 CA 在后）和 `device-key.pem`，直接交给 `dsh-relay connect` 的 `--cert`、`--key`。
+- 中转 agent 校验 SSH 设备时，`--device-ca` 用状态目录里的 `device-ca.pem`，`--ssh-allow` 用 `export/ssh-allow`。
+
+## 6. 日常管理
+
+```sh
+dsh-authgw device list
+dsh-authgw device revoke <设备ID>      # 1 秒内断开，SSH 会话 5 秒内断开
+dsh-authgw sessions revoke --all       # 所有设备下次要重新验证
+dsh-authgw device totp-qr <设备ID>     # 备份用；等于多一份密钥，平时别用
+```
+
+网关没在运行时，`list`、`revoke` 直接改状态文件，下次启动生效。
+
+设备变动时自动更新两个文件：
+
+| 文件 | 给谁 |
+|---|---|
+| `export/ssh-allow` | dsh-relay agent 的 `--ssh-allow` |
+| `export/devices.json` | 发现服务 |
+
+- 两个名单都保留已过期的证书。`devices.json` 里 `active` 只表示没有吊销，是否过期要看 `not_after`；SSH 由中转 agent 在 TLS 校验时拒绝过期证书。
+- 每个文件原子替换，但两个文件之间可能有短暂不一致。
+- 登记或换发报错时，状态文件和两个名单会恢复原样；如果磁盘一直写不进去，恢复也可能失败。排除磁盘问题后，用 `device list` 核对再重试。
+- 吊销命令报「没有完整保存」时：设备已当场断开，但名单可能还没更新。状态文件也可能没存下。排除磁盘或权限问题后，**再执行一次直到成功；在那之前不要重启网关**，否则这台设备可能恢复可用。
+- 输错动态码的锁定只在内存里，重启网关会清零。已用过的动态码重启后仍不能再用。
+
+## 7. 客户端看到的错误码
+
+| 状态 | `code` | 含义与处理 |
+|---|---|---|
+| 403 | `device_revoked`、`device_expired`、`device_unknown` | 回家重新登记；**不要换路线重试** |
+| 401 | `login_required` | 提交动态码 |
+| 401 | `invalid_code` | 码错、过期或已用过；等下一个 30 秒 |
+| 429 | `too_many_attempts` | 按 `Retry-After` 等待 |
+| 503 | `state_unavailable` | 家里网关写不了状态文件；检查磁盘与权限，之后重试 |
+| 502 | `upstream_unavailable` | dsh 没有响应，或启动地址文件过时 |
+
+证书不是本家签发时，TLS 直接失败，没有状态码。
+
+## 8. 回退
+
+1. 停掉 dsh-relay agent（公网 13080 立即断开）。
+2. `sudo tailscale serve --tcp=13080 off`，恢复原来的 HTTPS 映射。
+3. 停掉网关，启动 `dsh-lan.socket`。
+
+设备与状态保留，再次启用不用重新登记。**不要**把公网入口直接指到 dsh-web。
+
+切换稳定后，在 dsh 的设备管理里注销旧登录：旧 cookie 最长一年有效，回退时会复活。
+
+## 9. dsh 升级检查
+
+升级 dsh 后，先在隔离实例上确认这些没变，再升级正式环境：
+
+- 启动行仍是 `dsh web: <地址>?token=…`；
+- `GET /?token=…` 仍返回 303 和 `dsh-auth-*` cookie；
+- `HEAD /api/__gw-login-check` 未登录时仍返回 401，已登录时仍返回 404；网关靠它判断登录是否失效，其他结果一律当作 dsh 不可用（502）；
+- 启动 token 仍只在 `/` 与 `/connect` 有效。

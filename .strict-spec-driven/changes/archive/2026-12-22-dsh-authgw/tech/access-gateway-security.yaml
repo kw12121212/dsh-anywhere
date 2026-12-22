@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: access-gateway-security
+standard:
+  title: 认证网关安全
+  category: security
+operations:
+  ADDED:
+    device-status-checked-per-request:
+      strength: MUST
+      statement: 设备是否存在、吊销、过期必须在每个 HTTP 请求处理的最前面检查，不得只依赖 TLS 握手或会话 cookie；所有新增路由都必须经过同一个入口处理函数。
+      rationale: TLS 会话恢复和长连接复用会让握手时的判断过期
+      enforcement:
+        method: test
+        detail: 带 TLS 会话缓存的客户端在吊销后重连，两个 TLS 版本都必须得到 403 且上游零请求
+    gateway-path-agreement:
+      strength: MUST
+      statement: 网关对路径做安全判断前，必须先拒绝上游会作不同解释的写法：点段（含百分号编码）、反斜杠、以双斜杠开头；新增路径规则须同时测试大小写与编码变体。
+      rationale: dsh 用 WHATWG URL 解析请求目标，会规范化这些写法；网关不拒绝就会出现两边看到的路径不同
+      enforcement:
+        method: test
+        detail: 变体表驱动测试，断言上游零请求
+    gateway-loopback-requires-proxy-header:
+      strength: MUST
+      statement: 供中转与 tailscale serve 使用的本机入口必须强制要求 PROXY protocol v2 头；局域网入口不得解析该头；来源地址不得参与授权。
+      rationale: 混用会让局域网客户端伪造来源地址；公网中转主机不可信
+      enforcement:
+        method: test
+        detail: 本机入口无头断开；局域网入口发送该头得不到 TLS 握手
+  MODIFIED: {}
+  REMOVED: {}

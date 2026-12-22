@@ -37,3 +37,5 @@ tools/diagserve/diagserve
 tools/diagserve/diagserve.exe
 tools/dsh-relay/dsh-relay
 tools/dsh-relay/dsh-relay.exe
+tools/dsh-authgw/dsh-authgw
+tools/dsh-authgw/dsh-authgw.exe

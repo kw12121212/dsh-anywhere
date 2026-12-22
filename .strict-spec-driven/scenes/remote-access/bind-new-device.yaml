@@ -1,0 +1,57 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: bind-new-device
+  title: 在家里登记一台新设备
+area: remote-access
+status: draft
+actors:
+  - name: 机主
+    role: 在家里终端发起登记并核对指纹
+  - name: 新设备
+    role: 手机 App 或电脑，提交公钥并接收证书
+preconditions:
+  - 网关正在家里主机运行
+  - 新设备连着家里局域网
+main_flow:
+  start:
+    action: 机主在家里终端运行登记命令，终端显示一张包含地址配置和一次性注册码的二维码
+    covered_by:
+      - spec_id: access-gateway
+        requirement_id: home-only-enrollment
+  submit:
+    action: 新设备在本机生成私钥，用注册码提交公钥与持有证明
+    covered_by:
+      - spec_id: access-gateway
+        requirement_id: home-only-enrollment
+  confirm:
+    action: 终端显示设备名与公钥指纹，机主核对后输入 y
+    covered_by:
+      - spec_id: access-gateway
+        requirement_id: home-only-enrollment
+  receive:
+    action: 新设备收到自己的证书与动态码密钥，随即登录进入 dsh
+    covered_by:
+      - spec_id: access-gateway
+        requirement_id: totp-login
+      - spec_id: access-gateway
+        requirement_id: device-certificate-required
+exception_flows:
+  not-mine:
+    trigger: 终端显示的不是机主手上的设备
+    steps:
+      decline:
+        action: 机主不输入 y，设备得到拒绝，注册码作废
+        covered_by:
+          - spec_id: access-gateway
+            requirement_id: home-only-enrollment
+  left-open:
+    trigger: 机主中断命令或 5 分钟内无人提交
+    steps:
+      close:
+        action: 注册口关闭，需要重新运行命令
+        covered_by:
+          - spec_id: access-gateway
+            requirement_id: home-only-enrollment

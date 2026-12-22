@@ -1,0 +1,205 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+)
+
+// 控制 socket 上每行一个 JSON。请求一行，随后是若干事件，以 done 或 error 结束。
+type controlRequest struct {
+	Op    string `json:"op"`
+	ID    string `json:"id,omitempty"`
+	Label string `json:"label,omitempty"`
+	SSH   bool   `json:"ssh,omitempty"`
+}
+
+type controlEvent struct {
+	Event       string       `json:"event"`
+	Message     string       `json:"message,omitempty"`
+	Code        string       `json:"code,omitempty"`
+	Fingerprint string       `json:"fingerprint,omitempty"`
+	Source      string       `json:"source,omitempty"`
+	Devices     []deviceInfo `json:"devices,omitempty"`
+}
+
+type controlServer struct {
+	st *store
+	g  *gateway // 离线改文件时为 nil
+	en *enroller
+}
+
+func (c *controlServer) listen(dir string) (net.Listener, error) {
+	path := filepath.Join(dir, socketFile)
+	if conn, err := net.Dial("unix", path); err == nil {
+		conn.Close()
+		return nil, errors.New("已有一个网关进程在运行")
+	}
+	_ = os.Remove(path) // 上次异常退出留下的残留
+	ln, err := net.Listen("unix", path)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.Chmod(path, 0o600); err != nil { // 目录本身已是 0700
+		ln.Close()
+		return nil, err
+	}
+	return ln, nil
+}
+
+func (c *controlServer) serve(ctx context.Context, ln net.Listener) {
+	for {
+		conn, err := ln.Accept()
+		if err != nil {
+			return
+		}
+		go func() {
+			defer conn.Close()
+			ctx, cancel := context.WithCancel(ctx)
+			defer cancel()
+			r := bufio.NewReader(io.LimitReader(conn, 64<<10))
+			line, err := r.ReadBytes('\n')
+			var req controlRequest
+			if err != nil || json.Unmarshal(line, &req) != nil {
+				return
+			}
+			enc := json.NewEncoder(conn)
+			answers := make(chan string)
+			go func() { // 命令退出时连接断开，随即取消正在进行的登记
+				defer cancel()
+				for {
+					line, err := r.ReadString('\n')
+					if err != nil {
+						return
+					}
+					select {
+					case answers <- strings.TrimSpace(line):
+					case <-ctx.Done():
+						return
+					}
+				}
+			}()
+			c.handle(ctx, req, func(e controlEvent) error { return enc.Encode(e) }, answers)
+		}()
+	}
+}
+
+func (c *controlServer) handle(ctx context.Context, req controlRequest, emit func(controlEvent) error, answers <-chan string) {
+	msg, devices, err := c.do(ctx, req, emit, answers)
+	if err != nil {
+		_ = emit(controlEvent{Event: "error", Message: err.Error()})
+		return
+	}
+	_ = emit(controlEvent{Event: "done", Message: msg, Devices: devices})
+}
+
+func (c *controlServer) do(ctx context.Context, req controlRequest, emit func(controlEvent) error, answers <-chan string) (string, []deviceInfo, error) {
+	switch req.Op {
+	case "list":
+		return "", c.st.list(), nil
+	case "revoke":
+		err, n := c.st.revoke(req.ID), 0
+		if errors.Is(err, errNoDevice) {
+			return "", nil, err
+		}
+		if c.g != nil { // 写盘失败也先断开
+			n = c.g.disconnect(req.ID, "")
+			c.g.log.Info("device_revoked", "device_id", req.ID, "disconnected", n, "saved", err == nil)
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("吊销没有完整保存，请排除原因后重试：%w", err)
+		}
+		return fmt.Sprintf("已吊销 %s，断开 %d 条连接，会话已注销", req.ID, n), nil, nil
+	case "sessions-revoke":
+		n, err := c.st.dropSessions(req.ID)
+		if c.g != nil {
+			c.g.disconnect(req.ID, "")
+			c.g.log.Info("sessions_revoked", "device_id", req.ID, "count", n, "saved", err == nil)
+		}
+		if err != nil {
+			return "", nil, err
+		}
+		return fmt.Sprintf("已注销 %d 个会话", n), nil, nil
+	case "totp":
+		label, secret, err := c.st.totpSecret(req.ID)
+		if err != nil {
+			return "", nil, err
+		}
+		return "", nil, emit(controlEvent{Event: "totp", Code: totpURI(label, secret)})
+	case "enroll":
+		if c.en == nil {
+			return "", nil, errors.New("网关没有在运行，无法登记设备")
+		}
+		label, err := checkLabel(req.Label)
+		if err != nil {
+			return "", nil, err
+		}
+		id, err := c.en.run(ctx, enrollOptions{label: label, ssh: req.SSH,
+			ready: func(code string) error { return emit(controlEvent{Event: "ready", Code: code}) },
+			confirm: func(ctx context.Context, fp, src string) bool {
+				if emit(controlEvent{Event: "confirm", Fingerprint: fp, Source: src}) != nil {
+					return false
+				}
+				select {
+				case a := <-answers:
+					return a == "y" || a == "Y"
+				case <-ctx.Done():
+					return false
+				}
+			}})
+		if err != nil {
+			return "", nil, err
+		}
+		return "登记完成，设备 ID：" + id, nil, nil
+	}
+	return "", nil, errors.New("未知操作")
+}
+
+// controlCall 向运行中的网关发请求；网关没有运行时直接操作状态文件（登记除外）。
+func controlCall(ctx context.Context, dir string, req controlRequest, on func(controlEvent) (answer string)) error {
+	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(dir, socketFile))
+	if err != nil {
+		st, err := openStore(dir, nowFunc)
+		if err != nil {
+			return err
+		}
+		var failed error
+		(&controlServer{st: st}).handle(ctx, req, func(e controlEvent) error {
+			if e.Event == "error" {
+				failed = errors.New(e.Message)
+			} else {
+				on(e)
+			}
+			return nil
+		}, nil)
+		return failed
+	}
+	defer conn.Close()
+	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	if err := json.NewEncoder(conn).Encode(req); err != nil {
+		return errors.New("与网关通信失败")
+	}
+	dec := json.NewDecoder(conn)
+	for {
+		var e controlEvent
+		if err := dec.Decode(&e); err != nil {
+			return errors.New("网关提前断开了连接")
+		}
+		if e.Event == "error" {
+			return errors.New(e.Message)
+		}
+		if a := on(e); a != "" {
+			fmt.Fprintln(conn, a)
+		}
+		if e.Event == "done" {
+			return nil
+		}
+	}
+}

@@ -1,0 +1,74 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: use-dsh-through-gateway
+  title: 用登记过的设备打开家里的 dsh
+area: remote-access
+status: draft
+actors:
+  - name: 机主
+    role: 在家里或外面用登记过的设备使用 dsh
+  - name: 网关
+    role: 核对设备与动态码并把请求转给 dsh
+preconditions:
+  - 设备已经登记，证书在有效期内
+main_flow:
+  connect:
+    action: 设备经任一路线连到网关并出示证书，网关记下真实来源地址
+    covered_by:
+      - spec_id: access-gateway
+        requirement_id: device-certificate-required
+      - spec_id: access-gateway
+        requirement_id: real-source-address
+  login:
+    action: 没有有效会话时，设备提交动态码并得到会话
+    covered_by:
+      - spec_id: access-gateway
+        requirement_id: totp-login
+      - spec_id: access-gateway
+        requirement_id: session-rules
+  use:
+    action: 机主正常聊天、收实时消息、传文件，全程接触不到 dsh token
+    covered_by:
+      - spec_id: access-gateway
+        requirement_id: transparent-proxying
+      - spec_id: access-gateway
+        requirement_id: token-shielding
+      - spec_id: access-gateway
+        requirement_id: secrets-not-exposed
+  renew:
+    action: 证书快到期时设备在线换发，机主无感
+    covered_by:
+      - spec_id: access-gateway
+        requirement_id: certificate-renewal
+exception_flows:
+  wrong-code:
+    trigger: 设备时间不准或有人反复猜码
+    steps:
+      throttle:
+        action: 网关统一提示验证失败，多次失败后锁定这台设备，其他设备照常
+        covered_by:
+          - spec_id: access-gateway
+            requirement_id: login-throttle
+  lost-device:
+    trigger: 设备丢失
+    steps:
+      revoke:
+        action: 机主在家里终端吊销该设备，正在进行的连接立即断开，之后得到明确的已吊销提示
+        covered_by:
+          - spec_id: access-gateway
+            requirement_id: device-management
+          - spec_id: access-gateway
+            requirement_id: device-certificate-required
+  dsh-restarted:
+    trigger: dsh-web 重启后启动地址变化
+    steps:
+      recapture:
+        action: 包装命令更新启动地址文件，网关需要时用新地址重新登录 dsh
+        covered_by:
+          - spec_id: access-gateway
+            requirement_id: launch-url-capture
+          - spec_id: access-gateway
+            requirement_id: transparent-proxying

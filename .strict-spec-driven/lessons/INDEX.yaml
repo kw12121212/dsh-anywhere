@@ -726,6 +726,11 @@ categories:
       status: active
       occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-spec-5545d8.yaml
+    lesson-f6ab28:
+      title: 测试用的假服务要先用真实服务的响应逐个路径校准，不能只抄源码里的一处常量
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-f6ab28.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -840,7 +845,7 @@ categories:
     pkill-f-shell-144-9e23d5:
       title: pkill -f 的模式会匹配到执行它的那条 shell 命令自身，命令以 144 退出且后续步骤静默没跑
       status: active
-      occurrences: 4
+      occurrences: 5
       path: .strict-spec-driven/lessons/tooling/pkill-f-shell-144-9e23d5.yaml
     generate-tasks-status-complete-apply-5f7615:
       title: 用 generate tasks --status complete 预置已完成任务后再调 apply，会把下一个待办错标为完成

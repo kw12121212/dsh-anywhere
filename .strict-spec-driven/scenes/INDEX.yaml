@@ -204,7 +204,15 @@ areas:
       status: draft
       path: .strict-spec-driven/scenes/release/serve-app-updates.yaml
   remote-access:
+    bind-new-device:
+      title: 在家里登记一台新设备
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/bind-new-device.yaml
     reach-home-through-relay:
       title: 在外面经公网中转连回家里
       status: draft
       path: .strict-spec-driven/scenes/remote-access/reach-home-through-relay.yaml
+    use-dsh-through-gateway:
+      title: 用登记过的设备打开家里的 dsh
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/use-dsh-through-gateway.yaml
