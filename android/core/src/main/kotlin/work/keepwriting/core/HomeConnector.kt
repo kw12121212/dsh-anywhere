@@ -9,6 +9,7 @@ import java.net.UnknownHostException
 import java.security.cert.CertPathBuilderException
 import java.security.cert.CertPathValidatorException
 import java.security.cert.CertificateException
+import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.LinkedBlockingQueue
@@ -54,6 +55,7 @@ class HomeConnector(
     private val dialDirect: (String, Int, Int) -> Socket,
     private val dialTailnet: (String, Int, Int) -> Socket,
     private val timings: RouteTimings = RouteTimings(),
+    private val threads: Executor = THREADS,
     private val onStatus: (host: String, port: Int, RouteStatus) -> Unit = { _, _, _ -> },
 ) : Connector {
     private val lock = Any()
@@ -150,7 +152,7 @@ class HomeConnector(
             try {
                 while (true) {
                     while (untrusted == null && next < order.size && (elapsedMs() >= nextAt || running.isEmpty())) {
-                        running += Attempt(order[next]).also(THREADS::execute)
+                        running += Attempt(order[next]).also(threads::execute)
                         nextAt = elapsedMs() + (gaps.getOrNull(next) ?: 0)
                         if (++next == 2) onSecond()
                     }

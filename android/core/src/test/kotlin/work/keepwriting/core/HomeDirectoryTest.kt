@@ -54,6 +54,7 @@ class HomeDirectoryTest {
             "带查询" to document(dsh = service("https://${TestPki.HOST}:13080/?token=1", 13080)), "路线地址不合法" to document(dsh = service("https://${TestPki.HOST}:13080", 99999)),
             "路线是回环" to document(dsh = service("https://${TestPki.HOST}:13080", 13080, lan = "127.0.0.1")),
             "没有路线" to document(dsh = """{"url":"https://${TestPki.HOST}:13080","auth":"x","routes":[]}"""),
+            "更新与诊断同端口但路线不同" to document(diagnostics = service("https://${TestPki.HOST}:18791/api/diagnostics/reports", 18791, lan = "192.168.0.9")),
             "dsh 与发现共用端口" to document(dsh = service("https://${TestPki.HOST}:18791", 18791)),
         )) assertNull(Discovery.parse(text, config), name)
     }

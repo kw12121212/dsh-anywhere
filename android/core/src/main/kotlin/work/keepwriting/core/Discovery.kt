@@ -74,7 +74,7 @@ class HomeDirectory(
     @Volatile
     private var cache: Cached? = loadCache()
 
-    val connector = HomeConnector(::target, trust, dialDirect, dialTailnet, timings, onStatus)
+    val connector = HomeConnector(::target, trust, dialDirect, dialTailnet, timings, onStatus = onStatus)
 
     /** 手头的发现内容，不联网。 */
     fun cached(): DiscoveryResult? = cache?.let {

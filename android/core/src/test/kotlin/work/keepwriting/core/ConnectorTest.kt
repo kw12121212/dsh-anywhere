@@ -13,11 +13,13 @@ class ConnectorTest {
     @Test
     fun tlsIsOnlyCreatedInConnector() {
         val banned = Regex("""\.createSocket\(|SSLContext|TrustManager|startHandshake|X509ExtendedTrust""")
-        val offenders = File("src/main/kotlin").walk().filter { it.extension == "kt" && it.name !in setOf("Connector.kt", "TlsTrust.kt") }
+        val root = File("src/main/kotlin/work/keepwriting/core")
+        val allowed = setOf(root.resolve("Connector.kt"), root.resolve("TlsTrust.kt"))
+        val offenders = File("src/main/kotlin").walk().filter { it.extension == "kt" && it !in allowed }
             .filter { f -> f.readLines().any { l -> !l.trimStart().startsWith("*") && !l.trimStart().startsWith("//") && banned.containsMatchIn(l) } }
-            .map { it.name }.toList()
+            .map { it.path }.toList()
         assertEquals(emptyList(), offenders)
-        assertTrue(banned.containsMatchIn(File("src/main/kotlin/work/keepwriting/core/Connector.kt").readText()), "扫描规则已经匹配不到任何东西")
+        assertTrue(banned.containsMatchIn(root.resolve("Connector.kt").readText()), "扫描规则已经匹配不到任何东西")
     }
 
     @Test

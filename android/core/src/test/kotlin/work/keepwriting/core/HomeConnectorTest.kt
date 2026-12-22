@@ -2,6 +2,7 @@ package work.keepwriting.core
 
 import java.net.Socket
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
@@ -109,6 +110,40 @@ class HomeConnectorTest {
         val peer = silent.accept()
         peer.soTimeout = 2000
         while (peer.getInputStream().read() >= 0) Unit // 落败的连接必须被关闭，否则这里会读超时
+    }
+
+    @Test
+    fun routeAbandonedBeforeItStartsNeverDials() {
+        val net = TestNetwork().on(lan = home(), relay = home(), tail = home())
+        val held = CopyOnWriteArrayList<Runnable>()
+        // 第一条（局域网）迟迟分不到线程，公网中转已经胜出
+        val c = HomeConnector({ _, _ -> HomeTarget(listOf(lan, relay, tail), false) }, TestPki.trust, net.dial, net.dial, threads = { r -> if (held.isEmpty()) held += r else Thread(r).start() })
+        c.connect()
+        assertEquals(RouteKind.RELAY, c.now().route)
+        held.single().run()
+        assertEquals(0, net.dialed(lan.host), "已放弃的路线不应再拨号")
+    }
+
+    @Test
+    fun statusIsReportedInOrder() {
+        val net = TestNetwork().on(lan = home())
+        val reached = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val order = CopyOnWriteArrayList<RouteStatus>()
+        val c = HomeConnector({ _, _ -> HomeTarget(listOf(lan), false) }, TestPki.trust, net.dial, net.dial) { _, _, s ->
+            if (s.phase == RouteStatus.Phase.CONNECTED) { reached.countDown(); release.await(5, TimeUnit.SECONDS) }
+            order += s
+        }
+        val pool = Executors.newFixedThreadPool(2)
+        val connecting = pool.submit { c.connect() }
+        assertTrue(reached.await(5, TimeUnit.SECONDS))
+        // 界面还在处理「已连上」时网络变了：不能卡住通知方，也不能让旧状态最后到达
+        pool.submit { c.networkChanged() }.get(2, TimeUnit.SECONDS)
+        release.countDown()
+        connecting.get(5, TimeUnit.SECONDS)
+        pool.shutdown()
+        assertEquals(listOf(RouteStatus(RouteStatus.Phase.SWITCHING), RouteStatus(RouteStatus.Phase.CONNECTED, RouteKind.LAN), RouteStatus(RouteStatus.Phase.SWITCHING)), order.toList())
+        assertEquals(c.now(), order.last())
     }
 
     @Test
@@ -221,6 +256,7 @@ class HomeConnectorTest {
             Case(false, lan, TestPki.publicLeaf, false), Case(false, relay, TestPki.publicLeaf, false), Case(false, tail, TestPki.publicLeaf, false),
             Case(true, lan, TestPki.publicLeaf, false), Case(true, relay, TestPki.publicLeaf, false),
             Case(true, tail, TestPki.publicLeaf, true), Case(true, tail, TestPki.homeLeaf, false),
+            Case(true, tail, TestPki.backupLeaf, false), Case(true, tail, TestPki.wrongHostLeaf, false),
             Case(false, relay, TestPki.wrongHostLeaf, false), Case(false, tail, TestPki.wrongHostLeaf, false),
         )) {
             val name = "system=$system ${kind.kind} ${leaf.getCertificate("k").hashCode()}"
