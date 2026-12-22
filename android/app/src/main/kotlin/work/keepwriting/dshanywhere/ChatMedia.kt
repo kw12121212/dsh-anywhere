@@ -28,8 +28,8 @@ class ChatMedia(
     private val cacheRoot: File,
     /** hello 是否声明 image-preview（未声明不请求预览，直接取原图）。 */
     private val canPreview: () -> Boolean,
-    /** 分流拨号（Markdown 里的 https 图片经它直连取回，dsbot-rich-render）；null 时不取外链图片。 */
-    private val dial: ((String, Int) -> java.net.Socket)? = null,
+    /** 连接入口（Markdown 里的 https 图片经它取回，dsbot-rich-render）；null 时不取外链图片。 */
+    private val connector: work.keepwriting.core.Connector? = null,
 ) {
     /** 当前下载进度（同一时刻一个下载）；key 区分是哪个文件条目。 */
     data class Progress(val key: String, val name: String, val received: Long, val total: Long)
@@ -296,10 +296,10 @@ class ChatMedia(
             }
             src.startsWith("https://", ignoreCase = true) -> {
                 cacheGet(src)?.let { hit -> return imagePool.execute { onResult(hit.bytes) } }
-                val d = dial ?: return imagePool.execute { onResult(null) }
+                val c = connector ?: return imagePool.execute { onResult(null) }
                 if (!join(src, onResult)) return
                 imagePool.execute {
-                    val bytes = runCatching { fetchHttps(d, src) }.getOrNull()
+                    val bytes = runCatching { fetchHttps(c, src) }.getOrNull()
                     if (bytes != null) cachePut(src, CachedImage(bytes, null, now))
                     settle(src, bytes)
                 }
@@ -327,15 +327,17 @@ class ChatMedia(
         }
     }
 
-    private fun fetchHttps(d: (String, Int) -> java.net.Socket, start: String): ByteArray? {
+    private fun fetchHttps(c: work.keepwriting.core.Connector, start: String): ByteArray? {
         // 整体期限：到点关掉当前连接（单次读超时之外，防慢速滴灌）
         var current: java.net.Socket? = null
         val timer = deadlines.schedule({ runCatching { current?.close() } }, IMAGE_DEADLINE_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
-        val tracked: (String, Int) -> java.net.Socket = { h, p -> d(h, p).also { current = it } }
+        val tracked = object : work.keepwriting.core.Connector {
+            override fun open(host: String, port: Int, secure: Boolean, readTimeoutMs: Int) = c.open(host, port, secure, readTimeoutMs).also { current = it }
+        }
         try {
             var url = start
             repeat(4) {
-                val res = work.keepwriting.core.HttpSocket(tracked, connectTimeoutMs = 10_000, readTimeoutMs = 10_000)
+                val res = work.keepwriting.core.HttpSocket(tracked, readTimeoutMs = 10_000)
                     .request("GET", url, listOf("Accept" to "image/*", "User-Agent" to "DSH-Anywhere"), maxBody = IMAGE_MAX)
                 when (res.status) {
                     in 300..399 -> {

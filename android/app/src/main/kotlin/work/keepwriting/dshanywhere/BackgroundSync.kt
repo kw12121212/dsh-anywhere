@@ -56,7 +56,7 @@ object BackgroundSyncRunner {
      * 冷进程里 TunnelManager.state 的初值恒为未配置，所以不按它判断，按磁盘上的持久状态与密钥判断。
      */
     private fun prepareTunnel(graph: AppGraph, clean: String): BackgroundSyncPolicy.SyncResult {
-        if (!work.keepwriting.core.SetupCheck.isTailnetUrl(clean)) return BackgroundSyncPolicy.SyncResult.OK
+        if (!graph.needsTunnel(clean)) return BackgroundSyncPolicy.SyncResult.OK
         val tunnel = graph.tunnel
         val unconfigured = tunnel.state == TunnelStateMachine.State.NEEDS_KEY ||
             (!tunnel.hasPersistedState() && !tunnel.hasAuthKey())

@@ -741,6 +741,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-f6ab28.yaml
+    lesson-b91b63:
+      title: 验收会话失效或吊销时，必须在线停着不操作：别的请求会掩盖长连接这条路径
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-b91b63.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1002,6 +1007,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/android-app-clean-apk-fd2e64.yaml
+    uiautomator-dump-d5fbeb:
+      title: uiautomator dump 失败时旧文件还在：每次抓取前先删，否则读到的是上一屏
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/uiautomator-dump-d5fbeb.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

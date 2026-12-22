@@ -42,6 +42,9 @@ specs:
   - id: navigation-scope
     title: 导航范围
     path: .strict-spec-driven/specs/navigation-scope.yaml
+  - id: phone-home-access
+    title: 手机绑定家里电脑后的使用
+    path: .strict-spec-driven/specs/phone-home-access.yaml
   - id: pixel-office
     title: 像素办公室
     path: .strict-spec-driven/specs/pixel-office.yaml

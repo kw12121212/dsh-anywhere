@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-discovery-app
+  status: proposed
+summary:
+  what:
+    - App 里可以绑定家里电脑：扫一次家里终端显示的二维码（或粘贴同一行文字），核对指纹，按一次手机指纹，就完成地址、设备登记和登录
+    - 绑定后 App 自动在局域网、公网中转、Tailscale 之间选路，界面显示当前走哪条；换网络或回到前台时重新选
+    - 会话到期时请用户确认一次；取消后不再自动弹出，页面上留一个按钮。被吊销或过期时直接说明要回家重新绑定，不反复重连
+    - 应用更新和诊断上报改用家里发现服务给出的地址与同样的选路和证书核对
+    - 设置页新增「家里电脑」卡片：绑定状态、当前路线、地址获取时间、重新绑定、解除绑定；原来的地址、更新源、诊断地址收进「旧的连接方式」
+  why:
+    - 选路、登记、登录的逻辑已在 android-discovery-core 与 android-auth 完成，但 App 还没有接上，用户用不到
+    - 老板拍板：离家后不用改地址，平时零操作
+scope:
+  in:
+    - android/core：把配置、发现、设备身份、会话装成一个入口 HomeAccess，含绑定流程、连接前检查、解除绑定；二维码识别；诊断上报的结果判断
+    - android/app：绑定页与扫码、设置卡片、状态提示、连接流程接线、更新与诊断接线、相机权限
+    - 构建时从本机文件读入家里根证书并放进安装包；没有这个文件时绑定功能不可用，其他功能照常
+    - 规格 phone-home-access，以及 android-app、diagnostics-reporting 里受影响的条目；技术标准 android-client 的 native-network-path
+  out:
+    - 不生成、不提交真实的家里根证书，发版脚本要求证书文件存在属于部署 change
+    - 不碰老板的手机与现网；只在本机模拟器上验证，真机等老板确认「开始」
+    - 不做连接复用；不改桌面端
+unchanged_behavior:
+  - 没有绑定家里电脑的手机：首次设置、地址保存、隧道、会话、更新、诊断、后台同步和现在完全一样
+  - 绑定不删除原有的地址、更新源、诊断地址和 Tailscale 配置；解除绑定后恢复使用它们

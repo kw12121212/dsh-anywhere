@@ -78,10 +78,14 @@ class DeviceEnrollment(
         }
     }
 
-    /** 请用户确认一次，加密保存，替换原有登记。抛 [VaultException] 时没有任何改动，可以重试。 */
-    fun finish(grant: Grant) {
+    /**
+     * 请用户确认一次，加密保存，替换原有登记。抛异常时原有登记不变，可以重试。
+     * [beforeSave] 在用户确认之后、开始保存之前执行；它抛异常就不保存。
+     */
+    fun finish(grant: Grant, beforeSave: () -> Unit = {}) {
         val secret = checkNotNull(grant.secret) { "这次登记已经结束" }
         val sealed = identity.vault.seal(secret, DeviceRecord.context(grant.host, grant.deviceId))
+        beforeSave()
         identity.replace(DeviceRecord(grant.host, grant.deviceId, grant.key.alias, grant.chain, sealed))
     }
 
