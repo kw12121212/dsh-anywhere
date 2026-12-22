@@ -9,6 +9,7 @@ import java.util.concurrent.TimeUnit
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFails
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -48,8 +49,14 @@ class HomeAccessTest {
     private fun dial(host: String, port: Int, @Suppress("UNUSED_PARAMETER") timeoutMs: Int): Socket {
         dials += "$host:$port"
         if (!reachable(host)) throw java.net.ConnectException("refused")
-        return Socket("127.0.0.1", gateway.server.port)
+        val closed = onClose
+        return object : Socket("127.0.0.1", gateway.server.port) {
+            override fun close() { super.close(); closed() }
+        }
     }
+
+    /** 连接关闭时（答复已经收完）执行。 */
+    @Volatile private var onClose: () -> Unit = {}
 
     private fun phone(roots: Boolean = true): HomeAccess {
         val identity = DeviceIdentity(dir, keys, vault)
@@ -139,6 +146,103 @@ class HomeAccessTest {
         b.finish()
         assertTrue(home.bound)
         assertEquals(1, gateway.server.requests.count { it.startsWith("POST /enroll") })
+    }
+
+    // ---- 取消与保存同时发生 ----
+
+    /** 重新绑定：在另一线程执行 [finish]，[during] 在它进行到一半时执行；返回 finish 的结果。 */
+    private fun racing(finish: () -> Unit, during: () -> Unit): Result<Unit> {
+        val pool = Executors.newSingleThreadExecutor()
+        try {
+            val running = pool.submit<Result<Unit>> { runCatching(finish) }
+            during()
+            return running.get(10, TimeUnit.SECONDS)
+        } finally {
+            pool.shutdown()
+        }
+    }
+
+    @Test
+    fun givingUpDuringConfirmationWins() {
+        val home = phone().bound()
+        val before = files()
+        val old = keys.issued.keys.toSet()
+        val b = home.bind(code)
+        b.request {}
+        vault.answerAfterMs = 500
+        val result = racing({ b.finish() }) {
+            while (vault.prompts.get() < 2) Thread.sleep(5)
+            assertEquals<Any?>(true, b.abandon())
+        }
+        assertTrue(result.isFailure, "用户确认了，但绑定已经放弃")
+        assertEquals(before, files())
+        assertEquals(old, keys.issued.keys.toSet())
+        assertFails { b.finish() }
+        assertEquals(2, vault.prompts.get(), "放弃之后不再请用户确认")
+        assertIs<HomeAccess.CheckIn.Ready>(home.checkIn(foreground = true))
+    }
+
+    @Test
+    fun givingUpAsTheAnswerArrivesWins() {
+        val home = phone()
+        val b = home.bind(code)
+        val once = java.util.concurrent.atomic.AtomicBoolean()
+        onClose = { if (once.compareAndSet(false, true)) b.abandon() }
+        assertEquals(EnrollException.Reason.INTERRUPTED, assertFailsWith<EnrollException> { b.request {} }.reason)
+        assertFails { b.finish() }
+        assertEquals(0, vault.prompts.get())
+        assertFalse(home.bound)
+        assertEquals("", files())
+        assertEquals(0, keys.issued.size)
+    }
+
+    @Test
+    fun givingUpIsTooLateOnceSaving() {
+        val home = phone()
+        val b = home.bind(code)
+        b.request {}
+        val saving = CountDownLatch(1)
+        val go = CountDownLatch(1)
+        keys.onFind = { saving.countDown(); go.await(5, TimeUnit.SECONDS) }
+        val result = racing({ b.finish() }) {
+            assertTrue(saving.await(5, TimeUnit.SECONDS))
+            try { assertEquals<Any?>(false, b.abandon()) } finally { go.countDown() }
+        }
+        result.getOrThrow()
+        assertTrue(home.bound)
+        assertEquals(1, keys.issued.size, "已保存的登记，私钥还在")
+        assertEquals<Any?>(false, b.abandon())
+        assertIs<HomeAccess.CheckIn.Ready>(phone().checkIn(foreground = true))
+    }
+
+    @Test
+    fun failedSaveChangesNothingAndCanBeRepeated() {
+        val home = phone().bound()
+        val before = files()
+        val moved = code.replace("relay=$relay", "relay=203.0.113.99")
+        now += 60_000 // 假网关不接受上一台设备用过的时间步
+        val b = home.bind(moved)
+        b.request {}
+        keys.onFind = { throw java.security.ProviderException("keystore") }
+        assertFails { b.finish() }
+        keys.onFind = {}
+        assertEquals(before, files(), "登记没存成时，一行配置也不变")
+        assertIs<HomeAccess.CheckIn.Ready>(home.checkIn(foreground = true))
+        b.finish()
+        assertEquals(moved.substringBefore(";enroll="), assertNotNull(home.config).line)
+        assertEquals(1, keys.issued.size)
+
+        // 一行配置存不进去时，登记也不变
+        home.unbind()
+        val file = dir.resolve(ServiceConfigStore.FILE_NAME)
+        Files.createDirectories(file.resolve("占位"))
+        val first = home.bind(code)
+        first.request {}
+        assertFails { first.finish() }
+        assertFalse(home.bound)
+        assertFalse(dir.resolve(DeviceIdentity.FILE_NAME).toFile().exists())
+        assertEquals<Any?>(true, first.abandon())
+        assertEquals(0, keys.issued.size)
     }
 
     @Test
@@ -292,6 +396,8 @@ class HomeAccessTest {
         gateway.renewReply = gateway.renewed(next.chain)
         assertIs<HomeAccess.CheckIn.Ready>(home.checkIn(foreground = true))
         assertEquals(next.chain[0], gateway.server.clientLeaves.last())
+        gateway.renewReply = TestHome.response(403, """{"ok":false,"code":"device_revoked","error":"x"}""")
+        assertEquals(HomeAccess.CheckIn.Rebind(HomeAccess.Why.REVOKED), home.checkIn(foreground = true), "换新时才得知已被吊销")
     }
 
     // ---- 使用中 ----
@@ -327,6 +433,25 @@ class HomeAccessTest {
         assertTrue(seen(403, """{"ok":false,"code":"device_revoked","error":"x"}"""))
         assertEquals(HomeAccess.CheckIn.Rebind(HomeAccess.Why.REVOKED), home.checkIn(foreground = true))
         assertEquals(1, vault.prompts.get())
+    }
+
+    @Test
+    fun rejectedFeedIsReported() {
+        val home = phone().bound()
+        val http = HttpSocket(home.connector(Connector { _, _, _, _ -> error("不该走这里") }))
+        fun feed(): Pair<FeedHttpException, String?> {
+            val cookie = home.cookieFor(url)
+            return assertFailsWith<FeedHttpException> { http.feed(url, listOfNotNull(cookie?.let { "Cookie" to it }), { false }) { _, _ -> } } to cookie
+        }
+        gateway.deviceError = "device_revoked"
+        val (revoked, cookie) = feed()
+        assertEquals(403, revoked.status)
+        assertTrue(home.inspect(assertNotNull(revoked.response), cookie))
+        assertEquals(HomeAccess.CheckIn.Rebind(HomeAccess.Why.REVOKED), home.checkIn(foreground = true))
+        gateway.deviceError = null
+        val (signedOut, sent) = feed()
+        assertEquals(401, signedOut.status)
+        assertTrue(home.inspect(assertNotNull(signedOut.response), sent))
     }
 
     // ---- 解除绑定 ----

@@ -25,7 +25,10 @@ internal class SoftKeys : DeviceKeys {
         return DeviceKey(d.name, d.chain[0].publicKey, d.private)
     }
 
-    override fun find(alias: String): PrivateKey? = issued[alias]?.private
+    /** 取密钥时先执行；抛异常表示系统密钥库出错。 */
+    @Volatile var onFind: () -> Unit = {}
+
+    override fun find(alias: String): PrivateKey? { onFind(); return issued[alias]?.private }
     override fun delete(alias: String) { issued.remove(alias) }
     fun chainOf(spki: ByteArray) = issued.values.single { it.chain[0].publicKey.encoded.contentEquals(spki) }.chain
 }
