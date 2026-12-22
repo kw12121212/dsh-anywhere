@@ -35,6 +35,6 @@ class DeviceVectorsTest {
         val v = root["enroll_proof"].members()
         val spki = Base64.getDecoder().decode(v["spki_base64"].text())
         assertEquals(v["message_sha256"].text(), MessageDigest.getInstance("SHA-256").digest(DeviceEnrollment.proofMessage(v["token"].text(), spki)).hex())
-        assertEquals(v["spki_sha256"].text(), DeviceEnrollment.fingerprint(spki))
+        assertEquals(v["fingerprint_shown"].text(), DeviceEnrollment.fingerprint(spki))
     }
 }

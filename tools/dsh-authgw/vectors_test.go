@@ -26,7 +26,7 @@ func TestSharedDeviceVectors(t *testing.T) {
 			Token  string `json:"token"`
 			SPKI   string `json:"spki_base64"`
 			Digest string `json:"message_sha256"`
-			Finger string `json:"spki_sha256"`
+			Finger string `json:"fingerprint_shown"`
 		} `json:"enroll_proof"`
 	}
 	if err := json.Unmarshal(raw, &v); err != nil {
@@ -54,7 +54,7 @@ func TestSharedDeviceVectors(t *testing.T) {
 	if got := hex.EncodeToString(proofMessage(v.Proof.Token, spki)); got != v.Proof.Digest {
 		t.Errorf("持有证明摘要 = %s", got)
 	}
-	if got := fingerprint(spki); got != v.Proof.Finger {
-		t.Errorf("公钥指纹 = %s", got)
+	if got := shortFingerprint(fingerprint(spki)); got != v.Proof.Finger {
+		t.Errorf("终端显示的指纹 = %s", got)
 	}
 }

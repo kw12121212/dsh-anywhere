@@ -263,9 +263,15 @@ class GatewaySessionTest {
         val refused = response(403, """{"ok":false,"code":"device_unknown","error":"x"}""")
         assertNull(phone.session.inspect(refused, null), "当前证书仍然有效，不当作吊销")
         gateway.deviceError = "device_revoked"
-        assertEquals(GatewayError.Code.DEVICE_REVOKED, phone.session.inspect(refused, null)?.code)
         phone.online = false
         assertEquals(GatewayError.Code.DEVICE_UNKNOWN, phone.session.inspect(refused, null)?.code, "核实不了就按收到的原因报告")
+        assertNotNull(phone.session.cookieFor(url))
+        phone.online = true
+        assertEquals(GatewayError.Code.DEVICE_REVOKED, phone.session.inspect(refused, null)?.code)
+        // 确认被吊销后，旧会话不再让登录误报成功
+        assertNull(phone.session.cookieFor(url))
+        assertEquals(GatewayError.Code.DEVICE_REVOKED, assertFailsWith<GatewayException> { phone.session.login() }.error.code)
+        assertEquals(1, vault.prompts.get())
     }
 
     @Test
