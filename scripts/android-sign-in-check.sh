@@ -37,6 +37,7 @@ cleanup() {
   rm -rf "$work"
 }
 trap cleanup EXIT
+trap "exit 143" INT TERM
 
 # 换证窗口放宽到 400 天，才能立刻核对换证；其余代码不变
 cp -r "$root/tools/dsh-authgw" "$work/src"

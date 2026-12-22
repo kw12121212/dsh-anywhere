@@ -120,6 +120,7 @@ I
 pids=()
 cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
+trap "exit 143" INT TERM
 (cd "$dir" && REPO=$root exec unshare -rnmpf --mount-proc --kill-child bash inside.sh) > "$dir/inside.log" 2>&1 &
 pids+=($!)
 forward() { socat "TCP-LISTEN:$1,bind=127.0.0.1,fork,reuseaddr" "UNIX-CONNECT:$dir/$2" 2>/dev/null & pids+=($!); }
