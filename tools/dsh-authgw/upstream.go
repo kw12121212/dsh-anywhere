@@ -1,12 +1,10 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"errors"
-	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -23,7 +21,8 @@ const (
 	upstreamDialTimeout  = 700 * time.Millisecond // 本机回环；见经验条目：WSL 下未监听端口会挂起
 	exchangeTimeout      = 10 * time.Second
 	exchangeBackoff      = 5 * time.Second
-	reject401Wait        = 5 * time.Second // 等 401 正文的上限
+	loginCheckTimeout    = 5 * time.Second
+	loginCheckPath       = "/api/__gw-login-check" // dsh 上不存在的接口：未登录 401，已登录 404
 )
 
 var (
@@ -162,76 +161,51 @@ func (u *upstream) exchange(ctx context.Context, old *upstreamLogin, userAgent s
 	return nil, errExchange
 }
 
-// loginRejected 判断 401 是否来自 dsh 的登录校验（两种固定正文），并保证正文仍可被完整读取。
-// 其他 401 是业务结果，要原样交给客户端。
-func loginRejected(resp *http.Response) bool {
-	if resp.StatusCode != http.StatusUnauthorized {
-		return false
-	}
-	const api, page = "unauthorized", "dsh web authentication required"
-	body := resp.Body
-	defer time.AfterFunc(reject401Wait, func() { body.Close() }).Stop()
-	// 逐段读，一旦看出不是这两种正文就停，不等业务响应写完。
-	var head []byte
-	var err error
-	buf := make([]byte, 128)
-	for err == nil && len(head) < len(page) && (strings.HasPrefix(api, string(head)) || strings.HasPrefix(page, string(head))) {
-		var n int
-		n, err = body.Read(buf)
-		head = append(head, buf[:n]...)
-	}
-	rest := io.Reader(body)
+// loginValid 用一份登录请求 dsh 上固定的需登录地址，回 401 才算这份登录失效。
+// 不看业务响应的正文：dsh 未登录时的正文因路径而异，HEAD 又没有正文（design: login-check-probe）。
+func (u *upstream) loginValid(req *http.Request, l *upstreamLogin) (bool, error) {
+	ctx, cancel := context.WithTimeout(req.Context(), loginCheckTimeout)
+	defer cancel()
+	r, err := http.NewRequestWithContext(ctx, http.MethodHead, "https://"+u.host+loginCheckPath, nil)
 	if err != nil {
-		rest = errReader{err} // 已读到的结尾或错误照样交给后面的读取方
+		return false, err
 	}
-	resp.Body = struct {
-		io.Reader
-		io.Closer
-	}{io.MultiReader(bytes.NewReader(head), rest), body}
-	return (string(head) == api && err == io.EOF) || strings.HasPrefix(string(head), page)
+	r.Header.Set("User-Agent", req.UserAgent())
+	r.Header.Set("Cookie", l.Name+"="+l.Value)
+	resp, err := u.transport.RoundTrip(r)
+	if err != nil {
+		return false, err
+	}
+	resp.Body.Close()
+	return resp.StatusCode != http.StatusUnauthorized, nil
 }
-
-type errReader struct{ err error }
-
-func (r errReader) Read([]byte) (int, error) { return 0, r.err }
 
 // RoundTrip 注入该设备的 dsh 登录；登录失效时只对没有正文的请求换新后重试一次。
 func (u *upstream) RoundTrip(req *http.Request) (*http.Response, error) {
 	id, _ := req.Context().Value(deviceKey{}).(string)
-	send := func(l *upstreamLogin, method string) (*http.Response, error) {
+	// send 返回 nil, nil 表示这份登录已失效。
+	send := func(l *upstreamLogin) (*http.Response, error) {
 		r := req.Clone(req.Context())
-		r.Method = method
 		r.Header.Set("Cookie", l.Name+"="+l.Value)
-		return u.transport.RoundTrip(r)
-	}
-	// HEAD 的 401 没有正文可看：用同一份登录对同一地址补一次 GET 来分辨（design: head-401-probe）。
-	rejected := func(resp *http.Response, l *upstreamLogin) (bool, error) {
-		if resp.StatusCode != http.StatusUnauthorized || req.Method != http.MethodHead {
-			return loginRejected(resp), nil
+		resp, err := u.transport.RoundTrip(r)
+		if err != nil || resp.StatusCode != http.StatusUnauthorized {
+			return resp, err
 		}
-		probe, err := send(l, http.MethodGet)
-		if err != nil {
-			return false, err
+		valid, err := u.loginValid(req, l)
+		if err == nil && valid {
+			return resp, nil // 业务自己的 401，原样交给客户端
 		}
-		defer probe.Body.Close()
-		return loginRejected(probe), nil
+		resp.Body.Close()
+		return nil, err
 	}
 	l, err := u.login(req.Context(), id, "", req.UserAgent())
 	if err != nil {
 		closeBody(req)
 		return nil, err
 	}
-	resp, err := send(l, req.Method)
-	if err != nil {
-		return nil, err
-	}
-	bad, err := rejected(resp, l)
-	if err == nil && !bad {
-		return resp, nil
-	}
-	resp.Body.Close()
-	if err != nil {
-		return nil, err
+	resp, err := send(l)
+	if resp != nil || err != nil {
+		return resp, err
 	}
 	fresh, err := u.login(req.Context(), id, l.Value, req.UserAgent())
 	if err != nil {
@@ -240,14 +214,11 @@ func (u *upstream) RoundTrip(req *http.Request) (*http.Response, error) {
 	if req.Body != nil && req.Body != http.NoBody {
 		return nil, errors.New("dsh 登录已更换，带正文的请求需要客户端重发")
 	}
-	if resp, err = send(fresh, req.Method); err != nil {
-		return nil, err
+	resp, err = send(fresh)
+	if resp == nil && err == nil {
+		err = errExchange // 刚换的登录也不被接受：不把 dsh 自己的登录页交给客户端
 	}
-	if bad, err = rejected(resp, fresh); err == nil && !bad {
-		return resp, nil
-	}
-	resp.Body.Close()
-	return nil, errors.Join(err, errExchange) // 刚换的登录也不被接受：不把 dsh 的未登录响应交给客户端
+	return resp, err
 }
 
 func closeBody(r *http.Request) {

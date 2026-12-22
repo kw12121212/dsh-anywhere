@@ -86,7 +86,7 @@ func (ca *webCA) leaf(host string) tls.Certificate {
 	return tls.Certificate{Certificate: [][]byte{must(x509.CreateCertificate(rand.Reader, t, ca.cert, &key.PublicKey, ca.key))}, PrivateKey: key}
 }
 
-// fakeDsh 按核对过的 dsh 0.3.0-rc.1 行为实现：/?token= 换登录、两种固定 401 正文、Host 检查。
+// fakeDsh 按核对过的 dsh 0.3.0-rc.1 行为实现：/?token= 换登录、未登录时首页给整页 HTML 而其余给 unauthorized、Host 检查。
 type fakeDsh struct {
 	*httptest.Server
 	mu        sync.Mutex
@@ -149,13 +149,14 @@ func (d *fakeDsh) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	d.mu.Unlock()
 	if !ok {
-		w.Header().Del("Content-Type")
-		w.WriteHeader(http.StatusUnauthorized)
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			io.WriteString(w, "unauthorized")
-		} else {
-			io.WriteString(w, "dsh web authentication required; reopen the URL printed by dsh web.\n")
+		if r.URL.Path == "/" {
+			w.Header().Set("Content-Type", "text/html; charset=utf-8")
+			w.WriteHeader(http.StatusUnauthorized)
+			io.WriteString(w, "<!doctype html>\n<title>dsh sign-in</title>"+strings.Repeat(" ", 4096))
+			return
 		}
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, "unauthorized")
 		return
 	}
 	switch r.URL.Path {
@@ -186,11 +187,12 @@ func (d *fakeDsh) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusUnauthorized)
 		io.WriteString(w, `{"error":"provider key rejected"}`+strings.Repeat(" ", 300))
-	case "/api/slow-401", "/api/silent-401":
+	case "/api/plain-401": // 与未登录时一模一样，但登录其实有效
 		w.WriteHeader(http.StatusUnauthorized)
-		if r.URL.Path == "/api/slow-401" {
-			io.WriteString(w, `{"a":`)
-		}
+		io.WriteString(w, "unauthorized")
+	case "/api/slow-401":
+		w.WriteHeader(http.StatusUnauthorized)
+		io.WriteString(w, `{"a":`)
 		w.(http.Flusher).Flush()
 		<-r.Context().Done()
 	default:

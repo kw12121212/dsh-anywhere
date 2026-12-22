@@ -126,5 +126,5 @@ dsh-authgw device totp-qr <设备ID>     # 备份用；等于多一份密钥，�
 
 - 启动行仍是 `dsh web: <地址>?token=…`；
 - `GET /?token=…` 仍返回 303 和 `dsh-auth-*` cookie；
-- 未登录时，接口正文仍是 `unauthorized`，页面仍以 `dsh web authentication required` 开头；
+- `HEAD /api/__gw-login-check` 未登录时仍返回 401，已登录时返回 401 以外的状态（目前是 404）；网关靠它判断登录是否失效；
 - 启动 token 仍只在 `/` 与 `/connect` 有效。

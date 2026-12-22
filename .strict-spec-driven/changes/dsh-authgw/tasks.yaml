@@ -15,7 +15,7 @@ sections:
       text: 提供 deploy 单元文件与 RUNBOOK.md（初始化、登记、吊销、上线切换、回退、dsh 升级检查项）；.gitignore 忽略编译产物；完整回归命令在 config.yaml 与 AGENTS.md 两处同步追加。不执行部署。
       status: complete
     review-round-1:
-      text: 按架构师审核修正：HEAD 的业务 401 与登录失效用同址 GET 区分；状态或导出写失败不再忽略；退出断开本会话连接；目录与 CA 私钥权限检查；限流表硬上限；TLS 提示设备 CA；enroll 校验返回证书并支持标准输入。先提交失败的测试，再改实现。
+      text: 按架构师审核修正：任何 401 都用固定需登录地址判断 dsh 登录是否失效，不看正文；状态或导出写失败不再忽略；退出断开本会话连接；目录与 CA 私钥权限检查；限流表硬上限；TLS 提示设备 CA；enroll 校验返回证书并支持标准输入。先提交失败的测试，再改实现。
       status: pending
   Testing:
     unit-and-race:

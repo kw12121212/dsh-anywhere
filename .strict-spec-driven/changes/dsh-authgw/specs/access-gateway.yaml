@@ -116,6 +116,10 @@ operations:
           - GIVEN: 该设备的 dsh 登录已失效
           - WHEN: 设备发出 HEAD 请求
           - THEN: 网关换新登录后返回正常结果
+        home-page-login-expired:
+          - GIVEN: 该设备的 dsh 登录已失效
+          - WHEN: 设备打开首页
+          - THEN: 得到正常首页，看不到 dsh 自己的登录页
     real-source-address:
       strength: MUST
       statement: 本机入口只接受以合法 PROXY protocol v2 头开始的连接，否则立即断开；来源地址取自该头，局域网入口取自连接本身；来源地址只用于限流和审计，客户端请求头里自报的地址无效。

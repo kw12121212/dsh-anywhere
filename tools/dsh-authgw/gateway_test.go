@@ -458,8 +458,8 @@ func TestUpstreamLoginRecovery(t *testing.T) {
 	}
 }
 
-// HEAD 没有正文，业务 401 与登录失效要靠同址 GET 区分。
-func TestUpstreamHead401(t *testing.T) {
+// 401 的正文与方法都不能用来判断登录是否失效：真实 dsh 的首页给整页 HTML，HEAD 没有正文。
+func TestUpstream401(t *testing.T) {
 	r := newRig(t)
 	c := r.loggedIn("a", "")
 	c.get("/api/x")
@@ -471,50 +471,56 @@ func TestUpstreamHead401(t *testing.T) {
 		}
 		return
 	}
-	before := exchanges()
-	for range 2 {
-		if x := c.do("HEAD", "/api/business-401", nil); x.err != nil || x.status != 401 || x.header.Get("Content-Type") != "application/json" {
-			t.Errorf("HEAD 业务 401 应原样返回: %+v", x)
+	for _, method := range []string{"GET", "HEAD"} {
+		before := exchanges()
+		for p, body := range map[string]string{"/api/business-401": `{"error":"provider key rejected"}` + strings.Repeat(" ", 300), "/api/plain-401": "unauthorized"} {
+			if method == "HEAD" {
+				body = ""
+			}
+			if x := c.do(method, p, nil); x.err != nil || x.status != 401 || x.body != body {
+				t.Errorf("%s %s 业务 401 应原样返回: %+v", method, p, x)
+			}
 		}
-	}
-	if n := exchanges() - before; n != 0 {
-		t.Errorf("业务 401 不应更换登录，却换了 %d 次", n)
-	}
-	for _, p := range []string{"/api/x", "/page"} {
+		if n := exchanges() - before; n != 0 {
+			t.Errorf("%s 业务 401 不应更换登录，却换了 %d 次", method, n)
+		}
+		for _, p := range []string{"/", "/index.html", "/api/x"} {
+			r.dsh.expireLogins()
+			before = exchanges()
+			if x := c.do(method, p, nil); x.err != nil || x.status != 200 {
+				t.Errorf("%s %s 登录失效应自动恢复: %+v", method, p, x)
+			}
+			if n := exchanges() - before; n != 1 {
+				t.Errorf("%s %s 应只换一次登录，实际 %d", method, p, n)
+			}
+		}
+		// 登录刚失效、对象本身又是业务 401：换登录后仍要如实返回 401
 		r.dsh.expireLogins()
-		before = exchanges()
-		if x := c.do("HEAD", p, nil); x.err != nil || x.status != 200 {
-			t.Errorf("HEAD %s 登录失效应自动恢复: %+v", p, x)
-		}
-		if n := exchanges() - before; n != 1 {
-			t.Errorf("HEAD %s 应只换一次登录，实际 %d", p, n)
+		if x := c.do(method, "/api/business-401", nil); x.status != 401 || x.code() != "" {
+			t.Errorf("%s 换登录后的业务 401: %+v", method, x)
 		}
 	}
-	// 登录刚失效、对象本身又是业务 401：换登录后仍要如实返回 401
-	r.dsh.expireLogins()
-	if x := c.do("HEAD", "/api/business-401", nil); x.status != 401 || x.code() != "" {
-		t.Errorf("换登录后的业务 401: %+v", x)
+	// 刚换的登录也不被接受：不把 dsh 自己的登录页交给客户端
+	r.dsh.mu.Lock()
+	r.dsh.rejectAll = true
+	r.dsh.mu.Unlock()
+	if x := c.get("/"); x.status != 502 || x.code() != "upstream_unavailable" {
+		t.Errorf("登录一直不被接受: %+v", x)
 	}
-}
-
-// 业务 401 的正文可能很慢：看出不是登录失效后要立即放行，不能等正文读满；迟迟没有正文则有上限。
-func TestUpstreamSlow401(t *testing.T) {
-	r := newRig(t)
-	c := r.loggedIn("a", "")
+	r.dsh.mu.Lock()
+	r.dsh.rejectAll = false
+	r.dsh.mu.Unlock()
+	// 业务 401 的正文可能很慢：要立即放行
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
 	resp, err := c.roundTrip(c.request("GET", "/api/slow-401", nil).WithContext(ctx))
 	if err != nil || resp.StatusCode != 401 {
 		t.Fatalf("慢 401 应立即返回: %v %+v", err, resp)
 	}
+	defer resp.Body.Close()
 	b := make([]byte, 5)
 	if _, err := io.ReadFull(resp.Body, b); err != nil || string(b) != `{"a":` {
 		t.Errorf("%q %v", b, err)
-	}
-	resp.Body.Close()
-	start := time.Now()
-	if x := c.get("/api/silent-401"); x.err == nil || time.Since(start) > reject401Wait+2*time.Second {
-		t.Errorf("一直没有正文的 401 应限时断开: %+v %v", x, time.Since(start))
 	}
 }
 
