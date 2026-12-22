@@ -840,7 +840,7 @@ categories:
     pkill-f-shell-144-9e23d5:
       title: pkill -f 的模式会匹配到执行它的那条 shell 命令自身，命令以 144 退出且后续步骤静默没跑
       status: active
-      occurrences: 3
+      occurrences: 4
       path: .strict-spec-driven/lessons/tooling/pkill-f-shell-144-9e23d5.yaml
     generate-tasks-status-complete-apply-5f7615:
       title: 用 generate tasks --status complete 预置已完成任务后再调 apply，会把下一个待办错标为完成
