@@ -219,7 +219,8 @@ func TestAgentAuthentication(t *testing.T) {
 	}
 	client := x509.ExtKeyUsageClientAuth
 	good := hello{Type: "hello", Version: 1, AgentID: "home", Services: serviceNames()}
-	badVersion, badID, badServices := good, good, good
+	badVersion, badID, badServices, intruder := good, good, good, good
+	intruder.AgentID = "intruder" // 自报名字与证书一致，只有允许列表能拦下
 	badVersion.Version, badID.AgentID, badServices.Services = 2, "someone", []string{"dsh"}
 	for name, tc := range map[string]struct {
 		p *pair
@@ -228,7 +229,7 @@ func TestAgentAuthentication(t *testing.T) {
 		"无证书":    {nil, good},
 		"别的 CA":  {mk("home", other, client, time.Hour), good},
 		"已过期":    {mk("home", r.ca, client, time.Minute), good}, // 签发时起点前移 5 分钟，因此已过期
-		"名字不在列表": {mk("intruder", r.ca, client, time.Hour), good},
+		"名字不在列表": {mk("intruder", r.ca, client, time.Hour), intruder},
 		"用途不对":   {mk("home", r.ca, x509.ExtKeyUsageServerAuth, time.Hour), good},
 		"版本不符":   {mk("home", r.ca, client, time.Hour), badVersion},
 		"自报名字不符": {mk("home", r.ca, client, time.Hour), badID},
