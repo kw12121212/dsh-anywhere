@@ -7,7 +7,7 @@ sections:
   Implementation:
     red-baseline:
       text: 先提交测试（状态、动态码、限流、PROXY、网关端到端、上游、注册、控制、包装、命令行与布局守卫），此时没有实现，go test 必须失败。
-      status: pending
+      status: complete
     implement-gateway:
       text: 实现 serve、onboard、device、sessions、enroll、wrap、init，满足 access-gateway 全部要求。
       status: pending
