@@ -105,17 +105,32 @@ export function ManageAgentsPanel({
   const [agentDraft, setAgentDraft] = useState('')
   const [renameDraft, setRenameDraft] = useState('')
 
+  // DSH Agent 会话页上屏（electron-offline-first）：缓存页与在线刷新页都经它
+  const applyAgentChat = (value: unknown): void => {
+    const items = (value as { items?: { id?: string; text?: string }[] } | null)?.items
+    if (Array.isArray(items)) {
+      setAgentMessages(items.map((it, idx) => ({ id: it.id ?? String(idx), text: it.text ?? '' })))
+    }
+  }
+
   // DSH Agent 兜底轮询重读 agent-chat（DSH Agent 会话不推 feed stream/message）
   useEffect(() => {
     if (tab !== 'dsh' || !supportsDshAgents || !activeAgent) return
     let alive = true
     const loadChat = async (): Promise<void> => {
+      // 本地优先：先显示本地缓存的会话页，再刷新；离线失败不清空缓存显示，也不把缓存当在线成功
+      const readCache = window.dshPixel?.offlineReadCache
+      if (readCache) {
+        try {
+          const hit = await readCache('agent-chat', { agentId: activeAgent.id })
+          if (alive && mountedRef.current && hit.hit) applyAgentChat(hit.value)
+        } catch {
+          // 缓存读取异常不影响刷新
+        }
+      }
       const res = await call('agent-chat', { agentId: activeAgent.id })
       if (!alive || !mountedRef.current || !res.ok) return
-      const items = (res.value as { items?: { id?: string; text?: string }[] } | null)?.items
-      if (Array.isArray(items)) {
-        setAgentMessages(items.map((it, idx) => ({ id: it.id ?? String(idx), text: it.text ?? '' })))
-      }
+      applyAgentChat(res.value)
     }
     void loadChat()
     const timer = setInterval(() => {

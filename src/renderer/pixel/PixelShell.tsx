@@ -3474,6 +3474,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
                         busy={canSteerWhenBusy(team, nav.roomId)}
                         online={online}
                         feedTick={feedTick}
+                        hostId={isValidHostId(ledgerHostIdRaw) ? ledgerHostIdRaw : undefined}
                         onSendFailure={() => soundRef.current.play('error')}
                         botModel={(currentBot as { model?: string } | undefined)?.model ?? ''}
                         botEffort={(currentBot as { effort?: string } | undefined)?.effort ?? ''}

@@ -3,13 +3,20 @@ import { render } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatPanel } from './ChatPanel'
 
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10))
+const flush = (ms = 10): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 afterEach(() => {
   render(null, document.body)
   document.body.innerHTML = ''
   delete (window as { dshPixel?: unknown }).dshPixel
+  window.localStorage.clear()
 })
+
+const msgRows = (): { id: string; text: string }[] =>
+  [...document.body.querySelectorAll<HTMLElement>('[data-testid="chat-msg-row"]')].map((row) => ({
+    id: row.dataset['msgId'] ?? '',
+    text: row.textContent ?? ''
+  }))
 
 describe('ChatPanel（electron-office-chat-core）', () => {
   it('加载消息、渲染轮次事件系统行、发送清空输入框、失败后手动重试复用 requestId 且不自动重发', async () => {
@@ -626,5 +633,147 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     await typeAndSend('no channel')
     expect(onSendFailure).toHaveBeenCalledTimes(2)
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+  })
+
+  it('聊天缓存先显示再后台刷新', async () => {
+    let releaseRefresh: () => void = () => {}
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const order: string[] = []
+    const offlineReadCache = vi.fn(async (endpoint: string) => {
+      order.push(`cache:${endpoint}`)
+      return { hit: true, value: { sessionId: 'b1', items: [{ id: 'm1', kind: 'bot', botId: 'b1', text: 'cached reply', time: 1 }], cursor: null } }
+    })
+    const call = vi.fn(async (endpoint: string) => {
+      order.push(`call:${endpoint}`)
+      await refreshGate
+      return {
+        ok: true,
+        value: {
+          sessionId: 'b1',
+          items: [
+            { id: 'm1', kind: 'bot', botId: 'b1', text: 'fresh reply', time: 1 },
+            { id: 'm2', kind: 'bot', botId: 'b1', text: 'appended', time: 2 }
+          ],
+          cursor: null
+        }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={true} />, document.body)
+    await flush()
+    // 刷新尚未返回时缓存页已上屏；先读缓存再请求，载荷与刷新一致
+    expect(msgRows().map((r) => r.id)).toEqual(['m1'])
+    expect(msgRows()[0]!.text).toContain('cached reply')
+    expect(order).toEqual(['cache:chat', 'call:chat'])
+    expect(offlineReadCache).toHaveBeenCalledWith('chat', { botId: 'b1' })
+    releaseRefresh()
+    await flush()
+    // 刷新按消息 id 原地合并：m1 原位更新、m2 追加，不清空已显示内容
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
+    expect(msgRows()[0]!.text).toContain('fresh reply')
+    expect(msgRows()[0]!.text).not.toContain('cached reply')
+  })
+
+  it('断线保留进行中回复并在恢复后合并续接', async () => {
+    let online = true
+    let served = 0
+    const call = vi.fn(async () => {
+      served += 1
+      if (!online) return { ok: false, reason: 'network', error: 'offline' }
+      return {
+        ok: true,
+        value:
+          served === 1
+            ? {
+                sessionId: 'b1',
+                items: [
+                  { id: 'm1', kind: 'user', text: 'q', time: 1 },
+                  { id: 'm2', kind: 'bot', botId: 'b1', text: 'streaming par', time: 2 }
+                ],
+                cursor: null
+              }
+            : {
+                sessionId: 'b1',
+                items: [
+                  { id: 'm1', kind: 'user', text: 'q', time: 1 },
+                  { id: 'm2', kind: 'bot', botId: 'b1', text: 'streaming partial and complete', time: 2 },
+                  { id: 'm3', kind: 'bot', botId: 'b1', text: 'tail', time: 3 }
+                ],
+                cursor: null
+              }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache: vi.fn(async () => ({ hit: false })) }
+    const props = { lang: 'en' as const, mode: 'chat' as const, targetId: 'b1', title: 'Bot 1', readOnly: false, roster: new Map() }
+    render(<ChatPanel {...props} online={true} />, document.body)
+    await flush()
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
+    expect(msgRows()[1]!.text).toContain('streaming par')
+    // 断线：已显示内容与进行中的回复保留，不清空
+    online = false
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await flush()
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
+    expect(msgRows()[1]!.text).toContain('streaming par')
+    // 恢复在线后 feed 推送触发刷新：按消息 id 合并续接，不重复不丢失
+    online = true
+    render(<ChatPanel {...props} online={true} feedTick={1} />, document.body)
+    await flush()
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2', 'm3'])
+    expect(msgRows()[1]!.text).toContain('streaming partial and complete')
+    expect(msgRows().filter((r) => r.id === 'm2')).toHaveLength(1)
+  })
+
+  it('阅读锚点沿缓存更早分页最多水合3页', async () => {
+    // 锚点停在 c2 那一页；记录的游标按加载顺序（新 → 旧），恢复时从最近到更早逐页试
+    window.localStorage.setItem('dsh-pixel-anchor:local:chat:b1:b1', JSON.stringify({ messageId: 'mid', cursors: ['c3', 'c2'] }))
+    const cache: Record<string, unknown> = {
+      'chat:{"botId":"b1"}': { sessionId: 'b1', items: [{ id: 'n1', kind: 'bot', botId: 'b1', text: 'newest', time: 9 }], cursor: 'c3' },
+      'chat:{"botId":"b1","cursor":"c2"}': { sessionId: 'b1', items: [{ id: 'mid', kind: 'bot', botId: 'b1', text: 'middle page', time: 5 }], cursor: 'c1' },
+      'chat:{"botId":"b1","cursor":"c3"}': { sessionId: 'b1', items: [{ id: 'l1', kind: 'bot', botId: 'b1', text: 'between', time: 7 }], cursor: 'c2' }
+    }
+    const readKeys: string[] = []
+    const offlineReadCache = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      const key = `${endpoint}:${JSON.stringify(payload)}`
+      readKeys.push(key)
+      return { hit: key in cache, value: cache[key] }
+    })
+    const call = vi.fn(async () => ({ ok: false, reason: 'network', error: 'offline' }))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} />, document.body)
+    await flush(40)
+    // 首页缓存上屏 → 从最近的游标 c2 水合一页即找到锚点并停止，不再试 c3
+    expect(msgRows().map((r) => r.id)).toEqual(['mid', 'n1'])
+    expect(readKeys).toEqual(['chat:{"botId":"b1"}', 'chat:{"botId":"b1","cursor":"c2"}'])
+    // 除 loadLatest 自身的那次刷新请求外，水合全部命中缓存、不再发请求
+    expect(call).toHaveBeenCalledTimes(1)
+  })
+
+  it('阅读锚点找不到回落最新底部', async () => {
+    // 锚点指向不存在的消息；记录了 5 个游标，只试最近 3 个（离线且都未命中），之后回落最新底部、不清空、不报错
+    window.localStorage.setItem(
+      'dsh-pixel-anchor:local:chat:b1:b1',
+      JSON.stringify({ messageId: 'missing', cursors: ['c5', 'c4', 'c3', 'c2', 'c1'] })
+    )
+    const readKeys: string[] = []
+    const offlineReadCache = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      const key = `${endpoint}:${JSON.stringify(payload)}`
+      readKeys.push(key)
+      return key === 'chat:{"botId":"b1"}'
+        ? { hit: true, value: { sessionId: 'b1', items: [{ id: 'n1', kind: 'bot', botId: 'b1', text: 'newest', time: 9 }], cursor: 'c5' } }
+        : { hit: false }
+    })
+    const call = vi.fn(async () => ({ ok: false, reason: 'network', error: 'offline' }))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} />, document.body)
+    await flush(60)
+    const earlierReads = readKeys.filter((k) => k.includes('cursor'))
+    expect(earlierReads).toEqual(['chat:{"botId":"b1","cursor":"c1"}', 'chat:{"botId":"b1","cursor":"c2"}', 'chat:{"botId":"b1","cursor":"c3"}'])
+    // loadLatest 自身的 1 次刷新 + 水合 3 页各 1 次（缓存未命中且离线）
+    expect(call).toHaveBeenCalledTimes(4)
+    expect(msgRows().map((r) => r.id)).toEqual(['n1'])
+    expect(document.body.querySelector('[data-testid="chat-list"]')).toBeTruthy()
   })
 })

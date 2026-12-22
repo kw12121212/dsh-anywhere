@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyChatRefresh,
   applyRoomRefresh,
   computeNewMessageBadge,
   createOutboxEntry,
@@ -153,5 +154,34 @@ describe('聊天纯逻辑（electron-office-chat-core）', () => {
     expect(page.items[0]).toMatchObject({ id: 'a1', kind: 'user', text: '确认执行' })
     expect(page.items[1]).toMatchObject({ id: 'a2', kind: 'user', text: '选择方案 B' })
     expect(page.items[2]).toMatchObject({ id: 'a5', kind: 'user', text: '方案 A / 补充说明' })
+  })
+
+  it('按消息id合并刷新不清空已有与进行中回复', () => {
+    const prev = decodeChatPage({
+      items: [
+        { id: 'm1', kind: 'user', text: 'hi', time: 1 },
+        { id: 'm2', kind: 'bot', botId: 'b1', text: 'streaming par', time: 2 },
+        { id: 'm3', kind: 'bot', botId: 'b1', text: 'in-flight reply', time: 3 }
+      ]
+    }).items
+    // 新页：m1 文本更新、m2 续接完整、追加 m4；m3 不在新页（服务端最新页尚未包含进行中的回复）
+    const next = applyChatRefresh(
+      prev,
+      decodeChatPage({
+        items: [
+          { id: 'm1', kind: 'user', text: 'hi (edited)', time: 1 },
+          { id: 'm2', kind: 'bot', botId: 'b1', text: 'streaming partial and complete', time: 2 },
+          { id: 'm4', kind: 'bot', botId: 'b1', text: 'appended', time: 4 }
+        ]
+      }).items
+    )
+    expect(next.map((i) => i.id)).toEqual(['m1', 'm2', 'm3', 'm4'])
+    expect(next[0]!.text).toBe('hi (edited)')
+    expect(next[1]!.text).toBe('streaming partial and complete')
+    expect(next[2]!.text).toBe('in-flight reply')
+    // 已显示的 id 保持原位置；重复 id 只留一项（已显示内重复 / 新页内重复 / 两边都有）
+    expect(applyChatRefresh([...prev, prev[0]!], [prev[1]!, prev[1]!]).map((i) => i.id)).toEqual(['m1', 'm2', 'm3'])
+    expect(applyChatRefresh([], next)).toEqual(next)
+    expect(applyChatRefresh(prev, [])).toEqual(prev)
   })
 })
