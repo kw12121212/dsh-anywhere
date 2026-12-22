@@ -74,6 +74,8 @@ let pixelRequestFactory: RequestFactory | null = null
 let pixelOfflineStore: PixelOfflineStore | null = null
 let pixelOfflineSimulated = false
 let pixelSetOfflineSimulated: ((offline: boolean) => boolean) | null = null
+// 手动重试离线队列后的补发触发（electron-offline-first）：像素窗口装配时赋值为 flushOfflineQueue，窗口销毁后置空。
+let nudgeOfflineFlush: (() => void) | null = null
 let mainWindow: BrowserWindow | null = null
 let diagRuntime: DiagnosticsRuntime | null = null
 const activator = new SingleInstanceActivator()
@@ -610,6 +612,7 @@ function wirePixelWindow(window: BrowserWindow): void {
       pixelHarvestMark = null
       pixelOfflineStore = null
       pixelSetOfflineSimulated = null
+      nudgeOfflineFlush = null
     }
     if (pixelCleanup === cleanup) {
       pixelCleanup = null
@@ -760,6 +763,16 @@ if (app.requestSingleInstanceLock()) {
         diagQueue.clear()
       }
     })
+    // 当前连接的 origin（离线库 / 队列 / 附件目录都按源隔离）；未配置或地址非法时为 null，各离线通道据此返回默认值。
+    const currentOrigin = (): string | null => {
+      const base = pixelConnection?.baseUrl()
+      if (!base) return null
+      try {
+        return new URL(base).origin
+      } catch {
+        return null
+      }
+    }
     registerPixelIpc(ipcMain, {
         allowedOrigins: allowedLocalOrigins(app.isPackaged, process.env['ELECTRON_RENDERER_URL']),
         call: (endpoint, payload) => pixelConnection?.call(endpoint, payload) ?? Promise.resolve({ ok: false, reason: 'network' }),
@@ -781,9 +794,26 @@ if (app.requestSingleInstanceLock()) {
           return res.ok ? { ok: true, mime: res.mime, base64: res.base64 } : res
         },
         offlineEnqueue: (item) => {
-          const base = pixelConnection?.baseUrl()
-          if (!base || !pixelOfflineStore) return false
-          return pixelOfflineStore.enqueueSend(new URL(base).origin, { ...item, createdAt: Date.now() }).ok
+          const origin = currentOrigin()
+          const store = pixelOfflineStore
+          if (!origin || !store) return { ok: false, reason: 'error' }
+          try {
+            // 附件字节按 base64 解码后交主进程写入私有队列目录；参数形状已在 IPC 层校验
+            const attachments = (item.attachments ?? []).map((att) => ({
+              kind: att.kind,
+              name: att.name,
+              ...(att.mediaType === undefined ? {} : { mediaType: att.mediaType }),
+              data: new Uint8Array(Buffer.from(att.data, 'base64'))
+            }))
+            const res = store.enqueueSend(
+              origin,
+              { localId: item.localId, targetId: item.targetId, mode: item.mode, requestId: item.requestId, text: item.text, createdAt: Date.now() },
+              attachments
+            )
+            return res.ok ? res : { ok: false, reason: res.reason }
+          } catch {
+            return { ok: false, reason: 'error' }
+          }
         },
         offlineListQueue: () => {
           const base = pixelConnection?.baseUrl()
@@ -799,6 +829,50 @@ if (app.requestSingleInstanceLock()) {
           const base = pixelConnection?.baseUrl()
           if (!base || !pixelOfflineStore) return false
           pixelOfflineStore.clearCache(new URL(base).origin)
+          return true
+        },
+        // 离线优先本地通道（electron-offline-first）：只读写主进程本地离线库 / 队列 / 附件目录，不触发任何远端请求。
+        offlineReadCache: (endpoint, payload) => {
+          const origin = currentOrigin()
+          const store = pixelOfflineStore
+          if (!origin || !store) return { hit: false }
+          try {
+            const cacheKey = `${endpoint}:${JSON.stringify(payload)}`
+            if (endpoint === 'image') {
+              const media = store.getMedia(origin, cacheKey)
+              return media === null ? { hit: false } : { hit: true, value: { mime: media.mime, data: Buffer.from(media.data).toString('base64') } }
+            }
+            const body = store.getReadCache(origin, cacheKey)
+            return body === null ? { hit: false } : { hit: true, value: JSON.parse(body) }
+          } catch {
+            return { hit: false }
+          }
+        },
+        offlineQueueUsage: () => {
+          const origin = currentOrigin()
+          const store = pixelOfflineStore
+          return origin !== null && store !== null
+            ? store.queueUsage(origin)
+            : { count: 0, maxCount: 200, attachmentBytes: 0, maxAttachmentBytes: 512 * 1024 * 1024 }
+        },
+        offlineRemoveQueueItem: (localId) => {
+          const origin = currentOrigin()
+          const store = pixelOfflineStore
+          return origin !== null && store !== null && store.removeQueueItem(origin, localId)
+        },
+        offlineRetryQueueItem: (localId) => {
+          const origin = currentOrigin()
+          const store = pixelOfflineStore
+          if (!origin || !store) return false
+          const retried = store.retryQueueItem(origin, localId)
+          if (retried) nudgeOfflineFlush?.()
+          return retried
+        },
+        offlineClearAttachmentQueue: () => {
+          const origin = currentOrigin()
+          const store = pixelOfflineStore
+          if (!origin || !store) return false
+          store.clearAttachmentQueue(origin)
           return true
         },
         ...(pixelOfflineSimMode

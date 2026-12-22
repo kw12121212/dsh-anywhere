@@ -196,7 +196,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
               mode: 'chat' | 'room'
               text: string
               requestId: string
-            }) => Promise<boolean>
+            }) => Promise<{ ok: boolean; reason?: string }>
             offlineListQueue: () => Promise<unknown[]>
           }
         }).dshPixel
@@ -353,7 +353,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
               mode: 'chat' | 'room'
               text: string
               requestId: string
-            }) => Promise<boolean>
+            }) => Promise<{ ok: boolean; reason?: string }>
           }
         }).dshPixel
         await api.offlineSetSimulated?.(true)
@@ -380,15 +380,16 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await pixelPage2.waitForLoadState('domcontentloaded')
       await expect(pixelPage2.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
 
-      // 校验 pixel preload 正式暴露面精确 23 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
-      // 【适配理由：pixel-town-harvest 新增本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23；断言仍要求键数精确】
+      // 校验 pixel preload 正式暴露面精确 28 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
+      // 【适配理由：pixel-town-harvest 新增本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23；
+      //  electron-offline-first 新增 5 个只读写主进程本地离线库 / 队列 / 附件目录的通道，23 → 28；断言仍要求键数精确】
       const surface = await pixelPage2.evaluate(() => ({
         hasDsh: 'dsh' in window,
         pixelKeys: Object.keys((window as unknown as { dshPixel?: Record<string, unknown> }).dshPixel ?? {}).filter(
           (k) => k !== 'offlineSetSimulated'
         ).length
       }))
-      expect(surface).toEqual({ hasDsh: false, pixelKeys: 23 })
+      expect(surface).toEqual({ hasDsh: false, pixelKeys: 28 })
 
       // config.json 未被污染且仅含 harnessURL
       expect(JSON.parse(readFileSync(join(userDataDir, 'config.json'), 'utf8'))).toEqual({ harnessURL: fake.baseURL })

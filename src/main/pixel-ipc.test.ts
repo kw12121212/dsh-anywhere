@@ -3,8 +3,9 @@ import type { ApiResult } from './dsbot/api'
 import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import type { IpcEvent } from './ipc'
-import type { AvatarSaved, HarvestMark } from './pixel-channels'
+import type { AvatarSaved, HarvestMark, PixelOfflineEnqueueItem, PixelOfflineEnqueueResult, PixelOfflineNewAttachment } from './pixel-channels'
 import { PIXEL_CHANNELS, registerPixelIpc, validCall } from './pixel-ipc'
+import type { PixelIpcDeps } from './pixel-ipc'
 
 const mainFrame = (url: string): IpcEvent => ({ senderFrame: { url, parent: null } })
 const local = mainFrame('app://local/pixel.html')
@@ -388,12 +389,17 @@ describe('registerPixelIpc', () => {
         PIXEL_CHANNELS.harvestGet,
         PIXEL_CHANNELS.harvestMark,
         PIXEL_CHANNELS.markRead,
+        PIXEL_CHANNELS.offlineClearAttachmentQueue,
         PIXEL_CHANNELS.offlineClearCache,
         PIXEL_CHANNELS.offlineEnqueue,
         PIXEL_CHANNELS.offlineListQueue,
+        PIXEL_CHANNELS.offlineQueueUsage,
+        PIXEL_CHANNELS.offlineReadCache,
+        PIXEL_CHANNELS.offlineRemoveQueueItem,
+        PIXEL_CHANNELS.offlineRetryQueueItem,
         PIXEL_CHANNELS.offlineSearch,
         PIXEL_CHANNELS.openSettings,
-        PIXEL_CHANNELS.retry
+       PIXEL_CHANNELS.retry
       ].sort()
     )
   })
@@ -730,5 +736,205 @@ describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
     await callHandler(local, 'schedule-delete', { sessionId: 'sess-1', id: 's1' })
     await callHandler(local, 'diagnostics-clear', {})
     expect(onWriteSuccess.mock.calls.map(([ep]) => ep)).toEqual(['set-prefs', 'capability-save'])
+  })
+})
+
+describe('离线优先本地通道（electron-offline-first：preload 23→28 键）', () => {
+  const REJECTED_TEXT = '拒绝来自非本地页面或参数无效的请求'
+  const ITEM = { localId: 'l1', targetId: 'b1', mode: 'chat' as const, requestId: 'r1', text: 'hi' }
+  const DEFAULT_USAGE = { count: 0, maxCount: 200, attachmentBytes: 0, maxAttachmentBytes: 512 * 1024 * 1024 }
+  const att = (data = 'aGVsbG8=', extra: Partial<PixelOfflineNewAttachment> = {}): PixelOfflineNewAttachment => ({
+    kind: 'image',
+    name: 'a.png',
+    mediaType: 'image/png',
+    data,
+    ...extra
+  })
+
+  // 只带离线 deps 的装配：每个 deps 都是 vi.fn，便于断言「被调用 / 从不被调用」
+  function setupOffline(overrides: Partial<PixelIpcDeps> = {}) {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    const fns = {
+      call: vi.fn(() => Promise.resolve({ ok: true as const, value: {} })),
+      offlineEnqueue: vi.fn((_item: PixelOfflineEnqueueItem): PixelOfflineEnqueueResult => ({ ok: true })),
+      offlineReadCache: vi.fn((_endpoint: string, payload: Record<string, unknown>) => ({ hit: true, value: { echo: payload } })),
+      offlineQueueUsage: vi.fn(() => ({ count: 1, maxCount: 200, attachmentBytes: 3, maxAttachmentBytes: 512 * 1024 * 1024 })),
+      offlineRemoveQueueItem: vi.fn(() => true),
+      offlineRetryQueueItem: vi.fn(() => true),
+      offlineClearAttachmentQueue: vi.fn(() => true)
+    }
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      {
+        allowedOrigins: ['app://local'],
+        call: fns.call,
+        getSnapshot: () => SNAPSHOT,
+        retry: () => {},
+        openSettings: () => {},
+        offlineEnqueue: fns.offlineEnqueue,
+        offlineReadCache: fns.offlineReadCache,
+        offlineQueueUsage: fns.offlineQueueUsage,
+        offlineRemoveQueueItem: fns.offlineRemoveQueueItem,
+        offlineRetryQueueItem: fns.offlineRetryQueueItem,
+        offlineClearAttachmentQueue: fns.offlineClearAttachmentQueue,
+        ...overrides
+      }
+    )
+    const invoke = (channel: string, event: IpcEvent, ...args: unknown[]): unknown => {
+      const handler = handlers.get(channel)
+      if (handler === undefined) throw new Error(`no handler ${channel}`)
+      return handler(event, ...args)
+    }
+    return { handlers, fns, invoke }
+  }
+
+  it('新增本地离线通道', () => {
+    const { fns, invoke } = setupOffline()
+    expect(invoke(PIXEL_CHANNELS.offlineReadCache, local, 'chat', { botId: 'b1' })).toEqual({ hit: true, value: { echo: { botId: 'b1' } } })
+    expect(fns.offlineReadCache).toHaveBeenCalledWith('chat', { botId: 'b1' })
+    expect(invoke(PIXEL_CHANNELS.offlineReadCache, local, 'image', { sessionId: 's1', attachmentId: 'a1' })).toMatchObject({ hit: true })
+    expect(invoke(PIXEL_CHANNELS.offlineReadCache, local, 'room-chat', { roomId: 'r1' })).toMatchObject({ hit: true })
+    expect(invoke(PIXEL_CHANNELS.offlineReadCache, local, 'agent-chat', { agentId: 'g1' })).toMatchObject({ hit: true })
+    expect(invoke(PIXEL_CHANNELS.offlineQueueUsage, local)).toEqual({ count: 1, maxCount: 200, attachmentBytes: 3, maxAttachmentBytes: 512 * 1024 * 1024 })
+    expect(invoke(PIXEL_CHANNELS.offlineRemoveQueueItem, local, 'l1')).toBe(true)
+    expect(invoke(PIXEL_CHANNELS.offlineRetryQueueItem, local, 'l2')).toBe(true)
+    expect(invoke(PIXEL_CHANNELS.offlineClearAttachmentQueue, local)).toBe(true)
+    expect(fns.offlineRemoveQueueItem).toHaveBeenCalledWith('l1')
+    expect(fns.offlineRetryQueueItem).toHaveBeenCalledWith('l2')
+    expect(fns.offlineClearAttachmentQueue).toHaveBeenCalledTimes(1)
+    // offlineEnqueue：带附件时原样转交；不带附件时不附加 attachments 键
+    expect(invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att()] })).toEqual({ ok: true })
+    expect(fns.offlineEnqueue).toHaveBeenLastCalledWith({ ...ITEM, attachments: [att()] })
+    expect(invoke(PIXEL_CHANNELS.offlineEnqueue, local, ITEM)).toEqual({ ok: true })
+    expect(fns.offlineEnqueue).toHaveBeenLastCalledWith(ITEM)
+    expect(Object.keys(fns.offlineEnqueue.mock.calls[1]![0])).toEqual(['localId', 'targetId', 'mode', 'requestId', 'text'])
+    // 上限 / 本地失败按原样透传
+    fns.offlineEnqueue.mockReturnValueOnce({ ok: false, reason: 'limit' })
+    expect(invoke(PIXEL_CHANNELS.offlineEnqueue, local, ITEM)).toEqual({ ok: false, reason: 'limit' })
+    // 全程不触发任何远端请求
+    expect(fns.call).not.toHaveBeenCalled()
+  })
+
+  it('非法参数与不可信来源被拒', () => {
+    const { fns, invoke } = setupOffline()
+    const remote = mainFrame('https://dsh.example.test/')
+    const channels: [string, unknown[]][] = [
+      [PIXEL_CHANNELS.offlineReadCache, ['chat', {}]],
+      [PIXEL_CHANNELS.offlineQueueUsage, []],
+      [PIXEL_CHANNELS.offlineRemoveQueueItem, ['l1']],
+      [PIXEL_CHANNELS.offlineRetryQueueItem, ['l1']],
+      [PIXEL_CHANNELS.offlineClearAttachmentQueue, []],
+      [PIXEL_CHANNELS.offlineEnqueue, [ITEM]]
+    ]
+    // 非本地来源、无 frame、参数个数不符：一律固定哨兵，deps 不被调用
+    for (const [channel, args] of channels) {
+      expect(() => invoke(channel, remote, ...args)).toThrow(REJECTED_TEXT)
+      expect(() => invoke(channel, { senderFrame: null }, ...args)).toThrow(REJECTED_TEXT)
+      expect(() => invoke(channel, local, ...args, 'extra')).toThrow(REJECTED_TEXT)
+      // 带参通道缺参同样被拒（无参通道 0 参是合法调用）
+      if (args.length > 0) expect(() => invoke(channel, local)).toThrow(REJECTED_TEXT)
+    }
+    // offlineReadCache：端点不在名单（含握手端点与写端点）、载荷非普通对象、载荷超长
+    for (const bad of ['state', 'hello', 'send', 'run-stats', '']) {
+      expect(() => invoke(PIXEL_CHANNELS.offlineReadCache, local, bad, {})).toThrow(REJECTED_TEXT)
+    }
+    expect(() => invoke(PIXEL_CHANNELS.offlineReadCache, local, 'chat', 'x')).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineReadCache, local, 'chat', [1])).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineReadCache, local, 'chat', null)).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineReadCache, local, 'chat', { botId: 'x'.repeat(4096) })).toThrow(REJECTED_TEXT)
+    // remove / retry：localId 为空、超长、非字符串
+    for (const bad of ['', 'x'.repeat(513), 1, null, {}]) {
+      expect(() => invoke(PIXEL_CHANNELS.offlineRemoveQueueItem, local, bad)).toThrow(REJECTED_TEXT)
+      expect(() => invoke(PIXEL_CHANNELS.offlineRetryQueueItem, local, bad)).toThrow(REJECTED_TEXT)
+    }
+    // offlineEnqueue 原字段非法
+    for (const bad of [{ ...ITEM, mode: 'group' }, { ...ITEM, localId: 1 }, { ...ITEM, text: null }, null]) {
+      expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, bad)).toThrow(REJECTED_TEXT)
+    }
+    expect(fns.offlineReadCache).not.toHaveBeenCalled()
+    expect(fns.offlineQueueUsage).not.toHaveBeenCalled()
+    expect(fns.offlineRemoveQueueItem).not.toHaveBeenCalled()
+    expect(fns.offlineRetryQueueItem).not.toHaveBeenCalled()
+    expect(fns.offlineClearAttachmentQueue).not.toHaveBeenCalled()
+    expect(fns.offlineEnqueue).not.toHaveBeenCalled()
+    expect(fns.call).not.toHaveBeenCalled()
+
+    // deps 缺失：读缓存未命中、占用为默认值、删除 / 重试 / 清除为 false、入队 error
+    const bare = setupOffline({
+      offlineEnqueue: undefined,
+      offlineReadCache: undefined,
+      offlineQueueUsage: undefined,
+      offlineRemoveQueueItem: undefined,
+      offlineRetryQueueItem: undefined,
+      offlineClearAttachmentQueue: undefined
+    })
+    expect(bare.invoke(PIXEL_CHANNELS.offlineReadCache, local, 'chat', {})).toEqual({ hit: false })
+    expect(bare.invoke(PIXEL_CHANNELS.offlineQueueUsage, local)).toEqual(DEFAULT_USAGE)
+    expect(bare.invoke(PIXEL_CHANNELS.offlineRemoveQueueItem, local, 'l1')).toBe(false)
+    expect(bare.invoke(PIXEL_CHANNELS.offlineRetryQueueItem, local, 'l1')).toBe(false)
+    expect(bare.invoke(PIXEL_CHANNELS.offlineClearAttachmentQueue, local)).toBe(false)
+    expect(bare.invoke(PIXEL_CHANNELS.offlineEnqueue, local, ITEM)).toEqual({ ok: false, reason: 'error' })
+    // deps 抛错：同样不把异常漏给页面
+    const throwing = setupOffline({
+      offlineEnqueue: () => {
+        throw new Error('disk full')
+      },
+      offlineReadCache: () => {
+        throw new Error('boom')
+      },
+      offlineQueueUsage: () => {
+        throw new Error('boom')
+      },
+      offlineRemoveQueueItem: () => {
+        throw new Error('boom')
+      },
+      offlineRetryQueueItem: () => {
+        throw new Error('boom')
+      },
+      offlineClearAttachmentQueue: () => {
+        throw new Error('boom')
+      }
+    })
+    expect(throwing.invoke(PIXEL_CHANNELS.offlineReadCache, local, 'chat', {})).toEqual({ hit: false })
+    expect(throwing.invoke(PIXEL_CHANNELS.offlineQueueUsage, local)).toEqual(DEFAULT_USAGE)
+    expect(throwing.invoke(PIXEL_CHANNELS.offlineRemoveQueueItem, local, 'l1')).toBe(false)
+    expect(throwing.invoke(PIXEL_CHANNELS.offlineRetryQueueItem, local, 'l1')).toBe(false)
+    expect(throwing.invoke(PIXEL_CHANNELS.offlineClearAttachmentQueue, local)).toBe(false)
+    expect(throwing.invoke(PIXEL_CHANNELS.offlineEnqueue, local, ITEM)).toEqual({ ok: false, reason: 'error' })
+  })
+
+  it('附件超限被拒', () => {
+    const { fns, invoke } = setupOffline()
+    const MIB = 1024 * 1024
+    const big = (chars: number): string => 'A'.repeat(chars)
+    // 超过 5 个
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: Array.from({ length: 6 }, () => att()) })).toThrow(REJECTED_TEXT)
+    // 单条超过 24 MiB
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att(big(24 * MIB + 4))] })).toThrow(REJECTED_TEXT)
+    // 各条未超但总和超过 24 MiB
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att(big(16 * MIB)), att(big(9 * MIB))] })).toThrow(REJECTED_TEXT)
+    // 形状非法：非数组、非对象项、kind 非法、多余键、name 空 / 超长、data 空 / 非 base64、mediaType 超长
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: 'x' })).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [null] })).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att('aaaa', { kind: 'video' as unknown as 'image' })] })).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [{ ...att(), path: '/etc/passwd' }] })).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att('aaaa', { name: '' })] })).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att('aaaa', { name: 'x'.repeat(513) })] })).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att('')] })).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att('not base64!')] })).toThrow(REJECTED_TEXT)
+    expect(() => invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att('aaaa', { mediaType: 'x'.repeat(256) })] })).toThrow(REJECTED_TEXT)
+    expect(fns.offlineEnqueue).not.toHaveBeenCalled()
+    // 边界：单条恰 24 MiB、多条总和恰 24 MiB、恰 5 个均通过；file 类与无 mediaType 也通过
+    expect(invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [att(big(24 * MIB))] })).toEqual({ ok: true })
+    expect(
+      invoke(PIXEL_CHANNELS.offlineEnqueue, local, {
+        ...ITEM,
+        attachments: [att(big(8 * MIB)), att(big(8 * MIB), { kind: 'file', name: 'b.bin' }), att(big(8 * MIB))]
+      })
+    ).toEqual({ ok: true })
+    const five = Array.from({ length: 5 }, (_, i) => att('QUJD', { name: `f${i}.bin`, kind: 'file' }))
+    const noMediaType = (({ mediaType: _drop, ...rest }) => rest)(five[0]!)
+    expect(invoke(PIXEL_CHANNELS.offlineEnqueue, local, { ...ITEM, attachments: [...five.slice(0, 4), noMediaType] })).toEqual({ ok: true })
+    expect(fns.offlineEnqueue).toHaveBeenCalledTimes(3)
   })
 })

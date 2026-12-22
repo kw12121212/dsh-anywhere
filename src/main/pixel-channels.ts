@@ -41,6 +41,13 @@ export const PIXEL_CHANNELS = {
   offlineSearch: 'pixel:offline-search',
   offlineClearCache: 'pixel:offline-clear-cache',
   offlineSetSimulated: 'pixel:offline-set-simulated',
+  // 离线优先本地通道（electron-offline-first：只读写主进程本地离线库 / 队列 / 私有附件目录，不触发端点调用；
+  // 来源与参数形状由主进程逐通道校验，非法一律以固定哨兵拒绝）
+  offlineReadCache: 'pixel:offline-read-cache',
+  offlineQueueUsage: 'pixel:offline-queue-usage',
+  offlineRemoveQueueItem: 'pixel:offline-remove-queue-item',
+  offlineRetryQueueItem: 'pixel:offline-retry-queue-item',
+  offlineClearAttachmentQueue: 'pixel:offline-clear-attachment-queue',
   // DSH Office 关于与自更新受控通道（delta-tech：独立更新源文件、临时目录下载、零 cookie、已校验 downloadId 单次安装）
   officeAboutInfo: 'pixel:office-about-info',
   officeSetUpdateSource: 'pixel:office-set-update-source',
@@ -181,3 +188,50 @@ export type PixelCallResult =
 export type PixelFileResult =
   | { ok: true; mime: string; base64: string }
   | { ok: false; code: 'invalid-path' | 'cross-origin' | 'redirect-limit' | '413' | '404' | '403' | '401' | 'network' }
+
+// ---- 离线优先本地通道的类型（electron-offline-first）：页面与主进程共用，只描述本地离线库 / 队列 / 附件目录的数据形状 ----
+
+/** 排队行的附件元数据（字节在主进程私有目录，页面只拿到名称与大小）。 */
+export interface PixelQueuedAttachmentMeta {
+  kind: 'image' | 'file'
+  name: string
+  mediaType?: string
+  bytes: number
+}
+
+/** 离线入队时随行提交的附件（data 为 base64，不经远端）。 */
+export interface PixelOfflineNewAttachment {
+  kind: 'image' | 'file'
+  name: string
+  mediaType?: string
+  data: string
+}
+
+export interface PixelOfflineEnqueueItem {
+  localId: string
+  targetId: string
+  mode: 'chat' | 'room'
+  requestId: string
+  text: string
+  attachments?: readonly PixelOfflineNewAttachment[]
+}
+
+/** 离线入队结果：limit 为队列条数或附件字节达上限，invalid 为参数不合法，error 为本地写入失败。 */
+export interface PixelOfflineEnqueueResult {
+  ok: boolean
+  reason?: 'limit' | 'invalid' | 'error'
+}
+
+/** 离线队列占用（当前源）。 */
+export interface PixelOfflineQueueUsage {
+  count: number
+  maxCount: number
+  attachmentBytes: number
+  maxAttachmentBytes: number
+}
+
+/** 本地缓存读取结果：hit 为假时无 value。 */
+export interface PixelOfflineCacheHit {
+  hit: boolean
+  value?: unknown
+}
