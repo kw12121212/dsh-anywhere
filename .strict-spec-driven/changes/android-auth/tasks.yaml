@@ -1,0 +1,44 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: android-auth
+sections:
+  Implementation:
+    red-baseline:
+      text: 先提交共享向量与测试（动态码向量、登记、登录、会话、换证、并发、泄露检查），此时没有实现，编译必须失败；Go 侧读取同一向量的测试应直接通过，证明向量与网关一致。
+      status: pending
+    device-identity:
+      text: 实现动态码、设备身份的保存与出示，TLS 上下文随证书变化重建。
+      status: pending
+    enrollment:
+      text: 实现登记两步流程与各种失败原因。
+      status: pending
+    gateway-session:
+      text: 实现登录、退出、会话失效判断与换证。
+      status: pending
+    android-keystore:
+      text: app 里用 Keystore 与系统确认界面实现 DeviceKeys 与 SecretVault。
+      status: pending
+  Testing:
+    core-tests:
+      text: core 全部 JUnit 测试。
+      status: pending
+      command: export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test
+    shared-vectors:
+      text: 网关读取同一份向量。
+      status: pending
+      command: cd tools/dsh-authgw && go test -run TestSharedDeviceVectors -count=1 .
+    mutation-check:
+      text: 变异核验：不核对家里证书、不核对公钥、明文保存密钥、去掉确认、同一时间步重复提交、答复丢失不重试、码不对仍重试、并发多次登录、业务 401 当会话失效、cookie 发往别处、证书变化不重建 TLS、错误信息带注册码等，每项都必须被测试打红；结果写入 evidence/mutations.md。
+      status: pending
+  Verification:
+    interop-smoke:
+      text: 在隔离网络命名空间里，用本 change 的代码对真实 dsh-authgw 完成登记、登录、访问、换证、退出与吊销。
+      status: pending
+    app-compiles:
+      text: 确认 :app 能编译（只编译，不出包、不安装），并跑 lint 检查新文件用到的系统接口版本。
+      status: pending
+    full-regression:
+      text: 跑 config.yaml 的完整回归命令，原始输出存 evidence/verification/。
+      status: pending

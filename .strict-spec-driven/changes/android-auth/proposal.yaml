@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-auth
+  status: proposed
+summary:
+  what:
+    - 手机在家里登记成一台受信任的设备：私钥在手机安全区生成、不能导出；向家里电脑提交公钥与持有证明，家里终端确认后拿到设备证书和动态码密钥
+    - 动态码由 App 自己算，不用另装认证器。密钥加密保存，每次取用都要指纹或锁屏确认；登录满 30 天或 7 天没用时确认一次，平时不用动手
+    - 会话管理：登录、退出、识别网关给出的原因（要重新确认、被吊销、尝试过多等）、证书快到期时自动换新
+    - 把动态码与持有证明的计算样例写成共享向量，手机、网关、之后的桌面端读同一份
+  why:
+    - 公网入口要求每台设备有自己的证书和动态码，手机端现在两样都没有
+    - 老板要求平时零操作，又不接受把密钥明文放在手机里
+scope:
+  in:
+    - android/core：动态码、登记流程、设备身份的保存与出示、会话与换证，以及 JUnit 测试
+    - android/app：用系统 Keystore 与指纹/锁屏确认实现 core 需要的两个接口
+    - testdata/device-auth-vectors.json，以及 tools/dsh-authgw 里读取它的一个测试
+  out:
+    - 不改界面、不接入现有连接流程：扫码、登记页、到期提示、更新与诊断改走新路线是 android-discovery-app
+    - 不内置真实的家里根证书；不出安装包、不上真机或模拟器，等老板确认「开始」
+    - 不改网关的行为
+unchanged_behavior:
+  - 没有登记过的手机，App 的连接、登录、更新与诊断和现在完全一样；现有 dsh 登录 cookie 的保存方式不变
+  - 选路规则不变；没有设备证书的连接行为不变
