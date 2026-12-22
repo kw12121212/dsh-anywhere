@@ -12,6 +12,9 @@ decisions:
   structural-test-and-compile-gate:
     decision: 新增 scripts/android-pixel-private-chat-collapse.test.mts（vitest 源码结构断言，参照 scripts/android-collapse-toggle-hitarea.test.mts / android-reconnect-foreground.test.mts）：PixelChatPanel/PixelOfficeScreen 存在收起聊天与展开聊天文案、≥48dp（defaultMinSize 48.dp）可点控件、paneHidden 隐藏不卸载、PhonePrefsStore 有 isPixelBotDialogCollapsed/setPixelBotDialogCollapsed、PixelOfficeScreen 在 activePixelBotId 分支保留背景渲染并叠加私聊对话框；测试在改动前红、改动后绿并保存两态日志。门内执行 env JAVA_HOME/ANDROID_HOME/ANDROID_SDK_ROOT 一致的 android/gradlew -p android assembleDebug 验证 Kotlin 编译通过。
     rationale: Android :app 无 Compose 单测环境，沿用仓库已有结构断言模式锁住关键可访问性与隐藏不卸载行为，并用真实编译门兜底 API/语法；真机观感与触控验收交老板侧。
+  no-delta-spec:
+    decision: 不新增 delta-spec：Android 像素办公室私聊可收起对话框为对齐 Electron/群聊既有像素对话框能力的实现补齐，Android 像素办公室暂无独立 MUST 规格条目（其行为登记在 docs/pixel-office-must-disposition.md 与 Android 像素场景说明），本次只追加该文档对齐说明，不改主规格；不新增 delta-tech、delta-scene。
+    rationale: 沿用 android-pixel-building / android-pixel-farm-growth 的做法：Android 像素办公室的视图层对齐登记在处置文档而非主 MUST 规格；本变更是修复私聊缺失的可收起交互，不改任何用户可观察规格条款文字，也不引入新工程规则或场景步骤。
 alternatives:
   - option: 只把私聊标题栏的返回改成收起按钮、保留全屏页
     reason: 全屏页收起后没有场景可看，等于仍要退出私聊，不能与群聊「收起看场景」一致。
