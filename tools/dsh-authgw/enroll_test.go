@@ -148,7 +148,7 @@ func TestEnrollRejectsBadSubmissions(t *testing.T) {
 	}
 	post := func(method, path string, v any) (int, string) {
 		body := must(json.Marshal(v))
-		c := http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: r.web.pool, ServerName: "home.example"}, DisableKeepAlives: true}}
+		c := http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{TLSClientConfig: &tls.Config{RootCAs: r.web.pool, ServerName: "home.example"}, DisableKeepAlives: true}}
 		resp, err := c.Do(must(http.NewRequest(method, "https://"+r.enroll+path, bytes.NewReader(body))))
 		if err != nil {
 			t.Fatal(err)
