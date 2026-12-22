@@ -1,7 +1,7 @@
 // diagserve — dsh-anywhere 专用诊断接收服务与查询 CLI（纯标准库单文件二进制）。
 //
-// 仅接收 dsh_android / dsh_desktop / dsh_office 平台脱敏诊断报告，监听本机 loopback 端口并由
-// tailscale serve 在 tailnet 边界终结 HTTPS；不做应用层鉴权，诊断数据不进入任何导出或备份。
+// 仅接收 dsh_android / dsh_desktop / dsh_office 平台脱敏诊断报告。管理接口只监听本机地址；
+// 可选的三个对外入口只提供发现内容、更新下载与诊断上报。诊断数据不进入任何导出或备份。
 package main
 
 import (
@@ -30,7 +30,7 @@ const rootUsage = `diagserve — dsh-anywhere 专用诊断接收服务与查询 
   diagserve <子命令> [flags]
 
 子命令:
-  serve     启动本机 loopback HTTP 接收服务（由 tailscale serve 暴露为 tailnet https）
+  serve     启动接收服务（管理接口只在本机；可选开启对外入口）
   list      列出聚合 issue（支持 --status / --platform / --json）
   show      查看单个 issue 及其保留的事件明细（支持 --json）
   status    变更单个 issue 状态（open / resolved）
@@ -41,15 +41,29 @@ const rootUsage = `diagserve — dsh-anywhere 专用诊断接收服务与查询 
   退出码: 0 成功；1 运行失败；2 参数不合法
 `
 
-const serveUsage = `diagserve serve — 启动本机诊断接收与应用更新分发 HTTP 服务
+const serveUsage = `diagserve serve — 启动诊断接收、应用更新分发与路线发现服务
 
 用法:
   diagserve serve [--listen <loopback:port>] [--store <path>] [--updates-dir <dir>]
+                  [--public-host <域名> --public-lan <局域网IP> [--public-relay <公网IP或域名>]
+                   --tls-cert <pem> --tls-key <pem> --device-ca <pem> --devices <devices.json>]
 
 参数:
   --listen       本机监听地址，必须为 loopback（默认 $DIAGSERVE_LISTEN 或 127.0.0.1:18791）
   --store        JSON 存储文件路径（默认 $DIAGSERVE_STORE 或 ~/.local/share/dsh-diagserve/store.json）
   --updates-dir  /dsh-updates/ 只读更新分发目录（默认 $DIAGSERVE_UPDATES_DIR 或 ~/.local/share/dsh-diagserve/updates）
+
+对外入口（都不给则不开启；除 --public-relay 外要么全给，要么全不给）:
+  --public-host    客户端使用的规范域名，服务端证书必须包含它
+  --public-lan     家里局域网 IPv4；在它的 18791 端口开 HTTPS 入口
+  --public-relay   公网中转地址，只写进发现内容；省略则不列出这条路线
+  --tls-cert, --tls-key   服务端证书与私钥；每次握手重读，续期后不用重启
+  --device-ca      设备 CA 证书（dsh-authgw 状态目录里的 device-ca.pem）
+  --devices        设备名单（dsh-authgw 导出的 export/devices.json），每次请求检查是否有变化
+
+固定地址: 公网中转入口 127.0.0.1:18792（必须带 PROXY protocol v2 头与设备证书），
+          Tailscale 入口 127.0.0.1:18793（HTTP，只能放在 tailscale serve 后面）
+对外入口只提供发现内容、更新下载与诊断上报，不提供管理接口。
 
 退出码:
   0 优雅退出；1 运行失败；2 参数不合法
@@ -211,8 +225,11 @@ func extractPositionals(args []string, valueFlags map[string]bool) (pos []string
 	return pos, flagArgs
 }
 
+var serveValueFlags = map[string]bool{"listen": true, "store": true, "updates-dir": true, "public-host": true, "public-lan": true, "public-relay": true,
+	"tls-cert": true, "tls-key": true, "device-ca": true, "devices": true}
+
 func runServeCmd(args []string, stdout, stderr io.Writer) int {
-	if wantsHelp(args, map[string]bool{"listen": true, "store": true, "updates-dir": true}) {
+	if wantsHelp(args, serveValueFlags) {
 		fmt.Fprint(stdout, serveUsage)
 		return exitOK
 	}
@@ -222,6 +239,14 @@ func runServeCmd(args []string, stdout, stderr io.Writer) int {
 	listen := fs.String("listen", "", "本机监听地址（必须 loopback）")
 	storePath := fs.String("store", "", "JSON 存储文件路径")
 	updatesDir := fs.String("updates-dir", "", "只读更新分发目录")
+	var pub publicConfig
+	fs.StringVar(&pub.host, "public-host", "", "规范域名")
+	fs.StringVar(&pub.lan, "public-lan", "", "局域网 IPv4")
+	fs.StringVar(&pub.relay, "public-relay", "", "公网中转地址")
+	fs.StringVar(&pub.tlsCert, "tls-cert", "", "服务端证书")
+	fs.StringVar(&pub.tlsKey, "tls-key", "", "服务端私钥")
+	fs.StringVar(&pub.deviceCA, "device-ca", "", "设备 CA 证书")
+	fs.StringVar(&pub.devices, "devices", "", "设备名单")
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return exitOK
@@ -232,7 +257,12 @@ func runServeCmd(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "diagserve serve: 不接受位置参数 %v\n", fs.Args())
 		return exitUsage
 	}
-	return runServe(*listen, *storePath, *updatesDir, stderr)
+	public, err := newPublicConfig(pub)
+	if err != nil {
+		fmt.Fprintf(stderr, "diagserve serve: %v\n", err)
+		return exitUsage
+	}
+	return runServe(serveOptions{listen: *listen, store: *storePath, updates: *updatesDir, public: public}, stderr)
 }
 
 func runListCmd(args []string, stdout, stderr io.Writer) int {

@@ -1,0 +1,77 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: find-home-addresses
+scene:
+  title: 设备自动找到家里的三条路线
+  area: remote-access
+  actors:
+    - name: 客户端
+      role: 手机或桌面端，读取发现内容、检查更新、补报诊断
+    - name: 陌生访问者
+      role: 没有设备证书，从公网或家里局域网访问
+  preconditions:
+    - 家里主机已启用对外入口，并能读到认证网关导出的设备名单
+    - 客户端已填好一行配置
+operations:
+  ADDED:
+    exception_flows:
+      expired-certificate:
+        trigger: 设备证书已过期，不能经公网中转更新
+        steps:
+          refused:
+            action: 公网中转入口返回 device_expired，客户端不再换路重试
+            covered_by:
+              - spec_id: public-discovery
+                requirement_id: device-status-enforced
+          escape:
+            action: 客户端改经 Tailscale 入口下载更新，之后回家重新登记
+            covered_by:
+              - spec_id: public-discovery
+                requirement_id: entry-permissions
+      stranger-probes:
+        trigger: 陌生访问者扫描公网或局域网入口
+        steps:
+          rejected:
+            action: 公网入口在 TLS 阶段拒绝；局域网入口只给公开地址；试探管理地址与目录穿越都得不到内容
+            covered_by:
+              - spec_id: public-discovery
+                requirement_id: entry-permissions
+              - spec_id: public-discovery
+                requirement_id: exact-public-paths
+              - spec_id: public-discovery
+                requirement_id: public-limits
+    main_flow:
+      first-discovery:
+        action: 新客户端在家里局域网，不出示证书读取发现内容，得到三个服务与三条路线
+        covered_by:
+          - spec_id: public-discovery
+            requirement_id: entry-permissions
+          - spec_id: public-discovery
+            requirement_id: discovery-document
+      away-refresh:
+        action: 登记后的客户端在外面经公网中转出示设备证书，刷新发现内容；没有变化时得到 304
+        covered_by:
+          - spec_id: public-discovery
+            requirement_id: device-status-enforced
+          - spec_id: public-discovery
+            requirement_id: relay-source-address
+          - spec_id: public-discovery
+            requirement_id: discovery-document
+      fetch-update:
+        action: 客户端下载新版本安装包，中断后续传
+        covered_by:
+          - spec_id: public-discovery
+            requirement_id: exact-public-paths
+          - spec_id: updates-distribution
+            requirement_id: updates-range-and-headers
+      report-diagnostics:
+        action: 客户端补报诊断，不需要额外的 token
+        covered_by:
+          - spec_id: public-discovery
+            requirement_id: entry-permissions
+          - spec_id: diagnostics-service
+            requirement_id: receive-reports-idempotent
+  MODIFIED: {}
+  REMOVED: {}

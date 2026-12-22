@@ -395,6 +395,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/security/tailscale-serve-tagged-tsnet-d320bd.yaml
+    lesson-bfda05:
+      title: 给内部处理函数加对外入口时，它写的日志和错误文本也一起对外了
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/security/lesson-bfda05.yaml
   testing:
     playwright-page-evaluate-cdp-csp-eval-7bf922:
       title: Playwright page.evaluate 经 CDP 执行会绕过 CSP 的 eval 检查

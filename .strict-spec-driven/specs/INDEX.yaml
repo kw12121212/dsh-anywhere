@@ -39,6 +39,9 @@ specs:
   - id: pixel-office
     title: 像素办公室
     path: .strict-spec-driven/specs/pixel-office.yaml
+  - id: public-discovery
+    title: 对外发现、更新与诊断入口
+    path: .strict-spec-driven/specs/public-discovery.yaml
   - id: public-relay
     title: 公网中转
     path: .strict-spec-driven/specs/public-relay.yaml
