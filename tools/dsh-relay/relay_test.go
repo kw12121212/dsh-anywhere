@@ -404,6 +404,35 @@ func TestAbortedDownloadReleasesTarget(t *testing.T) {
 	}
 }
 
+// 空闲的长连接（例如没有新消息的 SSE）被异常断开时，也必须立刻通知家里并归还名额。
+func TestAbortedIdleConnectionReleasesTargetAndSlot(t *testing.T) {
+	lim := defaultLimits()
+	lim[serviceDsh] = limits{Total: 1, PerIP: 1, Rate: 1000, Burst: 1000}
+	r := newRig(t, lim)
+	ready, freed := make(chan struct{}, 2), make(chan struct{}, 2)
+	addr, _ := target(t, func(c *net.TCPConn) {
+		parseProxyV2(t, c)
+		ready <- struct{}{}
+		io.Copy(io.Discard, c)
+		freed <- struct{}{}
+	})
+	r.startAgent(map[byte]string{serviceDsh: addr}, nil)
+	c := dial(t, r.data[serviceDsh])
+	<-ready
+	c.SetLinger(0)
+	c.Close()
+	select {
+	case <-freed:
+	case <-time.After(time.Second):
+		t.Fatal("空闲连接被断开后，家里目标没有得到通知")
+	}
+	eventually(t, "名额归还", func() bool {
+		r.srv.limiters[serviceDsh].mu.Lock()
+		defer r.srv.limiters[serviceDsh].mu.Unlock()
+		return r.srv.limiters[serviceDsh].active == 0
+	})
+}
+
 func TestLogsCarryMetadataOnly(t *testing.T) {
 	r := newRig(t, nil)
 	sources := make(chan netip.AddrPort, 1)
