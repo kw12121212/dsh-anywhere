@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -89,15 +90,16 @@ func (ca *webCA) leaf(host string) tls.Certificate {
 // fakeDsh 按核对过的 dsh 0.3.0-rc.1 行为实现：/?token= 换登录、未登录时首页给整页 HTML 而其余给 unauthorized、Host 检查。
 type fakeDsh struct {
 	*httptest.Server
-	mu        sync.Mutex
-	token     string
-	n         int
-	valid     map[string]string // cookie 值 → 换取时的 User-Agent
-	renewed   int
-	requests  []string
-	feedOpen  atomic.Int32
-	maxAge    int
-	rejectAll bool
+	mu          sync.Mutex
+	token       string
+	n           int
+	valid       map[string]string // cookie 值 → 换取时的 User-Agent
+	renewed     int
+	requests    []string
+	feedOpen    atomic.Int32
+	maxAge      int
+	rejectAll   bool
+	checkStatus int // 非零时替换登录检查地址的正常结果 404
 }
 
 func newFakeDsh(t *testing.T, ca *webCA) *fakeDsh {
@@ -160,6 +162,11 @@ func (d *fakeDsh) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch r.URL.Path {
+	case loginCheckPath:
+		d.mu.Lock()
+		status := d.checkStatus
+		d.mu.Unlock()
+		w.WriteHeader(cmp.Or(status, http.StatusNotFound))
 	case "/api/feed":
 		d.feedOpen.Add(1)
 		defer d.feedOpen.Add(-1)
@@ -457,10 +464,31 @@ func closedWithin(ch chan struct{}, d time.Duration) bool {
 
 // blockExport 让 devices.json 无法替换，模拟导出写失败；返回的函数恢复原状。
 func (r *rig) blockExport() (restore func()) {
-	p := filepath.Join(r.state, exportDir, devicesFile)
-	os.Remove(p)
-	os.MkdirAll(filepath.Join(p, "x"), 0o700)
-	return func() { os.RemoveAll(p) }
+	return blockFile(filepath.Join(r.state, exportDir, devicesFile))
+}
+
+// blockState 让 state.json 无法替换，模拟状态写失败。
+func (r *rig) blockState() (restore func()) { return blockFile(filepath.Join(r.state, stateFile)) }
+
+// blockFile 用非空目录占住路径，原内容放到一旁，恢复时放回。
+func blockFile(p string) (restore func()) {
+	must(0, os.Rename(p, p+".aside"))
+	must(0, os.MkdirAll(filepath.Join(p, "x"), 0o700))
+	return func() { os.RemoveAll(p); os.Rename(p+".aside", p) }
+}
+
+// onDisk 读三个落盘文件；被 blockFile 占住的取一旁的原内容。
+func (r *rig) onDisk() map[string]string {
+	m := map[string]string{}
+	for _, n := range []string{stateFile, exportDir + "/" + sshAllowFile, exportDir + "/" + devicesFile} {
+		p := filepath.Join(r.state, n)
+		b, err := os.ReadFile(p)
+		if err != nil {
+			b = must(os.ReadFile(p + ".aside"))
+		}
+		m[n] = string(b)
+	}
+	return m
 }
 
 func (r *rig) control(req controlRequest) (last controlEvent, err error) {

@@ -130,7 +130,7 @@ operations:
           - THEN: 连接被断开
     certificate-renewal:
       strength: MUST
-      statement: 设备证书有效期一年；剩余不足 60 天、设备未吊销且会话有效时，设备可以在线换发新证书，公钥与设备身份不变，会话保持；新证书首次使用后旧证书失效；这次切换无法存盘或导出时返回 503 state_unavailable，不访问 dsh，旧证书保持可用，下次请求重试。已过期或已吊销的设备只能回家重新登记。
+      statement: 设备证书有效期一年；剩余不足 60 天、设备未吊销且会话有效时，设备可以在线换发新证书，公钥与设备身份不变，会话保持；新证书首次使用后旧证书失效；这次切换无法存盘或导出时返回 503 state_unavailable，不访问 dsh，旧证书保持可用（重启网关后仍然如此），下次请求重试。已过期或已吊销的设备只能回家重新登记。
       scenarios:
         renew-keeps-session:
           - GIVEN: 证书剩余 30 天且已登录
@@ -182,7 +182,7 @@ operations:
           - THEN: 非零退出并说明缺少注册码，目录里没有新文件
     device-exports:
       strength: MUST
-      statement: '网关为其他程序导出两个只读名单，均只有本人可读写。ssh-allow 每行一个允许使用 SSH 且未吊销的设备证书的 SHA-256（小写十六进制），以 # 开头的行是注释。devices.json 的 schema 为 dsh-devices/1，devices 数组每项对应一张证书，含 sha256、device_id、status（active 或 revoked）与 not_after，不含设备名和任何密钥；不在其中的证书视为未登记，是否过期由读取方按 not_after 判断。登记、换发、换发后旧证书作废、吊销以及网关启动时更新。每个文件各自原子替换，读取方不会看到半份内容，两个文件之间允许短暂不一致。写出失败时，触发它的操作必须报告失败。'
+      statement: '''网关为其他程序导出两个只读名单，均只有本人可读写。ssh-allow 每行一个允许使用 SSH 且未吊销的设备证书的 SHA-256（小写十六进制），以 # 开头的行是注释。devices.json 的 schema 为 dsh-devices/1，devices 数组每项对应一张证书，含 sha256、device_id、status（active 或 revoked）与 not_after，不含设备名和任何密钥；不在其中的证书视为未登记，两个名单都不剔除已过期的证书：是否过期，devices.json 的读取方按 not_after 判断，ssh-allow 的读取方在 TLS 校验证书有效期时判断。登记、换发、换发后旧证书作废、吊销以及网关启动时更新。每个文件各自原子替换，读取方不会看到半份内容，两个文件之间允许短暂不一致。写出失败时，触发它的操作必须报告失败；登记、换发与旧证书作废失败时，状态文件和两个名单都恢复到操作之前，重启网关后仍然如此；吊销失败时不恢复，内存中保持已吊销并断开设备，须重试到成功。'''
       scenarios:
         revoke-updates-both:
           - GIVEN: 一台允许 SSH 的设备已登记
@@ -192,5 +192,13 @@ operations:
           - GIVEN: 导出目录写不进去
           - WHEN: 吊销设备
           - THEN: 命令报告失败，但设备当场被断开且后续请求得到 403
+        failed-change-restored:
+          - GIVEN: 允许 SSH 的设备已换发新证书，但某个文件写不进去
+          - WHEN: 首次使用新证书后立即检查文件，再重启网关
+          - THEN: 两个名单与状态文件仍是切换前的内容，重启后旧证书仍可使用
+        expired-kept:
+          - GIVEN: 一台允许 SSH 的设备证书已过期
+          - WHEN: 名单重新生成
+          - THEN: 两个名单都仍含它的指纹，devices.json 的 not_after 早于当前时间
   MODIFIED: {}
   REMOVED: {}

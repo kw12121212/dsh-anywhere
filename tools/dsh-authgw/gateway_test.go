@@ -510,6 +510,18 @@ func TestUpstream401(t *testing.T) {
 	r.dsh.mu.Lock()
 	r.dsh.rejectAll = false
 	r.dsh.mu.Unlock()
+	// 检查地址给出意料之外的结果：判断不了，不能把可能是 dsh 登录页的内容交出去
+	for _, status := range []int{200, 302, 403, 500, 503} {
+		r.dsh.mu.Lock()
+		r.dsh.checkStatus = status
+		r.dsh.mu.Unlock()
+		if x := c.get("/api/business-401"); x.status != 502 {
+			t.Errorf("检查地址返回 %d 时应 502: %+v", status, x)
+		}
+	}
+	r.dsh.mu.Lock()
+	r.dsh.checkStatus = 0
+	r.dsh.mu.Unlock()
 	// 业务 401 的正文可能很慢：要立即放行
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 	defer cancel()
@@ -835,5 +847,117 @@ func TestHandshakeNamesDeviceCA(t *testing.T) {
 	}
 	if len(offered) != 1 || !bytes.Equal(offered[0], r.run.gw.ca.cert.RawSubject) {
 		t.Errorf("CA 提示: %d 项", len(offered))
+	}
+}
+
+// 换证切换写到一半失败：三个文件都要回到切换前，重启后旧证书仍可用。
+func TestCertificateSwitchRollsBack(t *testing.T) {
+	for name, block := range map[string]func(*rig) func(){"名单写不进": (*rig).blockExport, "状态写不进": (*rig).blockState} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			c := r.loggedIn("a", "")
+			st := r.run.gw.st
+			st.mu.Lock()
+			st.find(c.id).SSH = true
+			st.mu.Unlock()
+			advance(deviceValidity - 30*24*time.Hour)
+			c.cookie = ""
+			if s := c.login(c.code()); s != 200 {
+				t.Fatal(s)
+			}
+			c.get("/api/x") // 先把 dsh 登录存好，免得之后的保存掩盖没有恢复的文件
+			x := c.do("POST", "/__gw/api/renew", nil)
+			var v struct {
+				CertChain []string `json:"cert_chain"`
+			}
+			if json.Unmarshal([]byte(x.body), &v); x.status != 200 || len(v.CertChain) != 2 {
+				t.Fatalf("换发: %+v", x)
+			}
+			renewed := *c
+			renewed.cert = must(tls.X509KeyPair([]byte(v.CertChain[0]), must(marshalKey(c.cert.PrivateKey))))
+			before := r.onDisk()
+			restore := block(r)
+			if x := renewed.get("/api/x"); x.status != 503 || x.code() != "state_unavailable" {
+				t.Errorf("应 503: %+v", x)
+			}
+			for n, want := range before {
+				if got := r.onDisk()[n]; got != want {
+					t.Errorf("%s 没有恢复:\n%s\n应为:\n%s", n, got, want)
+				}
+			}
+			restore()
+			r.stop()
+			r.restart()
+			if x := c.get("/api/x"); x.status != 200 {
+				t.Errorf("重启后旧证书应仍可用: %+v", x)
+			}
+			if s := renewed.get("/api/x").status; s != 200 {
+				t.Errorf("恢复后切换应成功: %d", s)
+			}
+			if x := c.get("/api/x"); x.code() != "device_unknown" {
+				t.Errorf("切换后旧证书应失效: %+v", x)
+			}
+		})
+	}
+}
+
+// 登记与换发失败同样要恢复全部文件；吊销则相反，失败也不恢复设备。
+func TestFailedWritesLeaveNoTrace(t *testing.T) {
+	for name, block := range map[string]func(*rig) func(){"名单写不进": (*rig).blockExport, "状态写不进": (*rig).blockState} {
+		t.Run(name, func(t *testing.T) {
+			r := newRig(t)
+			st := r.run.gw.st
+			old := deviceCert{strings.Repeat("ab", 32), nowFunc().Add(time.Hour)}
+			if err := st.addDevice(device{ID: "pc", SSH: true, TOTPSecret: newTOTPSecret(), Certs: []deviceCert{old}}); err != nil {
+				t.Fatal(err)
+			}
+			before := r.onDisk()
+			restore := block(r)
+			fresh := deviceCert{strings.Repeat("cd", 32), nowFunc().Add(time.Hour)}
+			if st.addDevice(device{ID: "new", SSH: true, Certs: []deviceCert{fresh}}) == nil || st.addCert("pc", fresh) == nil {
+				t.Error("写失败时登记与换发都应报错")
+			}
+			for n, want := range before {
+				if got := r.onDisk()[n]; got != want {
+					t.Errorf("%s 没有恢复:\n%s", n, got)
+				}
+			}
+			if _, s := st.lookup(fresh.SHA256); s != deviceUnknown {
+				t.Errorf("失败的证书仍被承认: %v", s)
+			}
+			// 吊销：报错，但当场生效，恢复后重试即落盘
+			if _, err := r.control(controlRequest{Op: "revoke", ID: "pc"}); err == nil || !strings.Contains(err.Error(), "重试") {
+				t.Errorf("吊销写失败应报错并提示重试: %v", err)
+			}
+			if _, s := st.lookup(old.SHA256); s != deviceRevoked {
+				t.Errorf("吊销失败后设备又可用了: %v", s)
+			}
+			restore()
+			if _, err := r.control(controlRequest{Op: "revoke", ID: "pc"}); err != nil {
+				t.Fatal(err)
+			}
+			r.stop()
+			r.restart()
+			if _, s := r.run.gw.st.lookup(old.SHA256); s != deviceRevoked {
+				t.Errorf("重试成功后重启: %v", s)
+			}
+		})
+	}
+}
+
+// 过期证书留在两个名单里，由读取方按有效期判断。
+func TestExportsKeepExpiredCertificates(t *testing.T) {
+	r := newRig(t)
+	fp := strings.Repeat("ab", 32)
+	if err := r.run.gw.st.addDevice(device{ID: "pc", SSH: true, Certs: []deviceCert{{fp, nowFunc().Add(time.Hour)}}}); err != nil {
+		t.Fatal(err)
+	}
+	advance(2 * time.Hour)
+	r.addDevice("other") // 触发重新生成
+	var v struct{ Devices []exportedDevice }
+	files := r.onDisk()
+	json.Unmarshal([]byte(files[exportDir+"/"+devicesFile]), &v)
+	if !strings.Contains(files[exportDir+"/"+sshAllowFile], fp) || len(v.Devices) != 2 || v.Devices[0].SHA256 != fp || v.Devices[0].Status != statusActive || v.Devices[0].NotAfter.After(nowFunc()) {
+		t.Errorf("%+v\n%s", v, files[exportDir+"/"+sshAllowFile])
 	}
 }

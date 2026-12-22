@@ -11,9 +11,11 @@ import (
 	"crypto/x509"
 	"encoding/base32"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
+	"io"
 	mrand "math/rand/v2"
 	"net"
 	"net/http"
@@ -418,9 +420,12 @@ func TestEnrollRejectsMismatchedCertificate(t *testing.T) {
 	ca, stranger := must(newDeviceCA(time.Now())), must(newDeviceCA(time.Now()))
 	otherKey := must(ecdsa.GenerateKey(elliptic.P256(), rand.Reader))
 	var reply func(pub *ecdsa.PublicKey) []string
+	var sent []byte // 对方收到的完整提交内容
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, q *http.Request) {
+		raw := must(io.ReadAll(q.Body))
+		sent = raw
 		var req enrollRequest
-		json.NewDecoder(q.Body).Decode(&req)
+		json.Unmarshal(raw, &req)
 		pub := must(parseDeviceKey(must(base64.StdEncoding.DecodeString(req.SPKI))))
 		writeJSON(w, 200, enrollResponse{OK: true, DeviceID: "x", CertChain: reply(pub)})
 	}))
@@ -447,6 +452,21 @@ func TestEnrollRejectsMismatchedCertificate(t *testing.T) {
 		dir := t.TempDir()
 		if code, _, errOut := enrollCLI("", "--code", line, "--ca", caFile, "--out", dir); code != tc.code || (code != exitOK && len(dirNames(dir)) != 0) {
 			t.Errorf("%s: %d %s %v", name, code, errOut, dirNames(dir))
+		}
+		// 私钥不离开本机：提交内容只有三项，且不含私钥的任何常见写法
+		var fields map[string]string
+		if err := json.Unmarshal(sent, &fields); err != nil || len(fields) != 3 || fields["token"] == "" || fields["spki"] == "" || fields["proof"] == "" {
+			t.Errorf("%s: 提交了多余内容 %q %v", name, sent, err)
+		}
+		if tc.code == exitOK {
+			block, _ := pem.Decode(must(os.ReadFile(filepath.Join(dir, "device-key.pem"))))
+			d := must(must(x509.ParsePKCS8PrivateKey(block.Bytes)).(*ecdsa.PrivateKey).Bytes())
+			for _, f := range []string{fields["token"], fields["spki"], fields["proof"], string(sent)} {
+				dec, _ := base64.StdEncoding.DecodeString(f)
+				if bytes.Contains(dec, d) || strings.Contains(f, b64(d)) || strings.Contains(f, hex.EncodeToString(d)) {
+					t.Fatal("提交内容里有私钥")
+				}
+			}
 		}
 	}
 }
