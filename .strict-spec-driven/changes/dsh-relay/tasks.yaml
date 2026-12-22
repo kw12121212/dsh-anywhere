@@ -10,7 +10,7 @@ sections:
       status: complete
     implement-relay:
       text: 实现线协议、限流、server、agent、connect、pki 与命令行，满足 public-relay 全部要求。
-      status: pending
+      status: complete
     deploy-files:
       text: 提供 deploy 下两份 systemd 单元与 RUNBOOK.md（证书生成、部署、回退、限额调整）；.gitignore 忽略编译产物；config-edit 把 (cd tools/dsh-relay && go test ./...) 追加进完整回归命令。不执行部署。
       status: pending
