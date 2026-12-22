@@ -14,8 +14,10 @@ import (
 )
 
 const (
-	agentDialTimeout  = 10 * time.Second
-	targetDialTimeout = 3 * time.Second
+	agentDialTimeout = 10 * time.Second
+	// 目标都在本机回环。WSL mirrored 模式下，连接未监听的端口会挂起而不是立即拒绝，
+	// 所以要短于「1 秒内关闭」的要求（public-relay/no-agent-fast-close）。
+	targetDialTimeout = 700 * time.Millisecond
 	headerTimeout     = 5 * time.Second
 	maxAgentStreams   = 512
 )

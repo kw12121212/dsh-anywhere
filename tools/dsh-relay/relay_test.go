@@ -316,6 +316,10 @@ func TestClosesFastWithoutAgentOrTarget(t *testing.T) {
 	for _, s := range services {
 		closedFast(t, r.data[s.id])
 	}
+	// 目标端口挂起而不拒绝时，全靠拨号超时兜底。
+	if targetDialTimeout > 800*time.Millisecond {
+		t.Errorf("本机拨号超时 %v 无法保证 1 秒内关闭", targetDialTimeout)
+	}
 	ln := must(net.Listen("tcp4", "127.0.0.1:0"))
 	dead := ln.Addr().String()
 	ln.Close()
