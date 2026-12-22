@@ -152,7 +152,8 @@ class DeviceEnrollment(
         /** 证明持有私钥时签名的内容：绑定用途、注册码与公钥。 */
         internal fun proofMessage(token: String, spki: ByteArray) = "dsh-enroll-v1\u0000$token\u0000".toByteArray() + spki
 
-        /** 公钥指纹，与家里电脑显示的写法一致。 */
-        fun fingerprint(spki: ByteArray): String = MessageDigest.getInstance("SHA-256").digest(spki).joinToString("") { "%02x".format(it) }
+        /** 供人核对的公钥指纹：SHA-256 前 8 字节，与家里电脑显示的写法一致。 */
+        fun fingerprint(spki: ByteArray): String =
+            MessageDigest.getInstance("SHA-256").digest(spki).take(8).chunked(2).joinToString(" ") { (a, b) -> "%02X%02X".format(a, b) }
     }
 }

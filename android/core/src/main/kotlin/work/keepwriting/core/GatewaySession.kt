@@ -53,6 +53,8 @@ class GatewaySession(
             status()
             null
         } catch (e: GatewayException) {
+            // 确实不再受信任：会话也作废，不让 [login] 误以为还登录着
+            if (e.error.needsRebinding) expire(cookie()?.let(::header))
             e.error
         } catch (_: Exception) {
             error
