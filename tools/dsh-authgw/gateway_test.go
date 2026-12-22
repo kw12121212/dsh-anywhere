@@ -467,9 +467,11 @@ func TestTransparentProxying(t *testing.T) {
 		c := r.loggedIn("dev"+src, src)
 		c.stream()
 		c.webSocket()
-		slow, err := c.roundTrip(c.request("GET", "/api/slow", nil))
+		slowCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		slow, err := c.roundTrip(c.request("GET", "/api/slow", nil).WithContext(slowCtx))
 		if err != nil {
-			t.Fatal(err)
+			t.Fatalf("已知长度的响应被缓冲: %v", err)
 		}
 		got := make(chan string, 1)
 		go func() { b := make([]byte, 5); io.ReadFull(slow.Body, b); got <- string(b) }()
