@@ -1,0 +1,36 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: dsh-relay
+sections:
+  Implementation:
+    red-baseline:
+      text: 先提交测试：wire、limit、relay 端到端、ssh、cli 与布局守卫测试；此时没有实现，go test 必须失败。
+      status: pending
+    implement-relay:
+      text: 实现线协议、限流、server、agent、connect、pki 与命令行，满足 public-relay 全部要求。
+      status: pending
+    deploy-files:
+      text: 提供 deploy 下两份 systemd 单元与 RUNBOOK.md（证书生成、部署、回退、限额调整）；.gitignore 忽略编译产物；config-edit 把 (cd tools/dsh-relay && go test ./...) 追加进完整回归命令。不执行部署。
+      status: pending
+  Testing:
+    unit-and-race:
+      text: 跑竞态检测与静态检查。
+      status: pending
+      command: cd tools/dsh-relay && go vet ./... && go test -race -count=1 ./...
+    fuzz-smoke:
+      text: 对流头与注册帧解析各做 10 秒模糊测试。
+      status: pending
+      command: cd tools/dsh-relay && go test -run '^$' -fuzz '^FuzzStreamHeader$' -fuzztime 10s . && go test -run '^$' -fuzz '^FuzzHello$' -fuzztime 10s .
+    mutation-check:
+      text: 变异核验：目标改 13080、未知服务号放行、VerifyConnection 换成 VerifyPeerCertificate、去掉单 IP 限额、允许文件缺失时放行、去掉 PROXY 头，每项都必须被测试打红，复原后转绿；结果写入 change 的 evidence/mutations.md。
+      status: pending
+  Verification:
+    static-build-smoke:
+      text: 静态构建到临时目录，核对 -h 对每个子命令退出 0 且无副作用。
+      status: pending
+      command: cd tools/dsh-relay && d=$(mktemp -d) && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w' -o $d/dsh-relay . && for c in '' server agent connect pki; do $d/dsh-relay $c -h >/dev/null || exit 1; done && file $d/dsh-relay | grep -q 'statically linked' && rm -rf $d
+    full-regression:
+      text: 跑 config.yaml 的完整回归命令并保存摘要到 evidence/verification/。
+      status: pending

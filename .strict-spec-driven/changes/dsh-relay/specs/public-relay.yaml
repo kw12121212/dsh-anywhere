@@ -1,0 +1,92 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: public-relay
+spec:
+  title: 公网中转
+  path: .strict-spec-driven/specs/public-relay.yaml
+operations:
+  ADDED:
+    agent-authentication:
+      strength: MUST
+      statement: 中转控制口只接受出示中转专用 CA 签发、在有效期内、名字在允许列表中的证书的家里 agent；其他任何连接（无证书、证书由别的 CA 签发、已过期、名字不在列表、协议版本不符、明文探测）都在注册前被断开，且不产生任何 HTTP 响应。同名 agent 重新连接成功后取代旧连接。
+      scenarios:
+        valid-agent-online:
+          - GIVEN: agent 持有有效且允许的证书
+          - WHEN: 连接控制口
+          - THEN: 注册成功，数据口开始可用
+        bad-certificate-rejected:
+          - GIVEN: 证书缺失、签发者不对、过期或名字不在列表
+          - WHEN: 连接控制口
+          - THEN: 连接被断开，数据口保持不可用
+        reconnect-replaces:
+          - GIVEN: 旧连接还没断开
+          - WHEN: 同名 agent 再次注册成功
+          - THEN: 新连接接管，旧连接被关闭
+    fixed-service-forwarding:
+      strength: MUST
+      statement: 三个公网数据口分别且只对应 dsh、discovery、ssh 三个服务，字节原样双向转发，一侧正常结束发送后另一侧的数据仍能送达；家里一侧只连接这三个服务写死的本机目标，收到其他服务号立即断开，任何命令行参数或公网一侧的请求都不能改变目标。
+      scenarios:
+        bytes-round-trip:
+          - GIVEN: agent 在线且本机目标可用
+          - WHEN: 客户端发送数据后结束发送
+          - THEN: 收到目标返回的完整数据
+        unknown-service-refused:
+          - GIVEN: agent 在线
+          - WHEN: 公网一侧请求三个服务之外的服务号
+          - THEN: agent 断开该请求，不发起任何本机连接
+    no-agent-fast-close:
+      strength: MUST
+      statement: 没有 agent 在线，或家里目标拒绝连接时，数据口连接在 1 秒内被关闭且不返回任何字节，让客户端能尽快改走别的路线。
+      scenarios:
+        offline-closes:
+          - GIVEN: 没有 agent 在线
+          - WHEN: 客户端连接任一数据口
+          - THEN: 1 秒内连接关闭，收到 0 字节
+    source-address-forwarded:
+      strength: MUST
+      statement: 转给 dsh 与 discovery 目标的每条连接，开头都有一个 PROXY protocol v2 头，写明公网一侧看到的客户端地址和端口；转给家里 sshd 的连接不带该头。
+      scenarios:
+        proxy-header-present:
+          - GIVEN: agent 在线
+          - WHEN: 客户端经 dsh 或 discovery 数据口连接
+          - THEN: 目标先收到写有客户端地址的 PROXY v2 头，再收到客户端数据
+    ssh-requires-device-certificate:
+      strength: MUST
+      statement: 经中转访问家里 SSH 时，必须先向家里 agent 出示设备 CA 签发、在有效期内、指纹在允许文件中的证书，通过后才连接本机 sshd；允许文件缺失或无法解析时全部拒绝；指纹从允许文件移除后，新连接被拒绝，已建立的会话在 10 秒内断开。
+      scenarios:
+        allowed-device-connects:
+          - GIVEN: 设备证书有效且在允许文件中
+          - WHEN: 用 connect 子命令作为 SSH 的代理命令
+          - THEN: SSH 客户端收到家里 sshd 的横幅
+        raw-ssh-refused:
+          - GIVEN: 没有设备证书
+          - WHEN: 直接用 SSH 连接公网 SSH 数据口
+          - THEN: 连接被断开，看不到 sshd 横幅，本机 sshd 没有收到连接
+        revoked-session-dropped:
+          - GIVEN: 已有一个 SSH 会话
+          - WHEN: 把该设备的指纹从允许文件移除
+          - THEN: 会话在 10 秒内断开，重新连接也被拒绝
+    per-service-limits:
+      strength: MUST
+      statement: 三个服务各自限制总并发、单个来源 IP 的并发和单个来源 IP 的新建速率，超限的连接直接关闭；一个服务被占满不影响其他服务；限额恢复后新连接正常。
+      scenarios:
+        quota-isolated:
+          - GIVEN: ssh 服务的并发已被占满
+          - WHEN: 客户端连接 dsh 数据口
+          - THEN: dsh 连接正常
+        over-limit-closed:
+          - GIVEN: 同一来源已达到单 IP 并发上限
+          - WHEN: 再建立一条连接
+          - THEN: 新连接被关闭；释放一条后可以再次连接
+    metadata-only-logs:
+      strength: MUST
+      statement: 中转两侧的日志只含时间、事件、服务、来源地址、字节数、关闭原因和 agent 名称，不含转发内容、证书私钥或任何凭据。
+      scenarios:
+        payload-not-logged:
+          - GIVEN: 两侧日志已开启
+          - WHEN: 经中转发送含有标记文本的数据
+          - THEN: 两侧日志中都找不到该标记文本
+  MODIFIED: {}
+  REMOVED: {}

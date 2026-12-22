@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsh-relay
+  status: proposed
+summary:
+  what:
+    - 新增 tools/dsh-relay 独立 Go 单文件工具，四个子命令：server（公网主机，纯 TCP 中转）、agent（家里，主动出站注册）、connect（在外面用作 SSH 的 ProxyCommand）、pki（生成中转专用 CA 与两张证书）
+    - server 在控制口只接受中转 CA 签发且名字在允许列表的 agent；三个数据口按端口固定对应 dsh、discovery、ssh 三个服务，把字节原样搬给 agent；没有 agent 在线时立即关闭连接
+    - agent 只会连接写死的三个本机目标：dsh 到 127.0.0.1:13081、discovery 到 127.0.0.1:18792、ssh 到 127.0.0.1:2222，任何参数都不能改；前两个目标在连接开头附带 PROXY protocol v2 头，传递真实来源 IP
+    - ssh 服务先由 agent 终结一层双向 TLS：来访者必须出示设备 CA 签发且指纹在允许文件里的证书，之后才接到家里 sshd；从允许文件移除后，已建立的会话在数秒内断开
+    - 三个服务分别设总并发、单 IP 并发和单 IP 新建速率；日志只记时间、服务、来源、字节数和关闭原因
+    - 附带两份 systemd 单元与部署说明，以及完整回归命令追加 (cd tools/dsh-relay && go test ./...)
+  why:
+    - 老板要求手机、桌面端在任何网络都能连回家里的 dsh，Tailscale 之外需要一条自有公网通道；公网主机不可信，也不允许在上面开 HTTP 服务，所以中转只搬密文
+    - 现用的 frps 0.65 没有限流、版本旧，老板已拍板用自研窄转发替代
+    - 独立审核指出：SSH 口直接对公网开放会绕过整套设备证书防线，拿到 SSH 密钥就等于拿到家里全部；老板已确认按审核意见改为先验设备证书
+scope:
+  in:
+    - tools/dsh-relay 全部源码、测试、deploy 单元文件与 RUNBOOK.md
+    - 仓库根 .gitignore 忽略本工具编译产物；config.yaml 完整回归命令追加本工具测试
+    - 新建主规范 public-relay、场景 remote-access/reach-home-through-relay，以及中转专用技术规则
+  out:
+    - 不部署：不往 zwali 或家里安装、不改防火墙、云安全组、Tailscale、frps、frpc、sshd 和 dsh-web，等老板确认「开始」
+    - 不做认证网关、发现服务、Android 与桌面端改动，它们各自是独立 change
+    - 不做 IPv6 监听、不支持多个 agent 同时在线、不做 dashboard 或管理接口
+unchanged_behavior:
+  - 现有 frps/frpc、dsh-web、diagserve、tailscale serve 与四端客户端的行为全部不变
+  - npm、Electron、Gradle 构建链不引用本工具，前端覆盖率口径不变
