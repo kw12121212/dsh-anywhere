@@ -270,7 +270,7 @@ sections:
         echo T8B_STABILIZE_OK
     t9a-stabilize-pixel-test-waits:
       text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first（分支 feat/electron-offline-first，HEAD 98ea1ba7，树干净）按既有 SHOULD 规则 ci-regression / pixel-vitest-wait-condition 补齐本次新增测试里的固定等待断言（方案 A，归档前修）：在 src/renderer/pixel/ChatPanel.test.tsx（13 处：约 L400/404/406/445/447/458/768/775/814/820/826/849/874）、src/renderer/pixel/PixelShell.test.tsx（12 处：约 L529/531/555/557/582/584/592/597/631/633/642/644）、src/renderer/pixel/ManageAgentsPanel.test.tsx（3 处：约 L141/146/154）中，对每处「await flush() 后紧跟进度/元素到位同步断言」按规则最保守改法处理：保留原 await flush()，在其后、原断言之前追加带超时的条件等待（vi.waitFor，等待条件与紧随其后的原断言成立），原断言行与观察窗口不变（纯新增、零删除、不放宽断言）；负向断言（断言不变/未出现/重绘数不再增加）与无断言的铺垫等待共 8 处保持原样不改；不改产品代码、不动其它用例。改完逐处确认 28 处都加了条件等待（可用 grep -n 'vi.waitFor' 核对新增数：ChatPanel 由 3 → ≥16、PixelShell 由 0 → ≥12、ManageAgentsPanel 由 0 → ≥3）。完成后显式暂存三个测试文件与变更目录提交，在 worktree 根目录原样跑 t9a 门（gates/t9a.sh，含三文件 vi.waitFor 计数下限 + 连续两轮 npx vitest run 三文件，末行 T9A_PIXEL_WAITS_OK，基线 EXIT=1）；门过 strict-spec-cli apply 标记 t9a 完成。随后按更新后的 t8 text 重跑 t8 全量门，再跑 t9（计数 12 任务）。
-      status: pending
+      status: complete
       command: |-
         set -e
         test "$(grep -c 'vi.waitFor' src/renderer/pixel/ChatPanel.test.tsx)" -ge 16
