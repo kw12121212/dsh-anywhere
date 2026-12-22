@@ -84,6 +84,7 @@ class DeviceIdentity(private val dir: Path, internal val keys: DeviceKeys, inter
         val old = current
         current = null
         file.deleteIfExists()
+        dropSession()
         old?.let { keys.delete(it.record.alias) }
     }
 
@@ -99,8 +100,12 @@ class DeviceIdentity(private val dir: Path, internal val keys: DeviceKeys, inter
         val chain = Json.Value.Array(record.chain.map { Json.Value.StringValue(encode(it.encoded)) })
         writeAtomically(file, Json.encode(Json.Value.Object(fields + ("chain" to chain))) + "\n")
         current = Current(record, SingleKeyManager(record, private))
+        if (old != null && old.deviceId != record.deviceId) dropSession()
         if (old != null && old.alias != record.alias) keys.delete(old.alias)
     }
+
+    /** [GatewaySession] 按设备编号识别会话，旧会话已经不会再用；这里只是不把它留在文件里。 */
+    private fun dropSession() { dir.resolve(GatewaySession.FILE_NAME).deleteIfExists() }
 
     private val file: Path get() = dir.resolve(FILE_NAME)
 

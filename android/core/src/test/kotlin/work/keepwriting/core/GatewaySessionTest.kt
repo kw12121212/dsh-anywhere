@@ -187,7 +187,7 @@ class GatewaySessionTest {
         fun expectEnded(name: String, run: () -> Unit) {
             assertTrue(assertFailsWith<GatewayException>(name) { run() }.error.needsRebinding, name)
             assertNull(phone.session.cookieFor(url), name)
-            assertNull(phone.restart().session.cookieFor(url), name)
+            assertTrue("session-value" !in phone.dir.resolve(GatewaySession.FILE_NAME).toFile().readText(), name)
         }
         for (code in listOf("device_revoked", "device_expired", "device_unknown")) for ((name, run) in mapOf("status" to { phone.session.status(); Unit }, "renew" to { phone.session.renewIfDue(); Unit })) {
             phone.now += 60_000
