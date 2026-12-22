@@ -16,6 +16,7 @@ scope:
     - Android：NativeShell.kt 将 probeAndGate() 的阻塞网络 I/O 移到专用 network/probe 线程，结果按代际回 executor 应用；start()/onForeground() 的后台同步等待与探活不占 executor；showCachedTeam() 与 ChatController/RoomChatController/Agent 的两阶段读缓存上屏不再被探活阻塞；状态机语义与 headless 后台同步路径不变；新增 scripts/android-offline-first-paint.test.mts 结构回归（paneHidden/探活不在 executor 等）与 Android 编译门。
     - Electron 像素版：src/renderer/pixel/main.tsx 仅在未配置/会话失效/请求被拒/无缓存可显示且非在线/资产缺失时显示完整 StatusPanel，有缓存内容或在线时直接显示 Shell；src/renderer/pixel/PixelShell.tsx 顶栏状态灯按快照真实状态显示（连接中/重连中/离线/在线），离线徽标/面包屑只在真实离线时显示；补 Vitest 用例（缓存优先、连接中不伪装在线、无缓存仍完整面板）。
     - delta-spec MODIFIED pixel-office-hud-skin（状态灯/完整面板条件 + 新场景 cached-content-while-connecting）；不新增 / 不改 Android 规格文案（offline-first-chat-display 既有 MUST 已覆盖，本变更修复实现未达标）。
+    - 合并最新 dev（7451233a，android-discovery-app）并解决 NativeShell.kt 冲突：home 绑定路径（graph.home.bound / graph.home.checkIn）在 Android 前台同样不占状态 executor——probeHomeCheckIn 投 probeWorker、按 probeGeneration 代际回 executor 应用（applyHomeCheckIn），headless 保留同步 checkInAtHomeSync；探活拨号沿用 dev 的 graph.connector；homeProblem 等状态只在 executor 读写；扩展 scripts/android-offline-first-paint.test.mts 锁定 home-checkin-async。
   out:
     - 不改远程协议/端点/请求体、缓存数据流与配额/队列/清理逻辑、Electron 连接状态机与 preload 28 键、Android 经典/像素界面布局与聊天渲染、错误页/离线发送队列语义；不改 pixel-office-offline-first 既有条款的文字（仅 hud-skin 状态面板规则）；不新增依赖/版本号/发版。
 unchanged_behavior:
