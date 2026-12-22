@@ -11,6 +11,13 @@ describe('家里的拒绝（problems-are-named）', () => {
     expect(softenRefusal({ ok: true, reason: 'auth-expired' }, true)).toEqual({ ok: true, reason: 'auth-expired' })
   })
 
+  it('已向家里确认过之后：403 是 dsh 自己的拒绝，保留原因；401 仍按断线', () => {
+    expect(softenRefusal({ ok: false, reason: 'forbidden-host' }, true, true)).toEqual({ ok: false, reason: 'forbidden-host' })
+    expect(softenRefusal({ ok: false, code: '403' }, true, true)).toEqual({ ok: false, code: '403' })
+    expect(softenRefusal({ ok: false, reason: 'auth-expired' }, true, true)).toEqual({ ok: false, reason: 'network' })
+    expect(softenRefusal({ ok: false, code: '401' }, true, true)).toEqual({ ok: false, code: 'network' })
+  })
+
   it('页面被转到网关登录页或被拒绝时识别出来', () => {
     const of = (path: string, statusCode: number, resourceType: string) => pageRefusal({ url: `https://home.test:13080${path}`, statusCode, resourceType })
     expect(of('/__gw/login?next=%2F', 200, 'mainFrame')).toBe('page')
