@@ -7,6 +7,8 @@
 // 合并 dev（android-discovery-app）后，绑定家里电脑的连接前检查（home-checkin-async）同样如此：前台把 check-in 的
 // 网络与等待交给 probeWorker，结论按代际回 executor 应用；无界面同步保持同步路径（checkInAtHomeSync）。
 // 验收返工（home-checkin-rework）：check-in 通过后的版本与能力读取、以及「确认身份」的 askAgain，同样不在状态 executor 上做。
+// 实现评审返工（foreground-renewal-guard、home-version-before-gate、home-checkin-cancel）：回前台的续段不再被代际守卫
+// 整段丢掉；home 的版本与能力先取完再进 gate；stop() 会中断还在等用户确认的连接前检查。
 // Android :app 没有 Compose 单测环境，本测试按项目既有 scripts/*.test.mts 做法锁定端侧结构契约；
 // 「缓存确实先于连接上屏」的时序仍需真机弱网验收。
 import { readFileSync } from 'node:fs'
@@ -182,17 +184,29 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     expect(body.indexOf('if (stopped) return@execute')).toBeLessThan(connect)
   })
 
-  it('onForeground() 不再在 executor 里等后台同步，续段校验 !stopped、inForeground 与 offlineRetryGeneration', () => {
+  it('onForeground() 不再在 executor 里等后台同步；外层续段只校验 !stopped 与 inForeground（foreground-renewal-guard），内层首探才看代际', () => {
     const src = read(appShell)
     const body = methodBody(src, '    fun onForeground() {')
     const dispatch = body.indexOf('probeWorker.execute')
     const idle = body.indexOf('awaitBackgroundSyncIdle()')
-    const resumed = body.indexOf('machine.onForeground()')
+    // 锚定代码行（行首只有空白）：注释里也会提到 machine.onForeground()
+    const resumed = body.search(/\n\s+machine\.onForeground\(\)\n/)
     expect(dispatch, '等待后台同步必须移到 probeWorker').toBeGreaterThanOrEqual(0)
     expect(idle).toBeGreaterThan(dispatch)
-    expect(resumed).toBeGreaterThan(idle)
+    expect(resumed, '回前台续段必须调用 machine.onForeground()').toBeGreaterThan(idle)
     expect(body).not.toMatch(/executor\.execute\s*\{\s*awaitBackgroundSyncIdle\(/)
-    expect(body.slice(0, resumed)).toContain('if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute')
+    // foreground-renewal-guard：machine.onForeground() 之前的那段只看「还活着且仍在前台」。弱网下探活占着 probeWorker 时，
+    // 续段要排队；排队期间的重试、发消息或网络变化都会递增 offlineRetryGeneration，不能因此把 machine.onForeground()
+    // 整段丢掉——状态机会一直以为自己在后台，feed 轮换后停在连接中、不再自动重连
+    const outer = body.slice(0, resumed)
+    expect(outer).toContain('if (stopped || !inForeground) return@execute')
+    expect(outer, '外层续段不得按 offlineRetryGeneration 丢弃').not.toContain('offlineRetryGeneration.get() != generation')
+    expect(count(outer, 'return@execute'), 'machine.onForeground() 之前只允许这一个守卫').toBe(1)
+    // 内层（reconnectWorker 上的回前台首探）仍按代际守卫：被取代的首探不跑，且守卫早于 onRetryTick
+    const inner = body.slice(body.indexOf('reconnectWorker.execute {'))
+    const innerGuard = inner.indexOf('if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute')
+    expect(innerGuard).toBeGreaterThanOrEqual(0)
+    expect(innerGuard).toBeLessThan(inner.indexOf('reconnectCoordinator.onRetryTick()'))
     expect(count(body, 'reconnectCoordinator.onRetryTick()')).toBe(1)
   })
 
@@ -227,14 +241,16 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     expect(foreground, '前台路径不得直接调 home.checkIn').not.toContain('graph.home.checkIn(')
     const bump = foreground.indexOf('probeGeneration.incrementAndGet()')
     const bound = foreground.indexOf('if (graph.home.bound)')
-    const dispatch = foreground.indexOf('probeWorker.execute { probeHomeCheckIn(gen) }')
+    const dispatch = foreground.indexOf('probeWorker.submit { probeHomeCheckIn(gen) }')
     expect(bound, '前台路径必须在 executor 上判断是否绑定了家里电脑').toBeGreaterThan(headlessAt)
     expect(dispatch, '绑定后必须把连接前检查投到 probeWorker').toBeGreaterThan(bound)
     expect(bump, '连接前检查同样要开新代际：先开代际再投递').toBeGreaterThan(headlessAt)
     expect(bump).toBeLessThan(dispatch)
     // home 分支投递后直接返回，不落入非 home 的拨号探活
-    const afterDispatch = foreground.slice(dispatch + 'probeWorker.execute { probeHomeCheckIn(gen) }'.length)
-    expect(afterDispatch, 'home 分支投递后必须直接返回').toMatch(/^\s*return/)
+    const afterDispatch = foreground.slice(dispatch + 'probeWorker.submit { probeHomeCheckIn(gen) }'.length)
+    const homeReturn = afterDispatch.indexOf('return')
+    expect(homeReturn, 'home 分支投递后必须直接返回').toBeGreaterThanOrEqual(0)
+    expect(afterDispatch.slice(0, homeReturn), '投递与 return 之间只允许闭合括号（登记 Future 的锁块）').toMatch(/^[\s)}]*$/)
     // 只有非 home 分支清空「绑定后不能继续的原因」，且仍在 executor 上（homeProblem 只在 executor 写）
     const clear = foreground.indexOf('homeProblem = null')
     const reach = foreground.indexOf('probeReachability(clean, gen)')
@@ -280,13 +296,11 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     for (let i = 1; i < steps.length; i += 1) {
       expect(steps[i], `第 ${i} 步必须在守卫之后，且顺序不变`).toBeGreaterThan(steps[i - 1])
     }
-    // Ready：先进 gate，再读版本与能力（home-checkin-rework 起读取投到 probeWorker，细见下方 home-checkin-rework 用例）
+    // Ready：只投版本与能力的读取（home-version-before-gate 起进 gate 也挪到 probeHomeVersion 的 executor 续段里，细见下方用例）
     const ready = apply.indexOf('HomeAccess.CheckIn.Ready -> {')
-    const ok = apply.indexOf('machine.onGate(DsbotConnection.NativeGate.OK)')
     const version = apply.indexOf('probeWorker.execute { probeHomeVersion(clean, gen) }')
     expect(ready, 'Ready 分支').toBeGreaterThan(problem)
-    expect(ok, 'Ready 必须进 gate').toBeGreaterThan(ready)
-    expect(version, 'gate 之后才读版本与能力').toBeGreaterThan(ok)
+    expect(version, 'Ready 分支必须投出版本与能力的读取').toBeGreaterThan(ready)
     // Unreachable：错误态报告 → 网络层失败（两连败闸）→ 续排自动重连
     const unreachable = apply.indexOf('is HomeAccess.CheckIn.Unreachable -> {')
     const record = apply.indexOf('graph.diagnostics.recordLoadError(clean, result.reason)')
@@ -339,11 +353,12 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     // update-check 与 hello 两个请求各自读超时 10 秒：不能留在状态 executor 上
     expect(apply, 'applyHomeCheckIn 跑在状态 executor 上，不得调用同步的 checkVersion').not.toContain('checkVersion(')
     expect(apply, 'applyHomeCheckIn 不得直接读版本与能力').not.toContain('fetchRemoteVersion(')
-    const ok = apply.indexOf('machine.onGate(DsbotConnection.NativeGate.OK)')
+    const ready = apply.indexOf('HomeAccess.CheckIn.Ready -> {')
     const dispatch = apply.indexOf('probeWorker.execute { probeHomeVersion(clean, gen) }')
     const unreachable = apply.indexOf('is HomeAccess.CheckIn.Unreachable -> {')
-    expect(ok).toBeGreaterThanOrEqual(0)
-    expect(dispatch, 'Ready 分支必须把版本与能力的读取投到 probeWorker').toBeGreaterThan(ok)
+    // home-version-before-gate：进 gate 挪到版本取完之后（见下方用例），这里不再出现
+    expect(apply, 'applyHomeCheckIn 不得直接进 gate').not.toContain('machine.onGate(DsbotConnection.NativeGate.OK)')
+    expect(dispatch, 'Ready 分支必须把版本与能力的读取投到 probeWorker').toBeGreaterThan(ready)
     expect(dispatch, '读取只在 Ready 分支投递').toBeLessThan(unreachable)
     // 其余两个分支不受返工影响：家里不可达过两连败闸并续排；要确认身份等仍结束刷新并分流会话失效
     expect(apply).toContain('onNetworkLayerFailure(clean, result.reason)')
@@ -363,17 +378,22 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     const probe = methodBody(src, '    private fun probeHomeVersion(clean: String, gen: Long) {')
     const guard = probe.indexOf('if (!probeCurrent(gen)) return')
     const fetch = probe.indexOf('val remote = fetchRemoteVersion(clean)')
-    const back = probe.indexOf('executor.execute { if (probeCurrent(gen)) applyRemoteVersion(remote) }')
+    const back = probe.indexOf('executor.execute')
     // 排队期间已被取代或连接已停用：不再白跑两次网络
     expect(guard, '读版本前先确认仍属于当前连接周期').toBeGreaterThanOrEqual(0)
     expect(fetch).toBeGreaterThan(guard)
     // 读到结果时连接可能已被取代：回到 executor 再查一次代际才应用
-    expect(back, '结果必须带着代际守卫投回状态 executor').toBeGreaterThan(fetch)
+    const backGuard = probe.indexOf('if (probeCurrent(gen))', back)
+    expect(back, '结果必须投回状态 executor').toBeGreaterThan(fetch)
+    expect(backGuard, '回到 executor 后必须再查一次代际').toBeGreaterThan(back)
     expect(count(probe, 'fetchRemoteVersion(')).toBe(1)
     expect(count(probe, 'applyRemoteVersion(')).toBe(1)
+    // probeWorker 上执行的那一段（投回 executor 之前）不写任何状态；进 gate 与应用都在投回去的续段里
+    const onWorker = probe.slice(0, back)
     for (const [what, re] of STATE_WRITES) {
-      expect(probe, `probeHomeVersion 跑在 probeWorker 上，不得写${what}`).not.toMatch(re)
+      expect(onWorker, `probeHomeVersion 跑在 probeWorker 上的部分不得写${what}`).not.toMatch(re)
     }
+    expect(onWorker).not.toContain('machine.onGate(')
 
     // askAgain 持 HomeAccess 的 flow 锁：与 checkIn 同在 probeWorker 上串行，不占状态 executor
     const confirm = methodBody(src, '    fun confirmIdentity() {')
@@ -383,5 +403,74 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     // 先排 askAgain 再重试：单线程 probeWorker 上它排在旧 checkIn 之后、重试触发的新 checkIn 之前
     expect(ask).toBeLessThan(confirm.indexOf('retry()'))
     expect(count(confirm, 'retry()')).toBe(1)
+  })
+
+  it('home-version-before-gate：home 先在 probeWorker 取完版本与能力，再回 executor 先进 gate 后应用，feed 首帧 hello 不会再触发同步重读', () => {
+    const src = read(appShell)
+    const apply = methodBody(src, '    private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {')
+    const probe = methodBody(src, '    private fun probeHomeVersion(clean: String, gen: Long) {')
+    // 进 gate 会开 feed：能力集合还是 LEGACY 时首帧 hello 先到，onFeedHello 就会在状态 executor 上同步重读版本
+    const readyAt = apply.indexOf('HomeAccess.CheckIn.Ready -> {')
+    const unreachable = apply.indexOf('is HomeAccess.CheckIn.Unreachable -> {')
+    const ready = apply.slice(readyAt, unreachable)
+    expect(ready, 'Ready 分支不得进 gate').not.toMatch(/\bmachine\./)
+    expect(ready).toContain('probeWorker.execute { probeHomeVersion(clean, gen) }')
+    // 顺序：取版本 → 投回 executor → 查代际 → 进 gate → 应用
+    const fetch = probe.indexOf('val remote = fetchRemoteVersion(clean)')
+    const back = probe.indexOf('executor.execute')
+    const backGuard = probe.indexOf('if (probeCurrent(gen))', back)
+    const gate = probe.indexOf('machine.onGate(DsbotConnection.NativeGate.OK)')
+    const version = probe.indexOf('applyRemoteVersion(remote)')
+    const steps = [fetch, back, backGuard, gate, version]
+    for (let i = 1; i < steps.length; i += 1) {
+      expect(steps[i], `第 ${i} 步必须在上一步之后`).toBeGreaterThan(steps[i - 1])
+    }
+    // 进 gate 与应用在同一个续段里，且都在代际守卫之内
+    expect(probe.slice(back)).toMatch(
+      /^executor\.execute \{\s*if \(probeCurrent\(gen\)\) \{\s*machine\.onGate\(DsbotConnection\.NativeGate\.OK\)\s*applyRemoteVersion\(remote\)\s*\}\s*\}/,
+    )
+    // 与非 home 路径同一顺序：先 gate，后版本与能力
+    const applyProbe = methodBody(src, '    private fun applyProbeOutcome(clean: String, gen: Long, outcome: ProbeOutcome) {')
+    expect(applyProbe.indexOf('machine.onGate(outcome.gate)')).toBeLessThan(applyProbe.indexOf('applyRemoteVersion(it)'))
+  })
+
+  it('home-checkin-cancel：等用户确认的连接前检查留着 Future，stop() 在交接锁内中断它；probeWorker 仍只做优雅关闭', () => {
+    const src = read(appShell)
+    expect(src).toContain('private val homeCheckInFuture = AtomicReference<Future<*>?>()')
+    // 提交与登记都在交接锁内，且停用后不再提交：stop() 不会夹在「提交」与「登记」之间漏掉取消
+    const body = methodBody(src, '    override fun probeAndGate() {')
+    const foreground = body.slice(body.indexOf('if (headless)'))
+    const submit = foreground.indexOf('homeCheckInFuture.set(probeWorker.submit { probeHomeCheckIn(gen) })')
+    expect(submit, '连接前检查必须用 submit 提交并登记 Future').toBeGreaterThanOrEqual(0)
+    expect(foreground, '不再用 execute 提交连接前检查').not.toContain('probeWorker.execute { probeHomeCheckIn(')
+    const lock = foreground.lastIndexOf('synchronized(probeHandoff) {', submit)
+    expect(lock, '提交前必须先拿交接锁').toBeGreaterThanOrEqual(0)
+    const lockClose = foreground.indexOf('\n        }', lock)
+    expect(submit, '提交与登记必须在交接锁块内').toBeLessThan(lockClose)
+    expect(foreground.slice(lock, submit)).toContain('if (!stopped)')
+
+    // stop()：交接锁内先置停用位、作废代际，再取消并中断在途的检查
+    const stop = methodBody(src, '    override fun stop() {')
+    const stopLock = stop.indexOf('synchronized(probeHandoff) {')
+    const block = stop.slice(stopLock, stop.indexOf('\n        }', stopLock))
+    const halted = block.indexOf('stopped = true')
+    const bumped = block.indexOf('probeGeneration.incrementAndGet()')
+    const cancel = block.indexOf('homeCheckInFuture.getAndSet(null)?.cancel(true)')
+    expect(halted).toBeGreaterThanOrEqual(0)
+    expect(bumped, '先作废代际').toBeGreaterThan(halted)
+    expect(cancel, '必须在交接锁内取消并中断在途的连接前检查').toBeGreaterThan(bumped)
+    // 只取消这一项：已入队的 token 第二段要跑完，probeWorker 仍是优雅关闭
+    expect(stop).toContain('probeWorker.shutdown()')
+    expect(stop).not.toContain('probeWorker.shutdownNow()')
+
+    // 结论回到 executor：过了守卫（代际未变，说明在途的就是它）就放掉 Future 引用
+    const apply = methodBody(src, '    private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {')
+    const guard = apply.indexOf('if (stopped || probeGeneration.get() != gen) return')
+    const clear = apply.indexOf('synchronized(probeHandoff) { homeCheckInFuture.set(null) }')
+    expect(guard).toBeGreaterThanOrEqual(0)
+    expect(clear, '应用结论前先放掉 Future 引用').toBeGreaterThan(guard)
+    expect(clear).toBeLessThan(apply.indexOf('graph.refreshHomeAddresses()'))
+    expect(count(src, 'homeCheckInFuture.set(null)')).toBe(1)
+    expect(count(src, 'cancel(true)')).toBe(1)
   })
 })
