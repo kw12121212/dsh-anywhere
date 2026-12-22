@@ -1,0 +1,84 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: sign-in-from-phone
+  title: 把手机绑定到家里并保持登录
+area: remote-access
+status: draft
+actors:
+  - name: 机主
+    role: 拿着手机，在家里电脑前完成登记，之后随时使用
+  - name: App
+    role: 生成密钥、登记、登录并保持会话
+  - name: 家里电脑
+    role: 打印合一码，等机主确认后签发证书
+preconditions:
+  - 手机设置了锁屏，连着家里 Wi-Fi
+  - 家里电脑上登记命令正在运行，已打印合一码
+main_flow:
+  submit:
+    action: App 生成设备密钥，核对家里电脑的身份后提交公钥，并显示公钥指纹供机主核对
+    covered_by:
+      - spec_id: device-sign-in
+        requirement_id: phone-enrollment
+      - spec_id: device-sign-in
+        requirement_id: device-key-stays
+  approve:
+    action: 机主在家里电脑上按 y，App 收到设备证书与动态码密钥，机主按一次指纹后保存并登录
+    covered_by:
+      - spec_id: device-sign-in
+        requirement_id: phone-enrollment
+      - spec_id: device-sign-in
+        requirement_id: confirmed-code
+  use:
+    action: 机主平时使用，App 带着会话访问，不要求任何操作
+    covered_by:
+      - spec_id: device-sign-in
+        requirement_id: session-follows-gateway
+  renew:
+    action: 证书剩余不足 60 天，App 在已登录时自动换新
+    covered_by:
+      - spec_id: device-sign-in
+        requirement_id: certificate-refresh
+  reconfirm:
+    action: 会话到期，App 要求机主按一次指纹，然后自动登录
+    covered_by:
+      - spec_id: device-sign-in
+        requirement_id: confirmed-code
+      - spec_id: device-sign-in
+        requirement_id: one-login-at-a-time
+exception_flows:
+  declined:
+    trigger: 机主在家里电脑上按 n，或五分钟内没有确认
+    steps:
+      clean:
+        action: App 说明原因，删除刚生成的密钥，原有登记不变
+        covered_by:
+          - spec_id: device-sign-in
+            requirement_id: phone-enrollment
+  cancel-confirm:
+    trigger: 机主取消了指纹确认
+    steps:
+      stop:
+        action: App 不提交动态码，也不自动重试，等机主再次发起
+        covered_by:
+          - spec_id: device-sign-in
+            requirement_id: confirmed-code
+  lost-reply:
+    trigger: 动态码已提交，但答复在路上丢失
+    steps:
+      next-step:
+        action: App 等到下一个 30 秒自动再试一次，不要求再按指纹
+        covered_by:
+          - spec_id: device-sign-in
+            requirement_id: one-login-at-a-time
+  revoked:
+    trigger: 这台手机已在家里被吊销
+    steps:
+      tell:
+        action: App 得到明确原因，提示回家重新登记，不要求按指纹
+        covered_by:
+          - spec_id: device-sign-in
+            requirement_id: session-follows-gateway
