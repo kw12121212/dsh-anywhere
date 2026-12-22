@@ -199,3 +199,8 @@ areas:
       title: 自托管应用更新静态分发
       status: draft
       path: .strict-spec-driven/scenes/release/serve-app-updates.yaml
+  remote-access:
+    reach-home-through-relay:
+      title: 在外面经公网中转连回家里
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/reach-home-through-relay.yaml

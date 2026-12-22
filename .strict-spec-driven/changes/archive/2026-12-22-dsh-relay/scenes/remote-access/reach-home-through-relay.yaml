@@ -1,0 +1,65 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: reach-home-through-relay
+scene:
+  title: 在外面经公网中转连回家里
+  area: remote-access
+  actors:
+    - name: 机主
+      role: 在外面用手机 App 或电脑访问家里的 dsh 和 SSH
+    - name: 家里主机
+      role: 开机后自动向公网主机注册，并把请求接到本机固定服务
+  preconditions:
+    - 公网主机已运行中转服务端，家里主机已运行 agent 并持有有效证书
+    - 用于 SSH 的电脑已登记设备证书并被允许使用 SSH
+operations:
+  ADDED:
+    exception_flows:
+      home-offline:
+        trigger: 家里主机关机或断网
+        steps:
+          close-fast:
+            action: 数据口立即关闭连接，客户端改走其他路线或显示离线
+            covered_by:
+              - spec_id: public-relay
+                requirement_id: no-agent-fast-close
+      abuse:
+        trigger: 陌生来源大量连接某个数据口
+        steps:
+          limit-source:
+            action: 超限连接被关闭，其他服务和其他来源不受影响，日志只留元数据
+            covered_by:
+              - spec_id: public-relay
+                requirement_id: per-service-limits
+              - spec_id: public-relay
+                requirement_id: metadata-only-logs
+      device-lost:
+        trigger: 登记过的电脑丢失
+        steps:
+          revoke:
+            action: 机主把该设备从允许列表移除，正在进行的 SSH 会话随即断开，之后无法再连
+            covered_by:
+              - spec_id: public-relay
+                requirement_id: ssh-requires-device-certificate
+    main_flow:
+      agent-registers:
+        action: 家里主机开机后主动连到公网主机并完成注册
+        covered_by:
+          - spec_id: public-relay
+            requirement_id: agent-authentication
+      client-connects:
+        action: 机主的设备连接公网主机的数据口，数据被原样送到家里对应的服务，家里能看到真实来源地址
+        covered_by:
+          - spec_id: public-relay
+            requirement_id: fixed-service-forwarding
+          - spec_id: public-relay
+            requirement_id: source-address-forwarded
+      ssh-home:
+        action: 机主在外面的电脑上执行 SSH，SSH 客户端先出示设备证书，再进入家里 sshd 的正常密钥登录
+        covered_by:
+          - spec_id: public-relay
+            requirement_id: ssh-requires-device-certificate
+  MODIFIED: {}
+  REMOVED: {}
