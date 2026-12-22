@@ -28,12 +28,15 @@ object DialProbe {
         dial: Dial,
         timeoutMs: Int = 10_000,
         tls: SSLSocketFactory = defaultTls(),
-    ): ProbeResult {
+    ): ProbeResult = probe(url, DirectConnector(dial::connect, tls), timeoutMs)
+
+    /** 同上，连接由 [connector] 建立（一行配置下即选路）。 */
+    fun probe(url: String, connector: Connector, timeoutMs: Int = 10_000): ProbeResult {
         return try {
             val u = URI(url)
             val host = u.host ?: return ProbeResult.Unreachable(ProbeFailure.Reason.OTHER)
             val port = if (u.port > 0) u.port else if (u.scheme?.lowercase() == "https") 443 else 80
-            open(u, host, port, dial, timeoutMs, tls).use { sock ->
+            connector.open(host, port, isHttps(u), timeoutMs).use { sock ->
                 writeRequest(sock, host, port, u.rawPath?.ifEmpty { null } ?: "/", cookie = null)
                 // 目标接受 TCP 后不回任何字节即关闭（EOF）：与桌面 ERR_EMPTY_RESPONSE
                 // 同判——无响应即不可达。
@@ -54,12 +57,15 @@ object DialProbe {
         dial: Dial,
         timeoutMs: Int = 10_000,
         tls: SSLSocketFactory = defaultTls(),
-    ): Boolean {
+    ): Boolean = isSessionExpired(url, cookieHeader, DirectConnector(dial::connect, tls), timeoutMs)
+
+    /** 同上，连接由 [connector] 建立。 */
+    fun isSessionExpired(url: String, cookieHeader: String?, connector: Connector, timeoutMs: Int = 10_000): Boolean {
         return try {
             val u = URI(url)
             val host = u.host ?: return false
             val port = if (u.port > 0) u.port else if (u.scheme?.lowercase() == "https") 443 else 80
-            open(u, host, port, dial, timeoutMs, tls).use { sock ->
+            connector.open(host, port, isHttps(u), timeoutMs).use { sock ->
                 writeRequest(sock, host, port, u.rawPath?.ifEmpty { null } ?: "/", cookieHeader)
                 val input = sock.getInputStream()
                 val statusLine = readStatusLine(input) ?: return false
@@ -91,23 +97,7 @@ object DialProbe {
 
     private fun isHttps(u: URI): Boolean = u.scheme?.lowercase() == "https"
 
-    /**
-     * 建立探测连接：经 [dial] 拨号并设读超时；https 在其上分层 TLS（SNI+主机名校验）并
-     * 返回 TLS 套接字——请求与响应必须经同一个套接字读写，从底层 socket 读到的是 TLS
-     * 密文（fix-android-https-probe）。关闭返回的套接字即关闭底层连接。
-     */
-    private fun open(u: URI, host: String, port: Int, dial: Dial, timeoutMs: Int, tls: SSLSocketFactory): Socket {
-        val raw = dial.connect(host, port)
-        try {
-            raw.soTimeout = timeoutMs
-        } catch (e: Exception) {
-            try { raw.close() } catch (_: Exception) {}
-            throw e
-        }
-        return if (isHttps(u)) layerTls(raw, host, port, tls) else raw
-    }
-
-    /** 手写请求：写到 [open] 返回的套接字（https 时为 TLS 套接字）。 */
+    /** 手写请求：写到连接入口返回的套接字（https 时为 TLS 套接字，请求与响应必须经同一个套接字）。 */
     private fun writeRequest(sock: Socket, host: String, port: Int, path: String, cookie: String?) {
         val out = sock.getOutputStream()
         val hostHeader = host + if (port != 80 && port != 443) ":$port" else ""
@@ -117,18 +107,6 @@ object DialProbe {
         sb.append("Connection: close\r\n\r\n")
         out.write(sb.toString().toByteArray(Charsets.ISO_8859_1))
         out.flush()
-    }
-
-    private fun layerTls(raw: Socket, host: String, port: Int, factory: SSLSocketFactory): javax.net.ssl.SSLSocket {
-        return try {
-            (factory.createSocket(raw, host, port, true) as javax.net.ssl.SSLSocket).also { tls ->
-                tls.sslParameters = tls.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-                tls.startHandshake()
-            }
-        } catch (e: Exception) {
-            try { raw.close() } catch (_: Exception) {}
-            throw e
-        }
     }
 
     private fun readStatusLine(input: InputStream): String? {

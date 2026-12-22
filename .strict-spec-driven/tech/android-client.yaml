@@ -65,8 +65,8 @@ rules:
         - 在主线程直接调用 connectAndAwait(key)，或在常规 ensureUp() 中无条件 close 旧节点，或在 NOT_CONFIGURED/NEEDS_KEY 时触发 rebuildIfStale，或先 new tstunnel.Node 再 close 旧节点造成瞬时双节点
   native-network-path:
     strength: MUST
-    statement: Android 的原生网络请求（探测、会话、API、feed）一律经 core 的分流拨号原语（TailnetRouting.splitDial：tailnet 目标经内嵌节点 SOCKS5、其余直连）与 HttpSocket/DialProbe 类手写客户端发出；请求目标限定已保存 harness 的源并携带同源 Host，路径拼接经 DsbotApi.url；不得再引入面向 WebView 的本机代理桥（ProxyBridge/ProxyController）或恢复 androidx.webkit 依赖承载远程页面（沙箱卡片视图由 dsbot-interactive-cards 以禁网隔离用法单独评估）
-    rationale: WebView 承载移除后代理桥失去唯一消费者；原生路径本就直连分流，保留桥只会增加监听面与状态复杂度
+    statement: Android 的原生网络请求中，探测、会话、API、feed 一律经 core 的连接入口（Connector）与 HttpSocket/WsClient/DialProbe 类手写客户端发出：目标是一行配置的 origin 主机名时用 HomeConnector 选路，其余用分流拨号原语 TailnetRouting.splitDial（tailnet 目标经内嵌节点 SOCKS5、其余直连）；请求目标限定已保存 harness 的源或一行配置的 origin 主机名并携带同源 Host，路径拼接经 DsbotApi.url；更新与诊断上报的连接方式不在本条范围；不得再引入面向 WebView 的本机代理桥（ProxyBridge/ProxyController）或恢复 androidx.webkit 依赖承载远程页面（沙箱卡片视图由 dsbot-interactive-cards 以禁网隔离用法单独评估）
+    rationale: WebView 承载移除后代理桥失去唯一消费者；公网接入后同一个主机名对应三条路线，拨号目标、证书信任与设备证书必须在一处一起决定。更新与诊断目前仍有平台自带的连接方式，等 android-discovery-app 接入新路线时再纳入
     enforcement:
       method: review
   server-image-handling:
@@ -320,3 +320,10 @@ rules:
         - onNetworkChanged 维护 activeNetworks 表并以 lastNetwork 刷新隧道网卡；dispatchNetworkEvent 立即 applyNetworkState 后以 probeQueued.compareAndSet(false, true) 合并探测并投到 reconnect-worker 调 onRetryTick；onRetryTick 先 maybeRefreshFacts(currentNetworkLocked()) 再 probeAndHandle；rebuildIfStale 用 done.get(REBUILD_WAIT_TIMEOUT_MS, TimeUnit.MILLISECONDS) 超时返回 false；RoomChatController 的 rpcCall gateway/closed 触发 onSendNetworkFailure
       bad:
         - 每个网络回调先 incrementAndGet 再按代际丢弃旧事件（状态一起丢）；旧网络 onLost 把 lastNetwork 覆盖成 available=false/ifname="" 再刷新隧道；在共享 scheduler 上同步调用 rebuildIfStale；onRetryTick 见 networkAvailable=false 直接 return WaitingNetwork；onRetryTick 只探活不刷新网卡快照；探测任务调 onNetworkChanged 重放旧状态；把 onOfflineQueued 挂在 queueOffline 返回 true 上；群聊在线发送走 rpcCall 但只给 api send 的 Failure 接回调
+  tls-only-in-connector:
+    strength: MUST
+    statement: core 手写的 TLS 只在连接入口 Connector.kt 与 TlsTrust.kt 里创建和握手，并在握手前启用 HTTPS 主机名校验；其他文件不得调用 SSLSocketFactory.createSocket、SSLContext、startHandshake 或自建 TrustManager。旧构造方式接收或默认取用系统 SSLSocketFactory、以及 UpdateDownloader 使用的平台 HttpURLConnection 不在本条范围
+    rationale: 原先三处各写一遍 TLS 分层，任何一处漏掉主机名校验或用错信任都不易察觉
+    enforcement:
+      method: test
+      detail: ConnectorTest 扫描 android/core/src/main/kotlin 下所有 .kt 源码（跳过注释行），只按完整路径放行 work/keepwriting/core/Connector.kt 与 TlsTrust.kt；另以错误主机名与错误签发者的真实握手断言失败

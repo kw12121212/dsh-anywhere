@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-discovery-core
+  status: proposed
+summary:
+  what:
+    - android/core 新增公网接入的核心逻辑：读懂一行配置（dsh1;origin=…;lan=…;relay=…）和登记二维码里的合一码；读取家里的发现内容并缓存；在局域网、公网中转、Tailscale 三条路线之间自动选路
+    - 选路规则：先试局域网，约 0.8 秒没连上就同时试公网中转，约 2 秒再加上 Tailscale，先连上的先用；之后一直用这条，网络变化或回到前台时重新从局域网比起，所以回家后会自动切回
+    - 每条路线都核对家里服务器的身份：dsh 三条路线只认内置的家里根证书；发现、更新、诊断只有经 Tailscale 时才认系统证书。局域网上证书不对按「不在家」继续换路，公网路线证书不对则停下报告
+    - HttpSocket、WsClient、DialProbe 三处各自建立 TLS 的代码收拢到同一个连接入口，选路作为它的一种实现接入
+    - 一行配置的测试向量放进仓库根 testdata，供桌面端 change 共用
+  why:
+    - 老板拍板三条路线自动切换、平时零操作；现在 App 只认一个地址，直连超时 15 秒，离开家后要等很久才报错
+    - 三处网络代码各自用系统默认证书信任，无法只信任家里的证书，也没有地方放设备证书
+scope:
+  in:
+    - android/core：配置解析与保存、发现内容解析与缓存、选路、TLS 信任、网关错误码解析，以及 HttpSocket、WsClient、DialProbe 的连接入口
+    - testdata/dsh1-config-vectors.json 与 core 的 JUnit 测试
+    - 规格 home-route-selection、场景、技术标准 android-client 的修订
+  out:
+    - 不改界面、不接入 App：设置页、扫码、状态显示、更新与诊断改走新路线是 android-discovery-app
+    - 不做设备密钥、登记、动态码与会话：是 android-auth；本 change 只留出放置设备证书的位置
+    - 不内置真实的家里根证书文件；不出安装包、不上真机，等老板确认「开始」
+unchanged_behavior:
+  - 没有填一行配置时，App 的连接、更新、诊断、登录行为与现在完全一样；本 change 不改变任何现有界面
+  - 现有 HttpSocket、WsClient、DialProbe 的构造方式和行为不变，现有测试不改

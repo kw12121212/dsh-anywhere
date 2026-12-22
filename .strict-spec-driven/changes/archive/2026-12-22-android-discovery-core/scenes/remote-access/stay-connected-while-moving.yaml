@@ -1,0 +1,70 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: stay-connected-while-moving
+scene:
+  title: 离家和回家时连接自动换路
+  area: remote-access
+  actors:
+    - name: 机主
+      role: 带着手机出门、回家，期间一直使用 App
+    - name: App
+      role: 选择路线并保持连接
+  preconditions:
+    - App 已保存一行配置，并读取过发现内容
+    - 家里主机、公网中转与 Tailscale 都在运行
+operations:
+  ADDED:
+    exception_flows:
+      stranger-wifi:
+        trigger: 机主连上别人家的 Wi-Fi，其中恰好有一台设备占用了家里的局域网地址
+        steps:
+          skip:
+            action: App 发现证书不对，按不在家处理，继续试其他路线
+            covered_by:
+              - spec_id: home-route-selection
+                requirement_id: verified-routes
+      impostor-relay:
+        trigger: 公网中转地址上的服务出示了不受信任的证书
+        steps:
+          stop:
+            action: App 停止换路并报告安全问题，不发送任何请求内容
+            covered_by:
+              - spec_id: home-route-selection
+                requirement_id: verified-routes
+      revoked:
+        trigger: 这台手机已被吊销
+        steps:
+          tell:
+            action: App 收到 device_revoked，不再换路，把原因交给界面提示重新登记
+            covered_by:
+              - spec_id: home-route-selection
+                requirement_id: answers-end-routing
+    main_flow:
+      at-home:
+        action: 机主在家打开 App，App 经局域网连上家里
+        covered_by:
+          - spec_id: home-route-selection
+            requirement_id: staggered-routes
+          - spec_id: home-route-selection
+            requirement_id: verified-routes
+      leave:
+        action: 机主出门，网络从 Wi-Fi 变成蜂窝，App 先试局域网，随后并行试公网中转，几秒内恢复
+        covered_by:
+          - spec_id: home-route-selection
+            requirement_id: staggered-routes
+          - spec_id: home-route-selection
+            requirement_id: sticky-route
+      away:
+        action: 在外期间 App 一直使用选中的路线，不反复跳线
+        covered_by:
+          - spec_id: home-route-selection
+            requirement_id: sticky-route
+      return:
+        action: 机主回家连上 Wi-Fi，下一次连接自动回到局域网
+        covered_by:
+          - spec_id: home-route-selection
+            requirement_id: sticky-route
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,22 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    tls-only-in-connector:
+      strength: MUST
+      statement: core 手写的 TLS 只在连接入口 Connector.kt 与 TlsTrust.kt 里创建和握手，并在握手前启用 HTTPS 主机名校验；其他文件不得调用 SSLSocketFactory.createSocket、SSLContext、startHandshake 或自建 TrustManager。旧构造方式接收或默认取用系统 SSLSocketFactory、以及 UpdateDownloader 使用的平台 HttpURLConnection 不在本条范围
+      rationale: 原先三处各写一遍 TLS 分层，任何一处漏掉主机名校验或用错信任都不易察觉
+      enforcement:
+        method: test
+        detail: ConnectorTest 扫描 android/core/src/main/kotlin 下所有 .kt 源码（跳过注释行），只按完整路径放行 work/keepwriting/core/Connector.kt 与 TlsTrust.kt；另以错误主机名与错误签发者的真实握手断言失败
+  MODIFIED:
+    native-network-path:
+      strength: MUST
+      statement: Android 的原生网络请求中，探测、会话、API、feed 一律经 core 的连接入口（Connector）与 HttpSocket/WsClient/DialProbe 类手写客户端发出：目标是一行配置的 origin 主机名时用 HomeConnector 选路，其余用分流拨号原语 TailnetRouting.splitDial（tailnet 目标经内嵌节点 SOCKS5、其余直连）；请求目标限定已保存 harness 的源或一行配置的 origin 主机名并携带同源 Host，路径拼接经 DsbotApi.url；更新与诊断上报的连接方式不在本条范围；不得再引入面向 WebView 的本机代理桥（ProxyBridge/ProxyController）或恢复 androidx.webkit 依赖承载远程页面（沙箱卡片视图由 dsbot-interactive-cards 以禁网隔离用法单独评估）
+      rationale: WebView 承载移除后代理桥失去唯一消费者；公网接入后同一个主机名对应三条路线，拨号目标、证书信任与设备证书必须在一处一起决定。更新与诊断目前仍有平台自带的连接方式，等 android-discovery-app 接入新路线时再纳入
+      enforcement:
+        method: review
+  REMOVED: {}
