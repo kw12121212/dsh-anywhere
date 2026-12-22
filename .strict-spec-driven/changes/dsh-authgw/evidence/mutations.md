@@ -56,3 +56,47 @@
 - g20：Cookie 有两层剥离，首轮只去掉一层，行为不变。
 - g29、g30：首轮靠测试超时才失败，已给测试客户端加时限。
 - g40、g44、g45：首轮没有打红，说明测试不够严。已补「已知长度的慢响应」用例、拨号超时断言和换登录次数的精确断言。
+
+## 审核后追加
+
+针对审核修正的代码，另做 29 项，方法同上；基线与复原后均退出 0，克隆无残留改动。
+
+| 变异 | 退出码 | 打红的测试 |
+|---|---|---|
+| h1 任何 401 都当登录失效 | 1 | TestUpstream401, TestUpstreamLoginRecovery |
+| h2 任何 401 都当业务结果 ‡ | 1 | TestEachDeviceHasItsOwnUpstreamLogin, TestUpstream401, TestUpstreamLoginRecovery |
+| h3 登录检查不带登录 | 1 | TestUpstream401, TestUpstreamLoginRecovery |
+| h4 带正文请求也重放 | 1 | TestUpstreamLoginRecovery |
+| h4b 换登录失败不退避 | 1 | TestUpstreamLoginRecovery |
+| h4c 所有设备共用上游登录 | 1 | TestEachDeviceHasItsOwnUpstreamLogin |
+| h4d 吊销断开所有设备 | 1 | TestRevokeDropsOnlyThatDevice |
+| h4e 吊销不断开连接 | 1 | TestExportFailureIsReported, TestRevokeDropsOnlyThatDevice |
+| h5 证书切换忽略写失败 | 1 | TestCertificateRenewal |
+| h6 切换失败不回滚 | 1 | TestCertificateRenewal |
+| h7 登记导出失败后状态文件不恢复 ‡ | 1 | TestExportFailureIsReported |
+| h8 吊销写失败时不断开 | 1 | TestExportFailureIsReported |
+| h9 吊销写失败当成功 | 1 | TestExportFailureIsReported |
+| h10 退出不断开长连接 | 1 | TestSessionRules |
+| h11 退出断开整台设备 | 1 | TestSessionRules |
+| h12 不提示设备 CA | 1 | TestHandshakeNamesDeviceCA |
+| h13 不查 CA 私钥权限 | 1 | TestStateFilesArePrivateAndFailClosed |
+| h14 不查状态目录权限 | 1 | TestStateFilesArePrivateAndFailClosed |
+| h15 限流表无硬上限 | 1 | TestThrottleIsBounded |
+| h16 淘汰最晚解锁的 | 1 | TestThrottleIsBounded |
+| h17 不核对返回证书的公钥 | 1 | TestEnrollRejectsMismatchedCertificate |
+| h18 不核对返回证书的签发者 | 1 | TestEnrollRejectsMismatchedCertificate |
+| h19 enroll 覆盖已有文件 ‡ | 1 | TestEnrollCommand |
+| h20 私钥写成 0644 | 1 | TestEnrollCommand |
+| h21 enroll 不校验家里证书 | 1 | TestEnrollCommand, TestEnrollRequiresHomeCertificate |
+| h22 enroll 不检查缺注册码 | 1 | TestEnrollCommand |
+| h23 --code - 不读标准输入 ‡ | 1 | TestEnrollCommand |
+| h24 登记网段写死 /24 | 1 | TestLANPrefixFollowsInterface |
+| h25 吊销不更新 devices.json 状态 | 1 | TestExportFailureIsReported, TestExportsFollowDeviceChanges |
+
+‡ 首轮结果不算数，修正后单独重跑：
+
+- h2、h19：首轮变异写法不能编译。
+- h7：首轮没有打红。登记失败后又执行了一次吊销，把状态文件顺带改对了；已改为失败后立即检查。
+- h23：首轮靠测试超时才失败，已给登记窗口加 20 秒时限。
+
+上面表格里的 g22、g23、g24 针对旧的「看正文判断 401」写法。该写法已整段替换，对应的是 h1–h4。
