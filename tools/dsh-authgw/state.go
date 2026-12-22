@@ -36,6 +36,8 @@ const (
 	devicesExportSchema = "dsh-devices/1"
 )
 
+var errNoDevice = errors.New("没有这个设备")
+
 type deviceCert struct {
 	SHA256   string    `json:"sha256"`
 	NotAfter time.Time `json:"not_after"`
@@ -123,15 +125,25 @@ func initState(dir string, now time.Time) error {
 	return s.save()
 }
 
+func requirePrivate(path string) error {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if tooOpen(fi.Mode()) {
+		return fmt.Errorf("%s 的权限过宽，应只有本人可读写", path)
+	}
+	return nil
+}
+
 // openStore 读取状态。缺失、损坏、版本不符或权限过宽都直接报错，不当作空状态处理。
 func openStore(dir string, now func() time.Time) (*store, error) {
 	path := filepath.Join(dir, stateFile)
-	fi, err := os.Stat(path)
-	if err != nil {
+	if _, err := os.Stat(path); err != nil {
 		return nil, fmt.Errorf("读不到状态文件，首次使用请先运行 dsh-authgw init：%w", err)
 	}
-	if tooOpen(fi.Mode()) {
-		return nil, fmt.Errorf("%s 的权限过宽，应只有本人可读写", path)
+	if err := errors.Join(requirePrivate(dir), requirePrivate(path)); err != nil {
+		return nil, err
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
@@ -169,6 +181,9 @@ func (s *store) export() error {
 func (s *store) exportLocked() error {
 	dir := filepath.Join(s.dir, exportDir)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil {
 		return err
 	}
 	var ssh strings.Builder
@@ -211,10 +226,11 @@ const (
 	deviceUnknown
 	deviceRevoked
 	deviceExpired
+	deviceUnsaved // 证书切换没能存盘
 )
 
 func (st deviceStatus) code() string {
-	return [...]string{"", "device_unknown", "device_revoked", "device_expired"}[st]
+	return [...]string{"", "device_unknown", "device_revoked", "device_expired", "state_unavailable"}[st]
 }
 
 // lookup 按证书指纹判断设备状态；新证书首次使用时让旧证书作废。
@@ -234,8 +250,12 @@ func (s *store) lookup(fp string) (device, deviceStatus) {
 			return *d, deviceExpired
 		}
 		if i > 0 {
-			d.Certs = slices.Clone(d.Certs[i:])
-			_ = errors.Join(s.save(), s.exportLocked())
+			old := d.Certs
+			d.Certs = slices.Clone(old[i:])
+			if err := errors.Join(s.save(), s.exportLocked()); err != nil {
+				d.Certs = old // 旧证书还在名单里就不能算切换完成，下次请求重试
+				return *d, deviceUnsaved
+			}
 		}
 		return *d, deviceOK
 	}
@@ -255,7 +275,7 @@ func (s *store) addDevice(d device) error {
 	s.data.Devices = append(s.data.Devices, &d)
 	if err := errors.Join(s.save(), s.exportLocked()); err != nil {
 		s.data.Devices = s.data.Devices[:len(s.data.Devices)-1]
-		return err
+		return errors.Join(err, s.save()) // 可能只有导出失败，把状态文件也恢复回去
 	}
 	return nil
 }
@@ -268,8 +288,13 @@ func (s *store) addCert(id string, c deviceCert) error {
 		return errors.New("设备不可用")
 	}
 	// 只保留正在用的那张与最新签发的一张。
-	d.Certs = []deviceCert{d.Certs[0], c}
-	return errors.Join(s.save(), s.exportLocked())
+	old := d.Certs
+	d.Certs = []deviceCert{old[0], c}
+	if err := errors.Join(s.save(), s.exportLocked()); err != nil {
+		d.Certs = old
+		return errors.Join(err, s.save())
+	}
+	return nil
 }
 
 // revoke 吊销设备并删除它的动态码密钥、会话与上游登录。
@@ -278,7 +303,7 @@ func (s *store) revoke(id string) error {
 	defer s.mu.Unlock()
 	d := s.find(id)
 	if d == nil {
-		return errors.New("没有这个设备")
+		return errNoDevice
 	}
 	if d.RevokedAt == nil {
 		now := s.now()
@@ -300,7 +325,7 @@ func (s *store) dropSessions(id string) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if id != "" && s.find(id) == nil {
-		return 0, errors.New("没有这个设备")
+		return 0, errNoDevice
 	}
 	n := s.dropSessionsLocked(id)
 	return n, s.save()

@@ -513,8 +513,8 @@ func TestUpstreamSlow401(t *testing.T) {
 	}
 	resp.Body.Close()
 	start := time.Now()
-	if x := c.get("/api/silent-401"); x.status != 502 || time.Since(start) > reject401Wait+2*time.Second {
-		t.Errorf("一直没有正文的 401 应限时放弃: %+v %v", x, time.Since(start))
+	if x := c.get("/api/silent-401"); x.err == nil || time.Since(start) > reject401Wait+2*time.Second {
+		t.Errorf("一直没有正文的 401 应限时断开: %+v %v", x, time.Since(start))
 	}
 }
 
@@ -786,6 +786,9 @@ func TestExportFailureIsReported(t *testing.T) {
 	r := newRig(t)
 	c := r.loggedIn("a", "")
 	flow := c.stream()
+	if _, err := r.control(controlRequest{Op: "revoke"}); !strings.Contains(fmt.Sprint(err), errNoDevice.Error()) || closedWithin(flow, 100*time.Millisecond) {
+		t.Errorf("空的设备 ID 不应影响任何设备: %v", err)
+	}
 	restore := r.blockExport()
 	if _, err := r.control(controlRequest{Op: "revoke", ID: c.id}); err == nil {
 		t.Error("名单写不出去时吊销不应报成功")

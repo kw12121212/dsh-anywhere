@@ -114,7 +114,7 @@ const sessionsUsage = `dsh-authgw sessions — 注销会话
 const enrollUsage = `dsh-authgw enroll — 在这台电脑上申请设备证书
 
 用法:
-  dsh-authgw enroll --code <登记命令打印的整行> --ca <家里 LAN CA 证书> --out <目录>
+  dsh-authgw enroll --code <登记命令打印的整行，或 - 表示从标准输入读> --ca <家里 LAN CA 证书> --out <目录>
 
 在家里终端先运行 dsh-authgw onboard --label <设备名> --ssh --text。
 写出 device.pem 与 device-key.pem，供 dsh-relay connect 使用。目录里已有同名文件时不覆盖。
@@ -331,7 +331,7 @@ func runGateway(ctx context.Context, cfg serveConfig, log *slog.Logger, ready fu
 	}
 	select {
 	case <-ctx.Done():
-		g.disconnect("") // 长连接不会自己结束
+		g.disconnect("", "") // 长连接不会自己结束
 		sctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_ = srv.Shutdown(sctx)
@@ -516,6 +516,9 @@ func (c cli) enroll(args []string) int {
 	code, ca, out := fs.String("code", "", ""), fs.String("ca", "", ""), fs.String("out", "", "")
 	if code, done := c.parse(fs, enrollUsage, args, 0, "code", "ca", "out"); done {
 		return code
+	}
+	if *code == "-" {
+		*code, _ = bufio.NewReader(io.LimitReader(c.in, 4<<10)).ReadString('\n')
 	}
 	ctx, stop := signalContext()
 	defer stop()

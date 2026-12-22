@@ -27,6 +27,12 @@ const (
 
 var codePattern = regexp.MustCompile(`^[0-9]{6}$`)
 
+// liveRequest 是一条正在进行的转发，吊销或退出时据此断开。
+type liveRequest struct {
+	device, session string
+	cancel          context.CancelFunc
+}
+
 type gateway struct {
 	host    string // 规范主机名:端口
 	ca      *deviceCA
@@ -38,12 +44,12 @@ type gateway struct {
 
 	mu   sync.Mutex
 	next int
-	live map[string]map[int]context.CancelFunc // 设备 → 正在进行的请求
+	live map[int]liveRequest
 }
 
 func newGateway(host string, ca *deviceCA, st *store, up *upstream, log *slog.Logger) *gateway {
 	return &gateway{host: host, ca: ca, st: st, proxy: up.proxy(), log: log,
-		devices: newThrottle(deviceLocks...), sources: newThrottle(ipLock), live: map[string]map[int]context.CancelFunc{}}
+		devices: newThrottle(deviceLocks...), sources: newThrottle(ipLock), live: map[int]liveRequest{}}
 }
 
 // tlsConfig：任何客户端证书都要先过签发者与用途检查；设备状态留给逐请求检查（design: status-per-request）。
@@ -52,6 +58,7 @@ func (g *gateway) tlsConfig(cert func() (*tls.Certificate, error)) *tls.Config {
 		MinVersion:     tls.VersionTLS12, // Android 9 系统库默认不启用 TLS 1.3
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return cert() },
 		ClientAuth:     tls.RequireAnyClientCert,
+		ClientCAs:      g.ca.pool(), // 只用来提示客户端该出示哪张证书，校验在 VerifyConnection
 		NextProtos:     []string{"http/1.1"},
 		VerifyConnection: func(cs tls.ConnectionState) error {
 			if len(cs.PeerCertificates) == 0 {
@@ -150,7 +157,7 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	dev, st := g.st.lookup(fingerprint(leaf.Raw))
 	if st != deviceOK {
 		g.log.Warn("device_refused", "code", st.code(), "device_id", dev.ID, "source", sourceIP(r))
-		writeError(w, http.StatusForbidden, st.code(), "本机证书不可用，请回家重新绑定")
+		refuseDevice(w, st)
 		return
 	}
 	if !strings.EqualFold(r.Host, g.host) {
@@ -190,13 +197,25 @@ func (g *gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// 会话满 30 天时，正在进行的长连接也要断开；吊销与注销经 cancel 立即断开。
 	ctx, cancel := context.WithTimeout(r.Context(), sess.CreatedAt.Add(sessionMax).Sub(g.st.now()))
 	defer cancel()
-	defer g.track(dev.ID, cancel)()
-	// 登记之后再查一次，补上「查完状态、登记之前」被吊销的空隙。
+	defer g.track(liveRequest{dev.ID, sess.Hash, cancel})()
+	// 登记之后再查一次，补上「查完状态、登记之前」被吊销或退出的空隙。
 	if _, st := g.st.lookup(fingerprint(leaf.Raw)); st != deviceOK {
-		writeError(w, http.StatusForbidden, st.code(), "本机证书不可用，请回家重新绑定")
+		refuseDevice(w, st)
+		return
+	}
+	if _, ok := g.st.session(token, dev.ID); !ok {
+		writeError(w, http.StatusUnauthorized, "login_required", "需要重新验证")
 		return
 	}
 	g.proxy.ServeHTTP(w, r.WithContext(context.WithValue(ctx, deviceKey{}, dev.ID)))
+}
+
+func refuseDevice(w http.ResponseWriter, st deviceStatus) {
+	if st == deviceUnsaved {
+		writeError(w, http.StatusServiceUnavailable, st.code(), "家里网关暂时无法保存状态，请稍后重试")
+		return
+	}
+	writeError(w, http.StatusForbidden, st.code(), "本机证书不可用，请回家重新绑定")
 }
 
 func wantsPage(r *http.Request) bool {
@@ -204,34 +223,27 @@ func wantsPage(r *http.Request) bool {
 		!strings.HasPrefix(r.URL.Path, "/api/") && strings.Contains(r.Header.Get("Accept"), "text/html")
 }
 
-func (g *gateway) track(id string, cancel context.CancelFunc) (done func()) {
+func (g *gateway) track(l liveRequest) (done func()) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	n := g.next
 	g.next++
-	if g.live[id] == nil {
-		g.live[id] = map[int]context.CancelFunc{}
-	}
-	g.live[id][n] = cancel
+	g.live[n] = l
 	return func() {
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if delete(g.live[id], n); len(g.live[id]) == 0 {
-			delete(g.live, id)
-		}
+		delete(g.live, n)
 	}
 }
 
-// disconnect 断开某台设备（id 为空则全部）正在进行的请求，返回条数。
-func (g *gateway) disconnect(id string) (n int) {
+// disconnect 断开某台设备（为空则全部）某个会话（为空则全部）正在进行的请求，返回条数。
+func (g *gateway) disconnect(device, session string) (n int) {
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	for dev, m := range g.live {
-		if id == "" || dev == id {
-			for _, cancel := range m {
-				cancel()
-				n++
-			}
+	for _, l := range g.live {
+		if (device == "" || l.device == device) && (session == "" || l.session == session) {
+			l.cancel()
+			n++
 		}
 	}
 	return n
@@ -262,7 +274,9 @@ func (g *gateway) serveOwn(w http.ResponseWriter, r *http.Request, dev device, l
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 	case "POST /__gw/api/logout", "POST /__gw/logout":
 		if authed {
-			if err := g.st.logout(token); err != nil {
+			err := g.st.logout(token)
+			g.disconnect(dev.ID, sessionHash(token))
+			if err != nil {
 				writeError(w, http.StatusInternalServerError, "internal", "网关内部错误")
 				return
 			}

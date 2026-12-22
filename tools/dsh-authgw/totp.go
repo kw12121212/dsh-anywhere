@@ -122,6 +122,15 @@ func (t *throttle) fail(key string, now time.Time) bool {
 				}
 			}
 		}
+		if len(t.m) >= maxThrottle { // 仍然满：淘汰锁定最早结束（或没有锁定）的一个
+			victim, end := "", time.Time{}
+			for k, v := range t.m {
+				if victim == "" || v.locked.Before(end) {
+					victim, end = k, v.locked
+				}
+			}
+			delete(t.m, victim)
+		}
 		s = &failState{}
 		t.m[key] = s
 	}

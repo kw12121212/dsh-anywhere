@@ -83,7 +83,7 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 		err error
 	}
 	done := make(chan result, 1)
-	h := &enrollHandler{e: e, o: o, token: token, ctx: ctx, lan: netip.PrefixFrom(bound, 24).Masked(),
+	h := &enrollHandler{e: e, o: o, token: token, ctx: ctx, lan: lanPrefix(bound),
 		finish: func(id string, err error) { done <- result{id, err} }}
 	srv := newHTTPServer(h)
 	edge := newEdgeListener(ln, false)
@@ -103,6 +103,17 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 	case <-ctx.Done():
 		return "", errEnrollTimeout
 	}
+}
+
+// lanPrefix 取绑定地址所在网卡的网段；找不到时按 /24。
+func lanPrefix(bound netip.Addr) netip.Prefix {
+	addrs, _ := net.InterfaceAddrs()
+	for _, a := range addrs {
+		if p, err := netip.ParsePrefix(a.String()); err == nil && p.Addr().Unmap() == bound {
+			return p.Masked()
+		}
+	}
+	return netip.PrefixFrom(bound, 24).Masked()
 }
 
 type enrollHandler struct {

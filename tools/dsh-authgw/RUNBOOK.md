@@ -22,7 +22,8 @@ dsh-authgw init
 
 - 状态在 `~/.config/dsh-authgw`，只有本人可读。
 - `device-ca-key.pem` 要离线备份。丢了它，所有设备到期后都要重新登记。
-- 不要手改 `state.json`。它损坏或权限过宽时，网关拒绝启动，不会当作空状态继续。
+- 不要手改 `state.json`。它损坏时，网关拒绝启动，不会当作空状态继续。
+- 状态目录、`state.json` 或 `device-ca-key.pem` 对别人开放时也拒绝启动：目录改回 700，文件改回 600。
 
 ## 3. 启用包装命令（需要重启 dsh-web）
 
@@ -65,8 +66,13 @@ dsh-authgw onboard --label "办公电脑" --ssh --text  # 电脑粘贴文字，�
 电脑命令行用途（SSH）在那台电脑上申请证书，私钥不离开它：
 
 ```sh
-dsh-authgw enroll --code '<整行文字>' --ca <LAN CA.pem> --out ~/.config/dsh-relay
+dsh-authgw enroll --code - --ca <LAN CA.pem> --out ~/.config/dsh-relay   # 运行后粘贴整行文字，再回车
 ```
+
+- `--code -` 从标准输入读，注册码不会留在命令历史里。
+- `--ca` 是签发家里**服务端**证书的 LAN CA。
+- 写出 `device.pem`（设备证书在前，设备 CA 在后）和 `device-key.pem`，直接交给 `dsh-relay connect` 的 `--cert`、`--key`。
+- 中转 agent 校验 SSH 设备时，`--device-ca` 用状态目录里的 `device-ca.pem`，`--ssh-allow` 用 `export/ssh-allow`。
 
 ## 6. 日常管理
 
@@ -86,6 +92,11 @@ dsh-authgw device totp-qr <设备ID>     # 备份用；等于多一份密钥，�
 | `export/ssh-allow` | dsh-relay agent 的 `--ssh-allow` |
 | `export/devices.json` | 发现服务 |
 
+- `devices.json` 里 `active` 只表示没有吊销；是否过期要看 `not_after`。
+- 每个文件原子替换，但两个文件之间可能有短暂不一致。
+- 吊销命令报「没有完整保存」时：设备已当场断开，但名单可能还没更新。排除磁盘或权限问题后，**再执行一次**。
+- 输错动态码的锁定只在内存里，重启网关会清零。已用过的动态码重启后仍不能再用。
+
 ## 7. 客户端看到的错误码
 
 | 状态 | `code` | 含义与处理 |
@@ -94,6 +105,7 @@ dsh-authgw device totp-qr <设备ID>     # 备份用；等于多一份密钥，�
 | 401 | `login_required` | 提交动态码 |
 | 401 | `invalid_code` | 码错、过期或已用过；等下一个 30 秒 |
 | 429 | `too_many_attempts` | 按 `Retry-After` 等待 |
+| 503 | `state_unavailable` | 家里网关写不了状态文件；检查磁盘与权限，之后重试 |
 | 502 | `upstream_unavailable` | dsh 没有响应，或启动地址文件过时 |
 
 证书不是本家签发时，TLS 直接失败，没有状态码。

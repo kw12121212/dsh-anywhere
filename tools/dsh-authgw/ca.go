@@ -71,6 +71,9 @@ func loadDeviceCA(certPath, keyPath string) (*deviceCA, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := requirePrivate(keyPath); err != nil {
+		return nil, err
+	}
 	kb, err := os.ReadFile(keyPath)
 	if err != nil {
 		return nil, err
@@ -108,11 +111,15 @@ func (ca *deviceCA) issue(id string, pub *ecdsa.PublicKey, now time.Time) (*x509
 	return x509.ParseCertificate(der)
 }
 
+func (ca *deviceCA) pool() *x509.CertPool {
+	p := x509.NewCertPool()
+	p.AddCert(ca.cert)
+	return p
+}
+
 // verify 检查签发者与用途，但不检查叶证书是否过期：过期由逐请求检查返回明确错误码。
 func (ca *deviceCA) verify(leaf *x509.Certificate) error {
-	roots := x509.NewCertPool()
-	roots.AddCert(ca.cert)
-	_, err := leaf.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: leaf.NotAfter.Add(-time.Second),
+	_, err := leaf.Verify(x509.VerifyOptions{Roots: ca.pool(), CurrentTime: leaf.NotAfter.Add(-time.Second),
 		KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}})
 	return err
 }

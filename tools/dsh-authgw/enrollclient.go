@@ -68,7 +68,34 @@ func requestEnrollment(ctx context.Context, addr, serverName, token string, root
 		}
 		return nil, nil, errors.New(ok.Error)
 	}
+	if err := checkIssued(&key.PublicKey, ok.CertChain); err != nil {
+		return nil, nil, err
+	}
 	return key, &ok.enrollResponse, nil
+}
+
+// checkIssued 确认返回的是「设备证书 + 签发它的 CA」，且设备证书用的是本机公钥。
+func checkIssued(pub *ecdsa.PublicKey, chain []string) error {
+	bad := errors.New("家里电脑返回的证书与本机密钥不符")
+	if len(chain) != 2 {
+		return bad
+	}
+	var certs [2]*x509.Certificate
+	for i, p := range chain {
+		block, _ := pem.Decode([]byte(p))
+		if block == nil {
+			return bad
+		}
+		c, err := x509.ParseCertificate(block.Bytes)
+		if err != nil {
+			return bad
+		}
+		certs[i] = c
+	}
+	if !pub.Equal(certs[0].PublicKey) || (&deviceCA{cert: certs[1]}).verify(certs[0]) != nil {
+		return bad
+	}
+	return nil
 }
 
 // enrollToFiles 供电脑命令行使用：写出 device.pem 与 device-key.pem。目录里已有任一文件时拒绝。
@@ -104,5 +131,9 @@ func enrollToFiles(ctx context.Context, code, caFile, outDir string, show func(s
 	if err := writeFileAtomic(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
 		return "", err
 	}
-	return resp.DeviceID, writeFileAtomic(certPath, []byte(strings.Join(resp.CertChain, "")), 0o644)
+	if err := writeFileAtomic(certPath, []byte(strings.Join(resp.CertChain, "")), 0o644); err != nil {
+		os.Remove(keyPath) // 不留下没有证书的私钥
+		return "", err
+	}
+	return resp.DeviceID, nil
 }

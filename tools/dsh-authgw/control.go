@@ -105,23 +105,26 @@ func (c *controlServer) do(ctx context.Context, req controlRequest, emit func(co
 	case "list":
 		return "", c.st.list(), nil
 	case "revoke":
-		if err := c.st.revoke(req.ID); err != nil {
+		err, n := c.st.revoke(req.ID), 0
+		if errors.Is(err, errNoDevice) {
 			return "", nil, err
 		}
-		n := 0
-		if c.g != nil {
-			n = c.g.disconnect(req.ID)
-			c.g.log.Info("device_revoked", "device_id", req.ID, "disconnected", n)
+		if c.g != nil { // 写盘失败也先断开
+			n = c.g.disconnect(req.ID, "")
+			c.g.log.Info("device_revoked", "device_id", req.ID, "disconnected", n, "saved", err == nil)
+		}
+		if err != nil {
+			return "", nil, fmt.Errorf("吊销没有完整保存，请排除原因后重试：%w", err)
 		}
 		return fmt.Sprintf("已吊销 %s，断开 %d 条连接，会话已注销", req.ID, n), nil, nil
 	case "sessions-revoke":
 		n, err := c.st.dropSessions(req.ID)
+		if c.g != nil {
+			c.g.disconnect(req.ID, "")
+			c.g.log.Info("sessions_revoked", "device_id", req.ID, "count", n, "saved", err == nil)
+		}
 		if err != nil {
 			return "", nil, err
-		}
-		if c.g != nil {
-			c.g.disconnect(req.ID)
-			c.g.log.Info("sessions_revoked", "device_id", req.ID, "count", n)
 		}
 		return fmt.Sprintf("已注销 %d 个会话", n), nil, nil
 	case "totp":
