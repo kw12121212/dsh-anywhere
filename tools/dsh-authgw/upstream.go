@@ -161,7 +161,7 @@ func (u *upstream) exchange(ctx context.Context, old *upstreamLogin, userAgent s
 	return nil, errExchange
 }
 
-// loginValid 用一份登录请求 dsh 上固定的需登录地址，回 401 才算这份登录失效。
+// loginValid 用一份登录请求 dsh 上固定的需登录地址：401 是登录失效，404 是登录有效，其他结果判断不了。
 // 不看业务响应的正文：dsh 未登录时的正文因路径而异，HEAD 又没有正文（design: login-check-probe）。
 func (u *upstream) loginValid(req *http.Request, l *upstreamLogin) (bool, error) {
 	ctx, cancel := context.WithTimeout(req.Context(), loginCheckTimeout)
@@ -177,7 +177,13 @@ func (u *upstream) loginValid(req *http.Request, l *upstreamLogin) (bool, error)
 		return false, err
 	}
 	resp.Body.Close()
-	return resp.StatusCode != http.StatusUnauthorized, nil
+	switch resp.StatusCode {
+	case http.StatusUnauthorized:
+		return false, nil
+	case http.StatusNotFound:
+		return true, nil
+	}
+	return false, errors.New("dsh 登录检查地址返回了意料之外的结果")
 }
 
 // RoundTrip 注入该设备的 dsh 登录；登录失效时只对没有正文的请求换新后重试一次。

@@ -210,6 +210,20 @@ func (s *store) exportLocked() error {
 		writeFileAtomic(filepath.Join(dir, devicesFile), b, 0o600))
 }
 
+// commitLocked 保存一次改动：先写状态，成功后再写名单。任一步失败就用 undo 撤回内存改动，
+// 并把状态文件与名单重写成撤回后的内容（design: commit-or-restore）。
+func (s *store) commitLocked(undo func()) error {
+	err := s.save()
+	if err == nil {
+		err = s.exportLocked()
+	}
+	if err == nil {
+		return nil
+	}
+	undo()
+	return errors.Join(err, s.save(), s.exportLocked())
+}
+
 func (s *store) find(id string) *device {
 	for _, d := range s.data.Devices {
 		if d.ID == id {
@@ -252,9 +266,8 @@ func (s *store) lookup(fp string) (device, deviceStatus) {
 		if i > 0 {
 			old := d.Certs
 			d.Certs = slices.Clone(old[i:])
-			if err := errors.Join(s.save(), s.exportLocked()); err != nil {
-				d.Certs = old // 旧证书还在名单里就不能算切换完成，下次请求重试
-				return *d, deviceUnsaved
+			if s.commitLocked(func() { d.Certs = old }) != nil {
+				return *d, deviceUnsaved // 旧证书继续有效，下次请求重试
 			}
 		}
 		return *d, deviceOK
@@ -273,11 +286,7 @@ func (s *store) addDevice(d device) error {
 	defer s.mu.Unlock()
 	d.CreatedAt = s.now()
 	s.data.Devices = append(s.data.Devices, &d)
-	if err := errors.Join(s.save(), s.exportLocked()); err != nil {
-		s.data.Devices = s.data.Devices[:len(s.data.Devices)-1]
-		return errors.Join(err, s.save()) // 可能只有导出失败，把状态文件也恢复回去
-	}
-	return nil
+	return s.commitLocked(func() { s.data.Devices = s.data.Devices[:len(s.data.Devices)-1] })
 }
 
 func (s *store) addCert(id string, c deviceCert) error {
@@ -290,14 +299,10 @@ func (s *store) addCert(id string, c deviceCert) error {
 	// 只保留正在用的那张与最新签发的一张。
 	old := d.Certs
 	d.Certs = []deviceCert{old[0], c}
-	if err := errors.Join(s.save(), s.exportLocked()); err != nil {
-		d.Certs = old
-		return errors.Join(err, s.save())
-	}
-	return nil
+	return s.commitLocked(func() { d.Certs = old })
 }
 
-// revoke 吊销设备并删除它的动态码密钥、会话与上游登录。
+// revoke 吊销设备并删除它的动态码密钥、会话与上游登录。写失败时不撤回：内存里保持已吊销，由人重试到成功。
 func (s *store) revoke(id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
