@@ -201,13 +201,15 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协
 
   test('③ 图片缩略图经 image 端点放大 + 主进程 /api/file 仅查询串 302→200 与跨源/413 防护', async () => {
     const loadImageButton = session.page.getByTestId('chat-load-image-btn').first()
+    // 主进程预取也会对页内图片发 image 请求：只断言点击「加载图片」新增的那一次
+    const imageRequestsBefore = session.fake.apiRequests.filter((r) => r.endpoint === 'image').length
     await scrollIntoViewAndSettle(session.page, loadImageButton)
     await loadImageButton.click()
     const thumb = session.page.getByTestId('rich-img-thumb').first()
     await expect(thumb).toBeVisible()
-    const imgReq = session.fake.apiRequests.find((r) => r.endpoint === 'image')
-    expect(imgReq).toBeDefined()
-    expect(imgReq?.payload).toEqual({ sessionId: 'room-1', attachmentId: 'att-1' })
+    const addedImageRequests = session.fake.apiRequests.filter((r) => r.endpoint === 'image').slice(imageRequestsBefore)
+    expect(addedImageRequests).toHaveLength(1)
+    expect(addedImageRequests[0]?.payload).toEqual({ sessionId: 'room-1', attachmentId: 'att-1' })
     await thumb.click()
     const lightbox = session.page.getByTestId('rich-img-lightbox').first()
     await expect(lightbox).toBeVisible()
