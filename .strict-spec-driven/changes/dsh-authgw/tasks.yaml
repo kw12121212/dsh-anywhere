@@ -17,19 +17,19 @@ sections:
   Testing:
     unit-and-race:
       text: 跑竞态检测与静态检查。
-      status: pending
+      status: complete
       command: cd tools/dsh-authgw && go vet ./... && go test -race -count=1 ./...
     fuzz-smoke:
       text: 对 PROXY 头解析与路径判断各做 10 秒模糊测试。
-      status: pending
+      status: complete
       command: cd tools/dsh-authgw && go test -run '^$' -fuzz '^FuzzProxyHeader$' -fuzztime 10s . && go test -run '^$' -fuzz '^FuzzPathPolicy$' -fuzztime 10s .
     mutation-check:
       text: 变异核验：去掉逐请求设备检查、重放计入失败、加全局冷却、放宽 token 拦截、扩大 token 拦截、共用上游登录、PROXY 头可选、吊销不断流、未确认即签发、日志带查询串等，每项都必须被测试打红；结果写入 evidence/mutations.md。
-      status: pending
+      status: complete
   Verification:
     real-dsh-smoke:
       text: 用真实二进制做冒烟：在临时 HOME 和备用端口另起一个隔离的 dsh web 实例（不使用现网 dsh-web，也不向它发登录请求），网关起在 127.0.0.2，跑通登记、登录、GET 首页、接口请求、WebSocket 握手、吊销，结束后全部清理。
-      status: pending
+      status: complete
     full-regression:
       text: 跑 config.yaml 的完整回归命令，原始输出存 evidence/verification/。
-      status: pending
+      status: complete
