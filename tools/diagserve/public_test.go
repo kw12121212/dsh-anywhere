@@ -759,8 +759,15 @@ func TestPublicFlagValidation(t *testing.T) {
 				args = append(args, "--"+k, v)
 			}
 		}
-		var out, errOut bytes.Buffer
-		return runMain(args, &out, &errOut), errOut.String()
+		errOut, done := &lockedBuffer{}, make(chan int, 1)
+		go func() { done <- runMain(args, io.Discard, errOut) }()
+		select {
+		case code := <-done:
+			return code, errOut.String()
+		case <-time.After(5 * time.Second):
+			t.Fatalf("%v 应报错退出，却启动了服务", change)
+			return 0, ""
+		}
 	}
 	for name, tc := range map[string]struct {
 		change map[string]string
