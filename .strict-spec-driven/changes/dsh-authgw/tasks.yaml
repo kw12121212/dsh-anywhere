@@ -16,7 +16,7 @@ sections:
       status: complete
     review-round-1:
       text: 按架构师审核修正：任何 401 都用固定需登录地址判断 dsh 登录是否失效，不看正文；状态或导出写失败不再忽略；退出断开本会话连接；目录与 CA 私钥权限检查；限流表硬上限；TLS 提示设备 CA；enroll 校验返回证书并支持标准输入。先提交失败的测试，再改实现。
-      status: pending
+      status: complete
   Testing:
     unit-and-race:
       text: 跑竞态检测与静态检查。
@@ -31,7 +31,7 @@ sections:
       status: complete
     enroll-and-export-tests:
       text: enroll 命令的成功与失败路径、导出名单更新与写失败、HEAD 两种 401 的回归测试。
-      status: pending
+      status: complete
       command: cd tools/dsh-authgw && go test -race -count=1 -run 'Enroll|Export|Upstream|Renewal|SessionRules|StateFiles' ./...
   Verification:
     real-dsh-smoke:

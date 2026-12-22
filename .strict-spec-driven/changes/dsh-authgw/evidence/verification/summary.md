@@ -39,3 +39,29 @@ token_in_logs=0
 - 没有在 GAMEPC 上部署；没有手机、桌面端真机
 - `tailscale serve --tcp --proxy-protocol=2` 的实际头格式没有实测，只按规范实现（接受附加字段）
 - WSL mirrored 模式下，局域网入口看到的来源地址是否为真实设备地址，要部署时确认
+
+# 审核后第二轮
+
+## 红基线
+11 项新测试（HEAD 401、慢 401、退出断流、证书切换写失败、导出失败、CA 提示、权限、限流上限、enroll 命令、返回证书不符、网段）在旧实现上逐个运行，全部退出 1。
+
+## 真实 dsh 冒烟查出的新问题
+假 dsh 原先按「页面 401 以 `dsh web authentication required` 开头」实现，与真实 dsh 0.3.0-rc.1 不符：未登录时首页返回整页 HTML，其他地址返回 `unauthorized`。结果是登录失效后打开首页，用户会看到 dsh 自己的登录页。
+改为用固定需登录地址判断登录是否失效，不看正文；假 dsh 已改成与实测一致。先改测试（旧实现退出 1），再改代码。
+
+隔离网络里重跑全链路，并三次把存盘的 dsh 登录改坏后重启网关：
+```
+enroll_exit=0（--code - 从标准输入读）   两侧指纹一致
+两条路：login=200   index=200 bytes=49543   token_root=400   connect=400   101 Switching Protocols
+head_index=200
+head_after_broken_login=200
+broken2_get_index=200 bytes=49543
+broken3_api=404（dsh 上不存在的接口，说明登录已恢复）
+upstream_logins=4（首次 1 次 + 改坏 3 次）
+dsh_down=502 t=0.017243   after_revoke=403   ssh_allow_lines=0   token_in_logs=0
+```
+
+## 定向与完整回归
+- `go vet ./... && go test -race -count=1 ./...`：退出 0（24.9s）；两项模糊测试各 10 秒退出 0
+- 变异 29 项全红，见 mutations.md
+- 完整回归一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，见 full-regression-review-round.log（被测提交 ee65cb8c，基于 dev 25ee4aa1）
