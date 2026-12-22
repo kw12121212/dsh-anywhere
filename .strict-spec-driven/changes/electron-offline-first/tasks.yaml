@@ -235,9 +235,22 @@ sections:
         npm run build
         xvfb-run -a npx playwright test e2e/pixel-offline-first.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-about-update.spec.ts e2e/pixel-office.spec.ts e2e/pixel-chat-ops.spec.ts e2e/pixel-town-ledger.spec.ts
         echo T7_E2E_BUILD_OK
+    t8a-adapt-daily-news-prefetch-assertion:
+      text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first（分支 feat/electron-offline-first，当前 HEAD b1bf226d，树干净）适配 e2e/pixel-town-daily-news.spec.ts ⑥「只读宿主…全程零写端点调用」测试的启动期只读端点断言：主进程按 electron-offline-first 规格在连接后对 state 中全部会话做只读首页预取（chat / room-chat / agent-chat / image），该测试原本把启动握手（''、hello、state、update-check）之外出现的端点精确断言为 ['schedules','usage']，预取会使其多出 chat 与 room-chat 只读调用而失败。最小改法：在该 spec 里定义常量 PREFETCH_READ_ENDPOINTS = ['chat', 'room-chat', 'agent-chat', 'image']（注释说明来自 pixel-office-offline-first 的全部会话预取、均为只读端点），把 ⑥ 的断言改为「过滤掉 STARTUP_ENDPOINTS 与 PREFETCH_READ_ENDPOINTS 后恰好等于 ['schedules','usage']」（或等价写法，保持可读），保留 writeCalls() 为空的零写端点断言、保留其它所有断言与测试行为不变；不得改动产品代码、不得放宽写端点断言、不得改其它 spec。完成后显式暂存该 spec 与变更目录（含本任务 apply 状态）提交，在 worktree 根目录原样执行本任务 command（与门镜像 gates/t8a.sh 逐字节一致）：先 grep 新常量与新断言，再 npm run build + xvfb-run -a npx playwright test e2e/pixel-town-daily-news.spec.ts，期望最后一行 T8A_DAILY_NEWS_OK 且 EXIT=0；门未过不得标记完成。不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）。
+      status: pending
+      command: |-
+        set -e
+        grep -qF 'PREFETCH_READ_ENDPOINTS' e2e/pixel-town-daily-news.spec.ts
+        grep -qF 'PREFETCH_READ_ENDPOINTS = [' e2e/pixel-town-daily-news.spec.ts
+        grep -qF "'agent-chat'" e2e/pixel-town-daily-news.spec.ts
+        grep -qF 'writeCalls()).toEqual([])' e2e/pixel-town-daily-news.spec.ts
+        grep -qF "'schedules', 'usage'" e2e/pixel-town-daily-news.spec.ts
+        npm run build
+        xvfb-run -a npx playwright test e2e/pixel-town-daily-news.spec.ts
+        echo T8A_DAILY_NEWS_OK
   Verification:
     t8-final-regression-and-gates:
-      text: 在干净树跑最终回归与门禁：确认 t1–t7 均 complete、树干净后执行本任务 command（原样，不加工）——命令开头是 4 条产物守卫（pixel-sync.ts、e2e/pixel-offline-first.spec.ts、offlineReadCache、recoverIfLocalFailure），基线必红；通过后依次期望 T8_SCOPE_OK、T8_REDLINE_ZERO、T8_CLEAN_TREE_OK（回归前先验树干净）、T8_REGRESSION_EXIT=0、T8_ANDROID_CORE_OK、T8_GUARD_ZERO，最后一行必须是 T8_GUARD_ZERO 且整个命令 EXIT=0。门内回归是 config.yaml 的 497 字节 project_regression 命令原文（npm ci+typecheck+build+test:coverage+xvfb e2e+Android core test+Go×2+像素六项）；范围白名单仅放行本变更文件（pixel-offline/pixel-ipc/pixel-channels/index/pixel-sync/classic-shell 及各自测试、preload/pixel.ts、renderer 的 env.d.ts/ChatPanel/chat/ManageAgentsPanel/PixelShell 及测试、i18n.ts、e2e 的 pixel-offline-first/mode-switcher/pixel-about-update/pixel-office/pixel-chat-ops/pixel-town-ledger 六个 spec 与 fake-dsh、变更目录）；红线 android/testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 改动 0。把门日志 gate-t8.log、regression.log、范围统计与最终数字写入 /home/wx766/.local/share/dsh-handoff/electron-offline-first/evidence/，在 PROGRAMMER_HANDOFF.md 记录现场（HEAD、提交清单、diff 统计、回归数字、构建说明、偏离与风险），然后严格按 apply 技能仅本任务/变更目录暂存并提交、标记 t8 完成。不 archive、不 push、不合 dev。
+      text: 在干净树跑最终回归与门禁：确认 t1–t7 与 t8a 均 complete、树干净后执行本任务 command（原样，不加工）——命令开头是 4 条产物守卫（pixel-sync.ts、e2e/pixel-offline-first.spec.ts、offlineReadCache、recoverIfLocalFailure），基线必红；通过后依次期望 T8_SCOPE_OK、T8_REDLINE_ZERO、T8_CLEAN_TREE_OK（回归前先验树干净）、T8_REGRESSION_EXIT=0、T8_ANDROID_CORE_OK、T8_GUARD_ZERO，最后一行必须是 T8_GUARD_ZERO 且整个命令 EXIT=0。门内回归是 config.yaml 的 497 字节 project_regression 命令原文（npm ci+typecheck+build+test:coverage+xvfb e2e+Android core test+Go×2+像素六项）；范围白名单仅放行本变更文件（pixel-offline/pixel-ipc/pixel-channels/index/pixel-sync/classic-shell 及各自测试、preload/pixel.ts、renderer 的 env.d.ts/ChatPanel/chat/ManageAgentsPanel/PixelShell 及测试、i18n.ts、e2e 的 pixel-offline-first/mode-switcher/pixel-about-update/pixel-office/pixel-chat-ops/pixel-town-ledger/pixel-town-daily-news 七个 spec 与 fake-dsh、变更目录）；（e2e/pixel-town-daily-news.spec.ts 的启动期只读端点断言已由 t8a 适配为把预取只读端点 chat/room-chat/agent-chat/image 计入启动期只读调用、零写端点断言不变，本任务不重复改该 spec。）红线 android/testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 改动 0。把门日志 gate-t8.log、regression.log、范围统计与最终数字写入 /home/wx766/.local/share/dsh-handoff/electron-offline-first/evidence/，在 PROGRAMMER_HANDOFF.md 记录现场（HEAD、提交清单、diff 统计、回归数字、构建说明、偏离与风险），然后严格按 apply 技能仅本任务/变更目录暂存并提交、标记 t8 完成。不 archive、不 push、不合 dev。
       status: pending
       command: |-
         set -e
@@ -245,6 +258,7 @@ sections:
         test -f e2e/pixel-offline-first.spec.ts
         grep -qF 'offlineReadCache' src/preload/pixel.ts
         grep -qF 'recoverIfLocalFailure' src/main/classic-shell.ts
+        grep -qF 'PREFETCH_READ_ENDPOINTS' e2e/pixel-town-daily-news.spec.ts
         mkdir -p /tmp/dnr-eof-124
         python3 -c "
         import sys, yaml
@@ -252,7 +266,7 @@ sections:
         " > /tmp/dnr-eof-124/base-cmd.txt
         test "$(wc -c < /tmp/dnr-eof-124/base-cmd.txt)" = 497
         grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-eof-124/base-cmd.txt
-        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/main/(pixel-offline|pixel-offline\.test|pixel-ipc|pixel-ipc\.test|pixel-channels|pixel-channels\.test|index|pixel-sync|pixel-sync\.test|classic-shell|classic-shell\.test)\.ts|src/preload/pixel\.ts|src/renderer/pixel/(env\.d\.ts|ChatPanel\.tsx|ChatPanel\.test\.tsx|chat\.ts|chat\.test\.ts|ManageAgentsPanel\.tsx|ManageAgentsPanel\.test\.tsx|PixelShell\.tsx|PixelShell\.test\.tsx|i18n\.ts)|e2e/(mode-switcher\.spec\.ts|pixel-about-update\.spec\.ts|pixel-offline-first\.spec\.ts|pixel-office\.spec\.ts|pixel-chat-ops\.spec\.ts|pixel-town-ledger\.spec\.ts|fake-dsh\.ts)|\.strict-spec-driven/changes/electron-offline-first/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/main/(pixel-offline|pixel-offline\.test|pixel-ipc|pixel-ipc\.test|pixel-channels|pixel-channels\.test|index|pixel-sync|pixel-sync\.test|classic-shell|classic-shell\.test)\.ts|src/preload/pixel\.ts|src/renderer/pixel/(env\.d\.ts|ChatPanel\.tsx|ChatPanel\.test\.tsx|chat\.ts|chat\.test\.ts|ManageAgentsPanel\.tsx|ManageAgentsPanel\.test\.tsx|PixelShell\.tsx|PixelShell\.test\.tsx|i18n\.ts)|e2e/(mode-switcher\.spec\.ts|pixel-about-update\.spec\.ts|pixel-offline-first\.spec\.ts|pixel-office\.spec\.ts|pixel-chat-ops\.spec\.ts|pixel-town-ledger\.spec\.ts|pixel-town-daily-news\.spec\.ts|fake-dsh\.ts)|\.strict-spec-driven/changes/electron-offline-first/.*)$' | wc -l)" = 0
         echo T8_SCOPE_OK
         test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android | wc -l)" = 0
         echo T8_REDLINE_ZERO
@@ -279,7 +293,7 @@ sections:
         grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-eof-124/guard.out
         echo T8_GUARD_ZERO
     t9-final-verify:
-      text: 最终 verify 门：先 strict-spec-cli apply electron-offline-first 标记 t9 完成（使 totalTasks=9 时 verify 无 pending 诊断），然后在干净树原样执行本任务 command（与门镜像 gates/t9.sh 逐字节一致）：strict-spec-cli verify electron-offline-first 落 /tmp/dnr-eof-124/verify.json，并断言 valid:true、totalTasks=9、completeTasks=9、remainingPending=0、openQuestionCount=0、diagnostics=[]，期望打印 T9_VERIFY_OK 且 EXIT=0。另在干净树单独跑一次 verify 存原样 JSON 到 ~/.local/share/dsh-handoff/electron-offline-first/evidence/verify-final.json；核对 9 个任务状态与 HEAD 干净；把最终现场补充进 PROGRAMMER_HANDOFF.md。不 archive、不 push。若门未过先查 tasks 状态/verify 诊断并回报架构师，不自行改门。
+      text: 最终 verify 门：先 strict-spec-cli apply electron-offline-first 标记 t9 完成（使 totalTasks=10 时 verify 无 pending 诊断），然后在干净树原样执行本任务 command（与门镜像 gates/t9.sh 逐字节一致）：strict-spec-cli verify electron-offline-first 落 /tmp/dnr-eof-124/verify.json，并断言 valid:true、totalTasks=10、completeTasks=10、remainingPending=0、openQuestionCount=0、diagnostics=[]，期望打印 T9_VERIFY_OK 且 EXIT=0。另在干净树单独跑一次 verify 存原样 JSON 到 ~/.local/share/dsh-handoff/electron-offline-first/evidence/verify-final.json；核对 10 个任务状态与 HEAD 干净；把最终现场补充进 PROGRAMMER_HANDOFF.md。不 archive、不 push。若门未过先查 tasks 状态/verify 诊断并回报架构师，不自行改门。
       status: pending
       command: |-
         set -e
@@ -289,8 +303,8 @@ sections:
         import json
         d=json.load(open('/tmp/dnr-eof-124/verify.json'))
         assert d.get('valid') is True
-        assert d.get('totalTasks') == 9
-        assert d.get('completeTasks') == 9
+        assert d.get('totalTasks') == 10
+        assert d.get('completeTasks') == 10
         assert d.get('remainingPending') == 0
         assert d.get('openQuestionCount') == 0
         assert d.get('diagnostics') == []
