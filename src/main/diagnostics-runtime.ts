@@ -86,6 +86,14 @@ export class DiagnosticsRuntime {
     return round
   }
 
+  // flushFresh 换了上报地址之后调用：等在途的一轮结束，再用新的地址发一轮。
+  async flushFresh(): Promise<void> {
+    if (this.flushing) {
+      await this.pending.catch(() => {})
+    }
+    return this.flush()
+  }
+
   private pending: Promise<void> = Promise.resolve()
 
   private async runRound(): Promise<void> {

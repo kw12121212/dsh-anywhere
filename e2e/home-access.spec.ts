@@ -157,8 +157,9 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     await block.getByLabel('绑定码').fill(code)
     await block.locator('#home-bind').click()
     const shown = await block.locator('#home-fingerprint').textContent()
-    const approved = act('approve')
-    expect(approved).toContain(shown!)
+    // 家里终端显示同一串指纹，核对后才按 y
+    await expect.poll(() => readFileSync(join(lab, 'onboard.log'), 'latin1')).toContain(shown!)
+    act('approve')
     await expect.poll(() => remote(app), { timeout: 30_000 }).toBe('https://home.test:13080/')
     expect(await remote(app, 'isSecureContext')).toBe(true)
     expect(count('login')).toBe(1)

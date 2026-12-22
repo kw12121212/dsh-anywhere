@@ -74,6 +74,31 @@ describe('DiagnosticsRuntime 绑定家里电脑（desktop-home-access）', () =>
     expect(h.sent).toEqual(['https://home.test:18791/api/diagnostics/reports'])
   })
 
+  it('换地址后重新发一轮，不并入在途的那一轮', async () => {
+    const h = setup('https://a.test')
+    const answers: ((o: DiagSendOutcome) => void)[] = []
+    const runtime = new DiagnosticsRuntime({
+      queue: h.queue,
+      loadEndpoint: () => h.endpoint,
+      send: (url) => {
+        h.sent.push(url)
+        return new Promise((resolve) => answers.push(resolve))
+      },
+      appVersion: '1',
+      device: 'x',
+      osVersion: '1'
+    })
+    runtime.recordLoadError('network', 'https://a.test/')
+    h.endpoint = 'https://b.test'
+    const fresh = runtime.flushFresh()
+    answers.shift()!('failed')
+    await expect.poll(() => answers.length).toBe(1)
+    answers.shift()!('delivered')
+    await fresh
+    expect(h.sent).toEqual(['https://a.test/api/diagnostics/reports', 'https://b.test/api/diagnostics/reports'])
+    expect(h.queue.load()).toHaveLength(0)
+  })
+
   it('家里因证书或限流拒绝时保留，其他 4xx 丢弃；没有绑定时照旧', () => {
     expect([200, 204, 400, 401, 403, 413, 429, 302, 500].map((s) => reportOutcome(s, true))).toEqual([
       'delivered',

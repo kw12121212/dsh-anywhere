@@ -139,7 +139,7 @@ function createHome(): HomeRuntime {
     onSwitched: () => {
       officeUpdates?.sourceChanged()
       officeUpdates?.startAutoCheck()
-      void diagRuntime?.flush().catch(() => {})
+      void diagRuntime?.flushFresh().catch(() => {})
       handleReload()
     }
   })

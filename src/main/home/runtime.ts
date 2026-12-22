@@ -37,11 +37,11 @@ export class HomeRuntime {
       onBound: async () => {
         await this.attach()
         // 同一个家重新绑定时转发口不变，但 Chromium 保留着用旧证书建立的连接
-        this.door?.drop()
+        await this.dropConnections()
       },
       onRoute: () => deps.onView(),
       // 之后的连接都出示新证书
-      onRenewed: () => this.door?.drop()
+      onRenewed: () => void this.dropConnections()
     })
   }
 
@@ -86,7 +86,7 @@ export class HomeRuntime {
     }
     const before = this.access.dshURL
     const result = await this.access.checkIn()
-    if (this.access.dshURL !== before) this.door?.drop()
+    if (this.access.dshURL !== before) void this.dropConnections()
     this.deps.onView()
     return result
   }
@@ -98,7 +98,7 @@ export class HomeRuntime {
   // networkChanged 网络恢复或系统唤醒：断开走旧路线的连接，下一次从局域网选起。
   networkChanged(): void {
     this.access.networkChanged()
-    this.door?.drop()
+    void this.dropConnections()
   }
 
   proxyLogin(info: ProxyAuthInfo): { username: string; password: string } | null {
@@ -180,10 +180,17 @@ export class HomeRuntime {
       return { ok: false, error: messageOf(error) }
     }
     this.notice = '地址已更新。'
-    this.door?.drop()
+    await this.dropConnections()
     this.deps.onView()
     this.deps.onSwitched()
     return { ok: true }
+  }
+
+  // dropConnections 断开全部现有连接。两头都要断：只断转发口这头，Chromium 可能仍把下一个请求发到已断的连接上。
+  private async dropConnections(): Promise<void> {
+    if (this.door === null) return
+    this.door.drop()
+    await Promise.all(this.deps.partitions.map((p) => p.closeAllConnections().catch(() => {})))
   }
 
   private show(step: HomeView['step']): void {

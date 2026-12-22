@@ -189,8 +189,11 @@ describe('绑定后', () => {
       await expect.poll(() => door().size).toBe(1)
     }
     await hold()
+    const closed = (): number => parts[2]!.log.filter((l) => l === 'close').length
+    const before = closed()
     r.networkChanged()
     await expect.poll(() => door().size).toBe(0)
+    expect(closed()).toBe(before + 1)
     await hold()
     pc.now += 60_000
     await r.bind(CODE)

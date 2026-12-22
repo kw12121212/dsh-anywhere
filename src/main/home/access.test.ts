@@ -1,6 +1,6 @@
 import { X509Certificate } from 'node:crypto'
 import { connect as tcp } from 'node:net'
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BindError } from './access'
@@ -307,6 +307,34 @@ describe('连接前检查（automatic-sign-in）', () => {
     home.discoveryReply = () => ({ status: 200, body: home.document(13443) })
     expect(await access.checkIn()).toEqual(READY)
     expect([access.dshURL, access.fetched?.stale]).toEqual([`https://${HOST}:13443/`, false])
+  })
+
+  it('从没取得过发现内容时，按约定端口访问', async () => {
+    home.discoveryReply = () => ({ status: 500 })
+    unlinkSync(join(pc.dir, 'discovery-cache.json'))
+    const again = await pc.access()
+    expect([again.dshURL, again.fetched]).toEqual([`https://${HOST}:13080/`, null])
+    expect(await again.checkIn()).toEqual(READY)
+  })
+
+  it('经 Tailscale：dsh 只认家里的证书；发现服务只认系统证书且不出示设备证书', async () => {
+    const front = await FakeHome.start(serverLeaf(publicCA))
+    front.discoveryReply = () => ({ status: 200, body: home.document(13443) })
+    let dshPeer = home
+    const only = await pc.access({
+      dial: (host, port) => {
+        if (host !== HOST) throw Object.assign(new Error('x'), { code: 'ECONNREFUSED' })
+        return tcp(port === 18791 ? front.port : dshPeer.port, '127.0.0.1')
+      }
+    })
+    pc.now += 400_000
+    expect(await only.checkIn()).toEqual(READY)
+    expect(only.dshURL).toBe(`https://${HOST}:13443/`)
+    expect(front.seen).toMatchObject([{ line: 'GET /api/discovery/v1', device: null }])
+    dshPeer = front
+    expect(await only.checkIn()).toEqual(problem('impostor', { route: 'tailscale' }))
+    expect(front.seen).toHaveLength(1)
+    front.close()
   })
 
   it('发现内容没变时续用缓存', async () => {
