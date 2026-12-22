@@ -78,8 +78,8 @@ func (h *Handler) serveAsset(w http.ResponseWriter, r *http.Request, name string
 		return
 	}
 	defer f.Close()
-	// 续传靠 ETag 判断是不是同一个文件：修改时间只精确到秒，同名文件可能被重新发布。
-	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x"`, fi.ModTime().UnixNano(), fi.Size()))
+	// 续传靠 ETag 判断是不是同一个文件（design: update-etag）。
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x-%x"`, fi.ModTime().UnixNano(), changeStamp(fi), fi.Size()))
 	if name == updateLatestName {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")

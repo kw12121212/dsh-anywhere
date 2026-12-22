@@ -337,7 +337,7 @@ func serveContext(ctx context.Context, o serveOptions, logger *slog.Logger, read
 	var mu sync.Mutex
 	var servers []*http.Server
 	stopped := false
-	errCh := make(chan error, 4)
+	errCh := make(chan error, 4) // 最多四个监听，各发一次，不会阻塞
 	serve := func(ln net.Listener, h http.Handler) {
 		srv := newHTTPServer(h)
 		mu.Lock()
@@ -349,13 +349,16 @@ func serveContext(ctx context.Context, o serveOptions, logger *slog.Logger, read
 		servers = append(servers, srv)
 		go func() { errCh <- srv.Serve(ln) }()
 	}
-	stop := func() {
+	ctx, cancel := context.WithCancel(ctx) // 任何原因退出都要停掉局域网重试
+	defer cancel()
+	stop := sync.OnceFunc(func() {
+		cancel()
 		mu.Lock()
 		stopped = true
 		list := slices.Clone(servers)
 		mu.Unlock()
-		shutCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
-		defer cancel()
+		shutCtx, done := context.WithTimeout(context.Background(), shutdownTimeout)
+		defer done()
 		var wg sync.WaitGroup
 		for _, srv := range list {
 			wg.Go(func() {
@@ -365,7 +368,7 @@ func serveContext(ctx context.Context, o serveOptions, logger *slog.Logger, read
 			})
 		}
 		wg.Wait()
-	}
+	})
 	defer stop()
 
 	handler := NewHandler(store, logger).WithUpdatesDir(o.updates)

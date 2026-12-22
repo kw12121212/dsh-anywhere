@@ -107,38 +107,37 @@ func (c publicConfig) discoveryDocument(now time.Time) (body []byte, etag string
 	return append(body, '\n'), `W/"` + hex.EncodeToString(sum[:12]) + `"`
 }
 
-// deviceList 读取认证网关导出的设备名单。文件一变就重读；读不出来就报错，不沿用旧内容。
+// deviceList 读取认证网关导出的设备名单。名单只有几 KB，每次都重读并完整校验；
+// 读不出来就报错，不沿用旧内容。只在可用与不可用之间变化时写日志。
 type deviceList struct {
 	path string
+	log  *slog.Logger
 
 	mu   sync.Mutex
-	info os.FileInfo
-	byFP map[string]deviceEntry
+	down bool
 }
 
 type deviceEntry struct {
-	SHA256   string `json:"sha256"`
-	DeviceID string `json:"device_id"`
-	Status   string `json:"status"`
+	SHA256   string     `json:"sha256"`
+	DeviceID string     `json:"device_id"`
+	Status   string     `json:"status"`
+	NotAfter *time.Time `json:"not_after"`
 }
 
 func (l *deviceList) find(fingerprint string) (deviceEntry, error) {
+	m, err := readDeviceList(l.path)
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	fi, err := os.Stat(l.path)
-	if err != nil {
-		l.info = nil
-		return deviceEntry{}, err
+	if changed := (err != nil) != l.down; changed && err != nil {
+		l.log.Error("设备名单不可用，需要证书的请求会返回 503", "error", err.Error())
+	} else if changed {
+		l.log.Info("设备名单已恢复")
 	}
-	if l.info == nil || !os.SameFile(l.info, fi) || !l.info.ModTime().Equal(fi.ModTime()) || l.info.Size() != fi.Size() {
-		l.info = nil
-		if l.byFP, err = readDeviceList(l.path); err != nil {
-			return deviceEntry{}, err
-		}
-		l.info = fi
-	}
-	return l.byFP[fingerprint], nil
+	l.down = err != nil
+	return m[fingerprint], err
 }
+
+var fingerprintRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
 
 func readDeviceList(path string) (map[string]deviceEntry, error) {
 	b, err := os.ReadFile(path)
@@ -146,21 +145,21 @@ func readDeviceList(path string) (map[string]deviceEntry, error) {
 		return nil, err
 	}
 	var v struct {
-		Schema  string        `json:"schema"`
-		Devices []deviceEntry `json:"devices"`
+		Schema  string         `json:"schema"`
+		Devices *[]deviceEntry `json:"devices"`
 	}
-	if err := json.Unmarshal(b, &v); err != nil {
-		return nil, errors.New("设备名单不是合法的 JSON")
+	if json.Unmarshal(b, &v) != nil {
+		return nil, errors.New("内容不是合法的 JSON")
+	}
+	if v.Schema != "dsh-devices/1" || v.Devices == nil {
+		return nil, errors.New("版本不符或缺少 devices")
 	}
 	m := map[string]deviceEntry{}
-	for _, d := range v.Devices {
-		if len(d.SHA256) != 64 || d.DeviceID == "" || (d.Status != "active" && d.Status != "revoked") {
-			return nil, errors.New("设备名单里有不认识的条目")
+	for _, d := range *v.Devices {
+		if _, dup := m[d.SHA256]; dup || !fingerprintRe.MatchString(d.SHA256) || d.DeviceID == "" || d.NotAfter == nil || (d.Status != "active" && d.Status != "revoked") {
+			return nil, errors.New("有重复、缺字段或不认识的条目")
 		}
 		m[d.SHA256] = d
-	}
-	if v.Schema != "dsh-devices/1" || len(m) != len(v.Devices) {
-		return nil, errors.New("设备名单版本不符或有重复条目")
 	}
 	return m, nil
 }
@@ -177,7 +176,8 @@ const (
 // （tech/diagnostics 规则 diagserve-tailnet-exposure-only、public-routes-exact-match）。
 type publicHandler struct {
 	entry     entryKind
-	base      *Handler
+	base      *Handler // 日志已静音：处理细节可能含请求内容
+	log       *slog.Logger
 	devices   *deviceList
 	limits    *publicLimits
 	discovery http.HandlerFunc
@@ -185,7 +185,8 @@ type publicHandler struct {
 }
 
 func newPublicHandler(entry entryKind, base *Handler, cfg publicConfig, devices *deviceList) *publicHandler {
-	return &publicHandler{entry: entry, base: base, devices: devices, limits: newPublicLimits(), discovery: cfg.serveDiscovery(time.Now()), idle: cfg.idle}
+	quiet := NewHandler(base.store, nil).WithUpdatesDir(base.updatesDir)
+	return &publicHandler{entry: entry, base: quiet, log: base.logger, devices: devices, limits: newPublicLimits(), discovery: cfg.serveDiscovery(time.Now()), idle: cfg.idle}
 }
 
 func (c publicConfig) serveDiscovery(now time.Time) http.HandlerFunc {
@@ -228,7 +229,7 @@ func (h *publicHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	route := matchPublic(r.URL.EscapedPath())
 	src := sourceAddr(r)
 	device := h.serve(rec, r, route, src)
-	h.base.logger.Info("public_request", "entry", string(h.entry), "method", r.Method, "route", route.name, "status", rec.status,
+	h.log.Info("public_request", "entry", string(h.entry), "method", r.Method, "route", route.name, "status", rec.status,
 		"duration_ms", time.Since(start).Milliseconds(), "source", src.String(), "device_id", device)
 }
 
@@ -237,7 +238,7 @@ func sourceAddr(r *http.Request) netip.Addr {
 	return ap.Addr().Unmap()
 }
 
-// serve 依次检查：频率 → 设备证书 → 地址 → 方法，最后才进入业务处理。返回设备 ID 供日志使用。
+// serve 依次检查：频率 → 设备证书 → 地址 → 方法，最后才进入业务处理（design: approach）。返回设备 ID 供日志使用。
 func (h *publicHandler) serve(w http.ResponseWriter, r *http.Request, route publicRoute, src netip.Addr) (device string) {
 	if h.limits != nil && !limit(w, h.limits.requests, src) {
 		return ""
@@ -290,7 +291,6 @@ func (h *publicHandler) admit(w http.ResponseWriter, r *http.Request) (device st
 	const rebind = "本机证书不可用，请回家重新绑定"
 	switch {
 	case err != nil:
-		h.base.logger.Error("设备名单不可用", "error", err.Error())
 		gateError(w, http.StatusServiceUnavailable, codeNoDeviceList, "家里暂时无法核对设备，请稍后重试")
 	case d.DeviceID == "":
 		gateError(w, http.StatusForbidden, "device_unknown", rebind)
@@ -315,7 +315,37 @@ func (h *publicHandler) download(w http.ResponseWriter, r *http.Request, src net
 		}
 		defer release()
 	}
-	h.base.serveAsset(&idleWriter{ResponseWriter: w, rc: http.NewResponseController(w), idle: h.idle}, r, name)
+	h.base.serveAsset(&refusalWriter{ResponseWriter: &idleWriter{ResponseWriter: w, rc: http.NewResponseController(w), idle: h.idle}}, r, name)
+}
+
+// refusalWriter 把标准库下载逻辑产生的纯文本拒绝改写成与其他拒绝一致的 JSON。
+type refusalWriter struct {
+	http.ResponseWriter
+	refused bool
+}
+
+func (w *refusalWriter) WriteHeader(status int) {
+	refusal, ok := map[int][2]string{
+		http.StatusNotFound:                     {"not_found", "没有这个地址"},
+		http.StatusPreconditionFailed:           {"precondition_failed", "文件已经变化"},
+		http.StatusRequestedRangeNotSatisfiable: {"range_not_satisfiable", "续传位置超出文件长度"},
+	}[status]
+	if !ok {
+		w.ResponseWriter.WriteHeader(status)
+		return
+	}
+	w.refused = true
+	for _, k := range []string{"ETag", "Last-Modified", "Content-Length", "Accept-Ranges"} {
+		w.Header().Del(k)
+	}
+	gateError(w.ResponseWriter, status, refusal[0], refusal[1])
+}
+
+func (w *refusalWriter) Write(p []byte) (int, error) {
+	if w.refused {
+		return len(p), nil // 标准库的纯文本正文
+	}
+	return w.ResponseWriter.Write(p)
 }
 
 // idleWriter 每次写出都把截止时间往后推：慢速下载不受总时长限制，停住的连接会被断开。
@@ -394,10 +424,8 @@ func startPublic(ctx context.Context, cfg publicConfig, base *Handler, serve fun
 		return &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"}, ClientAuth: auth, ClientCAs: roots, VerifyConnection: verify,
 			GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return load() }}
 	}
-	devices := &deviceList{path: cfg.devices}
-	if _, err := devices.find(""); err != nil {
-		log.Warn("设备名单暂不可用，需要证书的请求会返回 503", "error", err.Error())
-	}
+	devices := &deviceList{path: cfg.devices, log: log}
+	_, _ = devices.find("") // 启动时就把名单问题写进日志
 	relayLn, err := net.Listen("tcp4", cfg.relayListen)
 	if err != nil {
 		return "", "", "", fmt.Errorf("监听公网中转入口失败: %w", err)
