@@ -216,6 +216,10 @@ areas:
       title: 在外面经公网中转连回家里
       status: draft
       path: .strict-spec-driven/scenes/remote-access/reach-home-through-relay.yaml
+    stay-connected-while-moving:
+      title: 离家和回家时连接自动换路
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/stay-connected-while-moving.yaml
     use-dsh-through-gateway:
       title: 用登记过的设备打开家里的 dsh
       status: draft

@@ -27,6 +27,9 @@ specs:
   - id: harness-url-config
     title: harness URL 配置
     path: .strict-spec-driven/specs/harness-url-config.yaml
+  - id: home-route-selection
+    title: 自动选择回家的路线
+    path: .strict-spec-driven/specs/home-route-selection.yaml
   - id: load-failure
     title: 加载失败
     path: .strict-spec-driven/specs/load-failure.yaml
