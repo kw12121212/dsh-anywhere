@@ -271,7 +271,7 @@ sections:
   Verification:
     t8-final-regression-and-gates:
       text: 在干净树跑最终回归与门禁：确认 t1–t7、t8a 与 t8b 均 complete、树干净后执行本任务 command（原样，不加工）——命令开头是 4 条产物守卫（pixel-sync.ts、e2e/pixel-offline-first.spec.ts、offlineReadCache、recoverIfLocalFailure），基线必红；通过后依次期望 T8_SCOPE_OK、T8_REDLINE_ZERO、T8_CLEAN_TREE_OK（回归前先验树干净）、T8_REGRESSION_EXIT=0、T8_ANDROID_CORE_OK、T8_GUARD_ZERO，最后一行必须是 T8_GUARD_ZERO 且整个命令 EXIT=0。门内回归是 config.yaml 的 497 字节 project_regression 命令原文（npm ci+typecheck+build+test:coverage+xvfb e2e+Android core test+Go×2+像素六项）；范围白名单仅放行本变更文件（pixel-offline/pixel-ipc/pixel-channels/index/pixel-sync/classic-shell 及各自测试、preload/pixel.ts、renderer 的 env.d.ts/ChatPanel/chat/ManageAgentsPanel/PixelShell 及测试、i18n.ts、e2e 的 pixel-offline-first/mode-switcher/pixel-about-update/pixel-office/pixel-chat-ops/pixel-town-ledger/pixel-town-daily-news 七个 spec 与 fake-dsh、变更目录）；（e2e/pixel-town-daily-news.spec.ts 的启动期只读端点断言已由 t8a 适配为把预取只读端点 chat/room-chat/agent-chat/image 计入启动期只读调用、零写端点断言不变，本任务不重复改该 spec。）（ChatPanel.test.tsx 的群聊 feedTick 用例已由 t8b 把固定 10ms 等待改为条件等待，断言未放宽。）红线 android/testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 改动 0。把门日志 gate-t8.log、regression.log、范围统计与最终数字写入 /home/wx766/.local/share/dsh-handoff/electron-offline-first/evidence/，在 PROGRAMMER_HANDOFF.md 记录现场（HEAD、提交清单、diff 统计、回归数字、构建说明、偏离与风险），然后严格按 apply 技能仅本任务/变更目录暂存并提交、标记 t8 完成。不 archive、不 push、不合 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f src/main/pixel-sync.ts
