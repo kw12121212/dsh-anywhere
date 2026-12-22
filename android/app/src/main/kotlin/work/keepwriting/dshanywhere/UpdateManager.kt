@@ -16,6 +16,7 @@ import org.json.JSONObject
 import javax.net.ssl.HttpsURLConnection
 import work.keepwriting.core.Connector
 import work.keepwriting.core.HomeAccess
+import work.keepwriting.core.RouteException
 import work.keepwriting.core.SetupCheck
 import work.keepwriting.core.UpdateCheck
 import work.keepwriting.core.UpdateDownloader
@@ -227,7 +228,12 @@ class UpdateManager(
                 // IllegalStateException("HTTP <状态码>") 等的 message 才是可定位的原因，
                 // 只显示异常类名会丢掉它（1.8.0 的「IllegalStateException」即此坑）。
                 val cause = e.message?.trim()?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName
-                if (!restoreReady()) fail(tr("检查更新失败：$cause", "Update check failed: $cause"))
+                val shown = when {
+                    e !is RouteException -> cause
+                    e.untrusted != null -> tr("对方不是你家的电脑，已停止", "stopped, that is not your home computer")
+                    else -> tr("连不上家里", "home unreachable")
+                }
+                if (!restoreReady()) fail(tr("检查更新失败：$shown", "Update check failed: $shown"))
                 reportFailure("检查更新失败：$cause")
             }
         }.start()
