@@ -462,6 +462,40 @@ describe('ClassicShell 绑定家里电脑（desktop-home-access）', () => {
     expect(r.loaded).toHaveLength(2)
   })
 
+  it('主页面被拒绝而检查没有连上：显示错误页，网络恢复或重试后重新打开', async () => {
+    const r = await homeShell()
+    r.state.result = { kind: 'unreachable', reason: 'timeout' }
+    await r.shell.homeRefused(true)
+    expect([r.shell.showsHarness, r.shell.currentMode]).toEqual([false, 'local'])
+    expect(r.localStates.at(-1)).toMatchObject({ view: 'error', reason: 'timeout' })
+    r.state.result = { kind: 'ready' }
+    expect(r.shell.recoverIfLocalFailure()).toBe(true)
+    await settled()
+    expect([r.shell.showsHarness, r.loaded.length]).toEqual([true, 2])
+    r.state.result = { kind: 'unreachable', reason: 'untrusted' }
+    await r.shell.homeRefused(true)
+    expect(r.localStates.at(-1)).toMatchObject({ view: 'error', reason: 'tls' })
+  })
+
+  it('只是页面里的请求被拒绝而检查没有连上：页面保持不动', async () => {
+    const r = await homeShell()
+    r.state.result = { kind: 'unreachable', reason: 'timeout' }
+    await r.shell.homeRefused(false)
+    expect([r.shell.showsHarness, r.loaded.length]).toEqual([true, 1])
+  })
+
+  it('检查期间主页面也被拒绝：检查通过后仍会重新打开', async () => {
+    const r = await homeShell()
+    await Promise.all([r.shell.homeRefused(false), r.shell.homeRefused(true)])
+    await settled()
+    expect([r.state.checks, r.loaded.length]).toEqual([3, 2])
+    // 已经处理过的拒绝不影响下一次
+    r.state.now += 60_000
+    await r.shell.homeRefused(false)
+    await settled()
+    expect(r.loaded).toHaveLength(2)
+  })
+
   it('没有绑定时不做检查，会话失效仍显示重新认证页', async () => {
     const r = fakeRuntime(saved)
     r.shell.start()

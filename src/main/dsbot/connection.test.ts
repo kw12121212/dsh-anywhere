@@ -6,6 +6,7 @@ import type { ApiResult, FailureReason } from './api'
 import { DsbotConnection } from './connection'
 import type { ConnectionDeps, ConnectionSnapshot, FeedCallbacks, Prepared } from './connection'
 import { hostId } from '../host-id'
+import { askHome } from '../home/refusal'
 
 const fixtureText = (name: string): string => readFileSync(join(__dirname, '../../../testdata/dsbot', name), 'utf8')
 const fixture = (name: string): ApiResult => classifyResponse(200, undefined, fixtureText(name))
@@ -646,5 +647,100 @@ describe('DsbotConnection 绑定家里电脑（desktop-home-access）', () => {
     await vi.advanceTimersByTimeAsync(120_000)
     expect(remote.feeds).toHaveLength(2)
     expect(remote.last).toMatchObject({ status: 'auth-expired', homeProblem: { kind: 'revoked' } })
+  })
+
+  // 与 index.ts 同样的接法：请求被家里拒绝时先检查，检查通过就重发一次
+  const REFUSED: ApiResult = { ok: false, reason: 'auth-expired' }
+  const guarded = async (remote: FakeRemote, results: Prepared[]) => {
+    const checks: number[] = []
+    const connection: DsbotConnection = new DsbotConnection({
+      ...remote.deps,
+      post: (base, endpoint, payload) => askHome(() => remote.deps.post(base, endpoint, payload), () => connection.recheck()),
+      prepare: () => {
+        checks.push(remote.posts.length)
+        return Promise.resolve(results.length > 1 ? results.shift()! : results[0]!)
+      }
+    })
+    await connection.start()
+    remote.feed.callbacks.onResponse({ ok: true })
+    remote.feed.callbacks.onChunk(frame('b:1', 'hello', { revision: 10, boot: '237ee0c9-8b6b-4495-b63d-95bd2c05da59' }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect([remote.last.status, checks.length]).toEqual(['online', 1])
+    return { connection, checks }
+  }
+  // 会话失效：检查（自动登录）之前一直被拒绝
+  const refuseOnce = (remote: FakeRemote, endpoint: string, then: ApiResult): void => {
+    const answers = [REFUSED]
+    remote.answers[endpoint] = () => Promise.resolve(answers.shift() ?? then)
+  }
+
+  it('在线时增量 state 被拒绝：检查后立即补上，不拆长连接', async () => {
+    const remote = new FakeRemote()
+    const { checks } = await guarded(remote, [{ kind: 'ready' }])
+    const before = remote.postsOf('state').length
+    refuseOnce(remote, 'state', { ok: true, value: { revision: 11, bots: [1], rooms: [], sections: [], agents: [] } })
+    remote.feed.callbacks.onChunk(frame('b:2', 'revision', { revision: 11 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect([checks.length, remote.postsOf('state').length - before, remote.feeds.length]).toEqual([2, 2, 1])
+    expect(remote.last).toMatchObject({ status: 'online', revision: 11 })
+  })
+
+  it('在线时增量 state 被拒绝且已被吊销：说明原因，停止全部重试', async () => {
+    const remote = new FakeRemote()
+    const { checks } = await guarded(remote, [{ kind: 'ready' }, { kind: 'problem', problem: { kind: 'revoked' } }])
+    remote.answer('state', REFUSED)
+    remote.feed.callbacks.onChunk(frame('b:2', 'revision', { revision: 11 }))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(remote.last).toMatchObject({ status: 'auth-expired', homeProblem: { kind: 'revoked' } })
+    const sent = remote.posts.length
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect([checks.length, remote.posts.length, remote.feeds.length, remote.feed.aborted]).toEqual([2, sent, 1, true])
+  })
+
+  it('检查通过后仍被拒绝是 dsh 自己的答复：每次退避各检查一次，不连续重发', async () => {
+    const remote = new FakeRemote()
+    const { connection, checks } = await guarded(remote, [{ kind: 'ready' }])
+    remote.answer('send', REFUSED)
+    expect(await connection.call('send', { text: 'a' })).toEqual({ ok: false, reason: 'network' })
+    expect([remote.postsOf('send').length, checks.length, remote.last.status]).toEqual([2, 2, 'online'])
+  })
+
+  it('直接调用被拒绝：重新登录后重发并得到结果；已被吊销就说明原因', async () => {
+    const remote = new FakeRemote()
+    const { connection } = await guarded(remote, [{ kind: 'ready' }, { kind: 'ready' }, { kind: 'problem', problem: { kind: 'revoked' } }])
+    refuseOnce(remote, 'send', { ok: true, value: { ok: 1 } })
+    expect(await connection.call('send', { text: 'a' })).toEqual({ ok: true, value: { ok: 1 } })
+    remote.answer('send', REFUSED)
+    expect(await connection.call('send', { text: 'b' })).toEqual({ ok: false, reason: 'network' })
+    expect(remote.postsOf('send')).toHaveLength(3)
+    expect(remote.last).toMatchObject({ status: 'auth-expired', homeProblem: { kind: 'revoked' } })
+    // 已经说明原因之后不再检查
+    expect(await connection.recheck()).toBe(false)
+  })
+
+  it('同时被拒绝的多个请求共用一次检查；检查没有连上时不重发，连接照旧', async () => {
+    const remote = new FakeRemote()
+    const { connection, checks } = await guarded(remote, [{ kind: 'ready' }, { kind: 'retry' }])
+    remote.answer('send', REFUSED)
+    const results = await Promise.all([connection.call('send', { n: 1 }), connection.call('send', { n: 2 })])
+    expect(results).toEqual([{ ok: false, reason: 'network' }, { ok: false, reason: 'network' }])
+    expect([checks.length, remote.postsOf('send').length, remote.last.status]).toEqual([2, 2, 'online'])
+  })
+
+  it('检查时取得新的地址：用新地址重新开始', async () => {
+    const remote = new FakeRemote()
+    const { connection } = await guarded(remote, [{ kind: 'ready' }])
+    remote.answer('send', REFUSED)
+    remote.base = 'https://dsh.example.test:13443/'
+    expect(await connection.call('send', {})).toEqual({ ok: false, reason: 'network' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect([connection.baseUrl(), remote.feeds.length, remote.postsOf('send').length]).toEqual(['https://dsh.example.test:13443/', 2, 1])
+  })
+
+  it('没有绑定时不做检查，也不影响当前连接', async () => {
+    const remote = new FakeRemote()
+    const connection = await online(remote)
+    expect(await connection.recheck()).toBe(false)
+    expect([remote.last.status, remote.feeds.length]).toEqual(['online', 1])
   })
 })

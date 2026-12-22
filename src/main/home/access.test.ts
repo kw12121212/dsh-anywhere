@@ -1,4 +1,5 @@
 import { X509Certificate } from 'node:crypto'
+import type { KeyObject } from 'node:crypto'
 import { connect as tcp } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -420,6 +421,46 @@ describe('换证（certificate-refresh）', () => {
     home.renewDue = true
     home.renewReply = () => refusal(403, 'device_revoked')
     expect(await access.checkIn()).toEqual(problem('revoked'))
+  })
+
+  // 换新成功的同时发生一件事，之后立即用新证书查询时才看得到
+  const renewedThen = (then: () => void) => (key: KeyObject) => {
+    then()
+    return { status: 200, body: JSON.stringify({ cert_chain: [deviceCertificate(key, '0011223344556601#2'), deviceCA.cert] }) }
+  }
+
+  it.each([
+    ['device_revoked', 'revoked'],
+    ['device_expired', 'certificate-expired'],
+    ['device_unknown', 'unknown-device']
+  ])('换新后立即查询得知 %s，当次就说明', async (code, kind) => {
+    const access = await pc.bound()
+    home.renewDue = true
+    home.renewReply = renewedThen(() => (home.deviceError = code))
+    expect(await access.checkIn()).toEqual(problem(kind))
+    expect([pc.jar.value, pc.renewed]).toEqual([null, 1])
+  })
+
+  it('换新时或换新后会话已失效，当次重新登录', async () => {
+    const access = await pc.bound()
+    home.renewDue = true
+    home.renewReply = renewedThen(expire)
+    expect(await access.checkIn()).toEqual(READY)
+    expect([logins(), home.sessions.has(pc.jar.value!)]).toEqual([2, true])
+    home.renewReply = () => {
+      expire()
+      return refusal(401, 'login_required')
+    }
+    expect(await access.checkIn()).toEqual(READY)
+    expect([logins(), home.sessions.has(pc.jar.value!)]).toEqual([3, true])
+  })
+
+  it('换新后的查询没有连上，不影响使用', async () => {
+    const access = await pc.bound()
+    home.renewDue = true
+    home.renewReply = renewedThen(() => (pc.reachable = () => false))
+    expect(await access.checkIn()).toEqual(READY)
+    expect([pc.renewed, logins()]).toEqual([1, 1])
   })
 })
 
