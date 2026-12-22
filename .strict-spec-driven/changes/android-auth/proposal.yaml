@@ -19,10 +19,11 @@ scope:
     - android/core：动态码、登记流程、设备身份的保存与出示、会话与换证，以及 JUnit 测试
     - android/app：用系统 Keystore 与指纹/锁屏确认实现 core 需要的两个接口
     - testdata/device-auth-vectors.json，以及 tools/dsh-authgw 里读取它的一个测试
+    - 设备上的仪器测试，以及 scripts/android-sign-in-check.sh：在指定设备上对隔离环境里的真实网关走完登记到吊销
   out:
     - 不改界面、不接入现有连接流程：扫码、登记页、到期提示、更新与诊断改走新路线是 android-discovery-app
-    - 不内置真实的家里根证书；不出安装包、不上真机或模拟器，等老板确认「开始」
     - 不改网关的行为
+    - 不内置真实的家里根证书；不出正式安装包、不碰老板的手机，等老板确认「开始」。Android 模拟器上的本地验证已由 Chief 同意（2026-12-22）
 unchanged_behavior:
   - 没有登记过的手机，App 的连接、登录、更新与诊断和现在完全一样；现有 dsh 登录 cookie 的保存方式不变
   - 选路规则不变；没有设备证书的连接行为不变

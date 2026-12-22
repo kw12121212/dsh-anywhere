@@ -20,6 +20,9 @@ sections:
     android-keystore:
       text: app 里用 Keystore 与系统确认界面实现 DeviceKeys 与 SecretVault。
       status: complete
+    review-fixes:
+      text: 按架构师第一次审核修正：设备被拒后清除会话、并发登录共享结果，以及非阻塞项。
+      status: pending
   Testing:
     core-tests:
       text: core 全部 JUnit 测试。
@@ -32,6 +35,9 @@ sections:
     mutation-check:
       text: 变异核验：不核对家里证书、不核对公钥、明文保存密钥、去掉确认、同一时间步重复提交、答复丢失不重试、码不对仍重试、并发多次登录、业务 401 当会话失效、cookie 发往别处、证书变化不重建 TLS、错误信息带注册码等，每项都必须被测试打红；结果写入 evidence/mutations.md。
       status: complete
+    device-tests:
+      text: 在 Android 9 与 12 的模拟器上跑仪器测试 DeviceKeystoreTest，并用 scripts/android-sign-in-check.sh 对真实网关走完登记、登录、换证、退出、吊销；锁屏密码与指纹各一遍。结果写入 evidence/verification/device.md。
+      status: pending
   Verification:
     interop-smoke:
       text: 在隔离网络命名空间里，用本 change 的代码对真实 dsh-authgw 完成登记、登录、访问、换证、退出与吊销。
