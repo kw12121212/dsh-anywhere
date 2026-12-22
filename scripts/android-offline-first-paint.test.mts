@@ -9,6 +9,8 @@
 // 验收返工（home-checkin-rework）：check-in 通过后的版本与能力读取、以及「确认身份」的 askAgain，同样不在状态 executor 上做。
 // 实现评审返工（foreground-renewal-guard、home-version-before-gate、home-checkin-cancel）：回前台的续段不再被代际守卫
 // 整段丢掉；home 的版本与能力先取完再进 gate；stop() 会中断还在等用户确认的连接前检查。
+// R2 复审返工（home-checkin-cancel-all）：在途的连接前检查按连接周期各留一份 Future（集合而非单值），被新周期取代、
+// 仍在等用户确认的旧检查也留着，stop() 在交接锁内全部取消并中断；checkIn 抛出的异常兜底为不可达，不再被 submit 吞掉。
 // Android :app 没有 Compose 单测环境，本测试按项目既有 scripts/*.test.mts 做法锁定端侧结构契约；
 // 「缓存确实先于连接上屏」的时序仍需真机弱网验收。
 import { readFileSync } from 'node:fs'
@@ -31,6 +33,32 @@ function methodBody(src: string, signature: string): string {
 }
 
 const count = (haystack: string, needle: string): number => haystack.split(needle).length - 1
+
+/** 从 openIdx（指向 `{`）起做花括号配对，返回到匹配的 `}` 为止的整段（含两端）。 */
+function braceBlock(src: string, openIdx: number): string {
+  expect(src[openIdx], 'braceBlock 必须指向 {').toBe('{')
+  let depth = 0
+  for (let i = openIdx; i < src.length; i++) {
+    if (src[i] === '{') depth++
+    else if (src[i] === '}') {
+      depth--
+      if (depth === 0) return src.slice(openIdx, i + 1)
+    }
+  }
+  throw new Error('花括号不配对')
+}
+
+/** idx 处是否落在某个 synchronized(probeHandoff) { … } 块内（交接锁的块用花括号配对切出来，不靠缩进）。 */
+function insideProbeHandoffLock(src: string, idx: number): boolean {
+  const head = 'synchronized(probeHandoff) {'
+  for (let at = src.indexOf(head); at >= 0; at = src.indexOf(head, at + 1)) {
+    const open = at + head.length - 1
+    const end = open + braceBlock(src, open).length
+    if (open > idx) return false
+    if (idx >= open && idx < end) return true
+  }
+  return false
+}
 
 /** 只允许出现在状态 executor 上的写法：probeWorker 上的两个网络阶段函数体里一个都不许有。 */
 const STATE_WRITES: Array<[string, RegExp]> = [
@@ -436,11 +464,12 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
 
   it('home-checkin-cancel：等用户确认的连接前检查留着 Future，stop() 在交接锁内中断它；probeWorker 仍只做优雅关闭', () => {
     const src = read(appShell)
-    expect(src).toContain('private val homeCheckInFuture = AtomicReference<Future<*>?>()')
+    // R2 返工起是 Future 集合（home-checkin-cancel-all）：每个连接周期各留一份，不覆盖被取代的旧检查
+    expect(src).toContain('private val homeCheckInFuture = mutableSetOf<Future<*>>()')
     // 提交与登记都在交接锁内，且停用后不再提交：stop() 不会夹在「提交」与「登记」之间漏掉取消
     const body = methodBody(src, '    override fun probeAndGate() {')
     const foreground = body.slice(body.indexOf('if (headless)'))
-    const submit = foreground.indexOf('homeCheckInFuture.set(probeWorker.submit { probeHomeCheckIn(gen) })')
+    const submit = foreground.indexOf('homeCheckInFuture.add(probeWorker.submit { probeHomeCheckIn(gen) })')
     expect(submit, '连接前检查必须用 submit 提交并登记 Future').toBeGreaterThanOrEqual(0)
     expect(foreground, '不再用 execute 提交连接前检查').not.toContain('probeWorker.execute { probeHomeCheckIn(')
     const lock = foreground.lastIndexOf('synchronized(probeHandoff) {', submit)
@@ -455,7 +484,7 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     const block = stop.slice(stopLock, stop.indexOf('\n        }', stopLock))
     const halted = block.indexOf('stopped = true')
     const bumped = block.indexOf('probeGeneration.incrementAndGet()')
-    const cancel = block.indexOf('homeCheckInFuture.getAndSet(null)?.cancel(true)')
+    const cancel = block.indexOf('homeCheckInFuture.forEach { it.cancel(true) }')
     expect(halted).toBeGreaterThanOrEqual(0)
     expect(bumped, '先作废代际').toBeGreaterThan(halted)
     expect(cancel, '必须在交接锁内取消并中断在途的连接前检查').toBeGreaterThan(bumped)
@@ -463,14 +492,102 @@ describe('安卓缓存优先上屏（fix-offline-first-display）', () => {
     expect(stop).toContain('probeWorker.shutdown()')
     expect(stop).not.toContain('probeWorker.shutdownNow()')
 
-    // 结论回到 executor：过了守卫（代际未变，说明在途的就是它）就放掉 Future 引用
+    // 结论回到 executor 先过守卫；Future 集合不在这里清理（home-checkin-cancel-all：在这里清会漏掉仍在途的旧检查）
     const apply = methodBody(src, '    private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {')
     const guard = apply.indexOf('if (stopped || probeGeneration.get() != gen) return')
-    const clear = apply.indexOf('synchronized(probeHandoff) { homeCheckInFuture.set(null) }')
     expect(guard).toBeGreaterThanOrEqual(0)
-    expect(clear, '应用结论前先放掉 Future 引用').toBeGreaterThan(guard)
-    expect(clear).toBeLessThan(apply.indexOf('graph.refreshHomeAddresses()'))
-    expect(count(src, 'homeCheckInFuture.set(null)')).toBe(1)
+    expect(apply, '应用结论时不得清理在途检查的 Future 集合').not.toContain('homeCheckInFuture')
     expect(count(src, 'cancel(true)')).toBe(1)
+  })
+
+  it('home-checkin-cancel-all：在途的连接前检查每一份都留着 Future（集合而非单值），提交只先清已完成的再加入，不覆盖被取代的旧检查', () => {
+    const src = read(appShell)
+    // 被新周期取代的旧检查不会自己结束（等用户确认时仍占着 HomeAccess 的流程锁）：单值引用会把它丢掉，stop() 就中断不到它
+    expect(src).toContain('private val homeCheckInFuture = mutableSetOf<Future<*>>()')
+    expect(src, '不再用单值引用存 Future').not.toContain('AtomicReference<Future')
+    const body = methodBody(src, '    override fun probeAndGate() {')
+    const bound = body.indexOf('if (graph.home.bound)')
+    const lockAt = body.indexOf('synchronized(probeHandoff) {', bound)
+    expect(lockAt, 'home 分支必须在交接锁内提交').toBeGreaterThanOrEqual(0)
+    const lockBlock = braceBlock(body, lockAt + 'synchronized(probeHandoff) '.length)
+    const live = lockBlock.indexOf('if (!stopped)')
+    const prune = lockBlock.indexOf('homeCheckInFuture.removeAll { it.isDone }')
+    const add = lockBlock.indexOf('homeCheckInFuture.add(probeWorker.submit { probeHomeCheckIn(gen) })')
+    expect(live, '停用一旦开始不再提交').toBeGreaterThanOrEqual(0)
+    expect(prune, '提交前先清掉已完成的检查').toBeGreaterThan(live)
+    expect(add, '新的检查加入集合，而不是覆盖成单值').toBeGreaterThan(prune)
+    // 只清「已完成」的：提交前清空整个集合等于丢掉仍在途的旧检查；也不得用单值的 set/赋值
+    expect(lockBlock, '提交时不得清空集合').not.toContain('homeCheckInFuture.clear()')
+    expect(lockBlock, '提交时不得把 Future 存成单值').not.toMatch(/homeCheckInFuture\.set\(|homeCheckInFuture\s*=[^=]/)
+    // home 分支里集合只写这两处（先清已完成、再加入新的）
+    const homeBranch = body.slice(bound, body.indexOf('\n        }', bound))
+    expect(count(homeBranch, 'homeCheckInFuture')).toBe(2)
+  })
+
+  it('home-checkin-cancel-all：stop() 在交接锁内对全部在途检查 cancel(true) 再清空；集合只在交接锁内读写，applyHomeCheckIn 不碰它', () => {
+    const src = read(appShell)
+    const stop = methodBody(src, '    override fun stop() {')
+    const stopLock = stop.indexOf('synchronized(probeHandoff) {')
+    expect(stopLock, 'stop() 必须拿交接锁').toBeGreaterThanOrEqual(0)
+    const block = braceBlock(stop, stopLock + 'synchronized(probeHandoff) '.length)
+    const halted = block.indexOf('stopped = true')
+    const bumped = block.indexOf('probeGeneration.incrementAndGet()')
+    const cancelAll = block.indexOf('homeCheckInFuture.forEach { it.cancel(true) }')
+    const cleared = block.indexOf('homeCheckInFuture.clear()')
+    expect(halted).toBeGreaterThanOrEqual(0)
+    expect(bumped, '先作废代际').toBeGreaterThan(halted)
+    expect(cancelAll, '必须对集合里的每一项取消并中断：被取代、仍在等用户确认的旧检查也在里面').toBeGreaterThan(bumped)
+    expect(cleared, '全部取消之后再清空').toBeGreaterThan(cancelAll)
+    // 不是只取消最新一个：不得挑最后一项/第一项，也不得先清空再取消（那样一项都取消不到）
+    expect(block, '不得只取消最新一个或用单值引用').not.toMatch(/\.last\(\)|lastOrNull|\.first\(\)|firstOrNull|\.single\(\)|singleOrNull|maxBy|minBy|getAndSet|\.set\(/)
+    // 只取消这些：已入队的 token 第二段要跑完，probeWorker 仍是优雅关闭
+    expect(stop).toContain('probeWorker.shutdown()')
+    expect(stop).not.toContain('probeWorker.shutdownNow()')
+    // 集合只在交接锁内读写：声明之外的每一处出现都必须落在某个 synchronized(probeHandoff) 块里
+    const decl = src.indexOf('private val homeCheckInFuture')
+    expect(decl).toBeGreaterThanOrEqual(0)
+    const outside: string[] = []
+    for (let at = src.indexOf('homeCheckInFuture'); at >= 0; at = src.indexOf('homeCheckInFuture', at + 1)) {
+      if (at !== decl + 'private val '.length && !insideProbeHandoffLock(src, at)) outside.push(src.slice(at, at + 50).split('\n')[0])
+    }
+    expect(outside, 'Future 集合只能在交接锁内读写').toEqual([])
+    expect(count(src, 'homeCheckInFuture.clear()'), '只在 stop() 清空一次').toBe(1)
+    // 结论回到 executor 不清理集合：在这里清会漏掉仍在途的旧检查
+    const apply = methodBody(src, '    private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {')
+    expect(apply.indexOf('if (stopped || probeGeneration.get() != gen) return')).toBeGreaterThanOrEqual(0)
+    expect(apply, 'applyHomeCheckIn 不得清理 Future 集合').not.toContain('homeCheckInFuture')
+    expect(count(src, 'cancel(true)')).toBe(1)
+  })
+
+  it('home-checkin-cancel-all：probeHomeCheckIn 对 checkIn 抛出的异常兜底为 Unreachable(OTHER) 并照常回 executor，日志不带正文', () => {
+    const src = read(appShell)
+    const probe = methodBody(src, '    private fun probeHomeCheckIn(gen: Long) {')
+    // submit 会吞掉未捕获的异常：不兜底，连接就静默停在「连接中」
+    const guard = probe.indexOf('if (!probeCurrent(gen)) return')
+    const tryAt = probe.indexOf('try {')
+    const checkIn = probe.indexOf('graph.home.checkIn(foreground = !headless && inForeground)')
+    const catchAt = probe.indexOf('} catch (e: Exception) {')
+    const logAt = probe.indexOf('android.util.Log.w(')
+    const fallback = probe.indexOf('HomeAccess.CheckIn.Unreachable(ProbeFailure.Reason.OTHER)')
+    const deliver = probe.indexOf('executor.execute { applyHomeCheckIn(gen, result) }')
+    expect(guard).toBeGreaterThanOrEqual(0)
+    expect(tryAt, '连接前检查必须在 try 里').toBeGreaterThan(guard)
+    expect(tryAt).toBeLessThan(checkIn)
+    expect(checkIn).toBeLessThan(catchAt)
+    expect(catchAt, '必须兜底 checkIn 抛出的 Exception').toBeGreaterThanOrEqual(0)
+    expect(logAt, '兜底时留一条日志').toBeGreaterThan(catchAt)
+    expect(fallback, '兜底结论必须是 Unreachable(OTHER)：走既有的网络层失败处理').toBeGreaterThan(logAt)
+    expect(fallback).toBeLessThan(deliver)
+    expect(deliver, '兜底后照常把结论回状态 executor').toBeGreaterThanOrEqual(0)
+    expect(count(probe, 'graph.home.checkIn(')).toBe(1)
+    // 不打印 token/正文/密钥：日志只带异常类型，不带 message
+    const logLine = probe.slice(logAt, probe.indexOf('\n', logAt))
+    expect(logLine, '日志只带异常类型').toContain('e.javaClass.simpleName')
+    expect(logLine, '日志不得带异常正文').not.toContain('e.message')
+    expect(probe, '兜底处不得把异常正文写进别的日志').not.toContain('${e.message}')
+    // 兜底仍在 probeWorker 上，不写状态
+    for (const [what, re] of STATE_WRITES) {
+      expect(probe, `probeHomeCheckIn 跑在 probeWorker 上，不得写${what}`).not.toMatch(re)
+    }
   })
 })

@@ -49,7 +49,6 @@ import java.util.concurrent.Executors
 import java.util.concurrent.Future
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
-import java.util.concurrent.atomic.AtomicReference
 
 /**
  * 原生导航外壳（dsbot-native-shell）：单 Activity 自管返回栈（团队页→私聊/群聊→
@@ -994,10 +993,11 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
      */
     private val probeHandoff = Any()
     /**
-     * 在途的连接前检查（home-checkin-cancel）：它可能在等用户确认身份，[stop] 在交接锁内取消并中断它，收起确认框、
-     * 放掉 HomeAccess 的流程锁；只取消这一项，probeWorker 仍是优雅关闭。
+     * 在途的连接前检查（home-checkin-cancel、home-checkin-cancel-all）：它可能在等用户确认身份，[stop] 在交接锁内取消并中断它，
+     * 收起确认框、放掉 HomeAccess 的流程锁。每个连接周期各留一份：被新周期取代的旧检查不会自己结束（仍在等用户确认、
+     * 仍占着流程锁），所以全部留着、只在提交前清掉已完成的，不覆盖仍在途的；只在交接锁内读写。只取消这些，probeWorker 仍是优雅关闭。
      */
-    private val homeCheckInFuture = AtomicReference<Future<*>?>()
+    private val homeCheckInFuture = mutableSetOf<Future<*>>()
     /** 网络事件探测合并标记：已有一个探测任务在 reconnectWorker 上排队时，新事件只更新状态不重复投递。 */
     private val probeQueued = java.util.concurrent.atomic.AtomicBoolean(false)
 
@@ -2013,8 +2013,10 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             stopped = true
             probeGeneration.incrementAndGet()
             // 等用户确认的连接前检查在 probeWorker 上，优雅关闭打断不了它：取消并中断，收起确认框、放掉
-            // HomeAccess 的流程锁（home-checkin-cancel）；只取消这一项，已入队的 token 第二段仍要跑完
-            homeCheckInFuture.getAndSet(null)?.cancel(true)
+            // HomeAccess 的流程锁（home-checkin-cancel、home-checkin-cancel-all）。被新周期取代、仍在等用户确认的旧检查也留着，
+            // 只取消最新一个会漏掉它；只取消这些，已入队的 token 第二段仍要跑完
+            homeCheckInFuture.forEach { it.cancel(true) }
+            homeCheckInFuture.clear()
         }
         networkCallback?.let { cb ->
             runCatching {
@@ -2685,11 +2687,19 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     /**
      * 绑定了家里电脑时的连接前检查（probeWorker，纯网络与等待）：刷新发现内容、确认已登录、必要时等用户确认身份，
      * 全在 [HomeAccess.checkIn] 里；这里不碰任何状态，结论回 [applyHomeCheckIn] 应用（home-checkin-async）。
+     * checkIn 抛出的异常兜底为不可达（home-checkin-cancel-all）：submit 会吞掉未捕获的异常，不兜底连接会静默停在「连接中」。
      */
     private fun probeHomeCheckIn(gen: Long) {
         // 排队期间已被取代或连接已停用：不再白跑一次网络，也不再弹确认
         if (!probeCurrent(gen)) return
-        val result = graph.home.checkIn(foreground = !headless && inForeground)
+        val result = try {
+            graph.home.checkIn(foreground = !headless && inForeground)
+        } catch (e: Exception) {
+            // 按不可达回 executor，走既有的网络层失败处理（错误态报告、重连排期）。日志只带异常类型，不带正文与地址；
+            // stop() 的中断也落在这里，回 executor 由代际守卫丢弃
+            android.util.Log.w("DshReconnect", "event=home-checkin-failed error=${e.javaClass.simpleName}")
+            HomeAccess.CheckIn.Unreachable(ProbeFailure.Reason.OTHER)
+        }
         executor.execute { applyHomeCheckIn(gen, result) }
     }
 
@@ -2701,8 +2711,6 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
      */
     private fun applyHomeCheckIn(gen: Long, result: HomeAccess.CheckIn) {
         if (stopped || probeGeneration.get() != gen) return
-        // 代际未变，说明在途的就是这次检查：放掉 Future 引用（被取代时引用已是新的，不在这里清）
-        synchronized(probeHandoff) { homeCheckInFuture.set(null) }
         graph.refreshHomeAddresses()
         val clean = graph.cleanUrl ?: return
         syncOrigin(offline.originOf(clean))
@@ -2756,9 +2764,13 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         if (graph.home.bound) {
             // 绑定了家里电脑：连接前检查（刷新发现、确认已登录、必要时等用户确认身份）全是网络与等待，同样不在状态 executor 上做。
             // 在交接锁内提交并登记它的 Future（home-checkin-cancel）：stop() 不会夹在「提交」与「登记」之间漏掉取消，
-            // 停用一旦开始也不再提交
+            // 停用一旦开始也不再提交。每个周期各留一份（home-checkin-cancel-all）：被新周期取代的旧检查不会自己结束，
+            // 仍在等用户确认时还占着 HomeAccess 的流程锁，stop() 要能逐个中断；提交前只清掉已完成的，不覆盖仍在途的
             synchronized(probeHandoff) {
-                if (!stopped) homeCheckInFuture.set(probeWorker.submit { probeHomeCheckIn(gen) })
+                if (!stopped) {
+                    homeCheckInFuture.removeAll { it.isDone }
+                    homeCheckInFuture.add(probeWorker.submit { probeHomeCheckIn(gen) })
+                }
             }
             return
         }
