@@ -7,11 +7,12 @@ import type { Session } from 'electron'
 import type { ConfigLoad } from './config'
 import { isRemotePermissionAllowed } from './permissions'
 import type { CheckIn } from './home/access'
+import type { RouteFailure } from './home/routes'
 import type { HomeProblem } from './home/types'
 import { classifyOpen } from './navigation-policy'
 import { Navigator } from './navigator'
 import { probe } from './probe'
-import type { ProbeRequest, ProbeResult } from './probe'
+import type { FailureReason, ProbeRequest, ProbeResult } from './probe'
 import { attachRemoteView } from './remote-view'
 import { shouldOpenRemoteAfterSettingsSave } from './settings-policy'
 import type { SettingsSaveInput } from './settings-policy'
@@ -51,6 +52,8 @@ export interface ClassicShellDeps {
 // 家里拒绝了主页面时，检查通过后重新打开；这段时间内又被拒绝就不再重开，避免来回刷新。
 const HOME_REOPEN_GAP_MS = 30_000
 
+const failureOf = (reason: RouteFailure): FailureReason => (reason === 'untrusted' ? 'tls' : reason)
+
 export type ClassicShellMode = 'idle' | 'remote' | 'local'
 
 // ClassicShell 封装「创建远程 WebContentsView（createRemoteViewOptions）→ attachRemoteView → Navigator.open/openRemote/
@@ -64,6 +67,7 @@ export class ClassicShell {
   private mode: ClassicShellMode = 'idle'
   private lastLocalState: LocalState | null = null
   private rechecking = false
+  private pageRefused = false
   private homeReopenedAt = Number.NEGATIVE_INFINITY
 
   constructor(private readonly deps: ClassicShellDeps) {
@@ -154,10 +158,14 @@ export class ClassicShell {
   }
 
   // homeRefused 家里拒绝了远程页面的请求（会话失效或电脑不再受信任）：重新检查一次，需要用户处理就说明原因；
-  // 检查通过且主页面本身打不开时重新打开。同一波拒绝只检查一次。
+  // 主页面本身打不开时，检查通过就重新打开，没有连上就显示错误页等待重试。同一波拒绝只检查一次。
   async homeRefused(mainPage: boolean): Promise<void> {
     const check = this.homeCheck()
-    if (check === null || this.rechecking || !this.nav.showsHarness) {
+    if (check === null || !this.nav.showsHarness) {
+      return
+    }
+    this.pageRefused ||= mainPage
+    if (this.rechecking) {
       return
     }
     this.rechecking = true
@@ -169,7 +177,11 @@ export class ClassicShell {
       }
       if (result.kind === 'problem') {
         this.nav.homeProblem(result.problem)
-      } else if (result.kind === 'ready' && mainPage) {
+      } else if (!this.pageRefused) {
+        return
+      } else if (result.kind === 'unreachable') {
+        this.nav.loadFailed(failureOf(result.reason))
+      } else {
         const now = this.deps.now?.() ?? Date.now()
         if (now - this.homeReopenedAt < HOME_REOPEN_GAP_MS) {
           this.nav.loadFailed('other')
@@ -180,6 +192,7 @@ export class ClassicShell {
       }
     } finally {
       this.rechecking = false
+      this.pageRefused = false
     }
   }
 
@@ -277,7 +290,7 @@ export class ClassicShell {
       if (result.kind === 'problem') {
         return { ok: false, problem: result.problem }
       }
-      return result.kind === 'ready' ? { ok: true } : { ok: false, reason: result.reason === 'untrusted' ? 'tls' : result.reason }
+      return result.kind === 'ready' ? { ok: true } : { ok: false, reason: failureOf(result.reason) }
     }
     const factory = this.deps.requestFactory
     if (factory === undefined) {

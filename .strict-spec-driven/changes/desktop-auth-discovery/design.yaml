@@ -43,6 +43,9 @@ decisions:
   old-values-read-only:
     decision: 绑定期间旧地址、手工诊断端点、手工更新源只读，主进程也拒绝修改
     rationale: 可改但不生效会让人以为改了就有用，也和「保存后立即生效」的现有要求矛盾
+  confirm-then-resend-once:
+    decision: 使用中的请求（接口调用、增量 state、取文件）收到 401 或 403 时，先用连接前检查向家里确认，同时被拒绝的共用一次检查；确认没有问题就只重发一次，仍被拒绝就按 dsh 自己的答复处理。
+    rationale: 401 与 403 表示请求没有被执行，重发不会重复生效；只在断线重连前检查会漏掉长连接仍在时的拒绝。
 alternatives:
   - option: 把设备证书导入 Windows 证书库、macOS 钥匙串和 Linux NSS，由 Chromium 出示
     reason: 仍然解决不了按路线拨号，三个系统要各写一套导入和清除，Linux 的 NSS 还没有口令保护

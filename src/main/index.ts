@@ -12,7 +12,7 @@ import { APP_VERSION } from './version'
 import { CONFIG_FILE_NAME, ensurePrivateDir, loadConfig, saveConfig, type ConfigLoad } from './config'
 import { clearLegacyCookies, sessionJar } from './home/cookies'
 import { systemVault } from './home/identity'
-import { pageRefusal, reportOutcome, softenRefusal } from './home/refusal'
+import { askHome, pageRefusal, reportOutcome, softenRefusal } from './home/refusal'
 import { HOME_ROOTS } from './home/roots'
 import { BOUND_READ_ONLY, HomeRuntime } from './home/runtime'
 import { testHomeOverrides } from './home/test-overrides'
@@ -655,7 +655,7 @@ function wirePixelWindow(window: BrowserWindow): void {
     post: async (base, endpoint, payload, timeoutMs) => {
       const origin = originOf(base)
       const cacheKey = `${endpoint}:${JSON.stringify(payload ?? {})}`
-      const res = softenRefusal(await post(create, base, endpoint, payload, timeoutMs), home?.bound === true)
+      const res = await askHome(() => post(create, base, endpoint, payload, timeoutMs), home?.bound === true ? () => connection.recheck() : null)
       if (res.ok) {
         if (origin !== null) cacheRead(origin, endpoint, cacheKey, payload, res.value)
         return res
@@ -978,10 +978,12 @@ if (app.requestSingleInstanceLock()) {
         markHarvested: (mark) => pixelHarvestMark?.(mark) ?? false,
         fetchFile: async (filePath) => {
           const baseUrl = pixelConnection?.baseUrl()
-          if (!baseUrl || !pixelRequestFactory) {
+          const connection = pixelConnection
+          const create = pixelRequestFactory
+          if (!baseUrl || !connection || !create) {
             return { ok: false, code: 'network' }
           }
-          const res = await fetchHarnessFile({ create: pixelRequestFactory, baseUrl, filePath })
+          const res = await askHome(() => fetchHarnessFile({ create, baseUrl, filePath }), home?.bound === true ? () => connection.recheck() : null)
           return res.ok ? { ok: true, mime: res.mime, base64: res.base64 } : res
         },
         offlineEnqueue: (item) => {

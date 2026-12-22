@@ -206,6 +206,28 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     await expect.poll(() => remote(app, `fetch('/api/bot',{method:'POST',headers:{'content-type':'application/json'},body:'{}'}).then(r=>r.status)`)).not.toBe(401)
   })
 
+  test('像素办公室在线时会话到期：直接调用与取文件都自动重新登录并得到结果', async () => {
+    seedPixelMode(userData)
+    const { page } = await launch(userData)
+    await expect(page.getByText('在线', { exact: true }).first()).toBeVisible({ timeout: 30_000 })
+    interface Bridge {
+      call(endpoint: string, payload: object): Promise<{ ok: boolean; reason?: string }>
+      fetchFile(path: string): Promise<{ ok: boolean; code?: string }>
+    }
+    const bridge = (run: 'call' | 'file'): Promise<{ ok: boolean; reason?: string; code?: string }> =>
+      page.evaluate((what) => {
+        const b = (window as unknown as { dshPixel: Bridge }).dshPixel
+        return what === 'call' ? b.call('update-check', {}) : b.fetchFile('/api/file?path=/home/a.png')
+      }, run)
+    for (const run of ['call', 'file'] as const) {
+      const logins = count('login')
+      // 上一次登录用过的动态码不能再用，登录最多要等 30 秒
+      act('expire')
+      expect(await bridge(run)).toMatchObject({ ok: true })
+      expect(count('login')).toBe(logins + 1)
+    }
+  })
+
   test('像素办公室在线停着时被吊销：说明原因，不再重连；重新绑定时拒绝不影响说明', async () => {
     seedPixelMode(userData)
     const { app, page } = await launch(userData)

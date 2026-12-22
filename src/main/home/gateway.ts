@@ -102,8 +102,6 @@ export class GatewaySession {
     const chain = acceptChain(jsonOf(r.body)?.['cert_chain'], createPublicKey(device.key))
     if (chain === null) throw new Error('换发的证书不合要求')
     this.identity.renew(chain)
-    // 立即用一次新证书，让家里尽快停用旧的；失败不影响使用
-    await this.status().catch(() => {})
   }
 
   static clear(dir: string): void {

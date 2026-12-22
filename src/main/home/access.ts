@@ -168,16 +168,8 @@ export class HomeAccess {
           if (this.held !== null) return { kind: 'problem', problem: this.held }
           await a.session.login()
         }
-        if (status.renewDue) {
-          try {
-            await a.session.renew()
-            this.deps.onRenewed?.()
-          } catch (error) {
-            // 换新失败不影响使用，除非因此得知电脑已经不受信任
-            if (error instanceof GatewayError && error.needsRebinding) throw error
-          }
-        }
         this.held = null
+        if (status.renewDue && !(await this.renewed(a.session))) await a.session.login()
         return { kind: 'ready' }
       } catch (error) {
         return this.judge(error)
@@ -230,6 +222,19 @@ export class HomeAccess {
     await this.deps.clearLegacyCookies(config.host).catch(() => {})
     await this.active.directory.discover(true).catch(() => {})
     await this.active.session.login().catch(() => {})
+  }
+
+  // renewed 换新证书，并立即用一次新的，让家里尽快停用旧的；返回会话是否仍有效。
+  // 换新失败或之后没有连上都不影响使用，除非因此得知电脑已经不受信任。
+  private async renewed(session: GatewaySession): Promise<boolean> {
+    try {
+      await session.renew()
+      this.deps.onRenewed?.()
+      return (await session.status()).authenticated
+    } catch (error) {
+      if (error instanceof GatewayError && error.needsRebinding) throw error
+      return !(error instanceof GatewayError && error.code === 'login-required')
+    }
   }
 
   private judge(error: unknown): CheckIn {

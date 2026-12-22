@@ -91,6 +91,7 @@ export class DsbotConnection {
   private configInvalid = false
   private resumeId: string | null = null
   private homeProblem: HomeProblem | null = null
+  private rechecking: Promise<Prepared> | null = null
   private attempt = 0
   private feed: FeedHandle | null = null
   // 每个控制器至多一条在役 feed 与一个重连定时器、一个 state 重试定时器：开新流先中止旧流，
@@ -125,6 +126,21 @@ export class DsbotConnection {
     return endpoint === 'memory-ask'
       ? this.deps.post(base, endpoint, payload, MEMORY_ASK_TIMEOUT_MS)
       : this.deps.post(base, endpoint, payload)
+  }
+
+  // recheck：使用中的请求被家里拒绝时立即检查一次，同时被拒绝的共用一次。返回 true 表示没有问题，可以重发；
+  // 需要用户处理就停下并说明原因；没有连上时返回 false，由原有的重试继续。没有绑定或已经停下时什么都不做。
+  recheck(): Promise<boolean> {
+    const preparing = this.disposed || this.status === 'auth-expired' ? null : (this.rechecking ?? this.deps.prepare?.() ?? null)
+    if (preparing === null) {
+      return Promise.resolve(false)
+    }
+    const gen = this.generation
+    this.rechecking = preparing
+    return preparing.then((prepared) => {
+      this.rechecking = null
+      return this.settle(gen, prepared)
+    })
   }
 
   snapshot(): ConnectionSnapshot {
@@ -500,20 +516,28 @@ export class DsbotConnection {
   }
 
   private async resumeAfterCheck(gen: number, preparing: Promise<Prepared>): Promise<void> {
-    const prepared = await preparing
+    if (this.settle(gen, await preparing)) {
+      this.connectFeed(gen)
+    } else {
+      this.retryLater(gen)
+    }
+  }
+
+  // settle 按检查结果处置当前连接；返回 true 表示可以照旧继续。需要用户处理或换了地址时本代次就此结束。
+  private settle(gen: number, prepared: Prepared): boolean {
     if (gen !== this.generation) {
-      return
+      return false
     }
     if (prepared.kind === 'problem') {
       this.homeProblem = prepared.problem
       this.fail('auth-expired')
-    } else if (prepared.kind === 'retry') {
-      this.retryLater(gen)
-    } else if (this.deps.loadBase() !== this.base) {
-      void this.start(false)
-    } else {
-      this.connectFeed(gen)
+      return false
     }
+    if (prepared.kind === 'ready' && this.deps.loadBase() !== this.base) {
+      void this.start(false)
+      return false
+    }
+    return prepared.kind === 'ready'
   }
 
   private fail(reason: FailureReason): void {
