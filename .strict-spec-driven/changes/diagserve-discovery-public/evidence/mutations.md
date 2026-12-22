@@ -40,3 +40,29 @@
 | d34 解析器只改一边 | 1 | TestProxyParserMatchesGateway |
 
 † 首轮结果不算数，修正后单独重跑：d16 首轮变异写法不能编译；d30、d31 首轮靠测试超时才失败，已改成 5 秒内没有报错退出就判失败。
+
+## 审核后追加
+
+方法同上。d3、d11、d13、d23 是代码改动后重跑的旧项；d9、d10 针对的「按修改时间判断是否重读」已删除，由 e2–e7 覆盖。
+
+| 变异 | 退出码 | 打红的测试 |
+|---|---|---|
+| e1 公共请求沿用带细节的日志 | 1 | TestPublicLogs |
+| e2 缺 devices 当空名单 | 1 | TestDeviceListIsCheckedPerRequest |
+| e3 不要求到期时间 | 1 | TestDeviceListIsCheckedPerRequest |
+| e4 不校验指纹格式 | 1 | TestDeviceListIsCheckedPerRequest |
+| e5 放过重复条目 | 1 | TestDeviceListIsCheckedPerRequest |
+| e6 名单出错当未登记 | 1 | TestDeviceListIsCheckedPerRequest |
+| e7 每次出错都写日志 | 1 | TestDeviceListIsCheckedPerRequest |
+| e8 不改写标准库拒绝 | 1 | TestPublicPathVariantsAre404 |
+| e9 拒绝正文后面还跟着纯文本 | 1 | TestPublicPathVariantsAre404 |
+| e10 拒绝响应带着文件 ETag | 1 | TestPublicPathVariantsAre404 |
+| e11 ETag 不看状态变更时间 | 1 | TestUpdatesETagAndResume |
+| e13 启动失败不释放中转端口 | 1 | TestStartFailureReleasesEverything |
+| d3 局域网更新不要证书 | 1 | TestDeviceListIsCheckedPerRequest, TestPublicLogs, TestPublicPermissionMatrix |
+| d11 不看吊销状态 | 1 | TestDeviceListIsCheckedPerRequest, TestPublicPermissionMatrix |
+| d13 未登记也放行 | 1 | TestDeviceListIsCheckedPerRequest, TestPublicPermissionMatrix |
+| d23 停住的下载不断开 | 1 | TestPublicLimits |
+| e12+e14 停止时不取消局域网重试，且停止后仍能打开新入口 ‡ | 1 | TestStopCancelsLANRetry |
+
+‡ 这是两层保护，去掉一层时另一层仍有效，所以一起去掉才算变异。首轮两项分开跑，写法不成立（一项让服务停不下来，一项不能编译），结果不算数。

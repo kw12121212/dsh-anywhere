@@ -52,10 +52,17 @@ revoked_lan_discovery=200
 `nocert=000` 表示 TLS 阶段就失败，没有收到 HTTP 响应。
 
 ## 完整回归
-一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，见 full-regression.log。分支基于已归档、待合入的 dsh-authgw（9f78ec4f），其下是 dev 8b8864d9。
+一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，日志已由审核后一轮替换。分支基于已归档、待合入的 dsh-authgw（9f78ec4f），其下是 dev 8b8864d9。
 
 ## 未验证
 - 没有在 GAMEPC 上部署；没有手机、桌面端真机
 - `tailscale serve` 转发到 18793 没有实测，只直接访问了该端口
 - WSL mirrored 模式下，局域网入口看到的来源地址是否为真实设备地址
 - 限额是估计值，没有用真实客户端流量校准
+
+# 审核后第二轮
+
+- 先补测试再改代码。旧实现上退出 1 的有：TestDeviceListIsCheckedPerRequest、TestPublicPathVariantsAre404、TestPublicLogs、TestUpdatesETagAndResume。TestStartFailureReleasesEverything、TestStopCancelsLANRetry 在旧实现上已经通过，属于补断言
+- `go vet ./... && go test -race -count=1 ./...`：退出 0（34.0s）；FuzzPublicPath 10 秒退出 0；追加变异 17 项全红
+- 三个工具串联冒烟重跑，除耗时与随机设备 ID 外，输出与第一轮逐行相同
+- 完整回归一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，见 full-regression.log（被测提交 1ece17ea，其下 dev 为 8b8864d9）
