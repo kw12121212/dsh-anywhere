@@ -11,6 +11,8 @@ package work.keepwriting.core
  * - 启动恢复（第一次 [activate] 时读库）：上次遗留的发送中转未发送——结果未知，不自动重发；已发送的行直接删除。
  * - 每个源的排队、发送中与未发送合计不超过上限，已发送待确认的不计入。
  * - 换源（[activate] 到另一个源）清除其它源的行。
+ * - 离线附件与离线录音（offline-media-outbox）随行排队：行记媒体清单（[Row.media]，字节在私有暂存文件里），语音行带
+ *   [Row.voicePending] 待转写标记；每源媒体字节合计不超过 [MEDIA_QUEUE_MAX_BYTES]，与条数上限同时生效。
  * 存储的任何异常都不外抛：写失败的行只在本次进程内保留（[storageFailed] 置位），读失败当作没有队列。
  * 非线程安全：所有方法由调用方在单一线程上收敛（:app 在进程级写线程上调用）；其它线程只读 [snapshot] 等只读属性。
  */
@@ -43,9 +45,11 @@ class SendQueue(
         val via: Via,
         val state: State,
         val createdAt: Long,
+        val media: List<QueuedMedia> = emptyList(),
+        val voicePending: Boolean = false,
     )
 
-    /** 待入队的一行。 */
+    /** 待入队的一行。[media] 为离线附件/录音（字节已写入私有暂存文件），语音行 [voicePending] 为真。 */
     data class Draft(
         val outboxId: Long,
         val chatKey: String,
@@ -57,6 +61,8 @@ class SendQueue(
         val requestId: String?,
         val mode: String?,
         val via: Via,
+        val media: List<QueuedMedia> = emptyList(),
+        val voicePending: Boolean = false,
     )
 
     interface Store {
@@ -99,8 +105,15 @@ class SendQueue(
     /** 排队、发送中与未发送的条数（计入上限；已发送待确认的不计）。 */
     fun pendingCount(): Int = snapshot.count { it.state != State.SENT }
 
-    /** 当前源的队列已到上限，新消息不再入队。 */
-    val isFull: Boolean get() = pendingCount() >= maxPending
+    /** 排队、发送中与未发送行的媒体字节合计（已发送待确认的不计；文字行 0）。 */
+    fun usedMediaBytes(): Long = snapshot.filter { it.state != State.SENT }.sumOf { row -> row.media.sumOf { it.bytes } }
+
+    /** 还能不能再入队一条带 [mediaBytes] 媒体字节的行：条数与媒体字节两个上限都没到。 */
+    fun canAccept(mediaBytes: Long = 0): Boolean =
+        pendingCount() < maxPending && usedMediaBytes() + mediaBytes <= MEDIA_QUEUE_MAX_BYTES
+
+    /** 当前源的队列已到上限（条数或媒体字节），新的附件/语音不再入队。 */
+    val isFull: Boolean get() = !canAccept(0)
 
     /** 当前源的某个聊天的队列行，按创建先后。 */
     fun rows(chatKey: String): List<Row> = snapshot.filter { it.chatKey == chatKey }
@@ -144,7 +157,7 @@ class SendQueue(
     /** 入队一条离线发送的消息：请求不发出，等联网后补发。队列已满或还没有指定源时返回 null。 */
     fun enqueue(draft: Draft): Row? {
         val origin = origin ?: return null
-        if (pendingCount() >= maxPending) return null
+        if (!canAccept(draft.media.sumOf { it.bytes })) return null
         val base = Row(
             id = 0,
             outboxId = draft.outboxId,
@@ -160,11 +173,42 @@ class SendQueue(
             via = draft.via,
             state = State.QUEUED,
             createdAt = now(),
+            media = draft.media,
+            voicePending = draft.voicePending,
         )
         val id = guard { store.insert(base) }
         val row = if (id != null) base.copy(id = id) else base.copy(id = --synthetic)
         if (id == null) storageFailed = true
         rows.add(row)
+        publish()
+        return row
+    }
+
+    /**
+     * 离线语音转写成功：把转写文字写回发送中的语音行（[text]/[display]）、清待转写标记，并把该行的 [Row.media] 清空——
+     * 录音文件随后由调用方删除，这里同步释放媒体字节占用，也让该行之后不再被当作附件/语音行重传。
+     * 只对发送中的行有效；行已不在队列或不在发送中时什么也不做，返回 false。
+     */
+    fun updateTranscribed(id: Long, text: String, display: String): Boolean {
+        val i = rows.indexOfFirst { it.id == id && it.state == State.SENDING }
+        if (i < 0) return false
+        val row = rows[i].copy(text = text, display = display, voicePending = false, media = emptyList())
+        rows[i] = row
+        if (row.id > 0) guard { store.update(row) }
+        publish()
+        return true
+    }
+
+    /**
+     * 未发送的媒体/语音行点按重试：行从「未发送」回到「发送中」并原样留在队列（媒体清单与 requestId 不变，
+     * 不经 [takeFailed] 删行、不丢暂存文件），由调用方按同一补发流水线重发。只对未发送的行有效，其它状态返回 null。
+     */
+    fun retryFailed(outboxId: Long): Row? {
+        val i = rows.indexOfFirst { it.outboxId == outboxId && it.state == State.FAILED }
+        if (i < 0) return null
+        val row = rows[i].copy(state = State.SENDING)
+        rows[i] = row
+        if (row.id > 0) guard { store.update(row) }
         publish()
         return row
     }
@@ -196,6 +240,25 @@ class SendQueue(
         publish()
     }
 
+    /**
+     * 后台同步被强停或前台接管（background-sync）：把当前所有发送中的行置回未发送并落库——请求可能已发出、结果未知，
+     * 不放回排队自动重发（那是 [requeue]），交给用户重试或删除。不删行、不动媒体与语音字段（暂存文件留给用户重试）。
+     * 返回被改的行；没有发送中的行时什么都不做。
+     */
+    fun failSending(): List<Row> {
+        val failed = ArrayList<Row>()
+        for (i in rows.indices) {
+            val row = rows[i]
+            if (row.state != State.SENDING) continue
+            val changed = row.copy(state = State.FAILED)
+            rows[i] = changed
+            if (changed.id > 0) guard { store.update(changed) }
+            failed.add(changed)
+        }
+        if (failed.isNotEmpty()) publish()
+        return failed
+    }
+
     private fun settle(id: Long, state: State) {
         val i = rows.indexOfFirst { it.id == id && it.state == State.SENDING }
         if (i < 0) return
@@ -225,6 +288,19 @@ class SendQueue(
         return row
     }
 
+    /**
+     * 设置页「清除附件与语音队列」（offline-media-outbox）：移除所有带媒体或待转写、且不在发送中的行（排队中与未发送的），
+     * 逐行落库删除，返回被删的行（调用方据此删暂存文件）。纯文字行与发送中的行保留——发送中的行正在上传读取文件，删了会出错。
+     */
+    fun clearMediaRows(): List<Row> {
+        val removed = rows.filter { (it.media.isNotEmpty() || it.voicePending) && it.state != State.SENDING }
+        if (removed.isEmpty()) return emptyList()
+        for (row in removed) if (row.id > 0) guard { store.delete(row.id) }
+        rows.removeAll { removed.contains(it) }
+        publish()
+        return removed
+    }
+
     private fun publish() {
         snapshot = rows.toList()
     }
@@ -240,6 +316,9 @@ class SendQueue(
     companion object {
         /** 每个源最多保留的排队、发送中与未发送条数。 */
         const val MAX_PENDING = 200
+
+        /** 每个源的离线附件/语音队列媒体字节上限（排队、发送中与未发送行合计；已发送待确认的不计）。 */
+        const val MEDIA_QUEUE_MAX_BYTES = 512L * 1024 * 1024
 
         /**
          * 队列行映射成发送箱行时用的行号偏移：界面上的行号 = [QUEUE_ID_BASE] + 行的 outboxId，
@@ -290,8 +369,11 @@ class SendQueue(
      * （发送入口里对 [isFull] 的同步预检除外）。
      */
     abstract class Access {
-        /** 当前源的队列已到上限。 */
+        /** 当前源的队列已到上限（条数或媒体字节）。 */
         abstract val isFull: Boolean
+
+        /** 还能不能再入队一条带 [mediaBytes] 媒体字节的行（页面发送前的同步预检，按队列快照算）。 */
+        abstract fun canAccept(mediaBytes: Long = 0): Boolean
 
         /** 当前源里某个聊天的队列行（只读快照，按创建先后）。 */
         abstract fun rows(chatKey: String): List<Row>
@@ -299,11 +381,26 @@ class SendQueue(
         /** 入队一条离线发送的消息；是否入队成功经 [onDone] 告知。 */
         abstract fun enqueue(draft: Draft, onDone: (Boolean) -> Unit)
 
+        /** 把一段离线附件/录音的字节写进应用私有暂存目录，返回暂存文件名；失败返回 null。 */
+        abstract fun stageMedia(bytes: ByteArray, ext: String): String?
+
+        /** 读回一段暂存媒体的字节；文件不存在或读失败返回 null（补发时由聊天控制器上传/转写）。 */
+        abstract fun readMedia(fileName: String): ByteArray?
+
+        /** 删除一组媒体对应的暂存文件（删除队列行、入队失败回滚、清除时用）。 */
+        abstract fun deleteMedia(media: List<QueuedMedia>)
+
         /** 删除一条队列行（发送中的删不掉）。 */
         abstract fun remove(outboxId: Long)
 
         /** 取出一条未发送的行交给内存发送箱重试；取到（或取不到）后经 [onTaken] 告知。 */
         abstract fun takeFailed(outboxId: Long, onTaken: (Row?) -> Unit)
+
+        /**
+         * 未发送的媒体/语音行点按重试：行从「未发送」回到「发送中」并留在队列，由外壳按同一补发流水线重发、单条结算
+         * （不经 [takeFailed]、不丢暂存文件）。离线或行已不是未发送时不重发，经 [onStarted] 告知 false。
+         */
+        abstract fun retryFailed(outboxId: Long, onStarted: (Boolean) -> Unit)
     }
 }
 

@@ -1,0 +1,129 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-offline-first:
+      strength: MUST
+      statement: Electron 像素版以本地缓存为优先显示并保持同步：冷启动或进入像素办公室时若当前源有缓存团队数据就先显示缓存再后台连接刷新（不空白、不转圈等网络；缓存团队来自在线 state 的只读投影，连接状态不因缓存被标为在线）；进入任一有缓存的聊天、房间或 DSH Agent 会话先立即显示本地缓存页（含已缓存的更早分页与媒体），随后在后台刷新并原地合并（不清空已显示内容与进行中的回复文本、不把阅读位置跳回底部，保留已加载的更早记录）；从本地缓存恢复时可沿缓存的更早分页按阅读锚点最多水合 3 页；回复仍在输出时断线保留已显示文本（最新页中已显示的进行中内容），恢复后按消息 id 与服务端最新页原地合并续接，不整页清空（沿用既有 live/state 刷新，不新增 token 级流式通道）。在线时主进程按 state 中列出的全部会话（Bot 私聊、DSH Agent 会话与群聊）在后台按计划限流预取首页并写入离线缓存（上次打开/最近活跃优先，并发 1、相邻间隔不小于 200ms、退避重试有限次，新出现的会话自动补预取，不阻塞当前界面）；页面缓存上限 128MiB 且每个会话最近一页置顶保留（其余按最近活跃/LRU 淘汰），媒体缓存上限 256MiB（LRU，单条 ≤16MiB），桌面媒体预取按不限量网络执行（联网即按配额预取，不新增移动网络开关）。缓存按 harness 源隔离，换源清除旧源缓存、队列与附件暂存；清除缓存入口清空缓存但不动离线发送队列与附件暂存；不存 cookie、令牌与写操作应答，不写日志与诊断。
+      scenarios:
+        cold-start-cached-team:
+          - GIVEN: 上次在线看过团队数据与某个聊天，当前源有缓存
+          - WHEN: 重新启动 Electron 像素办公室或网络尚慢
+          - THEN: 先显示缓存团队数据与可进入的会话（连接状态不因缓存标为在线），连接在后台进行；恢复在线后原地更新为最新 state
+        chat-cached-first-and-merge:
+          - GIVEN: 当前源有聊天 A 的本地缓存页（含部分消息与媒体）
+          - WHEN: 进入聊天 A
+          - THEN: 立即显示缓存消息并可阅读，后台刷新结果按消息 id 原地合并；已有内容不清空、进行中的回复文本保留、阅读位置不跳回底部
+        all-conversations-prefetched:
+          - GIVEN: 在线且 state 含多个 Bot 私聊、DSH Agent 会话与群聊
+          - WHEN: 连接成功后等待后台预取完成
+          - THEN: 每个会话（含 DSH Agent 会话的 agent-chat）首页写入本地缓存；断网后打开任一会话都能看到缓存内容；新出现会话自动补预取
+        page-and-media-quotas:
+          - GIVEN: 缓存达到页面上限 128MiB 或媒体上限 256MiB
+          - WHEN: 继续写入新的页面/媒体缓存
+          - THEN: 每个会话最近一页仍保留（置顶不被挤出），更早分页与最旧媒体按 LRU 淘汰；单条媒体超过 16MiB 不保存
+        stream-continuity-on-reconnect:
+          - GIVEN: 某聊天的最新页里已显示正在进行的回复文本
+          - WHEN: 网络断开再恢复
+          - THEN: 已显示文本保留，恢复后按消息 id 与服务端最新页原地合并续接，不整页清空、气泡不重复不丢失
+        reading-position-restore:
+          - GIVEN: 用户在聊天 A 滚动到某条消息后离开或重启
+          - WHEN: 再次打开聊天 A
+          - THEN: 恢复到该消息/阅读位置；锚点不在首页时沿本地缓存的更早分页最多水合 3 页查找，仍找不到则回落到最新底部且不报错
+        clear-cache-and-origin-isolation:
+          - GIVEN: 当前源有页面/媒体缓存与离线发送队列
+          - WHEN: 清除缓存或切换到另一个 harness 源
+          - THEN: 清除缓存只清缓存不动离线队列与附件暂存；换源后旧源缓存、队列与附件暂存不再显示并被清除，缓存按源隔离
+        agent-chat-cached-first:
+          - GIVEN: 管理面板的某个 DSH Agent 会话有本地缓存页
+          - WHEN: 进入该会话或断网查看
+          - THEN: 先显示缓存消息再后台刷新；离线时缓存不被当成在线成功，Agent 会话发送仍按在线语义要求连接
+    pixel-office-offline-queue:
+      strength: MUST
+      statement: Electron 像素版离线发送队列（按 Phase 2 口径，附件范围为当前 Electron 已有能力：图片与文件；DSH Agent 管理会话不纳入离线队列；本次不含语音——语音听写与离线录音另立变更）：离线时发送的纯文字与带附件消息不立即上传/发送，而是进入本地发送队列——输入框与附件栏清除，本地行显示「排队中，联网后自动发送」；离线选择/拍摄的附件不立即上传，点发送时把附件字节写入应用私有离线队列目录（按源哈希分目录、与缓存库分开、不随清除缓存删除、不写日志与诊断；取消选择不留暂存）；联网后按先后顺序自动补发当前源的全部排队消息（包括未打开的会话）：带附件消息先按当前远端附件模式逐个上传（复用像素既有 stage-image/stage-file 等附件链路）再提交 send，均带入队时生成的 requestId，私聊与群聊同一路径；纯文字直接提交 send；成功后随服务器消息确认本地行消失并删除暂存文件。补发被拒绝、上传/发送失败或网络失败的那条转「未发送」不自动重发，可手动重试或删除（手动重试复用同一 requestId 与同一上传/发送流水线）；网络失败时本轮停止、其余排队行保留；应用重启后排队行仍在、正在补发的行转未发送。每源最多 200 条排队/发送中/未发送消息，且离线附件队列媒体字节合计不超过 512MiB；任一上限已满时拒绝新入队并提示先删除、保留输入与附件栏、不自动淘汰用户内容。换到另一个 harness 源不显示也不补发旧源队列并清除旧源附件暂存；离线面板/设置显示离线附件队列占用并提供清除附件队列（确认后只删本源媒体队列行（发送中跳过）与暂存文件，不动文字队列与缓存）。
+      scenarios:
+        offline-text-queued:
+          - GIVEN: 像素版处于离线查看并打开一个有缓存的聊天
+          - WHEN: 用户发送一条纯文字消息
+          - THEN: 输入框清空，消息显示「排队中，联网后自动发送」，不发出 send 请求；联网后按顺序发送一次
+        offline-attachment-queued:
+          - GIVEN: 像素版处于离线查看
+          - WHEN: 用户选择图片/文件并点发送
+          - THEN: 选附件时不立即上传；附件字节写入私有离线队列目录并随消息入队，输入框与附件栏清除，本地行显示「排队中，联网后自动发送」与附件名；不发出上传或发送请求
+        queue-flush-order-and-requestid:
+          - GIVEN: 队列里有文字与带附件消息，客户端恢复在线
+          - WHEN: 主进程开始补发
+          - THEN: 按入队先后逐条补发；带附件先上传再提交 send，均使用入队时的 requestId；服务器消息出现后本地行消失并删暂存文件
+        queue-failure-manual-retry:
+          - GIVEN: 补发时某条消息被拒绝或网络失败
+          - WHEN: 该条补发失败
+          - THEN: 该条转「未发送」，不自动重发，可手动重试或删除；网络失败时本轮停止、其余排队行保留
+        queue-restart-recovery:
+          - GIVEN: 队列里有排队行，应用在补发途中被结束或重启
+          - WHEN: 应用重新启动
+          - THEN: 排队行保留，正在补发的行转「未发送」，不自动重发
+        queue-limits:
+          - GIVEN: 当前源排队与未发送消息已达 200 条，或附件队列媒体字节已达 512MiB
+          - WHEN: 用户再发送带附件或消息
+          - THEN: 拒绝新入队并提示先删除，输入与附件栏保留，不自动淘汰用户内容
+        clear-attachments-queue:
+          - GIVEN: 队列里有一条正在补发（发送中）的附件行与若干排队/未发送附件行
+          - WHEN: 用户确认清除离线附件队列
+          - THEN: 发送中的行与其暂存文件保留，其余附件排队/未发送行与暂存文件被删除；文字队列与缓存不受影响
+        origin-isolation:
+          - GIVEN: 源 A 有离线排队消息与附件暂存
+          - WHEN: 用户切换到源 B
+          - THEN: 不显示也不补发源 A 的排队消息，并清除源 A 的附件暂存文件
+    pixel-office-background-sync:
+      strength: MUST
+      statement: Electron 像素版在应用进程存活期间，窗口最小化、失焦或隐藏时不暂停同步：主进程继续维持连接、按计划限流预取全部会话首页并补发当前源离线队列（不依赖像素页面可见或聚焦）；主进程复用既有每 3 秒的 net.isOnline 轮询与 powerMonitor 事件作为统一网络/电源观察者（不重复定时器）：网络由离线恢复在线或系统唤醒（resume）时立即重连、刷新 state 并触发预取与队列补发；系统挂起（suspend）时暂停网络请求，恢复后重连；应用关闭主窗口即退出且不新增托盘/后台常驻、不发系统通知；像素页 preload 封闭清单由 23 键受控扩展为精确 28 键——仅新增/扩展本地离线库与队列的受控通道（offlineReadCache、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue 与扩展附件列表的 offlineEnqueue），不新增通用 invoke、不触发远端请求，dshPixel.call 仍严格按生成白名单校验、远程请求体不变、不向远端载荷加入本地标记；既有安全隔离不变。
+      scenarios:
+        minimized-keeps-syncing:
+          - GIVEN: 像素版在线、当前源有全部会话与待补发队列
+          - WHEN: 窗口最小化/失焦/隐藏一段时间
+          - THEN: 主进程继续按计划预取全部会话首页并补发队列；不因窗口不可见而暂停
+        network-online-immediate:
+          - GIVEN: 应用曾因断网处于离线或连接中断
+          - WHEN: 主进程检测到网络由离线恢复在线
+          - THEN: 立即重连并刷新 state、触发预取与队列补发，不等既有退避定时
+        wake-resume-immediate:
+          - GIVEN: 应用进程存活且系统进入挂起或长时间休眠
+          - WHEN: 系统唤醒（powerMonitor resume）
+          - THEN: 立即重连、刷新 state 并补发队列；挂起期间不发起网络请求
+        no-preload-surface-change:
+          - GIVEN: 像素页在离线优先与后台同步生效后加载
+          - WHEN: 检查像素 preload 暴露面与远程请求
+          - THEN: preload 恰为登记后的封闭 28 键（23 键既有接口 + 5 个新增本地离线通道，offlineEnqueue 扩展附件参数），不含通用 invoke；本地缓存首读经 offlineReadCache，dshPixel.call 请求体与远程协议不变、无本地标记
+        local-offline-channels-controlled:
+          - GIVEN: 像素页调用新增的本地离线通道
+          - WHEN: 传入非法参数、超限附件或来自不可信来源
+          - THEN: 以固定哨兵拒绝，不触发任何远端请求，不向 dshPixel.call 白名单挖洞，也不写日志或诊断
+  MODIFIED:
+    pixel-office-offline-hint:
+      strength: MUST
+      statement: 断线或 harness 不可达时，像素办公室保留上次画面并提示离线；离线提示只出现在状态条与面包屑，不在像素场景内画水印。离线时进入有本地缓存的聊天、房间或 DSH Agent 会话先显示本地缓存内容（含已缓存的更早分页与媒体），没有缓存按既有离线空态/提示处理。恢复在线后先保留当前画面与正在进行的回复文本，最新数据按消息 id 原地合并更新（不清空已显示内容、不把阅读位置跳回底部）；没有本地内容的会话仍显示对应空态/错误态。
+      scenarios:
+        offline-keep:
+          - GIVEN: 用户正在房间内部
+          - WHEN: 连接断开
+          - THEN: 画面保持不变，状态条与面包屑显示离线，像素场景内没有水印
+        online-replace:
+          - GIVEN: 像素办公室处于离线提示状态并显示着本地缓存内容或上次画面
+          - WHEN: 连接恢复
+          - THEN: 画面保留已显示内容与进行中的回复文本，最新数据按消息 id 原地合并更新（不清空、不跳回底部），离线提示消失
+    pixel-office-send-failure:
+      strength: MUST
+      statement: 聊天发送沿用经典界面的发送语义：发送后输入框立即清空，本地行显示发送中，服务端消息出现后由正式消息取代；失败显示未发送与重试入口，应用从不自动重发，手动重试只发送一次且重试中不能再次点按，重试不会在聊天里产生重复消息；离线查看时发送的纯文字或带附件消息显示为排队中（「排队中，联网后自动发送」），输入框与附件栏清除，联网后按先后顺序被发送一次（带附件先上传再按当前远端附件模式提交，同一 requestId；私聊与群聊同一路径）；补发失败转未发送不自动重发、可手动重试或删除；应用重启后排队行保留、正在补发的行转未发送；完整上限、附件暂存与清理口径见 pixel-office-offline-queue。
+      scenarios:
+        failed-send:
+          - GIVEN: 用户发送一条消息
+          - WHEN: 发送失败
+          - THEN: 该消息显示为未发送并可重试；在用户点按之前不会再次发送
+        offline-queue:
+          - GIVEN: 客户端处于离线查看
+          - WHEN: 用户发送一条纯文字或带附件的消息
+          - THEN: 输入框与附件栏清除，消息显示为「排队中，联网后自动发送」；联网后按先后顺序被发送一次（附件先上传，同一 requestId）；失败转未发送不自动重发
+  REMOVED: {}

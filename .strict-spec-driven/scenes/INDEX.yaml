@@ -154,6 +154,10 @@ areas:
       title: Electron 三平台安装包发布、清单同步与自更新分发
       status: draft
       path: .strict-spec-driven/scenes/electron/electron-office-artifacts-release-and-update.yaml
+    electron-offline-first:
+      title: Electron 像素版离线优先、离线队列、后台同步与经典版外壳级联网恢复
+      status: draft
+      path: .strict-spec-driven/scenes/electron/electron-offline-first.yaml
     electron-pixel-animation-clock:
       title: 像素办公室场景的动画时钟：状态帧轮播、格间平滑位移与完成打勾消退
       status: draft
@@ -199,3 +203,8 @@ areas:
       title: 自托管应用更新静态分发
       status: draft
       path: .strict-spec-driven/scenes/release/serve-app-updates.yaml
+  remote-access:
+    reach-home-through-relay:
+      title: 在外面经公网中转连回家里
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/reach-home-through-relay.yaml

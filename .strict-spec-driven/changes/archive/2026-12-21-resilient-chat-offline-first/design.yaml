@@ -1,0 +1,60 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: resilient-chat-offline-first
+approach:
+  - 在现有 Android 离线/重连体系上做增量增强（不重写）：①弱网判定与重试：三条离线入口统一两连败阈值——NativeShell.handleReconnectStep 的 RetryScheduled（StepResult 暴露 consecutiveFailures）、probeAndGate 的探活/建会话失败、connectFeed 断流后的 unreachableReason 确认；首败保持重连中并保留已显示内容，连续至少 2 次网络层失败（含 2 秒内无结果）才进入离线查看；可缓存幂等只读请求（chat/earlier/state/agent-chat/room-chat/image/file-download/file-text/markdown-image 等，非 slow 端点）在回退缓存/报错前最多 2 次带抖动小退避重试（约 300ms、1s；只对 status 为空/网络异常或 408/429/5xx 重试，4xx、401/403 与 Bot 业务错误不重试；重试尝试用较短超时 connect ≤5s、read ≤10s，额外重试总预算约 15 秒）；写请求不自动重试；网络变化/回前台立即探活、退避归零、feed 轮换续传、后台零请求的既有行为不变。②离线内容优先：两阶段读——进入团队页/打开会话先在读线程从 OfflineCache 读缓存页/团队列表立即上屏，再后台刷新并经 ChatRefresh.merge 原地合并（不清空内容与流式气泡、不跳阅读位置）；覆盖 ChatController（bot 与 agent 两个实例）、RoomChatController 与冷启动团队列表；流式回复断线保留显示文本、恢复后整页/增量合并续接。③全部会话离线缓存与预取（老板拍板「每个会话都缓存，都有离线内容」）：state 中全部会话首页后台单队列限流预取（上次打开优先、最近活跃优先、新会话补预取），页面配额 128MiB 内置顶保留每会话最近一页、其余 LRU；更早分页接近顶部提前预取；视口媒体默认仅 Wi‑Fi/不限量网络（设置可开「移动网络预取媒体」，默认关）按 256MiB 媒体配额预取；读到的页与消息索引写入本地库。④断点续读与联网自动同步（老板拍板四项全做）：阅读位置（滚动锚点）按源+聊天持久化到私有状态文件，启动/进入恢复，跨页锚点经本地缓存 cursor 链水合最多 3 页、未命中回落最新底部；恢复在线后 state/当前聊天/全部缓存会话首页静默刷新、离线队列补发与本地行对账；刷新不打断阅读位置与流式气泡。⑤老板 12-21 20:10 对 4 个待确认项回复「接受建议」：配额与蜂窝按 ③；经典版仅外壳级联网恢复（联网/唤醒即时重载远程页、断线/重连提示、重试入口），离线优先落 Electron 像素版（Phase 4）；离线语音 = 离线录音暂存、联网后自动转写为文字随离线队列发送、不做音频语音消息（Phase 2）；后台同步 = WorkManager 约 15 分钟 + 联网可用/回前台/开机即时触发、不加常驻前台服务、默认不发系统通知（Phase 3）；拆分出的后续变更各自走流程。⑥安全：缓存按源隔离、明文仅私有目录、allowBackup=false，不存 cookie/令牌/写应答；凭据不进日志/诊断。
+decisions:
+  offline-threshold-and-retry:
+    decision: 慢网不误判离线，三条离线入口统一两连败阈值：①NativeShell.handleReconnectStep 的 StepResult.RetryScheduled（NetworkReconnectCoordinator 暴露 consecutiveFailures）——第 1 次网络层失败保持 RECONNECTING 并保留内容、排下一次退避重试，连续 ≥2 次才 enterOffline 且 machine.onUnreachable；②probeAndGate 的探活/建会话失败——首败只排重试并保持重连中，连续 ≥2 次才离线；③connectFeed 断流后的 unreachableReason 确认——首败按 feed 断线重连（RECONNECTING），连续 ≥2 次确认不可达才离线；HTTP 401/403、TLS 错与 HTTP 应答仍按可达处理不计数。网络变化/回前台/发送触发的即时探活与退避归零不变。
+    rationale: 现状单次 2 秒探活超时或 feed/probeAndGate 单次失败即 enterOffline，慢网/行车频繁掉线；三条入口统一两连败与既有隧道两连败重建语义一致；首败保持 RECONNECTING 而非 ONLINE/OFFLINE。
+  read-retry-budget:
+    decision: 幂等读重试边界：仅可缓存只读端点（chat/earlier/state/image/file-download/file-text/markdown-image 等，非 slow 端点）在回退缓存或报错前最多重试 2 次，退避约 300ms、1s + 抖动；只对 Result.Failure 且（status 为空/网络异常，或 status 为 408/429/5xx）重试；4xx（400/404/405 等）、401/403、Bot 业务错误（Result.BotError）不重试；写请求（send 等）不重试。每次重试尝试用较短超时（connect ≤5s、read ≤10s），首次尝试沿用既有超时，整请求额外重试预算上限约 15 秒；slow=true/长读超时端点不自动重试。与单飞 ReadFlight 协调：重试期间同聊天新请求仍按既有单飞/代际规则作废旧结果，不并发叠加。实现落点：聊天/媒体等可缓存读走 NativeShell.postBot 的重试循环；state 走独立的 NativeShell.requestState（不经 postBot），同样用 shouldRetryRead("state", …) + retryReadRequest + 同一退避/预算重试，仍失败按既有语义返回 null 不动状态。
+    rationale: 现状 HttpSocket 默认 connect 15s + read 30s 直接重试会把单次读拖到 90–135 秒；DsbotApi.parseResponse 把 404/400/405 与 5xx 都标为 Reason.NETWORK，必须按 status 过滤避免误重试 4xx；限定端点与预算既减少一次抖动导致的回退，也不把弱网等待放大。验收时发现 state 不经 postBot，补记其落点以免 MUST 漏实现。
+  offline-first-display:
+    decision: 两阶段读与原地合并：进入团队页/打开会话时，先在读线程从 OfflineCache 读该源缓存页/团队列表并立即上屏（不等待网络），再在后台发网络读（带上述重试）；成功后写缓存并用 ChatRefresh.merge/消息去重原地合并到已显示内容，不清空已有记录、不清流式气泡、不把阅读位置跳回底部；保留已加载更早记录与游标规则；覆盖 ChatController（bot 与 agent 两个实例）与 RoomChatController；冷启动团队列表同样先显示缓存 state 再后台更新；离线时保持缓存内容；流式回复断线保留已显示文本，恢复后整页/增量合并续接。网络失败且无缓存内容时才按既有规则报网络失败/离线提示；两阶段结果都按既有代际/单飞规则作废过期结果。
+    rationale: 老板要求离线内容优先；现状 postBot 是单返回（在线等网络、离线只读库），持久化缓存只在离线查看或请求失败后回退，冷启动/慢网先等网络；需要显式的两阶段读接口与合并边界。
+  all-chat-cache-prefetch:
+    decision: 全部会话离线缓存与预取：以 state 列出的全部会话（Bot/Agent/群聊）为输入，按「上次打开优先、最近活跃优先」排序，后台单队列限流（例如并发 1–2、间隔约 200–500ms，可注入）预取首页并写入 OfflineCache 与消息索引；新会话出现补预取；页面配额 128MiB（老板 12-21 20:10 定）内每个会话最近一页置顶保留（不因更早分页/媒体挤出），更早分页与媒体按 LRU；媒体配额 256MiB、单条 ≤16MiB 不变；文字类会话首页与更早分页任意网络预取，图片/文件等媒体默认仅 Wi‑Fi/不限量网络（设置页「移动网络预取媒体」开关默认关）；预取在应用前台且在线时运行（后台同步由后续 android-background-sync 承接）；失败按离线读重试策略（有限次退避），不阻塞 UI、不自动重试写操作。
+    rationale: 老板拍板「每个会话都缓存，都有离线内容」并接受 128MiB/256MiB 配额与蜂窝媒体策略；现有只缓存读过的聊天、只预取上次打开的一个且上限 8MB/96MB，需改为 state 驱动的全部会话首页缓存、配额内置顶保留与字节配额。
+  prefetch-buffer:
+    decision: 预取/缓冲（老板拍板四项全做）：文字类——全部会话首页后台预取（见 all-chat-cache-prefetch）、当前会话接近列表顶部时预取更早一页；图片/文件等媒体仅在允许的网络类型下按媒体配额预取（默认仅 Wi‑Fi/不限量网络，设置页「移动网络预取媒体」开关默认关），页面上限 128MiB、媒体上限 256MiB（单条 ≤16MiB 不变，均为老板 12-21 20:10 定稿）；流式文本渲染保持既有节流/合并，弱网下不增加重绘压力。
+    rationale: 类似视频播放的缓冲；复用现有离线缓存与索引、不新增端点；配额与蜂窝口径已按老板 12-21 20:10「接受建议」定稿，设置开关与网络计费判定进入 t3 门。
+  persisted-reading-position:
+    decision: 阅读位置持久化（老板拍板断点续读全做）：滚动锚点按源+聊天类型+聊天 id 存私有状态文件（不计入离线缓存库；清除缓存/换源按既有清理规则清除），进入会话与重启后恢复；跨页锚点经本地缓存 cursor 链水合最多 3 页查找，找不到或服务器最新页已无该消息时回落到最新底部并保持不报错；已读状态沿用 ReadStore。
+    rationale: 老板拍板「全做」；现状 ScrollAnchorMemory 只在内存、重启丢失，需要持久化与跨页水合。
+  auto-sync-on-reconnect:
+    decision: 恢复在线后：既有 state 增量/全量、当前聊天刷新、离线文字队列自动补发与本地行对账保持；新增对所有缓存会话（all-chat-offline-cache-and-prefetch 计划内的全部会话）的首页静默刷新并更新离线缓存与消息索引；刷新不打断当前阅读位置与流式气泡。
+    rationale: 老板要求连线状态下自动同步更新；现状只刷新当前聊天与 state；老板拍板全部会话缓存后同步范围随之覆盖全部缓存会话。
+  scope-and-safety:
+    decision: 本变更（Phase 1）只做 Android 核心：弱网稳定、离线内容优先、全部会话缓存与预取、断点续读、流式续接、联网自动同步；不改远程协议/端点、冻结规格/golden。Electron 双端（老板拍板都要）由后续 electron-offline-first 变更承接：像素版做完整离线优先，经典版仅外壳级联网恢复（联网/唤醒即时重载远程页、断线/重连提示、重试入口）；离线附件/语音队列由 android-offline-media-outbox 承接（离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送、不做音频语音消息、队列上限 512MiB）；后台同步由 android-background-sync 承接（WorkManager 约 15 分钟 + 联网可用/回前台/开机即时触发、不加常驻前台服务、默认不发系统通知）。缓存按源隔离、明文私有目录、allowBackup=false，不存 cookie/令牌/写应答；保持 6 秒 feed 轮换、15 秒前台兜底轮询与既有自动重连节奏。
+    rationale: 按老板 12-21 19:50/20:10 拍板，本变更只做 Android 核心以控制同时实施面；后续三条变更承接各自范围并在创建时携带已定口径。
+  split-plan:
+    decision: 按老板 12-21 19:50 与 20:10 拍板及团队规矩（单仓 active change ≤2、同时仅 1 个在实施、一 change 一 worktree 一短分支），拆成 4 条按序独立变更：① resilient-chat-offline-first（本变更，Android 弱网稳定+离线优先核心+全部会话缓存/预取/缓冲+断点续读+流式续接；约 8–12 人日）；② android-offline-media-outbox（Android 离线队列扩展到附件/语音：本地暂存、联网上传/转写与发送、去重/上限/清理；离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送，不做音频语音消息；离线附件/语音队列上限 512MiB；依赖①的离线优先与队列语义；约 4–6 人日）；③ android-background-sync（Android 后台同步：WorkManager 约 15 分钟周期 + 联网可用/回前台/开机即时触发，同步 state/全部会话缓存/补发队列；不加常驻前台服务、默认不发系统通知；依赖①并承接②队列；约 3–5 人日）；④ electron-offline-first（Electron 像素版离线优先显示/全部会话缓存/预取/断点续读/续流/离线队列附件语音/后台或最小化同步/联网唤醒即时重连；经典版仅外壳级联网恢复（联网/唤醒即时重载远程页、断线/重连提示、重试入口）；依赖①的口径；约 8–12 人日）。每条自洽、只推 dev；当前仅创建①，后续在①归档后按顺序创建（保持 active ≤2、同时仅 1 个实施）。
+    rationale: 范围过大（双端+附件语音+后台同步+全部会话缓存+四项体验）无法在一条变更内自洽验收；拆分符合 active ≤2 与同时仅 1 个实施约束，每条有清晰验收面；代价是总工期按顺序累加。
+  product-decisions:
+    decision: 老板 12-21 19:50 六问逐条拍板（范围双端、离线发送扩展、每个会话都缓存、离线只读+队列、要做后台同步、视频播放四项全做）；12-21 20:10 对 4 个待确认项回复「接受建议」：①页面缓存 128MiB（每会话最近一页置顶保留、其余 LRU）、媒体 256MiB、离线附件/语音队列 512MiB，文字类任意网络预取、媒体默认仅 Wi‑Fi/不限量网络（设置页可开「移动网络预取媒体」）；②经典版仅外壳级联网恢复，离线优先完整落在 Electron 像素版（Phase 4）；③离线语音 = 离线录音暂存、联网后自动转写为文字随离线队列发送，不做音频语音消息（Phase 2）；④后台同步 = Android WorkManager 约 15 分钟 + 联网可用/回前台/开机即时触发，不加常驻前台服务、默认不发系统通知（Phase 3）。本变更只落定 Phase 1，questions 的 cache-quota-and-cellular 已关闭，无未决产品问题。
+    rationale: 全部需求口径已由老板拍板并写入 proposal、design、delta-spec、delta-scene 与 tasks/门；后续变更的承接边界在 split-plan 中写明，避免 Phase 2–4 再回头问。
+alternatives:
+  - option: 整体重写为本地数据库驱动的同步引擎
+    reason: 现有离线缓存/队列/feed 续传已具备，重写风险与成本高，超出需求。
+  - option: 把探活超时从 2s 直接放宽到 10s
+    reason: 离线发现变慢且不能覆盖瞬时抖动；改为两连败 + 幂等读小退避重试。
+  - option: 离线内容只做在聊天页（不做团队列表与媒体）
+    reason: 冷启动仍要等网络、看不到内容，不符合离线内容优先；复用现有缓存成本低。
+  - option: 离线允许审批/写操作
+    reason: 不可逆与冲突风险高；保持只读 + 文字队列（offline-write-actions 问题）。
+  - option: 把离线优先与唤醒重连也做进 Electron 经典版
+    reason: 经典版是远程网页不在控制内；像素版可另行追加。
+  - option: 后台常驻同步/通知
+    reason: Android 后台限制与电池成本，现有规格明确后台零请求；老板拍板要做后台同步后，由后续 android-background-sync 用 WorkManager 约 15 分钟 + 联网可用/回前台/开机触发承接，不加常驻前台服务、默认不发系统通知。
+risks:
+  - 两连败才进离线会让真断网时离线切换晚一拍（约一个退避周期），需要重连提示与不误报离线之间平衡，并保证重试循环不停摆。
+  - 幂等读重试可能重复请求/放大压力与渲染，需限定次数、只对可缓存读取、带抖动，并与单飞（ReadFlight）协调不重复起请求。
+  - 先显示缓存再刷新需处理合并、滚动锚点、流式气泡不跳变及旧内容提示，避免用户误以为最新。
+  - 阅读位置与缓存含聊天内容：只放私有目录、不进日志/诊断；清缓存/换源时按规则清理。
+  - 范围拆成 4 条变更，任何一条延迟都会顺延后续；每条独立验收归档、不混提交，需按顺序推进并各自走两道评审。
+  - 预取扩大存储/流量/电量占用，按页面 128MiB / 媒体 256MiB 配额（每会话最近一页置顶、其余 LRU）、默认仅 Wi‑Fi/不限量网络（设置页可开移动网络预取媒体）与清理入口控制。
+  - Electron 像素版离线优先与经典版外壳级联网恢复由 Phase 4 单独评审（像素版可能需评估 preload/技术标准），范围与工期上升。
+  - 四项体验与全部会话缓存扩大验收面，已落进 delta-spec/delta-scene/tasks/门，需按 t1–t6 顺序实施与独立验收，任一项缺证据不得归档。

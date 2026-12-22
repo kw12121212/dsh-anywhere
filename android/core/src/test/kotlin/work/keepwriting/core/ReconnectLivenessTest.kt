@@ -170,4 +170,40 @@ class ReconnectLivenessTest {
             "网络事件的探测任务经 onRetryTick 探活前，必须先按当前活跃网络刷新网卡快照（否则 Go 隧道不知道切换后的网络）",
         )
     }
+
+    @Test
+    fun firstFailureSchedulesRetryWithConsecutiveFailures() {
+        // weak-network-chat-resilience：首次网络层失败只排退避并把「已连续失败几次」带给外壳，
+        // 由外壳保持重连中；连续第二次仍是 RetryScheduled 且计数为 2；探测成功后计数归零。
+        var outcome: NetworkReconnectCoordinator.ProbeOutcome = NetworkReconnectCoordinator.ProbeOutcome.NetworkFailure
+        var probes = 0
+        val coordinator = NetworkReconnectCoordinator(
+            tunnel = FakeTunnel(),
+            probeDialer = {
+                probes += 1
+                outcome
+            },
+            clock = { 100_000L },
+            jitter = { 0.0 },
+            isTailnetTarget = { false },
+        )
+
+        val first = coordinator.onRetryTick()
+        assertTrue(first is NetworkReconnectCoordinator.StepResult.RetryScheduled, "首次网络层失败应排退避重试，不直接给出终态")
+        val firstScheduled = first as NetworkReconnectCoordinator.StepResult.RetryScheduled
+        assertEquals(1, firstScheduled.consecutiveFailures, "首次失败的 consecutiveFailures 应为 1")
+        assertEquals(1, coordinator.consecutiveNetworkFailures, "应与 consecutiveNetworkFailures 一致")
+        assertEquals(false, firstScheduled.rebuilt)
+
+        val second = coordinator.onRetryTick()
+        assertTrue(second is NetworkReconnectCoordinator.StepResult.RetryScheduled, "第二次网络层失败仍排退避重试")
+        assertEquals(2, (second as NetworkReconnectCoordinator.StepResult.RetryScheduled).consecutiveFailures, "第二次失败的 consecutiveFailures 应为 2")
+        assertEquals(2, coordinator.consecutiveNetworkFailures)
+        assertEquals(2, probes)
+
+        // 探测成功：计数归零，回到在线
+        outcome = NetworkReconnectCoordinator.ProbeOutcome.Success
+        assertEquals(NetworkReconnectCoordinator.StepResult.Connected, coordinator.onRetryTick())
+        assertEquals(0, coordinator.consecutiveNetworkFailures)
+    }
 }

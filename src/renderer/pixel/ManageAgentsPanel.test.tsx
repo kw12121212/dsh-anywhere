@@ -20,6 +20,7 @@ afterEach(() => {
     host.remove()
     host = null
   }
+  delete (window as { dshPixel?: unknown }).dshPixel
 })
 
 const byId = (root: HTMLElement, id: string): HTMLElement => {
@@ -118,5 +119,42 @@ describe('ManageAgentsPanel', () => {
     await flush()
     expect((byId(root, 'local-agent-add-btn') as HTMLButtonElement).disabled).toBe(true)
     expect(byId(root, 'manage-agents-panel').textContent).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('Agent会话先显示缓存再刷新', async () => {
+    let releaseRefresh: () => void = () => {}
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const offlineReadCache = vi.fn(async () => ({ hit: true, value: { items: [{ id: 'c1', text: 'cached agent reply' }] } }))
+    ;(window as { dshPixel?: unknown }).dshPixel = { offlineReadCache }
+    let fail = false
+    const call = vi.fn(async (endpoint: string): Promise<PixelCallResult> => {
+      if (endpoint !== 'agent-chat') return { ok: true, value: {} }
+      if (fail) return { ok: false, reason: 'network', error: 'offline' }
+      await refreshGate
+      return { ok: true, value: { items: [{ id: 'c1', text: 'fresh agent reply' }] } }
+    })
+    const root = mount(
+      <ManageAgentsPanel lang="zh" team={TEAM_WITH_AGENT} capabilities={['agents']} readOnly={false} pollIntervalMs={10_000} onClose={() => {}} call={call} />
+    )
+    await flush()
+    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply'))
+    // 刷新尚未返回时缓存已上屏
+    expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply')
+    expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-1' })
+    releaseRefresh()
+    await flush()
+    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
+    expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply')
+    // 离线时刷新失败不清空缓存显示（不把缓存当在线成功，只是保留）
+    fail = true
+    render(
+      <ManageAgentsPanel lang="zh" team={TEAM_WITH_AGENT} capabilities={['agents']} readOnly={false} pollIntervalMs={10_000} onClose={() => {}} call={call} />,
+      root
+    )
+    await flush(40)
+    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
+    expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply')
   })
 })

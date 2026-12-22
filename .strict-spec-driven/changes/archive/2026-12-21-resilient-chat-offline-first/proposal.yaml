@@ -1,0 +1,40 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: resilient-chat-offline-first
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 弱网连接稳定：慢速移动网络或行车网络中，不再因单次慢探活或瞬时读失败立即判定离线；可缓存的幂等只读请求在回退缓存或报错前做有限次小退避重试；网络切换、回前台与唤醒时立即恢复；已显示的团队与聊天内容在重连期间保持不变。
+    - 离线内容优先的对话：冷启动与打开会话时先显示本地缓存的团队列表、聊天页（含已缓存的更早分页与媒体），后台再刷新并原地合并；离线可读；流式回复断线后保留已显示内容、恢复后续接，不整页清空；阅读位置持久化（重启后回到上次位置）。
+    - 全部会话离线缓存与视频播放式体验：在线时后台把 state 中每个会话（Bot/Agent/群聊）的首页预取写入本地缓存（不只最近 10 个或上次打开的），页面配额 128MiB 且每个会话最近一页置顶保留、其余按 LRU；更早分页接近顶部提前预取，视口媒体在默认仅 Wi‑Fi/不限量网络（设置页可开「移动网络预取媒体」）下按 256MiB 媒体配额预取形成缓冲；打开会话即显示本地内容；阅读位置持久化、重启后回到上次位置；弱网/断线时流式回复平滑续接不跳变。
+    - 缓存容量、淘汰与安全：沿用按源隔离的本地缓存与独立发送队列，缓存不存 cookie、令牌与写操作应答；配额按老板 12-21 20:10 拍板——页面 128MiB（每会话最近一页置顶保留、其余 LRU）、媒体 256MiB（LRU，单条 ≤16MiB 不变）；文字类任意网络预取，图片/文件等媒体默认仅 Wi‑Fi/不限量网络（设置页可开「移动网络预取媒体」）；离线只读+离线发送队列；后台同步由后续 android-background-sync 承接；离线附件/语音队列由后续 android-offline-media-outbox 承接。
+  why:
+    - 老板 2026-12-21 19:15 原话：「我需要改善移动网络和开车时网络不稳定的情况下，使用更稳定，慢速网络下的可靠性，避免经常掉线的问题，尽可能体验类似视频播放，对话以离线内容优先，连线状态下自动同步更新」。
+    - Android 现状（调研）：已有离线查看、离线缓存、离线文字发送队列、不可达自动重连、feed 轮换续传与隧道重建，但 ① 三条主路径都会单次即离线：NetworkReconnectCoordinator 探活 2 秒超时失败（fastProbeTimeoutMs=2000）后按 RetryScheduled 在 NativeShell.handleReconnectStep 进入 enterOffline；probeAndGate 单次探活/建会话失败即 enterOffline；connectFeed 断流后单次 unreachableReason 失败即 enterOffline（StepResult.RetryScheduled 也未暴露连续失败次数，首败无法停留在重连中）。慢速移动网络/行车切换下容易误判掉线；② 冷启动与打开聊天在未判定离线前先等网络，持久化离线缓存只在 offlineNotice 生效或读失败后回退，不是「离线内容优先」；③ 只预取上次打开的聊天首页，更早分页与视口图片不预取；滚动锚点只在内存、重启丢失；④ 联网恢复只刷新 state 与当前聊天，最近缓存的其它会话不自动刷新；⑤ 幂等读请求一次网络失败/超时不重试；HttpSocket 默认 connect 15s + read 30s，直接重试会把单次读拖到 90–135 秒；DsbotApi.parseResponse 把 404/400/405 与 5xx 都标成 Reason.NETWORK，须按 status 过滤才不误重试 4xx。现有 6 秒 feed 轮换 + 15 秒前台兜底轮询已能检测 SSE 僵死；连接状态机 DsbotConnection 有 CONNECTING/ONLINE/RECONNECTING/OFFLINE 四态，首败应落在 RECONNECTING 而非 ONLINE/OFFLINE。
+    - Electron 现状（调研）：像素版有离线存储（chat/room-chat/state 等白名单读应答、媒体、消息索引、离线发送队列）与 feed 退避重连/续传，但读缓存只在请求失败且连接非 online 时回退（非本地优先）；transport POST 15s、feed idle 45s，连接无 net.isOnline()/系统唤醒即时重连触发；经典版是远程 DSH 网页，连接与离线行为不受客户端控制。老板 12-21 19:50 拍板双端都做、20:10 定经典版只做外壳级联网恢复；按拆分计划由 Phase 4 `electron-offline-first` 承接 Electron 像素版完整离线优先（含全部会话缓存、预取、断点续读、续流、离线队列、后台同步与联网/唤醒即时重连），本变更不触碰 Electron。
+    - 老板 2026-12-21 20:10 对 4 个待确认项回复「接受建议」：页面缓存 128MiB（每会话最近一页置顶保留、其余 LRU）、媒体 256MiB、离线附件/语音队列 512MiB；文字类任意网络预取，图片/文件等媒体默认仅 Wi‑Fi/不限量网络（设置页可开「移动网络预取媒体」）；经典版仅外壳级联网恢复、离线优先落 Electron 像素版；离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送、不做音频语音消息；后台同步 WorkManager 约 15 分钟 + 联网可用/回前台/开机即时触发、不加常驻前台服务、默认不发系统通知。
+    - 老板 2026-12-21 19:50 逐条拍板：范围 Android + Electron 双端都做；离线发送扩展到附件/语音；每个会话都缓存、都有离线内容；离线只读+队列；要做后台同步；类似视频播放四项全做；经典版远程网页边界于 20:10 拍板为仅外壳级联网恢复。按团队规矩（active change ≤2、同时仅 1 个在实施）拆成 4 条变更，本变更（Phase 1）只做 Android 弱网稳定 + 离线优先核心 + 全部会话缓存/预取/缓冲 + 断点续读 + 流式续接。
+scope:
+  in:
+    - Android 客户端弱网判定与重试：三条离线入口统一两连败阈值（handleReconnectStep 的 RetryScheduled、probeAndGate 探活/建会话失败、connectFeed 断流后的 unreachableReason 确认），StepResult 暴露连续失败次数 consecutiveFailures，首败保持 RECONNECTING 并保留内容、连续至少 2 次网络层失败才 enterOffline；可缓存的幂等只读请求（chat/earlier/state/image/file-download/file-text/markdown-image 等）在回退缓存前做最多 2 次小退避重试，按 status 判定（仅 status 为空/408/429/5xx 与网络异常重试，4xx 与 Bot 业务错误不重试），重试尝试采用较短超时且整请求重试预算有上限（约 15 秒），慢端点（slow=true/长读超时）不自动重试；写请求不自动重试。
+    - 离线内容优先显示：两阶段读——进入团队页/打开会话先在后台线程读持久化离线缓存并立即上屏（团队列表、聊天页、已缓存更早分页与媒体），再后台刷新并经 ChatRefresh.merge 原地合并（不清空内容、不清流式气泡、不跳阅读位置）；覆盖 ChatController（bot 与 agent 两个实例）与 RoomChatController 三个控制器及冷启动团队列表；流式回复重连保留与续接。
+    - 断点续读与流式续接：阅读位置（滚动锚点）按源+聊天持久化到私有状态文件，进入会话与重启后恢复，跨页锚点沿本地缓存分页游标链水合最多 3 页、未命中回落最新底部；流式回复断线保留已显示文本、恢复合并续接。
+    - 联网自动同步：恢复在线后 state 增量/全量、当前聊天刷新、全部缓存会话首页静默刷新与消息索引更新、离线文字队列自动补发与本地行对账。
+    - 全部会话离线缓存与预取：state 中全部会话（Bot/Agent/群聊）首页后台排队预取写入离线缓存与消息索引（上次打开优先、最近活跃优先、限流与退避、新会话补预取）；页面配额 128MiB 内置顶保留每个会话最近一页、其余 LRU；更早分页与视口媒体按允许网络与配额（媒体 256MiB，默认仅 Wi‑Fi/不限量，设置可开移动网络预取）预取。
+    - Android core 纯 JVM 单测（android/core test）与 app 侧行为测试/编译/真机证据；缓存配额适配为页面 128MiB、媒体 256MiB（单条 ≤16MiB 不变），淘汰规则为每会话最近一页置顶、其余 LRU，清理入口与安全口径沿用。
+  out:
+    - 不改远程 harness 协议与端点契约（不新增 DS-Bot 端点、不改 feed/state/chat 应答形态；feed 轮换续传按既有 tech/dsbot-api 约定）。
+    - 不改冻结的像素场景规格、golden、图集/资产与 testdata；不改完整回归口径（:app 构建与真机验收不进全局回归）。
+    - 不改在线路径的安全口径与凭据处理；离线缓存不存 cookie、令牌与写操作应答；缓存明文只放应用私有目录、allowBackup=false、不进日志与诊断。
+    - 拆分顺序与依赖见 design 的 split-plan：①本变更（Phase 1）→ ②android-offline-media-outbox → ③android-background-sync → ④electron-offline-first；每条自洽、一 change 一 worktree 一短分支、只推 dev；当前仅创建①（保持 active ≤2、同时仅 1 个在实施）。
+    - 离线附件/语音队列扩展（老板拍板扩展：离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送，不做音频语音消息；离线附件/语音队列上限 512MiB）由后续 android-offline-media-outbox 变更承接；后台同步（老板拍板要做：WorkManager 约 15 分钟 + 联网可用/回前台/开机即时触发，不加常驻前台服务、默认不发系统通知）由后续 android-background-sync 变更承接；Electron 双端（老板拍板都要：像素版做完整离线优先，经典版仅外壳级联网恢复/即时重载与断线提示）由后续 electron-offline-first 变更承接。
+    - 系统通知默认不发（老板 12-21 20:10 接受建议）；离线审批/停止/继续/改设置等写操作仍不允许（老板接受只读+队列建议）。
+unchanged_behavior:
+  - 现有在线路径（连接握手、state/feed 增量同步、聊天发送、流式渲染、gate/隧道分流）与既有安全口径不变。
+  - 现有离线查看、媒体缓存、离线搜索、发送队列（200 条上限、requestId 去重、网络失败后不自动重发未发送消息、重启恢复语义）、缓存管理（占用与清除）、已读状态行为保持兼容并被测试覆盖。
+  - Android 现有重连/隧道重建节奏与网络回调语义不退化（前台重试不停摆、后台零请求、手动重试归零、隧道两连败才重建与 10 秒冷却、6 秒 feed 轮换续传、15 秒前台兜底轮询）。
+  - Electron 像素版现有离线回退/离线队列/自更新行为不变；本变更不触碰 Electron，Electron 双端离线优先由 Phase 4 变更另行评审。

@@ -11,6 +11,38 @@ import kotlin.test.assertTrue
 class ChatCacheTest {
     private fun entry(vararg items: String) = ChatCache.Entry(items.toList(), null, "s")
 
+    /**
+     * 流式续接（stream-continuity-on-reconnect）：feed 重连后的整页重取与当前列表合并——未变的条目原样保留且不重复、
+     * 断线前更早的记录与游标保留、已显示的流式定格（本地、尚无序号）不会因为不在新首页里而消失；它落到服务端后按文本
+     * 对上定稿，不被重复保留。matches 与控制器同口径：同发送方同文本。
+     */
+    @Test
+    fun refreshMergeKeepsExistingStream() {
+        data class Row(val text: String, val fromUser: Boolean = false, val seq: Long? = null)
+        val isLocal: (Row) -> Boolean = { it.seq == null }
+        val matches: (Row, Row) -> Boolean = { a, b -> a.fromUser == b.fromUser && a.text == b.text }
+        val current = listOf(Row("p1", seq = 1), Row("p2", seq = 2), Row("p3", seq = 3), Row("streaming text"))
+
+        // 重连后取回的首页：p1..p3 未变，多了一条新消息；流式定格还没落库
+        val fresh = listOf(Row("p1", seq = 1), Row("p2", seq = 2), Row("p3", seq = 3), Row("done", seq = 4))
+        val r = ChatRefresh.merge(current, fresh, isLocal = isLocal, matches = matches)
+        assertEquals(listOf("p1", "p2", "p3", "done", "streaming text"), r.items.map { it.text }, "不整页清空：既有条目与流式定格都保留，新消息续在其后")
+        assertTrue(r.keepCursor, "与新首页重叠：更早记录与游标保留")
+        assertTrue(r.changed)
+
+        // 流式定格已落库（新首页里有同文本的定稿）：用定稿，不重复
+        val settled = fresh + Row("streaming text", seq = 5)
+        val r2 = ChatRefresh.merge(current, settled, isLocal = isLocal, matches = matches)
+        assertEquals(listOf("p1", "p2", "p3", "done", "streaming text"), r2.items.map { it.text })
+        assertEquals(1, r2.items.count { it.text == "streaming text" })
+        assertEquals(5L, r2.items.last().seq)
+
+        // 没有变化的整页重取：列表不变（不触发无谓重组）
+        val same = ChatRefresh.merge(settled, settled)
+        assertFalse(same.changed)
+        assertTrue(same.keepCursor)
+    }
+
     @Test
     fun keyIncludesHostKindAndId() {
         assertEquals("h:13080:bot:a", ChatCache.key("h:13080", "bot", "a"))

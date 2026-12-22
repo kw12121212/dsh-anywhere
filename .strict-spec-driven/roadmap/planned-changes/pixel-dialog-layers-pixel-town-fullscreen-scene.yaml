@@ -1,0 +1,11 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: pixel-town-fullscreen-scene
+  milestone: pixel-dialog-layers
+status: planned
+summary: 小镇与农场全屏场景：小镇全景与农场的画布像建筑内部一样铺满主区域，画布下方的街区与建筑列表、农场作物列表与私聊菜园收进右侧可收起的像素边框侧栏，testid、列表内容与键盘读屏可达性不变
+details: 现状（2026-12-21 运行核对，1600×900 窗口）：建筑内部按 electron-office-fullscreen-scene 铺满主区域；小镇全景（main.pixel-overview）与农场（main.pixel-farm）在 pixel.css 里仍是纵向弹性列，stage 与列表区平分剩余高度（列表区封顶 20rem、stage 最小 18rem），小镇场景只取到约 670px 宽、四周大片场景外底色，下方 block-list、farm-crop-list 与私聊菜园是白底、浏览器默认标题与原生 select 的样式，与游戏画面割裂；后续杂货铺、图鉴、小屋与钓鱼入口还会往这两块列表里加内容。做法：pixel-overview 与 pixel-farm 的 stage 改为与 pixel-floor 相同的铺满主区域；列表区改为浮在 stage 右侧的侧栏，复用聊天对话框的结构与让位口径（贴边把手；收起状态按级别 overview、farm 记像素页 localStorage，默认展开；镜头取景按 dialog-inset-room-framing 同样让出侧栏实测宽，整镇取景与镜头整数倍规则不变）；侧栏用像素边框、标题栏与主题变量，标题与条目用像素字体的 ui 角色，下拉框与按钮用既有像素控件样式；Ctrl/Cmd+Shift+D 与顶栏按钮在小镇与农场级别收起或展开侧栏（与建筑内部同一语义）。不改 testid（overview、block-list、farm-view、farm-crop-list、open-farm 等）与 DOM 列表的内容、顺序与可读名称；收起时侧栏内容不卸载但不进 Tab 顺序与无障碍树，把手可聚焦并有可读名称。规格落点：pixel-office-overview-display 与 pixel-office-farm-map 经 MODIFY delta 把「列表在画布下方」改为「全屏场景加可收起侧栏」，保留整镇取景、镜头整数倍与极矮窗口平移条款；pixel-office-chat-dialog-toggle 的快捷键「只在 room 级生效」同步 MODIFY；处置表与 docs/pixel-office-design.md 同步。验收：e2e 在 1024×768、1280×720、1600×900 与 2560×1440 下断言 stage 铺满主区域、侧栏展开时场景热区不与侧栏重叠、收起后侧栏不进 Tab 顺序且画布尺寸不变、收起状态跨重载保留；既有 pixel-town-map、pixel-farm-map、pixel-town-development、pixel-bulletin-board 等 e2e 全部通过（只允许按新布局调整位置类断言，并在用例注释写明适配理由）；截图证据存 /tmp、不入库；减少动态效果时无过渡；高对比度主题可读，English 无未本地化中文，pixel-i18n-scan 通过。与 pixel-dialog-font-split 无依赖，可先做。Android 缺口登记到本里程碑的 android-pixel-dialog-layers。
+depends_on: []

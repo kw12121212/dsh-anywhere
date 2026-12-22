@@ -352,6 +352,12 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/delta-21d5c0.yaml
+  operations:
+    wsl-mirrored-58d931:
+      title: WSL mirrored 模式下连接未监听的本机端口会挂起而不是立即拒绝
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/operations/wsl-mirrored-58d931.yaml
   performance:
     http-chunked-27be03:
       title: 手写 HTTP 客户端的 chunked 正文必须批量搬运
@@ -705,6 +711,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-85b6c6.yaml
+    tmp-mob-vals-lesson-title-txt-57998e:
+      title: '@/tmp/mob_vals/lesson_title.txt'
+      status: obsolete
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/tmp-mob-vals-lesson-title-txt-57998e.yaml
+    wait-n-coverage-bed53e:
+      title: 真实时钟下的组件测试用固定 wait(N) 后同步断言异步进度，在 coverage 与并发负载下余量不足会偶发失败：断言前必须等条件成立
+      status: promoted
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/wait-n-coverage-bed53e.yaml
+    e2e-spec-5545d8:
+      title: 新增后台预取/自动请求类行为前，先排查既有 e2e 的启动期端点白名单与精确枚举断言，把受波及的 spec 列入影响面
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/e2e-spec-5545d8.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -819,7 +840,7 @@ categories:
     pkill-f-shell-144-9e23d5:
       title: pkill -f 的模式会匹配到执行它的那条 shell 命令自身，命令以 144 退出且后续步骤静默没跑
       status: active
-      occurrences: 3
+      occurrences: 4
       path: .strict-spec-driven/lessons/tooling/pkill-f-shell-144-9e23d5.yaml
     generate-tasks-status-complete-apply-5f7615:
       title: 用 generate tasks --status complete 预置已完成任务后再调 apply，会把下一个待办错标为完成
@@ -961,6 +982,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/must-b1d3e8.yaml
+    android-app-clean-apk-fd2e64:
+      title: Android 改代码后再出包取证：先 :app:clean，不能只凭 APK 大小判断新代码是否进包
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/android-app-clean-apk-fd2e64.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

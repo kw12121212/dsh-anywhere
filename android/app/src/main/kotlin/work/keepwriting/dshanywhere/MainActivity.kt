@@ -32,7 +32,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         // 进程内单例：Activity 重建复用在役代理桥与更新状态。
         graph = AppGraph.get(applicationContext)
-        graph.load()
+        // 冷启动即视为回到前台（background-sync）：在途的后台同步据此让出，由前台连接接管；加载只执行一次
+        graph.appForeground = true
+        graph.ensureLoaded()
         // 隧道按需启动（未配置时不触碰 tsnet；已连接时幂等直返）——
         // 重启后凭持久状态自动重连（tunnel-reconnect-after-restart）。
         graph.tunnel.ensureUp()
@@ -130,12 +132,19 @@ class MainActivity : ComponentActivity() {
     override fun onStart() {
         super.onStart()
         graph.updates.appInForeground = true
+        // 后台同步（background-sync）：前台期间由前台连接负责同步；保证周期任务已登记，并在进程内监听网络可用
+        graph.appForeground = true
+        SyncScheduler.ensureScheduled(applicationContext)
+        SyncScheduler.ensureNetworkCallback(applicationContext)
     }
 
     override fun onStop() {
         super.onStop()
         graph.updates.appInForeground = false
         graph.updates.onLeftForeground()
+        // 退到后台（background-sync）：预先登记一次带联网约束的即时同步——进程被杀后联网恢复仍可由系统唤醒
+        graph.appForeground = false
+        graph.enqueueBackgroundSyncNow()
         CookieManager.getInstance().flush()
         // 离开 App：之后回来时清理本 App 复制的设备码与登录链接（dsbot-connectors-mail）
         SensitiveClipboard.onLeave()

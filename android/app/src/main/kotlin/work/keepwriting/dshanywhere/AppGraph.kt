@@ -79,6 +79,9 @@ class AppGraph private constructor(context: Context) {
     val sendQueueStore by lazy { SendQueueStore(appContext) }
     val sendQueue by lazy { work.keepwriting.core.SendQueue(sendQueueStore) }
 
+    /** 离线附件/录音的暂存文件（offline-media-outbox）：应用私有目录 filesDir/offline-outbox/<源哈希>/，与队列库、缓存库都分开。 */
+    val offlineMediaStore by lazy { OfflineMediaStore(appContext.filesDir) }
+
     /**
      * 在役连接注册的「离线缓存已清除」回调（offline-cache-manage）：清内存页缓存与重连编排归连接，
      * [clearOfflineCache] 在写线程清完三张表后调用（写线程上执行，连接自行切回状态 executor）。
@@ -101,8 +104,59 @@ class AppGraph private constructor(context: Context) {
         val cleared = offlineCacheCleared
         offlineWriter.execute {
             offlineCache.clearAll()
+            // 阅读位置指向的缓存页随离线缓存一起没了：一并清掉（reading-position-persistence）
+            runCatching { readingAnchors.clearAll() }
             runCatching { cleared?.invoke() }
         }
+    }
+
+    /** 阅读位置的持久化（reading-position-persistence）：私有文件 read-anchors.json，自带写线程，随清除离线缓存一起清。 */
+    val readingAnchors: ReadingAnchorStore by lazy { ReadingAnchorStore(appContext.filesDir) }
+
+    /** 离线附件/语音队列被清除后通知在役连接刷新队列视图（写线程回调；NativeShell 启动时设置）。 */
+    @Volatile
+    var offlineMediaQueueCleared: (() -> Unit)? = null
+
+    /** 离线附件/语音队列的媒体字节占用（设置页显示用）：与入队上限同口径——排队、发送中与未发送行的媒体字节合计；写线程回调。 */
+    fun offlineMediaQueueUsageBytes(onRead: (Long) -> Unit) {
+        offlineWriter.execute { onRead(sendQueue.usedMediaBytes()) }
+    }
+
+    /**
+     * 清除离线附件与语音队列（设置页「清除附件与语音队列」确认后调用，offline-media-outbox）：写线程移除本源所有
+     * 带媒体或待转写、且不在发送中的队列行（排队中与未发送的），删掉它们的暂存文件；再以清理后剩余行（在途发送中的
+     * 媒体行）仍引用的文件名为参照做一次孤儿清理——被在途行引用的文件保留，只清未被引用的。不动文字队列、离线缓存库、
+     * 地址与偏好；完成后通知在役连接刷新队列视图。
+     */
+    fun clearOfflineMediaQueue() {
+        val cleared = offlineMediaQueueCleared
+        offlineWriter.execute {
+            val origin = sendQueue.origin
+            val removed = sendQueue.clearMediaRows()
+            if (origin != null) {
+                for (row in removed) for (m in row.media) offlineMediaStore.delete(origin, m.fileName)
+                val remainingReferenced = sendQueue.snapshot.flatMap { it.media }.map { it.fileName }.toSet()
+                offlineMediaStore.sweep(origin, remainingReferenced)
+            }
+            runCatching { cleared?.invoke() }
+        }
+    }
+
+    // ---- 后台同步（background-sync）----
+
+    /** 应用是否在前台（MainActivity 的 onCreate / onStart 置真、onStop 置假）：为真时后台同步跳过，在途的让出。 */
+    @Volatile
+    var appForeground = false
+
+    /** 进程级同步闸：同一时刻只有一个后台同步；前台连接的 start / onForeground 等它归零后再接管。 */
+    val backgroundSyncActive = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /**
+     * 预先登记一次带联网约束的即时同步（退后台、离线入队、发送遇网络失败时调用）：之后连不上、进程又被杀，
+     * 联网恢复仍能由系统唤醒。已有未执行的即时任务则沿用，不堆积。
+     */
+    fun enqueueBackgroundSyncNow() {
+        SyncScheduler.enqueueImmediate(appContext)
     }
 
     /** 手机本机外观与语言（dsbot-phone-prefs）。 */
@@ -127,6 +181,20 @@ class AppGraph private constructor(context: Context) {
                 configState = ConfigState.Ready
             }
         }
+    }
+
+    /** 加载是否已执行过（[ensureLoaded] 的标记；[requestReload] 重读配置不受它约束）。 */
+    private var loaded = false
+
+    /**
+     * 只加载一次（background-sync）：Activity 的 onCreate 与后台同步的 Worker 都可能先到，后到的直接返回。
+     * 加载全程持锁：两处同时到达时后到的等先到的加载完，不会双跑。
+     */
+    @Synchronized
+    fun ensureLoaded() {
+        if (loaded) return
+        load()
+        loaded = true
     }
 
     /** 校验并保存：成功返回干净地址并把原始地址交给主页面加载一次；校验失败抛

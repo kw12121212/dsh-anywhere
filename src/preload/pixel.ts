@@ -12,7 +12,11 @@ import type {
   OfficeUpdateProgressEvent,
   OfficeUpdateSourceResult,
   PixelCallResult,
-  PixelFileResult
+  PixelFileResult,
+  PixelOfflineCacheHit,
+  PixelOfflineEnqueueItem,
+  PixelOfflineEnqueueResult,
+  PixelOfflineQueueUsage
 } from '../main/pixel-channels'
 
 // 像素办公室页面专用 preload（electron-layout-security/pixel-renderer-preload-separate）：只暴露
@@ -68,11 +72,23 @@ const pixelApi: Record<string, unknown> = {
   getHarvested: (): Promise<string[]> => ipcRenderer.invoke(PIXEL_CHANNELS.harvestGet),
   markHarvested: (mark: HarvestMark): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.harvestMark, mark),
   fetchFile: (filePath: string): Promise<PixelFileResult> => ipcRenderer.invoke(PIXEL_CHANNELS.fetchFile, filePath),
-  offlineEnqueue: (item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): Promise<boolean> =>
+  // 离线发送队列（electron-offline-first）：可带 ≤5 个附件（data 为 base64）；返回 { ok, reason? } 供页面决定是否保留输入与附件栏。
+  offlineEnqueue: (item: PixelOfflineEnqueueItem): Promise<PixelOfflineEnqueueResult> =>
     ipcRenderer.invoke(PIXEL_CHANNELS.offlineEnqueue, item),
   offlineListQueue: (): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineListQueue),
   offlineSearch: (query: string): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineSearch, query),
   offlineClearCache: (): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineClearCache),
+  // 离线优先本地通道（electron-offline-first）：只读写主进程本地离线库 / 队列 / 私有附件目录，不触发端点调用；
+  // 来源与参数形状由主进程逐通道校验，非法一律以固定哨兵拒绝。正式暴露面恰为 28 键。
+  offlineReadCache: (endpoint: string, payload: Record<string, unknown>): Promise<PixelOfflineCacheHit> =>
+    ipcRenderer.invoke(PIXEL_CHANNELS.offlineReadCache, endpoint, payload),
+  offlineQueueUsage: (): Promise<PixelOfflineQueueUsage> =>
+    ipcRenderer.invoke(PIXEL_CHANNELS.offlineQueueUsage),
+  offlineRemoveQueueItem: (localId: string): Promise<boolean> =>
+    ipcRenderer.invoke(PIXEL_CHANNELS.offlineRemoveQueueItem, localId),
+  offlineRetryQueueItem: (localId: string): Promise<boolean> =>
+    ipcRenderer.invoke(PIXEL_CHANNELS.offlineRetryQueueItem, localId),
+  offlineClearAttachmentQueue: (): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineClearAttachmentQueue),
   officeAboutInfo: (): Promise<OfficeAboutInfo> => ipcRenderer.invoke(PIXEL_CHANNELS.officeAboutInfo),
   officeSetUpdateSource: (sourceUrl: string): Promise<OfficeUpdateSourceResult> =>
     ipcRenderer.invoke(PIXEL_CHANNELS.officeSetUpdateSource, sourceUrl),

@@ -144,5 +144,7 @@ dependencies {
     implementation("androidx.compose.material:material-icons-core")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.activity:activity-compose:1.13.0")
+    // 后台同步的调度（background-sync）：WorkManager 的周期任务与带联网约束的即时任务
+    implementation("androidx.work:work-runtime:2.10.0")
     // WebView 代理覆盖（android-proxy-routing）：把 WebView 指向进程内代理桥。
 }

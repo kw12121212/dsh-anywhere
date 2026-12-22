@@ -1,0 +1,22 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: e2e-spec-5545d8
+  title: 新增后台预取/自动请求类行为前，先排查既有 e2e 的启动期端点白名单与精确枚举断言，把受波及的 spec 列入影响面
+category: testing
+status: active
+created_at: '2026-12-22T04:07:21.463Z'
+updated_at: '2026-12-22T05:14:44.152Z'
+context: electron-offline-first（Phase 4，L2，2026-12-22）：主进程同步管线按规格对 state 中全部会话发起只读预取（chat / room-chat / agent-chat / image）。产品行为正确、单测与 build 全绿，问题到 t8 全量回归的 e2e 阶段才暴露。
+observation: t8 首轮全量回归 e2e 214 过 2 败，稳定失败的是 e2e/pixel-town-daily-news.spec.ts:465 ⑥「只读宿主…全程零写端点调用」：该用例断言除启动握手外只有 schedules、usage 两次只读调用，被预取新增的 chat / room-chat 只读请求打破。该 spec 不在本 change 的文件白名单内，方案与 tasks 都没把它列入影响面，实施者只能停手 ask_back，由架构师经 /strict-spec-modify 新增 t8a 把它纳入白名单并做最小适配（模块级常量 PREFETCH_READ_ENDPOINTS，过滤后仍精确断言 ['schedules','usage']，零写端点断言不变）。同一轮里 pixel-chat-ops ⑨ 的「image 请求恰好一次」断言也被预取打破，同样做了适配（只断言点击新增的那一次载荷）。
+takeaway: 给客户端新增后台自动发起的请求（预取、轮询、心跳、同步、缓存水合）时，方案阶段先 grep e2e 与集成测试里对请求端点做精确枚举、白名单或计数断言的用例（如 STARTUP_ENDPOINTS、toEqual([...]) 端点列表、payloadsOf(...) 计数、writeCalls()），把这些 spec 写进 tasks 的范围白名单并在实施时同步适配；适配只把新增的只读端点计入，不放宽写端点/零写断言与载荷断言。
+applies_when: 变更会给 Electron 像素页或 Android 页面新增后台自动发起的请求（预取、轮询、同步、缓存水合），且仓库里有 e2e 对启动期或全程请求端点做精确枚举、白名单或计数断言时。
+occurrences:
+  - origin: electron-offline-first
+    date: '2026-12-22'
+    evidence: ~/.local/share/dsh-handoff/electron-offline-first/evidence/t8-regression-failed-r1.log（117,919 字节，e2e 214 过 2 败，daily-news ⑥ 稳定失败）、gate-t8-failed-r1.log；适配提交 9ce50437、制品提交 b4a50589（新增 t8a）；适配后全量通过 evidence/t8-regression.log（216 过 2 跳）。
+  - origin: fix-pixel-chat-rich-image-race
+    date: '2026-12-22'
+    evidence: 第二次遇到（L1 fix-pixel-chat-rich-image-race，2026-12-22）：electron-offline-first 归档合入 dev（eedd3c8b）后，主仓完整回归两轮 EXIT=1 均败在 e2e/pixel-chat-rich.spec.ts ③——用 find 取「第一个 image 请求」并断言载荷 {sessionId:'room-1', attachmentId:'att-1'}，实际先到的是主进程预取对 bot-1 私聊页同一张图发出的 {sessionId:'bot-1', attachmentId:'att-1'}（负载 4–5 时预取抢在点击前；单独跑该用例 6 遍与 worktree 6 轮全量都通过）。补充结论：除启动期端点白名单外，「取首条」（find）与「点击前记数、点击后新增恰一条」（slice(before) + toHaveLength(1) / toEqual([single])）在预取与点击交错时同样会失效——整份 spec 连跑时点击后新增确定性地为 2 条，且预取对 room-1 页同一张图发出的载荷与点击完全相同、无法按载荷区分来源；稳定写法是 slice(before) + toContainEqual(精确载荷)，并由 DOM 消费断言（缩略图可见、lightbox 的 img src 为 data:image）证明页面自取到数据（预取只写离线缓存、不回传页面）。全仓同类排查：只剩 e2e/pixel-chat-ops.spec.ts ⑨ 仍用 slice(before) + toEqual([single])，目前稳定，再抖时按同法改 toContainEqual。日志 ~/.local/share/dsh-handoff/fix-pixel-chat-rich-image-race/evidence/（gate-t1-failed-r1.log、debug-full-image-requests-r1..r3.log、debug-solo-case3-image-requests.log）与 ~/.local/share/dsh-handoff/electron-offline-first/evidence/main-repo-regression-failed-r1.log、-r2.log、pixel-chat-rich-solo-r1.log；修复提交 02afb484。

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-voice-input-043
+operations:
+  ADDED:
+    main_flow:
+      offline-route-to-queue:
+        action: 离线查看时按住麦克风录音松开：不走听写，把 WAV 录音写入应用私有目录并作为待转写语音行入队（过短 <300ms 不落盘不入队）；在线听写不变；Agent 会话无麦克风
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: voice-input
+          - spec_id: android-dsbot
+            requirement_id: chat-offline-send-queue
+          - spec_id: android-dsbot
+            requirement_id: offline-media-outbox
+  MODIFIED: {}
+  REMOVED: {}

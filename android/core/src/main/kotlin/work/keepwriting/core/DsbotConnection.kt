@@ -55,6 +55,16 @@ class DsbotConnection(
         set(Status.OFFLINE)
     }
 
+    /**
+     * 一次网络层失败、但还没确认离线（weak-network-chat-resilience）：保留「需要 feed」、已显示内容与同步态，
+     * 前台转「重连中」等待下一次探活；不触发重连动作（节奏仍由外壳的退避定时器掌握）。
+     * 不需要 feed 时（从未连上、会话失效、Host 被拒、已确认离线）不动状态。
+     */
+    fun onNetworkFailure() {
+        if (!feedWanted) return
+        if (inForeground) set(Status.RECONNECTING) else set(Status.CONNECTING)
+    }
+
     /** gate 判定。OK 才进入 feed 订阅；其余分流到对应页面。 */
     fun onGate(gate: NativeGate) {
         when (gate) {

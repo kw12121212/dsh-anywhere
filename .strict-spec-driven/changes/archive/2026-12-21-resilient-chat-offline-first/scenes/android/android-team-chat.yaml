@@ -1,0 +1,31 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-team-chat
+operations:
+  ADDED: {}
+  MODIFIED:
+    main_flow:
+      open-chat:
+        action: 点按 Bot 条目进入私聊：先立即显示本地缓存页（内存或持久化离线缓存，含已缓存更早分页与媒体）并恢复上次阅读位置，再后台刷新并原地合并（未变消息不闪动、流式气泡不清空）
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-cache-fast-switch
+          - spec_id: android-dsbot
+            requirement_id: offline-first-chat-display
+          - spec_id: android-dsbot
+            requirement_id: chat-reading-position
+      follow-stream:
+        action: Bot 流式回复或到达新消息时停在底部的视图跟随到底；断线时保留已显示文本，恢复后整页或增量合并续接，不整页清空
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: bot-chat-send-stream
+          - spec_id: android-dsbot
+            requirement_id: chat-reading-position
+      restore-reading-position:
+        action: 离开聊天并重启 App 后再进入：恢复到上次阅读位置（滚动锚点持久化；锚点在更早页时沿缓存分页游标链最多水合 3 页，未命中或消息已不存在时回落到最新底部且不报错）
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: chat-reading-position
+  REMOVED: {}

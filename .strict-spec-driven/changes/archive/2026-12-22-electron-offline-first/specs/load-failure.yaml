@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: load-failure
+operations:
+  ADDED:
+    classic-shell-network-recovery:
+      strength: MUST
+      statement: Electron 经典模式提供外壳级联网恢复（不改远程页）：断线或 harness 地址不可达时，本地外壳在本地错误页/连接中视图显示断线/重连提示与「重试」入口（保留「修改地址」）；主进程监听到网络由离线恢复在线或系统唤醒（powerMonitor resume）且经典外壳处于本地模式且最近本地视图为 error 或 connecting（远程页未在役）时，立即重新探测并在可达时重载远程页，不等待用户手动点按；仍不可达则保持本地错误页与提示；首次配置（first-run）、配置无效（invalid-config）、会话失效（session-expired）视图与远程页在役期间不触发自动重探重载、不覆盖不强刷；远程页保持零 preload、persist:dsh 会话分区与导航守卫不变；手动「重试」「修改地址」与 HTTP 响应视为可达的既有行为不变。
+      scenarios:
+        network-online-recovers-classic:
+          - GIVEN: 经典模式显示本地错误页（地址不可达）
+          - WHEN: 系统网络恢复在线且地址已可达
+          - THEN: 外壳立即重新探测并重载远程 harness 页面，不等待用户点按重试
+        wake-resume-recovers-classic:
+          - GIVEN: 经典模式处于本地错误页或连接中
+          - WHEN: 系统从休眠唤醒（powerMonitor resume）
+          - THEN: 立即重新探测并在可达时重载远程页；仍不可达保持错误页
+        still-down-keeps-error:
+          - GIVEN: 经典模式显示本地错误页，网络事件到达但地址仍不可达
+          - WHEN: 自动或手动重试
+          - THEN: 保持本地错误页并显示断线/重连提示与重试入口，仍可修改地址
+        remote-isolation-unchanged:
+          - GIVEN: 经典模式重载远程页成功后
+          - WHEN: 检查远程页隔离
+          - THEN: 远程页仍零 preload 注入、复用 persist:dsh 会话分区、导航守卫不变，未新增远程页桥
+        other-local-views-not-interrupted:
+          - GIVEN: 经典模式显示 first-run、invalid-config 或 session-expired 本地视图，或远程页正在显示
+          - WHEN: 网络恢复在线或系统唤醒
+          - THEN: 不自动重探重载、不覆盖远程页；当前界面与用户输入保持不变
+  MODIFIED: {}
+  REMOVED: {}

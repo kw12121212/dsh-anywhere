@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: electron-offline-first
+  status: proposed
+summary:
+  what:
+    - 像素版离线优先与全部会话缓存：冷启动与进入像素办公室时先显示本地缓存的团队/房间数据再后台刷新（缓存团队为在线 state 的只读投影，不把连接状态标为在线）；进入任一有缓存的聊天、房间或 DSH Agent 会话先显示本地缓存页再原地合并最新数据，不清空已显示内容与正在进行的回复文本、不把阅读位置跳回底部；在线时主进程按 state 中列出的全部会话（Bot 私聊、DSH Agent 会话与群聊）限流预取首页并写入本地缓存；页面缓存 128MiB（每会话最近一页置顶保留、其余按最近活跃/LRU 淘汰）、媒体缓存 256MiB（LRU、单条 ≤16MiB）；按源按会话持久化阅读位置并在进入时恢复（沿本地缓存的更早分页最多水合 3 页）；回复仍在输出时断线保留已显示文本、恢复后按消息 id 与服务端最新页原地合并续接（沿用既有 live/state 刷新，不新增 token 级流式通道）；清缓存/换源沿用既有入口与源隔离。
+    - 后台/最小化同步与联网/唤醒即时恢复：应用进程存活期间窗口最小化/失焦/隐藏时主进程继续连接、全部会话预取与离线队列补发（不依赖像素页面可见/聚焦）；主进程复用既有每 3 秒 net.isOnline 轮询与 powerMonitor 事件作为统一网络/电源观察者（不重复定时器），由离线→在线与系统唤醒（resume）立即重连、刷新 state、触发预取与队列补发，suspend 时暂停网络请求；像素页 preload 封闭清单由 23 键受控扩展为精确 28 键（新增 offlineReadCache、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue 五个仅操作本地离线库/队列/附件目录的通道，并扩展 offlineEnqueue 接受附件列表；不新增通用 invoke、不触发远端请求），dshPixel.call 仍严格按生成白名单校验、不往远端的请求体里塞本地标记、不改远程请求体。
+    - 经典版外壳级联网恢复（仅外壳，不改远程页）：经典模式下断线或地址不可达时本地外壳在本地错误页/连接中视图显示断线/重连提示与「重试」入口（保留「修改地址」）；主进程监听到网络由离线恢复在线或系统唤醒（resume）且经典外壳当前处于本地模式且视图为 error 或 connecting（远程页未在役）时立即重新探测并重载远程页，不等待用户点按；first-run、invalid-config、session-expired 视图与远程页在役期间不自动重探重载、不覆盖不强刷；远程页保持零 preload、persist:dsh 会话分区与导航守卫不变，手动重试/修改地址与既有错误页行为保持。
+    - 像素版离线发送队列（按 Phase 2 口径，本次不含语音）：离线时纯文字与带附件（图片/文件）消息入队，输入框/附件清空、本地行显示「排队中，联网后自动发送」；离线选/拍的附件保留在渲染层待发送项、不立即上传，点发送时经受控本地通道把附件字节写入主进程私有离线队列目录（与缓存库分开、不随清除缓存删除、不写日志/诊断）；队列元数据存独立队列库（与缓存库分开，损坏改名搁置不强删）；联网后按先后顺序逐条上传附件并按当前远端附件链路提交发送（同一 requestId；私聊与群聊同一路径），成功后随服务端消息确认本地行消失；失败转「未发送」不自动重发、可手动重试/删除；重启恢复（SENDING→未发送）；换源清除旧源缓存、队列与附件暂存；每源 200 条排队与离线附件队列媒体 512MiB 上限，满则拒绝新入队并保留输入/附件栏；离线与缓存面板显示占用并可清除离线附件队列（发送中跳过）。本次不含 Electron 语音听写/离线录音（老板 2026-12-22 09:20 拍板，语音另立变更）。
+  why:
+    - 老板 2026-12-21 20:10 接受建议明确 Phase 4 口径：像素版完整离线优先（离线内容优先显示、全部会话缓存与预取按配额页面 128MiB/媒体 256MiB/离线队列 512MiB、断点续读、流式续接、离线队列含附件语音按 Phase 2、后台或最小化同步、联网/唤醒即时重连）；经典版是零 preload 的远程 DSH 网页，仅做外壳级联网恢复（联网/唤醒即时重载远程页、断线/重连提示、重试入口）。
+    - Android Phase 1–3 已交付（dev 67a27d00 → 241dd255 → fc33b055），Electron 现状仅为早期基础离线（读缓存 32MiB/媒体 64MiB、队列 100 条纯文字、仅离线回退、无全部会话预取/本地优先/断点续读/离线附件队列/最小化同步，经典版无自动恢复）；按 FOLLOWUPS 拆分顺序推进 Phase 4，使桌面与 Android 体验一致。
+scope:
+  in:
+    - 主进程离线存储升级（src/main/pixel-offline.ts 与单测）：缓存库（pixel-offline.sqlite：读缓存/媒体/消息索引）与发送队列库（pixel-send-queue.sqlite：排队行与附件元数据）分开存放，均 0600；缓存库损坏按既有容错删除重建、队列库打不开或校验失败改名为 .corrupt-<时间戳> 后重建空库，不删除原文件；两库各按 PRAGMA user_version 逐版迁移，首次升级在事务内把旧 pixel-offline.sqlite 中 offline_queue 的既有行（localId/requestId/status 等）复制进队列库，迁移失败保留旧库不删、不阻断启动；页面缓存 128MiB（每会话最近一页置顶保留、其余按最近活跃/LRU 淘汰）、媒体 256MiB（单条 ≤16MiB）、离线队列 200 条/附件 512MiB（每源）；附件字节写 userData 私有目录（按源哈希分目录、与缓存库分开、不随清除缓存删除、清除附件队列跳过发送中、不写日志/诊断）；requestId、失败转未发送不自动重发、SENDING 重启转未发送、源隔离、换源清除旧源缓存/队列/附件暂存；占用统计/清除缓存/清除附件队列入口；不存 cookie/写应答。
+    - 像素版本地优先显示与全部会话预取（主进程 + 渲染层）：启动先推缓存团队（teamPayload 只读投影）；聊天/房间/DSH Agent 会话两阶段读——渲染层先经新增受控本地通道 offlineReadCache 取本地缓存页并显示，再经既有 dshPixel.call 刷新并原地合并（不清空已显示内容与进行中的回复文本、不跳底、保留更早记录）；全部会话（state 中 Bot 私聊、DSH Agent 会话与群聊）由主进程后台限流预取首页（并发 1、间隔 ≥200ms、退避重试、新会话补预取、媒体按已定网络策略与配额）；DSH Agent 会话的 agent-chat 纳入只读缓存与预取，不纳入离线发送队列；断点续读锚点按源/会话存渲染层 localStorage（hostId），最多水合 3 页缓存更早分页；回复进行中断线保留已显示文本、恢复后按消息 id 与服务端最新页合并续接（沿用既有 live/state 刷新，不新增流式通道）。
+    - 像素页 preload 封闭面受控扩展（23→28 键）：新增 offlineReadCache、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue 五个仅读写主进程本地离线库/队列/私有附件目录的通道，并扩展 offlineEnqueue 接受附件列表（kind/name/mediaType/data）；主进程按 isTrustedSender、参数形状与字节上限校验，以固定哨兵拒绝非法来源/参数/超限，不触发任何远端请求；dshPixel.call 与 validCall 仍严格按生成白名单校验、不挖洞、不向远端载荷加本地字段；同步更新 e2e 精确键数组、pixel-ipc 单测、delta-tech（electron-layout-security 23→28 与 19→28、state-persistence 附件目录与独立队列库规则）。
+    - 像素版离线队列附件扩展：离线时选择图片/文件不立即上传（渲染层保留待发送附件字节与名称）；点发送经扩展的 offlineEnqueue 把附件字节写入主进程私有队列目录并随行入队（校验会话/上限，返回 { ok, reason? }，超限时保留输入与附件栏并提示）；联网补发按当前远端附件模式（stage-image/stage-file 等既有像素附件链路）逐个上传取附件 id 再提交 send（requestId、顺序、私聊/群聊同一路径）；失败转未发送、不自动重发、可手动重试（同一 requestId 同一流水线）/删除、重启恢复、源隔离、上限与清除（发送中跳过）；设置/离线面板显示占用与清除附件队列。
+    - 后台/最小化同步与联网/唤醒即时恢复：主进程把既有每 3 秒 net.isOnline 轮询与 powerMonitor resume/suspend 抽成统一网络/电源观察者分发给自动更新、像素连接与经典外壳（不新增重复定时器）；离线→在线或 resume 立即重连/刷新 state/触发预取与队列补发，suspend 暂停；窗口最小化/失焦/隐藏不暂停主进程预取与补发；关闭主窗口即退出，不新增托盘/常驻/系统通知。
+    - 经典版外壳级联网恢复（load-failure 新增 classic-shell-network-recovery）：仅当经典外壳 mode==='local' 且本地视图为 error 或 connecting（远程页未在役）时，联网恢复在线或系统唤醒立即重新探测并在可达时重载远程页；排除 first-run/invalid-config/session-expired，远程页在役期间不覆盖不强刷；本地外壳显示断线/重连提示与「重试」入口（保留「修改地址」）；远程页保持零 preload、persist:dsh 会话分区与导航守卫不变。
+    - 规格、技术标准与场景：delta-spec MODIFIED pixel-office-offline-hint、pixel-office-send-failure（离线队列口径），ADDED pixel-office-offline-first / pixel-office-offline-queue / pixel-office-background-sync（pixel-office.yaml）；ADDED classic-shell-network-recovery（load-failure.yaml）；delta-tech MODIFIED electron-layout-security（pixel-renderer-preload-separate 23→28 键与 dsbot-requests-main-process-only 19→28 键）与 ADDED state-persistence 规则（离线队列附件私有目录与独立队列库）；delta-scene 新增 electron-offline-first 场景覆盖新需求；不改冻结像素场景规格/golden。
+    - 测试与证据：vitest（离线存储拆分/迁移/配额/队列附件/清除/换源清理、主进程预取与恢复、经典外壳状态白名单恢复、渲染层两阶段读/按消息 id 合并/锚点/离线附件入队/offline 本地通道参数校验）+ 覆盖率门槛、e2e（离线模拟、离线附件入队与补发、最小化/恢复/唤醒重连、经典外壳恢复、preload 28 键精确数组）、完整回归 config.yaml 原文、范围/红线/树门、assemble/build；桌面三平台与真实断网/唤醒验收由老板侧完成说明。
+  out:
+    - 不改远程协议/端点/请求体；不给经典远程页加 preload 或注入桥；不改变远程页会话分区 persist:dsh 与导航守卫；dshPixel.call 白名单不挖洞、不向远端载荷加入本地标记。
+    - DSH Agent 会话（agent-chat）纳入页面缓存与预取，但不纳入离线发送队列（Agent 管理面板发送保持在线语义，其余在线写操作不变）。
+    - 不新增 Electron 进程托盘或关闭窗口后的后台运行/服务；最小化/后台同步只在应用进程存活时；不发系统通知。
+    - 不改冻结像素场景规格/golden、不改 Android、不改既有无障碍/场景/动画/音效/设置/更新行为（除本变更明确修订的离线口径）。
+    - 不发版、不动 main/tag、不建 PR；不把离线缓存/队列内容/cookie/令牌写入日志或诊断。
+    - 不新增 Electron 语音听写/离线录音（老板 2026-12-22 09:20 拍板本次不含语音，另立变更）；不含 Android/移动端改动。
+unchanged_behavior:
+  - 在线发送（文字/附件/流式/审批/停止/只读宿主/输入框）、像素办公室场景渲染与像素规格、动画/音效/主题/更新/设置面板等既有行为不变（除离线口径修订）；在线选附件仍即时上传，仅离线时改为待发送暂存。
+  - 既有离线能力保留并兼容升级：离线搜索、离线模拟测试通道、清除缓存不动队列、双模式切换不丢离线队列、preload 封闭键（除本变更登记 23→28 的 5 个本地离线通道外不再扩大）与 app://local 隔离、admin 写入口限制不变。
+  - Android 全部实现与规格不变；会话分区 persist:dsh 登录态与配置 config.json 不变；单实例与关闭主窗口即退出行为不变。
+  - 远程协议与错误/重试基本语义不变：HTTP 响应视为可达、错误页本地内容与修改地址入口不变、手动重试只发一次；新增仅在外壳层自动恢复，经典外壳 first-run/invalid-config/session-expired 与远程页在役期间不被打断。

@@ -63,6 +63,10 @@ standards:
     title: 像素办公室外壳布局（场景画布视口）
     category: architecture
     path: .strict-spec-driven/tech/pixel-shell-layout.yaml
+  - id: relay-security
+    title: 公网中转安全
+    category: security
+    path: .strict-spec-driven/tech/relay-security.yaml
   - id: security-secrets
     title: 凭据与敏感输入保护
     category: security

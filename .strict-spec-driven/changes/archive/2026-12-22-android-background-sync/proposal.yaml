@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-background-sync
+  status: proposed
+summary:
+  what:
+    - 同步内容：后台同步在应用进程内复用与前台相同的连接、缓存与补发流水线——拉取团队 state 并整份写入本地缓存；按既有计划（上次打开优先、最近活跃优先、新会话补预取）限流预取全部会话首页并更新消息索引（媒体预取仍按既有网络策略与配额）；按 chat-offline-send-queue / offline-media-outbox 同一语义补发当前源全部排队消息（纯文字、附件、离线语音转写；顺序、requestId、失败转未发送不自动重发、重启恢复），成功即删暂存文件。
+    - 边界与安全：同步按 harness 源隔离；会话失效、403、未配置地址或不可达时停止本轮且不清缓存与队列；前台连接在线或前台活跃时后台任务退让不重复执行，回到前台立即由前台流程同步并收尾在途后台同步；同一时刻只有一个同步；权限仅按需新增 RECEIVE_BOOT_COMPLETED（无新运行时权限），minSdk 26 / targetSdk 36 兼容；不写日志、不写入或传输 cookie/令牌，不改远程协议。
+    - 后台周期与触发同步：Android App 在后台由 WorkManager 约每 15 分钟周期同步一次（ExistingPeriodicWorkPolicy.KEEP），并在联网可用、开机时经 WorkManager 即时触发一次（唯一即时任务、ExistingWorkPolicy.KEEP；退后台与离线入队时预先登记带联网约束的即时任务）；回到前台由前台连接立即同步并收尾在途后台同步（不空排重复 WorkManager 任务）。不加常驻前台服务、默认不发系统通知。后台任务带联网约束，允许被系统 Doze/省电推迟，失败按退避重试（Worker 仅在可重试失败且 runAttemptCount<3 时返回 retry，其余 success）；同一时刻只有一个后台同步，唯一任务名避免堆积。
+  why:
+    - 老板 2026-12-21 20:10 接受建议明确「要做后台同步」：WorkManager 约 15 分钟一次 + 联网可用/回前台/开机即时触发，不加常驻前台服务，默认不发系统通知。Phase 1（resilient-chat-offline-first，dev 67a27d00）与 Phase 2（android-offline-media-outbox，dev 241dd255）已交付离线优先显示、全部会话预取与离线发送队列（含附件/语音），但退到后台后前台连接暂停（feed 断开、预取暂停、重连与队列补发停止），用户长时间不打开 App 时缓存与队列不能更新。
+    - 按 FOLLOWUPS.md 的 Phase 3 口径与团队 Phase 1→4 拆分顺序推进；本变更只做 Android 后台同步（Phase 3），Electron 离线优先由 Phase 4 承接。
+    - 现有 android-dsbot 规格写明「App 进入后台后不再发起兜底同步」（foreground-fallback-poll）、「退到后台期间不发重连请求」（offline-auto-reconnect）与「后台零请求语义保持既有行为」（weak-network-chat-resilience）；本变更必须把这几处口径修订为后台同步语义，并新增 background-sync 需求与场景，避免实现与规格冲突。
+scope:
+  in:
+    - 规格修订：delta-spec MODIFIED foreground-fallback-poll（前台 15 秒兜底轮询仍仅前台，后台改为后台同步周期）、offline-auto-reconnect（退后台不再由前台循环重连，后台同步按 background-sync 触发）、weak-network-chat-resilience（后台零请求口径改为后台同步口径），ADDED background-sync（周期与触发、同步内容、约束与 Doze、权限、无通知/无前台服务、去重、安全与会话失效、兼容）；delta-scene 在 android-offline-viewing 与 android-offline-send-queue 增加后台同步步骤并覆盖新需求。
+    - WorkManager 依赖与调度：android/app/build.gradle.kts 新增 androidx.work:work-runtime 2.10.0；新增 SyncScheduler（唯一周期任务约 15 分钟、NetworkType.CONNECTED 约束、指数退避、ExistingPeriodicWorkPolicy.KEEP；唯一即时任务 ExistingWorkPolicy.KEEP，退后台/离线入队时预先登记带联网约束的即时任务，联网可用与开机触发，不堆积）；新增 BootReceiver（RECEIVE_BOOT_COMPLETED 权限，清单 android:exported="true"，只响应 ACTION_BOOT_COMPLETED/MY_PACKAGE_REPLACED，不注册 LOCKED_BOOT_COMPLETED/Direct Boot）；进程内网络可用回调触发即时任务（仅进程存活时）。
+    - 后台同步执行器：SyncWorker 调 BackgroundSyncRunner，冷进程先 graph.load()；在应用进程内以 headless 模式复用既有 NativeShellConnection 流水线（只用一份实现，不新写第二套上传/转写/发送协议）：按需在 worker 线程拉起已配置 tailnet 隧道、可达性探测与 gate、直接 requestState/applyStateResult（不开长连接 SSE、不启动前台轮询/prefetchLastChat、不覆写 graph 回流/主题/标题等界面状态与回调钩子）、按既有计划预取全部会话首页、按既有顺序补发文字/附件/语音队列；完成判据为 state 已应用、SerialPrefetchQueue.isIdle（无待执行且不在途）、!flushing 且无 SENDING 行；中止/前台接管先停领新行、短等在途单条结算，强停经 SendQueue.failSending() 把遗留 SENDING 置回未发送（绝不 requeue），随后 stop() 收尾。Worker 返回值：无配置/401/403/前台跳过/隧道未配置/取消 → success；网络/超时/隧道拉起失败 → 可重试失败，runAttemptCount<3 时 retry，否则 success。
+    - 触发与去重：MainActivity/NativeShell 前后台标记与 AppGraph 进程级同步闸；前台活跃或已在线时后台任务跳过或退让，回到前台立即由前台连接同步并取消/收尾在途后台同步（不另排 WorkManager 任务），同一时刻只有一个后台同步；退后台与离线入队时登记带 NetworkType.CONNECTED 约束的唯一即时任务，进程被杀后联网恢复仍可由系统唤醒；App 冷启动与开机后保证周期任务已登记。
+    - 测试与证据：core 纯逻辑与 JUnit（BackgroundSyncPolicy：跳过/完成判据/worker 结果分类与重试上限；SerialPrefetchQueue.isIdle；SendQueue.failSending）、android/core test、:app:compileDebugKotlin、:app:assembleDebug、config.yaml 497 字节完整回归、范围/红线/树门；真机验收说明（联网可用/开机触发、退后台/离线入队预排即时任务、后台约 15 分钟周期、后台补发文字/附件/语音、Doze 延迟、无前台服务与默认无通知）由老板侧完成。
+  out:
+    - 不改远程协议契约、端点与请求体，不新增字段；不改在线发送/在线听写/Agent 纯文字与前台 15 秒兜底轮询、前台自动重连、弱网两连败与离线优先显示语义（除后台同步口径修订）。
+    - 不改离线缓存/媒体/离线附件语音队列的配额、清理与设置页入口（页面 128MiB、媒体 256MiB、队列 512MiB 不变）；不改 Phase 2 队列语义（200 条、requestId 去重、失败转未发送不自动重发、重启恢复、换源隔离、发送成功删暂存文件）。
+    - 不做 Electron 桌面端（Phase 4 承接）、不发版、不动 main/tag、不改冻结像素规格/golden；不新增后台自动重试写操作之外的远端写入；无网络或会话失效时不强行同步。
+    - 不加常驻前台服务、不申请电池优化白名单或精确闹钟、不发系统通知（默认）；不新增运行时权限；安装期权限仅新增 RECEIVE_BOOT_COMPLETED，androidx.work 库清单自带 FOREGROUND_SERVICE / WAKE_LOCK 声明及其内部组件（SystemForegroundService/RescheduleReceiver 等，应用不调用 setForeground/setExpedited、不启动前台服务）。
+unchanged_behavior:
+  - 前台 15 秒兜底轮询、前台自动重连（1–30 秒带抖动退避、退后台由前台循环停止）、弱网两连败进离线、只读重试与缓存回退、离线优先显示与阅读位置、全部会话预取计划与限流/媒体网络策略与配额不变。
+  - 离线队列语义不变：按源隔离、200 条/512MiB 上限、requestId 去重、失败转未发送不自动重发、重启恢复（SENDING→FAILED）、清缓存不动队列、设置页清除与占用。
+  - 安全与隐私：凭据、URL、缓存内容与队列内容不写日志与诊断；应用私有目录、allowBackup=false、不存 cookie/令牌/写应答；暂存文件规则不变。
+  - 在线发送（纯文字、附件、私聊/群聊/Agent）、在线听写、连接状态与错误页、删除与换源语义不变；Agent 会话保持纯文字离线队列。

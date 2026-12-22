@@ -7,7 +7,16 @@ import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import { isTrustedSender } from './ipc'
 import { PIXEL_CHANNELS } from './pixel-channels'
-import type { HarvestMark, PixelCallResult, PixelFileResult } from './pixel-channels'
+import type {
+  HarvestMark,
+  PixelCallResult,
+  PixelFileResult,
+  PixelOfflineCacheHit,
+  PixelOfflineEnqueueItem,
+  PixelOfflineEnqueueResult,
+  PixelOfflineNewAttachment,
+  PixelOfflineQueueUsage
+} from './pixel-channels'
 import { validAvatarState, type AvatarSaved } from './pixel-avatar'
 import { validHarvestMark } from './pixel-harvest'
 import { isAllowedApiFilePath } from './pixel-file'
@@ -31,10 +40,17 @@ export interface PixelIpcDeps {
   getHarvested?(): string[]
   markHarvested?(mark: HarvestMark): boolean
   fetchFile?(filePath: string): Promise<PixelFileResult>
-  offlineEnqueue?(item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): boolean
+  /** 离线发送队列入队（electron-offline-first）：可带附件；只写主进程本地队列，不触发端点调用。 */
+  offlineEnqueue?(item: PixelOfflineEnqueueItem): PixelOfflineEnqueueResult
   offlineListQueue?(): unknown[]
   offlineSearch?(query: string): unknown[]
   offlineClearCache?(): boolean
+  /** 离线优先本地通道（electron-offline-first）：只读写主进程本地离线库 / 队列 / 私有附件目录，不触发端点调用。 */
+  offlineReadCache?(endpoint: string, payload: Record<string, unknown>): PixelOfflineCacheHit
+  offlineQueueUsage?(): PixelOfflineQueueUsage
+  offlineRemoveQueueItem?(localId: string): boolean
+  offlineRetryQueueItem?(localId: string): boolean
+  offlineClearAttachmentQueue?(): boolean
   offlineSetSimulated?(offline: boolean): boolean
   /** 白名单调用收到远端 bot/stale 后的回调：装配处用它静默补一次 state（paused-work-043）。 */
   onStale?(): void
@@ -56,6 +72,24 @@ const STAGED_ENDPOINTS = new Set(['stage-image', 'stage-file'])
 const CURSOR_KEYS = new Set(['cursor', 'after'])
 const MAX_CURSOR_DEPTH = 2
 const REJECTED = '拒绝来自非本地页面或参数无效的请求'
+
+// 离线优先本地通道的参数上限（electron-offline-first）：本地读缓存只放行会话页与图片端点、载荷 ≤4096；
+// 入队附件 ≤5 个，每项恰含 kind / name / data（可选 mediaType），data 为 base64 字符串且各条与总和 ≤24 MiB（与在线 stage-* 同上限）；
+// 本地 id 为非空字符串 ≤512。全部只操作主进程本地离线库 / 队列 / 附件目录，不触发任何远端请求。
+const OFFLINE_READ_ENDPOINTS = new Set(['chat', 'room-chat', 'agent-chat', 'image'])
+const MAX_OFFLINE_PAYLOAD_LENGTH = 4096
+const MAX_OFFLINE_ATTACHMENTS = 5
+const MAX_OFFLINE_ATTACHMENT_DATA_CHARS = 24 * 1024 * 1024
+const MAX_OFFLINE_ATTACHMENT_NAME = 512
+const MAX_OFFLINE_MEDIA_TYPE = 255
+const MAX_LOCAL_ID_LENGTH = 512
+const BASE64_PATTERN = /^[A-Za-z0-9+/]+={0,2}$/
+const DEFAULT_QUEUE_USAGE: PixelOfflineQueueUsage = {
+  count: 0,
+  maxCount: 200,
+  attachmentBytes: 0,
+  maxAttachmentBytes: 512 * 1024 * 1024
+}
 
 // tech/dsbot-api.yaml 登记的真实结构化错误码白名单：仅透传此类已知 code，绝不透传原始 error.message。
 const KNOWN_ERROR_CODES = new Set([
@@ -98,6 +132,35 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function isStringArray(value: unknown): boolean {
   return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+function isValidLocalId(value: unknown): value is string {
+  return typeof value === 'string' && value.length > 0 && value.length <= MAX_LOCAL_ID_LENGTH
+}
+
+// 入队附件（可选）：≤5 项，每项恰含 kind∈{image,file}、name(非空≤512)、data(非空 base64)，可选 mediaType(≤255)；
+// 各条与总和均 ≤24 MiB 字符；多余键 / 非法值一律不通过。
+function validOfflineAttachments(value: unknown): value is PixelOfflineNewAttachment[] {
+  if (value === undefined) return true
+  if (!Array.isArray(value) || value.length > MAX_OFFLINE_ATTACHMENTS) return false
+  let total = 0
+  for (const att of value) {
+    if (!isPlainObject(att)) return false
+    for (const key of Object.keys(att)) {
+      if (key !== 'kind' && key !== 'name' && key !== 'data' && key !== 'mediaType') return false
+    }
+    if (att['kind'] !== 'image' && att['kind'] !== 'file') return false
+    if (typeof att['name'] !== 'string' || att['name'].length === 0 || att['name'].length > MAX_OFFLINE_ATTACHMENT_NAME) return false
+    if (att['mediaType'] !== undefined && (typeof att['mediaType'] !== 'string' || att['mediaType'].length > MAX_OFFLINE_MEDIA_TYPE)) {
+      return false
+    }
+    const data = att['data']
+    if (typeof data !== 'string' || data.length === 0 || data.length > MAX_OFFLINE_ATTACHMENT_DATA_CHARS || !BASE64_PATTERN.test(data)) {
+      return false
+    }
+    total += data.length
+  }
+  return total <= MAX_OFFLINE_ATTACHMENT_DATA_CHARS
 }
 
 // 提问作答条目的形态（user-questions-043 / dock-fields-0310）：{id, selected[], custom?} 或 {selected[], custom?}。
@@ -529,7 +592,8 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
     }
     return deps.fetchFile(filePath)
   })
-  ipc.handle(PIXEL_CHANNELS.offlineEnqueue, (event, ...args) => {
+  // 离线入队（electron-offline-first）：原字段照旧校验，附件按 validOfflineAttachments 校验；deps 缺失或本地写入抛错返回 error。
+  ipc.handle(PIXEL_CHANNELS.offlineEnqueue, (event, ...args): PixelOfflineEnqueueResult => {
     guard(event, args, 1)
     const item = args[0] as Record<string, unknown> | null
     if (
@@ -538,17 +602,25 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
       typeof item.targetId !== 'string' ||
       (item.mode !== 'chat' && item.mode !== 'room') ||
       typeof item.requestId !== 'string' ||
-      typeof item.text !== 'string'
+      typeof item.text !== 'string' ||
+      !validOfflineAttachments(item.attachments)
     ) {
       throw new Error(REJECTED)
     }
-    return deps.offlineEnqueue?.({
-      localId: item.localId,
-      targetId: item.targetId,
-      mode: item.mode,
-      requestId: item.requestId,
-      text: item.text
-    }) ?? false
+    try {
+      return (
+        deps.offlineEnqueue?.({
+          localId: item.localId,
+          targetId: item.targetId,
+          mode: item.mode,
+          requestId: item.requestId,
+          text: item.text,
+          ...(item.attachments === undefined ? {} : { attachments: item.attachments })
+        }) ?? { ok: false, reason: 'error' }
+      )
+    } catch {
+      return { ok: false, reason: 'error' }
+    }
   })
   ipc.handle(PIXEL_CHANNELS.offlineListQueue, (event, ...args) => {
     guard(event, args, 0)
@@ -563,6 +635,61 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
   ipc.handle(PIXEL_CHANNELS.offlineClearCache, (event, ...args) => {
     guard(event, args, 0)
     return deps.offlineClearCache?.() ?? false
+  })
+  // 离线优先本地通道（electron-offline-first）：端点 / 载荷 / 本地 id 不合法以固定哨兵拒绝；
+  // deps 缺失或本地读写抛错时返回「未命中 / 默认占用 / false」，不让缓存异常影响页面。
+  ipc.handle(PIXEL_CHANNELS.offlineReadCache, (event, ...args): PixelOfflineCacheHit => {
+    guard(event, args, 2)
+    const [endpoint, payload] = args
+    if (
+      typeof endpoint !== 'string' ||
+      !OFFLINE_READ_ENDPOINTS.has(endpoint) ||
+      !isPlainObject(payload) ||
+      JSON.stringify(payload).length > MAX_OFFLINE_PAYLOAD_LENGTH
+    ) {
+      throw new Error(REJECTED)
+    }
+    try {
+      return deps.offlineReadCache?.(endpoint, payload) ?? { hit: false }
+    } catch {
+      return { hit: false }
+    }
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineQueueUsage, (event, ...args): PixelOfflineQueueUsage => {
+    guard(event, args, 0)
+    try {
+      return deps.offlineQueueUsage?.() ?? DEFAULT_QUEUE_USAGE
+    } catch {
+      return DEFAULT_QUEUE_USAGE
+    }
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineRemoveQueueItem, (event, ...args): boolean => {
+    guard(event, args, 1)
+    const [localId] = args
+    if (!isValidLocalId(localId)) throw new Error(REJECTED)
+    try {
+      return deps.offlineRemoveQueueItem?.(localId) ?? false
+    } catch {
+      return false
+    }
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineRetryQueueItem, (event, ...args): boolean => {
+    guard(event, args, 1)
+    const [localId] = args
+    if (!isValidLocalId(localId)) throw new Error(REJECTED)
+    try {
+      return deps.offlineRetryQueueItem?.(localId) ?? false
+    } catch {
+      return false
+    }
+  })
+  ipc.handle(PIXEL_CHANNELS.offlineClearAttachmentQueue, (event, ...args): boolean => {
+    guard(event, args, 0)
+    try {
+      return deps.offlineClearAttachmentQueue?.() ?? false
+    } catch {
+      return false
+    }
   })
   if (deps.offlineSetSimulated) {
     const setSimulated = deps.offlineSetSimulated

@@ -1,0 +1,22 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-offline-cache-manage
+operations:
+  ADDED:
+    main_flow:
+      view-media-queue-usage:
+        action: 设置页「离线缓存」卡同时显示离线附件/语音队列的占用（字节，与离线缓存占用分开显示）
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: offline-media-outbox
+      clear-media-queue:
+        action: 用户点「清除附件与语音队列」并确认：本源的离线附件/语音排队行（发送中的行跳过）与暂存文件被删除，文字队列与离线缓存不受影响
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: offline-media-outbox
+          - spec_id: android-dsbot
+            requirement_id: chat-offline-send-queue
+  MODIFIED: {}
+  REMOVED: {}

@@ -9,13 +9,29 @@ import type {
   OfficeUpdateProgressEvent,
   OfficeUpdateSourceResult,
   PixelCallResult,
-  PixelFileResult
+  PixelFileResult,
+  PixelOfflineCacheHit,
+  PixelOfflineEnqueueItem,
+  PixelOfflineEnqueueResult,
+  PixelOfflineNewAttachment,
+  PixelOfflineQueueUsage,
+  PixelQueuedAttachmentMeta
 } from '../../main/pixel-channels'
+
+export type {
+  PixelOfflineCacheHit,
+  PixelOfflineEnqueueItem,
+  PixelOfflineEnqueueResult,
+  PixelOfflineNewAttachment,
+  PixelOfflineQueueUsage,
+  PixelQueuedAttachmentMeta
+}
 
 // 像素办公室页面专用 preload（src/preload/pixel.ts）经 contextBridge 暴露的 API。
 // 暴露面是封闭集合（electron-layout-security：dsbot-ipc-generated-whitelist 与
-// pixel-renderer-preload-separate 的 delta）：白名单调用、连接控制，以及两条只读数据订阅
-//（onTeam / onNotices：只读、单向、无参数、不触发端点调用、不暴露写能力）。
+// pixel-renderer-preload-separate 的 delta，electron-offline-first 起 28 键）：白名单调用、连接控制，
+// 两条只读数据订阅（onTeam / onNotices：只读、单向、无参数、不触发端点调用、不暴露写能力），
+// 以及只读写主进程本地离线库 / 队列 / 私有附件目录的离线通道（不触发端点调用）。
 export interface PixelTeamPayload {
   revision?: unknown
   bots?: unknown
@@ -51,6 +67,7 @@ export interface PixelQueuedSend {
   text: string
   status: 'queued' | 'sending' | 'failed'
   createdAt: number
+  attachments?: PixelQueuedAttachmentMeta[]
 }
 
 /** 离线消息搜索命中（仅当前源）。 */
@@ -79,11 +96,18 @@ declare global {
       getHarvested?(): Promise<string[]>
       markHarvested?(mark: HarvestMark): Promise<boolean>
       fetchFile?(filePath: string): Promise<PixelFileResult>
-      offlineEnqueue?(item: { localId: string; targetId: string; mode: 'chat' | 'room'; requestId: string; text: string }): Promise<boolean>
+      /** 离线入队（electron-offline-first）：可带附件；只写主进程本地队列，不触发 DS-Bot 请求。 */
+      offlineEnqueue?(item: PixelOfflineEnqueueItem): Promise<PixelOfflineEnqueueResult>
       offlineListQueue?(): Promise<PixelQueuedSend[]>
       offlineSearch?(query: string): Promise<PixelSearchHit[]>
       offlineClearCache?(): Promise<boolean>
       offlineSetSimulated?(offline: boolean): Promise<boolean>
+      /** 离线优先本地通道（electron-offline-first）：只读写主进程本地离线库 / 队列 / 私有附件目录，不触发 DS-Bot 请求。 */
+      offlineReadCache?(endpoint: string, payload: Record<string, unknown>): Promise<PixelOfflineCacheHit>
+      offlineQueueUsage?(): Promise<PixelOfflineQueueUsage>
+      offlineRemoveQueueItem?(localId: string): Promise<boolean>
+      offlineRetryQueueItem?(localId: string): Promise<boolean>
+      offlineClearAttachmentQueue?(): Promise<boolean>
       officeAboutInfo?(): Promise<OfficeAboutInfo>
       officeSetUpdateSource?(sourceUrl: string): Promise<OfficeUpdateSourceResult>
       officeCheckUpdate?(): Promise<OfficeCheckUpdateResult>

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 语音听写（dsbot043-voice-input）：按住说话录音，运行时申请。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 后台同步（background-sync）：开机与应用更新完成后重新登记并触发一次；安装期权限，不弹申请。 -->
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <!-- 明文策略（里程碑 intake 问题 cleartext-http）：清单层允许明文，运行时经
          shouldInterceptRequest 只放行已保存 harness 源的 http，其他主机的 http 被拦截。 -->
@@ -33,6 +35,17 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- 后台同步（background-sync）：开机与应用更新完成后重新登记周期任务并触发一次即时同步。
+              广播来自系统，须对外暴露；只装开机完成与应用更新完成两类，不随设备直接启动阶段运行。 -->
+        <receiver
+            android:name=".BootReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- 更新 APK 的安装入口：updates/ 目录经 FileProvider 暴露给系统安装器。 -->
         <provider

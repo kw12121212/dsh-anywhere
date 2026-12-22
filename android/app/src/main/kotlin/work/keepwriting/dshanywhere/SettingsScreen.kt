@@ -534,13 +534,18 @@ private fun TunnelCard(tunnel: TunnelManager) {
  * 离线缓存卡（offline-cache-manage）：占用文字 + 「清除缓存」。清除是破坏性的：先 AlertDialog 确认，
  * 说明只清缓存内容（地址、偏好与排队发送的消息不受影响）、离线查看中清除后要重新联网才能再看；
  * 确认后清库并 VACUUM（写线程）、通知在役连接收尾，占用随之刷新。
+ * 卡内另显示离线附件与语音队列的占用并提供「清除附件与语音队列」（offline-media-outbox）：只删本源媒体排队行
+ * （发送中的跳过）与暂存文件，不动文字队列、离线缓存、地址与偏好。
  */
 @Composable
 private fun OfflineCacheCard(graph: AppGraph) {
     var usage by remember { mutableStateOf<Long?>(null) }
     var confirming by remember { mutableStateOf(false) }
+    var mediaUsage by remember { mutableStateOf<Long?>(null) }
+    var confirmingMedia by remember { mutableStateOf(false) }
     // 打开设置页时读一次占用（文件大小读取在写线程，回调用写快照状态）
     LaunchedEffect(Unit) { graph.offlineCacheUsageBytes { usage = it } }
+    LaunchedEffect(Unit) { graph.offlineMediaQueueUsageBytes { mediaUsage = it } }
     Column(modifier = Modifier.fillMaxWidth().padding(top = 12.dp)) {
         Text(
             tr("离线缓存", "Offline cache"),
@@ -555,10 +560,30 @@ private fun OfflineCacheCard(graph: AppGraph) {
                     value = offlineCacheUsageText(usage),
                     hint = tr("聊天页、图片与附件和消息索引的本地缓存", "Local cache of chat pages, images and attachments, and the message index"),
                 )
+                // 离线附件与语音队列（offline-media-outbox）：与上面的离线缓存是两套占用，分别显示避免混淆
+                work.keepwriting.dshanywhere.ui.components.SettingsRow(
+                    title = tr("离线附件与语音队列", "Offline attachment and voice queue"),
+                    value = offlineCacheUsageText(mediaUsage),
+                    hint = tr("离线排队的附件与录音，联网发送后自动删除；上限 512MiB", "Attachments and recordings queued while offline; deleted automatically once sent. 512MiB limit"),
+                )
+                // 「移动网络预取媒体」（all-chat-offline-cache-and-prefetch）：默认关；聊天文字始终预取，不受此开关影响
+                SwitchRow(
+                    label = tr("移动网络预取媒体", "Prefetch media on mobile networks"),
+                    hint = tr(
+                        "关闭时，图片等媒体只在不限量网络（如 Wi-Fi）预取；聊天文字始终预取",
+                        "When off, images and other media are prefetched only on unmetered networks such as Wi-Fi; chat text is always prefetched",
+                    ),
+                    on = graph.phone.prefetchMediaOnMobile,
+                    enabled = true,
+                    onChange = { graph.phone.choosePrefetchMediaOnMobile(it) },
+                )
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(start = 12.dp, end = 12.dp, bottom = 10.dp),
                     horizontalArrangement = Arrangement.End,
                 ) {
+                    OutlinedButton(onClick = { confirmingMedia = true }, modifier = Modifier.padding(end = 8.dp)) {
+                        Text(tr("清除附件与语音队列", "Clear attachment and voice queue"))
+                    }
                     OutlinedButton(onClick = { confirming = true }) { Text(tr("清除缓存", "Clear cache")) }
                 }
             }
@@ -587,6 +612,32 @@ private fun OfflineCacheCard(graph: AppGraph) {
             },
             dismissButton = {
                 TextButton(onClick = { confirming = false }) { Text(tr("取消", "Cancel")) }
+            },
+        )
+    }
+    if (confirmingMedia) {
+        AlertDialog(
+            onDismissRequest = { confirmingMedia = false },
+            title = { Text(tr("清除附件与语音队列？", "Clear attachment and voice queue?")) },
+            text = {
+                Text(
+                    tr(
+                        "将删除本机离线排队的全部附件与录音（未发送的也删，正在发送的保留）。排队的文字消息、离线缓存、地址与偏好不受影响。",
+                        "This deletes all attachments and recordings queued offline on this device (including unsent ones; items currently sending are kept). Queued text messages, the offline cache, your address and preferences are not affected.",
+                    ),
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmingMedia = false
+                    mediaUsage = null
+                    graph.clearOfflineMediaQueue()
+                    // 清除排在写线程，随后的占用读取排在它后面，读到的是清空后的值
+                    graph.offlineMediaQueueUsageBytes { mediaUsage = it }
+                }) { Text(tr("清除", "Clear"), color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmingMedia = false }) { Text(tr("取消", "Cancel")) }
             },
         )
     }

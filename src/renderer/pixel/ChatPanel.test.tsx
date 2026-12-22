@@ -3,13 +3,34 @@ import { render } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatPanel } from './ChatPanel'
 
-const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10))
+const flush = (ms = 10): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
 afterEach(() => {
   render(null, document.body)
   document.body.innerHTML = ''
   delete (window as { dshPixel?: unknown }).dshPixel
+  window.localStorage.clear()
 })
+
+const msgRows = (): { id: string; text: string }[] =>
+  [...document.body.querySelectorAll<HTMLElement>('[data-testid="chat-msg-row"]')].map((row) => ({
+    id: row.dataset['msgId'] ?? '',
+    text: row.textContent ?? ''
+  }))
+
+// 模拟在文件选择框里选中（或取消选择）一个文件；往输入框里打字
+const selectFile = (file: File | null): void => {
+  const input = document.body.querySelector('[data-testid="chat-file-input"]') as HTMLInputElement
+  Object.defineProperty(input, 'files', { value: file === null ? [] : [file], configurable: true })
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+}
+const typeDraft = (text: string): void => {
+  const input = document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+  input.value = text
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+// 附件输入框只在服务端给出图片 / 文件上限且非只读时渲染
+const IMAGE_LIMITS = { maxBytes: 1024 * 1024, maxFileBytes: 1024 * 1024, maxImagesPerMessage: 4, maxMessageImageBytes: 4 * 1024 * 1024 }
 
 describe('ChatPanel（electron-office-chat-core）', () => {
   it('加载消息、渲染轮次事件系统行、发送清空输入框、失败后手动重试复用 requestId 且不自动重发', async () => {
@@ -266,7 +287,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
       }),
       offlineEnqueue: vi.fn(async (item: Record<string, unknown>) => {
         enqueued.push(item)
-        return true
+        return { ok: true }
       })
     }
     render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={false} />, document.body)
@@ -282,7 +303,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
   it('在线失败从不自动重发：掉线再恢复也不重发、不入离线队列，只有点重试才再发一次且复用 requestId', async () => {
     const sent: Record<string, unknown>[] = []
     let fail = true
-    const offlineEnqueue = vi.fn(async () => true)
+    const offlineEnqueue = vi.fn(async () => ({ ok: true }))
     ;(window as { dshPixel?: unknown }).dshPixel = {
       call: vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
         if (endpoint === 'send') {
@@ -326,7 +347,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
       }),
       offlineEnqueue: vi.fn(async (item: Record<string, unknown>) => {
         enqueued.push(item)
-        return true
+        return { ok: true }
       }),
       offlineListQueue: vi.fn(async () => queue)
     }
@@ -352,6 +373,100 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     const rows = [...document.body.querySelectorAll('[data-testid="chat-outbox-row"]')].map((r) => r.textContent)
     expect(rows).toHaveLength(2)
     expect(rows.some((text) => text?.includes('first note'))).toBe(false)
+  })
+
+  it('离线选附件不立即上传并入队', async () => {
+    const call = vi.fn(async (_endpoint: string) => ({ ok: true, value: {} }))
+    const enqueued: Record<string, unknown>[] = []
+    const offlineEnqueue = vi.fn(async (item: Record<string, unknown>) => {
+      enqueued.push(item)
+      return { ok: true }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineEnqueue }
+    render(
+      <ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={new Map()} online={false} imageLimits={IMAGE_LIMITS} />,
+      document.body
+    )
+    await flush()
+    // 离线选图：不调用 stage-image / stage-file，转 base64 进入待发送栏并计入暂存数
+    selectFile(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }))
+    await flush()
+    expect(call.mock.calls.map((c) => c[0])).not.toContain('stage-image')
+    expect(call.mock.calls.map((c) => c[0])).not.toContain('stage-file')
+    expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件')
+    expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('a.png')
+    // 取消选择（无文件）不产生任何暂存
+    selectFile(null)
+    await flush()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件'))
+    expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件')
+    // 发送：文字与附件一起进本地队列（附件为 base64，不经远端），不调用 send
+    typeDraft('offline with pic')
+    await flush()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(1))
+    expect(offlineEnqueue).toHaveBeenCalledTimes(1)
+    expect(enqueued[0]).toMatchObject({ targetId: 'r1', mode: 'room', text: 'offline with pic' })
+    expect(typeof enqueued[0]!.requestId).toBe('string')
+    expect(enqueued[0]!.attachments).toEqual([{ kind: 'image', name: 'a.png', mediaType: 'image/png', data: 'AQID' }])
+    expect(call.mock.calls.map((c) => c[0])).not.toContain('send')
+    // 排队行显示「离线排队中」与附件名；入队成功后清空输入与附件栏
+    const row = document.body.querySelector('[data-testid="chat-outbox-row"]')
+    expect(row?.textContent).toContain('离线排队中')
+    expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('')
+    expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="chat-staged-status"]')).toBeNull()
+  })
+
+  it('离线入队超限保留输入与附件栏', async () => {
+    const call = vi.fn(async () => ({ ok: true, value: {} }))
+    const onSendFailure = vi.fn()
+    let reason: 'limit' | 'error' = 'limit'
+    const offlineEnqueue = vi.fn(async () => ({ ok: false, reason }))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineEnqueue }
+    const view = (
+      <ChatPanel
+        lang="zh"
+        mode="room"
+        targetId="r1"
+        title="Room 1"
+        readOnly={false}
+        roster={new Map()}
+        online={false}
+        imageLimits={IMAGE_LIMITS}
+        onSendFailure={onSendFailure}
+      />
+    )
+    render(view, document.body)
+    await flush()
+    selectFile(new File([new Uint8Array([9])], 'notes.bin'))
+    await flush()
+    typeDraft('keep me')
+    await flush()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(1))
+    // 队列满：不新增排队行，输入文本与待发送附件栏保留，横幅提示可重试；不算真实发送失败
+    expect(offlineEnqueue).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('keep me')
+    expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('notes.bin')
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent).toContain('离线队列已满')
+    expect(onSendFailure).not.toHaveBeenCalled()
+    // 本地写入失败走另一条文案；附件栏同样保留
+    reason = 'error'
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(2))
+    expect(offlineEnqueue).toHaveBeenCalledTimes(2)
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent).toContain('离线入队失败')
+    expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('notes.bin')
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('keep me')
+    expect(onSendFailure).not.toHaveBeenCalled()
   })
 })
 
@@ -422,11 +537,12 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
     ;(window as { dshPixel?: unknown }).dshPixel = { call: mockCall }
 
     render(<ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
-    await flush()
+    // 条件等待：全量并发下固定 10ms 可能等不到首屏（t8b）
+    await vi.waitFor(() => expect(document.body.textContent).toContain('first'))
     expect(document.body.textContent).toContain('first')
 
     render(<ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
-    await flush()
+    await vi.waitFor(() => expect(document.body.textContent).toContain('room live msg'))
     expect(calls.at(-1)).toEqual({ roomId: 'r1', after: { seq: 1 } })
     expect(document.body.textContent).toContain('room live msg')
   })
@@ -598,7 +714,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
         if (endpoint === 'steer') return fail ? { ok: false, reason: 'busy', error: 'busy' } : { ok: true, value: {} }
         return { ok: true, value: {} }
       },
-      offlineEnqueue: async () => ({ ok: true, value: true })
+      offlineEnqueue: async () => ({ ok: true })
     }
     const onSendFailure = vi.fn()
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} busy={true} onSendFailure={onSendFailure} />, document.body)
@@ -626,5 +742,154 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     await typeAndSend('no channel')
     expect(onSendFailure).toHaveBeenCalledTimes(2)
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+  })
+
+  it('聊天缓存先显示再后台刷新', async () => {
+    let releaseRefresh: () => void = () => {}
+    const refreshGate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const order: string[] = []
+    const offlineReadCache = vi.fn(async (endpoint: string) => {
+      order.push(`cache:${endpoint}`)
+      return { hit: true, value: { sessionId: 'b1', items: [{ id: 'm1', kind: 'bot', botId: 'b1', text: 'cached reply', time: 1 }], cursor: null } }
+    })
+    const call = vi.fn(async (endpoint: string) => {
+      order.push(`call:${endpoint}`)
+      await refreshGate
+      return {
+        ok: true,
+        value: {
+          sessionId: 'b1',
+          items: [
+            { id: 'm1', kind: 'bot', botId: 'b1', text: 'fresh reply', time: 1 },
+            { id: 'm2', kind: 'bot', botId: 'b1', text: 'appended', time: 2 }
+          ],
+          cursor: null
+        }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={true} />, document.body)
+    await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1']))
+    // 刷新尚未返回时缓存页已上屏；先读缓存再请求，载荷与刷新一致
+    expect(msgRows().map((r) => r.id)).toEqual(['m1'])
+    expect(msgRows()[0]!.text).toContain('cached reply')
+    expect(order).toEqual(['cache:chat', 'call:chat'])
+    expect(offlineReadCache).toHaveBeenCalledWith('chat', { botId: 'b1' })
+    releaseRefresh()
+    await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
+    // 刷新按消息 id 原地合并：m1 原位更新、m2 追加，不清空已显示内容
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
+    expect(msgRows()[0]!.text).toContain('fresh reply')
+    expect(msgRows()[0]!.text).not.toContain('cached reply')
+  })
+
+  it('断线保留进行中回复并在恢复后合并续接', async () => {
+    let online = true
+    let served = 0
+    const call = vi.fn(async () => {
+      served += 1
+      if (!online) return { ok: false, reason: 'network', error: 'offline' }
+      return {
+        ok: true,
+        value:
+          served === 1
+            ? {
+                sessionId: 'b1',
+                items: [
+                  { id: 'm1', kind: 'user', text: 'q', time: 1 },
+                  { id: 'm2', kind: 'bot', botId: 'b1', text: 'streaming par', time: 2 }
+                ],
+                cursor: null
+              }
+            : {
+                sessionId: 'b1',
+                items: [
+                  { id: 'm1', kind: 'user', text: 'q', time: 1 },
+                  { id: 'm2', kind: 'bot', botId: 'b1', text: 'streaming partial and complete', time: 2 },
+                  { id: 'm3', kind: 'bot', botId: 'b1', text: 'tail', time: 3 }
+                ],
+                cursor: null
+              }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache: vi.fn(async () => ({ hit: false })) }
+    const props = { lang: 'en' as const, mode: 'chat' as const, targetId: 'b1', title: 'Bot 1', readOnly: false, roster: new Map() }
+    render(<ChatPanel {...props} online={true} />, document.body)
+    await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
+    expect(msgRows()[1]!.text).toContain('streaming par')
+    // 断线：已显示内容与进行中的回复保留，不清空
+    online = false
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
+    expect(msgRows()[1]!.text).toContain('streaming par')
+    // 恢复在线后 feed 推送触发刷新：按消息 id 合并续接，不重复不丢失
+    online = true
+    render(<ChatPanel {...props} online={true} feedTick={1} />, document.body)
+    await flush()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2', 'm3']))
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2', 'm3'])
+    expect(msgRows()[1]!.text).toContain('streaming partial and complete')
+    expect(msgRows().filter((r) => r.id === 'm2')).toHaveLength(1)
+  })
+
+  it('阅读锚点沿缓存更早分页最多水合3页', async () => {
+    // 锚点停在 c2 那一页；记录的游标按加载顺序（新 → 旧），恢复时从最近到更早逐页试
+    window.localStorage.setItem('dsh-pixel-anchor:local:chat:b1:b1', JSON.stringify({ messageId: 'mid', cursors: ['c3', 'c2'] }))
+    const cache: Record<string, unknown> = {
+      'chat:{"botId":"b1"}': { sessionId: 'b1', items: [{ id: 'n1', kind: 'bot', botId: 'b1', text: 'newest', time: 9 }], cursor: 'c3' },
+      'chat:{"botId":"b1","cursor":"c2"}': { sessionId: 'b1', items: [{ id: 'mid', kind: 'bot', botId: 'b1', text: 'middle page', time: 5 }], cursor: 'c1' },
+      'chat:{"botId":"b1","cursor":"c3"}': { sessionId: 'b1', items: [{ id: 'l1', kind: 'bot', botId: 'b1', text: 'between', time: 7 }], cursor: 'c2' }
+    }
+    const readKeys: string[] = []
+    const offlineReadCache = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      const key = `${endpoint}:${JSON.stringify(payload)}`
+      readKeys.push(key)
+      return { hit: key in cache, value: cache[key] }
+    })
+    const call = vi.fn(async () => ({ ok: false, reason: 'network', error: 'offline' }))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} />, document.body)
+    await flush(40)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['mid', 'n1']))
+    // 首页缓存上屏 → 从最近的游标 c2 水合一页即找到锚点并停止，不再试 c3
+    expect(msgRows().map((r) => r.id)).toEqual(['mid', 'n1'])
+    expect(readKeys).toEqual(['chat:{"botId":"b1"}', 'chat:{"botId":"b1","cursor":"c2"}'])
+    // 除 loadLatest 自身的那次刷新请求外，水合全部命中缓存、不再发请求
+    expect(call).toHaveBeenCalledTimes(1)
+  })
+
+  it('阅读锚点找不到回落最新底部', async () => {
+    // 锚点指向不存在的消息；记录了 5 个游标，只试最近 3 个（离线且都未命中），之后回落最新底部、不清空、不报错
+    window.localStorage.setItem(
+      'dsh-pixel-anchor:local:chat:b1:b1',
+      JSON.stringify({ messageId: 'missing', cursors: ['c5', 'c4', 'c3', 'c2', 'c1'] })
+    )
+    const readKeys: string[] = []
+    const offlineReadCache = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      const key = `${endpoint}:${JSON.stringify(payload)}`
+      readKeys.push(key)
+      return key === 'chat:{"botId":"b1"}'
+        ? { hit: true, value: { sessionId: 'b1', items: [{ id: 'n1', kind: 'bot', botId: 'b1', text: 'newest', time: 9 }], cursor: 'c5' } }
+        : { hit: false }
+    })
+    const call = vi.fn(async () => ({ ok: false, reason: 'network', error: 'offline' }))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} />, document.body)
+    await flush(60)
+    await vi.waitFor(() => expect(readKeys.filter((k) => k.includes('cursor'))).toEqual(['chat:{"botId":"b1","cursor":"c1"}', 'chat:{"botId":"b1","cursor":"c2"}', 'chat:{"botId":"b1","cursor":"c3"}']))
+    const earlierReads = readKeys.filter((k) => k.includes('cursor'))
+    expect(earlierReads).toEqual(['chat:{"botId":"b1","cursor":"c1"}', 'chat:{"botId":"b1","cursor":"c2"}', 'chat:{"botId":"b1","cursor":"c3"}'])
+    // loadLatest 自身的 1 次刷新 + 水合 3 页各 1 次（缓存未命中且离线）
+    expect(call).toHaveBeenCalledTimes(4)
+    expect(msgRows().map((r) => r.id)).toEqual(['n1'])
+    expect(document.body.querySelector('[data-testid="chat-list"]')).toBeTruthy()
   })
 })

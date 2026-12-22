@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-offline-media-outbox
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-21 19:50 对 6 问逐条拍板的第 2 条：「离线发送：扩展」——离线发送队列从纯文字扩展到附件/语音；12-21 20:10 接受建议明确：离线语音 = 离线录音暂存，联网后自动转写为文字、随离线队列发送；不做音频语音消息发送。现状：离线查看时带附件的消息不排队（提示联网后再发、输入内容保留），语音听写必须联网转写且录音只在内存；移动网络/行车断网时用户想发的图片、文件或语音只能滞留或丢失。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 离线查看时：选择/拍摄的附件可暂存并随消息入队，本地显示「排队中，联网后自动发送」；按住麦克风录音可暂存并作为待转写语音行入队；恢复在线后按先后顺序自动上传附件并发送、自动转写语音为文字并发送；队列每源上限 512MiB（与 200 条同时生效），满则拒绝新入队并提示、输入与附件栏保留；失败转「未发送，点按重试」不自动重发，重启恢复；删除行、发送成功、换源、设置页清除时清理暂存文件；设置页显示队列占用并可清除；不做音频语音消息发送。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-21 19:50 拍板「离线发送：扩展」与 20:10「接受建议」（离线语音=离线录音暂存+联网转写文字随队列发送、不做音频消息）；Phase 1 resilient-chat-offline-first 已于 12-21 归档合入 dev（67a27d00），按拆分计划进入 Phase 2 android-offline-media-outbox。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: Chief 12-21 23:16 派单红线与已定口径：不改远程协议契约（除方案明确并经评审）；不改冻结规格/golden；Android-only、只推 dev；不做音频语音消息发送（老板 20:10）；队列上限 512MiB、清理/淘汰与设置页占用入口沿用现有口径；不改在线附件链路与在线听写行为；清除缓存不动排队消息；Phase 3 后台同步与 Phase 4 Electron 桌面不在本变更。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: Phase 2 范围 = Android 离线发送队列扩展到附件（图片/文件）与语音：离线选择/拍摄附件本地暂存、联网后自动上传并发送；离线录音暂存、联网后自动转写为文字随队列发送；不做音频语音消息；队列上限 512MiB；权限申请、失败/超限/取消/删除边界写清。老板 12-21 23:41 已就「接受建议」落定 offline-voice-retention：离线录音只存应用私有目录（不写日志/诊断、不进备份）、转写成功后先写回文字再删录音、失败/为空保留可重试或删除、松开即入队且发前可删、不做音频消息；已补 tech/dsbot-api.yaml 的 delta-tech 修订 speech-endpoints-043。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: offline-voice-retention
+    question: 离线录音暂存到应用私有目录、转写成功后删除原录音，是否接受？
+    context: 原因：老板已拍板离线语音=离线录音暂存、联网后自动转写为文字随离线队列发送、不做音频语音消息；但现有 voice-input 与 tech/dsbot-api 的 speech-endpoints-043（MUST）都规定「录音只在内存处理（不写磁盘）」，离线暂存并跨重启保留必须把录音写进应用私有目录，这是隐私口径变化（确认后我会同步补 delta-tech 修改该规则）。建议：离线录音只写应用私有目录（不写日志/诊断、allowBackup=false、不进云备份），联网转写成功后先把文字写回队列行再立即删除原录音；转写失败或为空保留录音并显示「未发送，点按重试」与「删除」，直到重试成功或用户删除；离线录音松开即入队、联网自动转写并发送，发送前可随时在聊天末尾点删除取消（区别于在线听写先插入输入框再手发）；不提供音频播放、不做音频语音消息；设置页「清除附件与语音队列」可一次清除（发送中的行跳过）。成本/风险：占用设备存储（计入 512MiB 队列上限）、设备被物理访问时可读取录音文件。请老板拍板：接受建议，或要求转写成功后保留录音一段时间/不允许离线录音落盘/其它。
+    answer: 老板 2026-12-21 23:41 回复「接受建议」：离线录音只存应用私有目录，不写日志/诊断、不进系统备份（allowBackup=false）；联网转写成功后先把文字写回队列行再立即删除原录音；转写失败或为空保留录音、标「未发送」可重试或删除；离线录音松开即入队、联网自动转写并发送，发送前可在聊天末尾点删除取消（区别于在线听写先进输入框再手发）；不提供音频播放、不做音频消息；设置页「清除附件与语音队列」一键清除，发送中的行跳过。
+    status: resolved
+    kind: technical
+    answered_by: human

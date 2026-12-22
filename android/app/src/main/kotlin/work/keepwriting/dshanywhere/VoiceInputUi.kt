@@ -48,6 +48,8 @@ import java.util.Base64
  * ByteArrayOutputStream），结束封装 WAV 转 base64 立即丢弃；超 120 秒本地截断提示。
  * speech-transcribe 失败显示服务端原因；RECORD_AUDIO 未授权时提示去系统设置开启。
  * 音频内容不写日志与磁盘。
+ * 离线查看（offline-media-outbox）：[offlineAvailable] 为真时松开不转写，WAV 字节交给 [onRecordedOffline] 作为待转写
+ * 语音行排进离线队列（由页面把录音写入应用私有暂存目录），联网后自动转写发送；录音前 [canQueueOffline] 为假则提示不录。
  */
 @Stable
 class VoiceDictation(
@@ -65,6 +67,15 @@ class VoiceDictation(
     /** 是否已申请过一次权限（拒绝后不再弹系统对话框，直接提示去设置——「不反复申请」）。 */
     var permissionAsked by mutableStateOf(false)
 
+    /** 当前处于离线查看：松开后不转写，录音交给 [onRecordedOffline]（页面接到聊天控制器）。 */
+    var offlineAvailable: () -> Boolean = { false }
+
+    /** 离线时还能不能再录一条排进队列（该聊天有会话且队列未满）；为假时按住即提示、不开始录音。 */
+    var canQueueOffline: () -> Boolean = { false }
+
+    /** 离线录音完成（WAV 字节；已过 300ms 门槛，未被丢弃），主线程回调。 */
+    var onRecordedOffline: (ByteArray) -> Unit = {}
+
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var recorder: PcmRecorder? = null
 
@@ -77,6 +88,12 @@ class VoiceDictation(
     /** 开始录音；无权限或占用失败时给出提示并保持未开始。 */
     fun start(context: Context) {
         if (recording || busy) return
+        // 离线查看时先拦队列已满 / 会话未就绪，不白录（offline-media-outbox）
+        if (offlineAvailable() && !canQueueOffline()) {
+            message = tr("离线队列已满或会话未就绪，先删除一些排队内容", "The offline queue is full or the session isn't ready. Remove some queued items first")
+            messageSeq += 1
+            return
+        }
         if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             message = tr("需要麦克风权限，请在系统设置中开启", "Microphone permission is needed; enable it in system settings")
             messageSeq += 1
@@ -95,7 +112,10 @@ class VoiceDictation(
         recording = true
     }
 
-    /** 结束录音并发起转写；录音过短（<300ms）视为误触丢弃。 */
+    /**
+     * 结束录音并发起转写；录音过短（<300ms）视为误触丢弃。离线查看时不转写：WAV 交给 [onRecordedOffline]
+     * 排进离线队列（不插入输入框），120 秒截断仍按已录内容排队。
+     */
     fun stopAndTranscribe() {
         val r = recorder ?: return
         recorder = null
@@ -103,6 +123,14 @@ class VoiceDictation(
         val pcm = r.stop()
         if (pcm == null || pcm.size < VoiceInput.SAMPLE_RATE * 2 * 3 / 10) return
         if (r.truncated) showHint(tr("已达 120 秒上限，已截断", "Reached the 120-second limit; truncated"))
+        if (offlineAvailable()) {
+            // WAV 封装（近 120 秒约 5MiB）放后台线程，回调转主线程
+            Thread {
+                val wav = VoiceInput.wav(pcm)
+                main.post { onRecordedOffline(wav) }
+            }.start()
+            return
+        }
         busy = true
         // WAV 封装与 base64（近 120 秒录音约 5MiB 字符串）放后台线程，转写回调已由连接层转回主线程
         Thread {

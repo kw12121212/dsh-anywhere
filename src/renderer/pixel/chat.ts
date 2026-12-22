@@ -49,6 +49,8 @@ export interface OutboxEntry {
   /** 发送前服务端已有最大 time（room-chat 无 seq，以 time 为单调顺序值）。 */
   readonly baselineTime: number
   readonly error: string | null
+  /** 离线入队时随行的附件名（electron-offline-first）：排队行据此显示附件，纯文字消息没有。 */
+  readonly attachmentNames?: readonly string[]
 }
 
 /** 预留离线排队接口，存储由 electron-office-offline 落地。 */
@@ -207,6 +209,21 @@ export function mergeEarlierPage(current: readonly ChatItem[], earlier: readonly
   const seen = new Set(current.map((i) => i.id))
   const prefix = earlier.filter((i) => !seen.has(i.id))
   return [...prefix, ...current]
+}
+
+/**
+ * chat 刷新（electron-offline-first 本地优先）：按消息 id 原地合并——已显示的 id 用新项更新且保持原位置，
+ * 新 id 追加到尾部，已显示但新页里没有的项保留（不清空已显示内容与进行中的回复），重复 id 只留一项。
+ */
+export function applyChatRefresh(prev: readonly ChatItem[], items: readonly ChatItem[]): readonly ChatItem[] {
+  const merged = new Map<string, ChatItem>()
+  for (const item of prev) {
+    if (!merged.has(item.id)) merged.set(item.id, item)
+  }
+  for (const item of items) {
+    merged.set(item.id, item) // Map 对已有键只更新值、不改插入顺序：原位置不变
+  }
+  return [...merged.values()]
 }
 
 /** room-chat 刷新：incremental=true 走增量追加，否则 fail-closed 退回整页替换。 */

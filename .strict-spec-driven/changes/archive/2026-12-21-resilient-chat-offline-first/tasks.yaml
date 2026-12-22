@@ -1,0 +1,235 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: resilient-chat-offline-first
+sections:
+  Implementation:
+    core-weak-network-and-retry-policy:
+      text: '在 core 纯逻辑层落地弱网策略：①NetworkReconnectCoordinator.kt 的 StepResult.RetryScheduled 增加 consecutiveFailures: Int（与 consecutiveNetworkFailures 一致），scheduleNextRetry 返回该值，现有测试适配；在 ReconnectLivenessTest.kt 新增测试函数 firstFailureSchedulesRetryWithConsecutiveFailures 断言首次网络层失败返回 RetryScheduled 且 consecutiveFailures=1、第二次=2。②新增 android/core/src/main/kotlin/work/keepwriting/core/OfflineReadRetry.kt：object OfflineReadRetry，常量 MAX_RETRIES=2、RETRY_BUDGET_MS=15_000L，val READ_RETRY_ENDPOINTS = OfflineCache.CACHEABLE_ENDPOINTS + "state"（显式含 state，不重复维护端点清单），fun shouldRetry(endpoint: String, status: Int?, botError: Boolean, slow: Boolean = false): Boolean（端点在 READ_RETRY_ENDPOINTS 且非 slow 且 botError=false 且 (status==null || status==408 || status==429 || status in 500..599) 返回 true；其他 4xx/401/403/BotError/写端点 false），fun delayMs(attempt: Int): Long（第 1 次 300ms、第 2 次 1000ms），fun budgetExceeded(elapsedMs: Long): Boolean；新增 OfflineReadRetryTest.kt，测试函数名 retryDecisionByStatusAndEndpoint 与 retryDelaysAndBudget 覆盖判定与预算（含 state 端点、slow 端点、4xx、BotError）。不改写请求行为。门：tasks.yaml 的 command 原文（在 worktree 根目录导出为文件 bash 执行，门内已设 JAVA_HOME），期望最后一行 T1_WEAK_NETWORK_CORE_OK、EXIT=0。'
+      status: complete
+      command: |
+        set -e
+        mkdir -p /tmp/dnr-rc
+        grep -qF 'consecutiveFailures' android/core/src/main/kotlin/work/keepwriting/core/NetworkReconnectCoordinator.kt
+        test -f android/core/src/main/kotlin/work/keepwriting/core/OfflineReadRetry.kt
+        grep -qF 'READ_RETRY_ENDPOINTS' android/core/src/main/kotlin/work/keepwriting/core/OfflineReadRetry.kt
+        grep -qF 'firstFailureSchedulesRetryWithConsecutiveFailures' android/core/src/test/kotlin/work/keepwriting/core/ReconnectLivenessTest.kt
+        grep -qF 'retryDecisionByStatusAndEndpoint' android/core/src/test/kotlin/work/keepwriting/core/OfflineReadRetryTest.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/dnr-rc/t1-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T1_WEAK_NETWORK_CORE_OK
+    app-two-strike-and-bounded-read-retry:
+      text: 'app 接线：①core 新增 OfflineFailureGate.kt（consecutiveFailures 计数、onNetworkFailure(): Boolean 第 ≥2 次返回 true、reset()）与 OfflineFailureGateTest.kt（测试函数 firstFailureKeepsReconnectingSecondGoesOffline）；DsbotConnection.kt 新增 onNetworkFailure()（首败把状态置 RECONNECTING 并保留 feedWanted 与已显示内容，不清同步态；仅确认离线时仍调 onUnreachable）。②NativeShell.kt 三条入口统一用 OfflineFailureGate：handleReconnectStep 收到 RetryScheduled 时按连续失败计数——1 次保持/转 RECONNECTING 并排下一次退避、不 enterOffline、不清内容；≥2 次才 enterOffline + machine.onUnreachable；probeAndGate 探活/建会话失败与 connectFeed 断流 unreachableReason 确认同口径（首败按断线/重连处理，二败才离线）；成功/ReachableWithAppError/在线时 reset；HTTP 401/403、TLS 与 HTTP 应答不按网络层失败计数。③读重试：NativeSession.kt 新增 retryReadRequest（用独立短超时 HttpSocket：connect ≤5s、read ≤10s）供重试尝试；NativeShell.postBot 对可缓存只读端点失败按 OfflineReadRetry.shouldRetry 判断，最多 2 次、按 OfflineReadRetry.delayMs 退避、总预算 OfflineReadRetry.RETRY_BUDGET_MS，成功写缓存；写请求与非可重试失败判定不变；slow 端点不重试。门：tasks.yaml 的 command 原文（在 worktree 根目录导出执行；缺 android/app/libs 的 gitignored tstunnel.aar 时先核对源哈希后从主仓 android/app/libs 复制），期望最后一行 T2_APP_RESILIENCE_OK、EXIT=0。'
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/dnr-rc
+        test -f android/core/src/main/kotlin/work/keepwriting/core/OfflineFailureGate.kt
+        grep -qF 'firstFailureKeepsReconnectingSecondGoesOffline' android/core/src/test/kotlin/work/keepwriting/core/OfflineFailureGateTest.kt
+        grep -qF 'onNetworkFailure' android/core/src/main/kotlin/work/keepwriting/core/DsbotConnection.kt
+        grep -qF 'OfflineFailureGate' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'OfflineReadRetry.shouldRetry' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'retryReadRequest' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeSession.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/dnr-rc/t2-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-rc/t2-app.log 2>&1
+        echo T2_APP_RESILIENCE_OK
+    offline-first-two-phase-read-and-all-chat-prefetch:
+      text: '①core OfflineCache.kt 新增 fun cached(origin: String?, endpoint: String, payloadJson: String): DsbotApi.Result?（读本地库上次应答，命中返回 Ok(解析值)，缺失/非法/异常返回 null，不发网络）；OfflineCacheTest.kt 新增测试函数 cachedResponseReturnsStoredOkOrNull。②两阶段读：NativeShell.kt 新增 readCachedFirst（在读线程先读 OfflineCache.cached/loadState 并投回 executor，再后台带重试网络读；网络失败且有缓存内容时不报错、不转离线提示）；接入团队列表冷启动与 postBot 聊天读取路径；ChatController.kt 与 RoomChatController.kt 各新增 applyCachedPage（首屏用缓存页立即显示并可滚动、不置 loading 空态、不清流式气泡；随后网络结果按既有 ChatRefresh.merge/reconcile/代际规则原地合并）；ChatController（bot 与 agent 两实例）与 RoomChatController 都覆盖；离线时同路径可读。③全部会话预取：core 新增 ChatPrefetchPlanner.kt（object ChatPrefetchPlanner，data class Target(kind: String, id: String, lastActivity: Long)，fun plan(targets: List<Target>, lastOpenedKind: String?, lastOpenedId: String?): List<Target>——按 kind+id 去重、上次打开优先、其余按 lastActivity 降序）；ChatPrefetchPlannerTest.kt 测试函数 prefetchPlansEveryConversationLastOpenedFirst。NativeShell.kt 用后台单队列（并发 1、间隔 ≥200ms、可取消、不阻塞 UI）按 ChatPrefetchPlanner 从 state 全量构造目标预取每个会话首页写入 OfflineCache 与消息索引；state 更新后补预取新会话；应用后台/离线时暂停、回前台/在线恢复；失败按 OfflineReadRetry 有限重试，不重试写请求。④页面配额与置顶保留（老板 12-21 20:10 定）：OfflineCache.Limits 默认值改为 val pageMaxEntries: Int = 4000、val pageMaxBytes: Long = 128L * 1024 * 1024、val mediaMaxEntries: Int = 1000、val mediaMaxBytes: Long = 256L * 1024 * 1024、val mediaMaxItemBytes: Long = 16L * 1024 * 1024（字节配额为主、条数上限仅兜底）；OfflineCache.kt 新增 `val LATEST_PAGE_ENDPOINTS = setOf("chat", "agent-chat", "room-chat")`（`earlier` 不算），evictOverLimit 在 PAGE 类别淘汰时优先删更早分页（earlier）与最旧条目，使每个会话最近一页（每个会话键保留最新一条）在配额内不被挤出；OfflineCacheTest.kt 新增测试函数 latestPagePerConversationSurvivesEviction 断言超限淘汰后每个会话的最近一页仍在、earlier 先被淘汰，并断言 Limits() 默认值为页面 128MiB/媒体 256MiB/单条 16MiB。⑤更早分页与视口媒体预取：ChatController.kt 与 RoomChatController.kt 各新增 prefetchEarlierPage（在有更早游标且在线、距列表顶部阈值内时提前后台预取一页写入缓存，单飞去重）；core 新增 PrefetchPolicy.kt（object PrefetchPolicy，fun allowMediaPrefetch(metered: Boolean, mobileEnabled: Boolean): Boolean，仅不限量网络或开启移动网络预取时允许），PrefetchPolicyTest.kt 测试函数 mediaPrefetchedOnlyWhenAllowed；SettingsScreen.kt 设置页新增「移动网络预取媒体」开关（prefetchMediaOnMobile，默认关，存 PhonePrefsStore），NativeShell.kt 读取该开关与网络计费状态决定视口图片/文件等媒体预取（同时遵守媒体配额与 LRU）。门：tasks.yaml 的 command 原文（worktree 根目录导出执行），期望最后一行 T3_OFFLINE_FIRST_PREFETCH_OK、EXIT=0。'
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/dnr-rc
+        grep -qF 'fun cached(' android/core/src/main/kotlin/work/keepwriting/core/OfflineCache.kt
+        grep -qF 'cachedResponseReturnsStoredOkOrNull' android/core/src/test/kotlin/work/keepwriting/core/OfflineCacheTest.kt
+        test -f android/core/src/main/kotlin/work/keepwriting/core/ChatPrefetchPlanner.kt
+        grep -qF 'prefetchPlansEveryConversationLastOpenedFirst' android/core/src/test/kotlin/work/keepwriting/core/ChatPrefetchPlannerTest.kt
+        grep -qF 'readCachedFirst' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'applyCachedPage' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'applyCachedPage' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'ChatPrefetchPlanner' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'LATEST_PAGE_ENDPOINTS' android/core/src/main/kotlin/work/keepwriting/core/OfflineCache.kt
+        grep -qF 'latestPagePerConversationSurvivesEviction' android/core/src/test/kotlin/work/keepwriting/core/OfflineCacheTest.kt
+        grep -qF 'val pageMaxBytes: Long = 128L * 1024 * 1024' android/core/src/main/kotlin/work/keepwriting/core/OfflineCache.kt
+        grep -qF 'val mediaMaxBytes: Long = 256L * 1024 * 1024' android/core/src/main/kotlin/work/keepwriting/core/OfflineCache.kt
+        grep -qF 'val pageMaxEntries: Int = 4000' android/core/src/main/kotlin/work/keepwriting/core/OfflineCache.kt
+        grep -qF 'val mediaMaxEntries: Int = 1000' android/core/src/main/kotlin/work/keepwriting/core/OfflineCache.kt
+        test -f android/core/src/main/kotlin/work/keepwriting/core/PrefetchPolicy.kt
+        grep -qF 'mediaPrefetchedOnlyWhenAllowed' android/core/src/test/kotlin/work/keepwriting/core/PrefetchPolicyTest.kt
+        grep -qF 'prefetchEarlierPage' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'prefetchEarlierPage' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'prefetchMediaOnMobile' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt
+        grep -qF 'prefetchMediaOnMobile' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/dnr-rc/t3-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-rc/t3-app.log 2>&1
+        echo T3_OFFLINE_FIRST_PREFETCH_OK
+    reading-anchor-persistence-and-stream-continuity:
+      text: '①core 新增 ChatReadingAnchor.kt（object ChatReadingAnchor：data class Anchor(chatKind, chatId, rowKey: String?, offsetPx: Int, atBottom: Boolean)；encode(anchors: Map<String, Anchor>): String、decode(json: String): Map<String, Anchor>（容错：非法返回空）、findRow(anchor: Anchor, pages: List<List<String>>, maxPages: Int = 3): Boolean——按页序最多查 3 页找 rowKey 命中，atBottom 为 true 时返回 true，未命中 false）；ChatReadingAnchorTest.kt 测试函数 anchorRoundTripAndHydrationLimit。②app 新增 ReadingAnchorStore.kt（私有文件 read-anchors.json，原子写/容错读，按源隔离、随 clearOfflineCache 清理，不存消息正文）；ChatController.kt 与 RoomChatController.kt 接入：进入会话恢复锚点（先读本地缓存首页，锚点不在首页时沿本地缓存分页游标链水合最多 3 页；未命中回落最新底部），滚动时保存（行键+偏移或底部）；清除缓存/换源按规则清除。③流式续接：ChatController.kt 的 feed 重连 refreshIfOpen/整页刷新路径保持已显示流式文本与气泡（保留 keepStream/liveInFlight 逻辑并修正合并去重），在 ChatCacheTest.kt 新增测试函数 refreshMergeKeepsExistingStream 验证 ChatRefresh.merge 保留既有流式/未变条目；断线不整页清空、恢复后合并续接。④联网自动同步全部缓存会话：NativeShell.kt 新增 refreshCachedChatsOnReconnect（恢复在线/重新连上后按 ChatPrefetchPlanner 对全部缓存会话首页静默刷新并更新 OfflineCache 与消息索引，限流、不阻塞当前阅读位置与流式气泡；与离线队列补发、当前聊天刷新并行且互不覆盖；失败按 OfflineReadRetry 有限重试）。门：tasks.yaml 的 command 原文（worktree 根目录导出执行），期望最后一行 T4_READING_ANCHOR_OK、EXIT=0。'
+      status: complete
+      command: |
+        set -e
+        mkdir -p /tmp/dnr-rc
+        test -f android/core/src/main/kotlin/work/keepwriting/core/ChatReadingAnchor.kt
+        grep -qF 'anchorRoundTripAndHydrationLimit' android/core/src/test/kotlin/work/keepwriting/core/ChatReadingAnchorTest.kt
+        grep -qF 'refreshMergeKeepsExistingStream' android/core/src/test/kotlin/work/keepwriting/core/ChatCacheTest.kt
+        test -f android/app/src/main/kotlin/work/keepwriting/dshanywhere/ReadingAnchorStore.kt
+        grep -qF 'ReadingAnchorStore' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'ReadingAnchorStore' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'refreshCachedChatsOnReconnect' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/dnr-rc/t4-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-rc/t4-app.log 2>&1
+        echo T4_READING_ANCHOR_OK
+    state-read-retry:
+      text: 补上 state 读重试缺口（验收发现：delta-spec `weak-network-chat-resilience` 把 state 列入可缓存只读请求的重试范围，`OfflineReadRetry.READ_RETRY_ENDPOINTS` 也含 state，但 state 走 `NativeShell.requestState`（`nativeSession.apiRequest`），不经 `postBot`，目前不重试）。只改 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt` 的 `requestState`：首次尝试沿用既有 `apiRequest` 与超时；解析 `DsbotApi.parseResponse(res.status, rawBody)` 后用现有 `shouldRetryRead("state", parsed, slow = false)` 判定，需要重试时最多 `OfflineReadRetry.MAX_RETRIES` 次、按 `OfflineReadRetry.delayMs(attempt)` 退避（复用 `sleepForRetry` 的抖动/中断处理）、从首次失败起用 `OfflineReadRetry.RETRY_BUDGET_MS` 预算，重试尝试改走 `graph.nativeSession.retryReadRequest("POST", DsbotApi.url(clean, "/api/bot"), "application/json", DsbotApi.buildRequest("state", payloadJson).toByteArray())` 的短超时连接；仍失败按既有语义返回 null（不动状态、下一轮事件重触发）；成功照旧返回 `StateReply(parsed, rawBody, origin)`。不改 `postBot`/`postBotOnce`/`OfflineReadRetry`/core/其它端点，不改写请求行为；保持 `stopped` 检查与线程中断语义。门：tasks.yaml 的 command 原文（worktree 根目录导出执行，门内已设 JAVA_HOME/ANDROID_HOME），期望打印 STATE_RETRY_BODY_OK、最后一行 T7_STATE_READ_RETRY_OK、EXIT=0。完成后按路径提交 `NativeShell.kt` 与 tasks 并标记本任务 complete。
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/dnr-rc
+        python3 -c "
+        src = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt').read()
+        i = src.index('private fun requestState(')
+        j = src.find('\n    private fun ', i + 10)
+        body = src[i:j if j != -1 else len(src)]
+        assert 'shouldRetryRead' in body, 'requestState does not call shouldRetryRead'
+        assert 'retryReadRequest' in body, 'requestState does not use retryReadRequest'
+        print('STATE_RETRY_BODY_OK')
+        "
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > /tmp/dnr-rc/t7-core.log 2>&1
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        android/gradlew -p android :app:compileDebugKotlin > /tmp/dnr-rc/t7-app.log 2>&1
+        echo T7_STATE_READ_RETRY_OK
+  Testing:
+    assemble-debug-and-evidence:
+      text: 在 worktree 干净树构建调试 APK 取证：导出 tasks.yaml 的 command 原文在 worktree 根目录执行（前置 JAVA_HOME=~/.sdkman/candidates/java/21.0.12+1.1-tem、ANDROID_HOME=~/Android/Sdk、ANDROID_SDK_ROOT=~/Android/Sdk；缺 gitignored android/app/libs/tstunnel.aar 时核对哈希后从主仓复制；keystore 用 ~/.config/dsh-anywhere/keys/keystore.properties），期望产出 android/app/build/outputs/apk/debug/app-debug.apk 且最后一行 T5_ASSEMBLE_DEBUG_OK、EXIT=0。把 APK 路径/大小/sha256 与构建日志写入 ~/.local/share/dsh-handoff/resilient-chat-offline-first/evidence/。真机逐项验收（弱网/行车、全部会话离线、断点续读、续流、联网同步）由老板侧完成并写入交接。
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/dnr-rc
+        grep -qF 'ReadingAnchorStore' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'ChatPrefetchPlanner' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:assembleDebug > /tmp/dnr-rc/t5-assemble.log 2>&1
+        test -s android/app/build/outputs/apk/debug/app-debug.apk
+        ls -l android/app/build/outputs/apk/debug/app-debug.apk
+        echo T5_ASSEMBLE_DEBUG_OK
+  Verification:
+    final-regression-and-gates:
+      text: 干净树在 worktree 根目录跑最终门（tasks.yaml 的 command 原文）：依次期望 T6_SCOPE_OK、T6_REDLINE_ZERO、T6_REGRESSION_EXIT=0、T6_ANDROID_CORE_OK、T6_GUARD_ZERO、T6_CLEAN_TREE_OK 且 EXIT=0；门内回归是 config.yaml 497 字节命令原文（vitest+coverage、e2e、Android core、Go、像素校验）；范围只放行 android/ 与本变更目录，红线（src/testdata/assets/scripts/package*.json/tools/.github/workflows/docs/config.yaml/AGENTS.md/roadmap/lessons/specs/tech/scenes）0 改动。把回归数字、门日志、范围统计写入 ~/.local/share/dsh-handoff/resilient-chat-offline-first/PROGRAMMER_HANDOFF.md 与 evidence/；提交状态并标记 t6 完成后单独跑 strict-spec-cli verify 期望 valid:true、6/6 complete、openQ 0、diagnostics []。
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/dnr-rc
+        grep -qF 'OfflineReadRetry' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'ChatPrefetchPlanner' android/core/src/main/kotlin/work/keepwriting/core/ChatPrefetchPlanner.kt
+        grep -qF 'ChatReadingAnchor' android/core/src/main/kotlin/work/keepwriting/core/ChatReadingAnchor.kt
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-rc/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-rc/base-cmd.txt)" = 497
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-rc/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/.*|\.strict-spec-driven/changes/resilient-chat-offline-first/.*)$' | wc -l)" = 0
+        echo T6_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- src testdata assets scripts package.json package-lock.json tools .github/workflows docs .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap .strict-spec-driven/lessons .strict-spec-driven/specs .strict-spec-driven/tech .strict-spec-driven/scenes | wc -l)" = 0
+        echo T6_REDLINE_ZERO
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-rc/base-cmd.txt)" > /tmp/dnr-rc/regression.log 2>&1
+        echo T6_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T6_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-rc/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-rc/guard.out
+        echo T6_GUARD_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T6_CLEAN_TREE_OK

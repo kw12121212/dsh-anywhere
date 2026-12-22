@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
+import work.keepwriting.core.OfflineMedia
 import work.keepwriting.core.SendQueue
 
 /**
@@ -15,6 +16,8 @@ import work.keepwriting.core.SendQueue
  * 每次一个新名字、不覆盖以前挪走的，保留找回的可能）后重建空库继续，异常不外抛、不阻断启动。重建后仍失败则本进程内停用：
  * 之后所有操作都失败，队列只在内存里保留（core 的 SendQueue 会记一笔并让界面提示）。
  * 明文保存在应用私有目录，不进日志与诊断；allowBackup=false，不进云备份。
+ * v2（offline-media-outbox）：加 media（排队附件/录音的清单 JSON，字节本身在 OfflineMediaStore 的私有暂存文件里）与
+ * pending_voice（语音行待转写标记）两列；v1 库逐版 ALTER TABLE 迁移，既有文字行原样保留。
  * 所有方法都是同步的数据库操作，只能在进程级写线程（AppGraph.offlineWriter）上调用。
  */
 class SendQueueStore(context: Context) : SendQueue.Store {
@@ -36,13 +39,19 @@ class SendQueueStore(context: Context) : SendQueue.Store {
                     "via TEXT NOT NULL, " +
                     "outbox_id INTEGER NOT NULL, " +
                     "state TEXT NOT NULL, " +
-                    "created_at INTEGER NOT NULL)",
+                    "created_at INTEGER NOT NULL, " +
+                    "media TEXT NOT NULL DEFAULT '[]', " +
+                    "pending_voice INTEGER NOT NULL DEFAULT 0)",
             )
         }
 
         override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
-            // 队列里是用户内容：结构升级必须逐版迁移数据，不得像缓存库那样清空重建。目前只有版本 1，没有旧结构可迁移；
-            // 旧库结构对不上时读写会出错，由上层按「改名搁置后重建」兜底。
+            // 队列里是用户内容：结构升级必须逐版迁移数据，不得像缓存库那样清空重建。
+            if (oldVersion < 2) {
+                db.execSQL("ALTER TABLE send_queue ADD COLUMN media TEXT NOT NULL DEFAULT '[]'")
+                db.execSQL("ALTER TABLE send_queue ADD COLUMN pending_voice INTEGER NOT NULL DEFAULT 0")
+            }
+            // 更旧的库结构若仍对不上，读写会出错，由上层按「改名搁置后重建」兜底。
         }
     }
 
@@ -57,8 +66,20 @@ class SendQueueStore(context: Context) : SendQueue.Store {
         db.insertOrThrow("send_queue", null, values(row, withId = false)).takeIf { it > 0 }
     }
 
+    /** 整行写回：状态之外还要写回 text/display/media/pending_voice（离线语音转写成功后把文字写回该行并清待转写标记）。 */
     override fun update(row: SendQueue.Row): Boolean = attempt { db ->
-        db.update("send_queue", ContentValues().apply { put("state", row.state.name) }, "id = ?", arrayOf(row.id.toString())) > 0
+        db.update(
+            "send_queue",
+            ContentValues().apply {
+                put("state", row.state.name)
+                put("text", row.text)
+                put("display", row.display)
+                put("media", OfflineMedia.encode(row.media))
+                put("pending_voice", if (row.voicePending) 1 else 0)
+            },
+            "id = ?",
+            arrayOf(row.id.toString()),
+        ) > 0
     }
 
     override fun delete(id: Long): Boolean = attempt { db ->
@@ -92,6 +113,8 @@ class SendQueueStore(context: Context) : SendQueue.Store {
                             via = SendQueue.viaOf(cursor.getString(10)) ?: SendQueue.Via.BOT_SEND,
                             state = SendQueue.loadedState(cursor.getString(12), cursor.getString(10)),
                             createdAt = cursor.getLong(13),
+                            media = OfflineMedia.decode(cursor.getString(14)),
+                            voicePending = cursor.getInt(15) != 0,
                         ),
                     )
                 }
@@ -114,6 +137,8 @@ class SendQueueStore(context: Context) : SendQueue.Store {
         put("outbox_id", row.outboxId)
         put("state", row.state.name)
         put("created_at", row.createdAt)
+        put("media", OfflineMedia.encode(row.media))
+        put("pending_voice", if (row.voicePending) 1 else 0)
     }
 
     /** 一笔数据库操作：出错时把库文件改名搁置并重建空库再试一次；仍失败或已停用则抛给调用方（core 会记一笔，不外抛到界面）。 */
@@ -153,10 +178,11 @@ class SendQueueStore(context: Context) : SendQueue.Store {
 
     companion object {
         const val DATABASE_NAME = "send-queue.db"
-        private const val VERSION = 1
+        private const val VERSION = 2
         private val COLUMNS = arrayOf(
             "id", "origin", "chat_key", "chat_id", "session_id", "text", "display", "window",
             "request_id", "mode", "via", "outbox_id", "state", "created_at",
+            "media", "pending_voice",
         )
         private val SUFFIXES = listOf("", "-wal", "-shm", "-journal")
     }

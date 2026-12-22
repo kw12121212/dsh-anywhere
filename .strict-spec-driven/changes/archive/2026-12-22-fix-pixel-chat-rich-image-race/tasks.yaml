@@ -1,0 +1,70 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-chat-rich-image-race
+sections:
+  Implementation:
+    t1-fix-image-request-assertion:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-rich-image-race（分支 fix/pixel-chat-rich-image-race，base dev eedd3c8b）修 e2e/pixel-chat-rich.spec.ts 第 ③ 用例（约 L205-L213）：在 `const loadImageButton = ...` 后、`await loadImageButton.click()` 前记录 `const imageRequestsBefore = session.fake.apiRequests.filter((r) => r.endpoint === ''image'').length`；点击并 `await expect(thumb).toBeVisible()` 后，把原来的 `const imgReq = session.fake.apiRequests.find(...)` 与两条 expect 改为取新增请求 `const addedImageRequests = session.fake.apiRequests.filter((r) => r.endpoint === ''image'').slice(imageRequestsBefore)`，断言 `expect(addedImageRequests.map((r) => r.payload)).toContainEqual({ sessionId: ''room-1'', attachmentId: ''att-1'' })`（不数条数：整份 spec 连跑时点击后新增请求确定性地含预取 bot-1 页的 {bot-1, att-1} 与 room-1 的 {room-1, att-1} 两条，且预取 room-1 页的载荷与点击请求相同、请求层面无法区分；只断言新增 payload 列表包含该精确载荷，另保留其后 thumb 可见与 lightbox img src=data:image 断言）。；保留其后全部断言（lightbox、data:image、fetchFile 302/跨源/413 等）与其它用例不变；不改产品代码、不改夹具/其它 spec、不放宽载荷断言。完成后只暂存该 spec 与变更目录显式路径提交（禁 git add -A、不 push、不 archive），在 worktree 根目录原样执行本任务 command（与门镜像 gates/t1.sh 逐字节一致；首次 npm ci 会安装依赖，属预期）：grep 新变量/切片/精确载荷断言 → npm ci → npm run build → xvfb-run -a npx playwright test e2e/pixel-chat-rich.spec.ts → 末行 T1_CHAT_RICH_OK、EXIT=0；门未过不得 apply 标记完成。'
+      status: complete
+      command: |-
+        set -e
+        grep -qF 'imageRequestsBefore' e2e/pixel-chat-rich.spec.ts
+        grep -qF '.slice(imageRequestsBefore)' e2e/pixel-chat-rich.spec.ts
+        grep -qF "{ sessionId: 'room-1', attachmentId: 'att-1' }" e2e/pixel-chat-rich.spec.ts
+        npm ci
+        npm run build
+        xvfb-run -a npx playwright test e2e/pixel-chat-rich.spec.ts
+        echo T1_CHAT_RICH_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与门禁（worktree 根目录）：确认 t1 complete、树干净后先 `strict-spec-cli apply fix-pixel-chat-rich-image-race` 标记 t2 完成（使 verify 2/2 无 pending），再原样执行本任务 command（与门镜像 gates/t2.sh 逐字节一致）：开头守卫确认 spec 含 imageRequestsBefore；抽取 config.yaml 的 review_evidence.project_regression.command 原文并断言 538 字节；范围白名单仅放行 e2e/pixel-chat-rich.spec.ts 与变更目录（范围外 0）；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/android/src 改动 0；回归前树干净；原样执行 538 字节完整回归（npm ci/typecheck/build/test:coverage/xvfb e2e/Android core/Go×3/像素六项）→ T2_REGRESSION_EXIT=0；解析 Android core XML 无失败 → T2_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T2_GUARD_ZERO；strict-spec-cli verify 输出 /tmp/dnr-rich-race/verify.json 并断言 valid:true、totalTasks=2、completeTasks=2、remainingPending=0、diagnostics=[] → T2_VERIFY_OK。把 gate-t2.log、regression.log、verify.json 复制到 ~/.local/share/dsh-handoff/fix-pixel-chat-rich-image-race/evidence/；若回归失败先判断是否本变更引起，保留日志回报架构师，不放宽断言。不 archive、不 push、不合 dev。
+      status: complete
+      command: |-
+        set -e
+        test -f e2e/pixel-chat-rich.spec.ts
+        grep -qF 'imageRequestsBefore' e2e/pixel-chat-rich.spec.ts
+        mkdir -p /tmp/dnr-rich-race
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-rich-race/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-rich-race/base-cmd.txt)" = 538
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-rich-race/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(e2e/pixel-chat-rich\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-chat-rich-image-race/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        bash -c "$(cat /tmp/dnr-rich-race/base-cmd.txt)" > /tmp/dnr-rich-race/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-rich-race/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-rich-race/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-pixel-chat-rich-image-race > /tmp/dnr-rich-race/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-rich-race/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 2
+        assert d.get('completeTasks') == 2
+        assert d.get('remainingPending') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "

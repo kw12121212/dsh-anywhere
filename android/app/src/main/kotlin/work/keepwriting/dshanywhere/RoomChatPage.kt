@@ -449,6 +449,7 @@ fun RoomChatPage(
                         restoreSignal = controller.restoreSignal,
                         restoreAnchor = { controller.restoreAnchor },
                         onSave = { atBottom, key, off -> controller.saveScrollAnchor(atBottom, key, off) },
+                        onNearTop = { controller.prefetchEarlierPage() },
                     )
                 }
             }
@@ -501,7 +502,13 @@ fun RoomChatPage(
                 onRetry = { controller.retryAttachment(it) },
             )
             val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
-                rememberVoiceDictation(voiceTranscribe).also { d -> d.onTranscribed = { text -> input += text } }
+                rememberVoiceDictation(voiceTranscribe).also { d ->
+                    d.onTranscribed = { text -> input += text }
+                    // 离线查看（offline-media-outbox）：录音不转写，排进离线语音队列，联网后自动转写发送
+                    d.offlineAvailable = { controller.offlineHint != null }
+                    d.canQueueOffline = { controller.canQueueOfflineVoice() }
+                    d.onRecordedOffline = { controller.queueOfflineVoice(it) }
+                }
             } else {
                 null
             }

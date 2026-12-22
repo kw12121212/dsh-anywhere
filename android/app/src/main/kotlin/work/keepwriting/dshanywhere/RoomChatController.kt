@@ -34,6 +34,16 @@ class RoomChatController(
     private val hostOf: () -> String? = { null },
     /** 群历史读取通道：网络在独立 IO 线程、回调投回状态 executor（dsbot-chat-cache）；缺省退回 [api]。 */
     private val readApi: (endpoint: String, payloadJson: String, onResult: (DsbotApi.Result) -> Unit) -> Unit = api,
+    /**
+     * 两阶段读通道（offline-first-chat-display）：进入群聊而当前没有任何可显示的内容时，先读持久化离线缓存立即上屏
+     * （[applyCachedPage]），再后台刷新并原地合并。缺省 null——只走 [readApi]，行为同以前。
+     */
+    private val readCachedFirst: TwoPhaseRead? = null,
+    /**
+     * 阅读位置的持久化（reading-position-persistence）：滚动时按稳定行键落盘，重启后进入群聊按它找回位置
+     * （找不到就沿本地缓存的更早分页链最多水合 3 页，仍未命中回落最新底部）。缺省 null——只用内存里的滚动记忆。
+     */
+    private val readingAnchors: ReadingAnchorStore? = null,
     /** 0.4.3 暂存上传通道（专用单线程顺序上传队列、长读超时，回调投回状态 executor；dsbot043-attachments）。 */
     private val stageUpload: (endpoint: String, buildPayload: () -> String, onResult: (DsbotApi.Result) -> Unit) -> Unit = { ep, build, onRes ->
         api(ep, build(), onRes)
@@ -193,6 +203,15 @@ class RoomChatController(
                 val k = keyOf(id)
                 if (atBottom || rowKey == null) scrollMemory.saveAtBottom(k)
                 else scrollMemory.saveRow(k, rowKey, offsetPx)
+                // 持久化（reading-position-persistence）：按稳定行键（时间）落盘，重启后按它找回；非消息行按贴底记
+                val store = readingAnchors
+                if (store != null) {
+                    val stable = if (atBottom || rowKey == null) null else rows.firstOrNull { it.key == rowKey }?.let { stableKeyOf(it.item) }
+                    store.save(
+                        hostOf(),
+                        work.keepwriting.core.ChatReadingAnchor.Anchor("room", id, stable, if (atBottom) 0 else offsetPx, atBottom || stable == null),
+                    )
+                }
             }
         })
     }
@@ -273,18 +292,24 @@ class RoomChatController(
                 noticeIsLoadError = false
             }
             offlineEmptyText = null
+            prefetchedEarlier.clear()
+            pendingAnchor = null
             running = emptyList()
             stoppingMembers = emptySet()
             stoppingRoom = false
         }
         if (!keepStream) streamingText = null
-        if (restore && rows.isNotEmpty()) {
-            val anchor = scrollMemory[keyOf(id)]
-            if (anchor != null) {
-                restoreAnchor = id to anchor
+        if (restore) {
+            val memory = if (rows.isNotEmpty()) scrollMemory[keyOf(id)] else null
+            if (memory != null) {
+                restoreAnchor = id to memory
                 restoreSignal++
             } else {
-                jumpSignal++
+                // 内存里没有（重启后，或还没有可显示的行）：按持久化的阅读位置恢复（reading-position-persistence）——
+                // 首屏到达后已显示的行里有就定位，没有就沿本地缓存的更早分页链最多水合 3 页，仍未命中回落最新底部
+                val persisted = readingAnchors?.load(hostOf(), "room", id)
+                pendingAnchor = persisted?.takeIf { !it.atBottom && it.rowKey != null }
+                if (rows.isNotEmpty() && pendingAnchor == null) jumpSignal++
             }
         }
         val gen = when (val begin = flight.begin(id)) {
@@ -295,9 +320,10 @@ class RoomChatController(
         openingEmpty = rows.isEmpty()
         val reqKey = keyOf(id)
         val afterTip = if (rows.isNotEmpty() && cache[reqKey] != null) roomMeta[reqKey]?.tip else null
-        readApi("room-chat", RoomChat.roomChatRequest(id, afterTipJson = afterTip?.let(work.keepwriting.core.LiveSync::tipJson))) { res ->
+        val request = RoomChat.roomChatRequest(id, afterTipJson = afterTip?.let(work.keepwriting.core.LiveSync::tipJson))
+        val onFresh: (DsbotApi.Result) -> Unit = onFresh@{ res ->
             val fin = flight.finish(gen)
-            if (fin.stale || roomId != id) return@readApi
+            if (fin.stale || roomId != id) return@onFresh
             openPending = false
             openingEmpty = false
             val wasEmpty = rows.isEmpty()
@@ -366,13 +392,146 @@ class RoomChatController(
                     val hint = offlineHint
                     val offlineEmpty = if (hint != null && rows.isEmpty()) hint else null
                     offlineEmptyText = offlineEmpty
-                    notice = if (offlineEmpty != null) null else tr("加载群聊失败（网络）", "Could not load group chat (network)")
+                    // 已经显示着缓存页（两阶段读的本地优先显示）：刷新失败不是错误，不报网络失败
+                    notice = if (offlineEmpty != null || rows.isNotEmpty()) null else tr("加载群聊失败（网络）", "Could not load group chat (network)")
                     noticeIsLoadError = true
                     onLoadFailure?.invoke("network")
                 }
             }
             if (fin.rerun) openOnExecutor(id, keepStream = true)
+            // 重启后按持久化阅读位置找回（首屏已到；被重排的那次读取完成后再处理）
+            if (pendingAnchor != null && !openPending) resolvePendingAnchor()
         }
+        // 两阶段读（offline-first-chat-display）：当前没有可显示的内容时，先把持久化离线缓存里的上次应答上屏，再后台刷新。
+        // 查缓存用不带 after 的规范请求体（增量请求的键与预取写入的那条对不上）
+        val twoPhase = readCachedFirst
+        if (twoPhase != null && rows.isEmpty()) {
+            twoPhase.read(
+                "room-chat", request, cachePayloadJson = RoomChat.roomChatRequest(id),
+                onCached = { cached -> if (roomId == id && rows.isEmpty()) applyCachedPage(id, cached) },
+                onFresh = onFresh,
+            )
+        } else {
+            readApi("room-chat", request, onFresh)
+        }
+    }
+
+    /**
+     * 首屏先用持久化离线缓存里的群聊页（offline-first-chat-display）：立即显示、可滚动，不置 loading 空态、不清流式提示；
+     * 随后网络结果按既有合并规则原地更新。页面摘要（公告、用户行、最大时间、服务器行数）按内存缓存命中的同一口径补齐。
+     */
+    private fun applyCachedPage(id: String, cached: DsbotApi.Result) {
+        if (cached !is DsbotApi.Result.Ok || roomId != id || rows.isNotEmpty()) return
+        val page = RoomChat.decodeRoomPage(cached.value)
+        if (page.incremental) return
+        val rendered = RoomChat.renderRoom(page, roster)
+        if (rendered.isEmpty()) return
+        replaceRows(rendered)
+        cursor = page.cursor
+        canLoadEarlier = page.cursor != null
+        announcement = (cached.value as? Json.Value.Object)?.members?.get("announcement")?.let { (it as? Json.Value.StringValue)?.value }
+        pageMaxTime = page.items.maxOfOrNull { it.time ?: -1L } ?: -1L
+        pageUserRows = page.items.filter { it.kind == "user" }
+            .map { work.keepwriting.core.Outbox.UserRow(it.time ?: it.seq, it.text ?: "") }
+        serverCount = rendered.size
+        openingEmpty = false
+    }
+
+    /** 已提前预取过的更早页请求体（单飞去重：同一页不重复预取）；切换群聊时清空。 */
+    private val prefetchedEarlier = HashSet<String>()
+
+    /** 更早页的提前预取在途。 */
+    private var prefetchingEarlier = false
+    /** 重启后要按持久化阅读位置找回的那一行（只在当前群聊、首屏到达后处理；切换群聊时清空）。 */
+    private var pendingAnchor: work.keepwriting.core.ChatReadingAnchor.Anchor? = null
+
+    /** 为找回阅读位置读更早页在途。 */
+    private var hydratingAnchor = false
+
+    /** 行的稳定键（reading-position-persistence）：消息按序号或时间；分隔符等非消息行没有。 */
+    private fun stableKeyOf(item: ChatRender.Item): String? =
+        (item as? ChatRender.Item.Message)?.let { work.keepwriting.core.ChatReadingAnchor.stableRowKeyOf(it.seq, it.at) }
+
+    /**
+     * 按持久化的阅读位置找回这一行（reading-position-persistence，executor 线程）：已显示的行里有就定位到它；没有就沿本地缓存
+     * 的更早分页游标链再读一页前插，最多 [work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES] 页（读取经缓存回退，离线时沿
+     * 本地缓存链走）；仍未命中回落到最新底部。正在加载更早页时不水合，直接回落。
+     */
+    private fun resolvePendingAnchor(pagesLeft: Int = work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES) {
+        val id = roomId ?: return
+        val pending = pendingAnchor ?: return
+        val stableKeys = rows.map { stableKeyOf(it.item) ?: "" } // 没有稳定键的行（分隔符等）不会与锚点的行键相等
+        if (work.keepwriting.core.ChatReadingAnchor.findRow(pending, listOf(stableKeys))) {
+            val row = rows[stableKeys.indexOf(pending.rowKey)]
+            pendingAnchor = null
+            restoreAnchor = id to work.keepwriting.core.ScrollAnchorMemory.Anchor(atBottom = false, rowKey = row.key, offsetPx = pending.offsetPx)
+            restoreSignal++
+            return
+        }
+        val next = cursor
+        if (pagesLeft <= 0 || next == null || loadingEarlier) {
+            fallbackToBottom()
+            return
+        }
+        hydratingAnchor = true
+        fetchEarlierForAnchor(id) { ok ->
+            hydratingAnchor = false
+            if (roomId != id) return@fetchEarlierForAnchor
+            if (ok) resolvePendingAnchor(pagesLeft - 1) else fallbackToBottom()
+        }
+    }
+
+    private fun fallbackToBottom() {
+        pendingAnchor = null
+        jumpSignal++
+    }
+
+    /**
+     * 为找回阅读位置读一页更早群消息并前插（请求与 [loadEarlier] 相同；结果只进当前列表与内存缓存，持久化离线缓存由读取通道落库）。
+     * [onDone](是否读到了) 回到 executor 线程。
+     */
+    private fun fetchEarlierForAnchor(id: String, onDone: (Boolean) -> Unit) {
+        val earlier = cursor ?: return onDone(false)
+        readApi("room-chat", RoomChat.roomChatRequest(id, Json.encode(earlier))) { res ->
+            if (roomId != id) return@readApi onDone(false)
+            val page = (res as? DsbotApi.Result.Ok)?.value?.let { RoomChat.decodeRoomPage(it) } ?: return@readApi onDone(false)
+            val rendered = RoomChat.renderRoom(page, roster)
+            if (rendered.isEmpty()) {
+                cursor = null
+                canLoadEarlier = false
+                return@readApi onDone(false)
+            }
+            val existing = rows
+            val junction = ChatRender.junctionSeparator(rendered, existing.map { it.item })
+            val merged = ArrayList<Row>(rendered.size + existing.size + 1)
+            rendered.forEach { merged.add(Row(nextRowKey++, it)) }
+            junction?.let { merged.add(Row(nextRowKey++, it)) }
+            val addedCount = merged.size
+            merged.addAll(existing)
+            rows = merged
+            serverCount += addedCount
+            cursor = page.cursor
+            canLoadEarlier = page.cursor != null
+            saveToCache()
+            onDone(true)
+        }
+    }
+
+    /**
+     * 更早一页的提前预取（prefetch-buffer）：列表接近顶部时由页面调用。有更早游标、没有在加载或预取、这一页没预取过才读一次；
+     * 结果只写持久化离线缓存（读取成功即落库），不动当前列表。离线查看中不预取。executor 线程。
+     */
+    fun prefetchEarlierPage() {
+        execute(Runnable {
+            val id = roomId ?: return@Runnable
+            val cur = cursor ?: return@Runnable
+            if (!canLoadEarlier || loadingEarlier || prefetchingEarlier) return@Runnable
+            if (offlineHint != null) return@Runnable
+            val body = RoomChat.roomChatRequest(id, Json.encode(cur))
+            if (!prefetchedEarlier.add(body)) return@Runnable
+            prefetchingEarlier = true
+            readApi("room-chat", body) { prefetchingEarlier = false }
+        })
     }
 
     private fun replaceRows(items: List<ChatRender.Item>) {
@@ -382,7 +541,8 @@ class RoomChatController(
     /** feed 重连后补取当前群页（断线窗口内发布的群消息不可重放）。executor 线程内调用。 */
     fun refreshIfOpen() {
         val id = roomId ?: return
-        openOnExecutor(id)
+        // 流式续接（stream-continuity-on-reconnect）：重连后的整页重取不清已显示的流式提示，与当前列表合并续接
+        openOnExecutor(id, keepStream = true)
     }
 
     fun loadEarlier() {
@@ -495,7 +655,7 @@ class RoomChatController(
     }
 
     /** 「离线队列已满」的提示文案：发送处与结束离线查看处共用。 */
-    private fun offlineQueueFullNotice() = tr("离线排队的消息已满（200 条），请先删除一些", "The offline queue is full (200). Delete some queued messages first")
+    private fun offlineQueueFullNotice() = tr("离线排队的消息已满（200 条或 512MiB），请先删除一些", "The offline queue is full (200 items or 512MiB). Delete some queued messages first")
 
     private fun showQueueFullNotice() {
         noticeState.value = offlineQueueFullNotice()
@@ -510,6 +670,10 @@ class RoomChatController(
     fun leaveOfflineViewing() {
         offlineHint = null
         if (noticeIsQueueFull) notice = null
+        // 离线期间选进附件栏、还没上传的本地附件（offline-media-outbox）：恢复在线后按在线路径上传，不自动发消息
+        for (att in attachments) {
+            if (att.status == "idle") uploadAttachment(att)
+        }
     }
 
     /**
@@ -521,6 +685,8 @@ class RoomChatController(
             cache.clear()
             scrollMemory.clear()
             roomMeta.clear()
+            // 阅读位置指向的缓存页已清：持久化的阅读位置一并清掉（reading-position-persistence）
+            readingAnchors?.clearAll()
         })
     }
 
@@ -667,6 +833,180 @@ class RoomChatController(
             text = if (receiptIds.isEmpty()) text else text.trim(),
         )
 
+    /** 补发带附件行的上传结果：暂存 id（STAGED）、旧版回执（LEGACY）或失败。 */
+    private sealed interface QueuedUploads {
+        data class Staged(val images: List<String>, val files: List<String>) : QueuedUploads
+        data class Legacy(val receipts: List<String>) : QueuedUploads
+        data class Failed(val outcome: work.keepwriting.core.SendOutcome, val why: String) : QueuedUploads
+    }
+
+    /** 离线补发遇到网络层的失败：连接类（断网、超时）稍后重试；会话失效、Host 未受信任要等重新认证。 */
+    private fun failureOutcome(res: DsbotApi.Result.Failure): work.keepwriting.core.SendOutcome =
+        if (res.reason == DsbotApi.Reason.NETWORK) work.keepwriting.core.SendOutcome.CONNECTION_LOST
+        else work.keepwriting.core.SendOutcome.BLOCKED
+
+    /**
+     * 补发一条带附件的离线排队群消息（offline-media-outbox）：按当前远端模式逐个上传暂存目录里的附件字节——
+     * STAGED_ALL：图片 stage-image、文件 stage-file（0.4.7 二进制上传可用时先二进制上传、失败回退 stage-file）；
+     * STAGED_IMAGES_ONLY：纯图片 stage-image、含文件走旧版回执；LEGACY：全部旧版回执——成功后按模式分流提交
+     * （STAGED_* 经 POST send，LEGACY 经 session/prompt），复用入队时的 requestId；与私聊同一分流。
+     * 附件文件缺失或上传被拒整行转未发送（REJECTED），网络失败停止本轮（CONNECTION_LOST），会话失效/Host 未受信停止（BLOCKED）。
+     */
+    fun dispatchQueuedMedia(row: work.keepwriting.core.SendQueue.Row, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        execute(Runnable {
+            if (row.via != work.keepwriting.core.SendQueue.Via.PROMPT) {
+                onDone(work.keepwriting.core.SendOutcome.REJECTED)
+                return@Runnable
+            }
+            val mode = attachmentMode()
+            val hasFile = row.media.any { it.kind != work.keepwriting.core.MediaKind.IMAGE }
+            val useStaged = when (mode) {
+                work.keepwriting.core.StagedAttachments.Mode.STAGED_ALL -> true
+                work.keepwriting.core.StagedAttachments.Mode.STAGED_IMAGES_ONLY -> !hasFile
+                work.keepwriting.core.StagedAttachments.Mode.LEGACY -> false
+            }
+            uploadQueuedMedia(row, useStaged) { uploaded ->
+                when (uploaded) {
+                    is QueuedUploads.Failed -> {
+                        if (roomId == row.chatId) {
+                            notice = tr("${uploaded.why}，附件已保留，可点按重试", "${uploaded.why}. The attachment is kept; tap to retry")
+                            noticeIsLoadError = false
+                        }
+                        onDone(uploaded.outcome)
+                    }
+                    else -> submitQueuedMedia(row, uploaded, useStaged, onDone)
+                }
+            }
+        })
+    }
+
+    /** 逐个（串行）上传行内附件；结果经 [onDone] 一次交回。 */
+    private fun uploadQueuedMedia(row: work.keepwriting.core.SendQueue.Row, useStaged: Boolean, onDone: (QueuedUploads) -> Unit) {
+        val media = row.media
+        val images = ArrayList<String>()
+        val files = ArrayList<String>()
+        val receipts = ArrayList<String>()
+        val limits = imageLimits()
+        val binaryFirst = binaryUpload != null && work.keepwriting.core.StagedAttachments.binaryUploadAvailable(limits)
+
+        fun fail(outcome: work.keepwriting.core.SendOutcome, why: String) = onDone(QueuedUploads.Failed(outcome, why))
+
+        fun stageFile(m: work.keepwriting.core.QueuedMedia, bytes: ByteArray, next: () -> Unit) {
+            val payload = { work.keepwriting.core.StagedAttachments.stageFileRequest(m.name, work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(bytes)) }
+            stageUpload("stage-file", payload) { res ->
+                when (res) {
+                    is DsbotApi.Result.Ok ->
+                        work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)?.let { files += it; next() }
+                            ?: fail(work.keepwriting.core.SendOutcome.REJECTED, tr("暂存应答无法解析", "Stage response could not be read"))
+                    is DsbotApi.Result.BotError ->
+                        fail(work.keepwriting.core.SendOutcome.REJECTED, work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = true))
+                    is DsbotApi.Result.Failure -> fail(failureOutcome(res), tr("上传失败（网络）", "Upload failed (network)"))
+                }
+            }
+        }
+
+        fun next(i: Int) {
+            if (i >= media.size) {
+                onDone(if (useStaged) QueuedUploads.Staged(images.toList(), files.toList()) else QueuedUploads.Legacy(receipts.toList()))
+                return
+            }
+            val m = media[i]
+            val bytes = sendQueue?.readMedia(m.fileName)
+            if (bytes == null) {
+                fail(work.keepwriting.core.SendOutcome.REJECTED, tr("附件暂存文件缺失", "The staged attachment is missing"))
+                return
+            }
+            if (!useStaged) {
+                upload(row.sessionId, m.name, m.mediaType, bytes) { res ->
+                    when (res) {
+                        is DsbotApi.Result.Ok ->
+                            work.keepwriting.core.AttachmentMessages.decodeUpload(res.value)?.let { receipts += it.receiptId; next(i + 1) }
+                                ?: fail(work.keepwriting.core.SendOutcome.REJECTED, tr("上传应答无法解析", "Upload response could not be read"))
+                        is DsbotApi.Result.BotError -> fail(work.keepwriting.core.SendOutcome.REJECTED, tr("上传被拒：${res.code}", "Upload rejected: ${res.code}"))
+                        is DsbotApi.Result.Failure -> fail(failureOutcome(res), tr("上传失败（网络）", "Upload failed (network)"))
+                    }
+                }
+                return
+            }
+            if (m.kind == work.keepwriting.core.MediaKind.IMAGE) {
+                val payload = { work.keepwriting.core.StagedAttachments.stageImageRequest(m.mediaType ?: "image/jpeg", work.keepwriting.core.StagedAttachments.encodeCanonicalBase64(bytes), m.name) }
+                stageUpload("stage-image", payload) { res ->
+                    when (res) {
+                        is DsbotApi.Result.Ok ->
+                            work.keepwriting.core.StagedAttachments.decodeStagedId(res.value)?.let { images += it; next(i + 1) }
+                                ?: fail(work.keepwriting.core.SendOutcome.REJECTED, tr("暂存应答无法解析", "Stage response could not be read"))
+                        is DsbotApi.Result.BotError ->
+                            fail(work.keepwriting.core.SendOutcome.REJECTED, work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message, isFile = false))
+                        is DsbotApi.Result.Failure -> fail(failureOutcome(res), tr("上传失败（网络）", "Upload failed (network)"))
+                    }
+                }
+                return
+            }
+            val channel = binaryUpload
+            if (binaryFirst && channel != null) {
+                channel(m.name, m.mediaType, bytes) { res ->
+                    val id = (res as? DsbotApi.Result.Ok)?.let { work.keepwriting.core.StagedAttachments.decodeStagedId(it.value) }
+                    if (id != null) {
+                        files += id
+                        next(i + 1)
+                    } else {
+                        stageFile(m, bytes) { next(i + 1) }
+                    }
+                }
+            } else {
+                stageFile(m, bytes) { next(i + 1) }
+            }
+        }
+        next(0)
+    }
+
+    /** 上传完成后的提交：STAGED_* 经 POST send（附件 id + 入队 requestId），LEGACY 经 session/prompt（回执）。 */
+    private fun submitQueuedMedia(row: work.keepwriting.core.SendQueue.Row, uploaded: QueuedUploads, useStaged: Boolean, onDone: (work.keepwriting.core.SendOutcome) -> Unit) {
+        fun done(outcome: work.keepwriting.core.SendOutcome) {
+            if (outcome == work.keepwriting.core.SendOutcome.SENT) {
+                // 群的 feed 不推用户消息：群正开着时成功后立即重读群页让服务端用户行确认这条排队行，并给一次轻触感
+                if (roomId == row.chatId) {
+                    sentSignal++
+                    openOnExecutor(row.sessionId, keepStream = true)
+                }
+            } else if (roomId == row.chatId) {
+                notice = if (outcome == work.keepwriting.core.SendOutcome.REJECTED) {
+                    tr("排队消息发送失败，可点按重试", "A queued message could not be sent. Tap to retry")
+                } else {
+                    tr("排队消息发送失败（网络），可点按重试", "A queued message could not be sent (network). Tap to retry")
+                }
+                noticeIsLoadError = false
+            }
+            onDone(outcome)
+        }
+        if (useStaged) {
+            val staged = uploaded as? QueuedUploads.Staged ?: return onDone(work.keepwriting.core.SendOutcome.REJECTED)
+            api("send", work.keepwriting.core.StagedAttachments.sendRequest(sessionId = row.sessionId, text = row.text, images = staged.images, files = staged.files, requestId = row.requestId)) { res ->
+                if (res is DsbotApi.Result.Failure && res.reason == DsbotApi.Reason.NETWORK) onSendNetworkFailure?.invoke()
+                done(
+                    when (res) {
+                        is DsbotApi.Result.Ok -> work.keepwriting.core.SendOutcome.SENT
+                        is DsbotApi.Result.BotError -> work.keepwriting.core.SendOutcome.REJECTED
+                        is DsbotApi.Result.Failure -> failureOutcome(res)
+                    },
+                )
+            }
+            return
+        }
+        val legacy = uploaded as? QueuedUploads.Legacy ?: return onDone(work.keepwriting.core.SendOutcome.REJECTED)
+        rpcCall("session/prompt", promptRequest(row.sessionId, row.text.trim(), legacy.receipts, row.requestId)) { res ->
+            // mux 通道把断连、超时等传输层失败统一报成 gateway/closed
+            if (res is work.keepwriting.core.DshMux.Result.Err && res.code == "gateway/closed") onSendNetworkFailure?.invoke()
+            done(
+                when (res) {
+                    is work.keepwriting.core.DshMux.Result.Ok -> work.keepwriting.core.SendOutcome.SENT
+                    is work.keepwriting.core.DshMux.Result.Err ->
+                        if (res.code == "gateway/closed") work.keepwriting.core.SendOutcome.CONNECTION_LOST else work.keepwriting.core.SendOutcome.REJECTED
+                },
+            )
+        }
+    }
+
     /**
      * 补发一条离线排队的群消息（chat-offline-send-queue）：请求体与在线发送同一段代码，发往入队时记下的群会话，
      * 结果三态交回外壳的补发循环。不走内存发送箱，也不在这里改队列状态。
@@ -711,6 +1051,18 @@ class RoomChatController(
         execute(Runnable {
             if (work.keepwriting.core.SendQueue.isQueueEntry(id)) {
                 val queue = sendQueue ?: return@Runnable
+                val outboxId = work.keepwriting.core.SendQueue.outboxIdOf(id)
+                // 带附件/语音的未发送行（offline-media-outbox）：留在队列从「未发送」回「发送中」按同一流水线重发，不进纯文字内存发送箱
+                val queued = queue.rows(roomId?.let { keyOf(it) } ?: "").firstOrNull { it.outboxId == outboxId }
+                if (queued != null && (queued.media.isNotEmpty() || queued.voicePending)) {
+                    queue.retryFailed(outboxId) { started ->
+                        if (!started) {
+                            notice = tr("尚未连接或该条已不在未发送状态，稍后再试", "Not connected yet or this item is no longer unsent. Try again later")
+                            noticeIsLoadError = false
+                        }
+                    }
+                    return@Runnable
+                }
                 queue.takeFailed(work.keepwriting.core.SendQueue.outboxIdOf(id)) { row ->
                     if (row != null) retryFromQueue(row)
                 }
@@ -856,7 +1208,8 @@ class RoomChatController(
             preview = preview,
         )
         attachments.add(att)
-        uploadAttachment(att)
+        // 离线查看中不立即上传（offline-media-outbox）：附件保持待发态，发送时随文字一起进离线队列；恢复在线再按在线路径上传
+        if (offlineHint == null) uploadAttachment(att)
     }
 
     private val attachIo = java.util.concurrent.Executors.newSingleThreadExecutor { r -> Thread(r, "attach-io").apply { isDaemon = true } }
@@ -966,12 +1319,9 @@ class RoomChatController(
     /** 发送：有附件时要求全部 ready，0.4.3/send-images 经 send 提交，旧远端经 session/prompt 提交。 */
     fun sendOrAttach(text: String): Boolean {
         if (attachments.isEmpty()) return send(text)
-        // 离线查看中带附件的消息不排队（chat-offline-send-queue）：附件必须先上传到服务器换回执，离线时上传不了；
-        // 文字与附件都留在输入框，输入内容不丢
+        // 离线查看中带附件的消息（offline-media-outbox）：附件字节写入私有暂存目录，随文字一起进离线队列，联网后自动上传并发送
         if (sendQueue != null && offlineHint != null) {
-            notice = tr("离线时暂不支持发送附件，联网后再发", "Attachments can't be sent while offline. Send them once you are back online")
-            noticeIsLoadError = false
-            return false
+            return sendOfflineWithMedia(text)
         }
         if (roomId == null) {
             notice = tr("群会话未就绪，稍候再发", "Group session not ready, try again shortly")
@@ -1047,6 +1397,141 @@ class RoomChatController(
                 enqueue(text.trim(), visible, receipts, requestId = work.keepwriting.core.StagedAttachments.newRequestId(), useBotSend = false)
             }
         })
+        return true
+    }
+
+    /**
+     * 离线查看中带附件的群消息（offline-media-outbox）：附件字节写入私有暂存目录，与文字组成同一条离线队列行（入队时生成
+     * requestId，联网补发时按当时远端模式逐个上传再按 STAGED 或 LEGACY 模式分流提交）。群会话未就绪、队列已满或暂存失败时
+     * 拒绝并保留输入与附件栏；成功后清空附件栏、刷新视图。同步预检后在 executor 上执行。
+     */
+    private fun sendOfflineWithMedia(text: String): Boolean {
+        val queue = sendQueue ?: return false
+        val id = roomId ?: run {
+            notice = tr("群会话未就绪，稍候再发", "Group session not ready, try again shortly")
+            noticeIsLoadError = false
+            return false
+        }
+        val totalBytes = attachments.sumOf { it.bytes.size.toLong() }
+        if (!queue.canAccept(totalBytes)) {
+            showQueueFullNotice()
+            return false
+        }
+        // 暂存每个附件（扩展名取原名的，图片无扩展名按 jpg、其它按 bin）；任一失败就删掉已暂存的，附件栏与输入保留
+        val media = ArrayList<work.keepwriting.core.QueuedMedia>(attachments.size)
+        for (att in attachments) {
+            val ext = att.name.substringAfterLast('.', "").filter { it.isLetterOrDigit() }.lowercase()
+                .ifEmpty { if (att.isImage) "jpg" else "bin" }
+            val fileName = queue.stageMedia(att.bytes, ext)
+            if (fileName == null) {
+                queue.deleteMedia(media)
+                notice = tr("附件没能写入离线暂存，请重试", "An attachment could not be staged offline. Please try again")
+                noticeIsLoadError = false
+                return false
+            }
+            media += work.keepwriting.core.QueuedMedia(
+                kind = if (att.isImage) work.keepwriting.core.MediaKind.IMAGE else work.keepwriting.core.MediaKind.FILE,
+                name = att.name,
+                mediaType = att.mediaType,
+                fileName = fileName,
+                bytes = att.bytes.size.toLong(),
+            )
+        }
+        val visible = buildString {
+            if (text.isNotEmpty()) append(text).append('\n')
+            attachments.forEach { append(tr("[附件] ", "[Attachment] ")).append(it.name).append('\n') }
+        }.trimEnd()
+        queue.enqueue(
+            work.keepwriting.core.SendQueue.Draft(
+                outboxId = outboxStore.reserveId(),
+                chatKey = keyOf(id),
+                chatId = id,
+                sessionId = id,
+                text = text,
+                display = visible,
+                window = window(),
+                requestId = work.keepwriting.core.StagedAttachments.newRequestId(),
+                mode = null,
+                via = work.keepwriting.core.SendQueue.Via.PROMPT,
+                media = media,
+                voicePending = false,
+            ),
+        ) { ok ->
+            if (ok) {
+                attachments.clear()
+                refreshOutboxView()
+                sendScrollSignal++
+                onOfflineQueued?.invoke()
+            } else {
+                queue.deleteMedia(media)
+                notice = tr("附件没能排进离线队列，请重试", "Attachments could not be queued offline. Please try again")
+                noticeIsLoadError = false
+            }
+        }
+        return true
+    }
+
+    /** 离线时还能不能再录一条语音排队：处于离线查看、群会话已就绪且队列未满（条数与媒体字节）。主线程同步预检。 */
+    fun canQueueOfflineVoice(): Boolean = offlineHint != null && roomId != null && sendQueue?.canAccept(0) == true
+
+    /**
+     * 离线查看时按住麦克风录完（offline-media-outbox，群聊）：录音写入私有暂存目录并入队为待转写语音行（不发出转写
+     * 请求、不产生音频消息），联网补发时先转写再发文字。仅离线查看、群会话已就绪且队列未满时执行；其它情况提示并返回 false。
+     * 主线程回调（录音封装在后台线程完成）。
+     */
+    fun queueOfflineVoice(bytes: ByteArray): Boolean {
+        val queue = sendQueue ?: return false
+        if (offlineHint == null) return false
+        val id = roomId ?: run {
+            notice = tr("群会话未就绪，稍后再录", "Group session not ready, try again shortly")
+            noticeIsLoadError = false
+            return false
+        }
+        if (!queue.canAccept(bytes.size.toLong())) {
+            showQueueFullNotice()
+            return false
+        }
+        val fileName = queue.stageMedia(bytes, "wav")
+        if (fileName == null) {
+            notice = tr("语音没能写入离线暂存，请重试", "The recording could not be staged offline. Please try again")
+            noticeIsLoadError = false
+            return false
+        }
+        val media = listOf(
+            work.keepwriting.core.QueuedMedia(
+                kind = work.keepwriting.core.MediaKind.VOICE,
+                name = tr("语音", "Voice"),
+                mediaType = "audio/wav",
+                fileName = fileName,
+                bytes = bytes.size.toLong(),
+            ),
+        )
+        queue.enqueue(
+            work.keepwriting.core.SendQueue.Draft(
+                outboxId = outboxStore.reserveId(),
+                chatKey = keyOf(id),
+                chatId = id,
+                sessionId = id,
+                text = "",
+                display = tr("语音（联网后转写发送）", "Voice (transcribed and sent when back online)"),
+                window = window(),
+                requestId = work.keepwriting.core.StagedAttachments.newRequestId(),
+                mode = null,
+                via = work.keepwriting.core.SendQueue.Via.PROMPT,
+                media = media,
+                voicePending = true,
+            ),
+        ) { ok ->
+            if (ok) {
+                refreshOutboxView()
+                sendScrollSignal++
+                onOfflineQueued?.invoke()
+            } else {
+                queue.deleteMedia(media)
+                notice = tr("语音没能排进离线队列，请重试", "The recording could not be queued offline. Please try again")
+                noticeIsLoadError = false
+            }
+        }
         return true
     }
 

@@ -35,3 +35,5 @@ tools/diagfix/diagfix
 tools/diagfix/diagfix.exe
 tools/diagserve/diagserve
 tools/diagserve/diagserve.exe
+tools/dsh-relay/dsh-relay
+tools/dsh-relay/dsh-relay.exe
