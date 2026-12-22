@@ -252,7 +252,7 @@ sections:
         echo T8A_DAILY_NEWS_OK
     t8b-stabilize-chatpanel-feed-wait:
       text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first（分支 feat/electron-offline-first，当前 HEAD 966840e3，树干净）修复 src/renderer/pixel/ChatPanel.test.tsx「ChatPanel feed 实时刷新 > 群聊收到 feedTick 递增时携带 tip 增量拉取新消息」用例的固定 10ms 等待抖动（t8 R1 返工重跑时全量并发下偶发：render 后 `await flush()`（setTimeout 10ms）未等到首屏 'first' 就断言）。最小改法：仅改该用例的两处等待——用条件等待替代 `await flush()`，例如 `await vi.waitFor(() => expect(document.body.textContent).toContain('first'))` 与 `await vi.waitFor(() => expect(document.body.textContent).toContain('room live msg'))`（或在第二次 render 后条件等待新消息与 calls 断言满足），超时才失败；保留全部原断言（'first'、'room live msg'、calls.at(-1) 等于 {roomId:'r1', after:{seq:1}} 等）与测试意图不变，不放宽断言、不改产品代码、不动其它用例。完成后显式暂存该测试文件与变更目录提交，在 worktree 根目录原样执行本任务 command（与门镜像 gates/t8b.sh 逐字节一致）：grep `vi.waitFor` 与 `toContain('first')`/`toContain('room live msg')`，连续两次 `npx vitest run src/renderer/pixel/ChatPanel.test.tsx`，期望最后一行 T8B_STABILIZE_OK 且 EXIT=0；门未过不得标记完成。不得改红线路径。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF 'vi.waitFor' src/renderer/pixel/ChatPanel.test.tsx
