@@ -146,7 +146,7 @@ sections:
         3) src/renderer/pixel/ManageAgentsPanel.tsx：DSH Agent 会话加载（activeAgent/accounts 变化与轮询时）先读离线缓存——若 window.dshPixel?.offlineReadCache 有 'agent-chat' 缓存 {agentId} 则先 setAgentMessages 显示，再调用 call('agent-chat', {agentId}) 刷新（成功覆盖/合并，不因为离线失败清空缓存显示，不把缓存当在线成功）；发送保持在线语义不变。
         4) src/renderer/pixel/PixelShell.tsx：向 ChatPanel 传入 hostId（沿用其已有 hostId/household 主机键，若无法取得则省略由 ChatPanel 兜底）。
         5) 测试用例名逐字含：chat.test.ts '按消息id合并刷新不清空已有与进行中回复'；ChatPanel.test.tsx '聊天缓存先显示再后台刷新'、'断线保留进行中回复并在恢复后合并续接'、'阅读锚点沿缓存更早分页最多水合3页'、'阅读锚点找不到回落最新底部'；ManageAgentsPanel.test.tsx 'Agent会话先显示缓存再刷新'。完成后只在 worktree 显式暂存本任务文件并提交（禁 git add -A，不 push、不 archive），在 worktree 根目录原样执行 tasks.yaml 的本任务 command（与门镜像 gates/t4.sh 逐字节一致），期望最后一行 T4_LOCAL_FIRST_UI_OK 且 EXIT=0；门未过不得 strict-spec-cli apply 标记完成；不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）；发现方案与现实不符先停下报架构师，不得自行改范围。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF 'applyChatRefresh' src/renderer/pixel/chat.ts
