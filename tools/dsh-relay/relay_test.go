@@ -203,7 +203,7 @@ func TestForwardsBytesAndSourceAddress(t *testing.T) {
 		if err != nil || !bytes.Equal(got, append(sum[:], tc.reply...)) {
 			t.Fatalf("服务 %d：收到 %d 字节，err=%v，内容不符", id, len(got), err)
 		}
-		if s := <-tc.src; s != addrPortOf(c.LocalAddr()) {
+		if s := <-tc.src; s != addrPortOf(c.LocalAddr()) { // 上面已收到完整响应，必有来源
 			t.Errorf("服务 %d：家里看到的来源是 %s，应为 %s", id, s, c.LocalAddr())
 		}
 	}
@@ -422,7 +422,11 @@ func TestAbortedIdleConnectionReleasesTargetAndSlot(t *testing.T) {
 	})
 	r.startAgent(map[byte]string{serviceDsh: addr}, nil)
 	c := dial(t, r.data[serviceDsh])
-	<-ready
+	select {
+	case <-ready:
+	case <-time.After(5 * time.Second):
+		t.Fatal("连接没有送达家里目标")
+	}
 	c.SetLinger(0)
 	c.Close()
 	select {
