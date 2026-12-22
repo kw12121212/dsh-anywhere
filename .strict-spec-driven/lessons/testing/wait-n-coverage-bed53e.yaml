@@ -8,7 +8,7 @@ lesson:
 category: testing
 status: promoted
 created_at: '2026-12-21T15:24:05.450Z'
-updated_at: '2026-12-21T15:24:05.676Z'
+updated_at: '2026-12-22T04:07:05.810Z'
 context: fix-pixel-test-wait-flake（L1，2026-12-21）：resilient-chat-offline-first 的全量回归三次在 vitest coverage 阶段挂到既有像素测试（ManageBotsPanel 两次、PixelShell 一次），单跑与不带 coverage 均通过。
 observation: 像素测试三文件共 249 处 await wait(N)（真实时钟 setTimeout）。典型：BEAT_MS=150 下 wait(520) 等 3 拍只剩约 70ms 余量，coverage 插桩 + 文件级并发时第 3 拍未到就断言 expected 2 to be >= 3；ManageBotsPanel 的 flush 15ms、SettingsPanel 的 flush 25ms 在 mock 延迟 80ms 时必然同步查不到元素（missing testid）。把 wait(N) 直接替换为等条件会改变「等过渡落定后取快照」类等待的语义（中途切走画面用例取到中间帧而红）。
 takeaway: 断言异步进度（节拍数、重绘次数、相位、元素到位）前用 waitUntil(条件, 超时, 步进) 等条件成立再断言；对既有用例最保守且不改语义的改法是「原 await wait(N) 保留 + 其后追加等到原条件成立」，diff 纯新增零删除。等后断言「不变/不重绘」的负向等待与无断言的铺垫等待不在改写范围。mock 替身加固定延迟做红基线，证明改前确实红。
@@ -17,6 +17,9 @@ occurrences:
   - origin: fix-pixel-test-wait-flake
     date: '2026-12-21'
     evidence: ~/.local/share/dsh-handoff/fix-pixel-test-wait-flake/evidence/：gate-t1.log（红基线）、gate-t4-failed-r1.log（PixelShell 帧轮播在全量 coverage 下 expected 2 to be >= 3）、gate-t5.log、t5-regression-merged.log（合并 dev 后 144 文件 / 2065 条全过）、rewrite_waits.py（249 处分类与改写规则）
+  - origin: electron-offline-first
+    date: '2026-12-22'
+    evidence: 副脑实现评审 R1 返工后重跑 t8 全量回归（HEAD 966840e3）在 vitest 阶段失败：144 文件过 / 1 文件败，src/renderer/pixel/ChatPanel.test.tsx「群聊收到 feedTick 递增时携带 tip 增量拉取新消息」render 后固定 await flush()（10ms）就断言首屏含 'first'，coverage 与文件级并发下没等到（收到空列表）；单独重跑该文件 3 次均 22/22。日志 ~/.local/share/dsh-handoff/electron-offline-first/evidence/t8-regression-rework-failed-r1.log、gate-t8-rework-r1.log。修法：t8b 把该用例两处等待改为 vi.waitFor 等条件成立（提交 e8ae80d2）；同一变更新增的 28 处固定等待随后按本规则用 t9a 补齐（保留原 flush 后追加条件等待，提交 d20ccba8），归档前全量回归通过。
 promoted_to:
   standard: ci-regression
   rule: pixel-vitest-wait-condition

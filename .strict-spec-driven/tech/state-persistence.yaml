@@ -143,3 +143,15 @@ rules:
         - src/main/pixel-harvest.ts 按 hostKey 读写 userData/pixel-harvest.json，缺失或损坏回退空，渲染页只经 getHarvested/markHarvested 访问
       bad:
         - 把已收获标记写进 config.json 或 Scene/golden、存任务标题/正文、在渲染页用 localStorage 不按主机隔离，或写入日志/上传端点
+  pixel-offline-queue-store-separate:
+    strength: MUST
+    statement: Electron 像素版的离线发送队列元数据必须存独立的队列库文件（pixel-send-queue.sqlite，不与离线缓存库 pixel-offline.sqlite 共用）：队列库打不开或校验失败时把原文件改名为 .corrupt-<时间戳> 搁置后重建空库，不删除原文件、不阻断启动；缓存库损坏删除重建不得影响队列库与队列行；离线队列附件字节按源哈希存 userData 下的私有目录，与缓存库分开、不随清除缓存删除，0600 权限，不写日志或诊断；清除离线附件队列只删本源排队/未发送附件行与暂存文件（发送中跳过），不动文字队列与缓存；PRAGMA user_version 逐版迁移与旧库 offline_queue 行复制必须在一个事务内完成，迁移失败保留旧库不删、不丢既有队列行。
+    rationale: 现有 pixel-offline.ts 把 offline_queue 与读缓存/媒体混在 pixel-offline.sqlite，缓存库 quick_check 失败即删除整库会把用户未发送消息一起删掉，违反 user-content-separate-from-cache-store；Phase 4 升级存储时拆出独立队列库并保留既有队列行迁入，同时把附件字节放独立私有目录，与 Android/Windows 的 send-queue.db 与附件暂存口径一致。
+    enforcement:
+      method: test
+      detail: 单测覆盖：缓存库损坏删除重建后队列库与队列行仍在；队列库损坏改名为 .corrupt-* 后重建空库；旧 v0 库 offline_queue 行迁入新队列库并保留 localId/requestId/status；200 条/512MiB 上限、清除缓存不动队列与附件、清除附件队列跳过 sending、源隔离与换源清理、0600 权限；e2e 断言离线附件入队与重启恢复。
+    examples:
+      good:
+        - src/main/pixel-offline.ts 打开 pixel-offline.sqlite 与 pixel-send-queue.sqlite 两个库：缓存损坏删缓存库不影响队列，队列库损坏改名 .corrupt-* 重建空库，旧 offline_queue 行在事务内复制进队列库，附件字节存 userData/pixel-offline-attachments/<源哈希>/
+      bad:
+        - 继续把 offline_queue 与 read_cache 放同一库并在 quick_check 失败时删除整库；或清除缓存时把队列行与附件目录一起删掉
