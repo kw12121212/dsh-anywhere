@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-pixel-private-chat-collapse
+approach:
+  - 把 Android 像素办公室私聊从全屏替换改为与群聊建筑同款的可收起浮层对话框：PixelOfficeScreen 在 activePixelBotId 非空时继续渲染当前背景（农场/小镇/房间），在其上用 Box 叠加私聊对话框（宽屏/横屏为右侧列、竖屏贴底，沿用房间对话框的宽高/把手常量与 PixelChatPolicy.layoutModeForWidthDp）；私聊对话框复用/抽取自 PixelBotChatView：标题区含 Bot 名、心数、分段/旁路/返回与原功能，并新增 ≥48dp 收起聊天按钮；收起态仅保留 ≥48dp 展开聊天把手，对话框主体用既有 paneHidden 隐藏不卸载并清输入焦点，保留草稿/滚动/控制器状态；收起状态按 botId 读写 PhonePrefsStore（新增 isPixelBotDialogCollapsed / setPixelBotDialogCollapsed，键私有）；主动打开私聊的各入口清除该 Bot 收起记录。新增源码结构测试与 Android 编译门；docs/pixel-office-must-disposition.md 只追加说明。
+decisions:
+  android-private-chat-collapsible-dialog:
+    decision: PixelOfficeScreen.kt 中当 activePixelBotId != null 时不替换主内容：背景按既有 farmOpen/navLevel 分支渲染，私聊以叠加对话框显示（宽屏/横屏右侧列、竖屏贴底；尺寸/把手沿用 PixelRoomDialog 同款常量）；PixelBotChatView / 新 PixelBotChatDialog 标题区加 ≥48dp 收起按钮（tr("收起聊天","Collapse chat")，contentDescription 同文案），收起后渲染 ≥48dp 把手（tr("展开聊天","Expand chat")，含 Bot 名）；收起时对话框主体用 paneHidden(collapsed) 保持挂载并 clearFocus，展开恢复；收起状态按 botId 通过 PhonePrefsStore.isPixelBotDialogCollapsed(botId)/setPixelBotDialogCollapsed(botId, collapsed) 持久化（SharedPreferences 私有键，同房间对话框 tick 机制），主动打开私聊入口（搜索/成员/农场等）清除该 Bot 收起记录；点「返回」仍关闭私聊回到之前视图。
+    rationale: 群聊建筑已有可收起对话框与按 targetId 记忆的本机状态，私聊缺少同等能力是老板反馈的根因；复用同一布局判定与隐藏不卸载机制保持草稿、滚动与控制器状态，且不改 Electron/群聊/经典聊天与核心逻辑。
+  structural-test-and-compile-gate:
+    decision: 新增 scripts/android-pixel-private-chat-collapse.test.mts（vitest 源码结构断言，参照 scripts/android-collapse-toggle-hitarea.test.mts / android-reconnect-foreground.test.mts）：PixelChatPanel/PixelOfficeScreen 存在收起聊天与展开聊天文案、≥48dp（defaultMinSize 48.dp）可点控件、paneHidden 隐藏不卸载、PhonePrefsStore 有 isPixelBotDialogCollapsed/setPixelBotDialogCollapsed、PixelOfficeScreen 在 activePixelBotId 分支保留背景渲染并叠加私聊对话框；测试在改动前红、改动后绿并保存两态日志。门内执行 env JAVA_HOME/ANDROID_HOME/ANDROID_SDK_ROOT 一致的 android/gradlew -p android assembleDebug 验证 Kotlin 编译通过。
+    rationale: Android :app 无 Compose 单测环境，沿用仓库已有结构断言模式锁住关键可访问性与隐藏不卸载行为，并用真实编译门兜底 API/语法；真机观感与触控验收交老板侧。
+alternatives:
+  - option: 只把私聊标题栏的返回改成收起按钮、保留全屏页
+    reason: 全屏页收起后没有场景可看，等于仍要退出私聊，不能与群聊「收起看场景」一致。
+  - option: 在 Android 像素私聊直接复用群聊 PixelRoomDialog 不改代码
+    reason: 群聊对话框带成员页签、房间对象入口与 roomId 绑定，直接复用会串群聊语义与存储键；抽取共用外观/布局并在私聊独立实现更清晰。
+risks:
+  - Android 像素办公室私聊从整页替换为背景+浮层是可见布局变化（老板要求），窄屏/横屏/宽屏与农场、房间背景下的层叠、焦点与返回行为需真机确认；真机验证待老板侧（可提供编译出的 debug APK）。
+  - PhonePrefsStore 新增键、取消/返回与主动打开入口清除收起的时序需覆盖（避免带着旧收起态进来）；不改群聊键与既有行为。

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-android-pixel-private-chat-collapse
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 本项来自老板 2026-12-22 23:42 群反馈与架构师对 Android/Electron 代码的核实。
+    answer: 老板 2026-12-22 23:42 反馈私聊里的收起仍然不方便（上次改的可能是群里的打开收起）。核实：Android 像素办公室私聊 PixelBotChatView 是全屏整页只有返回、没有群聊 PixelRoomDialog 那样的可收起对话框，Android 像素版私聊用户受影响。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 本项来自老板 2026-12-22 23:42 群反馈与架构师对 Android/Electron 代码的核实。
+    answer: Android 像素办公室私聊可收起为贴边/贴底把手（≥48dp），再点展开恢复；打开私聊时背景场景仍可见；草稿/滚动保留；收起状态按 Bot 记住、主动打开时展开；群聊既有收起、Electron、经典聊天与长消息展开/收起不受影响；Android :app 编译通过且结构测试通过。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 本项来自老板 2026-12-22 23:42 群反馈与架构师对 Android/Electron 代码的核实。
+    answer: 老板 2026-12-22 23:42 在群里直接反馈；同时反馈离线优先显示仍先尝试连接（另立变更 fix-offline-first-display）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What is explicitly out of scope?
+    context: 本项来自老板 2026-12-22 23:42 群反馈与架构师对 Android/Electron 代码的核实。
+    answer: 不改 Electron 像素版与经典界面、不改群聊 PixelRoomDialog 既有行为与存储键、不改长消息展开/收起、不改核心场景/布局/寻路/golden、不改服务器协议/缓存/队列、不发版不动 main/tag。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 本项来自老板 2026-12-22 23:42 群反馈与架构师对 Android/Electron 代码的核实。
+    answer: 这里指的是 Android 像素办公室私聊与群聊建筑对话框的收起能力对齐（Electron 像素版私聊/群聊已有同一可收起对话框；Android 长消息展开/收起上轮 L1 已共享修复），不是长消息开关。
+    status: resolved
+    kind: requirement
+    answered_by: human
