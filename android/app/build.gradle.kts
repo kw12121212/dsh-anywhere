@@ -53,6 +53,7 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -147,4 +148,6 @@ dependencies {
     // 后台同步的调度（background-sync）：WorkManager 的周期任务与带联网约束的即时任务
     implementation("androidx.work:work-runtime:2.10.0")
     // WebView 代理覆盖（android-proxy-routing）：把 WebView 指向进程内代理桥。
+    // 设备上的仪器测试（device-sign-in：系统 Keystore 与确认界面只能在设备上验证），不进安装包
+    androidTestImplementation("androidx.test:runner:1.7.0")
 }

@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <!-- 语音听写（dsbot043-voice-input）：按住说话录音，运行时申请。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <!-- 登录家里 dsh 前用指纹或锁屏确认（device-sign-in）；安装期权限，不弹申请。 -->
+    <uses-permission android:name="android.permission.USE_BIOMETRIC" />
     <!-- 后台同步（background-sync）：开机与应用更新完成后重新登记并触发一次；安装期权限，不弹申请。 -->
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 

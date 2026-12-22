@@ -400,6 +400,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/security/lesson-bfda05.yaml
+    android-keystore-4ef87d:
+      title: Android Keystore 密钥失效在不同系统上抛不同异常：取不出就当作丢失，并要能换新
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/security/android-keystore-4ef87d.yaml
   testing:
     playwright-page-evaluate-cdp-csp-eval-7bf922:
       title: Playwright page.evaluate 经 CDP 执行会绕过 CSP 的 eval 检查
