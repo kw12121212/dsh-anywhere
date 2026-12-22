@@ -237,7 +237,7 @@ sections:
         echo T7_E2E_BUILD_OK
     t8a-adapt-daily-news-prefetch-assertion:
       text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first（分支 feat/electron-offline-first，当前 HEAD b1bf226d，树干净）适配 e2e/pixel-town-daily-news.spec.ts ⑥「只读宿主…全程零写端点调用」测试的启动期只读端点断言：主进程按 electron-offline-first 规格在连接后对 state 中全部会话做只读首页预取（chat / room-chat / agent-chat / image），该测试原本把启动握手（''、hello、state、update-check）之外出现的端点精确断言为 ['schedules','usage']，预取会使其多出 chat 与 room-chat 只读调用而失败。最小改法：在该 spec 里定义常量 PREFETCH_READ_ENDPOINTS = ['chat', 'room-chat', 'agent-chat', 'image']（注释说明来自 pixel-office-offline-first 的全部会话预取、均为只读端点），把 ⑥ 的断言改为「过滤掉 STARTUP_ENDPOINTS 与 PREFETCH_READ_ENDPOINTS 后恰好等于 ['schedules','usage']」（或等价写法，保持可读），保留 writeCalls() 为空的零写端点断言、保留其它所有断言与测试行为不变；不得改动产品代码、不得放宽写端点断言、不得改其它 spec。完成后显式暂存该 spec 与变更目录（含本任务 apply 状态）提交，在 worktree 根目录原样执行本任务 command（与门镜像 gates/t8a.sh 逐字节一致）：先 grep 新常量与新断言，再 npm run build + xvfb-run -a npx playwright test e2e/pixel-town-daily-news.spec.ts，期望最后一行 T8A_DAILY_NEWS_OK 且 EXIT=0；门未过不得标记完成。不得改红线路径（testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap android）。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF 'PREFETCH_READ_ENDPOINTS' e2e/pixel-town-daily-news.spec.ts
