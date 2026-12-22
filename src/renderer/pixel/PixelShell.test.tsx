@@ -504,6 +504,150 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     delete (window as { dshPixel?: unknown }).dshPixel
   })
 
+  it('离线队列占用显示与清除附件队列', async () => {
+    const offlineListQueue = vi.fn(async () => [
+      {
+        localId: 'q1',
+        targetId: 'room-1',
+        mode: 'room',
+        requestId: 'r1',
+        text: 'pic note',
+        status: 'queued',
+        createdAt: 1,
+        attachments: [
+          { kind: 'image', name: 'a.png', bytes: 1048576 },
+          { kind: 'file', name: 'b.bin', bytes: 524288 }
+        ]
+      },
+      { localId: 'q2', targetId: 'room-1', mode: 'room', requestId: 'r2', text: 'plain note', status: 'queued', createdAt: 2 }
+    ])
+    const offlineQueueUsage = vi.fn(async () => ({ count: 2, maxCount: 128, attachmentBytes: 1572864, maxAttachmentBytes: 536870912 }))
+    const offlineClearAttachmentQueue = vi.fn(async () => true)
+    const offlineClearCache = vi.fn(async () => true)
+    ;(window as { dshPixel?: unknown }).dshPixel = { offlineListQueue, offlineQueueUsage, offlineClearAttachmentQueue, offlineClearCache }
+    const host = mount({ online: false })
+    await flush()
+    ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
+    await flush()
+    // 打开面板即显示当前源的条数 / 上限与附件字节 / 上限
+    expect(offlineQueueUsage).toHaveBeenCalledTimes(1)
+    const usage = host.querySelector('[data-testid="offline-queue-usage"]')?.textContent ?? ''
+    expect(usage).toContain('队列 2/128 条')
+    expect(usage).toContain('1.5 MiB/512.0 MiB')
+    // 队列行：状态文本元素严格是「{text} · {状态}」（兼容 e2e），附件名在兄弟元素
+    expect([...host.querySelectorAll('[data-testid="offline-queue-item"]')].map((el) => el.textContent)).toEqual([
+      'pic note · 排队中',
+      'plain note · 排队中'
+    ])
+    expect(host.querySelector('[data-testid="offline-queue-item-attachments"]')?.textContent).toBe('附件: a.png, b.bin')
+    // 清除附件队列要二次确认：第一次点击只出确认、不调用；取消也不调用
+    const clearBtn = host.querySelector('[data-testid="offline-clear-attachments-btn"]') as HTMLButtonElement
+    clearBtn.click()
+    await flush()
+    expect(offlineClearAttachmentQueue).not.toHaveBeenCalled()
+    expect(host.querySelector('[data-testid="offline-clear-attachments-confirm"]')).not.toBeNull()
+    ;(host.querySelector('[data-testid="offline-clear-attachments-cancel-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineClearAttachmentQueue).not.toHaveBeenCalled()
+    expect(host.querySelector('[data-testid="offline-clear-attachments-confirm"]')).toBeNull()
+    // 确认后调用一次、显示结果并刷新队列与占用；清缓存是另一个按钮，不受影响
+    clearBtn.click()
+    await flush()
+    ;(host.querySelector('[data-testid="offline-clear-attachments-confirm-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineClearAttachmentQueue).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="offline-attachments-cleared"]')?.textContent).toContain('离线附件队列已清除')
+    expect(offlineQueueUsage.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(offlineListQueue.mock.calls.length).toBeGreaterThanOrEqual(2)
+    expect(offlineClearCache).not.toHaveBeenCalled()
+  })
+
+  it('未发送行可重试与删除', async () => {
+    const offlineListQueue = vi.fn(async () => [
+      {
+        localId: 'f1',
+        targetId: 'room-1',
+        mode: 'room',
+        requestId: 'r1',
+        text: 'bad note',
+        status: 'failed',
+        createdAt: 1,
+        attachments: [{ kind: 'file', name: 'x.bin', bytes: 3 }]
+      }
+    ])
+    const offlineRetryQueueItem = vi.fn(async () => true)
+    const offlineRemoveQueueItem = vi.fn(async () => true)
+    ;(window as { dshPixel?: unknown }).dshPixel = { offlineListQueue, offlineRetryQueueItem, offlineRemoveQueueItem }
+    const host = mount({ online: false })
+    await flush()
+    ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
+    await flush()
+    const row = host.querySelector('[data-testid="offline-queue-row"]')
+    expect(row?.getAttribute('data-status')).toBe('failed')
+    expect(host.querySelector('[data-testid="offline-queue-item"]')?.textContent).toBe('bad note · 未发出')
+    expect(host.querySelector('[data-testid="offline-queue-item-attachments"]')?.textContent).toBe('附件: x.bin')
+    // 未发送行提供重试与删除：点重试调 offlineRetryQueueItem 并刷新队列；点删除调 offlineRemoveQueueItem 并刷新
+    const listsAfterOpen = offlineListQueue.mock.calls.length
+    ;(host.querySelector('[data-testid="offline-retry-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineRetryQueueItem).toHaveBeenCalledTimes(1)
+    expect(offlineRetryQueueItem).toHaveBeenCalledWith('f1')
+    expect(offlineListQueue.mock.calls.length).toBe(listsAfterOpen + 1)
+    ;(host.querySelector('[data-testid="offline-remove-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineRemoveQueueItem).toHaveBeenCalledTimes(1)
+    expect(offlineRemoveQueueItem).toHaveBeenCalledWith('f1')
+    expect(offlineListQueue.mock.calls.length).toBe(listsAfterOpen + 2)
+  })
+
+  it('清除附件队列跳过发送中', async () => {
+    // 补发中的行（恢复在线后主进程正在发送）：不提供重试 / 删除；清除附件队列交由主进程处理，发送中行由主进程保留
+    const queue = [
+      {
+        localId: 's1',
+        targetId: 'room-1',
+        mode: 'room',
+        requestId: 'r1',
+        text: 'sending note',
+        status: 'sending',
+        createdAt: 1,
+        attachments: [{ kind: 'image', name: 'a.png', bytes: 10 }]
+      },
+      { localId: 'q1', targetId: 'room-1', mode: 'room', requestId: 'r2', text: 'queued note', status: 'queued', createdAt: 2 }
+    ]
+    const offlineListQueue = vi.fn(async () => queue)
+    const offlineQueueUsage = vi.fn(async () => ({ count: 2, maxCount: 128, attachmentBytes: 10, maxAttachmentBytes: 536870912 }))
+    const offlineClearAttachmentQueue = vi.fn(async () => true)
+    const offlineRetryQueueItem = vi.fn(async () => true)
+    const offlineRemoveQueueItem = vi.fn(async () => true)
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      offlineListQueue,
+      offlineQueueUsage,
+      offlineClearAttachmentQueue,
+      offlineRetryQueueItem,
+      offlineRemoveQueueItem
+    }
+    const host = mount({ online: true })
+    await flush()
+    ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
+    await flush()
+    const rows = [...host.querySelectorAll<HTMLElement>('[data-testid="offline-queue-row"]')]
+    expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(['sending', 'queued'])
+    expect(rows[0]!.querySelector('[data-testid="offline-queue-actions"] button')).toBeNull()
+    expect(rows[0]!.querySelector('[data-testid="offline-queue-item"]')?.textContent).toBe('sending note · 补发中')
+    expect(rows[1]!.querySelector('[data-testid="offline-retry-btn"]')).toBeNull()
+    expect(rows[1]!.querySelector('[data-testid="offline-remove-btn"]')).not.toBeNull()
+    // 清除附件队列经二次确认后调用一次；刷新后发送中行仍在（主进程保留），渲染层不替它做删除 / 重试
+    ;(host.querySelector('[data-testid="offline-clear-attachments-btn"]') as HTMLButtonElement).click()
+    await flush()
+    ;(host.querySelector('[data-testid="offline-clear-attachments-confirm-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineClearAttachmentQueue).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="offline-queue-row"][data-status="sending"]')).not.toBeNull()
+    expect(offlineRetryQueueItem).not.toHaveBeenCalled()
+    expect(offlineRemoveQueueItem).not.toHaveBeenCalled()
+  })
+
   it('离线时状态条与面包屑同时提示；离线面板列出队列、可搜索缓存消息并清除缓存', async () => {
     const offlineSearch = vi.fn(async (query: string) => (query.includes('report') ? [{ chatId: 'room-1', msgId: 'm1', text: 'quarterly report', time: 1 }] : []))
     const offlineClearCache = vi.fn(async () => true)

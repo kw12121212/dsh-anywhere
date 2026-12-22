@@ -77,6 +77,16 @@ export interface ShellStrings {
   offlineSearchEmpty: string
   offlineClear: string
   offlineCleared: string
+  /** 离线队列占用（electron-offline-first）：条数 / 上限与附件字节 / 上限。 */
+  offlineQueueUsage: (count: number, maxCount: number, bytesText: string, maxBytesText: string) => string
+  offlineAttachmentsLabel: string
+  offlineRetry: string
+  offlineRemove: string
+  offlineClearAttachments: string
+  offlineClearAttachmentsAsk: string
+  offlineClearAttachmentsConfirm: string
+  offlineCancel: string
+  offlineAttachmentsCleared: string
   shortcutSearch: string
   shortcutNeedsYou: string
   /** 面包屑缺名时的通用名称（房间 / Bot），绝不回退到原始 id。 */
@@ -342,6 +352,15 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineSearchEmpty: '没有匹配的消息',
     offlineClear: '清除缓存',
     offlineCleared: '缓存已清除，离线队列不受影响',
+    offlineQueueUsage: (count, maxCount, bytesText, maxBytesText) => `队列 ${count}/${maxCount} 条 · 附件 ${bytesText}/${maxBytesText}`,
+    offlineAttachmentsLabel: '附件',
+    offlineRetry: '重试',
+    offlineRemove: '删除',
+    offlineClearAttachments: '清除离线附件队列',
+    offlineClearAttachmentsAsk: '将删除队列中的全部附件（补发中的保留），文字消息与缓存不受影响。',
+    offlineClearAttachmentsConfirm: '确认清除',
+    offlineCancel: '取消',
+    offlineAttachmentsCleared: '离线附件队列已清除，文字队列与缓存不受影响',
     shortcutSearch: 'Ctrl/Cmd+K 搜索',
     shortcutNeedsYou: 'Ctrl/Cmd+1 需要你',
     roomFallback: '房间',
@@ -573,6 +592,15 @@ export const SHELL_STRINGS: Record<'zh' | 'en', ShellStrings> = {
     offlineSearchEmpty: 'No matching message',
     offlineClear: 'Clear cache',
     offlineCleared: 'Cache cleared; the offline queue is untouched',
+    offlineQueueUsage: (count, maxCount, bytesText, maxBytesText) => `Queue ${count}/${maxCount} items · attachments ${bytesText}/${maxBytesText}`,
+    offlineAttachmentsLabel: 'Attachments',
+    offlineRetry: 'Retry',
+    offlineRemove: 'Remove',
+    offlineClearAttachments: 'Clear offline attachment queue',
+    offlineClearAttachmentsAsk: 'This removes every attachment in the queue (in-flight sends are kept); text messages and the cache are untouched.',
+    offlineClearAttachmentsConfirm: 'Confirm clear',
+    offlineCancel: 'Cancel',
+    offlineAttachmentsCleared: 'Offline attachment queue cleared; text queue and cache are untouched',
     shortcutSearch: 'Ctrl/Cmd+K search',
     shortcutNeedsYou: 'Ctrl/Cmd+1 needs you',
     roomFallback: 'Room',
@@ -780,6 +808,11 @@ export interface ChatStrings {
   stagedCount: (n: number) => string
   stageMissingId: string
   downloadTooLarge: string
+  /** 离线入队失败（electron-offline-first）：limit 为条数或附件达上限，其余为本地写入失败。 */
+  offlineQueueFull: string
+  offlineQueueFailed: string
+  offlineAttachmentTooLarge: string
+  pendingAttachments: string
   reasonLabels: Record<string, string>
   fileErrorLabels: Record<string, string>
 }
@@ -856,7 +889,11 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
       '403': '无权访问该文件（403）',
       '401': '会话已失效，请重新登录（401）',
       network: '文件读取失败，请检查网络连接'
-    }
+    },
+    offlineQueueFull: '离线队列已满（条数或附件达到上限），消息未入队',
+    offlineQueueFailed: '离线入队失败，请重试',
+    offlineAttachmentTooLarge: '附件超过离线单条上限 24 MiB，未加入待发送',
+    pendingAttachments: '待发送附件'
   },
   en: {
     loadEarlier: 'Load earlier',
@@ -929,7 +966,11 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
       '403': 'Access denied (403)',
       '401': 'Session expired, please sign in again (401)',
       network: 'Failed to fetch file, check network'
-    }
+    },
+    offlineQueueFull: 'The offline queue is full (item or attachment limit reached); the message was not queued',
+    offlineQueueFailed: 'Could not queue the message offline; please try again',
+    offlineAttachmentTooLarge: 'Attachment exceeds the 24 MiB offline limit and was not added',
+    pendingAttachments: 'To send'
   }
 }
 

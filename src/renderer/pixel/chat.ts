@@ -49,6 +49,8 @@ export interface OutboxEntry {
   /** 发送前服务端已有最大 time（room-chat 无 seq，以 time 为单调顺序值）。 */
   readonly baselineTime: number
   readonly error: string | null
+  /** 离线入队时随行的附件名（electron-offline-first）：排队行据此显示附件，纯文字消息没有。 */
+  readonly attachmentNames?: readonly string[]
 }
 
 /** 预留离线排队接口，存储由 electron-office-offline 落地。 */

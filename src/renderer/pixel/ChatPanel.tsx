@@ -36,6 +36,7 @@ import {
 } from './chat-interaction'
 import { buildBtwDeletePayload, decodeBtwCard, type BtwCard, type SideChatSession } from './side-chat'
 import type { Lang } from './status'
+import type { PixelOfflineNewAttachment } from '../../main/pixel-channels'
 
 interface ImageRefItem {
   readonly attachmentId: string
@@ -82,6 +83,9 @@ function rowOfMessage(list: HTMLElement, id: string): HTMLElement | null {
 }
 
 const nextFrame = (): Promise<void> => new Promise((resolve) => window.setTimeout(resolve, 0))
+
+// 离线待发送附件的单条上限：与主进程 pixel-ipc 的附件 base64 长度上限一致（24 MiB 字符）
+const OFFLINE_ATTACHMENT_MAX_B64 = 24 * 1024 * 1024
 
 interface RichItemMeta {
   steps?: readonly ToolStep[]
@@ -216,6 +220,8 @@ export function ChatPanel({
   const [errorBanner, setErrorBanner] = useState<string | null>(null)
   const [stagedImages, setStagedImages] = useState<readonly string[]>([])
   const [stagedFiles, setStagedFiles] = useState<readonly string[]>([])
+  // 离线选的附件（electron-offline-first）：不上传，转 base64 暂存，随离线入队提交；恢复在线后发送前再上传取附件 id
+  const [pendingAttachments, setPendingAttachments] = useState<readonly PixelOfflineNewAttachment[]>([])
   const [items, setItems] = useState<readonly ChatItem[]>([])
   const [richMeta, setRichMeta] = useState<ReadonlyMap<string, RichItemMeta>>(new Map())
   const [loadedImages, setLoadedImages] = useState<ReadonlyMap<string, string>>(new Map())
@@ -509,15 +515,30 @@ export function ChatPanel({
   }
 
   const dispatchSend = async (entry: OutboxEntry): Promise<void> => {
+    const pending = pendingAttachments
     if (!online) {
-      await window.dshPixel?.offlineEnqueue?.({
+      // 离线（electron-offline-first）：文字与待发送附件（可能为空）一起进本地队列；
+      // 入队被拒则恢复输入文本与待发送附件栏、不新增排队行、横幅提示（不触发发送失败音）
+      const res = await window.dshPixel?.offlineEnqueue?.({
         localId: entry.localId,
         targetId: mode === 'room' ? targetId : activeSessionId,
         mode,
         requestId: entry.requestId,
-        text: entry.text
+        text: entry.text,
+        ...(pending.length > 0 ? { attachments: pending } : {})
       })
-      setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? { ...e, status: 'queued' } : e)))
+      if (res !== undefined && !res.ok) {
+        setOutbox((prev) => prev.filter((e) => e.localId !== entry.localId))
+        setDraft(entry.text)
+        setErrorBanner(res.reason === 'limit' ? s.offlineQueueFull : s.offlineQueueFailed)
+        return
+      }
+      setPendingAttachments([])
+      setOutbox((prev) =>
+        prev.map((e) =>
+          e.localId === entry.localId ? { ...e, status: 'queued', attachmentNames: pending.map((a) => a.name) } : e
+        )
+      )
       return
     }
     const call = window.dshPixel?.call
@@ -538,21 +559,45 @@ export function ChatPanel({
       }
       return
     }
+    // 离线选的附件在恢复在线后发送（electron-offline-first）：发送前经 stage-image / stage-file 上传取附件 id，
+    // 成功后随 payload.images / files 提交；上传失败则该行标未发送并保留待发送附件栏，可重试
+    const pendingImages: string[] = []
+    const pendingFiles: string[] = []
+    for (const att of pending) {
+      const staged =
+        att.kind === 'image'
+          ? await call('stage-image', { mediaType: att.mediaType ?? 'application/octet-stream', data: att.data, name: att.name })
+          : await call('stage-file', { name: att.name, data: att.data })
+      if (!staged.ok) {
+        setErrorBanner(errorForReason(staged.reason))
+        setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, staged.reason ?? 'error') : e)))
+        return
+      }
+      const stagedValue = staged.value as { id?: unknown; attachmentId?: unknown } | null | undefined
+      const stagedId = stagedValue?.id ?? stagedValue?.attachmentId
+      if (typeof stagedId !== 'string' || stagedId === '') {
+        setErrorBanner(s.stageMissingId)
+        setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxFailed(e, 'error') : e)))
+        return
+      }
+      ;(att.kind === 'image' ? pendingImages : pendingFiles).push(stagedId)
+    }
     const payload: Record<string, unknown> = {
       sessionId: mode === 'room' ? targetId : activeSessionId,
       text: entry.text,
       requestId: entry.requestId
     }
-    if (stagedImages.length > 0) {
-      payload.images = [...stagedImages]
+    if (stagedImages.length + pendingImages.length > 0) {
+      payload.images = [...pendingImages, ...stagedImages]
       setStagedImages([])
     }
-    if (stagedFiles.length > 0) {
-      payload.files = [...stagedFiles]
+    if (stagedFiles.length + pendingFiles.length > 0) {
+      payload.files = [...pendingFiles, ...stagedFiles]
       setStagedFiles([])
     }
     const res = await call('send', payload)
     if (res.ok) {
+      setPendingAttachments([])
       setOutbox((prev) => prev.map((e) => (e.localId === entry.localId ? markOutboxAwaiting(e) : e)))
       void loadLatest(mode === 'room')
     } else {
@@ -952,6 +997,11 @@ export function ChatPanel({
           <div key={entry.localId} class={`pixel-chat__row pixel-chat__row--outbox pixel-chat__row--${entry.status}`} data-testid="chat-outbox-row">
             <span class="pixel-chat__author">{s.you}</span>
             <span class="pixel-chat__text">{entry.text}</span>
+            {entry.attachmentNames !== undefined && entry.attachmentNames.length > 0 && (
+              <span class="pixel-chat__meta" data-testid="chat-outbox-attachments">
+                {entry.attachmentNames.join(', ')}
+              </span>
+            )}
             <span class="pixel-chat__meta">
               {entry.status === 'sending' && s.sending}
               {entry.status === 'awaiting' && s.awaiting}
@@ -1033,6 +1083,19 @@ export function ChatPanel({
                 const bytes = new Uint8Array(await file.arrayBuffer())
                 const b64 = bytesToBase64(bytes)
                 const isImg = file.type.startsWith('image/')
+                if (!online) {
+                  // 离线（electron-offline-first）：不上传，转 base64 放入本地待发送列表；
+                  // 取消选择（无文件）在上面已返回，不产生任何暂存；单条超过主进程上限即拒绝
+                  if (b64.length > OFFLINE_ATTACHMENT_MAX_B64) {
+                    setErrorBanner(s.offlineAttachmentTooLarge)
+                    return
+                  }
+                  setPendingAttachments((prev) => [
+                    ...prev,
+                    { kind: isImg ? 'image' : 'file', name: file.name, ...(isImg ? { mediaType: file.type } : {}), data: b64 }
+                  ])
+                  return
+                }
                 const res = isImg
                   ? await call('stage-image', { mediaType: file.type, data: b64, name: file.name })
                   : await call('stage-file', { name: file.name, data: b64 })
@@ -1063,8 +1126,16 @@ export function ChatPanel({
             </button>
           </>
         )}
-        {stagedImages.length + stagedFiles.length > 0 && (
-          <span data-testid="chat-staged-status">{s.stagedCount(stagedImages.length + stagedFiles.length)}</span>
+        {stagedImages.length + stagedFiles.length + pendingAttachments.length > 0 && (
+          <span data-testid="chat-staged-status">
+            {s.stagedCount(stagedImages.length + stagedFiles.length + pendingAttachments.length)}
+            {pendingAttachments.length > 0 && (
+              <span data-testid="chat-pending-attachments">
+                {' · '}
+                {s.pendingAttachments}: {pendingAttachments.map((a) => a.name).join(', ')}
+              </span>
+            )}
+          </span>
         )}
         <button
           type="submit"

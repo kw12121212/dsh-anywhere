@@ -18,6 +18,20 @@ const msgRows = (): { id: string; text: string }[] =>
     text: row.textContent ?? ''
   }))
 
+// 模拟在文件选择框里选中（或取消选择）一个文件；往输入框里打字
+const selectFile = (file: File | null): void => {
+  const input = document.body.querySelector('[data-testid="chat-file-input"]') as HTMLInputElement
+  Object.defineProperty(input, 'files', { value: file === null ? [] : [file], configurable: true })
+  input.dispatchEvent(new Event('change', { bubbles: true }))
+}
+const typeDraft = (text: string): void => {
+  const input = document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement
+  input.value = text
+  input.dispatchEvent(new Event('input', { bubbles: true }))
+}
+// 附件输入框只在服务端给出图片 / 文件上限且非只读时渲染
+const IMAGE_LIMITS = { maxBytes: 1024 * 1024, maxFileBytes: 1024 * 1024, maxImagesPerMessage: 4, maxMessageImageBytes: 4 * 1024 * 1024 }
+
 describe('ChatPanel（electron-office-chat-core）', () => {
   it('加载消息、渲染轮次事件系统行、发送清空输入框、失败后手动重试复用 requestId 且不自动重发', async () => {
     const calls: { endpoint: string; payload: Record<string, unknown> }[] = []
@@ -273,7 +287,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
       }),
       offlineEnqueue: vi.fn(async (item: Record<string, unknown>) => {
         enqueued.push(item)
-        return true
+        return { ok: true }
       })
     }
     render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={false} />, document.body)
@@ -289,7 +303,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
   it('在线失败从不自动重发：掉线再恢复也不重发、不入离线队列，只有点重试才再发一次且复用 requestId', async () => {
     const sent: Record<string, unknown>[] = []
     let fail = true
-    const offlineEnqueue = vi.fn(async () => true)
+    const offlineEnqueue = vi.fn(async () => ({ ok: true }))
     ;(window as { dshPixel?: unknown }).dshPixel = {
       call: vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
         if (endpoint === 'send') {
@@ -333,7 +347,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
       }),
       offlineEnqueue: vi.fn(async (item: Record<string, unknown>) => {
         enqueued.push(item)
-        return true
+        return { ok: true }
       }),
       offlineListQueue: vi.fn(async () => queue)
     }
@@ -359,6 +373,94 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     const rows = [...document.body.querySelectorAll('[data-testid="chat-outbox-row"]')].map((r) => r.textContent)
     expect(rows).toHaveLength(2)
     expect(rows.some((text) => text?.includes('first note'))).toBe(false)
+  })
+
+  it('离线选附件不立即上传并入队', async () => {
+    const call = vi.fn(async (_endpoint: string) => ({ ok: true, value: {} }))
+    const enqueued: Record<string, unknown>[] = []
+    const offlineEnqueue = vi.fn(async (item: Record<string, unknown>) => {
+      enqueued.push(item)
+      return { ok: true }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineEnqueue }
+    render(
+      <ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={new Map()} online={false} imageLimits={IMAGE_LIMITS} />,
+      document.body
+    )
+    await flush()
+    // 离线选图：不调用 stage-image / stage-file，转 base64 进入待发送栏并计入暂存数
+    selectFile(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }))
+    await flush()
+    expect(call.mock.calls.map((c) => c[0])).not.toContain('stage-image')
+    expect(call.mock.calls.map((c) => c[0])).not.toContain('stage-file')
+    expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件')
+    expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('a.png')
+    // 取消选择（无文件）不产生任何暂存
+    selectFile(null)
+    await flush()
+    expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件')
+    // 发送：文字与附件一起进本地队列（附件为 base64，不经远端），不调用 send
+    typeDraft('offline with pic')
+    await flush()
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineEnqueue).toHaveBeenCalledTimes(1)
+    expect(enqueued[0]).toMatchObject({ targetId: 'r1', mode: 'room', text: 'offline with pic' })
+    expect(typeof enqueued[0]!.requestId).toBe('string')
+    expect(enqueued[0]!.attachments).toEqual([{ kind: 'image', name: 'a.png', mediaType: 'image/png', data: 'AQID' }])
+    expect(call.mock.calls.map((c) => c[0])).not.toContain('send')
+    // 排队行显示「离线排队中」与附件名；入队成功后清空输入与附件栏
+    const row = document.body.querySelector('[data-testid="chat-outbox-row"]')
+    expect(row?.textContent).toContain('离线排队中')
+    expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('')
+    expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="chat-staged-status"]')).toBeNull()
+  })
+
+  it('离线入队超限保留输入与附件栏', async () => {
+    const call = vi.fn(async () => ({ ok: true, value: {} }))
+    const onSendFailure = vi.fn()
+    let reason: 'limit' | 'error' = 'limit'
+    const offlineEnqueue = vi.fn(async () => ({ ok: false, reason }))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineEnqueue }
+    const view = (
+      <ChatPanel
+        lang="zh"
+        mode="room"
+        targetId="r1"
+        title="Room 1"
+        readOnly={false}
+        roster={new Map()}
+        online={false}
+        imageLimits={IMAGE_LIMITS}
+        onSendFailure={onSendFailure}
+      />
+    )
+    render(view, document.body)
+    await flush()
+    selectFile(new File([new Uint8Array([9])], 'notes.bin'))
+    await flush()
+    typeDraft('keep me')
+    await flush()
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    // 队列满：不新增排队行，输入文本与待发送附件栏保留，横幅提示可重试；不算真实发送失败
+    expect(offlineEnqueue).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('keep me')
+    expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('notes.bin')
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent).toContain('离线队列已满')
+    expect(onSendFailure).not.toHaveBeenCalled()
+    // 本地写入失败走另一条文案；附件栏同样保留
+    reason = 'error'
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineEnqueue).toHaveBeenCalledTimes(2)
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent).toContain('离线入队失败')
+    expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('notes.bin')
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('keep me')
+    expect(onSendFailure).not.toHaveBeenCalled()
   })
 })
 
@@ -605,7 +707,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
         if (endpoint === 'steer') return fail ? { ok: false, reason: 'busy', error: 'busy' } : { ok: true, value: {} }
         return { ok: true, value: {} }
       },
-      offlineEnqueue: async () => ({ ok: true, value: true })
+      offlineEnqueue: async () => ({ ok: true })
     }
     const onSendFailure = vi.fn()
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} busy={true} onSendFailure={onSendFailure} />, document.body)

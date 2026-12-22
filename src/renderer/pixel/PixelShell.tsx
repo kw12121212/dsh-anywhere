@@ -8,7 +8,7 @@ import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import type { Atlas } from '../../main/scene/atlas'
 import { buildScene, type Scene } from '../../main/scene/scene'
 import type { SceneSpec } from '../../main/scene/spec'
-import type { PixelNotice, PixelQueuedSend, PixelSearchHit, PixelTeamPayload } from './env'
+import type { PixelNotice, PixelOfflineQueueUsage, PixelQueuedSend, PixelSearchHit, PixelTeamPayload } from './env'
 import { ApprovalDock } from './ApprovalDock'
 import { buildControlModel, buildDockModel } from './approvals'
 import { ChatPanel } from './ChatPanel'
@@ -113,6 +113,13 @@ export interface ShellProps {
   now?: () => number
   /** 小镇发展项目表（pixel-town-development）：缺省空表（既有组件测试直接挂 Shell 不传）。 */
   projects?: readonly TownProject[]
+}
+
+// 离线队列占用的附件字节文本（electron-offline-first）：B / KiB / MiB，MiB 保留一位小数
+function formatBytesText(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KiB`
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MiB`
 }
 
 const EMPTY_PROJECTS: readonly TownProject[] = []
@@ -609,6 +616,10 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   const [offlineQueue, setOfflineQueue] = useState<readonly PixelQueuedSend[]>([])
   const [offlineHits, setOfflineHits] = useState<readonly PixelSearchHit[]>([])
   const [offlineCleared, setOfflineCleared] = useState(false)
+  // 离线队列占用与「清除离线附件队列」的两步确认（electron-offline-first）
+  const [offlineUsage, setOfflineUsage] = useState<PixelOfflineQueueUsage | null>(null)
+  const [offlineConfirmClearAttachments, setOfflineConfirmClearAttachments] = useState(false)
+  const [offlineAttachmentsCleared, setOfflineAttachmentsCleared] = useState(false)
   const [helloCaps, setHelloCaps] = useState<string[]>([])
   const offlineSearchSeq = useRef(0)
   const [feedTick, setFeedTick] = useState(0)
@@ -1844,15 +1855,54 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
     }
   }, [])
 
-  // 离线面板的队列：打开时读一次，恢复在线后短时间内再读两次以反映补发结果
+  // 离线面板的队列与占用（electron-offline-first）：打开时读一次，恢复在线后短时间内再读两次以反映补发结果；
+  // 面板内每次操作（重试 / 删除 / 清除附件队列）后再刷新。preload 缺方法时保持原值不清空。
+  const readOfflineQueue = async (): Promise<{ items: PixelQueuedSend[] | null; usage: PixelOfflineQueueUsage | null }> => {
+    const list = window.dshPixel?.offlineListQueue
+    const usage = window.dshPixel?.offlineQueueUsage
+    const [items, used] = await Promise.all([
+      list ? list().catch(() => [] as PixelQueuedSend[]) : Promise.resolve(null),
+      usage ? usage().catch(() => null) : Promise.resolve(null)
+    ])
+    return { items, usage: used }
+  }
+  const applyOfflineQueue = (read: { items: readonly PixelQueuedSend[] | null; usage: PixelOfflineQueueUsage | null }): void => {
+    if (read.items !== null) setOfflineQueue(read.items)
+    if (read.usage !== null) setOfflineUsage(read.usage)
+  }
+  const refreshOfflineQueue = async (): Promise<void> => applyOfflineQueue(await readOfflineQueue())
+  const retryQueued = async (localId: string): Promise<void> => {
+    try {
+      await window.dshPixel?.offlineRetryQueueItem?.(localId)
+    } catch {
+      // 本地操作失败不弹提示，刷新后状态如实显示
+    }
+    await refreshOfflineQueue()
+  }
+  const removeQueued = async (localId: string): Promise<void> => {
+    try {
+      await window.dshPixel?.offlineRemoveQueueItem?.(localId)
+    } catch {
+      // 同上
+    }
+    await refreshOfflineQueue()
+  }
+  const clearAttachmentQueue = async (): Promise<void> => {
+    let ok = false
+    try {
+      ok = (await window.dshPixel?.offlineClearAttachmentQueue?.()) ?? false
+    } catch {
+      ok = false
+    }
+    if (ok) setOfflineAttachmentsCleared(true)
+    await refreshOfflineQueue()
+  }
   useEffect(() => {
     if (panel !== 'offline') return
     let cancelled = false
-    const list = window.dshPixel?.offlineListQueue
     const tick = async (): Promise<void> => {
-      if (!list) return
-      const items = await list().catch(() => [] as PixelQueuedSend[])
-      if (!cancelled) setOfflineQueue(items)
+      const read = await readOfflineQueue()
+      if (!cancelled) applyOfflineQueue(read)
     }
     void tick()
     const timers = [1500, 4000].map((ms) => window.setTimeout(() => void tick(), ms))
@@ -3792,17 +3842,50 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           )}
           <section class="pixel-panel__section" data-kind="queue">
             <h3>{s.offlineQueueTitle}</h3>
+            {offlineUsage !== null && (
+              <p class="pixel-panel__hint" data-testid="offline-queue-usage">
+                {s.offlineQueueUsage(
+                  offlineUsage.count,
+                  offlineUsage.maxCount,
+                  formatBytesText(offlineUsage.attachmentBytes),
+                  formatBytesText(offlineUsage.maxAttachmentBytes)
+                )}
+              </p>
+            )}
             {offlineQueue.length === 0 ? (
               <p class="pixel-panel__empty" data-testid="offline-queue-empty">
                 {s.offlineQueueEmpty}
               </p>
             ) : (
               <ul class="pixel-panel__list" data-testid="offline-queue">
-                {offlineQueue.map((item) => (
-                  <li key={item.localId} data-testid="offline-queue-item" data-status={item.status}>
-                    {item.text} · {s.offlineStatus[item.status] ?? item.status}
-                  </li>
-                ))}
+                {offlineQueue.map((item) => {
+                  const names = (item.attachments ?? []).map((a) => a.name)
+                  return (
+                    <li key={item.localId} data-testid="offline-queue-row" data-status={item.status}>
+                      {/* 兼容既有 e2e：本元素的完整文本严格是「{item.text} · {状态}」，附件名与操作按钮是它的兄弟元素 */}
+                      <span data-testid="offline-queue-item">
+                        {item.text} · {s.offlineStatus[item.status] ?? item.status}
+                      </span>
+                      {names.length > 0 && (
+                        <span class="pixel-panel__hint" data-testid="offline-queue-item-attachments">
+                          {s.offlineAttachmentsLabel}: {names.join(', ')}
+                        </span>
+                      )}
+                      <span data-testid="offline-queue-actions">
+                        {item.status === 'failed' && (
+                          <button type="button" data-testid="offline-retry-btn" onClick={() => void retryQueued(item.localId)}>
+                            {s.offlineRetry}
+                          </button>
+                        )}
+                        {(item.status === 'failed' || item.status === 'queued') && (
+                          <button type="button" data-testid="offline-remove-btn" onClick={() => void removeQueued(item.localId)}>
+                            {s.offlineRemove}
+                          </button>
+                        )}
+                      </span>
+                    </li>
+                  )
+                })}
               </ul>
             )}
           </section>
@@ -3850,6 +3933,28 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           >
             {s.offlineClear}
           </button>
+          <button type="button" data-testid="offline-clear-attachments-btn" onClick={() => setOfflineConfirmClearAttachments(true)}>
+            {s.offlineClearAttachments}
+          </button>
+          {offlineConfirmClearAttachments && (
+            <span class="pixel-panel__confirm" data-testid="offline-clear-attachments-confirm" role="group" aria-label={s.offlineClearAttachmentsAsk}>
+              <span>{s.offlineClearAttachmentsAsk}</span>
+              <button
+                type="button"
+                data-testid="offline-clear-attachments-confirm-btn"
+                onClick={() => {
+                  setOfflineConfirmClearAttachments(false)
+                  void clearAttachmentQueue()
+                }}
+              >
+                {s.offlineClearAttachmentsConfirm}
+              </button>
+              <button type="button" data-testid="offline-clear-attachments-cancel-btn" onClick={() => setOfflineConfirmClearAttachments(false)}>
+                {s.offlineCancel}
+              </button>
+            </span>
+          )}
+          {offlineAttachmentsCleared && <p data-testid="offline-attachments-cleared">{s.offlineAttachmentsCleared}</p>}
           {offlineCleared && <p data-testid="offline-cleared">{s.offlineCleared}</p>}
         </section>
       )}
