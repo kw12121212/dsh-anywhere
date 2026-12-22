@@ -424,6 +424,61 @@ describe('Shell > 提醒横幅与 English', () => {
     expect(bare.querySelector('[data-testid="version-hint"]')).toBeNull()
   })
 
+  // 缓存内容先上屏时的状态灯与离线徽标（fix-offline-first-display）：外壳带着非在线快照挂载是常态，
+  // 顶栏状态灯如实显示连接中 / 重连中（不伪装在线），离线徽标与面包屑只在真实断开（重连中）时出现。
+  // 入参 online 与入口一致：快照非在线即 false。
+  describe('缓存优先显示时的状态灯与离线徽标', () => {
+    const snapshotOf = (status: 'connecting' | 'reconnecting'): Record<string, unknown> => ({
+      status,
+      capabilityMode: 'declared',
+      versionHint: null,
+      counts: { bots: 2, rooms: 2, sections: 2, agents: 0 },
+      revision: 1,
+      lastEventAt: null
+    })
+    const lampOf = (host: HTMLElement): Element | null => host.querySelector('.pixel-shell__bar [data-testid="connection-status"]')
+
+    it('缓存内容显示时顶栏状态灯按真实连接状态显示', async () => {
+      const host = mount({ online: false, snapshot: snapshotOf('connecting') })
+      await waitUntil(() => meets(() => expect(lampOf(host)).not.toBeNull()))
+      const lamp = lampOf(host)
+      expect(lamp?.getAttribute('data-status')).toBe('connecting')
+      expect(lamp?.getAttribute('role')).toBe('status')
+      expect(lamp?.getAttribute('aria-label')).toBe('连接状态: 连接中')
+      // 缓存内容照常显示，不因连接中而空白
+      expect(host.querySelector('.pixel-overview h1')?.textContent).toBe('小镇全景')
+      expect(host.querySelector('[data-testid="room-cell"]')).not.toBeNull()
+    })
+
+    it('离线和重连中不伪装在线', async () => {
+      const host = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(lampOf(host)?.getAttribute('data-status')).toBe('reconnecting')))
+      expect(lampOf(host)?.getAttribute('aria-label')).toBe('连接状态: 重连中')
+      // 整个外壳没有任何元素把状态标成在线
+      expect(host.querySelector('[data-status="online"]')).toBeNull()
+    })
+
+    it('连接中不显示离线徽标', async () => {
+      const host = mount({ online: false, snapshot: snapshotOf('connecting') })
+      await waitUntil(() => meets(() => expect(lampOf(host)).not.toBeNull()))
+      expect(host.querySelector('[data-testid="shell-offline-badge"]')).toBeNull()
+      expect(host.querySelector('[data-testid="crumb-offline"]')).toBeNull()
+      expect(lampOf(host)?.getAttribute('data-status')).toBe('connecting')
+      // 进到建筑内部：面包屑里同样没有离线项
+      ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+      await waitUntil(() => meets(() => expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()))
+      expect(host.querySelector('nav[aria-label="面包屑"] [data-testid="crumb-offline"]')).toBeNull()
+    })
+
+    it('重连中显示离线徽标与面包屑', async () => {
+      const host = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(host.querySelector('[data-testid="shell-offline-badge"]')).not.toBeNull()))
+      expect(host.querySelector('[data-testid="shell-offline-badge"]')?.textContent).toBe('离线')
+      expect(host.querySelector('nav[aria-label="面包屑"] [data-testid="crumb-offline"]')?.textContent).toBe('离线')
+      expect(lampOf(host)?.getAttribute('data-status')).toBe('reconnecting')
+    })
+  })
+
   it('面包屑与列表缺名显示通用名称：缺名分组「街区」、缺名房间「房间」、缺名 Bot「Bot」，绝不出现原始 id', async () => {
     const nameless = {
       ...team,

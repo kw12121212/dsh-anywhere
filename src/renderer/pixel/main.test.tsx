@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
+import type { PixelTeamPayload } from './env'
 
 const online: ConnectionSnapshot = {
   status: 'auth-expired',
@@ -15,6 +16,102 @@ afterEach(() => {
   document.body.innerHTML = ''
   vi.resetModules()
 })
+
+/** 连接中（尚未连上）：缓存内容可显示时不应展开完整状态面板。 */
+const connecting: ConnectionSnapshot = { ...online, status: 'connecting' }
+
+/** 本地缓存的团队（主进程在页面订阅后即推送）：有它就有内容可看，不必等连接结果。 */
+const cachedTeam: PixelTeamPayload = { revision: 1, bots: [], rooms: [], sections: [], agents: [] }
+
+/**
+ * 像素页入口的挂载助手（fix-offline-first-display）：资产与场景换成桩（与下方既有在线用例同款），只验入口的
+ * 完整面板 / 外壳门控。快照与团队的订阅者都收集起来，推送时逐个通知（与主进程向订阅者推送一致，不依赖注册顺序）；
+ * 返回前先等到两类订阅都注册完，随后的推送不会落空。
+ */
+async function mountPixelPage(initial: ConnectionSnapshot) {
+  document.body.innerHTML = '<div id="pixel-root"></div>'
+  const scene = {
+    tick: 0,
+    model: { floors: [], rooms: [], botFacts: [], agents: [], openMembers: [], openFloorId: 'open-floor', homeOf: new Map(), roomById: new Map(), membership: new Map(), sessions: new Map(), factOf: new Map() },
+    layoutRules: {},
+    layouts: new Map(),
+    bots: [],
+    agents: [],
+    appearanceOf: () => ({ hair: 'a', skin: 'light', body: 'narrow', outfit: 'default', prop: null }),
+    agentAppearanceOf: () => ({ hair: 'a', skin: 'light', body: 'narrow', outfit: 'default', prop: null })
+  }
+  const frame = (anim: string, index: number): Record<string, unknown> => ({ id: `${anim}-down-${index}`, anim, dir: 'down', index, layout: 'down', flip: false, showProp: false, bob: 0, resolvedDir: 'down' })
+  const dimension = (offset: number, variants: string[]): Record<string, unknown> => ({ reduce: 'modulo', bits: 4, offset, variants })
+  const atlas = {
+    derivation: {
+      stateAnims: { idle: 'idle', working: 'work', waiting: 'raise', paused: 'idle', error: 'error', offline: 'idle', done: 'done' },
+      hash: { algorithm: 'fnv1a32', encoding: 'utf8', offsetUnit: 'bit' },
+      dimensions: { hair: dimension(0, ['a', 'b']), skin: dimension(4, ['light', 'tan']), body: dimension(8, ['narrow', 'wide']) },
+      avatar: { seedFrom: 'local.avatarSeed', outfit: 'default', prop: null }
+    },
+    frames: [frame('idle', 0), frame('idle', 1), frame('work', 0), frame('work', 1), frame('work', 2), frame('work', 3), frame('raise', 0), frame('raise', 1), frame('walk', 0), frame('walk', 1), frame('error', 0), frame('done', 0)]
+  }
+  const mocked = ['./canvas-painter', './sound', './draw-floor', '../../main/scene/scene', '../../main/scene/atlas', '../../main/scene/spec']
+  vi.doMock('../../main/scene/scene', () => ({ buildScene: () => scene }))
+  vi.doMock('./canvas-painter', () => ({ createSurface: () => ({ ctx: {}, canvas: {} }), paint: vi.fn() }))
+  vi.doMock('./sound', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./sound')>()
+    return { ...actual, browserSoundHost: () => ({ isHidden: () => false, playNotes: vi.fn() }) }
+  })
+  vi.doMock('./draw-floor', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('./draw-floor')>()
+    return { ...actual, drawFloor: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array(4) })) }
+  })
+  vi.doMock('../../main/scene/atlas', () => ({ parseAtlas: () => atlas }))
+  vi.doMock('../../main/scene/spec', () => ({ parseSceneSpec: () => ({ int: () => 4 }) }))
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async (url: string) =>
+      url.endsWith('frames.json')
+        ? { json: async () => ({}) }
+        : url.endsWith('scene-spec.json')
+          ? { text: async () => '' }
+          : { arrayBuffer: async () => new ArrayBuffer(0) }
+    )
+  )
+  const snapshotListeners: Array<(s: ConnectionSnapshot) => void> = []
+  const teamListeners: Array<(t: PixelTeamPayload) => void> = []
+  const api = {
+    call: vi.fn(),
+    getSnapshot: vi.fn(() => Promise.resolve(initial)),
+    onSnapshot: vi.fn((listener: (s: ConnectionSnapshot) => void) => {
+      snapshotListeners.push(listener)
+    }),
+    retry: vi.fn(() => Promise.resolve()),
+    openSettings: vi.fn(() => Promise.resolve()),
+    onTeam: vi.fn((listener: (t: PixelTeamPayload) => void) => {
+      teamListeners.push(listener)
+      return { close: vi.fn() }
+    }),
+    onNotices: vi.fn(() => ({ close: vi.fn() }))
+  }
+  Object.assign(window, { dshPixel: api })
+  Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
+  await import('./main')
+  // 两类订阅都注册完才返回：之后的推送不会落空
+  await vi.waitFor(() => {
+    expect(api.onSnapshot).toHaveBeenCalled()
+    expect(api.onTeam).toHaveBeenCalled()
+  })
+  return {
+    api,
+    pushSnapshot: (next: ConnectionSnapshot): void => {
+      for (const listener of [...snapshotListeners]) listener(next)
+    },
+    pushTeam: (payload: PixelTeamPayload): void => {
+      for (const listener of [...teamListeners]) listener(payload)
+    },
+    dispose: (): void => {
+      vi.unstubAllGlobals()
+      for (const path of mocked) vi.doUnmock(path)
+    }
+  }
+}
 
 describe('像素页入口', () => {
   it('挂载后读取快照、订阅推送，并把按钮转成 preload 调用', async () => {
@@ -174,6 +271,98 @@ describe('像素页入口', () => {
     } finally {
       vi.unstubAllGlobals()
       for (const path of mocked) vi.doUnmock(path)
+    }
+  })
+
+  // ---- 缓存优先显示（fix-offline-first-display，pixel-office-hud-skin 的 cached-content-while-connecting）----
+  // 每条断言前都先等到目标状态落到 DOM（带超时的条件等待），再做同步断言；「不出现」类断言排在已到位的正向条件之后。
+
+  it('已有缓存团队时连接中直接显示', async () => {
+    const page = await mountPixelPage(connecting)
+    page.pushTeam(cachedTeam)
+    try {
+      // 外壳先上屏（不等连接结果）：顶栏状态灯如实显示连接中
+      await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('connecting'))
+      expect(document.querySelector('.pixel-overview h1')?.textContent).toBe('小镇全景')
+      // 完整状态面板不显示：无面板根节点、无面板标题与连接中说明
+      expect(document.querySelector('.pixel-status')).toBeNull()
+      expect(document.body.textContent).not.toContain('DSH Office 连接状态')
+      expect(document.body.textContent).not.toContain('正在与 DSH 握手并同步团队数据')
+    } finally {
+      page.dispose()
+    }
+  })
+
+  it('无缓存且连接中仍显示完整状态面板', async () => {
+    const page = await mountPixelPage(connecting)
+    try {
+      await vi.waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('connecting'))
+      expect(document.querySelector('.pixel-shell')).toBeNull()
+      expect(document.body.textContent).toContain('正在与 DSH 握手并同步团队数据')
+    } finally {
+      page.dispose()
+    }
+  })
+
+  it('会话失效与请求被拒仍显示完整状态面板', async () => {
+    // 顶部夹具本身就是会话失效的快照
+    const page = await mountPixelPage(online)
+    page.pushTeam(cachedTeam)
+    try {
+      // 会话失效：即便本地有缓存团队，仍展开完整说明与打开设置入口，外壳不挂载
+      await vi.waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('auth-expired'))
+      expect(document.querySelector('.pixel-shell')).toBeNull()
+      expect(document.body.textContent).toContain('dsh-url')
+      // 请求被拒：同样展开完整面板，提供重试与打开设置
+      page.pushSnapshot({ ...online, status: 'forbidden-host' })
+      await vi.waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('forbidden-host'))
+      expect(document.querySelector('.pixel-shell')).toBeNull()
+      expect([...document.querySelectorAll('.pixel-status button')].map((b) => b.textContent)).toEqual(['重试', '打开设置'])
+    } finally {
+      page.dispose()
+    }
+  })
+
+  it('缓存团队时连接中与重连中不显示完整面板', async () => {
+    const live: ConnectionSnapshot = {
+      ...online,
+      status: 'online',
+      versionHint: null,
+      counts: { bots: 2, rooms: 1, sections: 1, agents: 0 }
+    }
+    const page = await mountPixelPage(live)
+    page.pushTeam(cachedTeam)
+    try {
+      await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('online'))
+      // 已推 team 后连接掉线：连接中与重连中都不出现 .pixel-status，外壳内容原地保留
+      for (const status of ['connecting', 'reconnecting'] as const) {
+        page.pushSnapshot({ ...live, status })
+        await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe(status))
+        expect(document.querySelector('.pixel-status')).toBeNull()
+        expect(document.querySelector('.pixel-shell')).not.toBeNull()
+        expect([...document.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['小镇全景'])
+      }
+    } finally {
+      page.dispose()
+    }
+  })
+
+  it('连接中与重连中只出现一个连接状态', async () => {
+    const page = await mountPixelPage(connecting)
+    page.pushTeam(cachedTeam)
+    try {
+      // 先等外壳顶栏的状态灯到位（完整面板与外壳互斥，不同时挂载）
+      await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')).not.toBeNull())
+      for (const status of ['connecting', 'reconnecting'] as const) {
+        page.pushSnapshot({ ...connecting, status })
+        await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe(status))
+        // 全页只有顶栏状态灯这一个连接状态，且它就在顶栏
+        const lamps = document.querySelectorAll('[data-testid="connection-status"]')
+        expect(lamps.length).toBe(1)
+        expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')).toBe(lamps[0])
+      }
+    } finally {
+      page.dispose()
     }
   })
 })
