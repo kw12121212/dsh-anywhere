@@ -58,6 +58,21 @@ sections:
         npm run typecheck
         env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
         echo T4_HOME_CHECKIN_ASYNC_OK
+    t6-home-async-rework:
+      text: '架构师验收返工（fix-offline-first-display，方案 B 后仍有两处在状态 executor 上做网络/等锁，违背「连接在后台、缓存先上屏」）：1) NativeShell.applyHomeCheckIn 的 Ready 分支仍调用同步 checkVersion(clean)（=fetchRemoteVersion 在 executor 同步发 update-check + hello 两请求、各自读超时 10 秒）；2) dev 的 confirmIdentity() 仍 `executor.execute { graph.home.askAgain() }`，askAgain() 的 synchronized(flow) 会与 probeWorker 上的 graph.home.checkIn 争同一把锁，点确认身份时可能把 executor 堵住。改法（worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-offline-first-display，分支 fix/offline-first-display）：1) NativeShell.kt 新增 `private fun probeHomeVersion(clean: String, gen: Long)`（probeWorker 线程，纯网络）：`if (!probeCurrent(gen)) return`；`val remote = fetchRemoteVersion(clean)`；`executor.execute { if (probeCurrent(gen)) applyRemoteVersion(remote) }`；applyHomeCheckIn 的 Ready 分支改为 `machine.onGate(DsbotConnection.NativeGate.OK)` 后 `probeWorker.execute { probeHomeVersion(clean, gen) }`（不得调用 checkVersion(clean)、不得在 executor 直接 fetchRemoteVersion）；Unreachable/其余分支与 headless checkInAtHomeSync 保持原样（headless 仍同步 checkVersion）；2) confirmIdentity() 改为 `probeWorker.execute { graph.home.askAgain() }` 后再 `retry()`（askAgain 排在单线程 probeWorker 上旧 checkIn 之后、retry 触发的新 probeHomeCheckIn 之前；不在 executor 等待 flow 锁）；3) scripts/android-offline-first-paint.test.mts 扩展，测试文件必须出现字符串 `home-checkin-rework`：断言 applyHomeCheckIn 不含 checkVersion( / 不直接 fetchRemoteVersion、Ready 分支含 probeWorker.execute { probeHomeVersion(clean, gen) }；probeHomeVersion 含 probeCurrent(gen) 守卫、fetchRemoteVersion 与回 executor 的 applyRemoteVersion 且带代际守卫；confirmIdentity 不再在 executor 调 askAgain、改为 probeWorker.execute { graph.home.askAgain() }；保留既有 home-checkin-async 等断言；改前先红、改后绿保存日志。4) 显式暂存本任务文件提交，原样跑 t6 门（git merge-base 检查 + greps probeHomeVersion/home-checkin-rework + npx vitest run scripts/android-offline-first-paint.test.mts + npm run typecheck + env 一致的 android/gradlew -p android assembleDebug；tstunnel.aar 缺失先 mkdir -p android/app/libs 再 cp），期望 T6_HOME_ASYNC_REWORK_OK、EXIT=0；门未过不得 apply。不改其它文件、不改 AppGraph/NativeSession/BackgroundSync。'
+      status: pending
+      command: |-
+        set -e
+        git merge-base --is-ancestor dev HEAD
+        test -f scripts/android-offline-first-paint.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        grep -qF 'probeHomeVersion' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'home-checkin-rework' scripts/android-offline-first-paint.test.mts
+        npx vitest run scripts/android-offline-first-paint.test.mts
+        npm run typecheck
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T6_HOME_ASYNC_REWORK_OK
   Verification:
     t3-final-regression-and-verify:
       text: |
@@ -169,4 +184,59 @@ sections:
         assert d.get('openQuestionCount') == 0
         assert d.get('diagnostics') == []
         print('T5_VERIFY_OK')
+        "
+    t7-final-regression-after-rework:
+      text: 返工后的最终回归与 verify 门：在 worktree 根目录确认 t6 complete、树干净（t1/t2/t3/t4/t5 保持已完成）后先 strict-spec-cli apply fix-offline-first-display 标记 t7 完成，再原样执行本任务 command（gates/t7.sh）：顶部存在性护栏（git merge-base --is-ancestor dev HEAD、scripts/android-offline-first-paint.test.mts 存在、NativeShell.kt 含 probeHomeCheckIn/applyHomeCheckIn/checkInAtHomeSync/probeHomeVersion、main.tsx 含 mustAct、scripts 测试含 home-checkin-async/home-checkin-rework，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数；范围白名单相对 `git merge-base HEAD dev`（即 dev）仅放行本变更文件：renderer main/PixelShell/StatusPanel/status 及测试、scripts/android-offline-first-paint.test.mts、NativeShell.kt、DsbotConnection.kt/core 测试、e2e/*.ts、变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 0；树干净；回归前 rm -rf android/core/build/test-results/test；原样执行 580 字节完整回归 → T7_REGRESSION_EXIT=0；Android core XML 无失败 → T7_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T7_GUARD_ZERO；verify 断言 valid:true、totalTasks=7、completeTasks=7、remainingPending=0、openQuestionCount=0、diagnostics=[] → T7_VERIFY_OK。把 gate-t7.log、regression-rework.log、verify-rework.json 复制到 ~/.local/share/dsh-handoff/fix-offline-first-display/evidence/；失败保留日志回报架构师，不放宽断言；不 archive、不 push、不合 dev。
+      status: pending
+      command: |-
+        set -e
+        git merge-base --is-ancestor dev HEAD
+        test -f scripts/android-offline-first-paint.test.mts
+        grep -qF 'probeHomeVersion' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'home-checkin-rework' scripts/android-offline-first-paint.test.mts
+        grep -qF 'mustAct' src/renderer/pixel/main.tsx
+        mkdir -p /tmp/dnr-offline-first-display
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-offline-first-display/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-offline-first-display/base-cmd.txt)" = 580
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-offline-first-display/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/(main|main\.test|PixelShell|PixelShell\.test|StatusPanel|StatusPanel\.test)\.tsx|src/renderer/pixel/(status|status\.test)\.ts|scripts/android-offline-first-paint\.test\.mts|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(NativeShell|NativeShellConnection)\.kt|android/core/src/main/kotlin/work/keepwriting/core/DsbotConnection\.kt|android/core/src/test/kotlin/work/keepwriting/core/.*\.kt|e2e/.*\.ts|\.strict-spec-driven/changes/fix-offline-first-display/.*)$' | wc -l)" = 0
+        echo T7_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap | wc -l)" = 0
+        echo T7_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T7_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-offline-first-display/base-cmd.txt)" > /tmp/dnr-offline-first-display/regression-rework.log 2>&1
+        echo T7_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T7_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-offline-first-display/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-offline-first-display/guard.out
+        echo T7_GUARD_ZERO
+        strict-spec-cli verify fix-offline-first-display > /tmp/dnr-offline-first-display/verify-rework.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-offline-first-display/verify-rework.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 7
+        assert d.get('completeTasks') == 7
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T7_VERIFY_OK')
         "
