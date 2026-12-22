@@ -1,0 +1,197 @@
+package work.keepwriting.core
+
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import kotlin.test.AfterTest
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+import work.keepwriting.core.EnrollException.Reason
+
+/** 手机登记（device-sign-in 的 phone-enrollment、device-key-stays）：真实 TLS，软件密钥。 */
+class DeviceEnrollmentTest {
+    private val keys = SoftKeys()
+    private val gateway = FakeGateway(keys)
+    private val phone = Phone(gateway, keys)
+
+    @AfterTest
+    fun tearDown() = gateway.close()
+
+    private fun fails(e: DeviceEnrollment = phone.enrollment()) = assertFailsWith<EnrollException> { e.request {} }
+    private fun files() = phone.dir.toFile().walk().filter(File::isFile).joinToString("\n") { it.readText() }
+
+    @Test
+    fun approvedEnrollmentIsStoredSealed() {
+        var shown = ""
+        val e = phone.enrollment()
+        val grant = e.request { shown = it }
+        assertEquals(listOf("192.168.0.122" to 13082), phone.dials.toList(), "只连局域网注册口")
+        assertEquals(DeviceEnrollment.fingerprint(keys.issued.values.single().chain[0].publicKey.encoded), shown)
+        assertEquals(0, phone.vault.prompts.get(), "家里同意之前不打扰用户")
+        assertNull(phone.identity.registered(TestPki.HOST))
+        e.finish(grant)
+        assertEquals(1, phone.vault.prompts.get())
+        val r = assertNotNull(phone.restart().identity.registered(TestPki.HOST))
+        assertEquals("00112233445566aa", r.deviceId)
+        assertNull(phone.identity.registered("other.test"), "登记只对这个家有效")
+        for (secret in listOf(gateway.secretText(), java.util.Base64.getEncoder().encodeToString(gateway.secret), gateway.token)) assertTrue(secret !in files(), "文件里有明文")
+    }
+
+    @Test
+    fun sealedSecretIsBoundToDevice() {
+        phone.enroll()
+        val r = phone.identity.registered(TestPki.HOST)!!
+        assertEquals(20, phone.vault.open(r.sealed, r.context).size)
+        assertFailsWith<VaultException> { phone.vault.open(r.sealed, r.copy(deviceId = "ffffffffffffffff").context) }
+    }
+
+    @Test
+    fun refusalsAreNamedAndCleanUp() {
+        phone.enroll()
+        val before = keys.issued.keys.toSet()
+        fun reply(status: Int, code: String): (String) -> String = { TestHome.response(status, """{"ok":false,"code":"$code","error":"x"}""") }
+        for ((r, want) in listOf(
+            reply(403, "declined") to Reason.DECLINED, reply(403, "bad_token") to Reason.BAD_CODE, reply(409, "token_used") to Reason.BAD_CODE,
+            reply(403, "not_lan") to Reason.UNREACHABLE, reply(500, "internal") to Reason.BAD_REPLY, { _: String -> "" } to Reason.INTERRUPTED, { _: String -> TestHome.ok("<html>") } to Reason.BAD_REPLY,
+        )) {
+            gateway.enrollReply = r
+            assertEquals(want, fails().reason)
+            assertEquals(before, keys.issued.keys.toSet(), "$want 后应删除新密钥，保留原有密钥")
+            assertNotNull(phone.identity.registered(TestPki.HOST))
+        }
+    }
+
+    @Test
+    fun rejectsMismatchedGrant() {
+        val other = TestPki.newDevice()
+        val foreignIssuer = TestPki.newDevice("home-root")
+        fun chain() = keys.issued.values.single().chain
+        for ((name, body) in mapOf<String, () -> String>(
+            "别人的证书" to { gateway.enrolled(other.chain) },
+            "签发者不符" to { gateway.enrolled(listOf(chain()[0], foreignIssuer.chain[1])) },
+            "只有一张证书" to { gateway.enrolled(chain().take(1)) },
+            "密钥长度不对" to { gateway.enrolled(chain(), totp = "ABCD") },
+            "算法不同" to { gateway.enrolled(chain(), algorithm = "SHA256") },
+            "位数不同" to { gateway.enrolled(chain(), digits = 8) },
+            "周期不同" to { gateway.enrolled(chain(), period = 60) },
+            "设备编号不合法" to { gateway.enrolled(chain(), id = "../x") },
+        )) {
+            gateway.enrollReply = { TestHome.ok(body()) }
+            assertEquals(Reason.BAD_REPLY, fails().reason, name)
+            assertEquals(0, keys.issued.size, name)
+        }
+    }
+
+    @Test
+    fun nothingIsSentUnlessHomeIsVerified() {
+        for (leaf in listOf(TestPki.publicLeaf, TestPki.wrongHostLeaf)) TestHome(leaf).use { stranger ->
+            val e = DeviceEnrollment(phone.config, phone.identity, phone.trust) { _, _, _ -> java.net.Socket("127.0.0.1", stranger.port) }
+            assertEquals(Reason.NOT_HOME, fails(e).reason)
+            assertEquals(0, stranger.requests.size)
+        }
+        phone.online = false
+        assertEquals(Reason.UNREACHABLE, fails().reason)
+        phone.online = true
+        phone.vault.lockScreen = false
+        assertEquals(Reason.NO_LOCK_SCREEN, fails().reason)
+        phone.vault.lockScreen = true
+        fun config(s: String) = phone.enrollment(ServiceConfig.parse("dsh1;origin=https://${TestPki.HOST}:18791$s"))
+        assertEquals(Reason.NO_LAN_ADDRESS, fails(config(";enroll=${gateway.token}")).reason)
+        assertEquals(Reason.BAD_CODE, fails(config(";lan=192.168.0.122:18791")).reason)
+        assertEquals(0, gateway.server.requests.size)
+        assertEquals(0, keys.issued.size)
+    }
+
+    @Test
+    fun cancelledConfirmationCanBeRepeated() {
+        val e = phone.enrollment()
+        val grant = e.request {}
+        phone.vault.outcomes += VaultException.Reason.CANCELLED
+        assertEquals(VaultException.Reason.CANCELLED, assertFailsWith<VaultException> { e.finish(grant) }.reason)
+        assertNull(phone.identity.registered(TestPki.HOST))
+        e.finish(grant)
+        assertNotNull(phone.identity.registered(TestPki.HOST))
+        assertEquals(1, gateway.server.requests.size, "不用重新扫码")
+    }
+
+    @Test
+    fun discardRemovesKeyAndKeepsOldRegistration() {
+        phone.enroll()
+        val old = phone.identity.registered(TestPki.HOST)
+        val e = phone.enrollment()
+        e.discard(e.request {})
+        assertEquals(1, keys.issued.size)
+        assertEquals(old, phone.identity.registered(TestPki.HOST))
+    }
+
+    @Test
+    fun reEnrollmentReplacesDeviceAndSession() {
+        phone.enroll()
+        phone.session.login()
+        assertNotNull(phone.session.cookieFor("https://${TestPki.HOST}:13080/"))
+        gateway.enrollReply = { TestHome.ok(gateway.enrolled(keys.issued.values.single { it.name == keys.created.last() }.chain, id = "aaaaaaaaaaaaaaaa")) }
+        phone.enroll()
+        assertEquals(listOf(keys.created.last()), keys.issued.keys.toList(), "旧密钥应删除")
+        assertNull(phone.session.cookieFor("https://${TestPki.HOST}:13080/"), "旧会话应清除")
+        assertNull(phone.restart().session.cookieFor("https://${TestPki.HOST}:13080/"))
+    }
+
+    @Test
+    fun cancelStopsWaiting() {
+        val waiting = CountDownLatch(1)
+        val hold = CountDownLatch(1)
+        gateway.onEnroll = { waiting.countDown(); hold.await(10, TimeUnit.SECONDS) }
+        val e = phone.enrollment()
+        val pool = Executors.newSingleThreadExecutor()
+        val f = pool.submit<EnrollException> { fails(e) }
+        assertTrue(waiting.await(5, TimeUnit.SECONDS))
+        e.cancel()
+        assertEquals(Reason.INTERRUPTED, f.get(3, TimeUnit.SECONDS).reason)
+        assertEquals(0, keys.issued.size)
+        hold.countDown()
+        pool.shutdown()
+    }
+
+    @Test
+    fun nothingSecretInText() {
+        val grant = phone.enrollment().request {}
+        gateway.enrollReply = { TestHome.response(403, """{"ok":false,"code":"bad_token","error":"${gateway.token} ${gateway.secretText()}"}""") }
+        val error = java.io.StringWriter().also { fails().printStackTrace(java.io.PrintWriter(it)) }.toString()
+        phone.enroll2(grant)
+        for (text in listOf(grant.toString(), error, phone.identity.registered(TestPki.HOST).toString(), phone.identity.toString())) {
+            for (s in listOf(gateway.token, gateway.secretText(), "BEGIN CERTIFICATE")) assertTrue(s !in text, text)
+        }
+    }
+
+    private fun Phone.enroll2(grant: DeviceEnrollment.Grant) = enrollment().finish(grant)
+
+    @Test
+    fun damagedRecordMeansNotRegistered() {
+        phone.enroll()
+        val f = phone.dir.resolve(DeviceIdentity.FILE_NAME).toFile()
+        f.writeText(f.readText().dropLast(30))
+        assertNull(phone.restart().identity.registered(TestPki.HOST))
+        assertNull(phone.restart().identity.keyManager())
+    }
+
+    @Test
+    fun lostPrivateKeyMeansNotRegistered() {
+        phone.enroll()
+        keys.issued.clear()
+        assertNull(phone.restart().identity.registered(TestPki.HOST))
+    }
+
+    @Test
+    fun forgetRemovesEverything() {
+        phone.enroll()
+        phone.identity.forget()
+        assertEquals(0, keys.issued.size)
+        assertNull(phone.identity.registered(TestPki.HOST))
+        assertNull(phone.restart().identity.registered(TestPki.HOST))
+    }
+}

@@ -6,6 +6,7 @@ import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.file.Files
 import java.security.KeyStore
+import java.security.PrivateKey
 import java.security.cert.X509Certificate
 import java.util.concurrent.CopyOnWriteArrayList
 import javax.net.ssl.KeyManagerFactory
@@ -62,6 +63,26 @@ internal object TestPki {
 
     private fun keys(ks: KeyStore) = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, PASSWORD.toCharArray()) }.keyManagers
 
+    /** 设备 CA 签发的一对密钥与证书链；[reissue] 为同一把公钥换发新证书。 */
+    class Issued(val name: String, val private: PrivateKey, val chain: List<X509Certificate>)
+
+    private val counter = java.util.concurrent.atomic.AtomicInteger()
+
+    fun newDevice(issuer: String = "device-root"): Issued {
+        deviceRoot; homeRoot
+        val name = "issued-${counter.incrementAndGet()}"
+        return issued(name, leaf(name, issuer, "device"))
+    }
+
+    fun reissue(old: Issued): Issued {
+        keytool("-gencert", "-alias", "k", "-keystore", "device-root.p12", "-infile", "${old.name}.csr", "-outfile", "${old.name}.crt", "-validity", "60")
+        keytool("-importcert", "-noprompt", "-alias", "k", "-file", "${old.name}.crt", "-keystore", "${old.name}.p12")
+        return issued(old.name, load(old.name))
+    }
+
+    private fun issued(name: String, ks: KeyStore) =
+        Issued(name, ks.getKey("k", PASSWORD.toCharArray()) as PrivateKey, ks.getCertificateChain("k").map { it as X509Certificate })
+
     val deviceKey: X509KeyManager by lazy { keys(deviceLeaf).first { it is X509KeyManager } as X509KeyManager }
 
     /** 扮演系统信任：只认公共根。 */
@@ -80,6 +101,7 @@ internal class TestHome(
 ) : AutoCloseable {
     val requests = CopyOnWriteArrayList<String>()
     val clientCertificates = CopyOnWriteArrayList<String>()
+    val clientLeaves = CopyOnWriteArrayList<X509Certificate>()
     @Volatile var accepted = 0
 
     private val server = (TestPki.serverContext(leaf).serverSocketFactory.createServerSocket(0, 50, InetAddress.getByName("127.0.0.1")) as SSLServerSocket)
@@ -96,7 +118,9 @@ internal class TestHome(
                         runCatching {
                             Thread.sleep(handshakeDelayMs)
                             c.startHandshake()
-                            clientCertificates += runCatching { (c.session.peerCertificates[0] as X509Certificate).subjectX500Principal.name }.getOrDefault("")
+                            val leaf = runCatching { c.session.peerCertificates[0] as X509Certificate }.getOrNull()
+                            clientCertificates += leaf?.subjectX500Principal?.name.orEmpty()
+                            leaf?.let { clientLeaves += it }
                             val input = c.inputStream
                             val head = StringBuilder()
                             while (!head.endsWith("\r\n\r\n")) {
@@ -104,6 +128,9 @@ internal class TestHome(
                                 if (b < 0) return@runCatching
                                 head.append(b.toChar())
                             }
+                            // 有正文时一并读入，请求原文 = 头部 + 正文
+                            val length = Regex("(?i)\\r\\nContent-Length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                            head.append(String(input.readNBytes(length)))
                             requests += head.toString()
                             c.outputStream.apply { write(respond(head.toString()).toByteArray()); flush() }
                         }
