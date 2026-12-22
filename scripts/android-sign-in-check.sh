@@ -31,7 +31,8 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 pids=()
 cleanup() {
-  for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+  # unshare 等待子进程时忽略 TERM；用 KILL，--kill-child 会带走命名空间里的全部进程
+  for p in "${pids[@]}"; do kill -KILL "$p" 2>/dev/null || true; done
   adb -s "$serial" reverse --remove tcp:23080 >/dev/null 2>&1 || true
   adb -s "$serial" reverse --remove tcp:23082 >/dev/null 2>&1 || true
   rm -rf "$work"

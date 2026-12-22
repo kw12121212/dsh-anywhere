@@ -118,7 +118,8 @@ done
 I
 
 pids=()
-cleanup() { for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done; }
+# unshare 等待子进程时忽略 TERM；用 KILL，--kill-child 会带走命名空间里的全部进程
+cleanup() { for p in "${pids[@]}"; do kill -KILL "$p" 2>/dev/null || true; done; }
 trap cleanup EXIT
 trap "exit 143" INT TERM
 (cd "$dir" && REPO=$root exec unshare -rnmpf --mount-proc --kill-child bash inside.sh) > "$dir/inside.log" 2>&1 &

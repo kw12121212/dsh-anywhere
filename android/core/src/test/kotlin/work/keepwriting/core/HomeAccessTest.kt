@@ -261,6 +261,7 @@ class HomeAccessTest {
         reachable = { false }
         assertEquals(HomeAccess.CheckIn.Unreachable(ProbeFailure.Reason.REFUSED), home.checkIn(foreground = true))
         keys.issued.clear()
+        now += 400_000 // 发现缓存已过期，正常会去刷新
         dials.clear()
         assertEquals(HomeAccess.CheckIn.Rebind(HomeAccess.Why.UNKNOWN_DEVICE), phone().checkIn(foreground = true))
         assertEquals(0, dials.size, "没有登记就不发起注定失败的连接")
