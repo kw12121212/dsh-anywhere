@@ -3,18 +3,7 @@ schema_version: 1
 artifact_type: question_list
 schema_file: templates/strict-spec-driven/schemas/question-list.yaml
 change: electron-offline-first
-open:
-  - id: electron-voice-offline
-    question: Electron 像素版离线队列是否包含新增语音听写/离线录音？
-    context: Electron 像素版当前没有在线语音听写/录音入口（既无麦克风按钮、录音/转写 UI，也无 preload/IPC 与 speech-transcribe 接入，语音只在 Android 端存在）。Phase 4 离线队列的「含附件/语音，按 Phase 2 口径」是否也要求在 Electron 新增语音听写与离线录音排队？建议：Phase 4 只覆盖 Electron 现有能力——纯文字 + 附件（图片/文件）离线暂存并入队，联网按当前附件链路上传发送，队列 200 条/媒体上限 512MiB、同一 requestId、失败不自动重发、重启恢复、换源清理；不新增 Electron 语音（新增需麦克风权限、录音/转写 UI、speech-transcribe 接入与录音隐私口径，建议另立变更）。请老板回「按建议：不含语音」或「要含语音」及范围。
-    status: open
-    kind: requirement
-    answered_by: assumption
-  - id: electron-media-prefetch-network
-    question: Electron 桌面端媒体预取按什么网络口径执行？
-    context: 老板公共口径「媒体默认仅 Wi‑Fi/不限量网络预取，设置页可开移动网络预取」来自 Android（Android 能判定计费网络）。Electron 桌面端没有移动网络计费判定接口（net.isOnline 只给连通性；Windows 计费属性未暴露），无法按同一口径判定。建议：Electron 桌面按不限量网络处理——联网即按媒体配额预取图片，不新增移动网络预取开关；手机端仍按原口径。如老板不接受，可改为默认不自动预取媒体、仅在联网后按需加载（或新增开关），请拍板。
-    status: open
-    kind: requirement
+open: []
 resolved:
   - id: requirement-problem
     question: What is concretely going wrong today, and for whom?
@@ -47,7 +36,21 @@ resolved:
   - id: requirement-interpretation
     question: Which reading of the request is intended, where more than one is possible?
     context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
-    answer: Phase 4 范围 = Electron 像素版离线优先（离线内容优先显示、全部会话缓存与预取、断点续读、流式续接、离线队列含附件、最小化/后台同步、联网/唤醒即时重连）+ 经典版仅外壳级联网恢复（联网/唤醒即时重载远程页、断线/重连提示、重试入口）；配额沿用老板口径（页面 128MiB/媒体 256MiB/离线附件队列 512MiB）；不改远程协议；真机/多平台验收待老板侧。两条待老板/Chief 确认的产品口径见 open 问题（Electron 语音范围、桌面媒体预取网络策略）。
+    answer: Phase 4 范围 = Electron 像素版离线优先（离线内容优先显示、全部会话缓存与预取、断点续读、流式续接、离线队列含附件、最小化/后台同步、联网/唤醒即时重连）+ 经典版仅外壳级联网恢复（联网/唤醒即时重载远程页、断线/重连提示、重试入口）；配额沿用老板口径（页面 128MiB/媒体 256MiB/离线附件队列 512MiB）；不改远程协议；真机/多平台验收待老板侧。两条产品口径已由老板 2026-12-22 09:20 回复「接受建议」拍板：Electron 本次不含语音（另立变更）、桌面媒体预取按不限量网络（不新增移动网络开关）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: electron-voice-offline
+    question: Electron 像素版离线队列是否包含新增语音听写/离线录音？
+    context: Electron 像素版当前没有在线语音听写/录音入口（既无麦克风按钮、录音/转写 UI，也无 preload/IPC 与 speech-transcribe 接入，语音只在 Android 端存在）。Phase 4 离线队列的「含附件/语音，按 Phase 2 口径」是否也要求在 Electron 新增语音听写与离线录音排队？建议：Phase 4 只覆盖 Electron 现有能力——纯文字 + 附件（图片/文件）离线暂存并入队，联网按当前附件链路上传发送，队列 200 条/媒体上限 512MiB、同一 requestId、失败不自动重发、重启恢复、换源清理；不新增 Electron 语音（新增需麦克风权限、录音/转写 UI、speech-transcribe 接入与录音隐私口径，建议另立变更）。请老板回「按建议：不含语音」或「要含语音」及范围。
+    answer: 按建议：Electron 像素版本次不含语音——不做语音听写/离线录音，只做现有文字 + 图片/文件附件离线队列；语音另立变更。老板 2026-12-22 09:20 回复「接受建议」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: electron-media-prefetch-network
+    question: Electron 桌面端媒体预取按什么网络口径执行？
+    context: 老板公共口径「媒体默认仅 Wi‑Fi/不限量网络预取，设置页可开移动网络预取」来自 Android（Android 能判定计费网络）。Electron 桌面端没有移动网络计费判定接口（net.isOnline 只给连通性；Windows 计费属性未暴露），无法按同一口径判定。建议：Electron 桌面按不限量网络处理——联网即按媒体配额预取图片，不新增移动网络预取开关；手机端仍按原口径。如老板不接受，可改为默认不自动预取媒体、仅在联网后按需加载（或新增开关），请拍板。
+    answer: 按建议：桌面媒体预取按不限量网络——联网即按媒体配额预取，不新增移动网络开关；手机端仍按原口径。老板 2026-12-22 09:20 回复「接受建议」。
     status: resolved
     kind: requirement
     answered_by: human
