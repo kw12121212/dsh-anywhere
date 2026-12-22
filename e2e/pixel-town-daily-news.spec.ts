@@ -305,6 +305,9 @@ async function mailboxDiff(page: Page, rect: Rect): Promise<number> {
   )
 }
 
+// 主进程在连接后会按 electron-offline-first 规格（pixel-office-offline-first）对 state 中全部会话做只读首页预取，
+// 这些端点都是只读取、与用户操作无关：断言「除启动期只读调用外只有日报与账本自己的调用」时一并过滤。
+const PREFETCH_READ_ENDPOINTS = ['chat', 'room-chat', 'agent-chat', 'image']
 const writeCalls = (): unknown[] => fake.apiRequests.filter((r) => WRITE_ENDPOINTS.includes(r.endpoint ?? ''))
 const endpoints = (): string[] => [...new Set(fake.apiRequests.map((r) => r.endpoint ?? ''))].sort()
 const harvestGroups = (page: Page): Promise<string[][]> =>
@@ -476,9 +479,12 @@ test.describe('小镇日报与广场信箱（pixel-town-daily-news）', () => {
     expect(await hearts(page)).toEqual([['bot-alice', '0', '1', 'Alice 的好感度升到 1 颗心']])
     expect(await readKey(page)).toEqual({ version: 1, day: TODAY })
     expect(writeCalls()).toEqual([])
-    // 除启动握手（hello / state / update-check 与不带端点名的快照流）外只有日报与账本自己的两次只读调用
+    // 除启动握手（hello / state / update-check 与不带端点名的快照流）与主进程的全部会话只读预取外，
+    // 只有日报与账本自己的两次只读调用
     const STARTUP_ENDPOINTS = ['', 'hello', 'state', 'update-check']
-    expect(endpoints().filter((endpoint) => !STARTUP_ENDPOINTS.includes(endpoint))).toEqual(['schedules', 'usage'])
+    expect(
+      endpoints().filter((endpoint) => !STARTUP_ENDPOINTS.includes(endpoint) && !PREFETCH_READ_ENDPOINTS.includes(endpoint))
+    ).toEqual(['schedules', 'usage'])
   })
 
   test('⑦English：热区可读名称、标题、关闭、日期按钮、四栏标题、计数行、心的条目与项目名、回看注记与空态都是英文且无 CJK', async () => {
