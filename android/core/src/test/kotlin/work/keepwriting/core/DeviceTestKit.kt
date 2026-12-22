@@ -83,6 +83,8 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
     @Volatile var dropLoginReplies = 0
     @Volatile var loginReply: String? = null
     @Volatile var setCookie: (value: String) -> String = { "__Host-dsh_gw_session=$it; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict" }
+    /** 发现服务的答复；null 表示这台服务没有发现接口。 */
+    @Volatile var discovery: (() -> String)? = null
     val codes = CopyOnWriteArrayList<String>()
     val sessions: MutableSet<String> = ConcurrentHashMap.newKeySet()
     private var lastStep = Long.MIN_VALUE
@@ -98,6 +100,7 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
     private fun respond(r: String): String {
         val body = r.substringAfter("\r\n\r\n")
         if (r.startsWith("POST /enroll ")) return enroll(body)
+        if (r.startsWith("GET /api/discovery/v1 ")) discovery?.let { return it() }
         deviceError?.let { return error(403, it) }
         val cookie = Regex("(?i)\r\nCookie: __Host-dsh_gw_session=([^\r]*)").find(r)?.groupValues?.get(1).orEmpty()
         val authed = cookie in sessions
@@ -106,7 +109,7 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
             "POST /__gw/api/login" -> login(field(body, "code"))
             "POST /__gw/api/logout" -> { sessions.remove(cookie); TestHome.ok("""{"ok":true}""") }
             "POST /__gw/api/renew" -> renewReply ?: if (!authed) error(401, "login_required") else error(409, "not_due")
-            else -> error(404, "not_found")
+            else -> if (r.startsWith("GET /__gw/")) error(404, "not_found") else if (authed) TestHome.ok("dsh") else error(401, "login_required")
         }
     }
 
