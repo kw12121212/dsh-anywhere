@@ -36,6 +36,9 @@ specs:
   - id: pixel-office
     title: 像素办公室
     path: .strict-spec-driven/specs/pixel-office.yaml
+  - id: public-relay
+    title: 公网中转
+    path: .strict-spec-driven/specs/public-relay.yaml
   - id: session-auth
     title: dsh 会话
     path: .strict-spec-driven/specs/session-auth.yaml
