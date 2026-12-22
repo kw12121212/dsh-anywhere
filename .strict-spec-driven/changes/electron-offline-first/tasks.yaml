@@ -250,9 +250,27 @@ sections:
         npm run build
         xvfb-run -a npx playwright test e2e/pixel-town-daily-news.spec.ts
         echo T8A_DAILY_NEWS_OK
+    t8b-stabilize-chatpanel-feed-wait:
+      text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-electron-offline-first（分支 feat/electron-offline-first，当前 HEAD 966840e3，树干净）修复 src/renderer/pixel/ChatPanel.test.tsx「ChatPanel feed 实时刷新 > 群聊收到 feedTick 递增时携带 tip 增量拉取新消息」用例的固定 10ms 等待抖动（t8 R1 返工重跑时全量并发下偶发：render 后 `await flush()`（setTimeout 10ms）未等到首屏 'first' 就断言）。最小改法：仅改该用例的两处等待——用条件等待替代 `await flush()`，例如 `await vi.waitFor(() => expect(document.body.textContent).toContain('first'))` 与 `await vi.waitFor(() => expect(document.body.textContent).toContain('room live msg'))`（或在第二次 render 后条件等待新消息与 calls 断言满足），超时才失败；保留全部原断言（'first'、'room live msg'、calls.at(-1) 等于 {roomId:'r1', after:{seq:1}} 等）与测试意图不变，不放宽断言、不改产品代码、不动其它用例。完成后显式暂存该测试文件与变更目录提交，在 worktree 根目录原样执行本任务 command（与门镜像 gates/t8b.sh 逐字节一致）：grep `vi.waitFor` 与 `toContain('first')`/`toContain('room live msg')`，连续两次 `npx vitest run src/renderer/pixel/ChatPanel.test.tsx`，期望最后一行 T8B_STABILIZE_OK 且 EXIT=0；门未过不得标记完成。不得改红线路径。
+      status: pending
+      command: |-
+        set -e
+        grep -qF 'vi.waitFor' src/renderer/pixel/ChatPanel.test.tsx
+        python3 -c "
+        import sys
+        s=open('src/renderer/pixel/ChatPanel.test.tsx').read()
+        t=s.split('群聊收到 feedTick 递增时携带 tip 增量拉取新消息')[1]
+        t=t.split('\n  it(',1)[0]
+        sys.exit(0 if 'vi.waitFor' in t else 1)
+        "
+        grep -qF "toContain('first')" src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF "toContain('room live msg')" src/renderer/pixel/ChatPanel.test.tsx
+        npx vitest run src/renderer/pixel/ChatPanel.test.tsx
+        npx vitest run src/renderer/pixel/ChatPanel.test.tsx
+        echo T8B_STABILIZE_OK
   Verification:
     t8-final-regression-and-gates:
-      text: 在干净树跑最终回归与门禁：确认 t1–t7 与 t8a 均 complete、树干净后执行本任务 command（原样，不加工）——命令开头是 4 条产物守卫（pixel-sync.ts、e2e/pixel-offline-first.spec.ts、offlineReadCache、recoverIfLocalFailure），基线必红；通过后依次期望 T8_SCOPE_OK、T8_REDLINE_ZERO、T8_CLEAN_TREE_OK（回归前先验树干净）、T8_REGRESSION_EXIT=0、T8_ANDROID_CORE_OK、T8_GUARD_ZERO，最后一行必须是 T8_GUARD_ZERO 且整个命令 EXIT=0。门内回归是 config.yaml 的 497 字节 project_regression 命令原文（npm ci+typecheck+build+test:coverage+xvfb e2e+Android core test+Go×2+像素六项）；范围白名单仅放行本变更文件（pixel-offline/pixel-ipc/pixel-channels/index/pixel-sync/classic-shell 及各自测试、preload/pixel.ts、renderer 的 env.d.ts/ChatPanel/chat/ManageAgentsPanel/PixelShell 及测试、i18n.ts、e2e 的 pixel-offline-first/mode-switcher/pixel-about-update/pixel-office/pixel-chat-ops/pixel-town-ledger/pixel-town-daily-news 七个 spec 与 fake-dsh、变更目录）；（e2e/pixel-town-daily-news.spec.ts 的启动期只读端点断言已由 t8a 适配为把预取只读端点 chat/room-chat/agent-chat/image 计入启动期只读调用、零写端点断言不变，本任务不重复改该 spec。）红线 android/testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 改动 0。把门日志 gate-t8.log、regression.log、范围统计与最终数字写入 /home/wx766/.local/share/dsh-handoff/electron-offline-first/evidence/，在 PROGRAMMER_HANDOFF.md 记录现场（HEAD、提交清单、diff 统计、回归数字、构建说明、偏离与风险），然后严格按 apply 技能仅本任务/变更目录暂存并提交、标记 t8 完成。不 archive、不 push、不合 dev。
+      text: 在干净树跑最终回归与门禁：确认 t1–t7、t8a 与 t8b 均 complete、树干净后执行本任务 command（原样，不加工）——命令开头是 4 条产物守卫（pixel-sync.ts、e2e/pixel-offline-first.spec.ts、offlineReadCache、recoverIfLocalFailure），基线必红；通过后依次期望 T8_SCOPE_OK、T8_REDLINE_ZERO、T8_CLEAN_TREE_OK（回归前先验树干净）、T8_REGRESSION_EXIT=0、T8_ANDROID_CORE_OK、T8_GUARD_ZERO，最后一行必须是 T8_GUARD_ZERO 且整个命令 EXIT=0。门内回归是 config.yaml 的 497 字节 project_regression 命令原文（npm ci+typecheck+build+test:coverage+xvfb e2e+Android core test+Go×2+像素六项）；范围白名单仅放行本变更文件（pixel-offline/pixel-ipc/pixel-channels/index/pixel-sync/classic-shell 及各自测试、preload/pixel.ts、renderer 的 env.d.ts/ChatPanel/chat/ManageAgentsPanel/PixelShell 及测试、i18n.ts、e2e 的 pixel-offline-first/mode-switcher/pixel-about-update/pixel-office/pixel-chat-ops/pixel-town-ledger/pixel-town-daily-news 七个 spec 与 fake-dsh、变更目录）；（e2e/pixel-town-daily-news.spec.ts 的启动期只读端点断言已由 t8a 适配为把预取只读端点 chat/room-chat/agent-chat/image 计入启动期只读调用、零写端点断言不变，本任务不重复改该 spec。）（ChatPanel.test.tsx 的群聊 feedTick 用例已由 t8b 把固定 10ms 等待改为条件等待，断言未放宽。）红线 android/testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 改动 0。把门日志 gate-t8.log、regression.log、范围统计与最终数字写入 /home/wx766/.local/share/dsh-handoff/electron-offline-first/evidence/，在 PROGRAMMER_HANDOFF.md 记录现场（HEAD、提交清单、diff 统计、回归数字、构建说明、偏离与风险），然后严格按 apply 技能仅本任务/变更目录暂存并提交、标记 t8 完成。不 archive、不 push、不合 dev。
       status: pending
       command: |-
         set -e
@@ -261,6 +279,7 @@ sections:
         grep -qF 'offlineReadCache' src/preload/pixel.ts
         grep -qF 'recoverIfLocalFailure' src/main/classic-shell.ts
         grep -qF 'PREFETCH_READ_ENDPOINTS' e2e/pixel-town-daily-news.spec.ts
+        grep -qF 'vi.waitFor' src/renderer/pixel/ChatPanel.test.tsx
         mkdir -p /tmp/dnr-eof-124
         python3 -c "
         import sys, yaml
@@ -295,7 +314,7 @@ sections:
         grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-eof-124/guard.out
         echo T8_GUARD_ZERO
     t9-final-verify:
-      text: 最终 verify 门：先 strict-spec-cli apply electron-offline-first 标记 t9 完成（使 totalTasks=10 时 verify 无 pending 诊断），然后在干净树原样执行本任务 command（与门镜像 gates/t9.sh 逐字节一致）：strict-spec-cli verify electron-offline-first 落 /tmp/dnr-eof-124/verify.json，并断言 valid:true、totalTasks=10、completeTasks=10、remainingPending=0、openQuestionCount=0、diagnostics=[]，期望打印 T9_VERIFY_OK 且 EXIT=0。另在干净树单独跑一次 verify 存原样 JSON 到 ~/.local/share/dsh-handoff/electron-offline-first/evidence/verify-final.json；核对 10 个任务状态与 HEAD 干净；把最终现场补充进 PROGRAMMER_HANDOFF.md。不 archive、不 push。若门未过先查 tasks 状态/verify 诊断并回报架构师，不自行改门。
+      text: 最终 verify 门：先 strict-spec-cli apply electron-offline-first 标记 t9 完成（使 totalTasks=11 时 verify 无 pending 诊断），然后在干净树原样执行本任务 command（与门镜像 gates/t9.sh 逐字节一致）：strict-spec-cli verify electron-offline-first 落 /tmp/dnr-eof-124/verify.json，并断言 valid:true、totalTasks=11、completeTasks=11、remainingPending=0、openQuestionCount=0、diagnostics=[]，期望打印 T9_VERIFY_OK 且 EXIT=0。另在干净树单独跑一次 verify 存原样 JSON 到 ~/.local/share/dsh-handoff/electron-offline-first/evidence/verify-final.json；核对 11 个任务状态与 HEAD 干净；把最终现场补充进 PROGRAMMER_HANDOFF.md。不 archive、不 push。若门未过先查 tasks 状态/verify 诊断并回报架构师，不自行改门。
       status: pending
       command: |-
         set -e
@@ -305,8 +324,8 @@ sections:
         import json
         d=json.load(open('/tmp/dnr-eof-124/verify.json'))
         assert d.get('valid') is True
-        assert d.get('totalTasks') == 10
-        assert d.get('completeTasks') == 10
+        assert d.get('totalTasks') == 11
+        assert d.get('completeTasks') == 11
         assert d.get('remainingPending') == 0
         assert d.get('openQuestionCount') == 0
         assert d.get('diagnostics') == []
