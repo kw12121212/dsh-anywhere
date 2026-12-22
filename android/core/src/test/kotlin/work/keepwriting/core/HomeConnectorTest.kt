@@ -25,8 +25,13 @@ class HomeConnectorTest {
 
     private fun home(leaf: java.security.KeyStore = TestPki.homeLeaf, delayMs: Long = 0) = TestHome(leaf, delayMs).also { opened += it }
 
+    private val seen = CopyOnWriteArrayList<RouteStatus>()
+
     private fun connector(net: TestNetwork, system: Boolean = false, routes: List<Route> = listOf(lan, relay, tail), timings: RouteTimings = RouteTimings()) =
-        HomeConnector({ host, port -> if (host == TestPki.HOST && port == 13080) HomeTarget(routes, system) else null }, TestPki.trust, net.dial, net.dial, timings)
+        HomeConnector({ host, port -> if (host == TestPki.HOST && port == 13080) HomeTarget(routes, system) else null }, TestPki.trust, net.dial, net.dial, timings) { host, port, s ->
+            assertEquals(TestPki.HOST to 13080, host to port)
+            seen += s
+        }
 
     private fun TestNetwork.on(lan: Any = REFUSE, relay: Any = REFUSE, tail: Any = REFUSE) = apply {
         behaviour = { mapOf("192.168.0.122" to lan, "203.0.113.10" to relay, TestPki.HOST to tail).getValue(it) }
@@ -130,6 +135,15 @@ class HomeConnectorTest {
         val (_, ms2) = timed { c.connect() }
         assertTrue(ms2 in 2900..3700, "用时 $ms2")
         assertEquals(RouteKind.LAN, c.now().route)
+        fun s(p: RouteStatus.Phase, r: RouteKind? = null) = RouteStatus(p, r)
+        assertEquals(
+            listOf(
+                s(RouteStatus.Phase.SWITCHING), s(RouteStatus.Phase.CONNECTED, RouteKind.RELAY),
+                s(RouteStatus.Phase.SWITCHING, RouteKind.RELAY), s(RouteStatus.Phase.CONNECTED, RouteKind.TAILSCALE),
+                s(RouteStatus.Phase.SWITCHING, RouteKind.TAILSCALE), s(RouteStatus.Phase.CONNECTED, RouteKind.LAN),
+            ),
+            seen.toList(),
+        )
     }
 
     @Test

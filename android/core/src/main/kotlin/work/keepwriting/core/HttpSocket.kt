@@ -4,24 +4,29 @@ import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.Socket
 import java.net.URI
-import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
  * 经注入拨号函数的极简 HTTP/1.1 传输（dsbot-api-client）：与 DialProbe 同一手写
  * 请求风格——https 在同一套接字上分层 TLS（SNI+主机名校验），请求与响应走同一个
- * 套接字。相比探测多了 POST、全部响应头（含重复 Set-Cookie）、content-length/
+ * 套接字（由 [Connector] 建立）。相比探测多了 POST、全部响应头（含重复 Set-Cookie）、content-length/
  * chunked/EOF 三种正文形态，以及 /api/bot/feed 的流式 SSE 订阅（帧解析复用
  * [SseParser]）。生产拨号是 TailnetRouting.splitDial（tailnet 目标经内嵌节点）；
  * 目标源限定与 cookie/Host 附加由调用方负责（tech/dsbot-api 的
  * auth-cookie-and-host 与 exact-path-construction）。
  */
 class HttpSocket(
-    private val dial: (String, Int) -> Socket,
-    private val connectTimeoutMs: Int = 15_000,
+    private val connector: Connector,
     private val readTimeoutMs: Int = 30_000,
-    private val tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
 ) {
+    /** 单一地址：拨号后按需分层 TLS。建连超时由 [dial] 自己掌握。 */
+    constructor(
+        dial: (String, Int) -> Socket,
+        @Suppress("UNUSED_PARAMETER") connectTimeoutMs: Int = 15_000,
+        readTimeoutMs: Int = 30_000,
+        tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
+    ) : this(DirectConnector(dial, tls), readTimeoutMs)
+
     class Response(
         val status: Int,
         val headers: List<Pair<String, String>>,
@@ -225,25 +230,8 @@ class HttpSocket(
         }
     }
 
-    private fun open(u: URI, host: String, port: Int): Socket {
-        val raw = dial(host, port)
-        try {
-            raw.soTimeout = readTimeoutMs
-        } catch (e: Exception) {
-            try { raw.close() } catch (_: Exception) {}
-            throw e
-        }
-        if (u.scheme?.lowercase() != "https") return raw
-        return try {
-            (tls.createSocket(raw, host, port, true) as SSLSocket).also { t ->
-                t.sslParameters = t.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-                t.startHandshake()
-            }
-        } catch (e: Exception) {
-            try { raw.close() } catch (_: Exception) {}
-            throw e
-        }
-    }
+    private fun open(u: URI, host: String, port: Int): Socket =
+        connector.open(host, port, u.scheme?.lowercase() == "https", readTimeoutMs)
 
     private fun readResponse(input: InputStream, maxBody: Int = Int.MAX_VALUE): Response {
         var statusLine = readStatusLine(input) ?: throw HttpException("无状态行")

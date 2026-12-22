@@ -7,7 +7,6 @@ import java.net.Socket
 import java.nio.charset.StandardCharsets
 import java.security.MessageDigest
 import java.util.Base64
-import javax.net.ssl.SSLSocket
 import javax.net.ssl.SSLSocketFactory
 
 /**
@@ -25,11 +24,17 @@ import javax.net.ssl.SSLSocketFactory
  *    未终态放弃发 cancel。见 [DshMux]。
  */
 class WsClient(
-    private val dial: (String, Int) -> Socket,
-    private val connectTimeoutMs: Int = 15_000,
+    private val connector: Connector,
     private val readTimeoutMs: Int = 30_000,
-    private val tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
 ) {
+    /** 单一地址：拨号后按需分层 TLS。建连超时由 [dial] 自己掌握。 */
+    constructor(
+        dial: (String, Int) -> Socket,
+        @Suppress("UNUSED_PARAMETER") connectTimeoutMs: Int = 15_000,
+        readTimeoutMs: Int = 30_000,
+        tls: SSLSocketFactory = SSLSocketFactory.getDefault() as SSLSocketFactory,
+    ) : this(DirectConnector(dial, tls), readTimeoutMs)
+
     /** 握手被服务器拒绝（非 101）。 */
     class HandshakeException(val status: Int, val bodyText: String) : Exception("websocket handshake HTTP $status")
 
@@ -188,19 +193,8 @@ class WsClient(
         hostHeader: String,
         headers: List<Pair<String, String>> = emptyList(),
     ): Session {
-        val raw = dial(host, port)
-        raw.soTimeout = readTimeoutMs
-        raw.tcpNoDelay = true
-        val socket = if (!secure) raw else try {
-            // 与 HttpSocket 同款：同套接字分层 TLS（SNI + 主机名校验）
-            (tls.createSocket(raw, host, port, true) as SSLSocket).also { t ->
-                t.sslParameters = t.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
-                t.startHandshake()
-            }
-        } catch (e: Exception) {
-            runCatching { raw.close() }
-            throw e
-        }
+        val socket = connector.open(host, port, secure, readTimeoutMs)
+        socket.tcpNoDelay = true
         val key = Base64.getEncoder().encodeToString(ByteArray(16).also { java.security.SecureRandom().nextBytes(it) })
         val request = buildString {
             append("GET ").append(path).append(" HTTP/1.1\r\n")
