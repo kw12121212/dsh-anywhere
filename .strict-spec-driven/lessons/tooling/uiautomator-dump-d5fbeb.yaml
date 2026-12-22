@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: uiautomator-dump-d5fbeb
+  title: uiautomator dump 失败时旧文件还在：每次抓取前先删，否则读到的是上一屏
+category: tooling
+status: active
+created_at: '2026-12-22T16:52:06.119Z'
+updated_at: '2026-12-22T16:52:06.119Z'
+context: 用脚本反复抓取模拟器界面，等待某段文字出现
+observation: Android 9 上页面有转圈动画时 uiautomator dump 抓取失败，但上一次的 xml 还在，脚本读到旧页面，误判为绑定没有开始，白查了几轮
+takeaway: 抓取前先删目标文件，读不到就当作抓取失败；页面有持续动画时改用截图或服务端日志判断
+applies_when: 用 uiautomator dump 驱动模拟器界面，页面上有进度圈、光标闪烁等持续动画
+occurrences:
+  - origin: android-discovery-app
+    date: '2026-12-22'
+    evidence: 绑定页截图显示等待中断，而 uiautomator 返回的是点击之前的内容；抓取前先删文件后恢复正常

@@ -87,6 +87,7 @@
     <string name="settings_verify_missing_tunnel">This address is on a tailnet and needs the Tailscale tunnel: connect it in the Tailscale card below first</string>
     <string name="settings_verify_tunnel_failed">Tailscale tunnel is not connected (%1$s): check the Tailscale card below</string>
     <string name="error_hint_address">Check the dsh address in Settings and make sure the service is running on the DSH host</string>
+    <string name="error_hint_home">Check the phone network and make sure your home computer is on</string>
     <string name="error_hint_tailscale">Check the Tailscale tunnel and the dsh address in Settings</string>
     <string name="tunnel_wait_hint">Check the Tailscale auth key and tunnel state in Settings</string>
     <string name="diag_title">Diagnostics</string>

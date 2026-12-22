@@ -2,6 +2,8 @@ package work.keepwriting.dshanywhere
 
 import android.content.Context
 import android.webkit.CookieManager
+import work.keepwriting.core.Connector
+import work.keepwriting.core.HomeAccess
 import work.keepwriting.core.HttpSocket
 import work.keepwriting.core.SessionCookies
 import java.io.File
@@ -13,8 +15,10 @@ import java.net.URI
  * 过程中签发的 cookie，spike 实测 303+Set-Cookie 链路），dsh-auth cookie 存 App
  * 私有存储（原子写入，强杀保留）并单向同步到 WebView CookieManager 供主页面使用；
  * 原生存储是唯一事实来源。cookie 值不进日志与诊断上报。
+ *
+ * 绑定了家里电脑时（phone-home-access），发往家里的请求改带 [home] 的会话，上面的机制不参与。
  */
-class NativeSession(context: Context, private val dial: (String, Int) -> java.net.Socket) {
+class NativeSession(context: Context, connector: Connector, private val home: HomeAccess) {
     sealed interface EstablishResult {
         data object Ok : EstablishResult
         /** 网络/TLS/URL 解析层失败（不携带原始异常——其 message 可能含带 token 的 URL）。 */
@@ -27,14 +31,17 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
         /** 可跟随的重定向码（304 Not Modified 与 305/306 不是导航重定向）。 */
         val REDIRECTS = setOf(301, 302, 303, 307, 308)
 
-        /** 弱网读重试尝试的短超时（weak-network-chat-resilience）：连接 5 秒、读 10 秒。 */
-        const val RETRY_CONNECT_TIMEOUT_MS = 5_000
+        /** 弱网读重试尝试的短读超时（weak-network-chat-resilience）。 */
         const val RETRY_READ_TIMEOUT_MS = 10_000
     }
 
     private val appContext = context.applicationContext
     private val storeFile = File(appContext.filesDir, "native-session-cookies")
-    private val http = HttpSocket(dial)
+    private val http = HttpSocket(connector)
+
+    /** 使用中得知家里的会话失效或手机不再受信任（请求线程回调）：由在役连接重新检查。 */
+    @Volatile
+    var onHomeRejected: (() -> Unit)? = null
     private var cookies: MutableList<SessionCookies.Cookie> = mutableListOf()
 
     @Volatile
@@ -61,6 +68,20 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
     private fun cookieHeader(): String? =
         SessionCookies.headerOf(SessionCookies.authCookiesOf(cookies)).ifEmpty { null }
 
+    /** 发往 [url] 的 Cookie：家里的地址只带家里的会话，其他地址只带原来的。 */
+    private fun cookieFor(url: String): String? = if (home.handles(url)) home.cookieFor(url) else cookieHeader()
+
+    private fun send(via: HttpSocket, method: String, url: String, contentType: String?, body: ByteArray?, extraHeaders: List<Pair<String, String>>): HttpSocket.Response {
+        val cookie = cookieFor(url)
+        val headers = buildList {
+            cookie?.let { add("Cookie" to it) }
+            contentType?.let { add("Content-Type" to it) }
+            addAll(extraHeaders)
+        }
+        val response = via.request(method, url, headers, body)
+        if (home.handles(url) && home.inspect(response, cookie)) onHomeRejected?.invoke()
+        return response
+    }
 
     /**
      * 原生建立会话：GET 带 token 地址（只一次），跟随 ≤5 次重定向并带上已收 cookie；
@@ -134,8 +155,18 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
         stop: () -> Boolean,
         onFrameId: (String) -> Unit,
         onFrame: (String, String) -> Unit,
-    ): work.keepwriting.core.HttpSocket.FeedEnd =
-        http.feed(url, listOfNotNull(cookieHeader()?.let { "Cookie" to it }), stop, lastEventId = lastEventId, onFrameId = onFrameId, onFrame = onFrame)
+    ): work.keepwriting.core.HttpSocket.FeedEnd {
+        val cookie = cookieFor(url)
+        return try {
+            http.feed(url, listOfNotNull(cookie?.let { "Cookie" to it }), stop, lastEventId = lastEventId, onFrameId = onFrameId, onFrame = onFrame)
+        } catch (e: work.keepwriting.core.FeedHttpException) {
+            if (home.handles(url) && e.response?.let { home.inspect(it, cookie) } == true) throw HomeRejectedException()
+            throw e
+        }
+    }
+
+    /** [feed] 被家里的网关拒绝：会话失效，或手机不再受信任。要重新检查，不能按断线重试。 */
+    class HomeRejectedException : Exception("家里拒绝了这条连接")
 
     /** 供后续原生界面的 API 调用入口（本变更先由核心逻辑测试覆盖，界面在后续变更接入）。 */
     fun apiRequest(method: String, url: String, contentType: String?, body: ByteArray?, slow: Boolean = false): HttpSocket.Response =
@@ -149,16 +180,13 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
         body: ByteArray?,
         extraHeaders: List<Pair<String, String>>,
         slow: Boolean = false,
-    ): HttpSocket.Response {
-        val headers = apiHeaders(contentType, extraHeaders)
-        return (if (slow) slowHttp else http).request(method, url, headers, body)
-    }
+    ): HttpSocket.Response = send(if (slow) slowHttp else http, method, url, contentType, body, extraHeaders)
 
     /**
-     * 弱网读重试专用的短超时连接（weak-network-chat-resilience）：连接 5 秒、读 10 秒。首次尝试沿用默认的
-     * 15 秒 / 30 秒，重试尝试改走这里，免得两次重试把单次读取拖到一分钟以上。
+     * 弱网读重试专用的短读超时连接（weak-network-chat-resilience）：读 10 秒（建连超时由连接入口掌握）。首次尝试沿用默认的
+     * 30 秒，重试尝试改走这里，免得两次重试把单次读取拖到一分钟以上。
      */
-    private val retryHttp = HttpSocket(dial, connectTimeoutMs = RETRY_CONNECT_TIMEOUT_MS, readTimeoutMs = RETRY_READ_TIMEOUT_MS)
+    private val retryHttp = HttpSocket(connector, readTimeoutMs = RETRY_READ_TIMEOUT_MS)
 
     /**
      * 重试尝试用的请求：与 [apiRequest] 同样的 cookie 与请求头，只是超时更短。调用方线程执行。
@@ -170,19 +198,13 @@ class NativeSession(context: Context, private val dial: (String, Int) -> java.ne
         contentType: String?,
         body: ByteArray?,
         extraHeaders: List<Pair<String, String>> = emptyList(),
-    ): HttpSocket.Response = retryHttp.request(method, url, apiHeaders(contentType, extraHeaders), body)
-
-    private fun apiHeaders(contentType: String?, extraHeaders: List<Pair<String, String>>): List<Pair<String, String>> = buildList {
-        cookieHeader()?.let { add("Cookie" to it) }
-        contentType?.let { add("Content-Type" to it) }
-        addAll(extraHeaders)
-    }
+    ): HttpSocket.Response = send(retryHttp, method, url, contentType, body, extraHeaders)
 
     /**
      * 同步等模型的端点（dsbot-memory：memory-ask 上游单次模型调用上限 120 秒、失败还会换模型重试）用的连接：读超时 5 分钟，
      * 避免 30 秒超时误报失败而服务端照样改了记忆。
      */
-    private val slowHttp = HttpSocket(dial, readTimeoutMs = 300_000)
+    private val slowHttp = HttpSocket(connector, readTimeoutMs = 300_000)
 
     /** 把原生存储的会话 cookie 同步到 WebView CookieManager（单向：原生为事实来源）。 */
     private fun syncToWebView(origin: String) {

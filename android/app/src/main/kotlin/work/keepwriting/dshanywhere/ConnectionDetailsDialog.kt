@@ -29,6 +29,10 @@ internal fun ConnectionDetailsDialog(
     queuedSends: Int,
     versionBanner: Pair<String, String>?,
     versionBannerDismissed: Boolean,
+    /** 绑定家里电脑后的当前路线；没有绑定时为 null。 */
+    route: String?,
+    /** 绑定后需要用户处理的问题：说明、按钮文字与动作。 */
+    problem: Triple<String, String, () -> Unit>?,
     onRetry: () -> Unit,
     onChangeAddress: () -> Unit,
     onDismissVersionBanner: () -> Unit,
@@ -44,10 +48,18 @@ internal fun ConnectionDetailsDialog(
                 if (address.isNotEmpty()) {
                     Text(stringResource(R.string.connection_details_address, address), style = MaterialTheme.typography.bodySmall)
                 }
+                if (route != null) {
+                    Text(tr("当前路线：$route", "Current route: $route"), style = MaterialTheme.typography.bodySmall)
+                }
+                if (problem != null) {
+                    Text(problem.first, style = MaterialTheme.typography.bodySmall)
+                    TextButton(onClick = problem.third) { Text(problem.second) }
+                }
                 if (offlineNotice != null) {
-                    val hintRes = when (SetupCheck.errorHint(offlineNotice.cleanUrl)) {
-                        SetupCheck.Hint.CHECK_TAILSCALE -> R.string.error_hint_tailscale
-                        SetupCheck.Hint.CHECK_ADDRESS -> R.string.error_hint_address
+                    val hintRes = when {
+                        route != null -> R.string.error_hint_home
+                        SetupCheck.errorHint(offlineNotice.cleanUrl) == SetupCheck.Hint.CHECK_TAILSCALE -> R.string.error_hint_tailscale
+                        else -> R.string.error_hint_address
                     }
                     Text(offlineNotice.reason, style = MaterialTheme.typography.bodySmall)
                     Text(

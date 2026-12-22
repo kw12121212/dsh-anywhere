@@ -14,6 +14,10 @@ import androidx.compose.runtime.setValue
 import androidx.core.content.FileProvider
 import org.json.JSONObject
 import javax.net.ssl.HttpsURLConnection
+import work.keepwriting.core.Connector
+import work.keepwriting.core.HomeAccess
+import work.keepwriting.core.RouteException
+import work.keepwriting.core.SetupCheck
 import work.keepwriting.core.UpdateCheck
 import work.keepwriting.core.UpdateDownloader
 import java.io.File
@@ -29,9 +33,11 @@ import java.net.URL
  */
 class UpdateManager(
     context: Context,
-    /** 与主连接同一分流拨号（tailnet 目标经内嵌节点：Android HttpURLConnection 会先本地
+    /** App 唯一的连接入口（tailnet 目标经内嵌节点：Android HttpURLConnection 会先本地
      *  解析目标主机，ts.net 公网不可解析，自托管源必须经拨号把解析交给代理侧）。 */
-    private val dial: (String, Int) -> java.net.Socket,
+    private val connector: Connector,
+    /** 绑定了家里电脑时，更新一律来自家里（phone-home-access）。 */
+    private val home: HomeAccess,
 ) {
     enum class State { IDLE, CHECKING, UP_TO_DATE, AVAILABLE, DOWNLOADING, READY_TO_INSTALL, FAILED }
 
@@ -59,9 +65,16 @@ class UpdateManager(
         java.io.File(context.filesDir, "config").toPath(),
     )
 
-    /** 当前生效的自托管更新源（null = GitHub）。设置页保存后经 reloadSource 刷新。 */
+    /** 用户填写的更新源；设置页保存后经 reloadSource 刷新。 */
     @Volatile
-    private var sourceBase: String? = (sourceConfig.load() as? work.keepwriting.core.UpdateSourceConfig.Load.Ok)?.endpoint
+    private var configuredSource: String? = (sourceConfig.load() as? work.keepwriting.core.UpdateSourceConfig.Load.Ok)?.endpoint
+
+    /** 当前生效的自托管更新源（null = GitHub）。 */
+    private val sourceBase: String? get() = home.updatesUrl ?: configuredSource
+
+    /** 更新源在 tailnet 上而内嵌节点未就绪：不可直连（ts.net 公网不可解析）。家里的地址自己选路，不受此限。 */
+    private fun tunnelMissing(base: String): Boolean =
+        !home.handles(base) && SetupCheck.isTailnetUrl(base) && TunnelManager.get(appContext).socksEndpoint == null
 
     private val downloader = UpdateDownloader(
         dir = updatesDir,
@@ -73,7 +86,7 @@ class UpdateManager(
             val base = sourceBase?.trimEnd('/')
             if (base != null && url.startsWith(base)) {
                 val headers = if (rangeFrom > 0) listOf("Range" to "bytes=$rangeFrom-") else emptyList()
-                work.keepwriting.core.HttpSocket(dial).get(url, headers, sink) { written, total ->
+                work.keepwriting.core.HttpSocket(connector).get(url, headers, sink) { written, total ->
                     onProgress(rangeFrom + written, if (total > 0) rangeFrom + total else 0L)
                 }
             } else {
@@ -121,7 +134,7 @@ class UpdateManager(
 
     /** 设置页保存/清除更新源后重读（下次检查与下载即用新源）。 */
     fun reloadSource() {
-        sourceBase = (sourceConfig.load() as? work.keepwriting.core.UpdateSourceConfig.Load.Ok)?.endpoint
+        configuredSource = (sourceConfig.load() as? work.keepwriting.core.UpdateSourceConfig.Load.Ok)?.endpoint
     }
 
     /** 当前配置的自托管更新源（设置页展示；null = GitHub）。 */
@@ -215,7 +228,12 @@ class UpdateManager(
                 // IllegalStateException("HTTP <状态码>") 等的 message 才是可定位的原因，
                 // 只显示异常类名会丢掉它（1.8.0 的「IllegalStateException」即此坑）。
                 val cause = e.message?.trim()?.takeIf { it.isNotEmpty() } ?: e.javaClass.simpleName
-                if (!restoreReady()) fail(tr("检查更新失败：$cause", "Update check failed: $cause"))
+                val shown = when {
+                    e !is RouteException -> cause
+                    e.untrusted != null -> tr("对方不是你家的电脑，已停止", "stopped, that is not your home computer")
+                    else -> tr("连不上家里", "home unreachable")
+                }
+                if (!restoreReady()) fail(tr("检查更新失败：$shown", "Update check failed: $shown"))
                 reportFailure("检查更新失败：$cause")
             }
         }.start()
@@ -260,11 +278,8 @@ class UpdateManager(
      *  UpdateInfo；清单缺失(404)/无效视为无更新（null）；tailnet 源在隧道未就绪时抛
      *  TunnelNotReady（绝不能直连——ts.net 公网 DNS 不可解析）。 */
     private fun checkSelfHosted(base: String): UpdateCheck.UpdateInfo? {
-        val host = runCatching { java.net.URI(base).host }.getOrNull()
-        if (host != null && SocksTls.isTailnet(host) && SocksTls.factory(appContext) == null) {
-            throw TunnelNotReady()
-        }
-        val res = work.keepwriting.core.HttpSocket(dial).request(
+        if (tunnelMissing(base)) throw TunnelNotReady()
+        val res = work.keepwriting.core.HttpSocket(connector).request(
             "GET", base.trimEnd('/') + "/latest.json",
             listOf("Accept" to "application/json"),
         )
@@ -278,11 +293,10 @@ class UpdateManager(
     fun download() {
         val info = currentInfo ?: return
         if (state == State.DOWNLOADING) return
-        // tailnet 更新源必须等隧道就绪（下载经 SOCKS TLS；直连 ts.net 必失败）
+        // tailnet 更新源必须等隧道就绪（直连 ts.net 必失败）
         val base = sourceBase
         if (base != null) {
-            val host = runCatching { java.net.URI(base).host }.getOrNull()
-            if (host != null && SocksTls.isTailnet(host) && SocksTls.factory(appContext) == null) {
+            if (tunnelMissing(base)) {
                 fail(tr("隧道未就绪，稍后再试（tailnet 更新源需先连上 Tailscale）", "Tunnel not ready, try again later (a tailnet update source needs Tailscale)"))
                 return
             }
