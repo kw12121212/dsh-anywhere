@@ -116,6 +116,20 @@ class HomeAccessTest {
     }
 
     @Test
+    fun givingUpTheFirstBindingLeavesNothing() {
+        val home = phone()
+        val b = home.bind(code)
+        b.request {}
+        vault.outcomes += VaultException.Reason.CANCELLED
+        assertFailsWith<VaultException> { b.finish() }
+        assertFalse(home.bound)
+        b.abandon()
+        assertEquals("", files())
+        assertEquals(0, keys.issued.size)
+        assertFalse(phone().bound)
+    }
+
+    @Test
     fun cancelledConfirmationCanBeRepeated() {
         val home = phone()
         val b = home.bind(code)
@@ -247,7 +261,9 @@ class HomeAccessTest {
         reachable = { false }
         assertEquals(HomeAccess.CheckIn.Unreachable(ProbeFailure.Reason.REFUSED), home.checkIn(foreground = true))
         keys.issued.clear()
+        dials.clear()
         assertEquals(HomeAccess.CheckIn.Rebind(HomeAccess.Why.UNKNOWN_DEVICE), phone().checkIn(foreground = true))
+        assertEquals(0, dials.size, "没有登记就不发起注定失败的连接")
     }
 
     @Test

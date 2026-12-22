@@ -141,7 +141,6 @@ class HomeAccess(
                 declined?.let { return it }
                 a.session.login()
             }
-            declined = null
             if (status.renewDue) runCatching { a.session.renewIfDue() }
             CheckIn.Ready
         } catch (e: Exception) {
