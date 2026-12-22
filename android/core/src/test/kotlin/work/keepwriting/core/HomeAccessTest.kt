@@ -49,9 +49,8 @@ class HomeAccessTest {
     private fun dial(host: String, port: Int, @Suppress("UNUSED_PARAMETER") timeoutMs: Int): Socket {
         dials += "$host:$port"
         if (!reachable(host)) throw java.net.ConnectException("refused")
-        val closed = onClose
         return object : Socket("127.0.0.1", gateway.server.port) {
-            override fun close() { super.close(); closed() }
+            override fun close() { super.close(); onClose() }
         }
     }
 
@@ -170,9 +169,14 @@ class HomeAccessTest {
         val b = home.bind(code)
         b.request {}
         vault.answerAfterMs = 500
-        val result = racing({ b.finish() }) {
+        val finished = CountDownLatch(1)
+        val once = java.util.concurrent.atomic.AtomicBoolean()
+        val result = racing({ try { b.finish() } finally { finished.countDown() } }) {
             while (vault.prompts.get() < 2) Thread.sleep(5)
-            assertEquals<Any?>(true, b.abandon())
+            // 放弃已经受理、密钥还没删时，用户的确认先到
+            onClose = { if (once.compareAndSet(false, true)) finished.await(5, TimeUnit.SECONDS) }
+            assertTrue(b.abandon())
+            assertEquals(0, finished.count)
         }
         assertTrue(result.isFailure, "用户确认了，但绑定已经放弃")
         assertEquals(before, files())
@@ -197,6 +201,27 @@ class HomeAccessTest {
     }
 
     @Test
+    fun givingUpEndsTheWait() {
+        val home = phone()
+        val b = home.bind(code)
+        val asked = CountDownLatch(1)
+        val answer = CountDownLatch(1)
+        gateway.onEnroll = { asked.countDown(); answer.await(10, TimeUnit.SECONDS) }
+        val pool = Executors.newSingleThreadExecutor()
+        val waiting = pool.submit<Result<Unit>> { runCatching { b.request {} } }
+        try {
+            assertTrue(asked.await(5, TimeUnit.SECONDS))
+            assertTrue(b.abandon())
+            val failure = waiting.get(3, TimeUnit.SECONDS).exceptionOrNull() // 家里还没有作答
+            assertEquals(EnrollException.Reason.INTERRUPTED, assertIs<EnrollException>(failure).reason)
+        } finally {
+            answer.countDown()
+            pool.shutdown()
+        }
+        assertEquals(0, keys.issued.size)
+    }
+
+    @Test
     fun givingUpIsTooLateOnceSaving() {
         val home = phone()
         val b = home.bind(code)
@@ -206,12 +231,12 @@ class HomeAccessTest {
         keys.onFind = { saving.countDown(); go.await(5, TimeUnit.SECONDS) }
         val result = racing({ b.finish() }) {
             assertTrue(saving.await(5, TimeUnit.SECONDS))
-            try { assertEquals<Any?>(false, b.abandon()) } finally { go.countDown() }
+            try { assertFalse(b.abandon()) } finally { go.countDown() }
         }
         result.getOrThrow()
         assertTrue(home.bound)
         assertEquals(1, keys.issued.size, "已保存的登记，私钥还在")
-        assertEquals<Any?>(false, b.abandon())
+        assertFalse(b.abandon())
         assertIs<HomeAccess.CheckIn.Ready>(phone().checkIn(foreground = true))
     }
 
@@ -241,7 +266,7 @@ class HomeAccessTest {
         assertFails { first.finish() }
         assertFalse(home.bound)
         assertFalse(dir.resolve(DeviceIdentity.FILE_NAME).toFile().exists())
-        assertEquals<Any?>(true, first.abandon())
+        assertTrue(first.abandon())
         assertEquals(0, keys.issued.size)
     }
 
