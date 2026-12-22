@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED: {}
+  MODIFIED:
+    pixel-office-hud-skin:
+      strength: MUST
+      statement: 像素办公室的 HUD、聊天面板、卡片、对话框、表单与列表跟随团队偏好的主题（内置主题与 my-* 自定义主题）、强调色以及本机外观的明暗，像素场景配色固定不变；系统高对比度下 HUD 与面板回退系统色；连接状态在线时收成顶栏一角的像素状态灯；有本地缓存内容可显示时，连接中、重连中、离线也不展开完整状态面板，直接显示像素办公室内容并在顶栏状态灯如实显示连接中、重连中或离线（不伪装在线）；未配置、会话失效、请求被拒，或无任何可显示内容时的连接中、重连中、离线才展开完整状态说明与操作；并保留版本提示与 dsh-url 重新认证说明；顶栏操作为像素图标按钮，保留可读名称与快捷键提示且快捷键映射不变；面板、卡片与对话框套像素九宫格边框与像素滚动条；面包屑缺失名称时显示通用名称而不是原始 id；HUD 与面板语义色在其适用表面（背景、卡片与语义容器）上对比度不低于 4.5 比 1，链接浅色前景不直接裸放于气泡底板，English 模式可见文案无未本地化中文，所有文字仍是 DOM 文本且可读名称不受影响。
+      scenarios:
+        online-status-lamp:
+          - GIVEN: 像素办公室在线且可能带版本提示或旧远端提示
+          - WHEN: 页面显示在线小镇全景或聊天
+          - THEN: '完整连接状态面板不显示，顶栏一角显示像素状态灯（形状符号加可读名称 连接状态: 在线，保留 data-testid connection-status 与 data-status online），版本提示与旧远端提示以紧凑提示条保留'
+        offline-status-expanded:
+          - GIVEN: 像素办公室处于未配置、会话失效、请求被拒，或处于连接中、重连中、离线且本地没有任何可显示的缓存内容
+          - WHEN: 页面显示该状态
+          - THEN: 展开完整状态说明与操作按钮：未配置提示打开设置；会话失效显示会话失效、运行 dsh-url 的说明与打开设置入口且不含 token；请求被拒提供重试与打开设置；连接中与重连中显示对应说明与重试入口
+        cached-content-while-connecting:
+          - GIVEN: 像素办公室已有本地缓存的团队与/或聊天内容，且连接状态为连接中、重连中或离线
+          - WHEN: 页面加载或显示该状态
+          - THEN: 立即显示缓存内容（不先展示完整连接状态面板，不等待连接结果），顶栏状态灯如实显示连接中/重连中/离线及可读名称（data-status 为真实状态，不标为 online），连接在后台进行、恢复后原地更新
+  REMOVED: {}

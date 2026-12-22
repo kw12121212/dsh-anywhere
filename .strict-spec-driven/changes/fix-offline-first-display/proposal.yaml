@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-offline-first-display
+  status: proposed
+summary:
+  what:
+    - 修复两端本地缓存优先显示被连接流程阻塞：Android NativeShell 的 probeAndGate() 曾在唯一状态 executor 上同步执行 DialProbe 探活、nativeSession 建会话、gate 与 checkVersion/能力读取等阻塞网络 I/O，导致 showCachedTeam() 的 applyTeamContent 与聊天两阶段读的 onCached 都排在 executor 后面（缓存团队/缓存聊天要等探活失败或成功后才上屏）；改为把探活/gate/建会话/版本能力等网络工作移到专用网络工作线程（代际守卫、过期结果丢弃），结果回状态 executor 应用，start()/onForeground() 的 awaitBackgroundSyncIdle 也不再占 executor；缓存团队与聊天首屏立即上屏，连接状态机（连接中/重连中/离线/在线）如实反映。Electron 像素版 main.tsx 曾在 !online || assets===null 时把完整 StatusPanel 渲染在 Shell 之前（慢网 connecting 时一直显示连接面板），改为有本地缓存团队/内容时直接显示 Shell（顶栏状态灯按真实连接状态显示连接中/重连中/离线/在线，不伪装在线），只有未配置/会话失效/请求被拒或无任何可显示内容且非在线（或资产缺失）时才显示完整 StatusPanel；聊天两阶段读保持先 offlineReadCache 再 call。
+    - 同步修订 pixel-office-hud-skin：缓存内容可显示时连接中/重连中/离线不展开完整状态面板（改为顶栏状态灯如实显示），并新增 cached-content-while-connecting 场景。
+  why:
+    - 老板 2026-12-22 23:42 反馈：离线应该是优先显示，但现在仍然会先尝试连接；要的是离线内容先显示、不影响连接状态，慢速网络下不感觉卡，后台慢慢更新或同步内容。核实：Android NativeShell.start() 把 machine.beginConnect() 投到唯一状态 executor，machine.beginConnect() 同步回调 probeAndGate()（DialProbe.probe、nativeSession.establish、gateOf、checkVersion 全在该线程阻塞）；showCachedTeam() 读库后在 executor 上 applyTeamContent，ChatController 两阶段读 onCached 也回 executor，open() 本身也投 executor → 缓存上屏被阻塞的探活挡住。Electron 像素版 main.tsx 里 showStatusPanel = !online || assets===null 排在 Shell 前，慢网 connecting 阶段一直显示完整状态面板；而 pixel-office-offline-first / android offline-first-chat-display 已要求缓存先显、连接后台进行。
+scope:
+  in:
+    - Android：NativeShell.kt 将 probeAndGate() 的阻塞网络 I/O 移到专用 network/probe 线程，结果按代际回 executor 应用；start()/onForeground() 的后台同步等待与探活不占 executor；showCachedTeam() 与 ChatController/RoomChatController/Agent 的两阶段读缓存上屏不再被探活阻塞；状态机语义与 headless 后台同步路径不变；新增 scripts/android-offline-first-paint.test.mts 结构回归（paneHidden/探活不在 executor 等）与 Android 编译门。
+    - Electron 像素版：src/renderer/pixel/main.tsx 仅在未配置/会话失效/请求被拒/无缓存可显示且非在线/资产缺失时显示完整 StatusPanel，有缓存内容或在线时直接显示 Shell；src/renderer/pixel/PixelShell.tsx 顶栏状态灯按快照真实状态显示（连接中/重连中/离线/在线），离线徽标/面包屑只在真实离线时显示；补 Vitest 用例（缓存优先、连接中不伪装在线、无缓存仍完整面板）。
+    - delta-spec MODIFIED pixel-office-hud-skin（状态灯/完整面板条件 + 新场景 cached-content-while-connecting）；不新增 / 不改 Android 规格文案（offline-first-chat-display 既有 MUST 已覆盖，本变更修复实现未达标）。
+  out:
+    - 不改远程协议/端点/请求体、缓存数据流与配额/队列/清理逻辑、Electron 连接状态机与 preload 28 键、Android 经典/像素界面布局与聊天渲染、错误页/离线发送队列语义；不改 pixel-office-offline-first 既有条款的文字（仅 hud-skin 状态面板规则）；不新增依赖/版本号/发版。
+unchanged_behavior:
+  - 缓存读写、state/chat 合并、离线队列补发、断点续读、后台同步（WorkManager headless）语义与状态判定不变；连接状态仍如实（不因缓存显示标为在线）；Electron 经典版外壳恢复、Android 错误页/重试/会话失效/请求被拒行为不变。
+  - 像素场景/场景规格/golden/资产、preload 白名单、Electron 与 Android 的既有 HUD 主题/图标/快捷键/无障碍行为不变；完整回归与既有 e2e/vitest 断言仅做因本修复必需的适配（若需要）。

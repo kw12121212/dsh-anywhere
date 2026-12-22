@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-offline-first-display
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 本项来自老板 2026-12-22 23:42 的需求与架构师对代码的核实（NativeShell.kt 探活阻塞状态 executor；src/renderer/pixel/main.tsx StatusPanel 门控）。
+    answer: 老板 2026-12-22 23:42 反馈：离线应该优先显示，但现在仍然会先尝试连接；要的是离线内容先显示、不影响连接状态，慢速网络下不感觉卡，后台可以慢慢更新或同步内容。受影响的 Android 与 Electron 像素版用户；核实 Android 状态 executor 被阻塞探活占用、Electron 像素入口在连接中/离线时显示完整 StatusPanel 挡住缓存内容。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 本项来自老板 2026-12-22 23:42 的需求与架构师对代码的核实（NativeShell.kt 探活阻塞状态 executor；src/renderer/pixel/main.tsx StatusPanel 门控）。
+    answer: Android 冷启动/回前台/进入会话时本地缓存团队与缓存的聊天页立即上屏（不被探活/建会话/版本检查阻塞），连接在后台进行且状态灯如实显示连接中/重连中/离线/在线；Electron 像素版连接中/重连中/离线且已有缓存内容时直接显示像素办公室内容（不先显示完整状态面板），顶栏状态灯如实显示真实状态（不伪装在线），连接成功后原地刷新；无缓存/未配置/会话失效/请求被拒仍显示完整状态面板与操作。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 本项来自老板 2026-12-22 23:42 的需求与架构师对代码的核实（NativeShell.kt 探活阻塞状态 executor；src/renderer/pixel/main.tsx StatusPanel 门控）。
+    answer: 老板 2026-12-22 23:42 在群里反馈慢网下仍感觉先尝试连接；同时反馈私聊收起不方便（另立变更 fix-android-pixel-private-chat-collapse）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What is explicitly out of scope?
+    context: 本项来自老板 2026-12-22 23:42 的需求与架构师对代码的核实（NativeShell.kt 探活阻塞状态 executor；src/renderer/pixel/main.tsx StatusPanel 门控）。
+    answer: 不改远程协议/端点/缓存配额与队列/清理/断点续读/后台同步语义；不改连接状态机输出语义（除显示层按真实状态展示）；不改 Android 经典/像素界面布局与聊天渲染；不改 Electron 经典版外壳；不发布、不动 main/tag。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 本项来自老板 2026-12-22 23:42 的需求与架构师对代码的核实（NativeShell.kt 探活阻塞状态 executor；src/renderer/pixel/main.tsx StatusPanel 门控）。
+    answer: 离线优先显示适用于 Android 与 Electron 像素版；「不影响连接状态」= 显示缓存不把连接状态标为在线、连接状态灯仍如实反映连接中/重连中/离线/在线；缓存内容可显示时不用完整状态面板抢占首屏，完整状态面板保留给未配置、会话失效、请求被拒与无可显示内容的非在线状态。
+    status: resolved
+    kind: requirement
+    answered_by: human

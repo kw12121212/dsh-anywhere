@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-offline-first-display
+approach:
+  - Android 端改 NativeShell 连接编排：probeAndGate() 不再在状态 executor 同步做网络——调用时只记录当前 cleanUrl 与自增 probeGeneration 并把实际网络工作（DialProbe.probe、nativeSession establish、gateOf、checkVersion/readCapabilities）投到独立单线程 probeWorker（daemon，ShutdownTolerantExecutor），网络结果（probe 结果、gate、版本/能力、是否需建会话）经 executor.execute 回到状态 executor，仅在 generation 仍为当前且未 stop 时应用：不可达走 onNetworkLayerFailure/enterOffline/scheduleOfflineRetry（既有两连败闸），可达走 machine.onGate/checkVersion；headless 后台同步路径保持原同步语义（或等价确保 sync 结果可用）。start() 改为先调用 showCachedTeam()，把 awaitBackgroundSyncIdle() 与 evaluateTunnelGate/beginConnect 放到 probeWorker/后续 executor 调用，不阻塞 executor；onForeground() 同样不在 executor 里阻塞等待后台同步。showCachedTeam()/ChatController 等缓存上屏仍在 executor 上执行（executor 不再被网络占住 → 立即上屏）。状态机 CONNECTING/OFFLINE/RECONNECTING/ONLINE 语义不变，缓存显示不触碰状态机。Electron 像素版 main.tsx：showStatusPanel = assets === null || mustAct(snapshot.status ∈ {unconfigured, auth-expired, forbidden-host}) || (!online && team === null)；Shell 在 assets !== null && !mustAct 时总渲染（含 connecting/reconnecting/offline 有缓存团队时）；PixelShell 顶栏 StatusLamp 在 snapshot 存在时总显示（statusView 文案按真实状态），离线徽标/面包屑仅在真实离线（snapshot.status==='offline'，或测试无 snapshot 时退回 online 布尔）显示；聊天两阶段读与缓存团队推送不变。
+decisions:
+  android-probe-off-state-executor:
+    decision: NativeShell.probeAndGate() 改为同步返回：记录 clean 与 probeGeneration.incrementAndGet()，把网络部分交给单线程 probeWorker（如 private val probeWorker = ShutdownTolerantExecutor(Executors.newSingleThreadExecutor { Thread(it, "dsbot-probe").apply { isDaemon = true } })），网络结果（Reachable/Unreachable(reason)/gate/版本能力）经 executor.execute 回状态 executor 且仅当 generation 仍为最新且 !stopped 时应用；onNetworkLayerFailure/enterOffline/scheduleOfflineRetry/machine.onGate/checkVersion 等既有 executor 侧状态修改仍只在 executor 上执行；headless=true 的同步路径保持同步行为不变（后台同步依赖）。start() 把 awaitBackgroundSyncIdle 与 beginConnect 调度放在 probeWorker/worker 上（先 showCachedTeam()），onForeground() 删除/移出 executor 内的 awaitBackgroundSyncIdle 阻塞；新增 probeGeneration 在 stop()/重新 beginConnect/后台切换时令旧结果失效。
+    rationale: 根因是唯一状态 executor 被阻塞网络 I/O 占用：缓存团队 apply 与聊天两阶段读 onCached 都只能排在 executor 队列里。把网络 I/O 移到 probeWorker 后 executor 只做快速状态应用，缓存立即上屏；generation 守卫避免迟到的旧探活结果覆盖新的连接周期；保留 headless 同步逻辑不破坏后台同步。
+  electron-cached-content-over-status-panel:
+    decision: 'src/renderer/pixel/main.tsx：const mustAct = [''unconfigured'',''auth-expired'',''forbidden-host''].includes(snapshot.status)；showStatusPanel = assets === null || mustAct || (!online && team === null)；showShell = assets !== null && !mustAct；Shell 在有缓存团队（team !== null）或在线时总显示（含 connecting/reconnecting/offline）。PixelShell.tsx：statusLite 改为 snapshot !== undefined 时总是 statusView(snapshot, lang)（StatusLamp 总显示）；offline 徽标/面包屑条件改为 snapshot !== undefined ? snapshot.status === ''offline'' : !online（保持 online prop 对发送/队列行为不变）。同步 filter 逻辑与测试。'
+    rationale: pixel-office-offline-first 要求缓存先显、不空白不转圈等网络；完整 StatusPanel 只应承担“确实没有内容可看/必须用户操作”的状态。连接中/重连中/离线但有缓存内容时显示 Shell + 真实状态灯，不伪装在线。
+alternatives:
+  - option: Android 只用 Handler/主线程直接上屏缓存内容而不动探活
+    reason: 状态字段（team/stateSnapshot/控制器 roster 等）按单写者 executor 约定修改，主线程并发写会引入数据竞争；把阻塞网络 I/O 移出 executor 才是根因修复。
+  - option: Electron 保留完整 StatusPanel 只在下方追加 Shell
+    reason: 连接面板仍占据首屏、视觉上仍是先连接后内容，不满足缓存优先；有缓存内容时直接显示 Shell 更符合老板口径。
+risks:
+  - Android：probe 结果异步化后连接周期/重试/前台重探/后台同步的代际与取消需严谨（旧结果不得覆盖新周期、stop 后不得回调、headless 不受影响）；改动涉及 NativeShell 连接编排核心，需人工评审 + Android core/编译回归，真机弱网验证待老板侧。
+  - Electron：既有 e2e/vitest 可能断言 connecting/offline 时完整 StatusPanel / offline 徽标在特定状态出现；需要按新规则更新断言（有缓存内容时 StatusPanel 不显示，且不把 connecting 标为 online），并确保 unconfigured/auth-expired/forbidden 仍显示完整面板。

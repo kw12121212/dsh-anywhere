@@ -1,0 +1,86 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-offline-first-display
+sections:
+  Implementation:
+    t1-android-async-probe-cache-first:
+      text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-offline-first-display（分支 fix/offline-first-display，base dev bf866336）修 Android 缓存优先显示被连接流程阻塞（根因：NativeShell.probeAndGate() 在唯一状态 executor 上同步做 DialProbe/nativeSession/gate/checkVersion 阻塞网络 I/O，showCachedTeam 的 applyTeamContent 与聊天两阶段读 onCached 排在 executor 后面）：1) NativeShell.kt：为探活新增专用单线程 probeWorker（ShutdownTolerantExecutor daemon，如 "dsbot-probe"）与 AtomicLong probeGeneration。probeAndGate() 改为同步返回：capture cleanUrl、递增 probeGeneration、把网络阶段（DialProbe.probe、graph.nativeSession.establish/migrate、gateOf、checkVersion/readCapabilities 的网络调用）投到 probeWorker；网络结果回 executor.execute，仅当 generation 仍为最新且 !stopped 时应用——不可达按现有 onNetworkLayerFailure/enterOffline/scheduleOfflineRetry 两连败闸处理，可达按 machine.onGate(gate) 与 checkVersion 后续流程处理（语义与现状一致）；所有对 status/team/stateSnapshot/prefs/controller 等状态字段的修改仍只在状态 executor 上执行；headless=true 的后台同步路径保持原同步语义（或等价确保结果可用）；stop()/后台切换/新 beginConnect 使旧代际结果失效。2) start()：先调用 showCachedTeam()；把 awaitBackgroundSyncIdle() 与后续 evaluateTunnelGate { machine.beginConnect() } 移到 probeWorker/网络线程后再投 executor，不在 executor 里睡眠等待后台同步；onForeground() 同样去掉 executor 内的 awaitBackgroundSyncIdle 阻塞（改由 worker 等待后投 executor），保持既有前台重探/预取恢复语义。3) showCachedTeam() 读库后在 executor 应用 team 的路径保持不变（executor 不被阻塞后立即上屏）；核对 ChatController/RoomChatController/Agent chat 的两阶段读 onCached 仍能在连接中/探活期间上屏；连接状态机 CONNECTING/OFFLINE/RECONNECTING/ONLINE 语义与缓存显示互不影响（不把缓存当在线）。4) 新增 scripts/android-offline-first-paint.test.mts（vitest 源码结构断言，参照 scripts/android-reconnect-foreground.test.mts）：读取 NativeShell.kt 断言存在 probeWorker 与 probeGeneration；probeAndGate 源码不再直接调用 DialProbe.probe(（探活网络移到 worker），且其函数体包含 probeWorker.execute 与回 executor 的应用；start() 源码包含 showCachedTeam 且无把 awaitBackgroundSyncIdle 放在 executor 内阻塞（按实现的实际结构断言，测试须在改动前红、改动后绿，先保存红/绿日志）。5) 完成后显式暂存本任务文件提交，原样跑 t1 门（vitest 结构测试 + npm run typecheck + 环境变量 JAVA_HOME/ANDROID_HOME/ANDROID_SDK_ROOT 一致的 android/gradlew -p android assembleDebug），期望 T1_ANDROID_ASYNC_PROBE_OK、EXIT=0；门未过不得 apply。不改 android/core 既有语义（如需改 DsbotConnection.kt 或新增 core 单测，保持既有 core 测试全绿），不改 Android 其它界面。
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-offline-first-paint.test.mts
+        grep -qF 'probeWorker' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'probeGeneration' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'showCachedTeam' scripts/android-offline-first-paint.test.mts
+        grep -qF 'probeAndGate' scripts/android-offline-first-paint.test.mts
+        npx vitest run scripts/android-offline-first-paint.test.mts
+        npm run typecheck
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_ANDROID_ASYNC_PROBE_OK
+    t2-electron-pixel-cached-first:
+      text: '在 worktree 同根目录修 Electron 像素版本地缓存优先显示 + 状态灯如实（见 design electron-cached-content-over-status-panel 与 delta-spec pixel-office-hud-skin）：1) src/renderer/pixel/main.tsx：const mustAct = snapshot.status === ''unconfigured'' || snapshot.status === ''auth-expired'' || snapshot.status === ''forbidden-host''；const showStatusPanel = assets === null || mustAct || (!online && team === null)；const showShell = assets !== null && !mustAct；渲染改为 showStatusPanel 时显示 StatusPanel、showShell 时显示 Shell（与 StatusPanel 不同时遮挡）；有缓存团队（team !== null）或在线时，连接中/重连中/离线都直接显示 Shell。注释更新。2) src/renderer/pixel/PixelShell.tsx：statusLite 改为 snapshot !== undefined ? statusView(snapshot, lang) : null（顶栏 StatusLamp 在 snapshot 存在时总显示，连接中/重连中/离线如实显示，data-status 为真实状态）；离线徽标/面包屑条件改为基于真实离线状态（snapshot !== undefined ? snapshot.status === ''offline'' : !online），online prop 对发送/离线队列行为不变；保持 versionHint/legacy 紧凑条在 statusLite 存在时显示。3) 更新/新增 Vitest（happy-dom）：main.test.tsx 新增/覆盖 ''已有缓存团队时连接中直接显示 Shell 不显示完整状态面板''、''无缓存且连接中仍显示完整状态面板''、''会话失效与请求被拒仍显示完整状态面板''；PixelShell.test.tsx 新增 ''缓存内容显示时顶栏状态灯按真实连接状态显示''、''离线和重连中不伪装在线''（离线徽标只在真实 offline 显示、连接中显示连接中状态灯且不标 online）；既有断言若与新规则冲突只按新规则做最小适配（不放松无关断言）。4) 不改 ChatPanel 两阶段读逻辑与主进程缓存推送；如需适配 e2e 按新规则最小修改并说明。5) 完成后显式暂存提交，原样跑 t2 门（grep mustAct/delta 场景/新测试名 + npm run typecheck + npx vitest run main.test.tsx PixelShell.test.tsx StatusPanel.test.tsx），期望 T2_ELECTRON_CACHED_FIRST_OK、EXIT=0。'
+      status: pending
+      command: |-
+        set -e
+        grep -qF 'mustAct' src/renderer/pixel/main.tsx
+        grep -qF 'cached-content-while-connecting' .strict-spec-driven/changes/fix-offline-first-display/specs/pixel-office.yaml
+        grep -qF '已有缓存团队时连接中直接显示' src/renderer/pixel/main.test.tsx
+        grep -qF '无缓存且连接中仍显示完整状态面板' src/renderer/pixel/main.test.tsx
+        grep -qF '会话失效与请求被拒仍显示完整状态面板' src/renderer/pixel/main.test.tsx
+        grep -qF '缓存内容显示时顶栏状态灯按真实连接状态显示' src/renderer/pixel/PixelShell.test.tsx
+        grep -qF '离线和重连中不伪装在线' src/renderer/pixel/PixelShell.test.tsx
+        npm run typecheck
+        npx vitest run src/renderer/pixel/main.test.tsx src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/StatusPanel.test.tsx
+        echo T2_ELECTRON_CACHED_FIRST_OK
+  Verification:
+    t3-final-regression-and-verify:
+      text: 最终回归与 verify 门：在 worktree 根目录，确认 t1/t2 complete、树干净后先 strict-spec-cli apply fix-offline-first-display 标记 t3 完成，再原样执行本任务 command（gates/t3.sh）：抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数；范围白名单仅放行本变更文件（renderer main/PixelShell/StatusPanel/status 及其测试、scripts/android-offline-first-paint.test.mts、NativeShell/NativeShellConnection.kt、DsbotConnection.kt/core 测试、e2e/*.ts、变更目录）；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 0；回归前树干净；原样执行 580 字节完整回归（npm ci/typecheck/build/test:coverage/xvfb e2e/Android core/Go×4/像素六项）→ T3_REGRESSION_EXIT=0；Android core XML 无失败 → T3_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T3_GUARD_ZERO；verify 输出断言 valid:true、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics=[] → T3_VERIFY_OK。把 gate-t3.log、regression.log、verify.json 复制到 ~/.local/share/dsh-handoff/fix-offline-first-display/evidence/；失败保留日志回报架构师，不放宽断言；不 archive、不 push、不合 dev。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/dnr-offline-first-display
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-offline-first-display/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-offline-first-display/base-cmd.txt)" = 580
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-offline-first-display/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/(main|main\.test|PixelShell|PixelShell\.test|StatusPanel|StatusPanel\.test)\.tsx|src/renderer/pixel/(status|status\.test)\.ts|scripts/android-offline-first-paint\.test\.mts|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(NativeShell|NativeShellConnection)\.kt|android/core/src/main/kotlin/work/keepwriting/core/DsbotConnection\.kt|android/core/src/test/kotlin/work/keepwriting/core/.*\.kt|e2e/.*\.ts|\.strict-spec-driven/changes/fix-offline-first-display/.*)$' | wc -l)" = 0
+        echo T3_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap | wc -l)" = 0
+        echo T3_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T3_CLEAN_TREE_OK
+        bash -c "$(cat /tmp/dnr-offline-first-display/base-cmd.txt)" > /tmp/dnr-offline-first-display/regression.log 2>&1
+        echo T3_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T3_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-offline-first-display/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-offline-first-display/guard.out
+        echo T3_GUARD_ZERO
+        strict-spec-cli verify fix-offline-first-display > /tmp/dnr-offline-first-display/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-offline-first-display/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 3
+        assert d.get('completeTasks') == 3
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T3_VERIFY_OK')
+        "
