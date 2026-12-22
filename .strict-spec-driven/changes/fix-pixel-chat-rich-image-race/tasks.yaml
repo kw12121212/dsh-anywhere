@@ -20,7 +20,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与门禁（worktree 根目录）：确认 t1 complete、树干净后先 `strict-spec-cli apply fix-pixel-chat-rich-image-race` 标记 t2 完成（使 verify 2/2 无 pending），再原样执行本任务 command（与门镜像 gates/t2.sh 逐字节一致）：开头守卫确认 spec 含 imageRequestsBefore；抽取 config.yaml 的 review_evidence.project_regression.command 原文并断言 538 字节；范围白名单仅放行 e2e/pixel-chat-rich.spec.ts 与变更目录（范围外 0）；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/android/src 改动 0；回归前树干净；原样执行 538 字节完整回归（npm ci/typecheck/build/test:coverage/xvfb e2e/Android core/Go×3/像素六项）→ T2_REGRESSION_EXIT=0；解析 Android core XML 无失败 → T2_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T2_GUARD_ZERO；strict-spec-cli verify 输出 /tmp/dnr-rich-race/verify.json 并断言 valid:true、totalTasks=2、completeTasks=2、remainingPending=0、diagnostics=[] → T2_VERIFY_OK。把 gate-t2.log、regression.log、verify.json 复制到 ~/.local/share/dsh-handoff/fix-pixel-chat-rich-image-race/evidence/；若回归失败先判断是否本变更引起，保留日志回报架构师，不放宽断言。不 archive、不 push、不合 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f e2e/pixel-chat-rich.spec.ts
