@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsh-authgw
+  status: proposed
+summary:
+  what:
+    - 新增 tools/dsh-authgw 独立 Go 单文件工具，放在家里 dsh-web 前面做认证网关：每台设备必须有自己的证书，再加自己的六位动态码，才能打开 dsh；三条路线（家里局域网、公网中转、Tailscale）同一套规则，没有例外
+    - serve 常驻两个入口：局域网直连口，以及只收带 PROXY protocol v2 头的本机入口（给公网中转和 Tailscale 转发用）；通过认证后把请求原样转给本机 dsh-web，支持实时流、WebSocket、大文件和断点续传
+    - onboard 在家里终端登记新设备：打印一张含地址配置和一次性注册码的二维码，临时打开局域网注册口，终端按 y 后才签发设备证书和动态码密钥；命令结束注册口立即关闭
+    - device list、device revoke、device totp-qr、sessions revoke 管理设备；吊销立即断开正在进行的连接，并同步更新给 SSH 和发现服务使用的允许名单
+    - 网关代管 dsh 启动 token：客户端永远接触不到；每台设备在 dsh 里各有一份独立登录
+    - enroll 供电脑在本机生成私钥并申请设备证书（用于 SSH 等命令行用途），私钥不离开该电脑
+    - wrap 包住 dsh web 的启动命令：把带 token 的启动地址写进只有本人可读的文件，日志里只留脱敏内容
+  why:
+    - 公网中转上线后，dsh 不能只靠一把长期有效的 token 当钥匙；老板已拍板设备证书加每设备独立动态码、无密码、新设备只能在家登记
+    - 独立审核实测和查证的几个坑必须在网关里解决：吊销会被 TLS 会话恢复绕过；共用一份 dsh 登录会互相踢下线；一律拦截 token 参数会弄坏工作区文件预览；按来源 IP 限流需要真实地址
+scope:
+  in:
+    - tools/dsh-authgw 全部源码、测试、deploy 单元文件与 RUNBOOK.md
+    - 仓库根 .gitignore、config.yaml 与 AGENTS.md 中的完整回归命令追加本工具测试
+    - 新建主规范 access-gateway、两个 remote-access 场景，以及网关安全技术规则
+  out:
+    - 不部署：不改 dsh-web 服务、dsh-lan.socket、tailscale serve、防火墙，等老板确认「开始」
+    - 不做客户端：Android、桌面端的证书、扫码与动态码生成是后续 change
+    - 不做发现、更新、诊断接口；不做外部注册、远程恢复码、远程吊销界面
+    - 不做浏览器专用的带域名限制 CA；登录页只作备用
+unchanged_behavior:
+  - dsh-web 源码、启动参数、监听地址与现有登录方式不变；在切换之前，现有手机、桌面端和浏览器照旧使用
+  - dsh-relay、diagserve、diagfix 的行为不变
