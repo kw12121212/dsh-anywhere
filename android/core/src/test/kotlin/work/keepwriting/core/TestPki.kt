@@ -1,20 +1,31 @@
 package work.keepwriting.core
 
 import java.io.File
+import java.math.BigInteger
 import java.net.InetAddress
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.nio.file.Files
+import java.security.KeyPairGenerator
 import java.security.KeyStore
 import java.security.PrivateKey
+import java.security.PublicKey
+import java.security.Signature
+import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.security.spec.ECGenParameterSpec
+import java.time.LocalDateTime
+import java.time.ZoneOffset
+import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.atomic.AtomicInteger
 import javax.net.ssl.KeyManagerFactory
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509KeyManager
+import javax.security.auth.x500.X500Principal
 
 /** 选路测试用的证书：家里根、备用根、扮演「系统信任」的公共根，以及设备 CA。由 JDK 的 keytool 现场签发。 */
 internal object TestPki {
@@ -63,25 +74,43 @@ internal object TestPki {
 
     private fun keys(ks: KeyStore) = KeyManagerFactory.getInstance(KeyManagerFactory.getDefaultAlgorithm()).apply { init(ks, PASSWORD.toCharArray()) }.keyManagers
 
-    /** 设备 CA 签发的一对密钥与证书链；[reissue] 为同一把公钥换发新证书。 */
+    /** 设备 CA 签发的一对密钥与证书链；[reissue] 为同一把公钥换发新证书。进程内签发，不逐个调用 keytool。 */
     class Issued(val name: String, val private: PrivateKey, val chain: List<X509Certificate>)
 
-    private val counter = java.util.concurrent.atomic.AtomicInteger()
+    private val counter = AtomicInteger()
 
     fun newDevice(issuer: String = "device-root"): Issued {
         deviceRoot; homeRoot
+        val pair = KeyPairGenerator.getInstance("EC").apply { initialize(ECGenParameterSpec("secp256r1")) }.generateKeyPair()
         val name = "issued-${counter.incrementAndGet()}"
-        return issued(name, leaf(name, issuer, "device"))
+        return Issued(name, pair.private, sign(name, pair.public, issuer))
     }
 
-    fun reissue(old: Issued): Issued {
-        keytool("-gencert", "-alias", "k", "-keystore", "device-root.p12", "-infile", "${old.name}.csr", "-outfile", "${old.name}.crt", "-validity", "60")
-        keytool("-importcert", "-noprompt", "-alias", "k", "-file", "${old.name}.crt", "-keystore", "${old.name}.p12")
-        return issued(old.name, load(old.name))
-    }
+    fun reissue(old: Issued) = Issued(old.name, old.private, sign(old.name, old.chain[0].publicKey, "device-root"))
 
-    private fun issued(name: String, ks: KeyStore) =
-        Issued(name, ks.getKey("k", PASSWORD.toCharArray()) as PrivateKey, ks.getCertificateChain("k").map { it as X509Certificate })
+    private fun sign(name: String, public: PublicKey, issuer: String): List<X509Certificate> {
+        val store = load(issuer)
+        val ca = store.getCertificate("k") as X509Certificate
+        fun der(tag: Int, vararg parts: ByteArray): ByteArray {
+            val body = parts.fold(ByteArray(0), ByteArray::plus)
+            val size = body.size
+            val length = when {
+                size < 0x80 -> byteArrayOf(size.toByte())
+                size < 0x100 -> byteArrayOf(0x81.toByte(), size.toByte())
+                else -> byteArrayOf(0x82.toByte(), (size shr 8).toByte(), size.toByte())
+            }
+            return byteArrayOf(tag.toByte()) + length + body
+        }
+        fun time(offsetDays: Long) = der(0x17, DateTimeFormatter.ofPattern("yyMMddHHmmss'Z'").format(LocalDateTime.now(ZoneOffset.UTC).plusDays(offsetDays)).toByteArray())
+        val algorithm = der(0x30, byteArrayOf(0x06, 0x08, 0x2a, 0x86.toByte(), 0x48, 0xce.toByte(), 0x3d, 0x04, 0x03, 0x02)) // ecdsa-with-SHA256
+        val tbs = der(
+            0x30, der(0xa0, der(0x02, byteArrayOf(2))), der(0x02, BigInteger.valueOf(counter.incrementAndGet().toLong()).toByteArray()), algorithm,
+            ca.subjectX500Principal.encoded, der(0x30, time(-1), time(30)), X500Principal("CN=$name").encoded, public.encoded,
+        )
+        val signature = Signature.getInstance("SHA256withECDSA").run { initSign(store.getKey("k", PASSWORD.toCharArray()) as PrivateKey); update(tbs); sign() }
+        val cert = der(0x30, tbs, algorithm, der(0x03, byteArrayOf(0), signature))
+        return listOf(CertificateFactory.getInstance("X.509").generateCertificate(cert.inputStream()) as X509Certificate, ca)
+    }
 
     val deviceKey: X509KeyManager by lazy { keys(deviceLeaf).first { it is X509KeyManager } as X509KeyManager }
 
