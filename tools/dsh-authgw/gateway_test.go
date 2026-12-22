@@ -511,6 +511,7 @@ func TestUpstream401(t *testing.T) {
 	r.dsh.rejectAll = false
 	r.dsh.mu.Unlock()
 	// 检查地址给出意料之外的结果：判断不了，不能把可能是 dsh 登录页的内容交出去
+	before := exchanges()
 	for _, status := range []int{200, 302, 403, 500, 503} {
 		r.dsh.mu.Lock()
 		r.dsh.checkStatus = status
@@ -518,6 +519,9 @@ func TestUpstream401(t *testing.T) {
 		if x := c.get("/api/business-401"); x.status != 502 {
 			t.Errorf("检查地址返回 %d 时应 502: %+v", status, x)
 		}
+	}
+	if n := exchanges() - before; n != 0 {
+		t.Errorf("判断不了时不应更换登录，却换了 %d 次", n)
 	}
 	r.dsh.mu.Lock()
 	r.dsh.checkStatus = 0
