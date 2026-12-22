@@ -73,6 +73,24 @@ sections:
         npm run typecheck
         env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
         echo T6_HOME_ASYNC_REWORK_OK
+    t8-home-review-rework:
+      text: 铁匠实现评审返工（fix-offline-first-display，三条 Android 阻塞都在 NativeShell.kt，另整理重复注释）：B1 回前台续段守卫：onForeground() 的 probeWorker 续段 executor.execute 当前为 `if (stopped || !inForeground || offlineRetryGeneration.get() != generation) return@execute`，弱网下探活占着 probeWorker 时用户切走再切回、续段排队期间点重试/发消息/网络变化都会递增 offlineRetryGeneration，把整个续段丢弃 → machine.onForeground() 永不执行、状态机留在后台、feed 轮换后停在连接中不自动重连；改为外层 `if (stopped || !inForeground) return@execute`（其内 reconnectWorker.execute 的 offlineRetryGeneration 守卫保持不动）。B2 home 冷启动版本读取与 feed 首帧 hello 竞态：applyHomeCheckIn 的 Ready 分支当前先 machine.onGate(OK) 再 probeWorker.execute { probeHomeVersion(...) }，feed 首帧 hello 若先到、capabilities 仍 LEGACY 时 onFeedHello 会在 executor 同步 checkVersion（正是要移走的两次请求）；改为 Ready 分支不调 onGate，只 `probeWorker.execute { probeHomeVersion(clean, gen) }`；probeHomeVersion 在 probeWorker 上 `if (!probeCurrent(gen)) return` 后 `val remote = fetchRemoteVersion(clean)`，回 executor 的续段 `executor.execute { if (probeCurrent(gen)) { machine.onGate(DsbotConnection.NativeGate.OK); applyRemoteVersion(remote) } }`（先取完版本与能力，再在同一 executor 续段内先 gate 后应用，与非 home 路径一致）。B3 stop() 不再中断等用户确认的 checkIn：home 分支改用 `probeWorker.submit { probeHomeCheckIn(gen) }` 并把返回的 Future 存入 `private val homeCheckInFuture = AtomicReference<Future<*>?>()`（字段名保持 homeCheckInFuture；在 probeHandoff 锁内设置/清理）；stop() 的 synchronized(probeHandoff) 内 `stopped = true; probeGeneration.incrementAndGet()` 后取消 `homeCheckInFuture.getAndSet(null)?.cancel(true)`；probeWorker 仍 `shutdown()`（不得改 shutdownNow()——已入队的 token 第二段要跑完，只取消 checkIn 的 Future）；checkIn 完成/被取代时清理 Future 引用。另修掉 NativeShell.kt 约 :2857 注释重复的「探测流程里的」。scripts/android-offline-first-paint.test.mts 扩展（测试文件必须出现字符串 foreground-renewal-guard、home-version-before-gate、home-checkin-cancel）：断言 onForeground 外层续段守卫只含 stopped/inForeground 不含 offlineRetryGeneration，内层 reconnectWorker 保留代际守卫；applyHomeCheckIn Ready 分支只投 probeHomeVersion 不直接 onGate，probeHomeVersion 按序 fetchRemoteVersion → executor 续段内 probeCurrent(gen) → machine.onGate(OK) → applyRemoteVersion(remote)；stop 在 probeHandoff 内 cancel(true) 在途 home check-in Future 且 probeWorker 仍 shutdown()；保留既有 home-checkin-async/home-checkin-rework 及 t1–t6 其它断言（与旧锚点冲突处按新合法行为最小调整并在回报说明）；改动前先红、改后绿保存日志。显式暂存本任务文件提交（只暂存本变更文件），原样跑 t8 门（git merge-base 检查 + greps homeCheckInFuture/cancel(true)/foreground-renewal-guard/home-version-before-gate/home-checkin-cancel + npx vitest run scripts/android-offline-first-paint.test.mts + npm run typecheck + env 一致的 android/gradlew -p android assembleDebug；tstunnel.aar 缺失先 mkdir -p android/app/libs 再 cp），期望 T8_HOME_REVIEW_REWORK_OK、EXIT=0；门未过不得 apply。不改其它文件、不改 AppGraph/NativeSession/BackgroundSync/e2e。
+      status: pending
+      command: |-
+        set -e
+        git merge-base --is-ancestor dev HEAD
+        test -f scripts/android-offline-first-paint.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        grep -qF 'homeCheckInFuture' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'cancel(true)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'foreground-renewal-guard' scripts/android-offline-first-paint.test.mts
+        grep -qF 'home-version-before-gate' scripts/android-offline-first-paint.test.mts
+        grep -qF 'home-checkin-cancel' scripts/android-offline-first-paint.test.mts
+        npx vitest run scripts/android-offline-first-paint.test.mts
+        npm run typecheck
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T8_HOME_REVIEW_REWORK_OK
   Verification:
     t3-final-regression-and-verify:
       text: |
@@ -239,4 +257,61 @@ sections:
         assert d.get('openQuestionCount') == 0
         assert d.get('diagnostics') == []
         print('T7_VERIFY_OK')
+        "
+    t9-final-regression-after-review-rework:
+      text: 评审返工后的最终回归与 verify 门：在 worktree 根目录确认 t8 complete、树干净（t1–t7 保持已完成）后先 strict-spec-cli apply fix-offline-first-display 标记 t9 完成，再原样执行本任务 command（gates/t9.sh）：顶部存在性护栏（git merge-base --is-ancestor dev HEAD、scripts/android-offline-first-paint.test.mts 存在、NativeShell.kt 含 homeCheckInFuture、scripts 测试含 foreground-renewal-guard/home-version-before-gate/home-checkin-cancel、main.tsx 含 mustAct，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数；范围白名单相对 `git merge-base HEAD dev`（即 dev）仅放行本变更文件：renderer main/PixelShell/StatusPanel/status 及测试、scripts/android-offline-first-paint.test.mts、NativeShell.kt、DsbotConnection.kt/core 测试、e2e/*.ts、变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap 0；树干净；回归前 rm -rf android/core/build/test-results/test；原样执行 580 字节完整回归 → T9_REGRESSION_EXIT=0；Android core XML 无失败 → T9_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T9_GUARD_ZERO；verify 断言 valid:true、totalTasks=9、completeTasks=9、remainingPending=0、openQuestionCount=0、diagnostics=[] → T9_VERIFY_OK。把 gate-t9.log、regression-review-rework.log、verify-review-rework.json 复制到 ~/.local/share/dsh-handoff/fix-offline-first-display/evidence/；失败保留日志回报架构师，不放宽断言；不 archive、不 push、不合 dev。
+      status: pending
+      command: |-
+        set -e
+        git merge-base --is-ancestor dev HEAD
+        test -f scripts/android-offline-first-paint.test.mts
+        grep -qF 'homeCheckInFuture' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'foreground-renewal-guard' scripts/android-offline-first-paint.test.mts
+        grep -qF 'home-version-before-gate' scripts/android-offline-first-paint.test.mts
+        grep -qF 'home-checkin-cancel' scripts/android-offline-first-paint.test.mts
+        grep -qF 'mustAct' src/renderer/pixel/main.tsx
+        mkdir -p /tmp/dnr-offline-first-display
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-offline-first-display/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-offline-first-display/base-cmd.txt)" = 580
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-offline-first-display/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/(main|main\.test|PixelShell|PixelShell\.test|StatusPanel|StatusPanel\.test)\.tsx|src/renderer/pixel/(status|status\.test)\.ts|scripts/android-offline-first-paint\.test\.mts|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(NativeShell|NativeShellConnection)\.kt|android/core/src/main/kotlin/work/keepwriting/core/DsbotConnection\.kt|android/core/src/test/kotlin/work/keepwriting/core/.*\.kt|e2e/.*\.ts|\.strict-spec-driven/changes/fix-offline-first-display/.*)$' | wc -l)" = 0
+        echo T9_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap | wc -l)" = 0
+        echo T9_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T9_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-offline-first-display/base-cmd.txt)" > /tmp/dnr-offline-first-display/regression-review-rework.log 2>&1
+        echo T9_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T9_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-offline-first-display/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-offline-first-display/guard.out
+        echo T9_GUARD_ZERO
+        strict-spec-cli verify fix-offline-first-display > /tmp/dnr-offline-first-display/verify-review-rework.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-offline-first-display/verify-review-rework.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 9
+        assert d.get('completeTasks') == 9
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T9_VERIFY_OK')
         "
