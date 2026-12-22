@@ -315,7 +315,7 @@ sections:
         echo T8_GUARD_ZERO
     t9-final-verify:
       text: 最终 verify 门：先 strict-spec-cli apply electron-offline-first 标记 t9 完成（使 totalTasks=11 时 verify 无 pending 诊断），然后在干净树原样执行本任务 command（与门镜像 gates/t9.sh 逐字节一致）：strict-spec-cli verify electron-offline-first 落 /tmp/dnr-eof-124/verify.json，并断言 valid:true、totalTasks=11、completeTasks=11、remainingPending=0、openQuestionCount=0、diagnostics=[]，期望打印 T9_VERIFY_OK 且 EXIT=0。另在干净树单独跑一次 verify 存原样 JSON 到 ~/.local/share/dsh-handoff/electron-offline-first/evidence/verify-final.json；核对 11 个任务状态与 HEAD 干净；把最终现场补充进 PROGRAMMER_HANDOFF.md。不 archive、不 push。若门未过先查 tasks 状态/verify 诊断并回报架构师，不自行改门。
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/dnr-eof-124
