@@ -26,7 +26,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门：在 worktree 根目录确认 t1 complete、树干净后先 strict-spec-cli apply fix-android-pixel-private-chat-collapse 标记 t2 完成，再原样执行本任务 command（gates/t2.sh）：顶部存在性护栏（scripts/android-pixel-private-chat-collapse.test.mts 存在、PhonePrefsStore.kt 含 isPixelBotDialogCollapsed、PixelChatPanel.kt 含「收起聊天」，缺失即 <1s 退出 1，不拉起回归）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数；范围白名单仅放行 PixelChatPanel.kt、PixelOfficeScreen.kt、PhonePrefsStore.kt、scripts/android-pixel-private-chat-collapse.test.mts、docs/pixel-office-must-disposition.md 与变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/e2e 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test 清旧 XML；原样执行 580 字节完整回归 → T2_REGRESSION_EXIT=0；Android core XML 无失败 → T2_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T2_GUARD_ZERO；verify 断言 valid:true、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics=[] → T2_VERIFY_OK。把 gate-t2.log、regression.log、verify.json 复制到 ~/.local/share/dsh-handoff/fix-android-pixel-private-chat-collapse/evidence/；失败保留日志报架构师，不放宽断言；不 archive、不 push、不合 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f scripts/android-pixel-private-chat-collapse.test.mts
