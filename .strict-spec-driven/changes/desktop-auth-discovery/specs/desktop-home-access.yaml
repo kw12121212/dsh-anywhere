@@ -130,7 +130,7 @@ operations:
           - THEN: 下一个时间步再提交一次并连上
     session-follows-gateway:
       strength: MUST
-      statement: 家里的会话只由持久化会话分区保存，名为 __Host-dsh_gw_session，只发给 dsh 的规范地址，应用重启后仍有效。只有网关错误码 login_required 使会话失效；dsh 自己返回的 401 按普通断线处理，不当作需要重新登录。得知设备被吊销、过期或未登记时清除会话。
+      statement: 家里的会话只由持久化会话分区保存，名为 __Host-dsh_gw_session，应用重启后仍有效；主进程只在访问 dsh 的规范地址时带上它，更新、诊断与发现请求都不带。只有网关错误码 login_required 使会话失效；dsh 自己返回的 401 按普通断线处理，不当作需要重新登录。得知设备被吊销、过期或未登记时清除会话。
       scenarios:
         own-401:
           - GIVEN: 已登录

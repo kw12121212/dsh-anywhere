@@ -10,13 +10,13 @@ sections:
       status: complete
     red-baseline:
       text: 先提交单元测试（一行配置、发现、选路、证书核对、动态码、登记、登录、换证、转发口、绑定与解除），此时没有实现，必须失败。
-      status: pending
+      status: complete
     protocol-core:
       text: 实现协议部分：一行配置、发现与缓存、三路选路与信任、动态码、登记、网关会话与换证。
-      status: pending
+      status: complete
     local-door:
       text: 实现本机转发口与分区安装、口令应答、关闭。
-      status: pending
+      status: complete
     home-access:
       text: 实现绑定、连接前检查、问题分类、解除绑定，以及加密存放。
       status: pending

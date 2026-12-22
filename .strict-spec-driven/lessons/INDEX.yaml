@@ -405,6 +405,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/security/android-keystore-4ef87d.yaml
+    chromium-92bd98:
+      title: 换了客户端证书或绑定后，Chromium 保留的连接仍出示旧证书：代理与会话分区两头都要断开
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/security/chromium-92bd98.yaml
   testing:
     playwright-page-evaluate-cdp-csp-eval-7bf922:
       title: Playwright page.evaluate 经 CDP 执行会绕过 CSP 的 eval 检查
@@ -1012,6 +1017,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/uiautomator-dump-d5fbeb.yaml
+    json-electron-f07fe9:
+      title: 变异用的克隆目录旁边不要放同名的 .json：electron . 会把它当成入口加载
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/json-electron-f07fe9.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

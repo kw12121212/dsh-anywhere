@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: json-electron-f07fe9
+  title: 变异用的克隆目录旁边不要放同名的 .json：electron . 会把它当成入口加载
+category: tooling
+status: active
+created_at: '2026-12-22T18:19:14.005Z'
+updated_at: '2026-12-22T18:19:14.005Z'
+context: 在 /tmp/c7-mut 里跑 Electron 端到端变异，结果文件写在 /tmp/c7-mut.json
+observation: 窗口一直不出现，两项变异看起来被打红，其实基线也起不来：Electron 按扩展名先解析到同名的 .json 文件
+takeaway: 变异结论先看基线是否全绿；临时结果文件不要与应用目录同名
+applies_when: 在副本目录里启动 Electron 或做端到端变异核验
+occurrences:
+  - origin: desktop-auth-discovery
+    date: '2026-12-22'
+    evidence: TypeError ERR_IMPORT_ATTRIBUTE_MISSING file:///tmp/c7-mut.json

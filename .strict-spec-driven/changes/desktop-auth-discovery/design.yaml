@@ -23,8 +23,8 @@ decisions:
     decision: 会话到期时自动重新登录，不要求用户再确认
     rationale: Electron 没有三个系统通用的确认界面；方案 5.7 允许以系统登录和钥匙串保护代替，并要求写明与手机的差异
   cookie-in-partition:
-    decision: 登录请求从会话分区发出，会话 cookie 由分区自己保存，主进程只按名称查询有没有
-    rationale: 远程页面和主进程天然共用，不另存一份明文
+    decision: 登录、状态与换证请求由主进程经同一份选路代码直接发出，收到的会话写入 persist:dsh 分区，由分区保存；本机文件只记提交过动态码的最后一个时间步
+    rationale: 远程页面和主进程天然共用会话，不另存一份明文；直接发出才能分清「没有连上」与「已经发出但没有答复」，决定动态码是否算用掉
   roots-at-build:
     decision: 根证书沿用 DSH_HOME_ROOTS 与缺省路径，由 electron-vite 构建时写入
     rationale: 与 Android 同一份文件，发版时只准备一次；不进仓库

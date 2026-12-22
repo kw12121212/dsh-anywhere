@@ -58,7 +58,7 @@ export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView)
   const codeForm = (): Child[] => {
     submit.disabled = input.value.trim() === ''
     return [
-      text('让这台电脑连着家里的网络，在家里电脑上运行 dsh-authgw onboard --text，然后粘贴它显示的一行文字。'),
+      text('让这台电脑连着家里的网络，在家里电脑上运行 dsh-authgw onboard --label 名称 --text，然后粘贴它显示的一行文字。'),
       input,
       make('div', { className: 'actions' }, submit, view.host !== null && button('home-back', '返回', () => ((entering = false), (error = ''), render()), true)),
       text('密钥由系统的密码服务加密保存。登录到期后会自动重新登录，不再单独确认，请给系统账号设置密码并开启锁屏。', 'home-hint')

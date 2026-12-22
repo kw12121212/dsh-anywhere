@@ -38,7 +38,7 @@ describe('「家里电脑」区块（desktop-home-access）', () => {
     const input = $<HTMLInputElement>('.home-code')!
     expect([input.type, $<HTMLButtonElement>('#home-bind')!.disabled]).toEqual(['password', true])
     expect(root.textContent).toContain('不再单独确认')
-    expect(root.textContent).toContain('onboard --text')
+    expect(root.textContent).toContain('onboard --label 名称 --text')
     type('dsh1;enroll=秘密')
     $('#home-bind')!.click()
     await tick()
