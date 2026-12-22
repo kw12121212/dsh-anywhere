@@ -7,7 +7,7 @@ sections:
   Implementation:
     red-baseline:
       text: 先提交测试：wire、limit、relay 端到端、ssh、cli 与布局守卫测试；此时没有实现，go test 必须失败。
-      status: pending
+      status: complete
     implement-relay:
       text: 实现线协议、限流、server、agent、connect、pki 与命令行，满足 public-relay 全部要求。
       status: pending
