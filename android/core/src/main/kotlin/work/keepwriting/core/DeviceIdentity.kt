@@ -100,7 +100,7 @@ class DeviceIdentity(private val dir: Path, internal val keys: DeviceKeys, inter
         val chain = Json.Value.Array(record.chain.map { Json.Value.StringValue(encode(it.encoded)) })
         writeAtomically(file, Json.encode(Json.Value.Object(fields + ("chain" to chain))) + "\n")
         current = Current(record, SingleKeyManager(record, private))
-        if (old != null && old.deviceId != record.deviceId) dropSession()
+        if (old?.deviceId != record.deviceId) dropSession()
         if (old != null && old.alias != record.alias) keys.delete(old.alias)
     }
 

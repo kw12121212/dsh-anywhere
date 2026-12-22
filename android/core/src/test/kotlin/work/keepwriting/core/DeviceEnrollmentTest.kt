@@ -8,6 +8,7 @@ import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -195,23 +196,21 @@ class DeviceEnrollmentTest {
     /** 旧登记已经读不出来（文件损坏或私钥丢失）时重新登记，旧会话同样不能留下。 */
     @Test
     fun reEnrollmentDropsSessionOfUnreadableRegistration() {
-        fun damage() = phone.dir.resolve(DeviceIdentity.FILE_NAME).toFile().run { writeText(readText().dropLast(30)) }
-        for ((name, lose) in mapOf("文件损坏" to ::damage, "私钥丢失" to { keys.issued.clear() })) {
+        for (lostKey in listOf(false, true)) {
+            val phone = Phone(gateway, keys)
+            val name = if (lostKey) "私钥丢失" else "文件损坏"
+            val session = phone.dir.resolve(GatewaySession.FILE_NAME).toFile()
+            gateway.enrollReply = null
             phone.enroll()
-            phone.now += 60_000
+            phone.now += if (lostKey) 120_000 else 0 // 假网关不接受上一轮用过的时间步
             phone.session.login()
-            val old = phone.session.cookieFor("https://${TestPki.HOST}:13080/")!!.substringAfter('=')
-            assertTrue(old in files(), name)
-            lose()
+            assertTrue("session-value" in session.readText(), name)
+            if (lostKey) keys.issued.clear() else phone.dir.resolve(DeviceIdentity.FILE_NAME).toFile().run { writeText(readText().dropLast(30)) }
             val restarted = phone.restart()
             assertNull(restarted.identity.registered(TestPki.HOST), name)
             gateway.enrollReply = { TestHome.ok(gateway.enrolled(keys.issued.getValue(keys.created.last()).chain, id = "bbbbbbbbbbbbbbbb")) }
             restarted.enroll()
-            assertTrue(old !in files(), "$name：旧会话不应留在文件里")
-            restarted.identity.forget()
-            phone.identity.forget()
-            gateway.enrollReply = null
-            gateway.now = { phone.now }
+            assertFalse(session.exists(), "$name：旧会话不应留在文件里")
         }
     }
 
