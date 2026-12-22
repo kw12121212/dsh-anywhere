@@ -22,6 +22,7 @@ scope:
     - tools/dsh-relay 全部源码、测试、deploy 单元文件与 RUNBOOK.md
     - 仓库根 .gitignore 忽略本工具编译产物；config.yaml 完整回归命令追加本工具测试
     - 新建主规范 public-relay、场景 remote-access/reach-home-through-relay，以及中转专用技术规则
+    - AGENTS.md 中的完整回归命令副本，与 config.yaml 保持逐字一致
   out:
     - 不部署：不往 zwali 或家里安装、不改防火墙、云安全组、Tailscale、frps、frpc、sshd 和 dsh-web，等老板确认「开始」
     - 不做认证网关、发现服务、Android 与桌面端改动，它们各自是独立 change

@@ -39,7 +39,7 @@ func newSSHRig(t *testing.T) *sshRig {
 	})
 	pool := x509.NewCertPool()
 	pool.AddCert(s.devCA.cert)
-	s.startAgent(map[byte]string{serviceSSH: addr}, &sshGate{certFile: cert, keyFile: key, deviceCAs: pool, allowFile: s.allow, recheck: 50 * time.Millisecond})
+	s.startAgent(map[byte]string{serviceSSH: addr}, &sshGate{certFile: cert, keyFile: key, deviceCAs: pool, allowFile: s.allow, recheck: 50 * time.Millisecond, handshake: time.Second})
 	return s
 }
 
@@ -115,6 +115,41 @@ func TestSSHRefusals(t *testing.T) {
 	if n := s.hits.Load(); n != 0 {
 		t.Fatalf("被拒的来访仍然连到了 sshd，共 %d 次", n)
 	}
+}
+
+// 用默认的 ssh 限额：静默连接占满单 IP 名额时只影响 ssh，且会在握手时限后让出。
+func TestSilentSSHVisitorsOnlyBlockSSHBriefly(t *testing.T) {
+	r := newRig(t, nil)
+	echo, _ := target(t, func(c *net.TCPConn) { parseProxyV2(t, c); io.Copy(c, c) })
+	cert, key := savePair(t, must(newLeaf(r.ca, "gw", x509.ExtKeyUsageServerAuth, nil, []string{"home.example"}, time.Hour)), "gw")
+	r.startAgent(map[byte]string{serviceDsh: echo, serviceSSH: "127.0.0.1:1"}, &sshGate{
+		certFile: cert, keyFile: key, deviceCAs: x509.NewCertPool(), allowFile: "none", recheck: time.Second, handshake: time.Second})
+	var silent []*net.TCPConn
+	for range services[2].limits.PerIP {
+		silent = append(silent, dial(t, r.data[serviceSSH]))
+	}
+	active := func() int {
+		l := r.srv.limiters[serviceSSH]
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		return l.active
+	}
+	eventually(t, "ssh 名额占满", func() bool { return active() == len(silent) })
+	closedFast(t, r.data[serviceSSH])
+	c := dial(t, r.data[serviceDsh])
+	fmt.Fprint(c, "ping")
+	b := make([]byte, 4)
+	if _, err := io.ReadFull(c, b); err != nil || string(b) != "ping" {
+		t.Fatalf("ssh 占满影响了 dsh: %q %v", b, err)
+	}
+	for _, c := range silent {
+		c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if _, err := c.Read(b); err != io.EOF {
+			t.Fatalf("静默连接没有在握手时限后关闭: %v", err)
+		}
+		c.Close()
+	}
+	eventually(t, "ssh 名额让出", func() bool { return active() == 0 })
 }
 
 func TestSSHRevocation(t *testing.T) {

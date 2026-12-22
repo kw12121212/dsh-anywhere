@@ -173,13 +173,14 @@ type sshGate struct {
 	deviceCAs         *x509.CertPool
 	allowFile         string
 	recheck           time.Duration
+	handshake         time.Duration // 静默来访者最多占用名额这么久
 }
 
 func (g *sshGate) admit(ctx context.Context, stream muxStream) (*tls.Conn, string, error) {
 	conf := serverSideTLS(g.certFile, g.keyFile, g.deviceCAs, sshALPN, func(c *x509.Certificate) error {
 		return allowedByFile(g.allowFile, fingerprint(c))
 	})
-	_ = stream.SetDeadline(time.Now().Add(handshakeTimeout * 2))
+	_ = stream.SetDeadline(time.Now().Add(g.handshake))
 	conn := tls.Server(stream, conf)
 	if err := conn.HandshakeContext(ctx); err != nil {
 		return nil, "", err

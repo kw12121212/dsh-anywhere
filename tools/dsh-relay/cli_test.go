@@ -36,6 +36,7 @@ func TestUsageErrors(t *testing.T) {
 		{"server", "--cert", "a", "--key", "b", "--ca", "c", "--bind", "::1"},
 		{"server", "--cert", "a", "--key", "b", "--ca", "c", "--limit", "web=1/1/1/1"},
 		{"server", "--cert", "a", "--key", "b", "--ca", "c", "--limit", "dsh=0/1/1/1"},
+		{"server", "--cert", "a", "--key", "b", "--ca", "c", "--limit", "dsh=500/48/20/60"},
 		{"agent", "--server", "203.0.113.1:27443", "--cert", "a", "--key", "b", "--ca", "c", "--ssh-cert", "only-one"},
 		{"agent", "--server", "203.0.113.1:27443", "--cert", "a", "--key", "b", "--ca", "c", "--dsh-target", "127.0.0.1:13080"},
 	} {
@@ -87,6 +88,9 @@ func TestPKI(t *testing.T) {
 	}
 	if _, err := srv.Verify(x509.VerifyOptions{Roots: pool, KeyUsages: []x509.ExtKeyUsage{x509.ExtKeyUsageClientAuth}}); err == nil {
 		t.Error("server 证书不应能冒充 agent")
+	}
+	if _, err := loadCA(filepath.Join(dir, "relay-ca.pem"), filepath.Join(dir, "agent-key.pem")); err == nil {
+		t.Error("证书与私钥不成对时应报错")
 	}
 	caBefore, agentBefore := read("relay-ca.pem"), read("agent.pem")
 	if code, _, e := run(args...); code != exitFailure || !strings.Contains(e, "已存在") || read("agent.pem") != agentBefore {

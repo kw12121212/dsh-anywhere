@@ -112,6 +112,9 @@ func loadCA(certPath, keyPath string) (keyPair, error) {
 	if !ok {
 		return keyPair{}, bad
 	}
+	if pub, ok := cert.PublicKey.(*ecdsa.PublicKey); !ok || !pub.Equal(&ec.PublicKey) {
+		return keyPair{}, fmt.Errorf("%s 与私钥不是一对", certPath)
+	}
 	return keyPair{cert, ec}, nil
 }
 
@@ -124,6 +127,9 @@ func exists(path string) bool {
 func makePKI(dir string, serverIP net.IP, agentID string, renew bool) error {
 	p := func(name string) string { return filepath.Join(dir, name) }
 	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	if err := os.Chmod(dir, 0o700); err != nil { // 目录可能早已存在且权限更宽
 		return err
 	}
 	if !renew {

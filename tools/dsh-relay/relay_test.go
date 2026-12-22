@@ -272,6 +272,16 @@ func TestAgentAuthentication(t *testing.T) {
 	})
 }
 
+// 控制口的静默连接必须在握手时限后断开。
+func TestSilentControlConnectionIsDropped(t *testing.T) {
+	r := newRig(t, nil)
+	c := dial(t, r.control)
+	c.SetReadDeadline(time.Now().Add(handshakeTimeout + 2*time.Second))
+	if n, err := c.Read(make([]byte, 1)); n != 0 || os.IsTimeout(err) || err == nil {
+		t.Fatalf("静默连接没有被断开: n=%d err=%v", n, err)
+	}
+}
+
 func register(t *testing.T, addr string, conf *tls.Config, h hello) (hello, error) {
 	t.Helper()
 	c := tls.Client(dial(t, addr), conf)

@@ -55,7 +55,8 @@ const serverUsage = `dsh-relay server — 公网中转服务端（只搬字节�
   --ca            中转 CA 公开证书，用来校验 agent
   --bind          监听地址（默认 0.0.0.0）；端口固定：控制 27443，dsh 13080，discovery 18791，ssh 27422
   --agent-id      允许注册的 agent 证书名字（默认 agent-gamepc）
-  --limit         覆盖某服务的限额，格式 总并发/单IP并发/每秒新建/突发，例如 dsh=192/48/20/60；可重复
+  --limit         覆盖某服务的限额，格式 总并发/单IP并发/每秒新建/突发，例如 dsh=192/48/20/60；可重复。
+                  三个服务的总并发之和不能超过 512（agent 的上限）
 `
 
 const agentUsage = `dsh-relay agent — 家里一侧，主动出站注册并转发到写死的本机目标
@@ -181,6 +182,13 @@ func (f limitFlag) Set(v string) error {
 	return fmt.Errorf("未知服务 %q，只能是 %s", name, strings.Join(serviceNames(), "、"))
 }
 
+func (f limitFlag) total() (n int) {
+	for _, l := range f {
+		n += l.Total
+	}
+	return n
+}
+
 func defaultLimits() limitFlag {
 	m := limitFlag{}
 	for _, s := range services {
@@ -209,6 +217,10 @@ func serverCmd(args []string, stdout, stderr io.Writer) int {
 	}
 	if ip := net.ParseIP(*bind); ip == nil || ip.To4() == nil {
 		fmt.Fprintln(stderr, "dsh-relay server: --bind 必须是 IPv4 地址")
+		return exitUsage
+	}
+	if n := lim.total(); n > maxAgentStreams {
+		fmt.Fprintf(stderr, "dsh-relay server: 三个服务的总并发之和为 %d，超过 agent 上限 %d\n", n, maxAgentStreams)
 		return exitUsage
 	}
 	pool, err := loadPool(*ca)
@@ -291,7 +303,7 @@ func agentCmd(args []string, stdout, stderr io.Writer) int {
 		if err != nil {
 			return fail(err)
 		}
-		gate = &sshGate{certFile: *o.sshCert, keyFile: *o.sshKey, deviceCAs: pool, allowFile: *o.sshAllow, recheck: sshRecheck}
+		gate = &sshGate{certFile: *o.sshCert, keyFile: *o.sshKey, deviceCAs: pool, allowFile: *o.sshAllow, recheck: sshRecheck, handshake: handshakeTimeout}
 	default:
 		fmt.Fprintln(stderr, "dsh-relay agent: --ssh-cert、--ssh-key、--device-ca、--ssh-allow 要么全给，要么全不给")
 		return exitUsage
