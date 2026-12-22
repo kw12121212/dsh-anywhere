@@ -201,15 +201,16 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协
 
   test('③ 图片缩略图经 image 端点放大 + 主进程 /api/file 仅查询串 302→200 与跨源/413 防护', async () => {
     const loadImageButton = session.page.getByTestId('chat-load-image-btn').first()
-    // 主进程预取也会对页内图片发 image 请求：只断言点击「加载图片」新增的那一次
+    // 主进程预取也会对页内图片发 image 请求（整份 spec 连跑时与点击交错）：只看点击后新增的请求，
+    // 且预取对 room-1 页同一张图的载荷与点击相同、无法区分来源，故断言新增请求包含该载荷而不数条数；
+    // 页面自己拿到了图片由其后「缩略图可见 + lightbox 为 data:image」证明（预取只写离线缓存，不回传页面）
     const imageRequestsBefore = session.fake.apiRequests.filter((r) => r.endpoint === 'image').length
     await scrollIntoViewAndSettle(session.page, loadImageButton)
     await loadImageButton.click()
     const thumb = session.page.getByTestId('rich-img-thumb').first()
     await expect(thumb).toBeVisible()
     const addedImageRequests = session.fake.apiRequests.filter((r) => r.endpoint === 'image').slice(imageRequestsBefore)
-    expect(addedImageRequests).toHaveLength(1)
-    expect(addedImageRequests[0]?.payload).toEqual({ sessionId: 'room-1', attachmentId: 'att-1' })
+    expect(addedImageRequests.map((r) => r.payload)).toContainEqual({ sessionId: 'room-1', attachmentId: 'att-1' })
     await thumb.click()
     const lightbox = session.page.getByTestId('rich-img-lightbox').first()
     await expect(lightbox).toBeVisible()
