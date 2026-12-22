@@ -19,7 +19,7 @@ sections:
       status: complete
     review-round-2:
       text: 按第二轮复审修正：登记、换发、旧证书作废失败时完整恢复状态文件与两个名单；登录检查改为 401、404、其他三种结果；补吊销写失败、过期证书、私钥不外发的测试。先提交失败的测试，再改实现。
-      status: pending
+      status: complete
   Testing:
     unit-and-race:
       text: 跑竞态检测与静态检查。

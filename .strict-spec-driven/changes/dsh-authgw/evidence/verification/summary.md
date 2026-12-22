@@ -64,4 +64,13 @@ dsh_down=502 t=0.017243   after_revoke=403   ssh_allow_lines=0   token_in_logs=0
 ## 定向与完整回归
 - `go vet ./... && go test -race -count=1 ./...`：退出 0（24.9s）；两项模糊测试各 10 秒退出 0
 - 变异 29 项全红，见 mutations.md
-- 完整回归一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，见 full-regression-review-round.log（被测提交 ee65cb8c，基于 dev 25ee4aa1）
+- 完整回归一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok（被测提交 ee65cb8c，基于 dev 25ee4aa1；日志已由第三轮的替换）
+
+# 第二轮复审后（第三轮）
+
+- 阻塞项：证书切换写失败只撤回内存。先补 TestCertificateSwitchRollsBack、TestFailedWritesLeaveNoTrace，各含「名单写不进」「状态写不进」两种情况，写失败后立即比对三个文件并重启验证；旧实现上都退出 1，改后退出 0
+- 登录检查改为三种结果：401 失效、404 有效、其他 502。旧实现上 200、302、403、500、503 五种都没有返回 502
+- 过期证书留在名单、enroll 提交内容不含私钥：行为原本就对，只补断言
+- `go vet ./... && go test -race -count=1 ./...`：退出 0（23.2s）；变异 9 项全红
+- 真实 dsh 冒烟重跑，结果与第二轮相同：head_after_broken_login=200、broken2_get_index=200、upstream_logins=4、dsh_down=502、after_revoke=403、token_in_logs=0
+- 完整回归一次通过，退出 0：vitest 2102、e2e 216、BUILD SUCCESSFUL、4 个 Go 工具 ok，见 full-regression-review-round.log（被测提交 3ed56f4c，基于 dev 8b8864d9）
