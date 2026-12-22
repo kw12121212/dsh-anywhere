@@ -229,6 +229,7 @@ class GatewaySessionTest {
     fun renewalSwitchesCertificateOnNewConnections() {
         phone.session.login()
         assertFalse(phone.session.renewIfDue())
+        assertTrue(gateway.paths().none { it.endsWith("/renew") }, "没到时间不请求换证")
         val old = phone.identity.registered(TestPki.HOST)!!.chain[0]
         val next = TestPki.reissue(keys.issued.values.single())
         assertNotEquals(old, next.chain[0])
