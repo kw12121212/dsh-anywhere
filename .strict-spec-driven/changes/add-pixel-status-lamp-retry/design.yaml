@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: add-pixel-status-lamp-retry
+approach:
+  - 'StatusPanel.tsx 扩展 StatusLamp：读取 statusView(snapshot, lang)，若 actions 含 retry，则在既有状态灯旁（外层 inline-flex 容器，如 `.pixel-status-lamp-wrap`）渲染独立原生 `<button type="button" data-testid="status-lamp-retry">`，可见文本取 action.label（重试 / Retry），可键盘聚焦、可读名与可见文本一致；StatusLampProps 增加可选 onAction?: (action: Action) => void，点击执行 onAction?.(''retry'')。既有状态灯元素保留 role=status、data-testid=connection-status、data-status、data-tone、aria-label/title、形状符号与短标签不变。PixelShell 渲染 StatusLamp 时传 onAction：action === ''retry'' 时调用 window.dshPixel?.retry?.()（缺失安全）；在线/连接中等无 retry action 的状态不渲染按钮。StatusPanel.test.tsx 与 PixelShell.test.tsx 补测试，先红后绿并做变异；delta-spec 更新 pixel-office-hud-skin 与新场景；t1 跑两测试文件 + typecheck，t2 跑 622 字节完整回归 + verify 2/2。'
+decisions:
+  lamp-retry-reuses-statusview-action:
+    decision: lamp-retry-reuses-statusview-action：状态灯按钮的出现条件与文案复用 statusView(snapshot, lang).actions（action === 'retry' → label「重试」/「Retry」），点击经 StatusLamp.onAction 回调由 PixelShell 调用既有 window.dshPixel.retry()；不新增文案表或 IPC。
+    rationale: statusView 已是连接状态动作与双语文案的唯一来源，完整面板 StatusPanel 已按它渲染重试按钮并经 window.dshPixel.retry() 接线；状态灯复用同一动作表与通道，行为一致、测试只需注入回调。
+  lamp-retry-separate-button:
+    decision: lamp-retry-separate-button：按钮是状态灯旁独立原生 button（与 role=status 的 `.pixel-status-lamp` 元素并列，包在 inline-flex 容器内），不放进 role=status 元素内部；connection-status 及其属性、既有内联样式不变。
+    rationale: 交互按钮嵌在 role=status 的 live region 内会破坏读屏语义、点击也落在状态播报区；独立按钮可键盘聚焦、可读名清晰，并保持既有测试钩子与灯文本。
+  lamp-retry-only-with-action:
+    decision: lamp-retry-only-with-action：仅当 statusView.actions 含 retry 时显示（有缓存内容时即重连中 reconnecting；forbidden-host 等含 retry 但走完整状态面板的状态不会渲染状态灯）；在线、连接中、未配置、会话失效不显示；完整状态面板的既有重试/打开设置按钮与文案不变。
+    rationale: 与 statusView 动作表一致，不另写状态判断；没有重试意义的状态不提供操作，完整面板负责需要用户操作的状态。
+  lamp-retry-spec-delta:
+    decision: lamp-retry-spec-delta：delta-spec 修改 pixel-office.yaml 的 pixel-office-hud-skin：statement 增加「重连中顶栏状态灯旁提供重试按钮（中英可读名、可键盘聚焦、经既有重试通道、不展开完整面板；在线/连接中等不显示）」；cached-content-while-connecting 的 THEN 补充重连中另有重试按钮；新增 status-lamp-retry 场景；其余 8 个既有场景原文保留。不改其它规格或技术标准。
+    rationale: 这是用户可见的连接状态操作新增，必须同步更新主规格 pixel-office-hud-skin 与新场景；只影响该需求，不改其它规格或工程标准。
+alternatives:
+  - option: 让整个状态灯作为点击重试入口（不新增独立按钮）
+    reason: 状态指示器被当作按钮会让读屏与可发现性变差，在线时也不应可点；独立按钮文案明确、可键盘聚焦，符合老板「加重试按钮」的字面要求。
+  - option: StatusLamp 内部直接调用 window.dshPixel.retry() 而不接受回调 prop
+    reason: 组件直接触达全局 IPC 不利测试与复用；通过 onAction 回调由 Shell 接线，保持 StatusLamp 纯展示、测试可注入，与 StatusPanel 的 onAction 约定一致。
+risks:
+  - 顶栏空间狭窄时新增按钮可能挤压布局；实现用紧凑像素风按钮并放在 inline-flex 容器中，需在测试与人工查看中确认不换行/不溢出；本轮不做模拟器/真机（Electron 页面），也未新增 e2e。
+  - StatusPanel.test 现有「紧凑灯不渲染操作按钮」断言只适用于在线/无 retry 动作状态，改造时需保持在线/连接中无按钮并更新/补充重连中用例；若按钮被塞进 role=status 元素内会破坏既有 textContent 断言。
+  - 完整状态面板（未配置/会话失效/请求被拒/无缓存）继续只在其它状态展示；若状态灯错误显示 forbidden-host 等不应显示的动作会与完整面板重复，需保证只显示 retry 且仅灯展示场景。

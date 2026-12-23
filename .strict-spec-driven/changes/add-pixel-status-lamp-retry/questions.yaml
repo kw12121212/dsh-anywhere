@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: add-pixel-status-lamp-retry
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 老板 2026-12-23 拍板「连接状态灯加重试按钮」；当前像素办公室有本地缓存时只显示顶栏状态灯、重连中无立即重试入口。
+    answer: 有本地缓存内容可显示时，像素办公室在连接中/重连中/离线不展开完整状态面板，只显示顶栏状态灯；重连中状态灯只展示状态，没有立即重试入口，用户只能等自动退避。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 需要可判定的验收：重连中状态灯出现重试按钮、点击触发 retry、其它状态不显示。
+    answer: 重连中时顶栏状态灯旁出现可键盘聚焦、中英可读的「重试」/「Retry」按钮，点按调用既有重试通道立即发起一次重连重试；在线、连接中不显示该按钮；不展开完整状态面板；完整状态面板的既有重试/打开设置按钮不变。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 老板 2026-12-23 拍板，Chief 列入本批次待办。
+    answer: 老板 2026-12-23 拍板「连接状态灯加重试按钮」，Chief 12-23 次批清单要求实现。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What is explicitly out of scope?
+    context: 限定在 Electron 像素办公室状态灯的按钮与重试接线。
+    answer: 不改连接/重连/退避/探测算法与主进程 retry IPC；不改完整 StatusPanel 的按钮、布局、文案及其它状态面板行为；不改 Android、离线队列、聊天面板、其它 HUD；不改 e2e 既有断言；不新增依赖、不发版、不动 main/tag；不改 pixel-office-hud-skin 之外的规格。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 明确按钮出现条件与动作接线口径。
+    answer: 在现有 StatusLamp 上按 statusView(snapshot, lang).actions 含 retry 动作时（有缓存可显示的重连中；forbidden-host 等走完整面板）增加原生重试按钮，点击调用既有 window.dshPixel.retry()；按钮独立于 role=status 元素、可键盘聚焦；状态灯既有 connection-status 钩子与可读名保留；同步更新 pixel-office-hud-skin 规格与组件/Shell 接线测试。
+    status: resolved
+    kind: requirement
+    answered_by: human
