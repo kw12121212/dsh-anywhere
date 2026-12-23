@@ -456,14 +456,18 @@ test.describe('electron-office-chat-ops-wiring', () => {
     s.fake.apiStatus(500)
     await s.page.getByTestId('chat-input').fill('online-fail-msg')
     await s.page.getByTestId('chat-send-btn').click()
-    await expect(s.page.getByTestId('chat-retry-btn')).toBeVisible()
-    await expect(s.page.locator('[data-testid="chat-outbox-row"]').filter({ hasText: 'online-fail-msg' })).toContainText('未发送')
+    // 纯文字发送失败（pixel-office-chat-draft）：不留未发送行、不出重试入口，文字退回输入框成为草稿；应用从不自动重发
+    await expect(s.page.getByTestId('chat-input')).toHaveValue('online-fail-msg')
+    await expect(s.page.getByTestId('chat-retry-btn')).toHaveCount(0)
+    await expect(s.page.locator('[data-testid="chat-outbox-row"]').filter({ hasText: 'online-fail-msg' })).toHaveCount(0)
     s.fake.apiStatus(null)
     await s.page.waitForTimeout(1500)
     expect(sendsOf('online-fail-msg')).toHaveLength(1)
-    await s.page.getByTestId('chat-retry-btn').click()
+    // 未编辑再次发送：只发送一次且复用原 requestId
+    await s.page.getByTestId('chat-send-btn').click()
     await expect.poll(() => sendsOf('online-fail-msg').length).toBe(2)
     expect(sendsOf('online-fail-msg')[1]!.payload?.['requestId']).toBe(sendsOf('online-fail-msg')[0]!.payload?.['requestId'])
+    await expect(s.page.getByTestId('chat-input')).toHaveValue('')
 
     // —— 离线模拟（带 --dsh-test-offline-sim 时暴露 offlineSetSimulated）：状态条与面包屑同时提示，场景无水印 ——
     const hasOfflineSim = await s.page.evaluate(

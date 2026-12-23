@@ -248,17 +248,19 @@ test.describe('音效引擎', () => {
       await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
       await expect.poll(async () => (await events(page)).includes('enter')).toBe(true)
       expect(await events(page)).toContain('click')
-      // 发送失败：打开 fake 的发送失败开关，在平台组里发一条消息 → error，未发送 / 重试入口保留；关掉开关后重试成功不再响 error
+      // 发送失败：打开 fake 的发送失败开关，在平台组里发一条消息 → error 仍响；纯文字失败不留未发送 / 重试入口，
+      // 文字退回输入框成为草稿（pixel-office-chat-draft）；关掉开关后再点发送成功不再响 error
       await clearNotes(page)
       fake.setSendFail(true)
       await page.getByTestId('chat-input').fill('hello')
       await page.getByTestId('chat-send-btn').click()
-      await expect(page.getByTestId('chat-retry-btn')).toBeVisible()
+      await expect(page.getByTestId('chat-input')).toHaveValue('hello')
+      await expect(page.getByTestId('chat-retry-btn')).toHaveCount(0)
       await expect.poll(async () => (await events(page)).includes('error')).toBe(true)
       fake.setSendFail(false)
       await clearNotes(page)
-      await page.getByTestId('chat-retry-btn').click()
-      await expect(page.getByTestId('chat-retry-btn')).toBeHidden()
+      await page.getByTestId('chat-send-btn').click()
+      await expect(page.getByTestId('chat-input')).toHaveValue('')
       await page.waitForTimeout(300)
       expect(await events(page)).not.toContain('error')
       // 给 Alice 一个去「客服组」的活动委派（live 的 work 整份下发：state 应答里 live 字段盖在团队字段之上）

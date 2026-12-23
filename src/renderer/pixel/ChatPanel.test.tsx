@@ -2,6 +2,7 @@
 import { render } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatPanel } from './ChatPanel'
+import { chatDraftKey, queuedDraftKeyOf, readChatDraft, writeChatDraft } from './chat-drafts'
 
 const flush = (ms = 10): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -33,7 +34,7 @@ const typeDraft = (text: string): void => {
 const IMAGE_LIMITS = { maxBytes: 1024 * 1024, maxFileBytes: 1024 * 1024, maxImagesPerMessage: 4, maxMessageImageBytes: 4 * 1024 * 1024 }
 
 describe('ChatPanel（electron-office-chat-core）', () => {
-  it('加载消息、渲染轮次事件系统行、发送清空输入框、失败后手动重试复用 requestId 且不自动重发', async () => {
+  it('加载消息、渲染轮次事件系统行、发送清空输入框、纯文字失败退回输入框草稿且再次发送复用 requestId、不自动重发', async () => {
     const calls: { endpoint: string; payload: Record<string, unknown> }[] = []
     let failSend = true
     const mockCall = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
@@ -72,23 +73,26 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     await flush()
     ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
-    expect(input.value).toBe('')
+    // mock 的失败回得快：flush 期间已走完失败分支，输入框随即被退回的草稿回填（「发送受理即清空」由专门用例覆盖）
 
-    const retryBtn = document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement
-    expect(retryBtn).toBeTruthy()
+    // 纯文字发送失败（pixel-office-chat-draft）：不留「未发送」行，文字退回输入框成为草稿；再次点发送才发出一次
+    await vi.waitFor(() => expect(input.value).toBe('hello room'))
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
     const sendCalls1 = calls.filter((c) => c.endpoint === 'send')
     expect(sendCalls1).toHaveLength(1)
     const firstReqId = sendCalls1[0]!.payload.requestId
     expect(sendCalls1[0]!.payload).toEqual({ sessionId: 'r1', text: 'hello room', requestId: firstReqId })
     expect('roomId' in sendCalls1[0]!.payload).toBe(false)
 
-    // 手动重试复用同一 requestId
+    // 未编辑再次发送：复用同一 requestId
     failSend = false
-    retryBtn.click()
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
     const sendCalls2 = calls.filter((c) => c.endpoint === 'send')
     expect(sendCalls2).toHaveLength(2)
     expect(sendCalls2[1]!.payload.requestId).toBe(firstReqId)
+    expect(input.value).toBe('')
   })
 
   it('私聊命令栏支持运行统计与 Bot 间消息，只读宿主禁用输入', async () => {
@@ -300,7 +304,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     expect(rowText('offline note')).toContain('Queued offline')
   })
 
-  it('在线失败从不自动重发：掉线再恢复也不重发、不入离线队列，只有点重试才再发一次且复用 requestId', async () => {
+  it('在线失败从不自动重发：掉线再恢复也不重发、不入离线队列，纯文字退回草稿后只有再点发送才发一次且复用 requestId', async () => {
     const sent: Record<string, unknown>[] = []
     let fail = true
     const offlineEnqueue = vi.fn(async () => ({ ok: true }))
@@ -319,7 +323,9 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     await flush()
     await type('flaky note')
     expect(sent).toHaveLength(1)
-    expect(rowText('flaky note')).toContain('Not sent')
+    // 纯文字失败退回输入框草稿：不留未发送行
+    await vi.waitFor(() => expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('flaky note'))
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
     fail = false
     render(<ChatPanel {...props} online={false} />, document.body)
     await flush()
@@ -327,17 +333,18 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     await flush()
     expect(sent).toHaveLength(1)
     expect(offlineEnqueue).not.toHaveBeenCalled()
-    ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('flaky note')
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
     expect(sent).toHaveLength(2)
     expect(sent[1]!.requestId).toBe(sent[0]!.requestId)
   })
 
-  it('恢复在线后按离线队列对账：已补发受理的转等待确认并随服务端回显消失，仍在排队的保持，补发被拒的转未发送', async () => {
+  it('恢复在线后按离线队列对账：已补发受理的转等待确认并随服务端回显消失，仍在排队的保持，补发被拒的纯文字行回收为草稿', async () => {
     vi.useFakeTimers()
     const enqueued: Record<string, unknown>[] = []
     let echo = false
-    let queue: { localId: string; status: string }[] = []
+    let queue: { localId: string; status: string; text?: string; requestId?: string }[] = []
     ;(window as { dshPixel?: unknown }).dshPixel = {
       call: vi.fn(async (endpoint: string) => {
         if (endpoint === 'room-chat') {
@@ -349,7 +356,8 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
         enqueued.push(item)
         return { ok: true }
       }),
-      offlineListQueue: vi.fn(async () => queue)
+      offlineListQueue: vi.fn(async () => queue),
+      offlineRemoveQueueItem: vi.fn(async () => true)
     }
     const props = { lang: 'en' as const, mode: 'room' as const, targetId: 'r1', title: 'Room 1', readOnly: false, roster }
     render(<ChatPanel {...props} online={false} />, document.body)
@@ -362,17 +370,21 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     // 主进程补发结果：first 已受理并离开队列，second 仍在排队，third 被拒
     queue = [
       { localId: enqueued[1]!.localId as string, status: 'queued' },
-      { localId: enqueued[2]!.localId as string, status: 'failed' }
+      { localId: enqueued[2]!.localId as string, status: 'failed', text: 'third note', requestId: enqueued[2]!.requestId as string }
     ]
     echo = true
     render(<ChatPanel {...props} online={true} />, document.body)
     await vi.advanceTimersByTimeAsync(900)
     expect(window.dshPixel.offlineListQueue).toHaveBeenCalled()
     expect(rowText('second note')).toContain('Queued offline')
-    expect(rowText('third note')).toContain('Not sent')
+    expect(window.dshPixel.offlineRemoveQueueItem).toHaveBeenCalledWith(enqueued[2]!.localId)
+    // 纯文字失败行回收（pixel-office-chat-draft）：恢复在线后的首次轮询把它从离线队列移除、文字退回本会话输入框，本地行随之消失；
+    // 带附件的行才保留未发送（本例没有）
+    expect(rowText('third note')).toBe('')
     const rows = [...document.body.querySelectorAll('[data-testid="chat-outbox-row"]')].map((r) => r.textContent)
-    expect(rows).toHaveLength(2)
+    expect(rows).toHaveLength(1)
     expect(rows.some((text) => text?.includes('first note'))).toBe(false)
+    expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('third note')
   })
 
   it('离线选附件不立即上传并入队', async () => {
@@ -672,7 +684,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     await flush()
   }
 
-  it('send 返回失败与失败后的手动重试再失败都通知 onSendFailure；重试成功不再通知，未发送 / 重试入口照常保留', async () => {
+  it('send 返回失败与失败后再次发送再失败都通知 onSendFailure；再次发送成功不再通知，纯文字失败退回输入框不出重试入口', async () => {
     let fail = true
     const calls: string[] = []
     ;(window as { dshPixel?: unknown }).dshPixel = {
@@ -687,21 +699,25 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={new Map()} onSendFailure={onSendFailure} />, document.body)
     await flush()
     await typeAndSend('hello')
-    expect(onSendFailure).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(1))
     expect(calls.filter((c) => c === 'send')).toHaveLength(1)
-    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
-    // 重试仍失败：再通知一次（重试与首发走同一条分发路径）
-    ;(q('chat-retry-btn') as HTMLButtonElement).click()
-    await flush()
-    expect(onSendFailure).toHaveBeenCalledTimes(2)
-    expect(calls.filter((c) => c === 'send')).toHaveLength(2)
-    // 重试成功：不通知，未发送行随之消失
-    fail = false
-    ;(q('chat-retry-btn') as HTMLButtonElement).click()
-    await flush()
-    expect(onSendFailure).toHaveBeenCalledTimes(2)
-    expect(calls.filter((c) => c === 'send')).toHaveLength(3)
+    // 纯文字失败退回输入框草稿：不出未发送 / 重试入口
+    await vi.waitFor(() => expect((q('chat-input') as HTMLInputElement).value).toBe('hello'))
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
+    // 再次点发送仍失败：再通知一次（与首发走同一条分发路径）
+    ;(q('chat-send-btn') as HTMLButtonElement).click()
+    await flush()
+    await vi.waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(2))
+    expect(calls.filter((c) => c === 'send')).toHaveLength(2)
+    // 再次发送成功：不通知，输入框清空、没有未发送行
+    fail = false
+    ;(q('chat-send-btn') as HTMLButtonElement).click()
+    await flush()
+    await vi.waitFor(() => expect(calls.filter((c) => c === 'send')).toHaveLength(3))
+    expect(onSendFailure).toHaveBeenCalledTimes(2)
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect((q('chat-input') as HTMLInputElement).value).toBe('')
   })
 
   it('忙碌时 steer 被拒通知 onSendFailure 且保留失败横幅；steer 成功与离线入队成功不通知；没有通道时通知', async () => {
@@ -734,14 +750,16 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     await typeAndSend('offline')
     expect(onSendFailure).toHaveBeenCalledTimes(1)
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')?.className).toContain('queued')
-    // 没有通道（window.dshPixel 不存在）：本地行标未发送并通知
+    // 没有通道（window.dshPixel 不存在）：纯文字退回输入框草稿并通知
     delete (window as { dshPixel?: unknown }).dshPixel
     render(null, document.body)
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} onSendFailure={onSendFailure} />, document.body)
     await flush()
     await typeAndSend('no channel')
-    expect(onSendFailure).toHaveBeenCalledTimes(2)
-    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+    await vi.waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(2))
+    // 纯文字没有通道：同样退回输入框草稿，不留未发送行
+    await vi.waitFor(() => expect((q('chat-input') as HTMLInputElement).value).toBe('no channel'))
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
   })
 
   it('聊天缓存先显示再后台刷新', async () => {
@@ -891,5 +909,278 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     expect(call).toHaveBeenCalledTimes(4)
     expect(msgRows().map((r) => r.id)).toEqual(['n1'])
     expect(document.body.querySelector('[data-testid="chat-list"]')).toBeTruthy()
+  })
+})
+
+// 输入框草稿（pixel-office-chat-draft）：输入即持久化、按会话隔离、发送受理即清除、纯文字失败退回草稿、离线入队边界、
+// 带附件失败保留未发送行、未编辑文字复用 requestId。
+// [req:pixel-office#pixel-office-chat-draft] [req:pixel-office#pixel-office-send-failure] [req:pixel-office#pixel-office-offline-queue]
+describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
+  const q = (testid: string): HTMLElement => {
+    const el = document.body.querySelector(`[data-testid="${testid}"]`)
+    if (el === null) throw new Error(`missing ${testid}`)
+    return el as HTMLElement
+  }
+  const inputValue = (): string => (q('chat-input') as HTMLInputElement).value
+  const roomProps = { lang: 'en' as const, mode: 'room' as const, title: 'Room', readOnly: false, roster: new Map<string, { name: string; color: string | null }>() }
+  const keyOf = (targetId: string, hostId?: string): string => chatDraftKey(hostId, 'room', targetId)
+  const reads = vi.fn(async (endpoint: string) =>
+    endpoint === 'room-chat' || endpoint === 'chat' ? { ok: true, value: { items: [], cursor: null } } : { ok: true, value: {} }
+  )
+  async function type(text: string): Promise<void> {
+    const input = q('chat-input') as HTMLInputElement
+    input.value = text
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+  }
+  async function clickSend(): Promise<void> {
+    ;(q('chat-send-btn') as HTMLButtonElement).click()
+    await flush()
+  }
+
+  it('输入即持久化草稿并按会话隔离恢复', async () => {
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: reads }
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    await type('alpha for r1')
+    // 输入即写入 localStorage（不依赖连接状态），键按 host + mode + targetId
+    expect(readChatDraft(keyOf('r1'))).toEqual({ text: 'alpha for r1' })
+    render(<ChatPanel {...roomProps} targetId="r2" />, document.body)
+    await flush()
+    expect(inputValue()).toBe('')
+    await type('beta for r2')
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    expect(inputValue()).toBe('alpha for r1')
+    render(<ChatPanel {...roomProps} targetId="r2" />, document.body)
+    await flush()
+    expect(inputValue()).toBe('beta for r2')
+    // 重开页面（卸载再挂载）仍恢复；换主机不串稿
+    render(null, document.body)
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    expect(inputValue()).toBe('alpha for r1')
+    render(<ChatPanel {...roomProps} targetId="r1" hostId="other-host" />, document.body)
+    await flush()
+    expect(inputValue()).toBe('')
+    // 清空输入即删除该会话草稿
+    render(<ChatPanel {...roomProps} targetId="r2" />, document.body)
+    await flush()
+    await type('')
+    expect(readChatDraft(keyOf('r2'))).toEqual({ text: '' })
+  })
+
+  it('发送成功后清除该会话草稿', async () => {
+    const sent: Record<string, unknown>[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+        if (endpoint === 'send') sent.push(payload)
+        return reads(endpoint)
+      })
+    }
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    await type('hello')
+    expect(readChatDraft(keyOf('r1')).text).toBe('hello')
+    await clickSend()
+    expect(sent).toHaveLength(1)
+    expect(inputValue()).toBe('')
+    expect(readChatDraft(keyOf('r1'))).toEqual({ text: '' })
+    render(null, document.body)
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    expect(inputValue()).toBe('')
+  })
+
+  it('纯文字发送失败退回输入框草稿并移除未发送行', async () => {
+    const sent: Record<string, unknown>[] = []
+    const onSendFailure = vi.fn()
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+        if (endpoint === 'send') {
+          sent.push(payload)
+          return { ok: false, reason: 'network', error: 'x' }
+        }
+        return reads(endpoint)
+      })
+    }
+    render(<ChatPanel {...roomProps} targetId="r1" onSendFailure={onSendFailure} />, document.body)
+    await flush()
+    await type('keep me')
+    await clickSend()
+    expect(sent).toHaveLength(1)
+    // 不出现未发送行与重试入口，文字退回输入框并成为草稿（带原 requestId 供未编辑重发复用）；失败音照旧
+    await vi.waitFor(() => expect(inputValue()).toBe('keep me'))
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(readChatDraft(keyOf('r1'))).toEqual({ text: 'keep me', requestId: sent[0]!.requestId as string })
+    expect(onSendFailure).toHaveBeenCalledTimes(1)
+    // 切走再回仍在；不是自动重发
+    render(<ChatPanel {...roomProps} targetId="r2" />, document.body)
+    await flush()
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    expect(inputValue()).toBe('keep me')
+    expect(sent).toHaveLength(1)
+  })
+
+  it('离线入队被拒保留输入与草稿且不新增排队行', async () => {
+    let failOnline = true
+    const sent: Record<string, unknown>[] = []
+    const offlineEnqueue = vi.fn(async () => ({ ok: false, reason: 'limit' as const }))
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+        if (endpoint === 'send') {
+          sent.push(payload)
+          return failOnline ? { ok: false, reason: 'network', error: 'x' } : { ok: true, value: {} }
+        }
+        return reads(endpoint)
+      }),
+      offlineEnqueue
+    }
+    const props = { ...roomProps, targetId: 'r1' }
+    render(<ChatPanel {...props} online={true} />, document.body)
+    await flush()
+    await type('keep me')
+    await clickSend()
+    // 先让在线失败把带 requestId 的草稿退回来
+    await vi.waitFor(() => expect(readChatDraft(keyOf('r1')).requestId).toBe(sent[0]!.requestId as string))
+    // 离线：入队被拒 → 输入、草稿、原 requestId 都保留，不新增排队行
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await flush()
+    await clickSend()
+    expect(offlineEnqueue).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
+    expect(inputValue()).toBe('keep me')
+    expect(readChatDraft(keyOf('r1'))).toEqual({ text: 'keep me', requestId: sent[0]!.requestId as string })
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent).toContain('queue is full')
+    // 没有入队通道同样视为失败：不标排队、不写映射
+    delete (window as { dshPixel?: unknown }).dshPixel
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: reads }
+    render(null, document.body)
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await flush()
+    await clickSend()
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
+    expect(inputValue()).toBe('keep me')
+    expect(readChatDraft(keyOf('r1')).text).toBe('keep me')
+  })
+
+  it('离线入队成功记录映射并在队列失败后回退对应会话草稿', async () => {
+    const enqueued: Record<string, unknown>[] = []
+    let queue: { localId: string; status: string; text: string; requestId: string }[] = []
+    const offlineRemoveQueueItem = vi.fn(async () => true)
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: reads,
+      offlineEnqueue: vi.fn(async (item: Record<string, unknown>) => {
+        enqueued.push(item)
+        // 与主进程一致：入队成功后离线队列里就有这一行（否则恢复在线时的映射清理会把它当作已不存在的行）
+        queue = [...queue, { localId: item.localId as string, status: 'queued', text: item.text as string, requestId: item.requestId as string }]
+        return { ok: true }
+      }),
+      offlineListQueue: vi.fn(async () => queue),
+      offlineRemoveQueueItem
+    }
+    const props = { ...roomProps, targetId: 'r1' }
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await flush()
+    await type('queued note')
+    await clickSend()
+    expect(enqueued).toHaveLength(1)
+    // 入队成功：输入清空、草稿清除、记下 localId → 草稿键映射
+    expect(inputValue()).toBe('')
+    expect(readChatDraft(keyOf('r1'))).toEqual({ text: '' })
+    expect(queuedDraftKeyOf(undefined, enqueued[0]!.localId as string)).toBe(keyOf('r1'))
+    // 用户在别的会话里先写了一段：r2 的输入不受回收影响
+    render(<ChatPanel {...roomProps} targetId="r2" />, document.body)
+    await flush()
+    await type('typing in r2')
+    // 补发失败：重新打开面板（恢复在线）时的首次轮询把该行从队列移除并把文字退回 r1 的草稿
+    queue = queue.map((row) => ({ ...row, status: 'failed' }))
+    render(null, document.body)
+    render(<ChatPanel {...roomProps} targetId="r2" online={true} />, document.body)
+    await flush()
+    await vi.waitFor(() => expect(offlineRemoveQueueItem).toHaveBeenCalledWith(enqueued[0]!.localId))
+    expect(readChatDraft(keyOf('r1'))).toEqual({ text: 'queued note', requestId: enqueued[0]!.requestId })
+    expect(queuedDraftKeyOf(undefined, enqueued[0]!.localId as string)).toBeNull()
+    expect(inputValue()).toBe('typing in r2')
+    render(<ChatPanel {...props} online={true} />, document.body)
+    await flush()
+    expect(inputValue()).toBe('queued note')
+  })
+
+  it('忙碌时 steer 被拒同样把纯文字退回草稿', async () => {
+    const call = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'chat') return { ok: true, value: { sessionId: 'b1', items: [], cursor: null } }
+      if (endpoint === 'steer') return { ok: false, reason: 'busy', error: 'busy' }
+      return { ok: true, value: {} }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call }
+    const onSendFailure = vi.fn()
+    render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} busy={true} onSendFailure={onSendFailure} />, document.body)
+    await flush()
+    await type('steer me')
+    await clickSend()
+    await vi.waitFor(() => expect(inputValue()).toBe('steer me'))
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')).not.toBeNull()
+    expect(onSendFailure).toHaveBeenCalledTimes(1)
+  })
+
+  it('带附件发送失败保留未发送行不退回输入框', async () => {
+    const call = vi.fn(async (endpoint: string) => {
+      if (endpoint === 'stage-image') return { ok: true, value: { id: 'att-1' } }
+      if (endpoint === 'send') return { ok: false, reason: 'server-error', error: 'x' }
+      return reads(endpoint)
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call }
+    render(<ChatPanel {...roomProps} targetId="r1" imageLimits={IMAGE_LIMITS} />, document.body)
+    await flush()
+    selectFile(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }))
+    await vi.waitFor(() => expect(call.mock.calls.map((c) => c[0])).toContain('stage-image'))
+    await type('with pic')
+    await clickSend()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull())
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')?.textContent).toContain('Not sent')
+    expect(inputValue()).toBe('')
+    expect(readChatDraft(keyOf('r1'))).toEqual({ text: '' })
+  })
+
+  it('失败回退草稿再次发送复用原 requestId', async () => {
+    const sent: Record<string, unknown>[] = []
+    let fail = true
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+        if (endpoint === 'send') {
+          sent.push(payload)
+          return fail ? { ok: false, reason: 'network', error: 'x' } : { ok: true, value: {} }
+        }
+        return reads(endpoint)
+      })
+    }
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    await type('reuse me')
+    await clickSend()
+    expect(sent).toHaveLength(1)
+    await vi.waitFor(() => expect(inputValue()).toBe('reuse me'))
+    // 未编辑：再次发送复用原 requestId，且只发送一次
+    fail = false
+    await clickSend()
+    expect(sent).toHaveLength(2)
+    expect(sent[1]!.requestId).toBe(sent[0]!.requestId)
+    expect(inputValue()).toBe('')
+    // 编辑过的文字按新消息生成新 requestId
+    fail = true
+    await type('reuse me edited')
+    await clickSend()
+    expect(sent).toHaveLength(3)
+    expect(sent[2]!.requestId).not.toBe(sent[0]!.requestId)
+    await vi.waitFor(() => expect(inputValue()).toBe('reuse me edited'))
+    // 待复用 requestId 只在输入与存下的草稿一致时才用：存储里的文字已经是另一段（比如别处改过）就按新消息生成
+    writeChatDraft(keyOf('r1'), { text: 'something else', requestId: 'r-manual' })
+    await clickSend()
+    expect(sent).toHaveLength(4)
+    expect(sent[3]!.requestId).not.toBe('r-manual')
   })
 })
