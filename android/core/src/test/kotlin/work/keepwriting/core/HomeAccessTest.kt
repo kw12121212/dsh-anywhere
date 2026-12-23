@@ -103,6 +103,36 @@ class HomeAccessTest {
         assertEquals(1, vault.prompts.get())
     }
 
+    // [req:phone-home-access#bind-by-scan]（remote-bind-by-code）
+    @Test
+    fun remoteCodeBindsThroughTailnet() {
+        val tailnet = CopyOnWriteArrayList<String>()
+        var ready = false
+        val identity = DeviceIdentity(dir, keys, vault)
+        val home = HomeAccess(
+            dir, identity, TlsTrust(listOf(TestPki.homeRoot), identity::keyManager, TestPki.systemFactory), ::dial,
+            { h, p, _ -> tailnet += "$h:$p"; Socket("127.0.0.1", gateway.server.port) },
+            onRoute = { routes += it }, tailnetReady = { ready }, clock = { now }, sleep = { now += it },
+        )
+        val remote = "$code;enrollhost=${TestPki.HOST}:13083"
+        assertEquals(EnrollException.Reason.UNREACHABLE, assertFailsWith<EnrollException> { home.bind(remote).request {} }.reason)
+        assertFalse(home.bound)
+        assertEquals(0, gateway.server.requests.size, "没有就绪时不提交注册码")
+        ready = true
+        val b = home.bind(remote)
+        assertTrue(b.remote)
+        var shown = ""
+        b.request { shown = it }
+        assertEquals(listOf("${TestPki.HOST}:13083"), tailnet.toList())
+        assertEquals(emptyList(), dials.toList(), "不直连局域网")
+        assertEquals(DeviceEnrollment.fingerprint(keys.issued.values.single().chain[0].publicKey.encoded), shown)
+        b.finish()
+        assertTrue(home.bound)
+        assertEquals(line, home.config?.line)
+        for (secret in listOf(gateway.token, "enrollhost")) assertTrue(secret !in files())
+        assertFalse(home.bind(code).remote)
+    }
+
     @Test
     fun failedBindingChangesNothing() {
         val home = phone().bound()

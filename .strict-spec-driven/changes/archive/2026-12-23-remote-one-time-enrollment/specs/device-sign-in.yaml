@@ -1,0 +1,34 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: device-sign-in
+operations:
+  ADDED: {}
+  MODIFIED:
+    phone-enrollment:
+      strength: MUST
+      statement: |
+        登记只连接登记码中给出的家里登记地址：不含 enrollhost 的一行配置使用其中的局域网地址直连 13082；含 enrollhost 的远程登记码经内嵌 Tailscale 连接同一主机上的 13083；先用内置根证书按规范主机名核对家里电脑，不通过就不提交注册码。提交公钥与持有证明，并把公钥指纹交给界面显示，写法与家里终端显示的完全一致；远程登记时该指纹供老板与运维在私聊核对。收到的设备证书必须对应本机公钥、由随附的设备 CA 签发，动态码参数必须是 SHA-1、6 位、30 秒，否则整体不接受。成功后替换原有登记并清除原有会话；失败、拒绝、超时、取消时删除新生成的密钥，原有登记不变，并区分以下原因：没有可用登记地址、没有设置锁屏、手机安全区不可用、连不上、对方不是家里电脑、注册码无效或已用过、家里没有同意、等待中断、返回内容不合要求。远程登记时内嵌 Tailscale 未就绪或连不上 13083 按连不上说明，发起登记前最多等待内嵌隧道就绪约 15 秒；不就绪时不提交注册码。家里已同意但用户取消确认时，可以再次确认而不必重新扫码。
+      scenarios:
+        approved:
+          - GIVEN: 家里终端按了 y
+          - WHEN: 用户确认一次
+          - THEN: 登记信息已保存，随后的首次登录不再要求确认
+        not-home:
+          - GIVEN: 登记地址上是别的设备，证书不受信任
+          - WHEN: 开始登记
+          - THEN: 报告对方不是家里电脑，对方没有收到任何请求内容
+        declined-keeps-old:
+          - GIVEN: 手机已有一份登记
+          - WHEN: 重新登记被家里拒绝
+          - THEN: 原有登记仍可使用，新密钥已删除
+        remote-via-tailnet:
+          - GIVEN: 登记码带 enrollhost 且手机内嵌 Tailscale 节点已就绪
+          - WHEN: 开始登记
+          - THEN: 只经内嵌 Tailscale 连接该主机 13083 登记口，不直连局域网地址，仍核对家里证书、提交注册码与公钥指纹
+        remote-tunnel-not-ready:
+          - GIVEN: 登记码带 enrollhost 但内嵌 Tailscale 未就绪或连不上 13083
+          - WHEN: 开始登记并等待约 15 秒后仍不可达
+          - THEN: 按连不上说明，不提交注册码，原有登记不变
+  REMOVED: {}

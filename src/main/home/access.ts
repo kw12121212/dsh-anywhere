@@ -129,9 +129,10 @@ export class HomeAccess {
 
   // bind 校验一行文字；不可用时直接抛错，不发起任何连接，也不写文件。
   bind(text: string): Binding {
-    const { config, enrollToken } = parseServiceConfig(text)
+    const { config, enrollToken, enrollHost } = parseServiceConfig(text)
     if (!this.available) throw new BindError('no-roots')
     if (enrollToken === null) throw new BindError('no-code')
+    if (enrollHost !== null) throw new BindError('remote-code') // 远程登记只支持手机
     if (!this.deps.vault.available()) throw new BindError('no-keyring')
     return new Binding(
       (onFingerprint) => startEnrollment(config, enrollToken, this.trust, this.deps.dial, onFingerprint),

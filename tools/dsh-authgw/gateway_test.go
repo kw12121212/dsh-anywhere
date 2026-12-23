@@ -767,7 +767,7 @@ func TestLogsNeverContainSecrets(t *testing.T) {
 			t.Errorf("日志含有%s，或测试没有取到它", name)
 		}
 	}
-	for _, ev := range []string{"enrolled", "login", "login_failed", "device_revoked", "upstream_error"} {
+	for _, ev := range []string{"enroll_enrolled", "login", "login_failed", "device_revoked", "upstream_error"} {
 		if !strings.Contains(log, `"msg":"`+ev+`"`) {
 			t.Errorf("缺少审计事件 %s", ev)
 		}

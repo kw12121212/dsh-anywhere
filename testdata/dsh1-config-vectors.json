@@ -1,5 +1,5 @@
 {
-  "comment": "一行配置（dsh1）与登记合一码的共享测试向量：Android core（ServiceConfigTest）与桌面端读同一份文件断言。line 是保存与再次显示时的规范写法，从不含 enroll。error 是错误类别。改动行为时两端必须同时通过。格式由 tools/dsh-authgw onboard 生成。",
+  "comment": "一行配置（dsh1）与登记合一码的共享测试向量：Android core（ServiceConfigTest）与桌面端读同一份文件断言。line 是保存与再次显示时的规范写法，从不含 enroll 与 enrollhost。error 是错误类别。改动行为时两端必须同时通过。格式由 tools/dsh-authgw onboard 生成。",
   "cases": [
     {
       "name": "三段齐全",
@@ -294,6 +294,70 @@
       "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "valid": false,
       "error": "TOO_LONG"
+    },
+    {
+      "name": "远程合一码",
+      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=gamepc.tail89569c.ts.net:13083",
+      "valid": true,
+      "origin": "https://gamepc.tail89569c.ts.net:18791",
+      "lan": "192.168.0.122:18791",
+      "relay": "47.99.94.61:18791",
+      "enroll": "0123456789abcdef0123456789abcdef",
+      "enrollhost": "gamepc.tail89569c.ts.net:13083",
+      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791"
+    },
+    {
+      "name": "远程合一码只有主机、顺序任意、大写归一",
+      "input": "dsh1;enrollhost=GamePC.tail89569c.ts.net:13083;enroll=0123456789abcdef0123456789abcdef;origin=https://gamepc.tail89569c.ts.net",
+      "valid": true,
+      "origin": "https://gamepc.tail89569c.ts.net",
+      "lan": null,
+      "relay": null,
+      "enroll": "0123456789abcdef0123456789abcdef",
+      "enrollhost": "gamepc.tail89569c.ts.net:13083",
+      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net"
+    },
+    {
+      "name": "远程登记地址是别的主机",
+      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=other.tail89569c.ts.net:13083",
+      "valid": false,
+      "error": "BAD_ENROLL_HOST"
+    },
+    {
+      "name": "远程登记地址是 IP",
+      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=192.168.0.122:13083",
+      "valid": false,
+      "error": "BAD_ENROLL_HOST"
+    },
+    {
+      "name": "远程登记地址端口不是 13083",
+      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=gamepc.tail89569c.ts.net:13082",
+      "valid": false,
+      "error": "BAD_ENROLL_HOST"
+    },
+    {
+      "name": "远程登记地址缺端口",
+      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=gamepc.tail89569c.ts.net",
+      "valid": false,
+      "error": "BAD_ENROLL_HOST"
+    },
+    {
+      "name": "远程登记地址为空",
+      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=",
+      "valid": false,
+      "error": "BAD_ENROLL_HOST"
+    },
+    {
+      "name": "只有远程登记地址没有注册码",
+      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enrollhost=gamepc.tail89569c.ts.net:13083",
+      "valid": false,
+      "error": "BAD_ENROLL_HOST"
+    },
+    {
+      "name": "远程登记地址重复",
+      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net;enroll=0123456789abcdef0123456789abcdef;enrollhost=gamepc.tail89569c.ts.net:13083;enrollhost=gamepc.tail89569c.ts.net:13083",
+      "valid": false,
+      "error": "DUPLICATE_FIELD"
     }
   ]
 }

@@ -230,6 +230,7 @@ type rig struct {
 	launch  string
 	caFile  string
 	enroll  string
+	remote  string // 远程登记口
 	log     *syncBuffer
 	run     running
 	stop    func()
@@ -254,7 +255,7 @@ func newRigWith(t *testing.T, adjust func(*serveConfig)) *rig {
 	clockOffset.Store(0)
 	dir := must(os.MkdirTemp("", "gw")) // 控制 socket 路径有长度上限，不用 t.TempDir
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	r := &rig{t: t, web: newWebCA(), state: filepath.Join(dir, "s"), launch: filepath.Join(dir, "url"), caFile: filepath.Join(dir, "web-ca.pem"), enroll: freePort(), log: &syncBuffer{}}
+	r := &rig{t: t, web: newWebCA(), state: filepath.Join(dir, "s"), launch: filepath.Join(dir, "url"), caFile: filepath.Join(dir, "web-ca.pem"), enroll: freePort(), remote: freePort(), log: &syncBuffer{}}
 	r.dsh = newFakeDsh(t, r.web)
 	r.setLaunch("LAUNCH-TOKEN-1")
 	leaf := r.web.leaf("home.example")
@@ -264,11 +265,11 @@ func newRigWith(t *testing.T, adjust func(*serveConfig)) *rig {
 	if err := initState(r.state, nowFunc()); err != nil {
 		t.Fatal(err)
 	}
-	cfg := serveConfig{lan: "127.0.0.1:0", loopback: "127.0.0.1:0", enroll: r.enroll, upstream: r.dsh.Listener.Addr().String(), host: canonical,
+	cfg := serveConfig{lan: "127.0.0.1:0", loopback: "127.0.0.1:0", enroll: r.enroll, remoteEnroll: r.remote, upstream: r.dsh.Listener.Addr().String(), host: canonical,
 		tlsCert: certFile, tlsKey: keyFile, upstreamCA: r.caFile, launchURL: r.launch, state: r.state,
 		configLine: "dsh1;origin=https://home.example:18791;lan=127.0.0.1:18791"}
 	adjust(&cfg)
-	r.enroll = cfg.enroll
+	r.enroll, r.remote = cfg.enroll, cfg.remoteEnroll
 	r.restart = func() {
 		ctx, cancel := context.WithCancel(context.Background())
 		up, done := make(chan running, 1), make(chan error, 1)

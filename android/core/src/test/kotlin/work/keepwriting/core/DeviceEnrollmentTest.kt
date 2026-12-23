@@ -32,6 +32,7 @@ class DeviceEnrollmentTest {
         val e = phone.enrollment()
         val grant = e.request { shown = it }
         assertEquals(listOf("192.168.0.122" to 13082), phone.dials.toList(), "只连局域网注册口")
+        assertEquals(0, phone.tailnetDials.size + phone.tailnetWaits.get(), "本机登记不等也不用 Tailscale")
         assertEquals(DeviceEnrollment.fingerprint(keys.issued.values.single().chain[0].publicKey.encoded), shown)
         assertEquals(0, phone.vault.prompts.get(), "家里同意之前不打扰用户")
         assertNull(phone.identity.registered(TestPki.HOST))
@@ -41,6 +42,62 @@ class DeviceEnrollmentTest {
         assertEquals("00112233445566aa", r.deviceId)
         assertNull(phone.identity.registered("other.test"), "登记只对这个家有效")
         for (secret in listOf(gateway.secretText(), java.util.Base64.getEncoder().encodeToString(gateway.secret), gateway.token)) assertTrue(secret !in files(), "文件里有明文")
+    }
+
+    // [req:device-sign-in#phone-enrollment]（remote-via-tailnet）
+    @Test
+    fun remoteCodeEnrollsOnlyThroughTailnet() {
+        var shown = ""
+        val e = phone.enrollment(phone.remoteConfig)
+        val grant = e.request { shown = it }
+        assertEquals(listOf(TestPki.HOST to 13083), phone.tailnetDials.toList())
+        assertEquals(emptyList(), phone.dials.toList(), "不直连局域网")
+        assertEquals(1, phone.tailnetWaits.get())
+        assertTrue("\r\nHost: ${TestPki.HOST}:13083\r\n" in gateway.server.requests.single(), "按规范主机名提交")
+        assertEquals(DeviceEnrollment.fingerprint(keys.issued.values.single().chain[0].publicKey.encoded), shown)
+        assertTrue(Regex("([0-9A-F]{4} ){3}[0-9A-F]{4}").matches(shown), "与家里终端的写法一致")
+        e.finish(grant)
+        assertEquals("00112233445566aa", phone.restart().identity.registered(TestPki.HOST)?.deviceId)
+        for (secret in listOf(gateway.token, "enrollhost", gateway.secretText())) assertTrue(secret !in files())
+    }
+
+    // [req:device-sign-in#phone-enrollment]（remote-tunnel-not-ready）
+    @Test
+    fun remoteFailuresKeepOldRegistration() {
+        phone.enroll()
+        val old = phone.identity.registered(TestPki.HOST)
+        val sent = gateway.server.requests.size
+        fun check(want: Reason, name: String) {
+            assertEquals(want, fails(phone.enrollment(phone.remoteConfig)).reason, name)
+            assertEquals(old, phone.identity.registered(TestPki.HOST), name)
+            assertEquals(1, keys.issued.size, "$name：新密钥应删除")
+        }
+        phone.tailnetUp = false
+        check(Reason.UNREACHABLE, "隧道没有就绪")
+        assertEquals(0, phone.tailnetDials.size, "没有就绪就不连接")
+        phone.tailnetUp = true
+        phone.online = false
+        check(Reason.UNREACHABLE, "连不上登记口")
+        assertEquals(sent, gateway.server.requests.size, "没有提交注册码")
+        phone.online = true
+        for ((code, want) in listOf("not_allowed" to Reason.UNREACHABLE, "declined" to Reason.DECLINED, "token_used" to Reason.BAD_CODE)) {
+            gateway.enrollReply = { TestHome.response(403, """{"ok":false,"code":"$code","error":"x"}""") }
+            check(want, code)
+        }
+        assertEquals(1, phone.dials.size, "只有第一次本机登记走局域网，失败后也不回落")
+    }
+
+    // [req:device-sign-in#phone-enrollment]（not-home）
+    @Test
+    fun remoteStrangerGetsNothing() {
+        for (leaf in listOf(TestPki.publicLeaf, TestPki.wrongHostLeaf)) TestHome(leaf).use { stranger ->
+            val e = DeviceEnrollment(phone.remoteConfig, phone.identity, phone.trust, phone::dial, { _, _, _ -> java.net.Socket("127.0.0.1", stranger.port) }, { true })
+            assertEquals(Reason.NOT_HOME, fails(e).reason)
+            assertEquals(0, stranger.requests.size)
+        }
+        val localOnly = DeviceEnrollment(phone.remoteConfig, phone.identity, phone.trust, phone::dial)
+        assertEquals(Reason.UNREACHABLE, fails(localOnly).reason, "没有接上内嵌 Tailscale 时不改走别的路")
+        assertEquals(0, phone.dials.size)
     }
 
     @Test
@@ -91,7 +148,7 @@ class DeviceEnrollmentTest {
     @Test
     fun nothingIsSentUnlessHomeIsVerified() {
         for (leaf in listOf(TestPki.publicLeaf, TestPki.wrongHostLeaf)) TestHome(leaf).use { stranger ->
-            val e = DeviceEnrollment(phone.config, phone.identity, phone.trust) { _, _, _ -> java.net.Socket("127.0.0.1", stranger.port) }
+            val e = DeviceEnrollment(phone.config, phone.identity, phone.trust, { _, _, _ -> java.net.Socket("127.0.0.1", stranger.port) })
             assertEquals(Reason.NOT_HOME, fails(e).reason)
             assertEquals(0, stranger.requests.size)
         }

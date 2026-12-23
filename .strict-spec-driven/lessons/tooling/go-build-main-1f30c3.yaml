@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: go-build-main-1f30c3
+  title: 任务命令用 go build ./... 会在单一 main 包目录留下二进制，让检查残留产物的测试失败
+category: tooling
+status: active
+created_at: '2026-12-23T15:03:25.802Z'
+updated_at: '2026-12-23T15:03:25.802Z'
+context: 为 tools/dsh-authgw 写任务验证命令，先 go build ./... 再跑筛选过的测试。
+observation: 目录里只有一个 main 包时，go build ./... 会写出同名可执行文件。筛选过的测试照样通过，但随后全套测试里的 TestRepositoryLayout 报「残留编译产物 tools/dsh-authgw/dsh-authgw」。文件被 .gitignore 忽略，git status 看不到。
+takeaway: 验证命令只检查能否编译时用 go vet ./... 或 go build -o /dev/null .；已经跑过 go build ./... 的，先删掉产物再跑全套测试。
+applies_when: 给只有一个 main 包的 Go 工具目录写编译检查命令，或全套测试突然报残留编译产物时
+occurrences:
+  - origin: remote-one-time-enrollment
+    date: '2026-12-23'
+    evidence: 'go test ./... 失败：cli_test.go:73: 残留编译产物 tools/dsh-authgw/dsh-authgw；删除后重跑 ok dsh-authgw 19.692s'

@@ -8,7 +8,8 @@ spec:
 requirements:
   one-line-config:
     strength: MUST
-    statement: 一行配置以 dsh1; 开头，字段为 origin、lan、relay，合一码另含 enroll；首尾空白忽略，字段顺序任意，lan 与 relay 可省略或留空。origin 必须是 https 地址，只含域名形式的主机名、可选端口和可选的结尾斜杠；lan 与 relay 必须是 主机:端口；enroll 是 32 位十六进制。去掉首尾空白后，不认识或重复的字段、超过 512 字节、含空白或控制字符时拒绝，并给出能指明哪一项有问题的错误类别，错误信息不含原文里的注册码。保存失败或新内容不合法时，原有配置不变；注册码从不保存。
+    statement: |
+      一行配置以 dsh1; 开头，字段为 origin、lan、relay，合一码另含 enroll，远程合一码另含 enrollhost；首尾空白忽略，字段顺序任意，lan 与 relay 可省略或留空。origin 必须是 https 地址，只含域名形式的主机名、可选端口和可选的结尾斜杠；lan 与 relay 必须是 主机:端口；enroll 是 32 位十六进制；enrollhost 只允许与 enroll 同时出现，格式为 主机:端口，主机必须与 origin 的主机相同且端口固定为 13083。去掉首尾空白后，不认识或重复的字段、超过 512 字节、含空白或控制字符时拒绝，并给出能指明哪一项有问题的错误类别，错误信息不含原文里的注册码。保存失败或新内容不合法时，原有配置不变；注册码与 enrollhost 从不保存。
     scenarios:
       parse-combined:
         - GIVEN: 扫到含 enroll 的合一码
@@ -18,6 +19,14 @@ requirements:
         - GIVEN: 已保存一份配置
         - WHEN: 保存 origin 为 http 地址的新配置
         - THEN: 报 origin 不合法，读取到的仍是原配置
+      parse-remote-combined:
+        - GIVEN: 扫到同时含 enroll 与 enrollhost 的远程合一码，enrollhost 与 origin 同主机且端口为 13083
+        - WHEN: 解析并保存
+        - THEN: 得到配置、注册码与远程登记地址，保存的文件里没有注册码和 enrollhost
+      reject-bad-enrollhost:
+        - GIVEN: 合一码的 enrollhost 与 origin 主机不同、端口不是 13083，或只有 enrollhost 没有 enroll
+        - WHEN: 解析
+        - THEN: 整行拒绝为不合法，原有配置不变
   discovery-cache:
     strength: MUST
     statement: 发现内容只在 schema 为 dsh-discovery/1、三个服务齐全、地址都是 https 且主机名与配置的 origin 相同时接受；dsh 与发现、更新、诊断共用端口，或更新与诊断端口相同而路线不同时也不接受。不接受时整份拒绝并继续使用已有缓存。取到后保存；300 秒内直接使用，过期后带 ETag 重新请求，304 视为仍然有效；请求失败时使用旧内容并标明它是缓存及获取时间。更换配置后旧缓存作废；缓存损坏按没有缓存处理。访问发现入口时，局域网与公网中转地址以一行配置为准，配置没写的由发现内容补上。
