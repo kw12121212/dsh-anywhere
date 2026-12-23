@@ -749,6 +749,62 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     expect(host.querySelector('[data-testid="offline-cleared"]')?.textContent).toContain('缓存已清除')
   })
 
+  it('清缓存后旧搜索结果不回填：已有命中立即清掉、在途旧响应作废、再搜新查询仍正常空结果', async () => {
+    // 旧查询（report）的响应被挂起，等清缓存之后再 resolve：这种迟到响应不得把已清除缓存的命中写回界面
+    let releaseStale: ((hits: readonly { chatId: string; msgId: string; text: string; time: number }[]) => void) | null = null
+    const offlineSearch = vi.fn((query: string) => {
+      if (query.includes('report')) {
+        return new Promise((resolve) => {
+          releaseStale = () => resolve([{ chatId: 'room-1', msgId: 'm1', text: 'quarterly report', time: 1 }])
+        })
+      }
+      return Promise.resolve([])
+    })
+    const offlineClearCache = vi.fn(async () => true)
+    const offlineListQueue = vi.fn(async () => [])
+    ;(window as { dshPixel?: unknown }).dshPixel = { offlineSearch, offlineClearCache, offlineListQueue }
+    const host = mount({ online: false })
+    await flush()
+    ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
+    await flush()
+    const input = host.querySelector('[data-testid="offline-search-input"]') as HTMLInputElement
+    const type = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+    }
+    const hits = () => host.querySelectorAll('[data-testid="offline-hit"]').length
+
+    // 先有一次正常命中（第一轮），证明搜索本身能把命中画出来
+    await type('report')
+    expect(offlineSearch).toHaveBeenCalledWith('report')
+    ;(releaseStale as unknown as () => void)()
+    await flush()
+    expect(hits()).toBe(1)
+
+    // 第二轮：旧搜索在途（响应未回）时点清缓存——已有命中应立即清掉，而不是等到下一次输入
+    await type('report ')
+    expect(offlineSearch).toHaveBeenCalledTimes(2)
+    ;(host.querySelector('[data-testid="offline-clear-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineClearCache).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="offline-cleared"]')?.textContent).toContain('缓存已清除')
+    expect(hits()).toBe(0)
+    // 查询文本不清空（用户还看得到自己搜的是什么）
+    expect(input.value).toBe('report ')
+
+    // 迟到的旧命中现在才回来：不得回填
+    ;(releaseStale as unknown as () => void)()
+    await flush()
+    expect(hits()).toBe(0)
+    expect(host.querySelector('[data-testid="offline-hit"]')).toBeNull()
+
+    // 再输入新查询：正常走空结果路径（无命中、无异常）
+    await type('nothing-matches')
+    expect(offlineSearch).toHaveBeenLastCalledWith('nothing-matches')
+    expect(hits()).toBe(0)
+  })
+
   it('在线时没有离线提示；群内没有在途工作也不暂停时不出现管控卡，有工作时才出现', async () => {
     const idle = mount()
     await flush()

@@ -3930,7 +3930,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               void window.dshPixel
                 ?.offlineClearCache?.()
                 .then((ok) => {
-                  if (ok) setOfflineCleared(true)
+                  if (ok) {
+                    // 缓存已清：现有命中与在途的旧搜索响应都属于已删除的数据，立即清掉并作废（查询文本保留）
+                    offlineSearchSeq.current += 1
+                    setOfflineHits([])
+                    setOfflineCleared(true)
+                  }
                 })
                 .catch(() => {})
             }}
