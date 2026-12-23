@@ -7,7 +7,7 @@ sections:
   Implementation:
     t1-electron-offline-nits:
       text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-electron-offline-nits（分支 fix/electron-offline-nits，base dev fa884f35）实施 L1 低风险 Electron 离线收尾：只改 src/renderer/pixel/i18n.ts、src/main/pixel-offline.ts、src/main/pixel-offline.test.ts、src/renderer/pixel/PixelShell.tsx、src/renderer/pixel/PixelShell.test.tsx。1) i18n.ts：offlineAttachmentTooLarge 中文改为「附件超过离线单条上限（约 18 MiB；按编码后 24 MiB 计），未加入待发送」，英文改「Attachment exceeds the offline per-item limit (~18 MiB raw; 24 MiB base64-encoded) and was not added」（保留占位/接口与其它文案不动）。2) pixel-offline.ts enqueueSend：把 offline_queue 与 queue_attachments 两条 `INSERT OR REPLACE INTO` 改为 `INSERT INTO`，其余校验/事务/失败回滚删文件/IPC catch 行为不改；在 pixel-offline.test.ts 新增用例名含「重复 localId 入队失败」（同源同 localId 带附件二次入队应抛错/失败，原队列行与附件元数据不变，附件目录不新增孤儿文件；再入队新 localId 正常）。3) PixelShell.tsx 清缓存：offlineClearCache 成功回调里在 setOfflineCleared(true) 同时 `offlineSearchSeq.current += 1; setOfflineHits([])`（清掉当前命中并让在途旧搜索响应作废；不清 offlineQuery；失败路径保持）；在 PixelShell.test.tsx 新增用例名含「清缓存后旧搜索结果不回填」（mock offlineSearch 延迟 Promise，打开离线面板输入查询使旧搜索在途，点清缓存 mock 成功，resolve 旧命中后断言无 offline-hit/命中不出现，再输入新查询仍正常空结果；并覆盖清缓存前已有命中被立即清掉）。4) 先让两条新测试在改前/未改实现时红并保存日志，改后绿；再跑 t1 门（gates/t1.sh：i18n 两处文案 grep、! INSERT OR REPLACE grep、两测试名 grep、npx vitest run pixel-offline.test.ts + PixelShell.test.tsx、npm run typecheck），期望 T1_ELECTRON_OFFLINE_NITS_OK、EXIT=0；只暂存 5 文件提交，apply t1。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF '约 18 MiB' src/renderer/pixel/i18n.ts
