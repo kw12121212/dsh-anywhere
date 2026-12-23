@@ -4,8 +4,10 @@ USER_UNITS=(dsh-access-renew.timer)
 # 后面各步核对映射时要用 dsh-access
 DEPENDENTS=(30-discovery 60-tailnet-test 80-front-door)
 
+certs_ok() { "$1" certs status --dir "$HOME/.config/dsh-access/certs" --ca "$HOME/.dsh/tls/root-ca.pem" --host "$HOST"; }
+
 prerequisites() {
-  need "三张服务证书正常（dsh-access certs status）" "$BIN_SRC/dsh-access" certs status --dir "$HOME/.config/dsh-access/certs"
+  need "三张服务证书正常（dsh-access certs status）" certs_ok "$BIN_SRC/dsh-access"
 }
 apply() {
   act install -D -m 0755 "$BIN_SRC/dsh-access" "$BIN/dsh-access"
@@ -17,6 +19,6 @@ apply() {
 }
 verify() {
   expect "定时器正在运行" active dsh-access-renew.timer
-  expect "证书正常" "$BIN/dsh-access" certs status --dir "$HOME/.config/dsh-access/certs"
+  expect "证书正常" certs_ok "$BIN/dsh-access"
 }
 undo() { restore_all; }

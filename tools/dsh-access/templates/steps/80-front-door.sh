@@ -1,8 +1,10 @@
 ABOUT="切换前门：局域网和 Tailscale 的 13080 都改到网关。旧 App、旧桌面端和浏览器从此不能直接进。现有连接会断开几秒"
 USER_UNITS=(dsh-lan.socket)
+MAPPINGS=(13080)
 OLD="https+insecure://127.0.0.1:13080"
 NEW="tcp+proxy2 127.0.0.1:13081"
 
+mapping_was_old() { [ "$MODE" = print ] || was mapping 13080 "https $OLD"; }
 device_enrolled() { grep -q '"active"' "$GATEWAY_STATE/export/devices.json"; }
 
 prerequisites() {
@@ -30,15 +32,15 @@ undo() {
     act systemctl --user disable --now dsh-relay-agent.service
   fi
   expect "公网中转已停" inactive dsh-relay-agent.service
-  if [ "$MODE" = print ] || ! mapping_in 13080 none "https $OLD"; then
+  if [ "$MODE" = print ] || { mapping_was_old && ! mapping_in 13080 none "https $OLD"; }; then
     act sudo -n tailscale serve --tcp=13080 --proxy-protocol=2 off
   fi
   # 网关要先让出局域网地址，旧入口才能重新监听；之后它只保留本机入口。
   act systemctl --user stop dsh-authgw.service
-  act systemctl --user enable dsh-lan.socket
-  act systemctl --user start dsh-lan.socket
-  act sudo -n tailscale serve --bg --https=13080 "$OLD"
+  units_down
+  units_up
+  if mapping_was_old; then act sudo -n tailscale serve --bg --https=13080 "$OLD"; fi
   act systemctl --user start dsh-authgw.service
-  expect "tailnet 的 13080 已恢复" mapping_is 13080 "https $OLD"
+  if mapping_was_old; then expect "tailnet 的 13080 已恢复" mapping_is 13080 "https $OLD"; fi
   say "  公网中转保持停止。它只能到网关，需要时可手动启动：systemctl --user enable --now dsh-relay-agent"
 }

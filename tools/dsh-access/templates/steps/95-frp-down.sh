@@ -14,11 +14,12 @@ apply() {
 }
 verify() {
   expect "家里的 frpc 已停" inactive frpc.service
+  expect "公网主机上 frps 已停，7000 没有人监听" remote frp-stopped
   say "  再在云安全组撤掉 7000，并从外面确认连不上。配置和程序都保留，稳定后再清理。"
 }
 undo() {
-  act remote frp-start
-  act systemctl --user enable --now frpc.service
-  expect "家里的 frpc 正在运行" active frpc.service
+  act remote frp-restore
+  units_down
+  units_up
   say "  如果已撤掉云安全组的 7000，需要重新放行。"
 }

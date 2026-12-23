@@ -1,4 +1,5 @@
 ABOUT="在公网主机上部署中转服务端。家里的 agent 还没上线时，各端口连上就断"
+DEPENDENTS=(50-relay-agent)
 PKI="$HOME/.config/dsh-relay"
 RELAY_IP='{{.RelayIP}}'
 

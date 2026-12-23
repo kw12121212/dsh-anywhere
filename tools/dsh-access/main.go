@@ -53,11 +53,11 @@ const certsUsage = `dsh-access certs — 家里的服务端证书（gateway、di
 用法:
   dsh-access certs issue  --dir <目录> --ca <LAN CA 证书> --ca-key <LAN CA 私钥> --host <规范主机名>
   dsh-access certs renew  --dir <目录> --ca <LAN CA 证书> --ca-key <LAN CA 私钥>
-  dsh-access certs status --dir <目录>
+  dsh-access certs status --dir <目录> --ca <LAN CA 证书> --host <规范主机名>
 
 issue 在目录里已有证书时报错，不覆盖。有效期 800 天。
 renew 只换剩余不足 90 天的证书，沿用原私钥；各服务在下次握手时自动用上，不用重启。
-status 有证书该续期、不配对或私钥对别人可读时退出 1。
+status 有证书该续期、已过期、不配对、不是该 CA 签发、主机名不对或私钥对别人可读时退出 1。
 `
 
 const rootsUsage = `dsh-access roots — 根证书
@@ -122,7 +122,7 @@ type command struct {
 var commands = map[string]command{
 	"certs issue":  {certsUsage, []string{"dir", "ca", "ca-key", "host"}, issueCmd},
 	"certs renew":  {certsUsage, []string{"dir", "ca", "ca-key"}, renewCmd},
-	"certs status": {certsUsage, []string{"dir"}, statusCmd},
+	"certs status": {certsUsage, []string{"dir", "ca", "host"}, statusCmd},
 	"roots backup": {rootsUsage, []string{"dir"}, backupCmd},
 	"roots bundle": {rootsUsage, []string{"root", "backup", "out"}, bundleCmd},
 	"render":       {renderUsage, []string{"config", "out"}, renderCmd},

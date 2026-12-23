@@ -51,6 +51,9 @@ func loadSite(path string) (site, error) {
 	if err := dec.Decode(&s); err != nil {
 		return s, fmt.Errorf("配置无法解析: %w", err)
 	}
+	if _, err := dec.Token(); err != io.EOF {
+		return s, errors.New("配置后面还有多余的内容")
+	}
 	ip4 := func(v string) netip.Addr {
 		a, err := netip.ParseAddr(v)
 		if err != nil || !a.Is4() {
@@ -107,11 +110,26 @@ func (s site) unitValues(name string) *strings.Replacer {
 		"<公网IP>", s.RelayIP, "<公网中转IP>", s.RelayIP, "<LAN CA.pem>", "%h/.dsh/tls/root-ca.pem",
 		"<网关证书链.pem>", certDir+cert+".pem", "<网关私钥.pem>", certDir+cert+"-key.pem",
 		"<服务端证书.pem>", certDir+cert+".pem", "<服务端私钥.pem>", certDir+cert+"-key.pem",
-		"<原命令>", "@DSH_WEB_COMMAND@", // 由 70-dsh-web-wrap 在执行时从现有单元读出
 	)
 }
 
-var leftover = regexp.MustCompile(`<[^<>\n]*\p{Han}[^<>\n]*>`)
+// wrapUnit 里的原命令要到执行时才从现有单元读出，所以不单独生成文件，只把前半段放进 70-dsh-web-wrap。
+const wrapUnit = "dsh-web-wrap.conf"
+
+func (s site) WrapHead() (string, error) {
+	b, err := files.ReadFile("units/" + wrapUnit)
+	if err != nil {
+		return "", err
+	}
+	_, body, ok := strings.Cut(string(b), "\n[Service]\n")
+	head, ok2 := strings.CutSuffix(strings.TrimSpace(body), "<原命令>")
+	if !ok || !ok2 || strings.ContainsAny(head, "'<>") {
+		return "", errors.New(wrapUnit + " 的格式变了")
+	}
+	return "[Service]\n" + head, nil
+}
+
+var leftover = regexp.MustCompile(`<[^<>\n]*\p{Han}[^<>\n]*>|@[A-Za-z_]+@`)
 
 func renderCmd(f map[string]string, _ io.Reader, out io.Writer) error {
 	s, err := loadSite(f["config"])
@@ -141,6 +159,9 @@ func (s site) render(dir string) error {
 		return err
 	}
 	for _, u := range units {
+		if u.Name() == wrapUnit {
+			continue
+		}
 		b, err := files.ReadFile("units/" + u.Name())
 		if err != nil {
 			return err

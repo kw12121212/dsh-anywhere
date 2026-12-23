@@ -1,7 +1,8 @@
 ABOUT="部署认证网关。这一步只有本机入口 127.0.0.1:13081 生效；局域网入口仍由旧的 dsh-lan.socket 占着，不受影响"
 FILES=("$BIN/dsh-authgw" "$UNITS/dsh-authgw.service")
 USER_UNITS=(dsh-authgw.service)
-DEPENDENTS=(30-discovery 60-tailnet-test 80-front-door 90-ssh)
+# 包装靠 dsh-authgw 启动 dsh-web，所以 70 没退时不能删它
+DEPENDENTS=(30-discovery 60-tailnet-test 70-dsh-web-wrap 80-front-door 90-ssh)
 LAUNCH="$RUNTIME/dsh-authgw/dsh-web-url"
 
 lingering() { [ "$(loginctl show-user "$USER" -p Linger --value)" = yes ]; }

@@ -4,11 +4,9 @@ usage() {
 }
 
 OP="${1:-print}"
-if [ "$NEEDS_APPROVAL" = yes ] && [ "${2:-}" = "$APPROVE" ]; then
+if [ "$NEEDS_APPROVAL" = yes ] && [ $# = 2 ] && [ "$2" = "$APPROVE" ]; then
   APPROVED=yes
-  set -- "$1"
-fi
-if [ $# -gt 1 ]; then
+elif [ $# -gt 1 ]; then
   usage >&2
   exit 2
 fi

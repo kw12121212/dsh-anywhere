@@ -32,6 +32,7 @@ type result struct {
 
 type checker struct {
 	s       site
+	ca      *x509.Certificate
 	roots   *x509.CertPool
 	results []result
 }
@@ -59,7 +60,7 @@ func checkCmd(f map[string]string, _ io.Reader, out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	c := &checker{s: s, roots: x509.NewCertPool()}
+	c := &checker{s: s, ca: ca, roots: x509.NewCertPool()}
 	c.roots.AddCert(ca)
 	run(c)
 	count := map[string]int{}
@@ -196,7 +197,7 @@ func (c *checker) public() {
 	}
 	p := c.tlsProbe(addr(c.s.RelayIP, 27443))
 	c.add("public-27443", p.connected && p.data == 0, "控制口可达，不给陌生人数据", "控制口连不上，或给了陌生人数据")
-	for _, port := range []int{80, 443, 7400, 13082, 18792, 18793} {
+	for _, port := range []int{80, 443, 7400, 13082, 13084, 18792, 18793} {
 		up, _ := rawProbe(addr(c.s.RelayIP, port))
 		c.add(fmt.Sprintf("public-closed-%d", port), !up, "没有开放", "不该开放的端口可以连上")
 	}
@@ -242,7 +243,7 @@ func (c *checker) home() {
 	home, _ := os.UserHomeDir()
 	conf := func(p ...string) string { return filepath.Join(append([]string{home, ".config"}, p...)...) }
 	for _, n := range serviceNames {
-		_, problem := certProblem(conf("dsh-access", "certs"), n, nowFunc())
+		_, problem := certProblem(conf("dsh-access", "certs"), n, c.ca, c.s.Host, nowFunc())
 		c.add("certificate-"+n, problem == "", "证书正常", problem)
 	}
 	for _, u := range []string{"dsh-web.service", "dsh-authgw.service", "diagserve.service", "dsh-access-renew.timer"} {

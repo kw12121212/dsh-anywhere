@@ -242,7 +242,8 @@ func renewCmd(f map[string]string, _ io.Reader, out io.Writer) error {
 	return failed
 }
 
-func certProblem(dir, name string, now time.Time) (end time.Time, problem string) {
+// certProblem 核对配对、私钥权限、签发者、主机名和有效期。
+func certProblem(dir, name string, ca *x509.Certificate, host string, now time.Time) (end time.Time, problem string) {
 	c, _, err := readPair(dir, name)
 	if err != nil {
 		return end, "读不到或不配对"
@@ -253,6 +254,17 @@ func certProblem(dir, name string, now time.Time) (end time.Time, problem string
 	if st, err := os.Stat(filepath.Join(dir, name+"-key.pem")); err != nil || st.Mode().Perm()&0o077 != 0 {
 		return c.NotAfter, "私钥对别人可读"
 	}
+	if now.After(c.NotAfter) {
+		return c.NotAfter, "已过期"
+	}
+	if c.VerifyHostname(host) != nil {
+		return c.NotAfter, "主机名不对"
+	}
+	roots := x509.NewCertPool()
+	roots.AddCert(ca)
+	if _, err := c.Verify(x509.VerifyOptions{Roots: roots, CurrentTime: now}); err != nil {
+		return c.NotAfter, "不是由指定的 LAN CA 签发，或该 CA 不可用"
+	}
 	if c.NotAfter.Sub(now) < renewBefore {
 		return c.NotAfter, "该续期了，检查定时器"
 	}
@@ -260,9 +272,13 @@ func certProblem(dir, name string, now time.Time) (end time.Time, problem string
 }
 
 func statusCmd(f map[string]string, _ io.Reader, out io.Writer) error {
+	ca, err := readCert(f["ca"])
+	if err != nil {
+		return err
+	}
 	bad := 0
 	for _, n := range serviceNames {
-		end, problem := certProblem(f["dir"], n, nowFunc())
+		end, problem := certProblem(f["dir"], n, ca, f["host"], nowFunc())
 		if problem == "" {
 			fmt.Fprintf(out, "%s 正常，有效到 %s\n", n, end.Format(time.DateOnly))
 			continue

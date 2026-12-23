@@ -26,6 +26,7 @@ APPROVED=no
 NEEDS_APPROVAL=no
 FILES=()      # 本步骤会改的文件；第一次执行前保存
 USER_UNITS=() # 本步骤会改的用户单元；第一次执行前记下是否启用、是否运行
+MAPPINGS=()   # 本步骤会改的 Tailscale 端口；第一次执行前记下去向
 DEPENDENTS=() # 依赖本步骤的后续步骤；它们没退回时不能先退本步骤
 
 say() { printf '%s\n' "$*"; }
@@ -93,10 +94,11 @@ journal_clean() {
 }
 
 save_state() {
-  local f u n=0
+  local f u p n=0
   if [ "$MODE" = print ]; then
     for f in "${FILES[@]}"; do say "  保存原状：$f"; done
     for u in "${USER_UNITS[@]}"; do say "  记下原状态：$u"; done
+    for p in "${MAPPINGS[@]}"; do say "  记下原映射：tailnet 的 $p"; done
     return
   fi
   if [ -e "$SAVED" ]; then
@@ -114,18 +116,19 @@ save_state() {
     { systemctl --user is-enabled "$u" 2>/dev/null || true; } >"$SAVED.partial/enabled-$u"
     { systemctl --user is-active "$u" 2>/dev/null || true; } >"$SAVED.partial/active-$u"
   done
+  for p in "${MAPPINGS[@]}"; do mapping "$p" >"$SAVED.partial/mapping-$p"; done
   mv "$SAVED.partial" "$SAVED"
 }
 
+# was 只在回退时用：was enabled|active 单元 值，或 was mapping 端口 去向。
 was() { [ "$(<"$SAVED/$1-$2")" = "$3" ]; }
 
 # units_down 停掉并取消启用原来没有启用的单元；必须在删单元文件之前做。
 units_down() {
   local u
+  if [ "$MODE" = print ]; then return; fi
   for u in "${USER_UNITS[@]}"; do
-    if [ "$MODE" = print ]; then
-      say "  恢复原状态：$u"
-    elif ! was enabled "$u" enabled && systemctl --user cat "$u" >/dev/null 2>&1; then
+    if ! was enabled "$u" enabled && systemctl --user cat "$u" >/dev/null 2>&1; then
       act systemctl --user disable --now "$u"
     fi
   done
@@ -145,10 +148,14 @@ restore_files() {
   act systemctl --user daemon-reload
 }
 
+# units_up 让单元回到原来的启用与运行状态。
 units_up() {
   local u
-  if [ "$MODE" = print ]; then return; fi
   for u in "${USER_UNITS[@]}"; do
+    if [ "$MODE" = print ]; then
+      say "  恢复原来的启用与运行状态：$u"
+      continue
+    fi
     if was enabled "$u" enabled; then act systemctl --user enable "$u"; fi
     if was active "$u" active; then
       act systemctl --user restart "$u"

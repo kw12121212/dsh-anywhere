@@ -10,12 +10,24 @@ CONF="$ROOT/etc/dsh-relay"
 UNIT_FILE="$ROOT/etc/systemd/system/$UNIT"
 BEFORE="$ROOT/root/dsh-access-before"
 
+# unit_save 记下单元是否启用、是否运行；unit_restore 照着恢复，调用前单元已停止并取消启用。
+unit_save() {
+  { systemctl is-enabled "$1" 2>/dev/null || true; } >"$2/enabled"
+  { systemctl is-active "$1" 2>/dev/null || true; } >"$2/active"
+}
+unit_restore() {
+  if [ "$(<"$2/enabled")" = enabled ]; then systemctl enable "$1"; fi
+  if [ "$(<"$2/active")" = active ]; then systemctl restart "$1"; fi
+}
+
 case "${1:-}" in
   install)
     dir="${2:?缺少上传目录}"
     trap 'rm -rf "$dir"' EXIT
     if [ ! -e "$BEFORE/relay" ]; then
+      rm -rf "$BEFORE/relay.partial"
       mkdir -p "$BEFORE/relay.partial"
+      unit_save "$UNIT" "$BEFORE/relay.partial"
       if [ -e "$BIN" ]; then cp -a "$BIN" "$BEFORE/relay.partial/bin"; fi
       if [ -e "$UNIT_FILE" ]; then cp -a "$UNIT_FILE" "$BEFORE/relay.partial/unit"; fi
       if [ -e "$CONF" ]; then cp -a "$CONF" "$BEFORE/relay.partial/conf"; fi
@@ -42,7 +54,7 @@ case "${1:-}" in
     if [ -e "$BEFORE/relay/conf" ]; then cp -a "$BEFORE/relay/conf" "$CONF"; fi
     if [ -e "$BEFORE/relay/unit" ]; then cp -a "$BEFORE/relay/unit" "$UNIT_FILE"; fi
     systemctl daemon-reload
-    if [ -e "$UNIT_FILE" ]; then systemctl enable --now "$UNIT"; fi
+    if [ -e "$UNIT_FILE" ]; then unit_restore "$UNIT" "$BEFORE/relay"; fi
     mv "$BEFORE/relay" "$BEFORE/relay-restored-$(date +%s)-$$"
     ;;
   status)
@@ -50,15 +62,27 @@ case "${1:-}" in
     ;;
   frp-stop)
     systemctl cat frps.service >/dev/null
-    mkdir -p "$BEFORE"
-    if [ ! -e "$BEFORE/frps.yml" ]; then install -m 0600 "$ROOT/usr/local/frp/frps.yml" "$BEFORE/frps.yml"; fi
+    if [ ! -e "$BEFORE/frp" ]; then
+      rm -rf "$BEFORE/frp.partial"
+      mkdir -p "$BEFORE/frp.partial"
+      unit_save frps.service "$BEFORE/frp.partial"
+      install -m 0600 "$ROOT/usr/local/frp/frps.yml" "$BEFORE/frp.partial/frps.yml"
+      mv "$BEFORE/frp.partial" "$BEFORE/frp"
+    fi
     systemctl disable --now frps.service
     ;;
-  frp-start)
-    systemctl enable --now frps.service
+  frp-stopped)
+    [ "$(systemctl is-active frps.service || true)" != active ]
+    ss -Hltn | awk '$4 ~ /:7000$/ { f = 1 } END { exit f }'
+    ;;
+  frp-restore)
+    if [ ! -e "$BEFORE/frp" ]; then exit 0; fi
+    systemctl disable --now frps.service
+    unit_restore frps.service "$BEFORE/frp"
+    mv "$BEFORE/frp" "$BEFORE/frp-restored-$(date +%s)-$$"
     ;;
   *)
-    echo "用法：relay-server.sh install 上传目录 | remove | status | frp-stop | frp-start" >&2
+    echo "用法：relay-server.sh install 上传目录 | remove | status | frp-stop | frp-stopped | frp-restore" >&2
     exit 2
     ;;
 esac

@@ -460,6 +460,8 @@ func newLab(t *testing.T) *lab {
 		check(os.WriteFile(filepath.Join(units, u), []byte(body), 0o644))
 	}
 	ca, key := lanCA(d, time.Now().AddDate(12, 0, 0))
+	check(os.MkdirAll(filepath.Join(l.home, ".dsh/tls"), 0o700))
+	check(os.WriteFile(filepath.Join(l.home, ".dsh/tls/root-ca.pem"), must(os.ReadFile(ca)), 0o644))
 	mustCLI(t, "certs", "issue", "--dir", filepath.Join(l.home, ".config/dsh-access/certs"), "--ca", ca, "--ca-key", key, "--host", tHost)
 	s := world{Units: map[string]unitState{"dsh-web.service": {true, true}, "dsh-lan.socket": {true, true}, "diagserve.service": {true, true}, "frpc.service": {true, true}},
 		Serve:     map[string]any{"TCP": map[string]any{}, "Web": map[string]any{}},

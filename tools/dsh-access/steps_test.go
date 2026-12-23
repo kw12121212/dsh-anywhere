@@ -355,26 +355,26 @@ var unitStates = []unitState{{false, false}, {true, false}, {false, true}, {true
 func TestRollbackKeepsUnitStates(t *testing.T) {
 	t.Parallel()
 	for _, c := range []struct {
-		after, step string
-		set         func(*lab, unitState)
+		name, after, step string
+		set               func(*lab, unitState)
 	}{
-		{"30-discovery", "40-relay-server", func(l *lab, st unitState) {
+		{"relay", "30-discovery", "40-relay-server", func(l *lab, st unitState) {
 			check(os.WriteFile(filepath.Join(l.w, "remote/home/.config/systemd/user/dsh-relay-server.service"), []byte("[Service]\nExecStart=old\n"), 0o644))
 			l.remote(func(w *world) { w.Units["dsh-relay-server.service"] = st })
 		}},
-		{"70-dsh-web-wrap", "80-front-door", func(l *lab, st unitState) {
+		{"front", "70-dsh-web-wrap", "80-front-door", func(l *lab, st unitState) {
 			l.world(func(w *world) { w.Units["dsh-lan.socket"] = st })
 		}},
-		{"90-ssh", "95-frp-down", func(l *lab, st unitState) {
+		{"frp-same", "90-ssh", "95-frp-down", func(l *lab, st unitState) {
 			l.world(func(w *world) { w.Units["frpc.service"] = st })
 			l.remote(func(w *world) { w.Units["frps.service"] = st })
 		}},
-		{"90-ssh", "95-frp-down", func(l *lab, st unitState) { // 两边状态不同，不能互相套用
+		{"frp-mixed", "90-ssh", "95-frp-down", func(l *lab, st unitState) { // 两边状态不同，不能互相套用
 			l.world(func(w *world) { w.Units["frpc.service"] = st })
 			l.remote(func(w *world) { w.Units["frps.service"] = unitState{!st.Enabled, !st.Active} })
 		}},
 	} {
-		t.Run(c.step, func(t *testing.T) {
+		t.Run(c.name, func(t *testing.T) {
 			t.Parallel()
 			l := newLab(t)
 			l.upTo(c.after)

@@ -1,6 +1,8 @@
 ABOUT="部署发现服务的对外入口，并把 tailnet 的 18791 从管理入口改到只读入口。更新与诊断会中断几秒"
 FILES=("$BIN/diagserve" "$UNITS/diagserve.service.d/public.conf")
 USER_UNITS=(diagserve.service dsh-lan-discovery.socket)
+MAPPINGS=(18791)
+DEPENDENTS=(50-relay-agent)
 ADMIN="https http://127.0.0.1:18791"
 SAFE="https http://127.0.0.1:18793"
 
@@ -33,6 +35,10 @@ verify() {
   expect "本机管理接口仍可用" status_is http://127.0.0.1:18791/api/diagnostics/issues 200
 }
 undo() {
+  if [ "$MODE" != print ] && was mapping 18791 "$SAFE"; then # 原来就指向只读入口，不用动
+    restore_all
+    return
+  fi
   # 旧映射会把管理接口放回 tailnet，只有隔离仍然有效才恢复。
   if [ "$MODE" = print ] || ! mapping_is 18791 none; then act sudo -n tailscale serve --https=18791 off; fi
   restore_all
