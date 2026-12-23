@@ -59,7 +59,7 @@ describe('Android 连接状态 UI 紧凑化（android-connection-status-compact�
     // 三个溢出菜单（经典壳、私聊、群聊）都有「连接详情」入口
     for (const name of ['private fun OverflowMenu(', 'private fun BotChatOverflowMenu(', 'private fun RoomChatOverflowMenu(']) {
       const menu = fnBody(src, name)
-      expect(menu, name).toContain('connection_details_open')
+      expect(menu, name).toContain('tr("连接详情", "Connection details")')
       expect(menu, name).toContain('onOpenConnectionDetails')
     }
   })

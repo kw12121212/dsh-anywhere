@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -497,12 +498,17 @@ fun RoomChatPage(
                 work.keepwriting.core.PendingDock.collect(state, roomSessions, botId = null, roomId = roomId, answered = dockAnswered.toSet())
             }
             androidx.compose.runtime.key(roomId) {
-                DockArea(
-                    items = dockItems,
-                    onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
-                    onAnswered = { dockAnswered.add(it) },
-                    onNotice = { controller.postNotice(it) },
-                )
+                // 待处理卡限高收紧（fix-android-pixel-chat-ime-and-layout）：按聊天容器实际高度给 DockArea 一个上限，给输入卡 / 发送钮预留 ≥96dp；
+                // 经典全屏页走同一页面也传 cap：键盘收起时上限由「可用高一半」收到「容器高 0.45 倍」（卡内可滚动，不遮输入区），键盘弹起时仍取默认上限
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    DockArea(
+                        items = dockItems,
+                        onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
+                        onAnswered = { dockAnswered.add(it) },
+                        onNotice = { controller.postNotice(it) },
+                        maxHeightCap = minOf(maxHeight * 0.45f, (maxHeight - 96.dp).coerceAtLeast(0.dp)),
+                    )
+                }
             }
             // 离线查看中本地没有这个群的缓存、但列表区仍显示着来自上次 state 的目标进度与运行状态：离线提示显示在这里
             // （空列表时已在列表区中央显示，不重复）

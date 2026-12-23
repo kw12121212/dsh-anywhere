@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-pixel-chat-ime-and-layout
+  status: proposed
+summary:
+  what:
+    - 修复 Android 像素办公室聊天界面的用户可见缺陷：① 群聊对话框在 API 36 竖屏弹键盘后输入框被挤出可视区（与私聊同款，竖屏外层声明 consumeWindowInsets(WindowInsets.ime)、不叠加额外 imePadding，不改 AndroidManifest/MainActivity 与全局 adjustResize）；② 竖屏 411dp 宽下私聊标题被心数/按钮挤成「私聊：…」，把心数移到标题第 2 行、第 1 行只留标题与收起/返回，保证 Bot 名可见且可点控件仍 ≥48dp；③ 待处理卡片限高在竖屏 0.42 屏高对话框里可能挤掉输入框，按容器实际可用高度收紧限高并保留既有作答/固定/收起行为；④ 私聊/群聊输入框占位字与禁用态发送箭头深色压深色，调整为主题可读色并记录对比度（占位文字 ≥4.5:1、禁用发送箭头 ≥3:1）；⑤ 顶栏「更多」菜单的刷新/设置/连接详情改用应用内 tr() 而不是系统语言 stringResource，中文界面不再显示英文。不新增依赖，不改 Electron/经典界面/核心逻辑。
+  why:
+    - 老板 2026-12-23 13:52 群反馈「继续修复问题」、14:10 下令「马上进行开发」，Chief 依据 12-23 遗留清单派单；前一变更 fix-android-pixel-private-chat-collapse 的模拟器证据显示群聊对话框 API 36 弹键盘后输入框不可见（与私聊同根因），411dp 私聊标题被心数挤成「私聊：…」，铁匠 NIT 指出待处理卡限高可能挤掉输入框，输入框占位/箭头对比度低，顶栏更多菜单在中文界面显示英文。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt：群聊竖屏容器外层 Column 加 consumeWindowInsets(WindowInsets.ime)（复用私聊方案 B 的根因与口径，不改清单/MainActivity）。PixelChatPanel.kt（及必要的 PixelRoomDialog.kt）：私聊标题区把心数移到第 2 行，第 1 行保留标题（weight/ellipsis）+ 收起聊天 + 返回（≥48dp）且 411dp 宽度下 Bot 名可见。PendingDockViews.kt（及必要调用处 BotChatPage.kt/RoomChatPage.kt）：竖屏窄高对话框+键盘+长待处理卡时输入框与发送按钮保持可见可点，保留作答/固定/收起逻辑。ChatComposer.kt：提高占位字与禁用/启用发送箭头对比度并记录色值/比值。ShellTopBar.kt：更多菜单三处文案改用 tr() 跟随应用内语言。新增 scripts/android-pixel-chat-ime-and-layout.test.mts 源码/对比度回归；docs/pixel-office-must-disposition.md 追加说明；模拟器（API 36 竖屏 411dp）实走并留截图/坐标测量。
+  out:
+    - 全局 adjustResize（方案 A，24 页补 insets）按老板 12-23 决定暂缓，不在本变更；不改 AndroidManifest/MainActivity、不改经典界面布局与其它页面键盘行为；不改 Electron、不改 android/core 场景/布局/寻路/golden、不改聊天发送/草稿/离线队列/附件/语音逻辑、不改群聊/私聊收起存储键与既有交互；不改服务端协议/缓存/队列；不新增依赖、不发版、不动 main/tag。
+unchanged_behavior:
+  - 既有私聊/群聊可收起对话框（含收起记忆、把手、返回键）、待处理卡的作答/展开/固定/收起、聊天内容与输入/草稿/离线队列/附件/语音、状态灯与重连、其它页面键盘与布局、中文/英文 i18n 切换对既有文案的效果保持不变；本变更只修 UI 可见性与可读性缺陷。
