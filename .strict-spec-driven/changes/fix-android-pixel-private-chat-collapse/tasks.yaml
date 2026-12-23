@@ -96,7 +96,7 @@ sections:
         "
     t4-final-regression-after-rework:
       text: 评审返工后的最终回归与 verify 门：在 worktree 根目录确认 t3 complete、树干净（t1/t2 保持已完成）后先 strict-spec-cli apply fix-android-pixel-private-chat-collapse 标记 t4 完成，再原样执行本任务 command（gates/t4.sh）：顶部存在性护栏（scripts/android-pixel-private-chat-collapse.test.mts 存在、PixelOfficeScreen.kt 含 `val next = !botDialogCollapsed`/`setPixelBotDialogCollapsed(botChatId, next)`/`consumeWindowInsets(WindowInsets.ime)`、测试含 private-chat-toggle-next/private-chat-ime-padding/private-chat-nav-closes-dialog，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数（dev 仍 580）；范围白名单相对 `git merge-base HEAD dev`（=dev eb9208cd）仅放行 PixelChatPanel.kt、PixelOfficeScreen.kt、PhonePrefsStore.kt、scripts/android-pixel-private-chat-collapse.test.mts、docs/pixel-office-must-disposition.md 与变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/e2e 0；树干净；回归前 rm -rf android/core/build/test-results/test；原样执行 580 字节完整回归 → T4_REGRESSION_EXIT=0；Android core XML 无失败 → T4_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T4_GUARD_ZERO；verify 断言 valid:true、totalTasks=4、completeTasks=4、remainingPending=0、openQuestionCount=0、diagnostics=[] → T4_VERIFY_OK。把 gate-t4.log、regression-rework.log、verify-rework.json、模拟器证据（如有）复制到 ~/.local/share/dsh-handoff/fix-android-pixel-private-chat-collapse/evidence/；失败保留日志回报架构师，不放宽断言；不 archive、不 push、不合 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f scripts/android-pixel-private-chat-collapse.test.mts
