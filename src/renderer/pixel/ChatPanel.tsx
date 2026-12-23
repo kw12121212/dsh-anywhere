@@ -168,6 +168,15 @@ function nextRequestId(): string {
   return `px-${Date.now()}-${reqSeq}`
 }
 
+/** 离线队列里同一 localId 的行是否仍在排队（queued / sending）；取不到列表、调用抛错或返回非数组都按「不在队列」处理。 */
+async function isQueuedOrSending(localId: string): Promise<boolean> {
+  const list = window.dshPixel?.offlineListQueue?.bind(window.dshPixel)
+  if (list === undefined) return false
+  const queue = await list().catch((): null => null)
+  if (!Array.isArray(queue)) return false
+  return queue.some((row) => row?.localId === localId && (row.status === 'queued' || row.status === 'sending'))
+}
+
 export function ChatPanel({
   lang,
   mode,
@@ -749,7 +758,8 @@ export function ChatPanel({
     if (retriedEntry === null) return
     const viaDispatch = (): void => void dispatchSend(retriedEntry, draftKey, false, attachmentsAtSendRef.current.get(retriedEntry.localId) ?? false)
     // R1 返工（铁匠 B1）：离线重试优先复用队列里已有的那一行（主进程把它标回 queued，附件元数据不动）。
-    // enqueueSend 改普通 INSERT 后，沿用原 localId 再 offlineEnqueue 会主键冲突必败；接口缺失 / 返回 false / 抛错再回退原分发路径。在线保持原样。
+    // enqueueSend 改普通 INSERT 后，沿用原 localId 再 offlineEnqueue 会主键冲突必败；接口缺失再回退原分发路径。
+    // 返回 false / 抛错：先查 offlineListQueue，同一 localId 已是 queued / sending 才算复用成功，否则回退（见下）。在线保持原样。
     const retryQueueItem = online ? undefined : window.dshPixel?.offlineRetryQueueItem?.bind(window.dshPixel)
     if (retryQueueItem === undefined) {
       viaDispatch()
@@ -757,8 +767,10 @@ export function ChatPanel({
     }
     void retryQueueItem(retriedEntry.localId)
       .catch((): boolean => false)
-      .then((reused) => {
-        if (!reused) {
+      .then(async (reused) => {
+        // R2 返工（铁匠 B2）：主进程对已是 queued / sending 的行同样返回 false（状态灯队列先点过重试就会这样）——
+        // 这一行其实还在队列里，直接回退会再去 offlineEnqueue 撞主键；先查 offlineListQueue，同一 localId 仍在排队就按复用成功处理
+        if (!reused && !(await isQueuedOrSending(retriedEntry.localId))) {
           viaDispatch()
           return
         }

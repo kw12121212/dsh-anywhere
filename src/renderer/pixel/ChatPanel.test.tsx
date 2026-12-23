@@ -389,12 +389,20 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
 
   // ---- R1 返工（铁匠 B1）：离线点「重试」原先沿用原 localId 再 offlineEnqueue；enqueueSend 改普通 INSERT 后主键冲突必败。
   //      修法：离线先走 offlineRetryQueueItem 把队列行标回 queued，失败再回退原路径。
-  /** 搭建 B1 场景：离线带附件入队 1 条 → 恢复在线对账成 failed（带附件的行保留未发送）→ 再次离线。返回 enqueued 项与各行引用。 */
-  async function setupOfflineFailedWithAttachment(overrides: { offlineRetryQueueItem?: (localId: string) => Promise<boolean> } = {}) {
+  /** 搭建 B1 / B2 场景：离线带附件入队 1 条 → 恢复在线对账成 failed（带附件的行保留未发送）→ 再次离线。返回 enqueued 项与各行引用。 */
+  async function setupOfflineFailedWithAttachment(
+    overrides: {
+      offlineRetryQueueItem?: (localId: string) => Promise<boolean>
+      /** 重复 localId 再入队按失败返回（真实 store 是普通 INSERT：主键冲突 → error） */
+      rejectDuplicateLocalId?: boolean
+    } = {}
+  ) {
     const enqueued: Record<string, unknown>[] = []
     let queue: { localId: string; status: string; text?: string; requestId?: string; attachments?: { kind: string; name: string; bytes: number }[] }[] = []
-    const offlineEnqueue = vi.fn(async (item: Record<string, unknown>) => {
+    const offlineEnqueue = vi.fn(async (item: Record<string, unknown>): Promise<{ ok: boolean; reason?: string }> => {
+      const duplicate = enqueued.some((e) => e.localId === item.localId)
       enqueued.push(item)
+      if (duplicate && overrides.rejectDuplicateLocalId) return { ok: false, reason: 'error' }
       return { ok: true }
     })
     const offlineListQueue = vi.fn(async () => queue)
@@ -440,7 +448,11 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     // 再次离线：此时点重试
     render(<ChatPanel {...props} online={false} />, document.body)
     await flush()
-    return { offlineEnqueue, offlineRetryQueueItem, item }
+    /** 改写库里这一行的状态（B2：模拟状态灯队列先点过「重试」→ store.retryQueueItem 把行标回 queued / 补发取走变 sending）。 */
+    const setQueueStatus = (status: 'queued' | 'sending'): void => {
+      queue[0] = { ...queue[0]!, status }
+    }
+    return { offlineEnqueue, offlineRetryQueueItem, item, setQueueStatus }
   }
 
   it('离线重试优先复用队列行：offlineRetryQueueItem 被调一次且带该 localId、不调 offlineEnqueue、行回到 queued 且附件名保留、无「离线入队失败」', async () => {
@@ -496,6 +508,33 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     await vi.waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]!.requestId).toBe(item.requestId)
     expect(offlineRetryQueueItem).not.toHaveBeenCalled()
+  })
+
+  // ---- R2 返工（铁匠 B2）：状态灯队列先点过「重试」后，库里这一行已是 queued / sending，主进程 retryQueueItem 对它返回 false。
+  //      B1 的「false 即回退」会再去 offlineEnqueue，撞主键 → 误报「离线入队失败」且聊天行消失。修法：false / 抛错后先查 offlineListQueue。
+  /** 点聊天行「重试」后的 B2 断言：没有再入队、行回到 queued 且附件名保留、无横幅。每条用例各用新实例（同一 it 里二次 render 会复用实例、留着上一条的行）。 */
+  const expectRetryReusesQueuedRow = async (setup: Awaited<ReturnType<typeof setupOfflineFailedWithAttachment>>): Promise<void> => {
+    ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(1))
+    expect(setup.offlineRetryQueueItem).toHaveBeenCalledWith(setup.item.localId)
+    // 改前：false 即回退 → 再 offlineEnqueue → 主键冲突 → 行被移除、横幅「离线入队失败」
+    await vi.waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
+    expect(setup.offlineEnqueue).toHaveBeenCalledTimes(1)
+    expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
+  }
+
+  it('状态灯重试后聊天行重试复用排队行：offlineRetryQueueItem 返回 false 而 offlineListQueue 里同一 localId 已是 queued → 不调 offlineEnqueue、行仍在且 queued、附件名保留、无「离线入队失败」', async () => {
+    const setup = await setupOfflineFailedWithAttachment({ offlineRetryQueueItem: async () => false, rejectDuplicateLocalId: true })
+    setup.setQueueStatus('queued') // 状态灯队列那一步：store.retryQueueItem 把这行标回 queued
+    await expectRetryReusesQueuedRow(setup)
+  })
+
+  it('状态灯重试后聊天行重试复用排队行（sending）：补发已取走尚未出结果、offlineListQueue 里同一 localId 是 sending，同样按复用成功处理、不调 offlineEnqueue', async () => {
+    const setup = await setupOfflineFailedWithAttachment({ offlineRetryQueueItem: async () => false, rejectDuplicateLocalId: true })
+    setup.setQueueStatus('sending')
+    await expectRetryReusesQueuedRow(setup)
   })
 
   it('离线选附件不立即上传并入队', async () => {
