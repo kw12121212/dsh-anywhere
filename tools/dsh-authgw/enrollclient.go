@@ -107,6 +107,9 @@ func enrollToFiles(ctx context.Context, code, caFile, outDir string, show func(s
 	if token == "" {
 		return "", errors.New("这一行只有地址，没有注册码；请粘贴登记命令打印的完整内容")
 	}
+	if strings.Contains(code, ";enrollhost=") {
+		return "", errors.New("这是给手机用的远程登记码；电脑只能在家里局域网登记")
+	}
 	roots, err := loadPool(caFile)
 	if err != nil {
 		return "", err
