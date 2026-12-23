@@ -7,7 +7,7 @@ sections:
   Implementation:
     t1-pixel-office-voice-transcribe:
       text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-office-voice-input（分支 fix/pixel-office-voice-input，base dev fa884f35）实施：1) android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel.kt：PixelBotChatView 内 BotChatPage 调用与 PixelRoomChatView 内 RoomChatPage 调用各补 voiceTranscribe = connection.manageApi.transcribe（其余参数与行为不动）。2) 新增 scripts/android-pixel-office-voice.test.mts（// @vitest-environment node，只读源码，参照 scripts/android-pixel-chat-ime-and-layout.test.mts 的括号配对解析写独立实现）；含 3 条用例且名称含固定标记：pixel-panel-passes-transcribe（像素私聊 BotChatPage 调用与群聊 RoomChatPage 调用各恰含一次 voiceTranscribe = connection.manageApi.transcribe）、classic-shell-router-keeps-transcribe（ShellRouter.kt 经典两处仍传 connection.manageApi.transcribe）、pages-gate-on-speech-live（BotChatPage.kt 与 RoomChatPage.kt 仍以 voiceTranscribe != null && ...VoiceInput.speechLive(state) 门控）。3) 先证实改前测试红（缺失传参），再改后绿并保存红/绿日志；做 t1 变异演练（撤销像素任一处传参、或撤销经典传参）确认对应断言变红并保存日志。4) 原样跑 gates/t1.sh（test 文件、三标记 grep、PixelChatPanel grep、npx vitest run scripts/android-pixel-office-voice.test.mts、env JAVA_HOME=... ANDROID_HOME=... android/gradlew -p android assembleDebug），期望 T1_PIXEL_OFFICE_VOICE_OK、EXIT=0。5) 只暂存 PixelChatPanel.kt 与新测试文件提交（禁用 git add -A），apply t1。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f scripts/android-pixel-office-voice.test.mts
