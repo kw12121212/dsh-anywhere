@@ -1,0 +1,14 @@
+#!/bin/sh
+# 打印 dsh Web 的启动地址。启用包装后日志里不再有 token，改为读包装写出的文件。
+case "${1:-}" in
+  '') ;;
+  -h | --help)
+    echo "用法：dsh-url    打印 dsh Web 的启动地址（只在家里主机上有用，等同于登录凭据）"
+    exit 0
+    ;;
+  *)
+    echo "dsh-url: 不认识的参数" >&2
+    exit 2
+    ;;
+esac
+exec cat "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/dsh-authgw/dsh-web-url"

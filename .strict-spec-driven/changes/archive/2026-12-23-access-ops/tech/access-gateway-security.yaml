@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: access-gateway-security
+operations:
+  ADDED:
+    live-changes-only-in-rendered-steps:
+      strength: MUST
+      statement: 公网接入的现网改动（systemd、防火墙、tailscale serve、frp、zwali）只能写在 tools/dsh-access 生成的步骤脚本里，且必须同时提供回退；工具自身的命令不得调用会改动系统的外部命令。生成内容与回退不得把中转或公网入口指向 127.0.0.1:13080。
+      rationale: 上线动作要能逐行审核、默认不执行、可退回；误指到 13080 会让没有网关保护的 dsh-web 上公网
+      enforcement:
+        method: test
+        detail: 假命令测试断言打印模式零调用、每步都有回退；扫描全部生成内容中 13080 出现的位置，只允许网关上游与局域网、Tailscale 旧入口
+  MODIFIED: {}
+  REMOVED: {}

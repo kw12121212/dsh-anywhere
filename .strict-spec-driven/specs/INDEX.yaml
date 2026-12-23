@@ -6,6 +6,9 @@ specs:
   - id: access-gateway
     title: 家庭认证网关
     path: .strict-spec-driven/specs/access-gateway.yaml
+  - id: access-operations
+    title: 公网接入的部署与运维
+    path: .strict-spec-driven/specs/access-operations.yaml
   - id: android-app
     title: Android App
     path: .strict-spec-driven/specs/android-app.yaml

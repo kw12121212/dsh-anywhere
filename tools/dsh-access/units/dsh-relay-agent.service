@@ -1,0 +1,15 @@
+# 家里主机的用户服务：~/.config/systemd/user/dsh-relay-agent.service
+# <公网IP> 换成实际地址。ssh 四个参数要等认证网关生成设备 CA 与允许文件后再加，见 RUNBOOK。
+[Unit]
+Description=dsh-relay agent (outbound only, fixed local targets)
+After=network-online.target
+
+[Service]
+ExecStart=%h/.local/bin/dsh-relay agent --server <公网IP>:27443 --cert %h/.config/dsh-relay/agent.pem --key %h/.config/dsh-relay/agent-key.pem --ca %h/.config/dsh-relay/relay-ca.pem
+Restart=always
+RestartSec=2
+LimitNOFILE=8192
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

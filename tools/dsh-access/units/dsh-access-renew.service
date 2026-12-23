@@ -1,0 +1,9 @@
+# 每日检查并续期家里的服务证书。不重启任何服务：各服务每次握手都会重读证书。
+[Unit]
+Description=Renew dsh-access service certificates when close to expiry
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/dsh-access certs renew --dir %h/.config/dsh-access/certs --ca %h/.dsh/tls/root-ca.pem --ca-key %h/.dsh/tls/root-ca-key.pem
+UMask=0077
+NoNewPrivileges=yes

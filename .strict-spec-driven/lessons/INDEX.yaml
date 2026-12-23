@@ -751,6 +751,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-b91b63.yaml
+    lesson-7a3389:
+      title: 验证「恢复原状」时，替身必须真正运行被测脚本，并从多种初始状态出发
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-7a3389.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

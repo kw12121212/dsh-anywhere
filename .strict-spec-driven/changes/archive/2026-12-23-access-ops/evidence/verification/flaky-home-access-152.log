@@ -1,0 +1,25 @@
+  1) e2e/home-access.spec.ts:152:7 › 绑定家里电脑（desktop-home-access） › 首次设置页粘贴一行文字，核对指纹后直接进入远程页面，没有再要地址或 token 
+
+    TimeoutError: locator.textContent: Timeout 30000ms exceeded.
+    Call log:
+      - waiting for locator('#unconfigured .home-block').locator('#home-fingerprint')
+
+
+      157 |     await block.getByLabel('绑定码').fill(code)
+      158 |     await block.locator('#home-bind').click()
+    > 159 |     const shown = await block.locator('#home-fingerprint').textContent()
+          |                                                            ^
+      160 |     // 家里终端显示同一串指纹，核对后才按 y
+      161 |     await expect.poll(() => readFileSync(join(lab, 'onboard.log'), 'latin1')).toContain(shown!)
+      162 |     act('approve')
+        at /home/wx766/Code/.worktrees/dsh-anywhere-access-ops/e2e/home-access.spec.ts:159:60
+
+    Error Context: test-results/home-access-绑定家里电脑（desktop-754d2-核对指纹后直接进入远程页面，没有再要地址或-token/error-context.md
+
+    Error Context: test-results/home-access-绑定家里电脑（desktop-754d2-核对指纹后直接进入远程页面，没有再要地址或-token/error-context.md
+
+  1 failed
+    e2e/home-access.spec.ts:152:7 › 绑定家里电脑（desktop-home-access） › 首次设置页粘贴一行文字，核对指纹后直接进入远程页面，没有再要地址或 token 
+  2 skipped
+  7 did not run
+  216 passed (9.4m)

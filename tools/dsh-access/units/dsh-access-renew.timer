@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily check for dsh-access service certificates
+
+[Timer]
+OnCalendar=*-*-* 09:15:00
+Persistent=true
+RandomizedDelaySec=30min
+
+[Install]
+WantedBy=timers.target

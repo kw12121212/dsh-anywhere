@@ -216,6 +216,10 @@ areas:
       title: 在外面经公网中转连回家里
       status: draft
       path: .strict-spec-driven/scenes/remote-access/reach-home-through-relay.yaml
+    roll-out-public-access:
+      title: 把公网接入安全地上线，必要时退回
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/roll-out-public-access.yaml
     sign-in-from-phone:
       title: 把手机绑定到家里并保持登录
       status: draft
