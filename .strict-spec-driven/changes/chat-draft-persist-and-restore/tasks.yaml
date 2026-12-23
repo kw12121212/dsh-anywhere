@@ -51,7 +51,7 @@ sections:
         echo T2_ELECTRON_DRAFT_OK
     t4-electron-review-rework:
       text: '实现评审 R1 返工（Electron，阻塞 B1/B2 + 建议同修 N1）：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-chat-draft-persist-and-restore（当前 HEAD d6d21f8f，dev=0b3a3e63）只改 src/renderer/pixel/ChatPanel.tsx 与 src/renderer/pixel/ChatPanel.test.tsx（必要时可改 chat-drafts.ts/test，不得改 e2e、src/main、src/preload 或其它文件），按 design 的 R1 补充与 delta-spec pixel-office-chat-draft 新场景 failure-while-away-returns-on-return / offline-send-single-flight / queue-read-failure-keeps-mapping 修复：1) B1：ChatPanel 草稿变更订阅回调除当前 draftKey 外，还要更新 draftRecord 正记着的会话键（如 setDraftRecord(prev => (key === draftKey || prev.key === key ? { key, text: readChatDraft(key).text } : prev))），确保在私聊 A 发送后切到 B、A 在后台失败、再切回 A 时输入框恢复退回文字，随后继续键入不覆盖该文字；2) B2：离线发送按 draftKey 记录「入队中」（useRef Set），offlineEnqueue 在途时 handleSend 直接返回（必须在创建 outbox 行与调用 dispatchSend 之前拦截），完成/失败后 finally 清除，连点发送或连按回车只入队一条、只清一次输入与草稿；在线路径保持受理后立即清空；3) N1：离线队列轮询读取失败（offlineListQueue 抛异常或返回非数组）时跳过本轮，不调用 pruneQueuedDraftKeys/consumeFailedQueuedTextRows，保留 localId→草稿键映射，下一轮成功再继续；4) 测试：把铁匠复现用例（/tmp/impl-review-cdr/src/renderer/pixel/zz-review.test.tsx）迁入 ChatPanel.test.tsx，并保证新增用例名含「切走期间发送失败」「离线连点发送」「离线队列读取失败」；先只加测试跑 `npx vitest run src/renderer/pixel/ChatPanel.test.tsx` 确认复现（B1/B2/N1 用例失败，保存红日志），再修复并跑绿，既有全部用例保持通过。完成后只暂存本任务文件提交（不得夹带其它改动），原样跑 t4 门（gates/t4.sh：vitest chat-drafts/ChatPanel/PixelShell 三文件 + npm run typecheck），期望 T4_ELECTRON_REWORK_OK、EXIT=0；门未过不得 apply；不改 Android 与制品，不 archive/push/合 dev/清理。'
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f src/renderer/pixel/chat-drafts.ts
