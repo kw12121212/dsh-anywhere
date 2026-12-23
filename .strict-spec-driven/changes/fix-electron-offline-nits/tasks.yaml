@@ -20,7 +20,7 @@ sections:
         echo T1_ELECTRON_OFFLINE_NITS_OK
     t3-offline-retry-rework:
       text: R1 返工（铁匠 B1），worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-electron-offline-nits（分支 fix/electron-offline-nits，base dev fa884f35）：1) src/renderer/pixel/ChatPanel.tsx 的 handleRetry：保持先 startOutboxRetry 把行置 sending；当 !online 且 window.dshPixel.offlineRetryQueueItem 存在时，调用 offlineRetryQueueItem(localId)（catch 按 false）：返回 true 则 setOutbox 把该行 status 标回 queued（保留 attachmentNames/requestId/text，不调用 offlineEnqueue）；返回 false/抛错/接口缺失则调用原 dispatchSend(retriedEntry, draftKey, false, 既有附件标记)。在线路径保持原样直接 dispatchSend。不新增/修改 IPC、preload、主进程队列存储。2) src/renderer/pixel/ChatPanel.test.tsx 新增 3 条用例，名称分别含固定标记：①「离线重试优先复用队列行」：离线 failed 行（带附件名）点重试 → offlineRetryQueueItem 被调一次且带该 localId、offlineEnqueue 不被调用（可让 offlineEnqueue 对重复 localId 返回 {ok:false,reason:'error'} 以证明不走它）、行变 queued 且附件名保留、无「离线入队失败」横幅；②「离线重试失败回退原路径」：offlineRetryQueueItem 返回 false 以及抛错两种情况都回退 dispatchSend → offlineEnqueue 被调用、成功入队且行保留；③「在线重试不走队列重试」：online=true 时点重试不调用 offlineRetryQueueItem，按原在线 dispatchSend 路径。渲染层测试不得 import 主进程 store（tsconfig 无 node 类型），用 mock 即可。3) 先让新测试在改前红（至少①红），改后绿并保留日志；做变异演练（去掉 offlineRetryQueueItem 分支 / 成功后不标 queued / true 当 false 处理 / 在线也调用队列重试）确认相关断言红并保存日志。4) 原样跑 gates/t3.sh（三条测试名与 offlineRetryQueueItem grep、npx vitest run ChatPanel.test.tsx pixel-offline.test.ts PixelShell.test.tsx、npm run typecheck），期望 T3_OFFLINE_RETRY_REWORK_OK、EXIT=0。5) 只暂存 ChatPanel.tsx 与 ChatPanel.test.tsx 提交（禁用 git add -A），apply t3。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF '离线重试优先复用队列行' src/renderer/pixel/ChatPanel.test.tsx
