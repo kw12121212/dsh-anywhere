@@ -21,7 +21,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门：树干净、t1 complete 后先 strict-spec-cli apply fix-electron-offline-nits 标记 t2 完成，再原样执行 gates/t2.sh（两组测试名与 i18n 文案护栏；622 字节 config 回归原文；范围白名单 i18n.ts/PixelShell(.test).tsx/pixel-offline(.test).ts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 2/2）；跑 Electron e2e 前确认无其它 worktree 并行；产物复制到 handoff evidence/（gate-t2.*、regression.log、verify.json、guard.out、base-cmd.txt）；失败保留日志，不放宽断言；不 archive/push/合 dev/清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF '约 18 MiB' src/renderer/pixel/i18n.ts
