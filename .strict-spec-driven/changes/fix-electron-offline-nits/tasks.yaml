@@ -33,7 +33,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门（R1 返工后重跑）：t3 complete 后先 strict-spec-cli apply fix-electron-offline-nits 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（i18n 文案、两条原新测试、ChatPanel 新测试与 offlineRetryQueueItem 护栏；622 字节 config 回归原文；范围白名单 i18n.ts/PixelShell(.test).tsx/pixel-offline(.test).ts/ChatPanel(.test).tsx 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 3/3）；跑 Electron e2e 前确认无其它 worktree 并行；产物复制到 ~/.local/share/dsh-handoff/fix-electron-offline-nits/evidence/（新结果用 gate-t2.r2.* 等，旧 gate-t1.*/gate-t2.* 与 R1 报告保留）；失败保留日志，不放宽断言；不 archive/push/合 dev/清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF '约 18 MiB' src/renderer/pixel/i18n.ts
