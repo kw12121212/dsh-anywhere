@@ -45,7 +45,8 @@
 按代码分析堵上了两处可能的缺口（见 dropConnections 与 flushFresh），之后在 CPU 加压下连续 9 次通过。审核修改之后，单独 3 轮与完整回归里也都通过。
 
 ## 没有验证
-- Windows 与 macOS：运行、系统加密存储、安装包
+- macOS：运行、系统加密存储、安装包
+- Windows 安装包的安装与升级。运行与系统加密已在 GAMEPC 上隔离验证，见 windows/result.md
 - Linux 上有真实钥匙串（GNOME 钥匙串、KWallet）时的保存与重启后读取；端到端用的是测试替身
 - 真实 dsh 与现网地址、经 Tailscale 的真实路线（选路与信任由单元测试覆盖）
 - macOS 升级后系统是否再次询问钥匙串
