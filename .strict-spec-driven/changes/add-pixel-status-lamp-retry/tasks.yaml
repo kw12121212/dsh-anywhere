@@ -22,7 +22,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门（含 delta-spec；方案预审 R1 修订后）：树干净、t1 complete 后先 strict-spec-cli apply add-pixel-status-lamp-retry 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（status-lamp-retry / status-lamp-retry-error-safe / data-testid grep、delta-spec 含 status-lamp-retry grep；622 字节 config 回归原文；范围白名单 StatusPanel(.test).tsx / PixelShell(.test).tsx 与变更目录（含 specs/pixel-office.yaml）；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 2/2）；跑 Electron e2e 前确认无其它 worktree 并行；产物复制到 ~/.local/share/dsh-handoff/add-pixel-status-lamp-retry/evidence/（gate-t1.*、gate-t2.*、regression.log、verify.json、guard.out、base-cmd.txt、红绿与变异日志）；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。基线实跑记录：改前 gates/t2.sh 首条 grep 即 EXIT=1（evidence/gate-t2-baseline.*）；实施后把每条验证命令的真实输出与退出码写入 HANDOFF。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF 'status-lamp-retry' src/renderer/pixel/StatusPanel.tsx
