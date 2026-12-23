@@ -2,6 +2,8 @@
 
 > 状态：初版代码，**未部署**。老板确认「开始」之前，不要执行第 2 节以后的任何步骤。
 
+**上线、回退和检查统一按 [`docs/public-access-runbook.md`](../../docs/public-access-runbook.md) 做。** 单元、防火墙与 Tailscale 命令由 `dsh-access render` 生成；本手册只讲这个组件自己。
+
 ## 1. 四个入口
 
 | 入口 | 谁用 | 需要什么 | 能做什么 |
@@ -17,27 +19,9 @@
 
 ## 2. 启用
 
-前提，缺一不可：
+执行 `30-discovery`。它会先确认：`dsh-authgw` 已导出设备名单；从公网中转主机实测连不到家里。完成后，tailnet 的 18791 只指向 `http://127.0.0.1:18793`。
 
-- `dsh-authgw` 已部署，并且有 `~/.config/dsh-authgw/export/devices.json`；
-- Tailscale ACL 已禁止公网中转主机访问家里，并从那台主机实测连不上；
-- 服务端证书包含规范域名，有效期不超过 800 天。
-
-步骤：
-
-1. 防火墙：Windows 与 Hyper-V **两道**都放行局域网到 TCP 18791。
-2. 停掉占用 `<局域网IP>:18791` 的 `dsh-lan-discovery.socket`。地址被占时服务每 5 秒重试，其他入口不受影响。
-3. 安装 `deploy/diagserve-public.conf`，填好尖括号，然后：
-   ```sh
-   systemctl --user daemon-reload && systemctl --user restart diagserve
-   journalctl --user -u diagserve -n 20 -o cat   # 应有「局域网入口已打开」
-   ```
-4. 把 tailnet 的 18791 从管理入口改到 Tailscale 入口：
-   ```sh
-   sudo tailscale serve --bg --https=18791 http://127.0.0.1:18793
-   ```
-
-参数不完整或证书与域名不符时，服务报错退出，更新与诊断也会一起停。先用同样的参数在别的端口试跑，或准备好第 5 节的回退命令。
+服务端证书必须包含规范域名，有效期不超过 800 天。参数不完整或证书与域名不符时，服务报错退出，更新与诊断也会一起停；这时执行这一步的回退。
 
 ## 3. 验收
 
@@ -65,13 +49,7 @@ curl -o /dev/null -w '%{http_code}\n' http://127.0.0.1:18791/api/diagnostics/iss
 
 ## 5. 回退
 
-```sh
-sudo tailscale serve --https=18791 off      # 先断开 tailnet
-rm ~/.config/systemd/user/diagserve.service.d/public.conf
-systemctl --user daemon-reload && systemctl --user restart diagserve
-```
-
-再启动 `dsh-lan-discovery.socket`。**不要**把 tailnet 直接指回管理入口，除非确认 ACL 仍然禁止公网中转主机访问。
+执行 `30-discovery` 的回退。它只在公网中转主机仍连不到家里时，才把 tailnet 指回管理入口。
 
 ## 6. 升级检查
 

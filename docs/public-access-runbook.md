@@ -1,0 +1,200 @@
+# 公网接入：上线与运维手册
+
+> **老板确认「开始」之前，不要执行第 2 节以后会改动现网的任何一步。** 生成文件、不带参数运行步骤脚本、只读检查都不改现网。
+
+设备按「局域网 → 公网中转 → Tailscale」的顺序找路，三条路都先到家里的认证网关。各组件自己的参数、错误码和限额见 `tools/dsh-relay`、`tools/dsh-authgw`、`tools/diagserve` 里的 RUNBOOK。
+
+## 1. 老板要亲自做或批准的事
+
+| 事项 | 什么时候 | 说明 |
+|---|---|---|
+| 确认「开始」 | 最先 | 之前只做准备 |
+| 收窄 Tailscale 策略 | 第一件事 | 公网主机现在能读到家里的管理接口。照生成的 `tailscale-policy.md` 改 |
+| 在 Windows 上运行 `firewall.ps1` | 部署网关之前 | 需要管理员身份；两道防火墙都会加规则 |
+| 云安全组 | 见第 4 节 | 27443、13080、18791 已放行；27422 等 `90-ssh` 检查通过后才放行；7000 在 `95-frp-down` 之后撤掉。不要开 18792、18793、13082、7400、80、443；2222 是公网主机自己的 SSH，不要动 |
+| 批准重启 dsh-web | `70-dsh-web-wrap` | 会中断所有 Bot。执行和回退都要单独批准 |
+| 加固家里 sshd | `90-ssh` 之前 | `PermitRootLogin no`、`AllowUsers <用户名>`、`LoginGraceTime 20`，清理不用的公钥 |
+| 升级所有手机和电脑 | `80-front-door` 之前 | 没升级的设备在切换后进不来 |
+
+**发布新 App 与桌面端还有一个前置：** 安装包必须内置家里的根证书。GitHub 打包机上没有这个文件，要等单独的 change 解决；在那之前，正式发行包不能绑定家里。
+
+家里主机 05:00 到 08:00 关机。步骤脚本从 04:00 起拒绝执行，回退随时可以。
+
+## 2. 准备
+
+### 2.1 证书
+
+共有三套 CA 和一张备用根。**私钥都不上公网主机，不进仓库、日志和聊天。**
+
+| CA | 用途 | 怎么来 | 要离线备份的私钥 |
+|---|---|---|---|
+| LAN CA | 证明「这是我家」 | 已有，在 `~/.dsh/tls` | `root-ca-key.pem` |
+| 设备 CA | 证明「这是登记过的设备」 | `20-gateway` 执行时由 `dsh-authgw init` 生成，在 `~/.config/dsh-authgw` | `device-ca-key.pem` |
+| 中转 CA | 公网主机与家里互相确认 | `40-relay-server` 执行时由 `dsh-relay pki` 生成，在 `~/.config/dsh-relay` | `relay-ca-key.pem` |
+| 备用根 | 将来更换 LAN CA 时，旧 App 仍能连上 | 下面的命令 | `backup-root-key.pem`，存好后从本机删除 |
+
+```sh
+T=~/.dsh/tls
+dsh-access certs issue --dir ~/.config/dsh-access/certs --ca $T/root-ca.pem --ca-key $T/root-ca-key.pem --host <规范主机名>
+dsh-access roots backup --dir <离线介质上的目录>
+dsh-access roots bundle --root $T/root-ca.pem --backup <离线介质上的目录>/backup-root.pem --out ~/.config/dsh-anywhere/home-roots.pem
+```
+
+`home-roots.pem` 只有公开证书，打包 App 和桌面端时自动读取。
+
+离线备份的做法：把私钥拷到加密的 U 盘，至少两份，分开放；再用 `openssl pkey -in <文件> -noout` 确认能读。
+
+### 2.2 构建程序
+
+四个工具各自先过测试再构建，放进同一个目录：
+
+```sh
+for t in dsh-access dsh-authgw dsh-relay diagserve; do
+  (cd tools/$t && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o <程序目录>/$t .) || break
+done
+```
+
+### 2.3 配置与生成
+
+写一份 `~/.config/dsh-access/site.json`（各项含义见 `dsh-access render -h`）：
+
+```json
+{
+  "host": "home.example.ts.net",
+  "lan_ip": "192.168.1.10",
+  "lan_cidr": "192.168.1.0/24",
+  "relay_ip": "203.0.113.10",
+  "relay_ssh": "relay",
+  "home_tailnet_ip": "100.64.0.7",
+  "bin_src": "/home/me/dsh-access-bin",
+  "tailnet_ports": [8642, 9119]
+}
+```
+
+```sh
+dsh-access render --config ~/.config/dsh-access/site.json --out ~/dsh-access-rollout
+```
+
+配置有一处不对就不会生成任何文件。生成的脚本要逐个看过再用。
+
+## 3. 每一步怎么做
+
+```sh
+cd ~/dsh-access-rollout/steps
+./20-gateway.sh            # 只打印，不改动
+./20-gateway.sh run        # 执行：检查前提 → 保存原状 → 改动 → 核对
+./20-gateway.sh rollback   # 回到第一次执行之前
+```
+
+- 前提不满足时会直接退出，不改动任何东西。
+- 中途失败会停下，说明停在哪里，**不会自动回退**。查清原因后可以重跑，或回退。
+- 重复执行不会覆盖最初的保存。保存在 `~/.local/state/dsh-access`。
+- 保存的内容包括文件、单元是否启用和是否运行、Tailscale 映射；回退照这份恢复，原来停着的服务不会被启动。
+- 后面的步骤还依赖它时，会提示先回退哪一步。
+
+每一步之后都做检查，留下证据，再做下一步：
+
+```sh
+dsh-access check --config ~/.config/dsh-access/site.json --at home --lan-ca ~/.dsh/tls/root-ca.pem --out ~/dsh-access-evidence
+```
+
+`--at` 换成 `lan`（局域网里另一台设备）、`public`（不在家也不开 Tailscale）、`relay-host`（公网主机）。把 `dsh-access`、`site.json` 和公开的 `root-ca.pem` 拷过去就能运行。**「未验证」不算通过**，要换到对应位置再查。全部步骤做完之前，`home` 里有些项目会失败，对照下表看即可。
+
+## 4. 上线顺序
+
+| 顺序 | 做什么 | 通过标准 |
+|---|---|---|
+| 1 | 收窄 Tailscale 策略 | `--at relay-host` 全部通过 |
+| 2 | Windows：`.\firewall.ps1 add -Run` | 部署后 `--at lan` 通过 |
+| 3 | `10-cert-timer` | 定时器运行，三张证书正常 |
+| 4 | `20-gateway` | 13081 已打开，设备名单已导出 |
+| 5 | `30-discovery` | tailnet 看不到管理接口，本机仍可用 |
+| 6 | `40-relay-server` | 从公网连三个数据口，连上就断、没有数据 |
+| 7 | `50-relay-agent` | `--at public` 全部通过 |
+| 8 | `60-tailnet-test` | 已登记的设备经 13084 能用，来源地址真实 |
+| 9 | `70-dsh-web-wrap`（老板批准） | 日志里没有 token，dsh 正常 |
+| 10 | 登记并升级所有设备（第 5 节） | 每台都能用动态码登录 |
+| 11 | `80-front-door` | 三条路线都能用；没有设备证书进不来 |
+| 12 | 注销旧登录（第 5 节） | 旧 App 与旧浏览器会话失效 |
+| 13 | `90-ssh`，再放行 27422 | 有证书能登录，没有证书连不到 sshd |
+| 14 | `95-frp-down`，再撤掉 7000 | 7000 连不上，三个服务正常 |
+
+`70-dsh-web-wrap` 不能在 Bot 的会话里直接运行：重启会把脚本自己也结束。脚本会识别这种情况，并给出改用的命令。批准后执行：
+
+```sh
+./70-dsh-web-wrap.sh run --owner-approved-dsh-web-restart
+```
+
+`95-frp-down` 之前，先盘点谁还在用 frp 的 `gamepcssh` 和 `gamepcdsh`，记下名单并确认都已改走新入口。停用后保留配置和程序，稳定观察后再清理。
+
+## 5. 设备：升级、登记、注销旧登录
+
+1. **升级。** 手机装新版 App，电脑装新版桌面端。旧入口此时仍可用，不影响使用。
+2. **登记。** 在家里终端运行 `dsh-authgw onboard --label "<设备名>"`，手机扫码；电脑加 `--text` 后粘贴文字。核对两边指纹一致再按 `y`。
+3. **逐台确认**能登录、能看更新，再切换前门。
+4. **注销旧 dsh 登录。** 切换并确认三条路线都正常后，在 dsh 的设备管理里注销所有旧登录。旧 cookie 最长一年有效，不注销的话，回退前门时它们会重新可用。
+
+丢了设备：`dsh-authgw device revoke <设备ID>`，立即断开。
+
+## 6. 回退
+
+倒着顺序执行对应步骤的 `rollback`。最常用的是前门：
+
+```sh
+./80-front-door.sh rollback
+```
+
+它先停掉公网中转并确认，再恢复局域网和 Tailscale 的旧入口。**没有网关保护的 dsh-web 在任何时候都不能从公网到达**，不要为了回退改中转的目标，程序也没有这个参数。回退后公网中转保持停止。
+
+- 包装的回退会再次重启 dsh-web，同样要老板批准；要先退 `80-front-door`。包装还在时不能退 `20-gateway`，否则 dsh-web 下次起不来。
+- `30-discovery` 回退时会先确认公网主机仍连不到家里；确认不了，就不恢复 tailnet 上的管理接口。
+- 设备和设备 CA 都保留，再次上线不用重新登记。
+- Tailscale 策略的回退是把另存的旧策略贴回去；防火墙是 `.\firewall.ps1 remove -Run`。
+
+### 回退演练
+
+正式切换前必须做一次，并留下证据：
+
+1. `80-front-door` 执行后，用 `--at public` 确认通过。
+2. 执行 `80-front-door` 的回退。
+3. 从公网确认 13080 拿不到任何数据：`--at public` 的 `public-13080` 此时应为「失败，对方没有出示家里的证书」。这正是想要的结果，表示公网通路已断。
+4. 确认旧 App 经局域网和 Tailscale 仍能使用。
+5. 再次执行 `80-front-door`，并启动中转：`systemctl --user enable --now dsh-relay-agent`。
+
+## 7. 对应 POC
+
+| POC | 用什么做 | 通过标准 |
+|---|---|---|
+| P0 准备与整改 | 第 1、2 节；`10-cert-timer`、`20-gateway`、`30-discovery` | 从公网主机连不到家里；管理接口只在本机 |
+| P1 中转 | `40-relay-server`、`50-relay-agent` | `--at public` 通过；下载大文件时聊天不卡；按日志里的 `rejected` 校准限额 |
+| P2 安卓真机 | 新版 App 在指定测试机上登记 | 设备证书与指纹解锁可用。老板的日用手机不用来测试 |
+| P2b 桌面端 | 新版桌面端在 Windows 真机上登记 | 系统钥匙串、三条路线、重启后仍登录 |
+| P3 网关 | `20-gateway` 加一台已登记的设备 | 聊天、图片、大文件、断点下载正常；吊销后立即断开 |
+| P4 Tailscale 与局域网 | `60-tailnet-test`，再到 `80-front-door` | 13084 上来源地址真实；正式切换的中断时间有记录 |
+| P5 发现、更新、诊断 | `30-discovery` | `--at lan` 通过；更新能下载，诊断能上报 |
+| P6 SSH | `90-ssh` | 没有证书时 sshd 日志里没有记录；有证书能登录；吊销后 5 秒内断开 |
+| P7 手机全流程 | 第 5 节 | 三条路线来回切换，回家后切回局域网 |
+| P7b 桌面端全流程 | 第 5 节，Windows、macOS、Linux 安装包 | 安装、升级、登录、切换、吊销都正常 |
+| P8 frp 下线 | `95-frp-down` | 7000 连不上；没有人还依赖 frp |
+
+P3 和 P4 用真实 dsh 时，正在用的 13080 直到 `80-front-door` 才会改变。
+
+证据目录是 0700、文件 0600，只有检查项、结论和时间。手工记录的证据也放在这里，写入前去掉地址、token 和动态码。
+
+## 8. 日常运维
+
+**服务证书。** 每天自动检查，剩余不足 90 天就续期，各服务不用重启。手动查看：
+
+```sh
+dsh-access certs status --dir ~/.config/dsh-access/certs --ca ~/.dsh/tls/root-ca.pem --host <规范主机名>
+```
+
+提示「该续期了」说明定时器没有正常工作，看 `journalctl --user -u dsh-access-renew`。
+
+**中转证书。** 有效期 2 年，不自动续。到期前按 `tools/dsh-relay/RUNBOOK.md` 第 2 节重签，再重新执行 `40-relay-server` 上传。
+
+**dsh-web 自己的证书。** 由原有的 `dsh-web-tls-renew` 续期，不归本工具管。**它续期时会自动重启 dsh-web**，预计在 2028 年 11 月前后，要提前安排。
+
+**更换 LAN CA。** 先确认所有设备的安装包都内置了备用根，再用备用根签发新的服务证书。
+
+**升级程序。** 重新构建到程序目录，再执行对应步骤的 `run`。最初的保存不会被覆盖。

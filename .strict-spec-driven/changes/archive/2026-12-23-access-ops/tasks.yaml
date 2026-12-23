@@ -1,0 +1,61 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: access-ops
+sections:
+  Implementation:
+    module-and-regression:
+      text: 建 tools/dsh-access，接入 project_regression；期望：两条都命中
+      status: complete
+      command: grep -q '(cd tools/dsh-access && go test ./...)' .strict-spec-driven/config.yaml && git check-ignore -q tools/dsh-access/dsh-access && git check-ignore -q tools/dsh-access/dsh-access.exe
+    certs:
+      text: certs issue、renew、status；期望 5 条测试实际通过
+      status: complete
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestCertsIssue|TestCertsRenewDue|TestCertsRejectBadCA|TestCertsKeepExisting|TestCertsStatus)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 5"
+    roots:
+      text: roots backup 与 bundle；期望 2 条实际通过
+      status: complete
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRootsBundle|TestRootsKeepExisting)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 2"
+    render:
+      text: site.json 校验与生成；期望 6 条实际通过
+      status: complete
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRenderAll|TestRenderRejectsUnsafe|TestUnitTemplatesMatchComponents|TestUnitsHardened|TestFirewallScripts|TestNeverPointsRelayAtDshWeb|TestRenderRejectsTrailing)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 7"
+    steps:
+      text: 十个步骤脚本；期望 10 条实际通过
+      status: complete
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestStepsPrintByDefault|TestStepsRestore|TestStepsStopOnFailure|TestStepsTimeWindow|TestWrapNeedsApproval|TestWrapRefusesInsideDshWeb|TestDiscoveryNeedsIsolation|TestFrontDoorRollbackOrder|TestFrontDoorPrerequisites|TestRollbackOrderHint|TestApprovalRejectsExtraArgs|TestRollbackKeepsUnitStates|TestRollbackKeepsMappings|TestRollbackNeedsDependentsFirst|TestWrapNeedsRunningDshWeb|TestFrpDownChecksRelayHost)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 16"
+    check:
+      text: check 与脱敏证据；期望 5 条实际通过
+      status: complete
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestCheckPublic|TestCheckLAN|TestCheckRelayHost|TestCheckHome|TestCheckEvidence|TestCheckHomeCertificates)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 6"
+    runbook:
+      text: 统一手册；期望步骤名、命令、P0 到 P8 与必备内容核对通过
+      status: complete
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRunbook)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 1"
+  Testing:
+    red-baseline:
+      text: 先提交失败测试与空实现，确认除布局外全部失败；期望：命令退出 0 表示确实是红的
+      status: complete
+      command: bash .strict-spec-driven/changes/access-ops/evidence/red.sh
+    shell-lint:
+      text: shellcheck、systemd-analyze verify、PowerShell 语法；缺工具会跳过，跳过即不算通过
+      status: complete
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRenderedLint|TestFirewallPowerShell)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 2"
+    race:
+      text: 竞态检查；期望退出 0
+      status: complete
+      command: cd tools/dsh-access && go vet ./... && go test -race -count=1 ./...
+    full-regression:
+      text: 完整项目回归；期望退出 0
+      status: complete
+      command: python3 -I ~/.cache/tiejiang-tools/reg-par.py $PWD /tmp/access-ops-reg6
+  Verification:
+    mutations:
+      text: 变异测试；期望每项都让测试变红，否则退出非 0
+      status: complete
+      command: python3 -I .strict-spec-driven/changes/access-ops/evidence/mutations.py
+    isolated-drill:
+      text: 独立网络空间里用真实组件和生成的启动参数联调，续期后进程不重启即换证书，停中转后公网 13080 不可用；期望退出 0
+      status: complete
+      command: bash .strict-spec-driven/changes/access-ops/evidence/drill.sh
