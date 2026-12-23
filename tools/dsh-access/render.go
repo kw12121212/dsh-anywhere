@@ -165,7 +165,7 @@ func (s site) render(dir string) error {
 	}
 	for _, x := range []struct{ from, to, prefix string }{
 		{"templates/remote/relay-server.sh", "remote/relay-server.sh", ""}, {"templates/remote/probe-home.sh", "remote/probe-home.sh", ""},
-		{"templates/firewall.ps1", "windows/firewall.ps1", "\ufeff"}, {"templates/tailscale-policy.md", "tailscale-policy.md", ""}, {"templates/dsh-url", "bin/dsh-url", ""},
+		{"templates/firewall.ps1", "firewall.ps1", "\ufeff"}, {"templates/tailscale-policy.md", "tailscale-policy.md", ""}, {"templates/dsh-url", "bin/dsh-url", ""},
 	} {
 		body, err := s.expand("", x.from)
 		if err != nil {

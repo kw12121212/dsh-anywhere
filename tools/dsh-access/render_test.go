@@ -104,7 +104,7 @@ func TestUnitsHardened(t *testing.T) {
 
 // [req:access-operations#two-firewalls]
 func TestFirewallScripts(t *testing.T) {
-	ps := tree(rendered(t))["windows/firewall.ps1"]
+	ps := tree(rendered(t))["firewall.ps1"]
 	if !strings.HasPrefix(ps, "\ufeff") {
 		t.Error("Windows PowerShell 5.1 需要 BOM 才能正确读中文")
 	}
@@ -129,7 +129,7 @@ func TestFirewallPowerShell(t *testing.T) {
 	if _, err := exec.LookPath("pwsh"); err != nil {
 		t.Skip("没有 pwsh")
 	}
-	f := filepath.Join(rendered(t), "windows", "firewall.ps1")
+	f := filepath.Join(rendered(t), "firewall.ps1")
 	run := func(args string) string {
 		stub := `$global:n=@(); function New-NetFirewallRule { $global:n += "host+" }; function New-NetFirewallHyperVRule { $global:n += "hv+" };
 function Remove-NetFirewallRule { param($Name) $global:n += "host-$Name" }; function Remove-NetFirewallHyperVRule { param($Name) $global:n += "hv-$Name" };
