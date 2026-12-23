@@ -44,7 +44,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
-import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /**
  * 现代 DS-Bot 风格一体化悬浮圆角输入卡（对齐网页端 `[data-bt-composer]`）：
@@ -76,7 +75,6 @@ fun ChatComposerCard(
     onSteer: () -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    val colors = AppColors()
     val stopDesc = tr("停止", "Stop")
     Column(
         modifier = modifier
@@ -107,7 +105,7 @@ fun ChatComposerCard(
         Surface(
             color = MaterialTheme.colorScheme.surfaceContainer,
             shape = RoundedCornerShape(24.dp),
-            border = BorderStroke(1.dp, colors.cardBorder),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
             shadowElevation = 2.dp,
             modifier = Modifier.fillMaxWidth(),
         ) {
@@ -134,7 +132,7 @@ fun ChatComposerCard(
                             modifier = Modifier
                                 .size(34.dp)
                                 .clip(CircleShape)
-                                .background(colors.subtleFill),
+                                .background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)),
                         ) {
                             Icon(
                                 Icons.Filled.Add,
@@ -153,10 +151,12 @@ fun ChatComposerCard(
                         .padding(horizontal = if (onAttach != null || voiceLeading != null) 4.dp else 12.dp, vertical = 11.dp),
                 ) {
                     if (value.isEmpty()) {
+                        // 占位字（fix-android-pixel-chat-ime-and-layout）：改用 MaterialTheme 槽位——AppColors() 读的是经典主题的 LocalExtendedColors，
+                        // 像素主题没覆盖它，浅色系统下深色 muted 字压在深色卡上只有 1.12:1；onSurfaceVariant 三组主题实测 5.64 / 6.72 / 7.9:1
                         Text(
                             placeholder,
                             style = MaterialTheme.typography.bodyLarge,
-                            color = colors.inkMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                         )
                     }
@@ -210,8 +210,9 @@ fun ChatComposerCard(
                     }
                     else -> ComposerRoundActionButton(
                         enabled = canSend,
-                        containerColor = if (canSend) MaterialTheme.colorScheme.primary else colors.subtleFill,
-                        contentColor = if (canSend) MaterialTheme.colorScheme.onPrimary else colors.inkMuted,
+                        // 禁用态（fix-android-pixel-chat-ime-and-layout）：圆底 onSurface@0.08、箭头 onSurfaceVariant，与占位同一套槽位，禁用箭头 ≥3:1
+                        containerColor = if (canSend) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f),
+                        contentColor = if (canSend) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurfaceVariant,
                         desc = tr("发送", "Send"),
                         onClick = onSend,
                     ) {

@@ -400,15 +400,15 @@ private fun BotChatOverflowMenu(
         )
         HorizontalDivider()
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.main_refresh)) },
+            text = { Text(tr("刷新", "Refresh")) },
             onClick = { open = false; connection.retry() },
         )
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.main_open_settings)) },
+            text = { Text(tr("设置", "Settings")) },
             onClick = { open = false; onOpenSettings() },
         )
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.connection_details_open)) },
+            text = { Text(tr("连接详情", "Connection details")) },
             onClick = { open = false; onOpenConnectionDetails() },
         )
     }
@@ -472,15 +472,15 @@ private fun RoomChatOverflowMenu(
         )
         HorizontalDivider()
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.main_refresh)) },
+            text = { Text(tr("刷新", "Refresh")) },
             onClick = { open = false; connection.retry() },
         )
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.main_open_settings)) },
+            text = { Text(tr("设置", "Settings")) },
             onClick = { open = false; onOpenSettings() },
         )
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.connection_details_open)) },
+            text = { Text(tr("连接详情", "Connection details")) },
             onClick = { open = false; onOpenConnectionDetails() },
         )
         if (hasRoomWork) {
@@ -503,15 +503,15 @@ private fun OverflowMenu(onOpenSettings: () -> Unit, onRefresh: () -> Unit, onOp
     }
     DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.main_open_settings)) },
+            text = { Text(tr("设置", "Settings")) },
             onClick = { open = false; onOpenSettings() },
         )
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.main_refresh)) },
+            text = { Text(tr("刷新", "Refresh")) },
             onClick = { open = false; onRefresh() },
         )
         DropdownMenuItem(
-            text = { Text(stringResource(R.string.connection_details_open)) },
+            text = { Text(tr("连接详情", "Connection details")) },
             onClick = { open = false; onOpenConnectionDetails() },
         )
     }

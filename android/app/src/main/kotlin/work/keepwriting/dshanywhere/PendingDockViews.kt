@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.ApprovalReview
 import work.keepwriting.core.LineDiff
@@ -57,6 +58,12 @@ fun DockArea(
     onOpenConnector: ((String) -> Unit)? = null,
     /** 当前 state（邮件卡取发件地址）。 */
     state: work.keepwriting.core.Json.Value.Object? = null,
+    /**
+     * 调用方按容器实际高度给出的上限（fix-android-pixel-chat-ime-and-layout）：像素竖屏对话框只有 0.42 屏高，长待处理卡按「可用高度一半」
+     * 限高仍可能把输入卡 / 发送钮挤出可视区；页面用 BoxWithConstraints 算 `minOf(maxHeight*0.45f, (maxHeight-96dp))` 传进来，
+     * 在默认上限（含 120dp 下限）算出之后再取小——下限让位给 cap；null 时保持既有行为；经典全屏页走同一页面也收到 cap（键盘收起时上限由「可用高一半」变为「容器高 0.45 倍」，卡内可滚动；键盘弹起时仍取默认上限）。
+     */
+    maxHeightCap: Dp? = null,
 ) {
     if (items.isEmpty()) return
     val view = LocalView.current
@@ -71,7 +78,9 @@ fun DockArea(
         awaitDispose { view.removeOnLayoutChangeListener(listener) }
     }
     val availablePx = listOf(screenPx - imePx, viewHeightPx.toFloat()).filter { it > 0f }.minOrNull() ?: screenPx
-    val maxHeight = with(density) { (availablePx * 0.5f).coerceAtLeast(120.dp.toPx()).toDp() }
+    // 默认上限：可用高度一半、不低于 120dp；调用方给了 cap 就在默认上限之后再取小（120dp 下限让位给 cap，保证输入区有空间）
+    val defaultMaxHeight = with(density) { (availablePx * 0.5f).coerceAtLeast(120.dp.toPx()).toDp() }
+    val maxHeight = if (maxHeightCap != null) minOf(defaultMaxHeight, maxHeightCap) else defaultMaxHeight
     // pinned：当前展开项 id（首次为第一项）；collapsed：用户主动收起全部
     var pinned by remember { mutableStateOf<String?>(null) }
     var collapsed by remember { mutableStateOf(false) }

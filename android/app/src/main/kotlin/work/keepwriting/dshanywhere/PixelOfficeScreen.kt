@@ -1413,7 +1413,10 @@ private fun ColumnScope.PixelRoomView(
             }
         } else {
             // 竖屏：场景在上、对话框贴底（收起 / 展开时高度过渡一次，减少动态效果直接切）
-            Column(modifier = Modifier.fillMaxSize()) {
+            // 外层声明键盘 insets 已处理（fix-android-pixel-chat-ime-and-layout，与私聊 PixelBotChatOverlay 方案 B 同口径）：
+            // API 35+ 键盘弹起时系统已把整窗上移，RoomChatPage 自带的 imePadding 若再在 0.42 屏高的贴底框里垫一次，输入框会被挤出可视区；
+            // 这里只 consumeWindowInsets、不自己 padding，对话框保持高度停在键盘上方。宽屏分支不加（右列浮层靠系统平移即可）
+            Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) { scene(Modifier.fillMaxSize()) }
                 if (!suppressDialog) {
                     if (approvalCount > 0) PixelRoomApprovalDock(count = approvalCount, onOpen = onOpenApprovals)

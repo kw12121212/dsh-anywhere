@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -108,7 +109,8 @@ fun PixelBotChatView(
             Column(modifier = Modifier.fillMaxSize().paneHidden(collapsed).pixelPanel()) {
                 Surface(tonalElevation = 1.dp) {
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        // 第 1 行：标题（单行省略）+ 心数 + 收起聊天 + 返回
+                        // 第 1 行：标题（单行省略）+ 收起聊天 + 返回
+                        // fix-android-pixel-chat-ime-and-layout：心数不再挤在第 1 行（411dp 宽下标题被挤成「私聊：…」），移到第 2 行行尾
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -121,10 +123,6 @@ fun PixelBotChatView(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
-                            // 返工 B3b：只有 Bot 私聊且账本可用时显示心数；群聊 / Agent 标题不显示
-                            if (friendship != null) {
-                                FriendshipHearts(state = friendship)
-                            }
                             TextButton(
                                 onClick = onToggleCollapsed,
                                 modifier = Modifier
@@ -140,7 +138,7 @@ fun PixelBotChatView(
                                 Text(tr("返回", "Back"))
                             }
                         }
-                        // 第 2 行：分段 + 旁路
+                        // 第 2 行：分段 + 旁路（心数用 Spacer(weight) 推到行尾；返工 B3b：只有 Bot 私聊且账本可用时显示，群聊 / Agent 标题不显示）
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -159,6 +157,10 @@ fun PixelBotChatView(
                                     .semantics { contentDescription = tr("打开 Side chat 旁路", "Open Side chat") }
                             ) {
                                 Text(tr("旁路", "Side"))
+                            }
+                            Spacer(Modifier.weight(1f))
+                            if (friendship != null) {
+                                FriendshipHearts(state = friendship)
                             }
                         }
                     }

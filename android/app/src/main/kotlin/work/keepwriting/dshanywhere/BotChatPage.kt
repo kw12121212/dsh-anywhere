@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -534,15 +535,20 @@ fun BotChatPage(
                 ).filter { viewingCurrent || (it.kind != work.keepwriting.core.PendingDock.Kind.LEARNING && it.kind != work.keepwriting.core.PendingDock.Kind.HANDOFF) }
             }
             androidx.compose.runtime.key(botId) {
-                DockArea(
-                    items = dockItems,
-                    onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
-                    onAnswered = { dockAnswered.add(it) },
-                    onNotice = { controller.postNotice(it) },
-                    onOpenBrowser = onOpenBrowser,
-                    onOpenConnector = onOpenConnector,
-                    state = state,
-                )
+                // 待处理卡限高收紧（fix-android-pixel-chat-ime-and-layout）：按聊天容器实际高度给 DockArea 一个上限，给输入卡 / 发送钮预留 ≥96dp；
+                // 经典全屏页走同一页面也传 cap：键盘收起时上限由「可用高一半」收到「容器高 0.45 倍」（卡内可滚动，不遮输入区），键盘弹起时仍取默认上限
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    DockArea(
+                        items = dockItems,
+                        onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
+                        onAnswered = { dockAnswered.add(it) },
+                        onNotice = { controller.postNotice(it) },
+                        onOpenBrowser = onOpenBrowser,
+                        onOpenConnector = onOpenConnector,
+                        state = state,
+                        maxHeightCap = minOf(maxHeight * 0.45f, (maxHeight - 96.dp).coerceAtLeast(0.dp)),
+                    )
+                }
             }
             val supportsQueue = remember(state, agentMode, viewingCurrent) {
                 !agentMode && viewingCurrent && work.keepwriting.core.QueueSteer.supportsQueue(state)
