@@ -138,7 +138,7 @@ sections:
         "
     t6-final-regression-after-rework:
       text: 最终回归与 verify 门（评审返工后）：在 worktree 根目录确认 t1-t5 complete、树干净后先 strict-spec-cli apply chat-draft-persist-and-restore 标记 t6 完成，再原样执行本任务 command（gates/t6.sh）：顶部护栏（scripts/android-chat-draft.test.mts、src/renderer/pixel/chat-drafts.ts 存在；core ChatDrafts.kt 含 reconcileSavedDraft；ChatPanel.test.tsx 含离线连点发送；PhonePrefsStore.kt 含 chat_drafts；ChatPanel.tsx 含 restoreChatDraft，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言 580 字节；范围白名单仅放行本变更文件（Android：BotChatPage/RoomChatPage/ChatController/RoomChatController/NativeShell/BackgroundSync/PhonePrefsStore.kt、core ChatDrafts.kt 与 ChatDraftsTest.kt、scripts/android-chat-draft.test.mts；Electron：src/renderer/pixel 下 chat-drafts(.test).ts、ChatPanel(.test).tsx、PixelShell.test.tsx、e2e/pixel-chat-ops.spec.ts、e2e/pixel-sound-engine.spec.ts；变更目录）；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/main/src/preload 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test；原样执行 580 字节完整回归 → T6_REGRESSION_EXIT=0；Android core XML 无失败 → T6_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T6_GUARD_ZERO；verify 断言 valid:true、totalTasks=6、completeTasks=6、remainingPending=0、openQuestionCount=0、diagnostics=[] → T6_VERIFY_OK。把 gate-t6.log、regression.log、verify.json、guard.out、base-cmd.txt 复制到 ~/.local/share/dsh-handoff/chat-draft-persist-and-restore/evidence/；失败保留日志报架构师，不放宽断言；跑 Electron e2e 前确认没有其它 worktree 并行跑 Electron e2e；不 archive、不 push、不合 dev、不清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f scripts/android-chat-draft.test.mts
