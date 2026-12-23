@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    tstunnel-go-toolchain-pinned:
+      strength: MUST
+      statement: tstunnel AAR 必须用构建脚本里固定的 Go 版本构建：scripts/build-android-tstunnel.mts 以 GOTOOLCHAIN 强制该版本并在构建前核对实际 go version，不符即失败；AAR 缓存标记必须同时包含 Go 版本与源文件哈希。更换固定的 Go 版本或升级 tailscale.com 前，必须先用新组合跑通 android/tstunnel 的 Go 测试（含 TestMapResponseSSHJSON）
+      rationale: 本机 Go 高于 go.mod 声明时不会自动降级；Go 1.27.3 的 encoding/json 解析不了 Tailscale 1.94.1 的 SSH 规则字段，注册成功却收不到网络配置，隧道停在 NeedsLogin 直到超时。只按源文件哈希缓存会继续复用坏工具链产出的 AAR
+      enforcement:
+        method: review
+        detail: 评审核对脚本中的固定版本与版本检查、AAR 内 libgojni.so 的 go version -m 输出，以及版本变更时附带的 TestMapResponseSSHJSON 通过输出
+  MODIFIED: {}
+  REMOVED: {}
