@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-electron-offline-nits
+approach:
+  - 三处定向修：i18n 文案改准确；enqueueSend 两处 INSERT OR REPLACE 改 INSERT（重复 localId 触发事务回滚与附件文件清理，IPC 既有 catch 返回 error）；PixelShell offlineClearCache 成功回调里 setOfflineHits([]) 且 offlineSearchSeq.current += 1，保证旧搜索/在途响应不能把旧命中写回；补主进程与渲染层单测并跑 t1 定向测试+typecheck、t2 622 字节完整回归+verify 2/2。
+decisions:
+  duplicate-localid-insert:
+    decision: enqueueSend 改普通 INSERT 仅影响同源重复 localId 的异常路径：现有事务 catch 会 ROLLBACK 并删除刚写附件文件后 rethrow，main/index.ts offlineEnqueue 经 pixel-ipc 既有 catch 返回 {ok:false,reason:"error"}，不改变正常入队与配额判定；测试用同 localId 带附件二次入队断言抛错、原队列行与附件计数不变、无新增孤儿文件。
+    rationale: INSERT OR REPLACE 会静默覆盖同 localId 旧行并遗留旧附件元数据/文件引用风险；普通 INSERT 在事务内失败即整体回滚，符合 localId 唯一语义与现有错误处理。
+  clear-cache-invalidates-hits:
+    decision: PixelShell 清缓存成功：offlineSearchSeq.current += 1; setOfflineHits([])；不清空 offlineQuery。这样旧查询文本仍在，界面显示无命中；在途旧搜索响应因 seq 不匹配被丢弃；随后用户再搜索会递增 seq 正常返回空数组。测试 mock 延迟 offlineSearch：输入查询使请求在途→点清缓存成功→resolve 旧命中→断言 offline-hit 仍为 0 且不重新出现；再输入新查询走正常空结果路径。e2e pixel-chat-ops ⑥ 不改断言（产品侧修复后应稳定通过）。
+    rationale: 清缓存成功后旧命中与在途响应都属于已被清除的数据，必须立即失效；仅在下次 onInput 重新搜索无法覆盖「清缓存后输入值未变化/尾部空白被浏览器归一」的竞态，且用户会看到已删除缓存仍被列出。
+  no-delta-light-lane:
+    decision: no-delta-spec：三处均为恢复/澄清既有规格行为（离线队列 schema/上限、清缓存清空缓存库不动队列、i18n 准确文案），不改主 spec 条款或场景，lane=light，跳过方案预审（L1），保留铁匠实现评审；不改 delta-tech/delta-scene、不改 docs。
+    rationale: 变更局限在 Electron 低风险 NIT 与已定位的搜索清缓存竞态，无新用户契约或工程规则，无需方案预审或规格更新。
+alternatives:
+  - option: 只改 e2e pixel-chat-ops ⑥ 等待条件或加 retries 绕过 offline-hit 偶发
+    reason: e2e 等待只能掩盖产品里清缓存后旧命中仍在/在途响应可回填的真实缺陷；修复 PixelShell 清缓存失效逻辑既解决用户可见陈旧命中，也让既有 e2e 断言保持原样并稳定通过。
+risks:
+  - 需确认 PixelShell.test 既有 offlineClearCache 测试对新状态清理无冲突；重复 localId 的 INSERT 错误需断言原队列/文件不被破坏；e2e ⑥ 需在完整回归中验证不再偶发；其它 Electron/Android 行为不变。

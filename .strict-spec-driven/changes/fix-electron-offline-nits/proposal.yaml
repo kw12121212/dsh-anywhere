@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-electron-offline-nits
+  status: proposed
+  lane: light
+summary:
+  what:
+    - Electron 离线优先三处低风险收尾：① i18n 离线附件超限文案明确「约 18 MiB 原始附件（按编码后 24 MiB 计）」而不是误导性的 24 MiB 原始上限；② 主进程离线队列入队 offline_queue / queue_attachments 由 INSERT OR REPLACE 改普通 INSERT，重复 localId 在事务内报错并回滚、清理附件文件，由既有 IPC 捕获返回 {ok:false,reason:"error"}；③ PixelShell 离线面板清缓存成功后立即清空当前 offlineHits 并递增 offlineSearchSeq 使在途旧搜索结果作废，修掉清缓存后旧命中重新出现/残留（pixel-chat-ops ⑥ offline-hit 竞态的产品侧根因）；补对应单测与 t1/t2 门。
+  why:
+    - 来源：electron-offline-first CLOSURE §7 NIT3/NIT4（24MiB 文案口径、INSERT OR REPLACE 防御性写法）；pixel-chat-ops ⑥ offline-hit 在 ①/② 主仓与 t2 多次偶发（chat-draft 记录、private-chat 首轮、② t2 attempt1），2026-12-23 21:00 核实现网 root cause 为清缓存成功后 PixelShell 未清 offlineHits/未失效在途搜索，e2e 期望清缓存后无命中偶发残留 1 条；老板要求继续修复问题，Chief 指定次批。
+scope:
+  in:
+    - src/renderer/pixel/i18n.ts 离线附件超限双语文案；src/main/pixel-offline.ts enqueueSend 的 offline_queue 与 queue_attachments 改 INSERT，既有事务/失败清理/错误返回保持；src/main/pixel-offline.test.ts 重复 localId 失败与不留孤儿文件单测；src/renderer/pixel/PixelShell.tsx offlineClearCache 成功分支清空 offlineHits 并 offlineSearchSeq++; src/renderer/pixel/PixelShell.test.tsx 清缓存后旧搜索结果不回填/在途响应作废用例；新增门与完整回归。
+  out:
+    - 不改离线队列 schema/上限/512MiB 语义/附件暂存布局、不改 main/index.ts 与 preload、不改协议/端点/请求体；不改状态灯重试按钮与 fetchStateOnce（另立）；不改 PixelShell 离线搜索 UI 其它行为；不改 e2e/ 既有断言；不新增依赖、不发版、不动 main/tag。
+unchanged_behavior:
+  - 正常离线入队/补发/失败转草稿/附件暂存清理、离线搜索命中与无命中状态、清缓存只清缓存库不动队列的行为、i18n 其它文案、经典与 PixelShell 其它交互均保持不变；本变更只明文案、收紧重复 localId 防御并消除清缓存后的陈旧搜索结果。
