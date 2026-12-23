@@ -1,0 +1,20 @@
+$ 任务 2 命令原样
+T_BUILD_GO_PIN_AND_STAMP_OK
+exit=0
+== build1.log
+==> ANDROID_HOME=~/Android/Sdk NDK=28.2.13676358
+==> 完成：~/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin/android/app/libs/tstunnel.aar（59.6 MB）
+== build2.log
+==> ANDROID_HOME=~/Android/Sdk NDK=28.2.13676358
+==> 完成：~/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin/android/app/libs/tstunnel.aar（59.6 MB）
+== stamp
+go1.26.1 aca0fa462b246585a80cafb523b25229a7d2e7974e466b2e8344589b89d3a4ae
+== AAR 各架构 go version -m
+arm64-v8a: go1.26.1  dep tailscale.com v1.94.1 h1:0dAst/ozTuFkgmxZULc3oNwR9+qPIt5ucvzH7kaM0Jw=
+armeabi-v7a: go1.26.1  dep tailscale.com v1.94.1 h1:0dAst/ozTuFkgmxZULc3oNwR9+qPIt5ucvzH7kaM0Jw=
+x86: go1.26.1  dep tailscale.com v1.94.1 h1:0dAst/ozTuFkgmxZULc3oNwR9+qPIt5ucvzH7kaM0Jw=
+x86_64: go1.26.1  dep tailscale.com v1.94.1 h1:0dAst/ozTuFkgmxZULc3oNwR9+qPIt5ucvzH7kaM0Jw=
+== stamp 匹配时再跑（应跳过）
+==> ANDROID_HOME=~/Android/Sdk NDK=28.2.13676358
+==> tstunnel 源未变且 AAR 存在（stamp 命中），跳过重建：~/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin/android/app/libs/tstunnel.aar
+exit=0

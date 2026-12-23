@@ -1,0 +1,25 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-tunnel-go-pin
+sections:
+  Implementation:
+    add-mapresponse-regression:
+      text: 在 android/tstunnel 新增 mapresponse_ssh_test.go（package tstunnel，测试名 TestMapResponseSSHJSON）：用真实诊断捕获的 MapResponse SSH 规则形态（SSHPolicy.rules[0].action.sessionDuration=3600000000000）调用 json.Unmarshal 到 tailcfg.MapResponse，断言无错误且 SessionDuration 为 time.Hour。先单独写测试并在当前默认 Go 1.27.3 下确认失败（SessionDuration has unsupported format tag option，红基线证据留存），不改产品代码；不要改动现有测试的既有断言。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin/android/tstunnel && test -f mapresponse_ssh_test.go && grep -qF 'TestMapResponseSSHJSON' mapresponse_ssh_test.go && GOTOOLCHAIN=go1.26.1 go test -count=1 -run '^TestMapResponseSSHJSON$' . && ! GOTOOLCHAIN=go1.27.3 go test -count=1 -run '^TestMapResponseSSHJSON$' . > /tmp/android-tunnel-go-pin-unpinned.log 2>&1 && grep -q 'SessionDuration has unsupported' /tmp/android-tunnel-go-pin-unpinned.log && echo T_MAPRESPONSE_SSH_OK
+    pin-go-and-stamp-build:
+      text: 修改 scripts/build-android-tstunnel.mts：所有 go 与 gomobile 调用固定 GOTOOLCHAIN=go1.26.1，并在构建前用实际 go version 核对必须为 go1.26.1，否则失败并打印实际版本，不得静默使用 1.27.x；AAR 缓存 stamp 改为 go版本 加空格 加 64 位源文件 sha256（例如 go1.26.1 abc...），仅 Go 版本与源哈希都匹配时跳过重建，旧格式或版本不符一律重建；AAR 输出路径与 NDK/gomobile 参数不变。完成后删除本工作树 android/app/libs 下旧 AAR 再重建。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin && grep -qF 'go1.26.1' scripts/build-android-tstunnel.mts && ANDROID_HOME=/home/wx766/Android/Sdk node scripts/build-android-tstunnel.mts > /tmp/android-tunnel-go-pin-build1.log 2>&1 && grep -qE '^go1\.26\.1 [0-9a-f]{64}$' android/app/libs/aar.stamp && cp android/app/libs/aar.stamp /tmp/android-tunnel-go-pin-stamp.ok && sed -i 's/^go1\.26\.1 /go1.27.3 /' android/app/libs/aar.stamp && ANDROID_HOME=/home/wx766/Android/Sdk node scripts/build-android-tstunnel.mts > /tmp/android-tunnel-go-pin-build2.log 2>&1 && ! grep -q '跳过重建' /tmp/android-tunnel-go-pin-build2.log && cmp -s android/app/libs/aar.stamp /tmp/android-tunnel-go-pin-stamp.ok && rm -rf /tmp/android-tunnel-go-pin-aar && mkdir -p /tmp/android-tunnel-go-pin-aar && unzip -q android/app/libs/tstunnel.aar 'jni/x86_64/libgojni.so' -d /tmp/android-tunnel-go-pin-aar && go version -m /tmp/android-tunnel-go-pin-aar/jni/x86_64/libgojni.so | head -1 | grep -q 'go1\.26\.1' && echo T_BUILD_GO_PIN_AND_STAMP_OK
+  Testing:
+    full-project-regression:
+      text: 运行 config.yaml 的完整项目回归命令；本变更的 tstunnel 单测与 AAR 构建按 android-client 规则不进入完整回归命令，须同时保留前两条专项测试证据。期望退出 0。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin && npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  Verification:
+    scope-and-evidence:
+      text: 实现评审前范围与证据门：只允许改 scripts/build-android-tstunnel.mts、新增 android/tstunnel/mapresponse_ssh_test.go 和本变更目录；AAR 等被忽略产物不入库，产品代码、go.mod、Tailscale 配置和现网不动。保留专项输出（Go 1.26.1 通过、Go 1.27.3 复现错误、AAR 的 go version -m 显示 go1.26.1、篡改 stamp Go 版本后重建、完整回归退出 0）供架构师实现评审。全部任务完成后运行 strict-spec-cli verify fix-android-tunnel-go-pin，再按归档要求处理；不发布、不动 main/tag/更新目录。
+      status: complete
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin && ! git status --porcelain | grep -vE '^.. (scripts/build-android-tstunnel\.mts|android/tstunnel/mapresponse_ssh_test\.go|\.strict-spec-driven/changes/fix-android-tunnel-go-pin/.*)$' | grep -q . && ! git diff --name-only $(git merge-base HEAD dev) | grep -vE '^(scripts/build-android-tstunnel\.mts|android/tstunnel/mapresponse_ssh_test\.go|\.strict-spec-driven/changes/fix-android-tunnel-go-pin/.*)$' | grep -q . && echo T_SCOPE_OK

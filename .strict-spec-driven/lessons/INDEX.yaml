@@ -1027,6 +1027,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/json-electron-f07fe9.yaml
+    go-json-e7784b:
+      title: 升级本机 Go 后，依赖库的 JSON 解析可能在运行时才坏：编译和假服务器测试都通过，真实服务才报错
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/go-json-e7784b.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
