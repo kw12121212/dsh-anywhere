@@ -89,14 +89,13 @@ describe('安卓像素私聊可收起对话框（fix-android-pixel-private-chat-
     expect(count(header, 'Row('), '标题区必须是紧凑双行').toBe(2)
     const row2 = header.indexOf('Row(', header.indexOf('Row(') + 1)
     const row1 = header.slice(0, row2)
-    // 第 1 行：标题（单行省略）+ 心数 + 收起聊天 + 返回
+    // 第 1 行：标题（单行省略）+ 收起聊天 + 返回（心数已移到第 2 行行尾，fix-android-pixel-chat-ime-and-layout；由 private-chat-title-hearts-row2 断言）
     const title = row1.indexOf('tr("私聊：$botName", "Chat: $botName")')
-    const hearts = row1.indexOf('FriendshipHearts(state = friendship)')
     const collapseBtn = row1.indexOf('Text(tr("收起聊天", "Collapse chat"))')
     const backBtn = row1.indexOf('Text(tr("返回", "Back"))')
     expect(title, '第 1 行必须有私聊标题').toBeGreaterThanOrEqual(0)
-    expect(hearts, '心数仍显示在标题区').toBeGreaterThan(title)
-    expect(collapseBtn, '第 1 行必须有「收起聊天」').toBeGreaterThan(hearts)
+    expect(row1, '第 1 行不再显示心数').not.toContain('FriendshipHearts(')
+    expect(collapseBtn, '第 1 行必须有「收起聊天」').toBeGreaterThan(title)
     expect(backBtn, '第 1 行必须有「返回」').toBeGreaterThan(collapseBtn)
     const titleCall = until(row1, title, 'TextButton(')
     expect(titleCall, '标题占满剩余宽度').toContain('modifier = Modifier.weight(1f)')
