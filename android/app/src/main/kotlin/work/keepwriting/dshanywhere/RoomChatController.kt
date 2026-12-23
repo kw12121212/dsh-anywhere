@@ -305,6 +305,8 @@ class RoomChatController(
             offlineEmptyText = null
             prefetchedEarlier.clear()
             pendingAnchor = null
+            anchorHydrationGen++ // 换群聊：在途的旧阅读位置水合作废（fix-android-offline-queue-robustness）
+            hydratingAnchor = false
             running = emptyList()
             stoppingMembers = emptySet()
             stoppingRoom = false
@@ -458,6 +460,8 @@ class RoomChatController(
 
     /** 为找回阅读位置读更早页在途。 */
     private var hydratingAnchor = false
+    /** 阅读锚点水合代际（fix-android-offline-queue-robustness）：换群聊时自增，让在途的旧水合回调作废；只增不减。 */
+    private var anchorHydrationGen = 0
 
     /** 行的稳定键（reading-position-persistence）：消息按序号或时间；分隔符等非消息行没有。 */
     private fun stableKeyOf(item: ChatRender.Item): String? =
@@ -469,6 +473,7 @@ class RoomChatController(
      * 本地缓存链走）；仍未命中回落到最新底部。正在加载更早页时不水合，直接回落。
      */
     private fun resolvePendingAnchor(pagesLeft: Int = work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES) {
+        if (hydratingAnchor) return // 防重入（fix-android-offline-queue-robustness）：慢水合在途时再触发不二次水合；回调先清锁再递归，递归不受影响
         val id = roomId ?: return
         val pending = pendingAnchor ?: return
         val stableKeys = rows.map { stableKeyOf(it.item) ?: "" } // 没有稳定键的行（分隔符等）不会与锚点的行键相等
@@ -484,10 +489,12 @@ class RoomChatController(
             fallbackToBottom()
             return
         }
+        val gen = ++anchorHydrationGen
         hydratingAnchor = true
         fetchEarlierForAnchor(id) { ok ->
+            // 先判代际与当前群聊：换群聊后旧回调直接作废，不能把新群聊的水合锁清掉（fix-android-offline-queue-robustness）
+            if (gen != anchorHydrationGen || roomId != id) return@fetchEarlierForAnchor
             hydratingAnchor = false
-            if (roomId != id) return@fetchEarlierForAnchor
             if (ok) resolvePendingAnchor(pagesLeft - 1) else fallbackToBottom()
         }
     }

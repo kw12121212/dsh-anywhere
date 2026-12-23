@@ -1,0 +1,210 @@
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+/**
+ * fix-android-offline-queue-robustness 源码结构断言：四处 Android 离线队列 / 阅读锚点 / 重连健壮性修复。
+ * 只读 Kotlin 源码文本（不编译）；按 design 锁定「切段时机」「代际清理顺序」「leaveOffline 触发条件」，而不只是关键字。
+ */
+const KOTLIN = 'android/app/src/main/kotlin/work/keepwriting/dshanywhere'
+const read = (file: string) => readFileSync(resolve(process.cwd(), KOTLIN, file), 'utf8')
+
+/** 从签名处起到配对的右花括号（这几段源码的字符串 / 注释里没有不配对的花括号）。 */
+function funBody(src: string, signature: string): string {
+  const at = src.indexOf(signature)
+  if (at < 0) throw new Error(`未找到 ${signature}`)
+  let depth = 0
+  for (let i = src.indexOf('{', at); i < src.length; i++) {
+    const c = src[i]
+    if (c === '{') depth++
+    else if (c === '}') {
+      depth--
+      if (depth === 0) return src.slice(at, i + 1)
+    }
+  }
+  throw new Error(`括号未配对 ${signature}`)
+}
+
+/** 从 blockAt（某个 `if (...) {` / lambda 的起点）起，到与它第一个 `{` 配对的 `}`。 */
+function braceBlock(src: string, blockAt: number): string {
+  const open = src.indexOf('{', blockAt)
+  let depth = 0
+  for (let i = open; i < src.length; i++) {
+    if (src[i] === '{') depth++
+    else if (src[i] === '}') {
+      depth--
+      if (depth === 0) return src.slice(blockAt, i + 1)
+    }
+  }
+  throw new Error('括号未配对')
+}
+
+/** 按「出现顺序」断言一组片段依次出现，返回各自下标。 */
+function inOrder(text: string, parts: string[], what: string): number[] {
+  let from = 0
+  const at: number[] = []
+  for (const p of parts) {
+    const i = text.indexOf(p, from)
+    expect(i, `${what}：缺少或顺序不对「${p}」（应在前一片段之后）`).toBeGreaterThanOrEqual(0)
+    at.push(i)
+    from = i + p.length
+  }
+  return at
+}
+
+describe('Android 离线转写行被清除时回调 onDone（fix-android-offline-queue-robustness）', () => {
+  it('transcribe-onDone-fallback：transcribeQueuedRow 的 !written 分支在 executor 上调用 onDone(REJECTED) 后返回，并说明行已不在队列', () => {
+    const body = funBody(read('NativeShell.kt'), 'private fun transcribeQueuedRow(')
+    const writtenAt = body.indexOf('val written = graph.sendQueue.updateTranscribed(row.id, text, text)')
+    expect(writtenAt, '先写回文字').toBeGreaterThanOrEqual(0)
+    const after = body.slice(writtenAt)
+    const [guardAt, , returnAt, changedAt, dispatchAt] = inOrder(
+      after,
+      [
+        'if (!written) {',
+        'onDone(work.keepwriting.core.SendOutcome.REJECTED)',
+        'return@execute',
+        'onSendQueueChanged()',
+        'dispatchQueuedRow(',
+      ],
+      '!written 分支',
+    )
+    const guard = braceBlock(after, guardAt)
+    expect(guard, '!written 分支里不再往下发这一行').not.toContain('dispatchQueuedRow(')
+    // 不再是静默返回
+    expect(after).not.toContain('if (!written) return@execute')
+    // 回调发生在 executor 块内：guard 之前最近的 executor.execute { 与 guard 在同一个块里
+    const executorAt = after.lastIndexOf('executor.execute {', guardAt)
+    expect(executorAt, '!written 分支须在 executor 上').toBeGreaterThanOrEqual(0)
+    const executorBlock = braceBlock(after, executorAt)
+    expect(executorBlock.indexOf('onDone(work.keepwriting.core.SendOutcome.REJECTED)')).toBeGreaterThan(0)
+    // 说明注释（行已不在队列 / markFailed 空操作 / 不误触草稿回退 / 释放 flushing）与分支同一个 executor 块
+    expect(executorBlock, '要说明行已不在队列').toMatch(/行已不在队列/)
+    expect(executorBlock, '要说明 markFailed 空操作').toMatch(/markFailed/)
+    expect(executorBlock, '要说明不误触草稿回退').toMatch(/草稿回退/)
+    expect(executorBlock, '要说明释放 flushing').toMatch(/flushing/)
+    expect(returnAt).toBeLessThan(changedAt)
+    expect(changedAt).toBeLessThan(dispatchAt)
+  })
+})
+
+describe('离线带附件发送在旧分段视图时切回最新段（fix-android-offline-queue-robustness）', () => {
+  it('offline-media-viewpart：sendOfflineWithMedia 的切段只在 queue.enqueue 成功回调内、stageMedia 之后，入口不切段', () => {
+    const body = funBody(read('ChatController.kt'), 'private fun sendOfflineWithMedia(')
+    const [stageAt, enqueueAt, okArrowAt, okAt] = inOrder(
+      body,
+      ['queue.stageMedia(', 'queue.enqueue(', ') { ok ->', 'if (ok) {'],
+      '入队流程',
+    )
+    // 入口（到暂存之前）不切段：预检 / 暂存失败不跳走
+    expect(body.slice(0, stageAt), '入口不得切段').not.toContain('viewPart = null')
+    expect(body.slice(stageAt, enqueueAt), '暂存与入队之间也不切段').not.toContain('viewPart = null')
+    const okBlock = braceBlock(body, okAt)
+    inOrder(
+      okBlock,
+      ['!agent && viewPart != null', 'botId == id', 'viewPart = null', 'invalidate(id)', 'openOnExecutor(id, jump = true)'],
+      '入队成功回调',
+    )
+    // 全函数只在成功回调里切一次
+    expect(body.match(/viewPart = null/g)).toHaveLength(1)
+    expect(okArrowAt).toBeGreaterThan(enqueueAt)
+    expect(okAt).toBeGreaterThan(okArrowAt)
+  })
+})
+
+describe('阅读锚点水合防重入与代际（fix-android-offline-queue-robustness）', () => {
+  const controllers: Array<[string, 'botId' | 'roomId', number]> = [
+    ['ChatController.kt', 'botId', 2],
+    ['RoomChatController.kt', 'roomId', 1],
+  ]
+  for (const [file, idExpr, minResets] of controllers) {
+    it(`hydrating-anchor-guard：${file} 有单调 anchorHydrationGen，open 路径重置，resolvePendingAnchor 顶部守卫且回调先判代际与 ${idExpr}`, () => {
+      const src = read(file)
+      expect(src, '代际字段').toMatch(/private var anchorHydrationGen\s*=\s*0/)
+
+      // open 路径的重置块：prefetchedEarlier.clear() → pendingAnchor = null → 代际 +1、清锁（换会话后旧水合回调必须作废）
+      const openResets =
+        src.match(/prefetchedEarlier\.clear\(\)\s*\n\s*pendingAnchor = null[^\n]*\n\s*anchorHydrationGen\+\+[^\n]*\n\s*hydratingAnchor = false/g) || []
+      expect(openResets, 'open 清 pendingAnchor 处要同步 anchorHydrationGen++ 与 hydratingAnchor = false').toHaveLength(1)
+      // 每一处代际重置之后紧跟着清锁
+      const resets = [...src.matchAll(/anchorHydrationGen\+\+/g)]
+      expect(resets.length, '代际重置次数').toBeGreaterThanOrEqual(minResets)
+      for (const m of resets) {
+        const tail = src.slice(m.index! + 'anchorHydrationGen++'.length)
+        expect(tail, 'anchorHydrationGen++ 之后要紧跟 hydratingAnchor = false').toMatch(/^(?:[ \t]*\/\/[^\n]*)?\n\s*hydratingAnchor = false/)
+      }
+      // 代际只在声明处初始化、只增不减、不从外部赋值
+      expect((src.match(/anchorHydrationGen\s*=/g) || []).length, 'anchorHydrationGen 只在声明处赋值').toBe(1)
+      expect(src).not.toMatch(/anchorHydrationGen--/)
+
+      const body = funBody(src, 'private fun resolvePendingAnchor(')
+      const [guardAt, idAt, startAt, trueAt, cbAt, checkAt, clearAt, recurseAt] = inOrder(
+        body,
+        [
+          'if (hydratingAnchor) return',
+          `val id = ${idExpr} ?: return`,
+          'val gen = ++anchorHydrationGen',
+          'hydratingAnchor = true',
+          'fetchEarlierForAnchor(id) { ok ->',
+          `if (gen != anchorHydrationGen || ${idExpr} != id) return@fetchEarlierForAnchor`,
+          'hydratingAnchor = false',
+          'resolvePendingAnchor(pagesLeft - 1)',
+        ],
+        'resolvePendingAnchor',
+      )
+      // 守卫是函数体的第一条语句
+      expect(body.slice(body.indexOf('{', 0) + 1, guardAt).trim(), '重入守卫要在函数顶部').toBe('')
+      expect(guardAt).toBeLessThan(idAt)
+      expect(startAt).toBeLessThan(trueAt)
+      // 回调：先判代际 / 会话，再清锁，再递归或回落
+      const callback = braceBlock(body, cbAt)
+      expect(clearAt, '清锁要在回调里').toBeGreaterThan(cbAt)
+      expect(clearAt, '回调里要清锁').toBeLessThan(cbAt + callback.length)
+      // 判代际 / 会话的那一行之后紧接着清锁，中间不能有别的语句
+      expect(callback.slice(checkAt - cbAt, clearAt - cbAt), '回调先判代际 / 会话再清锁').toMatch(/^\S[^\n]*\n\s*$/)
+      expect(callback).toContain('if (ok) resolvePendingAnchor(pagesLeft - 1) else fallbackToBottom()')
+      expect(clearAt).toBeLessThan(recurseAt)
+    })
+  }
+
+  it('hydrating-anchor-guard：ChatController 切分段（invalidate）清 pendingAnchor 的同处也重置代际与锁', () => {
+    const src = read('ChatController.kt')
+    const invalidate = funBody(src, 'private fun invalidate(id: String)')
+    const [anchorAt, genAt, lockAt] = inOrder(
+      invalidate,
+      ['pendingAnchor = null', 'anchorHydrationGen++', 'hydratingAnchor = false'],
+      'invalidate',
+    )
+    const between = invalidate.slice(anchorAt + 'pendingAnchor = null'.length, genAt)
+    expect(between.split('\n').length, '同处重置：清 pendingAnchor 后紧接着代际 +1').toBeLessThanOrEqual(3)
+    const between2 = invalidate.slice(genAt + 'anchorHydrationGen++'.length, lockAt)
+    expect(between2.split('\n').length, '代际 +1 后紧接着清锁').toBeLessThanOrEqual(2)
+  })
+})
+
+describe('onStatus 收窄 leaveOffline（fix-android-offline-queue-robustness）', () => {
+  it('leave-offline-narrowed：只在退出 OFFLINE 或进入 ONLINE / AUTH_EXPIRED / FORBIDDEN_HOST 时 leaveOffline，CONNECTING 抑制保留', () => {
+    const body = funBody(read('NativeShell.kt'), 'override fun onStatus(next: DsbotConnection.Status)')
+    const cond =
+      '(previous == DsbotConnection.Status.OFFLINE && next != DsbotConnection.Status.OFFLINE) || next == DsbotConnection.Status.ONLINE || next == DsbotConnection.Status.AUTH_EXPIRED || next == DsbotConnection.Status.FORBIDDEN_HOST'
+    const [suppressAt, prevAt, assignAt, condAt, leaveAt] = inOrder(
+      body,
+      [
+        'if (next == DsbotConnection.Status.CONNECTING && offlineReconnectActive) return',
+        'val previous = status',
+        'status = next',
+        cond,
+        'leaveOffline()',
+      ],
+      'onStatus',
+    )
+    expect(body.match(/leaveOffline\(\)/g), 'onStatus 只保留这一处 leaveOffline 调用').toHaveLength(1)
+    expect(body, '旧的「next != OFFLINE 一律 leaveOffline」块形态不得残留').not.toContain('if (next != DsbotConnection.Status.OFFLINE) {')
+    expect(body, '不得再有 next != OFFLINE 包住 leaveOffline 的单行形态').not.toMatch(/if \(next != DsbotConnection\.Status\.OFFLINE\)\s*\n?\s*leaveOffline\(\)/)
+    // leaveOffline 就在收窄条件的括号之后（同一个 if）
+    expect(body.slice(condAt + cond.length, leaveAt), 'leaveOffline 必须紧跟收窄条件').toMatch(/^[ \t]*\)[ \t]*\n?[ \t]*\{?[ \t]*\n?[ \t]*(?:\/\/[^\n]*\n[ \t]*)?$/)
+    // CONNECTING 抑制在保存 previous 之前
+    expect(suppressAt).toBeLessThan(prevAt)
+    expect(assignAt - prevAt, 'previous 要在赋 status 前保存').toBeLessThan(40)
+  })
+})

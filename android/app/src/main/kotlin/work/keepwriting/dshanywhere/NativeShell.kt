@@ -2193,6 +2193,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         // 自动重连的每次尝试都会短暂回到 CONNECTING：仍在不可达期间时对外保持离线（状态条不闪「连接中」），
         // 也不撤错误页与离线提示，免得界面闪成空白
         if (next == DsbotConnection.Status.CONNECTING && offlineReconnectActive) return
+        val previous = status
         status = next
         if (next == DsbotConnection.Status.OFFLINE) versionBanner = null
         if (next == DsbotConnection.Status.ONLINE) {
@@ -2211,10 +2212,10 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             flushRetryGeneration.incrementAndGet() // 离开在线：未到点的补发重试作废，等下次恢复在线
             prefetchQueue.pause() // 不在线（连接中、重连中、离线查看、会话失效）不预取
         }
-        if (next != DsbotConnection.Status.OFFLINE) {
-            errorMessage = null
-            leaveOffline()
-        }
+        if (next != DsbotConnection.Status.OFFLINE) errorMessage = null
+        // 收窄 leaveOffline（fix-android-offline-queue-robustness）：只在真正退出离线查看、或进入在线 / 会话失效 / 禁用主机时才清退避与 offlineReconnectActive；
+        // 自动重连的首败转 RECONNECTING 与每次尝试的 CONNECTING 不再清零 reconnectCoordinator 的退避 / 连败（两连败闸与重连参数不变）
+        if ((previous == DsbotConnection.Status.OFFLINE && next != DsbotConnection.Status.OFFLINE) || next == DsbotConnection.Status.ONLINE || next == DsbotConnection.Status.AUTH_EXPIRED || next == DsbotConnection.Status.FORBIDDEN_HOST) leaveOffline()
         if (headless) recordHeadlessStatus(next)
     }
 
@@ -2432,7 +2433,13 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                     val written = graph.sendQueue.updateTranscribed(row.id, text, text)
                     if (written) graph.offlineMediaStore.delete(origin, fileName)
                     executor.execute {
-                        if (!written) return@execute
+                        // 行已不在队列（fix-android-offline-queue-robustness：转写途中被清除 / 换源，updateTranscribed 没写回）不能静默返回：
+                        // 回调 REJECTED 让补发循环释放 flushing、继续下一条；onQueuedResult 对不存在的行 markFailed 是空操作，
+                        // 手里的 row 还是转写前的旧快照（voicePending=true），不会误触纯文字草稿回退；这一行不 dispatch
+                        if (!written) {
+                            onDone(work.keepwriting.core.SendOutcome.REJECTED)
+                            return@execute
+                        }
                         onSendQueueChanged()
                         dispatchQueuedRow(row.copy(text = text, display = text, voicePending = false, media = emptyList()), onDone)
                     }

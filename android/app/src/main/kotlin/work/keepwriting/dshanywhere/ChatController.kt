@@ -279,6 +279,8 @@ class ChatController(
     private var pendingAnchor: work.keepwriting.core.ChatReadingAnchor.Anchor? = null
     /** 为找回阅读位置读更早页在途。 */
     private var hydratingAnchor = false
+    /** 阅读锚点水合代际（fix-android-offline-queue-robustness）：换聊天 / 切分段时自增，让在途的旧水合回调作废；只增不减。 */
+    private var anchorHydrationGen = 0
     /** 当前 notice 是否来自聊天加载失败：后台/回前台刷新成功时只清除加载失败，不覆盖附件超限或发送失败等用户操作提示。 */
     private var noticeIsLoadError = false
     private var nextRowKey = 0L
@@ -367,6 +369,8 @@ class ChatController(
             offlineEmptyText = null
             prefetchedEarlier.clear()
             pendingAnchor = null
+            anchorHydrationGen++ // 换聊天：在途的旧阅读位置水合作废（fix-android-offline-queue-robustness）
+            hydratingAnchor = false
             startingNewPart = false
             recoveringSession = false
             attachments.clear() // 0.4.3 暂存池不绑定 sessionId，切换聊天必须清空草稿附件，避免跨会话串发
@@ -573,6 +577,7 @@ class ChatController(
      * 本地缓存链走）；仍未命中回落到最新底部。正在查看旧分段、或在加载更早页时不水合，直接回落。
      */
     private fun resolvePendingAnchor(pagesLeft: Int = work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES) {
+        if (hydratingAnchor) return // 防重入（fix-android-offline-queue-robustness）：慢水合在途时 refreshIfOpen / onFresh 再触发不二次水合；回调先清锁再递归，递归不受影响
         val id = botId ?: return
         val pending = pendingAnchor ?: return
         val stableKeys = rows.map { stableKeyOf(it.item) ?: "" } // 没有稳定键的行（分隔符等）不会与锚点的行键相等
@@ -589,10 +594,12 @@ class ChatController(
             jumpSignal++
             return
         }
+        val gen = ++anchorHydrationGen
         hydratingAnchor = true
         fetchEarlierForAnchor(id) { ok ->
+            // 先判代际与当前会话：换聊天 / 切分段后旧回调直接作废，不能把新会话的水合锁清掉（fix-android-offline-queue-robustness）
+            if (gen != anchorHydrationGen || botId != id) return@fetchEarlierForAnchor
             hydratingAnchor = false
-            if (botId != id) return@fetchEarlierForAnchor
             if (ok) resolvePendingAnchor(pagesLeft - 1) else fallbackToBottom()
         }
     }
@@ -1381,6 +1388,8 @@ class ChatController(
         cache.invalidate(keyOf(id))
         scrollMemory.forget(keyOf(id))
         pendingAnchor = null // 换了分段：旧分段的阅读位置不再适用
+        anchorHydrationGen++ // 在途的旧分段水合作废（fix-android-offline-queue-robustness）
+        hydratingAnchor = false
         flight.reset()
         openPending = false
         liveInFlight.clear() // 旧分段的在途实时条目不回放到新分段
@@ -1900,6 +1909,13 @@ class ChatController(
                 refreshOutboxView()
                 sendScrollSignal++
                 onOfflineQueued?.invoke()
+                // 旧分段视图里离线发送带附件消息：与 send() 同款先回到最新段（fix-android-offline-queue-robustness）。放在入队成功回调里——
+                // 预检 / 暂存 / 入队失败都不切段；这里已在 executor 上，与清附件栏 / 刷新视图同轮串行；用户已切到别的 Bot 时不误开原 Bot
+                if (!agent && viewPart != null && botId == id) {
+                    viewPart = null
+                    invalidate(id)
+                    openOnExecutor(id, jump = true)
+                }
             } else {
                 queue.deleteMedia(media)
                 notice = tr("附件没能排进离线队列，请重试", "Attachments could not be queued offline. Please try again")
