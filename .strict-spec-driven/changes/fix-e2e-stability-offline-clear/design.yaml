@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-stability-offline-clear
+approach:
+  - 两处测试基建改动：package.json 的 test:e2e 前置 `flock -w 2400 "${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock"` 包住 playwright test，使跨 worktree/并发的 Electron e2e 串行；e2e/pixel-chat-ops.spec.ts ⑥ 把清缓存与「同一查询不再命中」断言移到离线模拟内（前后 setOffline(true)/setOffline(false)，并断言离线队列仍空）；新增 scripts/e2e-stability.test.mts 源码结构测试锁两处（e2e-lock-serializes-electron-runs、e2e-offline-clear-runs-offline）。t1 跑结构测试 + typecheck + 定向 e2e ⑥ 重复 2 次（经 npm run test:e2e，验证锁脚本可运行），t2 跑 622 字节完整回归（含全量 e2e 经锁）与 verify 2/2。
+decisions:
+  e2e-cross-worktree-lock:
+    decision: e2e-cross-worktree-lock：package.json 的 test:e2e 改为 `flock -w 2400 "${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock" playwright test`，所有经 npm run test:e2e 的 Electron 运行共享一把文件锁串行；不加 Node 锁依赖、不改 playwright.config.ts、不改重试策略。
+    rationale: 并行 worktree 的 Electron e2e 会互相抢 CPU/时序，导致动画时钟等带毫秒上下界的断言在负载下偶发失败（本日多次并行运行已验证会真实发生）；flock 为 Linux util-linux 自带、进程退出自动释放，且 e2e 本就依赖 xvfb-run 只在 Linux 运行；CI 单跑无等待成本，本地多 worktree 自动排队。
+  offline-hit-clear-while-offline:
+    decision: offline-hit-clear-while-offline：e2e/pixel-chat-ops.spec.ts ⑥ 的清缓存断言在 setOffline(true)（等离线徽标）之后执行：点 offline-clear-btn、等 offline-cleared、填 'cached room ' 断言 offline-hit 0、断言 offline-queue-empty 仍可见；末尾 setOffline(false) 并等离线徽标消失。保留原断言强度与搜索查询（仅加尾空格后的查询不变）。
+    rationale: 铁匠复核证明 offline-hit 不是 PixelShell 清缓存旧命中根因；在线清缓存后恢复在线，ChatPanel 0.8/2/5s loadLatest 与 feed/预取读 room-chat 会经主进程 cacheRead 重建消息索引，这是离线缓存的正常行为。原测试在在线状态清缓存后立即断言 0 命中，结果取决于后台重读与搜索的竞速。把断言放到离线模拟期：此时读路径走缓存回退、没有在线重读回写，能确定性地验证「清缓存清掉已有索引」，同时验证队列不受清缓存影响。
+  no-retry-weakening:
+    decision: no-retry-weakening：不提高重试次数、不加大对时序断言的容差、不改 playwright.config.ts；CI retries 仍 2、本地仍 0、workers 仍 1、timeout 仍 60s。
+    rationale: 重试或放宽容差会掩盖真实失败与时序缺陷；本次只消除跨 worktree 资源争用与测试自身竞态，不降低对产品的判定强度。
+  structural-lock-tests:
+    decision: structural-lock-tests：新增 scripts/e2e-stability.test.mts（node，只读源码/package.json）锁住 test:e2e 的 flock 锁脚本与 ⑥ 清缓存段的 setOffline 前后顺序；先红后绿，并做变异（去掉 flock、去掉清缓存前的 setOffline(true)、把 0 命中断言移出离线段）确认变红。
+    rationale: 这两处是测试/入口约定，若无结构护栏以后容易在重构 e2e 时被改回竞态写法；结构测试确保锁脚本与离线口径保持不变。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：no-delta-spec——仅测试入口并发串行与 e2e 测试自身时序修正，不改变产品用户可见行为或既有规格，不改主 spec/场景/tech；lane=light 跳过方案预审（L1，副脑按老板要求禁用到 12-25），保留铁匠实现评审。
+    rationale: 无产品契约或工程规则变化；按团队 L1 流程只保留铁匠实现评审，不新增/修改 delta-spec 或 delta-tech。
+alternatives:
+  - option: 只改 e2e ⑥ 清缓存断言到离线模拟下，不加跨 worktree 锁；或在测试入口把 retries 调高/放宽动画时序上下界
+    reason: 不加锁仍会在并行 worktree 负载下让动画时钟等时序断言偶发；加重试或放宽容差只掩盖真实失败与时序缺陷。加 flock 串行不弱化任何断言，只消除资源争用，CI 单跑无额外成本。
+risks:
+  - flock 依赖 util-linux（Linux）；若未来在 Windows/macOS 本地跑 Electron e2e 需要替换锁实现（本仓 e2e 依赖 xvfb-run，当前仅 Linux）。
+  - 锁等待上限 2400s：多 worktree 并行时后到者需等待前一轮 e2e 完成（约 10 分钟），超时则失败；这是预期串行代价。锁文件在 XDG_RUNTIME_DIR 或 /tmp，属运行期文件，不进仓库。
+  - e2e ⑥ 在离线模拟下清缓存依赖「离线时离线面板仍可打开并清缓存」的既有行为；t1 已定向重复跑 2 次，若某路径在离线清缓存时行为不同需另查；其它已知偶发点（pixel-office 动画时钟等）靠跨 worktree 串行减少负载，未改断言，若仍偶发再按数据另立。
