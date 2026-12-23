@@ -3496,7 +3496,7 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     expect(events()).toEqual(['hover', 'hover'])
   })
 
-  it('聊天发送失败播 error：ChatPanel 经 onSendFailure 通知外壳；失败后的手动重试成功不再响', async () => {
+  it('聊天发送失败播 error：ChatPanel 经 onSendFailure 通知外壳；纯文字失败退回输入框且无重试入口，再点发送成功不再响', async () => {
     let fail = true
     const calls: string[] = []
     ;(window as { dshPixel?: unknown }).dshPixel = {
@@ -3521,13 +3521,17 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     // 点击音先响（冒泡），发送失败的错误音随后（send 返回失败）
     expect(events()).toEqual(['click', 'error'])
     expect(calls.filter((c) => c === 'send')).toHaveLength(1)
-    expect(host.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+    // 新规格（pixel-office-send-failure）：纯文字失败不留未发送行、不出重试入口，文字退回输入框草稿
+    expect(host.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(input.value).toBe('hello')
     fail = false
     soundLog.notes.length = 0
-    byId(host, 'chat-retry-btn').click()
+    byId(host, 'chat-send-btn').click()
     await flush()
     expect(events()).toEqual(['click'])
+    expect(calls.filter((c) => c === 'send')).toHaveLength(2)
     expect(host.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(input.value).toBe('')
     delete (window as { dshPixel?: unknown }).dshPixel
   })
 
