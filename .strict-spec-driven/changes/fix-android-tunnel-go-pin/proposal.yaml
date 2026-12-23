@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-tunnel-go-pin
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 将 Android 隧道 AAR 的构建固定到 Go 1.26.1，并让 AAR 缓存 stamp 包含实际 Go 版本
+    - 为 Android tstunnel 增加真实 Tailscale MapResponse SSH 规则数据的解析回归测试，并重建候选包作为验证前置
+  why:
+    - 真实 Tailscale 注册后下发的 MapResponse 中 SSH 规则含 sessionDuration 字段，Go 1.27.3 的新 JSON 引擎报 MapResponse.SSHPolicy.rules.0.action 的 SessionDuration has unsupported format tag option，整份网络配置解析失败，隧道停在 NeedsLogin 直至 60 秒超时；现有 Android 1.8.1–1.24.3 和候选包均由 Go 1.27.3 构建，均受影响
+    - 离线验证同一数据在 Go 1.26.1 或关闭新 JSON 引擎时解析通过；必须固定构建工具链并让旧工具链的 AAR 缓存失效，否则修复后仍可能产出或复用坏包
+scope:
+  in:
+    - scripts/build-android-tstunnel.mts：以 GOTOOLCHAIN=go1.26.1 执行 go install 与 gomobile bind，构建前核对实际 go version 为 go1.26.1，不符则失败；AAR 缓存 stamp 同时包含 Go 版本与源文件哈希，旧格式或任一不匹配时重建
+    - android/tstunnel：新增含 SessionDuration 的 MapResponse SSH 规则数据解析回归测试
+    - 用固定后的构建脚本重新生成 tstunnel.aar，并验证其 Go 构建版本为 go1.26.1；据此重建候选 Android 包（不发布）
+  out:
+    - 升级 Tailscale 或 gomobile 版本；关闭新 JSON 引擎的运行时开关
+    - 修改 App 产品逻辑、隧道状态机、网络选路、UI 或对外接口
+    - 发布新 App 或候选包、推送 GitHub 或家里更新目录、改动 main 或 tag 或任何正式发布分支
+    - 改动 Tailscale ACL、SSH 规则、设备节点、现网 13080 或 18791、dsh-web、frp 或老板华为手机
+    - 重新发布历史 1.8.1–1.24.3 安装包
+unchanged_behavior:
+  - App 的用户可见行为、三路选路、认证或登记或会话协议、隧道状态机与 UI 不变
+  - tstunnel 的 Go 公共方法签名、AAR 文件名与路径、Java 或 Kotlin 绑定接口不变
+  - 非 tailnet 地址直连、既有 Android core 与 app 测试及其他组件的回归结果不变
+  - 现网服务、映射、frp、Tailscale 设置和旧入口保持原样
+  - 不改变配置文件解析规则、错误文案与诊断上报格式
