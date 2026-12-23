@@ -5,6 +5,7 @@ schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-android-state-fetch-off-executor
 approach:
   - 在 NativeShell.kt 增加私有单线程 stateFetchWorker（ShutdownTolerantExecutor，线程名 dsbot-state-fetch）。fetchStateOnce 保持在状态 executor 上调用：若已有在途 fetch，仅登记 pending rerun 并合并 full（localRevision==null 即 true）与 quiet（全为 true 才 true）后返回；否则置在途并保存本次参数，在 stateFetchWorker 上执行 requestState（worker 先检查 stopped；异常按 null）。应答经 executor.execute 回投：stopped 直接返回；reply==null 且 headless 调 failHeadless(UNREACHABLE)；否则 applyStateResult(reply, quiet)；finally 清在途，若有 pending 则以当前 lastState 的 revision/liveKey（pending full 则 null/null）与合并 quiet 再发起一次 fetchStateOnce。stop() 调 stateFetchWorker.shutdownNow()；更新过时注释。结构测试锁上述结构与不变式；t1 跑结构测试 + assembleDebug，t2 跑 622 字节完整回归 + verify 2/2。
+  - R1 返工补充：状态 executor 上登记 state 请求后不再同步阻塞网络，转在线可能早于 state 应用；flushQueuedSends 在 status 为 ONLINE 且 lastState == null && stateFetchRunning 时只记 flushAfterState 并返回（不进入 flushing/认领）；fetchStateOnce 回投 finally 清 stateFetchRunning 并完成 pending 重跑分支后，若 flushAfterState 为真则清标记并调 flushQueuedSends()。成功/失败都放行；若此时 pending 重跑已把 stateFetchRunning 置真且仍无 state，flushQueuedSends 会再次记标记等重跑结束。其它流程不变。
 decisions:
   state-fetch-dedicated-worker:
     decision: state-fetch-dedicated-worker：新增专用单线程 stateFetchWorker，不在 readExecutor（2 线程共享聊天/媒体读取池）上跑 state 请求；fetchStateOnce 由状态 executor 线程调用并登记，worker 仅做 requestState 网络；所有 applyStateResult / failHeadless 与在途/待重跑字段只在 executor 线程读写。
@@ -18,6 +19,9 @@ decisions:
   no-delta-light-lane:
     decision: no-delta-light-lane：no-delta-spec——纯内部线程/调度调整，不改变用户可见行为或既有规格，不改主 spec/场景/tech，lane=light 跳过方案预审（L1，副脑按老板要求禁用到 12-25），保留铁匠实现评审。
     rationale: 无新用户契约或工程规则；按团队 L1 流程跳过方案预审、保留铁匠实现评审，不新增/修改 delta-spec 或 delta-tech。
+  online-before-state-delays-flush:
+    decision: online-before-state-delays-flush：flushQueuedSends 顶部（status ONLINE 检查后、flushing 检查前）增加：`if (lastState == null && stateFetchRunning) { flushAfterState = true; return }`；fetchStateOnce 回投 finally 中，先 `stateFetchRunning = false`，再执行既有 pending 重跑分支，最后 `if (flushAfterState) { flushAfterState = false; flushQueuedSends() }`（顺序保证：有 pending 重跑时先登记重跑使 stateFetchRunning 为真，若仍无 state，放行的 flush 会再次记标记等重跑结束，不会以空快照抢跑）。flushAfterState 与其它 fetch 字段同为 executor 线程变量；不改 flushRerun/endFlush/认领/退避逻辑。
+    rationale: 旧时序下 hello 的 fetchState 同步取回并应用后才转 ONLINE、补发，快照已就绪；异步化后转在线/补发早于 state 应用，无缓存快照时会让附件模式判定落到旧链路。在无 state 且请求在途时延迟补发可恢复旧时序的可见效果，只动 NativeShell.kt，不改 IPC/协议/模式判定，也不阻塞在线状态本身。
 alternatives:
   - option: 直接把 fetchStateOnce 的 requestState 放到现有 readExecutor（回调再投回 executor），不新增 worker 也不做单飞
     reason: readExecutor 是 2 线程共享聊天/媒体读取池，state 请求带超时/退避会挤占读取，多线程并发还可能乱序或重复应用；单飞+专用单线程 worker 更可控。
@@ -25,3 +29,5 @@ risks:
   - 单飞合并会改变并发触发的状态请求次数（更少）；若调用方依赖每次触发都独立请求（当前无此契约）会少拉一次，由 full/quiet 合并与完成后按最新状态重跑覆盖。
   - headless 同步的 state 应用/失败依赖 worker 与 executor 调度；runHeadlessSync 轮询等待 headlessStateGeneration 与 failHeadless，需回归验证超时/取消路径未变；结构测试不能替代真机弱网验收。
   - 结构测试需正确解析 NativeShell.kt 函数体与 Kotlin lambda 嵌套，避免误匹配；变异演练需验证撤销 off-executor/单飞/stopped 守卫会变红。
+  - 延迟补发只在 lastState==null 且 stateFetchRunning 时生效；有缓存快照或无在途请求时补发即时。state 请求失败后延迟标记立即放行（与旧行为一致），无快照时仍按旧逻辑选模式——铁匠指出的既有问题（无缓存首连时 chatController 在 state 到达前初始化导致 binaryUpload 不启用）另立跟进，不在本单修。
+  - 铁匠 R1 另建议但未复现的 N1（旧连接周期迟到 401/5xx 可能影响新会话/多触发一次重连）不在本轮一并改，作为残余记录交后续评审；本变更只修 B1 与结构测试。
