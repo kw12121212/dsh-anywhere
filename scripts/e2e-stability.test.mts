@@ -85,10 +85,13 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
     expect(zeroHit, 'offline-hit 0 断言必须在清缓存之后').toBeGreaterThan(clearClick)
     expect(zeroHit, 'offline-hit 0 断言必须在恢复在线之前').toBeLessThan(offlineOff)
 
-    // 清缓存后离线发送队列不受影响：队列已空的提示仍可见。
-    const queueEmpty = positionOf(body, "await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()")
-    expect(offlineOn).toBeLessThan(queueEmpty)
-    expect(queueEmpty).toBeLessThan(clearClick)
+    // 清缓存后离线发送队列不受影响：点击前队列为空的提示可见，清完之后仍然可见。
+    const queueEmptyBefore = positionOf(body, "await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()", offlineOn)
+    expect(queueEmptyBefore, 'offline-queue-empty 必须在进入离线之后').toBeGreaterThan(offlineOn)
+    expect(queueEmptyBefore, 'offline-queue-empty 必须在清缓存之前').toBeLessThan(clearClick)
+    const queueEmptyAfter = positionOf(body, "await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()", clearClick)
+    expect(queueEmptyAfter, '清缓存之后 offline-queue-empty 必须仍可见').toBeGreaterThan(clearClick)
+    expect(queueEmptyAfter, '清缓存之后的 offline-queue-empty 断言必须在恢复在线之前').toBeLessThan(offlineOff)
 
     // 查询文本不变。
     expect(body).toContain("await s.page.getByTestId('offline-search-input').fill('cached room ')")

@@ -539,6 +539,8 @@ test.describe('electron-office-chat-ops-wiring', () => {
     await expect(s.page.getByTestId('offline-cleared')).toBeVisible()
     await s.page.getByTestId('offline-search-input').fill('cached room ')
     await expect(s.page.getByTestId('offline-hit')).toHaveCount(0)
+    // 清缓存只清读缓存与消息索引：离线发送队列不受影响，清完仍是空的
+    await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()
     await setOffline(false)
     await expect(s.page.getByTestId('shell-offline-badge')).toHaveCount(0)
   })
