@@ -1,0 +1,73 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: use-app-home-and-away
+scene:
+  title: 绑定家里电脑后，在家和在外都能直接用
+  area: remote-access
+  actors:
+    - name: 机主
+      role: 拿手机绑定家里电脑，之后在家和在外使用
+    - name: App
+      role: 绑定、选路、登录、更新与上报
+  preconditions:
+    - 安装包内置了家里根证书，手机设置了锁屏
+    - 家里电脑上登记命令正在运行
+operations:
+  ADDED:
+    exception_flows:
+      expired:
+        trigger: 会话到期
+        steps:
+          ask:
+            action: App 请机主确认一次；取消后显示说明和按钮，不再自动弹出
+            covered_by:
+              - spec_id: phone-home-access
+                requirement_id: ask-once
+      revoked:
+        trigger: 手机在家里被吊销
+        steps:
+          tell:
+            action: App 说明原因和「重新绑定」按钮，停止自动重连
+            covered_by:
+              - spec_id: phone-home-access
+                requirement_id: problems-are-named
+      unbind:
+        trigger: 机主不想再用这种方式
+        steps:
+          back:
+            action: 机主解除绑定，App 清除本机登记，恢复原来的地址
+            covered_by:
+              - spec_id: phone-home-access
+                requirement_id: unbind-restores-old-way
+    main_flow:
+      scan:
+        action: 机主在首次设置页或设置页点「扫码绑定」，扫家里终端的二维码；没有相机权限时粘贴同一行文字
+        covered_by:
+          - spec_id: phone-home-access
+            requirement_id: bind-by-scan
+      confirm:
+        action: App 显示指纹，机主在电脑上核对后按 y，再在手机上确认一次，进入团队页
+        covered_by:
+          - spec_id: phone-home-access
+            requirement_id: bind-by-scan
+      open:
+        action: 机主平时打开 App，直接看到团队页，连接详情里能看到当前路线
+        covered_by:
+          - spec_id: phone-home-access
+            requirement_id: check-before-connect
+          - spec_id: phone-home-access
+            requirement_id: route-visible
+      leave:
+        action: 机主出门，App 自动换到其他路线，内容保留
+        covered_by:
+          - spec_id: phone-home-access
+            requirement_id: route-visible
+      update:
+        action: 有新版本或有待报的诊断时，App 经同样的路线下载和上报
+        covered_by:
+          - spec_id: phone-home-access
+            requirement_id: home-updates-and-diagnostics
+  MODIFIED: {}
+  REMOVED: {}

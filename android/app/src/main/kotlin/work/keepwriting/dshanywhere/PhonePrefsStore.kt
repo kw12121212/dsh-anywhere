@@ -110,6 +110,28 @@ class PhonePrefsStore(context: Context) {
         roomDialogCollapseTick++
     }
 
+    /** 私聊对话框收起记录的变化计数（与房间的互不影响）：写入后加一，读收起状态的组合以它为键重组。 */
+    var botDialogCollapseTick by mutableIntStateOf(0)
+        private set
+
+    /**
+     * 像素内 Bot 私聊对话框是否被用户收起（fix-android-pixel-private-chat-collapse，按 botId 记忆；缺省展开，读取失败按展开）。
+     * 键与房间对话框的收起记录互不复用。只存本机 SharedPreferences：不入库、不上传、不进日志。
+     */
+    fun isPixelBotDialogCollapsed(botId: String): Boolean =
+        runCatching { prefs.getBoolean(KEY_PIXEL_BOT_DIALOG_COLLAPSED + botId, false) }.getOrDefault(false)
+
+    /** 记住（collapsed = true）或清除（collapsed = false）某个 Bot 的私聊对话框收起记录。 */
+    fun setPixelBotDialogCollapsed(botId: String, collapsed: Boolean) {
+        runCatching {
+            val editor = prefs.edit()
+            if (collapsed) editor.putBoolean(KEY_PIXEL_BOT_DIALOG_COLLAPSED + botId, true)
+            else editor.remove(KEY_PIXEL_BOT_DIALOG_COLLAPSED + botId)
+            editor.apply()
+        }
+        botDialogCollapseTick++
+    }
+
     /**
      * 玩家化身的本机种子（android-pixel-avatar，pixel-office-player-avatar）：只影响外观派生，不含可识别信息。
      * 非空且不超过 64 个字符才采用，否则回缺省值 pixel-avatar（core sanitizeAvatarSeed）；缺省不落盘。
@@ -225,6 +247,9 @@ class PhonePrefsStore(context: Context) {
 
         /** 建筑内部聊天对话框的收起记录前缀（后接目标 id；键名只在存储内部使用，不暴露给界面）。 */
         private const val KEY_PIXEL_ROOM_DIALOG_COLLAPSED = "pixel_room_dialog_collapsed."
+
+        /** Bot 私聊对话框的收起记录前缀（后接 botId；与房间的键互不复用，键名只在存储内部使用，不暴露给界面）。 */
+        private const val KEY_PIXEL_BOT_DIALOG_COLLAPSED = "pixel_bot_dialog_collapsed."
 
         /** 玩家化身的本机种子（缺省不落盘）。 */
         private const val KEY_PIXEL_AVATAR_SEED = "pixel_avatar_seed"

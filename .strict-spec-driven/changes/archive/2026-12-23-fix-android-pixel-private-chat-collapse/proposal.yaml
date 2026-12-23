@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-pixel-private-chat-collapse
+  status: proposed
+summary:
+  what:
+    - 修复 Android 像素办公室私聊没有可收起对话框的问题（群聊建筑内部已有 PixelRoomDialog：可收起为 48dp 贴边/贴底把手、按 targetId 存本机、草稿/滚动保留；私聊 PixelBotChatView 当前是全屏整页，只能「返回」，没有收起）。把 Android 像素办公室的 Bot 私聊改为与群聊同款可收起对话框：私聊打开时背景仍显示当前场景/视图（小镇、农场或房间），私聊对话框浮于场景之上（宽屏/横屏为右侧列、竖屏贴底，沿用 PixelChatPolicy.layoutModeForWidthDp 与房间对话框的宽度/把手常量）；默认展开，标题区保留 Bot 名、心数、分段/旁路/返回并新增 ≥48dp「收起聊天」按钮（双语可读名），收起后对话框主体只隐藏不卸载（草稿、输入、滚动、控制器状态保留）并清输入焦点，显示 ≥48dp 把手（「展开聊天」双语可读名）；收起状态按 botId 存本机 SharedPreferences（PhonePrefsStore.isPixelBotDialogCollapsed / setPixelBotDialogCollapsed，私有键、不入库、不上传、不进日志）；主动打开私聊（搜索/成员/农场打开私聊等入口）清除该 Bot 的收起记录；不影响群聊 PixelRoomDialog 与 Electron 像素版（Electron 私聊/群聊已共用可收起 chat-dialog）。
+  why:
+    - 老板 2026-12-22 23:42 反馈「私聊里的收起仍然不方便，上次改的可能是群里的打开收起」。核实：Android 像素办公室群聊建筑内部使用可收起 PixelRoomDialog（PixelRoomDialog.kt 收起聊天/展开聊天、≥48dp、按 roomId 记忆），私聊 PixelBotChatView（PixelChatPanel.kt）仍是全屏整页仅「返回」按钮，收起/展开能力缺失；Electron 像素版私聊与群聊共用 PixelShell chat-dialog（chat-dialog-toggle / chat-dialog-top-toggle / Ctrl+Cmd+Shift+D / chat-dialog-handle），已具备且按 targetId 记 localStorage。上一轮 L1 fix-android-collapse-hitarea 修的是长消息「展开全文/收起」命中区（共享 CollapsibleMessageBody，经典/像素私聊群聊都生效），与此不同。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel.kt、PixelOfficeScreen.kt、PhonePrefsStore.kt：Android 像素办公室私聊改为可收起对话框（背景场景保留 + 浮层对话框；展开/收起按钮与把手 ≥48dp 双语可读名；收起隐藏不卸载并清焦点；按 botId 本机记住收起状态；主动打开清除记录）；保留原私聊标题区功能（Bot 名、心数、分段、旁路、返回）。
+    - scripts/android-pixel-private-chat-collapse.test.mts：源码结构回归（收起/展开控件 ≥48dp 与双语可读名、paneHidden 隐藏不卸载、PhonePrefsStore 按 botId 记忆、PixelOfficeScreen 在私聊打开时保留场景背景并与对话框叠加；先红后绿并保存日志）；Android 编译门（assembleDebug）与完整回归。
+    - docs/pixel-office-must-disposition.md 追加 android-pixel-building 小节内私聊可收起对话框的对齐说明（只追加不改既有行）。
+  out:
+    - 不改 Electron 像素版（私聊/群聊已有可收起对话框）、不改 android/core 的 scene/golden/布局/寻路、不改群聊 PixelRoomDialog 既有行为与键、不改经典（非像素）聊天页长消息展开/收起、不改 DS-Bot 端点/协议/缓存/队列、不新增依赖或版本号、不发版不动 main/tag。
+unchanged_behavior:
+  - 群聊建筑内部对话框、长消息展开/收起（CollapsibleMessageBody）、PixelBotChatView 内 BotChatPage 的聊天/发送/离线队列/附件/滚动/草稿行为、Android 经典与 Electron 全部行为保持；私聊「返回」仍可关闭私聊回到原视图；连接/离线状态显示不变。

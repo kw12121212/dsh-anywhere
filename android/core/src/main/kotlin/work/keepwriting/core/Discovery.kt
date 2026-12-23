@@ -117,16 +117,21 @@ class HomeDirectory(
         if (host != config.host) return null
         val d = cache?.discovery
         if (d != null && port == d.dsh.port) return HomeTarget(d.dsh.routes, systemTrustOnTailscale = false)
+        // 还没取得过发现内容：按约定端口访问 dsh，主机取自配置
+        if (d == null && port == DSH_PORT) return HomeTarget(configured(DSH_PORT), systemTrustOnTailscale = false)
         val found = listOfNotNull(d?.updates, d?.diagnostics).firstOrNull { it.port == port }?.routes.orEmpty()
         if (port != config.port) return found.takeIf { it.isNotEmpty() }?.let { HomeTarget(it, systemTrustOnTailscale = true) }
         // 发现入口：以用户填的配置为准，配置没写的路线用发现内容补上
-        val own = listOfNotNull(
-            config.lan?.let { Route(RouteKind.LAN, it.host, it.port) },
-            config.relay?.let { Route(RouteKind.RELAY, it.host, it.port) },
-            Route(RouteKind.TAILSCALE, config.host, config.port),
-        )
+        val own = configured()
         return HomeTarget((own + found.filter { f -> own.none { it.kind == f.kind } }).sortedBy { it.kind }, systemTrustOnTailscale = true)
     }
+
+    /** 用户填的三个地址；[port] 不为空时换成这个端口。 */
+    private fun configured(port: Int? = null) = listOfNotNull(
+        config.lan?.let { Route(RouteKind.LAN, it.host, port ?: it.port) },
+        config.relay?.let { Route(RouteKind.RELAY, it.host, port ?: it.port) },
+        Route(RouteKind.TAILSCALE, config.host, port ?: config.port),
+    )
 
     private val cacheFile: Path get() = cacheDir.resolve(CACHE_FILE)
 
@@ -156,6 +161,9 @@ class HomeDirectory(
 
     companion object {
         const val CACHE_FILE = "discovery-cache.json"
+
+        /** dsh 入口的约定端口（方案 6.6）；取得发现内容后以它为准。 */
+        const val DSH_PORT = 13080
         private const val PATH = "/api/discovery/v1"
         private const val TTL_MS = 300_000L
         private const val MAX_BODY = 64 * 1024

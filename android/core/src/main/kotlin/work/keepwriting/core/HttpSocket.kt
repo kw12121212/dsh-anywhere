@@ -125,7 +125,7 @@ class HttpSocket(
             val input = s.getInputStream()
             val status = readStatusLine(input) ?: throw FeedHttpException("无状态行")
             val code = status.split(' ').getOrNull(1)?.toIntOrNull() ?: throw FeedHttpException("状态行异常")
-            if (code != 200) throw FeedHttpException("feed HTTP $code", code)
+            if (code != 200) throw FeedHttpException("feed HTTP $code", code, runCatching { readResponse(input, MAX_REFUSAL, status) }.getOrNull())
             var chunked = false
             while (true) {
                 val line = readLine(input) ?: throw FeedHttpException("头部中断")
@@ -233,8 +233,9 @@ class HttpSocket(
     private fun open(u: URI, host: String, port: Int): Socket =
         connector.open(host, port, u.scheme?.lowercase() == "https", readTimeoutMs)
 
-    private fun readResponse(input: InputStream, maxBody: Int = Int.MAX_VALUE): Response {
-        var statusLine = readStatusLine(input) ?: throw HttpException("无状态行")
+    /** [firstLine] 是调用方已经读出的状态行。 */
+    private fun readResponse(input: InputStream, maxBody: Int = Int.MAX_VALUE, firstLine: String? = null): Response {
+        var statusLine = firstLine ?: readStatusLine(input) ?: throw HttpException("无状态行")
         var attempts = 0
         while (!statusLine.startsWith("HTTP/") && attempts < 4) {
             statusLine = readStatusLine(input) ?: throw HttpException("无状态行")
@@ -401,5 +402,8 @@ class HttpSocket(
 /** 传输层异常（网络/TLS/协议形态，不含任何用户输入原文）。 */
 class HttpException(message: String) : Exception(message)
 
-/** feed 订阅的 HTTP 层失败（非 200 或流中断）；status 为服务端状态码（流中断时 null）。 */
-class FeedHttpException(message: String, val status: Int? = null) : Exception(message)
+/** 拒绝订阅的答复最多读这么多，只用来判断原因。 */
+private const val MAX_REFUSAL = 64 * 1024
+
+/** feed 订阅的 HTTP 层失败（非 200 或流中断）；status 为服务端状态码（流中断时 null），response 是非 200 时的完整答复（读不出时 null）。 */
+class FeedHttpException(message: String, val status: Int? = null, val response: HttpSocket.Response? = null) : Exception(message)

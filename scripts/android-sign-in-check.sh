@@ -31,12 +31,14 @@ root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 pids=()
 cleanup() {
-  for p in "${pids[@]}"; do kill "$p" 2>/dev/null || true; done
+  # unshare 等待子进程时忽略 TERM；用 KILL，--kill-child 会带走命名空间里的全部进程
+  for p in "${pids[@]}"; do kill -KILL "$p" 2>/dev/null || true; done
   adb -s "$serial" reverse --remove tcp:23080 >/dev/null 2>&1 || true
   adb -s "$serial" reverse --remove tcp:23082 >/dev/null 2>&1 || true
   rm -rf "$work"
 }
 trap cleanup EXIT
+trap "exit 143" INT TERM
 
 # 换证窗口放宽到 400 天，才能立刻核对换证；其余代码不变
 cp -r "$root/tools/dsh-authgw" "$work/src"

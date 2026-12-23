@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -327,13 +330,20 @@ private fun PixelOfficeContent(
     val avatarPathRules = remember(sceneSpec) {
         sceneSpec?.let { spec -> runCatching { readPathfindingRules(spec) }.getOrNull() }
     }
+    // 主动进入房间的统一入口（实现评审返工 N1）：私聊对话框开着时进房（化身走门格进楼、收件箱 / 搜索的房间目标、
+    // 农场看板、小镇建筑），叠在场景上的私聊会把房间自己的群聊对话框压住；所以进房的同时先关掉私聊。
+    // 全文件切到房间只走这里；回到室外的分支不在此列（那是离开房间）
+    val openPixelRoom: (String, String) -> Unit = { floorId, roomId ->
+        activePixelBotId = null
+        navLevel = PixelNavLevel.Room(floorId, roomId)
+    }
     // 所在建筑变化（恢复、重校验、走门格进出建筑）后同步导航层级：进了建筑进建筑内部（保持本机记住的对话框收起状态，与点建筑热区一致），回到室外回小镇全景
     val syncNavWithAvatar: (String?) -> Unit = { roomId ->
         val level = navLevel
         if (roomId == null) {
             if (level is PixelNavLevel.Room) navLevel = PixelNavLevel.Overview
         } else if (level !is PixelNavLevel.Room || level.roomId != roomId) {
-            navLevel = PixelNavLevel.Room(scene?.model?.roomById?.get(roomId)?.floorId ?: openFloorId, roomId)
+            openPixelRoom(scene?.model?.roomById?.get(roomId)?.floorId ?: openFloorId, roomId)
         }
     }
     val avatar = rememberPixelAvatar(
@@ -376,15 +386,21 @@ private fun PixelOfficeContent(
     val readOnlyHost = readOnlyReason != null
     // 公告栏纸条的站内目标（android-pixel-avatar t5）：Chat 进像素内对应 Bot 私聊 / 房间聊天（房间对话框展开，那里有既有的停靠区作答卡）；
     // 设置 / 详情类退出像素模式并调用既有 connection.openX 打开经典页（与经典收件箱 ShellRouter 的映射一致），不新增路由
+    // 打开像素内 Bot 私聊的统一入口（fix-android-pixel-private-chat-collapse）：先清除该 Bot 的私聊对话框收起记录
+    // （主动打开总是展开），再置为当前私聊；收件箱 / 搜索结果、私聊内、农场、小镇、房间五处入口都走这里
+    val openPixelBot: (String) -> Unit = { botId ->
+        PhonePrefsStore.current?.setPixelBotDialogCollapsed(botId, false)
+        activePixelBotId = botId
+    }
     val openInboxTarget: (TeamInbox.Target) -> Unit = { target ->
         val chatId = (target as? TeamInbox.Target.Chat)?.targetId
         val roomEntry = allEntries.firstOrNull { it.id == chatId && it.kind == TeamHome.Entry.Kind.ROOM }
         when (target) {
             is TeamInbox.Target.Chat -> if (roomEntry != null) {
                 PhonePrefsStore.current?.setPixelRoomDialogCollapsed(target.targetId, false)
-                navLevel = PixelNavLevel.Room(roomEntry.sectionId ?: openFloorId, target.targetId)
+                openPixelRoom(roomEntry.sectionId ?: openFloorId, target.targetId)
             } else {
-                activePixelBotId = target.targetId
+                openPixelBot(target.targetId)
             }
             is TeamInbox.Target.BotTask -> {
                 onExitPixel()
@@ -753,169 +769,210 @@ private fun PixelOfficeContent(
                         onExitPixel()
                     }
                 )
-            } else if (botChatId != null) {
-                val botEntry = allEntries.firstOrNull { it.id == botChatId }
-                PixelBotChatView(
-                    connection = connection,
-                    botId = botChatId,
-                    entry = botEntry,
-                    onBack = { activePixelBotId = null },
-                    onOpenBot = { targetBotId -> activePixelBotId = targetBotId },
-                    // 像素内 Bot 私聊标题区的心数（android-pixel-farm-growth t5）：只读账本
-                    friendship = if (botEntry?.kind == TeamHome.Entry.Kind.BOT) friendshipOfBot(botChatId) else null
-                )
-            } else if (farmOpen) {
-                // 农场（android-pixel-farm-growth t4）：只渲染农场画布、读屏等价作物列表与热区；小镇化身位置与朝向不变
-                PixelFarmView(
-                    scope = this,
-                    atlas = atlasBitmap,
-                    manifest = assetsBundle?.manifest,
-                    sceneAtlas = atlas,
-                    layout = activeFloorLayout,
-                    scene = scene,
-                    rooms = rawState?.members?.get("rooms"),
-                    bots = rawState?.members?.get("bots"),
-                    entries = allEntries,
-                    host = connection.readHost,
-                    now = System.currentTimeMillis(),
-                    walkController = walkController,
-                    cameraMemory = cameraMemory,
-                    avatarAppearance = avatarAppearance,
-                    onSound = { playSound(PixelSoundKind.CLICK) },
-                    onHarvestSound = { playSound(PixelSoundKind.HARVEST) },
-                    onBackToTown = { farmOpen = false },
-                    onOpenBot = { botId ->
-                        // 私聊菜园任务卡的「打开私聊」：走既有像素 Bot 私聊入口；私聊返回后仍回农场
-                        playSound(PixelSoundKind.CLICK)
-                        activePixelBotId = botId
-                    },
-                    // 点群垄作物 / 列表行：打开既有经典任务面板（PixelRoomBoardPanel，经 PixelRoomView 承载）
-                    onOpenRoomBoard = { floorId, roomId ->
-                        farmOpen = false
-                        navLevel = PixelNavLevel.Room(floorId, roomId)
-                        pendingRoomBoard = roomId
-                    }
-                )
-            } else when (val level = navLevel) {
-                PixelNavLevel.Overview -> {
-                    PixelTownView(
+            } else {
+                // 背景（农场 / 小镇 / 房间）按既有分支渲染。私聊打开时不再整页替换（fix-android-pixel-private-chat-collapse）：
+                // 背景照常留着，内容区按宽 / 竖屏叠加可收起的私聊对话框；showWriteDock 的优先级不变
+                val background: @Composable ColumnScope.() -> Unit = {
+                if (farmOpen) {
+                    // 农场（android-pixel-farm-growth t4）：只渲染农场画布、读屏等价作物列表与热区；小镇化身位置与朝向不变
+                    PixelFarmView(
+                        scope = this,
                         atlas = atlasBitmap,
                         manifest = assetsBundle?.manifest,
                         sceneAtlas = atlas,
                         layout = activeFloorLayout,
                         scene = scene,
-                        town = townBlocks,
-                        walkController = walkController,
-                        cameraMemory = cameraMemory,
-                        query = connection.teamQuery,
-                        bots = botEntries,
-                        onSound = { playSound(PixelSoundKind.CLICK) },
-                        onOpenRoom = { floorId, roomId ->
-                            navLevel = PixelNavLevel.Room(floorId, roomId)
-                        },
-                        onOpenRoomFromSearch = { floorId, roomId ->
-                            // 搜索结果主动进入：清除该房间的对话框收起记录，进建筑后对话框展开
-                            PhonePrefsStore.current?.setPixelRoomDialogCollapsed(roomId, false)
-                            navLevel = PixelNavLevel.Room(floorId, roomId)
-                        },
-                        onOpenBot = { botId ->
-                            // 搜索结果点 Bot：进私聊（PixelTownView.openBot 已先播 CLICK，这里不再重复）
-                            activePixelBotId = botId
-                        },
-                        avatar = avatar,
-                        avatarAppearance = avatarAppearance,
-                        avatarFollow = avatarFollow,
-                        onAvatarTap = moveAvatar,
-                        connection = connection,
-                        rawState = rawState,
+                        rooms = rawState?.members?.get("rooms"),
+                        bots = rawState?.members?.get("bots"),
                         entries = allEntries,
-                        readOnlyHost = readOnlyHost,
-                        readOnlyReason = readOnlyReason,
-                        onOpenInboxTarget = openInboxTarget,
-                        onOpenSettings = onOpenSettings,
-                        onExitPixel = onExitPixel,
-                        onOpenFarm = {
-                            playSound(PixelSoundKind.CLICK)
-                            farmOpen = true
-                        },
-                        projects = projectsTable,
-                        totalCompleted = totalCompleted,
-                        hearts = hearts,
-                        onOpenProjects = {
-                            playSound(PixelSoundKind.CLICK)
-                            projectsOpen = true
-                        },
-                        fireworks = fireworksAnchors,
-                        onFireworksDone = { fireworksAnchors = emptyList() }
-                        ,
-                        mailboxUnread = mailboxUnread,
-                        onOpenMailbox = openMailbox
-                    )
-                }
-                is PixelNavLevel.Room -> {
-                    val roomEntry = allEntries.firstOrNull { it.id == level.roomId }
-                    val memberIds = roomEntry?.members?.toSet() ?: emptySet()
-                    val members = if (memberIds.isNotEmpty()) {
-                        allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT && it.id in memberIds }
-                    } else {
-                        allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT && (it.id == level.roomId || it.sectionId == level.floorId) }
-                    }
-                    // 状态里没有这个房间（例如刚被移出）：只按它的成员用 layoutTown 搭一间房的镇图，房间视图照常可进
-                    val roomBox = activeFloorLayout?.rooms?.firstOrNull { it.roomId == level.roomId }
-                        ?: sceneSpec?.let { spec ->
-                            layoutTown(
-                                rules = readLayoutRules(spec),
-                                floorId = level.floorId,
-                                floorIds = listOf(level.floorId),
-                                rooms = listOf(
-                                    SceneRoom(
-                                        roomId = level.roomId,
-                                        floorId = level.floorId,
-                                        name = roomEntry?.name,
-                                        members = members.map { it.id }.ifEmpty { listOf(level.roomId) },
-                                        idlePaused = false
-                                    )
-                                ),
-                                openFloorId = level.floorId,
-                                openSeatCount = 0
-                            ).rooms.first()
-                        }
-                    PixelRoomView(
-                        atlas = atlasBitmap,
-                        manifest = assetsBundle?.manifest,
-                        sceneAtlas = atlas,
-                        layout = activeFloorLayout,
-                        roomBox = roomBox,
+                        host = connection.readHost,
+                        now = System.currentTimeMillis(),
                         walkController = walkController,
                         cameraMemory = cameraMemory,
-                        onSound = { playSound(PixelSoundKind.CLICK) },
-                        roomId = level.roomId,
-                        roomEntry = roomEntry,
-                        roomName = roomEntry?.name ?: level.roomId,
-                        members = members,
-                        bots = botEntries,
-                        connection = connection,
-                        onOpenApprovals = { showWriteDock = true },
-                        onBackToOverview = { navLevel = PixelNavLevel.Overview },
-                        onOpenBot = { botId ->
-                            // 点小人热区 / 成员名主动打开聊天：点击音，并清除该房间的对话框收起记录（回到房间时对话框展开）
-                            playSound(PixelSoundKind.CLICK)
-                            PhonePrefsStore.current?.setPixelRoomDialogCollapsed(level.roomId, false)
-                            activePixelBotId = botId
-                        },
-                        avatar = avatar,
                         avatarAppearance = avatarAppearance,
-                        avatarFollow = avatarFollow,
-                        onAvatarTap = moveAvatar,
-                        hearts = hearts,
-                        friendshipOf = friendshipOfBot,
-                        // 农场点群作物的进房看板请求（返工 B1）：只对目标房间生效，打开后清空
-                        pendingRoomBoard = pendingRoomBoard?.takeIf { it == level.roomId },
-                        onRoomBoardOpened = { pendingRoomBoard = null }
+                        onSound = { playSound(PixelSoundKind.CLICK) },
+                        onHarvestSound = { playSound(PixelSoundKind.HARVEST) },
+                        onBackToTown = { farmOpen = false },
+                        onOpenBot = { botId ->
+                            // 私聊菜园任务卡的「打开私聊」：走既有像素 Bot 私聊入口；私聊返回后仍回农场
+                            playSound(PixelSoundKind.CLICK)
+                            openPixelBot(botId)
+                        },
+                        // 点群垄作物 / 列表行：打开既有经典任务面板（PixelRoomBoardPanel，经 PixelRoomView 承载）
+                        onOpenRoomBoard = { floorId, roomId ->
+                            farmOpen = false
+                            openPixelRoom(floorId, roomId)
+                            pendingRoomBoard = roomId
+                        }
                     )
+                } else when (val level = navLevel) {
+                    PixelNavLevel.Overview -> {
+                        PixelTownView(
+                            atlas = atlasBitmap,
+                            manifest = assetsBundle?.manifest,
+                            sceneAtlas = atlas,
+                            layout = activeFloorLayout,
+                            scene = scene,
+                            town = townBlocks,
+                            walkController = walkController,
+                            cameraMemory = cameraMemory,
+                            query = connection.teamQuery,
+                            bots = botEntries,
+                            onSound = { playSound(PixelSoundKind.CLICK) },
+                            onOpenRoom = { floorId, roomId ->
+                                openPixelRoom(floorId, roomId)
+                            },
+                            onOpenRoomFromSearch = { floorId, roomId ->
+                                // 搜索结果主动进入：清除该房间的对话框收起记录，进建筑后对话框展开
+                                PhonePrefsStore.current?.setPixelRoomDialogCollapsed(roomId, false)
+                                openPixelRoom(floorId, roomId)
+                            },
+                            onOpenBot = { botId ->
+                                // 搜索结果点 Bot：进私聊（PixelTownView.openBot 已先播 CLICK，这里不再重复）
+                                openPixelBot(botId)
+                            },
+                            avatar = avatar,
+                            avatarAppearance = avatarAppearance,
+                            avatarFollow = avatarFollow,
+                            onAvatarTap = moveAvatar,
+                            connection = connection,
+                            rawState = rawState,
+                            entries = allEntries,
+                            readOnlyHost = readOnlyHost,
+                            readOnlyReason = readOnlyReason,
+                            onOpenInboxTarget = openInboxTarget,
+                            onOpenSettings = onOpenSettings,
+                            onExitPixel = onExitPixel,
+                            onOpenFarm = {
+                                playSound(PixelSoundKind.CLICK)
+                                farmOpen = true
+                            },
+                            projects = projectsTable,
+                            totalCompleted = totalCompleted,
+                            hearts = hearts,
+                            onOpenProjects = {
+                                playSound(PixelSoundKind.CLICK)
+                                projectsOpen = true
+                            },
+                            fireworks = fireworksAnchors,
+                            onFireworksDone = { fireworksAnchors = emptyList() }
+                            ,
+                            mailboxUnread = mailboxUnread,
+                            onOpenMailbox = openMailbox
+                        )
+                    }
+                    is PixelNavLevel.Room -> {
+                        val roomEntry = allEntries.firstOrNull { it.id == level.roomId }
+                        val memberIds = roomEntry?.members?.toSet() ?: emptySet()
+                        val members = if (memberIds.isNotEmpty()) {
+                            allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT && it.id in memberIds }
+                        } else {
+                            allEntries.filter { it.kind == TeamHome.Entry.Kind.BOT && (it.id == level.roomId || it.sectionId == level.floorId) }
+                        }
+                        // 状态里没有这个房间（例如刚被移出）：只按它的成员用 layoutTown 搭一间房的镇图，房间视图照常可进
+                        val roomBox = activeFloorLayout?.rooms?.firstOrNull { it.roomId == level.roomId }
+                            ?: sceneSpec?.let { spec ->
+                                layoutTown(
+                                    rules = readLayoutRules(spec),
+                                    floorId = level.floorId,
+                                    floorIds = listOf(level.floorId),
+                                    rooms = listOf(
+                                        SceneRoom(
+                                            roomId = level.roomId,
+                                            floorId = level.floorId,
+                                            name = roomEntry?.name,
+                                            members = members.map { it.id }.ifEmpty { listOf(level.roomId) },
+                                            idlePaused = false
+                                        )
+                                    ),
+                                    openFloorId = level.floorId,
+                                    openSeatCount = 0
+                                ).rooms.first()
+                            }
+                        PixelRoomView(
+                            atlas = atlasBitmap,
+                            manifest = assetsBundle?.manifest,
+                            sceneAtlas = atlas,
+                            layout = activeFloorLayout,
+                            roomBox = roomBox,
+                            walkController = walkController,
+                            cameraMemory = cameraMemory,
+                            onSound = { playSound(PixelSoundKind.CLICK) },
+                            roomId = level.roomId,
+                            roomEntry = roomEntry,
+                            roomName = roomEntry?.name ?: level.roomId,
+                            members = members,
+                            bots = botEntries,
+                            connection = connection,
+                            onOpenApprovals = { showWriteDock = true },
+                            onBackToOverview = { navLevel = PixelNavLevel.Overview },
+                            // 私聊对话框盖在本视图之上时，房间对话框、审批浮层、把手与场景浮层让位
+                            suppressDialog = botChatId != null,
+                            onOpenBot = { botId ->
+                                // 点小人热区 / 成员名主动打开聊天：点击音后进私聊；不再在这里覆写房间对话框的收起记录，
+                                // 私聊打开时房间对话框让位（suppressDialog），退出私聊后按原收起状态恢复
+                                playSound(PixelSoundKind.CLICK)
+                                openPixelBot(botId)
+                            },
+                            avatar = avatar,
+                            avatarAppearance = avatarAppearance,
+                            avatarFollow = avatarFollow,
+                            onAvatarTap = moveAvatar,
+                            hearts = hearts,
+                            friendshipOf = friendshipOfBot,
+                            // 农场点群作物的进房看板请求（返工 B1）：只对目标房间生效，打开后清空
+                            pendingRoomBoard = pendingRoomBoard?.takeIf { it == level.roomId },
+                            onRoomBoardOpened = { pendingRoomBoard = null }
+                        )
+                    }
+                    PixelNavLevel.Classic -> {
+                        // 已由 onExitPixel 切回经典界面
+                    }
                 }
-                PixelNavLevel.Classic -> {
-                    // 已由 onExitPixel 切回经典界面
+                }
+                if (botChatId == null) {
+                    background()
+                } else {
+                    val botEntry = allEntries.firstOrNull { it.id == botChatId }
+                    val botName = botEntry?.name ?: botChatId
+                    // 私聊对话框的收起状态：按 botId 读本机记录（缺省展开）；收起 / 展开时写回并放点击音
+                    val prefs = PhonePrefsStore.current
+                    val botCollapseTick = prefs?.botDialogCollapseTick ?: 0
+                    var botDialogCollapsed by remember(botChatId, botCollapseTick) {
+                        mutableStateOf(prefs?.isPixelBotDialogCollapsed(botChatId) ?: false)
+                    }
+                    val configuration = LocalConfiguration.current
+                    val wide = PixelChatPolicy.layoutModeForWidthDp(configuration.screenWidthDp) == PixelRoomLayoutMode.WIDE_SPLIT
+                    PixelBotChatOverlay(
+                        wide = wide,
+                        reducedMotion = walkController.reducedMotion,
+                        screenHeightDp = configuration.screenHeightDp,
+                        collapsed = botDialogCollapsed,
+                        dialog = { modifier ->
+                            PixelBotChatView(
+                                connection = connection,
+                                botId = botChatId,
+                                entry = botEntry,
+                                onBack = { activePixelBotId = null },
+                                onOpenBot = openPixelBot,
+                                // 像素内 Bot 私聊标题区的心数（android-pixel-farm-growth t5）：只读账本
+                                friendship = if (botEntry?.kind == TeamHome.Entry.Kind.BOT) friendshipOfBot(botChatId) else null,
+                                modifier = modifier,
+                                collapsed = botDialogCollapsed,
+                                // 先算目标值 next，状态赋值与落盘都用它（实现评审返工 B1）：写入会让变化计数加一并按 botId 重读，
+                                // 若先翻状态再落盘取反的当前值，落下的已是旧状态，重读后回到展开、收起记录也存不下来
+                                onToggleCollapsed = {
+                                    playSound(PixelSoundKind.CLICK)
+                                    val next = !botDialogCollapsed
+                                    botDialogCollapsed = next
+                                    PhonePrefsStore.current?.setPixelBotDialogCollapsed(botChatId, next)
+                                },
+                                // 宽屏窄把手文案紧凑；竖屏横条带上 Bot 名
+                                handleLabel = if (wide) tr("聊天", "Chat") else tr("聊天：$botName", "Chat: $botName"),
+                            )
+                        },
+                        background = background,
+                    )
                 }
             }
         }
@@ -956,6 +1013,55 @@ internal fun townFramingFor(layout: PixelFloorLayout?, scene: PixelBuiltScene?, 
 private const val ROOM_DIALOG_COMPACT_HEIGHT_FRACTION = 0.42f
 
 /**
+ * 私聊打开时的内容区（fix-android-pixel-private-chat-collapse，与房间对话框同一套尺寸口径）：背景（农场 / 小镇 / 房间）
+ * 照常渲染，可收起的私聊对话框浮在其上——宽屏分栏 / 横屏（WIDE_SPLIT）背景铺满、对话框是贴右的浮层列（上下各留 8dp，
+ * 收起后收成把手宽）；竖屏背景占剩余高度、对话框贴底（展开占 ROOM_DIALOG_COMPACT_HEIGHT_FRACTION 的屏高，收起后只剩把手高）。
+ * 竖屏外层 Column 用 consumeWindowInsets(WindowInsets.ime) 声明键盘 insets 已处理、自身不垫 padding：
+ * 子树里聊天页自带的 imePadding 不再在定高的贴底框里挤一次，对话框保住高度（实现评审返工 V1）。
+ * 背景视图要 ColumnScope，这里各给一层 Column；收起状态由调用方按 botId 存本机，这里只排版。
+ */
+@Composable
+private fun ColumnScope.PixelBotChatOverlay(
+    wide: Boolean,
+    reducedMotion: Boolean,
+    screenHeightDp: Int,
+    collapsed: Boolean,
+    dialog: @Composable (Modifier) -> Unit,
+    background: @Composable ColumnScope.() -> Unit,
+) {
+    BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth()) {
+        val dialogWidthDp = roomDialogWidthDp(maxWidth.value.toInt())
+        if (wide) {
+            // 宽屏分栏 / 横屏：背景铺满主区域，私聊对话框是贴右的浮层列（上下各留 8dp）；列宽随收起收成把手宽
+            Column(modifier = Modifier.fillMaxSize(), content = background)
+            dialog(
+                Modifier
+                    .align(Alignment.TopEnd)
+                    .fillMaxHeight()
+                    .padding(top = 8.dp, bottom = 8.dp)
+                    .width(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else dialogWidthDp.dp)
+            )
+        } else {
+            // 竖屏：背景在上、私聊对话框贴底（收起 / 展开时高度过渡一次，减少动态效果直接切）
+            // 外层声明键盘 insets 已处理（实现评审返工 V1）：API 35+ 强制 edge-to-edge 且清单未声明 windowSoftInputMode 时，
+            // 系统在键盘弹起时已把整窗上移；内层聊天页自带的 imePadding 若再在定高的贴底框里垫一次，正文会被挤没。
+            // 这里只 consumeWindowInsets、不自己 padding：子树看到的键盘高度为 0，对话框保持原有高度、随窗口停在键盘上方
+            Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {
+                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                    Column(modifier = Modifier.fillMaxSize(), content = background)
+                }
+                dialog(
+                    Modifier
+                        .fillMaxWidth()
+                        .then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(PIXEL_CAMERA_TRANSITION_MS.toInt())))
+                        .height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)
+                )
+            }
+        }
+    }
+}
+
+/**
  * 建筑内部（android-pixel-building t4，对齐 Electron electron-office-fullscreen-scene）：场景 Canvas 铺满主区域，聊天改为可收起的 PixelRoomDialog。
  * - 宽屏分栏与横屏（WIDE_SPLIT）：对话框是浮在场景右侧的列（自上而下：审批浮层 → 对话框 → 收起后的贴边把手），不挤压场景尺寸；
  *   镜头经 PixelCamera 既有 insetRight 为该列让位——列里有内容才让（对话框展开，或收起后审批浮层仍停在列顶），收起后 insetRight = 0
@@ -963,6 +1069,8 @@ private const val ROOM_DIALOG_COMPACT_HEIGHT_FRACTION = 0.42f
  * - 竖屏（COMPACT_STACK）：场景在上、对话框贴底；收起后只剩贴底把手，场景拿回全部高度
  * - 白板 / 便签墙 / 目标条 / 成员名牌：场景热区打开场景上方的居中浮层（场景在周围仍可见）；成员列表与房间对象入口保留在对话框的「成员」页签
  * - 收起状态按 roomId 存本机 SharedPreferences（PhonePrefsStore）；点小人热区或成员名主动打开聊天时由调用方清除该房间的收起记录
+ * - 私聊对话框盖在本视图之上时调用方传 suppressDialog = true：房间对话框、审批浮层、把手与场景浮层都不渲染（不占语义），
+ *   场景回到整块主区域的默认取景（镜头不为右侧列让位）；退出私聊后按原收起状态恢复
  */
 @Composable
 private fun ColumnScope.PixelRoomView(
@@ -994,6 +1102,8 @@ private fun ColumnScope.PixelRoomView(
     /** 好感度（android-pixel-farm-growth t5）：工位旁装饰与成员名片的心数；null 表示账本不可用。 */
     hearts: Map<String, Int>? = null,
     friendshipOf: (String) -> FriendshipState? = { null },
+    /** 私聊对话框盖在本视图之上时为 true：房间对话框、审批浮层、把手与场景浮层都不渲染（不占语义），场景不为右侧列让位。 */
+    suppressDialog: Boolean = false,
     /** 进房后要直接打开看板的房间（农场点群作物，返工 B1）；打开后经 onRoomBoardOpened 清空。 */
     pendingRoomBoard: String? = null,
     onRoomBoardOpened: () -> Unit = {}
@@ -1009,6 +1119,10 @@ private fun ColumnScope.PixelRoomView(
             objectSheet = PixelBoardTab.BOARD
             onRoomBoardOpened()
         }
+    }
+    // 私聊对话框盖上来时清掉场景浮层的打开状态：私聊退出后回到房间时不带着它
+    LaunchedEffect(suppressDialog) {
+        if (suppressDialog) objectSheet = null
     }
 
     // 对话框收起状态：按 roomId 读本机记录（缺省展开）；收起 / 展开时写回并放点击音
@@ -1080,7 +1194,7 @@ private fun ColumnScope.PixelRoomView(
         val density = LocalDensity.current
         val dialogWidthDp = roomDialogWidthDp(maxWidth.value.toInt())
         // 右侧列让出的宽度（设备像素，PixelCamera.dialogInsetPx）：对话框展开、或收起后审批浮层仍停在列顶时，列里有内容才让位
-        val columnHasContent = !collapsed || approvalCount > 0
+        val columnHasContent = !suppressDialog && (!collapsed || approvalCount > 0)
         val insetRight = if (!wide || !columnHasContent) {
             0
         } else {
@@ -1284,33 +1398,37 @@ private fun ColumnScope.PixelRoomView(
         if (wide) {
             // 宽屏分栏 / 横屏：场景铺满主区域，右侧浮层列贴右（上下各留 8dp）；列宽随收起收成把手宽
             scene(Modifier.fillMaxSize())
-            Column(
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .fillMaxHeight()
-                    .padding(top = 8.dp, bottom = 8.dp)
-                    .width(if (collapsed && approvalCount == 0) ROOM_DIALOG_HANDLE_DP.dp else dialogWidthDp.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                if (approvalCount > 0) PixelRoomApprovalDock(count = approvalCount, onOpen = onOpenApprovals)
-                dialog(Modifier.weight(1f).fillMaxWidth())
+            if (!suppressDialog) {
+                Column(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .fillMaxHeight()
+                        .padding(top = 8.dp, bottom = 8.dp)
+                        .width(if (collapsed && approvalCount == 0) ROOM_DIALOG_HANDLE_DP.dp else dialogWidthDp.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (approvalCount > 0) PixelRoomApprovalDock(count = approvalCount, onOpen = onOpenApprovals)
+                    dialog(Modifier.weight(1f).fillMaxWidth())
+                }
             }
         } else {
             // 竖屏：场景在上、对话框贴底（收起 / 展开时高度过渡一次，减少动态效果直接切）
             Column(modifier = Modifier.fillMaxSize()) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) { scene(Modifier.fillMaxSize()) }
-                if (approvalCount > 0) PixelRoomApprovalDock(count = approvalCount, onOpen = onOpenApprovals)
-                dialog(
-                    Modifier
-                        .fillMaxWidth()
-                        .then(if (walkController.reducedMotion) Modifier else Modifier.animateContentSize(tween(PIXEL_CAMERA_TRANSITION_MS.toInt())))
-                        .height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (configuration.screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)
-                )
+                if (!suppressDialog) {
+                    if (approvalCount > 0) PixelRoomApprovalDock(count = approvalCount, onOpen = onOpenApprovals)
+                    dialog(
+                        Modifier
+                            .fillMaxWidth()
+                            .then(if (walkController.reducedMotion) Modifier else Modifier.animateContentSize(tween(PIXEL_CAMERA_TRANSITION_MS.toInt())))
+                            .height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (configuration.screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)
+                    )
+                }
             }
         }
 
-        // 场景上方的居中浮层：房间对象与成员名牌的内容
-        objectSheet?.let { tab ->
+        // 场景上方的居中浮层：房间对象与成员名牌的内容（私聊对话框盖上来时让位）
+        if (!suppressDialog) objectSheet?.let { tab ->
             PixelRoomObjectSheet(
                 tab = tab,
                 connection = connection,

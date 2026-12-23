@@ -1,0 +1,15 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED: {}
+  MODIFIED:
+    native-network-path:
+      strength: MUST
+      statement: Android 的原生网络请求（探测、会话、API、feed、自托管更新、诊断上报）一律经 AppGraph 提供的唯一连接入口 Connector 与 HttpSocket/WsClient/DialProbe 类手写客户端发出：绑定了家里电脑且目标是家里主机名时由 HomeAccess 选路并决定证书信任，其余用分流拨号原语 TailnetRouting.splitDial（tailnet 目标经内嵌节点 SOCKS5、其余直连）；请求目标限定已保存 harness 的源、家里主机名，或用户填写的更新源与诊断地址，携带同源 Host，路径拼接经 DsbotApi.url。唯一例外是没有绑定、也没有填更新源时从 GitHub 检查与下载更新，使用平台 HttpsURLConnection；不得再引入面向 WebView 的本机代理桥（ProxyBridge/ProxyController）或恢复 androidx.webkit 依赖承载远程页面（沙箱卡片视图由 dsbot-interactive-cards 以禁网隔离用法单独评估）
+      rationale: WebView 承载移除后代理桥失去唯一消费者；公网接入后同一个主机名对应三条路线，拨号目标、证书信任与设备证书必须在一处一起决定，任何一个出口绕过它就会漏掉其中一项
+      enforcement:
+        method: review
+  REMOVED: {}
