@@ -2451,15 +2451,19 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
      */
     private fun onQueuedResult(row: work.keepwriting.core.SendQueue.Row, outcome: work.keepwriting.core.SendOutcome, fromFlush: Boolean = true) {
         graph.offlineWriter.execute {
+            // 实现评审 R1（N2）：按 id 取队列里的当前行——离线语音转写成功后行已写回文字、清掉 voicePending 与 media 并删了录音，
+            // 结果回来时手里的 row 还是转写前的旧快照；成功 / 失败分支与纯文字判定都用当前行：转写后的语音行按纯文字退回草稿
+            // （与「内容已退回输入框」提示一致），未转写 / 转写失败的语音行仍只转未发送可重试
+            val current = graph.sendQueue.snapshot.firstOrNull { it.id == row.id } ?: row
             if (outcome == work.keepwriting.core.SendOutcome.SENT) {
-                graph.sendQueue.markSent(row.id)
-                deleteStagedMedia(row)
+                graph.sendQueue.markSent(current.id)
+                deleteStagedMedia(current)
             } else {
-                graph.sendQueue.markFailed(row.id)
+                graph.sendQueue.markFailed(current.id)
                 // 纯文字排队行补发失败（chat-draft-persistence）：不留「未发送」行——先转未发送，再从队列移除并把文字与
-                // 待复用 requestId 退回该会话草稿（remove 返回 true 才回退，避免重复拼接）；带附件 / 语音行只转未发送，草稿不承载附件
-                if (row.media.isEmpty() && !row.voicePending) {
-                    if (graph.sendQueue.remove(row.outboxId)) graph.phone.restoreChatDraft(row.chatKey, row.text, row.requestId)
+                // 待复用 requestId 退回该会话草稿（remove 返回 true 才回退，避免重复拼接）；带附件 / 未转写语音行只转未发送，草稿不承载附件
+                if (current.media.isEmpty() && !current.voicePending) {
+                    if (graph.sendQueue.remove(current.outboxId)) graph.phone.restoreChatDraft(current.chatKey, current.text, current.requestId)
                 }
             }
             executor.execute {

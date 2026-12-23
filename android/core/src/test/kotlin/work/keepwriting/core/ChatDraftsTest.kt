@@ -68,4 +68,56 @@ class ChatDraftsTest {
         assertEquals("失败的那条\n正在写" to null, restored("正在写"), "当前非空：合并且不保留 requestId")
         assertNull(restored("正在写").second, "编辑过就不复用原 requestId")
     }
+
+    // ---- 实现评审 R1（B3）：失败退回与页面键入的竞态 ----
+
+    @Test
+    fun reconcileWritesNextWhenStorageStillMatchesBase() {
+        assertEquals("正在写n", ChatDrafts.reconcileSavedDraft("正在写", "正在写", "正在写n"), "存储仍等于页面旧值：没人插队，直接写新输入")
+        assertEquals("n", ChatDrafts.reconcileSavedDraft("", "", "n"), "两边都空：写新输入")
+        assertEquals("", ChatDrafts.reconcileSavedDraft("正在写", "正在写", ""), "用户清空：存储没变就真的清空")
+    }
+
+    @Test
+    fun reconcileKeepsReturnedTextWhenBaseIsEmpty() {
+        // 页面 base 为空（刚发完清空）→ 失败文字先退回到存储 → 用户敲了一个字：退回文字在前、新字在后
+        assertEquals("失败的那条\nn", ChatDrafts.reconcileSavedDraft("失败的那条", "", "n"), "base 为空：整个存储都是刚退回的文字")
+        assertEquals("失败的那条", ChatDrafts.reconcileSavedDraft("失败的那条", "", ""), "新输入为空：只剩退回文字")
+    }
+
+    @Test
+    fun reconcileMergesWhenFailureArrivedWhileUserTyped() {
+        // 页面旧值 base=「正在写」，失败文字退回后存储=「失败的那条\n正在写」，用户又敲成「正在写n」：去掉尾部的旧草稿，退回文字在前
+        assertEquals("失败的那条\n正在写n", ChatDrafts.reconcileSavedDraft("失败的那条\n正在写", "正在写", "正在写n"), "失败文字先退回、页面继续键入：都保留、顺序不倒")
+    }
+
+    @Test
+    fun reconcileKeepsReturnedTextWhenUserClearsNewInput() {
+        // 退回已到存储、用户把新输入删光：不能把退回文字也删掉
+        assertEquals("失败的那条", ChatDrafts.reconcileSavedDraft("失败的那条\n正在写", "正在写", ""), "新输入清空：仍保留退回文字")
+    }
+
+    @Test
+    fun reconcileHandlesRepeatedReturns() {
+        // 连续两条失败先后退回（后处理的排在前面）：每次都用页面当时的 input 作 base
+        val once = ChatDrafts.reconcileSavedDraft("第一条\n正在写", "正在写", "正在写n")
+        assertEquals("第一条\n正在写n", once, "第一条退回")
+        // 页面已回填 once；第二条失败退回把存储变成「第二条\n」+ once；用户再敲一个字
+        val twice = ChatDrafts.reconcileSavedDraft("第二条\n$once", once, "$once!")
+        assertEquals("第二条\n$once!", twice, "第二条退回：两条都在，按 mergeDraft 顺序，第一条不重复")
+    }
+
+    @Test
+    fun reconcileFallsBackToWholeStorageOnOddShape() {
+        // 异常形态：存储不以「换行 + base」结尾（例如 base 与存储完全无关）→ 整个存储保底当退回文字，不丢
+        assertEquals("别的\nn", ChatDrafts.reconcileSavedDraft("别的", "正在写", "n"), "存储与 base 无关：整个存储保留在前")
+    }
+
+    @Test
+    fun sentDraftUnchangedGuardsClear() {
+        assertTrue(ChatDrafts.sentDraftUnchanged("刚发出", "刚发出"), "存储仍是刚发出的内容：可以清")
+        assertFalse(ChatDrafts.sentDraftUnchanged("失败的那条\n刚发出", "刚发出"), "极快失败已先退回：不能清")
+        assertTrue(ChatDrafts.sentDraftUnchanged("", ""), "两边为空：视为未变")
+        assertFalse(ChatDrafts.sentDraftUnchanged("x", ""), "一空一非空：已变")
+    }
 }

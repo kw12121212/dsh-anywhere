@@ -33,4 +33,23 @@ object ChatDrafts {
 
     /** 只有当前草稿为空（用户没有另写内容）时才保留失败前那条的 requestId：未编辑文字重发复用原值，避免重复投递。 */
     fun keepRequestId(current: String): Boolean = current.isEmpty()
+
+    /**
+     * 页面保存草稿时带上它的旧值 [base]（实现评审 R1 B3）：存储 [stored] 仍等于 base → 没人插队，直接写新输入 [next]；
+     * 存储已变 → 失败文字刚退回到存储里、页面还没来得及重读，先把退回的部分恢复出来（base 为空 → 整个 stored；
+     * stored 以「换行 + base」结尾 → 去掉尾部那段旧草稿；其它异常形态 → 整个 stored 保底不丢），再与 next 按 [mergeDraft]
+     * 合并：退回文字在前、新输入在后，用户正在敲的字不丢，退回的那条也不丢。
+     */
+    fun reconcileSavedDraft(stored: String, base: String, next: String): String {
+        if (stored == base) return next
+        val returned = when {
+            base.isEmpty() -> stored
+            stored.endsWith("\n" + base) -> stored.removeSuffix("\n" + base)
+            else -> stored
+        }
+        return mergeDraft(next, returned)
+    }
+
+    /** 发送受理后的清除守卫（实现评审 R1 B3）：存储仍是刚发出的内容才清——极快失败已先退回的文字不被清掉。 */
+    fun sentDraftUnchanged(stored: String, sent: String): Boolean = stored == sent
 }

@@ -98,10 +98,10 @@ describe('安卓输入框草稿持久化与失败回退（chat-draft-persist-and
     expect(src, '可观察的草稿变化计数').toContain('var chatDraftRevision by mutableIntStateOf(0)')
     expect(src, '读草稿').toContain('fun loadChatDraft(key: String?): String')
     expect(src, '读待复用 requestId').toContain('fun chatDraftRequestId(key: String?): String?')
-    expect(src, '清草稿').toContain('fun clearChatDraft(key: String?)')
+    expect(src, '清草稿（R1 返工后带 expected 守卫，返回是否真的清了）').toContain('fun clearChatDraft(key: String?, expected: String? = null): Boolean')
     const save = funBody(src, 'fun saveChatDraft(')
-    expect(save, '每次输入变化写文字').toContain('editor.putString(KEY_CHAT_DRAFT_TEXT + key, text)')
-    expect(save, '用户编辑过就清掉待复用 requestId（写文字的同一处）').toContain('editor.putString(KEY_CHAT_DRAFT_TEXT + key, text).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)')
+    expect(save, '每次输入变化写文字（R1 返工后写的是并入退回后的 effective）').toContain('editor.putString(KEY_CHAT_DRAFT_TEXT + key, effective)')
+    expect(save, '用户编辑过就清掉待复用 requestId（写文字的同一处）').toContain('editor.putString(KEY_CHAT_DRAFT_TEXT + key, effective).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)')
     expect(save, '文字为空即删除该会话草稿与 requestId').toContain('editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)')
     const restore = funBody(src, 'fun restoreChatDraft(')
     expect(restore, '可在任意线程调用').toContain('fun restoreChatDraft(key: String?, failedText: String, requestId: String?)')
@@ -180,14 +180,14 @@ describe('安卓输入框草稿持久化与失败回退（chat-draft-persist-and
     const activateBlock = blockAfter(src, src.lastIndexOf('graph.offlineWriter.execute {', activateAt), 'graph.offlineWriter.execute {')
     expect(activateBlock, 'activate 之后同块调用 reclaimFailedTextRows').toContain('graph.sendQueue.activate(origin)')
     expect(activateBlock.indexOf('reclaimFailedTextRows(graph)'), 'reclaim 在 activate 之后').toBeGreaterThan(activateBlock.indexOf('graph.sendQueue.activate(origin)'))
-    // b) onQueuedResult 写线程块：纯文字行先 markFailed 再 remove + restore；媒体行只 markFailed
+    // b) onQueuedResult 写线程块：按 id 取队列当前行（R1 返工 N2），纯文字行先 markFailed 再 remove + restore；媒体行只 markFailed
     const result = funBody(src, 'private fun onQueuedResult(')
     const writeBlock = blockAfter(result, result.indexOf('graph.offlineWriter.execute {'), 'graph.offlineWriter.execute {')
-    expect(writeBlock, '失败分支先转未发送').toContain('graph.sendQueue.markFailed(row.id)')
-    const textOnly = writeBlock.indexOf('if (row.media.isEmpty() && !row.voicePending) {')
-    expect(textOnly, '只对纯文字行回收').toBeGreaterThan(writeBlock.indexOf('graph.sendQueue.markFailed(row.id)'))
-    expect(blockAfter(writeBlock, textOnly, 'if (row.media.isEmpty() && !row.voicePending) {'), '纯文字行 remove 返回 true 才退回草稿')
-      .toContain('if (graph.sendQueue.remove(row.outboxId)) graph.phone.restoreChatDraft(row.chatKey, row.text, row.requestId)')
+    expect(writeBlock, '失败分支先转未发送').toContain('graph.sendQueue.markFailed(current.id)')
+    const textOnly = writeBlock.indexOf('if (current.media.isEmpty() && !current.voicePending) {')
+    expect(textOnly, '只对纯文字行回收').toBeGreaterThan(writeBlock.indexOf('graph.sendQueue.markFailed(current.id)'))
+    expect(blockAfter(writeBlock, textOnly, 'if (current.media.isEmpty() && !current.voicePending) {'), '纯文字行 remove 返回 true 才退回草稿')
+      .toContain('if (graph.sendQueue.remove(current.outboxId)) graph.phone.restoreChatDraft(current.chatKey, current.text, current.requestId)')
     expect(count(result, 'graph.sendQueue.remove('), 'onQueuedResult 只在写线程块里 remove 这一处').toBe(1)
     // 全文件的 sendQueue.remove 只有三处：reclaim、onQueuedResult 写线程块、既有的「删除排队行」处理（既有 offlineWriter 块）；
     // 不得在 executor 线程直接改队列
@@ -213,9 +213,11 @@ describe('安卓输入框草稿持久化与失败回退（chat-draft-persist-and
       expect(page, `${name}：按会话键取草稿`).toContain(`val draftKey = controller.draftKey(${idParam})`)
       expect(page, `${name}：进入时装载草稿`).toContain('var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }')
       const setDraft = funBody(page, 'fun setDraft(')
-      expect(setDraft, `${name}：setDraft 写输入并立即保存`).toContain('prefs?.saveChatDraft(draftKey, value)')
-      // 所有输入修改都经 setDraft：input 只在 setDraft 与回填的 LaunchedEffect 里被赋值
-      expect(count(page, 'input = '), `${name}：input 只在 setDraft 与回填处赋值`).toBe(2)
+      expect(setDraft, `${name}：setDraft 写输入并立即保存（R1 返工后带 base，返回 effective 回填）`).toContain('val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value')
+      // 所有输入修改都经 setDraft：input 只在 setDraft（两次：新值、并入退回后的 effective）、回填的 LaunchedEffect 与发送受理处被赋值
+      const sends = page.match(/controller\.sendOrAttach\([^)]*\)/g) ?? []
+      expect(sends.length, `${name}：发送调用数`).toBeGreaterThanOrEqual(1)
+      expect(count(page, 'input = '), `${name}：input 只在 setDraft（2）、回填（1）与每处发送受理处赋值`).toBe(3 + sends.length)
       expect(page, `${name}：不得残留绕过保存的直接赋值`).not.toMatch(/input \+= |onValueChange = \{ input = |input = ""/)
       expect(page, `${name}：输入变化即存`).toContain('onValueChange = {')
       expect(page, `${name}：输入变化经 setDraft`).toMatch(/onValueChange = \{ (setDraft\(|fresh ->\n\s*setDraft\(fresh\))/)
@@ -225,18 +227,87 @@ describe('安卓输入框草稿持久化与失败回退（chat-draft-persist-and
       const effect = matching(page, page.indexOf('{', effectAt), '{', '}')
       expect(effect, `${name}：只在草稿与当前输入不同时回写`).toContain('if (loaded != input) input = loaded')
       expect(page, `${name}：读 chatDraftRevision`).toContain('val draftRevision = prefs?.chatDraftRevision ?: 0')
-      // 发送：无附件时带待复用 requestId；受理后清草稿与输入
+      // 发送：无附件时带待复用 requestId；受理后带 expected 守卫清草稿（R1 返工），存储已变则回填存储里的内容
       expect(page, `${name}：仅无附件时取待复用 requestId`).toContain('val reusableRequestId = if (controller.attachments.isEmpty()) prefs?.chatDraftRequestId(draftKey) else null')
-      const sends = page.match(/controller\.sendOrAttach\([^)]*\)/g) ?? []
-      expect(sends.length, `${name}：发送调用数`).toBeGreaterThanOrEqual(1)
       for (const call of sends) expect(call, `${name}：每次发送都带待复用 requestId`).toContain('requestId = reusableRequestId')
-      expect(count(page, 'prefs?.clearChatDraft(draftKey)'), `${name}：每处受理后清草稿`).toBe(sends.length)
-      expect(count(page, 'setDraft("")'), `${name}：每处受理后清空输入`).toBe(sends.length)
-      expect(page, `${name}：返回 true 才清草稿与输入（在受理判断块里）`).toMatch(/sendOrAttach\([^]*?\)\) \{\n\s*\/\/[^\n]*\n\s*prefs\?\.clearChatDraft\(draftKey\)\n\s*setDraft\(""\)/)
+      expect(count(page, 'prefs?.clearChatDraft(draftKey, expected = sentDraft)'), `${name}：每处受理后带 expected 清草稿`).toBe(sends.length)
+      expect(count(page, 'val sentDraft = input'), `${name}：每处受理前记下刚发出的内容快照`).toBe(sends.length)
+      expect(count(page, 'clearChatDraft(draftKey)'), `${name}：不得残留不带守卫的清草稿`).toBe(0)
+      expect(count(page, 'setDraft("")'), `${name}：受理后不再经 setDraft 清空输入`).toBe(0)
+      expect(page, `${name}：返回 true 才带守卫清草稿，并按结果清空或回填输入（在受理判断块里）`)
+        .toMatch(/sendOrAttach\([^]*?\)\) \{\n\s*(\/\/[^\n]*\n\s*)*val cleared = prefs\?\.clearChatDraft\(draftKey, expected = sentDraft\) \?: true\n\s*input = if \(cleared\) "" else \(prefs\?\.loadChatDraft\(draftKey\) \?: ""\)/)
     }
     expect(read(paths.roomPage), '回车发送模式把换行压成空格也经 setDraft').toContain("if (enterToSend && input.contains('\\n')) setDraft(input.replace('\\n', ' '))")
     expect(read(paths.roomPage), '群聊不再直接改 input').not.toContain("input = input.replace('\\n', ' ')")
     expect(read(paths.roomPage), '@提及插入经 setDraft').toContain('setDraft(input.dropLast(1) + "@" + name + " ")')
     expect(read(paths.roomPage), '引用插入经 setDraft').toContain('setDraft((if (input.isBlank()) "" else input + " ") + tr("（引用了 $name 的聊天）", "(Quoted $name\'s chat)"))')
+  })
+
+  it('R1 返工 core：reconcileSavedDraft 存储已变时先恢复退回文字再并入新输入、异常形态保底不丢；sentDraftUnchanged 作清除守卫；有单测', () => {
+    const src = read(paths.core)
+    const reconcile = funBody(src, 'fun reconcileSavedDraft(')
+    expect(reconcile, '签名').toContain('fun reconcileSavedDraft(stored: String, base: String, next: String): String')
+    expect(reconcile, '存储仍等于页面旧值：没人插队，直接写新输入').toContain('if (stored == base) return next')
+    expect(reconcile, 'base 为空：整个存储都是刚退回的文字').toContain('base.isEmpty() -> stored')
+    expect(reconcile, '存储以 换行+base 结尾：去掉尾部那段旧草稿，剩下的是退回文字').toContain('stored.endsWith("\\n" + base) -> stored.removeSuffix("\\n" + base)')
+    expect(reconcile, '其它异常形态：整个存储保底当退回文字，不丢').toContain('else -> stored')
+    expect(reconcile, '最后按 mergeDraft 合并：退回文字在前、新输入在后').toContain('return mergeDraft(next, returned)')
+    expect(src, '清除守卫签名（表达式体）').toContain('fun sentDraftUnchanged(stored: String, sent: String): Boolean = stored == sent')
+    const test = read(paths.coreTest)
+    for (const rule of ['ChatDrafts.reconcileSavedDraft(', 'ChatDrafts.sentDraftUnchanged(']) {
+      expect(test, `单测覆盖 ${rule}`).toContain(rule)
+    }
+    expect(count(test, '@Test'), '单测至少覆盖 12 个场景').toBeGreaterThanOrEqual(12)
+  })
+
+  it('R1 返工 PhonePrefsStore：load/save/restore/clear 同一 draftLock；save 带 base 返回 effective；clear 带 expected 守卫不改动', () => {
+    const src = read(paths.prefs)
+    expect(src, '同一把私有锁').toContain('private val draftLock = Any()')
+    const section = until(src, src.indexOf('fun loadChatDraft('), 'fun pixelAvatarSeed(')
+    for (const sig of ['fun loadChatDraft(', 'fun chatDraftRequestId(', 'fun saveChatDraft(', 'fun restoreChatDraft(', 'fun clearChatDraft(']) {
+      expect(funBody(src, sig), `${sig} 在 draftLock 内读写`).toContain('synchronized(draftLock)')
+    }
+    expect(count(section, 'synchronized(draftLock)'), '锁只有 draftLock 一把，五个方法各一处').toBe(5)
+    expect(section, '不得用别的锁').not.toMatch(/synchronized\((?!draftLock)[a-zA-Z]/)
+    const save = funBody(src, 'fun saveChatDraft(')
+    expect(save, '签名带 base、返回实际写入内容').toContain('fun saveChatDraft(key: String?, text: String, base: String): String')
+    expect(save, '锁内读当前存储并按 reconcile 合并').toContain('val effective = ChatDrafts.reconcileSavedDraft(readDraftText(key), base, text)')
+    expect(save, '写入的是合并结果').toContain('editor.putString(KEY_CHAT_DRAFT_TEXT + key, effective)')
+    expect(save, '返回 effective 供页面回填').toMatch(/editor\.apply\(\)\n\s*\}\n\s*effective/)
+    const restore = funBody(src, 'fun restoreChatDraft(')
+    expect(restore, 'restore 读-合并-写同锁').toMatch(/synchronized\(draftLock\) \{\n\s*val current = readDraftText\(key\)/)
+    expect(restore, '写盘仍在主线程 post 之前').toMatch(/editor\.apply\(\)[^]*Handler\(Looper\.getMainLooper\(\)\)\.post \{ chatDraftRevision\+\+ \}/)
+    const clear = funBody(src, 'fun clearChatDraft(')
+    expect(clear, '签名带 expected 守卫、返回是否清了').toContain('fun clearChatDraft(key: String?, expected: String? = null): Boolean')
+    expect(clear, '存储已不是刚发出的内容：返回 false 不改动').toContain('if (expected != null && !ChatDrafts.sentDraftUnchanged(readDraftText(key), expected)) return@synchronized false')
+    expect(clear, '守卫通过才删').toMatch(/return@synchronized false\n\s*runCatching \{ drafts\.edit\(\)\.remove\(KEY_CHAT_DRAFT_TEXT \+ key\)\.remove\(KEY_CHAT_DRAFT_REQUEST_ID \+ key\)\.apply\(\) \}\n\s*true/)
+  })
+
+  it('R1 返工 NativeShell onQueuedResult：写线程块开头按 id 取队列当前行，成功 / 失败分支与纯文字判定都用 current（转写后的语音行按纯文字退回）', () => {
+    const src = read(paths.shell)
+    const result = funBody(src, 'private fun onQueuedResult(')
+    const writeBlock = blockAfter(result, result.indexOf('graph.offlineWriter.execute {'), 'graph.offlineWriter.execute {')
+    expect(writeBlock, '写线程块开头取当前行').toMatch(/^\{\n\s*(\/\/[^\n]*\n\s*)*val current = graph\.sendQueue\.snapshot\.firstOrNull \{ it\.id == row\.id \} \?: row\n/)
+    const currentAt = writeBlock.indexOf('val current = graph.sendQueue.snapshot.firstOrNull { it.id == row.id } ?: row')
+    expect(writeBlock.indexOf('if (outcome == work.keepwriting.core.SendOutcome.SENT)'), '取当前行在分支判定之前').toBeGreaterThan(currentAt)
+    expect(writeBlock, '成功分支按当前行标记与删媒体').toContain('graph.sendQueue.markSent(current.id)')
+    expect(writeBlock, '成功分支删媒体用当前行').toContain('deleteStagedMedia(current)')
+    expect(writeBlock, '失败分支按当前行标记').toContain('graph.sendQueue.markFailed(current.id)')
+    expect(writeBlock, '纯文字判定用当前行').toContain('if (current.media.isEmpty() && !current.voicePending) {')
+    expect(writeBlock, 'remove + restore 用当前行').toContain('if (graph.sendQueue.remove(current.outboxId)) graph.phone.restoreChatDraft(current.chatKey, current.text, current.requestId)')
+    expect(count(writeBlock, 'row.'), '写线程块里不再直接用转写前的旧 row（除取当前行那一处 it.id == row.id）').toBe(1)
+    expect(writeBlock, '不再出现 deleteStagedMedia(row)').not.toContain('deleteStagedMedia(row)')
+  })
+
+  it('R1 返工 BotChatPage / RoomChatPage：setDraft 捕获 base 先写 input 再把 effective 回填；发送受理前记 sentDraft、受理后按守卫结果清空或回填', () => {
+    for (const [name, path] of [['BotChatPage', paths.botPage], ['RoomChatPage', paths.roomPage]] as const) {
+      const page = funBody(read(path), `fun ${name}(`)
+      const setDraft = funBody(page, 'fun setDraft(')
+      expect(setDraft, `${name}：先捕获页面旧值 base`).toMatch(/fun setDraft\(value: String\) \{\n\s*(\/\/[^\n]*\n\s*)*val base = input\n\s*input = value\n\s*val effective = prefs\?\.saveChatDraft\(draftKey, value, base\) \?: value\n\s*if \(effective != input\) input = effective\n\s*\}/)
+      const sends = page.match(/controller\.sendOrAttach\([^)]*\)/g) ?? []
+      const snapshots = page.match(/val text = input\.trim\(\)\n\s*(\/\/[^\n]*\n\s*)*val sentDraft = input\n/g) ?? []
+      expect(snapshots.length, `${name}：每处发送在 trim 之后、sendOrAttach 之前记 sentDraft`).toBe(sends.length)
+      expect(count(page, 'val sentDraft = input'), `${name}：sentDraft 恰好处处一次`).toBe(sends.length)
+    }
   })
 })

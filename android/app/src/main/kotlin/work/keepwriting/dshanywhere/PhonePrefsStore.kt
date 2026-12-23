@@ -146,59 +146,85 @@ class PhonePrefsStore(context: Context) {
     var chatDraftRevision by mutableIntStateOf(0)
         private set
 
+    /**
+     * 草稿读写的同一把锁（实现评审 R1 B3）：后台线程的失败回退（读-合并-写）与主线程的保存 / 清除互斥，
+     * 退回写到一半不会被页面的保存插队覆盖。锁内只碰 SharedPreferences 与纯函数，不阻塞别的东西。
+     */
+    private val draftLock = Any()
+
+    /** 锁内用的裸读（不自己加锁）：没有或读失败按空草稿。 */
+    private fun readDraftText(key: String): String = runCatching { drafts.getString(KEY_CHAT_DRAFT_TEXT + key, null) }.getOrNull() ?: ""
+
     /** 读某个会话的草稿文字（键为 ChatDrafts.key 的宿主 + 种类 + id 口径）；没有或读失败按空草稿。 */
-    fun loadChatDraft(key: String?): String =
-        if (key == null) "" else runCatching { drafts.getString(KEY_CHAT_DRAFT_TEXT + key, null) }.getOrNull() ?: ""
+    fun loadChatDraft(key: String?): String = if (key == null) "" else synchronized(draftLock) { readDraftText(key) }
 
     /** 失败前那条消息留下的待复用 requestId；没有、为空串或读失败按 null。 */
     fun chatDraftRequestId(key: String?): String? =
-        if (key == null) null else runCatching { drafts.getString(KEY_CHAT_DRAFT_REQUEST_ID + key, null) }.getOrNull()?.takeIf { it.isNotEmpty() }
+        if (key == null) null
+        else synchronized(draftLock) { runCatching { drafts.getString(KEY_CHAT_DRAFT_REQUEST_ID + key, null) }.getOrNull()?.takeIf { it.isNotEmpty() } }
 
     /**
      * 输入框每一次变化即保存（onValueChange / 听写追加 / 换行替换）：写文字并清除待复用 requestId（用户编辑过的文字重发按新消息算）；
      * 文字为空即删除该会话草稿。主线程调用，SharedPreferences.apply 异步落盘；写入失败静默、不抛。
+     *
+     * 实现评审 R1（B3）：带上页面的旧值 [base]，锁内发现存储已不等于 base（失败文字刚退回到存储、页面还没重读）就先按
+     * [ChatDrafts.reconcileSavedDraft] 把退回文字并入再写；返回实际写入的内容，页面据此立即回填输入框，这一帧内再敲字也不会盖掉退回的那条。
      */
-    fun saveChatDraft(key: String?, text: String) {
-        if (key == null) return
-        runCatching {
-            val editor = drafts.edit()
-            if (text.isEmpty()) {
-                editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
-            } else {
-                editor.putString(KEY_CHAT_DRAFT_TEXT + key, text).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+    fun saveChatDraft(key: String?, text: String, base: String): String {
+        if (key == null) return text
+        return synchronized(draftLock) {
+            val effective = ChatDrafts.reconcileSavedDraft(readDraftText(key), base, text)
+            runCatching {
+                val editor = drafts.edit()
+                if (effective.isEmpty()) {
+                    editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+                } else {
+                    editor.putString(KEY_CHAT_DRAFT_TEXT + key, effective).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+                }
+                editor.apply()
             }
-            editor.apply()
+            effective
         }
     }
 
     /**
      * 发送失败的纯文字退回该会话草稿（chat-draft-persistence）：按 [ChatDrafts.mergeDraft] 与现有草稿合并，仅当现有草稿为空时
-     * 保存待复用 requestId（[ChatDrafts.keepRequestId]）。可在任意线程调用（离线队列回收在写线程）：先在当前线程写
+     * 保存待复用 requestId（[ChatDrafts.keepRequestId]）。可在任意线程调用（离线队列回收在写线程）：在 [draftLock] 内读-合并-写
      * SharedPreferences，再经主线程 Handler 递增 Compose 可观察的 [chatDraftRevision]（Compose 状态只在主线程改）。
      */
     fun restoreChatDraft(key: String?, failedText: String, requestId: String?) {
         if (key == null) return
-        val current = loadChatDraft(key)
-        val merged = ChatDrafts.mergeDraft(current, failedText)
-        val keptRequestId = if (ChatDrafts.keepRequestId(current)) requestId?.takeIf { it.isNotEmpty() } else null
-        runCatching {
-            val editor = drafts.edit()
-            if (merged.isEmpty()) {
-                editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
-            } else {
-                editor.putString(KEY_CHAT_DRAFT_TEXT + key, merged)
-                if (keptRequestId != null) editor.putString(KEY_CHAT_DRAFT_REQUEST_ID + key, keptRequestId)
-                else editor.remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+        synchronized(draftLock) {
+            val current = readDraftText(key)
+            val merged = ChatDrafts.mergeDraft(current, failedText)
+            val keptRequestId = if (ChatDrafts.keepRequestId(current)) requestId?.takeIf { it.isNotEmpty() } else null
+            runCatching {
+                val editor = drafts.edit()
+                if (merged.isEmpty()) {
+                    editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+                } else {
+                    editor.putString(KEY_CHAT_DRAFT_TEXT + key, merged)
+                    if (keptRequestId != null) editor.putString(KEY_CHAT_DRAFT_REQUEST_ID + key, keptRequestId)
+                    else editor.remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+                }
+                editor.apply()
             }
-            editor.apply()
         }
         Handler(Looper.getMainLooper()).post { chatDraftRevision++ }
     }
 
-    /** 发送被受理（在线派发或离线入队成功）后清掉该会话草稿与待复用 requestId。 */
-    fun clearChatDraft(key: String?) {
-        if (key == null) return
-        runCatching { drafts.edit().remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key).apply() }
+    /**
+     * 发送被受理（在线派发或离线入队成功）后清掉该会话草稿与待复用 requestId。
+     * 实现评审 R1（B3）：带 [expected]（刚发出的内容）时只在存储仍是它才清——发送极快失败、退回已先一步写进存储的文字不被清掉；
+     * 守卫未过返回 false 且不改动，页面据此把存储里的内容回填输入框。[expected] 缺省 null 兼容无条件清除。
+     */
+    fun clearChatDraft(key: String?, expected: String? = null): Boolean {
+        if (key == null) return true
+        return synchronized(draftLock) {
+            if (expected != null && !ChatDrafts.sentDraftUnchanged(readDraftText(key), expected)) return@synchronized false
+            runCatching { drafts.edit().remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key).apply() }
+            true
+        }
     }
 
     /**

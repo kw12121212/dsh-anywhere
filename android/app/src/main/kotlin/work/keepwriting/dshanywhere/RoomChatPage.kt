@@ -98,8 +98,11 @@ fun RoomChatPage(
     val prefs = PhonePrefsStore.current
     var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }
     fun setDraft(value: String) {
+        // 实现评审 R1（B3）：带上页面旧值；失败退回恰好在这一帧到了存储，保存会把退回文字并入，合并结果立即回填输入框
+        val base = input
         input = value
-        prefs?.saveChatDraft(draftKey, value)
+        val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value
+        if (effective != input) input = effective
     }
     val draftRevision = prefs?.chatDraftRevision ?: 0
     LaunchedEffect(draftRevision, draftKey) {
@@ -540,10 +543,12 @@ fun RoomChatPage(
             val reusableRequestId = if (controller.attachments.isEmpty()) prefs?.chatDraftRequestId(draftKey) else null
             val doSend: () -> Unit = {
                 val text = input.trim()
+                // 发送受理后的清除（实现评审 R1 B3）：记下刚发出的内容，受理后只在存储仍是它时才清——发送极快失败、退回已先写进存储的文字不被清掉
+                val sentDraft = input
                 if (!controller.busy && canTapSend && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text, requestId = reusableRequestId)) {
-                    // 发送被受理：清掉该群草稿与待复用 requestId（返回 false 时草稿与 id 都保留）
-                    prefs?.clearChatDraft(draftKey)
-                    setDraft("")
+                    // 清了就清空输入；没清（存储已变）则把存储里的内容回填输入框，退回的文字不丢
+                    val cleared = prefs?.clearChatDraft(draftKey, expected = sentDraft) ?: true
+                    input = if (cleared) "" else (prefs?.loadChatDraft(draftKey) ?: "")
                 }
             }
             ChatComposerCard(
