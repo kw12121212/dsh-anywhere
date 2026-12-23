@@ -8,7 +8,7 @@ spec:
 requirements:
   session-survives-restart:
     strength: MUST
-    statement: 主进程经 persist:dsh 会话分区保存的 DS-Bot 认证会话 cookie 跨应用重启及像素办公室与经典版双向切换保留；重启或切换模式后直接复用既有会话恢复在线或打开远程页面，无需重新输入 token；经典模式下若远程视图观测到会话失效（401），主窗口显示本地重新认证页并引导打开设置窗口保存新地址。
+    statement: 主进程经 persist:dsh 会话分区保存的 DS-Bot 认证会话 cookie 跨应用重启及像素办公室与经典版双向切换保留；重启或切换模式后直接复用既有会话恢复在线或打开远程页面，无需重新输入 token；经典模式下若远程视图观测到会话失效（401），主窗口显示本地重新认证页并引导打开设置窗口保存新地址。 绑定了家里电脑时，会话由家里的网关给出，失效后按 desktop-home-access 自动登录或说明原因，不显示粘贴 dsh-url 的重新认证页。
     scenarios:
       session-persists-across-restart:
         - GIVEN: 用户已在像素办公室或经典模式完成带 token 的首次连接

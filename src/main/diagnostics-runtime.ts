@@ -22,6 +22,8 @@ export interface DiagRuntimeDeps {
   queue: DiagnosticsQueue
   // 读取已配置端点；未配置返回 null（全部采集路径据此保持零行为）。
   loadEndpoint(): string | null
+  // 绑定了家里电脑时上报的完整地址；为 null 或省略时按端点拼接。
+  reportsURL?(): string | null
   // POST 一批报告；网络错误抛出或返回 failed。
   send(endpoint: string, body: string): Promise<DiagSendOutcome>
   appVersion: string
@@ -84,6 +86,14 @@ export class DiagnosticsRuntime {
     return round
   }
 
+  // flushFresh 换了上报地址之后调用：等在途的一轮结束，再用新的地址发一轮。
+  async flushFresh(): Promise<void> {
+    if (this.flushing) {
+      await this.pending.catch(() => {})
+    }
+    return this.flush()
+  }
+
   private pending: Promise<void> = Promise.resolve()
 
   private async runRound(): Promise<void> {
@@ -96,7 +106,7 @@ export class DiagnosticsRuntime {
       if (batches.length === 0) {
         return
       }
-      const target = `${endpoint.replace(/\/+$/, '')}/api/diagnostics/reports`
+      const target = this.deps.reportsURL?.() ?? `${endpoint.replace(/\/+$/, '')}/api/diagnostics/reports`
       for (const batch of batches) {
         let outcome: DiagSendOutcome
         try {

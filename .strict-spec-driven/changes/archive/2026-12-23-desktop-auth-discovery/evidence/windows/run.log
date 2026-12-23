@@ -1,0 +1,14 @@
+  ✓  1 home-win.spec.ts:154:7 › 绑定家里电脑（desktop-home-access） › 首次设置页粘贴一行文字，核对指纹后直接进入远程页面，没有再要地址或 token (2.9s)
+  ✓  2 home-win.spec.ts:185:7 › 绑定家里电脑（desktop-home-access） › 重启后直接可用；离家自动换到公网中转，页面请求也经它到达 (733ms)
+  ✓  3 home-win.spec.ts:198:7 › 绑定家里电脑（desktop-home-access） › 会话到期自动登录，不要求粘贴地址 (12.6s)
+  ✓  4 home-win.spec.ts:209:7 › 绑定家里电脑（desktop-home-access） › 像素办公室在线时会话到期：直接调用与取文件都自动重新登录并得到结果 (59.6s)
+  ✓  5 home-win.spec.ts:231:7 › 绑定家里电脑（desktop-home-access） › 像素办公室在线停着时被吊销：说明原因，不再重连；重新绑定时拒绝不影响说明 (20.8s)
+  -  6 home-win.spec.ts:258:8 › 绑定家里电脑（desktop-home-access） › 系统没有钥匙串时拒绝绑定：说明原因，不联系家里，也不写文件
+  ✓  7 home-win.spec.ts:274:7 › 绑定家里电脑（desktop-home-access） › 更新与诊断走家里的地址，手工填写的保留但只读 (4.5s)
+  ✓  8 home-win.spec.ts:311:7 › 绑定家里电脑（desktop-home-access） › 解除绑定：清干净本机内容，回到原来的地址，设置恢复可改 (5.6s)
+  1 skipped
+  7 passed (1.9m)
+FILES device.json:1729:{"h discovery-cache.json:1051:{"c gateway-state.json:52:{"d service-config.json:104:{"s
+LOST 读不出这台电脑的密钥 系统钥匙串可能被清空、锁定或换了账号。解锁后重试；仍不行就回家重新绑定。 重试 打开设置
+  ✓  1 home-win.spec.ts:337:7 › 绑定家里电脑（desktop-home-access） › WIN 系统加密：密文不含原文，重启可读；系统密钥没了就说明并停下 (4.0s)
+  1 passed (9.7s)

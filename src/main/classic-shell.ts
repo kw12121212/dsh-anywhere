@@ -6,10 +6,13 @@ import { WebContentsView } from 'electron'
 import type { Session } from 'electron'
 import type { ConfigLoad } from './config'
 import { isRemotePermissionAllowed } from './permissions'
+import type { CheckIn } from './home/access'
+import type { RouteFailure } from './home/routes'
+import type { HomeProblem } from './home/types'
 import { classifyOpen } from './navigation-policy'
 import { Navigator } from './navigator'
 import { probe } from './probe'
-import type { ProbeRequest, ProbeResult } from './probe'
+import type { FailureReason, ProbeRequest, ProbeResult } from './probe'
 import { attachRemoteView } from './remote-view'
 import { shouldOpenRemoteAfterSettingsSave } from './settings-policy'
 import type { SettingsSaveInput } from './settings-policy'
@@ -39,9 +42,17 @@ export interface ClassicShellDeps {
   openExternal(url: string): void
   // 探测请求工厂：单测注入假的 RequestFactory；运行时由装配处注入 Electron net.request 工厂。
   requestFactory?: (target: string, sessionObj: Session) => ProbeRequest
+  // 绑定了家里电脑时返回连接前检查（desktop-home-access），代替普通探测；没有绑定时返回 null。
+  homeCheck?(): (() => Promise<CheckIn>) | null
+  now?(): number
   // 本地状态通报：经典模式下由本地页面渲染；像素模式下仅记录，不触达像素页。
   onLocalState?(state: LocalState): void
 }
+
+// 家里拒绝了主页面时，检查通过后重新打开；这段时间内又被拒绝就不再重开，避免来回刷新。
+const HOME_REOPEN_GAP_MS = 30_000
+
+const failureOf = (reason: RouteFailure): FailureReason => (reason === 'untrusted' ? 'tls' : reason)
 
 export type ClassicShellMode = 'idle' | 'remote' | 'local'
 
@@ -55,6 +66,9 @@ export class ClassicShell {
   private started = false
   private mode: ClassicShellMode = 'idle'
   private lastLocalState: LocalState | null = null
+  private rechecking = false
+  private pageRefused = false
+  private homeReopenedAt = Number.NEGATIVE_INFINITY
 
   constructor(private readonly deps: ClassicShellDeps) {
     this.nav = new Navigator({
@@ -106,7 +120,7 @@ export class ClassicShell {
       harnessURL: () => this.nav.harnessURL,
       openExternal: (url) => this.deps.openExternal(url),
       generation: () => this.nav.generationId,
-      sessionExpired: (observed) => this.nav.sessionExpired(observed),
+      sessionExpired: (observed) => (this.homeCheck() === null ? this.nav.sessionExpired(observed) : void this.homeRefused(true)),
       loadFailed: (reason) => this.nav.loadFailed(reason)
     })
     this.deps.host.onClosed(() => this.dispose())
@@ -141,6 +155,45 @@ export class ClassicShell {
     }
     void this.open()
     return true
+  }
+
+  // homeRefused 家里拒绝了远程页面的请求（会话失效或电脑不再受信任）：重新检查一次，需要用户处理就说明原因；
+  // 主页面本身打不开时，检查通过就重新打开，没有连上就显示错误页等待重试。同一波拒绝只检查一次。
+  async homeRefused(mainPage: boolean): Promise<void> {
+    const check = this.homeCheck()
+    if (check === null || !this.nav.showsHarness) {
+      return
+    }
+    this.pageRefused ||= mainPage
+    if (this.rechecking) {
+      return
+    }
+    this.rechecking = true
+    try {
+      const observed = this.nav.generationId
+      const result = await check()
+      if (observed !== this.nav.generationId || !this.nav.showsHarness) {
+        return
+      }
+      if (result.kind === 'problem') {
+        this.nav.homeProblem(result.problem)
+      } else if (!this.pageRefused) {
+        return
+      } else if (result.kind === 'unreachable') {
+        this.nav.loadFailed(failureOf(result.reason))
+      } else {
+        const now = this.deps.now?.() ?? Date.now()
+        if (now - this.homeReopenedAt < HOME_REOPEN_GAP_MS) {
+          this.nav.loadFailed('other')
+          return
+        }
+        this.homeReopenedAt = now
+        void this.nav.open()
+      }
+    } finally {
+      this.rechecking = false
+      this.pageRefused = false
+    }
   }
 
   // shouldReloadAfterSettingsSave 把 settings-policy 的判定暴露给调用方（设置保存后是否需重开远程）。
@@ -226,10 +279,22 @@ export class ClassicShell {
     view.webContents.focus()
   }
 
-  private probeRemote(url: string): Promise<ProbeResult> {
+  private homeCheck(): (() => Promise<CheckIn>) | null {
+    return this.deps.homeCheck?.() ?? null
+  }
+
+  private async probeRemote(url: string): Promise<ProbeResult | { ok: false; problem: HomeProblem }> {
+    const check = this.homeCheck()
+    if (check !== null) {
+      const result = await check()
+      if (result.kind === 'problem') {
+        return { ok: false, problem: result.problem }
+      }
+      return result.kind === 'ready' ? { ok: true } : { ok: false, reason: failureOf(result.reason) }
+    }
     const factory = this.deps.requestFactory
     if (factory === undefined) {
-      return Promise.resolve({ ok: false, reason: 'other' })
+      return { ok: false, reason: 'other' }
     }
     const partition = this.deps.sessionPartition ?? SESSION_PARTITION
     const remoteSession = this.deps.fromPartition(partition)

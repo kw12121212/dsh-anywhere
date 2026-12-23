@@ -1,4 +1,4 @@
-import type { LocalState, SaveResult, UiMode } from '../../main/view-state'
+import type { HomeView, LocalState, SaveResult, UiMode } from '../../main/view-state'
 
 // preload 经 contextBridge 暴露的本地页面 API（主窗口与设置窗口共用）。
 declare global {
@@ -16,6 +16,11 @@ declare global {
       getDiagEndpoint(): Promise<string>
       saveDiagEndpoint(raw: string): Promise<SaveResult>
       clearDiagEndpoint(): Promise<void>
+      getHome(): Promise<HomeView>
+      onHome(listener: (view: HomeView) => void): void
+      bindHome(raw: string): Promise<SaveResult>
+      cancelBindHome(): Promise<void>
+      unbindHome(): Promise<void>
     }
   }
 }

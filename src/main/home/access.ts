@@ -1,0 +1,335 @@
+// 绑定家里电脑之后的全部能力（desktop-home-access），界面与主进程只和它打交道：绑定、连接前检查、按问题分类、解除绑定。
+// 没有绑定时一切照旧。不依赖 Electron，系统能力都由参数传入。
+import { GatewayError, sendOver } from './http'
+import { GatewaySession } from './gateway'
+import type { SessionJar } from './gateway'
+import { DeviceIdentity } from './identity'
+import type { Vault } from './identity'
+import { HomeDirectory } from './directory'
+import { EnrollError, startEnrollment } from './enroll'
+import type { Enrollment } from './enroll'
+import { RouteError } from './routes'
+import type { Dial, HomeTrust, RouteFailure, RouteKind, RouteStatus, RouteTimings } from './routes'
+import { ServiceConfigStore, parseServiceConfig } from './service-config'
+import type { ServiceConfig } from './service-config'
+import type { BindReason, HomeProblem, HomeProblemKind } from './types'
+
+export class BindError extends Error {
+  constructor(readonly reason: BindReason) {
+    super(`不能绑定：${reason}`)
+  }
+}
+
+export type CheckIn = { kind: 'ready' } | { kind: 'problem'; problem: HomeProblem } | { kind: 'unreachable'; reason: RouteFailure }
+
+export interface HomeAccessDeps {
+  dir: string
+  vault: Vault
+  // 内置的家里根证书；为空表示安装包没有内置，绑定功能不可用。
+  roots: readonly string[]
+  dial: Dial
+  jar(host: string): SessionJar
+  // 清除这台主机原有的 dsh 会话（旧的 token 方式）。
+  clearLegacyCookies(host: string): Promise<void>
+  // 新绑定已保存、开始使用之前：在这里装好本机转发口。失败不影响绑定，下次连接前再装。
+  onBound?(): Promise<void>
+  onRoute?(status: RouteStatus): void
+  // 设备证书换新之后。
+  onRenewed?(): void
+  clock?(): number
+  sleep?(ms: number): Promise<void>
+  systemRoots?: readonly string[]
+  timings?: RouteTimings
+}
+
+interface Active {
+  config: ServiceConfig
+  directory: HomeDirectory
+  session: GatewaySession
+  jar: SessionJar
+}
+
+const HOLD: ReadonlySet<HomeProblemKind> = new Set(['code-rejected', 'throttled'])
+
+export class HomeAccess {
+  private readonly store: ServiceConfigStore
+  private readonly identity: DeviceIdentity
+  private readonly trust: HomeTrust
+  private readonly clock: () => number
+  private readonly sleep: (ms: number) => Promise<void>
+  private active: Active | null = null
+  // 保存绑定、连接前检查与解除绑定依次进行：不会在解除之后又写入刚登录的会话。
+  private flow: Promise<unknown> = Promise.resolve()
+  // 动态码不被接受或尝试过多：用户点重试之前不再自动登录。
+  private held: HomeProblem | null = null
+
+  constructor(private readonly deps: HomeAccessDeps) {
+    this.store = new ServiceConfigStore(deps.dir)
+    this.identity = new DeviceIdentity(deps.dir, deps.vault)
+    this.trust = { roots: deps.roots, device: () => this.identity.credential(), ...(deps.systemRoots === undefined ? {} : { systemRoots: deps.systemRoots }) }
+    this.clock = deps.clock ?? Date.now
+    this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
+  }
+
+  // load 在启动时读取已有的绑定。
+  async load(): Promise<void> {
+    const config = this.available ? this.store.load() : null
+    if (config === null) return
+    await this.identity.load()
+    this.active = this.open(config)
+  }
+
+  get available(): boolean {
+    return this.deps.roots.length > 0
+  }
+
+  get config(): ServiceConfig | null {
+    return this.active?.config ?? null
+  }
+
+  // 三个服务的地址；没有绑定时为 null。还没取得过发现内容时用约定的地址。
+  get dshURL(): string | null {
+    const a = this.active
+    return a === null ? null : new URL(a.directory.discovery?.dsh.url ?? `https://${a.config.host}:${a.directory.dshPort}`).href
+  }
+
+  get updatesURL(): string | null {
+    const a = this.active
+    return a === null ? null : (a.directory.discovery?.updates.url ?? `${a.config.origin}/dsh-updates/`)
+  }
+
+  get diagnosticsURL(): string | null {
+    const a = this.active
+    return a === null ? null : (a.directory.discovery?.diagnostics.url ?? `${a.config.origin}/api/diagnostics/reports`)
+  }
+
+  get fetched(): { atMs: number; stale: boolean } | null {
+    return this.active?.directory.fetched ?? null
+  }
+
+  get route(): RouteStatus {
+    const a = this.active
+    return a === null ? { phase: 'idle', route: null } : a.directory.connector.status(a.config.host, a.directory.dshPort)
+  }
+
+  // connector 供本机转发口使用；没有绑定时什么都不认。
+  readonly connector = {
+    knows: (host: string, port: number): boolean => this.active?.directory.connector.knows(host, port) ?? false,
+    open: (host: string, port: number) => this.active?.directory.connector.open(host, port) ?? Promise.reject(new RouteError({}))
+  }
+
+  networkChanged(): void {
+    this.active?.directory.connector.networkChanged()
+  }
+
+  // askAgain 用户点了重试：下一次检查可以再次自动登录。
+  askAgain(): void {
+    this.held = null
+  }
+
+  // bind 校验一行文字；不可用时直接抛错，不发起任何连接，也不写文件。
+  bind(text: string): Binding {
+    const { config, enrollToken } = parseServiceConfig(text)
+    if (!this.available) throw new BindError('no-roots')
+    if (enrollToken === null) throw new BindError('no-code')
+    if (!this.deps.vault.available()) throw new BindError('no-keyring')
+    return new Binding(
+      (onFingerprint) => startEnrollment(config, enrollToken, this.trust, this.deps.dial, onFingerprint),
+      (enrollment, commit) => this.exclusive(() => this.finish(config, enrollment, commit))
+    )
+  }
+
+  // updateAddresses 家里地址变了：text 是同一个家、不含注册码的一行配置。登记与会话不变。
+  updateAddresses(text: string): Promise<void> {
+    return this.exclusive(async () => {
+      const { config } = parseServiceConfig(text)
+      if (config.host !== this.active?.config.host) throw new BindError('other-home')
+      try {
+        this.store.save(config)
+      } catch {
+        throw new BindError('save-failed')
+      }
+      this.active = this.open(config)
+    })
+  }
+
+  // checkIn 每次连接前调用：刷新发现内容，确认已登录，需要时自动登录，证书到时间就换新。
+  checkIn(): Promise<CheckIn> {
+    return this.exclusive(async (): Promise<CheckIn> => {
+      const a = this.active
+      if (a === null) return { kind: 'problem', problem: { kind: 'unknown-device' } }
+      if (this.identity.registered(a.config.host) === null) {
+        return { kind: 'problem', problem: { kind: this.identity.isLocked(a.config.host) ? 'key-lost' : 'unknown-device' } }
+      }
+      await a.directory.discover().catch(() => {}) // 取不到就用上次的，或约定的地址
+      try {
+        const status = await a.session.status()
+        if (!status.authenticated) {
+          if (this.held !== null) return { kind: 'problem', problem: this.held }
+          await a.session.login()
+        }
+        this.held = null
+        if (status.renewDue && !(await this.renewed(a.session))) await a.session.login()
+        return { kind: 'ready' }
+      } catch (error) {
+        return this.judge(error)
+      }
+    })
+  }
+
+  // unbind 清除本机的一切绑定内容；返回家里是否确认了退出。detach 在清除会话之前执行，让分区先停止访问家里。
+  unbind(detach: () => Promise<void> = async () => {}): Promise<boolean> {
+    return this.exclusive(async () => {
+      const a = this.active
+      const confirmed = (await a?.session.logout()) ?? true
+      this.active = null
+      this.held = null
+      await detach().catch(() => {})
+      await a?.jar.clear()
+      this.identity.forget()
+      this.store.clear()
+      HomeDirectory.clear(this.deps.dir)
+      GatewaySession.clear(this.deps.dir)
+      return confirmed
+    })
+  }
+
+  // finish 保存登记与一行配置：要么都换新，要么都不变。之后取发现内容并登录，失败不影响绑定。
+  private async finish(config: ServiceConfig, enrollment: Enrollment, commit: () => void): Promise<void> {
+    const device = await enrollment.result
+    const old = this.store.load()
+    try {
+      const write = await this.identity.prepare(device)
+      commit()
+      this.store.save(config)
+      try {
+        write()
+      } catch (error) {
+        if (old === null) this.store.clear()
+        else this.store.save(old)
+        throw error
+      }
+    } catch (error) {
+      if (error instanceof EnrollError) throw error
+      throw new BindError('save-failed')
+    }
+    this.held = null
+    const previous = this.active
+    this.active = this.open(config)
+    await this.deps.onBound?.().catch(() => {})
+    await previous?.jar.clear().catch(() => {})
+    await this.active.jar.clear().catch(() => {})
+    await this.deps.clearLegacyCookies(config.host).catch(() => {})
+    await this.active.directory.discover(true).catch(() => {})
+    await this.active.session.login().catch(() => {})
+  }
+
+  // renewed 换新证书，并立即用一次新的，让家里尽快停用旧的；返回会话是否仍有效。
+  // 换新失败或之后没有连上都不影响使用，除非因此得知电脑已经不受信任。
+  private async renewed(session: GatewaySession): Promise<boolean> {
+    try {
+      await session.renew()
+      this.deps.onRenewed?.()
+      return (await session.status()).authenticated
+    } catch (error) {
+      if (error instanceof GatewayError && error.needsRebinding) throw error
+      return !(error instanceof GatewayError && error.code === 'login-required')
+    }
+  }
+
+  private judge(error: unknown): CheckIn {
+    const problem = (kind: HomeProblemKind, more: Omit<HomeProblem, 'kind'> = {}): CheckIn => {
+      const p: HomeProblem = { kind, ...more }
+      if (HOLD.has(kind)) this.held = p
+      return { kind: 'problem', problem: p }
+    }
+    if (error instanceof GatewayError) {
+      switch (error.code) {
+        case 'invalid-code':
+          return problem('code-rejected')
+        case 'throttled':
+          return problem('throttled', error.retryAfterSeconds === null ? {} : { retryAfterSeconds: error.retryAfterSeconds })
+        case 'device-revoked':
+          return problem('revoked')
+        case 'device-expired':
+          return problem('certificate-expired')
+        case 'device-unknown':
+          return problem('unknown-device')
+        default:
+          return { kind: 'unreachable', reason: 'other' }
+      }
+    }
+    if (error instanceof RouteError) {
+      if (error.untrusted !== null) return problem('impostor', { route: error.untrusted })
+      const reasons = Object.values(error.failures)
+      return { kind: 'unreachable', reason: reasons.find((r) => r === 'timeout') ?? reasons.find((r) => r !== 'untrusted') ?? 'other' }
+    }
+    return { kind: 'unreachable', reason: 'other' }
+  }
+
+  private open(config: ServiceConfig): Active {
+    const directory: HomeDirectory = new HomeDirectory(
+      config,
+      this.deps.dir,
+      this.trust,
+      this.deps.dial,
+      this.clock,
+      (port, status) => {
+        if (port === directory.dshPort) this.deps.onRoute?.(status)
+      },
+      this.deps.timings
+    )
+    const jar = this.deps.jar(config.host)
+    const session = new GatewaySession(
+      this.identity,
+      config.host,
+      this.deps.dir,
+      async (method, action, headers, body) => {
+        const port = directory.dshPort
+        const socket = await directory.connector.open(config.host, port)
+        return sendOver(socket, { method, host: config.host, port, path: `/__gw/api/${action}`, headers, ...(body === undefined ? {} : { body }) })
+      },
+      jar,
+      this.clock,
+      this.sleep
+    )
+    return { config, directory, session, jar }
+  }
+
+  private exclusive<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.flow.then(run)
+    this.flow = next.catch(() => {})
+    return next
+  }
+}
+
+// Binding 是一次绑定：run 提交登记、等家里作答、保存并登录；abandon 可在任何时刻调用。
+export class Binding {
+  private enrollment: Enrollment | null = null
+  private abandoned = false
+  private saving = false
+
+  constructor(
+    private readonly enroll: (onFingerprint: (text: string) => void) => Enrollment,
+    private readonly save: (enrollment: Enrollment, commit: () => void) => Promise<void>
+  ) {}
+
+  async run(onFingerprint: (text: string) => void): Promise<void> {
+    const enrollment = this.enroll(onFingerprint)
+    this.enrollment = enrollment
+    // 等家里作答期间不占用流程，原有绑定照常使用
+    await enrollment.result
+    await this.save(enrollment, () => {
+      if (this.abandoned) throw new EnrollError('interrupted')
+      this.saving = true
+    })
+  }
+
+  // abandon 停止等待并放弃；开始保存之后不再受理，返回 false。家里若已同意，要在那里吊销这台电脑。
+  abandon(): boolean {
+    if (this.saving) return false
+    this.abandoned = true
+    this.enrollment?.cancel()
+    return true
+  }
+}

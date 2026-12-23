@@ -1,0 +1,196 @@
+schema: strict-spec-driven/main-spec/v1
+schema_version: 1
+artifact_type: main_spec
+schema_file: templates/strict-spec-driven/schemas/main-spec.yaml
+spec:
+  id: desktop-home-access
+  title: 桌面端绑定家里电脑后的使用
+requirements:
+  bind-by-paste:
+    strength: MUST
+    statement: 首次设置页与设置窗口都能绑定家里电脑：粘贴登记命令显示的一行文字，只连接其中的局域网地址，先核对家里的根证书与规范主机名，不通过就不提交注册码。等待期间显示与家里终端写法一致的公钥指纹，可以取消；受理取消之后不会保存，开始保存之后不再受理取消。登记与一行配置要么都换新，要么都不变；失败时按原因说明怎么办，原有绑定、会话与旧地址都不变。安装包没有内置家里根证书时说明不能绑定，其他功能照常。已绑定时粘贴同一个家、不含注册码的一行文字，只更新地址；别的家的地址不接受。
+    scenarios:
+      paste-to-use:
+        - GIVEN: 电脑没有任何配置，在家里局域网
+        - WHEN: 粘贴一行文字，家里终端按 y
+        - THEN: 直接进入使用，没有再要求输入地址或 token
+      declined-keeps-old:
+        - GIVEN: 已有可用的绑定
+        - WHEN: 重新绑定时家里按了 n
+        - THEN: 说明家里没有同意，原有绑定仍可使用
+      cancel-as-answer-arrives:
+        - GIVEN: 已有绑定，桌面端正在等家里确认
+        - WHEN: 用户点取消，家里几乎同时按了 y
+        - THEN: 取消受理时不保存，原有绑定仍可使用，新生成的密钥已丢弃
+  secrets-encrypted:
+    strength: MUST
+    statement: 设备私钥与动态码密钥落盘时只有密文，加密钥匙由系统保管：Windows 为当前用户的 DPAPI，macOS 为登录钥匙串，Linux 为 Secret Service 或 KWallet；使用时会在主进程内存中解开，强度低于手机。系统没有这样的保管方式时，在联网与写文件之前拒绝绑定并说明原因，不改用明文或固定口令。登记、证书、配置与状态文件只有当前用户可以读写（POSIX 上文件 0600、目录 0700）。注册码、动态码、密钥、会话与本机转发口的口令不出现在界面、日志、错误信息和诊断报告里，会话也不另存成文件。
+    scenarios:
+      no-keyring:
+        - GIVEN: Linux 桌面没有钥匙串
+        - WHEN: 用户开始绑定
+        - THEN: 说明需要先启用系统钥匙串，没有向家里提交任何内容，也没有写入文件
+      files-are-private:
+        - GIVEN: Linux 或 macOS 上已绑定
+        - WHEN: 查看绑定目录
+        - THEN: 目录只有当前用户可进入，文件只有当前用户可读写，内容里找不到私钥与动态码密钥的原文
+  same-route-for-all:
+    strength: MUST
+    statement: 绑定后，凡是发往家里主机名的请求（远程页面、主进程请求、实时推送、WebSocket、更新、诊断）都经本机转发口，按 home-route-selection 选路，没有任何一类可以绕过。证书信任按服务与路线决定：dsh 的三条路线，以及发现、更新、诊断的局域网与公网中转路线，只信任家里根证书，并出示设备证书；发现、更新、诊断的 Tailscale 路线只信任系统证书，不出示设备证书，设备证书过期时仍可由此取得更新。核对不通过时请求失败，不退回普通连接；转发口还没有生效时同样失败，不直接连出去。发往其他主机的请求不带设备证书。
+    scenarios:
+      page-and-feed:
+        - GIVEN: 已绑定，局域网断开，公网中转可用
+        - WHEN: 打开经典版远程页面，或像素办公室保持在线
+        - THEN: 页面、主进程请求与实时推送都经公网中转到达，家里看到的是同一张设备证书
+      impostor:
+        - GIVEN: 公网中转被换成别人的服务器
+        - WHEN: 桌面端连接
+        - THEN: 请求失败并说明连接不安全，对方没有收到任何请求内容
+      expired-can-update:
+        - GIVEN: 设备证书已过期，Tailscale 可用
+        - WHEN: 检查更新
+        - THEN: 经 Tailscale 取得更新清单，没有出示设备证书
+      door-not-ready:
+        - GIVEN: 已绑定，转发口还没有对会话生效
+        - WHEN: 页面或主进程发出请求
+        - THEN: 请求失败或等待，家里没有收到不带设备证书的 dsh 请求
+  local-door-private:
+    strength: MUST
+    statement: 为选路而开的本机转发口只在 127.0.0.1 监听，每次启动更换口令；没有口令、目标不是家里已知地址，或内容不合要求的连接一律拒绝，且不会因此连接家里。没有绑定时不开转发口；解除绑定与退出时关闭。
+    scenarios:
+      other-program:
+        - GIVEN: 桌面端已绑定并在运行
+        - WHEN: 本机另一个程序连接转发口，没有口令或要求访问别的地址
+        - THEN: 被拒绝，家里没有收到连接
+  problems-are-named:
+    strength: MUST
+    statement: 绑定后的问题按原因说明：动态码不被接受、尝试过多（含等待秒数）、电脑已被吊销、证书过期、家里没有登记、本机密钥无法解开、有人冒充家里、连不上。需要重新绑定时停止自动重连，并给出打开设置的按钮；连不上时按原有的离线方式处理。使用中得知会话失效或被吊销时，不论来自页面、普通请求还是实时推送，同样处理。
+    scenarios:
+      revoked-while-idle:
+        - GIVEN: 桌面端在线停着，没有任何操作
+        - WHEN: 这台电脑在家里被吊销
+        - THEN: 说明已被吊销，不再自动重连
+      revoked-on-request:
+        - GIVEN: 桌面端在线，这台电脑刚被吊销
+        - WHEN: 一个普通请求被拒绝
+        - THEN: 当次说明已被吊销，停止全部重试
+      page-refused-offline:
+        - GIVEN: 远程页面因会话失效被拒绝
+        - WHEN: 随后的检查没有连上家里
+        - THEN: 显示连不上的错误页，网络恢复或点重试后重新打开
+      refused-while-online:
+        - GIVEN: 桌面端在线，会话刚刚到期
+        - WHEN: 用户发送消息、打开文件，或后台补取最新状态时被拒绝
+        - THEN: 先向家里确认并重新登录，只重发一次，请求得到正常结果
+  route-visible:
+    strength: MUST
+    statement: 绑定后，设置窗口显示家里主机名、当前路线或正在切换、地址获取时间以及是否在用旧地址。网络恢复或系统唤醒后重新从局域网选起。
+    scenarios:
+      back-home:
+        - GIVEN: 当前走公网中转
+        - WHEN: 电脑回到家里并从睡眠唤醒
+        - THEN: 下一次连接走局域网，设置窗口显示局域网
+  home-updates-and-diagnostics:
+    strength: MUST
+    statement: 绑定后，检查更新、下载更新与诊断上报都使用发现内容给出的家里地址，走同样的路线，不使用手工填写的更新源与诊断端点；诊断上报自动开启。上报收到 401、403、429 或服务器错误时保留报告，其他 4xx 丢弃该批。
+    scenarios:
+      revoked-keeps-reports:
+        - GIVEN: 有积压的报告，电脑被吊销
+        - WHEN: 上报收到 403
+        - THEN: 报告仍在队列里
+  unbound-unchanged:
+    strength: MUST
+    statement: 没有绑定时，地址保存、token 换会话、远程页面、像素办公室、更新与诊断的行为和以前一致，不改变会话分区的代理与证书核对方式。
+    scenarios:
+      old-way:
+        - GIVEN: 保存了旧地址，没有绑定
+        - WHEN: 启动桌面端
+        - THEN: 按原来的方式连接，没有本机转发口
+  enrollment-checked:
+    strength: MUST
+    statement: 设备密钥为 ECDSA P-256，每次登记新生成。提交公钥与持有证明；返回的设备证书必须对应本机公钥、由随附的设备 CA 签发，动态码参数必须是 SHA-1、6 位、30 秒，设备编号合规，否则整体不接受，丢弃新密钥，原有绑定不变。
+    scenarios:
+      wrong-certificate:
+        - GIVEN: 已有可用的绑定
+        - WHEN: 重新登记时收到的证书对应别的公钥
+        - THEN: 说明家里返回的内容不对，原有绑定仍可使用
+  automatic-sign-in:
+    strength: MUST
+    statement: 每次连接前先确认登录状态，发现内容过期就刷新，刷新失败继续用旧的。没有登录或会话到期（7 天没用或满 30 天）时自动登录，不要求用户操作，因此依赖系统账号与锁屏的保护，绑定界面要写明这一点。同一时刻只有一个登录，其他调用等待并得到同一个结果；同一时间步的动态码只提交一次，重启后仍然如此；请求已发出但没有收到答复时，等到下一个时间步再试一次；没有连上任何路线时动态码不算用掉。动态码不被接受或尝试过多时停止自动登录，直到用户点重试。
+    scenarios:
+      session-expired:
+        - GIVEN: 会话超过 7 天没有使用
+        - WHEN: 打开桌面端
+        - THEN: 自动登录后直接进入，没有要求粘贴地址
+      code-rejected:
+        - GIVEN: 电脑时间错了一小时
+        - WHEN: 自动登录
+        - THEN: 说明动态码没有被接受、请检查时间，不再自动重试
+      concurrent-login:
+        - GIVEN: 会话已失效
+        - WHEN: 页面与主进程同时要求连接
+        - THEN: 家里只收到一次登录，两边都连上
+      restart-same-step:
+        - GIVEN: 刚用当前动态码登录后退出
+        - WHEN: 同一个 30 秒内重启并需要登录
+        - THEN: 等到下一个动态码再提交，没有重复提交
+      lost-reply:
+        - GIVEN: 登录请求发出后连接断开，没有收到答复
+        - WHEN: 自动登录继续
+        - THEN: 下一个时间步再提交一次并连上
+  session-follows-gateway:
+    strength: MUST
+    statement: 家里的会话只由持久化会话分区保存，名为 __Host-dsh_gw_session，应用重启后仍有效；主进程只在访问 dsh 的规范地址时带上它，更新、诊断与发现请求都不带。只有网关错误码 login_required 使会话失效；dsh 自己返回的 401 按普通断线处理，不当作需要重新登录。得知设备被吊销、过期或未登记时清除会话。
+    scenarios:
+      own-401:
+        - GIVEN: 已登录
+        - WHEN: dsh 自己对某个请求返回 401
+        - THEN: 会话保留，没有重新登录
+      own-403:
+        - GIVEN: 已登录，向家里确认没有问题
+        - WHEN: dsh 自己仍以 403 拒绝请求或实时推送
+        - THEN: 说明请求被 dsh 拒绝，不当作断线，不再自动重试
+  certificate-refresh:
+    strength: MUST
+    statement: 已登录且网关表示该换证时自动换发：公钥必须不变，否则不接受；换发失败继续用旧证书，下次再试，但因此得知设备已不受信任时当次就说明。换新后立即用一次新证书，之后新建的连接都出示新证书，不沿用旧证书建立的 TLS 会话。用旧证书发出的请求在换证后才被拒绝时，先用当前证书核实，核实有效就不当作被吊销。
+    scenarios:
+      old-request-after-renewal:
+        - GIVEN: 刚换了新证书，一个用旧证书的请求还在途中
+        - WHEN: 它被家里以未登记拒绝
+        - THEN: 用新证书核实后继续使用，没有要求重新绑定
+      renewal-fails:
+        - GIVEN: 网关表示该换证
+        - WHEN: 换发请求失败
+        - THEN: 继续使用旧证书连接
+      revoked-right-after:
+        - GIVEN: 刚换了新证书
+        - WHEN: 立即用新证书查询时得知电脑已被吊销
+        - THEN: 当次说明已被吊销，不当作可以使用
+      session-lost-in-renewal:
+        - GIVEN: 已登录并到了换证时间
+        - WHEN: 换证时或换证后会话已失效
+        - THEN: 当次重新登录后继续使用
+  unbind-restores-old-way:
+    strength: MUST
+    statement: 解除绑定要求再次确认。解除时尝试退出家里的会话，不论是否成功，都清除本机的登记、密钥、会话、一行配置与发现缓存，并说明家里电脑上仍要吊销这台电脑。解除后关闭本机转发口，各会话分区恢复绑定前的代理方式与证书核对方式，原来的地址、更新源与诊断端点恢复使用。解除与保存绑定、登录互不重叠，解除之后不会再出现迟到的会话或登记。绑定成功时清除家里主机名原有的 dsh-auth 开头的 cookie 与旧的网关会话；失败或取消时不清除。因此解除后若旧地址是同一台主机，需要重新粘贴带 token 的地址。
+    scenarios:
+      back-to-old:
+        - GIVEN: 绑定前保存过旧地址
+        - WHEN: 解除绑定
+        - THEN: 用旧地址连接，设置窗口显示未绑定；旧会话已清除时显示重新认证页
+      door-removed:
+        - GIVEN: 已绑定并在线
+        - WHEN: 解除绑定
+        - THEN: 转发口不再接受连接，会话分区的代理与证书核对恢复原样
+      unbind-during-login:
+        - GIVEN: 正在自动登录
+        - WHEN: 用户解除绑定
+        - THEN: 登录结束后仍清除干净，没有留下会话
+  old-settings-while-bound:
+    strength: MUST
+    statement: 绑定期间，原来的 harness 地址、手工诊断端点与手工更新源照样显示，但为只读，并注明解除绑定后恢复使用；主进程同样拒绝此时修改它们。
+    scenarios:
+      read-only-while-bound:
+        - GIVEN: 绑定前填过三项地址
+        - WHEN: 绑定后打开设置窗口与「关于」页
+        - THEN: 三项都看得到、不能改，注明解除后恢复；解除绑定后原值恢复使用并可修改

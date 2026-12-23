@@ -32,6 +32,7 @@
           <p id="url-error" class="error" aria-live="polite"></p>
           <button id="start" type="submit" disabled>开始使用</button>
         </form>
+        <div class="home-block" data-home></div>
       </section>
 
       <section id="reauth" class="panel" hidden>
@@ -55,8 +56,20 @@
         </div>
       </section>
 
+      <section id="home-problem" class="panel" hidden>
+        <h1 id="home-problem-title"></h1>
+        <p id="home-problem-detail" class="intro"></p>
+        <p id="home-problem-error" class="error" aria-live="polite"></p>
+        <div class="actions">
+          <button id="home-problem-retry" type="button">重试</button>
+          <button id="home-problem-settings" type="button" class="secondary">打开设置</button>
+        </div>
+      </section>
+
       <section id="settings" class="panel" hidden>
         <h1>设置</h1>
+        <div class="home-block" data-home></div>
+        <p id="old-settings-note" class="notice" hidden>已绑定家里电脑。下面的 harness 地址与诊断端点保留不用，解除绑定后恢复使用。</p>
         <form id="settings-form" novalidate>
           <label for="settings-url">harness 地址</label>
           <input
