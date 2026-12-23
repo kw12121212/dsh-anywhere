@@ -8186,3 +8186,111 @@ describe('Shell > 信箱与小镇日报（pixel-town-daily-news）', () => {
     expect(text(noHost, 'daily-news-pending-total')).toBe('共 2 项待处理')
   })
 })
+
+// 顶栏状态灯旁的重试按钮（add-pixel-status-lamp-retry）：界面把重连中同时显示为「离线」徽标（没有独立的 offline 状态），
+// 按钮与徽标并存，判定一律按 data-status=reconnecting；点击走与完整面板相同的 window.dshPixel.retry() 通道。
+describe('Shell > 状态灯重试按钮（status-lamp-retry）', () => {
+  const snapshotOf = (status: 'online' | 'reconnecting'): Record<string, unknown> => ({
+    status,
+    capabilityMode: 'declared',
+    versionHint: null,
+    counts: { bots: 2, rooms: 2, sections: 2, agents: 0 },
+    revision: 1,
+    lastEventAt: null
+  })
+  const badgeOf = (host: HTMLElement): Element | null => host.querySelector('[data-testid="shell-offline-badge"]')
+  const lampOf = (host: HTMLElement): Element | null => host.querySelector('.pixel-shell__bar [data-testid="connection-status"]')
+  const retryOf = (host: HTMLElement): HTMLButtonElement | null => host.querySelector('.pixel-shell__bar [data-testid="status-lamp-retry"]')
+  const setDshPixel = (value: unknown): void => {
+    ;(window as { dshPixel?: unknown }).dshPixel = value
+  }
+
+  afterEach(() => {
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('status-lamp-retry：重连中状态灯旁显示重试按钮并与离线徽标并存；点击调用 dshPixel.retry 一次、不展开完整面板；在线快照无该按钮；retry 缺失时点击不抛', async () => {
+    const retry = vi.fn(async () => {})
+    setDshPixel({ retry })
+    const host = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+    await waitUntil(() => meets(() => expect(retryOf(host)).not.toBeNull()))
+    // 并存：离线徽标 + 状态灯（data-status 仍 reconnecting）+ 重试按钮
+    expect(badgeOf(host)?.textContent).toBe('离线')
+    expect(lampOf(host)?.getAttribute('data-status')).toBe('reconnecting')
+    expect(lampOf(host)?.getAttribute('role')).toBe('status')
+    expect(retryOf(host)?.tagName).toBe('BUTTON')
+    expect(retryOf(host)?.textContent).toBe('重试')
+    expect(host.querySelector('.pixel-status')).toBeNull()
+    ;(retryOf(host) as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledTimes(1))
+    expect(retry).toHaveBeenCalledTimes(1)
+    // 点击后仍不展开完整面板，按钮与徽标都还在
+    expect(host.querySelector('.pixel-status')).toBeNull()
+    expect(retryOf(host)).not.toBeNull()
+    expect(badgeOf(host)).not.toBeNull()
+    // 在线快照：有状态灯，没有重试按钮，也没有离线徽标
+    const online = mount({ online: true, snapshot: snapshotOf('online') })
+    await waitUntil(() => meets(() => expect(lampOf(online)).not.toBeNull()))
+    expect(lampOf(online)?.getAttribute('data-status')).toBe('online')
+    expect(retryOf(online)).toBeNull()
+    expect(badgeOf(online)).toBeNull()
+    // retry 缺失（接口没暴露）：点击不抛
+    setDshPixel({})
+    const bare = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+    await waitUntil(() => meets(() => expect(retryOf(bare)).not.toBeNull()))
+    expect(() => (retryOf(bare) as HTMLButtonElement).click()).not.toThrow()
+  })
+
+  it('status-lamp-retry-error-safe：retry 返回 rejected Promise 或同步抛错时点击不产生未处理拒绝 / 未捕获异常，页面不崩；正常 resolve 不受影响', async () => {
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    const nodeProcess = (globalThis as unknown as { process?: { on(event: string, listener: (reason: unknown) => void): unknown; off(event: string, listener: (reason: unknown) => void): unknown } })
+      .process
+    nodeProcess?.on('unhandledRejection', onUnhandled)
+    try {
+      // 拒绝：点击后等微任务跑完，没有未处理拒绝，页面照旧。
+      // retry 这里不能用 vi.fn：vitest 的 spy 为了记录 settledResults 会给 mock 返回的 promise 挂上处理，它就成了「已处理」的拒绝，
+      // 去掉实现里的 .catch 也不会产生未处理拒绝（变异演练实测的假绿）。用普通函数 + 手工计数。
+      let rejectCalls = 0
+      const rejecting = (): Promise<void> => {
+        rejectCalls += 1
+        return Promise.reject(new Error('retry ipc down'))
+      }
+      setDshPixel({ retry: rejecting })
+      const rejectingHost = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(retryOf(rejectingHost)).not.toBeNull()))
+      ;(retryOf(rejectingHost) as HTMLButtonElement).click()
+      await flush()
+      expect(rejectCalls).toBe(1)
+      expect(unhandled).toEqual([])
+      expect(retryOf(rejectingHost)).not.toBeNull()
+      expect(badgeOf(rejectingHost)).not.toBeNull()
+      // 同步抛错：直接 click、外面不包 try——异常若冒出来用例本身就红，不能靠吞掉异常来断言「没崩」
+      const throwing = vi.fn(() => {
+        throw new Error('retry sync boom')
+      })
+      setDshPixel({ retry: throwing })
+      const throwingHost = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(retryOf(throwingHost)).not.toBeNull()))
+      ;(retryOf(throwingHost) as HTMLButtonElement).click()
+      await flush()
+      expect(throwing).toHaveBeenCalledTimes(1)
+      expect(retryOf(throwingHost)).not.toBeNull()
+      expect(badgeOf(throwingHost)).not.toBeNull()
+      // 正常 resolve：照常调用一次
+      const resolving = vi.fn(async () => {})
+      setDshPixel({ retry: resolving })
+      const resolvingHost = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(retryOf(resolvingHost)).not.toBeNull()))
+      ;(retryOf(resolvingHost) as HTMLButtonElement).click()
+      await vi.waitFor(() => expect(resolving).toHaveBeenCalledTimes(1))
+      expect(resolving).toHaveBeenCalledTimes(1)
+      await flush()
+      expect(unhandled).toEqual([])
+    } finally {
+      nodeProcess?.off('unhandledRejection', onUnhandled)
+    }
+  })
+})

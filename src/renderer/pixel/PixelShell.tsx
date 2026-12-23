@@ -98,7 +98,7 @@ import { newlyUnlockedProjects, projectBoardInteractables, readTownCelebrated, u
 import { earliestPendingAt, isDailyNewsUnread, mailboxInteractables, readDailyNewsReadDay, writeDailyNewsReadDay } from './town-daily-news'
 import { friendshipHearts, friendshipSignature, friendshipStates } from './town-friendship'
 import { TownProjectsPanel } from './TownProjectsPanel'
-import type { Lang } from './status'
+import type { Action, Lang } from './status'
 
 export interface ShellProps {
   lang: Lang
@@ -271,6 +271,20 @@ function browserClockEnv(): AnimationClockEnv {
     clearTimer: (handle) => window.clearTimeout(handle as number),
     now: () => performance.now(),
     isVisible: () => document.visibilityState !== 'hidden'
+  }
+}
+
+/**
+ * 顶栏状态灯上动作的回调（add-pixel-status-lamp-retry）：目前只有重试，走与完整面板相同的重试通道
+ * （主进程 retry 会清零退避并作废在途握手再重来）。接口缺失安全，并同时吞掉同步抛错与 Promise 拒绝（lamp-retry-error-safe）：
+ * 重连中点击不能把未处理异常带到页面上，这次没发出去就等下一次自动重连。
+ */
+function onStatusLampAction(action: Action): void {
+  if (action !== 'retry') return
+  try {
+    void Promise.resolve(window.dshPixel?.retry?.()).catch(() => {})
+  } catch {
+    // 同步抛错：与拒绝同样按「这次重试没发出去」处理
   }
 }
 
@@ -2799,7 +2813,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               {s.offline}
             </span>
           )}
-          {statusLite !== null && snapshot !== undefined && <StatusLamp snapshot={snapshot} lang={lang} />}
+          {statusLite !== null && snapshot !== undefined && <StatusLamp snapshot={snapshot} lang={lang} onAction={onStatusLampAction} />}
           <button
             type="button"
             class="pixel-icon-btn"
