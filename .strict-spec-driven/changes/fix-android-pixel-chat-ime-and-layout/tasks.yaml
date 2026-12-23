@@ -1,0 +1,79 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-pixel-chat-ime-and-layout
+sections:
+  Implementation:
+    t1-android-pixel-chat-ime-layout:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-and-layout（分支 fix/android-pixel-chat-ime-and-layout，base dev 3a3504ce）实现 Android 像素办公室聊天 UI 定向修复：0) 开工先 `test -d android/app/libs || mkdir -p android/app/libs`，再 `test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar`（gitignored，不进提交）。1) 群聊键盘遮挡：PixelOfficeScreen.kt 的群聊竖屏分支（非 wide，场景在上/对话框贴底的 Column）外层 Column 加 `.consumeWindowInsets(WindowInsets.ime)`（与私聊 PixelBotChatOverlay V1 方案 B 同口径；只 consume、不额外 imePadding；不改 AndroidManifest/MainActivity、不改宽屏分支、不改 RoomChatPage 自带 imePadding）。2) 411dp 私聊标题：PixelChatPanel.kt 把 `FriendshipHearts` 从第 1 行移到第 2 行（与分段/旁路同排，放行尾或合适的可读位置）；第 1 行保留标题（weight(1f), maxLines=1, Ellipsis）+ 收起聊天（≥48dp）+ 返回（≥48dp）；群聊/Agent 标题不显示心数；收起/展开/返回/点击音等既有行为不变。3) 待处理卡限高（副脑 R1）：DockArea 增加可选参数 `maxHeightCap: Dp? = null`，在既有 `(availablePx * 0.5f).coerceAtLeast(120.dp.toPx())` 算出默认上限之后再 `minOf(default, maxHeightCap)`（下限让位给 cap）；BotChatPage/RoomChatPage 用 BoxWithConstraints 的容器 maxHeight 传 `minOf(maxHeight * 0.45f, (maxHeight - 96.dp).coerceAtLeast(0.dp))`（或等价只在像素对话框收紧，经典全屏页保持不回归），保证给输入卡/发送钮预留 ≥96dp；不改待处理卡作答/固定/收起/展开逻辑与数据。4) 对比度（副脑 R1）：ChatComposer.kt 不再使用 `AppColors().inkMuted/subtleFill/cardBorder`（PixelHudTheme 未覆盖 LocalExtendedColors，浅色系统下对比只有 1.12:1）：占位与禁用态发送箭头改用 `MaterialTheme.colorScheme.onSurfaceVariant`，禁用发送钮圆底用 `MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)`，卡片边框/加号底改用 MaterialTheme 槽位（outline/onSurface alpha），零硬编码 Color；占位 ≥4.5:1、箭头 ≥3:1，测试读取 testdata/design/tokens.json 真实色值计算像素/经典浅/经典深三组 WCAG 比值并断言槽位绑定。不要改 PixelTheme.kt；若确需改停手报架构师扩白名单。5) 更多菜单 i18n：ShellTopBar.kt 中三处菜单的 `stringResource(R.string.main_refresh)`、`main_open_settings`、`connection_details_open` 全部改为 `tr("刷新","Refresh")`、`tr("设置","Settings")`、`tr("连接详情","Connection details")`（跟随应用内语言；改完 ShellTopBar.kt 不再含这三个 R.string 引用）。6) 新增 `scripts/android-pixel-chat-ime-and-layout.test.mts`（vitest 源码结构断言，测试名/标记含 `pixel-room-ime-consume`、`private-chat-title-hearts-row2`、`pending-dock-cap`、`composer-contrast`、`topbar-more-i18n`）：断言群聊竖屏 Column 含 `consumeWindowInsets(WindowInsets.ime)`（且不新增 imePadding）；私聊第 1 行不含 FriendshipHearts、第 2 行含 FriendshipHearts 且位于 Spacer(weight(1f)) 之后（或等价行尾）且分段/旁路 ≥48dp；DockArea 含 maxHeightCap 且在 120dp 下限之后 minOf，页面传 minOf(maxHeight * 0.45f, (maxHeight - 96.dp).coerceAtLeast(0.dp))；ChatComposer 不含 colors.inkMuted/subtleFill/cardBorder，占位与禁用箭头使用 MaterialTheme.colorScheme.onSurfaceVariant，禁用圆底使用 onSurface.copy(alpha = 0.08f)，读取 testdata/design/tokens.json 真实色值计算像素/经典浅/经典深三组 WCAG 比值并通过阈值；ShellTopBar 无这三处 stringResource 引用且含 tr() 三个文案；先改动前跑红保存日志，改后跑绿，并做至少 5 条变异（去掉 consumeWindowInsets、把心数移回第 1 行、删掉 cap 或放到 120dp 下限之前、回退一处颜色槽位、回退一处 stringResource）均须红。7) docs/pixel-office-must-disposition.md 在 android-pixel-building 小节追加本次 UI 修复说明（只追加不改既有行）。8) 模拟器验收（副脑 N3）：在 Windows 侧 emulator-5554（API 36，1080×2400@420dpi≈411×914dp 竖屏）安装 debug APK 实走并留截图/坐标测量到 ~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-and-layout/evidence/emulator/：群聊打开键盘时输入框与发送键在键盘上方可见；私聊 411dp 标题第一行显示 Bot 名；长待处理卡+键盘时输入框/发送键可见可点；占位与发送箭头的实际颜色/对比度；中文界面更多菜单显示中文。每张截图必须用 read_image 逐张自检，并把坐标与对比度实测写进 evidence/emulator/MEASUREMENT.md 后才 apply t1。可复用上一变更 fix-android-pixel-private-chat-collapse 的模拟器与 mock 做法（参考其 evidence/emulator 与 CLOSURE）；不要碰真机 427076ea。若模拟器不可用停手报告缺失与已尝试命令，不口头声称通过。9) 显式暂存本任务文件提交（只暂存本变更文件，禁用 git add -A），原样跑 t1 门（gates/t1.sh：标记 greps + npx vitest run scripts/android-pixel-chat-ime-and-layout.test.mts + env 一致的 android/gradlew -p android assembleDebug），期望 T1_ANDROID_PIXEL_CHAT_UI_OK、EXIT=0；门未过不得 apply。不改 Electron、android/core、聊天发送/草稿/离线队列逻辑、AndroidManifest/MainActivity、其它页面键盘行为。'
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-pixel-chat-ime-and-layout.test.mts
+        grep -qF 'pixel-room-ime-consume' scripts/android-pixel-chat-ime-and-layout.test.mts
+        grep -qF 'private-chat-title-hearts-row2' scripts/android-pixel-chat-ime-and-layout.test.mts
+        grep -qF 'pending-dock-cap' scripts/android-pixel-chat-ime-and-layout.test.mts
+        grep -qF 'composer-contrast' scripts/android-pixel-chat-ime-and-layout.test.mts
+        grep -qF 'topbar-more-i18n' scripts/android-pixel-chat-ime-and-layout.test.mts
+        ! grep -qE 'R\.string\.(main_refresh|main_open_settings|connection_details_open)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ShellTopBar.kt
+        ! grep -qE 'colors\.(inkMuted|subtleFill|cardBorder)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatComposer.kt
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-pixel-chat-ime-and-layout.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_ANDROID_PIXEL_CHAT_UI_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-and-layout 根目录确认 t1 complete、树干净后先 strict-spec-cli apply fix-android-pixel-chat-ime-and-layout 标记 t2 完成，再原样执行本任务 command（gates/t2.sh）：顶部护栏（scripts/android-pixel-chat-ime-and-layout.test.mts 存在且含 pixel-room-ime-consume/composer-contrast，缺失即 <1s 退出 1）；抽取 config.yaml 622 字节 project_regression.command 原文并断言 622 字节；范围白名单仅放行 PixelOfficeScreen/PixelChatPanel/PixelRoomDialog/PendingDockViews/ChatComposer/ShellTopBar/BotChatPage/RoomChatPage.kt、scripts/android-pixel-chat-ime-and-layout.test.mts、docs/pixel-office-must-disposition.md 与变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/e2e 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test 清旧 XML；原样执行完整回归 → T2_REGRESSION_EXIT=0；Android core XML 无失败 → T2_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T2_GUARD_ZERO；verify 断言 valid:true、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics=[] → T2_VERIFY_OK。把 gate-t2.log、gate-t2.exit、gate-t2.meta、regression.log、verify.json、guard.out、base-cmd.txt 复制到 ~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-and-layout/evidence/；失败保留日志报架构师，不放宽断言；跑 Electron e2e 前确认无其它 worktree 并行跑；不 archive、不 push、不合 dev、不清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-pixel-chat-ime-and-layout.test.mts
+        grep -qF 'pixel-room-ime-consume' scripts/android-pixel-chat-ime-and-layout.test.mts
+        grep -qF 'composer-contrast' scripts/android-pixel-chat-ime-and-layout.test.mts
+        mkdir -p /tmp/dnr-pixel-chat-ui
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-pixel-chat-ui/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-pixel-chat-ui/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-pixel-chat-ui/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(PixelOfficeScreen|PixelChatPanel|PixelRoomDialog|PendingDockViews|ChatComposer|ShellTopBar|BotChatPage|RoomChatPage)\.kt|scripts/android-pixel-chat-ime-and-layout\.test\.mts|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-and-layout/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-pixel-chat-ui/base-cmd.txt)" > /tmp/dnr-pixel-chat-ui/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-pixel-chat-ui/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-pixel-chat-ui/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-pixel-chat-ime-and-layout > /tmp/dnr-pixel-chat-ui/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-pixel-chat-ui/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 2
+        assert d.get('completeTasks') == 2
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "
