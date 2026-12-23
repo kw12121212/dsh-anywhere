@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-electron-offline-retry-failed-window
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 electron-offline-first 离线聊天重试的极窄并发窗口并补测试：ChatPanel.tsx 的 handleRetry 在 offlineRetryQueueItem 返回 false/抛错后读取 offlineListQueue，同一 localId 行状态为 failed 时再调用一次 offlineRetryQueueItem(localId)——成功标回 queued；仍 false/抛错则把本地行标回 failed（保留行与附件名、不调用 offlineEnqueue、不显示离线入队失败横幅）；只有确认队列中无该 localId 或列表缺失/抛错/非数组时才回退原 dispatchSend。补测试覆盖 failed 后二次重试成功/仍失败、列表缺失、列表抛错/非数组、列表仅含其它 localId 的回退路径。
+  why:
+    - 铁匠 R3 复核 ③ fix-electron-offline-nits 时发现并复现（人为插入步骤）：offlineRetryQueueItem 返回 false 后补发恰好失败，offlineListQueue 读到同一 localId 为 failed 时，现逻辑仍回退 offlineEnqueue，普通 INSERT 撞主键，聊天行消失并误报「离线入队失败」（消息/附件未丢，状态灯可重试）；③ 的 CLOSURE 已将其记为残余 N1，并记录测试缺口 N2（列表缺失、列表抛错/非数组、不比对 localId 三处变异存活）。本变更按铁匠建议修掉该窗口并补足测试，不改变 ③ 既有行为与离线队列 IPC/主进程。
+scope:
+  in:
+    - src/renderer/pixel/ChatPanel.tsx：将离线重试的队列查询提升为可区分 queued/sending/failed/absent 的 helper；handleRetry 在 offlineRetryQueueItem 返回 false/抛错后：队列同 localId 为 queued/sending → 复用成功；为 failed → 再调一次 offlineRetryQueueItem，true 标回 queued，false/抛错把本地行标回 failed（保留附件名、不调 offlineEnqueue、无失败横幅）；absent/列表缺失/抛错/非数组 → 原 dispatchSend 回退。
+    - src/renderer/pixel/ChatPanel.test.tsx：新增回归用例覆盖 failed 后二次重试成功、failed 后二次重试仍失败保留未发送行、列表缺失/抛错或非数组/仅含其它 localId 时的回退入队；先红后绿并做变异演练。
+    - 门：t1 定向 ChatPanel + pixel-offline 测试与 typecheck；t2 622 字节完整回归 + Android core XML + 红线 + verify 2/2；门镜像放 handoff，验证命令存入 tasks.yaml。
+  out:
+    - 不改 offlineRetryQueueItem / offlineEnqueue / offlineListQueue 的 IPC、preload 与主进程存储/补发实现；不改 ③ 已修的 B1/B2 queued/sending 复用路径；不改在线重试、离线入队/补发/失败转草稿逻辑；不改 e2e/ 既有断言或 offline-hit 竞态（继续挂 e2e 稳定性口径）；不改其它 PixelShell/StatusPanel 组件、不发版、不动 main/tag。
+unchanged_behavior:
+  - 离线重试失败行（含带附件）仍能用原 localId 重新排队并保留附件名；状态灯与聊天行先后重试、queued/sending 复用、在线重试、离线/在线发送、入队/补发/失败回退草稿、删除行与附件暂存行为不变；offline-hit 仍按未修口径。
