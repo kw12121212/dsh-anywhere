@@ -26,7 +26,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-and-layout 根目录确认 t1 complete、树干净后先 strict-spec-cli apply fix-android-pixel-chat-ime-and-layout 标记 t2 完成，再原样执行本任务 command（gates/t2.sh）：顶部护栏（scripts/android-pixel-chat-ime-and-layout.test.mts 存在且含 pixel-room-ime-consume/composer-contrast，缺失即 <1s 退出 1）；抽取 config.yaml 622 字节 project_regression.command 原文并断言 622 字节；范围白名单仅放行 PixelOfficeScreen/PixelChatPanel/PixelRoomDialog/PendingDockViews/ChatComposer/ShellTopBar/BotChatPage/RoomChatPage.kt、scripts/android-pixel-chat-ime-and-layout.test.mts、docs/pixel-office-must-disposition.md 与变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/e2e 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test 清旧 XML；原样执行完整回归 → T2_REGRESSION_EXIT=0；Android core XML 无失败 → T2_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T2_GUARD_ZERO；verify 断言 valid:true、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics=[] → T2_VERIFY_OK。把 gate-t2.log、gate-t2.exit、gate-t2.meta、regression.log、verify.json、guard.out、base-cmd.txt 复制到 ~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-and-layout/evidence/；失败保留日志报架构师，不放宽断言；跑 Electron e2e 前确认无其它 worktree 并行跑；不 archive、不 push、不合 dev、不清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f scripts/android-pixel-chat-ime-and-layout.test.mts
