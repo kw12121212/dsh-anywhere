@@ -6,6 +6,7 @@ import { fileURLToPath } from 'node:url'
  * 合法豁免名单：仅放测试与校验夹具专用模块，禁止与待接线名单混写。
  */
 export const EXEMPT_TEST_HELPERS: readonly string[] = [
+  'src/main/home/testkit.ts',
   'src/main/scene/testkit.ts',
   'src/main/scene/tokens.ts'
 ]

@@ -4,4 +4,9 @@ interface Window {
   dshPixel?: {
     openSettings(): Promise<void>
   }
+  // 经典版主窗口与设置窗口的 preload（src/preload/index.ts）
+  dsh: {
+    retry(): Promise<void>
+    getHome(): Promise<{ host: string | null; route: string }>
+  }
 }

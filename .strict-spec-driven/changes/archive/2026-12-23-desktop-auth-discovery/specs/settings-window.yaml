@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: settings-window
+operations:
+  ADDED: {}
+  MODIFIED:
+    open-settings:
+      strength: MUST
+      statement: 应用菜单提供“设置…”（Windows/Linux 为 Ctrl+,，macOS 为 Cmd+,），打开一个独立的本地设置窗口，显示当前已保存的干净地址；设置窗口已打开时再次选择会聚焦已有窗口而不是新开；主窗口中的页面不受影响。 绑定了家里电脑时，另显示绑定状态与当前路线，原来的地址为只读，见 desktop-home-access。
+      scenarios:
+        open-shows-current:
+          - GIVEN: 已保存 https://dsh.example.test/，主窗口显示 harness 页面
+          - WHEN: 用户选择“设置…”
+          - THEN: 出现设置窗口，输入框中为 https://dsh.example.test/，主窗口仍显示 harness 页面
+        open-twice-focuses:
+          - GIVEN: 设置窗口已打开
+          - WHEN: 用户再次选择“设置…”
+          - THEN: 已有设置窗口被聚焦，没有出现第二个设置窗口
+  REMOVED: {}

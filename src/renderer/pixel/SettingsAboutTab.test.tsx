@@ -297,3 +297,17 @@ describe('SettingsAboutTab（关于 DSH Office 与自更新）', () => {
     expect(q(host2, 'about-update-error')?.textContent).toContain('检查更新失败')
   })
 })
+
+describe('绑定了家里电脑时的更新源（desktop-home-access）', () => {
+  it('手工填写的更新源照样显示但只读，仍可检查更新', async () => {
+    const { api } = makeApi()
+    const info = await api.officeAboutInfo()
+    const root = mount(<SettingsAboutTab lang="zh" api={{ ...api, officeAboutInfo: async () => ({ ...info, homeBound: true }) }} />)
+    await flush()
+    const input = byId(root, 'about-update-source-input') as HTMLInputElement
+    expect([input.readOnly, input.value]).toEqual([true, 'https://updates.example.test'])
+    for (const id of ['about-update-source-save', 'about-update-source-clear']) expect((byId(root, id) as HTMLButtonElement).disabled, id).toBe(true)
+    expect((byId(root, 'about-check-update-btn') as HTMLButtonElement).disabled).toBe(false)
+    expect(byId(root, 'about-home-bound').textContent).toContain('解除绑定后恢复使用')
+  })
+})

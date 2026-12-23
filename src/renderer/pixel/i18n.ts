@@ -1949,6 +1949,7 @@ export interface SettingsStrings {
   aboutOfficeSourceClear: string
   aboutOfficeSourceSaved: string
   aboutOfficeSourceCleared: string
+  aboutOfficeHomeBound: string
   aboutOfficeSourceHttpsOnly: string
   aboutOfficeSourceInvalid: string
   aboutOfficeSourceCreds: string
@@ -2109,6 +2110,7 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     aboutOfficeSourceClear: '清除',
     aboutOfficeSourceSaved: '更新源已保存',
     aboutOfficeSourceCleared: '更新源已清除',
+    aboutOfficeHomeBound: '已绑定家里电脑，更新由家里提供。这里填写的更新源在解除绑定后恢复使用。',
     aboutOfficeSourceHttpsOnly: '更新源仅支持 HTTPS 地址',
     aboutOfficeSourceInvalid: '更新源地址格式无效',
     aboutOfficeSourceCreds: '更新源地址不得包含用户名或密码',
@@ -2261,6 +2263,7 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     aboutOfficeSourceClear: 'Clear',
     aboutOfficeSourceSaved: 'Update source saved',
     aboutOfficeSourceCleared: 'Update source cleared',
+    aboutOfficeHomeBound: 'Bound to your home computer, which now provides updates. The source entered here is used again after you unbind.',
     aboutOfficeSourceHttpsOnly: 'Update source must use HTTPS',
     aboutOfficeSourceInvalid: 'Invalid update source URL',
     aboutOfficeSourceCreds: 'Update source URL must not contain credentials',

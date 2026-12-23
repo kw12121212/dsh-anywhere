@@ -2,7 +2,7 @@ import { APP_SCHEME, APP_HOST } from './app-protocol'
 import { isUiMode } from './ui-mode'
 import type { UiMode } from './ui-mode'
 import { IPC_CHANNELS } from './view-state'
-import type { LocalState, SaveResult } from './view-state'
+import type { HomeView, LocalState, SaveResult } from './view-state'
 
 export const PACKAGED_ORIGIN = `${APP_SCHEME}://${APP_HOST}`
 
@@ -75,6 +75,11 @@ export interface LocalPageIpcDeps {
   saveDiagEndpoint(raw: string): SaveResult
   // clearDiagEndpoint 清除诊断端点与待发队列，回到未配置。
   clearDiagEndpoint(): void
+  // 家里电脑（desktop-home-access）：显示内容、粘贴一行文字绑定、取消等待、解除绑定。
+  getHome(): HomeView
+  bindHome(raw: string): Promise<SaveResult>
+  cancelBindHome(): void
+  unbindHome(): Promise<void>
 }
 
 // registerLocalPageIpc 注册设置窗口的全部 IPC：每个处理函数先校验发送方是允许来源的主 frame，
@@ -149,5 +154,21 @@ export function registerLocalPageIpc(ipc: IpcRegistrar, deps: LocalPageIpcDeps):
   ipc.handle(IPC_CHANNELS.diagClearEndpoint, (event, ...args) => {
     guardNoArgs(event, args)
     deps.clearDiagEndpoint()
+  })
+  ipc.handle(IPC_CHANNELS.homeGet, (event, ...args) => {
+    guardNoArgs(event, args)
+    return deps.getHome()
+  })
+  ipc.handle(IPC_CHANNELS.homeBind, (event, ...args) => {
+    const raw = guardUrlArg(event, args)
+    return deps.bindHome(raw)
+  })
+  ipc.handle(IPC_CHANNELS.homeCancelBind, (event, ...args) => {
+    guardNoArgs(event, args)
+    deps.cancelBindHome()
+  })
+  ipc.handle(IPC_CHANNELS.homeUnbind, (event, ...args) => {
+    guardNoArgs(event, args)
+    return deps.unbindHome()
   })
 }

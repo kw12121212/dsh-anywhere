@@ -191,6 +191,35 @@ describe('OfficeUpdateService（独立更新源、零 cookie、sha256 与单次�
     expect(service.aboutInfo().updateSource).toBeNull()
   })
 
+  it('绑定了家里电脑时用家里的更新源，手工填写的保留但不能改（desktop-home-access）', async () => {
+    const { userDataDir, tempDir } = makeWorkDir()
+    const net = new FakeNet()
+    let home: string | null = null
+    const service = new OfficeUpdateService({
+      appName: 'DSH Office',
+      version: '1.17.0',
+      platform: 'linux',
+      userDataDir,
+      tempDir,
+      allowHttpLoopback: false,
+      getDiagEndpoint: () => '',
+      homeSource: () => home,
+      requestFactory: net.factory(),
+      installExecutor: async () => ({ ok: true, mode: 'revealed-in-folder' })
+    })
+    service.setUpdateSource('https://updates.example.test/')
+    expect(service.aboutInfo().homeBound).toBeUndefined()
+    home = 'https://home.test:18791/dsh-updates/'
+    service.sourceChanged()
+    expect(service.aboutInfo()).toMatchObject({ homeBound: true, updateSource: 'https://updates.example.test' })
+    for (const raw of ['https://new.example.test/', '']) expect(service.setUpdateSource(raw)).toEqual({ ok: false, reason: 'home-bound' })
+    net.route('https://home.test:18791/dsh-updates/latest.json', JSON.stringify({ 'office-linux': { version: '1.18.0', file: GOOD_FILE, sha256: sha256(GOOD_BODY), size: GOOD_BODY.length } }))
+    expect(await service.checkUpdate()).toMatchObject({ ok: true, status: 'available' })
+    expect(net.requests.every((r) => r.url.startsWith('https://home.test:18791/dsh-updates/'))).toBe(true)
+    home = null
+    expect(service.setUpdateSource('')).toEqual({ ok: true, sourceUrl: null })
+  })
+
   it('拒绝跨源重定向、降级重定向与超 256 MiB 上限', async () => {
     const { userDataDir, tempDir } = makeWorkDir()
     const net = new FakeNet()

@@ -63,6 +63,8 @@ export interface OfficeAboutInfo {
   platform: 'win32' | 'darwin' | 'linux'
   updateSource: string | null
   diagEndpoint: string
+  /** 绑定了家里电脑：更新与诊断使用家里的地址，手工填写的更新源只读（desktop-home-access）。 */
+  homeBound?: boolean
   /** 自动更新状态快照（office-update-auto-retry-resume）：尚无任何更新活动时省略。 */
   update?: OfficeUpdateState
 }
@@ -81,7 +83,7 @@ export interface HarvestMark {
 
 export type OfficeUpdateSourceResult =
   | { ok: true; sourceUrl: string | null }
-  | { ok: false; reason: 'invalid' | 'https-only' | 'has-credentials' | 'write-failed' }
+  | { ok: false; reason: 'invalid' | 'https-only' | 'has-credentials' | 'write-failed' | 'home-bound' }
 
 /** 更新检查 / 下载的失败码：network / timeout / http-5xx / http-429 为临时失败（自动退避重试），其余立即失败（office-update-auto-retry-resume）。 */
 export type OfficeUpdateFailureCode =

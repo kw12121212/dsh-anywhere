@@ -1,11 +1,14 @@
 import type { ConfigLoad } from './config'
 import type { FailureReason, ProbeResult } from './probe'
+import type { HomeProblem } from './home/types'
+import { problemText } from './home/messages'
 import type { LocalState } from './view-state'
 import { normalizeHarnessURL } from './url-validation'
 
 export interface NavigatorDeps {
   loadConfig(): ConfigLoad
-  probe(url: string): Promise<ProbeResult>
+  // 绑定了家里电脑时，探测就是连接前检查，需要用户处理的问题经 problem 返回。
+  probe(url: string): Promise<ProbeResult | { ok: false; problem: HomeProblem }>
   showLocal(state: LocalState): void
   showRemote(url: string): void
 }
@@ -67,8 +70,14 @@ export class Navigator {
       return
     }
     if (result.ok) {
+      // 连接前检查可能刚取得新的地址
+      const latest = this.deps.loadConfig()
+      const url = latest.status === 'ok' ? latest.url : config.url
+      this.harness = url
       this.remote = true
-      this.deps.showRemote(config.url)
+      this.deps.showRemote(url)
+    } else if ('problem' in result) {
+      this.homeProblem(result.problem)
     } else {
       this.showLocal({ view: 'error', url: config.url, reason: result.reason })
     }
@@ -98,6 +107,15 @@ export class Navigator {
       this.generation++
       this.showLocal({ view: 'reauth' })
     }
+  }
+
+  // homeProblem 显示绑定后需要用户处理的问题，不再自动重连。
+  homeProblem(problem: HomeProblem): void {
+    if (this.disposed) {
+      return
+    }
+    this.generation++
+    this.showLocal({ view: 'home-problem', ...problemText(problem) })
   }
 
   // loadFailed 在远程页面加载因网络错误失败时显示错误页；不在显示远程页面时忽略。

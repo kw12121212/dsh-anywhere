@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { UiMode } from '../main/ui-mode'
 import { IPC_CHANNELS } from '../main/view-state'
-import type { LocalState, SaveResult } from '../main/view-state'
+import type { HomeView, LocalState, SaveResult } from '../main/view-state'
 
 // 挂在经典模式主窗口本地壳与独立设置窗口的 app:// 本地页面上；绝不挂在像素页或远程视图上。
 contextBridge.exposeInMainWorld('dsh', {
@@ -18,5 +18,12 @@ contextBridge.exposeInMainWorld('dsh', {
   setUiMode: (mode: UiMode): Promise<SaveResult> => ipcRenderer.invoke(IPC_CHANNELS.setUiMode, mode),
   getDiagEndpoint: (): Promise<string> => ipcRenderer.invoke(IPC_CHANNELS.diagGetEndpoint),
   saveDiagEndpoint: (raw: string): Promise<SaveResult> => ipcRenderer.invoke(IPC_CHANNELS.diagSaveEndpoint, raw),
-  clearDiagEndpoint: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.diagClearEndpoint)
+  clearDiagEndpoint: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.diagClearEndpoint),
+  getHome: (): Promise<HomeView> => ipcRenderer.invoke(IPC_CHANNELS.homeGet),
+  onHome: (listener: (view: HomeView) => void): void => {
+    ipcRenderer.on(IPC_CHANNELS.homeView, (_event, view: HomeView) => listener(view))
+  },
+  bindHome: (raw: string): Promise<SaveResult> => ipcRenderer.invoke(IPC_CHANNELS.homeBind, raw),
+  cancelBindHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeCancelBind),
+  unbindHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeUnbind)
 })
