@@ -1,0 +1,75 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: remote-enroll-pairing-code
+sections:
+  Implementation:
+    gateway-pairing-no-peer:
+      text: |
+        tools/dsh-authgw 网关侧：去掉远程 --peer/来源白名单（控制请求 Peer 字段与校验、checkPeer、enroller source allowlist 全部移除；保留 remote 标志）。远程 13083 监听仍绑 127.0.0.1 且强制 PROXY v2 头（缺/坏头 TLS 前断开），真实来源只进审计/观测。新增远程 POST /enroll/preflight：校验来源头、窗口、token 与 ECDSA 持有证明，通过返回 {ok:true,label:<终端标签>}；不消耗 token、不触发终端确认、不签发；无效按原错误码拒绝，不显示码。远程 POST /enroll 必须带 pair 字段（64 位小写十六进制承诺；缺失或格式错 400 bad_pair，不消耗 token、不请求确认、不签发）；token 校验通过后单次 CAS 消耗一次；随后向控制口发配对提示事件（含第 n 次/共 3 次，不含码/承诺），等待终端回承诺并常数时间比较：错则次数+1，同一窗口第 3 次错立即取消挂起请求、关闭 13083 监听、不签发；对后才发原有 confirm 事件（设备名/来源/公钥指纹）等 y，y 后才签发证书与 TOTP。审计新增 enroll_preflight、enroll_pair_prompt、enroll_pair_verified、enroll_pair_rejected（含尝试次数）；日志与审计不含 token、私钥、TOTP、证书、配对码明文或承诺哈希。本地 LAN 13082 登记无 preflight/配对码且行为不变。新增测试（名称固定）：TestRemotePairingPreflightDoesNotConsumeToken、TestRemotePairingRequiredAndBadCommit、TestRemotePairingWrongThreeTimesCloses、TestRemotePairingCorrectThenConfirm、TestRemotePairingAnySourceSameChecks、TestRemotePairingAuditHasNoSecrets；并改造现有 remote_* 测试到新流程、删除 peer 白名单断言。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code/tools/dsh-authgw && test -z "$(gofmt -l .)" && go test ./... -run 'TestRemotePairing' -count=1 -v > /tmp/pair-gw-tests.log 2>&1 && grep -q 'PASS: TestRemotePairingPreflightDoesNotConsumeToken' /tmp/pair-gw-tests.log && grep -q 'PASS: TestRemotePairingRequiredAndBadCommit' /tmp/pair-gw-tests.log && grep -q 'PASS: TestRemotePairingWrongThreeTimesCloses' /tmp/pair-gw-tests.log && grep -q 'PASS: TestRemotePairingCorrectThenConfirm' /tmp/pair-gw-tests.log && grep -q 'PASS: TestRemotePairingAnySourceSameChecks' /tmp/pair-gw-tests.log && grep -q 'PASS: TestRemotePairingAuditHasNoSecrets' /tmp/pair-gw-tests.log && tail -12 /tmp/pair-gw-tests.log && echo T_GW_PAIRING_OK
+    cli-pairing-no-peer:
+      text: |
+        tools/dsh-authgw onboard CLI：移除 --peer（传入应报未知参数；--remote 单独使用）；更新 onboardUsage 与 RUNBOOK 文案（不再需要节点名/--peer）。远程模式在 pair 事件时提示“请输入老板私聊发来的手机屏幕配对码（第 n/3 次）”，只接受恰好 6 位 ASCII 数字（格式不对本地重新提示、不发送、不计数）；用登记码中的 token 调用与网关相同的承诺函数（域分隔 SHA-256+token+code）计算 64 位十六进制承诺并只把承诺写入控制口应答；终端不回显到输出、不写日志、不保存明文码；收到错误提示事件后重试，3 次错误（网关作废）时命令失败退出。配对码通过后才显示设备名、来源地址、公钥指纹（沿用现有 confirm 文案）并等待 y。成功/拒绝/超时/信号/任何错误都照旧撤销 13083 映射并核对 serve JSON 与执行前一致（含配对码阶段出错）。新增/调整测试（名称固定）：TestOnboardRemotePairingFlow、TestOnboardRemotePairWrongThreeTimes、TestOnboardRemoteNoPeerFlag；既有 13083 映射生命周期测试改为走配对码提示；假 Runner 仍只允许唯一新增与撤销映射命令。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code/tools/dsh-authgw && go test ./... -run 'TestOnboardRemote' -count=1 -v > /tmp/pair-cli-tests.log 2>&1 && grep -q 'PASS: TestOnboardRemotePairingFlow' /tmp/pair-cli-tests.log && grep -q 'PASS: TestOnboardRemotePairWrongThreeTimes' /tmp/pair-cli-tests.log && grep -q 'PASS: TestOnboardRemoteNoPeerFlag' /tmp/pair-cli-tests.log && tail -12 /tmp/pair-cli-tests.log && echo T_CLI_PAIRING_OK
+    android-core-preflight-pairing:
+      text: |
+        Android core：DeviceEnrollment 远程流程改为：等内嵌隧道就绪（已有，≤15 秒）→ POST /enroll/preflight（同 TLS/家根证书/规范主机名校验，带 token/spki/proof；返回 ok+label）→ 预检成功后用 SecureRandom（测试可注入）生成 6 位数字码（含前导零）、用共享算法 hex(SHA-256("dsh-enroll-pair-v1\0"+token+"\0"+code)) 计算承诺，回调界面显示码与目标（家里主机名+label）→ POST /enroll 带 pair 承诺、token/spki/proof 并等待原响应；失败映射：pair_failed → 新 EnrollException.Reason（如 PAIR_REJECTED），预检/登记失败沿用现有原因；任何失败不保存登记、删除新密钥并在内存清除码与承诺；码/承诺不落盘、不进日志/诊断/错误消息。新增 testdata/enroll-pair-vectors.json（含 token、含前导零的 6 位 code、期望 64 位 hex）：Go 与 Kotlin 测试读同一夹具。无 enrollhost 的本地路径完全不变（不预检、不出码、不提交 pair）。JUnit 测试名固定：remotePairAfterPreflightIsShownAndSubmitted、remotePreflightFailureShowsNoPairCode、pairCommitMatchesSharedVectors、remotePairFailureKeepsOldRegistration、localEnrollmentHasNoPairing。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) > /tmp/pair-core-tests.log 2>&1 && grep -q 'BUILD SUCCESSFUL' /tmp/pair-core-tests.log && for n in remotePairAfterPreflightIsShownAndSubmitted remotePreflightFailureShowsNoPairCode pairCommitMatchesSharedVectors remotePairFailureKeepsOldRegistration localEnrollmentHasNoPairing; do grep -Rqs "$n" android/core/build/test-results/test || { echo "missing $n"; exit 1; }; done && tail -4 /tmp/pair-core-tests.log && echo T_CORE_PAIRING_OK
+    android-app-pairing-ui:
+      text: |
+        Android app 绑定 UI：HomeAccess/DeviceEnrollment 暴露配对码状态与回调；HomeBindingFlow 的 Waiting 状态带 remote、fingerprint、pairingCode、label/target；HomeBindScreen 在远程登记预检成功后清晰显示分组 6 位配对码（如 123 456）、登记目标（家里主机名+终端标签）和“仅在本人手机发起登记时把码报给运维私聊”的提示，同时保留公钥指纹与进度显示；配对失败显示“配对码不正确或已作废，请重新发起”的双语说明；成功/失败/取消立即清除配对码状态；本地无 enrollhost 流程界面不变；界面/日志不出现明文码、承诺、token。必须通过 assembleDebug 编译（本工作树先构建 AAR）。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk && node scripts/build-android-tstunnel.mts && android/gradlew -p android assembleDebug) > /tmp/pair-app-build.log 2>&1 && tail -5 /tmp/pair-app-build.log && grep -q 'BUILD SUCCESSFUL' /tmp/pair-app-build.log && echo T_APP_PAIR_UI_BUILD_OK
+    docs-runbook-pairing:
+      text: |
+        文档与手册：更新 docs/public-access-runbook.md 第 5 节远程登记与 tools/dsh-authgw/RUNBOOK.md：删除节点确认/--peer 前置与来源白名单说法；写清远程命令（onboard --remote --label … --text）、手机预检（token+ECDSA 证明）通过后才出 6 位配对码、老板本人把手机实时显示的码发运维私聊（不发群/不写日志/不截图留存）、运维终端录入 6 位码（格式不对不计次；3 次错误作废并关窗）、通过后才显示设备名/来源/指纹并核对老板确认按 y、来源地址仅记审计/不作授权、tailnet 仅 13083 临时映射（不动 13080/18791/ACL/SSH/frp/dsh-web/防火墙）、失败/超时/中断/错码的清理与手工撤销（sudo -n tailscale serve --tcp=13083 off）与 serve JSON 基线核对；不泄露任何 token/码/密钥。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && grep -q '配对码' docs/public-access-runbook.md && grep -q 'onboard --remote' docs/public-access-runbook.md && ! grep -q -- '--peer' docs/public-access-runbook.md && ! grep -q -- '--peer' tools/dsh-authgw/RUNBOOK.md && grep -q '6 位' tools/dsh-authgw/RUNBOOK.md && (cd tools/dsh-access && go test ./... -count=1) > /tmp/pair-access-tests.log 2>&1 && tail -3 /tmp/pair-access-tests.log && echo T_DOCS_PAIRING_OK
+  Testing:
+    gateway-go-tests:
+      text: |
+        重跑 tools/dsh-authgw 全部 Go 测试（含新配对码流程、旧本地 LAN 登记回归、审计无秘密、CLI 映射生命周期），退出 0；日志留作评审证据。命令不得再用 go build ./... 留下二进制。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code/tools/dsh-authgw && go test ./... -count=1 -v > /tmp/pair-gw-all-tests.log 2>&1 && grep -c '^--- PASS' /tmp/pair-gw-all-tests.log && tail -4 /tmp/pair-gw-all-tests.log && echo T_GW_ALL_PAIR_OK
+    android-core-tests:
+      text: |
+        重跑 Android core 全量 JUnit 测试（含预检/配对码/共享承诺夹具与旧本地登记回归），要求 BUILD SUCCESSFUL；日志留证。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) > /tmp/pair-core-all-tests.log 2>&1 && grep -q 'BUILD SUCCESSFUL' /tmp/pair-core-all-tests.log && tail -4 /tmp/pair-core-all-tests.log && echo T_CORE_ALL_PAIR_OK
+    desktop-home-tests:
+      text: |
+        重跑桌面 home 两个测试文件（桌面端不改，确认本地登记与远程码拒绝不变），要求全部通过。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && npx vitest run src/main/home/protocol.test.ts src/main/home/access.test.ts --reporter=verbose > /tmp/pair-desktop-tests.log 2>&1 && grep -qE 'Tests[[:space:]]+[0-9]+ passed' /tmp/pair-desktop-tests.log && tail -8 /tmp/pair-desktop-tests.log && echo T_DESKTOP_UNCHANGED_OK
+    full-project-regression:
+      text: |
+        运行 config.yaml 的完整项目回归命令（逐字，不改写）；期望退出 0；保留完整日志供实现评审。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  Verification:
+    scope-and-verify:
+      text: |
+        实现评审范围与证据门：只允许改 tools/dsh-authgw/**、android/core/src/**、android/app/src/main/kotlin/work/keepwriting/dshanywhere/**、testdata/enroll-pair-vectors.json、docs/public-access-runbook.md、.strict-spec-driven/changes/remote-enroll-pairing-code/**；不得改依赖/go.mod、src/main/home（桌面不改）、其它产品代码或别的工作树；不得做生产动作（不启 13082/13083、不动 serve/ACL/SSH/frp/dsh-web/防火墙/华为手机、不发布）。完成后运行 strict-spec-cli verify remote-enroll-pairing-code 必须 valid；确认未留下 go build 二进制；交架构师实现评审。
+      status: pending
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && ! git status --porcelain | grep -vE '^.. (tools/dsh-authgw/|android/core/src/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|testdata/enroll-pair-vectors\.json|docs/public-access-runbook\.md|\.strict-spec-driven/changes/remote-enroll-pairing-code/).*' | grep -q . && ! git diff --name-only $(git merge-base HEAD dev) | grep -vE '^(tools/dsh-authgw/|android/core/src/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|testdata/enroll-pair-vectors\.json|docs/public-access-runbook\.md|\.strict-spec-driven/changes/remote-enroll-pairing-code/).*' | grep -q . && strict-spec-cli verify remote-enroll-pairing-code > /tmp/pair-verify.json 2>&1 && grep -q '"valid":true' /tmp/pair-verify.json && echo T_PAIR_SCOPE_VERIFY_OK
+    live-untouched:
+      text: |
+        现网未被本次实施改动：13082/13083/13084 均未监听；tailscale serve JSON 哈希仍 f8d00cca64aa0f3eda97478522500c066a37bd3950cc0c0357bad4aa7532553d；dsh-web MainPID 1466 active；未执行任何远程登记、映射、发布或手机操作。任一不符停手并回报。
+      status: pending
+      command: |
+        ! ss -ltn | grep -qE ':(13082|13083|13084)\b' && [ "$(tailscale serve status --json | sha256sum | cut -d' ' -f1)" = f8d00cca64aa0f3eda97478522500c066a37bd3950cc0c0357bad4aa7532553d ] && [ "$(systemctl --user show dsh-web -p MainPID --value)" = 1466 ] && echo T_LIVE_UNTOUCHED_OK

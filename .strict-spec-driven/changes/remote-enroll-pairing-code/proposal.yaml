@@ -1,0 +1,52 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: remote-enroll-pairing-code
+  status: proposed
+summary:
+  what:
+    - |
+      为远程一次性登记加入手机屏配对码挑战应答，并取消预先确认 tailnet 节点与来源白名单前置：运维在 GAMEPC 运行 onboard --remote --label …（不再需要 --peer），仅窗口期在 tailnet 临时开 13083；手机对 128 位 token 与 ECDSA 持有证明做远程预检，通过后才在本机用安全随机数生成绑定本次会话与设备公钥的一次性 6 位数字配对码并只在绑定页显示，同时显示登记目标（家里主机名与终端设备标签）；老板本人把手机上的码报给运维（私聊），运维在终端输入、网关核对承诺后才显示设备名/来源/公钥指纹并等待人工 y；真实来源地址只记录审计，不作授权或拒绝依据。
+    - |
+      保留全部其他安全门：128 位一次性 token、ECDSA 持有证明、单次 CAS、≤5 分钟窗口、单次待确认会话、配对码每窗口最多错 3 次即作废关窗、终端人工 y、失败/超时/中断立即关 13083 监听并撤映射核对 serve JSON 回基线、结构化审计（不记 token/私钥/TOTP/配对码原文或承诺哈希）。
+    - |
+      同步修订规格、运维手册、CLI/Android UI 与测试；默认本机 LAN 13082 登记与旧合一码、桌面端、旧入口与现网边界全部不变。
+  why:
+    - |
+      老板明确：配对码本身就是他的手机，不需要先确认节点名（plr-al50 还是 dsh-anywhere-android-10 仍未知且 plr-al50 离线）；应以只有本人手机实时显示的配对码确认登记的是他的终端，取消 --peer 与来源白名单前置。
+    - |
+      原远程确认只靠运维私聊比对指纹和预置节点来源，既依赖节点确认又可能被口头误确认；本次改成配对码挑战应答，并保留 token、私钥证明、单次 CAS、5 分钟窗口、次数限制、人工 y 与审计。
+    - |
+      远程登记仍只在 tailnet 上临时开 13083，不公网暴露；默认 home-only 与旧的本地 LAN 登记不动，旧入口/ACL/SSH/frp/dsh-web/防火墙/手机/发布不动。
+scope:
+  in:
+    - |
+      网关（tools/dsh-authgw）：远程 13083 监听去掉 --peer 与来源白名单（真实来源只记审计/观测，不参与授权或拒绝；仍强制 PROXY v2 头，缺/坏头在 TLS 前断开）；新增 POST /enroll/preflight，按同样校验验证 token 与 ECDSA 证明并返回 ok 与终端标签（不消耗 token、不触发人工确认、不签发）；远程 POST /enroll 必须带 pair 承诺（域分隔 SHA-256 绑定 token；缺失/格式错 400，不消耗 token、不确认、不签发）；控制口新增配对码提示/重试输入；同一窗口最多 3 次错误承诺即作废并关 13083 监听；正确后才进入设备名/来源/指纹与人工 y；本地 LAN 13082 登记不走预检与配对码。
+    - |
+      审计与日志：结构化事件覆盖窗口打开、预检、收到登记请求、配对码提示、配对码校验通过/失败（含尝试次数）、人工确认、签发、拒绝、超时与关闭；至少含窗口标识、模式、来源地址、公钥指纹、尝试次数与结果/设备标识；配对码明文、承诺哈希及原有 token/私钥/TOTP/证书均不进日志、审计与持久化。
+    - |
+      Android core/app：远程绑定先经内嵌 Tailscale 预检，成功后生成安全随机 6 位数字（含前导零）配对码，在绑定页清晰显示 6 位码、目标（家里主机名与网关返回的终端标签）和仅在本人手机发起登记时把码报给运维私聊的提示，同时保留公钥指纹与进度；计算同一承诺哈希并随登记请求提交；新增配对码失败原因与双语文案；成功/失败/取消立即清除内存中的码；无 enrollhost 的本地路径完全不变（不预检、不出码）。
+    - |
+      CLI/运维：onboard --remote 去掉 --peer；收到配对码提示时只接受 6 位数字（格式不对重提示、不发送/不计数），用登记码中的 token 在终端计算承诺并只发承诺（不打印/不记录明文码）；最多 3 次错误；通过后才显示设备名、来源、公钥指纹并等待 y；成功/拒绝/超时/信号/错误都撤销 13083 映射并核对 serve JSON 回基线；两份 runbook 更新流程：老板本人把本人手机实时显示的码发运维私聊，运维核对/输入后才按 y；不把码发群/写日志/截图留存；错误用尽/取消/清理/回滚。
+    - |
+      规格与测试：access-gateway 新增 remote-enrollment-pairing，修改 remote-enrollment-source（去掉来源授权与 peer 前置、涵盖 preflight、来源仅审计）与 enrollment-audit（配对码事件与禁记码/承诺）；device-sign-in 的 phone-enrollment 与 phone-home-access 的 bind-by-scan 同步远程预检/配对码/目标/清码/失败原因；access-gateway-security 修改 gateway-loopback-requires-proxy-header 例外（来源只审计、不按来源拒绝，仍强制 PROXY v2 头）；home-route-selection 不变。新增/调整 Go、Android core、App 与桌面回归；Go/Kotlin 用共享夹具 testdata/enroll-pair-vectors.json 核对承诺哈希一致。
+  out:
+    - |
+      不做生产动作：不开 13082/13083、不动现网/旧入口/ACL/SSH/frp/dsh-web/防火墙、不碰华为手机、不发版或推更新；这些均需老板另行批准。
+    - |
+      不预先确认或要求 tailnet 节点名，不保留 --peer 或来源白名单作为前置；来源不作授权/拒绝依据（只审计/观测）。
+    - |
+      不把配对码加到本机 LAN 13082 登记或桌面端；桌面端继续只做本机登记并拒绝远程码；不做桌面远程。
+    - |
+      不引入服务端生成配对码、短信/推送/外部服务、长期二次因子或新的持久状态；配对码只是本窗口一次性挑战；不改发版/节点确认（已取消）以外的既有计划与证据。
+unchanged_behavior:
+  - |
+    原有安全门保留：默认 home-only；远程仅窗口期在 tailnet 临时映射 13083、绝不公网；128 位一次性 token、ECDSA 持有证明、单次 CAS、≤5 分钟窗口、单次待确认会话、终端人工 y 后才签发；失败/拒绝/超时/中断不签发并立即关监听撤映射、核对 serve JSON 与执行前一致。
+  - |
+    本机 LAN 13082 登记流程与旧合一码完全不变（无预检、无配对码）；旧配置、旧绑定、既有登录/路线/更新/诊断行为不变。
+  - |
+    旧入口 13080/18791、dsh-lan.socket、dsh-web、frp/frpc、ACL/SSH、防火墙与现网服务不变；桌面端本地登记与拒绝远程码行为不变；老板华为手机不动。
+  - |
+    日志/审计不含 token、私钥、动态码密钥、证书，本次也不含配对码明文或承诺哈希；既有 POC/兼容性证据不重做。
