@@ -2,10 +2,13 @@ package work.keepwriting.dshanywhere
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.os.Handler
+import android.os.Looper
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import work.keepwriting.core.ChatDrafts
 import work.keepwriting.core.ChatBars
 import work.keepwriting.core.AvatarSaved
 import work.keepwriting.core.I18n
@@ -28,6 +31,8 @@ import work.keepwriting.core.serializeHarvestMarks
  */
 class PhonePrefsStore(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("phone", Context.MODE_PRIVATE)
+    /** 输入框草稿的独立存储（chat-draft-persistence）：与 phone 偏好、离线缓存分开，清除离线缓存不影响草稿。 */
+    private val drafts: SharedPreferences = context.getSharedPreferences("chat_drafts", Context.MODE_PRIVATE)
 
     var appearance by mutableStateOf(PhonePrefs.appearance(prefs.getString(KEY_APPEARANCE, null)))
         private set
@@ -130,6 +135,70 @@ class PhonePrefsStore(context: Context) {
             editor.apply()
         }
         botDialogCollapseTick++
+    }
+
+    // ---- 输入框草稿（chat-draft-persistence）：独立文件 chat_drafts，只存本机、不写日志、不上传、不随离线缓存清除 ----
+
+    /**
+     * 草稿变化计数：失败回退（[restoreChatDraft]）写入后在主线程加一；页面以它为 LaunchedEffect 的键重读草稿并回填输入框
+     * （只在读到的草稿与当前输入不同时回写，其它会话的回退不打断正在编辑的光标）。
+     */
+    var chatDraftRevision by mutableIntStateOf(0)
+        private set
+
+    /** 读某个会话的草稿文字（键为 ChatDrafts.key 的宿主 + 种类 + id 口径）；没有或读失败按空草稿。 */
+    fun loadChatDraft(key: String?): String =
+        if (key == null) "" else runCatching { drafts.getString(KEY_CHAT_DRAFT_TEXT + key, null) }.getOrNull() ?: ""
+
+    /** 失败前那条消息留下的待复用 requestId；没有、为空串或读失败按 null。 */
+    fun chatDraftRequestId(key: String?): String? =
+        if (key == null) null else runCatching { drafts.getString(KEY_CHAT_DRAFT_REQUEST_ID + key, null) }.getOrNull()?.takeIf { it.isNotEmpty() }
+
+    /**
+     * 输入框每一次变化即保存（onValueChange / 听写追加 / 换行替换）：写文字并清除待复用 requestId（用户编辑过的文字重发按新消息算）；
+     * 文字为空即删除该会话草稿。主线程调用，SharedPreferences.apply 异步落盘；写入失败静默、不抛。
+     */
+    fun saveChatDraft(key: String?, text: String) {
+        if (key == null) return
+        runCatching {
+            val editor = drafts.edit()
+            if (text.isEmpty()) {
+                editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+            } else {
+                editor.putString(KEY_CHAT_DRAFT_TEXT + key, text).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+            }
+            editor.apply()
+        }
+    }
+
+    /**
+     * 发送失败的纯文字退回该会话草稿（chat-draft-persistence）：按 [ChatDrafts.mergeDraft] 与现有草稿合并，仅当现有草稿为空时
+     * 保存待复用 requestId（[ChatDrafts.keepRequestId]）。可在任意线程调用（离线队列回收在写线程）：先在当前线程写
+     * SharedPreferences，再经主线程 Handler 递增 Compose 可观察的 [chatDraftRevision]（Compose 状态只在主线程改）。
+     */
+    fun restoreChatDraft(key: String?, failedText: String, requestId: String?) {
+        if (key == null) return
+        val current = loadChatDraft(key)
+        val merged = ChatDrafts.mergeDraft(current, failedText)
+        val keptRequestId = if (ChatDrafts.keepRequestId(current)) requestId?.takeIf { it.isNotEmpty() } else null
+        runCatching {
+            val editor = drafts.edit()
+            if (merged.isEmpty()) {
+                editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+            } else {
+                editor.putString(KEY_CHAT_DRAFT_TEXT + key, merged)
+                if (keptRequestId != null) editor.putString(KEY_CHAT_DRAFT_REQUEST_ID + key, keptRequestId)
+                else editor.remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+            }
+            editor.apply()
+        }
+        Handler(Looper.getMainLooper()).post { chatDraftRevision++ }
+    }
+
+    /** 发送被受理（在线派发或离线入队成功）后清掉该会话草稿与待复用 requestId。 */
+    fun clearChatDraft(key: String?) {
+        if (key == null) return
+        runCatching { drafts.edit().remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key).apply() }
     }
 
     /**
@@ -250,6 +319,12 @@ class PhonePrefsStore(context: Context) {
 
         /** Bot 私聊对话框的收起记录前缀（后接 botId；与房间的键互不复用，键名只在存储内部使用，不暴露给界面）。 */
         private const val KEY_PIXEL_BOT_DIALOG_COLLAPSED = "pixel_bot_dialog_collapsed."
+
+        /** 输入框草稿文字的前缀（后接 ChatDrafts.key 的宿主 + 种类 + id；独立文件 chat_drafts）。 */
+        private const val KEY_CHAT_DRAFT_TEXT = "draft."
+
+        /** 草稿待复用 requestId 的前缀（后接同一草稿键；只在用户未编辑时保留）。 */
+        private const val KEY_CHAT_DRAFT_REQUEST_ID = "draft.request_id."
 
         /** 玩家化身的本机种子（缺省不落盘）。 */
         private const val KEY_PIXEL_AVATAR_SEED = "pixel_avatar_seed"

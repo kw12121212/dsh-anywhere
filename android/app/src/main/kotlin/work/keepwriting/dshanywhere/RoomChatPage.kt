@@ -91,7 +91,21 @@ fun RoomChatPage(
     val mediaUi = rememberChatMediaUi()
     OutboxEffects(listState, controller.sendScrollSignal, controller.sentSignal, jump)
     val dockAnswered = remember(roomId) { androidx.compose.runtime.mutableStateListOf<String>() }
-    var input by remember(roomId) { mutableStateOf("") }
+    // 输入框草稿（chat-draft-persistence）：按会话键（宿主 + room + id）从本机装载，每次变化立即保存，不依赖连接状态；
+    // 失败回退由 restoreChatDraft 写入并递增 chatDraftRevision，这里重读——只在草稿与当前输入不同时回写，
+    // 其它群的回退不打断正在编辑的光标 / 输入法组合态
+    val draftKey = controller.draftKey(roomId)
+    val prefs = PhonePrefsStore.current
+    var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }
+    fun setDraft(value: String) {
+        input = value
+        prefs?.saveChatDraft(draftKey, value)
+    }
+    val draftRevision = prefs?.chatDraftRevision ?: 0
+    LaunchedEffect(draftRevision, draftKey) {
+        val loaded = prefs?.loadChatDraft(draftKey) ?: ""
+        if (loaded != input) input = loaded
+    }
     var showMentions by remember(roomId) { mutableStateOf(false) }
     var showGoalDialog by remember(roomId) { mutableStateOf(false) }
     var collapseState by remember(roomId) { mutableStateOf(MessageCollapse.CollapseState()) }
@@ -503,7 +517,7 @@ fun RoomChatPage(
             )
             val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
                 rememberVoiceDictation(voiceTranscribe).also { d ->
-                    d.onTranscribed = { text -> input += text }
+                    d.onTranscribed = { text -> setDraft(input + text) }
                     // 离线查看（offline-media-outbox）：录音不转写，排进离线语音队列，联网后自动转写发送
                     d.offlineAvailable = { controller.offlineHint != null }
                     d.canQueueOffline = { controller.canQueueOfflineVoice() }
@@ -514,23 +528,28 @@ fun RoomChatPage(
             }
             val enterToSend = LocalTeamPrefs.current.enterToSend
             LaunchedEffect(enterToSend) {
-                if (enterToSend && input.contains('\n')) input = input.replace('\n', ' ')
+                // 回车发送模式下把已有草稿里的换行压成空格：同样走 setDraft，保存的草稿与输入框一致
+                if (enterToSend && input.contains('\n')) setDraft(input.replace('\n', ' '))
             }
             val attachmentsReady = controller.attachments.all { it.status == "ready" }
             // 离线查看时带附件也把发送交给控制器，由它提示「离线时暂不支持发送附件」并保留输入（chat-offline-send-queue）：
             // 附件多半因断网上传失败，按就绪态拦下的话发送键没有任何反应，用户不知道这条为什么没排队
             val canTapSend = attachmentsReady || controller.offlineHint != null
             val hasDraft = input.isNotBlank() || controller.attachments.isNotEmpty()
+            // 待复用 requestId（chat-draft-persistence）：失败回退的草稿未编辑就重发时复用原值，避免重复投递；带附件时不复用
+            val reusableRequestId = if (controller.attachments.isEmpty()) prefs?.chatDraftRequestId(draftKey) else null
             val doSend: () -> Unit = {
                 val text = input.trim()
-                if (!controller.busy && canTapSend && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
-                    input = ""
+                if (!controller.busy && canTapSend && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text, requestId = reusableRequestId)) {
+                    // 发送被受理：清掉该群草稿与待复用 requestId（返回 false 时草稿与 id 都保留）
+                    prefs?.clearChatDraft(draftKey)
+                    setDraft("")
                 }
             }
             ChatComposerCard(
                 value = input,
                 onValueChange = { fresh ->
-                    input = fresh
+                    setDraft(fresh)
                     showMentions = fresh.isNotEmpty() && fresh.last() == '@'
                 },
                 placeholder = tr("发消息（@ 提及成员）", "Message (@ to mention)"),
@@ -603,7 +622,7 @@ fun RoomChatPage(
                 Column {
                     members.forEach { name ->
                         TextButton(onClick = {
-                            input = input.dropLast(1) + "@" + name + " "
+                            setDraft(input.dropLast(1) + "@" + name + " ")
                             showMentions = false
                         }) { Text("@$name") }
                     }
@@ -646,7 +665,7 @@ fun RoomChatPage(
                 Column {
                     members.forEach { name ->
                         TextButton(onClick = {
-                            input = (if (input.isBlank()) "" else input + " ") + tr("（引用了 $name 的聊天）", "(Quoted $name's chat)")
+                            setDraft((if (input.isBlank()) "" else input + " ") + tr("（引用了 $name 的聊天）", "(Quoted $name's chat)"))
                             showRefPicker = false
                         }) { Text(name) }
                     }

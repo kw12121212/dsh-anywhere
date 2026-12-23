@@ -86,11 +86,22 @@ class ChatController(
      * 401/403 等非网络失败不触发。缺省为 null——不触发，行为同以前。
      */
     private val onSendNetworkFailure: (() -> Unit)? = null,
+    /**
+     * 纯文字发送失败退回草稿（chat-draft-persistence）：在线发送失败且该行无附件、正文非空时，从发送箱移除该行并经此通道
+     * 把文字与待复用 requestId 写回该会话草稿（外壳注入 PhonePrefsStore.restoreChatDraft）。缺省 null——失败仍留「未发送」行。
+     */
+    private val onRestoreDraft: ((key: String, text: String, requestId: String?) -> Unit)? = null,
 ) {
     /** 读取当前聊天的端点与 payload（按种类）。 */
     private fun readRequest(id: String): Pair<String, String> =
         if (agent) "agent-chat" to work.keepwriting.core.DshAgents.Requests.chat(id)
         else "chat" to work.keepwriting.core.BotParts.chatRequest(id, viewPart?.let { work.keepwriting.core.BotParts.partCursor(it) })
+
+    /**
+     * 聊天的草稿键（chat-draft-persistence）：与聊天缓存同口径（宿主 + bot/agent + id）。页面按自己的 botId 取键，
+     * 这样切换聊天的第一帧就拿到新聊天的键（控制器打开在 executor 上异步完成）；不传 id 为当前打开的聊天，没打开为 null。
+     */
+    fun draftKey(id: String? = botId): String? = id?.let { keyOf(it) }
 
     /** 渲染行（稳定 key 供 LazyColumn 锚定：单次原子替换不可变列表，消除后台清表闪烁与越界）。 */
     data class Row(val key: Long, val item: ChatRender.Item)
@@ -791,7 +802,7 @@ class ChatController(
      * 离线查看中（chat-offline-send-queue）：请求发不出去，文字消息改为进入离线队列，联网后自动补发；
      * 队列已满时拒绝并保留输入内容。
      */
-    fun send(text: String, mode: String? = null): Boolean {
+    fun send(text: String, mode: String? = null, requestId: String? = null): Boolean {
         if (currentSessionId == null) {
             // Agent 的会话全部归档后没有会话可发：提示去「会话」菜单新建，而不是让用户等待
             notice = if (agent && openedOnce) tr("还没有会话，请在「会话」菜单新建", "No session yet. Create one from the Sessions menu")
@@ -814,7 +825,8 @@ class ChatController(
             })
         }
         execute(Runnable {
-            val rid = if (!agent && (mode != null || attachmentMode() != work.keepwriting.core.StagedAttachments.Mode.LEGACY)) {
+            // 失败后退回草稿、未编辑就重发的文字复用原 requestId（chat-draft-persistence）；否则维持原生成逻辑
+            val rid = requestId ?: if (!agent && (mode != null || attachmentMode() != work.keepwriting.core.StagedAttachments.Mode.LEGACY)) {
                 work.keepwriting.core.StagedAttachments.newRequestId()
             } else null
             if (queue == null || !queueOffline(text, mode, rid)) {
@@ -950,12 +962,25 @@ class ChatController(
             notice = null
             noticeIsLoadError = false
         } else {
-            outboxStore.setState(id, work.keepwriting.core.Outbox.State.FAILED)
-            notice = tr("$failure，可点按重试", "$failure. Tap to retry")
+            val entry = outboxStore.get(id)
+            if (entry != null && isPlainTextEntry(entry) && onRestoreDraft != null) {
+                // 纯文字失败（chat-draft-persistence）：不留「未发送」行——从发送箱移除，把文字与待复用 requestId 退回该会话草稿
+                outboxStore.remove(id)
+                onRestoreDraft.invoke(entry.chatKey, entry.text, entry.requestId)
+                notice = tr("$failure，内容已退回输入框", "$failure. Returned to the input box")
+            } else {
+                // 带附件 / 回执的行：仍转「未发送」，等用户点按重试或删除（草稿不承载附件）
+                outboxStore.setState(id, work.keepwriting.core.Outbox.State.FAILED)
+                notice = tr("$failure，可点按重试", "$failure. Tap to retry")
+            }
             noticeIsLoadError = false
         }
         refreshOutboxView()
     }
+
+    /** 纯文字行：无附件（旧版回执与 0.4.3 暂存都为空）且正文非空——发送失败才退回草稿；带附件行保持「未发送」可重试。 */
+    private fun isPlainTextEntry(entry: work.keepwriting.core.Outbox.Entry): Boolean =
+        entry.receipts.isEmpty() && entry.stagedImages.isEmpty() && entry.stagedFiles.isEmpty() && entry.text.isNotBlank()
 
     /**
      * 补发一条离线排队的私聊 / Agent 会话消息（chat-offline-send-queue）：请求体与在线发送同一段代码，
@@ -978,19 +1003,25 @@ class ChatController(
                     is DsbotApi.Result.BotError -> work.keepwriting.core.SendOutcome.REJECTED
                     is DsbotApi.Result.Failure -> failureOutcome(res)
                 }
-                noteQueuedFailure(row.chatId, outcome)
+                // 纯文字排队行失败由外壳从队列移除并退回草稿（chat-draft-persistence）：提示改为「内容已退回输入框」
+                noteQueuedFailure(row.chatId, outcome, textOnly = row.media.isEmpty() && !row.voicePending)
                 onDone(outcome)
             }
         })
     }
 
-    /** 补发失败的提示只给正开着这个聊天的人看：行本身已经转成「未发送，点按重试」。 */
-    private fun noteQueuedFailure(chatId: String, outcome: work.keepwriting.core.SendOutcome) {
+    /**
+     * 补发失败的提示只给正开着这个聊天的人看。纯文字行（chat-draft-persistence）由外壳从队列移除并把文字退回草稿，
+     * 提示「内容已退回输入框」；带附件 / 语音行仍是「未发送，点按重试」。
+     */
+    private fun noteQueuedFailure(chatId: String, outcome: work.keepwriting.core.SendOutcome, textOnly: Boolean = false) {
         if (outcome == work.keepwriting.core.SendOutcome.SENT || botId != chatId) return
-        notice = if (outcome == work.keepwriting.core.SendOutcome.REJECTED) {
-            tr("排队消息发送失败，可点按重试", "A queued message could not be sent. Tap to retry")
-        } else {
-            tr("排队消息发送失败（网络），可点按重试", "A queued message could not be sent (network). Tap to retry")
+        val rejected = outcome == work.keepwriting.core.SendOutcome.REJECTED
+        notice = when {
+            textOnly && rejected -> tr("排队消息发送失败，内容已退回输入框", "A queued message could not be sent. Returned to the input box")
+            textOnly -> tr("排队消息发送失败（网络），内容已退回输入框", "A queued message could not be sent (network). Returned to the input box")
+            rejected -> tr("排队消息发送失败，可点按重试", "A queued message could not be sent. Tap to retry")
+            else -> tr("排队消息发送失败（网络），可点按重试", "A queued message could not be sent (network). Tap to retry")
         }
         noticeIsLoadError = false
     }
@@ -1758,8 +1789,9 @@ class ChatController(
      * 发送：有附件时要求全部 ready（uploading/failed 提示），0.4.3/send-images 经 POST /api/bot send 提交
      * （images/files + requestId 去重），旧远端经 mux session/prompt 提交；纯文本仍走 send。
      */
-    fun sendOrAttach(text: String, mode: String? = null): Boolean {
-        if (attachments.isEmpty()) return send(text, mode = mode)
+    fun sendOrAttach(text: String, mode: String? = null, requestId: String? = null): Boolean {
+        // 纯文字路径把待复用 requestId 交给 send；带附件路径沿用原来的生成逻辑（草稿不承载附件，不复用其 requestId）
+        if (attachments.isEmpty()) return send(text, mode = mode, requestId = requestId)
         // 离线查看中带附件的消息（offline-media-outbox）：附件字节写入私有暂存目录，随文字一起进离线队列，联网后自动上传并发送
         if (sendQueue != null && offlineHint != null) {
             return sendOfflineWithMedia(text, mode)

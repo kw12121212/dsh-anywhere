@@ -726,6 +726,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
             onOfflineQueued = ::nudgeReconnect,
             onSendNetworkFailure = ::nudgeReconnect,
+            // 纯文字发送失败退回草稿（chat-draft-persistence）：控制器从发送箱移除该行后把文字与待复用 requestId 写回本机草稿
+            onRestoreDraft = { k, t, r -> graph.phone.restoreChatDraft(k, t, r) },
         )
     }
 
@@ -782,6 +784,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
             onOfflineQueued = ::nudgeReconnect,
             onSendNetworkFailure = ::nudgeReconnect,
+            // 纯文字发送失败退回草稿（chat-draft-persistence）：控制器从发送箱移除该行后把文字与待复用 requestId 写回本机草稿
+            onRestoreDraft = { k, t, r -> graph.phone.restoreChatDraft(k, t, r) },
         )
     }
 
@@ -911,6 +915,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             // 发送触发重连（android-reconnect-deadends）：离线入队成功、在线发送遇网络失败都立即做一次连接检查
             onOfflineQueued = ::nudgeReconnect,
             onSendNetworkFailure = ::nudgeReconnect,
+            // 纯文字发送失败退回草稿（chat-draft-persistence）：控制器从发送箱移除该行后把文字与待复用 requestId 写回本机草稿
+            onRestoreDraft = { k, t, r -> graph.phone.restoreChatDraft(k, t, r) },
         )
     }
 
@@ -2307,6 +2313,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             graph.sendQueue.origin?.takeIf { it != origin }?.let { old -> graph.offlineMediaStore.deleteAll(old) }
             // 队列同样按源隔离：第一次指定源时读库并做启动恢复（遗留的发送中转未发送、已发送的删除）
             graph.sendQueue.activate(origin)
+            // 启动恢复留下的「未发送」纯文字行不留未发送：收口为对应会话的草稿（chat-draft-persistence）；媒体 / 语音行保持未发送可重试
+            reclaimFailedTextRows(graph)
             // 启动孤儿扫描（offline-media-outbox）：删掉当前源暂存目录里没有被任何队列行引用的文件（崩溃残留），
             // 队列行引用的文件保留
             val referenced = graph.sendQueue.snapshot.filter { it.origin == origin }.flatMap { it.media }.map { it.fileName }.toSet()
@@ -2448,6 +2456,11 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                 deleteStagedMedia(row)
             } else {
                 graph.sendQueue.markFailed(row.id)
+                // 纯文字排队行补发失败（chat-draft-persistence）：不留「未发送」行——先转未发送，再从队列移除并把文字与
+                // 待复用 requestId 退回该会话草稿（remove 返回 true 才回退，避免重复拼接）；带附件 / 语音行只转未发送，草稿不承载附件
+                if (row.media.isEmpty() && !row.voicePending) {
+                    if (graph.sendQueue.remove(row.outboxId)) graph.phone.restoreChatDraft(row.chatKey, row.text, row.requestId)
+                }
             }
             executor.execute {
                 onSendQueueChanged()
@@ -3284,6 +3297,27 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         ProbeFailure.Reason.TLS -> tr("安全连接（TLS）失败", "Secure connection (TLS) failed")
         else -> tr("连接失败", "Connection failed")
     }
+}
+
+/**
+ * 把离线队列里「未发送」的纯文字行收口为草稿（chat-draft-persistence）：补发被拒 / 网络失败、重启恢复把在途行转未发送、
+ * 后台同步交接 failSending 转未发送——这些行不留「未发送」，从队列移除并把文字与待复用 requestId 退回 [SendQueue.Row.chatKey]
+ * 对应会话的草稿（已打开的页面立即回填，未打开的下次进入恢复；应用从不自动重发）。
+ * 带附件 / 待转写语音 / 正文为空的行不动：草稿不承载附件与语音，它们保持「未发送，点按重试」。
+ * [SendQueue] 非线程安全：必须在 [AppGraph.offlineWriter] 线程调用（启动 activate 之后、onQueuedResult 写线程块、
+ * BackgroundSync 的 failSending 之后）；remove 返回 true 才回退，避免同一行重复拼接。返回收口的行数。
+ */
+internal fun reclaimFailedTextRows(graph: AppGraph): Int {
+    var reclaimed = 0
+    for (row in graph.sendQueue.snapshot) {
+        if (row.state != work.keepwriting.core.SendQueue.State.FAILED) continue
+        if (row.media.isNotEmpty() || row.voicePending || row.text.isEmpty()) continue
+        if (graph.sendQueue.remove(row.outboxId)) {
+            graph.phone.restoreChatDraft(row.chatKey, row.text, row.requestId)
+            reclaimed++
+        }
+    }
+    return reclaimed
 }
 
 /** 不可达期间的信息（offline-viewing）：[cleanUrl] 为不含 token 的干净地址，[reason] 为按原因分类的说明。 */

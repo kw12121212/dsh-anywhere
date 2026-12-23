@@ -99,7 +99,21 @@ fun BotChatPage(
     val mediaUi = rememberChatMediaUi()
     OutboxEffects(listState, controller.sendScrollSignal, controller.sentSignal, jump)
     val dockAnswered = remember(botId) { androidx.compose.runtime.mutableStateListOf<String>() }
-    var input by remember(botId) { mutableStateOf("") }
+    // 输入框草稿（chat-draft-persistence）：按会话键（宿主 + bot/agent + id）从本机装载，每次变化立即保存，不依赖连接状态；
+    // 失败回退由 restoreChatDraft 写入并递增 chatDraftRevision，这里重读——只在草稿与当前输入不同时回写，
+    // 其它会话的回退不打断正在编辑的光标 / 输入法组合态
+    val draftKey = controller.draftKey(botId)
+    val prefs = PhonePrefsStore.current
+    var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }
+    fun setDraft(value: String) {
+        input = value
+        prefs?.saveChatDraft(draftKey, value)
+    }
+    val draftRevision = prefs?.chatDraftRevision ?: 0
+    LaunchedEffect(draftRevision, draftKey) {
+        val loaded = prefs?.loadChatDraft(draftKey) ?: ""
+        if (loaded != input) input = loaded
+    }
     var collapseState by remember(botId) { mutableStateOf(MessageCollapse.CollapseState()) }
     var showPartsDialog by remember(botId) { mutableStateOf(false) }
     // 0.4.7 分段链：state.bots[].parts 只列旧分段，去掉当前会话后再加当前段（末项为当前段，下标即 chat cursor.part）
@@ -579,7 +593,7 @@ fun BotChatPage(
             val hasDraft = input.isNotBlank() || controller.attachments.isNotEmpty()
             val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
                 rememberVoiceDictation(voiceTranscribe).also { d ->
-                    d.onTranscribed = { text -> input += text }
+                    d.onTranscribed = { text -> setDraft(input + text) }
                     // 离线查看（offline-media-outbox）：录音不转写，排进离线语音队列，联网后自动转写发送
                     d.offlineAvailable = { controller.offlineHint != null }
                     d.canQueueOffline = { controller.canQueueOfflineVoice() }
@@ -591,15 +605,19 @@ fun BotChatPage(
             val enterToSend = LocalTeamPrefs.current.enterToSend
             val canSendIdle = !controller.working && !(controller.interrupted && !agentMode) && !controller.busy &&
                 hasDraft && canTapSend
+            // 待复用 requestId（chat-draft-persistence）：失败回退的草稿未编辑就重发时复用原值，避免重复投递；带附件时不复用
+            val reusableRequestId = if (controller.attachments.isEmpty()) prefs?.chatDraftRequestId(draftKey) else null
             val doSend: () -> Unit = {
                 val text = input.trim()
-                if (canSendIdle && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
-                    input = ""
+                if (canSendIdle && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text, requestId = reusableRequestId)) {
+                    // 发送被受理：清掉该会话草稿与待复用 requestId（返回 false 时草稿与 id 都保留）
+                    prefs?.clearChatDraft(draftKey)
+                    setDraft("")
                 }
             }
             ChatComposerCard(
                 value = input,
-                onValueChange = { input = it },
+                onValueChange = { setDraft(it) },
                 placeholder = if (agentMode) tr("发送消息给 DSH Agent…", "Message DSH Agent…") else tr("发消息…", "Message…"),
                 enterToSend = enterToSend,
                 singleLine = false,
@@ -618,17 +636,19 @@ fun BotChatPage(
                 onQueue = {
                     val text = input.trim()
                     if ((text.isNotEmpty() || controller.attachments.isNotEmpty()) &&
-                        controller.sendOrAttach(text, mode = work.keepwriting.core.QueueSteer.MODE_QUEUE)
+                        controller.sendOrAttach(text, mode = work.keepwriting.core.QueueSteer.MODE_QUEUE, requestId = reusableRequestId)
                     ) {
-                        input = ""
+                        prefs?.clearChatDraft(draftKey)
+                        setDraft("")
                     }
                 },
                 onSteer = {
                     val text = input.trim()
                     if ((text.isNotEmpty() || controller.attachments.isNotEmpty()) &&
-                        controller.sendOrAttach(text, mode = work.keepwriting.core.QueueSteer.MODE_STEER)
+                        controller.sendOrAttach(text, mode = work.keepwriting.core.QueueSteer.MODE_STEER, requestId = reusableRequestId)
                     ) {
-                        input = ""
+                        prefs?.clearChatDraft(draftKey)
+                        setDraft("")
                     }
                 },
             )

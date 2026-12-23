@@ -38,9 +38,10 @@ object BackgroundSyncRunner {
                 connection.runHeadlessSync(SYNC_TIMEOUT_MS) { graph.appForeground }
             } finally {
                 // 先停连接（停领新行、停预取与各线程池），再把遗留的发送中行置回未发送并等它落库；
+                // 同一写线程块里把其中的纯文字行收口为草稿（chat-draft-persistence：媒体 / 语音行保持未发送可重试）；
                 // 限时并容错：极端卡顿时不让这一步把同步闸锁死
                 connection.stop()
-                runCatching { graph.offlineWriter.submit { graph.sendQueue.failSending() }.get(5, TimeUnit.SECONDS) }
+                runCatching { graph.offlineWriter.submit { graph.sendQueue.failSending(); reclaimFailedTextRows(graph) }.get(5, TimeUnit.SECONDS) }
             }
             return result
         } finally {
