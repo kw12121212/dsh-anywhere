@@ -1268,4 +1268,49 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
   it('离线队列读取失败（非数组）时跳过本轮并保留映射', async () => {
     await queueReadFailure(vi.fn(async () => ({ ok: true }) as unknown as never[]))
   })
+
+  // 实现评审 R2（NIT2）：入队在途时恰好恢复在线再点一次——拦截不能只看离线，否则走在线分支再发一份
+  it('入队途中恢复在线再点发送仍只入队一次、不走在线发送', async () => {
+    let done!: (value: unknown) => void
+    const enqueue = vi.fn(() => new Promise((resolve) => { done = resolve }))
+    const call = vi.fn(async (endpoint: string) => reads(endpoint))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineEnqueue: enqueue }
+    render(<ChatPanel {...roomProps} targetId="r1" online={false} />, document.body)
+    await flush()
+    await type('once')
+    await clickSend()
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    render(<ChatPanel {...roomProps} targetId="r1" online={true} />, document.body)
+    await flush()
+    await clickSend()
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    expect(call.mock.calls.filter((c) => c[0] === 'send')).toHaveLength(0)
+    done({ ok: true })
+    await flush()
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    expect(inputValue()).toBe('')
+  })
+
+  // 实现评审 R2（NIT3）：offlineEnqueue 抛异常按入队失败处理——临时行移除、输入与草稿保留、横幅提示，之后还能再发
+  it('离线入队抛异常时移除临时行并保留输入与草稿，之后可再次发送', async () => {
+    let reject!: (reason: unknown) => void
+    const enqueue = vi
+      .fn()
+      .mockImplementationOnce(() => new Promise((_, r) => { reject = r }))
+      .mockResolvedValueOnce({ ok: true })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: reads, offlineEnqueue: enqueue }
+    render(<ChatPanel {...roomProps} targetId="r1" online={false} />, document.body)
+    await flush()
+    await type('keep me')
+    await clickSend()
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).not.toBeNull()
+    reject(new Error('ipc down'))
+    await flush()
+    expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
+    expect(inputValue()).toBe('keep me')
+    expect(readChatDraft(keyOf('r1')).text).toBe('keep me')
+    expect(q('chat-error-banner').textContent).toContain('Could not queue the message offline')
+    await clickSend()
+    expect(enqueue).toHaveBeenCalledTimes(2)
+  })
 })

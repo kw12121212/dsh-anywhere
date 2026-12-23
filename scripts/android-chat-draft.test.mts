@@ -214,13 +214,13 @@ describe('安卓输入框草稿持久化与失败回退（chat-draft-persist-and
       expect(page, `${name}：进入时装载草稿`).toContain('var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }')
       const setDraft = funBody(page, 'fun setDraft(')
       expect(setDraft, `${name}：setDraft 写输入并立即保存（R1 返工后带 base，返回 effective 回填）`).toContain('val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value')
-      // 所有输入修改都经 setDraft：input 只在 setDraft（两次：新值、并入退回后的 effective）、回填的 LaunchedEffect 与发送受理处被赋值
+      // 所有输入修改都经 setDraft / setDraftFromInput：input 只在两者（各两次：新值、并入退回后的 effective）、回填的 LaunchedEffect 与发送受理处被赋值
       const sends = page.match(/controller\.sendOrAttach\([^)]*\)/g) ?? []
       expect(sends.length, `${name}：发送调用数`).toBeGreaterThanOrEqual(1)
-      expect(count(page, 'input = '), `${name}：input 只在 setDraft（2）、回填（1）与每处发送受理处赋值`).toBe(3 + sends.length)
+      expect(count(page, 'input = '), `${name}：input 只在 setDraft（2）、setDraftFromInput（2）、回填（1）与每处发送受理处赋值`).toBe(5 + sends.length)
       expect(page, `${name}：不得残留绕过保存的直接赋值`).not.toMatch(/input \+= |onValueChange = \{ input = |input = ""/)
       expect(page, `${name}：输入变化即存`).toContain('onValueChange = {')
-      expect(page, `${name}：输入变化经 setDraft`).toMatch(/onValueChange = \{ (setDraft\(|fresh ->\n\s*setDraft\(fresh\))/)
+      expect(page, `${name}：输入变化经 setDraftFromInput（R2 返工：base 取输入框缓冲）`).toMatch(/onValueChange = \{ (setDraftFromInput\(|fresh ->\n\s*setDraftFromInput\(fresh\))/)
       expect(page, `${name}：听写追加也经 setDraft`).toContain('d.onTranscribed = { text -> setDraft(input + text) }')
       const effectAt = page.indexOf('LaunchedEffect(draftRevision, draftKey) {')
       expect(effectAt, `${name}：以 revision 与会话键为键重读草稿`).toBeGreaterThanOrEqual(0)
@@ -279,8 +279,8 @@ describe('安卓输入框草稿持久化与失败回退（chat-draft-persist-and
     expect(restore, '写盘仍在主线程 post 之前').toMatch(/editor\.apply\(\)[^]*Handler\(Looper\.getMainLooper\(\)\)\.post \{ chatDraftRevision\+\+ \}/)
     const clear = funBody(src, 'fun clearChatDraft(')
     expect(clear, '签名带 expected 守卫、返回是否清了').toContain('fun clearChatDraft(key: String?, expected: String? = null): Boolean')
-    expect(clear, '存储已不是刚发出的内容：返回 false 不改动').toContain('if (expected != null && !ChatDrafts.sentDraftUnchanged(readDraftText(key), expected)) return@synchronized false')
-    expect(clear, '守卫通过才删').toMatch(/return@synchronized false\n\s*runCatching \{ drafts\.edit\(\)\.remove\(KEY_CHAT_DRAFT_TEXT \+ key\)\.remove\(KEY_CHAT_DRAFT_REQUEST_ID \+ key\)\.apply\(\) \}\n\s*true/)
+    expect(clear, '存储已不是刚发出的内容：返回 false 不清（R2 返工后为块形态并回写剩余草稿）').toContain('if (expected != null && !ChatDrafts.sentDraftUnchanged(stored, expected)) {')
+    expect(clear, '守卫通过才删（R2 返工后守卫块带回写，形态为 return 后闭括号再 runCatching）').toMatch(/return@synchronized false\n\s*\}\n\s*runCatching \{ drafts\.edit\(\)\.remove\(KEY_CHAT_DRAFT_TEXT \+ key\)\.remove\(KEY_CHAT_DRAFT_REQUEST_ID \+ key\)\.apply\(\) \}\n\s*true/)
   })
 
   it('R1 返工 NativeShell onQueuedResult：写线程块开头按 id 取队列当前行，成功 / 失败分支与纯文字判定都用 current（转写后的语音行按纯文字退回）', () => {
@@ -309,5 +309,50 @@ describe('安卓输入框草稿持久化与失败回退（chat-draft-persist-and
       expect(snapshots.length, `${name}：每处发送在 trim 之后、sendOrAttach 之前记 sentDraft`).toBe(sends.length)
       expect(count(page, 'val sentDraft = input'), `${name}：sentDraft 恰好处处一次`).toBe(sends.length)
     }
+  })
+
+  it('R2 返工 BotChatPage / RoomChatPage：非 Compose 状态的 fieldText 记输入框实际内容，每次重组后 SideEffect 同步；onValueChange 走 setDraftFromInput 且 base 取 fieldText.value；派生修改仍走 setDraft', () => {
+    // Kotlin 同包不能有两个同名 top-level class：持有对象只定义一次（internal，两页共用），不是 Compose 状态
+    expect(count(read(paths.botPage) + read(paths.roomPage), 'internal class DraftFieldText(var value: String)'), 'DraftFieldText 两文件合计只定义一处，普通 var 不是 Compose 状态').toBe(1)
+    for (const [name, path] of [['BotChatPage', paths.botPage], ['RoomChatPage', paths.roomPage]] as const) {
+      const src = read(path)
+      expect(src, `${name}：导入 SideEffect`).toContain('import androidx.compose.runtime.SideEffect')
+      const page = funBody(src, `fun ${name}(`)
+      const inputAt = page.indexOf('var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }')
+      const fieldAt = page.indexOf('val fieldText = remember(draftKey) { DraftFieldText(input) }')
+      expect(fieldAt, `${name}：fieldText 在 input 声明后、以 input 初始化`).toBeGreaterThan(inputAt)
+      expect(page.indexOf('fun setDraft('), `${name}：setDraft 在 fieldText 之后`).toBeGreaterThan(fieldAt)
+      expect(page, `${name}：每次重组后把 input 同步进 fieldText`).toContain('SideEffect { fieldText.value = input }')
+      expect(page.indexOf('SideEffect { fieldText.value = input }'), `${name}：SideEffect 同步在 setDraft 之前（与 fieldText 声明相邻）`).toBeGreaterThan(fieldAt)
+      expect(page.indexOf('SideEffect { fieldText.value = input }'), `${name}：SideEffect 同步在 setDraft 之前`).toBeLessThan(page.indexOf('fun setDraft('))
+      const fromInput = funBody(page, 'fun setDraftFromInput(')
+      expect(fromInput, `${name}：setDraftFromInput 以输入框缓冲为 base`).toMatch(/fun setDraftFromInput\(value: String\) \{\n\s*(\/\/[^\n]*\n\s*)*val base = fieldText\.value\n\s*fieldText\.value = value\n\s*input = value\n\s*val effective = prefs\?\.saveChatDraft\(draftKey, value, base\) \?: value\n\s*if \(effective != input\) input = effective\n\s*\}/)
+      const setDraft = funBody(page, 'fun setDraft(')
+      expect(setDraft, `${name}：setDraft（派生修改）base 仍取 input`).toContain('val base = input')
+      expect(setDraft, `${name}：setDraft 不碰 fieldText（由 SideEffect 同步）`).not.toContain('fieldText')
+      // onValueChange 走 setDraftFromInput；听写 / @提及 / 引用 / 换行替换仍走 setDraft
+      expect(page, `${name}：onValueChange 调 setDraftFromInput`).toMatch(/onValueChange = \{ (setDraftFromInput\(|fresh ->\n\s*setDraftFromInput\(fresh\))/)
+      expect(page, `${name}：听写追加经 setDraft`).toContain('d.onTranscribed = { text -> setDraft(input + text) }')
+      expect(count(page, 'setDraftFromInput('), `${name}：setDraftFromInput 只有定义与 onValueChange 调用各一处`).toBe(2)
+    }
+    const room = funBody(read(paths.roomPage), 'fun RoomChatPage(')
+    expect(room, '群聊 @提及插入仍经 setDraft').toContain('setDraft(input.dropLast(1) + "@" + name + " ")')
+    expect(room, '群聊引用插入仍经 setDraft').toContain('setDraft((if (input.isBlank()) "" else input + " ") + tr("（引用了 $name 的聊天）", "(Quoted $name\'s chat)"))')
+    expect(room, '群聊换行替换仍经 setDraft').toContain("if (enterToSend && input.contains('\\n')) setDraft(input.replace('\\n', ' '))")
+    expect(room, '群聊 onValueChange 保留 showMentions 逻辑').toMatch(/onValueChange = \{ fresh ->\n\s*setDraftFromInput\(fresh\)\n\s*showMentions = fresh\.isNotEmpty\(\) && fresh\.last\(\) == '@'/)
+  })
+
+  it('R2 返工 PhonePrefsStore：clearChatDraft 守卫未通过时锁内用 reconcileSavedDraft(stored, expected, "") 回写剩余草稿（去掉已发 / 重复，空则删）并返回 false', () => {
+    const clear = funBody(read(paths.prefs), 'fun clearChatDraft(')
+    expect(clear, '锁内先读存储').toMatch(/synchronized\(draftLock\) \{\n\s*val stored = readDraftText\(key\)/)
+    expect(clear, '守卫判定用 stored').toContain('if (expected != null && !ChatDrafts.sentDraftUnchanged(stored, expected)) {')
+    const guard = blockAfter(clear, clear.indexOf('if (expected != null && !ChatDrafts.sentDraftUnchanged(stored, expected)) {'), 'if (expected != null && !ChatDrafts.sentDraftUnchanged(stored, expected)) {')
+    expect(guard, '剩余草稿 = 去掉刚发出的那份').toContain('val remaining = ChatDrafts.reconcileSavedDraft(stored, expected, "")')
+    expect(guard, '空则删文字与 requestId').toContain('editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)')
+    expect(guard, '非空写回剩余并清 requestId').toContain('editor.putString(KEY_CHAT_DRAFT_TEXT + key, remaining).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)')
+    expect(guard, '回写后返回 false 让页面回填剩余文字').toMatch(/editor\.apply\(\)\n\s*\}\n\s*return@synchronized false/)
+    expect(guard.indexOf('editor.apply()'), '先回写再返回 false').toBeLessThan(guard.indexOf('return@synchronized false'))
+    // 守卫通过的正常路径仍在：删文字与 requestId 并返回 true
+    expect(clear, '守卫通过照旧清').toMatch(/return@synchronized false\n\s*\}\n\s*runCatching \{ drafts\.edit\(\)\.remove\(KEY_CHAT_DRAFT_TEXT \+ key\)\.remove\(KEY_CHAT_DRAFT_REQUEST_ID \+ key\)\.apply\(\) \}\n\s*true/)
   })
 })

@@ -596,16 +596,22 @@ export function ChatPanel({
       // 离线（electron-offline-first）：文字与待发送附件（可能为空）一起进本地队列；入队被拒或没有入队通道时移除临时行，
       // 输入文字与草稿（连同待复用 requestId）原样保留、不新增排队行、不写映射，横幅提示（不触发发送失败音）；
       // 不把文字硬写回输入框——它本来就还在输入框 / 草稿里，等待期间用户继续输入的内容也不被覆盖。
-      // 实现评审 R1（B2）：入队在途标记在 finally 清（成功 / 被拒 / 通道抛异常都清），之后该会话才能发下一条
+      // 实现评审 R1（B2）：入队在途标记在 finally 清（成功 / 被拒 / 通道抛异常都清），之后该会话才能发下一条。
+      // 实现评审 R2（NIT3）：通道抛异常按入队失败处理——移除临时行、保留输入与草稿、横幅提示，不留永久「发送中」行
       try {
-        const res = await window.dshPixel?.offlineEnqueue?.({
-          localId: entry.localId,
-          targetId: mode === 'room' ? targetId : activeSessionId,
-          mode,
-          requestId: entry.requestId,
-          text: entry.text,
-          ...(pending.length > 0 ? { attachments: pending } : {})
-        })
+        let res: Awaited<ReturnType<NonNullable<typeof window.dshPixel.offlineEnqueue>>> | undefined
+        try {
+          res = await window.dshPixel?.offlineEnqueue?.({
+            localId: entry.localId,
+            targetId: mode === 'room' ? targetId : activeSessionId,
+            mode,
+            requestId: entry.requestId,
+            text: entry.text,
+            ...(pending.length > 0 ? { attachments: pending } : {})
+          })
+        } catch {
+          res = undefined
+        }
         if (res === undefined || !res.ok) {
           setOutbox((prev) => prev.filter((e) => e.localId !== entry.localId))
           setErrorBanner(res === undefined ? s.offlineQueueFailed : res.reason === 'limit' ? s.offlineQueueFull : s.offlineQueueFailed)
@@ -700,9 +706,10 @@ export function ChatPanel({
   const handleSend = (): void => {
     const text = draft.trim()
     if (text.length === 0 || readOnly) return
-    // 实现评审 R1（B2）：离线入队在途时忽略再次发送，必须在创建 outbox 行与 dispatchSend 之前拦截——否则连点会入队两条
-    // （requestId 不同，联网后两条都发出）；在途标记在 dispatchSend 离线分支的 finally 里清
-    if (!online && enqueueingRef.current.has(draftKey)) return
+    // 实现评审 R1（B2）：入队在途时忽略再次发送，必须在创建 outbox 行与 dispatchSend 之前拦截——否则连点会入队两条
+    // （requestId 不同，联网后两条都发出）；在途标记在 dispatchSend 离线分支的 finally 里清。
+    // 实现评审 R2（NIT2）：不看 online——入队途中恰好恢复在线再点一次，不拦截就会走在线分支再发一份
+    if (enqueueingRef.current.has(draftKey)) return
     // 新消息只进当前段：在旧分段视图里发送时先回到最新段，随后的拉取才能看到这条消息
     if (viewPartRef.current !== null) setViewPart(null)
     // 待复用 requestId（pixel-office-chat-draft）：失败退回的草稿没编辑过（当前输入与存下的草稿一致）就重发时复用原值，

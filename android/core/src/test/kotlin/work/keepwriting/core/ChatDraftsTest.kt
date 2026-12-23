@@ -120,4 +120,36 @@ class ChatDraftsTest {
         assertTrue(ChatDrafts.sentDraftUnchanged("", ""), "两边为空：视为未变")
         assertFalse(ChatDrafts.sentDraftUnchanged("x", ""), "一空一非空：已变")
     }
+
+    // ---- 实现评审 R2：输入框缓冲未重画的两个时序（base 取输入框实际显示的内容）与守卫回写 ----
+
+    @Test
+    fun reconcileKeepsReturnedTextWhenBufferStillShowsOldValue() {
+        // 路径 ②：LaunchedEffect 已把 input 设成「失败的那条\nab」，但输入框缓冲仍是「ab」；此时敲 c，回调给的是「abc」，
+        // base 必须取缓冲「ab」而不是 input：存储「失败的那条\nab」以「\nab」结尾 → 去尾 → 退回文字保留在前
+        assertEquals("失败的那条\nabc", ChatDrafts.reconcileSavedDraft("失败的那条\nab", "ab", "abc"), "缓冲未重画时敲字：退回文字保留")
+        // 对照：若误用 input「失败的那条\nab」作 base，存储等于 base → 直接写 abc → 退回文字丢失
+        assertEquals("abc", ChatDrafts.reconcileSavedDraft("失败的那条\nab", "失败的那条\nab", "abc"), "反例：base 取 input 会整段覆盖")
+    }
+
+    @Test
+    fun reconcileKeepsReturnedTextAcrossTwoInputsInOneFrame() {
+        // 路径 ③：退回后同一帧连来两次输入（输入法一次提交多步）。第一次并入成功并改了 input；第二次的 base 仍是缓冲（第一次的新值）
+        val first = ChatDrafts.reconcileSavedDraft("失败的那条\na", "a", "ab")
+        assertEquals("失败的那条\nab", first, "第一次输入：并入")
+        // 输入框缓冲此时是「ab」（未重组），input 已是「失败的那条\nab」；第二次输入「abc」以缓冲「ab」为 base
+        assertEquals("失败的那条\nabc", ChatDrafts.reconcileSavedDraft("失败的那条\nab", "ab", "abc"), "第二次输入：退回文字仍在前")
+        assertEquals("abc", ChatDrafts.reconcileSavedDraft("失败的那条\nab", "失败的那条\nab", "abc"), "反例：第二次若以 input 为 base 会整段覆盖")
+    }
+
+    @Test
+    fun clearGuardRewriteLeavesSingleCopyOnInstantFailure() {
+        // 极快失败：存储仍是「hello」时又退回「hello」→ 存储「hello\nhello」；守卫未过时用 reconcileSavedDraft(stored, sent, "") 回写：
+        // 去掉刚发出的那份，只剩一份退回文字（否则再点发送会发两遍）
+        assertEquals("hello", ChatDrafts.reconcileSavedDraft("hello\nhello", "hello", ""), "重复的已发内容去掉，只剩一份")
+        // 正常退回后用户没动：存储「失败的那条\nhello」→ 回写后只剩「失败的那条」
+        assertEquals("失败的那条", ChatDrafts.reconcileSavedDraft("失败的那条\nhello", "hello", ""), "已发的去掉，退回文字保留")
+        // 存储与刚发出的内容无关（异常形态）：整个存储保底保留
+        assertEquals("别的", ChatDrafts.reconcileSavedDraft("别的", "hello", ""), "异常形态：整个存储保留")
+    }
 }

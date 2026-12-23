@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -61,6 +62,10 @@ import work.keepwriting.dshanywhere.ui.theme.AppColors
  * - DS-Bot 悬浮圆角输入卡（ChatComposerCard）+ 顶栏统一操作，去除底部冗余双工具栏；
  * - 保留附件、语音听写、待处理停靠区、排队/插话、修复卡、分段切换、统计与媒体查看全部能力。
  */
+
+/** 输入框实际显示内容的持有对象（实现评审 R2）：不是 Compose 状态——只在 onValueChange 与每次重组后的 SideEffect 里更新。BotChatPage 与 RoomChatPage 共用。 */
+internal class DraftFieldText(var value: String)
+
 @Composable
 fun BotChatPage(
     controller: ChatController,
@@ -105,9 +110,21 @@ fun BotChatPage(
     val draftKey = controller.draftKey(botId)
     val prefs = PhonePrefsStore.current
     var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }
+    // 实现评审 R2（B3）：输入框有自己的编辑缓冲，重组后才换成新内容——退回已写进 input、输入框还没重画时敲字，回调给的是旧缓冲加新字；
+    // 用普通持有对象记「输入框实际显示的内容」，每次重组后同步，onValueChange 以它为 base（不以 input 为 base，否则整段覆盖丢掉退回文字）
+    val fieldText = remember(draftKey) { DraftFieldText(input) }
+    SideEffect { fieldText.value = input }
     fun setDraft(value: String) {
         // 实现评审 R1（B3）：带上页面旧值；失败退回恰好在这一帧到了存储，保存会把退回文字并入，合并结果立即回填输入框
         val base = input
+        input = value
+        val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value
+        if (effective != input) input = effective
+    }
+    // 输入框回调专用（R2）：base 取缓冲、先把它更新成新值再保存，同一帧连来两次输入也不会把退回文字盖掉
+    fun setDraftFromInput(value: String) {
+        val base = fieldText.value
+        fieldText.value = value
         input = value
         val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value
         if (effective != input) input = effective
@@ -622,7 +639,7 @@ fun BotChatPage(
             }
             ChatComposerCard(
                 value = input,
-                onValueChange = { setDraft(it) },
+                onValueChange = { setDraftFromInput(it) },
                 placeholder = if (agentMode) tr("发送消息给 DSH Agent…", "Message DSH Agent…") else tr("发消息…", "Message…"),
                 enterToSend = enterToSend,
                 singleLine = false,

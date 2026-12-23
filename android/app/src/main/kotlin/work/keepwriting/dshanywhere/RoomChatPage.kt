@@ -97,9 +97,21 @@ fun RoomChatPage(
     val draftKey = controller.draftKey(roomId)
     val prefs = PhonePrefsStore.current
     var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }
+    // 实现评审 R2（B3）：输入框有自己的编辑缓冲，重组后才换成新内容——退回已写进 input、输入框还没重画时敲字，回调给的是旧缓冲加新字；
+    // 用普通持有对象记「输入框实际显示的内容」，每次重组后同步，onValueChange 以它为 base（不以 input 为 base，否则整段覆盖丢掉退回文字）
+    val fieldText = remember(draftKey) { DraftFieldText(input) }
+    SideEffect { fieldText.value = input }
     fun setDraft(value: String) {
         // 实现评审 R1（B3）：带上页面旧值；失败退回恰好在这一帧到了存储，保存会把退回文字并入，合并结果立即回填输入框
         val base = input
+        input = value
+        val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value
+        if (effective != input) input = effective
+    }
+    // 输入框回调专用（R2）：base 取缓冲、先把它更新成新值再保存，同一帧连来两次输入也不会把退回文字盖掉
+    fun setDraftFromInput(value: String) {
+        val base = fieldText.value
+        fieldText.value = value
         input = value
         val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value
         if (effective != input) input = effective
@@ -554,7 +566,7 @@ fun RoomChatPage(
             ChatComposerCard(
                 value = input,
                 onValueChange = { fresh ->
-                    setDraft(fresh)
+                    setDraftFromInput(fresh)
                     showMentions = fresh.isNotEmpty() && fresh.last() == '@'
                 },
                 placeholder = tr("发消息（@ 提及成员）", "Message (@ to mention)"),

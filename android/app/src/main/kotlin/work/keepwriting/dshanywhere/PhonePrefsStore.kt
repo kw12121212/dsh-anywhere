@@ -217,11 +217,26 @@ class PhonePrefsStore(context: Context) {
      * 发送被受理（在线派发或离线入队成功）后清掉该会话草稿与待复用 requestId。
      * 实现评审 R1（B3）：带 [expected]（刚发出的内容）时只在存储仍是它才清——发送极快失败、退回已先一步写进存储的文字不被清掉；
      * 守卫未过返回 false 且不改动，页面据此把存储里的内容回填输入框。[expected] 缺省 null 兼容无条件清除。
+     * 实现评审 R2（NIT1）：守卫未过时顺手把存储回写成 `reconcileSavedDraft(stored, expected, "")`——极快失败把刚发出的那份又退回来
+     * （「hello」→「hello\nhello」），去掉已发 / 重复只剩一份退回文字（空则删），页面回填后不会再发两遍。
      */
     fun clearChatDraft(key: String?, expected: String? = null): Boolean {
         if (key == null) return true
         return synchronized(draftLock) {
-            if (expected != null && !ChatDrafts.sentDraftUnchanged(readDraftText(key), expected)) return@synchronized false
+            val stored = readDraftText(key)
+            if (expected != null && !ChatDrafts.sentDraftUnchanged(stored, expected)) {
+                val remaining = ChatDrafts.reconcileSavedDraft(stored, expected, "")
+                runCatching {
+                    val editor = drafts.edit()
+                    if (remaining.isEmpty()) {
+                        editor.remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+                    } else {
+                        editor.putString(KEY_CHAT_DRAFT_TEXT + key, remaining).remove(KEY_CHAT_DRAFT_REQUEST_ID + key)
+                    }
+                    editor.apply()
+                }
+                return@synchronized false
+            }
             runCatching { drafts.edit().remove(KEY_CHAT_DRAFT_TEXT + key).remove(KEY_CHAT_DRAFT_REQUEST_ID + key).apply() }
             true
         }
