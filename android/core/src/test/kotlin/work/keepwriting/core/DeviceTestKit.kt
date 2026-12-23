@@ -102,7 +102,8 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
 
     private fun respond(r: String): String {
         val body = r.substringAfter("\r\n\r\n")
-        if (r.startsWith("POST /enroll ")) return enroll(body)
+        if (r.startsWith("POST /enroll ")) { pairs += (Json.parse(body) as Json.Value.Object).members["pair"]?.let { (it as Json.Value.StringValue).value }; return enroll(body) }
+        if (r.startsWith("POST /enroll/preflight ")) return preflightReply?.invoke() ?: checked(body) ?: TestHome.ok("""{"ok":true,"label":"老板的手机"}""")
         if (r.startsWith("GET /api/discovery/v1 ")) discovery?.let { return it() }
         deviceError?.let { return error(403, it) }
         val cookie = Regex("(?i)\r\nCookie: __Host-dsh_gw_session=([^\r]*)").find(r)?.groupValues?.get(1).orEmpty()
@@ -129,8 +130,12 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
         return TestHome.ok("""{"ok":true}""", "Set-Cookie: ${setCookie(value)}\r\n")
     }
 
-    private fun enroll(body: String): String {
-        onEnroll()
+    /** 每次正式登记带的配对码承诺；本机登记没有。 */
+    val pairs = CopyOnWriteArrayList<String?>()
+    @Volatile var preflightReply: (() -> String)? = null
+
+    /** 注册码与持有证明不对时给出拒绝。 */
+    private fun checked(body: String): String? {
         if (field(body, "token") != token) return error(403, "bad_token")
         val spki = Base64.getDecoder().decode(field(body, "spki"))
         val ok = java.security.Signature.getInstance("SHA256withECDSA").run {
@@ -138,7 +143,13 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
             update("dsh-enroll-v1\u0000$token\u0000".toByteArray() + spki)
             verify(Base64.getDecoder().decode(field(body, "proof")))
         }
-        if (!ok) return error(400, "bad_proof")
+        return if (ok) null else error(400, "bad_proof")
+    }
+
+    private fun enroll(body: String): String {
+        onEnroll()
+        checked(body)?.let { return it }
+        val spki = Base64.getDecoder().decode(field(body, "spki"))
         val reply = TestHome.ok(enrolled(keys.chainOf(spki)))
         return enrollReply?.invoke(reply) ?: reply
     }
