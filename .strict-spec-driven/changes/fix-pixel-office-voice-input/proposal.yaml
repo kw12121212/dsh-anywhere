@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-office-voice-input
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 像素办公室私聊与群聊聊天面板补齐语音听写入口：PixelChatPanel.kt 的 PixelBotChatView 内 BotChatPage 调用与 PixelRoomChatView 内 RoomChatPage 调用各补传 voiceTranscribe = connection.manageApi.transcribe（与经典 ShellRouter.kt 两处同源同参），使既有 speechLive 门控、按住说话、离线语音暂存入队与转写补发在像素办公室路径可用；新增结构测试 scripts/android-pixel-office-voice.test.mts 锁住像素两处传参、经典两处保留与页面门控仍在，并补 t1/t2 门。
+  why:
+    - 2026-12-23 模拟器运行时验收（~/.local/share/dsh-handoff/chat-draft-persist-and-restore/evidence/emulator-runtime-verify/VERIFICATION.md 发现 D3）确认：PixelChatPanel.kt:170/241 调用 BotChatPage/RoomChatPage 未传 voiceTranscribe（页面参数默认 null），像素办公室私聊/群聊没有「按住说话」麦克风，离线语音队列在该 UI 路径不可达；经典界面 ShellRouter.kt:129/165 已传同一 connection.manageApi.transcribe。主规格 android-dsbot voice-input 已要求私聊与群聊输入栏按 live speech 显示麦克风，本变更补回像素路径缺失的既有行为。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel.kt：PixelBotChatView 的 BotChatPage 调用与 PixelRoomChatView 的 RoomChatPage 调用各增加 voiceTranscribe = connection.manageApi.transcribe；其余参数、顺序与行为不动。
+    - scripts/android-pixel-office-voice.test.mts：解析像素面板两处调用并断言传参正确、经典 ShellRouter 两处保留、BotChatPage/RoomChatPage 的 speechLive 门控与离线语音分支仍在；含 pixel-panel-passes-transcribe / classic-shell-router-keeps-transcribe / pages-gate-on-speech-live 三条结构用例。
+    - 门：gates/t1.sh 结构测试 + assembleDebug；gates/t2.sh 622 字节完整回归 + Android core XML + 红线 + 干净树 + verify 2/2；门镜像放 handoff，验证命令存入 tasks.yaml。
+  out:
+    - 不改 BotChatPage/RoomChatPage 签名、语音转写/录音/权限/离线队列/语音暂存与补发逻辑；不改 ShellRouter.kt、PixelOfficeScreen.kt、布局/收起/标题；不改 Electron src/ 与 e2e/ 既有断言；不改主规格与场景；不新增权限或依赖；不发版、不动 main/tag。
+    - 不修模拟器验收的其它项（T8 在线带附件发送失败、R2 旧分段离线附件、R3 转写途中清除行、UX 观察、Electron 草稿）；不重复 ③ fix-electron-offline-nits 的内容。
+unchanged_behavior:
+  - 经典界面语音听写（在线录音内存处理、按住录音/松开转写、文字插入输入框）、无 speech 或假/缺失时不显示麦克风、Agent 会话无麦克风、离线语音入队/转写/失败保留录音/补发与纯文字退回草稿等行为保持不变；像素办公室其它 UI（收起、标题、布局、更多菜单、离线附件/文字队列）保持不变。

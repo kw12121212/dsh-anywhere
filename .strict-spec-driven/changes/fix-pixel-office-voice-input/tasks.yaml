@@ -1,0 +1,76 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-office-voice-input
+sections:
+  Implementation:
+    t1-pixel-office-voice-transcribe:
+      text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-office-voice-input（分支 fix/pixel-office-voice-input，base dev fa884f35）实施：1) android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel.kt：PixelBotChatView 内 BotChatPage 调用与 PixelRoomChatView 内 RoomChatPage 调用各补 voiceTranscribe = connection.manageApi.transcribe（其余参数与行为不动）。2) 新增 scripts/android-pixel-office-voice.test.mts（// @vitest-environment node，只读源码，参照 scripts/android-pixel-chat-ime-and-layout.test.mts 的括号配对解析写独立实现）；含 3 条用例且名称含固定标记：pixel-panel-passes-transcribe（像素私聊 BotChatPage 调用与群聊 RoomChatPage 调用各恰含一次 voiceTranscribe = connection.manageApi.transcribe）、classic-shell-router-keeps-transcribe（ShellRouter.kt 经典两处仍传 connection.manageApi.transcribe）、pages-gate-on-speech-live（BotChatPage.kt 与 RoomChatPage.kt 仍以 voiceTranscribe != null && ...VoiceInput.speechLive(state) 门控）。3) 先证实改前测试红（缺失传参），再改后绿并保存红/绿日志；做 t1 变异演练（撤销像素任一处传参、或撤销经典传参）确认对应断言变红并保存日志。4) 原样跑 gates/t1.sh（test 文件、三标记 grep、PixelChatPanel grep、npx vitest run scripts/android-pixel-office-voice.test.mts、env JAVA_HOME=... ANDROID_HOME=... android/gradlew -p android assembleDebug），期望 T1_PIXEL_OFFICE_VOICE_OK、EXIT=0。5) 只暂存 PixelChatPanel.kt 与新测试文件提交（禁用 git add -A），apply t1。
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-pixel-office-voice.test.mts
+        grep -qF 'pixel-panel-passes-transcribe' scripts/android-pixel-office-voice.test.mts
+        grep -qF 'classic-shell-router-keeps-transcribe' scripts/android-pixel-office-voice.test.mts
+        grep -qF 'pages-gate-on-speech-live' scripts/android-pixel-office-voice.test.mts
+        grep -qF 'voiceTranscribe = connection.manageApi.transcribe' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel.kt
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-pixel-office-voice.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_PIXEL_OFFICE_VOICE_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门：树干净、t1 complete 后先 strict-spec-cli apply fix-pixel-office-voice-input 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（传参 grep；622 字节 config 回归原文；范围白名单 PixelChatPanel.kt、scripts/android-pixel-office-voice.test.mts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 2/2）。跑 Electron e2e 前确认无其它 worktree 并行；产物复制到 ~/.local/share/dsh-handoff/fix-pixel-office-voice-input/evidence/（gate-t1.*、gate-t2.*、regression.log、verify.json、guard.out、base-cmd.txt、红绿与变异日志）；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        grep -qF 'voiceTranscribe = connection.manageApi.transcribe' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel.kt
+        test -f scripts/android-pixel-office-voice.test.mts
+        grep -qF 'pixel-panel-passes-transcribe' scripts/android-pixel-office-voice.test.mts
+        mkdir -p /tmp/dnr-pixel-office-voice-input
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-pixel-office-voice-input/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-pixel-office-voice-input/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-pixel-office-voice-input/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel\.kt|scripts/android-pixel-office-voice\.test\.mts|\.strict-spec-driven/changes/fix-pixel-office-voice-input/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-pixel-office-voice-input/base-cmd.txt)" > /tmp/dnr-pixel-office-voice-input/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-pixel-office-voice-input/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-pixel-office-voice-input/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-pixel-office-voice-input > /tmp/dnr-pixel-office-voice-input/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-pixel-office-voice-input/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 2
+        assert d.get('completeTasks') == 2
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "
