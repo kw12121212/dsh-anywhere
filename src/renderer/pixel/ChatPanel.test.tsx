@@ -344,7 +344,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     vi.useFakeTimers()
     const enqueued: Record<string, unknown>[] = []
     let echo = false
-    let queue: { localId: string; status: string; text?: string; requestId?: string; attachments?: { kind: string; name: string; bytes: number }[] }[] = []
+    let queue: { localId: string; status: string; text?: string; requestId?: string }[] = []
     ;(window as { dshPixel?: unknown }).dshPixel = {
       call: vi.fn(async (endpoint: string) => {
         if (endpoint === 'room-chat') {
@@ -392,7 +392,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
   /** 搭建 B1 场景：离线带附件入队 1 条 → 恢复在线对账成 failed（带附件的行保留未发送）→ 再次离线。返回 enqueued 项与各行引用。 */
   async function setupOfflineFailedWithAttachment(overrides: { offlineRetryQueueItem?: (localId: string) => Promise<boolean> } = {}) {
     const enqueued: Record<string, unknown>[] = []
-    let queue: { localId: string; status: string; text?: string; requestId?: string }[] = []
+    let queue: { localId: string; status: string; text?: string; requestId?: string; attachments?: { kind: string; name: string; bytes: number }[] }[] = []
     const offlineEnqueue = vi.fn(async (item: Record<string, unknown>) => {
       enqueued.push(item)
       return { ok: true }
