@@ -1,0 +1,64 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: access-gateway
+operations:
+  ADDED:
+    remote-enrollment-source:
+      strength: MUST
+      statement: |
+        显式远程登记的 13083 登记口只接受经 tailnet 临时映射到达、且 PROXY v2 真实来源与命令指定节点地址完全一致的请求；缺少 PROXY 头或来源不符时返回 403 拒绝，不向终端要求确认、不签发证书与密钥，也不因网段内其他设备或任意 tailnet 节点而放行。每次远程登记运行前若 13083 已有映射则拒绝运行、不改动原有映射；窗口结束后临时映射被撤销，其余 tailnet 映射与执行前逐字一致。
+      scenarios:
+        wrong-source-rejected:
+          - GIVEN: 远程登记窗口打开且允许的节点为 A
+          - WHEN: 来源为其他节点或缺少 PROXY 头的请求提交注册码
+          - THEN: 返回 403，终端不要求确认，不签发证书或密钥
+        occupied-port-refused:
+          - GIVEN: tailnet 配置中 13083 已有映射
+          - WHEN: 运行远程登记命令
+          - THEN: 在改动任何映射前拒绝退出
+        cleanup-restores:
+          - GIVEN: 远程登记窗口因成功、拒绝、超时或中断结束
+          - WHEN: 命令退出
+          - THEN: 13083 登记口不可连接，13083 映射被移除，其余映射 JSON 与执行前一致
+    enrollment-audit:
+      strength: MUST
+      statement: |
+        每个登记窗口（本机或远程）都记录结构化审计事件，覆盖打开、收到登记请求、人工确认、签发、拒绝、超时与关闭，至少含窗口标识、模式、来源地址、公钥指纹与结果或设备标识；结构化审计日志与登记命令输出不得包含注册码、设备私钥、动态码密钥或证书内容，注册码只在给操作员看的注册码行或二维码中出现一次。
+      scenarios:
+        window-audited:
+          - GIVEN: 一次远程登记从窗口打开到签发完成
+          - WHEN: 查看网关结构化日志
+          - THEN: 能看到打开、请求、确认、签发与关闭事件，含来源地址与公钥指纹
+        no-secrets-in-logs:
+          - GIVEN: 登记窗口发生请求、确认与签发
+          - WHEN: 检查网关日志与该次登记命令输出
+          - THEN: 不出现注册码、设备私钥、动态码密钥与证书原文
+  MODIFIED:
+    home-only-enrollment:
+      strength: MUST
+      statement: |
+        新设备默认只能在家里终端运行登记命令期间注册：注册口只在命令运行时监听局域网地址，最长 5 分钟，注册码 128 位随机且只能用一次，设备须证明持有私钥，终端显示设备名与公钥指纹并由人输入 y 后才签发；没有跳过确认的选项。显式远程登记是一次性临时例外：终端运行远程登记命令的同一窗口内，只在 tailnet 上临时新增专用登记口（13083）的映射，窗口同样最长 5 分钟；仍使用同一一次性注册码、私钥持有证明与人工确认；命令退出、拒绝、超时或中断时立即删除映射并关闭注册口。拒绝、超时、命令退出时不返回任何证书或密钥，注册口立即关闭。动态码密钥只在成功响应中出现一次。
+      scenarios:
+        approved:
+          - GIVEN: 登记命令在等待
+          - WHEN: 新设备用注册码提交公钥与证明，终端输入 y
+          - THEN: 设备得到证书与动态码密钥并可登录，注册口关闭
+        declined:
+          - GIVEN: 登记命令在等待
+          - WHEN: 终端输入 y 以外的内容
+          - THEN: 设备得到拒绝，不含证书与密钥，注册码作废
+        command-exits:
+          - GIVEN: 登记命令在等待
+          - WHEN: 命令被中断
+          - THEN: 注册口在 1 秒内不可连接
+        remote-approved:
+          - GIVEN: 远程登记命令在等待，且来源是被允许的节点
+          - WHEN: 该节点经 13083 登记口用注册码提交公钥与证明，老板在运维私聊确认指纹且终端输入 y
+          - THEN: 设备得到证书与动态码密钥并可登录，登记口与 13083 临时映射关闭
+        remote-command-exits:
+          - GIVEN: 远程登记命令在等待
+          - WHEN: 命令被中断或超过 5 分钟
+          - THEN: 登记口在 1 秒内不可连接，13083 临时映射被移除
+  REMOVED: {}

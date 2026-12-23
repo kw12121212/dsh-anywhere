@@ -1,0 +1,121 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: remote-one-time-enrollment
+approach:
+  - |
+    网关侧（tools/dsh-authgw）：给控制口的 enroll 请求增加 remote 与 peer 字段。远程模式只由 onboard --remote --peer 触发：网关在 127.0.0.1:13083 临时开独立登记监听，复用同一 TLS 证书、一次性 token、ECDSA 持有证明、人工确认与签发流程；HTTP 之前强制解析 PROXY v2 真实来源，并与 peer 地址精确相等；缺 PROXY 头、来源不符或非 POST /enroll 一律拒绝；窗口仍固定 5 分钟；控制连接断开、超时、拒绝或签发完成立即关闭该监听。默认本机 LAN 13082 路径保持原样。
+  - |
+    CLI 与服务管理（dsh-authgw onboard）：新增 --remote --peer <tailnet IPv4>，两者必须同时给出、与本地登记互斥，仍要求终端 TTY 与人工 y。远程模式在收到控制口 ready 后、打印注册码前，用可注入 Runner 执行 sudo -n tailscale serve --bg --tcp=13083 --proxy-protocol=2 tcp://127.0.0.1:13083，并核对 serve JSON 恰好新增这一条、其他映射逐字不变；退出、拒绝、超时、SIGINT/SIGTERM 或任何错误时先撤销 13083 映射并核对 serve JSON 回到执行前基线，再退出。每次启动前若 13083 已被任何映射占用则直接拒绝、不覆盖；被强杀留下的残留映射按 runbook 手工撤销。
+  - |
+    Android 客户端：合一码新增可选字段 enrollhost=<host>:13083，只在含 enroll 时合法，主机必须与 origin 的主机相同、端口固定 13083，否则整行拒绝；保存的配置从不包含 enroll 与 enrollhost。DeviceEnrollment 在存在 enrollhost 时改用 HomeAccess 的 dialTailnet 经内嵌 Tailscale 连接 https://<host>:13083/enroll（仍用内置家里根证书并按规范主机名校验，TLS 只在现有 Connector/TlsTrust 路径建立，遵循 tls-only-in-connector），无 enrollhost 时原 LAN:13082 直连不变。远程登记要求手机已有可用的内嵌 Tailscale 节点状态（老板手机升级后保留）；发起前等待内嵌隧道就绪（约 15 秒上限，不就绪按连不上说明且不提交注册码），不新注册 tailnet 节点、不要求输入 key。绑定页继续显示本机公钥指纹（现状已有），远程模式把提示文案改为与运维/老板私聊核对。
+  - |
+    批准与运维流程：运维在 GAMEPC 终端运行 dsh-authgw onboard --remote --peer <华为 tailnet 节点> --label <设备名> --text；注册码只经安全通道给老板，不进群聊与日志；老板在手机绑定页核对指纹并回复运维，运维把终端显示的来源与公钥指纹发到老板私聊，老板核对手机显示完全一致并明确确认后，运维才在终端输入 y；结束后运维记录命令退出码、13083 映射前后、serve JSON 哈希、端口未监听与 gateway 审计事件。华为对应 tailnet 节点由运维先只读列候选、老板确认后传入（不写死）。
+  - |
+    审计与凭据：网关对登记窗口记结构化日志 enroll_open、enroll_attempt、enroll_confirm、enroll_enrolled、enroll_declined、enroll_timeout、enroll_closed（字段：窗口 id、模式、来源 IP、设备名、公钥指纹、设备 id、结果；不含 token、私钥、TOTP secret、证书内容）；CLI 只打印操作摘要与前后映射状态；token 只在终端注册码/二维码里给操作员。测试断言日志里不出现 token 与 TOTP secret。
+  - |
+    规格与文档：更新 access-gateway、device-sign-in、phone-home-access、home-route-selection；更新 docs/public-access-runbook.md 第 5 节与 tools/dsh-authgw/RUNBOOK.md 的远程登记步骤、清理与回滚；桌面端仅评估同协议兼容（不改桌面端远程登记，本地登记与旧配置不变）。
+  - |
+    项目依赖（不在本次执行）：老板华为手机当前正式版 1.24.3 没有网关客户端，远程登记需要带网关客户端的新版 App 到达手机。正式发版依赖既有固定入口（从 dev 升版本号、完整回归、按已通过的三阶段路径复验、最终包真机验证与发布审批），届时另请老板/Chief 批准；本 change 不执行发版、推更新或操作手机。
+decisions:
+  remote-explicit-temporary:
+    decision: |
+      远程登记必须是显式的 --remote --peer 调用，默认仍是 home-only；不设常设远程登记口或全局开关。
+    rationale: |
+      老板拍板要求显式、一次性、临时例外、不常设，并保持现行 home-only-enrollment 的安全默认；显式调用让远程能力可审计、无法被无意中打开。
+  remote-port-13083-tailnet-only:
+    decision: |
+      远程登记只使用 127.0.0.1:13083 临时监听与临时 tailscale serve 映射 13083→127.0.0.1:13083（PROXY v2），命令期间存在、结束即撤；不碰 13080/18791/13082 与旧映射。
+    rationale: |
+      利用既有 tailnet 私有通道且不改旧入口与 LAN 登记契约；P4 已验证同类临时映射可撤回到 serve 哈希基线，证据链成熟。
+  peer-exact-allowlist:
+    decision: |
+      远程入口只接受 PROXY v2 真实来源与 --peer 完全一致的请求；缺 PROXY 头或来源不等返回 403，不依赖 ACL 放行。--peer 由运维只读列候选、老板确认后传入，不硬编码。
+    rationale: |
+      现有 ACL 对 tag:pca-client 放行全部端口，仅靠 tailnet 不足以收窄；精确来源白名单把入口限定到老板的那台华为节点，并让错误来源被网关直接拒绝。
+  boss-dm-approval:
+    decision: |
+      人工确认由老板本人在运维私聊比对公钥指纹并明确回复，运维据此在终端输入 y；终端仍显示设备名、来源与指纹。明确记录这是账号层确认而非物理在场。
+    rationale: |
+      老板提出并确认的批准模型；在无法回家的情况下保留独立的手机显示与人工确认环节；但若老板私聊账号或手机被拿下，确认可被冒用，这一点必须如实记入残余风险。
+  enrollhost-explicit-field:
+    decision: |
+      合一码新增可选字段 enrollhost=<origin 主机>:13083，只在含 enroll 时合法；不采用本地失败自动回落远程的隐式方案。
+    rationale: |
+      显式字段可校验、可测试，避免本地与远程登记混杂；不保存进配置，旧码不含该字段时行为完全不变。
+  phone-fingerprint-retained:
+    decision: |
+      手机绑定页继续显示本机公钥指纹，远程模式显示与运维/老板核对的一致提示；终端与手机写法一致。
+    rationale: |
+      老板要求手机显示自己的公钥指纹以便与运维终端核对；现行 phone-enrollment 已要求把指纹交给界面，本次确保远程路径保留并纳入测试。
+  reuse-enrollment-protocol:
+    decision: |
+      远程与本地共用同一一次性注册码、ECDSA 持有证明、单次 CAS、人工确认与签发实现，不另造协议；窗口同为 5 分钟。
+    rationale: |
+      复用已在 P2/P4 验证的登记协议，最小化新增攻击面与测试面；窗口与一次性语义直接沿用现行 home-only-enrollment。
+  desktop-local-only:
+    decision: |
+      桌面端不做远程登记，只验证同一协议下旧本地登记与旧配置不变。
+    rationale: |
+      本次目标是华为手机；控制变更范围，不把桌面端纳入新的远程登记路径，避免扩大发布与测试面。
+  cleanup-baseline-evidence:
+    decision: |
+      远程命令负责映射的加、撤与 serve JSON 基线比对；每次启动前若 13083 已被占用直接拒绝；SIGKILL 残留映射由 runbook 手工撤销。
+    rationale: |
+      实现失败即关、可回滚、可验收；残留映射只指向已关闭的本机端口，手动撤销步骤会在书面上留痕。
+  audit-events-no-secret:
+    decision: |
+      规定审计事件名与禁用字段（token、私钥、TOTP secret、证书），并在测试中断言日志不包含这些秘密。
+    rationale: |
+      审计与凭据不落日志是团队既有红线；把事件名与阴性断言写进规格，评审可直接按条目核验。
+  app-release-dependency:
+    decision: |
+      带网关客户端的新版 App 到达华为列为项目依赖与发版前验证计划；本 change 不执行发版、推更新或操作手机。
+    rationale: |
+      正式发版必须走固定入口并另行获得老板批准（release-single-entry 与当前冻结规则）；main 正式版 1.24.3 没有网关客户端，远程登记无客户端载体前不上生产。
+  tailnet-state-prereq:
+    decision: |
+      远程登记要求手机已有内嵌 Tailscale 节点状态；发起前等待隧道就绪（约 15 秒上限），不就绪按连不上说明且不提交注册码。
+    rationale: |
+      内嵌 tsnet 是远程登记的网络路径；老板手机升级后保留既有节点状态。全新无状态手机无法远程登记，仍走 LAN；不新增会截留或持久化注册码的等待逻辑。
+alternatives:
+  - option: |
+      只让老板回家按原设计在 LAN 13082 登记。
+    reason: |
+      最安全零改动，但老板已明确在外办理并立项，故只作为保留的默认与回退路径。
+  - option: |
+      长期开放 tailnet 登记口，或允许任意 tailnet 节点登记。
+    reason: |
+      违背一次性临时例外与来源收窄；ACL 对 tag:pca-client 放行所有端口，暴露面过大。
+  - option: |
+      由运维或 Chief 单独确认指纹，不需要老板本人参与。
+    reason: |
+      Bot 不是人证，不能替代老板身份确认；只接受老板本人在私聊确认后由运维按 y。
+  - option: |
+      把远程登记口挂到 13080/18791 或暴露公网。
+    reason: |
+      改动正在服务的旧入口或把管理端点暴露公网，违反硬红线。
+  - option: |
+      手机端在 LAN 失败后自动回落远程登记口（不新增字段）。
+    reason: |
+      隐式行为难以审计且本地与远程混杂，可能把注册码发到非当前意图的入口；显式字段更可控。
+  - option: |
+      不做客户端改动，让用户在手机浏览器打开登记页。
+    reason: |
+      设备私钥必须在手机安全区由 App 生成、TOTP 密钥由 App 保存，浏览器无法满足现有 mTLS/TOTP 模型。
+risks:
+  - |
+    token 在交接或展示过程中泄露并被抢先使用（撞窗口）；缓解：5 分钟窗口、来源精确匹配、一次性、指纹人工确认、审计与可吊销；无法消除账号/手机被拿下的风险。
+  - |
+    临时 13083 映射在进程被 SIGKILL 等异常下可能残留；缓解：启动前占用拒绝、信号与 defer 清理、runbook 手工撤销、serve 基线核对；残留映射只指向已关端口。
+  - |
+    新增字段/协议改动可能破坏旧码、旧配置或桌面端本地登记；缓解：旧路径不变、无 enrollhost 的旧码回归测试与完整回归覆盖。
+  - |
+    华为手机对应 tailnet 节点地址尚未确认（运维只读列候选、老板确认）；填错会拒绝正确手机或放行错误节点；执行前必须核对并留证。
+  - |
+    批准是老板账号层确认而非物理在场；若老板私聊或手机被拿下可被冒用（老板已知并接受一次性例外，需在方案中如实标注）。
+  - |
+    老板手机正式版缺网关客户端，远程登记完成后仍需新版 App 到达手机；依赖发版与最终包复验，可能成为上线时间瓶颈。
+  - |
+    仓库中同时存在另一个在实施的 change（fix/electron-offline-nits）；本 change 必须在独立 worktree 串行推进，避免并发实施互相覆盖。
