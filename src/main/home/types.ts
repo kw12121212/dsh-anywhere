@@ -9,7 +9,7 @@ export interface RouteStatus {
 
 export type EnrollReason = 'no-lan-address' | 'unreachable' | 'not-home' | 'bad-code' | 'declined' | 'interrupted' | 'bad-reply'
 
-export type BindReason = 'no-roots' | 'no-keyring' | 'no-code' | 'other-home' | 'save-failed'
+export type BindReason = 'no-roots' | 'no-keyring' | 'no-code' | 'remote-code' | 'other-home' | 'save-failed'
 
 export type HomeProblemKind =
   | 'code-rejected'

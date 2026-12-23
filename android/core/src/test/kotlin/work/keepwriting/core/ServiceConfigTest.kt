@@ -31,6 +31,7 @@ class ServiceConfigTest {
                 assertEquals(c.text("lan"), got.config.lan?.toString(), name)
                 assertEquals(c.text("relay"), got.config.relay?.toString(), name)
                 assertEquals(c.text("enroll"), got.enrollToken, name)
+                assertEquals(c.text("enrollhost"), got.enrollHost?.toString(), name)
                 assertEquals(c.text("line"), got.config.line, name)
                 assertEquals(got.config, ServiceConfig.parse(got.config.line).config, name)
             } else {
@@ -48,6 +49,20 @@ class ServiceConfigTest {
         }
         assertEquals("token", assertFailsWith<ServiceConfig.InvalidException> { ServiceConfig.parse("dsh1;origin=https://home.example;token=abc") }.field)
         assertFalse("0123456789abcdef" in ServiceConfig.parse("dsh1;origin=https://home.example;enroll=0123456789abcdef0123456789abcdef").toString())
+    }
+
+    // [req:home-route-selection#one-line-config]（parse-remote-combined、reject-bad-enrollhost）
+    @Test
+    fun remoteCodeIsNeverStored() {
+        val store = ServiceConfigStore(Files.createTempDirectory("svc"))
+        val line = "dsh1;origin=https://home.example:18791;lan=192.168.0.2:18791"
+        val token = "0123456789abcdef0123456789abcdef"
+        assertEquals(HostPort("home.example", 13083), store.save("$line;enroll=$token;enrollhost=home.example:13083").enrollHost)
+        assertEquals(line, assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line)
+        for (bad in listOf("$line;enroll=$token;enrollhost=other.example:13083", "$line;enroll=$token;enrollhost=home.example:13082", "$line;enrollhost=home.example:13083")) {
+            assertEquals(ServiceConfig.ErrorCategory.BAD_ENROLL_HOST, assertFailsWith<ServiceConfig.InvalidException> { store.save(bad) }.category)
+            assertEquals(line, assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line, "原有配置不变")
+        }
     }
 
     @Test

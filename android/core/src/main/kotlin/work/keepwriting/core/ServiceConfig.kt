@@ -36,7 +36,7 @@ data class HostPort(val host: String, val port: Int) {
 
 /**
  * 一行配置（home-route-selection/one-line-config）：只含公开地址。登记二维码里的合一码
- * 多一个一次性注册码，解析后单独给出，不属于配置本身，也从不保存。
+ * 多一个一次性注册码，远程合一码再多一个远程登记地址，解析后单独给出，不属于配置本身，也从不保存。
  */
 data class ServiceConfig(
     /** 规范主机名，三条路线都用它核对证书。 */
@@ -52,18 +52,25 @@ data class ServiceConfig(
     val line: String
         get() = "dsh1;origin=$origin" + (lan?.let { ";lan=$it" } ?: "") + (relay?.let { ";relay=$it" } ?: "")
 
-    enum class ErrorCategory { NOT_DSH1, TOO_LONG, MALFORMED, UNKNOWN_FIELD, DUPLICATE_FIELD, BAD_ORIGIN, BAD_LAN, BAD_RELAY, BAD_ENROLL }
+    enum class ErrorCategory { NOT_DSH1, TOO_LONG, MALFORMED, UNKNOWN_FIELD, DUPLICATE_FIELD, BAD_ORIGIN, BAD_LAN, BAD_RELAY, BAD_ENROLL, BAD_ENROLL_HOST }
 
     /** [field] 只在字段名本身形态正常时给出；信息里从不含输入原文。 */
     class InvalidException(val category: ErrorCategory, val field: String? = null) : Exception(category.name)
 
     /** 不是 data class：避免注册码随 toString 进入日志。 */
-    class Parsed(val config: ServiceConfig, val enrollToken: String?) {
-        override fun toString() = "Parsed(${config.line}, enroll=${enrollToken != null})"
+    class Parsed(
+        val config: ServiceConfig,
+        val enrollToken: String?,
+        /** 远程登记地址，经内嵌 Tailscale 连接；null 表示在家里局域网登记。 */
+        val enrollHost: HostPort? = null,
+    ) {
+        override fun toString() = "Parsed(${config.line}, enroll=${enrollToken != null}, remote=${enrollHost != null})"
     }
 
     companion object {
         private const val MAX_BYTES = 512
+        /** 远程登记口固定端口（tools/dsh-authgw 的 remoteEnrollPort）。 */
+        private const val REMOTE_ENROLL_PORT = 13083
         private val FIELD = Regex("[a-zA-Z]{1,16}")
         private val TOKEN = Regex("[0-9a-f]{32}")
 
@@ -78,7 +85,7 @@ data class ServiceConfig(
             for (part in if (body.isEmpty()) emptyList() else body.split(';')) {
                 if ('=' !in part) fail(ErrorCategory.MALFORMED)
                 val name = part.substringBefore('=')
-                if (name !in setOf("origin", "lan", "relay", "enroll")) fail(ErrorCategory.UNKNOWN_FIELD, name)
+                if (name !in setOf("origin", "lan", "relay", "enroll", "enrollhost")) fail(ErrorCategory.UNKNOWN_FIELD, name)
                 if (fields.put(name, part.substringAfter('=')) != null) fail(ErrorCategory.DUPLICATE_FIELD, name)
             }
             val (host, port) = parseOrigin(fields["origin"].orEmpty()) ?: fail(ErrorCategory.BAD_ORIGIN)
@@ -88,7 +95,11 @@ data class ServiceConfig(
             val relay = address("relay", ErrorCategory.BAD_RELAY)
             val enroll = fields["enroll"]
             if (enroll != null && !TOKEN.matches(enroll)) fail(ErrorCategory.BAD_ENROLL)
-            return Parsed(ServiceConfig(host, port, lan, relay), enroll)
+            // 只能指向同一个家的远程登记口，否则注册码可能被交到别处
+            val enrollHost = fields["enrollhost"]?.let { text ->
+                HostPort.parse(text)?.takeIf { enroll != null && it == HostPort(host, REMOTE_ENROLL_PORT) } ?: fail(ErrorCategory.BAD_ENROLL_HOST)
+            }
+            return Parsed(ServiceConfig(host, port, lan, relay), enroll, enrollHost)
         }
 
         private fun parseOrigin(text: String): Pair<String, Int>? {

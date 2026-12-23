@@ -1032,6 +1032,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/go-json-e7784b.yaml
+    go-build-main-1f30c3:
+      title: 任务命令用 go build ./... 会在单一 main 包目录留下二进制，让检查残留产物的测试失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/go-build-main-1f30c3.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

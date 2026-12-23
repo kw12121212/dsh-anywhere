@@ -1,5 +1,6 @@
 package work.keepwriting.core
 
+import java.net.ConnectException
 import java.net.Socket
 import java.security.MessageDigest
 import java.security.Signature
@@ -15,7 +16,7 @@ class EnrollException(val reason: Reason) : Exception("登记没有完成：$rea
         NO_LOCK_SCREEN,
         /** 手机安全区无法生成密钥；不改用别的存储方式。 */
         NO_SECURE_KEYS,
-        /** 连不上家里电脑：不在家里局域网，或登记命令没在运行。 */
+        /** 连不上家里电脑：不在家里局域网，远程登记时内嵌 Tailscale 没有就绪或不是允许的节点，或登记命令没在运行。 */
         UNREACHABLE,
         /** 对方不是家里电脑：证书不受信任。 */
         NOT_HOME,
@@ -31,15 +32,19 @@ class EnrollException(val reason: Reason) : Exception("登记没有完成：$rea
 }
 
 /**
- * 在家里局域网登记这台手机（device-sign-in/phone-enrollment），协议见 tools/dsh-authgw/enroll.go。
+ * 登记这台手机（device-sign-in/phone-enrollment），协议见 tools/dsh-authgw/enroll.go。
+ * 默认在家里局域网；登记码带远程登记地址时只经内嵌 Tailscale，不碰局域网地址。
  * 分两步：[request] 等家里电脑同意，[finish] 请用户确认一次并保存；[finish] 失败可以重试，放弃时调用 [discard]。
- * [dial] 第三个参数是建连超时毫秒数。全部在后台线程调用。
+ * 两个拨号的第三个参数都是建连超时毫秒数；[tailnetReady] 限时等内嵌 Tailscale 就绪，返回是否可用，只在远程登记时调用。
+ * 全部在后台线程调用。
  */
 class DeviceEnrollment(
     private val scanned: ServiceConfig.Parsed,
     private val identity: DeviceIdentity,
     private val trust: TlsTrust,
-    private val dial: (String, Int, Int) -> Socket,
+    private val dialDirect: (String, Int, Int) -> Socket,
+    private val dialTailnet: (String, Int, Int) -> Socket = { _, _, _ -> throw ConnectException("没有内嵌 Tailscale") },
+    private val tailnetReady: () -> Boolean = { false },
 ) {
     /** 家里已同意、尚未保存的登记，只在内存里。 */
     class Grant internal constructor(
@@ -65,14 +70,15 @@ class DeviceEnrollment(
 
     /** 提交公钥并阻塞到家里电脑作答，最长约 5 分钟。[onFingerprint] 收到公钥指纹，供用户与电脑上显示的核对。 */
     fun request(onFingerprint: (String) -> Unit): Grant {
-        val lan = scanned.config.lan ?: throw EnrollException(EnrollException.Reason.NO_LAN_ADDRESS)
+        val at = scanned.enrollHost ?: scanned.config.lan?.let { HostPort(it.host, PORT) } ?: throw EnrollException(EnrollException.Reason.NO_LAN_ADDRESS)
         val token = scanned.enrollToken ?: throw EnrollException(EnrollException.Reason.BAD_CODE)
         if (!identity.vault.ready()) throw EnrollException(EnrollException.Reason.NO_LOCK_SCREEN)
+        if (scanned.enrollHost != null && !tailnetReady()) throw EnrollException(EnrollException.Reason.UNREACHABLE)
         val key = try { identity.keys.create() } catch (_: Exception) { throw EnrollException(EnrollException.Reason.NO_SECURE_KEYS) }
         var granted: Grant? = null
         try {
             onFingerprint(fingerprint(key.public.encoded))
-            return exchange(key, lan.host, token).also { granted = it }
+            return exchange(key, at, token).also { granted = it }
         } finally {
             if (granted == null) identity.keys.delete(key.alias)
         }
@@ -95,19 +101,20 @@ class DeviceEnrollment(
         if (identity.registered(grant.host)?.alias != grant.key.alias) identity.keys.delete(grant.key.alias)
     }
 
-    private fun exchange(key: DeviceKey, lanHost: String, token: String): Grant {
+    private fun exchange(key: DeviceKey, at: HostPort, token: String): Grant {
         val host = scanned.config.host
         val spki = key.public.encoded
         val proof = Signature.getInstance("SHA256withECDSA").run { initSign(key.private); update(proofMessage(token, spki)); sign() }
         val body = mapOf("token" to token, "spki" to Base64.getEncoder().encodeToString(spki), "proof" to Base64.getEncoder().encodeToString(proof))
-        val direct = DirectConnector({ _, _ -> dial(lanHost, PORT, CONNECT_TIMEOUT_MS).also(::hold) }, trust.home)
+        val dial = if (scanned.enrollHost != null) dialTailnet else dialDirect
+        val direct = DirectConnector({ _, _ -> dial(at.host, at.port, CONNECT_TIMEOUT_MS).also(::hold) }, trust.home)
         var verified = false
         val connector = object : Connector {
             override fun open(host: String, port: Int, secure: Boolean, readTimeoutMs: Int) = direct.open(host, port, secure, readTimeoutMs).also { verified = true }
         }
         val reply = try {
             HttpSocket(connector, WAIT_MS).request(
-                "POST", "https://$host:$PORT/enroll", listOf("Content-Type" to "application/json"),
+                "POST", "https://$host:${at.port}/enroll", listOf("Content-Type" to "application/json"),
                 Json.encode(Json.Value.Object(body.mapValues { Json.Value.StringValue(it.value) })).toByteArray(), maxBody = MAX_BODY,
             )
         } catch (e: Exception) {
@@ -139,7 +146,7 @@ class DeviceEnrollment(
     }
 
     companion object {
-        /** 登记口固定端口（tools/dsh-authgw 的 enrollPort）。 */
+        /** 局域网登记口固定端口（tools/dsh-authgw 的 enrollPort）。 */
         private const val PORT = 13082
         private const val CONNECT_TIMEOUT_MS = 5_000
         /** 家里电脑的登记窗口是 5 分钟，略多等一会儿让它先给出答复。 */
@@ -148,6 +155,7 @@ class DeviceEnrollment(
         private val DEVICE_ID = Regex("[0-9a-f]{16}")
         private val REFUSALS = mapOf(
             "not_lan" to EnrollException.Reason.UNREACHABLE,
+            "not_allowed" to EnrollException.Reason.UNREACHABLE,
             "bad_token" to EnrollException.Reason.BAD_CODE,
             "token_used" to EnrollException.Reason.BAD_CODE,
             "declined" to EnrollException.Reason.DECLINED,

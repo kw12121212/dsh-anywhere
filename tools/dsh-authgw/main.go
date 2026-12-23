@@ -88,13 +88,21 @@ const onboardUsage = `dsh-authgw onboard — 登记一台新设备
 
 用法:
   dsh-authgw onboard --label <设备名> [--ssh] [--text] [--state <目录>]
+  dsh-authgw onboard --remote --peer <设备的 Tailscale IPv4> --label <设备名> [--text] [--state <目录>]
 
 参数:
   --label   设备名，显示在列表里
   --ssh     允许这台设备经公网中转使用 SSH（默认不允许）
   --text    只打印文字，不画二维码；桌面端和 enroll 命令粘贴用
 
+  --remote  远程一次性登记：设备不在家时用，必须同时给出 --peer
+  --peer    唯一放行的那台设备的 Tailscale IPv4 地址，其他来源一律拒绝
+
 登记口只在本命令运行期间打开，最长 5 分钟。必须在终端里核对指纹并输入 y，没有跳过的选项。
+
+远程登记期间会临时新增一条 tailnet 映射（13083 → 127.0.0.1:13083，需要 sudo 免密），命令结束时撤销，
+并核对其他映射与执行前一致；13083 已被占用时拒绝运行。命令被强行杀死时可能残留，手工撤销：
+  sudo -n tailscale serve --tcp=13083 off
 `
 
 const deviceUsage = `dsh-authgw device — 管理设备
@@ -225,7 +233,8 @@ func (c cli) init(args []string) int {
 }
 
 type serveConfig struct {
-	lan, enroll, loopback, upstream   string
+	lan, enroll, remoteEnroll         string
+	loopback, upstream                string
 	host, tlsCert, tlsKey, upstreamCA string
 	launchURL, configLine, state      string
 }
@@ -250,7 +259,7 @@ func (c cli) serve(args []string) int {
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	err = runGateway(ctx, serveConfig{lan: *lan, enroll: net.JoinHostPort(lanIP, enrollPort), loopback: loopbackListen, upstream: upstreamAddr,
+	err = runGateway(ctx, serveConfig{lan: *lan, enroll: net.JoinHostPort(lanIP, enrollPort), remoteEnroll: remoteEnrollListen, loopback: loopbackListen, upstream: upstreamAddr,
 		host: *host, tlsCert: *cert, tlsKey: *key, upstreamCA: *upCA, launchURL: *launch, configLine: *line, state: *state},
 		slog.New(slog.NewJSONHandler(c.err, nil)), nil)
 	if err != nil {
@@ -283,7 +292,7 @@ func runGateway(ctx context.Context, cfg serveConfig, log *slog.Logger, ready fu
 		return errors.New("服务端证书或私钥无法读取")
 	}
 	g := newGateway(cfg.host, ca, st, newUpstream(cfg.host, cfg.upstream, cfg.launchURL, roots, st, log), log)
-	ctl := &controlServer{st: st, g: g, en: &enroller{addr: cfg.enroll, configLine: cfg.configLine, g: g, cert: cert}}
+	ctl := &controlServer{st: st, g: g, en: &enroller{addr: cfg.enroll, remoteAddr: cfg.remoteEnroll, configLine: cfg.configLine, g: g, cert: cert}}
 	sock, err := ctl.listen(cfg.state)
 	if err != nil {
 		return err
@@ -347,11 +356,20 @@ func runGateway(ctx context.Context, cfg serveConfig, log *slog.Logger, ready fu
 func (c cli) onboard(args []string) int {
 	fs, state := newFlags("onboard")
 	label, ssh, text := fs.String("label", "", ""), fs.Bool("ssh", false, ""), fs.Bool("text", false, "")
+	remote, peer := fs.Bool("remote", false, ""), fs.String("peer", "", "")
 	if code, done := c.parse(fs, onboardUsage, args, 0, "state", "label"); done {
 		return code
 	}
 	if _, err := checkLabel(*label); err != nil {
 		return c.usage("onboard", err.Error())
+	}
+	if *remote != (*peer != "") {
+		return c.usage("onboard", "--remote 与 --peer 必须同时给出")
+	}
+	if *remote {
+		if _, err := checkPeer(*peer); err != nil {
+			return c.usage("onboard", err.Error())
+		}
 	}
 	if f, ok := c.in.(*os.File); ok {
 		if fi, err := f.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
@@ -360,17 +378,49 @@ func (c cli) onboard(args []string) int {
 	}
 	ctx, stop := signalContext()
 	defer stop()
+	var mapping tailnetMapping
+	if *remote {
+		// 终端关闭或输出管道断开也要走到撤销映射
+		var stopHangup context.CancelFunc
+		ctx, stopHangup = signal.NotifyContext(ctx, syscall.SIGHUP, syscall.SIGPIPE, syscall.SIGQUIT)
+		defer stopHangup()
+		if err := mapping.check(); err != nil {
+			return c.fail("onboard", err)
+		}
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	var aborted error
+	abort := func(err error) { aborted = err; cancel() }
 	in := bufio.NewReader(c.in)
-	err := controlCall(ctx, *state, controlRequest{Op: "enroll", Label: *label, SSH: *ssh}, func(e controlEvent) string {
+	err := controlCall(ctx, *state, controlRequest{Op: "enroll", Label: *label, SSH: *ssh, Remote: *remote, Peer: *peer}, func(e controlEvent) string {
 		switch e.Event {
 		case "ready":
-			fmt.Fprintln(c.out, "新设备登记已打开（5 分钟内有效，只在家里局域网可用）")
+			if *remote {
+				// 旧版网关不认识远程登记，会打开局域网注册口
+				if !strings.Contains(e.Code, ";enrollhost=") {
+					abort(errors.New("运行中的网关不支持远程登记，请先更新并重启网关"))
+					return ""
+				}
+				if err := mapping.add(); err != nil {
+					abort(err)
+					return ""
+				}
+				fmt.Fprintf(c.out, "远程一次性登记已打开（5 分钟内有效，只放行 %s；已临时新增 tailnet 映射 %s）\n", *peer, remoteEnrollPort)
+				fmt.Fprintln(c.out, "下面这一行含一次性注册码：只经安全通道交给设备主人，不要发到群聊或写进日志。")
+			} else {
+				fmt.Fprintln(c.out, "新设备登记已打开（5 分钟内有效，只在家里局域网可用）")
+			}
 			if !*text {
 				printQR(c.out, e.Code)
 			}
 			fmt.Fprintf(c.out, "%s\n等待新设备提交…（Ctrl+C 取消）\n", e.Code)
 		case "confirm":
-			fmt.Fprintf(c.out, "\n新设备：%s\n来源地址：%s\n公钥指纹：%s\n允许这台设备绑定吗？[y/N] ", *label, e.Source, shortFingerprint(e.Fingerprint))
+			fmt.Fprintf(c.out, "\n新设备：%s\n来源地址：%s\n公钥指纹：%s\n", *label, e.Source, shortFingerprint(e.Fingerprint))
+			if *remote {
+				fmt.Fprintln(c.out, "把来源地址与公钥指纹私聊发给设备主人；对方确认与手机显示完全一致后才能输入 y。")
+			}
+			fmt.Fprint(c.out, "允许这台设备绑定吗？[y/N] ")
 			line, _ := in.ReadString('\n')
 			if a := strings.TrimSpace(line); a != "" {
 				return a
@@ -381,6 +431,17 @@ func (c cli) onboard(args []string) int {
 		}
 		return ""
 	})
+	if aborted != nil {
+		err = aborted
+	}
+	if *remote {
+		if failed := mapping.remove(c.out); failed != nil {
+			fmt.Fprintf(c.err, "dsh-authgw onboard: %v\n", failed)
+			if err == nil {
+				return exitFailure // 设备已经登记成功，但收尾没有完成
+			}
+		}
+	}
 	if err != nil {
 		return c.fail("onboard", err)
 	}

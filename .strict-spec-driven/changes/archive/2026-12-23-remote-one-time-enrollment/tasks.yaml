@@ -1,0 +1,75 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: remote-one-time-enrollment
+sections:
+  Implementation:
+    gw-remote-enroll:
+      text: |
+        tools/dsh-authgw 网关侧实现远程登记与审计：控制口 enroll 请求新增 remote 与 peer 字段（peer 为合法 IPv4；remote 为 true 时 peer 必填）。远程模式在 127.0.0.1:13083 开临时登记监听（网关进程内，仅登记窗口存在），HTTP 前强制 PROXY v2 头并解析真实来源：缺少或不合法 PROXY 头在进入 TLS 前直接断开（没有 HTTP 响应）；来源与 peer 不符返回 403；非 POST /enroll 拒绝；两种情况都不请求终端确认、不签发。来源匹配只用于额外拒绝，不替换 token、私钥证明与终端人工 y。沿用同一 128 位一次性 token、ECDSA 持有证明与单次 CAS、终端 y、5 分钟窗口与签发逻辑；拒绝、超时、控制连接断开、签发完成立即关闭该监听；默认 LAN 13082 路径保持原样。按 design 输出审计事件 enroll_open、enroll_attempt、enroll_confirm、enroll_enrolled、enroll_declined、enroll_timeout、enroll_closed（含窗口 id/模式/来源/指纹/设备 id/结果，不含 token、私钥、TOTP secret、证书内容）。新增测试至少覆盖：允许来源+PROXY+正确 token 成功；缺 PROXY 头断开或来源不符 403 或错误 token 被拒且不签发；token 只能一次；超时/取消关闭监听；日志不含 token 与 TOTP secret。测试名用 TestRemoteEnrollApprovedWithProxy、TestRemoteEnrollRejectsMissingProxyOrWrongPeer、TestRemoteEnrollOneTokenAndWindow、TestRemoteEnrollAuditHasNoSecrets（可另加）。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment/tools/dsh-authgw && test -z "$(gofmt -l .)" && go build ./... && go test ./... -run 'TestRemoteEnroll' -count=1 -v > /tmp/rem-enroll-gw-tests.log 2>&1 && grep -q 'PASS: TestRemoteEnrollApprovedWithProxy' /tmp/rem-enroll-gw-tests.log && grep -q 'PASS: TestRemoteEnrollRejectsMissingProxyOrWrongPeer' /tmp/rem-enroll-gw-tests.log && grep -q 'PASS: TestRemoteEnrollOneTokenAndWindow' /tmp/rem-enroll-gw-tests.log && grep -q 'PASS: TestRemoteEnrollAuditHasNoSecrets' /tmp/rem-enroll-gw-tests.log && tail -20 /tmp/rem-enroll-gw-tests.log && echo T_GW_REMOTE_ENROLL_OK
+    cli-remote-onboard:
+      text: |
+        tools/dsh-authgw onboard CLI 远程模式：新增 --remote 与 --peer <IPv4>（同时出现才合法；单独出现或非法 IP 为用法错误；仍要求终端 TTY 与人工 y）。远程模式启动前读取 tailscale serve JSON（经可注入 Runner 调 tailscale serve status --json），若 13083 已有映射直接拒绝（退出码非 0、不改任何映射）；控制口 ready 后、打印注册码前执行 sudo -n tailscale serve --bg --tcp=13083 --proxy-protocol=2 tcp://127.0.0.1:13083，并核对映射为 TCPForward 127.0.0.1:13083 与 ProxyProtocol 2、其它映射逐字不变；打印含 ;enrollhost=<配置主机名>:13083 的合一码/二维码与远程提示（主机名取 config line 的 origin 主机）；成功、拒绝、超时、SIGINT/SIGTERM、任何错误退出时都移除 13083 映射（sudo -n tailscale serve --tcp=13083 off），核对 serve JSON 与执行前基线一致并输出结论。Runner 必须可注入以离线测试，测试中不得调用真实 tailscale 或 sudo；不得把 token 写入日志。新增测试至少：TestOnboardRemoteAddsAndRemovesMapping（含 y 成功与拒绝/超时路径）、TestOnboardRemoteRefusesOccupiedMapping、TestOnboardRemoteFlagsRequireBoth、TestRemoteEnrollCodeCarriesEnrollHost。更新 onboard 用法文本说明远程模式。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment/tools/dsh-authgw && go build ./... && go run . onboard --help > /tmp/rem-onboard-help.txt 2>&1 && grep -q -- '--remote' /tmp/rem-onboard-help.txt && grep -q -- '--peer' /tmp/rem-onboard-help.txt && go test ./... -run 'TestOnboardRemote|TestRemoteEnrollCode' -count=1 -v > /tmp/rem-enroll-cli-tests.log 2>&1 && grep -q 'PASS: TestOnboardRemoteAddsAndRemovesMapping' /tmp/rem-enroll-cli-tests.log && grep -q 'PASS: TestOnboardRemoteRefusesOccupiedMapping' /tmp/rem-enroll-cli-tests.log && grep -q 'PASS: TestOnboardRemoteFlagsRequireBoth' /tmp/rem-enroll-cli-tests.log && grep -q 'PASS: TestRemoteEnrollCodeCarriesEnrollHost' /tmp/rem-enroll-cli-tests.log && tail -20 /tmp/rem-enroll-cli-tests.log && echo T_CLI_REMOTE_ONBOARD_OK
+    android-core-remote-enroll:
+      text: |
+        android/core 远程登记：ServiceConfig 解析新增可选 enrollhost 字段（仅与 enroll 同时出现才合法；格式为 HostPort；主机必须等于 origin 的主机（小写归一）、端口必须为 13083；违反任一整行拒绝，新增明确错误类别）；enrollhost 与 enroll 都不进入保存的 ServiceConfig.line/ServiceConfigStore。DeviceEnrollment：增加 dialTailnet 能力；有 enrollhost 时用内嵌 Tailscale 拨号连接 https://<config.host>:13083/enroll（仍用内置根证书与规范主机名校验，错误分类沿用现有 EnrollException；无 enrollhost 时保持 LAN 13082 直连不变）。HomeAccess 在 bind 流程把 dialTailnet 传入 DeviceEnrollment。新增/更新 JUnit 测试：解析合法远程码并成功交换；拒绝异主机/非 13083/无 enroll 的 enrollhost；无 enrollhost 旧码仍走 LAN；远程交换确实调用注入的 dialTailnet 拨 config.host:13083；指纹回调收到与终端同格式指纹；失败不改原有登记。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) > /tmp/rem-enroll-core-tests.log 2>&1 && tail -5 /tmp/rem-enroll-core-tests.log && grep -q 'BUILD SUCCESSFUL' /tmp/rem-enroll-core-tests.log && echo T_CORE_REMOTE_ENROLL_OK
+    android-app-remote-bind:
+      text: |
+        android/app 接入远程登记：AppGraph 把 nativeDial.dial 传入 HomeAccess 作为 dialTailnet；HomeBindingFlow 对带 enrollhost 的合一码在发起登记前等待内嵌 Tailscale 就绪最多约 15 秒（已有节点状态；不启动新节点、不要求输入 auth key；不就绪显示连不上且不提交注册码）；HomeBindScreen 继续显示本机公钥指纹（WaitingForHome 现有指纹显示保留），远程模式提示改为与运维/老板私聊核对指纹，本地模式文案保持原样；远程不可达的失败说明不要误导为连着家里 Wi-Fi；旧绑定、旧配置、登录与更新流程不变。界面、日志与报错不得显示注册码、密钥、TOTP secret 或会话。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk && node scripts/build-android-tstunnel.mts && android/gradlew -p android assembleDebug) > /tmp/rem-enroll-app-build.log 2>&1 && tail -5 /tmp/rem-enroll-app-build.log && grep -q 'BUILD SUCCESSFUL' /tmp/rem-enroll-app-build.log && echo T_APP_REMOTE_BIND_BUILD_OK
+    desktop-config-compat:
+      text: |
+        桌面端同一协议兼容（不做远程登记）：src/main/home/service-config.ts 的 parseServiceConfig 接受并校验可选 enrollhost（仅与 enroll 同时出现、与 origin 同主机、端口 13083、不保存），旧输入行为不变；桌面端 bind 收到带 enrollhost 的远程合一码时在发起任何连接前给出明确的不支持远程登记原因，不更新绑定、不改旧配置。补 protocol.test.ts/access.test.ts 测试，保证旧本地绑定与更新地址流程不变。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment && npx vitest run src/main/home/protocol.test.ts src/main/home/access.test.ts --reporter=verbose > /tmp/rem-enroll-desktop-tests.log 2>&1 && grep -qE 'Tests[[:space:]]+[0-9]+ passed' /tmp/rem-enroll-desktop-tests.log && tail -12 /tmp/rem-enroll-desktop-tests.log && echo T_DESKTOP_COMPAT_OK
+    docs-runbook-remote:
+      text: |
+        文档更新：docs/public-access-runbook.md 第 5 节新增「远程一次性登记」操作说明——前置（老板手机已有内嵌 Tailscale 节点状态；华为对应节点由运维只读列候选、老板确认；运维在 GAMEPC 终端）、命令 dsh-authgw onboard --remote --peer <节点 IP> --label <设备名> --text、一次性码只经安全通道给老板（不进群聊/日志）、终端显示设备名/来源/公钥指纹并转给老板私聊、老板核对手机显示指纹一致并明确确认后按 y、成功/拒绝/超时/中断处理、核对 13083 映射已撤销且 serve JSON 回基线、残留映射手工撤销 sudo -n tailscale serve --tcp=13083 off 与验证、禁止改 13080/18791/ACL/SSH/frp/dsh-web；tools/dsh-authgw/RUNBOOK.md 增加同样步骤与回滚；两处文档互相指向且不含任何真实 token。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment && grep -q '远程一次性登记' docs/public-access-runbook.md && grep -q 'onboard --remote' docs/public-access-runbook.md && grep -q 'enrollhost' tools/dsh-authgw/RUNBOOK.md && (cd tools/dsh-access && go test ./...) > /tmp/rem-enroll-access-tests.log 2>&1 && tail -3 /tmp/rem-enroll-access-tests.log && echo T_DOCS_OK
+  Testing:
+    gateway-go-tests:
+      text: |
+        重跑 dsh-authgw 全部 Go 测试（含远程登记、CLI 映射生命周期、审计与既有本机/LAN 登记路径），退出 0；日志留作评审证据。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment/tools/dsh-authgw && go test ./... -count=1 -v > /tmp/rem-enroll-gw-all-tests.log 2>&1 && grep -c '^--- PASS' /tmp/rem-enroll-gw-all-tests.log && tail -5 /tmp/rem-enroll-gw-all-tests.log && echo T_GW_ALL_TESTS_OK
+    android-core-tests:
+      text: |
+        重跑 Android core 全部 JUnit 测试（含 ServiceConfig、DeviceEnrollment、HomeAccess 的远程登记与旧路径），要求 BUILD SUCCESSFUL；日志留作评审证据。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) > /tmp/rem-enroll-core-all-tests.log 2>&1 && grep -q 'BUILD SUCCESSFUL' /tmp/rem-enroll-core-all-tests.log && tail -5 /tmp/rem-enroll-core-all-tests.log && echo T_CORE_ALL_TESTS_OK
+    full-project-regression:
+      text: |
+        运行 config.yaml 的完整项目回归命令（逐字，不改写）；期望退出 0；保留完整日志供实现评审。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment && npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  Verification:
+    scope-and-verify:
+      text: |
+        实现评审范围与证据门：只允许改 tools/dsh-authgw/**、android/core/src/**、android/app/src/main/kotlin/work/keepwriting/dshanywhere/**、src/main/home/**、testdata/dsh1-config-vectors.json、docs/public-access-runbook.md、.strict-spec-driven/changes/remote-one-time-enrollment/**；不得改依赖、其它产品代码或别的工作树；不得做任何生产操作（不启 13082/13083、不动 serve/ACL/SSH/frp/dsh-web/华为手机、不发布）。运行 strict-spec-cli verify remote-one-time-enrollment 必须 valid；全部任务完成后交架构师实现评审，保留专项与完整回归日志。
+      status: complete
+      command: |
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-one-time-enrollment && ! git status --porcelain | grep -vE '^.. (tools/dsh-authgw/|android/core/src/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|src/main/home/|testdata/dsh1-config-vectors\.json|docs/public-access-runbook\.md|\.strict-spec-driven/changes/remote-one-time-enrollment/).*' | grep -q . && ! git diff --name-only $(git merge-base HEAD dev) | grep -vE '^(tools/dsh-authgw/|android/core/src/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|src/main/home/|testdata/dsh1-config-vectors\.json|docs/public-access-runbook\.md|\.strict-spec-driven/changes/remote-one-time-enrollment/).*' | grep -q . && strict-spec-cli verify remote-one-time-enrollment > /tmp/rem-enroll-verify.json 2>&1 && grep -q '"valid":true' /tmp/rem-enroll-verify.json && echo T_SCOPE_VERIFY_OK
+    live-untouched:
+      text: |
+        现网未被实施改动：13082/13083/13084 均未监听；tailscale serve JSON 哈希仍为 f8d00cca64aa0f3eda97478522500c066a37bd3950cc0c0357bad4aa7532553d；dsh-web MainPID 1466 active；未执行任何远程登记、映射、发布或手机操作。若任一不符停手并回报。
+      status: complete
+      command: |
+        ! ss -ltn | grep -qE ':(13082|13083|13084)\b' && [ "$(tailscale serve status --json | sha256sum | cut -d' ' -f1)" = f8d00cca64aa0f3eda97478522500c066a37bd3950cc0c0357bad4aa7532553d ] && [ "$(systemctl --user show dsh-web -p MainPID --value)" = 1466 ] && echo T_LIVE_UNTOUCHED_OK
