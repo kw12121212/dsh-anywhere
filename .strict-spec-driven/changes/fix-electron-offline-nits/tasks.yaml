@@ -44,7 +44,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门（R2 返工后、合并最新 dev 重跑）：t4 complete 后先 `git merge --no-edit dev` 合入最新 dev（当前 ddb5a208；若 dev 又推进则合最新，有冲突停手报告），确认 merge-base = dev、相对 dev 改动仅 i18n.ts / PixelShell(.test).tsx / pixel-offline(.test).ts / ChatPanel(.test).tsx 与变更目录、门镜像与 tasks.yaml 逐字节 MATCH；再 strict-spec-cli apply fix-electron-offline-nits 标记 t2 完成并提交状态，原样执行 gates/t2.sh（i18n 文案、原两条测试、ChatPanel 四条测试名与 offlineRetryQueueItem 护栏；622 字节 config 回归原文；范围白名单同上；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 4/4）；跑 Electron e2e 前确认无其它 worktree 并行；产物复制到 ~/.local/share/dsh-handoff/fix-electron-offline-nits/evidence/（新结果用 gate-t2.r3.*、regression.r3.log、verify.r3.json、guard.r3.out、base-cmd.r3.txt，旧 gate-t2.r1/r2 与所有报告保留）；失败保留日志，不放宽断言；不 archive/push/合 dev/清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF '约 18 MiB' src/renderer/pixel/i18n.ts
