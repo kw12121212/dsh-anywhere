@@ -11,23 +11,17 @@ summary:
     - |
       补齐 Android 与 Electron 像素版输入框草稿的即时持久化与恢复：输入内容一变即写入按会话隔离的本机草稿存储（Android 私聊按 botId、群聊按 roomId、Agent 按 agentId；Electron 像素版按 host + mode + targetId），不依赖连接状态，切换会话/退后台/重启后恢复；发送被受理（在线派发或离线入队）时清空输入框与草稿；离线入队被拒（队列满/暂存失败）保留输入与草稿。
     - |
-      发送失败回退：纯文字消息发送失败（在线请求失败/被拒、离线队列补发失败转未发送、补发中断/重启恢复转未发送）时不保留「未发送」行——从本地发送箱/离线队列移除该行，把文字退回该会话输入框作为草稿（已打开立即显示，未打开下次进入恢复；若输入框已有草稿则失败文本在前换行拼接）；未编辑过的文字再次发送复用原 requestId，编辑后按新消息生成新 requestId。带附件或语音的消息失败仍按既有「未发送，点按重试/删除」处理，不退回输入框。
-    - |
       同步修订 android-dsbot 与 pixel-office 规格：修改发送失败/离线队列相关需求中纯文字失败与重试文案，新增 Android「chat-draft-persistence」与 Electron「pixel-office-chat-draft」需求与场景；Side chat 旁路、Bot 后台任务详情页输入框、附件/语音草稿不在本次范围。
+    - 发送失败回退：纯文字消息发送失败（在线请求失败/被拒、离线队列补发失败转未发送、补发中断/重启恢复转未发送）时不保留「未发送」行——从本地发送箱/离线队列移除该行，把文字退回该会话输入框作为草稿（已打开立即显示，未打开下次进入恢复；若输入框已有草稿则失败文本在前换行拼接）；Android 草稿保存、失败退回与发送受理后清除共用同一把锁并按页面旧值合并，键入与退回并发不丢任一方；未编辑过的文字再次发送复用原 requestId，编辑后按新消息生成新 requestId。带附件的消息以及尚未转写/转写失败的离线语音消息失败仍按既有「未发送，点按重试/删除」处理，不退回输入框；离线语音转写成功后已写回文字并删除录音，该行视为纯文字，发送失败按纯文字规则退回草稿。
   why:
     - |
       老板 2026-12-22 23:50 群反馈原话：输入框的内容要立即存起来，不能丢失，当成有草稿的状态，不管任何连接状态，这样便于恢复，如果发送失败，就要退回输入框的内容到输入框，当成草稿。核实：Android BotChatPage/RoomChatPage 输入仅 remember(botId/roomId) 内存态，离开页面或进程结束即丢失；Electron ChatPanel 的 draft 是单一组件 state，未按会话隔离、不持久化（切换聊天串稿）；两端发送时输入框先清空，失败后只留「未发送」行，文字不回输入框；草稿与离线待发队列边界未定义。
 scope:
   in:
-    - |
-      Android：PhonePrefsStore 新增独立草稿存储（私聊 bot:<botId>、群聊 room:<roomId>、Agent agent:<agentId>；即时读写、按 bot/room/agent 隔离、草稿变更可观察）；BotChatPage/RoomChatPage（Agent 复用 BotChatPage）输入框按会话加载/每次输入即存/发送受理后清除/失败恢复后自动回填；ChatController/RoomChatController 纯文字发送失败不保留未发送行、移除发送箱行并把文字与 requestId 退回草稿，复用未编辑文字的 requestId；NativeShell 离线队列纯文字补发失败（被拒/网络失败/会话阻挡）、启动恢复与前台接管 failSending 转未发送时同样回退草稿并移除队列行，带附件/语音行保持未发送可重试；新增 android/core ChatDrafts 纯逻辑单测与 scripts/android-chat-draft.test.mts 结构断言、Android 编译门。
-    - |
-      Electron 像素版：新增 src/renderer/pixel/chat-drafts.ts（localStorage 按 host + mode + targetId 读写草稿文字与待复用 requestId、失败回退合并、模块级草稿变更订阅、离线队列 localId→草稿键映射与失败纯文字队列行回收）；ChatPanel.tsx 输入框按会话加载/每次输入即存/发送受理后清除草稿、无附件纯文字发送失败（在线 send/steer 失败、无通道、离线入队被拒、离线队列补发失败转未发送）移除 outbox 行并退回该会话草稿、未编辑文字复用 requestId、挂载与在线期间回收失败的纯文字队列行（复用现有 offlineListQueue/offlineRemoveQueueItem，不改主进程队列存储 schema）；新增 chat-drafts.test.ts 与 ChatPanel.test.tsx 用例。
-    - |
-      规格：android-dsbot.yaml MODIFIED chat-outbox、chat-offline-send-queue（纯文字失败回退草稿并移除失败行；附件/语音仍为未发送行）与 ADDED chat-draft-persistence；pixel-office.yaml MODIFIED pixel-office-send-failure、pixel-office-offline-queue 与 ADDED pixel-office-chat-draft。不改既有场景/tech 文件。
+    - Android：PhonePrefsStore 新增独立草稿存储（私聊 bot:<botId>、群聊 room:<roomId>、Agent agent:<agentId>；即时读写、按 bot/room/agent 隔离、草稿变更可观察）；保存/失败退回/发送受理后的清除共用同一把锁，保存携带页面旧值并在存储已变化时把退回文字并入（core ChatDrafts 纯逻辑）、发送后清除仅当草稿仍是刚发出的内容；BotChatPage/RoomChatPage（Agent 复用 BotChatPage）输入框按会话加载/每次输入即存/发送受理后按守卫清除/失败恢复后自动回填；ChatController/RoomChatController 纯文字发送失败不保留未发送行、移除发送箱行并把文字与 requestId 退回草稿，复用未编辑文字的 requestId；NativeShell 离线队列纯文字补发失败（被拒/网络失败/会话阻挡）、启动恢复与前台接管 failSending 转未发送时同样回退草稿并移除队列行，转写成功后已写回文字的语音行按队列当前行（纯文字）处理、带附件或尚未转写/转写失败的语音行保持未发送可重试；新增 android/core ChatDrafts 纯逻辑单测与 scripts/android-chat-draft.test.mts 结构断言、Android 编译门。
+    - Electron 像素版：新增 src/renderer/pixel/chat-drafts.ts（localStorage 按 host + mode + targetId 读写草稿文字与待复用 requestId、失败回退合并、模块级草稿变更订阅、离线队列 localId→草稿键映射与失败纯文字队列行回收）；ChatPanel.tsx 输入框按会话加载/每次输入即存/发送受理后清除草稿、草稿变更订阅同时更新内存中记着的会话键（切走期间失败切回不丢）、离线发送在 offlineEnqueue 返回前按会话防重入、离线队列读取失败跳过本轮映射清理、无附件纯文字发送失败（在线 send/steer 失败、无通道、离线入队被拒、离线队列补发失败转未发送）移除 outbox 行并退回该会话草稿、未编辑文字复用 requestId、挂载与在线期间回收失败的纯文字队列行（复用现有 offlineListQueue/offlineRemoveQueueItem，不改主进程队列存储 schema）；新增 chat-drafts.test.ts 与 ChatPanel.test.tsx 用例。
+    - 规格：android-dsbot.yaml MODIFIED chat-outbox、chat-offline-send-queue（纯文字失败回退草稿并移除失败行；附件或尚未转写/转写失败的语音仍为未发送行；转写成功后的语音行按纯文字处理；键入与失败退回并发不丢）与 ADDED chat-draft-persistence；pixel-office.yaml MODIFIED pixel-office-send-failure、pixel-office-offline-queue 与 ADDED pixel-office-chat-draft（补切走期间失败、离线连点防重入、队列读取失败保留映射）。不改既有场景/tech 文件。
   out:
-    - |
-      不持久化附件/语音草稿（不恢复附件栏与录音），带附件/语音消息发送失败仍保留「未发送，点按重试/删除」行，不退回输入框；不覆盖 Side chat 旁路、Bot 后台任务详情页、审批/设置/管理等其它输入框；不持久化「发送中」在途消息（已受理消息的发送箱/队列语义不变）；不改远程协议/端点/请求体、离线队列上限与暂存目录、缓存/断点续读/后台同步；不改 Electron 经典外壳（仅连接状态页、无聊天输入）；不新增依赖、不发版、不动 main/tag。
+    - 不持久化附件/语音草稿（不恢复附件栏与录音），带附件的消息以及尚未转写/转写失败的离线语音消息发送失败仍保留「未发送，点按重试/删除」行，不退回输入框；离线语音转写成功后已属纯文字，其发送失败退回草稿；不覆盖 Side chat 旁路、Bot 后台任务详情页、审批/设置/管理等其它输入框；不持久化「发送中」在途消息（已受理消息的发送箱/队列语义不变）；不改远程协议/端点/请求体、离线队列上限与暂存目录、缓存/断点续读/后台同步；不改 Electron 经典外壳（仅连接状态页、无聊天输入）；不新增依赖、不发版、不动 main/tag。
 unchanged_behavior:
-  - |
-    发送成功（服务端确认/本地行对账）、发送中/已发送待确认、离线排队与联网自动补发顺序、附件/语音队列、离线缓存/断点续读/后台同步、连接状态机与状态灯、其它聊天渲染与滚动/长消息折叠/审批/管理面板不变；草稿只存本机、不写日志、不上传、不进入任何远端请求，不随清除离线缓存删除；「输入框发送后立即清空」既有视觉语义不变；纯文字失败不再显示「未发送」行属本变更预期的规格修改，媒体行既有行为不变。
+  - 发送成功（服务端确认/本地行对账）、发送中/已发送待确认、离线排队与联网自动补发顺序、附件/语音队列、离线缓存/断点续读/后台同步、连接状态机与状态灯、其它聊天渲染与滚动/长消息折叠/审批/管理面板不变；草稿只存本机、不写日志、不上传、不进入任何远端请求，不随清除离线缓存删除；「输入框发送后立即清空」既有视觉语义不变；纯文字失败不再显示「未发送」行属本变更预期的规格修改，带附件及尚未转写/转写失败语音行的既有行为不变，离线语音转写成功后按纯文字处理属本变更预期的规格修改。

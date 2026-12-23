@@ -7,7 +7,7 @@ operations:
   ADDED:
     pixel-office-chat-draft:
       strength: MUST
-      statement: Electron 像素版输入框草稿独立于连接状态即时保存在本机：私聊按 host + chat + 目标 Bot id、群聊按 host + room + 群 id 存渲染层 localStorage（键 dsh-pixel-draft:<host|local>:<mode>:<targetId>，值为文字与可选的待复用 requestId），每次输入变化立即写入（清空即删除该会话草稿），不写日志、不上传、不随清除离线缓存删除、不进入任何远端请求；经典外壳只有连接/状态页、无聊天输入，不涉及；Side chat 旁路与管理类输入框不在范围。发送被受理（在线派发或离线入队成功）时立即清空输入框并删除该会话草稿；离线入队被拒（队列已满/暂存失败）时保留输入框文字与草稿。发送失败时：纯文字消息（无附件）不保留未发送行——从本地发送箱移除该行并把文字退回该会话输入框草稿（若该会话已打开立即回填，未打开则下次进入恢复；若输入框已有草稿则新草稿 = 失败文字在前 + 换行 + 既有草稿）；离线队列补发失败或重启恢复转未发送的纯文字行同样从队列移除并退回对应会话草稿（按入队时记录的 localId→草稿键映射定位会话）；未编辑文字再次发送复用原 requestId，编辑后清除待复用 requestId 并按新消息生成新 requestId，应用从不自动重发；带附件消息失败仍保留未发送行可重试/删除，不退回输入框；不新增 preload/IPC 通道、不改主进程离线队列存储 schema（复用既有 offlineListQueue/offlineRemoveQueueItem）。
+      statement: Electron 像素版输入框草稿独立于连接状态即时保存在本机：私聊按 host + chat + 目标 Bot id、群聊按 host + room + 群 id 存渲染层 localStorage（键 dsh-pixel-draft:<host|local>:<mode>:<targetId>，值为文字与可选的待复用 requestId），每次输入变化立即写入（清空即删除该会话草稿），不写日志、不上传、不随清除离线缓存删除、不进入任何远端请求；经典外壳只有连接/状态页、无聊天输入，不涉及；Side chat 旁路与管理类输入框不在范围。发送被受理（在线派发或离线入队成功）时立即清空输入框并删除该会话草稿；离线入队被拒（队列已满/暂存失败）时保留输入框文字与草稿。发送失败时：纯文字消息（无附件）不保留未发送行——从本地发送箱移除该行并把文字退回该会话输入框草稿（若该会话已打开立即回填，未打开则下次进入恢复；若输入框已有草稿则新草稿 = 失败文字在前 + 换行 + 既有草稿）；离线队列补发失败或重启恢复转未发送的纯文字行同样从队列移除并退回对应会话草稿（按入队时记录的 localId→草稿键映射定位会话）；未编辑文字再次发送复用原 requestId，编辑后清除待复用 requestId 并按新消息生成新 requestId，应用从不自动重发；带附件消息失败仍保留未发送行可重试/删除，不退回输入框；离线发送在 offlineEnqueue 返回前按会话防重入（连点/连按回车只入队一条并只清一次输入与草稿）；离线队列读取失败时跳过本轮映射清理与回收，待下一轮读取成功后继续；不新增 preload/IPC 通道、不改主进程离线队列存储 schema（复用既有 offlineListQueue/offlineRemoveQueueItem）。
       scenarios:
         typed-draft-persisted-per-chat:
           - GIVEN: 像素版打开私聊 A 与群聊 B 各有缓存
@@ -33,6 +33,18 @@ operations:
           - GIVEN: 发送带附件的消息失败（在线失败或离线补发失败）
           - WHEN: 失败
           - THEN: 该消息保留未发送行并可重试/删除，不退回输入框；输入框不显示该消息文字
+        failure-while-away-returns-on-return:
+          - GIVEN: 在私聊 A 发送一条纯文字消息后立即切到会话 B
+          - WHEN: A 的发送在后台失败，随后切回 A
+          - THEN: A 输入框显示退回的失败文字并写入草稿；A 中继续键入时保留该文字（失败文字在前、新输入在后），B 不显示 A 的草稿；未编辑再次发送复用原 requestId
+        offline-send-single-flight:
+          - GIVEN: 离线时输入框有文字且 offlineEnqueue 尚未返回
+          - WHEN: 连续两次点发送或连按回车
+          - THEN: 只调用一次离线入队、只生成一条排队行并只清除一次输入框与草稿；不会产生两条消息
+        queue-read-failure-keeps-mapping:
+          - GIVEN: 离线队列里有一条已记录 localId→草稿键映射的失败纯文字行
+          - WHEN: 一次离线队列读取失败（IPC 拒绝或异常）
+          - THEN: 本轮不清理任何队列映射，也不误删或重建 outbox；下一轮读取成功时仍把失败行移除并把文字退回对应会话草稿
   MODIFIED:
     pixel-office-send-failure:
       strength: MUST
