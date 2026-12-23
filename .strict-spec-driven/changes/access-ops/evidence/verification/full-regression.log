@@ -1,8 +1,8 @@
-HEAD 90b501b281a6d536c6725d5f2349420d6890bd0f clean 2026-12-23T11:21:09+0800
+HEAD 82e330cc2fd8c436818ed6482cefe5a2e4dee2d5 clean 2026-12-23T12:00:53+0800
 exit=0 7s npm ci
 exit=0 2s npm run typecheck
 exit=0 1s npm run build
-exit=0 109s npm run test:coverage
+exit=0 107s npm run test:coverage
 exit=0 1s node scripts/pixel-tokens.mts
 exit=0 1s node scripts/pixel-scene.mts
 exit=0 1s node scripts/pixel-i18n-scan.mts
@@ -14,9 +14,9 @@ exit=0 1s (cd tools/dsh-authgw && go test ./...)
 exit=0 1s (cd tools/dsh-access && go test ./...)
 exit=0 1s node scripts/pixel-atlas.mts
 exit=0 8s node scripts/pixel-prototype.mts
-exit=0 88s (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test)
-exit=0 603s xvfb-run -a npm run test:e2e
-REGRESSION_EXIT=0 2026-12-23T11:33:11+0800
+exit=0 89s (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test)
+exit=0 626s xvfb-run -a npm run test:e2e
+REGRESSION_EXIT=0 2026-12-23T12:13:17+0800
 
 == 段 03（末尾）
   home.ts          |   95.31 |    89.36 |    90.9 |   98.14 | 53                
@@ -33,18 +33,18 @@ Lines        : 89.6% ( 15707/17529 )
 ================================================================================
 
 == 段 04（末尾）
-  ✓  218 e2e/setup-settings.spec.ts:154:7 › 设置窗口（像素办公室触发） › 从应用菜单打开设置并回显已保存地址 (656ms)
-  ✓  219 e2e/setup-settings.spec.ts:165:7 › 设置窗口（像素办公室触发） › 保存新地址后重启应用仍使用该新地址 (1.3s)
+  ✓  218 e2e/setup-settings.spec.ts:154:7 › 设置窗口（像素办公室触发） › 从应用菜单打开设置并回显已保存地址 (708ms)
+  ✓  219 e2e/setup-settings.spec.ts:165:7 › 设置窗口（像素办公室触发） › 保存新地址后重启应用仍使用该新地址 (1.4s)
   ✓  220 e2e/setup-settings.spec.ts:190:7 › 设置窗口（像素办公室触发） › 保存失败时设置窗口保持打开、错误信息不含 token 且主进程不重连 (1.8s)
-  ✓  221 e2e/smoke.spec.ts:36:5 › 无旗标启动默认显示经典页 app://local/index.html 且不创建 ui-mode.json，并使用临时 userData (99ms)
+  ✓  221 e2e/smoke.spec.ts:36:5 › 无旗标启动默认显示经典页 app://local/index.html 且不创建 ui-mode.json，并使用临时 userData (82ms)
   ✓  222 e2e/smoke.spec.ts:46:5 › 主窗口使用安全的 webPreferences (4ms)
   ✓  223 e2e/smoke.spec.ts:71:5 › 渲染进程中没有 Node 能力 (8ms)
   ✓  224 e2e/smoke.spec.ts:83:5 › 本地页面的 CSP 拒绝字符串求值与内联脚本 (12ms)
-  ✓  225 e2e/smoke.spec.ts:101:5 › app:// 响应头带 CSP，越界路径返回 404，其他来源被 CSP 拦截 (11ms)
-  ✓  226 e2e/smoke.spec.ts:119:5 › 首启旧配置只读导入：仅导入合法 harnessURL，不复制 Cookies/Partitions、persist:dsh 无 cookie、旧目录哈希不变 (470ms)
+  ✓  225 e2e/smoke.spec.ts:101:5 › app:// 响应头带 CSP，越界路径返回 404，其他来源被 CSP 拦截 (12ms)
+  ✓  226 e2e/smoke.spec.ts:119:5 › 首启旧配置只读导入：仅导入合法 harnessURL，不复制 Cookies/Partitions、persist:dsh 无 cookie、旧目录哈希不变 (494ms)
 
   2 skipped
-  224 passed (10.0m)
+  224 passed (10.4m)
 
 == 段 05（末尾）
 > Task :processResources NO-SOURCE
