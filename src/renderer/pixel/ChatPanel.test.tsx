@@ -2,7 +2,7 @@
 import { render } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatPanel } from './ChatPanel'
-import { chatDraftKey, queuedDraftKeyOf, readChatDraft, writeChatDraft } from './chat-drafts'
+import { chatDraftKey, queuedDraftKeyOf, readChatDraft, rememberQueuedDraftKey, writeChatDraft } from './chat-drafts'
 
 const flush = (ms = 10): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -1182,5 +1182,90 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     await clickSend()
     expect(sent).toHaveLength(4)
     expect(sent[3]!.requestId).not.toBe('r-manual')
+  })
+
+  // 实现评审 R1（B1）：PixelShell 挂 ChatPanel 不带 key，切会话复用同一实例；切走期间后台失败的回退必须更新 draftRecord 正记着的
+  // 那个会话键，否则切回时用的是内存里的旧空串，再打一个字就把退回文字永久覆盖
+  const pendingSend = (): { fail: (value: unknown) => void; call: ReturnType<typeof vi.fn> } => {
+    const holder: { fail?: (value: unknown) => void } = {}
+    const call = vi.fn((endpoint: string) => (endpoint === 'send' ? new Promise((resolve) => { holder.fail = resolve }) : reads(endpoint)))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call }
+    return { fail: (value) => holder.fail!(value), call }
+  }
+
+  it('切走期间发送失败，切回时输入框恢复退回的文字', async () => {
+    const { fail } = pendingSend()
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    await type('lost?')
+    await clickSend()
+    render(<ChatPanel {...roomProps} targetId="r2" />, document.body)
+    await flush()
+    fail({ ok: false, reason: 'unavailable', error: 'x' })
+    await flush()
+    expect(readChatDraft(keyOf('r1')).text).toBe('lost?')
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    expect(inputValue()).toBe('lost?')
+  })
+
+  it('切走期间发送失败，切回后继续键入不覆盖退回的文字', async () => {
+    const { fail } = pendingSend()
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    await type('lost?')
+    await clickSend()
+    render(<ChatPanel {...roomProps} targetId="r2" />, document.body)
+    await flush()
+    fail({ ok: false, reason: 'unavailable', error: 'x' })
+    await flush()
+    render(<ChatPanel {...roomProps} targetId="r1" />, document.body)
+    await flush()
+    await type(`${inputValue()}n`)
+    expect(readChatDraft(keyOf('r1')).text).toContain('lost?')
+    expect(inputValue()).toBe('lost?n')
+  })
+
+  // 实现评审 R1（B2）：离线发送要等 offlineEnqueue 返回才清输入（electron-offline-first），等待期间没有防重入——
+  // 连点两次 / 连按回车会入队两条，requestId 不同，联网后两条都发出
+  it('离线连点发送只入队一条', async () => {
+    let done!: (value: unknown) => void
+    const enqueue = vi.fn(() => new Promise((resolve) => { done = resolve }))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: reads, offlineEnqueue: enqueue }
+    render(<ChatPanel {...roomProps} targetId="r1" online={false} />, document.body)
+    await flush()
+    await type('once')
+    await clickSend()
+    await clickSend()
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    done({ ok: true })
+    await flush()
+    expect(enqueue).toHaveBeenCalledTimes(1)
+    expect(inputValue()).toBe('')
+    // 入队完成后可以继续发下一条
+    await type('twice')
+    await clickSend()
+    expect(enqueue).toHaveBeenCalledTimes(2)
+    done({ ok: true })
+  })
+
+  // 实现评审 R1（N1）：读队列失败（抛异常 / 返回非数组）不能当成空队列——pruneQueuedDraftKeys 会清光 localId→草稿键映射，
+  // 之后失败的纯文字行就退不回草稿；失败时跳过本轮，下一轮成功再继续
+  const queueReadFailure = async (listQueue: ReturnType<typeof vi.fn>): Promise<void> => {
+    rememberQueuedDraftKey(undefined, 'q1', keyOf('r1'))
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: reads, offlineListQueue: listQueue, offlineRemoveQueueItem: vi.fn(async () => true) }
+    render(<ChatPanel {...roomProps} targetId="r1" online={true} />, document.body)
+    await flush()
+    await flush()
+    expect(listQueue).toHaveBeenCalled()
+    expect(queuedDraftKeyOf(undefined, 'q1')).toBe(keyOf('r1'))
+  }
+
+  it('离线队列读取失败（抛异常）时跳过本轮并保留映射', async () => {
+    await queueReadFailure(vi.fn(async () => { throw new Error('ipc') }))
+  })
+
+  it('离线队列读取失败（非数组）时跳过本轮并保留映射', async () => {
+    await queueReadFailure(vi.fn(async () => ({ ok: true }) as unknown as never[]))
   })
 })

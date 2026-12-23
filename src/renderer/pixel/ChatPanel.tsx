@@ -257,6 +257,8 @@ export function ChatPanel({
   // 发送时是否带附件（staged / 待发送附件任一非空）：发送后 staged 数组会被清空，失败分支只能靠这个锁定值判断能否退回草稿；
   // 按本地行号记一份供手动重试复用
   const attachmentsAtSendRef = useRef<Map<string, boolean>>(new Map())
+  // 实现评审 R1（B2）：离线入队在途的会话键——离线发送要等 offlineEnqueue 返回才清输入，等待期间按会话防重入（连点 / 连按回车只入队一条）
+  const enqueueingRef = useRef<Set<string>>(new Set())
   const [atBottom, setAtBottom] = useState(true)
   const atBottomRef = useRef(true)
   atBottomRef.current = atBottom
@@ -532,12 +534,13 @@ export function ChatPanel({
     }
   }, [online, targetId, sessionId, mode])
 
-  // 失败回退 / 队列回收回填（pixel-office-chat-draft）：订阅草稿变更，只认当前会话键——其它会话的回退不影响本输入框
+  // 失败回退 / 队列回收回填（pixel-office-chat-draft）：订阅草稿变更，只回填当前会话键与 draftRecord 正记着的那个会话键——
+  // 组件不带 key、切会话复用同一实例（PixelShell），切走期间后台失败的回退也要同步到记着的键，否则切回时会被内存里的旧串盖掉；
+  // 其它会话的回退不影响本输入框
   useEffect(
     () =>
       subscribeChatDraftChanges((key) => {
-        if (key !== draftKey) return
-        setDraftRecord({ key: draftKey, text: readChatDraft(draftKey).text })
+        setDraftRecord((prev) => (key === draftKey || prev.key === key ? { key, text: readChatDraft(key).text } : prev))
       }),
     [draftKey]
   )
@@ -551,8 +554,10 @@ export function ChatPanel({
     if (!list) return
     let cancelled = false
     const tick = async (): Promise<void> => {
-      const queue = await list().catch(() => [])
-      if (cancelled) return
+      // 实现评审 R1（N1）：读取失败（抛异常 / 返回非数组）跳过本轮——不能当成空队列，否则 prune 会清光 localId→草稿键映射，
+      // 之后失败的纯文字行就退不回草稿；下一轮读取成功再继续
+      const queue = await list().catch(() => null)
+      if (cancelled || !Array.isArray(queue)) return
       pruneQueuedDraftKeys(hostId, queue.map((row) => row.localId))
       const removed = await consumeFailedQueuedTextRows(hostId, queue, (id) => window.dshPixel?.offlineRemoveQueueItem?.(id) ?? Promise.resolve(false))
       if (cancelled || removed.length === 0) return
@@ -590,32 +595,37 @@ export function ChatPanel({
     if (!online) {
       // 离线（electron-offline-first）：文字与待发送附件（可能为空）一起进本地队列；入队被拒或没有入队通道时移除临时行，
       // 输入文字与草稿（连同待复用 requestId）原样保留、不新增排队行、不写映射，横幅提示（不触发发送失败音）；
-      // 不把文字硬写回输入框——它本来就还在输入框 / 草稿里，等待期间用户继续输入的内容也不被覆盖
-      const res = await window.dshPixel?.offlineEnqueue?.({
-        localId: entry.localId,
-        targetId: mode === 'room' ? targetId : activeSessionId,
-        mode,
-        requestId: entry.requestId,
-        text: entry.text,
-        ...(pending.length > 0 ? { attachments: pending } : {})
-      })
-      if (res === undefined || !res.ok) {
-        setOutbox((prev) => prev.filter((e) => e.localId !== entry.localId))
-        setErrorBanner(res === undefined ? s.offlineQueueFailed : res.reason === 'limit' ? s.offlineQueueFull : s.offlineQueueFailed)
-        return
-      }
-      // 入队成功：这条文字从此属于队列——该会话草稿仍是刚发出的文字才清掉（用户已另起一段就保留），并记下映射供补发失败时回填
-      if (readChatDraft(draftKeyForRestore).text.trim() === entry.text) {
-        clearChatDraft(draftKeyForRestore)
-        setDraftRecord((prev) => (prev.key === draftKeyForRestore ? { key: prev.key, text: '' } : prev))
-      }
-      setPendingAttachments([])
-      rememberQueuedDraftKey(hostId, entry.localId, draftKeyForRestore)
-      setOutbox((prev) =>
-        prev.map((e) =>
-          e.localId === entry.localId ? { ...e, status: 'queued', attachmentNames: pending.map((a) => a.name) } : e
+      // 不把文字硬写回输入框——它本来就还在输入框 / 草稿里，等待期间用户继续输入的内容也不被覆盖。
+      // 实现评审 R1（B2）：入队在途标记在 finally 清（成功 / 被拒 / 通道抛异常都清），之后该会话才能发下一条
+      try {
+        const res = await window.dshPixel?.offlineEnqueue?.({
+          localId: entry.localId,
+          targetId: mode === 'room' ? targetId : activeSessionId,
+          mode,
+          requestId: entry.requestId,
+          text: entry.text,
+          ...(pending.length > 0 ? { attachments: pending } : {})
+        })
+        if (res === undefined || !res.ok) {
+          setOutbox((prev) => prev.filter((e) => e.localId !== entry.localId))
+          setErrorBanner(res === undefined ? s.offlineQueueFailed : res.reason === 'limit' ? s.offlineQueueFull : s.offlineQueueFailed)
+          return
+        }
+        // 入队成功：这条文字从此属于队列——该会话草稿仍是刚发出的文字才清掉（用户已另起一段就保留），并记下映射供补发失败时回填
+        if (readChatDraft(draftKeyForRestore).text.trim() === entry.text) {
+          clearChatDraft(draftKeyForRestore)
+          setDraftRecord((prev) => (prev.key === draftKeyForRestore ? { key: prev.key, text: '' } : prev))
+        }
+        setPendingAttachments([])
+        rememberQueuedDraftKey(hostId, entry.localId, draftKeyForRestore)
+        setOutbox((prev) =>
+          prev.map((e) =>
+            e.localId === entry.localId ? { ...e, status: 'queued', attachmentNames: pending.map((a) => a.name) } : e
+          )
         )
-      )
+      } finally {
+        enqueueingRef.current.delete(draftKeyForRestore)
+      }
       return
     }
     const call = window.dshPixel?.call
@@ -690,6 +700,9 @@ export function ChatPanel({
   const handleSend = (): void => {
     const text = draft.trim()
     if (text.length === 0 || readOnly) return
+    // 实现评审 R1（B2）：离线入队在途时忽略再次发送，必须在创建 outbox 行与 dispatchSend 之前拦截——否则连点会入队两条
+    // （requestId 不同，联网后两条都发出）；在途标记在 dispatchSend 离线分支的 finally 里清
+    if (!online && enqueueingRef.current.has(draftKey)) return
     // 新消息只进当前段：在旧分段视图里发送时先回到最新段，随后的拉取才能看到这条消息
     if (viewPartRef.current !== null) setViewPart(null)
     // 待复用 requestId（pixel-office-chat-draft）：失败退回的草稿没编辑过（当前输入与存下的草稿一致）就重发时复用原值，
@@ -709,6 +722,7 @@ export function ChatPanel({
       return
     }
     // 离线：输入与草稿先留着，等 offlineEnqueue 的结果再清（被拒则完整保留，见 dispatchSend）
+    enqueueingRef.current.add(draftKey)
     void dispatchSend(entry, draftKey, true, hasAttachmentsAtSend)
   }
 
