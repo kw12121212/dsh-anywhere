@@ -1,0 +1,44 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: access-ops
+approach:
+  - 工具只做三类事：在指定目录写证书、在指定目录生成文件、只读检查。所有会改动现网的动作都写在生成的 shell 脚本里，人先看过再执行。脚本模板内嵌在二进制中，填入的值来自 ~/.config/dsh-access/site.json，生成前逐项校验格式，避免注入 shell、systemd 或 PowerShell
+  - 每步一个脚本，三种用法：不带参数只打印；run 执行；rollback 回退。run 依次做前提检查、保存改动前状态、执行、事后检查；事后检查失败时停下并打印回退命令，不自动回退。已保存的原始状态不会被第二次执行覆盖
+  - 顺序：证书、发现服务、网关（只开本机入口）、中转服务端、中转 agent、Tailscale 备用端口 13084、dsh-web 包装、切换前门、SSH 门、frp 下线。目标服务先于中转 agent 上线，沿用 dsh-relay 手册的顺序；与设计 9.3 的中转在前不同，好处是中转接通时后面已有认证
+  - 测试离线进行：Go 单测覆盖证书、配置校验、生成内容；脚本测试在临时 HOME 里用假的 systemctl、tailscale、ssh、sudo 记录调用，断言打印模式零调用、run 的顺序、失败即停、rollback 恢复原内容；check 对本机假服务测试
+decisions:
+  tool-never-mutates-live:
+    decision: 工具没有 apply 命令，改动现网只能靠生成的脚本
+    rationale: 老板要求确认后才动现网；脚本可逐行审核，工具误运行也不会造成影响
+  separate-leaves-same-key:
+    decision: 网关、发现服务、SSH 门各用一张叶证书和一把私钥，由现有 LAN CA 签发，有效期不超过 800 天；续期沿用原私钥
+    rationale: 三个程序每次握手都重读证书，沿用私钥时只需替换一个文件，不会出现证书与私钥短暂不配对，也不用重启服务。各用一把私钥可以单独更换
+  leave-dsh-web-renewal:
+    decision: 新证书由单独的每日定时器续期，不并入 dsh-web 的续期脚本
+    rationale: 现有脚本续期时会重启 dsh-web，与重启须老板批准冲突，合并会把这个副作用带给新证书。设计 9.6 要求的是覆盖网关和发现服务，单独定时器同样满足
+  tailscale-policy-manual:
+    decision: Tailscale 策略只给说明和测试段，不自动改
+    rationale: 策略默认拒绝，只能写允许规则，要挡住 zwali 必须收窄现有的允许规则；现有策略内容在后台，盲改可能断开其他设备
+  ssh-separate-step:
+    decision: SSH 门单独成一步，前提是 sshd 已加固且设备名单存在
+    rationale: 27422 要等证书门验证通过才放行，这是老板定过的条件
+  guard-shutdown-window:
+    decision: run 在 04:00 到 08:00 之间拒绝执行，rollback 不受限
+    rationale: 家里主机 05:00 自动关机，改到一半会停在中间状态；回退必须随时可用
+  stdlib-only:
+    decision: 只用标准库
+    rationale: 符合 go-cli-stdlib-only；证书、模板、TLS 检查标准库都够用
+alternatives:
+  - option: 只写手册，不做工具
+    reason: 地址和路径要手填十几处，也没有测试能发现填错或回退遗漏
+  - option: 工具直接执行上线步骤
+    reason: 一条命令就能改动现网，出错面大，也难以逐行审核
+  - option: 用 Ansible 之类的部署工具
+    reason: 为两台主机引入新的运行依赖，Windows 防火墙和 Tailscale 仍要另写
+risks:
+  - tailscale serve 关闭 TCP 映射时是否要带齐原参数，官方文档与现有手册写法不同；脚本按带齐参数执行并在事后核对状态，P4 在备用端口上实测
+  - Hyper-V 与 Windows 防火墙规则只能从另一台局域网设备验证；check 在本机把它标为未验证
+  - dsh-web 现有证书的续期脚本约 2028 年 11 月会自动重启 dsh-web；本 change 不改，已单独报告
+  - 脚本测试用假的系统命令，真实行为要在 POC 中确认

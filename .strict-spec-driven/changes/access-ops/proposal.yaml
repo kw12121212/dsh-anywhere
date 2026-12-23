@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: access-ops
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 新增 Go 单文件工具 tools/dsh-access：签发和续期家里服务证书、生成离线备用根、按一份本机配置生成全部上线文件和分步脚本、只读验收并写证据。工具本身不改任何服务、防火墙或 Tailscale 设置
+    - 生成的分步脚本覆盖中转、发现服务、认证网关、dsh-web 包装、Tailscale 备用端口、切换前门、SSH 门、frp 下线。每步默认只打印将执行的命令，加 run 才执行，并配有对应的回退
+    - 新增统一手册 docs/public-access-runbook.md：上线顺序、每步的通过标准、老板要亲自做或批准的事、回退演练、证书更换，并对应 POC P0 到 P8
+  why:
+    - 公网接入的各组件已写好，但上线步骤分散在三份手册里，要手工把地址和路径填进十几处；填错一处就可能让服务起不来，或把没有网关保护的 dsh-web 放上公网
+    - 网关、发现服务和 SSH 门需要自己的证书并定期续期；现有续期脚本只管 dsh-web，而且会重启它
+scope:
+  in:
+    - tools/dsh-access 的 certs、roots、render、check 四组命令，测试，以及接入完整回归
+    - 生成的 systemd 单元、Windows 与 Hyper-V 防火墙脚本、Tailscale serve 命令、frp 备份与下线命令，及各自的回退
+    - Tailscale 访问策略的修改说明与可粘贴的测试段；策略由老板在后台修改
+    - 统一手册；三份组件手册改为指向它，去掉重复的部署步骤
+  out:
+    - 任何实际部署、现网改动、安装到 ~/.local/bin、手机操作；这些要等老板确认「开始」
+    - 修改 devop 仓库里现有的 dsh-web 证书续期脚本
+    - 发版流程强制带上家里根证书；GitHub 打包机上没有这个文件，需要另开 change 决定怎么提供
+    - 云安全组和 Tailscale 后台的自动化；手册只写清要点
+unchanged_behavior:
+  - dsh-relay、dsh-authgw、diagserve 的程序行为、参数和安全边界
+  - dsh-web 的证书、私钥、单元和现有续期定时器；只有包装这一步会改它的单元，且要老板批准
+  - zwali 自己的 2222、UFW 和其他既有服务；家里其他 Tailscale 映射
+  - App 与桌面端的行为和构建

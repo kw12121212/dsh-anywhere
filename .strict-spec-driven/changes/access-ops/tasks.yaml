@@ -1,0 +1,51 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: access-ops
+sections:
+  Implementation:
+    module-and-regression:
+      text: 建 tools/dsh-access（独立 go.mod、.gitignore、-h 零副作用、布局测试），接入 project_regression
+      status: pending
+    certs:
+      text: certs issue、renew、status：三张叶证书，不超过 800 天，续期沿用私钥，先失败后通过的测试
+      status: pending
+    roots:
+      text: roots backup 与 roots bundle：不覆盖私钥，公开文件不含私钥，并用现有 Android 与桌面端的读取规则核对格式
+      status: pending
+    render:
+      text: site.json 严格校验与 render：单元、防火墙脚本、步骤脚本、续期定时器
+      status: pending
+    steps:
+      text: 十个步骤脚本的打印、run、rollback：前提检查、保存原状、事后核对、时间窗、dsh-web 批准
+      status: pending
+    check:
+      text: check：四种位置的只读检查，未验证状态，脱敏证据
+      status: pending
+    runbook:
+      text: 写 docs/public-access-runbook.md，组件手册改为指向它；对应 P0 到 P8、老板清单、回退演练、Tailscale 策略说明
+      status: pending
+  Testing:
+    unit-tests:
+      text: Go 单测与假命令脚本测试
+      status: pending
+      command: cd tools/dsh-access && go test ./...
+    shell-lint:
+      text: 对全部生成的脚本跑 shellcheck 与 systemd-analyze verify
+      status: pending
+      command: cd tools/dsh-access && go test -run TestRenderedLint ./...
+    full-regression:
+      text: 完整项目回归
+      status: pending
+      command: ~/.cache/tiejiang-tools/reg.sh $PWD /tmp/access-ops-reg.log
+  Verification:
+    mutations:
+      text: 变异测试：去掉前提检查、批准、时间窗、保存原状保护、回退顺序、800 天上限、脱敏，对应测试必须变红
+      status: pending
+    isolated-drill:
+      text: 临时目录里用真实的三个组件二进制和 dsh-access 证书在随机端口联调；续期后不重启即生效；不碰现网端口
+      status: pending
+    architect-review:
+      text: 架构师审核，verify 通过后归档
+      status: pending

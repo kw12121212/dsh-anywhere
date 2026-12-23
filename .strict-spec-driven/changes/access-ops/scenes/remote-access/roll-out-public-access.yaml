@@ -1,0 +1,70 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: roll-out-public-access
+scene:
+  title: 把公网接入安全地上线，必要时退回
+  area: remote-access
+  actors:
+    - name: 机主
+      role: 确认开始，批准重启 dsh-web，修改云安全组与 Tailscale 策略，在 Windows 上运行防火墙脚本
+    - name: 执行人
+      role: 生成文件，按顺序执行步骤，检查结果并留证据
+  preconditions:
+    - 机主已确认「开始」
+    - 各组件已通过测试并构建好
+operations:
+  ADDED:
+    exception_flows:
+      step-fails:
+        trigger: 某一步失败，或上线后发现问题
+        steps:
+          roll-back:
+            action: 执行人按提示回退这一步，系统回到改动前的样子
+            covered_by:
+              - spec_id: access-operations
+                requirement_id: steps-reversible
+          stay-closed:
+            action: 回退前门期间，公网先断开，没有网关保护的 dsh-web 始终不可从公网到达
+            covered_by:
+              - spec_id: access-operations
+                requirement_id: never-expose-dsh-web
+      certificate-expiring:
+        trigger: 服务证书剩余不足 90 天
+        steps:
+          renew:
+            action: 定时器自动续期，服务不中断
+            covered_by:
+              - spec_id: access-operations
+                requirement_id: service-certificates
+    main_flow:
+      issue-certificates:
+        action: 执行人签发三张服务证书，生成备用根和供安装包内置的根证书文件，备用根私钥转到离线保存
+        covered_by:
+          - spec_id: access-operations
+            requirement_id: service-certificates
+          - spec_id: access-operations
+            requirement_id: backup-root
+      render-files:
+        action: 执行人填好一份配置，生成全部上线文件并逐个查看
+        covered_by:
+          - spec_id: access-operations
+            requirement_id: render-from-one-config
+      preview-step:
+        action: 每一步先不带参数运行，看清将执行的命令
+        covered_by:
+          - spec_id: access-operations
+            requirement_id: steps-print-by-default
+      run-step:
+        action: 执行人执行这一步，脚本检查前提、保存原状、改动、核对
+        covered_by:
+          - spec_id: access-operations
+            requirement_id: steps-guarded
+      check-result:
+        action: 执行人从家里、局域网和公网分别检查，留下证据后再做下一步
+        covered_by:
+          - spec_id: access-operations
+            requirement_id: readonly-check
+  MODIFIED: {}
+  REMOVED: {}
