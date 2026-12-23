@@ -10,10 +10,13 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
 import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -327,13 +330,20 @@ private fun PixelOfficeContent(
     val avatarPathRules = remember(sceneSpec) {
         sceneSpec?.let { spec -> runCatching { readPathfindingRules(spec) }.getOrNull() }
     }
+    // 主动进入房间的统一入口（实现评审返工 N1）：私聊对话框开着时进房（化身走门格进楼、收件箱 / 搜索的房间目标、
+    // 农场看板、小镇建筑），叠在场景上的私聊会把房间自己的群聊对话框压住；所以进房的同时先关掉私聊。
+    // 全文件切到房间只走这里；回到室外的分支不在此列（那是离开房间）
+    val openPixelRoom: (String, String) -> Unit = { floorId, roomId ->
+        activePixelBotId = null
+        navLevel = PixelNavLevel.Room(floorId, roomId)
+    }
     // 所在建筑变化（恢复、重校验、走门格进出建筑）后同步导航层级：进了建筑进建筑内部（保持本机记住的对话框收起状态，与点建筑热区一致），回到室外回小镇全景
     val syncNavWithAvatar: (String?) -> Unit = { roomId ->
         val level = navLevel
         if (roomId == null) {
             if (level is PixelNavLevel.Room) navLevel = PixelNavLevel.Overview
         } else if (level !is PixelNavLevel.Room || level.roomId != roomId) {
-            navLevel = PixelNavLevel.Room(scene?.model?.roomById?.get(roomId)?.floorId ?: openFloorId, roomId)
+            openPixelRoom(scene?.model?.roomById?.get(roomId)?.floorId ?: openFloorId, roomId)
         }
     }
     val avatar = rememberPixelAvatar(
@@ -388,7 +398,7 @@ private fun PixelOfficeContent(
         when (target) {
             is TeamInbox.Target.Chat -> if (roomEntry != null) {
                 PhonePrefsStore.current?.setPixelRoomDialogCollapsed(target.targetId, false)
-                navLevel = PixelNavLevel.Room(roomEntry.sectionId ?: openFloorId, target.targetId)
+                openPixelRoom(roomEntry.sectionId ?: openFloorId, target.targetId)
             } else {
                 openPixelBot(target.targetId)
             }
@@ -791,7 +801,7 @@ private fun PixelOfficeContent(
                         // 点群垄作物 / 列表行：打开既有经典任务面板（PixelRoomBoardPanel，经 PixelRoomView 承载）
                         onOpenRoomBoard = { floorId, roomId ->
                             farmOpen = false
-                            navLevel = PixelNavLevel.Room(floorId, roomId)
+                            openPixelRoom(floorId, roomId)
                             pendingRoomBoard = roomId
                         }
                     )
@@ -810,12 +820,12 @@ private fun PixelOfficeContent(
                             bots = botEntries,
                             onSound = { playSound(PixelSoundKind.CLICK) },
                             onOpenRoom = { floorId, roomId ->
-                                navLevel = PixelNavLevel.Room(floorId, roomId)
+                                openPixelRoom(floorId, roomId)
                             },
                             onOpenRoomFromSearch = { floorId, roomId ->
                                 // 搜索结果主动进入：清除该房间的对话框收起记录，进建筑后对话框展开
                                 PhonePrefsStore.current?.setPixelRoomDialogCollapsed(roomId, false)
-                                navLevel = PixelNavLevel.Room(floorId, roomId)
+                                openPixelRoom(floorId, roomId)
                             },
                             onOpenBot = { botId ->
                                 // 搜索结果点 Bot：进私聊（PixelTownView.openBot 已先播 CLICK，这里不再重复）
@@ -949,10 +959,13 @@ private fun PixelOfficeContent(
                                 friendship = if (botEntry?.kind == TeamHome.Entry.Kind.BOT) friendshipOfBot(botChatId) else null,
                                 modifier = modifier,
                                 collapsed = botDialogCollapsed,
+                                // 先算目标值 next，状态赋值与落盘都用它（实现评审返工 B1）：写入会让变化计数加一并按 botId 重读，
+                                // 若先翻状态再落盘取反的当前值，落下的已是旧状态，重读后回到展开、收起记录也存不下来
                                 onToggleCollapsed = {
                                     playSound(PixelSoundKind.CLICK)
-                                    botDialogCollapsed = !botDialogCollapsed
-                                    PhonePrefsStore.current?.setPixelBotDialogCollapsed(botChatId, !botDialogCollapsed)
+                                    val next = !botDialogCollapsed
+                                    botDialogCollapsed = next
+                                    PhonePrefsStore.current?.setPixelBotDialogCollapsed(botChatId, next)
                                 },
                                 // 宽屏窄把手文案紧凑；竖屏横条带上 Bot 名
                                 handleLabel = if (wide) tr("聊天", "Chat") else tr("聊天：$botName", "Chat: $botName"),
@@ -1003,6 +1016,8 @@ private const val ROOM_DIALOG_COMPACT_HEIGHT_FRACTION = 0.42f
  * 私聊打开时的内容区（fix-android-pixel-private-chat-collapse，与房间对话框同一套尺寸口径）：背景（农场 / 小镇 / 房间）
  * 照常渲染，可收起的私聊对话框浮在其上——宽屏分栏 / 横屏（WIDE_SPLIT）背景铺满、对话框是贴右的浮层列（上下各留 8dp，
  * 收起后收成把手宽）；竖屏背景占剩余高度、对话框贴底（展开占 ROOM_DIALOG_COMPACT_HEIGHT_FRACTION 的屏高，收起后只剩把手高）。
+ * 竖屏外层 Column 用 consumeWindowInsets(WindowInsets.ime) 声明键盘 insets 已处理、自身不垫 padding：
+ * 子树里聊天页自带的 imePadding 不再在定高的贴底框里挤一次，对话框保住高度（实现评审返工 V1）。
  * 背景视图要 ColumnScope，这里各给一层 Column；收起状态由调用方按 botId 存本机，这里只排版。
  */
 @Composable
@@ -1028,7 +1043,10 @@ private fun ColumnScope.PixelBotChatOverlay(
             )
         } else {
             // 竖屏：背景在上、私聊对话框贴底（收起 / 展开时高度过渡一次，减少动态效果直接切）
-            Column(modifier = Modifier.fillMaxSize()) {
+            // 外层声明键盘 insets 已处理（实现评审返工 V1）：API 35+ 强制 edge-to-edge 且清单未声明 windowSoftInputMode 时，
+            // 系统在键盘弹起时已把整窗上移；内层聊天页自带的 imePadding 若再在定高的贴底框里垫一次，正文会被挤没。
+            // 这里只 consumeWindowInsets、不自己 padding：子树看到的键盘高度为 0，对话框保持原有高度、随窗口停在键盘上方
+            Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                     Column(modifier = Modifier.fillMaxSize(), content = background)
                 }

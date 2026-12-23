@@ -6,6 +6,9 @@
 // 收起时主体只隐藏不卸载并清焦点，只剩把手；收起状态按 botId 存本机，主动打开私聊清除该 Bot 的记录；
 // 背景为房间时房间自己的对话框、审批浮层与把手让位（suppressDialog），进入私聊不再覆写房间的收起记录；
 // 返回键在旁路未打开时（含收起态）直接关闭私聊。
+// 实现评审返工（t3）：收起回调先算 next，状态赋值与落盘用同一个 next（private-chat-toggle-next）；
+// 竖屏叠加层的外层 Column 用 consumeWindowInsets(WindowInsets.ime) 声明键盘 insets 已处理、不自行 padding（private-chat-ime-padding）；
+// 主动进入房间的入口统一走 openPixelRoom 并同时关掉私聊（private-chat-nav-closes-dialog）。
 // Android :app 没有 Compose 单测环境，本测试按项目既有 scripts/*.test.mts 做法锁定端侧结构契约；
 // 布局层叠、焦点与返回、把手观感仍需真机验收。
 import { readFileSync } from 'node:fs'
@@ -171,9 +174,13 @@ describe('安卓像素私聊可收起对话框（fix-android-pixel-private-chat-
     expect(chatCall, '把切换回调传给私聊视图').toContain('onToggleCollapsed = {')
     const overlayCall = callArgs(src, src.indexOf('PixelBotChatOverlay(', contentAt), 'PixelBotChatOverlay')
     expect(overlayCall, '叠加层必须画背景：私聊打开时背景照常渲染').toContain('background = background')
-    expect(overlayCall, '叠加层收到私聊对话框与收起状态').toContain('collapsed = botDialogCollapsed')
+    // 只看 dialog lambda 之前的实参：把手宽 / 高由叠加层自己的 collapsed 决定，内层私聊视图的同名实参遮不住它（变异演练 O28）
+    const overlayArgs = until(overlayCall, 0, 'dialog = { modifier ->')
+    expect(overlayArgs, '叠加层自己收到收起状态').toContain('collapsed = botDialogCollapsed')
     expect(overlayCall, '叠加层的对话框就是私聊视图').toContain('dialog = { modifier ->')
-    expect(src, '收起 / 展开写回按 botId 的本机记录').toContain('setPixelBotDialogCollapsed(botChatId, !botDialogCollapsed)')
+    const toggle = matching(chatCall, chatCall.indexOf('{', chatCall.indexOf('onToggleCollapsed = {')), '{', '}')
+    expect(toggle, '收起 / 展开写回按 botId 的本机记录，且与状态赋值用同一个 next（详见 private-chat-toggle-next）')
+      .toContain('setPixelBotDialogCollapsed(botChatId, next)')
     expect(src, '收起状态按 botId 读本机记录').toContain('isPixelBotDialogCollapsed(botChatId)')
     expect(src, '读收起记录时以变化计数为键（SharedPreferences 不可观察）').toContain('remember(botChatId, botCollapseTick)')
   })
@@ -228,7 +235,7 @@ describe('安卓像素私聊可收起对话框（fix-android-pixel-private-chat-
     expect(src, '进入私聊不再覆写房间的对话框收起记录').not.toContain('setPixelRoomDialogCollapsed(level.roomId, false)')
     // 其余地方不再直接把私聊置为某个 Bot
     const assigns = count(src, 'activePixelBotId = ')
-    expect(assigns, 'activePixelBotId 只在 openPixelBot 与两处关闭（返回键 / 返回按钮）里赋值').toBe(3)
+    expect(assigns, 'activePixelBotId 只在 openPixelBot 与三处关闭（返回键 / 返回按钮 / 主动进房）里赋值').toBe(4)
   })
 
   it('PhonePrefsStore 新增按 botId 的私聊对话框收起记录：独立私有键、不入库不上传不进日志、带变化计数', () => {
@@ -243,5 +250,86 @@ describe('安卓像素私聊可收起对话框（fix-android-pixel-private-chat-
     expect(src, '房间键原样保留').toContain('private const val KEY_PIXEL_ROOM_DIALOG_COLLAPSED = "pixel_room_dialog_collapsed."')
     const tick = until(src, src.indexOf('var botDialogCollapseTick by mutableIntStateOf(0)'), '\n\n')
     expect(tick, '变化计数 private set').toContain('private set')
+  })
+
+  it('private-chat-toggle-next：收起回调先算 next，状态赋值与落盘用同一个 next（不得先翻状态再落盘取反的旧值）', () => {
+    const src = read(officeScreen)
+    const contentAt = src.indexOf('val botChatId = activePixelBotId')
+    const chatCall = callArgs(src, src.indexOf('PixelBotChatView(', contentAt), 'PixelBotChatView')
+    const toggleAt = chatCall.indexOf('onToggleCollapsed = {')
+    expect(toggleAt, '私聊视图必须收到切换回调').toBeGreaterThanOrEqual(0)
+    const toggle = matching(chatCall, chatCall.indexOf('{', toggleAt), '{', '}')
+    // 顺序：先算目标值 → 写状态 → 落盘（实现评审返工 B1）。写入会让变化计数加一并触发按 botId 重读，
+    // 旧写法先翻状态再落盘取反的「当前值」已是旧状态，重读后回到展开、收起记录也永远存不下来。
+    const nextAt = toggle.indexOf('val next = !botDialogCollapsed')
+    const stateAt = toggle.indexOf('botDialogCollapsed = next')
+    const persistAt = toggle.indexOf('setPixelBotDialogCollapsed(botChatId, next)')
+    expect(nextAt, '回调先算目标值 next = !当前状态').toBeGreaterThanOrEqual(0)
+    expect(stateAt, '状态赋值用 next，且在算完 next 之后').toBeGreaterThan(nextAt)
+    expect(persistAt, '落盘用同一个 next，且在状态赋值之后').toBeGreaterThan(stateAt)
+    // 落盘恰好一次、实参就是 (botChatId, next)：写成 !next / !botDialogCollapsed / true / false 都不算
+    expect(toggle.match(/setPixelBotDialogCollapsed\([^)]*\)/g), '收起记录只写一次，实参为 botChatId 与 next')
+      .toEqual(['setPixelBotDialogCollapsed(botChatId, next)'])
+    // 状态恰好赋值一次、赋的就是 next
+    expect(toggle.match(/\bbotDialogCollapsed = [^\n]+/g), '状态只赋值一次，赋的就是 next').toEqual(['botDialogCollapsed = next'])
+    // 当前状态只在算 next 那一行读一次取反
+    expect(count(toggle, '!botDialogCollapsed'), '不得在算完 next 之后再读一次取反的旧状态').toBe(1)
+    expect(toggle, '不得残留先翻状态的旧写法').not.toContain('botDialogCollapsed = !botDialogCollapsed')
+  })
+
+  it('private-chat-ime-padding：竖屏叠加层的外层 Column 用 consumeWindowInsets(WindowInsets.ime) 声明键盘 insets 已处理（不自行 padding），宽屏分支不动', () => {
+    const src = read(officeScreen)
+    expect(src, '导入 WindowInsets').toContain('import androidx.compose.foundation.layout.WindowInsets\n')
+    expect(src, '导入 consumeWindowInsets').toContain('import androidx.compose.foundation.layout.consumeWindowInsets\n')
+    expect(src, '导入 ime').toContain('import androidx.compose.foundation.layout.ime\n')
+    const overlay = funBody(src, 'private fun ColumnScope.PixelBotChatOverlay(')
+    const wideAt = overlay.indexOf('if (wide) {')
+    expect(wideAt, '叠加层按宽 / 竖屏分支').toBeGreaterThanOrEqual(0)
+    const wideBranch = until(overlay, wideAt, '} else {')
+    const portraitBranch = matching(overlay, overlay.indexOf('{', overlay.indexOf('} else {', wideAt)), '{', '}')
+    // 实现评审返工 V1（方案 B，API 36 模拟器实测）：清单未声明 windowSoftInputMode，API 35+ 强制 edge-to-edge 下
+    // 键盘弹起时系统已把整窗上移；内层 BotChatPage 自带的 imePadding 再在定高的贴底框里垫一次会把正文挤没，
+    // 外层若再加 imePadding() 则与系统平移叠成第三次处理（标题 0×0、键盘上方大片留白）。
+    // 外层只 consumeWindowInsets：子树看到的键盘 insets 为 0，对话框仍按屏高定高、随窗口停在键盘上方。
+    expect(portraitBranch, '竖屏外层 Column 声明键盘 insets 已处理，且不自行 padding')
+      .toContain('Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {')
+    expect(portraitBranch, '贴底对话框仍按屏高定高（不被键盘挤压）')
+      .toContain('.height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)')
+    expect(count(overlay, 'consumeWindowInsets(WindowInsets.ime)'), 'consumeWindowInsets(WindowInsets.ime) 只加在竖屏外层一处').toBe(1)
+    expect(overlay, '叠加层不得自行按键盘垫 padding（会与系统平移叠成双重上移）').not.toContain('.imePadding()')
+    expect(wideBranch, '宽屏分支不动（对话框是贴右浮层列）').not.toContain('consumeWindowInsets(')
+  })
+
+  it('private-chat-nav-closes-dialog：主动进入房间的入口都走统一 openPixelRoom，进房的同时关掉私聊叠加层', () => {
+    const src = read(officeScreen)
+    // 统一入口：先关私聊再切到房间；全文件只有这里把 navLevel 置为 Room（实现评审返工 N1）
+    const defAt = src.indexOf('val openPixelRoom: (String, String) -> Unit =')
+    expect(defAt, '必须抽出统一的 openPixelRoom').toBeGreaterThanOrEqual(0)
+    const def = blockAfter(src, defAt, '= { floorId, roomId ->')
+    const closeAt = def.indexOf('activePixelBotId = null')
+    const navAt = def.indexOf('navLevel = PixelNavLevel.Room(floorId, roomId)')
+    expect(closeAt, '进房先关私聊').toBeGreaterThanOrEqual(0)
+    expect(navAt, '再切到房间').toBeGreaterThan(closeAt)
+    const statements = def.slice(def.indexOf('->') + 2).split('\n').map((line) => line.trim())
+      .filter((line) => line && line !== '}' && !line.startsWith('//'))
+    expect(statements, '统一入口只做两件事：关私聊、切房间').toEqual(['activePixelBotId = null', 'navLevel = PixelNavLevel.Room(floorId, roomId)'])
+    expect(count(src, 'navLevel = PixelNavLevel.Room('), '进入房间只经统一入口（全文件仅此一处赋值）').toBe(1)
+    expect(count(src, 'openPixelRoom('), '五处进入房间的入口各调用一次').toBe(5)
+    // ① 化身进楼（恢复 / 重校验 / 走门格）
+    const avatarSync = blockAfter(src, src.indexOf('val syncNavWithAvatar: (String?) -> Unit ='), '= { roomId ->')
+    expect(avatarSync, '化身进楼切到房间时关私聊').toContain('openPixelRoom(scene?.model?.roomById?.get(roomId)?.floorId ?: openFloorId, roomId)')
+    expect(avatarSync, '回到室外仍是全景').toContain('navLevel = PixelNavLevel.Overview')
+    // ② 收件箱 / 搜索的房间目标
+    const inbox = blockAfter(src, src.indexOf('val openInboxTarget: (TeamInbox.Target) -> Unit ='), '= { target ->')
+    expect(inbox, '收件箱 / 搜索进房走统一入口').toContain('openPixelRoom(roomEntry.sectionId ?: openFloorId, target.targetId)')
+    expect(inbox, '进房仍清除该房间的对话框收起记录').toContain('setPixelRoomDialogCollapsed(target.targetId, false)')
+    // ③ 农场看板进房
+    const farm = until(src, src.indexOf('onOpenRoomBoard = { floorId, roomId ->'), 'pendingRoomBoard = roomId')
+    expect(farm, '农场看板进房走统一入口').toContain('openPixelRoom(floorId, roomId)')
+    // ④ 小镇建筑 ⑤ 搜索进房
+    const town = until(src, src.indexOf('onOpenRoom = { floorId, roomId ->'), 'avatar = avatar,')
+    expect(count(town, 'openPixelRoom(floorId, roomId)'), '小镇建筑与搜索进房两处都走统一入口').toBe(2)
+    const fromSearch = until(src, src.indexOf('onOpenRoomFromSearch = { floorId, roomId ->'), 'onOpenBot = { botId ->')
+    expect(fromSearch, '搜索进房仍清除该房间的对话框收起记录').toContain('setPixelRoomDialogCollapsed(roomId, false)')
   })
 })
