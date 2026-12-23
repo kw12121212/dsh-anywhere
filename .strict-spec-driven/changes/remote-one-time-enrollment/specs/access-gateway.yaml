@@ -8,11 +8,11 @@ operations:
     remote-enrollment-source:
       strength: MUST
       statement: |
-        显式远程登记的 13083 登记口只接受经 tailnet 临时映射到达、且 PROXY v2 真实来源与命令指定节点地址完全一致的请求；缺少 PROXY 头或来源不符时返回 403 拒绝，不向终端要求确认、不签发证书与密钥，也不因网段内其他设备或任意 tailnet 节点而放行。每次远程登记运行前若 13083 已有映射则拒绝运行、不改动原有映射；窗口结束后临时映射被撤销，其余 tailnet 映射与执行前逐字一致。
+        显式远程登记的 13083 登记口只接受经 tailnet 临时映射到达、且 PROXY v2 真实来源与命令指定节点地址完全一致的请求；缺少或不合法 PROXY 头在进入 TLS 前直接断开（没有 HTTP 响应），来源不符返回 403；两种情况都不向终端要求确认、不签发证书与密钥，也不因网段内其他设备或任意 tailnet 节点而放行；来源匹配只用于额外拒绝，不替换注册码、私钥持有证明、单次使用与终端人工确认。每次远程登记运行前若 13083 已有映射则拒绝运行、不改动原有映射；窗口结束后临时映射被撤销，其余 tailnet 映射与执行前逐字一致。
       scenarios:
         wrong-source-rejected:
           - GIVEN: 远程登记窗口打开且允许的节点为 A
-          - WHEN: 来源为其他节点或缺少 PROXY 头的请求提交注册码
+          - WHEN: 来源为其他节点的请求提交注册码
           - THEN: 返回 403，终端不要求确认，不签发证书或密钥
         occupied-port-refused:
           - GIVEN: tailnet 配置中 13083 已有映射
@@ -22,6 +22,10 @@ operations:
           - GIVEN: 远程登记窗口因成功、拒绝、超时或中断结束
           - WHEN: 命令退出
           - THEN: 13083 登记口不可连接，13083 映射被移除，其余映射 JSON 与执行前一致
+        missing-proxy-header:
+          - GIVEN: 远程登记窗口打开
+          - WHEN: 请求缺少 PROXY v2 头或不合法
+          - THEN: 在进入 TLS 前直接断开，终端不要求确认，不签发证书或密钥
     enrollment-audit:
       strength: MUST
       statement: |

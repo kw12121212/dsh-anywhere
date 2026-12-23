@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: access-gateway-security
+operations:
+  ADDED: {}
+  MODIFIED:
+    live-changes-only-in-rendered-steps:
+      strength: MUST
+      statement: |
+        公网接入的现网改动（systemd、防火墙、tailscale serve、frp、zwali）只能写在 tools/dsh-access 生成的步骤脚本里，且必须同时提供回退；工具自身的命令不得调用会改动系统的外部命令。例外：dsh-authgw onboard --remote 可以在登记窗口期内新增并撤销 13083→tcp://127.0.0.1:13083（PROXY v2，--proxy-protocol=2）这一条 tailnet 映射；必须先确认 13083 未被占用，任何可捕获的退出路径（成功、拒绝、超时、SIGINT/SIGTERM、任何错误）都必须撤销并核对其余映射与执行前逐字一致；测试用假 Runner 断言完整命令序列且只出现这一条会改系统的命令，不得出现其他 systemd、防火墙、frp、zwali 或 tailscale 改动。生成内容与回退不得把中转或公网入口指向 127.0.0.1:13080。
+      rationale: |
+        上线动作要能逐行审核、默认不执行、可退回；远程登记映射的寿命必须与登记命令绑定，单独交给步骤脚本会带来更多残留窗口；因此只开一条可测试的窄例外，误指到 13080 仍绝对禁止。
+      enforcement:
+        method: test
+        detail: |
+          假 Runner 测试断言 onboard --remote 只调用这一条 serve 命令来新增映射、结束时撤销，任何可捕获退出路径都撤销；其它工具命令不调用任何改系统的外部命令；扫描全部生成内容中 13080 出现的位置，只允许网关上游与局域网、Tailscale 旧入口。
+    gateway-loopback-requires-proxy-header:
+      strength: MUST
+      statement: |
+        供中转与 tailscale serve 使用的本机入口必须强制要求 PROXY protocol v2 头；局域网入口不得解析该头；来源地址不得参与授权。例外：远程一次性登记专用临时入口（127.0.0.1:13083，登记窗口期内存在）可把 PROXY v2 真实来源与 --peer 精确匹配仅用于额外拒绝（来源不符返回 403，缺少或不合法 PROXY 头直接断开）；来源拒绝不得取代注册码、私钥持有证明、单次使用与终端人工 y 中的任何一项；其他入口照旧。本机其他进程可伪造 PROXY 头，因此 --peer 只拦 tailnet 上的其他设备，不提高对本机进程的信任。
+      rationale: |
+        远程登记走 tailnet 临时入口时必须收窄来源面，但原有授权三要素（注册码、私钥持有证明、人工 y）一个都不能少；该例外限定在临时 13083 口且只做额外拒绝，避免把来源地址变成授权依据。
+      enforcement:
+        method: test
+        detail: |
+          本机入口无头断开；局域网入口发送该头得不到 TLS 握手；远程登记口缺少或不合法 PROXY 头在 TLS 前断开，来源不符返回 403 且不签发，来源为允许节点时仍必须通过注册码、私钥证明与终端人工 y；来源匹配不能单独换取证书或动态码密钥。
+  REMOVED: {}

@@ -34,6 +34,8 @@ scope:
       规格与文档：修订 access-gateway 的 home-only-enrollment（默认本机 + 显式一次性远程例外），新增远程登记来源限制与审计要求；修订 device-sign-in 的 phone-enrollment、phone-home-access 的 bind-by-scan、home-route-selection 的 one-line-config（enrollhost）；更新 runbook 与测试。
     - |
       桌面端按同一协议评估，确认新增字段不破坏现有本地登记与旧配置；桌面端远程登记实现不在本次范围。
+    - |
+      技术标准例外：新增 access-gateway-security 的 delta-tech，为 13083 临时登记口开两项窄例外——dsh-authgw onboard --remote 可增撤唯一一条 13083 映射（其他系统改动仍只在 dsh-access 生成步骤里）；PROXY v2 真实来源只用于额外拒绝，来源不得替代注册码、私钥证明与人工 y。
   out:
     - |
       不发版、不推更新通道、不部署现网、不实际开启 13083 或任何登记口、不操作老板华为手机（均为后续需老板/Chief 批准的生产动作）。
