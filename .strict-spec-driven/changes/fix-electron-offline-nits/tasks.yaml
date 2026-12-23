@@ -30,16 +30,28 @@ sections:
         npx vitest run src/renderer/pixel/ChatPanel.test.tsx src/main/pixel-offline.test.ts src/renderer/pixel/PixelShell.test.tsx
         npm run typecheck
         echo T3_OFFLINE_RETRY_REWORK_OK
+    t4-offline-retry-queued-reuse:
+      text: R2 返工（铁匠 B2），worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-electron-offline-nits（分支 fix/electron-offline-nits，base dev fa884f35）：1) src/renderer/pixel/ChatPanel.tsx 的 handleRetry：offlineRetryQueueItem(localId) 返回 false 或抛错后不直接 viaDispatch；先调用 window.dshPixel?.offlineListQueue?.()（取不到/抛错/非数组按无行处理）：若数组中有同一 localId 且 status 为 'queued' 或 'sending'，视为复用成功——setOutbox 把该行 status 标为 'queued'、error 清空（保留 attachmentNames/requestId/text），不调用 offlineEnqueue；否则（行不存在/其它状态/列表失败）才调用原 dispatchSend。offlineRetryQueueItem 返回 true 的既有路径、接口缺失路径与在线路径不变。不改 IPC/preload/主进程存储。2) src/renderer/pixel/ChatPanel.test.tsx 新增用例名称含「状态灯重试后聊天行重试复用排队行」：离线带附件失败行，mock offlineRetryQueueItem 返回 false、offlineListQueue 返回同一 localId 且 status 为 'queued'；点聊天行重试 → offlineRetryQueueItem 调 1 次、offlineEnqueue 不被调用（可令其对重复 localId 返回 error 证明没走）、聊天行仍在且变 queued、附件名保留、无「离线入队失败」横幅；同一用例可再覆盖 status 'sending' 也按复用成功。3) 先让新用例在改前红（复现 B2），改后绿；做变异演练（去掉 offlineListQueue 检查 / 只认 queued 不认 sending / 状态判断写反）确认对应用例红并保存日志。4) 原样跑 gates/t4.sh（期望 T4_OFFLINE_RETRY_QUEUED_REUSE_OK、EXIT=0），只暂存 ChatPanel.tsx 与 ChatPanel.test.tsx 提交（禁用 git add -A），apply t4。
+      status: pending
+      command: |-
+        set -e
+        grep -qF '状态灯重试后聊天行重试复用排队行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF 'offlineRetryQueueItem' src/renderer/pixel/ChatPanel.tsx
+        grep -qF 'offlineListQueue' src/renderer/pixel/ChatPanel.tsx
+        npx vitest run src/renderer/pixel/ChatPanel.test.tsx src/main/pixel-offline.test.ts src/renderer/pixel/PixelShell.test.tsx
+        npm run typecheck
+        echo T4_OFFLINE_RETRY_QUEUED_REUSE_OK
   Verification:
     t2-final-regression-and-verify:
-      text: 最终回归与 verify 门（R1 返工后重跑）：t3 complete 后先 strict-spec-cli apply fix-electron-offline-nits 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（i18n 文案、两条原新测试、ChatPanel 新测试与 offlineRetryQueueItem 护栏；622 字节 config 回归原文；范围白名单 i18n.ts/PixelShell(.test).tsx/pixel-offline(.test).ts/ChatPanel(.test).tsx 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 3/3）；跑 Electron e2e 前确认无其它 worktree 并行；产物复制到 ~/.local/share/dsh-handoff/fix-electron-offline-nits/evidence/（新结果用 gate-t2.r2.* 等，旧 gate-t1.*/gate-t2.* 与 R1 报告保留）；失败保留日志，不放宽断言；不 archive/push/合 dev/清理 worktree。
-      status: complete
+      text: 最终回归与 verify 门（R2 返工后、合并最新 dev 重跑）：t4 complete 后先 `git merge --no-edit dev` 合入最新 dev（当前 ddb5a208；若 dev 又推进则合最新，有冲突停手报告），确认 merge-base = dev、相对 dev 改动仅 i18n.ts / PixelShell(.test).tsx / pixel-offline(.test).ts / ChatPanel(.test).tsx 与变更目录、门镜像与 tasks.yaml 逐字节 MATCH；再 strict-spec-cli apply fix-electron-offline-nits 标记 t2 完成并提交状态，原样执行 gates/t2.sh（i18n 文案、原两条测试、ChatPanel 四条测试名与 offlineRetryQueueItem 护栏；622 字节 config 回归原文；范围白名单同上；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 4/4）；跑 Electron e2e 前确认无其它 worktree 并行；产物复制到 ~/.local/share/dsh-handoff/fix-electron-offline-nits/evidence/（新结果用 gate-t2.r3.*、regression.r3.log、verify.r3.json、guard.r3.out、base-cmd.r3.txt，旧 gate-t2.r1/r2 与所有报告保留）；失败保留日志，不放宽断言；不 archive/push/合 dev/清理 worktree。
+      status: pending
       command: |-
         set -e
         grep -qF '约 18 MiB' src/renderer/pixel/i18n.ts
         grep -qF '重复 localId 入队失败' src/main/pixel-offline.test.ts
         grep -qF '清缓存后旧搜索结果不回填' src/renderer/pixel/PixelShell.test.tsx
         grep -qF '离线重试优先复用队列行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '状态灯重试后聊天行重试复用排队行' src/renderer/pixel/ChatPanel.test.tsx
         grep -qF 'offlineRetryQueueItem' src/renderer/pixel/ChatPanel.tsx
         mkdir -p /tmp/dnr-electron-offline-nits
         python3 -c "
@@ -79,8 +91,8 @@ sections:
         import json
         d=json.load(open('/tmp/dnr-electron-offline-nits/verify.json'))
         assert d.get('valid') is True
-        assert d.get('totalTasks') == 3
-        assert d.get('completeTasks') == 3
+        assert d.get('totalTasks') == 4
+        assert d.get('completeTasks') == 4
         assert d.get('remainingPending') == 0
         assert d.get('openQuestionCount') == 0
         assert d.get('diagnostics') == []
