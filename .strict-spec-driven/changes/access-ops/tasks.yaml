@@ -20,15 +20,15 @@ sections:
     render:
       text: site.json 校验与生成；期望 6 条实际通过
       status: complete
-      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRenderAll|TestRenderRejectsUnsafe|TestUnitTemplatesMatchComponents|TestUnitsHardened|TestFirewallScripts|TestNeverPointsRelayAtDshWeb)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 6"
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRenderAll|TestRenderRejectsUnsafe|TestUnitTemplatesMatchComponents|TestUnitsHardened|TestFirewallScripts|TestNeverPointsRelayAtDshWeb|TestRenderRejectsTrailing)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 7"
     steps:
       text: 十个步骤脚本；期望 10 条实际通过
       status: complete
-      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestStepsPrintByDefault|TestStepsRestore|TestStepsStopOnFailure|TestStepsTimeWindow|TestWrapNeedsApproval|TestWrapRefusesInsideDshWeb|TestDiscoveryNeedsIsolation|TestFrontDoorRollbackOrder|TestFrontDoorPrerequisites|TestRollbackOrderHint)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 10"
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestStepsPrintByDefault|TestStepsRestore|TestStepsStopOnFailure|TestStepsTimeWindow|TestWrapNeedsApproval|TestWrapRefusesInsideDshWeb|TestDiscoveryNeedsIsolation|TestFrontDoorRollbackOrder|TestFrontDoorPrerequisites|TestRollbackOrderHint|TestApprovalRejectsExtraArgs|TestRollbackKeepsUnitStates|TestRollbackKeepsMappings|TestRollbackNeedsDependentsFirst|TestWrapNeedsRunningDshWeb|TestFrpDownChecksRelayHost)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 16"
     check:
       text: check 与脱敏证据；期望 5 条实际通过
       status: complete
-      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestCheckPublic|TestCheckLAN|TestCheckRelayHost|TestCheckHome|TestCheckEvidence)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 5"
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestCheckPublic|TestCheckLAN|TestCheckRelayHost|TestCheckHome|TestCheckEvidence|TestCheckHomeCertificates)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 6"
     runbook:
       text: 统一手册；期望步骤名、命令、P0 到 P8 与必备内容核对通过
       status: complete
