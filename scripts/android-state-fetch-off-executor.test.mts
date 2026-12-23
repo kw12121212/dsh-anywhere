@@ -4,6 +4,7 @@
 // 背景：fetchStateOnce 原先在状态 executor 线程上同步执行 requestState（含 30s 超时与弱网退避重试），慢网下
 // feed 事件触发的补拉、写操作后的刷新与收尾都排在它后面。现在网络在专用单线程 stateFetchWorker 上执行，
 // executor 只做单飞登记，应答回投后再应用。
+// R1 返工追加（铁匠 B1）：转在线早于首个 state 应用时，补发等这次 state 请求结束再放行，见文末 describe（变异演练见 evidence/rework-r2/mutation-drill.log）。
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -316,5 +317,55 @@ describe('fix-android-state-fetch-off-executor：state 请求的网络移出状�
     const nullBranch = blockAfter('if (reply == null)', callback, callback.start)
     expect(text(nullBranch)).toContain('if (headless) failHeadless(BackgroundSyncPolicy.SyncResult.UNREACHABLE)')
     expect(count(text(nullBranch), 'applyStateResult('), 'reply 为 null 时不得应用').toBe(0)
+  })
+})
+
+describe('fix-android-state-fetch-off-executor R1 返工（铁匠 B1）：转在线早于首个 state 应用时，补发等这次 state 请求结束再放行', () => {
+  // 背景：fetchStateOnce 改为异步后，首帧 hello 触发的转在线 / 补发可能早于 state 应用；空快照会让 0.4.3+ 远端的
+  // 文件附件误走旧上传链路（staged-attachments-043）。因此 lastState 为空且 state 请求在途时，补发只记标记，
+  // 由回投 finally 在清在途与 pending 重跑之后放行（成功失败都放行）。
+
+  it('state-fetch-flush-after-state：flushQueuedSends 在在线判断之后、flushing 判断之前，lastState 为空且 state 请求在途时只记 flushAfterState 并 return，不进入补发；flushAfterState 声明初始为 false', () => {
+    const fn = funRange('private fun flushQueuedSends(')
+    const body = text(fn)
+    const onlineCheck = 'if (status != DsbotConnection.Status.ONLINE) return'
+    const onlineAt = body.indexOf(onlineCheck)
+    expect(onlineAt, '应先判断在线，不在线直接返回').toBeGreaterThanOrEqual(0)
+    const guard = blockAfter('if (lastState == null && stateFetchRunning)', fn, fn.start)
+    const guardText = text(guard)
+    expect(guard.start, 'guard 必须在在线判断之后').toBeGreaterThan(fn.start + onlineAt + onlineCheck.length)
+    const flushingAt = code.indexOf('if (flushing)', fn.start)
+    expect(flushingAt, '缺少 if (flushing)').toBeGreaterThan(fn.start)
+    expect(guard.end, 'guard 必须在 flushing 判断之前').toBeLessThan(flushingAt)
+    // guard 分支只做两件事：记标记、返回——不置 flushing、不认领、不调度
+    expect(guardText, 'guard 分支应只有 flushAfterState = true 与 return').toMatch(/^\{\s*flushAfterState = true;?\s+return;?\s*\}$/)
+    expect(count(guardText, 'claimNextQueued('), 'guard 之内不得认领').toBe(0)
+    expect(count(guardText, 'stateFetchWorker'), 'guard 之内不得调度 state 请求').toBe(0)
+    // guard 之后仍是原有补发路径（置 flushing → 认领）
+    const rest = body.slice(guard.end - fn.start)
+    expect(rest).toContain('flushing = true')
+    expect(rest).toContain('claimNextQueued()')
+    // 标记声明：executor 线程上的普通字段，初始 false，全文件只声明一次
+    expect(count(code, 'var flushAfterState'), 'flushAfterState 应只声明一次').toBe(1)
+    expect(code, 'flushAfterState 应声明为 private var flushAfterState = false').toContain('private var flushAfterState = false')
+  })
+
+  it('state-fetch-flush-after-state-release：fetchStateOnce 回调的 finally 里，清在途与 pending 重跑分支之后才放行：清 flushAfterState 并调 flushQueuedSends()', () => {
+    const { callback } = structure()
+    const fin = blockAfter('finally', callback, callback.start)
+    const finText = text(fin)
+    const runningOff = finText.indexOf('stateFetchRunning = false')
+    expect(runningOff, 'finally 里应先清在途').toBeGreaterThanOrEqual(0)
+    const rerun = blockAfter('if (stateFetchPending)', fin, fin.start)
+    const release = blockAfter('if (flushAfterState)', fin, fin.start)
+    // 顺序：清在途 → pending 重跑分支 → 放行。重跑先登记（stateFetchRunning 为真），放行的 flush 若仍无 state 会再等一次，不以空快照抢跑
+    expect(rerun.start, 'pending 重跑分支应在清在途之后').toBeGreaterThan(fin.start + runningOff)
+    expect(release.start, '放行必须在清在途之后').toBeGreaterThan(fin.start + runningOff)
+    expect(release.start, '放行必须在 pending 重跑分支之后').toBeGreaterThan(rerun.end)
+    expect(release.end, '放行必须在 finally 之内').toBeLessThanOrEqual(fin.end)
+    expect(text(release), '放行分支应只有 flushAfterState = false 与 flushQueuedSends()').toMatch(/^\{\s*flushAfterState = false;?\s+flushQueuedSends\(\);?\s*\}$/)
+    // 放行判断在回投回调里唯一；不在 pending 重跑分支之内
+    expect(count(text(callback), 'if (flushAfterState)'), '回投回调里放行判断应唯一').toBe(1)
+    expect(count(text(rerun), 'flushAfterState'), 'pending 重跑分支之内不得放行').toBe(0)
   })
 })

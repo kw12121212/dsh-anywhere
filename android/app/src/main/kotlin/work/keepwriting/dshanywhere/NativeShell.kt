@@ -1356,6 +1356,11 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     private var flushing = false
     /** 在途期间又要求过补发（恢复在线时上一条还没回来）：本轮结束后再看一眼队列。executor 线程读写。 */
     private var flushRerun = false
+    /**
+     * 转在线时还没有 state 而首个 state 请求在途：补发先押后，等这次请求结束（成败不论）再放行（fix-android-state-fetch-off-executor）。
+     * 空快照会让 0.4.3 及以上远端的文件附件误走旧上传链路，所以不能抢在 state 应用之前认领。executor 线程读写。
+     */
+    private var flushAfterState = false
     /** 补发被网络失败打断后的重试序号（按退避 1 秒起步、封顶 60 秒）；一轮补发顺利完成或恢复在线时归零。 */
     private var flushAttempt = 0
     /** 补发重试定时的代际：离开在线后未到点的定时一律作废。 */
@@ -2339,9 +2344,15 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     /**
      * 恢复在线后开始（或继续）补发：同一时刻只有一个补发循环；离线时不补发。
      * 上一条还没回来时只留一个标记：恢复在线的这次要求不能丢，否则迟到的不成功结果会让剩余的行一直等到下一次上线。executor 线程。
+     * 首个 state 还没应用而 state 请求在途时同样只留标记（[flushAfterState]）：空快照会让文件附件误走旧上传链路，
+     * 等 fetchStateOnce 回投结束（成败不论）再放行。
      */
     private fun flushQueuedSends() {
         if (status != DsbotConnection.Status.ONLINE) return
+        if (lastState == null && stateFetchRunning) {
+            flushAfterState = true
+            return
+        }
         if (flushing) {
             flushRerun = true
             return
@@ -3088,6 +3099,11 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                         // 在途期间登记的请求：按此刻最新的 lastState 重跑一次（要整份则不带 revision / liveKey）
                         val base = lastState
                         fetchStateOnce(if (needFull) null else base?.revision, if (needFull) null else base?.liveKey, needQuiet)
+                    }
+                    if (flushAfterState) {
+                        // 押后的补发放行（成败不论）：上面若已登记重跑，stateFetchRunning 为真，flushQueuedSends 会再押后一次等重跑结束，不以空快照抢跑
+                        flushAfterState = false
+                        flushQueuedSends()
                     }
                 }
             }
