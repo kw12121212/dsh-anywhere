@@ -8,7 +8,7 @@ sections:
     module-and-regression:
       text: 建 tools/dsh-access，接入 project_regression；期望：两条都命中
       status: pending
-      command: grep -q '(cd tools/dsh-access && go test ./...)' .strict-spec-driven/config.yaml && git check-ignore -q tools/dsh-access/dsh-access tools/dsh-access/dsh-access.exe
+      command: grep -q '(cd tools/dsh-access && go test ./...)' .strict-spec-driven/config.yaml && git check-ignore -q tools/dsh-access/dsh-access && git check-ignore -q tools/dsh-access/dsh-access.exe
     certs:
       text: certs issue、renew、status；期望 5 条测试实际通过
       status: pending
