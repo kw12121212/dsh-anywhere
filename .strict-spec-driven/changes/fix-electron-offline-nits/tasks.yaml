@@ -32,7 +32,7 @@ sections:
         echo T3_OFFLINE_RETRY_REWORK_OK
     t4-offline-retry-queued-reuse:
       text: R2 返工（铁匠 B2），worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-electron-offline-nits（分支 fix/electron-offline-nits，base dev fa884f35）：1) src/renderer/pixel/ChatPanel.tsx 的 handleRetry：offlineRetryQueueItem(localId) 返回 false 或抛错后不直接 viaDispatch；先调用 window.dshPixel?.offlineListQueue?.()（取不到/抛错/非数组按无行处理）：若数组中有同一 localId 且 status 为 'queued' 或 'sending'，视为复用成功——setOutbox 把该行 status 标为 'queued'、error 清空（保留 attachmentNames/requestId/text），不调用 offlineEnqueue；否则（行不存在/其它状态/列表失败）才调用原 dispatchSend。offlineRetryQueueItem 返回 true 的既有路径、接口缺失路径与在线路径不变。不改 IPC/preload/主进程存储。2) src/renderer/pixel/ChatPanel.test.tsx 新增用例名称含「状态灯重试后聊天行重试复用排队行」：离线带附件失败行，mock offlineRetryQueueItem 返回 false、offlineListQueue 返回同一 localId 且 status 为 'queued'；点聊天行重试 → offlineRetryQueueItem 调 1 次、offlineEnqueue 不被调用（可令其对重复 localId 返回 error 证明没走）、聊天行仍在且变 queued、附件名保留、无「离线入队失败」横幅；同一用例可再覆盖 status 'sending' 也按复用成功。3) 先让新用例在改前红（复现 B2），改后绿；做变异演练（去掉 offlineListQueue 检查 / 只认 queued 不认 sending / 状态判断写反）确认对应用例红并保存日志。4) 原样跑 gates/t4.sh（期望 T4_OFFLINE_RETRY_QUEUED_REUSE_OK、EXIT=0），只暂存 ChatPanel.tsx 与 ChatPanel.test.tsx 提交（禁用 git add -A），apply t4。
-      status: pending
+      status: complete
       command: |-
         set -e
         grep -qF '状态灯重试后聊天行重试复用排队行' src/renderer/pixel/ChatPanel.test.tsx
