@@ -50,6 +50,7 @@ class AppGraph private constructor(context: Context) {
             dialDirect = { h, p, t -> TailnetRouting.directConnect(h, p, t) },
             dialTailnet = { h, p, t -> nativeDial.dial(h, p, t) },
             onRoute = { homeRoute = it },
+            tailnetReady = tunnel::awaitReady,
         )
     }
 

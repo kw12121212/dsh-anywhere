@@ -86,7 +86,7 @@ fun HomeBindScreen(graph: AppGraph, onDone: () -> Unit, onClose: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Column(modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (step) {
-                    is HomeBindingFlow.Step.Waiting -> WaitingForHome(step.fingerprint, onCancel = { flow.cancel() })
+                    is HomeBindingFlow.Step.Waiting -> WaitingForHome(step.fingerprint, step.remote, onCancel = { flow.cancel() })
                     HomeBindingFlow.Step.Confirming -> Working(tr("家里已同意。请用指纹或锁屏密码确认，然后等待登录完成", "Your home computer agreed. Confirm with your fingerprint or screen lock, then wait for sign-in"))
                     is HomeBindingFlow.Step.Unconfirmed -> {
                         Text(step.message, style = MaterialTheme.typography.bodyMedium)
@@ -107,11 +107,15 @@ fun HomeBindScreen(graph: AppGraph, onDone: () -> Unit, onClose: () -> Unit) {
 }
 
 @Composable
-private fun WaitingForHome(fingerprint: String?, onCancel: () -> Unit) {
+private fun WaitingForHome(fingerprint: String?, remote: Boolean, onCancel: () -> Unit) {
     if (fingerprint == null) {
         Working(tr("正在连接家里电脑", "Connecting to your home computer"))
     } else {
-        Text(tr("请在家里电脑上核对这串指纹，一致再按 y", "Check this fingerprint on your home computer. Press y only if it matches"), style = MaterialTheme.typography.bodyMedium)
+        Text(
+            if (remote) tr("请和运维在私聊里核对这串指纹，与对方发来的完全一致才回复确认", "Compare this fingerprint with your operator in a private chat. Approve only if it matches theirs exactly")
+            else tr("请在家里电脑上核对这串指纹，一致再按 y", "Check this fingerprint on your home computer. Press y only if it matches"),
+            style = MaterialTheme.typography.bodyMedium,
+        )
         Text(fingerprint, style = MaterialTheme.typography.headlineSmall)
         Working(tr("等待家里电脑确认，最长 5 分钟", "Waiting for your home computer, up to 5 minutes"))
     }

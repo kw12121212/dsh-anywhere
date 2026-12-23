@@ -183,7 +183,19 @@ internal class Phone(val gateway: FakeGateway, val keys: SoftKeys, val vault: So
         return Socket("127.0.0.1", gateway.server.port)
     }
 
-    fun enrollment(c: ServiceConfig.Parsed = config, t: TlsTrust = trust) = DeviceEnrollment(c, identity, t, ::dial)
+    fun enrollment(c: ServiceConfig.Parsed = config, t: TlsTrust = trust) = DeviceEnrollment(c, identity, t, ::dial, ::dialTailnet, { tailnetWaits.incrementAndGet(); tailnetUp })
+
+    // ---- 远程登记 ----
+    @Volatile var tailnetUp = true
+    val tailnetWaits = java.util.concurrent.atomic.AtomicInteger()
+    val tailnetDials = CopyOnWriteArrayList<Pair<String, Int>>()
+    val remoteConfig: ServiceConfig.Parsed = ServiceConfig.parse("${config.config.line};enroll=${gateway.token};enrollhost=${TestPki.HOST}:13083")
+
+    private fun dialTailnet(host: String, port: Int, @Suppress("UNUSED_PARAMETER") timeoutMs: Int): Socket {
+        tailnetDials += host to port
+        if (!online) throw java.net.ConnectException("refused")
+        return Socket("127.0.0.1", gateway.server.port)
+    }
     fun enroll() = enrollment().run { request {}.also(::finish) }
 
     /** 登记后重启，手里不再有明文密钥。 */

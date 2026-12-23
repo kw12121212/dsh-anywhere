@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -19,6 +20,9 @@ type controlRequest struct {
 	ID    string `json:"id,omitempty"`
 	Label string `json:"label,omitempty"`
 	SSH   bool   `json:"ssh,omitempty"`
+	// 远程登记：两项必须同时给出，peer 是唯一放行的 tailnet 地址
+	Remote bool   `json:"remote,omitempty"`
+	Peer   string `json:"peer,omitempty"`
 }
 
 type controlEvent struct {
@@ -141,7 +145,15 @@ func (c *controlServer) do(ctx context.Context, req controlRequest, emit func(co
 		if err != nil {
 			return "", nil, err
 		}
-		id, err := c.en.run(ctx, enrollOptions{label: label, ssh: req.SSH,
+		var peer netip.Addr
+		if req.Remote != (req.Peer != "") {
+			return "", nil, errors.New("远程登记必须同时指定设备地址")
+		} else if req.Remote {
+			if peer, err = checkPeer(req.Peer); err != nil {
+				return "", nil, err
+			}
+		}
+		id, err := c.en.run(ctx, enrollOptions{label: label, ssh: req.SSH, peer: peer,
 			ready: func(code string) error { return emit(controlEvent{Event: "ready", Code: code}) },
 			confirm: func(ctx context.Context, fp, src string) bool {
 				if emit(controlEvent{Event: "confirm", Fingerprint: fp, Source: src}) != nil {
@@ -187,7 +199,7 @@ func controlCall(ctx context.Context, dir string, req controlRequest, on func(co
 		return errors.New("与网关通信失败")
 	}
 	dec := json.NewDecoder(conn)
-	for {
+	for { // 等人作答时继续收消息，这样窗口超时、对方断开或命令中断都能立即结束
 		var e controlEvent
 		if err := dec.Decode(&e); err != nil {
 			return errors.New("网关提前断开了连接")
@@ -195,9 +207,15 @@ func controlCall(ctx context.Context, dir string, req controlRequest, on func(co
 		if e.Event == "error" {
 			return errors.New(e.Message)
 		}
-		if a := on(e); a != "" {
-			fmt.Fprintln(conn, a)
+		if e.Event == "confirm" {
+			go func() {
+				if a := on(e); a != "" {
+					fmt.Fprintln(conn, a)
+				}
+			}()
+			continue
 		}
+		on(e)
 		if e.Event == "done" {
 			return nil
 		}

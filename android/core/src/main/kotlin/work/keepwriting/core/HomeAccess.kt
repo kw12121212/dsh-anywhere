@@ -11,6 +11,7 @@ import kotlin.io.path.deleteIfExists
  *
  * [dir] 存放一行配置、发现缓存、设备登记与会话，必须在系统备份之外。[trust] 为 null 表示安装包没有内置
  * 家里根证书，绑定功能不可用。[onRoute] 收到 dsh 当前路线的变化，可能在任一连接线程上。
+ * [tailnetReady] 限时等内嵌 Tailscale 就绪并返回是否可用，只在远程登记前调用。
  * 除 [connector]、[cookieFor]、[handles] 与各属性外都会联网或等待用户，在后台线程调用。
  */
 class HomeAccess(
@@ -20,6 +21,7 @@ class HomeAccess(
     private val dialDirect: (String, Int, Int) -> Socket,
     private val dialTailnet: (String, Int, Int) -> Socket,
     private val onRoute: (RouteStatus) -> Unit = {},
+    private val tailnetReady: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
     private val sleep: (Long) -> Unit = Thread::sleep,
 ) {
@@ -84,7 +86,7 @@ class HomeAccess(
         val scanned = ServiceConfig.parse(text)
         val trust = trust ?: throw BindException(BindException.Reason.NO_ROOTS)
         if (scanned.enrollToken == null) throw BindException(BindException.Reason.NO_CODE)
-        return Binding(scanned, DeviceEnrollment(scanned, identity, trust, dialDirect))
+        return Binding(scanned, DeviceEnrollment(scanned, identity, trust, dialDirect, dialTailnet, tailnetReady))
     }
 
     /**
@@ -96,6 +98,9 @@ class HomeAccess(
         private var grant: DeviceEnrollment.Grant? = null
         private var abandoned = false
         private var saving = false
+
+        /** 是否远程登记：指纹要在私聊里核对，连接只经内嵌 Tailscale。 */
+        val remote: Boolean get() = scanned.enrollHost != null
 
         /** 提交登记并等家里电脑作答，最长约 5 分钟；[onFingerprint] 收到供人核对的指纹。 */
         fun request(onFingerprint: (String) -> Unit) {

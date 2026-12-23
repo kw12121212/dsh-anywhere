@@ -96,6 +96,29 @@ class TunnelManager private constructor(context: Context) {
         return done.get()
     }
 
+    /**
+     * 远程登记前限时等隧道就绪（device-sign-in/phone-enrollment，只可在后台线程调用）：只凭已有节点状态重连，
+     * 没有节点状态、或还有没注册完的 key 时不启动，绝不因此注册新节点。超时不打断正在进行的连接。
+     */
+    fun awaitReady(timeoutMs: Long = READY_WAIT_MS): Boolean {
+        val done = CompletableFuture<Boolean>()
+        handler.post {
+            try {
+                if (hasPersistedState() && !hasAuthKey()) startIfNeeded()
+            } finally {
+                done.complete(state == TunnelStateMachine.State.CONNECTED && socksEndpoint != null)
+            }
+        }
+        return try {
+            done.get(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: TimeoutException) {
+            false
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+    }
+
     private fun connectNow(key: String) {
         // 幂等守卫（tech/android-client 的 tunnel-single-worker）：在役且已连接即直返。
         if (node != null && state == TunnelStateMachine.State.CONNECTED) return
@@ -296,6 +319,8 @@ class TunnelManager private constructor(context: Context) {
         const val REBUILD_COOLDOWN_MS = 10_000L
         /** 重建有界等待：略大于 tstunnel Up 的 60 秒 upTimeout（android-reconnect-deadends）。 */
         const val REBUILD_WAIT_TIMEOUT_MS = 65_000L
+        /** 远程登记前等隧道就绪的上限。 */
+        const val READY_WAIT_MS = 15_000L
         private const val PREF_AUTH_KEY = "auth_key"
 
         /** 进程内单例：隧道节点状态目录唯一，Activity 重建不得再起第二个节点

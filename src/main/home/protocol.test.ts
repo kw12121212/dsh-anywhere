@@ -24,6 +24,7 @@ describe('一行配置（与 Android 共用向量）', () => {
     lan?: string | null
     relay?: string | null
     enroll?: string | null
+    enrollhost?: string | null
     line?: string
     error?: string
     field?: string | null
@@ -31,12 +32,13 @@ describe('一行配置（与 Android 共用向量）', () => {
   const { cases } = vectors<{ cases: Case[] }>('dsh1-config-vectors.json')
   it.each(cases)('$name', (c) => {
     if (c.valid) {
-      const { config, enrollToken } = parseServiceConfig(c.input)
-      expect({ origin: config.origin, lan: show(config.lan), relay: show(config.relay), enroll: enrollToken, line: config.line }).toEqual({
+      const { config, enrollToken, enrollHost } = parseServiceConfig(c.input)
+      expect({ origin: config.origin, lan: show(config.lan), relay: show(config.relay), enroll: enrollToken, enrollhost: show(enrollHost), line: config.line }).toEqual({
         origin: c.origin,
         lan: c.lan,
         relay: c.relay,
         enroll: c.enroll,
+        enrollhost: c.enrollhost ?? null,
         line: c.line
       })
       return

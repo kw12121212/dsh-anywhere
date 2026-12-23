@@ -7,6 +7,7 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { BindError } from './access'
 import type { HomeAccess } from './access'
 import { EnrollError } from './enroll'
+import { bindMessage } from './messages'
 import { ConfigError } from './service-config'
 import {
   CODE,
@@ -88,6 +89,24 @@ describe('绑定（bind-by-paste、enrollment-checked）', () => {
     expect(() => access.bind(CODE)).toThrow(new BindError('no-keyring'))
     expect(pc.dials).toEqual([])
     expect(readdirSync(pc.dir)).toEqual([])
+  })
+
+  // [req:phone-home-access#bind-by-scan]
+  it('远程登记码在联网之前就拒绝，原有绑定不变，本机登记照常', async () => {
+    const remote = `${CODE};enrollhost=${HOST}:13083`
+    const fresh = await pc.access()
+    expect(() => fresh.bind(remote)).toThrow(new BindError('remote-code'))
+    expect(pc.dials).toEqual([])
+    expect(readdirSync(pc.dir)).toEqual([])
+    const access = await pc.bound()
+    const before = pc.files()
+    const dialed = pc.dials.length
+    expect(() => access.bind(remote)).toThrow(new BindError('remote-code'))
+    await expect(access.updateAddresses(`${LINE};enrollhost=${HOST}:13083`)).rejects.toThrow(new ConfigError('BAD_ENROLL_HOST'))
+    expect([pc.dials.length, pc.files()]).toEqual([dialed, before])
+    expect(bindMessage('remote-code')).toContain('不支持远程登记')
+    expect(await reasonOf(access.bind(CODE).run(ignore))).toBe('ok')
+    expect(pc.dials[dialed]).toBe(`${LAN}:13082`)
   })
 
   it('拒绝与失败按原因说明，原有绑定、会话与旧 cookie 都不变', async () => {

@@ -1,0 +1,30 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: home-route-selection
+operations:
+  ADDED: {}
+  MODIFIED:
+    one-line-config:
+      strength: MUST
+      statement: |
+        一行配置以 dsh1; 开头，字段为 origin、lan、relay，合一码另含 enroll，远程合一码另含 enrollhost；首尾空白忽略，字段顺序任意，lan 与 relay 可省略或留空。origin 必须是 https 地址，只含域名形式的主机名、可选端口和可选的结尾斜杠；lan 与 relay 必须是 主机:端口；enroll 是 32 位十六进制；enrollhost 只允许与 enroll 同时出现，格式为 主机:端口，主机必须与 origin 的主机相同且端口固定为 13083。去掉首尾空白后，不认识或重复的字段、超过 512 字节、含空白或控制字符时拒绝，并给出能指明哪一项有问题的错误类别，错误信息不含原文里的注册码。保存失败或新内容不合法时，原有配置不变；注册码与 enrollhost 从不保存。
+      scenarios:
+        parse-combined:
+          - GIVEN: 扫到含 enroll 的合一码
+          - WHEN: 解析并保存
+          - THEN: 得到配置与注册码，保存的文件里没有注册码
+        invalid-keeps-old:
+          - GIVEN: 已保存一份配置
+          - WHEN: 保存 origin 为 http 地址的新配置
+          - THEN: 报 origin 不合法，读取到的仍是原配置
+        parse-remote-combined:
+          - GIVEN: 扫到同时含 enroll 与 enrollhost 的远程合一码，enrollhost 与 origin 同主机且端口为 13083
+          - WHEN: 解析并保存
+          - THEN: 得到配置、注册码与远程登记地址，保存的文件里没有注册码和 enrollhost
+        reject-bad-enrollhost:
+          - GIVEN: 合一码的 enrollhost 与 origin 主机不同、端口不是 13083，或只有 enrollhost 没有 enroll
+          - WHEN: 解析
+          - THEN: 整行拒绝为不合法，原有配置不变
+  REMOVED: {}

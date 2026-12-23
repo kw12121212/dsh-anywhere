@@ -20,8 +20,8 @@ import work.keepwriting.core.VaultException
 class HomeBindingFlow(private val graph: AppGraph) {
     sealed interface Step {
         data object Idle : Step
-        /** 等家里电脑按 y；[fingerprint] 供两边核对，生成密钥前为 null。 */
-        data class Waiting(val fingerprint: String?) : Step
+        /** 等家里电脑按 y；[fingerprint] 供两边核对，生成密钥前为 null。[remote] 为远程登记，指纹在私聊里核对。 */
+        data class Waiting(val fingerprint: String?, val remote: Boolean) : Step
         /** 家里已同意，正在请用户确认并保存。 */
         data object Confirming : Step
         /** 确认没有完成，可以再来一次，不用重新扫码。 */
@@ -52,12 +52,12 @@ class HomeBindingFlow(private val graph: AppGraph) {
             return
         }
         binding = b
-        step = Step.Waiting(null)
+        step = Step.Waiting(null, b.remote)
         Thread({
             try {
-                b.request { show(b, Step.Waiting(it)) }
+                b.request { show(b, Step.Waiting(it, b.remote)) }
             } catch (e: Exception) {
-                show(b, Step.Failed(bindMessage(e)))
+                show(b, Step.Failed(bindMessage(e, b.remote)))
                 return@Thread
             }
             main.post { if (binding === b) confirm(b) } // 与取消都在主线程，先取消就不会再请用户确认
@@ -123,8 +123,8 @@ class HomeBindingFlow(private val graph: AppGraph) {
     }
 }
 
-/** 绑定失败的说明：讲清楚原因和怎么办，不含任何输入原文。 */
-internal fun bindMessage(e: Exception): String = when (e) {
+/** 绑定失败的说明：讲清楚原因和怎么办，不含任何输入原文。[remote] 为远程登记。 */
+internal fun bindMessage(e: Exception, remote: Boolean = false): String = when (e) {
     is ServiceConfig.InvalidException -> when (e.category) {
         ServiceConfig.ErrorCategory.NOT_DSH1 -> tr("这不是绑定码。请扫描或粘贴家里电脑上登记命令显示的内容", "This is not a binding code. Scan or paste what the enroll command shows on your home computer")
         else -> tr("绑定码不完整或有误，请重新扫描或完整粘贴一行", "The binding code is incomplete or wrong. Scan again or paste the whole line")
@@ -138,7 +138,8 @@ internal fun bindMessage(e: Exception): String = when (e) {
         EnrollException.Reason.NO_LAN_ADDRESS -> tr("绑定码里没有家里的局域网地址，请检查家里电脑的设置", "The code has no home LAN address. Check the setup on your home computer")
         EnrollException.Reason.NO_LOCK_SCREEN -> tr("请先在系统设置里给手机设置锁屏密码或指纹，再来绑定", "Set a screen lock or fingerprint in system settings first, then bind")
         EnrollException.Reason.NO_SECURE_KEYS -> tr("手机的安全区无法生成密钥，不能绑定", "This phone cannot create keys in secure storage, so it cannot bind")
-        EnrollException.Reason.UNREACHABLE -> tr("连不上家里电脑。请确认手机连着家里的 Wi-Fi，电脑上的登记命令还在运行", "Cannot reach your home computer. Make sure the phone is on your home Wi-Fi and the enroll command is still running")
+        EnrollException.Reason.UNREACHABLE -> if (remote) tr("连不上远程登记口。请确认手机能上网、设置里的 Tailscale 已连接，再请运维确认登记命令还在运行、允许的是这台手机", "Cannot reach the remote enroll port. Make sure the phone is online and Tailscale is connected in Settings, then ask your operator to check that the enroll command is still running and allows this phone")
+        else tr("连不上家里电脑。请确认手机连着家里的 Wi-Fi，电脑上的登记命令还在运行", "Cannot reach your home computer. Make sure the phone is on your home Wi-Fi and the enroll command is still running")
         EnrollException.Reason.NOT_HOME -> tr("对方不是你家的电脑（证书不对），没有提交任何内容", "That is not your home computer (wrong certificate). Nothing was sent")
         EnrollException.Reason.BAD_CODE -> tr("注册码无效、过期或已经用过，请在家里电脑上重新运行登记命令", "The enroll code is invalid, expired or already used. Run the enroll command again on your home computer")
         EnrollException.Reason.DECLINED -> tr("家里电脑没有同意这次绑定", "Your home computer declined this binding")

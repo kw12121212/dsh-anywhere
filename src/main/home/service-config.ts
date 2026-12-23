@@ -1,5 +1,6 @@
 // 一行配置（home-route-selection/one-line-config）：只含公开地址，与 Android core 的 ServiceConfig 用同一份
-// testdata/dsh1-config-vectors.json 核对。登记合一码多一个一次性注册码，解析后单独给出，从不保存。
+// testdata/dsh1-config-vectors.json 核对。登记合一码多一个一次性注册码，
+// 远程合一码再多一个远程登记地址，解析后单独给出，从不保存。
 import { readFileSync, rmSync } from 'node:fs'
 import { isIPv4 } from 'node:net'
 import { join } from 'node:path'
@@ -50,6 +51,7 @@ export type ConfigErrorCategory =
   | 'BAD_LAN'
   | 'BAD_RELAY'
   | 'BAD_ENROLL'
+  | 'BAD_ENROLL_HOST'
 
 // ConfigError 的信息从不含输入原文；field 只在字段名本身形态正常时给出。
 export class ConfigError extends Error {
@@ -71,7 +73,11 @@ export interface ServiceConfig extends HostPort {
 
 const show = (a: HostPort): string => `${a.host}:${a.port}`
 
-export function parseServiceConfig(raw: string): { config: ServiceConfig; enrollToken: string | null } {
+// 远程登记口固定端口（tools/dsh-authgw 的 remoteEnrollPort）。
+const REMOTE_ENROLL_PORT = 13083
+
+// enrollHost 不为 null 表示远程登记码：只能指向同一个家的远程登记口。
+export function parseServiceConfig(raw: string): { config: ServiceConfig; enrollToken: string | null; enrollHost: HostPort | null } {
   const text = raw.trim()
   if (!text.startsWith('dsh1;')) throw new ConfigError('NOT_DSH1')
   if (Buffer.byteLength(text) > 512) throw new ConfigError('TOO_LONG')
@@ -84,7 +90,7 @@ export function parseServiceConfig(raw: string): { config: ServiceConfig; enroll
     if (eq < 0) throw new ConfigError('MALFORMED')
     const name = part.slice(0, eq)
     const shown = /^[a-zA-Z]{1,16}$/.test(name) ? name : null
-    if (!['origin', 'lan', 'relay', 'enroll'].includes(name)) throw new ConfigError('UNKNOWN_FIELD', shown)
+    if (!['origin', 'lan', 'relay', 'enroll', 'enrollhost'].includes(name)) throw new ConfigError('UNKNOWN_FIELD', shown)
     if (fields.has(name)) throw new ConfigError('DUPLICATE_FIELD', shown)
     fields.set(name, part.slice(eq + 1))
   }
@@ -101,9 +107,14 @@ export function parseServiceConfig(raw: string): { config: ServiceConfig; enroll
   const relay = address('relay', 'BAD_RELAY')
   const enrollToken = fields.get('enroll') ?? null
   if (enrollToken !== null && !/^[0-9a-f]{32}$/.test(enrollToken)) throw new ConfigError('BAD_ENROLL')
+  const remote = fields.get('enrollhost')
+  const enrollHost = remote === undefined ? null : parseHostPort(remote)
+  if (remote !== undefined && (enrollToken === null || enrollHost?.host !== at.host || enrollHost.port !== REMOTE_ENROLL_PORT)) {
+    throw new ConfigError('BAD_ENROLL_HOST')
+  }
   const origin = `https://${at.host}${at.port === 443 ? '' : `:${at.port}`}`
   const line = `dsh1;origin=${origin}${lan ? `;lan=${show(lan)}` : ''}${relay ? `;relay=${show(relay)}` : ''}`
-  return { config: { host: at.host, port: at.port, lan, relay, origin, line }, enrollToken }
+  return { config: { host: at.host, port: at.port, lan, relay, origin, line }, enrollToken, enrollHost }
 }
 
 // ServiceConfigStore 与旧的 harness 地址分文件存放，互不影响；缺失或损坏时 load 返回 null。
