@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-state-fetch-off-executor
+  status: proposed
+  lane: light
+summary:
+  what:
+    - Android 把 fetchStateOnce 的阻塞 state 请求从状态 executor 移出：NativeShellConnection 新增专用单线程 stateFetchWorker（线程名 dsbot-state-fetch），fetchStateOnce 仅在该 worker 上调用 requestState（含弱网退避重试与超时）；结果经 executor.execute 投回状态 executor 再 applyStateResult / failHeadless，与状态应用串行。状态 executor 线程只做调度与结果应用，不再被 state 网络阻塞；单飞：已在途时新的请求只置待重跑标记（保留 full 与 quiet 语义），本轮应用完成后按当时 lastState 再跑一次，避免并发/堆积与旧参数请求风暴；stop() 关闭 stateFetchWorker，worker 与回投回调都检查 stopped。保留 headless 同步的 state 应用判据（headlessStateGeneration 递增、网络失败 failHeadless）与 quiet 语义（quiet=true 网络失败不触发重连；fetchState 覆盖传 quiet=false 仍按断线语义）。补结构测试 scripts/android-state-fetch-off-executor.test.mts 锁住网络不在状态 executor、worker 单线程与 stop 关闭、结果只在 executor 应用、stopped 守卫；补 t1（结构测试 + assembleDebug）与 t2（622 字节完整回归 + verify 2/2）门。
+  why:
+    - android-connect-io-off-state-executor（fix-offline-first-display）与相关教训 executor-3f9363 已指出阻塞网络不得占状态 executor；当前 NativeShell.kt:3029 fetchStateOnce 同步调用 requestState（含连接超时、弱网 300ms/1s 退避重试），调用点 syncStateQuiet、manageActionRaw 成功补拉、connectFeed headless 排队、fetchState 覆盖、notice Reset 都在状态 executor 上，慢网或服务端慢响应时会让状态 executor 阻塞，拖住 feed 事件处理、state 应用与缓存/聊天刷新。老板/Chief 12-23 次批清单列为「fetchStateOnce 移出状态 executor」。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt：新增单线程 stateFetchWorker；重写 fetchStateOnce 为状态 executor 上登记（单飞 + pending rerun，保留 full/quiet）→ stateFetchWorker 上 requestState 网络 → executor.execute 回投；reply 为 null 时 headless 仍 failHeadless(UNREACHABLE)，否则 applyStateResult(reply, quiet)；保留 stopped 检查；stop() 增加 stateFetchWorker.shutdownNow()；按实际线程更新过时注释。
+    - scripts/android-state-fetch-off-executor.test.mts：只读源码结构测试，含 state-fetch-off-executor（fetchStateOnce 的 requestState 在 stateFetchWorker.execute 内，不在状态 executor 同步）、state-fetch-worker-serial（worker 单线程 + 单飞字段与 pending rerun、stop 关闭）、state-fetch-apply-on-executor（applyStateResult/failHeadless 只在 executor.execute 回调内）、state-fetch-stopped-guard（调度前与回投应用前均检查 stopped）。
+    - 门：t1 结构测试 + assembleDebug；t2 622 字节完整回归 + Android core XML + 红线 + verify 2/2；门镜像放 handoff，验证命令存入 tasks.yaml。
+  out:
+    - 不改 state 端点/请求体/协议/轮询与 refreshStateQuietly/pollTick 既有实现；不改 DsbotConnection/FeedSync 状态机与远端协议；不改 UI/队列/草稿/附件/语音/Electron/e2e；不改 headless 的完成判据与返回值；不新增依赖、不发版、不动 main/tag。
+unchanged_behavior:
+  - 前台/离线/重连/手动重试/后台 headless 同步的 state 应用结果、quiet=true 失败不触发重连、quiet=false 断线退避、headless 失败/超时/取消与 state 已应用判据、来源变更丢弃迟到 state、缓存/聊天刷新与发送队列行为保持不变；状态 executor 上的其它状态应用顺序不变。

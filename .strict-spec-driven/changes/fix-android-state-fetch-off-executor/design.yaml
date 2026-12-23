@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-state-fetch-off-executor
+approach:
+  - 在 NativeShell.kt 增加私有单线程 stateFetchWorker（ShutdownTolerantExecutor，线程名 dsbot-state-fetch）。fetchStateOnce 保持在状态 executor 上调用：若已有在途 fetch，仅登记 pending rerun 并合并 full（localRevision==null 即 true）与 quiet（全为 true 才 true）后返回；否则置在途并保存本次参数，在 stateFetchWorker 上执行 requestState（worker 先检查 stopped；异常按 null）。应答经 executor.execute 回投：stopped 直接返回；reply==null 且 headless 调 failHeadless(UNREACHABLE)；否则 applyStateResult(reply, quiet)；finally 清在途，若有 pending 则以当前 lastState 的 revision/liveKey（pending full 则 null/null）与合并 quiet 再发起一次 fetchStateOnce。stop() 调 stateFetchWorker.shutdownNow()；更新过时注释。结构测试锁上述结构与不变式；t1 跑结构测试 + assembleDebug，t2 跑 622 字节完整回归 + verify 2/2。
+decisions:
+  state-fetch-dedicated-worker:
+    decision: state-fetch-dedicated-worker：新增专用单线程 stateFetchWorker，不在 readExecutor（2 线程共享聊天/媒体读取池）上跑 state 请求；fetchStateOnce 由状态 executor 线程调用并登记，worker 仅做 requestState 网络；所有 applyStateResult / failHeadless 与在途/待重跑字段只在 executor 线程读写。
+    rationale: state 请求可能含 30s 超时与弱网退避重试，放 readExecutor 会挤占聊天/媒体读取且两线程并发会乱序；专用单线程保证一次只有一个 state 请求且不阻塞状态 executor/聊天读池；ShutdownTolerantExecutor 与现有 probeWorker 一致。
+  state-fetch-single-flight-rerun:
+    decision: state-fetch-single-flight-rerun：fetchStateOnce 单飞——已在途时新请求只登记 pending 并合并 full（本次 localRevision==null 则 true）与 quiet（全为 true 才 true）；本轮应用完成后若有 pending，按 executor 上最新 lastState（pending full 则 null/null）与合并 quiet 再发起一次。
+    rationale: 状态 executor 不再被网络阻塞后 feed 事件可连续触发 fetchState；不去重会造成多请求并发/堆积和旧 revision 参数风暴。单飞+完成后再拉一次最接近既有同步串行语义，并保留 full（notice Reset/headless 初始）与非 quiet（断线退避）意图。
+  state-fetch-stopped-and-errors:
+    decision: state-fetch-stopped-and-errors：调度前、worker 执行前与回投应用前均检查 stopped；stopped 后不调用 failHeadless/applyStateResult；worker 中 requestState 异常按 null 处理（保留原有 headless/quiet 分支）；stop() 关闭 stateFetchWorker。
+    rationale: 停用后迟到回调不得写状态或触发通知；网络异常与原逻辑等价（requestState 内部已捕获多数异常，此处兜底）。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：no-delta-spec——纯内部线程/调度调整，不改变用户可见行为或既有规格，不改主 spec/场景/tech，lane=light 跳过方案预审（L1，副脑按老板要求禁用到 12-25），保留铁匠实现评审。
+    rationale: 无新用户契约或工程规则；按团队 L1 流程跳过方案预审、保留铁匠实现评审，不新增/修改 delta-spec 或 delta-tech。
+alternatives:
+  - option: 直接把 fetchStateOnce 的 requestState 放到现有 readExecutor（回调再投回 executor），不新增 worker 也不做单飞
+    reason: readExecutor 是 2 线程共享聊天/媒体读取池，state 请求带超时/退避会挤占读取，多线程并发还可能乱序或重复应用；单飞+专用单线程 worker 更可控。
+risks:
+  - 单飞合并会改变并发触发的状态请求次数（更少）；若调用方依赖每次触发都独立请求（当前无此契约）会少拉一次，由 full/quiet 合并与完成后按最新状态重跑覆盖。
+  - headless 同步的 state 应用/失败依赖 worker 与 executor 调度；runHeadlessSync 轮询等待 headlessStateGeneration 与 failHeadless，需回归验证超时/取消路径未变；结构测试不能替代真机弱网验收。
+  - 结构测试需正确解析 NativeShell.kt 函数体与 Kotlin lambda 嵌套，避免误匹配；变异演练需验证撤销 off-executor/单飞/stopped 守卫会变红。
