@@ -29,6 +29,7 @@ func (l *lab) upTo(last string) {
 
 // [req:access-operations#steps-print-by-default]
 func TestStepsPrintByDefault(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	before := l.snapshot()
 	home := tree(l.home)
@@ -54,6 +55,7 @@ func TestStepsPrintByDefault(t *testing.T) {
 
 // [req:access-operations#steps-reversible] [req:access-operations#tailnet-isolation] [req:access-operations#renewal-timer]
 func TestStepsRestore(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	snaps := []string{}
 	for _, s := range stepNames {
@@ -95,6 +97,7 @@ func TestStepsRestore(t *testing.T) {
 
 // [req:access-operations#steps-guarded]
 func TestStepsStopOnFailure(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	l.upTo("20-gateway")
 	l.reset()
@@ -119,6 +122,7 @@ func TestStepsStopOnFailure(t *testing.T) {
 
 // [req:access-operations#steps-guarded] [req:access-operations#steps-reversible]
 func TestStepsTimeWindow(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	for _, h := range []string{"04", "05", "07"} {
 		l.world(func(w *world) { w.Hour = h })
@@ -136,6 +140,7 @@ func TestStepsTimeWindow(t *testing.T) {
 
 // [req:access-operations#steps-guarded]
 func TestWrapNeedsApproval(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	l.upTo("60-tailnet-test")
 	l.reset()
@@ -177,6 +182,7 @@ func TestWrapNeedsApproval(t *testing.T) {
 
 // [req:access-operations#steps-guarded]
 func TestWrapRefusesInsideDshWeb(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	l.upTo("20-gateway")
 	l.reset()
@@ -191,6 +197,7 @@ func TestWrapRefusesInsideDshWeb(t *testing.T) {
 
 // [req:access-operations#tailnet-isolation]
 func TestDiscoveryNeedsIsolation(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	l.upTo("20-gateway")
 	l.reset()
@@ -212,6 +219,7 @@ func TestDiscoveryNeedsIsolation(t *testing.T) {
 
 // [req:access-operations#never-expose-dsh-web]
 func TestFrontDoorRollbackOrder(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	l.upTo("80-front-door")
 	l.reset()
@@ -237,6 +245,7 @@ func TestFrontDoorRollbackOrder(t *testing.T) {
 
 // [req:access-operations#steps-guarded]
 func TestFrontDoorPrerequisites(t *testing.T) {
+	t.Parallel()
 	for name, breakIt := range map[string]func(*lab){
 		"网关没运行": func(l *lab) { l.world(func(w *world) { w.Units["dsh-authgw.service"] = unitState{} }) },
 		"没有登记过的设备": func(l *lab) {
@@ -256,19 +265,68 @@ func TestFrontDoorPrerequisites(t *testing.T) {
 	l := newLab(t)
 	l.upTo("50-relay-agent")
 	l.reset()
-	l.world(func(w *world) { w.SSHD = "permitrootlogin without-password\nlogingracetime 120\n" })
-	if code, _ := l.run("90-ssh", "run"); code == 0 || len(l.mutations()) > 0 {
-		t.Error("sshd 未加固应拒绝")
+	for _, c := range []string{"permitrootlogin without-password\nallowusers me\nlogingracetime 20\n", "permitrootlogin no\nlogingracetime 20\n",
+		"permitrootlogin no\nallowusers me\nlogingracetime 120\n", "permitrootlogin no\nallowusers me\nlogingracetime 0\n"} {
+		l.world(func(w *world) { w.SSHD = c })
+		if code, _ := l.run("90-ssh", "run"); code == 0 || len(l.mutations()) > 0 {
+			t.Errorf("sshd 未加固应拒绝：%q", c)
+		}
 	}
 }
 
 // [req:access-operations#steps-reversible]
 func TestRollbackOrderHint(t *testing.T) {
+	t.Parallel()
 	l := newLab(t)
 	l.upTo("80-front-door")
 	l.reset()
 	code, out := l.run("20-gateway", "rollback")
 	if code == 0 || len(l.mutations()) > 0 || !strings.Contains(out, "80-front-door") {
 		t.Errorf("%d %v %s", code, l.mutations(), out)
+	}
+}
+
+// 核对项一直不成立时，步骤必须以失败结束，并给出回退命令。
+// [req:access-operations#steps-guarded]
+func TestExpectStops(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.ok("10-cert-timer", "run")
+	check(os.Remove(filepath.Join(filepath.Dir(l.home), "bin", "ss"))) // 看不到监听状态
+	check(os.WriteFile(filepath.Join(filepath.Dir(l.home), "bin", "ss"), []byte("#!/bin/sh\nexit 0\n"), 0o755))
+	code, out := l.run("20-gateway", "run")
+	if code == 0 || !strings.Contains(out, "核对未通过") || !strings.Contains(out, "20-gateway.sh rollback") {
+		t.Errorf("%d %s", code, out)
+	}
+}
+
+// 包装没有生效、日志里仍有 token 时，不能算完成，也不能把 token 打出来。
+// [req:access-operations#steps-guarded]
+func TestJournalClean(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.upTo("20-gateway")
+	jc := filepath.Join(filepath.Dir(l.home), "bin", "journalctl")
+	check(os.Remove(jc))
+	check(os.WriteFile(jc, []byte("#!/bin/sh\necho 'dsh web: https://x/?token=***'\necho 'again https://x/?token=leaky'\n"), 0o755))
+	code, out := l.run("70-dsh-web-wrap", "run", approve)
+	if code == 0 || !strings.Contains(out, "日志里没有 token") || strings.Contains(out, "leaky") {
+		t.Errorf("%d %s", code, out)
+	}
+}
+
+// 测试绝不能碰到本机真正的系统命令。
+func TestFakeWorldIsClosed(t *testing.T) {
+	l := newLab(t)
+	path := strings.Split(strings.TrimPrefix(l.env[1], "PATH="), ":")
+	for _, d := range path {
+		if !strings.HasPrefix(d, filepath.Dir(l.home)) {
+			t.Fatalf("PATH 含有本机目录 %s", d)
+		}
+	}
+	for _, n := range []string{"sudo", "tailscale", "systemctl", "ssh", "scp", "journalctl", "loginctl"} {
+		if to := must(os.Readlink(filepath.Join(path[0], n))); to != filepath.Join(toolDir, "fake") {
+			t.Errorf("%s 指向 %s", n, to)
+		}
 	}
 }

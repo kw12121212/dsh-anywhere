@@ -113,7 +113,7 @@ func TestCheckPublic(t *testing.T) {
 		return n
 	}
 	setup(t)
-	if code, out := r.check("public"); code != 0 || strings.Contains(out, "失败 ") {
+	if code, out := r.check("public"); code != 0 || !strings.Contains(out, "失败 0，") {
 		t.Fatalf("%d %s", code, out)
 	}
 	t.Run("无证书也能拿到数据", func(t *testing.T) {

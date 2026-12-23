@@ -97,7 +97,7 @@ func TestCertsRejectBadCA(t *testing.T) {
 	other := t.TempDir()
 	_, wrongKey := lanCA(other, time.Now().AddDate(12, 0, 0))
 	soon := t.TempDir()
-	shortCA, shortKey := lanCA(soon, time.Now().AddDate(1, 0, 0))
+	shortCA, shortKey := lanCA(soon, time.Now().AddDate(0, 0, 1000)) // 750 天后仍有效，但不够再签 800 天
 	at(t, time.Now().AddDate(0, 0, 750))
 	for name, a := range map[string][2]string{"不是一对": {ca, wrongKey}, "CA 快到期": {shortCA, shortKey}} {
 		if code, out := cli("certs", "renew", "--dir", dir, "--ca", a[0], "--ca-key", a[1]); code != 1 || !strings.Contains(out, "CA") {

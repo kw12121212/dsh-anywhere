@@ -25,7 +25,7 @@ const (
 	tHost, tLAN, tRelay, tTail = "home.example.ts.net", "192.168.77.10", "203.0.113.10", "100.64.0.7"
 )
 
-var toolDir string // 放着真实的 dsh-access，供生成的脚本调用
+var toolDir string // 放着真实的 dsh-access 和假命令程序，供生成的脚本调用
 
 func TestMain(m *testing.M) {
 	if w := os.Getenv("FAKE_WORLD"); w != "" {
@@ -37,6 +37,10 @@ func TestMain(m *testing.M) {
 	}
 	toolDir = d
 	if b, err := exec.Command("go", "build", "-o", filepath.Join(d, "dsh-access"), ".").CombinedOutput(); err != nil {
+		panic(string(b))
+	}
+	// 假命令用不带竞态检测的单独一份，否则每次调用都很慢。
+	if b, err := exec.Command("go", "test", "-c", "-o", filepath.Join(d, "fake"), ".").CombinedOutput(); err != nil {
 		panic(string(b))
 	}
 	code := m.Run()
@@ -225,7 +229,11 @@ func fakeCommand(w, name string, args []string) int {
 			fmt.Print("200")
 		}
 	case "journalctl":
-		fmt.Print(s.Journal)
+		if strings.Contains(line, "dsh-relay-agent") {
+			fmt.Println(`{"level":"INFO","msg":"online","agent_id":"agent-gamepc"}`)
+		} else {
+			fmt.Print(s.Journal)
+		}
 	case "dsh-url":
 		fmt.Println("https://" + tHost + ":13080/?token=secret-launch")
 	case "dsh-relay":
@@ -367,7 +375,7 @@ func fakeCommand(w, name string, args []string) int {
 				st.Enabled = false
 				st.Active = st.Active && !now
 			case "start", "restart":
-				st.Active = true
+				st.Active = u != "dsh-access-renew.service" // 一次性任务，跑完就结束
 			case "stop":
 				st.Active = false
 			}
@@ -420,8 +428,12 @@ func newLab(t *testing.T) *lab {
 	for _, p := range []string{l.home, l.w, bin, dist, units, filepath.Join(d, "run"), filepath.Join(l.home, ".local/bin")} {
 		check(os.MkdirAll(p, 0o700))
 	}
-	self := must(os.Executable())
-	for _, n := range []string{"systemctl", "tailscale", "ssh", "scp", "sudo", "ss", "sleep", "date", "loginctl", "journalctl", "curl", "sshd", "cat"} {
+	self := filepath.Join(toolDir, "fake")
+	// PATH 里只有假命令和下面这些无害的程序：漏配一个假命令时会报找不到，而不会用上本机真正的 sudo。
+	for _, n := range []string{"bash", "sh", "env", "install", "mkdir", "mv", "rm", "cp", "chmod", "dirname", "basename", "awk", "sed", "grep", "tail", "id", "mktemp"} {
+		check(os.Symlink(must(exec.LookPath(n)), filepath.Join(bin, n)))
+	}
+	for _, n := range []string{"systemctl", "tailscale", "ssh", "scp", "sudo", "ss", "sleep", "date", "loginctl", "journalctl", "curl", "sshd", "cat", "useradd", "chgrp"} {
 		check(os.Symlink(self, filepath.Join(bin, n)))
 	}
 	for _, n := range []string{"dsh-authgw", "dsh-relay"} {
@@ -445,7 +457,7 @@ func newLab(t *testing.T) *lab {
 	s.serveHTTPS("9119", "http://127.0.0.1:9119")
 	s.save(l.w)
 	mustCLI(t, "render", "--config", siteConfig(d, nil), "--out", l.out)
-	l.env = []string{"HOME=" + l.home, "PATH=" + bin + ":" + filepath.Join(l.home, ".local/bin") + ":/usr/bin:/bin", "FAKE_WORLD=" + l.w, "XDG_RUNTIME_DIR=" + filepath.Join(d, "run"), "USER=me", "LANG=C.UTF-8"}
+	l.env = []string{"HOME=" + l.home, "PATH=" + bin + ":" + filepath.Join(l.home, ".local/bin"), "FAKE_WORLD=" + l.w, "XDG_RUNTIME_DIR=" + filepath.Join(d, "run"), "USER=me", "LANG=C.UTF-8"}
 	return l
 }
 

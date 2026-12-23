@@ -1,6 +1,7 @@
 package main
 
 import (
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -58,7 +59,7 @@ func TestRemoteRelayServer(t *testing.T) {
 	check(exec.Command("sh", "-c", "echo old > "+root+"/usr/local/bin/dsh-relay; echo secret > "+root+"/usr/local/frp/frps.yml; chmod 644 "+root+"/usr/local/frp/frps.yml").Run())
 	run := func(args ...string) (string, error) {
 		for _, f := range []string{"dsh-relay", "dsh-relay-server.service", "server.pem", "server-key.pem", "relay-ca.pem"} {
-			check(exec.Command("sh", "-c", "echo new > "+filepath.Join(up, f)).Run())
+			check(exec.Command("sh", "-c", "mkdir -p "+up+"; echo new > "+filepath.Join(up, f)).Run())
 		}
 		c := exec.Command("bash", append([]string{filepath.Join(l.out, "remote", "relay-server.sh")}, args...)...)
 		c.Env = append(l.env, "DSH_ACCESS_ROOT="+root)
@@ -90,7 +91,7 @@ func TestRemoteRelayServer(t *testing.T) {
 	if l.world(nil).Units["dsh-relay-server.service"].Active {
 		t.Error("没有停止")
 	}
-	if len(tree(filepath.Join(root, "etc", "dsh-relay"))) != 0 {
+	if _, err := os.Stat(filepath.Join(root, "etc", "dsh-relay")); err == nil {
 		t.Error("证书与私钥没有清掉")
 	}
 	if out, err := run("nope"); err == nil {
