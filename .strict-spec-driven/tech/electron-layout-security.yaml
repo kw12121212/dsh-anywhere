@@ -130,3 +130,10 @@ rules:
         - import { readFileSync } from "node:fs"；import { loadAtlas } from "../../main/scene/testkit"；expect(actual.equals(expected))（全局 Buffer 的方法）
     exceptions:
       - 确需 Node 运行时或 testkit 的测试放到带 Node 类型的层（如 src/main/scene/ 下的测试），不得为了测试放宽渲染层 tsconfig。
+  home-traffic-through-local-door:
+    strength: MUST
+    statement: 绑定家里电脑后，所有会向家里主机名发请求的 Electron 会话分区都必须先装好本机转发口（单张证书核对、代理规则、确认代理已生效）再放行请求，解除绑定时恢复原样。主进程自己的小请求（发现、登录、换证）只能经 HomeConnector 发出，不得另用 https 模块或未安装的分区访问家里主机名。设备证书、绑定或路线变化后，转发口与分区两头的现有连接都要断开。新增分区或 net.request 调用时必须写明它是否会访问家里。转发口两侧只协商 http/1.1。登记口是唯一例外，它只走局域网，只核对家里证书，不出示设备证书。
+    rationale: Chromium 的几条网络路径互相独立，漏装一个分区就会绕过设备证书和选路，而且平时看不出来；保留的旧连接会继续出示旧证书
+    enforcement:
+      method: test
+      detail: 端到端用例核对家里收到的每个 dsh 请求都带设备证书；审核新增的 session.fromPartition、默认会话与 net.request
