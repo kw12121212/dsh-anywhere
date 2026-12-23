@@ -151,6 +151,9 @@ func TestCheckPublic(t *testing.T) {
 			t.Error(code)
 		}
 		expectLine(t, out, "public-closed-18792", "失败")
+		n.raw(t, tRelay+":13084", "")
+		_, out = r.check("public")
+		expectLine(t, out, "public-closed-13084", "失败")
 	})
 }
 
@@ -217,6 +220,7 @@ func homeRig(t *testing.T) (checkRig, *network, *string) {
 		t.Setenv(k, v)
 	}
 	r := newCheckRig(t)
+	r.ca = filepath.Join(filepath.Dir(l.home), "root-ca.pem") // 家里证书真正的签发者
 	n := fakeNet(t, syscall.ECONNREFUSED)
 	n.raw(t, "127.0.0.1:13081", "")
 	n.raw(t, "127.0.0.1:18792", "")
@@ -271,6 +275,43 @@ func TestCheckHome(t *testing.T) {
 	check(os.Chmod(filepath.Join(os.Getenv("XDG_RUNTIME_DIR"), "dsh-authgw", "dsh-web-url"), 0o644))
 	_, out = r.check("home")
 	expectLine(t, out, "launch-file-private", "失败")
+}
+
+// 本机证书要核对签发者、主机名和有效期。
+// [req:access-operations#readonly-check]
+func TestCheckHomeCertificates(t *testing.T) {
+	r, _, _ := homeRig(t)
+	certs := filepath.Join(os.Getenv("HOME"), ".config/dsh-access/certs")
+	failed := func(name, want string) {
+		t.Helper()
+		code, out := r.check("home")
+		if code != 1 {
+			t.Errorf("%s 应退出 1，得到 %d", name, code)
+		}
+		for _, n := range serviceNames {
+			expectLine(t, out, "certificate-"+n, "失败")
+			if !strings.Contains(line(out, "certificate-"+n), want) {
+				t.Errorf("%s 应说明「%s」：%s", name, want, line(out, "certificate-"+n))
+			}
+		}
+	}
+	right := r.ca
+	other, _ := lanCA(t.TempDir(), time.Now().AddDate(12, 0, 0))
+	r.ca = other
+	failed("另一套 CA", "签发")
+	reissue := func(ca, key, host string) {
+		check(os.RemoveAll(certs))
+		mustCLI(t, "certs", "issue", "--dir", certs, "--ca", ca, "--ca-key", key, "--host", host)
+	}
+	r.ca = right
+	reissue(right, filepath.Join(filepath.Dir(right), "root-ca-key.pem"), "other.example.ts.net")
+	failed("别的主机名", "主机名")
+	reissue(right, filepath.Join(filepath.Dir(right), "root-ca-key.pem"), tHost)
+	if code, out := r.check("home"); code != 0 {
+		t.Fatalf("%d %s", code, out)
+	}
+	at(t, time.Now().AddDate(0, 0, 801))
+	failed("过期", "已过期")
 }
 
 // [req:access-operations#readonly-check]

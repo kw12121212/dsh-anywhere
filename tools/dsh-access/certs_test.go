@@ -131,17 +131,27 @@ func TestCertsKeepExisting(t *testing.T) {
 
 // [req:access-operations#renewal-timer]
 func TestCertsStatus(t *testing.T) {
-	dir, _, _ := issued(t)
-	if out := mustCLI(t, "certs", "status", "--dir", dir); strings.Count(out, "正常") != 3 {
-		t.Error(out)
+	dir, ca, _ := issued(t)
+	status := func(ca, host string) (int, string) {
+		return cli("certs", "status", "--dir", dir, "--ca", ca, "--host", host)
+	}
+	if code, out := status(ca, tHost); code != 0 || strings.Count(out, "正常") != 3 {
+		t.Errorf("退出 %d %s", code, out)
+	}
+	other, _ := lanCA(t.TempDir(), time.Now().AddDate(12, 0, 0))
+	if code, out := status(other, tHost); code != 1 || strings.Contains(out, "正常") {
+		t.Errorf("另一套 CA：退出 %d %s", code, out)
+	}
+	if code, out := status(ca, "other.example.ts.net"); code != 1 || strings.Contains(out, "正常") {
+		t.Errorf("别的主机名：退出 %d %s", code, out)
 	}
 	at(t, time.Now().AddDate(0, 0, 780)) // 剩 20 天：定时器早该续了
-	if code, out := cli("certs", "status", "--dir", dir); code != 1 || !strings.Contains(out, "该续期") {
+	if code, out := status(ca, tHost); code != 1 || !strings.Contains(out, "该续期") {
 		t.Errorf("退出 %d %s", code, out)
 	}
 	at(t, time.Now())
 	check(os.Chmod(filepath.Join(dir, "ssh-key.pem"), 0o644))
-	if code, _ := cli("certs", "status", "--dir", dir); code != 1 {
+	if code, _ := status(ca, tHost); code != 1 {
 		t.Error("私钥对别人可读时应失败")
 	}
 }

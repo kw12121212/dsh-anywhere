@@ -23,7 +23,7 @@ func TestRenderAll(t *testing.T) {
 			t.Errorf("缺少步骤 %s", n)
 		}
 	}
-	placeholder := regexp.MustCompile(`<[^<>\n]*\p{Han}[^<>\n]*>|\{\{|\}\}|<no value>`)
+	placeholder := regexp.MustCompile(`<[^<>\n]*\p{Han}[^<>\n]*>|\{\{|\}\}|<no value>|@[A-Za-z_]+@`)
 	for f, body := range files {
 		if m := placeholder.FindString(body); m != "" {
 			t.Errorf("%s 有占位符 %s", f, m)
@@ -64,6 +64,25 @@ func TestRenderRejectsUnsafe(t *testing.T) {
 			t.Errorf("%s: 留下了输出", name)
 		}
 	}
+}
+
+// [req:access-operations#render-from-one-config]
+func TestRenderRejectsTrailing(t *testing.T) {
+	for _, tail := range []string{"{}", `{"host":"other.example"}`, "x", "]"} {
+		d := t.TempDir()
+		cfg, out := siteConfig(d, nil), filepath.Join(d, "out")
+		check(os.WriteFile(cfg, []byte(read(cfg)+"\n"+tail), 0o600))
+		if code, _ := cli("render", "--config", cfg, "--out", out); code != 1 {
+			t.Errorf("配置后面多出 %q 应拒绝，得到 %d", tail, code)
+		}
+		if _, err := os.Stat(out); err == nil {
+			t.Errorf("%q: 留下了输出", tail)
+		}
+	}
+	d := t.TempDir()
+	cfg := siteConfig(d, nil)
+	check(os.WriteFile(cfg, []byte(read(cfg)+"\n \n"), 0o600))
+	mustCLI(t, "render", "--config", cfg, "--out", filepath.Join(d, "out"))
 }
 
 // 内嵌的单元模板必须与各组件 deploy/ 里的一致。

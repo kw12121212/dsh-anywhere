@@ -142,7 +142,6 @@ type unitState struct{ Enabled, Active bool }
 
 type world struct {
 	Units     map[string]unitState
-	Remote    map[string]unitState
 	Serve     map[string]any
 	Isolation string
 	Hour      string
@@ -150,6 +149,7 @@ type world struct {
 	Journal   string
 	SSHD      string
 	Cgroup    string
+	Listen    string // 额外占着的监听地址
 }
 
 func loadWorld(w string) (s world) {
@@ -187,7 +187,14 @@ func fakeCommand(w, name string, args []string) int {
 	}
 	home := os.Getenv("HOME")
 	switch name {
-	case "sleep", "scp", "useradd", "chgrp", "loginctl":
+	case "scp":
+		_, dir, _ := strings.Cut(args[len(args)-1], ":")
+		for _, f := range args {
+			if filepath.IsAbs(f) {
+				check(os.WriteFile(filepath.Join(dir, filepath.Base(f)), must(os.ReadFile(f)), 0o600))
+			}
+		}
+	case "sleep", "useradd", "chgrp", "loginctl":
 		if name == "loginctl" {
 			fmt.Println("yes")
 		}
@@ -254,6 +261,12 @@ func fakeCommand(w, name string, args []string) int {
 		}
 		u := s.Units
 		show("127.0.0.1:18791", "diagserve")
+		if s.Listen != "" {
+			show(s.Listen, "other")
+		}
+		if u["frps.service"].Active {
+			show("0.0.0.0:7000", "frps")
+		}
 		if u["dsh-lan.socket"].Active {
 			show(tLAN+":13080", "systemd")
 		} else if u["dsh-authgw.service"].Active {
@@ -273,15 +286,14 @@ func fakeCommand(w, name string, args []string) int {
 		case strings.Contains(string(b), "/dev/tcp/"):
 			fmt.Println(s.Isolation)
 		case strings.Contains(line, "mktemp"):
-			fmt.Println("/tmp/dsh-access.abcdef")
-		case strings.Contains(line, " install"):
-			s.Remote["dsh-relay-server"] = unitState{true, true}
-		case strings.Contains(line, " remove"):
-			s.Remote["dsh-relay-server"] = unitState{}
-		case strings.Contains(line, " frp-stop"):
-			s.Remote["frps"] = unitState{}
-		case strings.Contains(line, " frp-start"):
-			s.Remote["frps"] = unitState{true, true}
+			fmt.Println(must(os.MkdirTemp("/tmp", "dsh-access.")))
+		case slices.Contains(args, "bash"): // 在假的公网主机上真正运行送过来的脚本
+			c := exec.Command("bash", args[slices.Index(args, "bash")+1:]...)
+			c.Env = append(os.Environ(), "FAKE_WORLD="+w+"/remote", "HOME="+w+"/remote/home", "DSH_ACCESS_ROOT="+w+"/remote/root")
+			c.Stdin, c.Stdout, c.Stderr = bytes.NewReader(b), os.Stdout, os.Stderr
+			if c.Run() != nil {
+				return 1
+			}
 		}
 	case "tailscale":
 		if len(args) > 1 && args[1] == "status" {
@@ -450,24 +462,40 @@ func newLab(t *testing.T) *lab {
 	ca, key := lanCA(d, time.Now().AddDate(12, 0, 0))
 	mustCLI(t, "certs", "issue", "--dir", filepath.Join(l.home, ".config/dsh-access/certs"), "--ca", ca, "--ca-key", key, "--host", tHost)
 	s := world{Units: map[string]unitState{"dsh-web.service": {true, true}, "dsh-lan.socket": {true, true}, "diagserve.service": {true, true}, "frpc.service": {true, true}},
-		Remote: map[string]unitState{"frps": {true, true}}, Serve: map[string]any{"TCP": map[string]any{}, "Web": map[string]any{}},
+		Serve:     map[string]any{"TCP": map[string]any{}, "Web": map[string]any{}},
 		Isolation: "BLOCKED", Hour: "14", SSHD: "permitrootlogin no\nallowusers me\nlogingracetime 20\n", Cgroup: "0::/user.slice/app.slice/other.scope"}
 	s.serveHTTPS("13080", "https+insecure://127.0.0.1:13080")
 	s.serveHTTPS("18791", "http://127.0.0.1:18791")
 	s.serveHTTPS("9119", "http://127.0.0.1:9119")
 	s.save(l.w)
+	// 假的公网主机：系统单元目录与 frps 都在，中转还没装过。
+	r := filepath.Join(l.w, "remote")
+	for _, p := range []string{"home/.config/systemd/user", "root/etc/systemd", "root/usr/local/bin", "root/usr/local/frp", "root/root"} {
+		check(os.MkdirAll(filepath.Join(r, p), 0o755))
+	}
+	check(os.Symlink(filepath.Join(r, "home/.config/systemd/user"), filepath.Join(r, "root/etc/systemd/system")))
+	check(os.WriteFile(filepath.Join(r, "home/.config/systemd/user/frps.service"), []byte("[Service]\n"), 0o644))
+	check(os.WriteFile(filepath.Join(r, "root/usr/local/frp/frps.yml"), []byte("secret\n"), 0o644))
+	world{Units: map[string]unitState{"frps.service": {true, true}}}.save(r)
 	mustCLI(t, "render", "--config", siteConfig(d, nil), "--out", l.out)
 	l.env = []string{"HOME=" + l.home, "PATH=" + bin + ":" + filepath.Join(l.home, ".local/bin"), "FAKE_WORLD=" + l.w, "XDG_RUNTIME_DIR=" + filepath.Join(d, "run"), "USER=me", "LANG=C.UTF-8"}
 	return l
 }
 
-func (l *lab) world(change func(*world)) world {
-	s := loadWorld(l.w)
+func editWorld(dir string, change func(*world)) world {
+	s := loadWorld(dir)
 	if change != nil {
 		change(&s)
-		s.save(l.w)
+		s.save(dir)
 	}
 	return s
+}
+
+func (l *lab) world(change func(*world)) world { return editWorld(l.w, change) }
+
+// remote 是公网主机那一边。
+func (l *lab) remote(change func(*world)) world {
+	return editWorld(filepath.Join(l.w, "remote"), change)
 }
 
 func (l *lab) run(step string, args ...string) (int, string) {
@@ -507,17 +535,23 @@ func (l *lab) mutations() (m []string) {
 	return
 }
 
-// snapshot 是可比较的现网状态：单元、映射、单元目录和程序，不含步骤自己的保存目录和证书状态。
+// snapshot 是可比较的现网状态：两边的单元、单元目录和程序，以及映射；不含步骤自己的保存目录和证书状态。
 func (l *lab) snapshot() string {
-	s := l.world(nil)
-	for u, st := range s.Units {
-		if st == (unitState{}) {
-			delete(s.Units, u)
+	s, r := l.world(nil), l.remote(nil)
+	for _, units := range []map[string]unitState{s.Units, r.Units} {
+		for u, st := range units {
+			if st == (unitState{}) {
+				delete(units, u)
+			}
 		}
 	}
 	files := ""
-	for _, d := range []string{".config/systemd/user", ".local/bin"} {
-		m := tree(filepath.Join(l.home, d))
+	for _, d := range []string{"home/.config/systemd/user", "home/.local/bin", "world/remote/home/.config/systemd/user", "world/remote/root/usr", "world/remote/root/etc/dsh-relay"} {
+		p := filepath.Join(filepath.Dir(l.home), d)
+		if _, err := os.Stat(p); err != nil {
+			continue
+		}
+		m := tree(p)
 		keys := []string{}
 		for k := range m {
 			keys = append(keys, k)
@@ -527,5 +561,5 @@ func (l *lab) snapshot() string {
 			files += fmt.Sprintf("%s/%s %d %x\n", d, k, len(m[k]), m[k][:min(len(m[k]), 40)])
 		}
 	}
-	return string(must(json.MarshalIndent([]any{s.Units, s.Serve}, "", " "))) + files
+	return string(must(json.MarshalIndent([]any{s.Units, r.Units, s.Serve}, "", " "))) + files
 }

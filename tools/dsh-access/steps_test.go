@@ -67,7 +67,7 @@ func TestStepsRestore(t *testing.T) {
 	if !w.Units["dsh-access-renew.timer"].Active || !w.Units["dsh-access-renew.timer"].Enabled {
 		t.Error("续期定时器没有启用")
 	}
-	if w.Units["frpc.service"].Active || w.Remote["frps"].Active {
+	if w.Units["frpc.service"].Active || l.remote(nil).Units["frps.service"].Active {
 		t.Error("frp 没有停")
 	}
 	if m := w.Serve["TCP"].(map[string]any)["13080"].(map[string]any); m["TCPForward"] != "127.0.0.1:13081" || m["ProxyProtocol"] != 2.0 {
@@ -90,7 +90,7 @@ func TestStepsRestore(t *testing.T) {
 		}
 		l.ok(s, runArgs(s, "rollback")...) // 重复回退不报错
 	}
-	if w := l.world(nil); !w.Remote["frps"].Active || !w.Units["frpc.service"].Active {
+	if !l.remote(nil).Units["frps.service"].Active || !l.world(nil).Units["frpc.service"].Active {
 		t.Error("frp 没有恢复")
 	}
 }
@@ -329,4 +329,138 @@ func TestFakeWorldIsClosed(t *testing.T) {
 			t.Errorf("%s 指向 %s", n, to)
 		}
 	}
+}
+
+// [req:access-operations#steps-print-by-default]
+func TestApprovalRejectsExtraArgs(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.upTo("70-dsh-web-wrap")
+	l.reset()
+	before := l.snapshot()
+	for _, args := range [][]string{{"run", approve, "typo"}, {"rollback", approve, "typo"}, {"run", approve, approve}, {"run", "typo", approve}, {"run", approve, ""}} {
+		if code, out := l.run("70-dsh-web-wrap", args...); code != 2 || !strings.Contains(out, "用法") {
+			t.Errorf("%q 应退出 2，得到 %d：%s", args, code, out)
+		}
+	}
+	if len(l.mutations()) > 0 || l.snapshot() != before {
+		t.Errorf("参数不对时改动了东西：%v", l.mutations())
+	}
+}
+
+var unitStates = []unitState{{false, false}, {true, false}, {false, true}, {true, true}}
+
+// 回退要回到原来的启用与运行状态，而不是一律启用。
+// [req:access-operations#steps-reversible]
+func TestRollbackKeepsUnitStates(t *testing.T) {
+	t.Parallel()
+	for _, c := range []struct {
+		after, step string
+		set         func(*lab, unitState)
+	}{
+		{"30-discovery", "40-relay-server", func(l *lab, st unitState) {
+			check(os.WriteFile(filepath.Join(l.w, "remote/home/.config/systemd/user/dsh-relay-server.service"), []byte("[Service]\nExecStart=old\n"), 0o644))
+			l.remote(func(w *world) { w.Units["dsh-relay-server.service"] = st })
+		}},
+		{"70-dsh-web-wrap", "80-front-door", func(l *lab, st unitState) {
+			l.world(func(w *world) { w.Units["dsh-lan.socket"] = st })
+		}},
+		{"90-ssh", "95-frp-down", func(l *lab, st unitState) {
+			l.world(func(w *world) { w.Units["frpc.service"] = st })
+			l.remote(func(w *world) { w.Units["frps.service"] = st })
+		}},
+		{"90-ssh", "95-frp-down", func(l *lab, st unitState) { // 两边状态不同，不能互相套用
+			l.world(func(w *world) { w.Units["frpc.service"] = st })
+			l.remote(func(w *world) { w.Units["frps.service"] = unitState{!st.Enabled, !st.Active} })
+		}},
+	} {
+		t.Run(c.step, func(t *testing.T) {
+			t.Parallel()
+			l := newLab(t)
+			l.upTo(c.after)
+			for _, st := range unitStates {
+				c.set(l, st)
+				before := l.snapshot()
+				l.ok(c.step, "run")
+				l.ok(c.step, "run")
+				l.ok(c.step, "rollback")
+				if c.step == "80-front-door" { // 中转按规定保持停止
+					l.world(func(w *world) { w.Units["dsh-relay-agent.service"] = unitState{true, true} })
+				}
+				if got := l.snapshot(); got != before {
+					t.Errorf("%+v 回退后不一致\n原来 %s\n现在 %s", st, before, got)
+				}
+			}
+		})
+	}
+}
+
+// 第一次执行前映射就已经是新的，回退也不能改成旧的。
+// [req:access-operations#steps-reversible]
+func TestRollbackKeepsMappings(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.upTo("20-gateway")
+	toGateway := map[string]any{"TCPForward": "127.0.0.1:13081", "ProxyProtocol": 2}
+	for _, c := range []struct {
+		step string
+		set  func(*world)
+	}{
+		{"30-discovery", func(w *world) { w.serveHTTPS("18791", "http://127.0.0.1:18793") }},
+		{"60-tailnet-test", func(w *world) { w.Serve["TCP"].(map[string]any)["13084"] = toGateway }},
+		{"80-front-door", func(w *world) { w.serveOff("13080"); w.Serve["TCP"].(map[string]any)["13080"] = toGateway }},
+	} {
+		l.world(c.set)
+		before := l.snapshot()
+		l.ok(c.step, "run")
+		l.ok(c.step, "rollback")
+		if got := l.snapshot(); got != before {
+			t.Errorf("%s 回退后不一致\n原来 %s\n现在 %s", c.step, before, got)
+		}
+	}
+}
+
+// 只要后面还有步骤靠它工作，就不能先退它；退掉网关程序会让套了包装的 dsh-web 起不来。
+// [req:access-operations#steps-reversible]
+func TestRollbackNeedsDependentsFirst(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	saved := func(step string) string { return filepath.Join(l.home, ".local/state/dsh-access", step, "saved") }
+	for _, c := range [][2]string{{"20-gateway", "70-dsh-web-wrap"}, {"30-discovery", "50-relay-agent"}, {"40-relay-server", "50-relay-agent"}, {"70-dsh-web-wrap", "80-front-door"}} {
+		for _, s := range c {
+			check(os.MkdirAll(saved(s), 0o700))
+		}
+		code, out := l.run(c[0], runArgs(c[0], "rollback")...)
+		if code != 1 || !strings.Contains(out, "请先回退 "+c[1]) || len(l.mutations()) > 0 {
+			t.Errorf("%v: %d %v %s", c, code, l.mutations(), out)
+		}
+		check(os.RemoveAll(filepath.Join(l.home, ".local/state/dsh-access")))
+	}
+}
+
+// 回退会重启 dsh-web，所以它原来必须就在运行。
+// [req:access-operations#steps-guarded]
+func TestWrapNeedsRunningDshWeb(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.upTo("20-gateway")
+	l.reset()
+	l.world(func(w *world) { w.Units["dsh-web.service"] = unitState{true, false} })
+	if code, out := l.run("70-dsh-web-wrap", "run", approve); code != 1 || len(l.mutations()) > 0 || !strings.Contains(out, "没有做任何改动") {
+		t.Errorf("%d %v %s", code, l.mutations(), out)
+	}
+}
+
+// 公网主机上 frps 停了、7000 也没有人监听，才算完成。
+// [req:access-operations#steps-guarded]
+func TestFrpDownChecksRelayHost(t *testing.T) {
+	t.Parallel()
+	l := newLab(t)
+	l.upTo("90-ssh")
+	l.remote(func(w *world) { w.Listen = "0.0.0.0:7000" })
+	if code, out := l.run("95-frp-down", "run"); code != 1 || !strings.Contains(out, "核对未通过") || !strings.Contains(out, "7000") {
+		t.Errorf("%d %s", code, out)
+	}
+	l.remote(func(w *world) { w.Listen = "" })
+	l.ok("95-frp-down", "run")
 }
