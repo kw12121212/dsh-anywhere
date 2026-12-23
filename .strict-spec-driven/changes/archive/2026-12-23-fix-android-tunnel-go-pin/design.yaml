@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-tunnel-go-pin
+approach:
+  - 在 scripts/build-android-tstunnel.mts 入口强制 GOTOOLCHAIN=go1.26.1，覆盖 go version 检查、go install 和 gomobile bind；构建前确认实际版本为 go1.26.1，失败即停止。AAR 缓存 stamp 改为 go1.26.1 加 64 位源哈希的形式，仅当 Go 版本与源哈希同时匹配时跳过重建；旧格式或版本不符一律重建。新增 android/tstunnel 的 MapResponse SSH 规则回归测试，用 GOTOOLCHAIN=go1.26.1 通过、GOTOOLCHAIN=go1.27.3 复现原错误。修复后重建 AAR，用 go version -m 核对 AAR 内 libgojni.so 为 go1.26.1；再重建候选 Android 包，真机验证另行执行。
+decisions:
+  pin-go-toolchain:
+    decision: Android 隧道 AAR 固定用 Go 1.26.1 构建，GOTOOLCHAIN 强制并在构建前核对实际 go version
+    rationale: Go 1.26.1 已在同一 MapResponse 数据上离线验证通过；Go 1.27.3 的新 JSON 引擎解析 tailcfg 的 format:nano 标签失败。只加 go.mod 的 toolchain 指令不会让已有更高版本 Go 降级，必须用 GOTOOLCHAIN 并核对实际版本。
+  stamp-format:
+    decision: AAR 缓存 stamp 记录实际 Go 版本与源文件哈希，格式为 go1.26.1 加空格加 64 位十六进制源哈希；只有 Go 版本与源哈希都一致才跳过重建
+    rationale: 现有 stamp 只哈希源文件，无法区分旧 Go 1.27.3 产出的 AAR；改变工具链后必须自动失效。固定格式也让验证可直接检查版本不匹配会重建。
+  regression-test-location:
+    decision: 新增的 MapResponse 回归测试放 android/tstunnel 的测试文件，不改产品代码；tstunnel 单测与 AAR 构建保持不进入完整回归命令，而由本变更 tasks 的命令执行
+    rationale: 符合 android-client 的 android-build-outside-gate 规则；失败根因在构建工具链与上游 JSON 兼容性，不在业务代码。
+  no-scene-no-delta:
+    decision: 本变更是纯技术构建修复，不生成 delta scene 或 delta spec；修复的是既有隧道连接行为
+    rationale: 没有新的参与者流程或规格要求；用户可见行为、状态机和选路都不变，主 spec 已要求隧道连接可用。
+  verification-keys:
+    decision: 修复后的先行真机连通性验证可用运维创建的 tag:pca-client 一次性 key；无 tag 兼容性门最终仍需一把无 tag 一次性 key 单独验证，不能用 tag 节点替代
+    rationale: OAuth 只能创建带 tag 的 key；原故障只在无 tag 设备收到 SSH 规则时出现。tag key 可先验证隧道与路线连通，但无 tag 路径必须单独验证后才能放行华为手机升级。
+alternatives:
+  - option: 只改 go.mod 加 toolchain go1.26.1 后仍用本机 go 1.27.3 构建
+    reason: 本机 go 1.27.3 高于 go.mod 指定的 1.26.1，实测不会被降级；会继续产出坏 AAR。
+  - option: 运行时设置 GODEBUG 关闭新 JSON 引擎
+    reason: 依赖环境变量或运行时开关容易遗漏，且不同入口可能失效；固定构建工具链更直接，符合最小修复与可验证性。
+  - option: 把 tstunnel Go 测试与 AAR 构建加入 config.yaml 完整回归命令
+    reason: 违反 android-client 的 android-build-outside-gate 规则，AAR 与 Gradle 依赖本机 SDK、NDK 与 Go；由本变更的 task 命令与证据覆盖。
+risks:
+  - Go 1.26.1 工具链在本机模块缓存已有；若在离线且无缓存的新机器构建会触发下载失败，脚本应明确报 Go 工具链不可用，不得静默改用本机更高版本。
+  - 构建缓存验证需要重新运行 gomobile bind；若 stamp 格式或版本判断实现不严，仍可能复用旧 AAR，因此任务命令用篡改 stamp 版本后必须重建来验证。
+  - 修复后的真机验证若只用 tag:pca-client key，无法覆盖无 tag 设备的 SSH 规则路径；无 tag 兼容性门仍需单独 key 与一次实测。
+  - 本次不修复已经发布的 1.8.1–1.24.3 包；它们仍需通过发布更新后的版本替换，发布保持冻结。
