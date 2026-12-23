@@ -3,6 +3,7 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -37,6 +38,14 @@ func TestStepsPrintByDefault(t *testing.T) {
 		out := l.ok(s)
 		if !strings.Contains(out, "+ ") || !strings.Contains(out, "rollback") {
 			t.Errorf("%s 没有列出命令与回退：%s", s, out)
+		}
+		for _, u := range regexp.MustCompile(`记下原状态：(\S+)`).FindAllStringSubmatch(out, -1) { // 回退里的启停命令也要逐条看得到
+			_, undo, _ := strings.Cut(out, "回退（rollback）")
+			for _, op := range []string{"disable --now ", "enable ", "restart "} {
+				if !strings.Contains(undo, "+ systemctl --user "+op+u[1]) {
+					t.Errorf("%s 的回退没有列出 %s%s：%s", s, op, u[1], undo)
+				}
+			}
 		}
 		if code, _ := l.run(s, "go"); code != 2 {
 			t.Errorf("%s 不认识的参数应退出 2，得到 %d", s, code)

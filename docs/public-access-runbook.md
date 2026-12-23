@@ -186,7 +186,7 @@ P3 和 P4 用真实 dsh 时，正在用的 13080 直到 `80-front-door` 才会�
 **服务证书。** 每天自动检查，剩余不足 90 天就续期，各服务不用重启。手动查看：
 
 ```sh
-dsh-access certs status --dir ~/.config/dsh-access/certs
+dsh-access certs status --dir ~/.config/dsh-access/certs --ca ~/.dsh/tls/root-ca.pem --host <规范主机名>
 ```
 
 提示「该续期了」说明定时器没有正常工作，看 `journalctl --user -u dsh-access-renew`。

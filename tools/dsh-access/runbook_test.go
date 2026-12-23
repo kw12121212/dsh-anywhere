@@ -38,6 +38,13 @@ func TestRunbook(t *testing.T) {
 				t.Errorf("%s 没有参数 %s", m[1], f)
 			}
 		}
+		if m[2] != "" { // 带了参数就是给人照抄的命令，必填的一个都不能少
+			for _, f := range commands[m[1]].flags {
+				if !strings.Contains(m[2]+" ", " --"+f+" ") {
+					t.Errorf("手册里的命令缺 --%s：%s", f, m[0])
+				}
+			}
+		}
 	}
 	for _, r := range []string{"dsh-relay", "dsh-authgw", "diagserve"} {
 		if !strings.Contains(read(filepath.Join("..", r, "RUNBOOK.md")), "docs/public-access-runbook.md") {

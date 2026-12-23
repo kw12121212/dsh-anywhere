@@ -126,9 +126,11 @@ was() { [ "$(<"$SAVED/$1-$2")" = "$3" ]; }
 # units_down 停掉并取消启用原来没有启用的单元；必须在删单元文件之前做。
 units_down() {
   local u
-  if [ "$MODE" = print ]; then return; fi
   for u in "${USER_UNITS[@]}"; do
-    if ! was enabled "$u" enabled && systemctl --user cat "$u" >/dev/null 2>&1; then
+    if [ "$MODE" = print ]; then
+      say "  如果原来没有启用："
+      act systemctl --user disable --now "$u"
+    elif ! was enabled "$u" enabled && systemctl --user cat "$u" >/dev/null 2>&1; then
       act systemctl --user disable --now "$u"
     fi
   done
@@ -153,7 +155,10 @@ units_up() {
   local u
   for u in "${USER_UNITS[@]}"; do
     if [ "$MODE" = print ]; then
-      say "  恢复原来的启用与运行状态：$u"
+      say "  按保存的原状态，只执行其中适用的："
+      act systemctl --user enable "$u"
+      act systemctl --user restart "$u"
+      act systemctl --user stop "$u"
       continue
     fi
     if was enabled "$u" enabled; then act systemctl --user enable "$u"; fi

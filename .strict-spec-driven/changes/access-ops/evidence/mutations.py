@@ -69,6 +69,8 @@ CASES = [
  ("本机证书不核对主机名", "certs.go", "if c.VerifyHostname(host) != nil {", "if false {", "TestCheckHomeCertificates|TestCertsStatus"),
  ("过期只说该续期", "certs.go", "if now.After(c.NotAfter) {\n		return c.NotAfter, \"已过期\"", "if false {\n		return c.NotAfter, \"已过期\"", "TestCheckHomeCertificates"),
  ("公网不查 13084", "check.go", "13082, 13084, 18792", "13082, 18792", "TestCheckPublic"),
+ ("手册命令缺必填参数", "../../docs/public-access-runbook.md", "certs status --dir ~/.config/dsh-access/certs --ca ~/.dsh/tls/root-ca.pem", "certs status --dir ~/.config/dsh-access/certs", "TestRunbook"),
+ ("打印时不列恢复命令", L, '      act systemctl --user restart "$u"\n      act systemctl --user stop "$u"\n      continue', "      continue", "TestStepsPrintByDefault"),
  ("公网检查不看数据", "check.go", 'c.add(id, p.data == 0, "确实', 'c.add(id, true, "确实', "TestCheckPublic"),
  ("公网检查不验家里证书", "check.go", "case !p.ours:", "case false:", "TestCheckPublic"),
  ("不查多开的端口", "check.go", "c.add(fmt.Sprintf(\"public-closed-%d\", port), !up,", "c.add(fmt.Sprintf(\"public-closed-%d\", port), true || up,", "TestCheckPublic"),

@@ -38,7 +38,7 @@ operations:
           - THEN: 报错退出，原私钥不变
     render-from-one-config:
       strength: MUST
-      statement: The system MUST 由一份本机配置生成全部单元、防火墙脚本和步骤脚本；任何一项缺失、格式不对或含特殊字符时不生成任何文件；生成的文件不含未填的占位符，也不含私钥、token 或密码。
+      statement: The system MUST 由一份本机配置生成全部单元、防火墙脚本和步骤脚本；任何一项缺失、格式不对或含特殊字符时不生成任何文件；生成的文件不含未填的占位符，也不含私钥、token 或密码。唯一不单独生成的是 dsh-web 的包装配置：它要用到 dsh-web 现有的启动命令，由 70-dsh-web-wrap 在执行时读出后写入。
       scenarios:
         render-all:
           - GIVEN: 配置完整有效
