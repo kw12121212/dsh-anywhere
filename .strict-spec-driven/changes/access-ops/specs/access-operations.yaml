@@ -58,7 +58,7 @@ operations:
           - THEN: 看到命令清单，系统命令一次都没有被调用，文件没有变化
     steps-guarded:
       strength: MUST
-      statement: 执行步骤 MUST 先检查前提再动手，任一命令失败立即停止，结束后核对结果；失败时说明停在哪里和怎样回退。04:00 到 08:00 之间拒绝执行。需要重启 dsh-web 的步骤还须另外写明已得到老板批准。
+      statement: 执行步骤 MUST 先检查前提再动手，任一命令失败立即停止，结束后核对结果；失败时说明停在哪里和怎样回退。04:00 到 08:00 之间拒绝执行。会重启 dsh-web 的执行与回退必须带固定参数 --owner-approved-dsh-web-restart，否则在改动前拒绝；脚本自己运行在 dsh-web 之内时也拒绝，并给出脱离它运行的命令。
       scenarios:
         missing-prerequisite:
           - GIVEN: 网关还没有运行
@@ -72,9 +72,17 @@ operations:
           - GIVEN: 某一步中途有命令失败
           - WHEN: 脚本运行
           - THEN: 后续命令不再执行，退出码不为 0，并打印回退命令
+        restart-approved:
+          - GIVEN: 机主执行 dsh-web 包装这一步，并带上批准参数
+          - WHEN: 脚本运行
+          - THEN: 保存原单元后安装包装并重启一次 dsh-web，再核对日志里没有 token
+        inside-dsh-web:
+          - GIVEN: 脚本由 dsh-web 里的 Bot 启动，重启会把脚本一起结束
+          - WHEN: 带批准参数执行包装这一步
+          - THEN: 在改动前拒绝，并打印用 systemd-run 单独运行的命令
     steps-reversible:
       strength: MUST
-      statement: 每个改动现网的步骤 MUST 有回退，恢复到第一次执行前保存的内容；重复执行不得覆盖这份保存；回退在任何时间都可执行，重复回退不报错。
+      statement: 每个改动现网的步骤 MUST 有回退，恢复到第一次执行前保存的内容；重复执行不得覆盖这份保存；回退不受时间窗限制，重复回退不报错。后面依赖它的步骤还没退回时，先指出要退回哪一步。回退前门后中转保持停止，由人决定何时再启动。
       scenarios:
         restore:
           - GIVEN: 一个步骤执行过两次
@@ -84,6 +92,10 @@ operations:
           - GIVEN: frp 已按步骤下线
           - WHEN: 机主回退
           - THEN: frp 的配置与服务恢复，公网 13080 仍没有绕过网关的通路
+        order-hint:
+          - GIVEN: 前门已经切换
+          - WHEN: 机主直接回退网关这一步
+          - THEN: 不做任何改动，提示先回退切换前门
     never-expose-dsh-web:
       strength: MUST
       statement: 生成的任何文件和回退 MUST NOT 让公网中转到达 dsh-web 的 13080；回退前门时先断开公网通路，确认断开后才恢复旧入口。
@@ -94,7 +106,7 @@ operations:
           - THEN: 中转 agent 先停止并确认已停，之后才恢复局域网和 Tailscale 的旧入口
     readonly-check:
       strength: MUST
-      statement: The system MUST 提供只读检查，按所在位置（家里主机、局域网设备、公网、公网主机）核对端口、证书、权限和拒绝行为；从当前位置无法确认的项目标为未验证，不得算通过；有失败时退出码不为 0。证据只含检查项、结论和时间，仅本人可读。
+      statement: The system MUST 提供只读检查，按所在位置（家里主机、局域网设备、公网、公网主机）核对端口、证书、权限和拒绝行为；从当前位置无法确认的项目标为未验证，不得算通过；有失败时退出码不为 0。证据只含检查项、结论和时间，目录权限 0700、文件 0600。
       scenarios:
         public-refusal:
           - GIVEN: 中转已上线，检查方没有设备证书
@@ -108,5 +120,57 @@ operations:
           - GIVEN: dsh-web 日志里有带 token 的启动行
           - WHEN: 检查运行并写证据
           - THEN: 该项判失败，证据和屏幕上都没有 token
+        evidence-permissions:
+          - GIVEN: umask 宽松，证据目录还不存在
+          - WHEN: 检查写出证据
+          - THEN: 目录是 0700，文件是 0600
+    renewal-timer:
+      strength: MUST
+      statement: The system MUST 提供每日运行的续期定时器及其安装与回退步骤；续期后新连接用上新证书，网关、发现服务和 SSH 门都不重启，dsh-web 不受影响。
+      scenarios:
+        renew-without-restart:
+          - GIVEN: 网关与发现服务正在运行，证书剩余不足 90 天
+          - WHEN: 定时器触发续期
+          - THEN: 两个进程没有重启，下一次连接看到新的到期时间
+    hardened-units:
+      strength: MUST
+      statement: 生成的 systemd 单元 MUST 以非 root 用户运行，禁止提升权限；公网主机上的中转单元还要让系统目录只读、看不到用户目录、没有任何 capability，并限制内存与任务数。
+      scenarios:
+        relay-server-unit:
+          - GIVEN: 生成完毕的公网中转单元
+          - WHEN: 检查单元内容
+          - THEN: 用户不是 root，且上述限制全部存在
+    two-firewalls:
+      strength: MUST
+      statement: The system MUST 生成 Windows 防火墙与 Hyper-V 防火墙两道规则的添加和移除脚本，只放行局域网网段到 TCP 13080、18791、13082；添加脚本默认只打印，移除只删自己加的规则。
+      scenarios:
+        both-layers:
+          - GIVEN: 配置里的局域网网段
+          - WHEN: 生成防火墙脚本
+          - THEN: 三个端口在两道防火墙里都有规则，来源只有该网段，没有放行其他端口或改默认策略
+        verified-from-lan:
+          - GIVEN: 检查方是局域网里的另一台设备
+          - WHEN: 按局域网位置检查
+          - THEN: 13080 与 18791 都能完成 TLS 握手才算通过
+    tailnet-isolation:
+      strength: MUST
+      statement: The system MUST 给出禁止公网主机访问家里的 Tailscale 策略说明和可粘贴的测试段，不自动修改策略；从公网主机检查时，家里任一端口可连或结果不明都判为未通过；Tailscale 映射的变更与回退只动本方案的端口。
+      scenarios:
+        still-reachable:
+          - GIVEN: 从公网主机仍能连到家里的一个端口
+          - WHEN: 执行发现服务这一步
+          - THEN: 在改动之前退出，并指出策略还没有生效
+        other-mappings-kept:
+          - GIVEN: 家里另有其他 Tailscale 映射
+          - WHEN: 执行再回退各步
+          - THEN: 其他映射始终不变
+    runbook-complete:
+      strength: MUST
+      statement: 手册 MUST 覆盖 POC P0 到 P8、三套 CA 与备用根的生成和离线备份、老板要亲自做或批准的事、旧 App 与桌面端升级、注销旧 dsh 登录、每一步的执行与回退命令、回退演练；手册里的步骤名与生成的脚本一致。
+      scenarios:
+        names-match:
+          - GIVEN: 手册与生成的脚本
+          - WHEN: 核对步骤名和命令
+          - THEN: 每个脚本都在手册里，手册没有提到不存在的脚本或子命令
   MODIFIED: {}
   REMOVED: {}

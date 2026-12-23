@@ -6,8 +6,8 @@ change: access-ops
 approach:
   - 工具只做三类事：在指定目录写证书、在指定目录生成文件、只读检查。所有会改动现网的动作都写在生成的 shell 脚本里，人先看过再执行。脚本模板内嵌在二进制中，填入的值来自 ~/.config/dsh-access/site.json，生成前逐项校验格式，避免注入 shell、systemd 或 PowerShell
   - 每步一个脚本，三种用法：不带参数只打印；run 执行；rollback 回退。run 依次做前提检查、保存改动前状态、执行、事后检查；事后检查失败时停下并打印回退命令，不自动回退。已保存的原始状态不会被第二次执行覆盖
-  - 顺序：证书、发现服务、网关（只开本机入口）、中转服务端、中转 agent、Tailscale 备用端口 13084、dsh-web 包装、切换前门、SSH 门、frp 下线。目标服务先于中转 agent 上线，沿用 dsh-relay 手册的顺序；与设计 9.3 的中转在前不同，好处是中转接通时后面已有认证
   - 测试离线进行：Go 单测覆盖证书、配置校验、生成内容；脚本测试在临时 HOME 里用假的 systemctl、tailscale、ssh、sudo 记录调用，断言打印模式零调用、run 的顺序、失败即停、rollback 恢复原内容；check 对本机假服务测试
+  - 顺序：证书与续期定时器、网关（init 后只开本机入口并导出设备名单）、发现服务（前提是名单已导出、从 zwali 实测连不上家里；在这一步停旧发现 socket，并把 tailnet 18791 改到 18793）、中转服务端、中转 agent、Tailscale 备用端口 13084、dsh-web 包装、切换前门（这一步才停旧 dsh-lan.socket）、SSH 门、frp 下线。目标服务先于中转，与设计 9.3 的中转在前不同，好处是中转接通时后面已有认证
 decisions:
   tool-never-mutates-live:
     decision: 工具没有 apply 命令，改动现网只能靠生成的脚本
@@ -25,11 +25,23 @@ decisions:
     decision: SSH 门单独成一步，前提是 sshd 已加固且设备名单存在
     rationale: 27422 要等证书门验证通过才放行，这是老板定过的条件
   guard-shutdown-window:
-    decision: run 在 04:00 到 08:00 之间拒绝执行，rollback 不受限
-    rationale: 家里主机 05:00 自动关机，改到一半会停在中间状态；回退必须随时可用
+    decision: run 在 04:00 到 08:00 之间拒绝执行，rollback 不受限。家里关机是 05:00 到 08:00，前面多留一小时
+    rationale: 一步加上核对和可能的回退要在关机前做完；回退必须随时可用
   stdlib-only:
     decision: 只用标准库
     rationale: 符合 go-cli-stdlib-only；证书、模板、TLS 检查标准库都够用
+  owner-approval-flag:
+    decision: 重启 dsh-web 的批准用固定参数 --owner-approved-dsh-web-restart 表示，执行和回退包装这一步都要带；缺少时在任何改动前拒绝
+    rationale: 参数会留在命令记录里，能测试未批准被拒、批准后执行；环境变量容易被遗留，终端确认无法在测试和日志里核对
+  acl-proved-from-relay-host:
+    decision: 发现服务这一步执行前，脚本从 zwali 实测家里的 Tailscale 地址；只有明确得到「连不上」才继续，ssh 失败或结果不明都算未通过
+    rationale: Tailscale 入口不要求设备证书，全靠访问策略；策略写了不等于生效
+  units-single-source:
+    decision: 生成的单元以各组件 deploy/ 目录的模板为唯一来源，加固和参数差异改在模板里，工具内嵌副本由测试断言逐字一致
+    rationale: 两处各写一份会漂移，出问题时分不清哪份是对的
+  release-roots-followup:
+    decision: 正式安装包带上家里根证书由后续 change 解决；在它完成前，手册把发布新 App 与桌面端列为不可开始的前置
+    rationale: GitHub 打包机上没有这个文件，打出的安装包不能绑定家里
 alternatives:
   - option: 只写手册，不做工具
     reason: 地址和路径要手填十几处，也没有测试能发现填错或回退遗漏
@@ -42,3 +54,4 @@ risks:
   - Hyper-V 与 Windows 防火墙规则只能从另一台局域网设备验证；check 在本机把它标为未验证
   - dsh-web 现有证书的续期脚本约 2028 年 11 月会自动重启 dsh-web；本 change 不改，已单独报告
   - 脚本测试用假的系统命令，真实行为要在 POC 中确认
+  - 发现服务步骤完成前，zwali 能读取家里管理接口的现状仍在；手册把收窄 Tailscale 策略列为第一件事

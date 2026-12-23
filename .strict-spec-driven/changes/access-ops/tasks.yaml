@@ -6,46 +6,56 @@ change: access-ops
 sections:
   Implementation:
     module-and-regression:
-      text: 建 tools/dsh-access（独立 go.mod、.gitignore、-h 零副作用、布局测试），接入 project_regression
+      text: 建 tools/dsh-access，接入 project_regression；期望：两条都命中
       status: pending
+      command: grep -q '(cd tools/dsh-access && go test ./...)' .strict-spec-driven/config.yaml && git check-ignore -q tools/dsh-access/dsh-access tools/dsh-access/dsh-access.exe
     certs:
-      text: certs issue、renew、status：三张叶证书，不超过 800 天，续期沿用私钥，先失败后通过的测试
+      text: certs issue、renew、status；期望 5 条测试实际通过
       status: pending
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestCertsIssue|TestCertsRenewDue|TestCertsRejectBadCA|TestCertsKeepExisting|TestCertsStatus)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 5"
     roots:
-      text: roots backup 与 roots bundle：不覆盖私钥，公开文件不含私钥，并用现有 Android 与桌面端的读取规则核对格式
+      text: roots backup 与 bundle；期望 2 条实际通过
       status: pending
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRootsBundle|TestRootsKeepExisting)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 2"
     render:
-      text: site.json 严格校验与 render：单元、防火墙脚本、步骤脚本、续期定时器
+      text: site.json 校验与生成；期望 6 条实际通过
       status: pending
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRenderAll|TestRenderRejectsUnsafe|TestUnitTemplatesMatchComponents|TestUnitsHardened|TestFirewallScripts|TestNeverPointsRelayAtDshWeb)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 6"
     steps:
-      text: 十个步骤脚本的打印、run、rollback：前提检查、保存原状、事后核对、时间窗、dsh-web 批准
+      text: 十个步骤脚本；期望 10 条实际通过
       status: pending
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestStepsPrintByDefault|TestStepsRestore|TestStepsStopOnFailure|TestStepsTimeWindow|TestWrapNeedsApproval|TestWrapRefusesInsideDshWeb|TestDiscoveryNeedsIsolation|TestFrontDoorRollbackOrder|TestFrontDoorPrerequisites|TestRollbackOrderHint)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 10"
     check:
-      text: check：四种位置的只读检查，未验证状态，脱敏证据
+      text: check 与脱敏证据；期望 5 条实际通过
       status: pending
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestCheckPublic|TestCheckLAN|TestCheckRelayHost|TestCheckHome|TestCheckEvidence)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 5"
     runbook:
-      text: 写 docs/public-access-runbook.md，组件手册改为指向它；对应 P0 到 P8、老板清单、回退演练、Tailscale 策略说明
+      text: 统一手册；期望步骤名、命令、P0 到 P8 与必备内容核对通过
       status: pending
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRunbook)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 1"
   Testing:
-    unit-tests:
-      text: Go 单测与假命令脚本测试
+    red-baseline:
+      text: 先提交失败测试与空实现，确认除布局外全部失败；期望：命令退出 0 表示确实是红的
       status: pending
-      command: cd tools/dsh-access && go test ./...
+      command: bash .strict-spec-driven/changes/access-ops/evidence/red.sh
     shell-lint:
-      text: 对全部生成的脚本跑 shellcheck 与 systemd-analyze verify
+      text: shellcheck、systemd-analyze verify、PowerShell 语法；缺工具会跳过，跳过即不算通过
       status: pending
-      command: cd tools/dsh-access && go test -run TestRenderedLint ./...
+      command: cd tools/dsh-access && bash -o pipefail -c "go test -count=1 -v -run '^(TestRenderedLint|TestFirewallPowerShell)$' . | grep -E '^--- (PASS|FAIL|SKIP)' | tee /tmp/dsh-access-gate.txt && test \$(grep -c '^--- PASS' /tmp/dsh-access-gate.txt) -eq 2"
+    race:
+      text: 竞态检查；期望退出 0
+      status: pending
+      command: cd tools/dsh-access && go vet ./... && go test -race -count=1 ./...
     full-regression:
-      text: 完整项目回归
+      text: 完整项目回归；期望退出 0
       status: pending
       command: ~/.cache/tiejiang-tools/reg.sh $PWD /tmp/access-ops-reg.log
   Verification:
     mutations:
-      text: 变异测试：去掉前提检查、批准、时间窗、保存原状保护、回退顺序、800 天上限、脱敏，对应测试必须变红
+      text: 变异测试；期望每项都让测试变红，否则退出非 0
       status: pending
+      command: python3 -I .strict-spec-driven/changes/access-ops/evidence/mutations.py
     isolated-drill:
-      text: 临时目录里用真实的三个组件二进制和 dsh-access 证书在随机端口联调；续期后不重启即生效；不碰现网端口
+      text: 独立网络空间里用真实组件和生成的启动参数联调，续期后进程不重启即换证书，停中转后公网 13080 不可用；期望退出 0
       status: pending
-    architect-review:
-      text: 架构师审核，verify 通过后归档
-      status: pending
+      command: bash .strict-spec-driven/changes/access-ops/evidence/drill.sh

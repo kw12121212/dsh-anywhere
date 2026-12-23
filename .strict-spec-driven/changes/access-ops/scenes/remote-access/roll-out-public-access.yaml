@@ -66,5 +66,29 @@ operations:
         covered_by:
           - spec_id: access-operations
             requirement_id: readonly-check
-  MODIFIED: {}
+      isolate-relay-host:
+        action: 机主收窄 Tailscale 策略并添加两道防火墙规则，执行人从公网主机证实连不到家里
+        covered_by:
+          - spec_id: access-operations
+            requirement_id: tailnet-isolation
+          - spec_id: access-operations
+            requirement_id: two-firewalls
+      follow-runbook:
+        action: 执行人按手册逐步推进，机主升级旧 App 与桌面端并注销旧登录
+        covered_by:
+          - spec_id: access-operations
+            requirement_id: runbook-complete
+          - spec_id: access-operations
+            requirement_id: hardened-units
+  MODIFIED:
+    exception_flows:
+      certificate-expiring:
+        steps:
+          renew:
+            action: 定时器自动续期，服务不中断
+            covered_by:
+              - spec_id: access-operations
+                requirement_id: service-certificates
+              - spec_id: access-operations
+                requirement_id: renewal-timer
   REMOVED: {}
