@@ -17,7 +17,7 @@
     "test": "vitest run",
     "postinstall": "node scripts/install-electron.mts",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test",
+    "test:e2e": "flock -w 2400 \"${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock\" playwright test",
     "flip-fuses": "node scripts/flip-fuses.mts",
     "dist": "node scripts/dist.mts",
     "dist:linux": "node scripts/dist.mts --linux",

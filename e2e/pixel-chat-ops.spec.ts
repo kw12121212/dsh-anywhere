@@ -528,13 +528,19 @@ test.describe('electron-office-chat-ops-wiring', () => {
       ])
     await expect.poll(queueTexts).toEqual([])
 
-    // 清缓存：清掉消息索引后同一查询不再命中；离线队列不受影响
+    // 清缓存改在离线模拟下验证：恢复在线后应用会在后台重读并按设计重建消息索引，
+    // 那时断言「同一查询不再命中」是与后台重读赛跑；离线下没有后台重读，
+    // 这里断言的才是「清缓存本身清掉了消息索引」。离线发送队列不受清缓存影响。
+    await setOffline(true)
+    await expect(s.page.getByTestId('shell-offline-badge')).toBeVisible()
     await s.page.getByTestId('open-offline').click()
     await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()
     await s.page.getByTestId('offline-clear-btn').click()
     await expect(s.page.getByTestId('offline-cleared')).toBeVisible()
     await s.page.getByTestId('offline-search-input').fill('cached room ')
     await expect(s.page.getByTestId('offline-hit')).toHaveCount(0)
+    await setOffline(false)
+    await expect(s.page.getByTestId('shell-offline-badge')).toHaveCount(0)
   })
 
   test('⑦ 静音开关：双语 aria-label 与键盘可达', async () => {
