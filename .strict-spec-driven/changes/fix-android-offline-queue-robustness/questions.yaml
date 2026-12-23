@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-android-offline-queue-robustness
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 来自 android-offline-media-outbox CLOSURE §5.1/5.2、resilient-chat-offline-first CLOSURE §5.1/5.2 与 Chief 派单；代码核实四处位置。
+    answer: Android 离线队列/弱网阅读/重连用户：etranscribeQueuedRow 在 updateTranscribed 返回 false 的极罕见窗口不回调 onDone，可能让 flushing 卡住；查看旧分段时离线发带附件消息不会切回最新段；弱网慢水合期间可能并发二次水合；首败转 RECONNECTING 就把重连协调器退避/连败与 offlineReconnectActive 清零。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 需要可判定的源码行为断言与编译/回归。
+    answer: 四处最小修法落地：transcribeQueuedRow 在 !written 时回调 onDone(SendOutcome.REJECTED)；sendOfflineWithMedia 切回最新段（与 send() 同款 viewPart/invalidate/openOnExecutor）；两个控制器的 resolvePendingAnchor 均有 hydratingAnchor 重入守卫；onStatus 仅在退出 OFFLINE 或进入 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 时 leaveOffline；结构测试红→绿、变异红、assembleDebug 与完整回归通过，既有离线发送/补发/水合/重连行为不变。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 老板 2026-12-23 13:52「继续修复问题」、14:10「马上进行开发」；Chief 派单第二项 Android 离线队列健壮性。
+    answer: 遗留清单中这四项被列为真实缺陷/竞态，当前无进行中变更，按顺序在群聊 UI 变更之后立即处理。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What is explicitly out of scope?
+    context: 按变更范围与既有口径。
+    answer: 不改协议/队列 schema/上限/暂存目录/缓存库、不改失败语义与重连退避参数、不改水合算法/页数上限、不改 UI/布局/Electron/经典外壳其它功能；不新增依赖、不发版、不动 main/tag；不处理 prefetchPageMedia 并发限流等后续项。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 需要明确四处修法的边界。
+    answer: 按最小根因修：transcribeQueuedRow 的 !written 分支补 onDone(REJECTED)；ChatController.sendOfflineWithMedia 入口或执行块内照 send() 先清 viewPart 并重读最新段；两个 resolvePendingAnchor 顶部加 if (hydratingAnchor) return（回调里先置 false 再递归，递归不拦）；onStatus 记录前一状态，只在 previous==OFFLINE 且 next!=OFFLINE，或 next 为 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 时调用 leaveOffline；保持 CONNECTING/RECONNECTING 的现有对外状态语义。
+    status: resolved
+    kind: requirement
+    answered_by: human

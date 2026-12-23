@@ -1,0 +1,19 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-offline-queue-robustness
+  status: proposed
+summary:
+  what:
+    - 修复 Android 离线队列/阅读锚点/重连链路的四个 NIT 缺陷：① 离线语音转写成功后行已写回文字，但转写途中行被外部清除/换源时 transcribeQueuedRow 直接返回、不调用 onDone，可能让补发循环的 flushing 卡在 true；改为调用 onDone(REJECTED)。② 离线查看时在旧分段发送带附件消息（ChatController.sendOfflineWithMedia）没有像纯文字 send() 那样先切回最新段；补齐 viewPart=null + invalidate + openOnExecutor(jump=true) 的同款切段逻辑。③ 阅读位置水合 resolvePendingAnchor 未判 hydratingAnchor 重入，弱网慢水合期间 refreshIfOpen()/onFresh 可能并发二次水合；在 ChatController 与 RoomChatController 补 `if (hydratingAnchor) return` 防重入。④ onStatus 在 RECONNECTING（首败）也调用 leaveOffline 清零协调器退避/连败与 offlineReconnectActive；收窄为仅退出 OFFLINE 或进入 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 时调用 leaveOffline。新增 scripts/android-offline-queue-robustness.test.mts 源码结构断言与红绿/变异记录，不改协议/队列 schema/UI。
+  why:
+    - 来源：android-offline-media-outbox CLOSURE §5.1/5.2、resilient-chat-offline-first CLOSURE §5.1/5.2 与 android-background-sync 承接清单；老板 2026-12-23 13:52「继续修复问题」、14:10「马上进行开发」，Chief 指定第二项 Android 离线队列健壮性修复。这些问题不阻塞旧变更归档，但分别可能卡住补发循环、离线发附件后留在旧分段、弱网并发水合、首败提前归零重连退避，按真实缺陷修。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt：transcribeQueuedRow 在 updateTranscribed 返回 false 时调用 onDone(SendOutcome.REJECTED)；onStatus 收窄 leaveOffline 调用条件（记录前一状态，仅在退出 OFFLINE 或进入 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 时 leaveOffline）。ChatController.kt：sendOfflineWithMedia 补齐旧分段切回最新段（与 send() 同款 viewPart=null/invalidate/openOnExecutor(jump=true)）；resolvePendingAnchor 开头加 `if (hydratingAnchor) return`。RoomChatController.kt：resolvePendingAnchor 开头加 `if (hydratingAnchor) return`。新增 scripts/android-offline-queue-robustness.test.mts 结构断言与红绿/变异日志；Android 编译门与完整回归。
+  out:
+    - 不改服务器协议/端点/请求体、离线队列 schema/上限/暂存目录、缓存库；不改转写/媒体失败语义、重连策略与退避参数、阅读锚点算法/页数上限、群聊无 viewPart 的既有行为；不改 UI/布局/Electron/经典外壳其它逻辑；不新增依赖、不发版、不动 main/tag。
+unchanged_behavior:
+  - 离线队列纯文字/附件/语音的正常发送、补发顺序、失败转未发送、草稿退化与 requestId 复用；阅读位置恢复成功路径与最多 3 页水合；离线查看与自动重连的既有状态机、两连败闸与手动重试；聊天 UI 与 Electron 全部行为不变；本变更只补四处兜底与竞态、重连时机。

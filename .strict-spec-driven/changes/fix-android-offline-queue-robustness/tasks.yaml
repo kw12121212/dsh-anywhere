@@ -1,0 +1,76 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-offline-queue-robustness
+sections:
+  Implementation:
+    t1-android-offline-queue-robustness:
+      text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-offline-queue-robustness（分支 fix/android-offline-queue-robustness，base dev 3a3504ce）实现 Android 离线队列/阅读锚点/重连四处健壮性修复：0) 开工先 `test -d android/app/libs || mkdir -p android/app/libs`，再 `test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar`（gitignored，不进提交）。1) NativeShell.kt transcribeQueuedRow：`val written = graph.sendQueue.updateTranscribed(row.id, text, text)` 后，若 !written（转写途中行被外部清除/换源）不能静默 return；在 executor 上调用 `onDone(work.keepwriting.core.SendOutcome.REJECTED)` 后返回，并加注释说明行已不在队列（onQueuedResult 的 markFailed 空操作、原快照 voicePending 不会误触草稿回退，回调可释放 flushing）；不再 dispatch 该行；成功/转写空/转写失败/发送失败路径保持原样。2) ChatController.kt sendOfflineWithMedia（副脑 R1）：不要在入口切段；把 `!agent && viewPart != null` 的旧分段切回（`viewPart = null; invalidate(id); openOnExecutor(id, jump = true)`，与 send() 同款）放到所有同步预检与 stageMedia 之后——推荐直接放在 `queue.enqueue(...)` 的 `if (ok)` 回调内（已在 executor，与 attachments.clear()/refreshOutboxView() 同轮串行；预检/暂存/异步入队失败都不切段；只执行一次；不改附件栏/失败保留）。RoomChatController 无 viewPart 不改。3) 阅读锚点重入（副脑 R1）：两控制器新增单调 `anchorHydrationGen`；`open()` 与 ChatController 切分段清 `pendingAnchor` 的同处同步 `anchorHydrationGen++; hydratingAnchor = false`；`resolvePendingAnchor` 顶部加 `if (hydratingAnchor) return`；启动水合记录 `val gen = ++anchorHydrationGen; hydratingAnchor = true`；回调**先**判 `if (gen != anchorHydrationGen || botId != id) return@fetchEarlierForAnchor`（RoomChatController 用 roomId != id），通过后再 `hydratingAnchor = false` 并递归/回落；失败回落/换 bot/room 重置与最多 3 页水合保持原样。4) NativeShell.onStatus 收窄 leaveOffline：在赋 `status = next` 前保存 `previous`（保留 CONNECTING && offlineReconnectActive 早退）；不再对 `next != OFFLINE` 一律调用 leaveOffline，只有 `(previous == DsbotConnection.Status.OFFLINE && next != DsbotConnection.Status.OFFLINE) || next == ONLINE || next == AUTH_EXPIRED || next == FORBIDDEN_HOST` 时调用；RECONNECTING/CONNECTING 不再清 reconnectCoordinator 退避/连败与 offlineReconnectActive；其余 errorMessage/prefetch/重试代际/headless record 行为保持；不要改两连败闸与重连参数。5) 新增 `scripts/android-offline-queue-robustness.test.mts`（vitest 源码结构断言，测试名/标记含 `transcribe-onDone-fallback`、`offline-media-viewpart`、`hydrating-anchor-guard`、`leave-offline-narrowed`）：断言 transcribeQueuedRow 的 !written 分支调 onDone(REJECTED) 并有说明注释；sendOfflineWithMedia 的 `viewPart = null; invalidate; openOnExecutor(... jump = true)` 在 stageMedia 之后、queue.enqueue 的 `if (ok)` 回调内（不得在入口）；两控制器有 anchorHydrationGen、open()/切分段清 pendingAnchor 处重置 gen 与 hydratingAnchor=false、resolvePendingAnchor 顶部 hydratingAnchor guard、回调先判 gen != anchorHydrationGen || botId/roomId != id 再置 hydratingAnchor=false；onStatus 的 leaveOffline 条件含 previous==OFFLINE 与 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 且不存在旧的 next != OFFLINE 无条件调用形态；先改动前跑红保存日志、改后跑绿，并做至少 5 条变异（去掉 onDone 调用、切段移回入口、去掉 gen 重置、回调先清锁再判 gen/id、恢复 next != OFFLINE 无条件 leaveOffline）均须红。6) 显式暂存本任务文件提交（只暂存本变更文件，禁用 git add -A），原样跑 t1 门（gates/t1.sh：标记 greps + npx vitest run scripts/android-offline-queue-robustness.test.mts + env 一致的 android/gradlew -p android assembleDebug），期望 T1_ANDROID_OFFLINE_QUEUE_OK、EXIT=0；门未过不得 apply。不改协议/队列 schema/上限/暂存目录/缓存库、不改 UI/布局/Electron/经典外壳其它行为、不改 AndroidManifest/MainActivity。
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'transcribe-onDone-fallback' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'offline-media-viewpart' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'hydrating-anchor-guard' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'leave-offline-narrowed' scripts/android-offline-queue-robustness.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-offline-queue-robustness.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_ANDROID_OFFLINE_QUEUE_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-offline-queue-robustness 根目录确认 t1 complete、树干净后先 strict-spec-cli apply fix-android-offline-queue-robustness 标记 t2 完成，再原样执行本任务 command（gates/t2.sh）：顶部护栏（scripts/android-offline-queue-robustness.test.mts 存在且含 transcribe-onDone-fallback/leave-offline-narrowed，缺失即 <1s 退出 1）；抽取 config.yaml 622 字节 project_regression.command 原文并断言 622 字节；范围白名单仅放行 NativeShell.kt、ChatController.kt、RoomChatController.kt、scripts/android-offline-queue-robustness.test.mts 与变更目录；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/e2e 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test 清旧 XML；原样执行完整回归 → T2_REGRESSION_EXIT=0；Android core XML 无失败 → T2_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T2_GUARD_ZERO；verify 断言 valid:true、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics=[] → T2_VERIFY_OK。把 gate-t2.log、gate-t2.exit、gate-t2.meta、regression.log、verify.json、guard.out、base-cmd.txt 复制到 ~/.local/share/dsh-handoff/fix-android-offline-queue-robustness/evidence/；失败保留日志报架构师，不放宽断言；跑 Electron e2e 前确认无其它 worktree 并行跑；不 archive、不 push、不合 dev、不清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'transcribe-onDone-fallback' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'leave-offline-narrowed' scripts/android-offline-queue-robustness.test.mts
+        mkdir -p /tmp/dnr-offline-queue-robustness
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-offline-queue-robustness/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-offline-queue-robustness/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-offline-queue-robustness/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(NativeShell|ChatController|RoomChatController)\.kt|scripts/android-offline-queue-robustness\.test\.mts|\.strict-spec-driven/changes/fix-android-offline-queue-robustness/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-offline-queue-robustness/base-cmd.txt)" > /tmp/dnr-offline-queue-robustness/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-offline-queue-robustness/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-offline-queue-robustness/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-offline-queue-robustness > /tmp/dnr-offline-queue-robustness/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-offline-queue-robustness/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 2
+        assert d.get('completeTasks') == 2
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "
