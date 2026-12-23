@@ -746,7 +746,26 @@ export function ChatPanel({
     )
     // 手动重试只针对仍保留的失败行（带附件的行）：不退回草稿，按本地记下的附件标记走同一条分发路径
     const retriedEntry = holder.entry
-    if (retriedEntry !== null) void dispatchSend(retriedEntry, draftKey, false, attachmentsAtSendRef.current.get(retriedEntry.localId) ?? false)
+    if (retriedEntry === null) return
+    const viaDispatch = (): void => void dispatchSend(retriedEntry, draftKey, false, attachmentsAtSendRef.current.get(retriedEntry.localId) ?? false)
+    // R1 返工（铁匠 B1）：离线重试优先复用队列里已有的那一行（主进程把它标回 queued，附件元数据不动）。
+    // enqueueSend 改普通 INSERT 后，沿用原 localId 再 offlineEnqueue 会主键冲突必败；接口缺失 / 返回 false / 抛错再回退原分发路径。在线保持原样。
+    const retryQueueItem = online ? undefined : window.dshPixel?.offlineRetryQueueItem?.bind(window.dshPixel)
+    if (retryQueueItem === undefined) {
+      viaDispatch()
+      return
+    }
+    void retryQueueItem(retriedEntry.localId)
+      .catch((): boolean => false)
+      .then((reused) => {
+        if (!reused) {
+          viaDispatch()
+          return
+        }
+        setOutbox((prev) =>
+          prev.map((e) => (e.localId === retriedEntry.localId ? { ...e, status: 'queued', error: null } : e))
+        )
+      })
   }
 
   const handleRemoveOutbox = (localId: string): void => {

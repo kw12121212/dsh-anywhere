@@ -344,7 +344,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     vi.useFakeTimers()
     const enqueued: Record<string, unknown>[] = []
     let echo = false
-    let queue: { localId: string; status: string; text?: string; requestId?: string }[] = []
+    let queue: { localId: string; status: string; text?: string; requestId?: string; attachments?: { kind: string; name: string; bytes: number }[] }[] = []
     ;(window as { dshPixel?: unknown }).dshPixel = {
       call: vi.fn(async (endpoint: string) => {
         if (endpoint === 'room-chat') {
@@ -385,6 +385,117 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     expect(rows).toHaveLength(1)
     expect(rows.some((text) => text?.includes('first note'))).toBe(false)
     expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('third note')
+  })
+
+  // ---- R1 返工（铁匠 B1）：离线点「重试」原先沿用原 localId 再 offlineEnqueue；enqueueSend 改普通 INSERT 后主键冲突必败。
+  //      修法：离线先走 offlineRetryQueueItem 把队列行标回 queued，失败再回退原路径。
+  /** 搭建 B1 场景：离线带附件入队 1 条 → 恢复在线对账成 failed（带附件的行保留未发送）→ 再次离线。返回 enqueued 项与各行引用。 */
+  async function setupOfflineFailedWithAttachment(overrides: { offlineRetryQueueItem?: (localId: string) => Promise<boolean> } = {}) {
+    const enqueued: Record<string, unknown>[] = []
+    let queue: { localId: string; status: string; text?: string; requestId?: string }[] = []
+    const offlineEnqueue = vi.fn(async (item: Record<string, unknown>) => {
+      enqueued.push(item)
+      return { ok: true }
+    })
+    const offlineListQueue = vi.fn(async () => queue)
+    const offlineRemoveQueueItem = vi.fn(async () => true)
+    const offlineRetryQueueItem = vi.fn(overrides.offlineRetryQueueItem ?? (async () => true))
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      call: vi.fn(async () => ({ ok: true, value: { items: [], cursor: null } })),
+      offlineEnqueue,
+      offlineListQueue,
+      offlineRemoveQueueItem,
+      offlineRetryQueueItem
+    }
+    const props = { lang: 'en' as const, mode: 'room' as const, targetId: 'r1', title: 'Room 1', readOnly: false, roster, imageLimits: IMAGE_LIMITS }
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await flush()
+    selectFile(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }))
+    await flush()
+    // 离线附件转 base64 是异步的：等它进待发送栏再打字、发送（否则 pending 为空、行不带附件名，对账后会被当纯文字回收）
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('a.png'))
+    typeDraft('retry me')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
+    ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineEnqueue).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png'))
+    const item = enqueued[0]!
+    // 恢复在线：主进程补发被拒 → 对账成 failed；带附件的行保留为未发送（不回收成草稿）
+    // 真实 offlineListQueue 的行带 attachments 元数据：回收逻辑靠它判定「带附件的行不回收」
+    queue = [
+      {
+        localId: item.localId as string,
+        status: 'failed',
+        text: 'retry me',
+        requestId: item.requestId as string,
+        attachments: [{ kind: 'image', name: 'a.png', bytes: 3 }]
+      }
+    ]
+    render(<ChatPanel {...props} online={true} />, document.body)
+    // 对账靠 1.5 秒一次的 offlineListQueue 轮询，等它至少跑一轮
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull(), { timeout: 4000 })
+    expect(offlineRemoveQueueItem, '带附件的 failed 行不得被当纯文字回收').not.toHaveBeenCalled()
+    // 再次离线：此时点重试
+    render(<ChatPanel {...props} online={false} />, document.body)
+    await flush()
+    return { offlineEnqueue, offlineRetryQueueItem, item }
+  }
+
+  it('离线重试优先复用队列行：offlineRetryQueueItem 被调一次且带该 localId、不调 offlineEnqueue、行回到 queued 且附件名保留、无「离线入队失败」', async () => {
+    const { offlineEnqueue, offlineRetryQueueItem, item } = await setupOfflineFailedWithAttachment()
+    expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
+    ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(offlineRetryQueueItem).toHaveBeenCalledTimes(1))
+    expect(offlineRetryQueueItem).toHaveBeenCalledWith(item.localId)
+    // 没有再走 offlineEnqueue（普通 INSERT 下重复 localId 会主键冲突 → 「离线入队失败」）
+    expect(offlineEnqueue).toHaveBeenCalledTimes(1)
+    await vi.waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
+    expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
+    expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
+  })
+
+  it('离线重试失败回退原路径：offlineRetryQueueItem 返回 false 与抛错两种情况都回退 dispatchSend → offlineEnqueue 被调、行保留', async () => {
+    // 情况一：返回 false
+    const first = await setupOfflineFailedWithAttachment({ offlineRetryQueueItem: async () => false })
+    ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(first.offlineEnqueue).toHaveBeenCalledTimes(2))
+    expect(first.offlineRetryQueueItem).toHaveBeenCalledTimes(1)
+    // 回退路径成功入队：行保留在列表里（不再是 failed，也没有报错横幅）
+    await vi.waitFor(() => expect(rowText('retry me')).not.toContain('Not sent'))
+    expect(rowText('retry me')).not.toBe('')
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
+
+    // 情况二：抛错
+    const second = await setupOfflineFailedWithAttachment({
+      offlineRetryQueueItem: async () => {
+        throw new Error('ipc down')
+      }
+    })
+    ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(second.offlineEnqueue).toHaveBeenCalledTimes(2))
+    expect(second.offlineRetryQueueItem).toHaveBeenCalledTimes(1)
+    expect(rowText('retry me')).not.toBe('')
+    expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
+  })
+
+  it('在线重试不走队列重试：online=true 时点重试不调用 offlineRetryQueueItem，按原在线 dispatchSend 路径', async () => {
+    const { offlineRetryQueueItem, item } = await setupOfflineFailedWithAttachment()
+    // 回到在线：此时点重试
+    const sent: Record<string, unknown>[] = []
+    const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      if (endpoint === 'send') sent.push(payload)
+      return { ok: true, value: { items: [], cursor: null } }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { ...window.dshPixel, call }
+    render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} imageLimits={IMAGE_LIMITS} online={true} />, document.body)
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull(), { timeout: 4000 })
+    ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    expect(sent[0]!.requestId).toBe(item.requestId)
+    expect(offlineRetryQueueItem).not.toHaveBeenCalled()
   })
 
   it('离线选附件不立即上传并入队', async () => {
