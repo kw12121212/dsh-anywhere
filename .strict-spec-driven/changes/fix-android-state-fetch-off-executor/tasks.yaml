@@ -36,7 +36,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门（R1 返工后重跑）：树干净、t3 complete 后先 strict-spec-cli apply fix-android-state-fetch-off-executor 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（6 个测试名标记与 stateFetchWorker grep；622 字节 config 回归原文；范围白名单 NativeShell.kt、scripts/android-state-fetch-off-executor.test.mts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 3/3）。跑前确认无其它 worktree 并行 Electron e2e（别人 worktree 勿动）；产物复制到 ~/.local/share/dsh-handoff/fix-android-state-fetch-off-executor/evidence/，新轮用 gate-t2.r2.* / regression.r2.log / verify.r2.json / guard.r2.out / base-cmd.r2.txt，旧 gate-t2.r1 证据与 R1 报告保留；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f scripts/android-state-fetch-off-executor.test.mts
