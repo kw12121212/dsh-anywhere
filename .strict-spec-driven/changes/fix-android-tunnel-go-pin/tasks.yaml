@@ -16,10 +16,10 @@ sections:
   Testing:
     full-project-regression:
       text: 运行 config.yaml 的完整项目回归命令；本变更的 tstunnel 单测与 AAR 构建按 android-client 规则不进入完整回归命令，须同时保留前两条专项测试证据。期望退出 0。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin && npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
   Verification:
     scope-and-evidence:
       text: 实现评审前范围与证据门：只允许改 scripts/build-android-tstunnel.mts、新增 android/tstunnel/mapresponse_ssh_test.go 和本变更目录；AAR 等被忽略产物不入库，产品代码、go.mod、Tailscale 配置和现网不动。保留专项输出（Go 1.26.1 通过、Go 1.27.3 复现错误、AAR 的 go version -m 显示 go1.26.1、篡改 stamp Go 版本后重建、完整回归退出 0）供架构师实现评审。全部任务完成后运行 strict-spec-cli verify fix-android-tunnel-go-pin，再按归档要求处理；不发布、不动 main/tag/更新目录。
-      status: pending
+      status: complete
       command: cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-tunnel-go-pin && ! git status --porcelain | grep -vE '^.. (scripts/build-android-tstunnel\.mts|android/tstunnel/mapresponse_ssh_test\.go|\.strict-spec-driven/changes/fix-android-tunnel-go-pin/.*)$' | grep -q . && ! git diff --name-only $(git merge-base HEAD dev) | grep -vE '^(scripts/build-android-tstunnel\.mts|android/tstunnel/mapresponse_ssh_test\.go|\.strict-spec-driven/changes/fix-android-tunnel-go-pin/.*)$' | grep -q . && echo T_SCOPE_OK
