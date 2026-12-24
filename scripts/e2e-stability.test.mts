@@ -1,0 +1,120 @@
+// e2e 稳定性的结构断言（变更 fix-e2e-stability-offline-clear）。
+// 只读 package.json、e2e/pixel-chat-ops.spec.ts 与 playwright.config.ts，不起 Electron、不跑 e2e。
+// 两条断言各自对应一个已复现的偶发根因：
+//   1) 多个 worktree 并行跑 Electron e2e 时窗口、剪贴板与 fake 远端的时序互相干扰 → test:e2e 经跨 worktree 的 flock 串行。
+//   2) pixel-chat-ops ⑥ 在恢复在线后清缓存并立刻断言 0 命中，而恢复在线后的后台重读会按设计重建索引 → 清缓存改到离线模拟下断言。
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import { join } from 'node:path'
+import { describe, expect, it } from 'vitest'
+
+const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+
+// Windows 检出可能带 CRLF，读入后统一换行符再比较。
+function repoFile(...segments: string[]): string {
+  return readFileSync(join(repoRoot, ...segments), 'utf8').replaceAll('\r\n', '\n')
+}
+
+const CHAT_OPS_TITLE_6 = '⑥ 在线失败从不自动重发'
+
+/** 取 ⑥ 用例的正文：从用例标题所在行起，到下一个顶层 `test(` 之前。 */
+function chatOpsCase6Body(): string {
+  const lines = repoFile('e2e', 'pixel-chat-ops.spec.ts').split('\n')
+  const start = lines.findIndex((line) => /^\s*test\('/.test(line) && line.includes(CHAT_OPS_TITLE_6))
+  expect(start, 'e2e/pixel-chat-ops.spec.ts 里找不到 ⑥ 用例').toBeGreaterThan(-1)
+  const end = lines.findIndex((line, index) => index > start && /^\s*test\('/.test(line))
+  return lines.slice(start, end === -1 ? undefined : end).join('\n')
+}
+
+/** 返回 needle 在 haystack 中 from 起第一次出现的位置；找不到时给出带上下文的失败而不是 -1 参与比较。 */
+function positionOf(haystack: string, needle: string, from = 0): number {
+  const index = haystack.indexOf(needle, from)
+  expect(index, `在 ⑥ 用例体内找不到片段（位置 ${from} 之后）：${needle}`).toBeGreaterThan(-1)
+  return index
+}
+
+/** 返回 needle 在 haystack 中 before 之前最后一次出现的位置；找不到时同样给出带上下文的失败。 */
+function lastPositionOf(haystack: string, needle: string, before: number): number {
+  const index = haystack.lastIndexOf(needle, before)
+  expect(index, `在 ⑥ 用例体内找不到片段（位置 ${before} 之前）：${needle}`).toBeGreaterThan(-1)
+  return index
+}
+
+describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
+  it('e2e-lock-serializes-electron-runs：test:e2e 经跨 worktree 的 flock 串行，且不新增依赖、不改 playwright 并发口径', () => {
+    const pkg = JSON.parse(repoFile('package.json')) as {
+      scripts: Record<string, string>
+      dependencies?: Record<string, string>
+      devDependencies?: Record<string, string>
+    }
+
+    // npm script 由 sh 执行，${XDG_RUNTIME_DIR:-/tmp} 在运行时展开：同一用户下所有 worktree 共用一把锁。
+    expect(pkg.scripts['test:e2e']).toBe(
+      'flock -w 2400 "${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock" playwright test'
+    )
+    // flock 是 util-linux 自带命令，不引入任何 npm 依赖。
+    expect({ ...pkg.dependencies, ...pkg.devDependencies }).not.toHaveProperty('flock')
+
+    // 锁只负责串行；playwright 的并发、重试与超时口径不变。
+    const config = repoFile('playwright.config.ts')
+    expect(config).toMatch(/^\s*workers:\s*1,\s*$/m)
+    expect(config).toMatch(/^\s*retries:\s*process\.env\.CI\s*\?\s*2\s*:\s*0,\s*$/m)
+    expect(config).toMatch(/^\s*timeout:\s*60_000,\s*$/m)
+  })
+
+  it('e2e-offline-clear-runs-offline：pixel-chat-ops ⑥ 的清缓存与 0 命中断言在离线模拟下进行', () => {
+    const body = chatOpsCase6Body()
+
+    // 用例里离线徽标与 setOffline 都可能出现多次（前面的离线读写段也用），所以以「清缓存点击」为锚：
+    // 进入离线取其前最后一次，徽标出现取其后第一次，恢复在线取清缓存之后第一次。
+    const clearClick = positionOf(body, "await s.page.getByTestId('offline-clear-btn').click()")
+    const offlineOn = lastPositionOf(body, 'await setOffline(true)', clearClick)
+    const badgeVisible = positionOf(body, "await expect(s.page.getByTestId('shell-offline-badge')).toBeVisible()", offlineOn)
+    const offlineOff = positionOf(body, 'await setOffline(false)', clearClick)
+    expect(offlineOn, '清缓存前必须先 setOffline(true)').toBeLessThan(clearClick)
+    expect(badgeVisible, 'setOffline(true) 之后必须等 shell-offline-badge 可见').toBeGreaterThan(offlineOn)
+    expect(badgeVisible, '清缓存必须在离线徽标出现之后').toBeLessThan(clearClick)
+
+    // 进入离线与清缓存之间不能再恢复在线：否则「之前的 setOffline(true)」可以落在更早的离线段里，
+    // 清缓存实际是在线状态下做的，上面的断言却仍然成立。
+    const offlineStaysOn = body.slice(offlineOn, clearClick)
+    expect(offlineStaysOn, '清缓存与进入离线之间不能夹着 setOffline(false)').not.toContain('await setOffline(false)')
+
+    // 0 命中的断言必须落在离线段内：在进入离线之后、恢复在线之前。
+    const zeroHit = positionOf(body, "await expect(s.page.getByTestId('offline-hit')).toHaveCount(0)")
+    expect(zeroHit, 'offline-hit 0 断言必须在清缓存之后').toBeGreaterThan(clearClick)
+    expect(zeroHit, 'offline-hit 0 断言必须在恢复在线之前').toBeLessThan(offlineOff)
+
+    // 只断界面 0 命中是弱的：点清缓存时界面自己先把命中列表清空，新搜索又是异步的，
+    // toHaveCount(0) 第一次检查就满足、不等搜索返回——「清缓存不删消息索引」时它仍然绿。
+    // 所以还要直接问接口：offline-cleared 可见之后、恢复在线之前，offlineSearch('cached room') 必须返回 []。
+    const clearedVisible = positionOf(body, "await expect(s.page.getByTestId('offline-cleared')).toBeVisible()", clearClick)
+    expect(clearedVisible, 'offline-cleared 断言必须在清缓存之后').toBeGreaterThan(clearClick)
+    const clearedToOff = body.slice(clearedVisible, offlineOff)
+    const directSearch = positionOf(clearedToOff, "offlineSearch('cached room')")
+    // 对 [] 的断言要属于这次直接调用所在的语句（语句可以跨行，断言常写在末行），而不是别处另有一句 toEqual([])。
+    // 语句边界：下一条顶格缩进 4 空格的新语句，或本段结束。
+    const afterSearch = clearedToOff.slice(directSearch)
+    const nextStatement = afterSearch.search(/\n {4}(?:await|expect|const|let|\}|\]\)|\/\/)/)
+    const statement = nextStatement === -1 ? afterSearch : afterSearch.slice(0, nextStatement)
+    expect(statement, 'offlineSearch 直接调用的同一语句里必须断言 toEqual([])').toContain('toEqual([])')
+    expect(clearedToOff.slice(0, directSearch), 'offline-cleared 与直接调用之间不能再点一次清缓存').not.toContain(
+      "getByTestId('offline-clear-btn').click()"
+    )
+
+    // 清缓存后离线发送队列不受影响：点击前队列为空的提示可见，清完之后仍然可见。
+    const queueEmptyBefore = positionOf(body, "await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()", offlineOn)
+    expect(queueEmptyBefore, 'offline-queue-empty 必须在进入离线之后').toBeGreaterThan(offlineOn)
+    expect(queueEmptyBefore, 'offline-queue-empty 必须在清缓存之前').toBeLessThan(clearClick)
+    const queueEmptyAfter = positionOf(body, "await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()", clearClick)
+    expect(queueEmptyAfter, '清缓存之后 offline-queue-empty 必须仍可见').toBeGreaterThan(clearClick)
+    expect(queueEmptyAfter, '清缓存之后的 offline-queue-empty 断言必须在恢复在线之前').toBeLessThan(offlineOff)
+
+    // 查询文本不变。
+    expect(body).toContain("await s.page.getByTestId('offline-search-input').fill('cached room ')")
+
+    // 恢复在线后要等离线徽标消失，用例不能停在离线态：取清缓存之后的那一次。
+    const badgeGone = positionOf(body, "await expect(s.page.getByTestId('shell-offline-badge')).toHaveCount(0)", clearClick)
+    expect(badgeGone).toBeGreaterThan(offlineOff)
+  })
+})
