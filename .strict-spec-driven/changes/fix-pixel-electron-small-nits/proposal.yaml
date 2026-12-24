@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-electron-small-nits
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修像素办公室状态灯重试按钮的遗留 NIT：悬停边框改由 CSS 类提供（不再被内联 `border` 盖过，hover 时显示主题强调色）；500ms 冷却内忽略连点；按钮因恢复在线或进入连接中卸载时，若焦点原本在按钮上则把焦点移回状态灯（`tabIndex=-1`，不抢其它焦点）。
+    - 补 Electron 离线重试的两处小 NIT：`ChatPanel` 二次队列重试仍失败时再查一次 `offlineListQueue`，若期间该行已被标回 `queued`/`sending` 则本地行显示排队（不再误显未发送）；补「二次队列重试抛错」用例；新增 `pixel-hud-skin` e2e 在 1024 宽下实测重试按钮尺寸、不换行、悬停边框与焦点回归。
+  why:
+    - '`add-pixel-status-lamp-retry`（归档 `517f6513`）残余：内联 `border` 盖过 `button:hover` 的边框变色；1024 宽下按钮实际宽度与是否换行未取到；恢复在线按钮卸载可能丢键盘焦点；连点会重复触发 retry（清零退避 / 打断握手）。`fix-electron-offline-retry-failed-window`（归档 `7bfaab89`）残余：二次队列重试的抛错分支无用例；查到 failed 后到二次重试之间若状态灯把队列行标回 queued，二次重试返回 false 会让本地行误显未发送（再点恢复、不丢内容）。'
+scope:
+  in:
+    - '`src/renderer/pixel/StatusPanel.tsx`：给重试按钮加 `pixel-status-lamp-retry` 类并从内联样式移除 `border`（其余紧凑样式保留）；同实例点击加 500ms 冷却（`LAMP_RETRY_COOLDOWN_MS = 500`，冷却内重复点击忽略，冷却后恢复；首次点击仍立即触发）；状态灯加 `tabIndex={-1}`；当重试按钮曾获得焦点、因 retry 动作消失而卸载且当前 activeElement 为 body/null 时，经 `useEffect` 把焦点移到状态灯；其它焦点位置不抢；`role=status`/`data-testid`/`data-status`/aria-label/title/文本/位置与同步抛错、Promise 拒绝安全均保持。'
+    - '`src/renderer/pixel/pixel.css`：新增 `.pixel-status-lamp-retry { border: 1px solid currentColor; }` 与 `.pixel-status-lamp-retry:hover { border-color: var(--px-accent); }`（零硬编码色值，仍用主题变量；`button` 基础规则与全局 `button:hover` 保留）。'
+    - '`src/renderer/pixel/ChatPanel.tsx`：二次队列重试分支在 `offlineRetryQueueItem` 返回 false/抛错后再调一次 `offlineQueueRowState(retriedEntry.localId)`；若结果为 `queued` 或 `sending` → `markRequeued()`；若为 `failed`/`absent`（含接口缺失、抛错、非数组）→ 沿用 `markOutboxFailed(e, ''offline'')`；首次 true、首次 false 后查 queued/sending/absent、在线等其它路径不变。'
+    - 测试：`src/renderer/pixel/StatusPanel.test.tsx` 新增 `status-lamp-retry-hover`（按钮带类、内联无 border）、`status-lamp-retry-cooldown`（500ms 内连点只触发一次，冷却后可再触发）、`status-lamp-retry-focus-restore`（聚焦按钮后重渲染为在线，焦点落到状态灯；焦点在别处时不抢）；`src/main/pixel-hud-tokens.test.ts` 新增 `pixel-status-lamp-retry-hover` 断言 CSS 两条规则与 StatusPanel 源不写内联 border；`src/renderer/pixel/ChatPanel.test.tsx` 新增「二次队列重试抛错保留未发送行」「二次重试仍失败但队列行已回到排队」；`e2e/pixel-hud-skin.spec.ts` 新增「状态灯重试按钮 ⑥」在 1024×768 窗口实测按钮宽高、不换行、不溢出、hover 边框为 `--px-accent`、恢复在线后焦点回到状态灯并打印测量 JSON。
+    - 验证：红基线（最终测试 × base `6735707b` 源码：StatusPanel 新增 3 条、ChatPanel 排队回归 1 条、pixel-hud-tokens 新增 1 条必红；「二次队列重试抛错」是既有 catch 的护栏，base 可绿）；改后 4 个 vitest 文件全绿 + typecheck + build + `e2e/pixel-hud-skin.spec.ts` 全绿；至少 8 项变异逐项命中（含 hover 规则缺失、内联 border 回归、冷却缺失/阈值错、焦点恢复缺失/抢焦点、二次重试后不复查队列、抛错 catch 丢失、e2e 窗口尺寸缺失等）；t1 门（4 个 vitest 文件 + typecheck + build + e2e hud-skin spec）；t2 门（7 文件白名单/红线 + 622 字节完整回归 + Android core XML + `NATIVE_REFERENCES=0` + verify 2/2）。
+  out:
+    - 不改状态灯规格、完整面板重试语义、`window.dshPixel.retry()` / 主进程 retry 与离线队列存储/IPC/preload；不新增 IPC、接口、依赖、文案、图标。
+    - 不改其它 Electron 页面/经典外壳、Android、脚本/配置回归命令、像素主题/主题色、其它 e2e spec。
+    - 不修 `offline-hit` e2e 竞态（P6）、`main.tsx` 完整面板未捕获 retry 异常（既有范围外）、`list-unavailable-falls-back` 口径（设计已接受）；不做其它 e2e 稳定性改造。
+    - 不新增/修改 main spec、技术标准、场景或 roadmap；无 delta-spec/delta-tech/delta-scene。
+unchanged_behavior:
+  - 状态灯在线/连接中不显示重试按钮；重连中（含离线徽标）显示「重试」/「Retry」；`role=status`/`data-testid="connection-status"`/`data-status`/aria-label/title/形状与短标签不变；按钮不在 role=status 内；不展开完整面板；点击走既有 `window.dshPixel.retry()` 并吞掉同步抛错与 rejected Promise。
+  - '`window.dshPixel.retry` 主进程语义（清零退避、作废在途握手、重来）与完整面板重试通道不变；首次点击仍立即触发。'
+  - ChatPanel 既有重试/离线对账路径（首次重试成功、首次 false 后查 queued/sending/absent、只对 absent 回退入队、在线重试、原有二次重试用例语义）不变；`offlineListQueue` 接口缺失/抛错/非数组仍按 absent 处理。
+  - 像素主题、界面布局与其它像素测试断言不变；e2e 其余 224 条 / 2 skipped 不变；622 字节回归命令不变。
