@@ -22,7 +22,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门：树干净、t1 complete 后先 strict-spec-cli apply fix-android-voice-dictation-return 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（三标记 grep + VoiceInputUi.kt 的 VoiceDictationStore 与 `remember(store, key) { store.instance(key, transcribe) }` grep + 两页 `rememberVoiceDictation(controller.voiceDictations, draftKey, voiceTranscribe)` grep + 两 controller `val voiceDictations = VoiceDictationStore()` grep；622 字节 config 回归原文（其中 npm run test:e2e 经 flock）；范围白名单 VoiceInputUi.kt、BotChatPage.kt、RoomChatPage.kt、ChatController.kt、RoomChatController.kt、scripts/android-late-voice-dictation.test.mts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 2/2）；产物复制到 ~/.local/share/dsh-handoff/fix-android-voice-dictation-return/evidence/（gate-t1.*、gate-t2.*、regression.log、verify.json、guard.out、base-cmd.txt、红绿与变异日志）；Go 若为 cached 如实记录；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         test -f scripts/android-late-voice-dictation.test.mts
