@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-late-voice-dictation
+approach:
+  - 只改 Compose 记忆键：rememberVoiceDictation 增加 key 参数并用 remember(key) 创建 VoiceDictation；BotChatPage/RoomChatPage 用已有的 draftKey（宿主+房间/机器人 id，已用于记忆输入框与草稿）作为 key，切换聊天即重置实例，旧实例的迟到 onTranscribed 不会改写到新页面的 setDraft。新增只读源码结构测试锁签名、remember(key) 与两处调用；t1 结构测试 + assembleDebug，t2 622 字节完整回归 + Android core + verify 2/2。
+decisions:
+  voice-dictation-keyed-by-chat:
+    decision: 'voice-dictation-keyed-by-chat：`rememberVoiceDictation(key: Any?, transcribe: ...)` 用 `remember(key) { VoiceDictation(transcribe) }`；BotChatPage 与 RoomChatPage 调用时传各自 draftKey（`controller.draftKey(botId)` / `controller.draftKey(roomId)`）。'
+    rationale: draftKey 已随聊天身份变化（宿主+bot/room+id）并用于 remember(draftKey) 的输入框状态与草稿存取；以它为记忆键使听写实例与页面输入状态同生命周期：切聊天时旧实例保留旧页面闭包与旧 draftKey，转写完成只写旧聊天草稿、不会调用新页面的 setDraft。不用 transcribe lambda 作 key（每次重组可能产生新 lambda 而中断录音）；仅按 botId 会漏掉换宿主；与既有页面草稿/输入框键口径一致。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：仅 Android Compose 听写记忆键的缺陷修复，不改主 spec 的用户可见需求/场景或技术标准；lane=light、不出 delta-spec/delta-tech；按 L1 团队流程跳过方案预审、保留铁匠实现评审（副脑按老板要求禁用到 12-25）。
+    rationale: 修复既有语义（迟到的转写属于发起它的那条聊天）而非新增能力；单仓小改动、不改接口、约 10 行源码 + 结构测试，符合 L1 判定；副脑禁用期间只保留实现评审。
+alternatives:
+  - option: 不改 rememberVoiceDictation，在 onTranscribed 回调里比较发起时聊天 id 与当前页面 id 再决定是否写入
+    reason: 同一实例的 onTranscribed 在切聊天重组时已被覆写为新页面闭包，迟到回调执行时拿不到旧聊天 id；若额外保存发起时的 id 也仍需外部可变当前聊天状态，且同一实例的 busy/recording/hint 仍会跨聊天串；按 key 重建实例更简单彻底。
+  - option: 切聊天时取消进行中的转写或丢弃其结果
+    reason: 转写通道无取消 API，丢弃结果会让用户已说出的文字丢失；按聊天键保留旧实例回调可把迟到文字落到原聊天草稿，更符合用户预期。
+risks:
+  - F1 为读码推演，未用模拟器/真机注入延迟转写做运行时复现；本次以只读源码结构测试（含变异演练）+ assembleDebug + Android core 全量 + 622 字节完整回归验证，结构测试只锁 Compose 记忆键与调用形状、不执行 Compose 运行时。
+  - 旧实例的迟到转写仍会写入旧聊天的已保存草稿（期望行为）；若用户恰在回调完成前重新打开旧聊天，新组合的输入框初始化可能已读过草稿，之后的 saveChatDraft 会经 draftRevision 的 LaunchedEffect 重新加载显示（不丢文字）；正在录音时切聊天，旧实例录音线程不保证停止（本变更未改录制生命周期，仅不再写新聊天）。
