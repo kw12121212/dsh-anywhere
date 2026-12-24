@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-voice-restore-and-test-nits
+approach:
+  - 两件事同一 L2 批：① 在 `VoiceInputUi.kt` 的 `stopAndTranscribe()` 离线分支的 `main.post` 回调里重判 `offlineAvailable()`：仍离线 → `onRecordedOffline(wav, target)`；已恢复在线 → 主线程 `busy = true`，后台线程用同一 WAV base64 调 `transcribe(...)`，回调 `busy = false`、错误 `showHint(error)`、文字 `onTranscribed(text)`；更新 KDoc。② 三个结构测试文件按上批 NIT 收紧：OVT 更新离线回调断言 + 新增 `offline-voice-online-restore-transcribes`、锁 `offlineTarget =` 恰一处与 Draft 字段尾逗号；A 锁 `binaryFirst` 行级与 `refreshStateQuietly`/`pollTick` 完整受守卫调用；B 锁页内 draftKey/onTranscribed 各恰一处、门控精确 `&&`、全 app 无 `::VoiceDictation` 引用。先红后绿 + 14 项变异；t1 门 5 个相关 vitest 文件 + assembleDebug；t2 门 622 字节完整回归 + Android core XML + NATIVE_REFERENCES=0 + verify 2/2。
+decisions:
+  online-restore-in-voice-dictation:
+    decision: online-restore-in-voice-dictation：恢复在线分支放在 VoiceDictation.stopAndTranscribe 的 `main.post` 回调里——WAV 封装完回主线程后重新判 `offlineAvailable()`；仍离线交 `onRecordedOffline(wav, target)`，已恢复在线则置 `busy = true` 并起线程把同一 WAV base64 调 `transcribe(...)`，回调 `busy = false` / `showHint(error)` / `onTranscribed(text)`。
+    rationale: '`offlineHint` 只在主线程变；`main.post` 回调内从判 `offlineAvailable()` 到调用 `onRecordedOffline`/`transcribe` 之间没有挂起，别的回调插不进来，正好消除「离线队列拒绝但无提示」的窗口。放在 VoiceDictation 是因为只有它持有 WAV 与 transcribe 回调；控制器没有转写能力，也不该改离线队列语义。'
+  no-controller-or-queue-change:
+    decision: no-controller-or-queue-change：不改 ChatController/RoomChatController 的 queueOfflineVoice 早退/提示/入队/对账，不新增文案，不改离线队列与转写请求实现。
+    rationale: 修复后正常路径不会在在线时调 queueOfflineVoice；保持控制器接口、离线队列行与对账语义最小改动，其他残余另列。
+  structural-tests-tightened:
+    decision: structural-tests-tightened：OVT 新增恢复在线测试并把离线回调断言改为「只在 offlineAvailable 分支内带 target 调 onRecordedOffline」；NIT 收紧为 offlineTarget 赋值全文件恰一处、Draft 字段后必须紧跟逗号；A 为 binaryFirst 行级锚定与 refresh/poll 完整受守卫调用；B 为每页 draftKey/onTranscribed 各恰一处、门控精确 `&&`、全 app 无 `::VoiceDictation` 构造器引用。
+    rationale: 这些结构断言是 Android UI 契约唯一的自动护栏；逐条对应上轮铁匠实际存活的变异。只收紧不放宽，新测试在 base 上必红，第 14 项变异逐一验证有牙。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：lane=light、L2；不新增/修改主 spec、技术标准或场景，不出 delta-spec/delta-tech/delta-scene。
+    rationale: 这是既有离线语音行为缺陷修复与既有结构测试加强，不改变用户可见需求契约或工程规则；团队分级 L2（1 个产品文件 + 3 个测试文件，涉及 Android 语音回调行为），走方案预审。
+  review-plan-architect-fallback:
+    decision: review-plan-architect-fallback：方案由架构师出，方案预审交铁匠（独立于方案作者）；实现由铁匠（代程序员），铁匠不能自审实现，副脑禁用到 12-25 结束，实现评审由架构师兜底并注明「无独立复核」，12-26 后可请副脑补审/抽查。
+    rationale: 老板 17:45 指令铁匠代替程序员继续；副脑按老板要求 12-23 起禁用到 12-25；团队规矩在副脑禁用期间由架构师做实现评审兜底。
+alternatives:
+  - option: 在 ChatController/RoomChatController.queueOfflineVoice 里放行在线入队
+    reason: 在线时离线队列行不会随正常发送补发，语义不对（离线队列按断网→恢复在线对账流转），且录音应回输入框而不是排队；会改队列行为。
+  - option: 只在 queueOfflineVoice 的 offlineHint==null 分支加提示
+    reason: 只是不再沉默，录音仍会丢、用户要重录；不满足避免丢弃的目标。
+  - option: 只在 stopAndTranscribe 入口判一次在线就切转写
+    reason: 覆盖不了 WAV 封装期间恢复在线的窗口（原缺陷正是在回调时已在线）；必须在 main.post 回调里重判。
+  - option: 改写 A/B 守卫实现来消除结构测试僵硬
+    reason: 超出本单范围（A/B 的 VDR 等已归档）；本单只按 NIT 提升测试牙，整串比对偏紧作为已知残余保留。
+risks:
+  - 恢复在线后的转写与在线路径共用 transcribe 语义：若恢复在线但网络仍不稳，转写失败会经 showHint(error) 提示（不再静默）；若转写回调因异常不返回，busy 会保持（沿用既有在线路径风险，VDR 已记）。未模拟器/真机复验。
+  - 恢复在线时文字经原聊天 VoiceDictation 实例的 onTranscribed 写回：依赖 VDR 的原聊天实例/草稿留存机制；用户此刻已切到别的聊天时，显示时机与切回路径未新验（沿用 VDR 口径）。
+  - NIT 收紧后等价重写可能误红：`&&` 门控精确式、Draft 尾逗号、binaryFirst 行级、无 `::VoiceDictation`、refresh/poll 完整受守卫式；与既有结构测试风格一致，记残余。
+  - 控制器 queueOfflineVoice 的其它 false 分支（队列满/暂存写失败/目标 null/Agent）提示逻辑未改；Agent 等非正常路径的静默仍按原行为（本单只修恢复在线窗口）。
+  - 未跑模拟器/真机；本单只做 5 个相关 vitest 文件 + assembleDebug + 622 字节完整回归与 verify 2/2；恢复在线转写的运行时行为未实测。
