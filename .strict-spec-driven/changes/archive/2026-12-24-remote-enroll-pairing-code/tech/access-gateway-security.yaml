@@ -1,0 +1,19 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: access-gateway-security
+operations:
+  ADDED: {}
+  MODIFIED:
+    gateway-loopback-requires-proxy-header:
+      strength: MUST
+      statement: |
+        供中转与 tailscale serve 使用的本机入口必须强制要求 PROXY protocol v2 头；局域网入口不得解析该头；来源地址不得参与授权。例外：远程一次性登记专用临时入口（127.0.0.1:13083，登记窗口期内存在）同样强制要求 PROXY v2 头（缺少或不合法直接断开），真实来源只记录到结构化审计与观测，不参与授权、也不按来源或预置节点拒绝；所有请求仍须通过一次性 token、ECDSA 持有证明、配对码承诺与终端人工确认；其他入口照旧。本机其他进程可伪造 PROXY 头，因此来源记录仅作审计，不提高对本机进程的信任。
+      rationale: |
+        老板决定取消节点名/来源白名单前置，配对码作为手机身份；仍保留真实来源审计但禁止把它当授权依据，避免把来源再次变成前置条件；PROXY v2 头强制和其他授权要素不变。
+      enforcement:
+        method: test
+        detail: |
+          本机入口无头断开；局域网入口发送该头得不到 TLS 握手；远程登记口缺少或不合法 PROXY 头在 TLS 前断开；任意 tailnet 来源的请求缺少有效 token、私钥证明或配对码承诺都被拒绝且不签发，来源不同不改变校验；来源地址出现在审计事件中但不作为拒绝/放行条件。
+  REMOVED: {}

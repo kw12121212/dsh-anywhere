@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -20,9 +19,8 @@ type controlRequest struct {
 	ID    string `json:"id,omitempty"`
 	Label string `json:"label,omitempty"`
 	SSH   bool   `json:"ssh,omitempty"`
-	// 远程登记：两项必须同时给出，peer 是唯一放行的 tailnet 地址
-	Remote bool   `json:"remote,omitempty"`
-	Peer   string `json:"peer,omitempty"`
+	// 远程一次性登记
+	Remote bool `json:"remote,omitempty"`
 }
 
 type controlEvent struct {
@@ -31,6 +29,7 @@ type controlEvent struct {
 	Code        string       `json:"code,omitempty"`
 	Fingerprint string       `json:"fingerprint,omitempty"`
 	Source      string       `json:"source,omitempty"`
+	Attempt     int          `json:"attempt,omitempty"` // 第几次录入配对码
 	Devices     []deviceInfo `json:"devices,omitempty"`
 }
 
@@ -145,26 +144,26 @@ func (c *controlServer) do(ctx context.Context, req controlRequest, emit func(co
 		if err != nil {
 			return "", nil, err
 		}
-		var peer netip.Addr
-		if req.Remote != (req.Peer != "") {
-			return "", nil, errors.New("远程登记必须同时指定设备地址")
-		} else if req.Remote {
-			if peer, err = checkPeer(req.Peer); err != nil {
-				return "", nil, err
+		// ask 发出一个需要终端作答的事件并等待；ok 为假表示没有等到
+		ask := func(ctx context.Context, e controlEvent) (answer string, ok bool) {
+			if emit(e) != nil {
+				return "", false
+			}
+			select {
+			case a := <-answers:
+				return a, true
+			case <-ctx.Done():
+				return "", false
 			}
 		}
-		id, err := c.en.run(ctx, enrollOptions{label: label, ssh: req.SSH, peer: peer,
+		id, err := c.en.run(ctx, enrollOptions{label: label, ssh: req.SSH, remote: req.Remote,
 			ready: func(code string) error { return emit(controlEvent{Event: "ready", Code: code}) },
 			confirm: func(ctx context.Context, fp, src string) bool {
-				if emit(controlEvent{Event: "confirm", Fingerprint: fp, Source: src}) != nil {
-					return false
-				}
-				select {
-				case a := <-answers:
-					return a == "y" || a == "Y"
-				case <-ctx.Done():
-					return false
-				}
+				a, ok := ask(ctx, controlEvent{Event: "confirm", Fingerprint: fp, Source: src})
+				return ok && (a == "y" || a == "Y")
+			},
+			pair: func(ctx context.Context, attempt int) (string, bool) {
+				return ask(ctx, controlEvent{Event: "pair", Attempt: attempt})
 			}})
 		if err != nil {
 			return "", nil, err
@@ -207,7 +206,7 @@ func controlCall(ctx context.Context, dir string, req controlRequest, on func(co
 		if e.Event == "error" {
 			return errors.New(e.Message)
 		}
-		if e.Event == "confirm" {
+		if e.Event == "confirm" || e.Event == "pair" {
 			go func() {
 				if a := on(e); a != "" {
 					fmt.Fprintln(conn, a)

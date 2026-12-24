@@ -1,0 +1,47 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: remote-enroll-pairing-code
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 远程登记的人工确认原先靠运维私聊核对指纹与预置节点来源；老板要求以配对码作为手机身份，取消节点名确认。
+    answer: |
+      老板提出用 APK 配对码加强远程登记人工确认：之前只靠运维私聊比对指纹，无法证明是本人手机实时发起；希望只有看到本人手机实时配对码的人才能完成确认，并明确配对码本身就是他的手机，不需要先确认 tailnet 节点名。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: |
+      远程登记在窗口期只经 tailnet 临时 13083 进行：手机预检（token+ECDSA 证明）通过后才显示本人手机实时 6 位配对码与目标；老板把码发运维私聊，运维终端录入并核验通过后才显示指纹、可按 y；错误 3 次/超时/中断即作废关窗并撤映射；无需预先知道或指定 tailnet 节点名，无有效 token、证明或码的请求不会获签发；本机 13082、桌面、旧入口与现网不变。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: |
+      老板 2026-12-23 明确：配对码本身就是他的手机，不必先确认节点名（plr-al50 还是 dsh-anywhere-android-10 仍未知且 plr-al50 离线），要求以配对码确认终端并取消节点确认；Chief 安排作为当前远程登记的加强小修。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: |
+      不预先确认或要求 tailnet 节点名，不保留 --peer 或来源白名单作为前置；来源不作授权/拒绝依据（仅审计/观测）；不把配对码加到本机 LAN 13082 或桌面；不引入服务端生成码、外部服务或持久状态；不改 token/ECDSA 证明/单次 CAS/5 分钟窗口/人工 y/审计不记密钥与码；不做任何生产动作（不开登记口，不改旧入口、ACL、SSH、frp、dsh-web、防火墙、手机，不发布）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: |
+      “配对码”是绑定本次远程登记会话与设备公钥的一次性 6 位数字挑战，只在本人手机绑定页显示，由老板本人报给运维并在终端录入核验；它以持有该手机实时显示确认终端身份，取消预先节点名确认，但不等于人在物理现场，也不替代 token、ECDSA 证明、单次 CAS、5 分钟窗口、公钥指纹核对、人工 y 与审计；只加在远程登记，本地 LAN 登记不变。
+    status: resolved
+    kind: requirement
+    answered_by: human

@@ -55,6 +55,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import work.keepwriting.core.DeviceEnrollment
 import work.keepwriting.core.QrScan
 import java.util.concurrent.Executors
 
@@ -86,7 +87,7 @@ fun HomeBindScreen(graph: AppGraph, onDone: () -> Unit, onClose: () -> Unit) {
             Spacer(Modifier.height(16.dp))
             Column(modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 when (step) {
-                    is HomeBindingFlow.Step.Waiting -> WaitingForHome(step.fingerprint, step.remote, onCancel = { flow.cancel() })
+                    is HomeBindingFlow.Step.Waiting -> WaitingForHome(step, onCancel = { flow.cancel() })
                     HomeBindingFlow.Step.Confirming -> Working(tr("家里已同意。请用指纹或锁屏密码确认，然后等待登录完成", "Your home computer agreed. Confirm with your fingerprint or screen lock, then wait for sign-in"))
                     is HomeBindingFlow.Step.Unconfirmed -> {
                         Text(step.message, style = MaterialTheme.typography.bodyMedium)
@@ -107,12 +108,14 @@ fun HomeBindScreen(graph: AppGraph, onDone: () -> Unit, onClose: () -> Unit) {
 }
 
 @Composable
-private fun WaitingForHome(fingerprint: String?, remote: Boolean, onCancel: () -> Unit) {
-    if (fingerprint == null) {
+private fun WaitingForHome(step: HomeBindingFlow.Step.Waiting, onCancel: () -> Unit) {
+    val fingerprint = step.fingerprint
+    step.pairing?.let { PairingCode(it) }
+    if (fingerprint == null || (step.remote && step.pairing == null)) {
         Working(tr("正在连接家里电脑", "Connecting to your home computer"))
     } else {
         Text(
-            if (remote) tr("请和运维在私聊里核对这串指纹，与对方发来的完全一致才回复确认", "Compare this fingerprint with your operator in a private chat. Approve only if it matches theirs exactly")
+            if (step.remote) tr("配对码通过后，运维会在私聊里发来一串指纹，与下面的完全一致才回复确认", "After the pairing code is accepted, your operator sends you a fingerprint in a private chat. Approve only if it matches this one exactly")
             else tr("请在家里电脑上核对这串指纹，一致再按 y", "Check this fingerprint on your home computer. Press y only if it matches"),
             style = MaterialTheme.typography.bodyMedium,
         )
@@ -120,6 +123,18 @@ private fun WaitingForHome(fingerprint: String?, remote: Boolean, onCancel: () -
         Working(tr("等待家里电脑确认，最长 5 分钟", "Waiting for your home computer, up to 5 minutes"))
     }
     OutlinedButton(onClick = onCancel) { Text(tr("取消", "Cancel")) }
+}
+
+/** 远程登记的配对码与目标。只显示，不放进通知、剪贴板或任何保存的状态。 */
+@Composable
+private fun PairingCode(pairing: DeviceEnrollment.Pairing) {
+    Text(tr("配对码", "Pairing code"), style = MaterialTheme.typography.labelLarge)
+    Text(pairing.code.chunked(3).joinToString(" "), style = MaterialTheme.typography.displayMedium)
+    Text(tr("正在登记到 ${pairing.host}，设备名「${pairing.label}」", "Binding to ${pairing.host} as “${pairing.label}”"), style = MaterialTheme.typography.bodyMedium)
+    Text(
+        tr("只有这次登记是你本人在这台手机上发起的，才把配对码私聊发给运维。不要发到群里，也不要给其他人", "Send this code to your operator in a private chat only if you started this on this phone yourself. Never post it in a group or give it to anyone else"),
+        style = MaterialTheme.typography.bodyMedium,
+    )
 }
 
 @Composable

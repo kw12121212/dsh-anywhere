@@ -17,6 +17,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"text/tabwriter"
 	"time"
@@ -88,17 +89,19 @@ const onboardUsage = `dsh-authgw onboard — 登记一台新设备
 
 用法:
   dsh-authgw onboard --label <设备名> [--ssh] [--text] [--state <目录>]
-  dsh-authgw onboard --remote --peer <设备的 Tailscale IPv4> --label <设备名> [--text] [--state <目录>]
+  dsh-authgw onboard --remote --label <设备名> [--text] [--state <目录>]
 
 参数:
   --label   设备名，显示在列表里
   --ssh     允许这台设备经公网中转使用 SSH（默认不允许）
   --text    只打印文字，不画二维码；桌面端和 enroll 命令粘贴用
 
-  --remote  远程一次性登记：设备不在家时用，必须同时给出 --peer
-  --peer    唯一放行的那台设备的 Tailscale IPv4 地址，其他来源一律拒绝
+  --remote  远程一次性登记：手机不在家时用，凭手机屏幕上的 6 位配对码确认是本人的手机
 
 登记口只在本命令运行期间打开，最长 5 分钟。必须在终端里核对指纹并输入 y，没有跳过的选项。
+
+远程登记先录入设备主人报来的配对码（不显示键入内容，格式不对不计次），最多错 3 次，用尽即作废；
+通过后才显示设备名、来源与指纹并等待 y。来源地址只供核对与审计。
 
 远程登记期间会临时新增一条 tailnet 映射（13083 → 127.0.0.1:13083，需要 sudo 免密），命令结束时撤销，
 并核对其他映射与执行前一致；13083 已被占用时拒绝运行。命令被强行杀死时可能残留，手工撤销：
@@ -356,20 +359,12 @@ func runGateway(ctx context.Context, cfg serveConfig, log *slog.Logger, ready fu
 func (c cli) onboard(args []string) int {
 	fs, state := newFlags("onboard")
 	label, ssh, text := fs.String("label", "", ""), fs.Bool("ssh", false, ""), fs.Bool("text", false, "")
-	remote, peer := fs.Bool("remote", false, ""), fs.String("peer", "", "")
+	remote := fs.Bool("remote", false, "")
 	if code, done := c.parse(fs, onboardUsage, args, 0, "state", "label"); done {
 		return code
 	}
 	if _, err := checkLabel(*label); err != nil {
 		return c.usage("onboard", err.Error())
-	}
-	if *remote != (*peer != "") {
-		return c.usage("onboard", "--remote 与 --peer 必须同时给出")
-	}
-	if *remote {
-		if _, err := checkPeer(*peer); err != nil {
-			return c.usage("onboard", err.Error())
-		}
 	}
 	if f, ok := c.in.(*os.File); ok {
 		if fi, err := f.Stat(); err != nil || fi.Mode()&os.ModeCharDevice == 0 {
@@ -390,10 +385,13 @@ func (c cli) onboard(args []string) int {
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	var aborted error
-	abort := func(err error) { aborted = err; cancel() }
+	var aborted atomic.Pointer[error] // 作答在另一个 goroutine 里
+	abort := func(err error) { aborted.Store(&err); cancel() }
 	in := bufio.NewReader(c.in)
-	err := controlCall(ctx, *state, controlRequest{Op: "enroll", Label: *label, SSH: *ssh, Remote: *remote, Peer: *peer}, func(e controlEvent) string {
+	echo := newTerminalEcho(c.in)
+	defer echo.close()
+	var token string // 只用来在本地计算配对码承诺
+	err := controlCall(ctx, *state, controlRequest{Op: "enroll", Label: *label, SSH: *ssh, Remote: *remote}, func(e controlEvent) string {
 		switch e.Event {
 		case "ready":
 			if *remote {
@@ -402,11 +400,15 @@ func (c cli) onboard(args []string) int {
 					abort(errors.New("运行中的网关不支持远程登记，请先更新并重启网关"))
 					return ""
 				}
-				if err := mapping.add(); err != nil {
+				var err error
+				if _, _, token, err = parseCode(e.Code); err == nil {
+					err = mapping.add()
+				}
+				if err != nil {
 					abort(err)
 					return ""
 				}
-				fmt.Fprintf(c.out, "远程一次性登记已打开（5 分钟内有效，只放行 %s；已临时新增 tailnet 映射 %s）\n", *peer, remoteEnrollPort)
+				fmt.Fprintf(c.out, "远程一次性登记已打开（5 分钟内有效；已临时新增 tailnet 映射 %s）\n", remoteEnrollPort)
 				fmt.Fprintln(c.out, "下面这一行含一次性注册码：只经安全通道交给设备主人，不要发到群聊或写进日志。")
 			} else {
 				fmt.Fprintln(c.out, "新设备登记已打开（5 分钟内有效，只在家里局域网可用）")
@@ -415,6 +417,18 @@ func (c cli) onboard(args []string) int {
 				printQR(c.out, e.Code)
 			}
 			fmt.Fprintf(c.out, "%s\n等待新设备提交…（Ctrl+C 取消）\n", e.Code)
+		case "pair":
+			if e.Attempt == 1 {
+				fmt.Fprintln(c.out, "\n有设备提交了登记。只接受老板本人私聊发来的、手机上正在显示的配对码；键入时不显示。")
+			}
+			echo.off()
+			code, err := readPairCode(in, c.out, e.Attempt)
+			echo.on()
+			if err != nil {
+				abort(err)
+				return ""
+			}
+			return pairCommit(token, code)
 		case "confirm":
 			fmt.Fprintf(c.out, "\n新设备：%s\n来源地址：%s\n公钥指纹：%s\n", *label, e.Source, shortFingerprint(e.Fingerprint))
 			if *remote {
@@ -431,8 +445,8 @@ func (c cli) onboard(args []string) int {
 		}
 		return ""
 	})
-	if aborted != nil {
-		err = aborted
+	if reason := aborted.Load(); reason != nil {
+		err = *reason
 	}
 	if *remote {
 		if failed := mapping.remove(c.out); failed != nil {

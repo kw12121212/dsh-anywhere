@@ -102,9 +102,9 @@ class HomeAccess(
         /** 是否远程登记：指纹要在私聊里核对，连接只经内嵌 Tailscale。 */
         val remote: Boolean get() = scanned.enrollHost != null
 
-        /** 提交登记并等家里电脑作答，最长约 5 分钟；[onFingerprint] 收到供人核对的指纹。 */
-        fun request(onFingerprint: (String) -> Unit) {
-            val g = enrollment.request(onFingerprint)
+        /** 提交登记并等家里电脑作答，最长约 5 分钟；[onFingerprint] 收到供人核对的指纹，[onPairing] 收到远程登记的配对码。 */
+        fun request(onPairing: (DeviceEnrollment.Pairing) -> Unit = {}, onFingerprint: (String) -> Unit) {
+            val g = enrollment.request(onPairing, onFingerprint)
             if (synchronized(lock) { if (!abandoned) grant = g; abandoned }) {
                 discard(g)
                 throw EnrollException(EnrollException.Reason.INTERRUPTED)
