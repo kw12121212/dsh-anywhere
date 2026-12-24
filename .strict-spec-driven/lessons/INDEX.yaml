@@ -341,6 +341,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/lesson-499c44.yaml
+    lesson-ca1f7d:
+      title: 分页读取的迟到回调写列表前要核两件事：会话代际，以及发请求时捕获的游标仍是当前游标
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-ca1f7d.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
