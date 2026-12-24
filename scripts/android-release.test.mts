@@ -1,9 +1,11 @@
 // android-release 的判定与序列测试：假 Runner 注入，覆盖五类前置失败（含
 // DSH_UPDATES_DIR 未设置/目录缺失）、资产冲突、覆盖语义与成功路径命令序列
 // （自托管三件套先于 gh upload；不真跑 git/gradle/gh）。
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import { assetExists, certificatesMatch, apkArtifactName, main, preflight, publishSelfhost, versionCodeOf } from './android-release.mts'
 import type { Runner } from './android-release.mts'
+import { backupCA, homeCA, publicCA } from '../src/main/home/testkit.ts'
+import { pinnedFor } from './home-roots-testkit.mts'
 import { readPackageVersion } from './package-version.mts'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -12,6 +14,13 @@ import { tmpdir } from 'node:os'
 import { apksignerPath, compareVersionDirs, gradleInvocation, keytoolInvocation, quoteForCmd, shellCommandLine } from './android-release.mts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
+
+// 家里根证书用测试夹具，不依赖本机的真实根证书。
+const rootsDir = mkdtempSync(join(tmpdir(), 'dsh-roots-'))
+const ROOTS = join(rootsDir, 'home-roots.pem')
+writeFileSync(ROOTS, homeCA.cert + backupCA.cert)
+afterAll(() => rmSync(rootsDir, { recursive: true, force: true }))
+const pinned = () => pinnedFor(homeCA.cert, backupCA.cert)
 
 const OK = { status: 0, stdout: '', stderr: '' }
 
@@ -77,7 +86,18 @@ describe('preflight', () => {
 
   it('全部满足则通过', () => {
     const r = fakeRunner([...goodGit, { match: (c) => c === 'gh', result: OK }])
-    expect(preflight(r, '1.0.1', { ...env, DSH_UPDATES_DIR: 'C:/updates' }, () => true)).toBeNull()
+    expect(preflight(r, '1.0.1', { ...env, DSH_UPDATES_DIR: 'C:/updates', DSH_HOME_ROOTS: ROOTS }, () => true, pinned)).toBeNull()
+  })
+
+  it('家里根证书缺失、不全或指纹清单没补齐即拒绝', () => {
+    const r = fakeRunner([...goodGit, { match: (c) => c === 'gh', result: OK }])
+    const e = { ...env, DSH_UPDATES_DIR: 'C:/updates' }
+    const one = join(rootsDir, 'one.pem')
+    writeFileSync(one, homeCA.cert)
+    expect(preflight(r, '1.0.1', { ...e, DSH_HOME_ROOTS: join(rootsDir, 'none.pem') }, () => true, pinned)).toMatch(/家里根证书不合规.*没有证书/)
+    expect(preflight(r, '1.0.1', { ...e, DSH_HOME_ROOTS: one }, () => true, pinned)).toMatch(/缺少备用根/)
+    const incomplete = (): never => { throw new Error('根证书指纹清单不完整') }
+    expect(preflight(r, '1.0.1', { ...e, DSH_HOME_ROOTS: ROOTS }, () => true, incomplete)).toMatch(/指纹清单不完整/)
   })
 
   it('DSH_UPDATES_DIR 未设置即拒绝（自托管同步强制，含 UNC 示例）', () => {
@@ -207,6 +227,40 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
     }
   }
 
+  /** 扮演 7z：把带指定证书的 classes.dex 放进 -o 目录。 */
+  const unpackApk = (certs: string[]) => ({
+    match: (c: string, a: string[]) => {
+      if (c !== '7z') return false
+      const dir = a.find((x) => x.startsWith('-o'))!.slice(2)
+      writeFileSync(join(dir, 'classes.dex'), `dex\n035\0${certs.join('\n')}\0`)
+      return true
+    },
+    result: OK,
+  })
+
+  it.each([
+    ['没有根证书', []],
+    ['少备用根', [homeCA.cert]],
+    ['根证书被换掉', [homeCA.cert, publicCA.cert]],
+  ])('最终 APK %s时拒绝发布：自托管目录不变，也不上传', (_name, certs) => {
+    const outDir = mkdtempSync(join(tmpdir(), 'dsh-apk-'))
+    const updDir = mkdtempSync(join(tmpdir(), 'dsh-updates-'))
+    try {
+      writeFileSync(join(outDir, 'app-release.apk'), 'dummy-apk')
+      const r = fakeRunner([...goodGit, unpackApk(certs), { match: (c) => c === 'gh', result: OK }])
+      const { exits, messages } = withExitStubbed(() => {
+        expect(() => main([], r, { DSH_KEYSTORE_PROPS: 'C:/fake/keystore.properties', DSH_UPDATES_DIR: updDir, DSH_HOME_ROOTS: ROOTS }, () => true, { pinned, outDir })).toThrow(/exit/)
+      })
+      expect(exits).toEqual([1])
+      expect(messages.join('\n')).toMatch(/最终 APK 的家里根证书不合规，拒绝发布/)
+      expect(readdirSync(updDir)).toEqual([])
+      expect(r.calls.some(([c, a]) => c === 'gh' && a[1] === 'upload')).toBe(false)
+    } finally {
+      rmSync(outDir, { recursive: true, force: true })
+      rmSync(updDir, { recursive: true, force: true })
+    }
+  })
+
   it('同名资产已存在且无 --overwrite 时拒绝（不出现 upload）', () => {
     // 资产名按当前版本派生，避免升版后与 package.json 脱节误走后续构建。
     const r = fakeRunner([
@@ -214,7 +268,7 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
       { match: (c, a) => c === 'gh' && c !== undefined, result: { status: 0, stdout: `{"assets":[{"name":"${apkArtifactName(readPackageVersion(join(repoRoot, 'package.json')))}"}]}`, stderr: '' } },
     ])
     const { exits } = withExitStubbed(() => {
-      expect(() => main([], r, { DSH_KEYSTORE_PROPS: 'C:/fake/keystore.properties', DSH_UPDATES_DIR: 'C:/fake/updates' }, () => true)).toThrow(/exit/)
+      expect(() => main([], r, { DSH_KEYSTORE_PROPS: 'C:/fake/keystore.properties', DSH_UPDATES_DIR: 'C:/fake/updates', DSH_HOME_ROOTS: ROOTS }, () => true, { pinned })).toThrow(/exit/)
     })
     expect(exits).toEqual([1])
     const uploaded = r.calls.filter(([c, a]) => c === 'gh' && a[0] === 'release' && a[1] === 'upload')
@@ -225,7 +279,7 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
     const r = fakeRunner([...goodGit, { match: (c) => c === 'gh', result: OK }])
     const { exits, messages } = withExitStubbed(() => {
       // fileExists：keystore 与更新目录 true、构建产物 false → 走「未找到构建产物」fail。
-      expect(() => main([], r, { DSH_KEYSTORE_PROPS: 'C:/fake/keystore.properties', DSH_UPDATES_DIR: 'C:/fake/updates' }, (p) => p.includes('keystore.properties') || p.includes('updates'))).toThrow(/exit/)
+      expect(() => main([], r, { DSH_KEYSTORE_PROPS: 'C:/fake/keystore.properties', DSH_UPDATES_DIR: 'C:/fake/updates', DSH_HOME_ROOTS: ROOTS }, (p) => p.includes('keystore.properties') || p.includes('updates'), { pinned })).toThrow(/exit/)
     })
     expect(exits).toEqual([1])
     expect(messages.join('\n')).toMatch(/未找到构建产物/)
@@ -239,7 +293,7 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
   it('win32 上 gradle 调用为 gradlew.bat 且经 shell（修复前记录的是无扩展名 android/gradlew）', () => {
     const r = fakeRunner([...goodGit, { match: (c) => c === 'gh', result: OK }])
     withExitStubbed(() => {
-      expect(() => main([], r, { DSH_KEYSTORE_PROPS: 'C:/fake/keystore.properties', DSH_UPDATES_DIR: 'C:/fake/updates' }, (p) => p.includes('keystore.properties') || p.includes('updates'))).toThrow(/exit/)
+      expect(() => main([], r, { DSH_KEYSTORE_PROPS: 'C:/fake/keystore.properties', DSH_UPDATES_DIR: 'C:/fake/updates', DSH_HOME_ROOTS: ROOTS }, (p) => p.includes('keystore.properties') || p.includes('updates'), { pinned })).toThrow(/exit/)
     })
     const idx = r.calls.findIndex(([, a]) => a.includes('assembleRelease'))
     expect(idx).toBeGreaterThanOrEqual(0)
@@ -257,26 +311,22 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
     const version = readPackageVersion(join(repoRoot, 'package.json'))
     const apkName = apkArtifactName(version)
     const storePass = 'unit-test-store-pass'
-    // 真实文件四件：keystore.properties、假 androidHome（含 build-tools/99.0.0）、构建产物 app-release.apk（缺则造哑文件，测后清理）、自托管更新目录。
+    // 真实文件四件：keystore.properties、假 androidHome（含 build-tools/99.0.0）、构建产物 app-release.apk（临时输出目录里的哑文件）、自托管更新目录。
     const tmpProps = mkdtempSync(join(tmpdir(), 'dsh-props-'))
     const tmpHome = mkdtempSync(join(tmpdir(), 'dsh-android-home-'))
     const updDir = mkdtempSync(join(tmpdir(), 'dsh-updates-'))
-    const outDir = join(repoRoot, 'android', 'app', 'build', 'outputs', 'apk', 'release')
-    const built = join(outDir, 'app-release.apk')
-    const madeDummy = !existsSync(built)
+    const outDir = mkdtempSync(join(tmpdir(), 'dsh-apk-'))
     // upload 命中时记录自托管是否已落盘（顺序断言：同步先于上传）。
     let selfhostDoneBeforeUpload = false
     try {
       writeFileSync(join(tmpProps, 'keystore.properties'), `storeFile=C:/fake/release.keystore\nstorePassword=${storePass}\nkeyAlias=dsh\n`)
       mkdirSync(join(tmpHome, 'build-tools', '99.0.0'), { recursive: true })
       writeFileSync(join(tmpHome, 'build-tools', '99.0.0', process.platform === 'win32' ? 'apksigner.bat' : 'apksigner'), '')
-      if (madeDummy) {
-        mkdirSync(outDir, { recursive: true })
-        writeFileSync(built, 'dummy-apk')
-      }
+      writeFileSync(join(outDir, 'app-release.apk'), 'dummy-apk')
       const dn = 'CN=DSH Anywhere, O=Keepwriting'
       const r = fakeRunner([
         ...goodGit,
+        unpackApk([homeCA.cert, backupCA.cert]),
         { match: (c, a) => c === 'gh' && a[0] === 'release' && a[1] === 'view', result: { status: 0, stdout: '{"assets":[]}', stderr: '' } },
         { match: (c, a) => (c.endsWith('apksigner') || c.endsWith('apksigner.bat')) && a.includes('verify'), result: { status: 0, stdout: `Signer #1 certificate DN: ${dn}`, stderr: '' } },
         { match: (c) => c === 'keytool', result: { status: 0, stdout: `Owner: ${dn}`, stderr: '' } },
@@ -292,7 +342,7 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
           result: { status: 0, stdout: '', stderr: '' },
         },
       ])
-      main([], r, { DSH_KEYSTORE_PROPS: join(tmpProps, 'keystore.properties'), ANDROID_HOME: tmpHome, DSH_UPDATES_DIR: updDir }, (p) => p.includes('keystore.properties') || p.endsWith('app-release.apk') || p.replace(/\\/g, '/').endsWith(updDir.replace(/\\/g, '/')))
+      main([], r, { DSH_KEYSTORE_PROPS: join(tmpProps, 'keystore.properties'), ANDROID_HOME: tmpHome, DSH_UPDATES_DIR: updDir, DSH_HOME_ROOTS: ROOTS }, (p) => p.includes('keystore.properties') || p.endsWith('app-release.apk') || p.replace(/\\/g, '/').endsWith(updDir.replace(/\\/g, '/')), { pinned, outDir })
       // apksigner：平台入口 + win32 shell。
       const vi = r.calls.findIndex(([c, a]) => (c.endsWith('apksigner') || c.endsWith('apksigner.bat')) && a.includes('verify'))
       expect(vi).toBeGreaterThanOrEqual(0)
@@ -327,9 +377,7 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
       rmSync(tmpProps, { recursive: true, force: true })
       rmSync(tmpHome, { recursive: true, force: true })
       rmSync(updDir, { recursive: true, force: true })
-      if (madeDummy) rmSync(built, { force: true })
-      rmSync(join(outDir, apkName), { force: true })
-      rmSync(join(outDir, `${apkName}.sha256`), { force: true })
+      rmSync(outDir, { recursive: true, force: true })
     }
   })
 
@@ -340,20 +388,16 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
     const tmpProps = mkdtempSync(join(tmpdir(), 'dsh-props-'))
     const tmpHome = mkdtempSync(join(tmpdir(), 'dsh-android-home-'))
     const updDir = mkdtempSync(join(tmpdir(), 'dsh-updates-'))
-    const outDir = join(repoRoot, 'android', 'app', 'build', 'outputs', 'apk', 'release')
-    const built = join(outDir, 'app-release.apk')
-    const madeDummy = !existsSync(built)
+    const outDir = mkdtempSync(join(tmpdir(), 'dsh-apk-'))
     try {
       writeFileSync(join(tmpProps, 'keystore.properties'), `storeFile=C:/fake/release.keystore\nstorePassword=${storePass}\nkeyAlias=dsh\n`)
       mkdirSync(join(tmpHome, 'build-tools', '99.0.0'), { recursive: true })
       writeFileSync(join(tmpHome, 'build-tools', '99.0.0', process.platform === 'win32' ? 'apksigner.bat' : 'apksigner'), '')
-      if (madeDummy) {
-        mkdirSync(outDir, { recursive: true })
-        writeFileSync(built, 'dummy-apk')
-      }
+      writeFileSync(join(outDir, 'app-release.apk'), 'dummy-apk')
       const dn = 'CN=DSH Anywhere, O=Keepwriting'
       const r = fakeRunner([
         ...goodGit,
+        unpackApk([homeCA.cert, backupCA.cert]),
         { match: (c, a) => c === 'gh' && a[0] === 'release' && a[1] === 'view', result: { status: 0, stdout: '{"assets":[]}', stderr: '' } },
         { match: (c, a) => (c.endsWith('apksigner') || c.endsWith('apksigner.bat')) && a.includes('verify'), result: { status: 0, stdout: `Signer #1 certificate DN: ${dn}`, stderr: '' } },
         { match: (c) => c === 'keytool', result: { status: 0, stdout: `Owner: ${dn}`, stderr: '' } },
@@ -362,7 +406,7 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
       const fileExists = (p: string) =>
         p.includes('keystore.properties') || p.endsWith('app-release.apk') || p.replace(/\\/g, '/').endsWith(updDir.replace(/\\/g, '/'))
       const { exits } = withExitStubbed(() => {
-        expect(() => main([], r, { DSH_KEYSTORE_PROPS: join(tmpProps, 'keystore.properties'), ANDROID_HOME: tmpHome, DSH_UPDATES_DIR: updDir }, fileExists)).toThrow(/exit/)
+        expect(() => main([], r, { DSH_KEYSTORE_PROPS: join(tmpProps, 'keystore.properties'), ANDROID_HOME: tmpHome, DSH_UPDATES_DIR: updDir, DSH_HOME_ROOTS: ROOTS }, fileExists, { pinned, outDir })).toThrow(/exit/)
       })
       expect(exits).toEqual([1])
       // 自托管同步发生在 gh 上传尝试之前：上传失败也已有三件套（重跑收敛）。
@@ -373,9 +417,7 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
       rmSync(tmpProps, { recursive: true, force: true })
       rmSync(tmpHome, { recursive: true, force: true })
       rmSync(updDir, { recursive: true, force: true })
-      if (madeDummy) rmSync(built, { force: true })
-      rmSync(join(outDir, apkName), { force: true })
-      rmSync(join(outDir, `${apkName}.sha256`), { force: true })
+      rmSync(outDir, { recursive: true, force: true })
     }
   })
 

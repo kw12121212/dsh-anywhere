@@ -32,6 +32,9 @@ jobs:
     name: Package all platforms
     needs: verify-tag
     uses: ./.github/workflows/package.yml
+    # 只传打包需要的这一个 secret，不整体继承。
+    secrets:
+      DSH_HOME_ROOTS_B64: ${{ secrets.DSH_HOME_ROOTS_B64 }}
 
   release:
     name: Publish release

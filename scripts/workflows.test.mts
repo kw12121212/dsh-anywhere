@@ -349,6 +349,54 @@ describe('三平台 Electron 打包矩阵（electron-cross-platform-packaging）
   })
 })
 
+describe('家里根证书（packaging/release-packages-embed-home-roots）', () => {
+  const pkg = repoFile('.github', 'workflows', 'package.yml')
+  const release = repoFile('.github', 'workflows', 'release.yml')
+  const both = `${pkg}\n${release}`
+  const SECRET = 'DSH_HOME_ROOTS_B64: ${{ secrets.DSH_HOME_ROOTS_B64 }}'
+  const FILE = 'DSH_HOME_ROOTS: ${{ runner.temp }}/home-roots.pem'
+  /** 按步骤名取一段：从该步骤到下一个步骤。 */
+  const step = (name: string): string => pkg.split(/\n(?= {6}- )/).find((s) => s.trimStart().startsWith(`- name: ${name}\n`)) ?? ''
+
+  it('打包前从 secret 准备根证书，secret 只交给这一步', () => {
+    const prepare = step('Prepare home roots')
+    expect(prepare).toContain(SECRET)
+    expect(prepare).toContain(FILE)
+    expect(prepare).toContain('run: node scripts/ci-home-roots.mts')
+    expect(pkg.split('secrets.DSH_HOME_ROOTS_B64')).toHaveLength(2)
+  })
+
+  it('三个平台的打包步骤都读这份文件', () => {
+    for (const os of ['Linux', 'Windows', 'macOS']) expect(step(`Package (${os})`)).toContain(FILE)
+  })
+
+  it('顺序是准备、打包、核对最终安装包、上传；核对不能被跳过', () => {
+    const order = ['Prepare home roots', 'Package (Linux)', 'Package (Windows)', 'Package (macOS)', 'Verify home roots in final packages', 'Upload artifacts']
+    const at = order.map((name) => pkg.indexOf(`- name: ${name}\n`))
+    expect(at).not.toContain(-1)
+    expect(at).toEqual([...at].sort((a, b) => a - b))
+    expect(step('Verify home roots in final packages')).toMatch(/run: node scripts\/verify-package-roots\.mts\s*$/)
+    for (const name of ['Prepare home roots', 'Verify home roots in final packages']) expect(step(name)).not.toMatch(/\bif:/)
+    expect(both).not.toContain('continue-on-error')
+  })
+
+  it('复用时必须且只传这一个 secret，不整体继承', () => {
+    expect(pkg).toContain('workflow_call:\n    secrets:\n      DSH_HOME_ROOTS_B64:\n        required: true\n')
+    expect(release).toContain(`uses: ./.github/workflows/package.yml\n    # 只传打包需要的这一个 secret，不整体继承。\n    secrets:\n      ${SECRET}\n`)
+    expect(both).not.toMatch(/secrets:\s*inherit/)
+  })
+
+  it('工作流里没有证书、私钥或内联解码', () => {
+    for (const forbidden of ['BEGIN CERTIFICATE', 'PRIVATE KEY', 'base64 -d', 'base64 --decode', 'LS0tLS1CRUdJTi']) expect(both).not.toContain(forbidden)
+  })
+
+  it('仓库清单只有指纹，没有证书原文', () => {
+    const text = repoFile('scripts', 'home-root-fingerprints.json')
+    expect(text).not.toMatch(/BEGIN|MII/)
+    for (const value of Object.values(JSON.parse(text) as Record<string, unknown>)) expect(value === null || /^[0-9a-f]{64}$/.test(String(value))).toBe(true)
+  })
+})
+
 describe('原生桌面退役（desktop-native-retire）：工作流只留 Electron 三平台', () => {
   /** jobs 段内两格缩进的键，即 job 名清单。 */
   function jobKeys(workflow: string): string[] {
