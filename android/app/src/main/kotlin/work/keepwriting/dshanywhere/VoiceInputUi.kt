@@ -151,10 +151,14 @@ class VoiceDictation(
     }
 }
 
-/** 页面级听写状态（transcribe 通道随连接提供，页面以 remember 持有单个实例）。 */
+/**
+ * 页面级听写状态（transcribe 通道随连接提供，页面以 remember 持有单个实例）。
+ * [key] 按聊天隔离（调用方传草稿键）：切换聊天即换一个 [VoiceDictation]，旧实例保留旧页面的 onTranscribed，
+ * 迟到的转写只落到旧聊天的草稿，不会追加进新聊天的输入框。
+ */
 @Composable
-fun rememberVoiceDictation(transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit): VoiceDictation =
-    remember { VoiceDictation(transcribe) }
+fun rememberVoiceDictation(key: Any?, transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit): VoiceDictation =
+    remember(key) { VoiceDictation(transcribe) }
 
 /**
  * 16kHz 单声道 16-bit PCM 录音器：读线程进内存，达 [VoiceInput.pcmLimit]（120 秒先达限）
