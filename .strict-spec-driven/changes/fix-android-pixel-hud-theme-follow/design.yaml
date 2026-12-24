@@ -4,17 +4,18 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-android-pixel-hud-theme-follow
 approach:
-  - 把像素 HUD 的配色来源从固定 PixelTokens 深色改到 `AppTheme` 已算好的团队主题：`MainActivity` 以 `TeamPrefs.palette(team, dark, userThemes)` 加 `teamColorScheme` 生成 colorScheme 并包 `AppTheme`（同时提供 `LocalExtendedColors`），像素界面本就在其内。`PixelHudTheme` 不再传 colorScheme，只设像素字体与 0 圆角形状；删除 `PixelHudColors` 与 `PixelColorScheme`；11 个像素 Compose 文件改取 `MaterialTheme.colorScheme` 槽位，语义色取 `AppColors().semantic`；`pixelPanel` 改为 `@Composable` 取 `surfaceVariant` 与 `outline`。
-  - '对比度：经典 `ExtendedColors.inkMuted` 为 onSurface α0.52（浅）/0.56（深），浅色主题的 bg/card/bubble 上只有 3.37–3.90:1；给 `ExtendedColors` 加可选 `inkMutedAlpha: Float? = null`（默认仍 0.52/0.56），`PixelHudTheme` 在像素子树提供 α0.7 的 `LocalExtendedColors`（同 Electron `--px-muted` 的 text 70% 混合），实算全部内置主题两档在 bg/card/bubble 上 ≥5.09:1。链接：`PixelHudTheme` 提供 `LocalPixelLinkBackground = extended.semantic.linkContainer`，`MarkdownText` 的链接 SpanStyle 与 LinkAnnotation 带该背景；`semantic.link` 在浅色 bubble 只有 4.18–4.45、用户气泡 1.90–4.35，不能裸放；经典界面默认 null 不变。'
   - 场景保持固定：`ui/theme/Theme.kt` 的 `PixelHudCanvas*` 场景 Canvas 常量、`android/core` 的 PixelTokens 场景逻辑、`testdata/design/tokens.json` 与图集不改；像素 Compose 覆盖层（气泡、头像提示、inworld 文字底等；Electron 同样走 `--px-*` DOM 叠层）随 HUD 主题；`PixelTheme.kt` 不得再引用 PixelTokens。
-  - 预审 R1 修订（不改变主方向，无 delta）：B1 选中态文字——`primaryContainer` 是用户气泡色，配对文字为 `onPrimaryContainer`；`PixelTownBoards.kt` 的日历日期格（`CalendarDayCellButton`）与日历筛选片（`CalendarFilterChip`）选中时文字（含日期格 `warn` 日期与数量）一律用 `MaterialTheme.colorScheme.onPrimaryContainer`，未选中保持警告/正文/次要槽位；Surface 自带 contentColorFor 的页签/取景片不改。NIT 落实：解锁烟花叠层按 Electron（`--px-accent/--px-ok/--px-warn`）改为 `primary`/`semantic.success`/`semantic.warning` 并作为「唯一随主题的场景叠层」写入 unchanged；审批停靠条（PixelRoomDialog）与「等待处理」徽标（PixelTownView）底色改用 `semantic.warningContainer`、`PixelOfficeScreen` 版本提示图标改 `semantic.warning` 保留警示含义；docs 新行点名更正第 300 行旧说法并写明高对比度缺口仍未收口；10 文件 `PixelHudColors.*` 实数 84 处；旧测试标题「三组主题」改「两组主题」，`Theme.kt` 中 `PixelHudCanvas*` 注释更正为场景画布固定色。残余补记：强调色当按钮文字仍 <4.5（改前 1.96→现最低 2.24，改善非退化，经典同样）、自己消息中列表标记压 user 底低对比（经典既有缺陷）、my-* 自定义主题对比度不由本单保证。测试与变异对应增加：两处选中态改回 onSurface 的 2 项变异（总 17 项）、语义色断言扩到 bubble（link 除外）、userText/user 覆盖选中态、onSurface 在 warningContainer 上 ≥4.5、结构断言按函数/内容锚定不锁绝对行号。门脚本与范围哈希不变（2131B/`ead56666984ec83c`、6485B/`e7df8a37960c7d8e`）。
+  - 把像素 HUD 的配色来源从固定 PixelTokens 深色改到 `AppTheme` 已算好的团队主题：`MainActivity` 以 `TeamPrefs.palette(team, dark, userThemes)` 加 `teamColorScheme` 生成 colorScheme 并包 `AppTheme`（同时提供 `LocalExtendedColors`），像素界面本就在其内。删除 `PixelHudColors` 与 `PixelColorScheme`；`PixelHudTheme` 继承团队配色，只覆盖强调色上的三个文字槽位 `onPrimary`/`onSecondary`/`onTertiary`（`pixelAccentInk` 在纯黑/纯白中取对比度较高者，同 Electron 像素版；任意强调色 ≥4.58，本仓最低 4.68），其余槽位不覆盖；保留像素字体与 0 圆角形状。11 个像素 Compose 文件改取 `MaterialTheme.colorScheme` 槽位，语义色取 `AppColors().semantic`；`pixelPanel` 改为 `@Composable` 取 `surfaceVariant` 与 `outline`。
+  - '对比度：经典 `ExtendedColors.inkMuted` 为 onSurface α0.52（浅）/0.56（深），浅色主题 bg/card/bubble 上只有 3.37–3.90:1；给 `ExtendedColors` 加可选 `inkMutedAlpha: Float? = null`（默认仍 0.52/0.56），`PixelHudTheme` 在像素子树提供 α0.7 的 `LocalExtendedColors`（同 Electron `--px-muted` 的 text 70% 混合），全内置主题两档按实际表面合成实算 bg/card/bubble 最低 5.53:1。链接：`PixelHudTheme` 提供 `LocalPixelLinkBackground = extended.semantic.linkContainer`，`MarkdownText` 的链接 SpanStyle 与 LinkAnnotation 带该背景；`semantic.link` 在浅色 bubble 只有 4.18–4.45、用户气泡 1.90–4.35，不能裸放；经典界面默认 null 不变。'
+  - 预审 R1 修订（不改变主方向，无 delta）：B1 选中态文字——`primaryContainer` 是用户气泡色，配对文字为 `onPrimaryContainer`；`PixelTownBoards.kt` 的日历日期格（`CalendarDayCellButton`）与日历筛选片（`CalendarFilterChip`）选中时文字（含日期格 `warn` 日期与数量）一律用 `MaterialTheme.colorScheme.onPrimaryContainer`，未选中保持警告/正文/次要槽位；Surface 自带 contentColorFor 的页签/取景片不改。NIT 落实：解锁烟花叠层按 Electron（`--px-accent/--px-ok/--px-warn`）改为 `primary`/`semantic.success`/`semantic.warning` 并作为「唯一随主题的场景叠层」写入 unchanged；审批停靠条（PixelRoomDialog）与「等待处理」徽标（PixelTownView）底色改用 `semantic.warningContainer`、`PixelOfficeScreen` 版本提示图标改 `semantic.warning` 保留警示含义；docs 新行点名更正第 300 行旧说法并写明高对比度缺口仍未收口；10 文件 `PixelHudColors.*` 实数 84 处；旧测试标题「三组主题」改「两组主题」，`Theme.kt` 中 `PixelHudCanvas*` 注释更正为场景画布固定色。残余补记：强调色当按钮文字仍 <4.5（改前 1.96→现最低 2.24，改善非退化，经典同样）、自己消息中列表标记压 user 底低对比（经典既有缺陷）、my-* 自定义主题对比度不由本单保证。测试与变异对应增加：语义色断言扩到 bubble（link 除外）、userText/user 覆盖选中态、onSurface 在 warningContainer 上 ≥4.5、结构断言按函数/内容锚定不锁绝对行号；选中态/警示容器/烟花/版本图标的变异与最终 23 项见 tasks。门脚本与范围哈希不变（2131B/`ead56666984ec83c`、6485B/`e7df8a37960c7d8e`）。
+  - '预审 R2 修订（两轮预审后经 Chief 裁决批准，不送第 3 轮）：B2 强调色墨色——`PixelHudTheme` 继承团队主题，仅覆盖 `onPrimary`/`onSecondary`/`onTertiary` 为 `pixelAccentInk`（纯黑/纯白取较高对比度，同 Electron 像素版；任意强调色 ≥4.58，本仓最低 4.68；不用 core `inkOnAccent` 的 #141414/白，其在默认 deepseek 浅 4.33、fei 浅 4.49）；测试改用黑白口径覆盖五主题默认 accent 与 tokens.accents 两档，加第 19 项变异；NIT 清理：84 处计数、23 项变异、out 标烟花例外、5.09→5.53、变异 16 拆日期/数量并补 warningContainer/烟花/版本图标变异（最终 23 项）；经典界面维持 core 现状（4.33/4.49）记残余；门与范围不变。'
 decisions:
   hud-follows-team-theme:
-    decision: 像素 HUD 与面板配色继承团队主题：PixelHudTheme 不覆盖 colorScheme，删除 PixelHudColors 与 PixelColorScheme；HUD、面板、卡片、对话框、表单、列表改取 MaterialTheme 槽位与 AppColors().semantic；像素场景 Canvas 仍用 PixelTokens 固定色板。
-    rationale: '`android-dsbot` 的 `phone-appearance`、`team-prefs` 与 `pixel-office` 的 `pixel-office-palette-fixed`、`pixel-office-hud-skin` 都是 MUST，要求 HUD、聊天面板、卡片、对话框、表单与列表跟随团队主题、强调色与本机外观明暗；`pixel-office-exceptions` 的 `scene-palette-theme-independent` 只豁免场景色板。教训 `hud-must-6d786f` 要求先核 MUST，既有固定深色是未登记偏离。'
+    decision: 像素 HUD 与面板配色继承团队主题：PixelHudTheme 继承团队 colorScheme，仅覆盖 onPrimary/onSecondary/onTertiary 为像素强调色墨色（纯黑/纯白取高对比，同 Electron 像素版），其余槽位不覆盖；删除 PixelHudColors 与 PixelColorScheme；HUD、面板、卡片、对话框、表单、列表改取 MaterialTheme 槽位与 AppColors().semantic；像素场景 Canvas 仍用 PixelTokens 固定色板。
+    rationale: '`android-dsbot` 的 `phone-appearance`、`team-prefs` 与 `pixel-office` 的 `pixel-office-palette-fixed`、`pixel-office-hud-skin` 都是 MUST，要求 HUD、聊天面板、卡片、对话框、表单与列表跟随团队主题、强调色与本机外观明暗；`pixel-office-exceptions` 的 `scene-palette-theme-independent` 只豁免场景色板。教训 `hud-must-6d786f` 要求先核 MUST，既有固定深色是未登记偏离。R2 B2：core `inkOnAccent`（#141414/白）在默认 deepseek 浅只有 4.33、fei 浅 4.49，低于 `pixel-office-hud-skin` 的 accentInk ≥4.5；像素版按 Electron 像素主题用纯黑/纯白取优（任意强调色 ≥4.58，本仓最低 4.68），core 与经典不改。'
   pixel-muted-alpha-07:
     decision: ExtendedColors 增加可选 inkMutedAlpha（缺省保持 0.52/0.56）；PixelHudTheme 为像素子树提供 0.7 alpha 的 inkMuted，直接替换的弱化文字取 MaterialTheme.colorScheme.onSurfaceVariant（同为 onSurface 70%）。
-    rationale: 浅色主题下经典 inkMuted α0.52 在 bg/card/bubble 只有 3.37–3.90:1，低于 HUD 规格的对比度口径；0.7 与 Electron `--px-muted` 同口径且全主题两档 ≥5.09:1。默认值不改以保持经典界面观感；`android-type-and-surface-tokens` 的令牌路径保留（扩展色仍取自 ExtendedColors，HUD 直接用主题槽位，无自算半透明色字面量）。
+    rationale: 浅色主题下经典 inkMuted α0.52 在 bg/card/bubble 只有 3.37–3.90:1，低于 HUD 规格的对比度口径；0.7 与 Electron `--px-muted` 同口径，按实际表面合成实算全主题两档 bg/card/bubble 最低 5.53:1。默认值不改以保持经典界面观感；`android-type-and-surface-tokens` 的令牌路径保留（扩展色仍取自 ExtendedColors，HUD 直接用主题槽位，无自算半透明色字面量）。
   link-container-background:
     decision: 像素主题提供 LocalPixelLinkBackground（semantic.linkContainer），MarkdownText 的链接 SpanStyle/LinkAnnotation 在非空时加该背景；经典界面默认 null 不变。
     rationale: '`pixel-office-hud-skin` MUST「链接浅色前景不直接裸放于气泡底板」；实测 semantic.link 在浅色 bubble 只有 4.18–4.45:1、用户气泡 1.90–4.35:1，而 linkContainer 上为 4.75/6.01:1；Electron 像素聊天 `a` 同样套 link-container 底色。'
@@ -33,9 +34,10 @@ decisions:
   selected-state-on-primary-container:
     decision: 选中态（CalendarDayCellButton、CalendarFilterChip）在 primaryContainer 底上的文字（含警告日期与数量）用 onPrimaryContainer；warningContainer 保留给审批停靠条与等待处理徽标；烟花用 primary/semantic.success/semantic.warning。
     rationale: '`teamColorScheme` 的 primaryContainer 是用户气泡色，配对文字是 onPrimaryContainer（onSurface 在 deepseek/mono/paper 选中底上仅 1.00–1.16:1，最低 1.00）；userText/user 五主题两档最低 4.72。tertiaryContainer 映射为 bubble、失去警示语义，审批与等待处理改用 semantic.warningContainer（warning fg 6.37–8.45、text 在容器上高对比）；烟花在 Electron 用 --px-accent/--px-ok/--px-warn，跟主题且避免 team 配色下 primary/tertiary 同色。'
+  pixel-accent-ink-black-white:
+    decision: 像素强调色墨色取黑白较优者：PixelHudTheme 用 pixelAccentInk（纯黑/纯白中按 WCAG 对比度取高者）覆盖 onPrimary/onSecondary/onTertiary 三个槽位，其余槽位继承团队主题；经典界面仍用 core TeamPrefs.inkOnAccent，不改。
+    rationale: 'R2 B2：core inkOnAccent 在 #141414 与白中取优，默认 deepseek 浅 4.33、fei 浅 4.49，低于 pixel-office-hud-skin MUST 的 accentInk ≥4.5；Electron 像素版 hud-theme 用纯黑/纯白取优并有五主题与全部强调色 ≥4.5 测试，任意强调色 ≥4.58、本仓最低 4.68；core 在红线内且 TeamPrefsTest 锁定 0x4D6BFE→白，不能改，经典维持现状并记残余。'
 alternatives:
-  - option: 只改 PixelHudTheme 的 colorScheme 为团队配色、保留各文件 PixelHudColors 直接引用
-    reason: 11 个 Compose 文件直接引用固定 PixelTokens 深色（约 93 处），仅换 colorScheme 仍会固定深色，不符合 MUST；弃用。
   - option: 在 PixelHudTheme 覆盖 LocalExtendedColors 为固定深色（P2 的 ②）
     reason: 与 phone-appearance/team-prefs/pixel-office-hud-skin 的主题跟随 MUST 冲突且无 delta；老板 12-24 已选选项 2，弃用。
   - option: 把 ExtendedColors.inkMuted 全局改成 0.7 alpha（不分像素与经典）
@@ -46,12 +48,14 @@ alternatives:
     reason: 与现行 MUST 及老板已拍板的选项 2 冲突，不应为一个可修复偏离放宽需求；弃用。
   - option: HUD 继续用 PixelTokens 场景色、只把 AppColors 槽位调亮
     reason: HUD 仍不跟随主题；浅色/主题切换时 HUD 不变，违反 phone-appearance/team-prefs；弃用。
+  - option: 只改 PixelHudTheme 的 colorScheme 为团队配色、保留各文件 PixelHudColors 直接引用
+    reason: 11 个 Compose 文件直接引用固定 PixelTokens 深色（84 处），仅换 colorScheme 仍会固定深色，不符合 MUST；弃用。
 risks:
   - 未模拟器/真机实测：切换外观、团队主题（含 my-* 自定义）与强调色时 HUD/聊天面板即时变化、场景不变、对比度与观感需模拟器窗口验证并留 before/after 截图（tech SHOULD android-visual-evidence）。
   - 直接替换用 MaterialTheme 槽位（onSurface/onSurfaceVariant/surfaceVariant/surfaceContainer/outline），与 SHOULD android-type-and-surface-tokens 偏好 ExtendedColors 令牌并存；像素子树仍经 ExtendedColors 覆盖 inkMuted、语义色走 AppColors().semantic，无自算半透明色；若后续统一经典 muted 另立。
   - 链接底色只在 MarkdownText 的 InlineText 路径加；若表格、卡片标题等另有链接渲染路径可能漏，测试与变异需覆盖该路径。
   - 系统高对比度回退在 Android 仍是既有缺口（本单未实现、不改变现状）；若验收要求该条需另立。
-  - 对比度实算测试按 tokens 与 teamColorScheme/inkOnAccent 公式静态计算，不运行 Compose；派生公式变更需同步测试。
   - 实现评审无独立复核（副脑禁用到 12-25），12-26 后可请副脑补审/抽查。
-  - 84 处 PixelHudColors 替换是机械改动，可能漏替换或错用槽位（panel/card、muted/onSurface、选中态 onPrimaryContainer）；用全量 grep、新测试、编译与 17 项变异兜底。
-  - 残余（记 CLOSURE）：强调色当按钮文字仍低于 4.5:1（paper 浅 bubble 2.53，sky 强调最低 2.24；改前 1.96，属改善非退化，经典界面同样）；自己发的消息中列表标记 inkMuted 压在 user 底约 1.0–1.5（fei 除外，经典既有缺陷，另立）；my-* 自定义主题对比度由用户配色决定，不由本单保证；高对比度回退仍为 Android 既有缺口未收口。
+  - 对比度实算测试按 tokens 与 teamColorScheme/pixelAccentInk 公式静态计算，不运行 Compose；派生公式变更需同步测试。
+  - 84 处 PixelHudColors 替换是机械改动，可能漏替换或错用槽位（panel/card、muted/onSurface、选中态 onPrimaryContainer、强调色墨色覆盖）；用全量 grep、新测试、编译与 23 项变异兜底。
+  - 残余（记 CLOSURE）：强调色当文字（primary on bubble）仍低于 4.5:1（paper 浅 2.53，sky 最低 2.24；改前 1.96，属改善非退化，经典同样）；经典界面强调色墨色仍为 core inkOnAccent 的 4.33/4.49（像素子树已改黑白取优 ≥4.68，core 未动）；自己发的消息中列表标记 inkMuted 压在 user 底约 1.0–1.5（fei 除外，经典既有缺陷，另立）；my-* 自定义主题对比度由用户配色决定，不由本单保证；高对比度回退仍为 Android 既有缺口未收口。
