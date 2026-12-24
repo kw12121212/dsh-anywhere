@@ -129,7 +129,7 @@ sections:
         "
     t4-final-regression-and-verify:
       text: 最终回归与 verify 门（撤 ② 后的最终树）：确认 t3 complete 且树干净后，先 strict-spec-cli apply fix-android-pixel-chat-followups 标 t4 complete 并提交 tasks 状态，再原样执行 gates/t4.sh（4988B/9c2ec64fc699a95f）：PixelTheme.kt 与 base 一致；源码锚点（onFocusChanged/cardFocused、焦点保底式、docs 新行、无 pixel-hud-extended-colors 测试标记、错误句 if grep 守卫）；范围白名单只允许 PendingDockViews.kt、BotChatPage.kt、RoomChatPage.kt、docs/pixel-office-must-disposition.md、scripts/android-pixel-chat-followups.test.mts、scripts/android-pixel-chat-ime-and-layout.test.mts 六文件与 change 目录，且六文件确有改动；红线（src、electron、e2e、android/core、AndroidManifest.xml、android/app/build.gradle.kts、PixelTheme.kt、tools、package*.json、config.yaml、CI、testdata、assets）零改动；干净树无未跟踪；622 字节回归原文（sha256 205db76f…7e11）bash -c 执行并 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；Android core XML 0 失败；NATIVE_REFERENCES=0；verify 4/4（valid、totalTasks=4、completeTasks=4、remainingPending=0、openQuestionCount=0、diagnostics 空）。通过后把 /tmp/android-pixel-chat-followups/ 产物（t3-tests.log、t3-compile.log、t4-regression.log、guard.out、verify.json、base-cmd.txt、红/绿/变异日志）复制到 ~/.local/share/dsh-handoff/fix-android-pixel-chat-followups/evidence/，写 IMPLEMENTER_HANDOFF.md/STATUS.md，记残余：老板拍板选项 2、原 ② 撤出；浅色系统下像素聊天走 AppColors() 槽位仍有低对比（旧值 1.12:1）留后续单；PixelHudTheme MaterialTheme 固定深色既有偏离由后续单修；未模拟器/真机复验；保底是上限（横屏估算剩余约 87dp 时卡片约 79dp）；返回键收键盘不清焦点→容器剩余低于约 216dp 时输入区不足 96dp；发送键 19px 不在本单；docs 旧行保留错误历史由新行更正。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/android-pixel-chat-followups
