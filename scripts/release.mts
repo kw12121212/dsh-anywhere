@@ -16,7 +16,7 @@
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { closeSync, existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { delimiter, join } from 'node:path'
+import { delimiter, join, resolve } from 'node:path'
 import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { apkArtifactName, keystorePropsPath, versionCodeOf } from './android-release.mts'
@@ -487,6 +487,11 @@ export function preflight(d: ReleaseDeps, version: string): PreflightResult {
   }
   const sdk = androidSdkDir(d.env)
   if (!sdk || !d.fileExists(sdk)) problems.push('Android SDK 不可用：设置 ANDROID_HOME（或 ANDROID_SDK_ROOT）指向存在的 Sdk 目录')
+  // Gradle 遇到两个变量指向不同目录会直接失败，而 Android 构建在桌面发布之后：在这里就拦下。
+  const { ANDROID_HOME: sdkHome, ANDROID_SDK_ROOT: sdkRoot } = d.env
+  if (sdkHome && sdkRoot && resolve(sdkHome) !== resolve(sdkRoot)) {
+    problems.push(`ANDROID_HOME（${sdkHome}）与 ANDROID_SDK_ROOT（${sdkRoot}）指向不同的 Android SDK：只保留 Linux 原生 SDK，unset 另一个`)
+  }
   if (!d.fileExists(keystorePropsPath(d.env))) {
     problems.push('签名 keystore 配置缺失：先 node scripts/android-keystore.mts 或设置 DSH_KEYSTORE_PROPS')
   }

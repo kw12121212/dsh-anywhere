@@ -1,8 +1,10 @@
 // e2e 稳定性的结构断言（变更 fix-e2e-stability-offline-clear）。
-// 只读 package.json、e2e/pixel-chat-ops.spec.ts 与 playwright.config.ts，不起 Electron、不跑 e2e。
-// 两条断言各自对应一个已复现的偶发根因：
+// 只读 package.json、e2e/pixel-chat-ops.spec.ts、e2e/home-access.spec.ts 与 playwright.config.ts，不起 Electron、不跑 e2e。
+// 三条断言各自对应一个已复现的偶发根因：
 //   1) 多个 worktree 并行跑 Electron e2e 时窗口、剪贴板与 fake 远端的时序互相干扰 → test:e2e 经跨 worktree 的 flock 串行。
 //   2) pixel-chat-ops ⑥ 在恢复在线后清缓存并立刻断言 0 命中，而恢复在线后的后台重读会按设计重建索引 → 清缓存改到离线模拟下断言。
+//   3) home-access 的 bind() 在桌面显示指纹后立刻作答，可能早于家里终端显示指纹；网关按设计丢弃提前的输入 → 等终端显示同一指纹再作答
+//      （变更 fix-e2e-bind-and-sdk-preflight）。
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -116,5 +118,20 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
     // 恢复在线后要等离线徽标消失，用例不能停在离线态：取清缓存之后的那一次。
     const badgeGone = positionOf(body, "await expect(s.page.getByTestId('shell-offline-badge')).toHaveCount(0)", clearClick)
     expect(badgeGone).toBeGreaterThan(offlineOff)
+  })
+
+  it('e2e-home-access-bind-waits：home-access 的 bind() 等家里终端显示同一指纹后才作答', () => {
+    const spec = repoFile('e2e', 'home-access.spec.ts')
+    const body = /^  async function bind\(.*\n([\s\S]*?)^  \}$/m.exec(spec)?.[1]
+    expect(body, 'e2e/home-access.spec.ts 里找不到 bind()').toBeDefined()
+    // 按整行匹配，注释掉的语句不算。
+    const lines = body!.split('\n').map((line) => line.trim())
+    const shown = lines.findIndex((line) => line.startsWith('const shown = await ') && line.includes("'#home-fingerprint'"))
+    const wait = lines.findIndex((line) => /^await expect\.poll\(.*'onboard\.log'.*\{ timeout: [\d_]+ \}\)\.toContain\(shown!?\)$/.test(line))
+    const answers = lines.flatMap((line, i) => (/^act\(/.test(line) ? [i] : []))
+    expect(shown, 'bind() 必须先取得桌面显示的指纹').toBeGreaterThan(-1)
+    expect(wait, 'bind() 必须有界等待 onboard.log 出现桌面显示的指纹').toBeGreaterThan(shown)
+    expect(answers.map((i) => lines[i]), 'bind() 只作答一次').toEqual(['act(answer)'])
+    expect(answers[0], '作答必须在等待之后').toBeGreaterThan(wait)
   })
 })
