@@ -1072,6 +1072,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/gotoolchain-go-govulncheck-path-e934ff.yaml
+    set-e-grep-f1738f:
+      title: set -e 不拦取反命令：门里写 ! grep 断言「不得出现」会假通过
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/set-e-grep-f1738f.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
@@ -1143,3 +1148,8 @@ categories:
       status: promoted
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/lesson-9e6f66.yaml
+    hud-must-6d786f:
+      title: 改像素 HUD 与聊天面板的配色前先核主题跟随 MUST，不能拿既有固定深色实现当设计依据
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/hud-must-6d786f.yaml

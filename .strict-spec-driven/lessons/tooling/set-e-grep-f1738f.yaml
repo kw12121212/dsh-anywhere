@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: set-e-grep-f1738f
+  title: set -e 不拦取反命令：门里写 ! grep 断言「不得出现」会假通过
+category: tooling
+status: active
+created_at: '2026-12-24T13:56:36.245Z'
+updated_at: '2026-12-24T13:56:36.245Z'
+context: 给 fix-android-pixel-chat-followups 写任务门，用 set -e 加 ! grep 检查错误注释已从源码里删掉。
+observation: bash 的 set -e 对用 ! 取反的管道不生效：命中禁用文本时 ! grep 返回 1，脚本照样往下跑并打出成功标记，只有它是最后一条命令时才影响退出码。方案预审首轮发现，改写后才实施。
+takeaway: 否定断言写成 if grep -qF 文本 文件; then echo 标记; exit 1; fi，不要裸写 ! grep。每条否定断言至少用一份含禁用文本的样本跑一次，确认门真的非零退出。
+applies_when: 在 set -e 的 shell 门或任务验证命令里断言某段文本、文件或匹配不得出现时。
+occurrences:
+  - origin: fix-android-pixel-chat-followups
+    date: '2026-12-24'
+    evidence: bash -c 'set -e; ! grep -q x <<<x; echo reached' 输出 reached、退出 0；修正提交 446207fd，记录在 ~/.local/share/dsh-handoff/fix-android-pixel-chat-followups/evidence/modify-r1.md
