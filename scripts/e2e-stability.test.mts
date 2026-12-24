@@ -42,6 +42,25 @@ function lastPositionOf(haystack: string, needle: string, before: number): numbe
   return index
 }
 
+/** 取 e2e/pixel-player-avatar.spec.ts 中标题含 title 的用例正文：从用例标题所在行起，到下一个顶层 `test(` 之前。 */
+function avatarCaseBody(spec: string, title: string): string {
+  const lines = spec.split('\n')
+  const start = lines.findIndex((line) => /^\s*test\('/.test(line) && line.includes(title))
+  expect(start, `e2e/pixel-player-avatar.spec.ts 里找不到用例：${title}`).toBeGreaterThan(-1)
+  const end = lines.findIndex((line, index) => index > start && /^\s*test\('/.test(line))
+  return lines.slice(start, end === -1 ? undefined : end).join('\n')
+}
+
+/** 断言 needles 在 body 中依次出现（每一项都从上一项结束处往后找）。 */
+function expectInOrder(body: string, title: string, needles: string[]): void {
+  let from = 0
+  for (const needle of needles) {
+    const index = body.indexOf(needle, from)
+    expect(index, `「${title}」用例里位置 ${from} 之后找不到片段：${needle}`).toBeGreaterThan(-1)
+    from = index + needle.length
+  }
+}
+
 describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
   it('e2e-lock-serializes-electron-runs：test:e2e 经跨 worktree 的 flock 串行，且不新增依赖、不改 playwright 并发口径', () => {
     const pkg = JSON.parse(repoFile('package.json')) as {
@@ -133,5 +152,39 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
     expect(wait, 'bind() 必须有界等待 onboard.log 出现桌面显示的指纹').toBeGreaterThan(shown)
     expect(answers.map((i) => lines[i]), 'bind() 只作答一次').toEqual(['act(answer)'])
     expect(answers[0], '作答必须在等待之后').toBeGreaterThan(wait)
+  })
+
+  // pixel-player-avatar「对话 ③」：进建筑有 250ms 镜头过渡，过渡中读白板热区换算坐标再点击会落错格，avatar-prompt 不出现
+  // （变更 fix-e2e-pixel-avatar-room-wait）。
+  it('e2e-pixel-avatar-room-wait：进房后先等镜头落定再读热区点击', () => {
+    const spec = repoFile('e2e', 'pixel-player-avatar.spec.ts')
+    const helper = /^async function waitRoomViewSettled\(page: Page\): Promise<void> \{\n([\s\S]*?)^\}$/m.exec(spec)?.[1]
+    expect(helper, 'e2e/pixel-player-avatar.spec.ts 里找不到顶层辅助 waitRoomViewSettled(page)').toBeDefined()
+    for (const fragment of [
+      "await expect(page.getByTestId('floor-view')).toBeVisible()",
+      "await expect(page.getByTestId('crumb-overview')).toBeVisible()",
+      "hitRect(page, 'whiteboard', 'whiteboard')",
+      '.poll(',
+      '.toBe(true)'
+    ]) {
+      expect(helper, `waitRoomViewSettled 必须包含：${fragment}`).toContain(fragment)
+    }
+
+    const cases = [
+      { title: '对话 ③：走进平台组站在小甲旁边', page: 'page', tail: [] },
+      { title: '对话 ③ English 模式', page: 'english', tail: ["toHaveText('Talk')"] }
+    ]
+    for (const { title, page, tail } of cases) {
+      // 进房之前也有出门点击与 waitSaved，所以从进房那次 waitSaved 起按偏移往后找。
+      expectInOrder(avatarCaseBody(spec, title), title, [
+        `await waitSaved(${page}, DOOR, 'room-1')`,
+        `await waitRoomViewSettled(${page})`,
+        `worldMapRoom(${page})`,
+        `clickCell(${page}`,
+        `await waitSaved(${page}, { x: SEAT.x, y: SEAT.y + 1 }, 'room-1')`,
+        "getByTestId('avatar-prompt')",
+        ...tail
+      ])
+    }
   })
 })
