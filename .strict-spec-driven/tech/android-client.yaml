@@ -361,3 +361,10 @@ rules:
     enforcement:
       method: review
       detail: 评审核对脚本中的固定版本与版本检查、AAR 内 libgojni.so 的 go version -m 输出，以及版本变更时附带的 TestMapResponseSSHJSON 通过输出
+  tstunnel-aar-release-clean-rebuild:
+    strength: MUST
+    statement: 正式发版（scripts/android-release.mts 构建 APK 前）必须强制干净重建 tstunnel AAR：调用 scripts/build-android-tstunnel.mts 的强制重建入口，不复用缓存；缓存标记必须同时包含 Go 版本、实际 NDK 版本与源文件哈希。缓存只用于非发版本地构建；正式包必须核对 AAR 四个架构的 Go 版本与依赖版本一致。
+    rationale: 安全审查 N4：AAR 缓存只认 Go 版本与源文件哈希，换 NDK 或 AAR 被替换时仍会命中旧缓存；正式发版必须从干净状态重建，避免把与当前工具链/源码不一致的 AAR 打进正式包。
+    enforcement:
+      method: review
+      detail: android-release.test.mts 断言发版调用 build-android-tstunnel 时带强制重建参数；评审检查构建脚本的强制重建与 NDK 版本 stamp 实现、发版构建日志未跳过重建，以及 AAR 四架构 go version -m 输出。
