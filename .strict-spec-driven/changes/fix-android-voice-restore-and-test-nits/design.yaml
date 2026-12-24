@@ -5,6 +5,8 @@ schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-android-voice-restore-and-test-nits
 approach:
   - 按方案预审 R1 修订（不改规格、不在恢复在线时转写）：保留既有 MUST `offline-voice-queued` 口径——松手时判离线就一律入队。① 两控制器 `queueOfflineVoice` 不再读 `offlineHint`（Chat 只留 `if (agent) return false`，Room 删除 `offlineHint == null` 早退；`canQueueOfflineVoice` 保留 offlineHint 预检；`VoiceInputUi.kt` 零改动）。② `NativeShell` 的 `sendQueueAccess.enqueue` 在 executor 内 `onDone(ok)` 后 `if (ok) flushQueuedSends()`，在线/恢复在线时入队即补发；与 onStatus 同 executor 串行无漏发。③ 测试：更新 OVT `offline-voice-target-enqueue` 守卫断言、新增 `offline-voice-restore-still-queued`、补 OVT 2 NIT；A 2 NIT；B 4 NIT（门控 `^…$` 锚定）。先红后绿 + 15 项变异；t1 门 7 个相关 vitest 文件 + assembleDebug；t2 门 622 字节完整回归 + Android core XML + NATIVE_REFERENCES=0 + verify 2/2。
+  - |
+    按方案预审 R2 NIT 修订（不改变 R1 方案行为）：1) 仅注释、不改逻辑——两控制器 queueOfflineVoice 的 KDoc 不再写「仅离线查看时执行」，与「松手判离线即入队、仅 agent 返回 false」一致；NativeShell flushQueuedSends KDoc 补一句「入队成功（onDone(ok)）后也会调用」，三处均在白名单产品文件内。2) offlineTarget 赋值全文件恰一处（声明除外）断言写入 offline-voice-target-captured-at-start 用例、只增不改原断言；Draft 字段尾逗号锚定照旧。3) design 的 alternatives 同步更正为 R1 被否的旧设计（保留 offlineHint 守卫 + main.post 重判转写）与其余未采用项，不再把已经采用的「入队 + 补发」列为否决项。4) 残余补记：补发途中又有新行入队且本轮失败时，endFlush 会不等退避马上再认领一条（既有机制，每次入队最多多跑一轮）；OfflineVoiceTarget 不带 harness 源，封装 WAV 瞬间若切换源会按新源入队（换宿主窄窗，比改前略宽）。门脚本与范围不变（2208B/5747ca2671cf10ed、5130B/d87d4e899d7dc52c）。
 decisions:
   structural-tests-tightened:
     decision: structural-tests-tightened：OVT 更新 `offline-voice-target-enqueue`（Chat 只剩 `if (agent) return false`、Room 无 offlineHint 早退，两入队体不含 offlineHint），新增 `offline-voice-restore-still-queued`（两控制器不入队读 offlineHint、canQueueOfflineVoice 仍保留 offlineHint、NativeShell enqueue 成功回调 onDone(ok) 后 `if (ok) flushQueuedSends()`），并补 NIT 收紧（offlineTarget 赋值恰一处、Draft 字段尾逗号）；A 为 binaryFirst 行级锚定与 refresh/poll 完整受守卫调用；B 为每页 draftKey/onTranscribed 各恰一处、门控 `^…$` 精确 `&&`、全 app 无 `::VoiceDictation` 构造器引用。
@@ -22,17 +24,21 @@ decisions:
     decision: flush-on-enqueue-success：`NativeShell.sendQueueAccess.enqueue` 在 `executor.execute { onSendQueueChanged(); onDone(ok) }` 的 `onDone(ok)` 后加 `if (ok) flushQueuedSends()`。
     rationale: 只删守卫会让在线时入队的行卡到下次重连（flushQueuedSends 只在转 ONLINE/首份 state 应用/重试时触发，nudgeReconnect 探活成功且已 ONLINE 时什么也不做）。enqueue 回调与 onStatus 同在单线程 executor 串行：已 ONLINE 则回调里补发，之后才 ONLINE 则由 onStatus 补发；非在线返回、首份 state 未就绪押后由既有 flushQueuedSends 逻辑兜底。副作用：离线文字/附件入队途中恢复在线也会立即补发（写进 scope/unchanged）。
 alternatives:
-  - option: 在 ChatController/RoomChatController.queueOfflineVoice 里放行在线入队
-    reason: 在线时离线队列行不会随正常发送补发，语义不对（离线队列按断网→恢复在线对账流转），且录音应回输入框而不是排队；会改队列行为。
-  - option: 只在 queueOfflineVoice 的 offlineHint==null 分支加提示
-    reason: 只是不再沉默，录音仍会丢、用户要重录；不满足避免丢弃的目标。
-  - option: 只在 stopAndTranscribe 入口判一次在线就切转写
-    reason: 覆盖不了 WAV 封装期间恢复在线的窗口（原缺陷正是在回调时已在线）；必须在 main.post 回调里重判。
   - option: 改写 A/B 守卫实现来消除结构测试僵硬
     reason: 超出本单范围（A/B 的 VDR 等已归档）；本单只按 NIT 提升测试牙，整串比对偏紧作为已知残余保留。
+  - option: 按 R1 原设计保留 offlineHint 守卫、只在 main.post 回调里重判在线并转写
+    reason: 与 android-dsbot 的 offline-voice-queued MUST 冲突（离线查看松手不转写、不插输入框，录音入队并在恢复在线后自动转写发送到原聊天）；且 offlineHint 由 dsbot-conn 线程在离开 OFFLINE（含 CONNECTING/AUTH_EXPIRED/FORBIDDEN_HOST）时即清空，清空不等于在线，主线程重判仍漏窗口（预审 R1 B1/B2 否决）。
+  - option: 只删两控制器 offlineHint 守卫、不在 NativeShell 入队成功时补发
+    reason: 在线时入队的行会一直留在离线队列，直到下次转入 ONLINE、首份 state 应用或重试等既有 flush 触发点才发出；本单要在恢复在线后自动转写发送，必须入队成功即触发补发。
+  - option: 只在 queueOfflineVoice 的 offlineHint==null 分支加提示（不改变丢弃行为）
+    reason: 不再沉默但仍丢录音、要求用户重录，不满足不丢录音的目标。
+  - option: 让在线入队的离线语音改走正常发送通道、不进离线队列
+    reason: 改变离线队列与正常发送语义、超出按既有 MUST 修复的窄范围；松手时已判离线就应入队，在线/恢复在线由补发机制发出。
 risks:
   - 补发时序（enqueue 回调与 onStatus 同在 dsbot-conn 单线程 executor）：读码 + compile + 结构测试验证，未模拟器/真机运行；需模拟器窗口补测「离线录音松手后立刻恢复在线 → 自动转写入队并发送到原聊天、本地行消失」。
   - 行为变化：离线文字/附件入队途中恢复在线时也会立即补发（以前等下次重连）；两控制器 queueOfflineVoice 不再读 offlineHint（现调用点仅两页 onRecordedOffline，且 start 预检仍看 offlineHint；非离线窗口被调用的行为不同）。
   - flush 后首份 state 未就绪/非在线：按既有 flushQueuedSends 逻辑（非在线返回、state 请求在途押后 flushAfterState、已在补发留 flushRerun）；若首份 state 一直取不到，行保持排队等重连/重试（既有机制）。
   - NIT 收紧后等价重写可能误红；R1 NIT2–4（binaryFirst 下一行续写 `|| true`、refreshStateQuietly 外套 `if (false)`、解构声明遮蔽 draftKey）仍可能漏过，记残余（门控 `^…$` 已补）。
   - Agent 等其它路径：Chat 仍拒 agent（无提示，与改前一致）；Agent 离线语音不属本单；未模拟器/真机；只做 7 个相关 vitest 文件 + assembleDebug + 622 字节完整回归与 verify 2/2。
+  - 补发途中又有新行入队会置 flushRerun；若本轮恰好网络失败或会话失效，endFlush 可能不等退避马上再认领一条（既有机制，本单让它稍多触发；每次入队最多多跑一轮）。
+  - OfflineVoiceTarget 不带 harness 源：封装 WAV 的瞬间若切换了源，录音会按新源暂存入队（旧守卫在 hint 已清时会拦掉）；窗口很短，属既有换宿主窄窗，比改前略宽。
