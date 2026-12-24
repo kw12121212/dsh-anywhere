@@ -145,6 +145,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/lesson-13a01b.yaml
+    lesson-4cb769:
+      title: 延后投递的操作快照目标归属时，对账用的顺序值必须一起快照，不能留到投递时取当前聊天的值
+      status: promoted
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/lesson-4cb769.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义

@@ -1,0 +1,22 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-4cb769
+  title: 延后投递的操作快照目标归属时，对账用的顺序值必须一起快照，不能留到投递时取当前聊天的值
+category: architecture
+status: promoted
+created_at: '2026-12-24T09:05:05.564Z'
+updated_at: '2026-12-24T09:06:42.991Z'
+context: Android 离线录音改为按开始录音时的聊天归属入队（OfflineVoiceTarget）。初版方案只把 chatKey/chatId/sessionId 快照进去，window 仍留到入队时读当前聊天的 maxKnownSeq()/window()，并当作残余保留。
+observation: 方案预审 R1 判为阻塞：本地离线行靠 Outbox.matchPending 与服务端消息对账（服务端顺序大于 window 且文本相同才确认并移除本地行），入队后没有任何地方重算 window。行属于 A 而 window 取了 B 的，会让 A 的新消息确认不了（B 的 window 更大），或让旧的同文消息被误确认、未发送和失败的行被提前移除。铁匠用真实 core 类直接调用 matchPending 跑出反例：window=40/服务端顺序 41 确认；window=900/顺序 41 不确认；window=40/顺序 30 不确认；window=5/顺序 30 误确认。
+takeaway: 给延后投递的操作捕获目标归属时，要连同该操作日后对账、确认或去重所依赖的全部目标侧状态一起捕获（聊天键、聊天 id、会话 id、顺序值或窗口），并让投递函数只用快照构造行、在测试里禁止它再读当前值重算。只快照标识字段会把「发错聊天」缩小成「对错账」，仍是数据错误。
+applies_when: 给延后投递或迟到回调的操作捕获目标归属快照，而投递后还要按该目标的顺序值或游标与远端对账、确认或去重时。
+occurrences:
+  - origin: fix-android-offline-voice-target
+    date: '2026-12-24'
+    evidence: 方案预审 R1 报告 ~/.local/share/dsh-handoff/fix-android-offline-voice-target/evidence/review/proposal-review-fix-android-offline-voice-target-r1.md（B1）；修订提交 3a0896c2 的 design.yaml（offline-voice-target-captured-at-start 的理由与 alternatives 第 4 条）；ChatController.kt:1989 与 RoomChatController.kt:1567 的 window = voice.window；scripts/android-offline-voice-target.test.mts
+promoted_to:
+  standard: android-client
+  rule: android-deferred-delivery-target-snapshot

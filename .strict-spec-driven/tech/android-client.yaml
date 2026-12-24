@@ -368,3 +368,18 @@ rules:
     enforcement:
       method: review
       detail: android-release.test.mts 断言发版调用 build-android-tstunnel 时带强制重建参数；评审检查构建脚本的强制重建与 NDK 版本 stamp 实现、发版构建日志未跳过重建，以及 AAR 四架构 go version -m 输出。
+  android-deferred-delivery-target-snapshot:
+    strength: SHOULD
+    statement: Android 里结果要到以后才投递到某个聊天的用户操作（如离线录音在 WAV 封装完成后入队离线发送队列），应在操作开始、重复或忙碌守卫之后，于主线程一次性捕获目标快照并保存在执行该操作的实例私有状态里，随结果一起交给投递方。快照包含目标聊天键、聊天 id、会话 id，以及投递后对账要用的顺序值（如离线行的 window）；投递方只用快照构造待入队行，不读当前聊天、当前会话或当前最大已知顺序值重算归属；快照取不到时明确提示并拒绝，不回落到当前聊天；滚动等界面副作用只在当前聊天就是目标聊天时触发。
+    rationale: 录音、封装与回调都是异步的，期间用户可以切到别的聊天（A→B、A→B→A）或页面组合被销毁；投递时才读「当前聊天」会让用户内容排进另一个聊天、联网后发给错误的聊天，或让本地行与服务器消息对错账（Outbox.matchPending 要求服务端顺序大于 window，window 取了别的聊天的会让该确认的不确认、旧的同文消息误确认，见 lesson lesson-4cb769）。同一类「迟到结果按当前状态定去向」的缺陷在同一段语音输入里一天内出现两次：在线迟到转写写进新聊天的输入框（lesson compose-remember-remember-key-24e5da），离线录音行排进当前聊天（fix-android-offline-voice-target），只靠 lesson 拦不住。不能只在控制器暂存一个待投递目标：切到别的聊天后再开始一次操作会覆盖它，两个回调竞态仍会错投。
+    enforcement:
+      method: review
+      detail: 评审核对新增加的延后投递操作：目标快照在忙碌守卫之后、开始执行之前于主线程捕获并存进实例私有状态，快照字段含对账用的顺序值，投递函数体内不读当前聊天、当前会话或当前最大已知顺序值，取不到快照时提示并拒绝，界面副作用按目标聊天门控。离线语音这一处的形状由 scripts/android-offline-voice-target.test.mts（完整回归的 vitest 段）的三条用例按函数体锁定，并经 35 项变异演练验证回退写法会变红。
+    examples:
+      good:
+        - 'ChatController.queueOfflineVoice(bytes, target)：val voice = target ?: run { notice = tr("会话未就绪，稍后再录", …); return false }；Draft 的 chatKey/chatId/sessionId/window 全取 voice.*；入队成功后 if (botId == voice.chatId) sendScrollSignal++'
+      bad:
+        - onRecordedOffline(wav) 只带字节；queueOfflineVoice 入队时读 controller 当前的 botId/roomId/currentSessionId/maxKnownSeq() 构造 Draft：切到 B 后 A 的录音排进 B，联网后发给 B
+    exceptions:
+      - 结果进输入框而不投递到聊天的迟到回调（如在线听写转写）按实例隔离处理，见 lesson compose-remember-remember-key-24e5da，不在本条范围。
+      - 可以安全丢弃的迟到结果按代际或键校验后直接丢弃即可（见 android-connect-io-off-state-executor 与 android-controller-inflight-guard），不必携带目标快照。
