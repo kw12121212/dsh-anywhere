@@ -40,6 +40,12 @@ type enrollRequest struct {
 	Proof string `json:"proof"` // 对 proofMessage 的 ECDSA 签名（ASN.1）的标准 base64
 }
 
+// remoteEnrollRequest 是远程登记的请求，多一个配对码承诺（见 pairCommit）；预检时不带。
+type remoteEnrollRequest struct {
+	enrollRequest
+	Pair string `json:"pair,omitempty"`
+}
+
 type enrollResponse struct {
 	OK        bool     `json:"ok"`
 	DeviceID  string   `json:"device_id"`
@@ -67,9 +73,10 @@ type enroller struct {
 type enrollOptions struct {
 	label   string
 	ssh     bool
-	peer    netip.Addr                                                       // 有效时为远程登记，只放行这个 tailnet 地址
+	remote  bool
 	ready   func(code string) error                                          // 注册口已打开
 	confirm func(ctx context.Context, fingerprint, source string) (yes bool) // 阻塞到终端作答或 ctx 结束
+	pair    func(ctx context.Context, attempt int) (commit string, ok bool)  // 同上，只在远程登记时调用；ok 为假表示没有作答
 }
 
 // run 打开注册口，直到登记完成、被拒绝、超时或 ctx 取消；返回时注册口必定已关闭。
@@ -80,9 +87,8 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 	defer e.busy.Store(false)
 	ctx, cancel := context.WithTimeout(ctx, enrollWindow)
 	defer cancel()
-	remote := o.peer.IsValid()
 	addr, mode := e.addr, "lan"
-	if remote {
+	if o.remote {
 		addr, mode = e.remoteAddr, "remote"
 	}
 	ln, err := net.Listen("tcp4", addr)
@@ -99,27 +105,21 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 	log := e.g.log.With("window", randomHex(8), "mode", mode)
 	h := &enrollHandler{e: e, o: o, token: token, ctx: ctx, log: log,
 		finish: func(id string, err error) { done <- result{id, err} }}
-	if remote {
-		h.allowed = func(ip netip.Addr) bool { return ip == o.peer }
-	} else {
-		h.allowed = lanPrefix(bound).Contains
+	if !o.remote {
+		h.lan = lanPrefix(bound)
 	}
 	srv := newHTTPServer(h)
-	edge := newEdgeListener(ln, remote)
+	edge := newEdgeListener(ln, o.remote)
 	go srv.Serve(tls.NewListener(edge, &tls.Config{MinVersion: tls.VersionTLS12, NextProtos: []string{"http/1.1"},
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return e.cert() }}))
 	outcome := "interrupted"
-	open := []any{"label", o.label}
-	if remote {
-		open = append(open, "peer", o.peer.String())
-	}
-	log.Info("enroll_open", open...)
+	log.Info("enroll_open", "label", o.label)
 	defer func() {
 		srv.Close()
 		log.Info("enroll_closed", "result", outcome)
 	}()
 	code := e.configLine + ";enroll=" + token
-	if remote {
+	if o.remote {
 		_, host, _, err := parseCode(e.configLine)
 		if err != nil {
 			return "", err
@@ -138,6 +138,8 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 			outcome = "declined"
 		case errors.Is(r.err, errEnrollTimeout):
 			outcome = "timeout"
+		case errors.Is(r.err, errPairFailed):
+			outcome = "pair_failed"
 		default:
 			outcome = "failed"
 		}
@@ -150,6 +152,11 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 			outcome = "timeout"
 			log.Info("enroll_timeout")
+		}
+		if o.remote { // 监听立即关闭，再给挂起的请求一点时间把结果送到手机
+			sctx, stop := context.WithTimeout(context.Background(), 800*time.Millisecond)
+			defer stop()
+			_ = srv.Shutdown(sctx)
 		}
 		return "", errEnrollTimeout
 	}
@@ -167,36 +174,37 @@ func lanPrefix(bound netip.Addr) netip.Prefix {
 }
 
 type enrollHandler struct {
-	e       *enroller
-	o       enrollOptions
-	token   string
-	ctx     context.Context
-	log     *slog.Logger                 // 带窗口标识与模式；注册码、密钥与证书从不写入
-	allowed func(source netip.Addr) bool // 只用于拒绝，不能代替注册码、私钥证明与终端确认
-	used    atomic.Bool
-	finish  func(id string, err error)
+	e      *enroller
+	o      enrollOptions
+	token  string
+	ctx    context.Context
+	log    *slog.Logger // 带窗口标识与模式；注册码、配对码及其承诺、密钥与证书从不写入
+	lan    netip.Prefix // 本机登记只收这个网段；远程登记的来源只记审计，不作判断
+	used   atomic.Bool
+	finish func(id string, err error)
 }
 
 func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	src := sourceIP(r)
-	attempt := func(result string, more ...any) {
-		h.log.Info("enroll_attempt", append([]any{"source", src, "result", result}, more...)...)
+	preflight := h.o.remote && r.URL.Path == "/enroll/preflight"
+	event := "enroll_attempt"
+	if preflight {
+		event = "enroll_preflight"
 	}
-	if ip, err := netip.ParseAddr(src); err != nil || !h.allowed(ip.Unmap()) {
+	attempt := func(result string, more ...any) {
+		h.log.Info(event, append([]any{"source", src, "result", result}, more...)...)
+	}
+	if ip, err := netip.ParseAddr(src); !h.o.remote && (err != nil || !h.lan.Contains(ip.Unmap())) {
 		attempt("source_rejected")
-		if h.o.peer.IsValid() {
-			writeError(w, http.StatusForbidden, "not_allowed", "这台设备不在本次登记范围内")
-		} else {
-			writeError(w, http.StatusForbidden, "not_lan", "只能在家里局域网登记")
-		}
+		writeError(w, http.StatusForbidden, "not_lan", "只能在家里局域网登记")
 		return
 	}
-	if r.Method != http.MethodPost || r.URL.Path != "/enroll" {
+	if r.Method != http.MethodPost || r.URL.Path != "/enroll" && !preflight {
 		attempt("not_found")
 		writeError(w, http.StatusNotFound, "not_found", "没有这个地址")
 		return
 	}
-	var req enrollRequest
+	var req remoteEnrollRequest
 	if json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req) != nil {
 		attempt("bad_request")
 		writeError(w, http.StatusBadRequest, "bad_request", "请求格式不正确")
@@ -217,7 +225,18 @@ func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	fp := fingerprint(spki)
 	shown := shortFingerprint(fp) // 与终端、设备屏幕上的写法一致
-	if !h.used.CompareAndSwap(false, true) {
+	if h.o.remote && !preflight && !pairCommitPattern.MatchString(req.Pair) {
+		attempt("bad_pair", "fingerprint", shown)
+		writeError(w, http.StatusBadRequest, "bad_pair", "缺少配对码承诺或格式不正确")
+		return
+	}
+	// 预检只看注册码是否还能用，不占用它
+	if preflight && !h.used.Load() {
+		attempt("ok", "fingerprint", shown)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "label": h.o.label})
+		return
+	}
+	if preflight || !h.used.CompareAndSwap(false, true) {
 		attempt("token_used", "fingerprint", shown)
 		writeError(w, http.StatusConflict, "token_used", "注册码已被使用")
 		return
@@ -227,14 +246,15 @@ func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithCancel(h.ctx)
 	defer cancel()
 	defer context.AfterFunc(r.Context(), cancel)()
-	if !h.o.confirm(ctx, fp, src) || ctx.Err() != nil {
-		err := errEnrollDeclined
-		if errors.Is(h.ctx.Err(), context.DeadlineExceeded) {
-			err = errEnrollTimeout
-			h.log.Info("enroll_timeout", "source", src, "fingerprint", shown)
-		} else {
-			h.log.Info("enroll_declined", "source", src, "fingerprint", shown)
+	if h.o.remote {
+		if err := h.pair(ctx, req.Pair, src, shown); err != nil {
+			writeError(w, http.StatusForbidden, "pair_failed", "配对码不正确或已作废")
+			h.finish("", err)
+			return
 		}
+	}
+	if !h.o.confirm(ctx, fp, src) || ctx.Err() != nil {
+		err := h.stopped(src, shown)
 		writeError(w, http.StatusForbidden, "declined", "家里电脑没有同意这次登记")
 		h.finish("", err)
 		return
@@ -259,6 +279,33 @@ func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.finish(id, nil)
 }
 
+// pair 等终端录入配对码。只比较承诺；错满次数、窗口关闭或对方断开都使本次登记作废。
+func (h *enrollHandler) pair(ctx context.Context, want, src, shown string) error {
+	for n := 1; n <= pairAttempts; n++ {
+		h.log.Info("enroll_pair_prompt", "source", src, "fingerprint", shown, "attempt", n)
+		got, ok := h.o.pair(ctx, n)
+		if !ok || ctx.Err() != nil {
+			return h.stopped(src, shown)
+		}
+		if subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1 {
+			h.log.Info("enroll_pair_verified", "source", src, "fingerprint", shown, "attempt", n)
+			return nil
+		}
+		h.log.Info("enroll_pair_rejected", "source", src, "fingerprint", shown, "attempt", n)
+	}
+	return errPairFailed
+}
+
+// stopped 记下没有等到同意的原因。
+func (h *enrollHandler) stopped(src, shown string) error {
+	if errors.Is(h.ctx.Err(), context.DeadlineExceeded) {
+		h.log.Info("enroll_timeout", "source", src, "fingerprint", shown)
+		return errEnrollTimeout
+	}
+	h.log.Info("enroll_declined", "source", src, "fingerprint", shown)
+	return errEnrollDeclined
+}
+
 // parseCode 拆开合一码，返回一行配置里的 lan 主机与一次性注册码。
 func parseCode(code string) (lanHost, originHost, token string, err error) {
 	bad := errors.New("注册码格式不正确")
@@ -280,15 +327,6 @@ func parseCode(code string) (lanHost, originHost, token string, err error) {
 		return "", "", "", bad
 	}
 	return lanHost, originHost, kv["enroll"], nil
-}
-
-// checkPeer 接受一个可作为 tailnet 来源的 IPv4 地址。
-func checkPeer(s string) (netip.Addr, error) {
-	ip, err := netip.ParseAddr(s)
-	if err != nil || !ip.Is4() || ip.IsUnspecified() || ip.IsLoopback() || ip.IsMulticast() || ip == netip.AddrFrom4([4]byte{255, 255, 255, 255}) {
-		return netip.Addr{}, errors.New("--peer 必须是要登记的那台设备的 Tailscale IPv4 地址")
-	}
-	return ip, nil
 }
 
 func checkLabel(s string) (string, error) {

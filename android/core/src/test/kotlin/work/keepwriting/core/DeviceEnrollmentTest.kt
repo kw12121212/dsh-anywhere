@@ -50,10 +50,11 @@ class DeviceEnrollmentTest {
         var shown = ""
         val e = phone.enrollment(phone.remoteConfig)
         val grant = e.request { shown = it }
-        assertEquals(listOf(TestPki.HOST to 13083), phone.tailnetDials.toList())
+        assertEquals(List(2) { TestPki.HOST to 13083 }, phone.tailnetDials.toList(), "预检与登记都走 Tailscale")
         assertEquals(emptyList(), phone.dials.toList(), "不直连局域网")
         assertEquals(1, phone.tailnetWaits.get())
-        assertTrue("\r\nHost: ${TestPki.HOST}:13083\r\n" in gateway.server.requests.single(), "按规范主机名提交")
+        assertEquals(listOf("POST /enroll/preflight", "POST /enroll"), gateway.paths())
+        assertTrue(gateway.server.requests.all { "\r\nHost: ${TestPki.HOST}:13083\r\n" in it }, "按规范主机名提交")
         assertEquals(DeviceEnrollment.fingerprint(keys.issued.values.single().chain[0].publicKey.encoded), shown)
         assertTrue(Regex("([0-9A-F]{4} ){3}[0-9A-F]{4}").matches(shown), "与家里终端的写法一致")
         e.finish(grant)
@@ -80,11 +81,103 @@ class DeviceEnrollmentTest {
         check(Reason.UNREACHABLE, "连不上登记口")
         assertEquals(sent, gateway.server.requests.size, "没有提交注册码")
         phone.online = true
-        for ((code, want) in listOf("not_allowed" to Reason.UNREACHABLE, "declined" to Reason.DECLINED, "token_used" to Reason.BAD_CODE)) {
+        for ((code, want) in listOf("pair_failed" to Reason.PAIR_REJECTED, "bad_pair" to Reason.BAD_REPLY, "declined" to Reason.DECLINED, "token_used" to Reason.BAD_CODE)) {
             gateway.enrollReply = { TestHome.response(403, """{"ok":false,"code":"$code","error":"x"}""") }
             check(want, code)
         }
         assertEquals(1, phone.dials.size, "只有第一次本机登记走局域网，失败后也不回落")
+    }
+
+    // [req:device-sign-in#phone-enrollment]（remote-pair-after-preflight）
+    @Test
+    fun remotePairAfterPreflightIsShownAndSubmitted() {
+        val seen = mutableListOf<Any>()
+        gateway.onEnroll = { seen += "submitted" }
+        val e = phone.enrollment(phone.remoteConfig)
+        val grant = e.request(onPairing = { seen.add(listOf(it, gateway.paths())) }) { seen += "fingerprint" }
+        assertEquals("fingerprint", seen[0], "指纹照常显示")
+        val (pairing, before) = seen[1] as List<*>
+        assertEquals(listOf("POST /enroll/preflight"), before, "预检之后、提交之前显示")
+        assertEquals(listOf<Any>("submitted"), seen.drop(2))
+        pairing as DeviceEnrollment.Pairing
+        assertTrue(Regex("[0-9]{6}").matches(pairing.code))
+        assertEquals(TestPki.HOST to "老板的手机", pairing.host to pairing.label)
+        assertEquals(listOf<String?>(DeviceEnrollment.pairCommit(gateway.token, pairing.code)), gateway.pairs.toList())
+        assertTrue(gateway.server.requests.none { "\"${pairing.code}\"" in it }, "明文码不发出去")
+        e.finish(grant)
+        for (secret in listOf(pairing.code, gateway.pairs.single()!!)) {
+            assertTrue(secret !in files(), "不落盘")
+            for (text in listOf(pairing.toString(), grant.toString(), e.toString())) assertTrue(secret !in text)
+        }
+        assertEquals(6, List(200) { DeviceEnrollment.newPairCode() }.also { assertTrue(it.toSet().size > 150, "每次都是新的") }.map { it.length }.toSet().single())
+    }
+
+    // [req:device-sign-in#phone-enrollment]（remote-pair-after-preflight）
+    @Test
+    fun remotePreflightFailureShowsNoPairCode() {
+        fun reply(status: Int, body: String): () -> String = { TestHome.response(status, body) }
+        for ((r, want) in listOf(
+            reply(403, """{"ok":false,"code":"bad_token","error":"x"}""") to Reason.BAD_CODE,
+            reply(409, """{"ok":false,"code":"token_used","error":"x"}""") to Reason.BAD_CODE,
+            reply(404, """{"ok":false,"code":"not_found","error":"x"}""") to Reason.BAD_REPLY,
+            reply(200, """{"ok":true}""") to Reason.BAD_REPLY,
+            reply(200, """{"ok":true,"label":" "}""") to Reason.BAD_REPLY,
+            reply(200, """{"ok":true,"label":"${"长".repeat(41)}"}""") to Reason.BAD_REPLY,
+            { "" } to Reason.INTERRUPTED,
+        )) {
+            gateway.preflightReply = r
+            val e = phone.enrollment(phone.remoteConfig)
+            assertEquals(want, assertFailsWith<EnrollException> { e.request(onPairing = { error("预检没通过就出码") }) {} }.reason)
+        }
+        phone.tailnetUp = false
+        assertFailsWith<EnrollException> { phone.enrollment(phone.remoteConfig).request(onPairing = { error("没有就绪就出码") }) {} }
+        assertEquals(0, gateway.pairs.size, "没有提交登记")
+        assertEquals(0, keys.issued.size)
+        // 预检期间取消：不出码，也不提交
+        phone.tailnetUp = true
+        val e = phone.enrollment(phone.remoteConfig)
+        gateway.preflightReply = { e.cancel(); TestHome.ok("""{"ok":true,"label":"x"}""") }
+        assertEquals(Reason.INTERRUPTED, assertFailsWith<EnrollException> { e.request(onPairing = { error("取消后仍出码") }) {} }.reason)
+        assertEquals(0, gateway.pairs.size)
+    }
+
+    @Test
+    fun pairCommitMatchesSharedVectors() {
+        val cases = ((Json.parse(File("..", "..").resolve("testdata/enroll-pair-vectors.json").readText()) as Json.Value.Object).members["cases"] as Json.Value.Array).items
+        assertTrue(cases.size >= 3)
+        for (c in cases) {
+            fun text(k: String) = ((c as Json.Value.Object).members[k] as Json.Value.StringValue).value
+            assertEquals(text("commit"), DeviceEnrollment.pairCommit(text("token"), text("code")), text("name"))
+        }
+    }
+
+    // [req:device-sign-in#phone-enrollment]（remote-pair-failed）
+    @Test
+    fun remotePairFailureKeepsOldRegistration() {
+        phone.enroll()
+        val old = phone.identity.registered(TestPki.HOST)
+        val before = files()
+        gateway.enrollReply = { TestHome.response(403, """{"ok":false,"code":"pair_failed","error":"x"}""") }
+        var code = ""
+        val e = assertFailsWith<EnrollException> { phone.enrollment(phone.remoteConfig).request(onPairing = { code = it.code }) {} }
+        assertEquals(Reason.PAIR_REJECTED, e.reason)
+        assertEquals(old, phone.identity.registered(TestPki.HOST))
+        assertEquals(before, files())
+        assertEquals(1, keys.issued.size, "新密钥已删除")
+        val trace = java.io.StringWriter().also { e.printStackTrace(java.io.PrintWriter(it)) }.toString()
+        for (secret in listOf(code, gateway.pairs.last()!!, gateway.token)) assertTrue(secret !in trace)
+        gateway.enrollReply = null
+        var second = ""
+        phone.enrollment(phone.remoteConfig).request(onPairing = { second = it.code }) {}
+        assertEquals(DeviceEnrollment.pairCommit(gateway.token, second), gateway.pairs.last(), "重新发起用新的码")
+    }
+
+    // [req:device-sign-in#phone-enrollment]（local-no-pairing）
+    @Test
+    fun localEnrollmentHasNoPairing() {
+        phone.enrollment().request(onPairing = { error("本机登记不应出码") }) {}
+        assertEquals(listOf("POST /enroll"), gateway.paths(), "不预检")
+        assertEquals(listOf<String?>(null), gateway.pairs.toList())
     }
 
     // [req:device-sign-in#phone-enrollment]（not-home）
