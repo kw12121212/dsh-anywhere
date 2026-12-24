@@ -1935,19 +1935,30 @@ class ChatController(
     fun canQueueOfflineVoice(): Boolean = offlineHint != null && currentSessionId != null && sendQueue?.canAccept(0) == true
 
     /**
+     * 离线录音开始时快照聊天归属（offline-voice-target）：开始录音的聊天仍是当前聊天、非 Agent 会话且会话已就绪才返回；
+     * window 取此刻已知的最大顺序值（本地行与服务端消息对账用，入队后不再重算）。主线程调用。
+     */
+    fun snapshotOfflineVoiceTarget(chatId: String): OfflineVoiceTarget? {
+        if (agent || chatId != botId) return null
+        val sid = currentSessionId ?: return null
+        return OfflineVoiceTarget(keyOf(chatId), chatId, sid, maxKnownSeq())
+    }
+
+    /**
      * 离线查看时按住麦克风录完（offline-media-outbox）：录音写入私有暂存目录并入队为待转写语音行（不发出转写请求、
      * 不产生音频消息），联网补发时先转写再发文字。仅离线查看、会话已就绪且队列未满时执行；其它情况提示并返回 false。
+     * 行的聊天归属（含对账窗口）取自开始录音时的快照 [target]：切聊天后仍排进原聊天，拿不到即提示拒绝、不回落当前聊天。
      * 主线程回调（录音封装在后台线程完成）。
      */
-    fun queueOfflineVoice(bytes: ByteArray): Boolean {
+    fun queueOfflineVoice(bytes: ByteArray, target: OfflineVoiceTarget?): Boolean {
         val queue = sendQueue ?: return false
         if (offlineHint == null || agent) return false
-        val sid = currentSessionId ?: run {
+        // 行的归属（含对账窗口）一律取开始录音时的快照：切聊天后当前 botId / 会话已指向新聊天，不得回落去读
+        val voice = target ?: run {
             notice = tr("会话未就绪，稍后再录", "Session not ready, try again shortly")
             noticeIsLoadError = false
             return false
         }
-        val id = botId ?: return false
         if (!queue.canAccept(bytes.size.toLong())) {
             showQueueFullNotice()
             return false
@@ -1970,12 +1981,12 @@ class ChatController(
         queue.enqueue(
             work.keepwriting.core.SendQueue.Draft(
                 outboxId = outboxStore.reserveId(),
-                chatKey = keyOf(id),
-                chatId = id,
-                sessionId = sid,
+                chatKey = voice.chatKey,
+                chatId = voice.chatId,
+                sessionId = voice.sessionId,
                 text = "",
                 display = tr("语音（联网后转写发送）", "Voice (transcribed and sent when back online)"),
-                window = maxKnownSeq(),
+                window = voice.window,
                 requestId = work.keepwriting.core.StagedAttachments.newRequestId(),
                 mode = null,
                 via = work.keepwriting.core.SendQueue.Via.BOT_SEND,
@@ -1985,7 +1996,8 @@ class ChatController(
         ) { ok ->
             if (ok) {
                 refreshOutboxView()
-                sendScrollSignal++
+                // 只在用户仍停在这个聊天时滚动：在别的聊天入队原聊天的语音行，不把当前页面滚到底
+                if (botId == voice.chatId) sendScrollSignal++
                 onOfflineQueued?.invoke()
             } else {
                 queue.deleteMedia(media)

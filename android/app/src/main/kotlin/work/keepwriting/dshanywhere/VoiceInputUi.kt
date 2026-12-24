@@ -43,13 +43,21 @@ import java.io.ByteArrayOutputStream
 import java.util.Base64
 
 /**
+ * 离线录音的聊天归属快照（offline-voice-target）：开始录音那一刻取自页面所在的聊天，随离线 WAV 回调原样带回 controller 入队。
+ * 切聊天后 controller 的当前聊天 / 会话 / 对账窗口都已指向新聊天，行只能按这份快照建；[window] 是此刻已知的最大顺序值，
+ * 决定本地行何时与服务端消息对账确认，入队后不再重算。
+ */
+data class OfflineVoiceTarget(val chatKey: String, val chatId: String, val sessionId: String, val window: Long)
+
+/**
  * 语音听写 UI（dsbot043-voice-input）：按住麦克风录音、松开转写，文字经 [onText] 追加插入
  * 输入框（不自动发送）。录音 16kHz 单声道 16-bit PCM 只在内存（AudioRecord 读进
  * ByteArrayOutputStream），结束封装 WAV 转 base64 立即丢弃；超 120 秒本地截断提示。
  * speech-transcribe 失败显示服务端原因；RECORD_AUDIO 未授权时提示去系统设置开启。
  * 音频内容不写日志与磁盘。
- * 离线查看（offline-media-outbox）：[offlineAvailable] 为真时松开不转写，WAV 字节交给 [onRecordedOffline] 作为待转写
- * 语音行排进离线队列（由页面把录音写入应用私有暂存目录），联网后自动转写发送；录音前 [canQueueOffline] 为假则提示不录。
+ * 离线查看（offline-media-outbox）：[offlineAvailable] 为真时松开不转写，WAV 字节连同开始录音时的聊天归属
+ * （[OfflineVoiceTarget]，经 [captureOfflineTarget] 在 [start] 时快照）交给 [onRecordedOffline] 作为待转写语音行排进
+ * 原聊天的离线队列（由页面把录音写入应用私有暂存目录），联网后自动转写发送；录音前队列不可用或拿不到归属则提示不录。
  */
 @Stable
 class VoiceDictation(
@@ -73,11 +81,17 @@ class VoiceDictation(
     /** 离线时还能不能再录一条排进队列（该聊天有会话且队列未满）；为假时按住即提示、不开始录音。 */
     var canQueueOffline: () -> Boolean = { false }
 
-    /** 离线录音完成（WAV 字节；已过 300ms 门槛，未被丢弃），主线程回调。 */
-    var onRecordedOffline: (ByteArray) -> Unit = {}
+    /** 开始录音时取聊天归属快照（页面按自己所在的 botId / roomId 向 controller 要）；拿不到返回 null。主线程调用。 */
+    var captureOfflineTarget: () -> OfflineVoiceTarget? = { null }
+
+    /** 离线录音完成（WAV 字节；已过 300ms 门槛，未被丢弃）连同开始录音时的聊天归属，主线程回调；归属拿不到时为 null。 */
+    var onRecordedOffline: (ByteArray, OfflineVoiceTarget?) -> Unit = { _, _ -> }
 
     private val main = android.os.Handler(android.os.Looper.getMainLooper())
     private var recorder: PcmRecorder? = null
+
+    /** 开始录音那一刻的聊天归属（offline-voice-target）：实例私有、只在主线程读写；切聊天后回调仍按它入队到原聊天。 */
+    private var offlineTarget: OfflineVoiceTarget? = null
 
     /** 显示一条瞬时提示（权限拒绝等页面侧触发）。 */
     fun showHint(text: String) {
@@ -88,8 +102,12 @@ class VoiceDictation(
     /** 开始录音；无权限或占用失败时给出提示并保持未开始。 */
     fun start(context: Context) {
         if (recording || busy) return
-        // 离线查看时先拦队列已满 / 会话未就绪，不白录（offline-media-outbox）
-        if (offlineAvailable() && !canQueueOffline()) {
+        // 聊天归属在开始录音时快照（offline-voice-target）：必须在上面这道重复 / 忙碌守卫之后——录音中再次触发会用当前聊天
+        // 覆盖进行中录音的归属；在线开始也快照，录音途中变离线时松手仍按原聊天入队
+        val offline = offlineAvailable()
+        offlineTarget = captureOfflineTarget()
+        // 离线查看时先拦队列已满 / 会话未就绪（含拿不到归属），不白录（offline-media-outbox）
+        if (offline && (!canQueueOffline() || offlineTarget == null)) {
             message = tr("离线队列已满或会话未就绪，先删除一些排队内容", "The offline queue is full or the session isn't ready. Remove some queued items first")
             messageSeq += 1
             return
@@ -113,8 +131,8 @@ class VoiceDictation(
     }
 
     /**
-     * 结束录音并发起转写；录音过短（<300ms）视为误触丢弃。离线查看时不转写：WAV 交给 [onRecordedOffline]
-     * 排进离线队列（不插入输入框），120 秒截断仍按已录内容排队。
+     * 结束录音并发起转写；录音过短（<300ms）视为误触丢弃。离线查看时不转写：WAV 连同开始录音时的聊天归属交给
+     * [onRecordedOffline] 排进原聊天的离线队列（不插入输入框），120 秒截断仍按已录内容排队。
      */
     fun stopAndTranscribe() {
         val r = recorder ?: return
@@ -124,10 +142,13 @@ class VoiceDictation(
         if (pcm == null || pcm.size < VoiceInput.SAMPLE_RATE * 2 * 3 / 10) return
         if (r.truncated) showHint(tr("已达 120 秒上限，已截断", "Reached the 120-second limit; truncated"))
         if (offlineAvailable()) {
+            // 归属取开始录音时的快照（切聊天后 controller 的当前聊天已是别的聊天，不能现取）；实例里没有才现取一次，
+            // 拿不到就是 null，controller 会拒绝并提示，不回落到当前聊天。在主线程取好再进线程
+            val target = offlineTarget ?: captureOfflineTarget()
             // WAV 封装（近 120 秒约 5MiB）放后台线程，回调转主线程
             Thread {
                 val wav = VoiceInput.wav(pcm)
-                main.post { onRecordedOffline(wav) }
+                main.post { onRecordedOffline(wav, target) }
             }.start()
             return
         }

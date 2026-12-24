@@ -542,7 +542,9 @@ fun RoomChatPage(
                     // 离线查看（offline-media-outbox）：录音不转写，排进离线语音队列，联网后自动转写发送
                     d.offlineAvailable = { controller.offlineHint != null }
                     d.canQueueOffline = { controller.canQueueOfflineVoice() }
-                    d.onRecordedOffline = { controller.queueOfflineVoice(it) }
+                    // 归属在开始录音时按本页的 roomId 快照：切聊天后离线录音仍排进原群（offline-voice-target）
+                    d.captureOfflineTarget = { controller.snapshotOfflineVoiceTarget(roomId) }
+                    d.onRecordedOffline = { bytes, target -> controller.queueOfflineVoice(bytes, target) }
                 }
             } else {
                 null

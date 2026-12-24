@@ -137,14 +137,16 @@ describe('fix-pixel-office-voice-input：像素办公室聊天面板补传语音
   })
 
   it('pages-gate-on-speech-live：BotChatPage.kt 与 RoomChatPage.kt 仍以 voiceTranscribe != null && VoiceInput.speechLive(state) 门控听写', () => {
-    for (const [name, src] of [
-      ['BotChatPage.kt', botPage],
-      ['RoomChatPage.kt', roomPage],
+    for (const [name, src, idParam] of [
+      ['BotChatPage.kt', botPage, 'botId'],
+      ['RoomChatPage.kt', roomPage, 'roomId'],
     ] as const) {
       const gated = /val dictation = if \(voiceTranscribe != null && work\.keepwriting\.core\.VoiceInput\.speechLive\(state\)\)/
       expect(gated.test(src), `${name} 的听写门控应保持 voiceTranscribe != null && speechLive(state)`).toBe(true)
-      // 门控成立时才接离线语音队列（offline-media-outbox）：三件套仍挂在同一个 rememberVoiceDictation 上
-      expect(src, `${name} 仍把离线录音接入队列`).toContain('d.onRecordedOffline = { controller.queueOfflineVoice(it) }')
+      // 门控成立时才接离线语音队列（offline-media-outbox）：三件套仍挂在同一个 rememberVoiceDictation 上；
+      // 归属在开始录音时按本页的 botId / roomId 快照（fix-android-offline-voice-target：切聊天后离线录音仍排进原聊天）
+      expect(src, `${name} 开始录音时须按 ${idParam} 快照聊天归属`).toContain(`d.captureOfflineTarget = { controller.snapshotOfflineVoiceTarget(${idParam}) }`)
+      expect(src, `${name} 仍把离线录音接入队列，且按快照的归属入队`).toContain('d.onRecordedOffline = { bytes, target -> controller.queueOfflineVoice(bytes, target) }')
     }
   })
 })

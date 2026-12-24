@@ -1513,14 +1513,26 @@ class RoomChatController(
     fun canQueueOfflineVoice(): Boolean = offlineHint != null && roomId != null && sendQueue?.canAccept(0) == true
 
     /**
+     * 离线录音开始时快照群聊归属（offline-voice-target）：开始录音的群仍是当前群才返回；window 取此刻的对账窗口
+     * （入队后不再重算）。主线程调用。
+     */
+    fun snapshotOfflineVoiceTarget(chatId: String): OfflineVoiceTarget? {
+        if (chatId != roomId) return null
+        val id = roomId ?: return null
+        return OfflineVoiceTarget(keyOf(id), id, id, window())
+    }
+
+    /**
      * 离线查看时按住麦克风录完（offline-media-outbox，群聊）：录音写入私有暂存目录并入队为待转写语音行（不发出转写
      * 请求、不产生音频消息），联网补发时先转写再发文字。仅离线查看、群会话已就绪且队列未满时执行；其它情况提示并返回 false。
+     * 行的群归属（含对账窗口）取自开始录音时的快照 [target]：切群后仍排进原群，拿不到即提示拒绝、不回落当前群。
      * 主线程回调（录音封装在后台线程完成）。
      */
-    fun queueOfflineVoice(bytes: ByteArray): Boolean {
+    fun queueOfflineVoice(bytes: ByteArray, target: OfflineVoiceTarget?): Boolean {
         val queue = sendQueue ?: return false
         if (offlineHint == null) return false
-        val id = roomId ?: run {
+        // 行的归属（含对账窗口）一律取开始录音时的快照：切聊天后当前 roomId 已指向新群，不得回落去读
+        val voice = target ?: run {
             notice = tr("群会话未就绪，稍后再录", "Group session not ready, try again shortly")
             noticeIsLoadError = false
             return false
@@ -1547,12 +1559,12 @@ class RoomChatController(
         queue.enqueue(
             work.keepwriting.core.SendQueue.Draft(
                 outboxId = outboxStore.reserveId(),
-                chatKey = keyOf(id),
-                chatId = id,
-                sessionId = id,
+                chatKey = voice.chatKey,
+                chatId = voice.chatId,
+                sessionId = voice.sessionId,
                 text = "",
                 display = tr("语音（联网后转写发送）", "Voice (transcribed and sent when back online)"),
-                window = window(),
+                window = voice.window,
                 requestId = work.keepwriting.core.StagedAttachments.newRequestId(),
                 mode = null,
                 via = work.keepwriting.core.SendQueue.Via.PROMPT,
@@ -1562,7 +1574,8 @@ class RoomChatController(
         ) { ok ->
             if (ok) {
                 refreshOutboxView()
-                sendScrollSignal++
+                // 只在用户仍停在这个群时滚动：在别的群入队原群的语音行，不把当前页面滚到底
+                if (roomId == voice.chatId) sendScrollSignal++
                 onOfflineQueued?.invoke()
             } else {
                 queue.deleteMedia(media)
