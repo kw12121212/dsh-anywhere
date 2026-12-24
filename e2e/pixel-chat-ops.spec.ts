@@ -537,6 +537,11 @@ test.describe('electron-office-chat-ops-wiring', () => {
     await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()
     await s.page.getByTestId('offline-clear-btn').click()
     await expect(s.page.getByTestId('offline-cleared')).toBeVisible()
+    // 界面的 0 命中是弱断言：点清缓存时命中列表先被界面自己清空、新搜索又是异步的，不等搜索返回就能通过，
+    // 「清缓存没删掉消息索引」时它仍然绿。所以直接问接口，确认索引真的被清掉了。
+    expect(
+      await s.page.evaluate(() => (window as unknown as { dshPixel: { offlineSearch(query: string): Promise<unknown[]> } }).dshPixel.offlineSearch('cached room'))
+    ).toEqual([])
     await s.page.getByTestId('offline-search-input').fill('cached room ')
     await expect(s.page.getByTestId('offline-hit')).toHaveCount(0)
     // 清缓存只清读缓存与消息索引：离线发送队列不受影响，清完仍是空的

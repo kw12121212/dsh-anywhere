@@ -85,6 +85,23 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
     expect(zeroHit, 'offline-hit 0 断言必须在清缓存之后').toBeGreaterThan(clearClick)
     expect(zeroHit, 'offline-hit 0 断言必须在恢复在线之前').toBeLessThan(offlineOff)
 
+    // 只断界面 0 命中是弱的：点清缓存时界面自己先把命中列表清空，新搜索又是异步的，
+    // toHaveCount(0) 第一次检查就满足、不等搜索返回——「清缓存不删消息索引」时它仍然绿。
+    // 所以还要直接问接口：offline-cleared 可见之后、恢复在线之前，offlineSearch('cached room') 必须返回 []。
+    const clearedVisible = positionOf(body, "await expect(s.page.getByTestId('offline-cleared')).toBeVisible()", clearClick)
+    expect(clearedVisible, 'offline-cleared 断言必须在清缓存之后').toBeGreaterThan(clearClick)
+    const clearedToOff = body.slice(clearedVisible, offlineOff)
+    const directSearch = positionOf(clearedToOff, "offlineSearch('cached room')")
+    // 对 [] 的断言要属于这次直接调用所在的语句（语句可以跨行，断言常写在末行），而不是别处另有一句 toEqual([])。
+    // 语句边界：下一条顶格缩进 4 空格的新语句，或本段结束。
+    const afterSearch = clearedToOff.slice(directSearch)
+    const nextStatement = afterSearch.search(/\n {4}(?:await|expect|const|let|\}|\]\)|\/\/)/)
+    const statement = nextStatement === -1 ? afterSearch : afterSearch.slice(0, nextStatement)
+    expect(statement, 'offlineSearch 直接调用的同一语句里必须断言 toEqual([])').toContain('toEqual([])')
+    expect(clearedToOff.slice(0, directSearch), 'offline-cleared 与直接调用之间不能再点一次清缓存').not.toContain(
+      "getByTestId('offline-clear-btn').click()"
+    )
+
     // 清缓存后离线发送队列不受影响：点击前队列为空的提示可见，清完之后仍然可见。
     const queueEmptyBefore = positionOf(body, "await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()", offlineOn)
     expect(queueEmptyBefore, 'offline-queue-empty 必须在进入离线之后').toBeGreaterThan(offlineOn)
