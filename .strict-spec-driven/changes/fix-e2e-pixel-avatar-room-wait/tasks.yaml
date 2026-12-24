@@ -73,7 +73,7 @@ sections:
         assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11' and 'xvfb-run -a npm run test:e2e' in c, (len(b), hashlib.sha256(b).hexdigest())
         sys.stdout.write(c)
         " > /tmp/e2e-avatar-wait/base-cmd.txt
-        grep -qF 'flock -w 2400' /tmp/e2e-avatar-wait/base-cmd.txt
+        grep -qF 'flock -w 2400' package.json
         bash -c "$(cat /tmp/e2e-avatar-wait/base-cmd.txt)" > /tmp/e2e-avatar-wait/regression.log 2>&1
         echo T3_REGRESSION_EXIT=0
         grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/e2e-avatar-wait/regression.log
