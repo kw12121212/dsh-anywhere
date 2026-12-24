@@ -1,0 +1,53 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED: {}
+  MODIFIED:
+    pixel-office-hud-skin:
+      strength: MUST
+      statement: 像素办公室的 HUD、聊天面板、卡片、对话框、表单与列表跟随团队偏好的主题（内置主题与 my-* 自定义主题）、强调色以及本机外观的明暗，像素场景配色固定不变；系统高对比度下 HUD 与面板回退系统色；连接状态在线时收成顶栏一角的像素状态灯；有本地缓存内容可显示时，连接中、重连中、离线也不展开完整状态面板，直接显示像素办公室内容并在顶栏状态灯如实显示连接中、重连中或离线（不伪装在线）；重连中（含界面显示「离线」徽标时，data-status 仍为 reconnecting）时顶栏状态灯旁提供「重试」按钮（中英可读名「重试」/「Retry」，可键盘聚焦），点按经既有重试通道立即触发一次重连重试、不展开完整状态面板；在线、连接中不显示该按钮；未配置、会话失效、请求被拒，或无任何可显示内容时的连接中、重连中、离线才展开完整状态说明与操作；并保留版本提示与 dsh-url 重新认证说明；顶栏操作为像素图标按钮，保留可读名称与快捷键提示且快捷键映射不变；面板、卡片与对话框套像素九宫格边框与像素滚动条；面包屑缺失名称时显示通用名称而不是原始 id；HUD 与面板语义色在其适用表面（背景、卡片与语义容器）上对比度不低于 4.5 比 1，链接浅色前景不直接裸放于气泡底板，English 模式可见文案无未本地化中文，所有文字仍是 DOM 文本且可读名称不受影响。
+      scenarios:
+        online-status-lamp:
+          - GIVEN: 像素办公室在线且可能带版本提示或旧远端提示
+          - WHEN: 页面显示在线小镇全景或聊天
+          - THEN: '完整连接状态面板不显示，顶栏一角显示像素状态灯（形状符号加可读名称 连接状态: 在线，保留 data-testid connection-status 与 data-status online），版本提示与旧远端提示以紧凑提示条保留'
+        offline-status-expanded:
+          - GIVEN: 像素办公室处于未配置、会话失效、请求被拒，或处于连接中、重连中、离线且本地没有任何可显示的缓存内容
+          - WHEN: 页面显示该状态
+          - THEN: 展开完整状态说明与操作按钮：未配置提示打开设置；会话失效显示会话失效、运行 dsh-url 的说明与打开设置入口且不含 token；请求被拒提供重试与打开设置；连接中与重连中显示对应说明与重试入口
+        cached-content-while-connecting:
+          - GIVEN: 像素办公室已有本地缓存的团队与/或聊天内容，且连接状态为连接中、重连中或离线
+          - WHEN: 页面加载或显示该状态
+          - THEN: 立即显示缓存内容（不先展示完整连接状态面板，不等待连接结果），顶栏状态灯如实显示连接中/重连中/离线及可读名称（data-status 为真实状态，不标为 online），连接在后台进行、恢复后原地更新；重连中（含界面显示「离线」徽标、data-status=reconnecting）时状态灯旁另有可键盘聚焦的「重试」/「Retry」按钮，点按触发既有重试且仍不展开完整状态面板，在线、连接中不显示该按钮
+        theme-accent-appearance-follow:
+          - GIVEN: 像素办公室在线并显示 HUD、聊天面板与卡片，团队偏好与本地外观已保存
+          - WHEN: 团队偏好 theme 或 accent 更新，或本机外观在 system、light、dark 间切换
+          - THEN: HUD、聊天面板、卡片与对话框的背景、文字、边框与强调色随主题、强调色与明暗更新，accent 上文字使用对比度不低于 4.5 的 accentInk，像素场景 Canvas 的像素配色不变
+        high-contrast-fallback:
+          - GIVEN: 系统开启高对比度模式
+          - WHEN: 用户打开像素办公室
+          - THEN: HUD 与面板背景与文字回退为系统 Canvas 与 CanvasText、像素边框图像关闭以保证可读，像素场景保持原配色
+        icon-buttons-shortcuts:
+          - GIVEN: 像素办公室 HUD 顶栏显示操作按钮
+          - WHEN: 用户用鼠标、键盘或读屏操作顶栏
+          - THEN: 每个操作是像素图标按钮（内联像素 SVG 对读屏隐藏），带可读名称 aria-label、快捷键提示 title 与原有 data-testid；需要你入口含待处理数量，静音保留 aria-pressed；全部快捷键与映射表不变
+        pixel-frame-and-scrollbar:
+          - GIVEN: 像素页显示面板、卡片、对话框或聊天面板，或有可滚动列表
+          - WHEN: 页面渲染并应用主题
+          - THEN: 这些容器套用主题色的像素九宫格边框覆盖层且不改变盒模型与文字起点，滚动条为方形像素皮肤，键盘焦点框在像素边框下可见；像素字体四档清晰的既有结果不变
+        breadcrumb-generic-fallback:
+          - GIVEN: 导航到缺少名称或名称为空串的建筑或 Bot
+          - WHEN: 面包屑渲染当前路径
+          - THEN: 缺失名称时显示通用名称（建筑或 Bot 的双语通用名），不显示 session- 或 group 之类原始 id；小镇首项显示「小镇」
+        hud-a11y-l10n:
+          - GIVEN: 像素办公室在中文与 English 两种语言下显示 HUD、面板与卡片
+          - WHEN: 用户用键盘与读屏浏览或运行未本地化中文扫描
+          - THEN: 所有文字仍是 DOM 文本，仅图标按钮与状态都有经 I18n 的双语可读名称，English 模式可见文案无未本地化中文且拉丁字形完整，代表性 HUD 与面板语义色在其适用表面上对比度不低于 4.5 比 1
+        status-lamp-retry:
+          - GIVEN: 像素办公室已有可显示的本地缓存内容、连接状态为 reconnecting（顶栏显示状态灯及「离线」徽标，而非完整状态面板）
+          - WHEN: 用户用鼠标或键盘点按状态灯旁的重试按钮
+          - THEN: 状态灯旁显示中英可读名为「重试」/「Retry」的原生按钮（可键盘聚焦、与 role=status 的状态灯元素分开），点按经既有重试通道立即触发一次重连重试且不展开完整状态面板；在线、连接中不显示该按钮；完整状态面板的重试与打开设置按钮不变
+  REMOVED: {}

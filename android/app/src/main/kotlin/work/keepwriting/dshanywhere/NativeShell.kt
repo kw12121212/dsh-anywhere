@@ -362,7 +362,8 @@ private fun ShellScaffold(
 
 /**
  * 连接编排器：把 DsbotConnection 的动作落到 NativeSession/HttpSocket/DialProbe 并把
- * 结果喂回状态机。**探测/建会话/gate/取 state/退避全部串行跑在单线程 executor**
+ * 结果喂回状态机。**探测/建会话/gate/退避串行跑在单线程 executor；state 请求的网络在专用单线程
+ * [stateFetchWorker] 上执行、应答回投 executor 应用（fix-android-state-fetch-off-executor）**
  * （评审修复：裸线程的竞态面——pendingRawUrl 双消费、退避打断健康订阅、状态可见性）；
  * feed 订阅自身长阻塞，放独立线程并持代际令牌（[feedGeneration]），被取代/停止时
  * 靠 stop 谓词与读超时（≤30s）自然收尾。
@@ -988,6 +989,12 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     private val probeWorker = work.keepwriting.core.ShutdownTolerantExecutor(
         Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-probe").apply { isDaemon = true } },
     )
+    // state 拉取的专用单线程（fix-android-state-fetch-off-executor）：state 请求可能含 30s 超时与弱网退避重试，
+    // 曾同步跑在唯一的状态 executor 上，慢网下 feed 事件触发的补拉、写操作后的刷新与收尾都排在它后面。现在网络只在本线程执行，
+    // 状态 executor 只做单飞登记与应答应用（见 fetchStateOnce）；不用 2 线程的聊天读取池，避免挤占聊天/媒体读取与多线程乱序
+    private val stateFetchWorker = work.keepwriting.core.ShutdownTolerantExecutor(
+        Executors.newSingleThreadExecutor { r -> Thread(r, "dsbot-state-fetch").apply { isDaemon = true } },
+    )
     /**
      * 前台探活的代际（每个连接周期自增，应用结果前比对）：停用、退后台、手动重试与新的连接周期都会让在途的旧结果作废——
      * 迟到的旧探活不得覆盖新周期，停用后不得再回调状态。
@@ -1349,6 +1356,11 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     private var flushing = false
     /** 在途期间又要求过补发（恢复在线时上一条还没回来）：本轮结束后再看一眼队列。executor 线程读写。 */
     private var flushRerun = false
+    /**
+     * 转在线时还没有 state 而首个 state 请求在途：补发先押后，等这次请求结束（成败不论）再放行（fix-android-state-fetch-off-executor）。
+     * 空快照会让 0.4.3 及以上远端的文件附件误走旧上传链路，所以不能抢在 state 应用之前认领。executor 线程读写。
+     */
+    private var flushAfterState = false
     /** 补发被网络失败打断后的重试序号（按退避 1 秒起步、封顶 60 秒）；一轮补发顺利完成或恢复在线时归零。 */
     private var flushAttempt = 0
     /** 补发重试定时的代际：离开在线后未到点的定时一律作废。 */
@@ -2039,6 +2051,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         offlineRetryGeneration.incrementAndGet()
         scheduler.shutdownNow()
         reconnectWorker.shutdownNow()
+        stateFetchWorker.shutdownNow()
         // 优雅关闭：已入队的第二段探活带着只此一份的 token 地址，要让它把建会话跑完（fix-offline-first-display）；
         // 之后迟到的投递由 ShutdownTolerantExecutor 静默丢弃
         probeWorker.shutdown()
@@ -2102,7 +2115,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             val remainingMs = timeoutMs - (android.os.SystemClock.elapsedRealtime() - startedAt)
             val stateApplied = headlessStateGeneration.get() != generationAtStart
             // flushing 只在 executor 上读写：判定（连同队列快照）投到 executor 上读，和状态变化串行。
-            // state 未应用时 quiescent 必为 false，不往 executor 排队：它正阻塞在探测 / state 的 HTTP I/O 上，
+            // state 未应用时 quiescent 必为 false，不往 executor 排队：它可能正阻塞在探测的 HTTP I/O 上（state 的网络已移到
+            // stateFetchWorker，但无界面同步的探测仍占 executor），
             // 无超时地等它会让取消与本轮时限失效（前台接管后还会误伤在途行）；直接进入下一轮，每 HEADLESS_POLL_MS 都能响应。
             val quiet = if (!stateApplied) {
                 false
@@ -2330,9 +2344,15 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     /**
      * 恢复在线后开始（或继续）补发：同一时刻只有一个补发循环；离线时不补发。
      * 上一条还没回来时只留一个标记：恢复在线的这次要求不能丢，否则迟到的不成功结果会让剩余的行一直等到下一次上线。executor 线程。
+     * 首个 state 还没应用而 state 请求在途时同样只留标记（[flushAfterState]）：空快照会让文件附件误走旧上传链路，
+     * 等 fetchStateOnce 回投结束（成败不论）再放行。
      */
     private fun flushQueuedSends() {
         if (status != DsbotConnection.Status.ONLINE) return
+        if (lastState == null && stateFetchRunning) {
+            flushAfterState = true
+            return
+        }
         if (flushing) {
             flushRerun = true
             return
@@ -3025,21 +3045,75 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
 
     override fun fetchState(localRevision: String?, liveKey: String?) = fetchStateOnce(localRevision, liveKey, quiet = false)
 
-    /** quiet=true（聊天条写操作后的补拉）：网络失败只放弃本次，不当作 feed 断线触发重连。 */
+    // ---- state 拉取的单飞登记（fix-android-state-fetch-off-executor；以下字段只在状态 executor 线程读写）----
+    /** stateFetchWorker 上是否有一个 state 请求在途。 */
+    private var stateFetchRunning = false
+    /** 在途期间又有触发：本轮应用完后按最新 [lastState] 重跑一次，不并发、不堆积。 */
+    private var stateFetchPending = false
+    /** 待重跑是否需要整份 state：在途期间登记过 localRevision == null 的请求。 */
+    private var stateFetchPendingFull = false
+    /** 待重跑是否仍按 quiet：在途期间登记的请求全部 quiet 才是 quiet。 */
+    private var stateFetchPendingQuiet = true
+
+    /**
+     * quiet=true（聊天条写操作后的补拉）：网络失败只放弃本次，不当作 feed 断线触发重连。
+     * 只在状态 executor 线程调用：本方法只做单飞登记，state 请求的网络在 [stateFetchWorker] 上执行，
+     * 应答经 executor.execute 回投后再应用（[applyStateResult] / [failHeadless] 始终在状态 executor 线程）。
+     */
     private fun fetchStateOnce(localRevision: String?, liveKey: String?, quiet: Boolean) {
-        val reply = requestState(localRevision, liveKey)
-        if (reply == null) {
-            // 无界面同步：state 没取回（网络失败）——记结果立即收尾，不靠超时；前台照旧不动状态，等下一轮事件
-            if (headless) failHeadless(BackgroundSyncPolicy.SyncResult.UNREACHABLE)
+        if (stopped) return
+        val full = localRevision == null
+        // 单飞：已有在途请求时只登记一次待重跑，合并 full（本次要整份则整份）与 quiet（全部 quiet 才 quiet）后立即返回
+        if (stateFetchRunning) {
+            stateFetchPending = true
+            stateFetchPendingFull = stateFetchPendingFull || full
+            stateFetchPendingQuiet = stateFetchPendingQuiet && quiet
             return
         }
-        applyStateResult(reply, quiet)
+        stateFetchRunning = true
+        stateFetchWorker.execute {
+            if (stopped) return@execute
+            val reply = try {
+                requestState(localRevision, liveKey)
+            } catch (_: Exception) {
+                null // 网络异常按没取回处理（保留原有 headless / quiet 分支）
+            }
+            executor.execute {
+                if (stopped) return@execute
+                try {
+                    if (reply == null) {
+                        // 无界面同步：state 没取回（网络失败）——记结果立即收尾，不靠超时；前台照旧不动状态，等下一轮事件
+                        if (headless) failHeadless(BackgroundSyncPolicy.SyncResult.UNREACHABLE)
+                    } else {
+                        applyStateResult(reply, quiet)
+                    }
+                } finally {
+                    // 无论成败都清在途；finally 保证应用抛异常时 running 也不会永久卡住
+                    stateFetchRunning = false
+                    if (stateFetchPending) {
+                        val needFull = stateFetchPendingFull
+                        val needQuiet = stateFetchPendingQuiet
+                        stateFetchPending = false
+                        stateFetchPendingFull = false
+                        stateFetchPendingQuiet = true
+                        // 在途期间登记的请求：按此刻最新的 lastState 重跑一次（要整份则不带 revision / liveKey）
+                        val base = lastState
+                        fetchStateOnce(if (needFull) null else base?.revision, if (needFull) null else base?.liveKey, needQuiet)
+                    }
+                    if (flushAfterState) {
+                        // 押后的补发放行（成败不论）：上面若已登记重跑，stateFetchRunning 为真，flushQueuedSends 会再押后一次等重跑结束，不以空快照抢跑
+                        flushAfterState = false
+                        flushQueuedSends()
+                    }
+                }
+            }
+        }
     }
 
     /** state 应答：解码结果、应答原文（供离线缓存整份保存团队列表，offline-viewing）与发出请求时的源。 */
     private class StateReply(val parsed: DsbotApi.Result, val rawBody: String, val origin: String?)
 
-    /** state 请求（调用方线程执行网络）；弱网下按可缓存只读请求的小退避重试（weak-network-chat-resilience，state 不经 postBot），
+    /** state 请求（在调用方线程执行网络：stateFetchWorker，或读线程上的补拉与兜底轮询）；弱网下按可缓存只读请求的小退避重试（weak-network-chat-resilience，state 不经 postBot），
      *  仍失败按既有语义返回 null（不动状态，下一轮事件重触发）。 */
     private fun requestState(localRevision: String?, liveKey: String?): StateReply? {
         val clean = graph.cleanUrl ?: return null

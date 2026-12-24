@@ -168,6 +168,21 @@ function nextRequestId(): string {
   return `px-${Date.now()}-${reqSeq}`
 }
 
+type OfflineQueueRowState = 'queued' | 'sending' | 'failed' | 'absent'
+
+/**
+ * 离线队列里同一 localId 那一行的状态。absent 表示可以放心回退重新入队：
+ * 取不到列表、调用抛错、返回非数组、没找到同 localId 的行或状态未知，都按 absent。
+ */
+async function offlineQueueRowState(localId: string): Promise<OfflineQueueRowState> {
+  const list = window.dshPixel?.offlineListQueue?.bind(window.dshPixel)
+  if (list === undefined) return 'absent'
+  const queue = await list().catch((): null => null)
+  if (!Array.isArray(queue)) return 'absent'
+  const status = queue.find((row) => row?.localId === localId)?.status
+  return status === 'queued' || status === 'sending' || status === 'failed' ? status : 'absent'
+}
+
 export function ChatPanel({
   lang,
   mode,
@@ -746,7 +761,40 @@ export function ChatPanel({
     )
     // 手动重试只针对仍保留的失败行（带附件的行）：不退回草稿，按本地记下的附件标记走同一条分发路径
     const retriedEntry = holder.entry
-    if (retriedEntry !== null) void dispatchSend(retriedEntry, draftKey, false, attachmentsAtSendRef.current.get(retriedEntry.localId) ?? false)
+    if (retriedEntry === null) return
+    const viaDispatch = (): void => void dispatchSend(retriedEntry, draftKey, false, attachmentsAtSendRef.current.get(retriedEntry.localId) ?? false)
+    // R1 返工（铁匠 B1）：离线重试优先复用队列里已有的那一行（主进程把它标回 queued，附件元数据不动）。
+    // enqueueSend 改普通 INSERT 后，沿用原 localId 再 offlineEnqueue 会主键冲突必败；接口缺失再回退原分发路径。
+    // 返回 false / 抛错：先查 offlineListQueue 里这一行的状态——queued / sending 直接复用，failed 再请主进程重试一次，只有 absent 才回退入队（见下）。在线保持原样。
+    const retryQueueItem = online ? undefined : window.dshPixel?.offlineRetryQueueItem?.bind(window.dshPixel)
+    if (retryQueueItem === undefined) {
+      viaDispatch()
+      return
+    }
+    const markRequeued = (): void =>
+      setOutbox((prev) => prev.map((e) => (e.localId === retriedEntry.localId ? { ...e, status: 'queued', error: null } : e)))
+    void retryQueueItem(retriedEntry.localId)
+      .catch((): boolean => false)
+      .then(async (reused) => {
+        // R2 返工（铁匠 B2）：主进程对已是 queued / sending 的行同样返回 false（状态灯队列先点过重试就会这样）——
+        // 这一行其实还在队列里，直接回退会再去 offlineEnqueue 撞主键；先查 offlineListQueue 里这一行的状态再决定
+        // 铁匠 R3 跟进（N1）：false 与查列表之间补发可能恰好失败、把队列行变成 failed——行还在队列里，回退入队同样撞主键；
+        // 这时再请主进程重试一次，仍不行就把本地行标回未发送（保留行与附件名、不弹横幅），等用户或状态灯再试
+        if (reused) {
+          markRequeued()
+          return
+        }
+        const state = await offlineQueueRowState(retriedEntry.localId)
+        if (state === 'absent') {
+          viaDispatch()
+          return
+        }
+        if (state === 'failed' && !(await retryQueueItem(retriedEntry.localId).catch((): boolean => false))) {
+          setOutbox((prev) => prev.map((e) => (e.localId === retriedEntry.localId ? markOutboxFailed(e, 'offline') : e)))
+          return
+        }
+        markRequeued()
+      })
   }
 
   const handleRemoveOutbox = (localId: string): void => {

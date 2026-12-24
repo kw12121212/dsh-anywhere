@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: add-pixel-status-lamp-retry
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 老板 2026-12-23 拍板「连接状态灯加重试按钮」；状态灯在 reconnecting 时界面还会显示「离线」徽标（同一状态，无独立 offline 状态）。
+    answer: 有本地缓存内容可显示时，像素办公室在连接中/重连中/离线不展开完整状态面板，只显示顶栏状态灯；重连中（界面显示「离线」徽标，data-status 仍为 reconnecting）状态灯只展示状态，没有立即重试入口，用户只能等自动退避。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 验收：重连中（含离线徽标）状态灯出现重试按钮且点击安全；在线/连接中不显示。
+    answer: 重连中（含界面显示「离线」徽标、data-status=reconnecting）时顶栏状态灯旁出现可键盘聚焦、中英可读的「重试」/「Retry」按钮，点按调用既有重试通道立即发起一次重连重试，retry 返回拒绝 Promise 或同步抛错都不产生未处理拒绝/异常；在线、连接中不显示该按钮；不展开完整状态面板；完整状态面板的既有重试/打开设置按钮不变。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 老板 2026-12-23 拍板「连接状态灯加重试按钮」，Chief 列入本批次待办；老板原话只有这一句，本变更的细节范围由架构师按既有 statusView 与规格展开并经评审确认。
+    answer: 老板 2026-12-23 拍板「连接状态灯加重试按钮」，Chief 12-23 次批清单要求实现。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What is explicitly out of scope?
+    context: 限定在 Electron 像素办公室状态灯的按钮、点击安全与重试接线。
+    answer: 不改连接/重连/退避/探测算法与主进程 retry IPC；不改完整 StatusPanel 的按钮、布局、文案及其它状态面板行为（含 main.tsx 既有未捕获 retry 异常的旧问题）；不新增防连点、可见反馈或焦点恢复机制；不改 Android、离线队列、聊天面板、其它 HUD；不改 e2e 既有断言；不新增依赖、不发版、不动 main/tag；不改 pixel-office-hud-skin 之外的规格。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 明确按钮出现条件、离线徽标口径、异常安全与动作接线口径。
+    answer: 在现有 StatusLamp 上按 statusView(snapshot, lang).actions 含 retry 动作时（即 reconnecting，包括界面显示「离线」徽标的同一状态；forbidden-host 等走完整面板）在 role=status 元素外增加独立原生重试按钮，点击调用既有 window.dshPixel.retry() 并同时捕获 Promise 拒绝与同步抛错（缺失/返回 undefined 安全，不产生 unhandledRejection）；按钮用紧凑内联样式不换行；状态灯既有 connection-status 钩子、可读名与离线徽标保留；同步更新 pixel-office-hud-skin 规格与组件/Shell 接线测试。
+    status: resolved
+    kind: requirement
+    answered_by: human

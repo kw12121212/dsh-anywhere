@@ -2,7 +2,7 @@
 import { render } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
-import { StatusLamp, StatusPanel } from './StatusPanel'
+import { StatusLamp, StatusPanel, type StatusLampProps } from './StatusPanel'
 
 const snapshot: ConnectionSnapshot = {
   status: 'online',
@@ -84,5 +84,69 @@ describe('StatusPanel', () => {
     expect(lamp?.getAttribute('aria-label')).toBe('Connection status: Connecting')
     expect(lamp?.getAttribute('data-tone')).toBe('busy')
     expect(lamp?.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+})
+
+// 顶栏状态灯旁的重试按钮（add-pixel-status-lamp-retry）：出现条件与文案复用 statusView 的 retry 动作——
+// 界面显示「离线」徽标的重连中（data-status=reconnecting）显示，在线、连接中不显示；按钮与 role=status 的灯并列。
+describe('StatusLamp 重试按钮（status-lamp-retry）', () => {
+  const reconnecting: ConnectionSnapshot = { ...snapshot, status: 'reconnecting', versionHint: null }
+  const mountLamp = (props: Partial<StatusLampProps>): HTMLElement => {
+    const root = document.createElement('div')
+    document.body.append(root)
+    render(<StatusLamp snapshot={reconnecting} lang="zh" {...props} />, root)
+    return root
+  }
+  const retryOf = (root: HTMLElement): HTMLButtonElement | null => root.querySelector('[data-testid="status-lamp-retry"]')
+
+  it('status-lamp-retry：zh 重连中在状态灯旁渲染「重试」按钮，点击恰调一次 onAction("retry")；状态灯钩子、role、可读名与短标签不变，按钮不在 role=status 元素内', () => {
+    const onAction = vi.fn()
+    const root = mountLamp({ onAction })
+    const button = retryOf(root)
+    expect(button).not.toBeNull()
+    expect(button?.tagName).toBe('BUTTON')
+    expect(button?.getAttribute('type')).toBe('button')
+    expect(button?.textContent).toBe('重试')
+    // 可读名与可见文本一致（按钮不另设 aria-label）
+    expect(button?.getAttribute('aria-label') ?? button?.textContent).toBe('重试')
+    // 既有状态灯：钩子、role、data-status、可读名与短标签都不变
+    const lamp = root.querySelector('[data-testid="connection-status"]')
+    expect(lamp?.classList.contains('pixel-status-lamp')).toBe(true)
+    expect(lamp?.getAttribute('role')).toBe('status')
+    expect(lamp?.getAttribute('data-status')).toBe('reconnecting')
+    expect(lamp?.getAttribute('aria-label')).toBe('连接状态: 重连中')
+    expect(lamp?.getAttribute('title')).toBe('连接状态: 重连中')
+    expect(lamp?.textContent).toContain('重连中')
+    // 按钮与灯并列：role=status 元素内没有任何 button，紧凑灯仍不展开完整面板
+    expect(lamp?.querySelector('button')).toBeNull()
+    expect(lamp?.contains(button as Node)).toBe(false)
+    expect(root.querySelector('.pixel-status')).toBeNull()
+    // 点击：恰调一次、参数 retry
+    button?.click()
+    expect(onAction).toHaveBeenCalledTimes(1)
+    expect(onAction).toHaveBeenCalledWith('retry')
+  })
+
+  it('status-lamp-retry：English 重连中按钮文案为 Retry，根文本无未本地化中文', () => {
+    const root = mountLamp({ lang: 'en' })
+    expect(retryOf(root)?.textContent).toBe('Retry')
+    expect(root.textContent).not.toMatch(/[\u4e00-\u9fff]/)
+  })
+
+  it('status-lamp-retry：在线与连接中没有 retry 动作，不渲染重试按钮（既有「紧凑灯无按钮」仍成立）', () => {
+    for (const status of ['online', 'connecting'] as const) {
+      document.body.innerHTML = ''
+      const root = mountLamp({ snapshot: { ...snapshot, status, versionHint: null }, onAction: vi.fn() })
+      expect(retryOf(root), status).toBeNull()
+      expect(root.querySelector('button'), status).toBeNull()
+      expect(root.querySelector('[data-testid="connection-status"]')?.getAttribute('data-status')).toBe(status)
+    }
+  })
+
+  it('status-lamp-retry：未传 onAction 时点击不抛', () => {
+    const root = mountLamp({})
+    const button = retryOf(root)
+    expect(button).not.toBeNull()
+    expect(() => button?.click()).not.toThrow()
   })
 })

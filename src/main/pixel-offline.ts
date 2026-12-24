@@ -595,11 +595,11 @@ export class PixelOfflineStore {
       try {
         this.queueDb
           .prepare(
-            'INSERT OR REPLACE INTO offline_queue (origin, local_id, target_id, mode, request_id, text, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+            'INSERT INTO offline_queue (origin, local_id, target_id, mode, request_id, text, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
           )
           .run(origin, item.localId, item.targetId, item.mode, item.requestId, item.text, 'queued', item.createdAt)
         const insertAtt = this.queueDb.prepare(
-          'INSERT OR REPLACE INTO queue_attachments (origin, local_id, idx, kind, name, media_type, bytes, stored_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+          'INSERT INTO queue_attachments (origin, local_id, idx, kind, name, media_type, bytes, stored_name) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
         )
         written.forEach(({ att, storedName }, idx) => {
           insertAtt.run(origin, item.localId, idx, att.kind, att.name, att.mediaType ?? null, att.data.byteLength, storedName)

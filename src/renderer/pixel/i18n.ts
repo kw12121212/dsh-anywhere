@@ -892,7 +892,7 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
     },
     offlineQueueFull: '离线队列已满（条数或附件达到上限），消息未入队',
     offlineQueueFailed: '离线入队失败，请重试',
-    offlineAttachmentTooLarge: '附件超过离线单条上限 24 MiB，未加入待发送',
+    offlineAttachmentTooLarge: '附件超过离线单条上限（约 18 MiB；按编码后 24 MiB 计），未加入待发送',
     pendingAttachments: '待发送附件'
   },
   en: {
@@ -969,7 +969,7 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
     },
     offlineQueueFull: 'The offline queue is full (item or attachment limit reached); the message was not queued',
     offlineQueueFailed: 'Could not queue the message offline; please try again',
-    offlineAttachmentTooLarge: 'Attachment exceeds the 24 MiB offline limit and was not added',
+    offlineAttachmentTooLarge: 'Attachment exceeds the offline per-item limit (~18 MiB raw; 24 MiB base64-encoded) and was not added',
     pendingAttachments: 'To send'
   }
 }

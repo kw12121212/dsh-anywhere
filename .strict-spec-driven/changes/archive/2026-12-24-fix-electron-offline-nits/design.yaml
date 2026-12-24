@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-electron-offline-nits
+approach:
+  - 五处定向修（含 R1/R2 返工）：i18n 文案改准确；enqueueSend 两处 INSERT OR REPLACE 改 INSERT（重复 localId 触发事务回滚与附件文件清理，IPC 既有 catch 返回 error）；PixelShell offlineClearCache 成功回调里 setOfflineHits([]) 且 offlineSearchSeq.current += 1（用户可见陈旧命中清理，不宣称 e2e 根因）；ChatPanel handleRetry 离线时先调 offlineRetryQueueItem(localId) 复用已有 failed 队列行，成功标 queued 保留附件名；返回 false/抛错后先查 offlineListQueue，同一 localId 为 queued/sending 也按复用成功，否则再走原 dispatchSend；补主进程与渲染层单测并跑 t1/t3/t4 定向测试+typecheck、t2 合并最新 dev 后 622 字节完整回归+verify 4/4。
+decisions:
+  duplicate-localid-insert:
+    decision: enqueueSend 改普通 INSERT 仅影响同源重复 localId 的异常路径：现有事务 catch 会 ROLLBACK 并删除刚写附件文件后 rethrow，main/index.ts offlineEnqueue 经 pixel-ipc 既有 catch 返回 {ok:false,reason:"error"}，不改变正常入队与配额判定；唯一合法的同 localId 复用（离线失败行聊天行重试）改由 ChatPanel 先调用既有 offlineRetryQueueItem(localId) 把 failed 行标回 queued，不再经 offlineEnqueue 重复入队。测试用同 localId 带附件二次入队断言抛错、原队列行与附件计数不变、无新增孤儿文件；离线重试路径由 ChatPanel 新测试覆盖。
+    rationale: INSERT OR REPLACE 会静默覆盖同 localId 旧行并遗留旧附件元数据/文件引用风险；普通 INSERT 在事务内失败即整体回滚，符合 localId 唯一语义与现有错误处理；既有 store.retryQueueItem 正是把 failed 改回 queued 的专门路径，聊天行重试复用它即可避免重复入队。
+  clear-cache-invalidates-hits:
+    decision: PixelShell 清缓存成功：offlineSearchSeq.current += 1; setOfflineHits([])；不清空 offlineQuery。这样旧查询文本仍在，界面显示无命中；在途旧搜索响应因 seq 不匹配被丢弃；随后用户再搜索会递增 seq 正常返回空数组。测试 mock 延迟 offlineSearch：输入查询使请求在途→点清缓存成功→resolve 旧命中→断言 offline-hit 仍为 0 且不重新出现；再输入新查询走正常空结果路径。e2e pixel-chat-ops ⑥ 不改断言；铁匠 R1 复核确认本修复不是该 e2e 偶发失败的根因（e2e 清缓存后会换查询词重搜，旧代码也会刷新），竞态继续挂在 e2e 稳定性口径另立处理。
+    rationale: 清缓存成功后旧命中与在途响应都属于已被清除的数据，必须立即失效，否则用户会看到已删除缓存仍被列出；仅在下次 onInput 重新搜索无法覆盖输入值未变化/尾部空白被归一的情形。本修复只对用户可见陈旧命中负责，不再作为 e2e ⑥ 根因。
+  no-delta-light-lane:
+    decision: no-delta-spec：四处均为恢复/澄清既有规格行为（离线队列 schema/上限、清缓存清空缓存库不动队列、i18n 准确文案、离线重试复用既有 failed 队列行），不改主 spec 条款或场景，lane=light，跳过方案预审（L1），保留铁匠实现评审；不改 delta-tech/delta-scene、不改 docs。
+    rationale: 变更局限在 Electron 低风险 NIT、离线重试路径修复与 PixelShell 陈旧命中清理，无新用户契约或工程规则，无需方案预审或规格更新。
+  offline-retry-reuses-queued-row:
+    decision: offline-retry-reuses-queued-row：ChatPanel.tsx 的 handleRetry 保持先 startOutboxRetry 把行置 sending；当 !online 且 window.dshPixel.offlineRetryQueueItem 存在时，调用 offlineRetryQueueItem(localId)（异常按 false）：返回 true 时 setOutbox 把该行 status 标回 queued（保留 attachmentNames/requestId/text，不调用 offlineEnqueue）；返回 false/抛错后先调用 window.dshPixel.offlineListQueue?.()（取不到/抛错/非数组按无行处理），若其中同一 localId 的 status 为 queued 或 sending，同样按复用成功处理（标回 queued、不调用 offlineEnqueue），否则才调用原 dispatchSend(retriedEntry, draftKey, false, 既有附件标记)；offlineRetryQueueItem 接口缺失时原 dispatchSend；在线时直接原 dispatchSend。ChatPanel.test.tsx 新增四用例：离线重试优先复用队列行（B1）、离线重试失败回退原路径（false/抛错且队列无该行或非 queued/sending）、在线重试不走队列重试、状态灯重试后聊天行重试复用排队行（B2：retryQueueItem 返回 false 且 offlineListQueue 同一 localId 为 queued/sending 时不调 offlineEnqueue、行回 queued、附件名保留、无横幅）。
+    rationale: 普通 INSERT 保留唯一性保护后，同 localId 的合法复用只剩「已存在于离线队列的行在聊天行点重试」路径；store 的 retryQueueItem 对 failed 返回 true 标回 queued，但对已 queued/sending 的行返回 false（R2 B2 根因），因此 false/抛错后还需用 offlineListQueue 确认同一行是否已在 queued/sending：是则复用成功，不是（行不存在或其它状态）才走原 dispatchSend 新入队。这样覆盖 B1 主路径与 B2 状态灯+聊天行先后重试路径，不改 IPC/主进程。
+alternatives:
+  - option: 只改 e2e pixel-chat-ops ⑥ 等待条件或加 retries 绕过 offline-hit 偶发
+    reason: e2e 等待只能掩盖真实缺陷，且铁匠复核表明 PixelShell 清缓存失效并非该偶发失败根因；e2e 等待条件/根因留在 e2e 稳定性口径单独处理，本变更只保留 PixelShell 用户可见陈旧命中的修复。
+  - option: 撤回 INSERT 改动、恢复 INSERT OR REPLACE 以保留离线重试旧行为
+    reason: REPLACE 仍会静默覆盖同 localId 旧行并遗留旧附件元数据/文件引用风险；铁匠指出的正确语义是复用 failed 队列行，保留普通 INSERT 并修 ChatPanel 重试路径隔离更清晰。
+risks:
+  - 需确认 PixelShell.test 既有 offlineClearCache 测试对新状态清理无冲突；ChatPanel 离线重试新用例要覆盖 offlineRetryQueueItem true/false/抛错与在线四类分支，且不得依赖跨层 import 主进程 store（渲染层 tsconfig 无 node 类型）；重复 localId 的 INSERT 错误需断言原队列/文件不被破坏。
+  - pixel-chat-ops ⑥ offline-hit 竞态不在本变更修复范围；本轮回归通过不证明已稳定，继续由 e2e 稳定性口径跟踪（更可能是恢复在线后 0.8/2/5s loadLatest 与 feed/预取读取重建索引，读码推断未抓时序）。
+  - handleRetry 在 offlineRetryQueueItem 异步期间行处于 sending；若返回 true 后期间网络恢复并触发主进程 flush，本地行先标 queued 可能短暂落后于队列真实状态，由既有 reconcileQueuedWithQueue 下一轮对账兜底；若接口永不 resolve 持续 sending，属既有通道异常面。
+  - offlineRetryQueueItem 返回 false/抛错到随后 offlineListQueue 查询之间若队列状态再变（如并发补发把 queued 改 failed 或删除行），以查询结果为准：queued/sending 复用、否则回退；极端并发下再由既有 reconcileQueuedWithQueue 下一轮对账兜底，需 R3 复核确认无主键冲突回退路径。

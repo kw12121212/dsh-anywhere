@@ -11,24 +11,40 @@ export interface StatusPanelProps {
 export interface StatusLampProps {
   snapshot: ConnectionSnapshot
   lang: Lang
+  /** 状态灯上动作的回调（目前只有 retry）；缺省时点击不做任何事。 */
+  onAction?: (action: Action) => void
 }
 
 // 顶栏状态灯的紧凑布局与语义色（electron-office-hud-skin）：布局用内联样式（本任务不改 pixel.css），
 // 颜色经主题变量取语义色；状态同时有形状符号与短标签，不只靠颜色。
 const LAMP_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', padding: '0.1rem 0.4rem', border: '1px solid currentColor', lineHeight: '1.2', whiteSpace: 'nowrap' }
 const LAMP_TONE_COLOR: Record<Tone, string> = { ok: 'var(--px-ok)', busy: 'var(--px-warn)', bad: 'var(--px-danger)' }
+// 状态灯与灯旁按钮的并列容器，以及灯旁按钮的紧凑像素风（add-pixel-status-lamp-retry，lamp-retry-separate-button）：
+// 按钮压掉全局 button 的大内边距并与离线徽标同款描边，容器不换行；仍不新增 CSS 文件。
+const LAMP_WRAP_STYLE = { display: 'inline-flex', alignItems: 'center', gap: '0.3rem', whiteSpace: 'nowrap' }
+const LAMP_ACTION_STYLE = { padding: '0.1rem 0.4rem', font: 'inherit', lineHeight: 1.2, whiteSpace: 'nowrap', border: '1px solid currentColor', borderRadius: 0, background: 'transparent', color: 'inherit', cursor: 'pointer' }
 
 // 顶栏状态灯（design 决策 online-status-lamp-layout）：在线时收进外壳顶栏的紧凑状态指示。
 // 保留 connection-status 测试钩子、data-status 与 role=status；可读名称走 aria-label（状态名: 标签），形状符号对读屏隐藏。
-export function StatusLamp({ snapshot, lang }: StatusLampProps) {
+// 灯旁的重试按钮（add-pixel-status-lamp-retry）：出现条件与文案复用 statusView 的 retry 动作（重连中，界面同时显示「离线」徽标），
+// 与 role=status 的灯并列、不放进 live region 内；在线、连接中没有该动作就不渲染。
+export function StatusLamp({ snapshot, lang, onAction }: StatusLampProps) {
   const view = statusView(snapshot, lang)
   const name = `${view.statusName}: ${view.label}`
+  const retry = view.actions.find((a) => a.action === 'retry')
   return (
-    <span class="pixel-status-lamp" role="status" data-testid="connection-status" data-status={snapshot.status} data-tone={view.tone} aria-label={name} title={name} style={{ ...LAMP_STYLE, color: LAMP_TONE_COLOR[view.tone] }}>
-      <span class="pixel-status-lamp__shape" aria-hidden="true">
-        {view.icon}
+    <span class="pixel-status-lamp-wrap" style={LAMP_WRAP_STYLE}>
+      <span class="pixel-status-lamp" role="status" data-testid="connection-status" data-status={snapshot.status} data-tone={view.tone} aria-label={name} title={name} style={{ ...LAMP_STYLE, color: LAMP_TONE_COLOR[view.tone] }}>
+        <span class="pixel-status-lamp__shape" aria-hidden="true">
+          {view.icon}
+        </span>
+        <span class="pixel-status-lamp__label">{view.label}</span>
       </span>
-      <span class="pixel-status-lamp__label">{view.label}</span>
+      {retry !== undefined && (
+        <button type="button" data-testid="status-lamp-retry" onClick={() => onAction?.(retry.action)} style={LAMP_ACTION_STYLE}>
+          {retry.label}
+        </button>
+      )}
     </span>
   )
 }

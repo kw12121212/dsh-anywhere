@@ -179,6 +179,7 @@ fun PixelBotChatView(
                         state = rawState,
                         entrySessionId = entry?.sessionId,
                         media = if (attachmentsAllowed && sandboxSafeBlank) connection.media else connection.media,
+                        voiceTranscribe = connection.manageApi.transcribe,
                         onInfo = { msg ->
                             // 策略门卫：在线失败不自动重发，手动重试复用同一 requestId
                             val canAuto = PixelChatPolicy.shouldAutoRetrySend(failedOnline = true, queuedOffline = false)
@@ -247,6 +248,7 @@ fun PixelRoomChatView(
             memberIds = memberIds,
             state = rawState,
             media = connection.media,
+            voiceTranscribe = connection.manageApi.transcribe,
             onOpenBot = onOpenBot,
             legacyHost = false,
             onOpenBoard = onOpenBoard,

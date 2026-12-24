@@ -264,6 +264,49 @@ describe('PixelOfflineStore（electron-office-offline → offline-first 存储�
     store.close()
   })
 
+  it('重复 localId 入队失败：同源同 localId 带附件二次入队抛错，原队列行与附件元数据不变、不新增孤儿文件；换新 localId 正常', () => {
+    const dbPath = tempDb()
+    const store = openOfflineStore(dbPath)
+    const origin = ORIGIN
+    const attDir = join(dirname(dbPath), 'pixel-offline-attachments')
+    const item = (localId: string, text: string, createdAt: number) => ({ localId, targetId: 'b1', mode: 'chat' as const, requestId: `req-${localId}`, text, createdAt })
+    const first = attachment(16)
+    const second = attachment(24)
+
+    // 首次入队：一条队列行 + 两个附件
+    expect(store.enqueueSend(origin, item('dup-1', 'original', 1), [first, second])).toEqual({ ok: true })
+    const filesAfterFirst = readdirSync(join(attDir)).flatMap((d) => readdirSync(join(attDir, d)))
+    expect(filesAfterFirst).toHaveLength(2)
+    const usageAfterFirst = store.queueUsage(origin)
+    expect(usageAfterFirst.count).toBe(1)
+    expect(usageAfterFirst.attachmentBytes).toBe(16 + 24)
+
+    // 同源同 localId 再入队（带另一个附件）：INSERT OR REPLACE 会静默覆盖旧行并遗留旧附件引用；普通 INSERT 触发主键冲突 → 事务回滚 → 刚写的附件文件撤掉 → 抛错
+    const intruder = attachment(8)
+    expect(() => store.enqueueSend(origin, item('dup-1', 'silently replaced', 2), [intruder])).toThrow()
+
+    // 原队列行与附件元数据不变
+    const queue = store.listQueue(origin)
+    expect(queue).toHaveLength(1)
+    expect(queue[0]!.localId).toBe('dup-1')
+    expect(queue[0]!.text).toBe('original')
+    expect(queue[0]!.requestId).toBe('req-dup-1')
+    expect((queue[0]!.attachments ?? []).map((a) => a.bytes)).toEqual([16, 24])
+    expect(store.readAttachment(origin, 'dup-1', 0)?.data).toEqual(first.data)
+    expect(store.readAttachment(origin, 'dup-1', 1)?.data).toEqual(second.data)
+    expect(store.queueUsage(origin)).toEqual(usageAfterFirst)
+
+    // 附件目录不新增孤儿文件（回滚后刚写入的那个文件已撤掉）
+    const filesAfterDup = readdirSync(join(attDir)).flatMap((d) => readdirSync(join(attDir, d)))
+    expect(filesAfterDup).toHaveLength(2)
+    expect([...filesAfterDup].sort()).toEqual([...filesAfterFirst].sort())
+
+    // 再入队新 localId 正常
+    expect(store.enqueueSend(origin, item('dup-2', 'next', 3), [attachment(8)])).toEqual({ ok: true })
+    expect(store.listQueue(origin).map((i) => i.localId)).toEqual(['dup-1', 'dup-2'])
+    store.close()
+  })
+
   it('清除附件队列跳过发送中', async () => {
     const dbPath = tempDb()
     const store = openOfflineStore(dbPath)
