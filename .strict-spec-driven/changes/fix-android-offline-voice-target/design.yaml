@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-offline-voice-target
+approach:
+  - '录音开始时把聊天归属快照进 VoiceDictation 实例（OfflineVoiceTarget: chatKey/chatId/sessionId），离线 WAV 封装完成时把该归属随字节交回页面，页面原样交 controller.queueOfflineVoice(bytes, target)；两个 controller 用 snapshotOfflineVoiceTarget(chatId) 校验并生成归属，queueOfflineVoice 仅按 target 字段构造 Draft，target 缺失即提示拒绝、不回落到当前聊天。页面只改两行回调，controller 只改离线语音入队路径；新增只读源码结构测试锁快照时机、目标入队与页面接线，并更新既有像素语音结构测试的回调断言。t1 门（两测试 + assembleDebug）与 t2 门（622 字节完整回归 + Android core + verify 2/2）。'
+decisions:
+  offline-voice-target-captured-at-start:
+    decision: 'offline-voice-target-captured-at-start：VoiceInputUi.kt 增顶层 `data class OfflineVoiceTarget(val chatKey: String, val chatId: String, val sessionId: String)`；VoiceDictation 增 `captureOfflineTarget: () -> OfflineVoiceTarget?` 与私有 offlineTarget，start() 在开始录音前快照（离线且拿不到归属时沿用既有提示并拒绝开录），stopAndTranscribe() 离线分支用 `offlineTarget ?: captureOfflineTarget()`，线程里 `main.post { onRecordedOffline(wav, target) }`；`onRecordedOffline: (ByteArray, OfflineVoiceTarget?) -> Unit`。'
+    rationale: 切聊天会在录音中经 VoiceDictationButton 的 pointerInput(d) 取消按住手势（finally 调 stopAndTranscribe），且 WAV 封装与 main.post 是异步的；入队时才读 controller 当前 botId/roomId/currentSessionId 会拿到新聊天。开始录音是聊天身份的确定时刻，页面按自己的 botId/roomId 提供快照；归属保存在 VoiceDictation 实例里（实例按 draftKey 保留），页面重组改回调或切走都不会丢；以不可变 data class 传递让两页与两 controller 共用同一形状，且不影响在线转写路径。
+  offline-voice-enqueue-by-target:
+    decision: 'offline-voice-enqueue-by-target：ChatController/RoomChatController 新增 `snapshotOfflineVoiceTarget(chatId: String): OfflineVoiceTarget?`（校验 chatId 为当前 botId/roomId、会话就绪、非 Agent；返回 keyOf(chatId)/chatId/sessionId 组成的归属）；`queueOfflineVoice(bytes: ByteArray, target: OfflineVoiceTarget?)` 在 offlineHint/agent 检查后用 `val voice = target ?: run { notice = tr("会话未就绪，稍后再录"...); return false }` 拒绝，Draft 的 chatKey/chatId/sessionId 全取 voice 字段，其余字段/容量/暂存/入队回调不变。'
+    rationale: 归属在开始录音时已由当前聊天校验生成；切到别的聊天后 controller 的 botId/roomId/currentSessionId 已指向新聊天，必须用快照才能排进原聊天（主 spec android-dsbot.yaml:1676/1936「发送到原聊天」）。不在 controller 暂存单一 pending 目标：切到 B 后再开始录音会覆盖它，两条录音回调竞态仍会错投。target 为 null 时不回落读当前聊天——回落会把未就绪或错配的录音静默排进新聊天，拒绝并提示更安全。via 仍由 controller 类型决定（Chat BOT_SEND / Room PROMPT），window/maxKnownSeq/outbox 保留既有调用。
+  structure-lock-and-existing-test-update:
+    decision: structure-lock-and-existing-test-update：新增 scripts/android-offline-voice-target.test.mts 三条（offline-voice-target-captured-at-start / offline-voice-target-enqueue / offline-voice-target-pages），只读源码并用词法扫描剥离注释与字符串；更新 scripts/android-pixel-office-voice.test.mts 中原 `onRecordedOffline = { controller.queueOfflineVoice(it) }` 断言为新回调并保留其余；先红后绿，变异逐项覆盖删/移快照、改用入队时当前字段、去掉 null 拒绝、页面错传 id 等。
+    rationale: 缺陷根因就是回调和入队字段，没有运行时触发夹具（离线+切聊天+转写时序需模拟器/真机），源码结构测试配合没牙变异能稳定锁住快照时机、目标字段和页面接线；既有像素语音测试断言旧回调字面量，必须同步更新，否则新实现会把它弄红。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：主 spec android-dsbot.yaml:1651/1676/1936 已规定离线录音排进离线队列并在恢复在线后「发送到原聊天」；本单是恢复该既有行为的缺陷修复，没有新增用户可见需求或工程规则，故 lane=light、不出 delta-spec/delta-tech；团队分级 L2（跨 UI/控制器的回调与入队契约改动），副脑禁用到 12-25 期间方案预审交铁匠。
+    rationale: 修复违反既有主 spec 的缺陷而非新增契约；方案涉及 3 个模块（VoiceInputUi、两份页面、两个 controller）与回调签名变化，按 L2 保留方案预审；主 spec 不需要修改，技能 lane 判定为 light。
+alternatives:
+  - option: 由 controller 在 canQueueOfflineVoice()/开始录音时把待入队聊天归属存到 controller 的一个字段，queueOfflineVoice 读它
+    reason: controller 是共享单例：切到 B 后再开始录音会覆盖待入队目标，A 的 WAV 回调随后拿着 B 的目标入队；两条录音回调竞态无法区分归属。
+  - option: 只把页面 botId/roomId 传给 queueOfflineVoice，sessionId 在入队时再从 controller 当前会话或缓存解析
+    reason: 切到 B 后当前会话已是 B；聊天缓存是否保留 A 的 sessionId 不稳定且要多查一层，不如开始录音时直接快照 sessionId 准确。
+  - option: 切聊天时取消正在进行的离录音或禁止录音期间切换聊天
+    reason: 取消会丢失用户已说的话，禁切聊天改变既有交互且影响大；快照归属后切聊天仍可把录音安全排到原聊天，符合主 spec。
+risks:
+  - 缺陷为读码核实、未做模拟器/真机时序复现（离线 A 录音→切 B→WAV 回调）；本单以结构测试（含变异）+ assembleDebug + Android core + 完整回归验证；结构测试只锁源码形状。
+  - 切聊天后在 B 页面入队 A 的语音行时，refreshOutboxView()/sendScrollSignal++/onOfflineQueued 以及失败 notice 仍作用于共享 controller 当前界面：行本身属于 A（补发按 row.chatKey/chatId/sessionId），但 B 页面可能收到一次滚动/提示副作用；未做运行时验证，记残余。
+  - window = window() / maxKnownSeq() 仍在入队时（当前可能是别的聊天）求值，Draft 的 window 可能取到当前界面的游标；行归属与 sessionId 已是原聊天，window 是否影响显示/补发未运行时核实，记残余。
+  - 离线开始时归属快照（sessionId 用 A 当时会话）；若录音期间同一聊天会话被替换（极少见）不会重取新会话；若开始在线、录音中变离线再松手，离线分支用开始时的归属入队（比旧实现更安全，但 target 为 null 时会被拒绝并提示，不回落当前聊天）。

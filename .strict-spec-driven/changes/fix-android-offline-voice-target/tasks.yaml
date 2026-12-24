@@ -1,0 +1,80 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-offline-voice-target
+sections:
+  Implementation:
+    t1-implement-and-tests:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-offline-voice-target（分支 fix/android-offline-voice-target，base dev 2bd5511d）实施（环境准备：npm ci 安装 node_modules；补 android/app/libs/tstunnel.aar）：1) VoiceInputUi.kt：顶层新增 `data class OfflineVoiceTarget(val chatKey: String, val chatId: String, val sessionId: String)`；VoiceDictation 增 `var captureOfflineTarget: () -> OfflineVoiceTarget? = { null }`、`var onRecordedOffline: (ByteArray, OfflineVoiceTarget?) -> Unit = { _, _ -> }`、`private var offlineTarget: OfflineVoiceTarget? = null`；start() 取 `val offline = offlineAvailable()` 并 `offlineTarget = captureOfflineTarget()`，当 offline 且（!canQueueOffline() 或 offlineTarget == null）沿用既有「离线队列已满或会话未就绪，先删除一些排队内容」提示 + messageSeq += 1 并 return（捕获必须早于 `recorder = r` / `recording = true`；权限/占用检查与 120 秒截断不变）；stopAndTranscribe() 离线分支 `val target = offlineTarget ?: captureOfflineTarget()`，线程内 `main.post { onRecordedOffline(wav, target) }`；在线转写路径不变。2) BotChatPage.kt：原 `d.onRecordedOffline = { controller.queueOfflineVoice(it) }` 改为 `d.captureOfflineTarget = { controller.snapshotOfflineVoiceTarget(botId) }` 与 `d.onRecordedOffline = { bytes, target -> controller.queueOfflineVoice(bytes, target) }`；RoomChatPage.kt 同（roomId）。其余回调与 speechLive 门控不变。3) ChatController.kt：新增 `fun snapshotOfflineVoiceTarget(chatId: String): OfflineVoiceTarget?`（`if (agent || chatId != botId) return null`；`val sid = currentSessionId ?: return null`；返回 `OfflineVoiceTarget(keyOf(chatId), chatId, sid)`）；`fun queueOfflineVoice(bytes: ByteArray, target: OfflineVoiceTarget?): Boolean` 在 offlineHint/agent 检查后 `val voice = target ?: run { notice = tr("会话未就绪，稍后再录", "Session not ready, try again shortly"); noticeIsLoadError = false; return false }`，Draft 的 chatKey/chatId/sessionId 用 `voice.chatKey`/`voice.chatId`/`voice.sessionId`，其余字段/capacity/stageMedia/enqueue 回调不变（不再在入队时读当前 botId/currentSessionId 作行字段）。4) RoomChatController.kt：`fun snapshotOfflineVoiceTarget(chatId: String): OfflineVoiceTarget?`（`if (chatId != roomId) return null`；`val id = roomId ?: return null`；返回 `OfflineVoiceTarget(keyOf(id), id, id)`）；`fun queueOfflineVoice(bytes: ByteArray, target: OfflineVoiceTarget?): Boolean` 在 offlineHint 检查后 `val voice = target ?: run { notice = tr("群会话未就绪，稍后再录", "Group session not ready, try again shortly"); noticeIsLoadError = false; return false }`，Draft 三字段用 voice.chatKey/voice.chatId/voice.sessionId，via=PROMPT、window() 等不变。5) 新增 scripts/android-offline-voice-target.test.mts（node 环境、只读源码词法扫描，注释/字符串不冒充代码）：三条用例含固定标记 `offline-voice-target-captured-at-start`（OfflineVoiceTarget 三字段 data class、captureOfflineTarget/onRecordedOffline 新签名且无旧一参签名、start 在 recorder = r 之前 offlineTarget = captureOfflineTarget()、离线 start 检查 offlineTarget == null、stop 离线分支取 offlineTarget ?: captureOfflineTarget() 并 onRecordedOffline(wav, target)）、`offline-voice-target-enqueue`（两控制器 snapshot 校验 chatId 等于当前 botId/roomId 且会话就绪；queueOfflineVoice 收 target 且在 offline 检查后拒绝 null；Draft 的 chatKey/chatId/sessionId 取 voice 字段；queue 体内不以 keyOf(当前 id)/currentSessionId/当前 botId/roomId 构造行字段）、`offline-voice-target-pages`（BotChatPage/RoomChatPage 各恰一处 `d.captureOfflineTarget = { controller.snapshotOfflineVoiceTarget(botId|roomId) }` 与 `d.onRecordedOffline = { bytes, target -> controller.queueOfflineVoice(bytes, target) }`，位于 speechLive 门控的 dictation 内）。更新 scripts/android-pixel-office-voice.test.mts 中原 `d.onRecordedOffline = { controller.queueOfflineVoice(it) }` 的断言为上述新回调两行（Bot 用 botId、Room 用 roomId），其余断言不变。6) 红/绿/变异：最终测试（含更新后的旧测试）对 base dev 源码副本跑红留日志、改后全绿；变异逐项并各留日志，至少覆盖：VoiceInputUi 不在 start 快照 offlineTarget（或改到 stop 才 capture）、stop 直接用 captureOfflineTarget() 而不用已存目标、onRecordedOffline 回一参、ChatController/RoomChatController 各自把 Draft 的 chatKey/chatId/sessionId 改回当前 botId/currentSessionId/roomId、去掉 target null 拒绝而回落当前字段、snapshot 不校验 chatId、BotChatPage/RoomChatPage 各自把 snapshot id 传错或去掉 captureOfflineTarget；各变异的对应用例须红。7) 原样跑 gates/t1.sh（三标记 grep + npx vitest run 新测试与 android-pixel-office-voice.test.mts + Android assembleDebug），期望 T1_ANDROID_OFFLINE_VOICE_TARGET_OK、EXIT=0；只暂存 VoiceInputUi.kt、BotChatPage.kt、RoomChatPage.kt、ChatController.kt、RoomChatController.kt、scripts/android-offline-voice-target.test.mts、scripts/android-pixel-office-voice.test.mts 提交（禁用 git add -A），apply t1。'
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-offline-voice-target.test.mts
+        grep -qF 'offline-voice-target-captured-at-start' scripts/android-offline-voice-target.test.mts
+        grep -qF 'offline-voice-target-enqueue' scripts/android-offline-voice-target.test.mts
+        grep -qF 'offline-voice-target-pages' scripts/android-offline-voice-target.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-offline-voice-target.test.mts scripts/android-pixel-office-voice.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_ANDROID_OFFLINE_VOICE_TARGET_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门：树干净、t1 complete 后先 strict-spec-cli apply fix-android-offline-voice-target 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（三标记与页面/控制器关键 grep；622 字节 config 回归原文（其中 npm run test:e2e 经 flock）；范围白名单 VoiceInputUi.kt、BotChatPage.kt、RoomChatPage.kt、ChatController.kt、RoomChatController.kt、scripts/android-offline-voice-target.test.mts、scripts/android-pixel-office-voice.test.mts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 2/2）；产物复制到 ~/.local/share/dsh-handoff/fix-android-offline-voice-target/evidence/（gate-t1.*、gate-t2.*、regression.log、verify.json、guard.out、base-cmd.txt、红绿与变异日志）；Go 若为 cached 如实记录；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        test -f scripts/android-offline-voice-target.test.mts
+        grep -qF 'offline-voice-target-captured-at-start' scripts/android-offline-voice-target.test.mts
+        grep -qF 'offline-voice-target-enqueue' scripts/android-offline-voice-target.test.mts
+        grep -qF 'offline-voice-target-pages' scripts/android-offline-voice-target.test.mts
+        grep -qF 'd.captureOfflineTarget = { controller.snapshotOfflineVoiceTarget(botId) }' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        grep -qF 'd.captureOfflineTarget = { controller.snapshotOfflineVoiceTarget(roomId) }' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt
+        grep -qF 'chatKey = voice.chatKey' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'sessionId = voice.sessionId' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        mkdir -p /tmp/dnr-fix-android-offline-voice-target
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-fix-android-offline-voice-target/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-fix-android-offline-voice-target/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-fix-android-offline-voice-target/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(VoiceInputUi|BotChatPage|RoomChatPage|ChatController|RoomChatController)\.kt|scripts/android-offline-voice-target\.test\.mts|scripts/android-pixel-office-voice\.test\.mts|\.strict-spec-driven/changes/fix-android-offline-voice-target/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-fix-android-offline-voice-target/base-cmd.txt)" > /tmp/dnr-fix-android-offline-voice-target/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-fix-android-offline-voice-target/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-fix-android-offline-voice-target/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-offline-voice-target > /tmp/dnr-fix-android-offline-voice-target/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-fix-android-offline-voice-target/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 2
+        assert d.get('completeTasks') == 2
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "
