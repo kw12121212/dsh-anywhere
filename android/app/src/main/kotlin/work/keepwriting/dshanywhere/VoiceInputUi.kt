@@ -173,16 +173,27 @@ class VoiceDictation(
 }
 
 /**
+ * 听写实例的留存表（voice-dictation-return）：按聊天键保存 [VoiceDictation]，由聊天 controller 持有、随连接存活。
+ * 不能放在页面组合里：经典壳每个聊天一份独立的页面组合，离开即销毁，表也跟着没了，切回原聊天取不回原实例。
+ * 只在主线程（页面组合）访问。
+ */
+class VoiceDictationStore {
+    private val instances = HashMap<Any?, VoiceDictation>()
+
+    /** 取回 [key] 的原实例，没有才新建。 */
+    fun instance(key: Any?, transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit): VoiceDictation =
+        instances.getOrPut(key) { VoiceDictation(transcribe) }
+}
+
+/**
  * 页面级听写状态（transcribe 通道随连接提供）。
- * [key] 按聊天隔离并保留实例（调用方传草稿键）：实例记在页面组合内的留存表里。切到别的聊天用新实例，旧实例保留旧页面的
- * onTranscribed，迟到的转写只落到旧聊天的草稿，不会追加进新聊天的输入框；切回原聊天取回原实例，页面把 onTranscribed
- * 重新接到当前输入框，迟到的文字能显示且不重复。留存表随页面组合存活，只在页面组合跨聊天存活的宿主（如像素办公面板）生效。
+ * [key] 按聊天隔离（调用方传草稿键），实例留在 [store]（controller 持有）里。切到别的聊天用新实例，旧实例保留旧页面的
+ * onTranscribed，迟到的转写只落到旧聊天的草稿，不会追加进新聊天的输入框；切回原聊天取回原实例，页面把 onTranscribed 等回调
+ * 重新接到当前输入框，迟到的文字能显示且不重复。页面组合跨聊天存活（像素办公面板）或随聊天重建（经典壳）都成立。
  */
 @Composable
-fun rememberVoiceDictation(key: Any?, transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit): VoiceDictation {
-    val dictations = remember { HashMap<Any?, VoiceDictation>() }
-    return remember(key) { dictations.getOrPut(key) { VoiceDictation(transcribe) } }
-}
+fun rememberVoiceDictation(store: VoiceDictationStore, key: Any?, transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit): VoiceDictation =
+    remember(store, key) { store.instance(key, transcribe) }
 
 /**
  * 16kHz 单声道 16-bit PCM 录音器：读线程进内存，达 [VoiceInput.pcmLimit]（120 秒先达限）

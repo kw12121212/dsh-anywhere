@@ -1509,6 +1509,9 @@ class RoomChatController(
         return true
     }
 
+    /** 听写实例的留存表（voice-dictation-return）：随本控制器 / 连接存活，页面组合销毁重建后切回原聊天仍取回原实例。只在主线程访问。 */
+    val voiceDictations = VoiceDictationStore()
+
     /** 离线时还能不能再录一条语音排队：处于离线查看、群会话已就绪且队列未满（条数与媒体字节）。主线程同步预检。 */
     fun canQueueOfflineVoice(): Boolean = offlineHint != null && roomId != null && sendQueue?.canAccept(0) == true
 
