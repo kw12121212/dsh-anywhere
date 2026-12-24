@@ -285,8 +285,11 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
     expect(messages.join('\n')).toMatch(/未找到构建产物/)
     // 命令序列：AAR 构建、assembleRelease 都已发出；从未 upload。
     const commands = r.calls.map(([c, a]) => `${c} ${(a ?? []).join(' ')}`)
-    expect(commands.some((s) => s.includes('build-android-tstunnel.mts'))).toBe(true)
-    expect(commands.some((s) => s.includes('assembleRelease'))).toBe(true)
+    // 正式发版必须强制干净重建 AAR，不复用缓存，且先于 gradle。
+    const aarAt = commands.indexOf('node scripts/build-android-tstunnel.mts --force')
+    expect(aarAt).toBeGreaterThanOrEqual(0)
+    expect(commands.filter((s) => s.includes('build-android-tstunnel.mts'))).toHaveLength(1)
+    expect(commands.findIndex((s) => s.includes('assembleRelease'))).toBeGreaterThan(aarAt)
     expect(commands.some((s) => s.includes('release upload'))).toBe(false)
   })
 
