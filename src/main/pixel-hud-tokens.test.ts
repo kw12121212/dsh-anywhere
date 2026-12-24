@@ -137,6 +137,18 @@ describe('pixel-hud-tokens', () => {
     }
   })
 
+  it('pixel-status-lamp-retry-hover：重试按钮的描边与悬停强调色由 pixel.css 的类规则给出，StatusPanel 不写内联 border', () => {
+    const css = pixelCss().replace(/\/\*[\s\S]*?\*\//g, '').replace(/\s+/g, ' ')
+    expect(css).toContain('.pixel-status-lamp-retry { border: 1px solid currentColor; }')
+    expect(css).toContain('.pixel-status-lamp-retry:hover { border-color: var(--px-accent); }')
+    const source = readFileSync('src/renderer/pixel/StatusPanel.tsx', 'utf8')
+    const style = /const LAMP_ACTION_STYLE = \{([^}]*)\}/.exec(source)?.[1] ?? ''
+    expect(style).toContain('padding:')
+    expect(style).not.toMatch(/\bborder(?:Color|Width|Style|Top|Right|Bottom|Left)?\s*:/)
+    const button = /<button[^]*?data-testid="status-lamp-retry"/.exec(source)?.[0] ?? ''
+    expect(button).toContain('class="pixel-status-lamp-retry"')
+  })
+
   it('pixel.css 保留 @font-face、font-synthesis: none、表单控件字体继承块与 .pixel-overview__cell 的 1px 边框加 12px 横向内边距', () => {
     const css = pixelCss()
     expect(css).toContain('@font-face {')

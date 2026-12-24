@@ -444,4 +444,88 @@ test.describe('像素外壳皮肤', () => {
       await fake.stop()
     }
   })
+
+  test('状态灯重试按钮 ⑥ 1024 宽下紧凑不换行、悬停边框变强调色；点击恢复在线后焦点回到状态灯', async () => {
+    const fake = new FakeDsh()
+    await fake.start()
+    try {
+      const session = await onlineSession(fake, teamOf('zh'))
+      const { app, page } = session
+      try {
+        const lamp = page.getByTestId('connection-status')
+        const retry = page.getByTestId('status-lamp-retry')
+        await app.evaluate(({ BrowserWindow }, url) => {
+          BrowserWindow.getAllWindows()
+            .find((w) => w.webContents.getURL() === url)
+            ?.setContentSize(1024, 768)
+        }, PIXEL_URL)
+        await expect.poll(() => page.evaluate(() => window.innerWidth), { timeout: 5000 }).toBe(1024)
+
+        // 网络不通：连接断开进入重连中，状态灯旁出现重试按钮
+        fake.setPaused(true)
+        await expect(retry).toBeVisible({ timeout: 30_000 })
+        await expect(lamp).toHaveAttribute('data-status', 'reconnecting')
+
+        // 布局：一次取齐，避免两次读取之间状态变化
+        const metrics = await page.evaluate(() => {
+          const rect = (el: Element): { x: number; y: number; width: number; height: number; right: number } => {
+            const { x, y, width, height, right } = el.getBoundingClientRect()
+            return { x, y, width, height, right }
+          }
+          const button = document.querySelector('[data-testid="status-lamp-retry"]') as HTMLElement
+          const text = document.createRange()
+          text.selectNodeContents(button)
+          return {
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            button: rect(button),
+            lamp: rect(document.querySelector('[data-testid="connection-status"]') as Element),
+            scrollWidth: button.scrollWidth,
+            clientWidth: button.clientWidth,
+            whiteSpace: getComputedStyle(button).whiteSpace,
+            textLines: text.getClientRects().length
+          }
+        })
+        console.log('[pixel-lamp-retry-metrics]', JSON.stringify(metrics))
+        expect(metrics.innerWidth).toBe(1024)
+        expect(metrics.button.width).toBeGreaterThan(0)
+        expect(metrics.button.height).toBeGreaterThan(0)
+        expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.clientWidth)
+        expect(metrics.whiteSpace).toBe('nowrap')
+        expect(metrics.textLines).toBe(1)
+        expect(metrics.button.x).toBeGreaterThanOrEqual(metrics.lamp.right)
+        expect(metrics.button.right).toBeLessThanOrEqual(metrics.innerWidth)
+        // 与灯同一行：两者垂直中心对齐
+        expect(Math.abs(metrics.button.y + metrics.button.height / 2 - (metrics.lamp.y + metrics.lamp.height / 2))).toBeLessThanOrEqual(1)
+
+        // 悬停：边框从文字色变成强调色（用探针把 --px-accent 换算成 computed 色）
+        const accent = await page.evaluate(() => {
+          const probe = document.createElement('span')
+          probe.style.color = 'var(--px-accent)'
+          document.body.append(probe)
+          const color = getComputedStyle(probe).color
+          probe.remove()
+          return color
+        })
+        const borderColour = (): Promise<string> => retry.evaluate((el) => getComputedStyle(el).borderTopColor)
+        await page.mouse.move(0, 760)
+        await expect.poll(borderColour).not.toBe(accent)
+        await retry.hover()
+        await expect.poll(borderColour).toBe(accent)
+
+        // 恢复：聚焦并点击重试，按钮随在线卸载，焦点回到状态灯而不是丢到 body
+        fake.setPaused(false)
+        await retry.focus()
+        await retry.click()
+        await expect(lamp).toHaveAttribute('data-status', 'online', { timeout: 20_000 })
+        await expect(retry).toHaveCount(0)
+        await expect.poll(() => page.evaluate(() => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName)).toBe('connection-status')
+      } finally {
+        fake.setPaused(false)
+        await session.close()
+      }
+    } finally {
+      await fake.stop()
+    }
+  })
 })

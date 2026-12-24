@@ -149,4 +149,62 @@ describe('StatusLamp 重试按钮（status-lamp-retry）', () => {
     expect(button).not.toBeNull()
     expect(() => button?.click()).not.toThrow()
   })
+
+  it('status-lamp-retry-hover：按钮带 pixel-status-lamp-retry 类取描边，内联样式不含 border（否则会盖过 :hover 的边框变色）', () => {
+    const button = retryOf(mountLamp({}))
+    expect(button?.classList.contains('pixel-status-lamp-retry')).toBe(true)
+    const inline = button?.getAttribute('style') ?? ''
+    // 圆角仍由内联给出；除它以外不得有任何 border 声明
+    expect(inline).toContain('border-radius')
+    expect(inline.replace(/border-radius/g, '')).not.toContain('border')
+    expect(inline).toMatch(/white-space:\s*nowrap/)
+  })
+
+  it('status-lamp-retry-cooldown：首次点击立即触发，500ms 内连点忽略，满 500ms 后可再触发', () => {
+    const clock = vi.spyOn(Date, 'now')
+    try {
+      const onAction = vi.fn()
+      const button = retryOf(mountLamp({ onAction }))
+      clock.mockReturnValue(10_000)
+      button?.click()
+      expect(onAction).toHaveBeenCalledTimes(1)
+      button?.click()
+      clock.mockReturnValue(10_499)
+      button?.click()
+      expect(onAction).toHaveBeenCalledTimes(1)
+      clock.mockReturnValue(10_500)
+      button?.click()
+      expect(onAction).toHaveBeenCalledTimes(2)
+      expect(onAction).toHaveBeenLastCalledWith('retry')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('status-lamp-retry-focus-restore：聚焦按钮后恢复在线，焦点落到状态灯；焦点在其它元素上时不抢', async () => {
+    const lampOf = (root: HTMLElement): HTMLElement | null => root.querySelector('[data-testid="connection-status"]')
+    // 等 effect 跑完：preact 的 useEffect 在绘制后异步执行
+    const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 60))
+
+    const root = mountLamp({})
+    expect(lampOf(root)?.tabIndex).toBe(-1)
+    retryOf(root)?.focus()
+    expect(document.activeElement).toBe(retryOf(root))
+    render(<StatusLamp snapshot={snapshot} lang="zh" />, root)
+    await settle()
+    expect(retryOf(root)).toBeNull()
+    expect(document.activeElement).toBe(lampOf(root))
+    expect(lampOf(root)?.getAttribute('data-status')).toBe('online')
+
+    // 焦点先到过按钮、随后移到别处：恢复在线时留在别处
+    const other = mountLamp({})
+    const elsewhere = document.createElement('input')
+    document.body.append(elsewhere)
+    retryOf(other)?.focus()
+    elsewhere.focus()
+    render(<StatusLamp snapshot={snapshot} lang="zh" />, other)
+    await settle()
+    expect(retryOf(other)).toBeNull()
+    expect(document.activeElement).toBe(elsewhere)
+  })
 })

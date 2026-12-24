@@ -779,7 +779,7 @@ export function ChatPanel({
         // R2 返工（铁匠 B2）：主进程对已是 queued / sending 的行同样返回 false（状态灯队列先点过重试就会这样）——
         // 这一行其实还在队列里，直接回退会再去 offlineEnqueue 撞主键；先查 offlineListQueue 里这一行的状态再决定
         // 铁匠 R3 跟进（N1）：false 与查列表之间补发可能恰好失败、把队列行变成 failed——行还在队列里，回退入队同样撞主键；
-        // 这时再请主进程重试一次，仍不行就把本地行标回未发送（保留行与附件名、不弹横幅），等用户或状态灯再试
+        // 这时再请主进程重试一次，仍不行且这一行也没回到排队，就把本地行标回未发送（保留行与附件名、不弹横幅），等用户或状态灯再试
         if (reused) {
           markRequeued()
           return
@@ -790,8 +790,12 @@ export function ChatPanel({
           return
         }
         if (state === 'failed' && !(await retryQueueItem(retriedEntry.localId).catch((): boolean => false))) {
-          setOutbox((prev) => prev.map((e) => (e.localId === retriedEntry.localId ? markOutboxFailed(e, 'offline') : e)))
-          return
+          // 查列表与二次重试之间，状态灯可能已把这一行标回 queued：再查一次，还在队列里就按排队显示，不误报未发送
+          const after = await offlineQueueRowState(retriedEntry.localId)
+          if (after !== 'queued' && after !== 'sending') {
+            setOutbox((prev) => prev.map((e) => (e.localId === retriedEntry.localId ? markOutboxFailed(e, 'offline') : e)))
+            return
+          }
         }
         markRequeued()
       })

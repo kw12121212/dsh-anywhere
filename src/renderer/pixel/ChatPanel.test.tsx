@@ -593,6 +593,71 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
   })
 
+  it('二次队列重试抛错保留未发送行：首次 false、队列行 failed、第二次抛错 → 共调 2 次、offlineEnqueue 不再被调、行显示 Not sent 且重试按钮仍在、无横幅、无未处理拒绝', async () => {
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    const nodeProcess = (globalThis as unknown as { process?: { on(event: string, listener: (reason: unknown) => void): unknown; off(event: string, listener: (reason: unknown) => void): unknown } })
+      .process
+    nodeProcess?.on('unhandledRejection', onUnhandled)
+    try {
+      let attempts = 0
+      const setup = await setupOfflineFailedWithAttachment({
+        offlineRetryQueueItem: async () => {
+          attempts += 1
+          if (attempts > 1) throw new Error('ipc down')
+          return false
+        },
+        rejectDuplicateLocalId: true
+      })
+      clickRetry()
+      await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(rowText('retry me')).toContain('Not sent'))
+      expect(setup.offlineEnqueue).toHaveBeenCalledTimes(1)
+      expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
+      expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+      expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
+      await flush()
+      expect(unhandled).toEqual([])
+    } finally {
+      nodeProcess?.off('unhandledRejection', onUnhandled)
+    }
+  })
+
+  it('二次重试仍失败但队列行已回到排队：第二次返回 false 时状态灯已把队列行标回 queued / sending → 复查后行显示 Queued offline、重试按钮消失、offlineEnqueue 不再被调、无横幅', async () => {
+    for (const status of ['queued', 'sending'] as const) {
+      let attempts = 0
+      let requeue = (): void => {}
+      const setup = await setupOfflineFailedWithAttachment({
+        offlineRetryQueueItem: async () => {
+          attempts += 1
+          // 第二次调用时，状态灯队列刚好先一步把这一行标回：主进程对非 failed 的行返回 false
+          if (attempts === 2) requeue()
+          return false
+        },
+        rejectDuplicateLocalId: true
+      })
+      requeue = () => setup.setQueueStatus(status)
+      // 1.5 秒一次的对账轮询也会把误标的行改回排队：从点击起记录有没有再出现过 Not sent，只看复查本身的结果
+      let sawNotSent = false
+      const observer = new MutationObserver(() => {
+        if (rowText('retry me')?.includes('Not sent')) sawNotSent = true
+      })
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true })
+      clickRetry()
+      await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
+      await vi.waitFor(() => expect(rowText('retry me'), status).toContain('Queued offline'))
+      await flush()
+      observer.disconnect()
+      expect(sawNotSent, status).toBe(false)
+      expect(document.body.querySelector('[data-testid="chat-retry-btn"]'), status).toBeNull()
+      expect(setup.offlineEnqueue, status).toHaveBeenCalledTimes(1)
+      expect(document.body.querySelector('[data-testid="chat-error-banner"]'), status).toBeNull()
+      unmountChatPanel()
+    }
+  })
+
   it('队列列表缺失回退入队：offlineListQueue 不存在、offlineRetryQueueItem 返回 false → 回退 offlineEnqueue、行保留', async () => {
     const setup = await setupOfflineFailedWithAttachment({ offlineRetryQueueItem: async () => false })
     delete (window.dshPixel as { offlineListQueue?: unknown }).offlineListQueue
