@@ -226,12 +226,39 @@ async function frameSignature(page: Page, map: WorldMap, cell: Cell): Promise<st
   )
 }
 
+/**
+ * 进入建筑后等房间镜头落定：进房有 250ms 镜头过渡，期间热区 transform 每帧更新，过渡中读白板热区换算坐标会落错格。
+ * 与 pixel-player-avatar.spec.ts 同做法，取代固定等 400ms；落定判据：白板热区矩形连续两次采样完全一致。
+ */
+async function waitRoomViewSettled(page: Page): Promise<void> {
+  await expect(page.getByTestId('floor-view')).toBeVisible()
+  await expect(page.getByTestId('crumb-overview')).toBeVisible()
+  let previous: CssRect | null = null
+  await expect
+    .poll(
+      async () => {
+        const current = await hitRect(page, 'whiteboard', 'whiteboard')
+        const same =
+          current !== null &&
+          previous !== null &&
+          current.x === previous.x &&
+          current.y === previous.y &&
+          current.width === previous.width &&
+          current.height === previous.height
+        previous = current
+        return same
+      },
+      { timeout: 3000, intervals: [150] }
+    )
+    .toBe(true)
+}
+
 /** 进入平台组的建筑内部视图（化身不在室内时由建筑列表进入）。 */
 async function openRoomView(page: Page): Promise<WorldMap> {
   await page.locator('[data-testid="room-cell"]').first().click()
   await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')
   await expect(page.getByTestId('floor-canvas')).toBeVisible()
-  await page.waitForTimeout(400)
+  await waitRoomViewSettled(page)
   return worldMapRoom(page)
 }
 
@@ -312,14 +339,15 @@ test.describe('村民互动（pixel-actor-interaction）', () => {
 
   test('发言 ①：同建筑有人发言时，等你处理的小人放下朝位移方向的举手姿势、面向说话者；发言结束后朝向沿用', async () => {
     const page = await townOnline()
-    // 减少动态效果：举手姿态恒取首帧，画面只随朝向变化
-    await page.emulateMedia({ reducedMotion: 'reduce' })
     const room = await openRoomView(page)
     // 待机与工作只有朝下帧（方案预审已写明）：朝左、朝右时取帧回退到同一幅朝下首帧，像素看不出转身；
     // 等你处理的小人是举手姿态，四个朝向各有自己的帧，用它验证说话转向。
     // 小乙进入等你处理（待处理项是团队数据，不是实时字段）：走到平台组门口内侧的举手格 (9,6) 并停住，朝向取走到举手格的位移方向
     fake.setTeam({ ...TEAM, inbox: { items: [{ botId: 'bot-b' }] } } as unknown as Parameters<FakeDsh['setTeam']>[0])
     await waitBotAt(page, room, 'bot-b', RAISE)
+    // 减少动态效果：举手姿态恒取首帧，画面只随朝向变化
+    // 走到位再切减少动态效果：这一态下热区直接跳到目标格，场景仍逐拍走、朝向还没定，先切会采到中间朝向
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     const settled = await settledSignature(page, room, RAISE)
 
     // 小甲在工位 (8,2) 发言；小乙在 (9,6)，从它看向小甲：dx 等于 -1、dy 等于 -4，竖直轴绝对值更大 → 面向 up（raise-up 帧）
@@ -389,11 +417,12 @@ test.describe('村民互动（pixel-actor-interaction）', () => {
   test('举手 ③：化身不在建筑里、或在别的建筑里时，举手的小人沿用场景朝向（小镇全景与别的房间不覆盖）', async () => {
     test.setTimeout(60000)
     const page = await townOnline()
-    await page.emulateMedia({ reducedMotion: 'reduce' })
     fake.setTeam({ ...TEAM, inbox: { items: [{ botId: 'bot-b' }] } } as unknown as Parameters<FakeDsh['setTeam']>[0])
     // 化身不在室内：从建筑列表进入平台组，小乙走到举手格后用的是场景朝向（走到举手格的位移方向）
     const room = await openRoomView(page)
     await waitBotAt(page, room, 'bot-b', RAISE)
+    // 走到位再切减少动态效果：这一态下热区直接跳到目标格，场景仍逐拍走、朝向还没定，先切会采到中间朝向
+    await page.emulateMedia({ reducedMotion: 'reduce' })
     await page.waitForTimeout(400)
     const noAvatar = await frameSignature(page, room, RAISE)
     await page.getByTestId('crumb-overview').click()
