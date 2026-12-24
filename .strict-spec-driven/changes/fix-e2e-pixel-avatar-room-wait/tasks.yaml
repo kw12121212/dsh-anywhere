@@ -1,0 +1,105 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-e2e-pixel-avatar-room-wait
+sections:
+  Implementation:
+    t1-red-structural:
+      text: '红基线（确定性失败回归测试；本任务只改 scripts/e2e-stability.test.mts，不改 e2e/pixel-player-avatar.spec.ts）：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-pixel-avatar-room-wait（分支 fix/e2e-pixel-avatar-room-wait，base dev b286c3cf）的 scripts/e2e-stability.test.mts 中，于现有 describe 内新增一条只读结构断言 `it(''e2e-pixel-avatar-room-wait：进房后先等镜头落定再读热区点击'', () => {...})`（现有 3 条断言与文件头注释不动；可在文件顶部加小辅助函数，但不要改动既有 chatOpsCase6Body/positionOf 的行为）：读取 e2e/pixel-player-avatar.spec.ts，① 用 `/^async function waitRoomViewSettled\(page: Page\): Promise<void> \{\n([\s\S]*?)^\}$/m` 取函数体，断言存在，且函数体包含 `await expect(page.getByTestId(''floor-view'')).toBeVisible()`、`await expect(page.getByTestId(''crumb-overview'')).toBeVisible()`、`hitRect(page, ''whiteboard'', ''whiteboard'')`、`.poll(`、`.toBe(true)`（找不到 helper 时失败消息里写明 waitRoomViewSettled）；② 取两个「对话 ③」用例正文（中文标题含 `对话 ③：走进平台组站在小甲旁边`，英文标题含 `对话 ③ English 模式`；从 `test(` 行到下一个顶层 `test(` 之前；找不到用例时给出带标题的失败），分别按偏移断言：`await waitSaved(<page>, DOOR, ''room-1'')` 之后出现 `await waitRoomViewSettled(<page>)`，其后出现 `worldMapRoom(<page>)`，其后出现 `clickCell(<page>`，其后出现 `await waitSaved(<page>, { x: SEAT.x, y: SEAT.y + 1 }, ''room-1'')`，其后出现 `getByTestId(''avatar-prompt'')`；英文用例再加 `toHaveText(''Talk'')` 在 avatar-prompt 之后。用 `indexOf(needle, from)` 按偏移找（找不到时先 expect(index).toBeGreaterThan(-1) 再比较），避免前面出门点击的同名片段误匹配。只暂存 scripts/e2e-stability.test.mts 与 change 目录提交。运行下方 command 必须退出 0 并打印 RED_RC=1 与 T1_RED_STRUCTURAL_OK：vitest 4 条中恰新用例 1 failed / 3 passed，失败消息含 waitRoomViewSettled；若未按预期失败或不是 4 条，停手保留 /tmp/e2e-avatar-wait/red.log 回报架构师，不放宽断言。完成后 strict-spec-cli apply fix-e2e-pixel-avatar-room-wait 标记 t1 complete 并提交（只暂存本 change 相关文件，禁用 git add -A）。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/e2e-avatar-wait
+        TEST_RC=0
+        npx vitest run scripts/e2e-stability.test.mts --reporter=json --outputFile=/tmp/e2e-avatar-wait/red.json > /tmp/e2e-avatar-wait/red.log 2>&1 || TEST_RC=$?
+        echo RED_RC=$TEST_RC
+        test "$TEST_RC" = 1
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/e2e-avatar-wait/red.json'))
+        assert d['numTotalTests'] == 4 and d['numPassedTests'] == 3 and d['numFailedTests'] == 1, (d.get('numTotalTests'), d.get('numPassedTests'), d.get('numFailedTests'))
+        failed = [t for r in d['testResults'] for t in r.get('assertionResults', []) if t.get('status') == 'failed']
+        assert len(failed) == 1 and 'e2e-pixel-avatar-room-wait' in failed[0]['title'], failed[0]['title']
+        msg = ' '.join(failed[0].get('failureMessages', []))
+        assert 'waitRoomViewSettled' in msg, msg[:500]
+        print('T1_RED_STRUCTURAL_OK')
+        "
+    t2-fix-room-wait:
+      text: '在 worktree 实施只改 e2e/pixel-player-avatar.spec.ts：1) 文件顶层（test.describe 之外，建议紧邻 worldMapRoom 前）新增 `async function waitRoomViewSettled(page: Page): Promise<void> { ... }`：先 `await expect(page.getByTestId(''floor-view'')).toBeVisible()` 与 `await expect(page.getByTestId(''crumb-overview'')).toBeVisible()`；再 `let previous: CssRect | null = null` 后 `await expect.poll(async () => { const current = await hitRect(page, ''whiteboard'', ''whiteboard''); const same = current !== null && previous !== null && current.x === previous.x && current.y === previous.y && current.width === previous.width && current.height === previous.height; previous = current; return same }, { timeout: 3000, intervals: [150] }).toBe(true)`；注释写明进入建筑 250ms 镜头过渡（CAMERA_TRANSITION_MS）与在过渡中读热区点击会错格（pixel-player-avatar:291 偶发根因）。2) 中文「对话 ③」用例：`await waitSaved(page, DOOR, ''room-1'')` 后的 `await expect(page.getByTestId(''floor-view'')).toBeVisible()` 与 `await expect(page.getByTestId(''crumb-overview'')).toBeVisible()` 两行替换为 `await waitRoomViewSettled(page)`，其余点击、waitSaved、断言原样。3) English「对话 ③ English 模式」用例：`await waitSaved(english, DOOR, ''room-1'')` 后先 `await waitRoomViewSettled(english)`，再 `const roomMap = await worldMapRoom(english)` 与 `await clickCell(english, roomMap, { x: SEAT.x, y: SEAT.y + 1 })`；点击后新增 `await waitSaved(english, { x: SEAT.x, y: SEAT.y + 1 }, ''room-1'')`，再保留原 `await expect(english.getByTestId(''avatar-prompt'')).toHaveText(''Talk'')` 与无中文文案检查；其它用例与断言不动、整文件仍 9 条。4) 提交两个测试文件与 tasks 状态。运行下方 command 必须退出 0 并打印 T2_STRUCTURAL_GREEN_OK、T2_PIXEL_AVATAR_WAIT_OK（结构测试 4/4 过、typecheck 0、build 成功、整 spec 9 passed、English 单条重复 2 次各 1 passed）；若任一失败，保留 /tmp/e2e-avatar-wait/ 日志停下回报架构师，不放宽断言或改产品。完成后 strict-spec-cli apply fix-e2e-pixel-avatar-room-wait 标记 t2 complete 并提交。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/e2e-avatar-wait
+        grep -qF 'async function waitRoomViewSettled(page: Page): Promise<void> {' e2e/pixel-player-avatar.spec.ts
+        test "$(grep -cF 'await waitRoomViewSettled(' e2e/pixel-player-avatar.spec.ts || true)" = 2
+        test "$(grep -cF "hitRect(page, 'whiteboard', 'whiteboard')" e2e/pixel-player-avatar.spec.ts || true)" -ge 2
+        npx vitest run scripts/e2e-stability.test.mts --reporter=json --outputFile=/tmp/e2e-avatar-wait/green.json > /tmp/e2e-avatar-wait/green.log 2>&1
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/e2e-avatar-wait/green.json'))
+        assert d['numTotalTests'] == 4 and d['numPassedTests'] == 4 and d['numFailedTests'] == 0, (d.get('numTotalTests'), d.get('numPassedTests'), d.get('numFailedTests'))
+        print('T2_STRUCTURAL_GREEN_OK')
+        "
+        npm run typecheck > /tmp/e2e-avatar-wait/typecheck.log 2>&1
+        npm run build > /tmp/e2e-avatar-wait/build.log 2>&1
+        xvfb-run -a npx playwright test e2e/pixel-player-avatar.spec.ts > /tmp/e2e-avatar-wait/spec.log 2>&1
+        grep -qE '[[:space:]]9 passed \(' /tmp/e2e-avatar-wait/spec.log
+        for i in 2 3; do
+          xvfb-run -a npx playwright test e2e/pixel-player-avatar.spec.ts -g "English 模式" > /tmp/e2e-avatar-wait/english-$i.log 2>&1
+          grep -qE '[[:space:]]1 passed \(' /tmp/e2e-avatar-wait/english-$i.log
+        done
+        echo T2_PIXEL_AVATAR_WAIT_OK
+  Verification:
+    t3-final-regression-and-verify:
+      text: 最终回归与 verify 门：确认 t1、t2 均 complete 且树干净后，先 strict-spec-cli apply fix-e2e-pixel-avatar-room-wait 标记 t3 complete 并提交 tasks 状态，再原样执行下方 command（与 gates/t3.sh 逐字节一致）：范围白名单只允许 e2e/pixel-player-avatar.spec.ts、scripts/e2e-stability.test.mts 与本 change 目录，且两测试文件确有改动；红线路径（src、electron、android、tools、package*.json、playwright.config.ts、vitest.config.mts、.strict-spec-driven/config.yaml）零改动；树干净、无未跟踪文件；从 config.yaml 读出的 622 字节回归命令（sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11，含 xvfb-run -a npm run test:e2e 经 flock）原文 bash -c 执行并退出 0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；单跑 node scripts/native-retirement.mts 得 NATIVE_REFERENCES=0；strict-spec-cli verify 2/2（valid、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics 空）。产物复制到 ~/.local/share/dsh-handoff/fix-e2e-pixel-avatar-room-wait/evidence/（red.json/red.log、green.json/green.log、typecheck.log、build.log、spec.log、english-2.log、english-3.log、regression.log、guard.out、verify.json、base-cmd.txt）；若失败保留日志停手回报架构师，不改门禁/断言/用例；不 archive、不合/推 dev、不清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/e2e-avatar-wait
+        base=$(git merge-base HEAD dev)
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/pixel-player-avatar\.spec\.ts|scripts/e2e-stability\.test\.mts|\.strict-spec-driven/changes/fix-e2e-pixel-avatar-room-wait/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- e2e/pixel-player-avatar.spec.ts scripts/e2e-stability.test.mts .strict-spec-driven/changes/fix-e2e-pixel-avatar-room-wait | wc -l)" -ge 2
+        echo T3_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src electron android tools package.json package-lock.json playwright.config.ts vitest.config.mts .strict-spec-driven/config.yaml | wc -l)" = 0
+        echo T3_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T3_CLEAN_TREE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11' and 'xvfb-run -a npm run test:e2e' in c, (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > /tmp/e2e-avatar-wait/base-cmd.txt
+        grep -qF 'flock -w 2400' /tmp/e2e-avatar-wait/base-cmd.txt
+        bash -c "$(cat /tmp/e2e-avatar-wait/base-cmd.txt)" > /tmp/e2e-avatar-wait/regression.log 2>&1
+        echo T3_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/e2e-avatar-wait/regression.log
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/e2e-avatar-wait/regression.log
+        grep -qE '^All files' /tmp/e2e-avatar-wait/regression.log
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' /tmp/e2e-avatar-wait/regression.log
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" /tmp/e2e-avatar-wait/regression.log; done
+        grep -qxF '像素令牌校验通过' /tmp/e2e-avatar-wait/regression.log
+        grep -qxF '像素图集校验通过' /tmp/e2e-avatar-wait/regression.log
+        grep -qxF '场景规格与夹具校验通过' /tmp/e2e-avatar-wait/regression.log
+        grep -qxF '原型图校验通过' /tmp/e2e-avatar-wait/regression.log
+        grep -q '^未本地化中文扫描通过' /tmp/e2e-avatar-wait/regression.log
+        grep -q '^入口可达性扫描通过' /tmp/e2e-avatar-wait/regression.log
+        echo T3_MARKERS_OK
+        node scripts/native-retirement.mts > /tmp/e2e-avatar-wait/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/e2e-avatar-wait/guard.out
+        echo T3_GUARD_ZERO
+        strict-spec-cli verify fix-e2e-pixel-avatar-room-wait > /tmp/e2e-avatar-wait/verify.json
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/e2e-avatar-wait/verify.json'))
+        assert d.get('valid') is True, d
+        assert d.get('totalTasks') == 3, d
+        assert d.get('completeTasks') == 3, d
+        assert d.get('remainingPending') == 0, d
+        assert d.get('openQuestionCount') == 0, d
+        assert d.get('diagnostics') == [], d.get('diagnostics')
+        print('T3_VERIFY_OK')
+        "

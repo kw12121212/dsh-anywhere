@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-pixel-avatar-room-wait
+approach:
+  - 只在测试层修等待时机：e2e/pixel-player-avatar.spec.ts 新增条件辅助 waitRoomViewSettled(page)，等 floor-view 与 crumb-overview 可见后，用 expect.poll(timeout 3000ms、intervals 150ms) 轮询白板热区矩形，连续两次采样 x/y/width/height 完全相同才返回；两处「对话 ③」用例进房后调用它，English 用例补上点格后的 waitSaved 目标格断言。scripts/e2e-stability.test.mts 加一条只读结构断言锁 helper 实现与调用顺序；先只加结构断言取红、再改 spec 转绿，随后跑定向 vitest、typecheck、build、整 spec 与 English 重复、622 字节完整回归与 verify 2/2。
+decisions:
+  room-wait-is-test-only:
+    decision: room-wait-is-test-only：缺陷只在 e2e 等待时机，不改 PixelShell 或任何产品代码，也不为测试给产品加过渡完成标记；修复只落在 e2e/pixel-player-avatar.spec.ts 与 scripts/e2e-stability.test.mts。
+    rationale: 产品镜头过渡与提示逻辑正确（250ms 过渡后热区稳定），失败来自测试在过渡中读取热区坐标并点击；给产品加测试钩子会把测试关注点带进生产接口。
+  condition-wait:
+    decision: condition-wait：用条件轮询（白板热区矩形连续两次一致）而非固定 sleep 或加大超时。
+    rationale: 固定等待只是降低概率，负载高、帧慢时仍会读到过渡中的坐标；条件等待直接以热区稳定为判据，与镜头真实状态绑定，且 timeout 有界（3000ms）。
+  structural-lock:
+    decision: structural-lock：在 scripts/e2e-stability.test.mts 新增只读结构断言，锁 helper 实现与两处 ③ 用例的等待顺序（waitSaved 进房 → waitRoomViewSettled → worldMapRoom → clickCell → waitSaved 目标格 → avatar-prompt）。
+    rationale: 该竞态靠重复跑 e2e 无法稳定证伪；结构断言在基线确定失败、修后通过，能防后续重构删掉等待，沿用 fix-e2e-bind-and-sdk-preflight 的同类做法。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：lane=light、L1；纯 e2e 测试等待与结构断言，不改主 spec、技术标准或场景，不出 delta-spec/delta-tech/delta-scene。
+    rationale: 不改变任何用户可见需求或工程规则，只是让既有 e2e 用例忠实等待界面状态；测试文件小改约 30 行、不改接口，L1 跳过方案预审。
+  review-plan-architect-fallback:
+    decision: review-plan-architect-fallback：方案由架构师出；L1 跳过方案预审；实现由铁匠做（代程序员），铁匠不能自审，副脑禁用到 12-25 结束，按团队兜底由架构师做实现评审并注明「无独立复核」，12-26 后可请副脑补审或抽查。
+    rationale: 老板 17:45 指令由铁匠代替程序员继续；副脑按老板要求 12-23 起禁用到 12-25 结束；团队规矩在副脑禁用期间由架构师做实现评审兜底并注明无独立复核。
+alternatives:
+  - option: 只在 English 用例照抄中文的两次 expect visible（floor-view、crumb-overview）
+    reason: 两次可见检查没有与 250ms 镜头落定绑定，只是通常耗时够；负载波动时仍可能在过渡中读热区，不能消除竞态。
+  - option: 在用例里加固定 waitForTimeout(400) 等镜头落定
+    reason: 固定时间依赖机器速度，慢帧或高负载时仍不可靠，也无法被结构断言锁成条件等待。
+  - option: 让 PixelShell 暴露镜头过渡完成 data 属性，或延长/取消镜头过渡
+    reason: 为测试改产品接口或行为，超出测试修复范围；白板热区矩形稳定已是现成可观测信号。
+  - option: 给该用例加重试、加大 5 秒超时或删除断言
+    reason: 失败原因是点错格导致提示从未出现，重试与超时只会掩盖根因；断言不能放宽。
+risks:
+  - waitRoomViewSettled 依赖白板热区（data-hit-kind=whiteboard、data-target-id=whiteboard）在房间视图存在；若以后白板热区改名或移除，helper 会超时失败，结构断言会同时红，需同步更新。
+  - 连续两次采样一致在极端帧停顿下可能提前判落定（两次采样间没有新帧）；已加 150ms 间隔与 3000ms 上限，仍记残余，不阻塞本单。
+  - 原失败是偶发，WSL 无法稳定重现；以既有失败日志（首轮 main regression + error-context）+ 读码根因 + 结构断言先红后绿 + e2e 整 spec 与 English 重复 3 次作为证据，不构成多负载矩阵验证。
+  - 结构断言按源码形状匹配，等价重写（换 helper 名、把等待并入 clickCell）会让它红；与既有 e2e-stability.test.mts 同类，命中时同步维护。
+  - 本单只修 291；pixel-office.spec.ts:644、home-access.spec.ts:152 仍留观察名单，不在本单范围。
