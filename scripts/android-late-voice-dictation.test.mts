@@ -1,10 +1,13 @@
 // @vitest-environment node
 // fix-android-late-voice-dictation：Android 换聊天后迟到的语音转写不得写进新聊天的输入框（源码结构回归）。
-// 背景：rememberVoiceDictation 原先无键，同一调用点在切换 Bot / 群聊后仍复用同一个 VoiceDictation 实例，而两个聊天页
-// 每次重组都把 d.onTranscribed 覆写成当前页面的 setDraft(input + text)；旧聊天的转写线程迟到回调时执行的是新页面的
-// setDraft，把旧聊天的文字追加进新聊天输入框，并按新聊天的 draftKey 存了草稿。
-// 现在 rememberVoiceDictation(key, transcribe) 用 remember(key) 创建实例，两页传 draftKey（宿主 + bot/room + id）作 key：
-// 切聊天即换实例，旧实例保留旧页面的回调，迟到的转写只落到旧聊天的草稿。
+// 背景：rememberVoiceDictation 原先无键，页面组合跨聊天存活的宿主（像素办公面板）里同一调用点复用同一个 VoiceDictation，
+// 而聊天页每次重组都把 d.onTranscribed 覆写成当前页面的 setDraft(input + text)；旧聊天的转写线程迟到回调时执行的是
+// 新页面的 setDraft，把旧聊天的文字追加进新聊天输入框，并按新聊天的 draftKey 存了草稿。
+// 现在 rememberVoiceDictation(key, transcribe) 在页面组合内用无键 remember 持有一张按 key 留存实例的表，
+// 返回 remember(key) { dictations.getOrPut(key) { VoiceDictation(transcribe) } }：切到别的聊天用新实例，旧实例保留旧页面的回调，
+// 迟到的转写只落到旧聊天；切回原聊天取回原实例，页面把 onTranscribed 重新接到当前输入框（实现评审 R1 的 B1：只按 key 重建
+// 会让切回后的迟到转写只写存储、不显示，再打字草稿重复）。
+// 留存表随页面组合存活，只在页面组合跨聊天存活的宿主生效；经典壳按聊天重建页面组合，留存不可达（基线既有残余，另立）。
 // Android :app 没有 Compose 单测环境，本测试按项目既有 scripts/android-*.test.mts 做法只读 Kotlin 源码锁定结构契约，
 // 不执行 Compose 运行时；每条断言都能在对应结构被撤掉时变红（红 / 绿 / 变异日志见变更的 evidence 目录）。
 import { readdirSync, readFileSync } from 'node:fs'
@@ -22,6 +25,7 @@ const pages = [
   { name: 'RoomChatPage.kt', path: join(kotlinDir, 'RoomChatPage.kt'), idParam: 'roomId' },
 ] as const
 const read = (path: string): string => readFileSync(path, 'utf8').replaceAll('\r\n', '\n')
+const squeeze = (s: string): string => s.replace(/\s+/g, ' ').trim()
 
 /**
  * 只留代码：把 Kotlin 源码里的注释与字符串 / 字符字面量整段换成等长空格（换行保留）。
@@ -106,9 +110,23 @@ function matchParen(code: string, open: number): number {
   return -1
 }
 
-/** 顶层声明切片：从 anchor 所在行起，到其后第一条顶格（非空白）行之前。 */
-function topLevelDecl(code: string, anchor: number): string {
+/**
+ * 顶层函数声明切片：从 anchor 所在行起。参数表之后若是块体 `{ … }`，以配对花括号为界（闭括号在顶格，不能当成下一条声明）；
+ * 表达式体则到其后第一条顶格（非空白）行之前。括号只在抹掉注释与字面量的代码上数。
+ */
+function topLevelFun(code: string, anchor: number): string {
   const lineStart = code.lastIndexOf('\n', anchor - 1) + 1
+  const close = matchParen(code, code.indexOf('(', anchor))
+  const after = close < 0 ? '' : code.slice(close + 1)
+  if (/^\s*:\s*[^={]+?\{/.test(after)) {
+    const open = close + 1 + after.indexOf('{')
+    let depth = 0
+    for (let k = open; k < code.length; k++) {
+      if (code[k] === '{') depth++
+      else if (code[k] === '}' && --depth === 0) return code.slice(lineStart, k + 1)
+    }
+    return code.slice(lineStart)
+  }
   const next = /\n[^\s]/.exec(code.slice(anchor))
   return next ? code.slice(lineStart, anchor + next.index + 1) : code.slice(lineStart)
 }
@@ -123,25 +141,42 @@ function listKotlin(dir: string): string[] {
   return out
 }
 
-describe('安卓语音听写按聊天隔离（fix-android-late-voice-dictation）', () => {
-  it('voice-dictation-keyed-remember：rememberVoiceDictation 首参是 key、函数体是 remember(key) { VoiceDictation(transcribe) }，全文件不再有无键 remember', () => {
+const count = (text: string, re: RegExp): number => [...text.matchAll(re)].length
+
+describe('安卓语音听写按聊天隔离并保留实例（fix-android-late-voice-dictation）', () => {
+  it('voice-dictation-keyed-remember：rememberVoiceDictation 首参是 key，函数体是无键 remember 的 HashMap 留存表 + remember(key) { dictations.getOrPut(key) { VoiceDictation(transcribe) } }，不直接按 key 重建', () => {
     const code = codeOnly(read(voiceInputUi))
     const at = code.search(/\bfun\s+rememberVoiceDictation\s*\(/)
     expect(at, `${voiceInputUiRel} 必须定义 rememberVoiceDictation`).toBeGreaterThanOrEqual(0)
     const declStart = code.lastIndexOf('\n', at - 1) + 1
-    const decl = topLevelDecl(code, at)
+    const decl = topLevelFun(code, at)
     const open = decl.indexOf('(')
     const close = matchParen(decl, open)
     expect(close, 'rememberVoiceDictation 的参数列表必须闭合').toBeGreaterThan(open)
+    const body = decl.slice(close + 1)
     // 首参：切聊天即换 key，不能用 transcribe lambda 作 key（每次重组可能是新 lambda，会中断录音）
     expect(decl.slice(open + 1, close).split(',')[0], '首参必须是 key（按聊天隔离的记忆键）').toMatch(/^\s*key\s*:/)
+    expect(body, '必须是块体函数 fun … : VoiceDictation { … }（要在里面持有留存表）').toMatch(/^\s*:\s*VoiceDictation\s*\{/)
+    // 留存表：无键 remember 持有，才不随 key 变化而重建；切回原聊天时从这里取回原实例
+    const table = /\bval\s+dictations\s*=\s*remember\s*\{\s*HashMap\s*<\s*Any\s*\?\s*,\s*VoiceDictation\s*>\s*\(\s*\)\s*\}/g
+    expect(count(body, table), '必须有且只有一张无键 remember 的留存表：val dictations = remember { HashMap<Any?, VoiceDictation>() }').toBe(1)
+    // 取回或创建：remember(key) { dictations.getOrPut(key) { … } }
     expect(
-      decl.slice(close + 1),
-      '函数体必须整体是 remember(key) { VoiceDictation(transcribe) }（带 key 的 remember，后面不接别的表达式）',
-    ).toMatch(/^\s*:\s*VoiceDictation\s*=\s*remember\s*\(\s*key\s*\)\s*\{\s*VoiceDictation\s*\(\s*transcribe\s*\)\s*\}\s*$/)
-    expect(code, `${voiceInputUiRel} 不得再出现无键的 remember { VoiceDictation(…) }`).not.toMatch(/remember\s*\{\s*VoiceDictation\s*\(/)
-    // 加严：全 app 源码里 VoiceDictation 的构造点只有这一处（类声明不算），且就在 rememberVoiceDictation 的函数体里，
-    // 别处不得绕过工厂另起实例
+      body,
+      '必须返回 remember(key) { dictations.getOrPut(key) { VoiceDictation(transcribe) } }（取回原实例，取不到才新建）',
+    ).toMatch(/return\s+remember\s*\(\s*key\s*\)\s*\{\s*dictations\s*\.\s*getOrPut\s*\(\s*key\s*\)\s*\{\s*VoiceDictation\s*\(\s*transcribe\s*\)\s*\}\s*\}/)
+    expect(code, '不得出现 remember(key…) { VoiceDictation(…) } 直接按 key 重建（B1 回归：切回原聊天会丢掉原实例）').not.toMatch(
+      /remember\s*\([^()]*\)\s*\{\s*VoiceDictation\s*\(/,
+    )
+    expect(code, `${voiceInputUiRel} 不得出现无键的 remember { VoiceDictation(…) }`).not.toMatch(/remember\s*\{\s*VoiceDictation\s*\(/)
+    // 整体形状：函数体只做「持表 + 取回或创建」两件事，不多不少
+    expect(
+      squeeze(body),
+      '函数体整体形状必须与制品一致',
+    ).toBe(
+      ': VoiceDictation { val dictations = remember { HashMap<Any?, VoiceDictation>() } return remember(key) { dictations.getOrPut(key) { VoiceDictation(transcribe) } } }',
+    )
+    // 加严：全 app 源码里 VoiceDictation 的构造点只有这一处（类声明不算），且就在 rememberVoiceDictation 的函数体里
     const bodyStart = declStart + close
     const bodyEnd = declStart + decl.length
     const sites = listKotlin(appSrc).flatMap((path) => {
@@ -155,7 +190,7 @@ describe('安卓语音听写按聊天隔离（fix-android-late-voice-dictation�
     expect(sites[0]!.inside, '唯一的构造点必须在 rememberVoiceDictation 的函数体里').toBe(true)
   })
 
-  it('voice-dictation-callers-pass-draft-key：BotChatPage / RoomChatPage 各恰一处 rememberVoiceDictation(draftKey, voiceTranscribe)，draftKey 仍取自 controller.draftKey(botId|roomId)，调用仍在 speechLive 门控内', () => {
+  it('voice-dictation-callers-pass-draft-key：BotChatPage / RoomChatPage 各恰一处 rememberVoiceDictation(draftKey, voiceTranscribe)，draftKey 取自 controller.draftKey(botId|roomId) 且恰一处，onTranscribed 接 setDraft(input + text) 恰一处，调用仍在 speechLive 门控内', () => {
     for (const page of pages) {
       const code = codeOnly(read(page.path))
       const calls = [...code.matchAll(/\brememberVoiceDictation\s*\(/g)]
@@ -165,7 +200,7 @@ describe('安卓语音听写按聊天隔离（fix-android-late-voice-dictation�
         /^rememberVoiceDictation\s*\(\s*draftKey\s*,\s*voiceTranscribe\s*\)/,
       )
       const draftKeyDecl = new RegExp(`\\bval\\s+draftKey\\s*=\\s*controller\\.draftKey\\(\\s*${page.idParam}\\s*\\)`, 'g')
-      expect([...code.matchAll(draftKeyDecl)].length, `${page.name} 的 draftKey 必须仍取自 controller.draftKey(${page.idParam})，且只定义一次`).toBe(1)
+      expect(count(code, draftKeyDecl), `${page.name} 的 draftKey 必须恰一处取自 controller.draftKey(${page.idParam})`).toBe(1)
       // 调用必须是 `if (voiceTranscribe != null && …speechLive(state)) {` 块里的第一条语句：语音入口的显示条件不变
       const head = code.slice(0, at)
       const brace = head.lastIndexOf('{')
@@ -178,8 +213,10 @@ describe('安卓语音听写按聊天隔离（fix-android-late-voice-dictation�
       expect(cond, `${page.name} 的门控条件里不得嵌套别的块`).not.toContain('{')
       expect(cond, `${page.name} 仍须以 voiceTranscribe != null 门控`).toContain('voiceTranscribe != null')
       expect(cond, `${page.name} 仍须以 VoiceInput.speechLive(state) 门控`).toContain('VoiceInput.speechLive(state)')
-      // 转写文字仍接到本页输入框：旧实例保留的是旧页面的这个回调，迟到的文字只落到旧聊天
-      expect(code.slice(at, at + 400), `${page.name} 的 onTranscribed 仍须接到 setDraft(input + text)`).toMatch(
+      // 转写文字仍接到本页输入框：取回的实例靠这条赋值把 onTranscribed 接回当前输入框；只能有一处，多了会把别处也接上
+      const wiring = /\bd\.onTranscribed\s*=\s*\{\s*text\s*->\s*setDraft\s*\(\s*input\s*\+\s*text\s*\)\s*\}/g
+      expect(count(code, wiring), `${page.name} 的 d.onTranscribed = { text -> setDraft(input + text) } 必须恰一处`).toBe(1)
+      expect(code.slice(at, at + 400), `${page.name} 的 onTranscribed 赋值必须紧随 rememberVoiceDictation 调用（.also { d -> … }）`).toMatch(
         /\.also\s*\{\s*d\s*->\s*d\.onTranscribed\s*=\s*\{\s*text\s*->\s*setDraft\s*\(\s*input\s*\+\s*text\s*\)\s*\}/,
       )
     }

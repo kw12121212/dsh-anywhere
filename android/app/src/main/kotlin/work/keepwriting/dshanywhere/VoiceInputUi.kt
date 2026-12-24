@@ -152,13 +152,16 @@ class VoiceDictation(
 }
 
 /**
- * 页面级听写状态（transcribe 通道随连接提供，页面以 remember 持有单个实例）。
- * [key] 按聊天隔离（调用方传草稿键）：切换聊天即换一个 [VoiceDictation]，旧实例保留旧页面的 onTranscribed，
- * 迟到的转写只落到旧聊天的草稿，不会追加进新聊天的输入框。
+ * 页面级听写状态（transcribe 通道随连接提供）。
+ * [key] 按聊天隔离并保留实例（调用方传草稿键）：实例记在页面组合内的留存表里。切到别的聊天用新实例，旧实例保留旧页面的
+ * onTranscribed，迟到的转写只落到旧聊天的草稿，不会追加进新聊天的输入框；切回原聊天取回原实例，页面把 onTranscribed
+ * 重新接到当前输入框，迟到的文字能显示且不重复。留存表随页面组合存活，只在页面组合跨聊天存活的宿主（如像素办公面板）生效。
  */
 @Composable
-fun rememberVoiceDictation(key: Any?, transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit): VoiceDictation =
-    remember(key) { VoiceDictation(transcribe) }
+fun rememberVoiceDictation(key: Any?, transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit): VoiceDictation {
+    val dictations = remember { HashMap<Any?, VoiceDictation>() }
+    return remember(key) { dictations.getOrPut(key) { VoiceDictation(transcribe) } }
+}
 
 /**
  * 16kHz 单声道 16-bit PCM 录音器：读线程进内存，达 [VoiceInput.pcmLimit]（120 秒先达限）
