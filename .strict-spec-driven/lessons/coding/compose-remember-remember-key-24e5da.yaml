@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-remember-remember-key-24e5da
+  title: Compose 把无键 remember 改成 remember(key) 重建有状态实例前，先核旧实例迟到回调的去向
+category: coding
+status: active
+created_at: '2026-12-24T03:53:59.682Z'
+updated_at: '2026-12-24T03:53:59.682Z'
+context: Android 聊天页的语音听写实例原是无键 remember，切到别的聊天后迟到的转写会写进新聊天的输入框；修复方案是改成按聊天键 remember(draftKey) 重建实例。
+observation: 只写成 remember(key) { VoiceDictation(transcribe) } 时，A 录音→切到 B→切回 A 会新建实例：旧实例的迟到转写只经 saveChatDraft 写存储，而 saveChatDraft 不递增 chatDraftRevision，输入框不重读，再打字按旧 base 合并出重复草稿。design 原写「保存后会经 draftRevision 重新显示」，不成立（铁匠实现评审 R1 读码并用真实草稿合并函数模拟指出，未做设备复现）。
+takeaway: 按 key 重建 remember 实例会切断旧实例迟到回调与原聊天界面的联系。需要切回时取回原实例的，在页面组合内用 remember { HashMap } 留存表，再 remember(key) { dictations.getOrPut(key) { … } }；并先核宿主的页面组合是否跨 key 存活——AnimatedContent(targetState = 页面) 未设 contentKey 时每个目标一份独立组合，页面级留存表够不着，这类路径如实记为残余。
+applies_when: 在 Compose 里把无键 remember（或按别的键）创建的有状态对象改成 remember(key) 按键重建，且该对象的异步回调可能在 key 已变之后才返回。
+occurrences:
+  - origin: fix-android-late-voice-dictation
+    date: '2026-12-24'
+    evidence: android/app/src/main/kotlin/work/keepwriting/dshanywhere/VoiceInputUi.kt 的 rememberVoiceDictation（提交 8e5422e3）；评审报告 evidence/review/impl-review-fix-android-late-voice-dictation-r1.md（~/.local/share/dsh-handoff/fix-android-late-voice-dictation/）
