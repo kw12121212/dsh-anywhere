@@ -28,20 +28,21 @@ alternatives:
     reason: 只能挡已作废的起点，挡不住请求在途期间发生的切分段/换聊天；必须在读取回调写入前判；弃用。
   - option: 让 fetchEarlierForAnchor 自己读当前 anchorHydrationGen
     reason: 必须知道请求发起时的代际，函数内读当前值会永远相等；由调用方把捕获的 gen 传入；弃用。
-  - option: 把 gen 检查放在 rows 赋值之前、但允许先解码与渲染
-    reason: 虽可保住列表，但白做解码/渲染且与 agent 会话校验顺序易混；统一放读取回调第一句更简单、测试也能直接锁「检查 < decode < rows 变更」；弃用。
   - option: 用回调外层的 canceled 标志替代 gen 参数
     reason: 需新增可变共享状态并在换会话/切段/请求完成处处维护，等价但更复杂；复用已有单调 gen 最直接；弃用。
   - option: 用 hydratingAnchor 或禁止 loadEarlier / refreshIfOpen 与水合并发来避免同一会话旧页
     reason: 会阻塞用户正常翻页或断线重连后的整页刷新，且需改多处入口；在回调内做捕获游标检查更局部，语义是「这一页相对当前列表已过期就丢弃」。
   - option: 游标失效时返回 onDone(false) 落到列表底部
     reason: 会把正在往上翻的用户直接拉到底部；改为 onDone(true) 让外层清锁后按新列表重新找锚点，递归受 pagesLeft 限制。
+  - option: 把 gen/游标检查放在 rows 赋值之前、但允许先解码与渲染
+    reason: 虽可保住列表，但允许了白做解码/渲染且与 agent 会话校验顺序易混；统一放读取回调入口更简单、测试也能直接锁「两句检查 < decode < rows 变更」；弃用。
 risks:
   - 代际失效点现状：ChatController 的换聊天（openOnExecutor 换 id）、切分段（invalidate）与 RoomChatController 换群聊会 `anchorHydrationGen++` 并清 `hydratingAnchor`；若未来新增清 `pendingAnchor` 但不自增代际的路径，需同步加自增，否则过期回调仍可能通过 gen 检查。本单测试锁定现有三处重置顺序。
   - '`fetchEarlierForAnchor` 在 cursor 为空时直接 `onDone(false)` 不写列表；过期回调走 `onDone(false)` 时外层 onDone 守卫会跳过清锁，依赖换会话/切段已重置 `hydratingAnchor=false`（现有三处重置均同时自增 gen）。'
   - 只改 NativeShell 注释不改行为；若后续有人改动 leaveOffline 触发条件，注释与 `offline-gate-comment-current` 测试需同步更新（避免注释再次失真）。
   - 实现评审无独立复核（副脑禁用到 12-25，12-26 解除），12-26 后可补审/抽查；方案预审交铁匠独立进行。
   - 结构断言按源码文本与顺序匹配（`stale-hydration-page-guard` 的顺序断言限定在 `readApi` 回调块内，因 Chat 函数起始有 `val cursor = earlierCursor`，按整函数找 `cursor =` 会误命中），等价重写可能误红；两控制器实现必须同构，变异要分别证明（含把 gen/游标检查移到 decode/rows 后的存活变异）。
-  - N1 已在 JVM 原型复现（预审 R1：9 条用例，base 红 5 条；仅代际检查仍红 4 条；补游标检查全绿），但未做模拟器/真机弱网复验；无 Android 运行时单测接入，真机行为仍需后续设备窗口确认并记 CLOSURE。
   - 游标失效旧页返回 onDone(true) 会消耗一层 pagesLeft 后按新列表重新找锚点（最多 3 页，递归受 pagesLeft 限制，不会无限循环）；若用户持续翻页/刷新，水合可能多读一页但不会写错列表。
   - 建议另立一单把 :app 的 JVM 单测接入 Gradle（需改 android/app/build.gradle.kts，红线内）；本单不接入。
+  - N1 已在 JVM 原型复现（预审 R1：9 条用例 base 红 8 条，仅代际检查仍红 4 条，补游标检查全绿；R2 扩到 15 条：base 红 13 条，只加代际检查仍红 9 条，修订后 15 条全绿），但未做模拟器/真机弱网复验；无 Android 运行时单测接入，真机行为仍需后续设备窗口确认并记 CLOSURE。
+  - 换服务器地址（syncOrigin）不会让控制器在途水合作废：若新旧源恰有相同 botId/roomId 且代际与游标未变，旧源迟到页理论上仍可写入；为既有缺口、条件很窄，R2 仅读码未复现，不在本单修，记 CLOSURE 残余。
