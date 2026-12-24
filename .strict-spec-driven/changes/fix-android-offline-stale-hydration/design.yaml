@@ -1,0 +1,41 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-offline-stale-hydration
+approach:
+  - 把发起水合时捕获的 `gen` 作为参数传进 `fetchEarlierForAnchor`，在 `readApi` 回调第一句先判 `gen != anchorHydrationGen || botId/roomId != id` 再解码/合并 rows/cursor/写缓存；外层 `onDone` 守卫与锁语义保持。两控制器同构修改；`NativeShell.kt` 只替换一处过时注释。扩展 `scripts/android-offline-queue-robustness.test.mts` 锁定签名、调用传 gen、检查顺序与新注释，采用结构断言 + assembleDebug + 完整回归验证。
+decisions:
+  gen-check-in-fetch-callback:
+    decision: '`fetchEarlierForAnchor` 增加 `gen: Int` 参数，`resolvePendingAnchor` 传入发起时的 `gen`；读取回调第一句判 `gen != anchorHydrationGen || botId/roomId != id`，不通过就 `return@readApi onDone(false)`；onDone 守卫/清锁/递归保持原样。'
+    rationale: N1 根因是写入在 onDone 守卫之前发生：换聊天/切分段会 `anchorHydrationGen++` 并清 `hydratingAnchor`，但旧 `readApi` 回调只判 botId/roomId（同 Bot 切分段时 id 不变），仍插 rows、改 cursor、saveToCache。把发起时捕获的 gen 传进回调并在任何变更前判断即可阻断；onDone 外层守卫继续负责不误清新一轮水合锁。结构测试锁顺序，变异覆盖两控制器。
+  comment-only-native-shell:
+    decision: '`NativeShell.kt` 只把 `offlineFailureGate` 注释改成与收窄后的 leaveOffline 行为一致；实测当前 onStatus 只在退出 OFFLINE 或进入 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 调 leaveOffline（NativeShell.kt:2238–2245），首败 RECONNECTING 不再归零协调器。'
+    rationale: N2 是上一单 CLOSURE 明确登记的过时注释；只改文字不改行为，避免后续维护者按错误注释理解重连退避；结构测试锁旧句消失与新要点存在。
+  light-lane-full-gates:
+    decision: lane=light、无 delta-spec/delta-tech/delta-scene；本单只修阅读锚点水合的代际守卫与一处注释，行为回到既有 reading-position-persistence / 离线队列规格意图，不改变需求或接口。L2 按团队分级走完整两道关：方案预审交铁匠（独立于方案作者），实施由铁匠，副脑禁用到 12-25 → 实现评审由架构师兜底并注明「无独立复核」，12-26 后可补审。
+    rationale: 现有规格与上一单已确立的同一 Bot 切分段/换会话不混入旧页口径覆盖本行为；修复属实现补全，无需登记豁免或改 MUST。L2 多文件（两控制器 + 注释 + 结构测试）走方案预审；副脑 12-25 全天禁用，架构师兜底实现评审。
+  structural-tests-only:
+    decision: Android app 控制器无 JVM 单测夹具（android/core 为纯 JVM，app 无本地单测）；沿用上单模式用 `scripts/android-offline-queue-robustness.test.mts` 源码结构断言锁定签名/调用/顺序/注释，配合 assembleDebug 与完整回归；运行时复验记残余。
+    rationale: N1 是读码推演、未在本机复现，控制器依赖 Android executor/网络回调，无法在纯 JVM 直接跑；上单同类四处修复也用结构断言 + 编译 + 回归。结构测试能锁住代际判断在写入前这一关键顺序，但不证明运行时行为，CLOSURE 写明需模拟器弱网验。
+  minimal-scope-n1-n2:
+    decision: 只在两控制器 `fetchEarlierForAnchor` 与一处注释内修，不碰其它离线/重连/队列逻辑、不改 IPC/存储/协议/UI/规格。
+    rationale: 最小修面降低回归风险；N3 与 offline-hit 竞态分属真机观察和 P6 e2e 稳定性，不在本单。
+alternatives:
+  - option: 只在 onDone 里加 gen 判断
+    reason: 列表/游标/缓存已在回调里改写，onDone 之后才判已经拦不住；弃用。
+  - option: 只在发起请求前检查 gen
+    reason: 只能挡已作废的起点，挡不住请求在途期间发生的切分段/换聊天；必须在读取回调写入前判；弃用。
+  - option: 让 fetchEarlierForAnchor 自己读当前 anchorHydrationGen
+    reason: 必须知道请求发起时的代际，函数内读当前值会永远相等；由调用方把捕获的 gen 传入；弃用。
+  - option: 把 gen 检查放在 rows 赋值之前、但允许先解码与渲染
+    reason: 虽可保住列表，但白做解码/渲染且与 agent 会话校验顺序易混；统一放读取回调第一句更简单、测试也能直接锁「检查 < decode < rows 变更」；弃用。
+  - option: 用回调外层的 canceled 标志替代 gen 参数
+    reason: 需新增可变共享状态并在换会话/切段/请求完成处处维护，等价但更复杂；复用已有单调 gen 最直接；弃用。
+risks:
+  - 结构断言按源码文本与顺序匹配，等价重写可能误红；两控制器实现必须同构，变异要分别证明（含把检查移到 decode/rows 之后、只留 id 判定的存活变异）。
+  - N1 为读码推演未实际复现；无 Android 运行时单测，缺少模拟器/真机弱网 + 快速切段/换聊天的复验证据，需在后续真机窗口补测并记 CLOSURE。
+  - 代际失效点现状：ChatController 的换聊天（openOnExecutor 换 id）、切分段（invalidate）与 RoomChatController 换群聊会 `anchorHydrationGen++` 并清 `hydratingAnchor`；若未来新增清 `pendingAnchor` 但不自增代际的路径，需同步加自增，否则过期回调仍可能通过 gen 检查。本单测试锁定现有三处重置顺序。
+  - '`fetchEarlierForAnchor` 在 cursor 为空时直接 `onDone(false)` 不写列表；过期回调走 `onDone(false)` 时外层 onDone 守卫会跳过清锁，依赖换会话/切段已重置 `hydratingAnchor=false`（现有三处重置均同时自增 gen）。'
+  - 只改 NativeShell 注释不改行为；若后续有人改动 leaveOffline 触发条件，注释与 `offline-gate-comment-current` 测试需同步更新（避免注释再次失真）。
+  - 实现评审无独立复核（副脑禁用到 12-25，12-26 解除），12-26 后可补审/抽查；方案预审交铁匠独立进行。

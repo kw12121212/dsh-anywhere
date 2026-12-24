@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-offline-stale-hydration
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修 Android 阅读锚点水合的过期页写列表（N1）：把 `anchorHydrationGen` 代际传进两控制器的 `fetchEarlierForAnchor`，读取回调先判 `gen != anchorHydrationGen || botId/roomId != id`，通过后才解码、合并 rows、更新 cursor 与写缓存；迟到旧页不再混进当前视图或重复一页。
+    - 更正 `NativeShell.kt` `offlineFailureGate` 的过时注释（N2）：首败转「重连中」不走 `leaveOffline`，不会清协调器退避与连败，改为与现行行为一致的说明（仅注释，不改行为）。
+  why:
+    - '`fix-android-offline-queue-robustness`（归档 `fa884f35`）CLOSURE §5 N1/N2 遗留：`fetchEarlierForAnchor` 的读取回调只判 botId/roomId，先插 rows、改 cursor、saveToCache 再 onDone；`onDone` 的 gen 检查拦不住已发生的列表写入，同一 Bot 切分段后旧页才到会混进旧分段视图（A→B→A 可能重复一页）。N2 注释仍写「首败转重连中会经 onStatus → leaveOffline 把退避与连败归零」，与同次收窄后的实际行为相反（现只在退出离线查看或进入 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 时 leaveOffline，见 NativeShell.kt:2238–2245）。'
+scope:
+  in:
+    - '`ChatController.kt`：`resolvePendingAnchor` 把已捕获的 `gen` 传给 `fetchEarlierForAnchor(id, gen) { ok -> ... }`；`fetchEarlierForAnchor` 签名改为 `(id: String, gen: Int, onDone: (Boolean) -> Unit)`；`readApi` 回调第一句检查 `if (gen != anchorHydrationGen || botId != id) return@readApi onDone(false)`（在解码、agent 会话判定、任何 rows / earlierCursor / canLoadEarlier / saveToCache 变更之前）；onDone 外层 `gen != anchorHydrationGen || botId != id` 守卫与 `hydratingAnchor` 清锁/递归/回落逻辑保持；过期回调不写列表/游标/缓存。'
+    - '`RoomChatController.kt`：同样把 `gen` 传入 `fetchEarlierForAnchor(id, gen)`；签名 `(id: String, gen: Int, onDone: (Boolean) -> Unit)`；`readApi` 回调第一句检查 `if (gen != anchorHydrationGen || roomId != id) return@readApi onDone(false)`（在 RoomChat.decodeRoomPage / render 与 rows / serverCount / cursor / saveToCache 之前）；外层 onDone 守卫、锁与回落保持。'
+    - '`NativeShell.kt`：把 `offlineFailureGate` 注释「不复用协调器的计数：首败转「重连中」会经 onStatus → leaveOffline 把协调器的退避与连败一起归零。」改为「不复用协调器的计数：首败转「重连中」不走 leaveOffline，不会清协调器的退避与连败；只退出离线查看或进入在线 / 会话失效 / 被拒时才由 leaveOffline 归零。」仅注释，不改任何行为。'
+    - 测试 `scripts/android-offline-queue-robustness.test.mts`：更新 `hydrating-anchor-guard` 期望 `fetchEarlierForAnchor(id, gen)` 调用/新签名与回调首句 gen+id 检查；新增 `stale-hydration-page-guard`（两控制器：回调首句 gen+id 检查位于任何 rows/游标/缓存/decode 变更之前、resolvePendingAnchor 传 gen、onDone 守卫与锁清理保留）；新增 `offline-gate-comment-current`（NativeShell.kt 含新注释要点且旧句不存在）；其余既有断言保留。
+    - 验证：红基线（最终测试 × base `5282eb4e` 源码必红：`hydrating-anchor-guard`、`stale-hydration-page-guard`、`offline-gate-comment-current`；其余绿）；改后结构测试全绿；≥8 项变异全中（两控制器分别：去 gen 参数、调用不传 gen、把 gen 检查移回 onDone 之后/放到 rows 赋值之后、去掉 gen 只留 id、检查放在 decode 之后；Room 同型；旧注释恢复）；t1 门（结构测试 + assembleDebug）；t2 门（4 文件白名单/红线 + 622 字节完整回归 + Android core XML + `NATIVE_REFERENCES=0` + verify 2/2）。
+  out:
+    - 不修 N3（隧道僵死重建早一次触发，真机弱网观察）；不修 `offline-hit` e2e 竞态（P6）；不改其它 Android 离线/重连/队列行为。
+    - 不改队列存储/schema/IPC/网络/协议/UI/布局/主题/语音/Electron；不改 console/规格/技术标准/场景/roadmap（无 delta）。
+    - 不改 `fetchEarlierForAnchor` 的请求构造、agent 会话校验、分页/合并/缓存写入语义与 onDone 外层守卫/锁语义，仅把代际检查前移到读取回调首句并传参。
+    - 不做 Android 运行时单测/模拟器/真机（沿用既有源码结构断言 + 编译 + 完整回归；运行时复验记残余）。
+unchanged_behavior:
+  - 换聊天/换群聊/切分段时 `pendingAnchor` 清空、`anchorHydrationGen++`、`hydratingAnchor=false` 的重置顺序与单调性不变；最多 3 页水合、失败回落/跳到底、重新水合递归规则不变。
+  - 读取回调在代际/会话仍有效时仍解码、按 agent 会话校验、合并/前插 rows、更新 cursor/canLoadEarlier、saveToCache 并 onDone(true)；空页处理不变；无效回调走 onDone(false) 且不改列表/游标/缓存。
+  - NativeShell 重连协调器退避/连败、offlineFailureGate、leaveOffline 触发条件与其余注释/行为不变（只改一行注释）。
+  - 其它结构测试断言、`assembleDebug`、主仓 622 字节完整回归、e2e/Go/像素六项与 `NATIVE_REFERENCES=0` 不变。
