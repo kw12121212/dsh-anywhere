@@ -10,4 +10,5 @@ type terminalEcho struct{}
 func newTerminalEcho(io.Reader) *terminalEcho { return &terminalEcho{} }
 func (*terminalEcho) off()                    {}
 func (*terminalEcho) on()                     {}
+func (*terminalEcho) discardTyped() bool      { return true }
 func (*terminalEcho) close()                  {}

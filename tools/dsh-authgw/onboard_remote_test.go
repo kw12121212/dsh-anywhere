@@ -131,21 +131,44 @@ func (o *onboarding) waitFor(t *testing.T, text string) {
 func (r *rig) onboardRemote(opened bool) *onboarding {
 	r.t.Helper()
 	in, stdin := io.Pipe()
-	o := &onboarding{stdin: stdin, out: &syncBuffer{}, errOut: &syncBuffer{}, exit: make(chan int, 1)}
 	r.t.Cleanup(func() { stdin.Close() })
-	go func() {
-		o.exit <- cli{in, o.out, o.errOut}.onboard([]string{"--remote", "--label", "手机", "--text", "--state", r.state})
-	}()
+	o := r.startOnboard(in, true)
+	o.stdin = stdin
 	if opened {
-		o.waitFor(r.t, "等待新设备提交")
-		for sc := bufio.NewScanner(strings.NewReader(o.out.String())); sc.Scan(); {
-			if strings.HasPrefix(sc.Text(), "dsh1;") {
-				o.code = sc.Text()
-			}
-		}
+		o.waitOpened(r.t)
 	}
 	return o
 }
+
+// onboardWith 用给定的输入运行登记命令，等到注册码打印出来。
+func (r *rig) onboardWith(in io.Reader, remote bool) *onboarding {
+	r.t.Helper()
+	o := r.startOnboard(in, remote)
+	o.waitOpened(r.t)
+	return o
+}
+
+func (r *rig) startOnboard(in io.Reader, remote bool) *onboarding {
+	o := &onboarding{out: &syncBuffer{}, errOut: &syncBuffer{}, exit: make(chan int, 1)}
+	args := []string{"--label", "手机", "--text", "--state", r.state}
+	if remote {
+		args = append(args, "--remote")
+	}
+	go func() { o.exit <- cli{in, o.out, o.errOut}.onboard(args) }()
+	return o
+}
+
+func (o *onboarding) waitOpened(t *testing.T) {
+	t.Helper()
+	o.waitFor(t, "等待新设备提交")
+	for sc := bufio.NewScanner(strings.NewReader(o.out.String())); sc.Scan(); {
+		if strings.HasPrefix(sc.Text(), "dsh1;") {
+			o.code = sc.Text()
+		}
+	}
+}
+
+func (o *onboarding) token() string { return must(cutToken(o.code)) }
 
 // [req:access-gateway#remote-enrollment-source] [req:access-gateway#home-only-enrollment]
 func TestOnboardRemoteAddsAndRemovesMapping(t *testing.T) {
@@ -317,6 +340,7 @@ func TestOnboardRemoteMappingFailures(t *testing.T) {
 			if err == nil {
 				json.NewEncoder(c).Encode(controlEvent{Event: "ready", Code: "dsh1;origin=https://home.example:18791;lan=192.0.2.1:18791;enroll=" + strings.Repeat("a", 32)})
 				io.Copy(io.Discard, c)
+				c.Close()
 			}
 		}()
 		o := (&rig{t: t, state: dir}).onboardRemote(false)
