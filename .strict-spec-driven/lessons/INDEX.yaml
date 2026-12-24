@@ -1045,7 +1045,7 @@ categories:
     go-json-e7784b:
       title: 升级本机 Go 后，依赖库的 JSON 解析可能在运行时才坏：编译和假服务器测试都通过，真实服务才报错
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/tooling/go-json-e7784b.yaml
     go-build-main-1f30c3:
       title: 任务命令用 go build ./... 会在单一 main 包目录留下二进制，让检查残留产物的测试失败
@@ -1057,6 +1057,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/tmp-dsh-web-99528f.yaml
+    gotoolchain-go-govulncheck-path-e934ff:
+      title: 用 GOTOOLCHAIN 切到较旧 Go 跑 govulncheck 会混用两套工具链，要把目标工具链放进 PATH
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/gotoolchain-go-govulncheck-path-e934ff.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

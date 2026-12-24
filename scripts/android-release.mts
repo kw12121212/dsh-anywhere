@@ -5,7 +5,7 @@
 //   1. 前置校验：工作区干净、HEAD 正好位于 v<package.json version> tag 提交、
 //      对应 GitHub Release 已存在（由现有 Release 工作流创建）、keystore 可用、
 //      DSH_UPDATES_DIR 已设置且目录存在（自托管同步强制）、家里两张根证书与固定指纹清单相符；
-//   2. 构建：node scripts/build-android-tstunnel.mts（stamp 幂等）+ assembleRelease；
+//   2. 构建：node scripts/build-android-tstunnel.mts --force（不用缓存，干净重建）+ assembleRelease；
 //   3. 产物：复制为 DSH-Anywhere-<version>.apk 并生成同名 .sha256
 //      （版本唯一来源 package.json；APK 的 sha256 是独立文件，不进桌面 SHA256SUMS）；
 //   4. 核验：从最终 APK 取出内置根证书按固定指纹清单逐张比对；apksigner verify --print-certs
@@ -260,8 +260,8 @@ export function main(
     fail(`Release ${tag} 已有同名资产 ${apkName}：确认后用 --overwrite 覆盖`)
   }
 
-  // 构建：AAR（stamp 幂等）+ assembleRelease。
-  const aar = runner('node', ['scripts/build-android-tstunnel.mts'])
+  // 构建：AAR 强制干净重建（不复用缓存，避免打进与当前工具链不一致的旧 AAR）+ assembleRelease。
+  const aar = runner('node', ['scripts/build-android-tstunnel.mts', '--force'])
   if (aar.status !== 0) fail('AAR 构建失败（scripts/build-android-tstunnel.mts）')
   const gradleCmd = gradleInvocation()
   const gradle = runner(gradleCmd.command, gradleCmd.args, gradleCmd.shell ? { shell: true } : undefined)
