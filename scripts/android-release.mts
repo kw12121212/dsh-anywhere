@@ -4,11 +4,12 @@
 // 步骤序列（任一前置不满足即失败退出且不上传）：
 //   1. 前置校验：工作区干净、HEAD 正好位于 v<package.json version> tag 提交、
 //      对应 GitHub Release 已存在（由现有 Release 工作流创建）、keystore 可用、
-//      DSH_UPDATES_DIR 已设置且目录存在（自托管同步强制）；
+//      DSH_UPDATES_DIR 已设置且目录存在（自托管同步强制）、家里两张根证书与固定指纹清单相符；
 //   2. 构建：node scripts/build-android-tstunnel.mts（stamp 幂等）+ assembleRelease；
 //   3. 产物：复制为 DSH-Anywhere-<version>.apk 并生成同名 .sha256
 //      （版本唯一来源 package.json；APK 的 sha256 是独立文件，不进桌面 SHA256SUMS）；
-//   4. 签名核验：apksigner verify --print-certs 与 keystore 侧证书 DN 比对；
+//   4. 核验：从最终 APK 取出内置根证书按固定指纹清单逐张比对；apksigner verify --print-certs
+//      与 keystore 侧证书 DN 比对；
 //   5. 自托管同步（先于 GitHub 上传，本地写盘幂等可重跑）：APK、.sha256 与
 //      latest.json（version_code 按 MAJOR*10000+MINOR*100+PATCH 派生）写入 diagserve 的
 //      updates 目录，latest.json 以临时文件加改名原子落盘，旧版本文件保留；
@@ -22,7 +23,10 @@ import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { homeRootsProblems, loadFingerprints } from './home-roots.mts'
+import type { HomeRootFingerprints } from './home-roots.mts'
 import { readPackageVersion } from './package-version.mts'
+import { packageRootProblems, runnerExec } from './verify-package-roots.mts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 
@@ -114,6 +118,7 @@ export function preflight(
   version: string,
   env: NodeJS.ProcessEnv = process.env,
   fileExists: (path: string) => boolean = existsSync,
+  pinned: () => HomeRootFingerprints = loadFingerprints,
 ): string | null {
   // 1. 工作区干净。
   const status = runner('git', ['status', '--porcelain'])
@@ -149,6 +154,10 @@ export function preflight(
   if (!fileExists(updatesDir)) {
     return `DSH_UPDATES_DIR 目录不存在：${updatesDir}（检查 WSL/diagserve 目录是否存在与路径拼写）`
   }
+
+  // 6. 家里根证书齐全且与固定指纹清单相符：缺了照样能构建，但装上后绑定不了家里电脑。
+  const roots = homeRootsProblems(env, { pinned })
+  if (roots.length > 0) return `家里根证书不合规：${roots.join('；')}`
   return null
 }
 
@@ -224,12 +233,25 @@ function describeFailure(r: RunnerResult): string {
   return s ? `：${s.slice(0, 120)}` : ''
 }
 
-export function main(argv: string[] = process.argv.slice(2), runner: Runner = spawnRunner, env: NodeJS.ProcessEnv = process.env, fileExists: (path: string) => boolean = existsSync): void {
+export interface MainOptions {
+  /** 固定指纹清单与 APK 输出目录，供测试替换。 */
+  pinned?: () => HomeRootFingerprints
+  outDir?: string
+}
+
+export function main(
+  argv: string[] = process.argv.slice(2),
+  runner: Runner = spawnRunner,
+  env: NodeJS.ProcessEnv = process.env,
+  fileExists: (path: string) => boolean = existsSync,
+  options: MainOptions = {},
+): void {
+  const pinned = options.pinned ?? loadFingerprints
   const overwrite = argv.includes('--overwrite')
   const version = readPackageVersion(join(repoRoot, 'package.json'))
   console.log(`==> android-release v${version}${overwrite ? '（--overwrite 覆盖同名资产）' : ''}`)
 
-  const problem = preflight(runner, version, env, fileExists)
+  const problem = preflight(runner, version, env, fileExists, pinned)
   if (problem) fail(problem)
 
   const apkName = apkArtifactName(version)
@@ -246,7 +268,7 @@ export function main(argv: string[] = process.argv.slice(2), runner: Runner = sp
   if (gradle.status !== 0) fail(`assembleRelease 失败${describeFailure(gradle)}`)
 
   // 产物命名 + sha256。
-  const outDir = join(repoRoot, 'android', 'app', 'build', 'outputs', 'apk', 'release')
+  const outDir = options.outDir ?? join(repoRoot, 'android', 'app', 'build', 'outputs', 'apk', 'release')
   const built = join(outDir, 'app-release.apk')
   if (!fileExists(built)) fail(`未找到构建产物：${built}`)
   const apk = join(outDir, apkName)
@@ -255,6 +277,10 @@ export function main(argv: string[] = process.argv.slice(2), runner: Runner = sp
   const shaFile = `${apk}.sha256`
   // 格式与 sha256sum 兼容：<hash>  <filename>（两个空格）。
   writeFileSync(shaFile, `${sha256}  ${apkName}\n`)
+
+  // 根证书核验：看的是最终 APK，不是构建输入（缓存或打包配置都可能让两者不同）。
+  const roots = packageRootProblems(apk, pinned(), { exec: runnerExec(runner) })
+  if (roots.length > 0) fail(`最终 APK 的家里根证书不合规，拒绝发布：${roots.join('；')}`)
 
   // 签名核验：apksigner 证书 DN 与 keystore 侧一致（Android SDK build-tools）。
   const androidHome = env.ANDROID_HOME ?? join(env.LOCALAPPDATA ?? '', 'Android', 'Sdk')

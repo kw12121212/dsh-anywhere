@@ -7,7 +7,9 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { backupCA, homeCA, publicCA } from '../src/main/home/testkit.ts'
 import { officeArtifactNames } from '../src/main/office-dist.ts'
+import { pinnedFor } from './home-roots-testkit.mts'
 import {
   AWAIT_INTERVAL_MS,
   AWAIT_TIMEOUT_MS,
@@ -57,6 +59,8 @@ const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 vi.setConfig({ testTimeout: 30_000 })
 const REPO = '/repo'
 const UPD = '/updates'
+const ROOTS = '/home/u/.config/dsh-anywhere/home-roots.pem'
+const PINNED = `${REPO}/scripts/home-root-fingerprints.json`
 const SOURCES = ['android/app/build.gradle.kts', 'electron-builder.yml']
 const REGRESSION = 'npm ci && npm run typecheck && echo regression-ok'
 
@@ -231,10 +235,12 @@ function fake(opts: { sim?: Partial<Sim>; overrides?: Override[]; env?: NodeJS.P
     [`${UPD}/${office.macosZip}`]: 'office-zip',
     [`${UPD}/${office.linuxAppImage}`]: 'office-appimage',
     '/home/u/.config/dsh-anywhere/keys/keystore.properties': 'storeFile=x\n',
+    [ROOTS]: homeCA.cert + backupCA.cert,
+    [PINNED]: JSON.stringify(pinnedFor(homeCA.cert, backupCA.cert)),
     ...opts.files,
   }
   for (const rel of SOURCES) files[`${REPO}/${rel}`] = readFileSync(join(repoRoot, rel), 'utf8')
-  const dirs = new Set([UPD, '/sdk', ...['git', 'node', 'gh', 'xvfb-run'].map((t) => `/bin/${t}`)])
+  const dirs = new Set([UPD, '/sdk', ...['git', 'node', 'gh', 'xvfb-run', '7z'].map((t) => `/bin/${t}`)])
   for (const d of opts.noDirs ?? []) dirs.delete(d)
   const outs: string[] = []
   const errs: string[] = []
@@ -388,6 +394,13 @@ describe('preflight', () => {
     ['gh 未登录', { sim: { ghAuth: 1 } }, /gh 未登录/],
     ['Android SDK 不可用', { noDirs: ['/sdk'] }, /Android SDK 不可用/],
     ['keystore 缺失', { env: { HOME: '/nobody' } }, /keystore 配置缺失/],
+    ['缺 7z', { noDirs: ['/bin/7z'] }, /缺少工具：7z/],
+    ['没有家里根证书', { files: { [ROOTS]: '' } }, /家里根证书：没有家里根证书文件/],
+    ['DSH_HOME_ROOTS 指向的文件不存在', { env: { DSH_HOME_ROOTS: '/none.pem' } }, /家里根证书：.*没有证书/],
+    ['家里根证书只有一张', { files: { [ROOTS]: homeCA.cert } }, /家里根证书：缺少备用根/],
+    ['家里根证书不是清单里的那张', { files: { [ROOTS]: homeCA.cert + publicCA.cert } }, /家里根证书：第 2 张根证书的指纹不在固定清单里/],
+    ['家里根证书混入私钥', { files: { [ROOTS]: `${homeCA.cert}-----BEGIN PRIVATE KEY-----` } }, /家里根证书：.*私钥/],
+    ['根证书指纹清单待补', { files: { [PINNED]: JSON.stringify({ current: 'ab'.repeat(32), backup: null }) } }, /家里根证书：根证书指纹清单不完整：备用根/],
     ['DSH_UPDATES_DIR 未设置', { env: { DSH_UPDATES_DIR: '' } }, /DSH_UPDATES_DIR 未设置/],
     ['DSH_UPDATES_DIR 目录不存在', { noDirs: [UPD] }, /DSH_UPDATES_DIR 目录不存在/],
     ['latest.json 非法', { files: { [`${UPD}/latest.json`]: '{oops' } }, /不是合法 JSON/],
@@ -1408,7 +1421,10 @@ describe('运行锁（并发拒绝 / 陈旧锁 / 全流程删锁 / dry-run 零�
     const f = fake({
       sim: RESUME,
       env: { HOME: home },
-      files: { [`${home}/.config/dsh-anywhere/keys/keystore.properties`]: 'storeFile=x\n' },
+      files: {
+        [`${home}/.config/dsh-anywhere/keys/keystore.properties`]: 'storeFile=x\n',
+        [`${home}/.config/dsh-anywhere/home-roots.pem`]: homeCA.cert + backupCA.cert,
+      },
       overrides: [releaseViewOk(), runListSuccess()],
     })
     const ac = acquireReleaseLock(f.deps, '1.13.1', undefined, () => false)
@@ -1423,7 +1439,10 @@ describe('运行锁（并发拒绝 / 陈旧锁 / 全流程删锁 / dry-run 零�
     const f = fake({
       sim: RESUME,
       env: { HOME: home },
-      files: { [`${home}/.config/dsh-anywhere/keys/keystore.properties`]: 'storeFile=x\n' },
+      files: {
+        [`${home}/.config/dsh-anywhere/keys/keystore.properties`]: 'storeFile=x\n',
+        [`${home}/.config/dsh-anywhere/home-roots.pem`]: homeCA.cert + backupCA.cert,
+      },
     })
     expect(main(['1.13.1', '--dry-run'], { ...f.deps, pidAlive: () => true })).toBe(0)
     expect(existsSync(lockPath)).toBe(false)

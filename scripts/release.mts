@@ -21,6 +21,7 @@ import { homedir } from 'node:os'
 import { pathToFileURL } from 'node:url'
 import { apkArtifactName, keystorePropsPath, versionCodeOf } from './android-release.mts'
 import type { RunnerOptions, RunnerResult } from './android-release.mts'
+import { FINGERPRINTS_FILE, homeRootsProblems, parseFingerprints } from './home-roots.mts'
 import { VERSION_PATTERN, versionFromManifest } from './package-version.mts'
 import { officeArtifactNames } from '../src/main/office-dist.ts'
 
@@ -260,7 +261,8 @@ export const USAGE = `用法：
   DSH_UPDATES_URL（运行中自托管更新服务的基址，verify-cross 探测用；默认 http://127.0.0.1:18791，
   设为 off 显式关闭探测并输出 SKIP）、
   keystore（~/.config/dsh-anywhere/keys/keystore.properties 或 DSH_KEYSTORE_PROPS）、
-  PATH 中的 git / node / gh（已登录）/ xvfb-run。`
+  家里根证书（~/.config/dsh-anywhere/home-roots.pem 或 DSH_HOME_ROOTS，须与 ${FINGERPRINTS_FILE} 逐张相符）、
+  PATH 中的 git / node / gh（已登录）/ xvfb-run / 7z。`
 
 export function parseArgs(argv: string[]): ParsedArgs {
   if (argv.includes('-h') || argv.includes('--help')) return { kind: 'help' }
@@ -476,7 +478,7 @@ export function preflight(d: ReleaseDeps, version: string): PreflightResult {
   }
 
   // 工具链：缺失项全部收集后一次列出。
-  for (const tool of ['git', 'node', 'gh', 'xvfb-run']) {
+  for (const tool of ['git', 'node', 'gh', 'xvfb-run', '7z']) {
     if (!onPath(d, tool)) problems.push(`缺少工具：${tool} 不在 PATH`)
   }
   if (onPath(d, 'gh')) {
@@ -488,6 +490,14 @@ export function preflight(d: ReleaseDeps, version: string): PreflightResult {
   if (!d.fileExists(keystorePropsPath(d.env))) {
     problems.push('签名 keystore 配置缺失：先 node scripts/android-keystore.mts 或设置 DSH_KEYSTORE_PROPS')
   }
+  // 正式包必须内置家里两张根证书（packaging/release-packages-embed-home-roots）：来源不合规就在任何写操作之前停下。
+  const readOrEmpty = (path: string): string => (d.fileExists(path) ? d.readFile(path) : '')
+  const roots = homeRootsProblems(d.env, {
+    home: d.env.HOME,
+    read: readOrEmpty,
+    pinned: () => parseFingerprints(readOrEmpty(join(d.repo, FINGERPRINTS_FILE))),
+  })
+  problems.push(...roots.map((p) => `家里根证书：${p}`))
   const updatesDir = d.env.DSH_UPDATES_DIR
   if (!updatesDir) problems.push('DSH_UPDATES_DIR 未设置：diagserve 的 updates 自托管更新目录是强制同步目标')
   else if (!d.fileExists(updatesDir)) problems.push(`DSH_UPDATES_DIR 目录不存在：${updatesDir}`)
