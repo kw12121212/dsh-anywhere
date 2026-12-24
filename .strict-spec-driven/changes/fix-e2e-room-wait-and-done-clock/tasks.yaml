@@ -7,7 +7,7 @@ sections:
   Implementation:
     t1-red-structural:
       text: '红基线（确定性失败回归测试；本任务只改 scripts/e2e-stability.test.mts，不改两个 e2e spec 与产品文件）：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-room-wait-and-done-clock（分支 fix/e2e-room-wait-and-done-clock，base dev d01e1921）的 scripts/e2e-stability.test.mts 现有 describe 内新增两条只读结构断言（原有 4 条断言与文件头注释不动；文件顶部已有 repoFile、positionOf 可复用）：① `it(''e2e-pixel-actor-room-wait：pixel-actor-interaction 进房先等镜头落定再读热区'', ...)`：用 `/^async function waitRoomViewSettled\(page: Page\): Promise<void> \{\n([\s\S]*?)^\}$/m` 取 helper 函数体，断言存在且包含 `getByTestId(''floor-view'')`、`getByTestId(''crumb-overview'')`、`hitRect(page, ''whiteboard'', ''whiteboard'')`、`.poll(`、`.toBe(true)`；用 `/^async function openRoomView\(page: Page\): Promise<WorldMap> \{\n([\s\S]*?)^\}$/m` 取 openRoomView 函数体，断言存在、含 `await waitRoomViewSettled(page)`、不含 `waitForTimeout(`，且该调用位置早于 `return worldMapRoom(page)`；② `it(''e2e-done-clock-tolerance：动画时钟 ①② 的下界为 300ms（容忍并行负载采样延迟），上界与 fadedAt 断言保留'', ...)`：读取 e2e/pixel-office.spec.ts，按标题分别取 `动画时钟 ①` 与 `动画时钟 ②` 用例正文（从 test( 行到下一顶层 test( 之前；找不到时给出带标题失败），断言每段都含 `expect(shown).toBeGreaterThanOrEqual(300)`、`expect(shown).toBeLessThanOrEqual(1100)`、`expect(probe.fadedAt`，且不含 `toBeGreaterThanOrEqual(450)`。只暂存 scripts/e2e-stability.test.mts 与 change 目录提交（禁用 git add -A）。原样运行下方 command（与 gates/t1.sh 逐字节一致，1054B/150c19f58d427458），必须 EXIT=0 且输出 RED_RC=1 与 T1_RED_STRUCTURAL_OK（6 条中恰 2 failed / 4 passed，失败标题为上述两条、失败消息含 waitRoomViewSettled）；若失败或条数不符，保留 /tmp/e2e-room-clock/red.log 停手回报架构师，不放宽断言。完成后 strict-spec-cli apply fix-e2e-room-wait-and-done-clock 标 t1 complete 并提交。'
-      status: pending
+      status: complete
       command: |-
         set -e
         D=/tmp/e2e-room-clock

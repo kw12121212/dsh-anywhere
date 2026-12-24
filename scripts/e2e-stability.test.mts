@@ -187,4 +187,46 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
       ])
     }
   })
+
+  // pixel-actor-interaction 的 openRoomView：原来固定等 400ms 躲 250ms 镜头过渡，负载高时仍可能读到过渡中的热区
+  // （变更 fix-e2e-room-wait-and-done-clock）。
+  it('e2e-pixel-actor-room-wait：pixel-actor-interaction 进房先等镜头落定再读热区', () => {
+    const spec = repoFile('e2e', 'pixel-actor-interaction.spec.ts')
+    const helper = /^async function waitRoomViewSettled\(page: Page\): Promise<void> \{\n([\s\S]*?)^\}$/m.exec(spec)?.[1]
+    expect(helper, 'e2e/pixel-actor-interaction.spec.ts 里找不到顶层辅助 waitRoomViewSettled(page)').toBeDefined()
+    for (const fragment of [
+      "getByTestId('floor-view')",
+      "getByTestId('crumb-overview')",
+      "hitRect(page, 'whiteboard', 'whiteboard')",
+      '.poll(',
+      '.toBe(true)'
+    ]) {
+      expect(helper, `waitRoomViewSettled 必须包含：${fragment}`).toContain(fragment)
+    }
+
+    const open = /^async function openRoomView\(page: Page\): Promise<WorldMap> \{\n([\s\S]*?)^\}$/m.exec(spec)?.[1]
+    expect(open, 'e2e/pixel-actor-interaction.spec.ts 里找不到 openRoomView(page)').toBeDefined()
+    expect(open, 'openRoomView 不得再用固定睡眠躲镜头过渡').not.toContain('waitForTimeout(')
+    expectInOrder(open!, 'openRoomView', ['await waitRoomViewSettled(page)', 'return worldMapRoom(page)'])
+  })
+
+  // pixel-office 动画时钟：打勾期望显示 4 × 150 = 600ms，探针每 25ms 采样一次，并行负载下实测过 446.1ms，450 的下界会误报
+  // （变更 fix-e2e-room-wait-and-done-clock）。
+  it('e2e-done-clock-tolerance：动画时钟 ①② 的下界为 300ms（容忍并行负载采样延迟），上界与 fadedAt 断言保留', () => {
+    const lines = repoFile('e2e', 'pixel-office.spec.ts').split('\n')
+    for (const title of ['动画时钟 ①', '动画时钟 ②']) {
+      const start = lines.findIndex((line) => /^\s*test\('/.test(line) && line.includes(title))
+      expect(start, `e2e/pixel-office.spec.ts 里找不到用例：${title}`).toBeGreaterThan(-1)
+      const end = lines.findIndex((line, index) => index > start && /^\s*test\('/.test(line))
+      const body = lines.slice(start, end === -1 ? undefined : end).join('\n')
+      for (const fragment of [
+        'expect(shown).toBeGreaterThanOrEqual(300)',
+        'expect(shown).toBeLessThanOrEqual(1100)',
+        'expect(probe.fadedAt'
+      ]) {
+        expect(body, `「${title}」必须包含：${fragment}`).toContain(fragment)
+      }
+      expect(body, `「${title}」不得把下界收回 450ms`).not.toContain('toBeGreaterThanOrEqual(450)')
+    }
+  })
 })
