@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-connection-state-guards
+approach:
+  - 三处小改动集中在 NativeShell 的连接/发送边界与两个聊天控制器：retryFailed 与 flushQueuedSends 共用「首份 state 未应用不开始媒体发送」的口径但拒绝而非押后；binaryUpload 通道无条件注入、由控制器按当前 imageLimits 在发送时判定（两条上传路径都门控）；state 应答带发起时的 probeGeneration 在 applyStateResult 入口统一丢弃旧周期迟到结果。均不改协议/接口，新增只读源码结构测试锁形状并更新既有 state-fetch 结构测试的一处调用形状断言；t1 结构测试 + assembleDebug，t2 622 字节完整回归 + Android core + verify 2/2。
+decisions:
+  retry-failed-first-state-guard:
+    decision: retry-failed-first-state-guard：retryFailed 在 ONLINE 检查之后、写线程认领未发送行之前加 `if (lastState == null)` 守卫——不在途时先发起 fetchStateOnce(null, null, quiet = true)，再 onStarted(false) 并 return，行保持未发送、不进入 dispatchQueuedRow。
+    rationale: 空 state 快照会让 0.4.3+ 远端的带文件附件行走旧上传链路，与 flushQueuedSends 的 flushAfterState 守卫同一风险源；手动重试是用户显式动作，未就绪时不启动并沿用既有「尚未连接或该条已不在未发送状态，稍后再试」提示，比自动押后重发更可预测、无跨页面生命周期与重复点按问题；补一次 state 拉取避免 ONLINE 但无 state 且无在途请求时永久拒绝。改完仍需满足既有在线正常重试行为与队列语义。
+  binary-upload-dynamic-gate:
+    decision: binary-upload-dynamic-gate：NativeShell 三个控制器构造一律传 `binaryUpload = ::binaryUploadChannel`；ChatController 与 RoomChatController 各加 private fun binaryUploadEnabled() 按 `binaryUpload != null && StagedAttachments.binaryUploadAvailable(imageLimits())` 每次调用判定，uploadQueuedMedia 与 uploadAttachment 两处都用它门控。
+    rationale: 控制器生命周期贯穿整次连接，构造时读 stateSnapshot 会把无缓存首连的空快照固化成 binaryUpload=null；gate 移到发送时，复用既有的动态 attachmentMode/imageLimits 口径，0.4.7 首份 state 到达后自然启用、0.4.3（maxFileBytes 仍为 16MB 默认上限）继续回退 stage-file；同时补齐 uploadAttachment 路径缺失的 limits 门控，避免仅去掉构造门控造成 0.4.3 误用二进制上传。
+  state-reply-generation-guard:
+    decision: state-reply-generation-guard：fetchStateOnce、refreshStateQuietly、pollTick 在发起请求时捕 `probeGeneration.get()`，applyStateResult 增加 generation 参数并在最前（refreshing = false 之前）执行 `if (generation != probeGeneration.get()) return`；旧周期迟到的 401/5xx 等应答不得改动新周期状态、刷新指示、认证分流或断线重连。
+    rationale: probeGeneration 在每个连接周期（probeAndGate、retry、onBackground、stop）递增，是现成的周期代际；当前 applyStateResult 只在 Ok 分支比对 origin，同源重连周期的迟到 Failure(401/5xx) 仍会走 machine.onGate(AUTH_EXPIRED)、scheduleReconnect/onFeedDisconnected，误伤新会话。入口统一比对 generation 覆盖三条异步入口与所有分支；lookup 保留既有 Ok 的 origin 检查与 headless 同步路径（headless 期间不递增 probeGeneration）。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：仅内部连接/上传状态守卫修复，不改主 spec 的用户可见需求或场景，不改技术标准；lane=light、不出 delta-spec/delta-tech；按 L2 团队流程先交铁匠做方案预审（副脑按老板要求禁用到 12-25），实现后交铁匠实现评审。
+    rationale: 三处都是恢复既有已规定行为（staged-attachments-043 / dsbot047-send-idempotency / 会话失效与断线语义）的缺陷修复，没有新的用户可见契约或工程规则；按 strict lane 判定应为 light；团队分级由架构师按单仓低风险、不改协议接口判为 L2 以保留方案预审，副脑禁用期间方案预审按团队兜底交铁匠。
+alternatives:
+  - option: 将 retryFailed 的 state 守卫做成押后队列：等首份 state 请求结束后自动重新认领并重发用户刚点的那一行
+    reason: 需要额外保存 page 回调与 outboxId 的映射并处理期间离线、行被删除、重复点按与页面切换；错发风险与生命周期复杂化大于收益，未就绪时拒绝并提示重试即可。
+  - option: 保留构造期 binaryUploadAvailable() 门控，改为在首份 state 应用后重建 ChatController/RoomChatController 实例
+    reason: 重建会丢失控制器内进行中的流式/上传/发送箱与页面绑定状态，牵连面远超本缺陷；动态门控与既有 attachmentMode/imageLimits 口径一致且改动最小。
+  - option: 只在 applyStateResult 的 Failure 分支补 origin 比较；或只在调用前判断 status == ONLINE
+    reason: 同源重连时 origin 不变，挡不住旧周期迟到 401/5xx；新周期也可能处于 ONLINE（feed 事件先到），status 判断同样挡不住；须用 probeGeneration 周期代际。
+risks:
+  - 在线但首份 state 尚未应用时点未发送媒体行的重试会被拒绝（onStarted(false)，沿用现有「稍后再试」提示），用户需在 state 到达后再点一次；窗口很短且守卫会主动补拉 state，可接受但属体验取舍。
+  - 三项均为读码核实、未用模拟器/真机做时序运行时复现；app 模块无 JVM 单测夹具，本次以只读源码结构测试（含变异演练）+ assembleDebug + Android core 全量 + 622 字节完整回归验证；结构测试锁形状不直接执行 Kotlin 逻辑。
+  - generation 守卫会在退后台/回前台、手动重试等递增 probeGeneration 时丢弃旧周期在途的 quiet state 补拉；新周期会按流程重新探活并拉 state，但该次补拉的结果被丢弃，属预期。
