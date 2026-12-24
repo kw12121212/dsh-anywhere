@@ -137,6 +137,8 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     await block.getByLabel('绑定码').fill(code)
     await block.locator('#home-bind').click()
     const shown = await block.locator('#home-fingerprint').textContent()
+    // 家里终端显示指纹之前的输入会被网关丢弃，等它显示同一串指纹再作答
+    await expect.poll(() => readFileSync(join(lab, 'onboard.log'), 'latin1'), { timeout: 30_000 }).toContain(shown!)
     act(answer)
     return shown!
   }

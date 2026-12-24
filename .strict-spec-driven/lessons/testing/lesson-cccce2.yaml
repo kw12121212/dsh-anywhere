@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-cccce2
+  title: 测试替人回答交互式确认时，要等对端终端真正显示出提示再发：对端会按设计丢弃提前输入
+category: testing
+status: active
+created_at: '2026-12-24T05:42:12.240Z'
+updated_at: '2026-12-24T05:42:12.240Z'
+context: 桌面端首绑 e2e 用例同时操作两端：桌面窗口显示设备指纹，网关 onboard 终端也显示指纹并等待输入 yes。
+observation: bind() 看到桌面端显示指纹就立刻向网关终端发答案，但桌面端在连上网关之前就已显示指纹；网关在自己显示指纹前会清空提前输入（防止盲签的安全设计），答案因此被丢弃，用例偶发超时。单独重复 6 轮 48/48 通过，看不出问题；在两者之间注入 1.5 秒延迟后，旧写法必现失败，新写法 8/8 通过。
+takeaway: 作答前轮询对端终端的输出，确认提示内容（这里是同一个指纹）已经出现再发送；不要用另一端的界面状态代替，也不要靠固定 sleep 或放宽对端的清空行为。偶发失败不要以重跑通过结案：在怀疑的两个事件之间注入延迟，让竞态必现，再用同一延迟证明修复有效。
+applies_when: 编写或排查跨两个进程的 e2e，测试脚本要代替人向终端、CLI 或 onboard 类交互提示输入确认内容时。
+occurrences:
+  - origin: fix-e2e-bind-and-sdk-preflight
+    date: '2026-12-24'
+    evidence: e2e/home-access.spec.ts 的 bind()；desktop-release-home-roots 归档时完整回归在重新绑定用例失败一次（EXIT=1）；注入延迟对照实验；静态守卫 e2e-home-access-bind-waits（scripts/e2e-stability.test.mts）

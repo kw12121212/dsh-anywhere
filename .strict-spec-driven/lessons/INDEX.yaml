@@ -766,6 +766,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-7a3389.yaml
+    lesson-cccce2:
+      title: 测试替人回答交互式确认时，要等对端终端真正显示出提示再发：对端会按设计丢弃提前输入
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-cccce2.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -945,7 +950,7 @@ categories:
     wsl-dsh-anywhere-shell-linux-android-sdk-3f515f:
       title: 在 WSL 里跑 dsh-anywhere 发版必须用登录 shell、Linux 原生 Android SDK，并保持启动会话存活
       status: active
-      occurrences: 4
+      occurrences: 5
       path: .strict-spec-driven/lessons/tooling/wsl-dsh-anywhere-shell-linux-android-sdk-3f515f.yaml
     notice-snackbar-a88353:
       title: 接入成功类提示前先核对提示位的颜色语义：聊天页行内 notice 固定为错误色，成功提示走 Snackbar
