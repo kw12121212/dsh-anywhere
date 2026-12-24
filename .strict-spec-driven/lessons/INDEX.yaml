@@ -1037,6 +1037,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/go-build-main-1f30c3.yaml
+    tmp-dsh-web-99528f:
+      title: 家里主机每天按计划重启：验收日志只放 /tmp 会丢，现场门写死 dsh-web 进程号会误报
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/tmp-dsh-web-99528f.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
