@@ -69,7 +69,7 @@ sections:
   Verification:
     t3-final-regression-and-verify:
       text: 最终回归与 verify 门：确认 t1、t2 均 complete 且树干净后，先 strict-spec-cli apply fix-e2e-room-wait-and-done-clock 标 t3 complete 并提交 tasks 状态，再原样执行下方 command（与 gates/t3.sh 逐字节一致，3237B/24e65febd57c97e2）：范围白名单只允许 e2e/pixel-actor-interaction.spec.ts、e2e/pixel-office.spec.ts、scripts/e2e-stability.test.mts 与本 change 目录，且三个文件确有改动；红线（src、electron、android、tools、package.json、package-lock.json、playwright.config.ts、vitest.config.mts、.strict-spec-driven/config.yaml、.github/workflows、testdata、assets）零改动；树干净无未跟踪；源码锚点（waitRoomViewSettled 存在、openRoomView 含调用无 waitForTimeout、两处 >=300 无 >=450、结构测试两条在）；622 字节回归原文（sha256 205db76f…7e11，含 flock e2e）bash -c 执行 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；`node scripts/native-retirement.mts` 得 NATIVE_REFERENCES=0；verify 3/3（valid、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/e2e-room-clock/ 产物（npm-ci.log、red.json/red.log、green.json/green.log、typecheck.log、build.log、specs.log、regression.log、guard.out、verify.json、base-cmd.txt）复制到 ~/.local/share/dsh-handoff/fix-e2e-room-wait-and-done-clock/evidence/impl/，写 IMPLEMENTER_HANDOFF.md/STATUS.md 并记残余（下界 450→300 是放宽容差、可能漏掉 300–450ms 间异常消失；waitRoomViewSettled 依赖白板热区且极端帧停顿可能提前判落定；结构测试按源码形状匹配；原失败为偶发未概率证明；home-access:152、offline-hit 竞态与 flock 无提示未修留 08:00；L1 跳方案预审、实现评审无独立复核）。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         D=/tmp/e2e-room-clock
