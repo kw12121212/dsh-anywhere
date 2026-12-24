@@ -131,21 +131,44 @@ func (o *onboarding) waitFor(t *testing.T, text string) {
 func (r *rig) onboardRemote(opened bool) *onboarding {
 	r.t.Helper()
 	in, stdin := io.Pipe()
-	o := &onboarding{stdin: stdin, out: &syncBuffer{}, errOut: &syncBuffer{}, exit: make(chan int, 1)}
 	r.t.Cleanup(func() { stdin.Close() })
-	go func() {
-		o.exit <- cli{in, o.out, o.errOut}.onboard([]string{"--remote", "--peer", phonePeer, "--label", "手机", "--text", "--state", r.state})
-	}()
+	o := r.startOnboard(in, true)
+	o.stdin = stdin
 	if opened {
-		o.waitFor(r.t, "等待新设备提交")
-		for sc := bufio.NewScanner(strings.NewReader(o.out.String())); sc.Scan(); {
-			if strings.HasPrefix(sc.Text(), "dsh1;") {
-				o.code = sc.Text()
-			}
-		}
+		o.waitOpened(r.t)
 	}
 	return o
 }
+
+// onboardWith 用给定的输入运行登记命令，等到注册码打印出来。
+func (r *rig) onboardWith(in io.Reader, remote bool) *onboarding {
+	r.t.Helper()
+	o := r.startOnboard(in, remote)
+	o.waitOpened(r.t)
+	return o
+}
+
+func (r *rig) startOnboard(in io.Reader, remote bool) *onboarding {
+	o := &onboarding{out: &syncBuffer{}, errOut: &syncBuffer{}, exit: make(chan int, 1)}
+	args := []string{"--label", "手机", "--text", "--state", r.state}
+	if remote {
+		args = append(args, "--remote")
+	}
+	go func() { o.exit <- cli{in, o.out, o.errOut}.onboard(args) }()
+	return o
+}
+
+func (o *onboarding) waitOpened(t *testing.T) {
+	t.Helper()
+	o.waitFor(t, "等待新设备提交")
+	for sc := bufio.NewScanner(strings.NewReader(o.out.String())); sc.Scan(); {
+		if strings.HasPrefix(sc.Text(), "dsh1;") {
+			o.code = sc.Text()
+		}
+	}
+}
+
+func (o *onboarding) token() string { return must(cutToken(o.code)) }
 
 // [req:access-gateway#remote-enrollment-source] [req:access-gateway#home-only-enrollment]
 func TestOnboardRemoteAddsAndRemovesMapping(t *testing.T) {
@@ -162,8 +185,19 @@ func TestOnboardRemoteAddsAndRemovesMapping(t *testing.T) {
 		_, _, token, _ := parseCode(o.code)
 		status := make(chan int, 1)
 		go func() { s, _, _ := d.submit(token); status <- s }()
+		o.waitFor(t, "第 1/3 次")
+		if strings.Contains(o.out.String(), "公钥指纹") {
+			t.Error("配对码通过前不应显示指纹")
+		}
+		io.WriteString(o.stdin, pairCode+"\n")
 		o.waitFor(t, "[y/N]")
 		return d, status
+	}
+	// pairing 让设备提交登记，停在录入配对码那一步。
+	pairing := func(t *testing.T, r *rig, o *onboarding) {
+		_, _, token, _ := parseCode(o.code)
+		go newRemoteDevice(r).submit(token)
+		o.waitFor(t, "第 1/3 次")
 	}
 	answer := func(line string, status int) func(*testing.T, *rig, *onboarding) {
 		return func(t *testing.T, r *rig, o *onboarding) {
@@ -189,6 +223,13 @@ func TestOnboardRemoteAddsAndRemovesMapping(t *testing.T) {
 		{"没有设备提交，超时", 300 * time.Millisecond, nil, exitFailure, 0},
 		{"等人作答时超时", 800 * time.Millisecond, func(t *testing.T, r *rig, o *onboarding) { ask(t, r, o) }, exitFailure, 0},
 		{"等人作答时中断", 0, func(t *testing.T, r *rig, o *onboarding) { ask(t, r, o); raise(os.Interrupt)(t, r, o) }, exitFailure, 0},
+		{"等配对码时超时", 800 * time.Millisecond, func(t *testing.T, r *rig, o *onboarding) { pairing(t, r, o) }, exitFailure, 0},
+		{"等配对码时中断", 0, func(t *testing.T, r *rig, o *onboarding) { pairing(t, r, o); raise(os.Interrupt)(t, r, o) }, exitFailure, 0},
+		{"等配对码时输入结束", 0, func(t *testing.T, r *rig, o *onboarding) { pairing(t, r, o); o.stdin.Close() }, exitFailure, 0},
+		{"配对码错满次数", 0, func(t *testing.T, r *rig, o *onboarding) {
+			pairing(t, r, o)
+			io.WriteString(o.stdin, "111111\n222222\n333333\n")
+		}, exitFailure, 0},
 		{"SIGINT", 0, raise(os.Interrupt), exitFailure, 0},
 		{"SIGTERM", 0, raise(syscall.SIGTERM), exitFailure, 0},
 		{"终端关闭", 0, raise(syscall.SIGHUP), exitFailure, 0},
@@ -271,6 +312,8 @@ func TestOnboardRemoteMappingFailures(t *testing.T) {
 		o := r.onboardRemote(true)
 		_, _, token, _ := parseCode(o.code)
 		go newRemoteDevice(r).submit(token)
+		o.waitFor(t, "第 1/3 次")
+		io.WriteString(o.stdin, pairCode+"\n")
 		o.waitFor(t, "[y/N]")
 		io.WriteString(o.stdin, "y\n")
 		if o.wait(t) != exitFailure || !strings.Contains(o.errOut.String(), cmdUnmap) {
@@ -297,6 +340,7 @@ func TestOnboardRemoteMappingFailures(t *testing.T) {
 			if err == nil {
 				json.NewEncoder(c).Encode(controlEvent{Event: "ready", Code: "dsh1;origin=https://home.example:18791;lan=192.0.2.1:18791;enroll=" + strings.Repeat("a", 32)})
 				io.Copy(io.Discard, c)
+				c.Close()
 			}
 		}()
 		o := (&rig{t: t, state: dir}).onboardRemote(false)
@@ -331,13 +375,13 @@ func TestOnboardRemoteRefusesOccupiedMapping(t *testing.T) {
 	}
 }
 
-func TestOnboardRemoteFlagsRequireBoth(t *testing.T) {
+// 不再需要预先知道节点：--remote 单独使用，--peer 是未知参数。
+func TestOnboardRemoteNoPeerFlag(t *testing.T) {
 	r, f := newRig(t), newFakeTailnet(t, otherMappings)
-	for _, args := range [][]string{{"--remote"}, {"--peer", phonePeer}, {"--remote", "--peer", "phone.example"}, {"--remote", "--peer", "fd7a:115c:a1e0::1"},
-		{"--remote", "--peer", "127.0.0.1"}, {"--remote", "--peer", "0.0.0.0"}, {"--remote", "--peer", "100.64.0.7:1"}, {"--remote", "--peer", " "}} {
+	for _, args := range [][]string{{"--peer", phonePeer}, {"--remote", "--peer", phonePeer}} {
 		var out, errOut bytes.Buffer
 		code := cli{strings.NewReader("y\n"), &out, &errOut}.onboard(append(args, "--label", "x", "--state", r.state))
-		if code != exitUsage || !strings.Contains(errOut.String(), "--peer") || out.Len() != 0 {
+		if code != exitUsage || !strings.Contains(errOut.String(), "not defined: -peer") || out.Len() != 0 {
 			t.Errorf("%q: 应为用法错误: %d %s", args, code, errOut.String())
 		}
 	}
@@ -346,8 +390,11 @@ func TestOnboardRemoteFlagsRequireBoth(t *testing.T) {
 	defer pr.Close()
 	pw.Close()
 	var errOut bytes.Buffer
-	if code := runMain([]string{"onboard", "--remote", "--peer", phonePeer, "--label", "x", "--state", r.state}, pr, io.Discard, &errOut); code != exitUsage || !strings.Contains(errOut.String(), "终端") {
+	if code := runMain([]string{"onboard", "--remote", "--label", "x", "--state", r.state}, pr, io.Discard, &errOut); code != exitUsage || !strings.Contains(errOut.String(), "终端") {
 		t.Errorf("标准输入不是终端时应拒绝: %d %s", code, errOut.String())
+	}
+	if strings.Contains(onboardUsage, "peer") {
+		t.Error("帮助仍提到 --peer")
 	}
 	if _, _, calls := f.snapshot(); len(calls) != 0 {
 		t.Errorf("用法错误时不应运行外部命令: %q", calls)

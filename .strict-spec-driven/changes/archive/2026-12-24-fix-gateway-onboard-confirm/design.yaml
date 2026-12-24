@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-gateway-onboard-confirm
+approach:
+  - 最小修复：① CLI 的 confirm 分支在显示指纹前清空已排队输入（TTY 输入队列与 bufio 缓冲），随后从新输入读取 y/n；本机与远程共用确认代码，因此两路同时修复。② 把『y 被接受、进入签发』作为提交点：窗口到期/请求取消在提交点之前生效则不签发；提交点之后 `run()` 等实际签发结果并返回它，handler 写完设备/响应后只发一个最终结果，确保命令输出、审计与设备名单一致（不得成功后又报超时，也不得报失败却有设备）。③ CLI 与控制口都拒绝 `--remote --ssh`。④ 两份手册补充失败后用 `device list` 核对与吊销。测试先写失败回归（预粘贴 y、到期/取消竞态、Remote+SSH），再以定向测试和完整回归验证。
+decisions:
+  clear-input-before-confirm:
+    decision: 显示指纹前清空 TTY 输入队列与已缓冲输入，y/n 只取指纹显示之后的新输入。
+    rationale: B1 根因是输入流中预先排队的 y 被读成新确认；在提示前清空才能保证人看过指纹后才可能输入确认，且不改变正常交互。
+  issuance-wins-after-commit:
+    decision: y 一经接受并进入签发，结果以实际签发为准；窗口到期/取消在签发开始前生效则不签发，开始后等待完成并如实报告。
+    rationale: B2 根因是 run() 的 select 可能先选到 ctx.Done，而 handler 已写设备；以签发提交点决定结果才能保证命令结果、审计与设备名单一致。
+  reject-remote-ssh:
+    decision: 远程登记拒绝 `--ssh`：CLI 报用法错误，控制口拒绝 Remote+SSH；本机登记仍可 `--ssh`。
+    rationale: 远程登记界面/用法本来不含授权 SSH；拒绝可防止一次远程登记意外授予 SSH 权限，同时不改变本机登记语义。
+  no-delta-spec:
+    decision: 不修改主规格：B1/B2 是回到主规格已声明的『显示指纹并经人输入 y 后才签发』与超时关闭窗口要求；Remote+SSH 是 CLI 用法与权限收口，主规格无此能力承诺。
+    rationale: 修复现有要求与实现偏差，不新增用户可见需求；无需 delta spec。
+alternatives: []
+risks:
+  - 清空输入可能丢弃用户在确认提示前键入的内容；这是期望行为（确认只认提示后的输入），需在手册与回归测试中写明。
+  - 等待已开始的签发可能让命令在窗口到期后多停留很短时间；必须如实反映签发结果，映射仍按原生命周期撤销。
+  - 竞态测试只靠时间概率会不稳；必须加可注入的时钟/钩子做确定性回归，同时保留概率复现作佐证。
+  - 若历史上有人使用 `--remote --ssh` 脚本，会开始被拒绝；该组合不在远程规划/文档用法内，本机 `--ssh` 不变。

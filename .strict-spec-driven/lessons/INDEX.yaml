@@ -140,6 +140,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/import-type-node-06b9f2.yaml
+    lesson-13a01b:
+      title: 命令中断或超时与不可撤销的操作抢跑：两端都要以操作的实际结果为准
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/lesson-13a01b.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
@@ -321,6 +326,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/lesson-ea22a7.yaml
+    compose-remember-remember-key-24e5da:
+      title: Compose 把无键 remember 改成 remember(key) 重建有状态实例前，先核旧实例迟到回调的去向
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-remember-remember-key-24e5da.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -1037,6 +1047,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/go-build-main-1f30c3.yaml
+    tmp-dsh-web-99528f:
+      title: 家里主机每天按计划重启：验收日志只放 /tmp 会丢，现场门写死 dsh-web 进程号会误报
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/tmp-dsh-web-99528f.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

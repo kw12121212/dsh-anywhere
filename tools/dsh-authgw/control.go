@@ -8,10 +8,10 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 )
 
 // 控制 socket 上每行一个 JSON。请求一行，随后是若干事件，以 done 或 error 结束。
@@ -20,9 +20,8 @@ type controlRequest struct {
 	ID    string `json:"id,omitempty"`
 	Label string `json:"label,omitempty"`
 	SSH   bool   `json:"ssh,omitempty"`
-	// 远程登记：两项必须同时给出，peer 是唯一放行的 tailnet 地址
-	Remote bool   `json:"remote,omitempty"`
-	Peer   string `json:"peer,omitempty"`
+	// 远程一次性登记
+	Remote bool `json:"remote,omitempty"`
 }
 
 type controlEvent struct {
@@ -31,6 +30,7 @@ type controlEvent struct {
 	Code        string       `json:"code,omitempty"`
 	Fingerprint string       `json:"fingerprint,omitempty"`
 	Source      string       `json:"source,omitempty"`
+	Attempt     int          `json:"attempt,omitempty"` // 第几次录入配对码
 	Devices     []deviceInfo `json:"devices,omitempty"`
 }
 
@@ -141,30 +141,33 @@ func (c *controlServer) do(ctx context.Context, req controlRequest, emit func(co
 		if c.en == nil {
 			return "", nil, errors.New("网关没有在运行，无法登记设备")
 		}
+		if req.Remote && req.SSH {
+			return "", nil, errRemoteSSH
+		}
 		label, err := checkLabel(req.Label)
 		if err != nil {
 			return "", nil, err
 		}
-		var peer netip.Addr
-		if req.Remote != (req.Peer != "") {
-			return "", nil, errors.New("远程登记必须同时指定设备地址")
-		} else if req.Remote {
-			if peer, err = checkPeer(req.Peer); err != nil {
-				return "", nil, err
+		// ask 发出一个需要终端作答的事件并等待；ok 为假表示没有等到
+		ask := func(ctx context.Context, e controlEvent) (answer string, ok bool) {
+			if emit(e) != nil {
+				return "", false
+			}
+			select {
+			case a := <-answers:
+				return a, true
+			case <-ctx.Done():
+				return "", false
 			}
 		}
-		id, err := c.en.run(ctx, enrollOptions{label: label, ssh: req.SSH, peer: peer,
+		id, err := c.en.run(ctx, enrollOptions{label: label, ssh: req.SSH, remote: req.Remote,
 			ready: func(code string) error { return emit(controlEvent{Event: "ready", Code: code}) },
 			confirm: func(ctx context.Context, fp, src string) bool {
-				if emit(controlEvent{Event: "confirm", Fingerprint: fp, Source: src}) != nil {
-					return false
-				}
-				select {
-				case a := <-answers:
-					return a == "y" || a == "Y"
-				case <-ctx.Done():
-					return false
-				}
+				a, ok := ask(ctx, controlEvent{Event: "confirm", Fingerprint: fp, Source: src})
+				return ok && (a == "y" || a == "Y")
+			},
+			pair: func(ctx context.Context, attempt int) (string, bool) {
+				return ask(ctx, controlEvent{Event: "pair", Attempt: attempt})
 			}})
 		if err != nil {
 			return "", nil, err
@@ -174,7 +177,11 @@ func (c *controlServer) do(ctx context.Context, req controlRequest, emit func(co
 	return "", nil, errors.New("未知操作")
 }
 
+// settleTimeout 是命令中断后等网关报告实际结果的最长时间；网关自己收尾最多约 5 秒。
+const settleTimeout = 10 * time.Second
+
 // controlCall 向运行中的网关发请求；网关没有运行时直接操作状态文件（登记除外）。
+// ctx 取消时只是不再作答，仍等网关说明结果：确认之后可能已经在签发。
 func controlCall(ctx context.Context, dir string, req controlRequest, on func(controlEvent) (answer string)) error {
 	conn, err := (&net.Dialer{}).DialContext(ctx, "unix", filepath.Join(dir, socketFile))
 	if err != nil {
@@ -194,7 +201,10 @@ func controlCall(ctx context.Context, dir string, req controlRequest, on func(co
 		return failed
 	}
 	defer conn.Close()
-	defer context.AfterFunc(ctx, func() { conn.Close() })()
+	defer context.AfterFunc(ctx, func() {
+		_ = conn.SetReadDeadline(time.Now().Add(settleTimeout))
+		_ = conn.(*net.UnixConn).CloseWrite() // 网关读到结尾就取消登记
+	})()
 	if err := json.NewEncoder(conn).Encode(req); err != nil {
 		return errors.New("与网关通信失败")
 	}
@@ -202,12 +212,15 @@ func controlCall(ctx context.Context, dir string, req controlRequest, on func(co
 	for { // 等人作答时继续收消息，这样窗口超时、对方断开或命令中断都能立即结束
 		var e controlEvent
 		if err := dec.Decode(&e); err != nil {
+			if req.Op == "enroll" {
+				return errors.New("网关没有说明结果就断开了，设备可能已经登记，请用 dsh-authgw device list 核对")
+			}
 			return errors.New("网关提前断开了连接")
 		}
 		if e.Event == "error" {
 			return errors.New(e.Message)
 		}
-		if e.Event == "confirm" {
+		if e.Event == "confirm" || e.Event == "pair" {
 			go func() {
 				if a := on(e); a != "" {
 					fmt.Fprintln(conn, a)

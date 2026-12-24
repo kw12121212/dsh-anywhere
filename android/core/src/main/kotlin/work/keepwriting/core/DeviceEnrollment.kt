@@ -3,6 +3,7 @@ package work.keepwriting.core
 import java.net.ConnectException
 import java.net.Socket
 import java.security.MessageDigest
+import java.security.SecureRandom
 import java.security.Signature
 import java.security.cert.X509Certificate
 import java.util.Base64
@@ -16,12 +17,14 @@ class EnrollException(val reason: Reason) : Exception("登记没有完成：$rea
         NO_LOCK_SCREEN,
         /** 手机安全区无法生成密钥；不改用别的存储方式。 */
         NO_SECURE_KEYS,
-        /** 连不上家里电脑：不在家里局域网，远程登记时内嵌 Tailscale 没有就绪或不是允许的节点，或登记命令没在运行。 */
+        /** 连不上家里电脑：不在家里局域网，远程登记时内嵌 Tailscale 没有就绪，或登记命令没在运行。 */
         UNREACHABLE,
         /** 对方不是家里电脑：证书不受信任。 */
         NOT_HOME,
         /** 注册码缺失、无效或已用过。 */
         BAD_CODE,
+        /** 远程登记的配对码录错次数用尽，或窗口在录入之前关闭。 */
+        PAIR_REJECTED,
         /** 家里电脑没有同意。 */
         DECLINED,
         /** 等待时连接断开：登记窗口超时、命令退出或本机取消。 */
@@ -33,7 +36,8 @@ class EnrollException(val reason: Reason) : Exception("登记没有完成：$rea
 
 /**
  * 登记这台手机（device-sign-in/phone-enrollment），协议见 tools/dsh-authgw/enroll.go。
- * 默认在家里局域网；登记码带远程登记地址时只经内嵌 Tailscale，不碰局域网地址。
+ * 默认在家里局域网；登记码带远程登记地址时只经内嵌 Tailscale，不碰局域网地址，并且先预检：
+ * 家里认可注册码与私钥证明之后，才生成配对码给用户看，请求里只带它的承诺。
  * 分两步：[request] 等家里电脑同意，[finish] 请用户确认一次并保存；[finish] 失败可以重试，放弃时调用 [discard]。
  * 两个拨号的第三个参数都是建连超时毫秒数；[tailnetReady] 限时等内嵌 Tailscale 就绪，返回是否可用，只在远程登记时调用。
  * 全部在后台线程调用。
@@ -46,6 +50,11 @@ class DeviceEnrollment(
     private val dialTailnet: (String, Int, Int) -> Socket = { _, _, _ -> throw ConnectException("没有内嵌 Tailscale") },
     private val tailnetReady: () -> Boolean = { false },
 ) {
+    /** 预检通过后给用户看的配对码与登记目标，只在内存里。不是 data class：避免码随 toString 进入日志。 */
+    class Pairing internal constructor(val code: String, val host: String, val label: String) {
+        override fun toString() = "Pairing($host)"
+    }
+
     /** 家里已同意、尚未保存的登记，只在内存里。 */
     class Grant internal constructor(
         internal val host: String,
@@ -68,8 +77,11 @@ class DeviceEnrollment(
         try { socket?.close() } catch (_: Exception) {}
     }
 
-    /** 提交公钥并阻塞到家里电脑作答，最长约 5 分钟。[onFingerprint] 收到公钥指纹，供用户与电脑上显示的核对。 */
-    fun request(onFingerprint: (String) -> Unit): Grant {
+    /**
+     * 提交公钥并阻塞到家里电脑作答，最长约 5 分钟。[onFingerprint] 收到公钥指纹，供用户与电脑上显示的核对。
+     * [onPairing] 只在远程登记的预检通过后调用一次；这里不保留配对码，返回或抛异常后界面也应丢弃它。
+     */
+    fun request(onPairing: (Pairing) -> Unit = {}, onFingerprint: (String) -> Unit): Grant {
         val at = scanned.enrollHost ?: scanned.config.lan?.let { HostPort(it.host, PORT) } ?: throw EnrollException(EnrollException.Reason.NO_LAN_ADDRESS)
         val token = scanned.enrollToken ?: throw EnrollException(EnrollException.Reason.BAD_CODE)
         if (!identity.vault.ready()) throw EnrollException(EnrollException.Reason.NO_LOCK_SCREEN)
@@ -78,7 +90,7 @@ class DeviceEnrollment(
         var granted: Grant? = null
         try {
             onFingerprint(fingerprint(key.public.encoded))
-            return exchange(key, at, token).also { granted = it }
+            return exchange(key, at, token, onPairing).also { granted = it }
         } finally {
             if (granted == null) identity.keys.delete(key.alias)
         }
@@ -101,11 +113,21 @@ class DeviceEnrollment(
         if (identity.registered(grant.host)?.alias != grant.key.alias) identity.keys.delete(grant.key.alias)
     }
 
-    private fun exchange(key: DeviceKey, at: HostPort, token: String): Grant {
+    private fun exchange(key: DeviceKey, at: HostPort, token: String, onPairing: (Pairing) -> Unit): Grant {
         val host = scanned.config.host
         val spki = key.public.encoded
         val proof = Signature.getInstance("SHA256withECDSA").run { initSign(key.private); update(proofMessage(token, spki)); sign() }
-        val body = mapOf("token" to token, "spki" to Base64.getEncoder().encodeToString(spki), "proof" to Base64.getEncoder().encodeToString(proof))
+        val signed = mapOf("token" to token, "spki" to Base64.getEncoder().encodeToString(spki), "proof" to Base64.getEncoder().encodeToString(proof))
+        if (scanned.enrollHost == null) return accept(post(at, "/enroll", signed, WAIT_MS), host, key) ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
+        val label = post(at, "/enroll/preflight", signed, PREFLIGHT_MS).string("label")?.takeIf(::readable) ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
+        if (synchronized(lock) { cancelled }) throw EnrollException(EnrollException.Reason.INTERRUPTED)
+        val code = newPairCode()
+        onPairing(Pairing(code, host, label))
+        return accept(post(at, "/enroll", signed + ("pair" to pairCommit(token, code)), WAIT_MS), host, key) ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
+    }
+
+    /** 每次新建连接，先核对家里证书再发内容；不是 200 时按家里给的错误码抛出。 */
+    private fun post(at: HostPort, path: String, body: Map<String, String>, waitMs: Int): Map<String, Json.Value> {
         val dial = if (scanned.enrollHost != null) dialTailnet else dialDirect
         val direct = DirectConnector({ _, _ -> dial(at.host, at.port, CONNECT_TIMEOUT_MS).also(::hold) }, trust.home)
         var verified = false
@@ -113,8 +135,8 @@ class DeviceEnrollment(
             override fun open(host: String, port: Int, secure: Boolean, readTimeoutMs: Int) = direct.open(host, port, secure, readTimeoutMs).also { verified = true }
         }
         val reply = try {
-            HttpSocket(connector, WAIT_MS).request(
-                "POST", "https://$host:${at.port}/enroll", listOf("Content-Type" to "application/json"),
+            HttpSocket(connector, waitMs).request(
+                "POST", "https://${scanned.config.host}:${at.port}$path", listOf("Content-Type" to "application/json"),
                 Json.encode(Json.Value.Object(body.mapValues { Json.Value.StringValue(it.value) })).toByteArray(), maxBody = MAX_BODY,
             )
         } catch (e: Exception) {
@@ -128,7 +150,7 @@ class DeviceEnrollment(
         }
         val m = (Json.parse(reply.bodyText()) as? Json.Value.Object)?.members.orEmpty()
         if (reply.status != 200) throw EnrollException(REFUSALS[m.string("code")] ?: EnrollException.Reason.BAD_REPLY)
-        return accept(m, host, key) ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
+        return m
     }
 
     private fun hold(s: Socket) = synchronized(lock) {
@@ -151,11 +173,13 @@ class DeviceEnrollment(
         private const val CONNECT_TIMEOUT_MS = 5_000
         /** 家里电脑的登记窗口是 5 分钟，略多等一会儿让它先给出答复。 */
         private const val WAIT_MS = 330_000
+        /** 预检不等人，家里立即作答。 */
+        private const val PREFLIGHT_MS = 15_000
         private const val MAX_BODY = 64 * 1024
         private val DEVICE_ID = Regex("[0-9a-f]{16}")
         private val REFUSALS = mapOf(
             "not_lan" to EnrollException.Reason.UNREACHABLE,
-            "not_allowed" to EnrollException.Reason.UNREACHABLE,
+            "pair_failed" to EnrollException.Reason.PAIR_REJECTED,
             "bad_token" to EnrollException.Reason.BAD_CODE,
             "token_used" to EnrollException.Reason.BAD_CODE,
             "declined" to EnrollException.Reason.DECLINED,
@@ -163,6 +187,18 @@ class DeviceEnrollment(
 
         /** 证明持有私钥时签名的内容：绑定用途、注册码与公钥。 */
         internal fun proofMessage(token: String, spki: ByteArray) = "dsh-enroll-v1\u0000$token\u0000".toByteArray() + spki
+
+        private val random = SecureRandom()
+
+        /** 6 位数字，含前导零。 */
+        internal fun newPairCode(): String = random.nextInt(1_000_000).toString().padStart(6, '0')
+
+        /** 配对码的承诺，绑定这次的注册码；与 tools/dsh-authgw 共用 testdata/enroll-pair-vectors.json 核对。 */
+        internal fun pairCommit(token: String, code: String): String =
+            MessageDigest.getInstance("SHA-256").digest("dsh-enroll-pair-v1\u0000$token\u0000$code".toByteArray()).joinToString("") { "%02x".format(it) }
+
+        /** 家里给的设备标签要显示给用户，规则与家里的 checkLabel 一致。 */
+        private fun readable(label: String) = label.isNotBlank() && label.codePointCount(0, label.length) <= 40 && label.none { it < ' ' || it == '\u007f' }
 
         /** 供人核对的公钥指纹：SHA-256 前 8 字节，与家里电脑显示的写法一致。 */
         fun fingerprint(spki: ByteArray): String =

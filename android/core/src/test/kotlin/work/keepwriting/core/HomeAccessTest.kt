@@ -122,14 +122,17 @@ class HomeAccessTest {
         val b = home.bind(remote)
         assertTrue(b.remote)
         var shown = ""
-        b.request { shown = it }
-        assertEquals(listOf("${TestPki.HOST}:13083"), tailnet.toList())
+        var pairing: DeviceEnrollment.Pairing? = null
+        b.request(onPairing = { pairing = it }) { shown = it }
+        assertEquals(List(2) { "${TestPki.HOST}:13083" }, tailnet.toList())
+        assertEquals("老板的手机", pairing?.label)
+        assertEquals(DeviceEnrollment.pairCommit(gateway.token, pairing!!.code), gateway.pairs.single())
         assertEquals(emptyList(), dials.toList(), "不直连局域网")
         assertEquals(DeviceEnrollment.fingerprint(keys.issued.values.single().chain[0].publicKey.encoded), shown)
         b.finish()
         assertTrue(home.bound)
         assertEquals(line, home.config?.line)
-        for (secret in listOf(gateway.token, "enrollhost")) assertTrue(secret !in files())
+        for (secret in listOf(gateway.token, "enrollhost", gateway.pairs.single()!!)) assertTrue(secret !in files())
         assertFalse(home.bind(code).remote)
     }
 

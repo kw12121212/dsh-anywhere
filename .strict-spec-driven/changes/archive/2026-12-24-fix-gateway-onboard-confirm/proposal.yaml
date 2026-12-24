@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-gateway-onboard-confirm
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复登记确认可被预粘贴输入绕过：运维终端在显示新设备指纹前，如果输入里已经排着下一行（例如粘贴「配对码+换行+y」），当前实现会把排队的 y 当成看过指纹后的确认。修复后显示指纹前先丢弃已缓冲/已排队的输入，只接受指纹显示之后新输入的 y；本机 13082 与远程 13083 两条登记共用同一确认逻辑。
+    - 修复窗口超时/中断与签发的竞态：当前在窗口到点或被中断时，命令可能报失败，而设备实际已经签发。修复后以实际签发结果为准：y 已被接受并开始签发就等实际结果并如实报告（成功不得再报超时/失败，失败/超时不得留下已生效设备或证书）；审计事件、设备名单与 CLI 输出必须一致。
+    - 远程登记禁止同时 `--ssh`：`onboard --remote --ssh` 在 CLI 直接报用法错误，控制口也拒绝 Remote+SSH 的登记请求；本机登记 `--ssh` 行为不变。
+    - 在 `docs/public-access-runbook.md` 与 `tools/dsh-authgw/RUNBOOK.md` 补充失败/超时/中断后用 `device list` 核对设备并吊销非预期设备的说明；更新 `--remote` 用法（不带 `--ssh`）。
+  why:
+    - 2026-12-24 老板点名的铁匠安全审查自审发现两个已复现的阻塞项：B1 预粘贴「配对码+换行+y」跳过指纹核对（临时副本复现）；B2 窗口到期/中断竞态下命令报失败但设备已生效（复现 50–60/60）。安全审查通过前必须修复，否则远程登记可绕过人工确认或出现结果不一致。
+    - 同一审查的 P5 还指出 `--remote --ssh` 未被拒绝，远程登记可以顺带授予 SSH 权限；CLI 远程用法文档本来不含 `--ssh`。
+scope:
+  in:
+    - '`tools/dsh-authgw/main.go`：确认分支在显示设备名/指纹前清空已缓冲与已排队的终端输入（终端输入队列 + bufio 缓冲都要清），只接受提示之后新输入的 y/n；对 `--remote --ssh` 组合报用法错误；补 CLI 测试。'
+    - '`tools/dsh-authgw/enroll.go`（必要时 `control.go`）：以签发结果决定登记结果，处理 y 后签发与窗口到期/请求中断的竞态；开始签发前到期/取消则不签发，签发开始后等待结果并如实返回，保证审计、设备名单与返回值一致；控制口拒绝 Remote+SSH。'
+    - '`tools/dsh-authgw/*_test.go`：先添加能复现失败的回归测试，再修复：管道预粘贴「配对码+换行+y」不得自动确认（显示指纹后仍需新输入 y）、y 后签发与窗口到期/取消同时发生时结果与设备名单/审计一致（用注入钩子/时钟做确定性重放，保留概率复现作佐证）、Remote+SSH 被拒绝且本机 `--ssh` 不变。'
+    - '`docs/public-access-runbook.md`、`tools/dsh-authgw/RUNBOOK.md`：补失败/超时/中断后 `device list` 核对与吊销说明；更新远程登记用法与 `--remote` 不得与 `--ssh` 同用。'
+    - 验证：定向 Go 回归测试 `go test ./... -count=1`（含 `-race` 适合范围）与 `.strict-spec-driven/config.yaml` 完整回归命令；工作树干净、无遗留构建产物。
+  out:
+    - 不改配对码的 6 位算法、3 次上限、5 分钟窗口、token 单次使用、ECDSA 证明、preflight、来源仅审计、13083 映射生命周期等已通过审查的协议与行为。
+    - 不改 Android/桌面代码；不修 B3、B4、B5 或其他审查项（各自另立 change）；不改本机登记的 `--ssh` 允许行为。
+    - 不做生产动作：不改现网/网关/服务、不开 13083、不动旧入口与手机、不发版；不动其他 Bot 的 worktree 与未提交改动。
+unchanged_behavior:
+  - 本机 LAN 13082 登记流程、二维码、指纹显示格式与成功结果不变；本机登记 `--ssh` 仍允许；远程登记的配对码预检/承诺/3 次错误作废/窗口关闭/映射撤销不变。
+  - 失败、拒绝、超时与中断时的输出/日志仍不含注册码、私钥、TOTP、证书、配对码或承诺；审计事件名和字段格式保持现有约定（除结果与设备名单一致所必需）。
+  - 现有控制口协议字段与持久状态格式不变（仅增加对非法 Remote+SSH 的拒绝）；其他工具、桌面与 Android 不改。

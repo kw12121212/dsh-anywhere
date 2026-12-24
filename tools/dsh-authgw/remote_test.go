@@ -21,6 +21,7 @@ import (
 const (
 	phonePeer   = "100.64.0.7" // 夹具地址，不是真实节点
 	phoneSource = phonePeer + ":40000"
+	pairCode    = "042917" // 夹具手机屏幕上的配对码
 )
 
 // remoteDevice 是一台经 tailnet 映射提交登记的设备。
@@ -35,15 +36,28 @@ func newRemoteDevice(r *rig) *remoteDevice {
 	return &remoteDevice{r, key, must(x509.MarshalPKIXPublicKey(&key.PublicKey))}
 }
 
-func (d *remoteDevice) request(token string) enrollRequest {
+func (d *remoteDevice) signed(token string) enrollRequest {
 	return enrollRequest{token, b64(d.spki), b64(must(ecdsa.SignASN1(rand.Reader, d.key, proofMessage(token, d.spki))))}
 }
 
+// request 是带配对码承诺的登记请求。
+func (d *remoteDevice) request(token string) remoteEnrollRequest {
+	return remoteEnrollRequest{d.signed(token), pairCommit(token, pairCode)}
+}
+
+func (d *remoteDevice) preflight(token string) (int, string, error) {
+	return d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll/preflight", d.signed(token))
+}
+
 // send 先写 prefix（通常是 PROXY 头）再握手。err 不为 nil 表示没有得到 HTTP 响应。
-func (d *remoteDevice) send(prefix []byte, method, path string, body enrollRequest) (int, string, error) {
+func (d *remoteDevice) send(prefix []byte, method, path string, body any) (int, string, error) {
+	return d.sendTo(d.r.remote, prefix, method, path, body)
+}
+
+func (d *remoteDevice) sendTo(addr string, prefix []byte, method, path string, body any) (int, string, error) {
 	tr := &http.Transport{DisableKeepAlives: true, TLSClientConfig: &tls.Config{RootCAs: d.r.web.pool, ServerName: "home.example"},
 		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-			c, err := (&net.Dialer{}).DialContext(ctx, "tcp4", d.r.remote)
+			c, err := (&net.Dialer{}).DialContext(ctx, "tcp4", addr)
 			if err == nil {
 				_, err = c.Write(prefix)
 			}
@@ -70,19 +84,32 @@ func (d *remoteDevice) client(body string) *client {
 		cert:   must(tls.X509KeyPair([]byte(strings.Join(resp.CertChain, "")), must(marshalKey(d.key))))}
 }
 
-// remoteWindow 打开远程登记窗口，返回合一码整行。
+// remoteWindow 打开远程登记窗口，返回合一码整行。终端自动录入正确的配对码，answer 只收到确认事件。
 func (r *rig) remoteWindow(ctx context.Context, answer func(controlEvent) string) (code, token string, result chan error) {
+	r.t.Helper()
+	return r.remoteWindowRaw(ctx, func(token string, e controlEvent) string {
+		if e.Event == "pair" {
+			return pairCommit(token, pairCode)
+		}
+		return answer(e)
+	})
+}
+
+// remoteWindowRaw 把配对码与确认两种事件都交给 answer。
+func (r *rig) remoteWindowRaw(ctx context.Context, answer func(token string, e controlEvent) string) (code, token string, result chan error) {
 	r.t.Helper()
 	ctx, cancel := context.WithTimeout(ctx, 20*time.Second) // 出错时不必等满窗口
 	r.t.Cleanup(cancel)
 	codes, result := make(chan string, 1), make(chan error, 1)
 	go func() {
-		result <- controlCall(ctx, r.state, controlRequest{Op: "enroll", Label: "phone", Remote: true, Peer: phonePeer}, func(e controlEvent) string {
+		var token string
+		result <- controlCall(ctx, r.state, controlRequest{Op: "enroll", Label: "phone", Remote: true}, func(e controlEvent) string {
 			switch e.Event {
 			case "ready":
+				_, _, token, _ = parseCode(e.Code)
 				codes <- e.Code
-			case "confirm":
-				return answer(e)
+			case "pair", "confirm":
+				return answer(token, e)
 			}
 			return ""
 		})
@@ -155,7 +182,7 @@ func TestRemoteEnrollApprovedWithProxy(t *testing.T) {
 }
 
 // [req:access-gateway#remote-enrollment-source]
-func TestRemoteEnrollRejectsMissingProxyOrWrongPeer(t *testing.T) {
+func TestRemoteEnrollRejectsMissingProxy(t *testing.T) {
 	r := newRig(t)
 	d := newRemoteDevice(r)
 	asked := make(chan struct{}, 9)
@@ -174,16 +201,14 @@ func TestRemoteEnrollRejectsMissingProxyOrWrongPeer(t *testing.T) {
 	for name, tc := range map[string]struct {
 		prefix       []byte
 		method, path string
-		body         enrollRequest
+		body         remoteEnrollRequest
 		status       int
 		code         string
 	}{
-		"来源是别的节点":         {proxyHeaderBytes("100.64.0.8:40000"), "POST", "/enroll", good, 403, "not_allowed"},
-		"来源是局域网":          {proxyHeaderBytes("127.0.0.1:40000"), "POST", "/enroll", good, 403, "not_allowed"},
-		"来源对但注册码不对":       {allowed, "POST", "/enroll", bad, 403, "bad_token"},
-		"来源和注册码对但不是自己的钥匙": {allowed, "POST", "/enroll", stolen, 400, "bad_proof"},
-		"方法不对":            {allowed, "GET", "/enroll", good, 404, "not_found"},
-		"路径不对":            {allowed, "POST", "/__gw/api/status", good, 404, "not_found"},
+		"注册码不对":        {allowed, "POST", "/enroll", bad, 403, "bad_token"},
+		"注册码对但不是自己的钥匙": {allowed, "POST", "/enroll", stolen, 400, "bad_proof"},
+		"方法不对":         {allowed, "GET", "/enroll", good, 404, "not_found"},
+		"路径不对":         {allowed, "POST", "/__gw/api/status", good, 404, "not_found"},
 	} {
 		s, body, err := d.send(tc.prefix, tc.method, tc.path, tc.body)
 		if err != nil || s != tc.status || errorCode(body) != tc.code || strings.Contains(body, "cert_chain") {
@@ -201,14 +226,6 @@ func TestRemoteEnrollRejectsMissingProxyOrWrongPeer(t *testing.T) {
 		t.Errorf("合格的请求应成功: %d %s %v", s, body, err)
 	}
 	<-result
-	// 控制口自己也核对参数
-	for name, req := range map[string]controlRequest{"缺地址": {Remote: true}, "只有地址": {Peer: phonePeer}, "不是 IPv4": {Remote: true, Peer: "fd7a::1"},
-		"本机地址": {Remote: true, Peer: "127.0.0.1"}, "主机名": {Remote: true, Peer: "phone"}} {
-		req.Op, req.Label = "enroll", "x"
-		if _, err := r.control(req); err == nil {
-			t.Errorf("%s: 应拒绝", name)
-		}
-	}
 }
 
 func errorCode(body string) string { return result{body: body}.code() }
@@ -270,13 +287,13 @@ func TestRemoteEnrollAuditHasNoSecrets(t *testing.T) {
 	r := newRig(t)
 	d := newRemoteDevice(r)
 	code, token, result := r.remoteWindow(t.Context(), func(controlEvent) string { return "y" })
-	d.send(proxyHeaderBytes("100.64.0.8:40000"), "POST", "/enroll", d.request(token))
+	d.preflight(token)
 	_, body, err := d.submit(token)
 	if err != nil || <-result != nil {
 		t.Fatal("登记没有成功")
 	}
 	names, events := r.enrollEvents()
-	if got := strings.Join(names, " "); got != "enroll_open enroll_attempt enroll_attempt enroll_confirm enroll_enrolled enroll_closed" {
+	if got := strings.Join(names, " "); got != "enroll_open enroll_preflight enroll_attempt enroll_pair_prompt enroll_pair_verified enroll_confirm enroll_enrolled enroll_closed" {
 		t.Fatalf("事件顺序: %s", got)
 	}
 	shown := shortFingerprint(fingerprint(d.spki))
@@ -284,12 +301,12 @@ func TestRemoteEnrollAuditHasNoSecrets(t *testing.T) {
 		if e["window"] == "" || e["window"] != events[0]["window"] || e["mode"] != "remote" {
 			t.Errorf("事件缺少窗口标识或模式: %v", e)
 		}
-		if i >= 2 && i <= 4 && (e["source"] != phonePeer || e["fingerprint"] != shown) {
+		if i >= 1 && i <= 6 && (e["source"] != phonePeer || e["fingerprint"] != shown) {
 			t.Errorf("事件缺少来源或指纹: %v", e)
 		}
 	}
 	c := d.client(body)
-	if events[0]["peer"] != phonePeer || events[1]["result"] != "source_rejected" || events[4]["device_id"] != c.id || events[5]["result"] != "enrolled" {
+	if events[1]["result"] != "ok" || events[2]["result"] != "accepted" || events[6]["device_id"] != c.id || events[7]["result"] != "enrolled" {
 		t.Errorf("事件内容不对: %v", events)
 	}
 	log := r.log.String()

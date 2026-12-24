@@ -1,0 +1,71 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: access-gateway
+operations:
+  ADDED:
+    remote-enrollment-pairing:
+      strength: MUST
+      statement: 远程一次性登记在 token 与 ECDSA 持有证明校验通过（远程预检成功）后，才由手机在本机用安全随机数生成绑定本次会话注册码的一次性 6 位数字配对码并只在绑定页显示，同时显示本次登记目标（家里主机名与终端标签）；登记请求必须带该配对码的承诺哈希（域分隔 SHA-256 绑定 token，不发送明文码；设备公钥由请求中的 ECDSA 持有证明绑定，并在按 y 前由终端显示指纹核对）。终端必须先录入配对码、经网关校验承诺通过，之后才显示设备名、来源与公钥指纹并等待人输入 y；同一窗口最多 3 次错误配对码，用尽立即作废本次登记、关闭登记口且不签发证书或密钥；超时或中断同样关闭。预检不消耗 token、不请求终端确认、不签发；同一窗口只允许一个待确认会话。
+      scenarios:
+        preflight-before-code:
+          - GIVEN: 远程登记窗口打开
+          - WHEN: 手机提交有效 token 与私钥证明做预检
+          - THEN: 返回成功与设备标签；预检不消耗 token、不请求终端确认、不签发；无效预检失败且不生成或显示配对码
+        pair-required:
+          - GIVEN: 远程登记请求缺少承诺或承诺格式不对
+          - WHEN: 请求到达网关
+          - THEN: 返回 400，不消耗 token、不请求终端确认、不签发
+        pair-wrong-three-times:
+          - GIVEN: 远程登记请求已受理并等待配对码
+          - WHEN: 终端连续 3 次提交错误承诺
+          - THEN: 本次登记作废、窗口与登记口关闭，挂起请求失败，不签发证书或密钥
+        pair-correct-then-y:
+          - GIVEN: 终端提交的承诺与请求一致
+          - WHEN: 终端随后按 y
+          - THEN: 设备得到证书与动态码密钥并可登录；同一承诺与窗口不可再用
+        preflight-does-not-consume-token:
+          - GIVEN: 预检成功
+          - WHEN: 同一 token 带正确承诺提交登记请求
+          - THEN: 首次请求受理并消耗 token，重复使用被拒绝；旧承诺跨窗口失效
+  MODIFIED:
+    remote-enrollment-source:
+      strength: MUST
+      statement: |
+        显式远程登记的 13083 登记口只接受经 tailnet 临时映射到达的请求；请求必须带合法 PROXY v2 头，缺少或不合法在进入 TLS 前直接断开（没有 HTTP 响应）。真实来源地址只记录到结构化审计与观测，不作授权或拒绝依据，不需要预先指定节点或 --peer；/enroll/preflight 与 /enroll 都仍须逐项通过窗口、一次性 token、ECDSA 持有证明与配对码要求，任一项不满足时不请求终端确认、不签发。每次远程登记运行前若 13083 已有映射则拒绝运行、不改动原有映射；窗口结束后临时映射被撤销，其余 tailnet 映射与执行前逐字一致。
+      scenarios:
+        missing-proxy-header:
+          - GIVEN: 远程登记窗口打开
+          - WHEN: 请求缺少 PROXY v2 头或不合法
+          - THEN: 在进入 TLS 前直接断开，终端不要求确认，不签发证书或密钥
+        any-source-same-checks:
+          - GIVEN: 远程登记窗口打开，来源是任意 tailnet 节点
+          - WHEN: 请求缺少有效 token、私钥证明或配对码承诺
+          - THEN: 按对应原因拒绝，不因来源不同而放行，终端不要求确认，不签发证书或密钥；来源只记审计
+        occupied-port-refused:
+          - GIVEN: tailnet 配置中 13083 已有映射
+          - WHEN: 运行远程登记命令
+          - THEN: 在改动任何映射前拒绝退出
+        cleanup-restores:
+          - GIVEN: 远程登记窗口因成功、拒绝、超时或中断结束
+          - WHEN: 命令退出
+          - THEN: 13083 登记口不可连接，13083 映射被移除，其余映射 JSON 与执行前一致
+    enrollment-audit:
+      strength: MUST
+      statement: |
+        每个登记窗口（本机或远程）都记录结构化审计事件，覆盖打开、远程预检、收到登记请求、配对码提示、配对码校验通过或失败（含尝试次数）、人工确认、签发、拒绝、超时与关闭，至少含窗口标识、模式、来源地址、公钥指纹、尝试次数与结果或设备标识；结构化审计日志与登记命令输出不得包含注册码、配对码明文、配对码承诺哈希、设备私钥、动态码密钥或证书内容，注册码只在给操作员看的注册码行或二维码中出现一次。
+      scenarios:
+        window-audited:
+          - GIVEN: 一次远程登记从窗口打开到签发完成
+          - WHEN: 查看网关结构化日志
+          - THEN: 能看到打开、预检、请求、配对码提示、确认、签发与关闭事件，含来源地址与公钥指纹
+        no-secrets-in-logs:
+          - GIVEN: 登记窗口发生请求、配对码校验、确认与签发
+          - WHEN: 检查网关日志与该次登记命令输出
+          - THEN: 不出现注册码、配对码明文、配对码承诺哈希、设备私钥、动态码密钥与证书原文
+        pair-attempts-audited:
+          - GIVEN: 一次远程登记先错一次配对码再次输入正确并经 y 签发
+          - WHEN: 查看网关结构化日志
+          - THEN: 记录配对码提示、一次失败（尝试次数）与通过、确认、签发与关闭事件，不含配对码或承诺
+  REMOVED: {}
