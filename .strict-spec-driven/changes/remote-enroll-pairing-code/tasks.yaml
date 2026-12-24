@@ -30,11 +30,9 @@ sections:
       command: |
         cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk && node scripts/build-android-tstunnel.mts && android/gradlew -p android assembleDebug) > /tmp/pair-app-build.log 2>&1 && tail -5 /tmp/pair-app-build.log && grep -q 'BUILD SUCCESSFUL' /tmp/pair-app-build.log && echo T_APP_PAIR_UI_BUILD_OK
     docs-runbook-pairing:
-      text: |
-        文档与手册：更新 docs/public-access-runbook.md 第 5 节远程登记与 tools/dsh-authgw/RUNBOOK.md：删除节点确认/--peer 前置与来源白名单说法；写清远程命令（onboard --remote --label … --text）、手机预检（token+ECDSA 证明）通过后才出 6 位配对码、老板本人把手机实时显示的码发运维私聊（不发群/不写日志/不截图留存）、运维终端录入 6 位码（格式不对不计次；3 次错误作废并关窗）、通过后才显示设备名/来源/指纹并核对老板确认按 y、来源地址仅记审计/不作授权、tailnet 仅 13083 临时映射（不动 13080/18791/ACL/SSH/frp/dsh-web/防火墙）、失败/超时/中断/错码的清理与手工撤销（sudo -n tailscale serve --tcp=13083 off）与 serve JSON 基线核对；不泄露任何 token/码/密钥。
-      status: complete
-      command: |
-        cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && grep -q '配对码' docs/public-access-runbook.md && grep -q 'onboard --remote' docs/public-access-runbook.md && ! grep -q -- '--peer' docs/public-access-runbook.md && ! grep -q -- '--peer' tools/dsh-authgw/RUNBOOK.md && grep -q '6 位' tools/dsh-authgw/RUNBOOK.md && (cd tools/dsh-access && go test ./... -count=1) > /tmp/pair-access-tests.log 2>&1 && tail -3 /tmp/pair-access-tests.log && echo T_DOCS_PAIRING_OK
+      text: 文档与手册：更新 docs/public-access-runbook.md 第 5 节远程登记与 tools/dsh-authgw/RUNBOOK.md：删除节点确认/--peer 前置与来源白名单说法；写清远程命令（onboard --remote --label … --text）、手机预检（token+ECDSA 证明）通过后才出 6 位配对码、老板本人把手机实时显示的码发运维私聊（不发群/不写日志/不截图留存）、运维终端录入 6 位码（格式不对不计次；3 次错误作废并关窗）、通过后才显示设备名/来源/指纹并核对老板确认按 y、来源地址仅记审计/不作授权、tailnet 仅 13083 临时映射（不动 13080/18791/ACL/SSH/frp/dsh-web/防火墙）、失败/超时/中断/错码的清理与手工撤销（sudo -n tailscale serve --tcp=13083 off）与 serve JSON 基线核对；写明录入配对码时终端不回显，命令被 kill -9 等强杀可能让终端保持不回显，先运行 stty echo 恢复回显，再手工撤销残留映射；不泄露任何 token/码/密钥。
+      status: pending
+      command: cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && grep -q '配对码' docs/public-access-runbook.md && grep -q 'onboard --remote' docs/public-access-runbook.md && ! grep -q -- '--peer' docs/public-access-runbook.md && ! grep -q -- '--peer' tools/dsh-authgw/RUNBOOK.md && grep -q '6 位' tools/dsh-authgw/RUNBOOK.md && grep -q 'stty echo' docs/public-access-runbook.md && grep -q 'stty echo' tools/dsh-authgw/RUNBOOK.md && (cd tools/dsh-access && go test ./... -count=1) > /tmp/pair-access-tests.log 2>&1 && tail -3 /tmp/pair-access-tests.log && echo T_DOCS_PAIRING_OK
   Testing:
     gateway-go-tests:
       text: |
@@ -68,8 +66,6 @@ sections:
       command: |
         cd /home/wx766/Code/.worktrees/dsh-anywhere-remote-enroll-pairing-code && ! git status --porcelain | grep -vE '^.. (tools/dsh-authgw/|android/core/src/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|testdata/enroll-pair-vectors\.json|docs/public-access-runbook\.md|\.strict-spec-driven/changes/remote-enroll-pairing-code/).*' | grep -q . && ! git diff --name-only $(git merge-base HEAD dev) | grep -vE '^(tools/dsh-authgw/|android/core/src/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|testdata/enroll-pair-vectors\.json|docs/public-access-runbook\.md|\.strict-spec-driven/changes/remote-enroll-pairing-code/).*' | grep -q . && strict-spec-cli verify remote-enroll-pairing-code > /tmp/pair-verify.json 2>&1 && grep -q '"valid":true' /tmp/pair-verify.json && echo T_PAIR_SCOPE_VERIFY_OK
     live-untouched:
-      text: |
-        现网未被本次实施改动：13082/13083/13084 均未监听；tailscale serve JSON 哈希仍 f8d00cca64aa0f3eda97478522500c066a37bd3950cc0c0357bad4aa7532553d；dsh-web MainPID 1466 active；未执行任何远程登记、映射、发布或手机操作。任一不符停手并回报。
-      status: complete
-      command: |
-        ! ss -ltn | grep -qE ':(13082|13083|13084)\b' && [ "$(tailscale serve status --json | sha256sum | cut -d' ' -f1)" = f8d00cca64aa0f3eda97478522500c066a37bd3950cc0c0357bad4aa7532553d ] && [ "$(systemctl --user show dsh-web -p MainPID --value)" = 1466 ] && echo T_LIVE_UNTOUCHED_OK
+      text: 现网未被本次实施改动：13082/13083/13084 均未监听；tailscale serve JSON 哈希仍 f8d00cca64aa0f3eda97478522500c066a37bd3950cc0c0357bad4aa7532553d；dsh-web 服务 active/running、MainPID 为正且 NRestarts=0（2026-12-24 08:00 主机按计划重启，08:01:02 随系统启动，PID 1081；不再写死 1466，也不是本变更或任何人重启）；main 仍为 0a656764de9bcdcaa9eacdf9897d669828dd46f0；未执行任何远程登记、映射、发布或手机操作。任一不符停手并回报。
+      status: pending
+      command: '! ss -ltn | grep -qE '':(13082|13083|13084)\b'' && [ "$(tailscale serve status --json | sha256sum | cut -d'' '' -f1)" = f8d00cca64aa0f3eda97478522500c066a37bd3950cc0c0357bad4aa7532553d ] && [ "$(systemctl --user show dsh-web -p ActiveState --value)" = active ] && [ "$(systemctl --user show dsh-web -p SubState --value)" = running ] && [ "$(systemctl --user show dsh-web -p MainPID --value)" -gt 0 ] && [ "$(systemctl --user show dsh-web -p NRestarts --value)" = 0 ] && [ "$(git -C /home/wx766/Code/dsh-anywhere rev-parse main)" = 0a656764de9bcdcaa9eacdf9897d669828dd46f0 ] && echo T_LIVE_UNTOUCHED_OK'
