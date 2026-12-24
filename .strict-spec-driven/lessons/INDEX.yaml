@@ -776,6 +776,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-cccce2.yaml
+    e2e-3e60eb:
+      title: 像素 e2e 进建筑后先等镜头过渡落定，再读场景热区换算坐标并点击格子
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-3e60eb.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
