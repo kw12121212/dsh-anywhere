@@ -8,14 +8,14 @@ change:
   lane: light
 summary:
   what:
-    - 提高 Electron e2e 稳定性（只改测试与测试入口，不改产品行为）：① 跨 worktree 串行化 Electron e2e——package.json 的 test:e2e 改为经 flock 获取共享锁（${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock，-w 2400）后再运行 playwright test，避免并行 worktree 的 Electron 测试互抢 CPU/时序造成动画时钟等偶发失败；② 修 pixel-chat-ops ⑥ 的 offline-hit 竞态——把清缓存与「同一查询不再命中」的断言移到离线模拟开启期间（先 setOffline(true) 并等离线徽标，再清缓存、搜索 'cached room ' 期望 0 命中、断言离线队列仍空，末尾 setOffline(false) 恢复在线），因为恢复在线后 0.8/2/5s loadLatest 与 feed/预取读取会按设计重建消息索引，原在线清缓存后立即断言 0 命中是竞态；③ 新增 scripts/e2e-stability.test.mts 结构测试锁 package.json 锁脚本与 ⑥ 的离线顺序。不改产品源码、不改 e2e 其它断言、不改 CI/本地重试策略（CI 2 次、本地 0 次）。
+    - 提高 Electron e2e 稳定性（只改测试与测试入口，不改产品行为）：① 跨 worktree 串行化 Electron e2e——package.json 的 test:e2e 改为经 flock 获取共享锁（${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock，-w 2400）后再运行 playwright test，避免并行 worktree 的 Electron 测试互抢 CPU/时序造成动画时钟等偶发失败；② 修 pixel-chat-ops ⑥ 的 offline-hit 竞态——把清缓存与「同一查询不再命中」的断言移到离线模拟开启期间（先 setOffline(true) 并等离线徽标，再清缓存、搜索 'cached room ' 期望 0 命中、断言离线队列仍空，并在 offline-cleared 可见后直接调 dshPixel.offlineSearch('cached room') 断言返回空数组——界面命中列表在点清缓存时已先被清空、新搜索是异步的，只断界面 0 命中测不出索引是否真清，直接接口断言才有牙；末尾 setOffline(false) 恢复在线），因为恢复在线后 0.8/2/5s loadLatest 与 feed/预取读取会按设计重建消息索引，原在线清缓存后立即断言 0 命中是竞态；③ 新增 scripts/e2e-stability.test.mts 结构测试锁 package.json 锁脚本与 ⑥ 的离线顺序及直接 offlineSearch 断言的位置。不改产品源码、不改 e2e 其它断言、不改 CI/本地重试策略（CI 2 次、本地 0 次）。
   why:
     - Chief 12-23 次批清单「e2e 稳定性口径（含 offline-hit 竞态）」。铁匠 R1/③ 复核已证明 offline-hit 不是 PixelShell 清缓存旧命中导致：e2e ⑥ 在恢复在线后用带尾空格的新查询重搜，旧代码也会刷新；更可能是恢复在线后 ChatPanel 0.8/2/5s loadLatest 与 feed/预取读取 room-chat，主进程 cacheRead 每次成功读取都 indexMessages 重建索引（读码推断，未抓时序；本次 e2e 与 CLOSURE 反复记录）。在线读取重建离线缓存/索引是离线缓存设计的正常行为，因此应在离线模拟下断言清缓存清掉索引。另多 worktree 并行 Electron e2e（①/②/③/④ 期间多次发生）在负载下使动画时钟等时序断言抖动；用跨 worktree 共享锁串行化，不改重试/不放宽断言。
 scope:
   in:
     - package.json：test:e2e 改为 `flock -w 2400 "${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock" playwright test`（保持其它 scripts 不动、不新增依赖，flock 为 util-linux 自带）；跨 worktree/并发运行经同一锁文件串行，进程退出自动释放，等待超上限失败。
-    - e2e/pixel-chat-ops.spec.ts ⑥：在「清缓存」段之前加 setOffline(true) 并等离线徽标显示；清缓存、填 'cached room ' 断言 offline-hit 为 0、断言 offline-queue-empty 仍可见（离线队列不受影响）；末尾 setOffline(false) 并等离线徽标消失；加注释说明在线读取会重建索引、该断言在离线模拟下验证清缓存本身。
-    - scripts/e2e-stability.test.mts：只读源码结构测试（node），用例名含 e2e-lock-serializes-electron-runs（package.json test:e2e 含 flock、等待上限、锁文件名与 playwright test）与 e2e-offline-clear-runs-offline（⑥ 的清缓存块先 setOffline(true) 后点 offline-clear-btn、0 命中断言在离线段内、末尾恢复 setOffline(false)）；门：t1 结构测试 + typecheck + 定向 e2e ⑥ 重复 2 次，t2 622 字节完整回归 + Android core XML + 红线 + verify 2/2。
+    - e2e/pixel-chat-ops.spec.ts ⑥：在「清缓存」段之前加 setOffline(true) 并等离线徽标显示；清缓存并等 offline-cleared 可见后，直接调 window.dshPixel.offlineSearch('cached room') 断言返回 []（证明消息索引被删，界面命中列表在清缓存时已清空、新搜索异步，只断界面不可靠），同时保留界面断言：填 'cached room ' 后 offline-hit 为 0、offline-queue-empty 仍可见（离线队列不受影响）；末尾 setOffline(false) 并等离线徽标消失；加注释说明在线读取会重建索引、该断言在离线模拟下验证清缓存本身。
+    - scripts/e2e-stability.test.mts：只读源码结构测试（node），用例名含 e2e-lock-serializes-electron-runs（package.json test:e2e 含 flock、等待上限、锁文件名与 playwright test）与 e2e-offline-clear-runs-offline（⑥ 的清缓存块先 setOffline(true) 后点 offline-clear-btn、0 命中断言与直接 offlineSearch('cached room') 返回 [] 的断言都在离线段内且后者在清缓存点击之后、末尾恢复 setOffline(false)）；门：t1 结构测试 + typecheck + 定向 e2e ⑥ 重复 2 次，t2 622 字节完整回归 + Android core XML + 红线 + verify 2/2。
   out:
     - 不改产品源码（src/、android/）；不改 e2e 其它用例断言与 playwright.config.ts（workers=1、CI retries=2/本地 0、timeout 60s 均不变）；不新增依赖、不改 package-lock.json；不改 CI workflow 与 622 字节回归命令；不新增/替换产品功能；不发版、不动 main/tag。
 unchanged_behavior:
