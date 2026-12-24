@@ -1,0 +1,44 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-pixel-chat-followups
+approach:
+  - 三个独立小项同一批：① DockArea 焦点跟踪 + 焦点在卡内时 cap 保底 120dp（横屏+键盘卡内打字不消失，失焦让位）；② PixelHudTheme 覆盖 LocalExtendedColors（ExtendedColors dark=true、pixel onSurface/fallback），像素子树 AppColors() 不再继承经典主题；③ 更正代码注释/KDoc/docs 的 cap 错误说明并追加 docs 行。测试先用新结构断言在改动前源码上取红、改后取绿并做 ≥6 项变异；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 断言按两段式更新（不削弱）；t1 跑 7 个相关 vitest 文件 + assembleDebug，t2 跑 622 字节完整回归 + Android core XML + NATIVE_REFERENCES=0 + verify 2/2。
+decisions:
+  focus-gated-floor:
+    decision: focus-gated-floor：在 DockArea 内用 `onFocusChanged { cardFocused = it.hasFocus }` 跟踪焦点；把限高拆成 cappedMaxHeight（默认上限与 maxHeightCap 取小）与 maxHeight（cardFocused 且 maxHeightCap != null 时 cappedMaxHeight 保底 120dp，否则 cappedMaxHeight）。页面 cap 公式不变。
+    rationale: 页面 cap 在横屏+键盘下可因剩余高小于 96dp 变成 0（卡片不可见）；只有「焦点在待处理卡内」时才需要优先保证卡片可见（用户正在卡内输入），失焦仍让位给输入卡/发送钮。直接把页面 cap 下限改成 120dp 会让未聚焦时也挤掉输入区。
+  pixel-extended-colors-dark:
+    decision: pixel-extended-colors-dark：PixelHudTheme 用 CompositionLocalProvider 覆盖 LocalExtendedColors，ExtendedColors(dark = true, fallback = PixelHudColors.accent, onSurface = PixelHudColors.ink)。
+    rationale: '像素界面固定深色主题；此前 AppColors() 落回经典 AppTheme 的 ExtendedColors（跟随系统明暗），浅色系统下 inkMuted 在像素深色卡上对比不足。像素 onSurface=wall.light：#e6e1d6@0.56 合成到 #26262e 为 4.67:1 ≥4.5；经典浅色 0.52 口径仅 4.21:1，dark=true 是必要口径。'
+  docs-correction-append:
+    decision: docs-correction-append：修正 PendingDockViews.kt KDoc 与 BotChatPage/RoomChatPage 注释中「键盘弹起时仍取默认上限」；docs/pixel-office-must-disposition.md 只追加新行记录本批与更正，不改旧行。
+    rationale: BoxWithConstraints 在 Column 无 weight 子项中拿到的是扣掉前面固定兄弟后的剩余高，0.45 倍通常小于可用高一半，键盘弹起与否上限通常都由 cap 决定；旧文档与注释错误，需要与行为一致。docs 旧行保留历史，追加更正可追溯。
+  send-clip-out-of-scope:
+    decision: send-clip-out-of-scope：发送键下缘约 19px 被键盘压住不在本单修改，留模拟器验收窗口实测后再定。
+    rationale: 这是上一单方案 B（consumeWindowInsets + 系统整窗平移）的已知取舍；WSL 无模拟器无法验证 padding / 焦点矩形的实际结果，无量化依据改 layout 风险大。
+  tests-red-green-mutation:
+    decision: tests-red-green-mutation：新增 scripts/android-pixel-chat-followups.test.mts 三条源码结构/对比度断言，先在改前源码上跑红留日志，改后转绿；至少 6 项变异验证断言有牙；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 按新两段式更新而不削弱；t1 门加跑 6 个既有相关测试 + assembleDebug。
+    rationale: 本批无模拟器运行时验证，结构/对比度断言与编译是最小可执行证据；变异确保断言能在对应行为被回退时变红，既有测试同步防止改坏上一单口径。
+  review-plan-architect-fallback:
+    decision: review-plan-architect-fallback：本单 L2；方案由架构师出，方案预审交铁匠（独立于方案作者）；实现由铁匠（代程序员），铁匠不能自审实现，副脑禁用到 12-25 结束，实现评审由架构师兜底并注明「无独立复核」，12-26 后可请副脑补审/抽查。
+    rationale: 老板 17:45 指令铁匠代替程序员继续；副脑按老板要求 12-23 起禁用到 12-25；团队规矩在副脑禁用期间由架构师做实现评审兜底。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：lane=light，不新增/修改主 spec、技术标准或场景，不出 delta-spec/delta-tech/delta-scene。
+    rationale: 本批是既有界面的 NIT/体验修复（焦点保底、扩展色覆盖、注释/文档更正），不改变用户可见需求或工程规则契约；按 strict lane 判 light，团队分级 L2（跨 4 个 Android 文件 + 文档 + 测试，需方案预审）。
+alternatives:
+  - option: 把页面 cap 公式的下限改成 120dp（如 (maxHeight - 96.dp).coerceAtLeast(120.dp)）
+    reason: 未聚焦时卡片也占 120dp 会把输入卡/发送钮挤出，无法区分是否正在卡内输入；焦点门控才能只在该保底时保底。
+  - option: 在聊天页去掉 consumeWindowInsets 恢复 imePadding 或改 adjustResize（方案 A）
+    reason: 老板 12-23 已暂缓方案 A；定高贴底对话框再垫 imePadding 会把正文挤没（上一单实现评审 V1 已踩过）。
+  - option: 在 ChatComposer 改 padding 修发送键下缘 19px
+    reason: 无模拟器实测量化改后坐标，改 padding 可能改变视觉却未必消除聚焦矩形裁切；留模拟器窗口实测。
+  - option: 让像素主题跟随系统明暗或让像素组件全部改回 MaterialTheme 槽位
+    reason: 像素配色固定深色是既有设计；本单只补 LocalExtendedColors 的深色覆盖，不重做像素配色与对比度体系。
+risks:
+  - 焦点跟踪依赖 Compose onFocusChanged 对后代焦点的 hasFocus 聚合；WSL 无模拟器运行时验证，仅 assembleDebug 编译 + 结构断言。若该版本行为不符，横屏+键盘焦点保底不生效，留模拟器验收确认。
+  - 焦点保底 120dp 时横屏+键盘下卡片可占满剩余空间，输入卡/发送钮暂被挤出，直到焦点离开卡片（有意让位给正在输入的内容）；观感待模拟器确认。
+  - 像素子树 AppColors() 改按深色取值后，inkMuted/semantic 等颜色相对旧行为（继承经典主题）会变化；对固定深色像素主题是正确方向，但未逐屏截图，留模拟器/人工观感验收。
+  - 结构测试按源码形状匹配（精确代码串、KDoc/docs 关键词），等价改写会误红；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 已同步更新为新两段式，其它断言不动。
+  - 本批未做模拟器/真机复验；发送键下缘 19px 仍为方案 B 已知取舍，不在本单。
