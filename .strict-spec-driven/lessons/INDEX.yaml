@@ -1158,3 +1158,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/hud-must-6d786f.yaml
+    lesson-547858:
+      title: 换配色槽位要按「文字色 × 实际底色」成对核对比度，选中态与强调色底最容易漏
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lesson-547858.yaml
