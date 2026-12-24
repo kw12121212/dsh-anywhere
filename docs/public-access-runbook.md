@@ -82,12 +82,15 @@ node scripts/verify-package-roots.mts <安装包>...
 
 App 和桌面端不在这里构建，走固定发版入口 `npm run release -- <版本>`，先完成 2.1 的登记。
 
+四个工具的 `go.mod` 都要求 Go 1.27.5（更早的 1.27 标准库有已知漏洞）。本机 Go 较旧时会自动下载并切换到 1.27.5；离线又没有缓存，或设了 `GOTOOLCHAIN=local`，会直接报错，不会用旧版本构建。
+
 四个工具各自先过测试再构建，放进同一个目录：
 
 ```sh
 for t in dsh-access dsh-authgw dsh-relay diagserve; do
   (cd tools/$t && go test ./... && CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o <程序目录>/$t .) || break
 done
+go version <程序目录>/*   # 每个都应是 go1.27.5 或更新
 ```
 
 ### 2.3 配置与生成
