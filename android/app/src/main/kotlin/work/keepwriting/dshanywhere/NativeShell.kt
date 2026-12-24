@@ -717,8 +717,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             readCachedFirst = readCachedFirst,
             readingAnchors = graph.readingAnchors,
             stageUpload = ::stageUpload,
-            // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
-            binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
+            // 0.4.7 二进制上传（dsbot047-send-idempotency）：通道始终注入，是否启用由控制器在发送时按当前 imageLimits 判定（fix-android-connection-state-guards）
+            binaryUpload = ::binaryUploadChannel,
             attachmentMode = { work.keepwriting.core.StagedAttachments.modeOf(stateSnapshot?.raw, capabilities) },
             imageLimits = { work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw) },
             onStateRefresh = ::refreshStateQuietly,
@@ -739,6 +739,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             return
         }
         val base = lastState
+        // 连接代际（fix-android-connection-state-guards）：在派发前取，回投时据此丢弃旧周期的迟到应答
+        val generation = probeGeneration.get()
         val queued = runCatching {
             readExecutor.execute {
                 if (stopped) {
@@ -753,7 +755,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                 val posted = runCatching {
                     executor.execute {
                         try {
-                            if (!stopped) applyStateResult(parsed, quiet = true)
+                            if (!stopped) applyStateResult(parsed, quiet = true, generation)
                         } finally {
                             onDone?.invoke()
                         }
@@ -906,8 +908,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             readCachedFirst = readCachedFirst,
             readingAnchors = graph.readingAnchors,
             stageUpload = ::stageUpload,
-            // 0.4.7 二进制上传（dsbot047-send-idempotency）：仅 maxFileBytes>16MB 的远端（0.4.7）启用
-            binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null,
+            // 0.4.7 二进制上传（dsbot047-send-idempotency）：通道始终注入，是否启用由控制器在发送时按当前 imageLimits 判定（fix-android-connection-state-guards）
+            binaryUpload = ::binaryUploadChannel,
             attachmentMode = { work.keepwriting.core.StagedAttachments.modeOf(stateSnapshot?.raw, capabilities) },
             imageLimits = { work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw) },
             onStateRefresh = ::refreshStateQuietly,
@@ -1319,6 +1321,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
 
             /**
              * 未发送的媒体/语音行点按重试（offline-media-outbox）：离线时行保持未发送、告知没开始（页面可触发重连）；
+             * 在线但首份 state 尚未应用时同样不认领、不派发（空快照会让附件行误走旧上传链路），state 请求不在途就补拉一次；
              * 在线时在写线程把行转回「发送中」，回 executor 后直接交给 [dispatchQueuedRow] 按同一流水线重发、单条结算，
              * 不走只认领排队行的 flushQueuedSends()，也不让行停留在「发送中」。
              */
@@ -1328,6 +1331,13 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                         onStarted(false)
                         nudgeReconnect()
                     }
+                    return
+                }
+                // 首份 state 守卫（fix-android-connection-state-guards）：与 flushQueuedSends 同一风险源，但用户显式重试是拒绝而不是押后——
+                // 不认领、不派发；state 请求不在途时补拉一次，避免 ONLINE 却一直没有 state 时每次都被拒
+                if (lastState == null) {
+                    if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)
+                    executor.execute { onStarted(false) }
                     return
                 }
                 graph.offlineWriter.execute {
@@ -1587,12 +1597,6 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         }
     }
 
-    /** 二进制上传可用判定（0.4.7 imageLimits.maxFileBytes>16MB；executor 线程读取 stateSnapshot）。 */
-    internal fun binaryUploadAvailable(): Boolean =
-        work.keepwriting.core.StagedAttachments.binaryUploadAvailable(
-            work.keepwriting.core.StagedAttachments.effectiveLimits(stateSnapshot?.raw),
-        )
-
     /** POST /api/bot 同步调用（调用方线程执行）。 */
     private fun postBot(endpoint: String, payloadJson: String): DsbotApi.Result {
         val clean = graph.cleanUrl ?: return DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)
@@ -1826,12 +1830,14 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         if (!inForeground || status != DsbotConnection.Status.ONLINE) return
         if (!pollBusy.compareAndSet(false, true)) return
         val base = lastState
+        // 连接代际（fix-android-connection-state-guards）：在派发前取，回投时据此丢弃旧周期的迟到应答
+        val generation = probeGeneration.get()
         // state 请求的网络在 IO 线程执行，不占状态 executor；应答投回 executor 合并
         readExecutor.execute {
             val reply = requestState(base?.revision, base?.liveKey)
             executor.execute {
                 try {
-                    if (status == DsbotConnection.Status.ONLINE && reply != null) applyStateResult(reply, quiet = true)
+                    if (status == DsbotConnection.Status.ONLINE && reply != null) applyStateResult(reply, quiet = true, generation)
                     val current = page as? ShellPage.Chat
                     if (current != null && inForeground && status == DsbotConnection.Status.ONLINE) {
                         if (isRoom(current.targetId)) roomChatController.pollRefresh() else chatController.pollRefresh()
@@ -2239,7 +2245,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         reconnectCoordinator.reset()
         offlineNotice = null
         // 无界面同步没有页面可刷新；控制器也留到补发时（state 已应用后）再初始化——
-        // 过早初始化会按空的 state 快照把 0.4.7 二进制上传通道定成 null
+        // 0.4.7 二进制上传通道已改为始终注入、由控制器在发送时判定，不再有「过早初始化按空快照把通道定成 null」的问题
         if (!headless) {
             chatController.leaveOfflineViewing()
             agentChatController.leaveOfflineViewing()
@@ -3071,6 +3077,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             return
         }
         stateFetchRunning = true
+        // 连接代际（fix-android-connection-state-guards）：投 worker 之前取，回投时据此丢弃旧周期的迟到应答
+        val generation = probeGeneration.get()
         stateFetchWorker.execute {
             if (stopped) return@execute
             val reply = try {
@@ -3085,7 +3093,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                         // 无界面同步：state 没取回（网络失败）——记结果立即收尾，不靠超时；前台照旧不动状态，等下一轮事件
                         if (headless) failHeadless(BackgroundSyncPolicy.SyncResult.UNREACHABLE)
                     } else {
-                        applyStateResult(reply, quiet)
+                        applyStateResult(reply, quiet, generation)
                     }
                 } finally {
                     // 无论成败都清在途；finally 保证应用抛异常时 running 也不会永久卡住
@@ -3153,8 +3161,13 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         return rawBody?.let { StateReply(parsed, it, origin) }
     }
 
-    /** 应用 state 应答（executor 线程）。quiet=true：网络失败只放弃本次，不当作 feed 断线。 */
-    private fun applyStateResult(reply: StateReply, quiet: Boolean) {
+    /**
+     * 应用 state 应答（executor 线程）。quiet=true：网络失败只放弃本次，不当作 feed 断线。
+     * [generation] 是请求发起时的连接代际：与当前 [probeGeneration] 不符的迟到应答（手动重试、回前台新探活、退后台、停用之后才回来）
+     * 整份丢弃，不让旧周期的 401 / 5xx 改动新周期的状态、刷新指示、认证分流与断线重连。
+     */
+    private fun applyStateResult(reply: StateReply, quiet: Boolean, generation: Long) {
+        if (generation != probeGeneration.get()) return
         refreshing = false
         when (val parsed = reply.parsed) {
             is DsbotApi.Result.Ok -> {

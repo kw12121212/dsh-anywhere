@@ -910,14 +910,19 @@ class RoomChatController(
         })
     }
 
+    /**
+     * 0.4.7 二进制上传是否可用（fix-android-connection-state-guards）：通道已注入，且按发送时的 [imageLimits] 判定。
+     * 控制器贯穿整次连接，不能用构造时的 state 快照固化——无缓存首连时首份 state 尚未到达。
+     */
+    private fun binaryUploadEnabled(): Boolean = binaryUpload != null && work.keepwriting.core.StagedAttachments.binaryUploadAvailable(imageLimits())
+
     /** 逐个（串行）上传行内附件；结果经 [onDone] 一次交回。 */
     private fun uploadQueuedMedia(row: work.keepwriting.core.SendQueue.Row, useStaged: Boolean, onDone: (QueuedUploads) -> Unit) {
         val media = row.media
         val images = ArrayList<String>()
         val files = ArrayList<String>()
         val receipts = ArrayList<String>()
-        val limits = imageLimits()
-        val binaryFirst = binaryUpload != null && work.keepwriting.core.StagedAttachments.binaryUploadAvailable(limits)
+        val binaryFirst = binaryUploadEnabled()
 
         fun fail(outcome: work.keepwriting.core.SendOutcome, why: String) = onDone(QueuedUploads.Failed(outcome, why))
 
@@ -1300,8 +1305,9 @@ class RoomChatController(
         if (att.staged) {
             att.stagedId = null
             // 0.4.7 二进制上传（dsbot047-send-idempotency）：普通文件优先原始字节路由，失败回退 stage-file
+            // 是否启用按发送时的 limits 判定（fix-android-connection-state-guards）：0.4.3 远端回退 stage-file
             val channel = binaryUpload
-            if (!att.isImage && channel != null && att.bytes != null) {
+            if (!att.isImage && channel != null && binaryUploadEnabled() && att.bytes != null) {
                 channel(att.name, att.mediaType, att.bytes!!) { res ->
                     if (attachments.none { it.id == att.id } || !att.staged) return@channel
                     val okId = (res as? DsbotApi.Result.Ok)?.let { work.keepwriting.core.StagedAttachments.decodeStagedId(it.value) }

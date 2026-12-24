@@ -292,7 +292,7 @@ describe('fix-android-state-fetch-off-executor：state 请求的网络移出状�
       for (const p of hits) expect(p > callback.start && p < callback.end, `${name} 必须在 executor.execute 回投回调里`).toBe(true)
       expect(count(workerOnly, name), `worker lambda（回投回调之外）不得调 ${name}`).toBe(0)
     }
-    expect(text(callback)).toMatch(/else\s*\{\s*applyStateResult\(reply, quiet\)\s*\}/)
+    expect(text(callback)).toMatch(/else\s*\{\s*applyStateResult\(reply, quiet, generation\)\s*\}/)
   })
 
   it('state-fetch-stopped-guard：调度前、worker 内、回投应用前都检查 stopped；reply == null 且 headless 时调 failHeadless(UNREACHABLE)', () => {
