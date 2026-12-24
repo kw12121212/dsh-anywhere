@@ -1,6 +1,6 @@
 // 各安装包格式的解包由假命令扮演（把夹具放进输出目录）；zip、APK、deb 另用真实 7z / dpkg-deb 走一遍。
 import { spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -164,6 +164,8 @@ describe('真实解包工具', () => {
     const src = join(dir, 'deb')
     put(join(src, 'DEBIAN/control'), 'Package: x\nVersion: 1\nArchitecture: amd64\nMaintainer: x <x@example.com>\nDescription: x\n')
     put(join(src, 'opt/DSH Office/resources/app.asar'), appAsar(GOOD))
+    // dpkg-deb 要求控制目录权限在 0755 到 0775 之间，不能随运行者的 umask 变。
+    chmodSync(join(src, 'DEBIAN'), 0o755)
     const file = join(dir, 'real.deb')
     expect(spawnSync('dpkg-deb', ['-b', src, file]).status).toBe(0)
     expect(packageRootProblems(file, pinned)).toEqual([])
