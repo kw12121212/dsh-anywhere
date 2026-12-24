@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-13a01b
+  title: 命令中断或超时与不可撤销的操作抢跑：两端都要以操作的实际结果为准
+category: architecture
+status: active
+created_at: '2026-12-24T03:51:01.293Z'
+updated_at: '2026-12-24T03:51:01.293Z'
+context: 修复登记命令「报失败但设备已生效」：网关一侧 select 同时等结果和到期，命令行一侧收到 Ctrl+C 就关掉与网关的连接。
+observation: 只修网关不够：命令中断时命令行先断开了连接，网关签发成功也没人收到，仍然报失败。靠卡时间点的测试只能偶尔复现，给取时间的函数挂钩子、停在签发中途才能稳定复现。
+takeaway: 用一次原子交换让「开始执行」与「窗口关闭」只有先到的一个生效，执行方赢了就等它完成。发起方取消时只关写方向并限时等最终结果，得不到结果就明说结果未知、怎么核对。
+applies_when: 命令或界面可以被取消或超时，而对端正在做签发、写入、付款这类做了就生效的操作时
+occurrences:
+  - origin: fix-gateway-onboard-confirm
+    date: '2026-12-24'
+    evidence: evidence-logs/2026-12-24-security-fixes/gateway：01-before-fix.log 中 TestEnrollResultFollowsIssuance 失败，04 中概率复现由 60/60、47/60 降为 0/60
