@@ -8,6 +8,8 @@ import (
 	"unsafe"
 )
 
+const tcflsh = 0x540b // TCFLSH；syscall 包在 amd64 上没有这个常量
+
 // terminalEcho 控制终端是否显示键入的内容；输入不是终端时什么都不做。
 type terminalEcho struct {
 	mu    sync.Mutex
@@ -48,6 +50,17 @@ func (e *terminalEcho) on() {
 	if e.saved != nil && e.ioctl(syscall.TCSETS, e.saved) {
 		e.saved = nil
 	}
+}
+
+// discardTyped 丢弃已经键入、还没有被读走的内容；清不掉时返回假。输入不是终端时没有可清的。
+func (e *terminalEcho) discardTyped() bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.done {
+		return true
+	}
+	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL, e.fd, tcflsh, syscall.TCIFLUSH)
+	return errno == 0
 }
 
 // close 恢复原设置；之后 off 不再起作用，命令退出时不会留下看不见输入的终端。

@@ -32,6 +32,7 @@ var (
 	errEnrollBusy     = errors.New("已有一个登记窗口在进行")
 	errEnrollDeclined = errors.New("已拒绝，注册码作废")
 	errEnrollTimeout  = errors.New("登记窗口已关闭")
+	errRemoteSSH      = errors.New("远程登记不能同时允许 SSH（--ssh），需要 SSH 请回家登记")
 )
 
 type enrollRequest struct {
@@ -129,37 +130,41 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 	if err := o.ready(code); err != nil {
 		return "", err
 	}
+	var r result
 	select {
-	case r := <-done:
-		switch {
-		case r.err == nil:
-			outcome = "enrolled"
-		case errors.Is(r.err, errEnrollDeclined):
-			outcome = "declined"
-		case errors.Is(r.err, errEnrollTimeout):
-			outcome = "timeout"
-		case errors.Is(r.err, errPairFailed):
-			outcome = "pair_failed"
-		default:
-			outcome = "failed"
-		}
-		// 让最后一个响应送达后再关闭。
-		sctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
-		defer stop()
-		_ = srv.Shutdown(sctx)
-		return r.id, r.err
+	case r = <-done:
 	case <-ctx.Done():
-		if errors.Is(ctx.Err(), context.DeadlineExceeded) {
-			outcome = "timeout"
-			log.Info("enroll_timeout")
+		if h.settled.CompareAndSwap(false, true) { // 还没开始签发，从此不会再签发
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				outcome = "timeout"
+				log.Info("enroll_timeout")
+			}
+			if o.remote { // 监听立即关闭，再给挂起的请求一点时间把结果送到手机
+				sctx, stop := context.WithTimeout(context.Background(), 800*time.Millisecond)
+				defer stop()
+				_ = srv.Shutdown(sctx)
+			}
+			return "", errEnrollTimeout
 		}
-		if o.remote { // 监听立即关闭，再给挂起的请求一点时间把结果送到手机
-			sctx, stop := context.WithTimeout(context.Background(), 800*time.Millisecond)
-			defer stop()
-			_ = srv.Shutdown(sctx)
-		}
-		return "", errEnrollTimeout
+		r = <-done // 已经开始签发：以实际结果为准
 	}
+	switch {
+	case r.err == nil:
+		outcome = "enrolled"
+	case errors.Is(r.err, errEnrollDeclined):
+		outcome = "declined"
+	case errors.Is(r.err, errEnrollTimeout):
+		outcome = "timeout"
+	case errors.Is(r.err, errPairFailed):
+		outcome = "pair_failed"
+	default:
+		outcome = "failed"
+	}
+	// 让最后一个响应送达后再关闭。
+	sctx, stop := context.WithTimeout(context.Background(), 5*time.Second)
+	defer stop()
+	_ = srv.Shutdown(sctx)
+	return r.id, r.err
 }
 
 // lanPrefix 取绑定地址所在网卡的网段；找不到时按 /24。
@@ -174,14 +179,16 @@ func lanPrefix(bound netip.Addr) netip.Prefix {
 }
 
 type enrollHandler struct {
-	e      *enroller
-	o      enrollOptions
-	token  string
-	ctx    context.Context
-	log    *slog.Logger // 带窗口标识与模式；注册码、配对码及其承诺、密钥与证书从不写入
-	lan    netip.Prefix // 本机登记只收这个网段；远程登记的来源只记审计，不作判断
-	used   atomic.Bool
-	finish func(id string, err error)
+	e     *enroller
+	o     enrollOptions
+	token string
+	ctx   context.Context
+	log   *slog.Logger // 带窗口标识与模式；注册码、配对码及其承诺、密钥与证书从不写入
+	lan   netip.Prefix // 本机登记只收这个网段；远程登记的来源只记审计，不作判断
+	used  atomic.Bool
+	// 「开始签发」与「窗口关闭」只有先到的一个生效，另一个随之作罢
+	settled atomic.Bool
+	finish  func(id string, err error)
 }
 
 func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -253,7 +260,7 @@ func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if !h.o.confirm(ctx, fp, src) || ctx.Err() != nil {
+	if !h.o.confirm(ctx, fp, src) || ctx.Err() != nil || !h.settled.CompareAndSwap(false, true) {
 		err := h.stopped(src, shown)
 		writeError(w, http.StatusForbidden, "declined", "家里电脑没有同意这次登记")
 		h.finish("", err)
