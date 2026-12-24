@@ -12,6 +12,7 @@ summary:
     - 固定发版入口在 preflight 复用同一校验：本机根证书来源（`DSH_HOME_ROOTS` 或默认 `~/.config/dsh-anywhere/home-roots.pem`）必须含至少两张有效公开证书且无私钥，否则在升版/完整回归/合并之前失败；Android 本地发布包也因此必须在带根证书的前提下构建。
     - 新增可单测的根证书准备脚本与工作流结构断言，并更新 runbook：写明 GitHub Actions secret 的设置/轮换方法、根证书文件组成、失败即停行为与验证方法；公开根证书可进构建机的临时文件，CA 私钥绝不进构建机、仓库、日志。
     - 既有桌面/Android 绑定与登录行为、三平台打包命名与脚本、发版步骤和更新通道不变；证书继续不入库。
+    - 把根证书校验从“数张数”升级为“核对家里那两张”：仓库只保存两张根证书（当前根 + 备用根）的 SHA-256 指纹清单（不存证书原文），CI 准备、发版 preflight 与打包后的产物检查都要求恰好两张、不重复、是 CA、在有效期内且指纹逐张相符；Android 与桌面三平台打包完成后必须从最终安装包中取出根证书比对指纹，不符或缺失即失败，不得发布。
   why:
     - runbook 第 19 行与 §2.1 标明的未完成前置：GitHub 打包机没有 `~/.config/dsh-anywhere/home-roots.pem`，当前三平台桌面正式包无法内置家里根证书，桌面绑定不可用；不补就发版属于带着缺口发布。
     - 老板 2026-12-24 指示「先补齐该补齐的东西、不带着缺口发版」；桌面端是现役客户端，后续整体公网接入（B）需要所有电脑升级并绑定家里。
@@ -23,7 +24,9 @@ scope:
     - '`scripts/ci-home-roots.mts`（新）与 `scripts/ci-home-roots.test.mts`：严格 base64 解码、写 0600 临时文件、校验至少两张有效公开证书且无私钥；错误信息不回显 secret；缺 secret/坏输入退出非零。'
     - '`scripts/release.mts` preflight 与 `scripts/release.test.mts`、`scripts/home-roots.mts`/测试：发布前校验本机根证书来源，缺失/不足两张/含私钥直接停在 preflight；复用现有 `readHomeRoots` 解析。'
     - '`scripts/workflows.test.mts`：新增正向/负向结构断言（secret 步骤、三个平台 env、release.yml 显式传 secret、workflow 不含明文证书或 `secrets: inherit`）；`docs/public-access-runbook.md` 更新 §2.1/§2.2 与发布前置。'
-    - 测试与验证：scripts 相关 Vitest、`actionlint`、typecheck/build；合入后在仓库 secret 配置好时做一次桌面打包演练或在最终桌面包里核对两张根证书已编入。
+    - 固定指纹清单：在仓库维护只含两张根证书 SHA-256 指纹的清单（当前根 + 备用根；不存证书原文/私钥）；`scripts/ci-home-roots.mts`、`scripts/release.mts` preflight 及打包后检查统一按清单逐张比对，要求恰好两张、不重复、是 CA、在有效期内，缺一张或不符即失败；runbook 写明清单维护与换根时的更新流程。
+    - 最终安装包强制校验：Android 本地发布与桌面三平台打包产出后，从最终 APK 与三平台桌面安装包（或其 app.asar/可核对载体）中取出内置根证书，逐张比对固定指纹；缺一张、张数不对或指纹不符即失败，不允许带着缺失/错误根证书的包发布。
+    - 测试与验证：新增/更新 Vitest 覆盖指纹校验正反例（缺失、多余、重复、非 CA、过期、指纹不符）、最终安装包检查失败路径与工作流结构断言；`actionlint`、typecheck/build、完整回归；仓库 secret 配好后做一次真实桌面打包演练并保存日志。
   out:
     - 不改用户可见行为需求：绑定、路线、登录、更新、诊断等主规格需求不变；不改桌面/Android 绑定或登录逻辑。
     - 不改 `DSH_HOME_ROOTS` 的既有优先级与解析语义、不改根证书/备用根的签发方式与有效期；不改 SDK/依赖、不加第三方包。
