@@ -336,6 +336,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/compose-remember-remember-key-24e5da.yaml
+    lesson-499c44:
+      title: 异步回调里别拿连接线程写的在线标志重判：操作时定去向，入队成功后主动补发
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-499c44.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断

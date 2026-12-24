@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-499c44
+  title: 异步回调里别拿连接线程写的在线标志重判：操作时定去向，入队成功后主动补发
+category: coding
+status: active
+created_at: '2026-12-24T15:03:12.616Z'
+updated_at: '2026-12-24T15:03:12.616Z'
+context: fix-android-voice-restore-and-test-nits 修「离线录音松手后封装 WAV 期间恢复在线，录音被拒绝入队而丢失」。
+observation: 原代码在封装完成的回调里再查 offlineHint，已恢复在线就直接返回，录音丢失。首版方案改成恢复在线就转写进输入框，并以「offlineHint 只在主线程变」为前提；预审发现它由 dsbot-conn 线程写，重判只会缩小窗口，且清空不等于在线（连接中、登录失效也会清），改走转写还违反 offline-voice-queued 的 MUST。只去掉早退也不够：恢复在线的那次补发可能已跑完，后入队的行会一直等到下次重连。
+takeaway: 离线或在线的去向在用户操作时定一次，异步结果回来后不再按连接标志拒绝或改道；一律入队，入队成功后调用补发入口，由补发自己核连接状态。改去向前先查规格场景的 MUST，并查清标志由哪个线程写、每种状态下的取值。方案与预审都要先按 applies_when 查既有 lesson：本单两轮预审漏查 lesson-b8c4c1（补发只由明确入口启动），实施时才核到不冲突。
+applies_when: 异步结果回来后要按在线、离线或连接状态决定入队、直发、转写或丢弃时；或评审依赖「某状态只在某线程变」的方案时
+occurrences:
+  - origin: fix-android-voice-restore-and-test-nits
+    date: '2026-12-24'
+    evidence: 预审 R1 的 B1、B2（handoff 的 evidence/review/proposal-review-r1）；修订 97b44f72；实现 8d2ec9ce；回归测试 scripts/android-offline-voice-target.test.mts
