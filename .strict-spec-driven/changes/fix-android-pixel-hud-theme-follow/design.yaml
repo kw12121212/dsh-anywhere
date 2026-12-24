@@ -1,0 +1,52 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-pixel-hud-theme-follow
+approach:
+  - 把像素 HUD 的配色来源从固定 PixelTokens 深色改到 `AppTheme` 已算好的团队主题：`MainActivity` 以 `TeamPrefs.palette(team, dark, userThemes)` 加 `teamColorScheme` 生成 colorScheme 并包 `AppTheme`（同时提供 `LocalExtendedColors`），像素界面本就在其内。`PixelHudTheme` 不再传 colorScheme，只设像素字体与 0 圆角形状；删除 `PixelHudColors` 与 `PixelColorScheme`；11 个像素 Compose 文件改取 `MaterialTheme.colorScheme` 槽位，语义色取 `AppColors().semantic`；`pixelPanel` 改为 `@Composable` 取 `surfaceVariant` 与 `outline`。
+  - '对比度：经典 `ExtendedColors.inkMuted` 为 onSurface α0.52（浅）/0.56（深），浅色主题的 bg/card/bubble 上只有 3.37–3.90:1；给 `ExtendedColors` 加可选 `inkMutedAlpha: Float? = null`（默认仍 0.52/0.56），`PixelHudTheme` 在像素子树提供 α0.7 的 `LocalExtendedColors`（同 Electron `--px-muted` 的 text 70% 混合），实算全部内置主题两档在 bg/card/bubble 上 ≥5.09:1。链接：`PixelHudTheme` 提供 `LocalPixelLinkBackground = extended.semantic.linkContainer`，`MarkdownText` 的链接 SpanStyle 与 LinkAnnotation 带该背景；`semantic.link` 在浅色 bubble 只有 4.18–4.45、用户气泡 1.90–4.35，不能裸放；经典界面默认 null 不变。'
+  - 场景保持固定：`ui/theme/Theme.kt` 的 `PixelHudCanvas*` 场景 Canvas 常量、`android/core` 的 PixelTokens 场景逻辑、`testdata/design/tokens.json` 与图集不改；像素 Compose 覆盖层（气泡、头像提示、inworld 文字底等；Electron 同样走 `--px-*` DOM 叠层）随 HUD 主题；`PixelTheme.kt` 不得再引用 PixelTokens。
+decisions:
+  hud-follows-team-theme:
+    decision: 像素 HUD 与面板配色继承团队主题：PixelHudTheme 不覆盖 colorScheme，删除 PixelHudColors 与 PixelColorScheme；HUD、面板、卡片、对话框、表单、列表改取 MaterialTheme 槽位与 AppColors().semantic；像素场景 Canvas 仍用 PixelTokens 固定色板。
+    rationale: '`android-dsbot` 的 `phone-appearance`、`team-prefs` 与 `pixel-office` 的 `pixel-office-palette-fixed`、`pixel-office-hud-skin` 都是 MUST，要求 HUD、聊天面板、卡片、对话框、表单与列表跟随团队主题、强调色与本机外观明暗；`pixel-office-exceptions` 的 `scene-palette-theme-independent` 只豁免场景色板。教训 `hud-must-6d786f` 要求先核 MUST，既有固定深色是未登记偏离。'
+  pixel-muted-alpha-07:
+    decision: ExtendedColors 增加可选 inkMutedAlpha（缺省保持 0.52/0.56）；PixelHudTheme 为像素子树提供 0.7 alpha 的 inkMuted，直接替换的弱化文字取 MaterialTheme.colorScheme.onSurfaceVariant（同为 onSurface 70%）。
+    rationale: 浅色主题下经典 inkMuted α0.52 在 bg/card/bubble 只有 3.37–3.90:1，低于 HUD 规格的对比度口径；0.7 与 Electron `--px-muted` 同口径且全主题两档 ≥5.09:1。默认值不改以保持经典界面观感；`android-type-and-surface-tokens` 的令牌路径保留（扩展色仍取自 ExtendedColors，HUD 直接用主题槽位，无自算半透明色字面量）。
+  link-container-background:
+    decision: 像素主题提供 LocalPixelLinkBackground（semantic.linkContainer），MarkdownText 的链接 SpanStyle/LinkAnnotation 在非空时加该背景；经典界面默认 null 不变。
+    rationale: '`pixel-office-hud-skin` MUST「链接浅色前景不直接裸放于气泡底板」；实测 semantic.link 在浅色 bubble 只有 4.18–4.45:1、用户气泡 1.90–4.35:1，而 linkContainer 上为 4.75/6.01:1；Electron 像素聊天 `a` 同样套 link-container 底色。'
+  light-lane-no-delta:
+    decision: lane=light、无 delta-spec/delta-tech/delta-scene；本单只把 Android 像素 HUD 实现修回既有 MUST 口径并加强对比度，不新增或修改规格、技术标准或场景。
+    rationale: 现行 MUST 已完整规定主题跟随与对比度，本单是修复偏离、不改变需求；像素场景固定与主题跟随都在既有规格内，无需登记豁免或 delta。L2 多文件 UI 契约走方案预审。
+  review-plan-architect-fallback:
+    decision: 方案预审交铁匠（独立于方案作者）；实施由铁匠（代程序员）；副脑禁用到 12-25，实现评审由架构师兜底并注明「无独立复核」，12-26 后可请副脑补审或抽查。
+    rationale: 老板 17:45 指令铁匠代替程序员；副脑按老板要求 12-23 起禁用到 12-25；团队规矩在副脑禁用期间由架构师做实现评审兜底；铁匠不能自审自己的实现。
+  high-contrast-gap-residual:
+    decision: Android 系统高对比度回退不在本单实现，作为既有缺口记残余另立；本单不引入新的对比度退化。
+    rationale: Android 侧目前没有系统高对比度检测与 Canvas/CanvasText 回退实现（规格中该条对应 Electron forced-colors）；与 HUD 主题跟随独立，塞入会把本单扩成新的可访问性机制改造。
+  no-new-color-literals:
+    decision: 不新增 Color(0x 字面量、不自拼半透明表面色或 Bot 色；所有色值取 MaterialTheme.colorScheme 与 AppColors()/DesignTokens 派生。
+    rationale: tech MUST `app-color-literals-in-theme`：字面色值只能定义在 ui/theme，语义状态色与 Bot 色经 core DesignTokens 派生；`pixel-tokens.mts` 也校验像素源码令牌集。
+alternatives:
+  - option: 只改 PixelHudTheme 的 colorScheme 为团队配色、保留各文件 PixelHudColors 直接引用
+    reason: 11 个 Compose 文件直接引用固定 PixelTokens 深色（约 93 处），仅换 colorScheme 仍会固定深色，不符合 MUST；弃用。
+  - option: 在 PixelHudTheme 覆盖 LocalExtendedColors 为固定深色（P2 的 ②）
+    reason: 与 phone-appearance/team-prefs/pixel-office-hud-skin 的主题跟随 MUST 冲突且无 delta；老板 12-24 已选选项 2，弃用。
+  - option: 把 ExtendedColors.inkMuted 全局改成 0.7 alpha（不分像素与经典）
+    reason: 会改变经典界面观感、超出本单像素 HUD 范围；改为仅像素子树覆盖、默认值不变。
+  - option: 把气泡、头像提示与 inworld 文字底继续归入固定场景色板
+    reason: Electron 对应 DOM 叠层用 --px-* 主题变量，场景固定只指 Canvas 像素；继续固定会让这些 HUD 覆盖层不随主题切换，违反 MUST。
+  - option: 新增 delta-spec 允许像素 HUD 固定深色
+    reason: 与现行 MUST 及老板已拍板的选项 2 冲突，不应为一个可修复偏离放宽需求；弃用。
+  - option: HUD 继续用 PixelTokens 场景色、只把 AppColors 槽位调亮
+    reason: HUD 仍不跟随主题；浅色/主题切换时 HUD 不变，违反 phone-appearance/team-prefs；弃用。
+risks:
+  - 未模拟器/真机实测：切换外观、团队主题（含 my-* 自定义）与强调色时 HUD/聊天面板即时变化、场景不变、对比度与观感需模拟器窗口验证并留 before/after 截图（tech SHOULD android-visual-evidence）。
+  - 约 93 处 PixelHudColors 替换是机械改动，可能漏替换或错用槽位（panel/card、muted/onSurface）；用全量 grep、新测试、编译与 15 项变异兜底。
+  - 直接替换用 MaterialTheme 槽位（onSurface/onSurfaceVariant/surfaceVariant/surfaceContainer/outline），与 SHOULD android-type-and-surface-tokens 偏好 ExtendedColors 令牌并存；像素子树仍经 ExtendedColors 覆盖 inkMuted、语义色走 AppColors().semantic，无自算半透明色；若后续统一经典 muted 另立。
+  - 链接底色只在 MarkdownText 的 InlineText 路径加；若表格、卡片标题等另有链接渲染路径可能漏，测试与变异需覆盖该路径。
+  - 系统高对比度回退在 Android 仍是既有缺口（本单未实现、不改变现状）；若验收要求该条需另立。
+  - 对比度实算测试按 tokens 与 teamColorScheme/inkOnAccent 公式静态计算，不运行 Compose；派生公式变更需同步测试。
+  - 实现评审无独立复核（副脑禁用到 12-25），12-26 后可请副脑补审/抽查。

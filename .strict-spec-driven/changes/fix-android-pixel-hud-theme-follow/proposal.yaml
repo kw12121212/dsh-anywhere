@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-pixel-hud-theme-follow
+  status: proposed
+  lane: light
+summary:
+  what:
+    - Android 像素办公室的 HUD、聊天面板、卡片、对话框、表单与列表（Compose 覆盖层）改由团队主题（内置与 my-* 自定义主题）、强调色与本机外观明暗配色；像素场景 Canvas 配色仍只取 design tokens 的 pixel 段，保持不变。
+    - '`PixelHudTheme` 只保留像素字体、0 圆角与 1dp 像素边框皮肤，不再覆盖 `MaterialTheme.colorScheme`，继承 `AppTheme` 的团队配色；像素子树的扩展色 `inkMuted` 提高到 0.7 alpha，链接在像素主题下带 `linkContainer` 底色，消除浅色系统下 `AppColors()` 槽位压在固定深色面板上的约 1.12:1 低对比。'
+  why:
+    - 现行 MUST 要求像素 HUD 跟随主题：`android-dsbot` 的 `phone-appearance`（HUD 与聊天面板随外观明暗即时变化）与 `team-prefs`（HUD、聊天面板与卡片按团队偏好显示），`pixel-office` 的 `pixel-office-palette-fixed` 与 `pixel-office-hud-skin`（HUD、聊天面板、卡片、对话框、表单、列表跟随团队主题/强调色/本机明暗；语义色与 accentInk 对比度不低于 4.5:1；链接不裸放气泡底板）。`pixel-office-exceptions` 的 `scene-palette-theme-independent` 仅豁免场景色板。
+    - 既有 `PixelTheme.kt` 自 `d0188fb6` 把 `PixelHudTheme` 的 MaterialTheme 固定为 PixelTokens 深色（`PixelColorScheme`/`PixelHudColors`，11 个 Compose 文件直接引用），是未登记的偏离；老板 12-24 在 `fix-android-pixel-chat-followups` 选项 2 已定「跟随主题、符合现行规格」，该项撤出后作为残余登记在本单（教训 `hud-must-6d786f`）。浅色系统下 `AppColors()` 的 inkMuted/语义色画在固定深色面板上只有约 1.12:1，本单一并修复。
+scope:
+  in:
+    - '`PixelTheme.kt`：删除固定 `PixelHudColors` 与 `PixelColorScheme`；`PixelHudTheme` 不覆盖 colorScheme（继承 `AppTheme` 团队主题/强调色/明暗），保留像素字体与 0 圆角形状；提供像素子树 `LocalExtendedColors`（`inkMuted` alpha 0.7、其余取当前主题）与 `LocalPixelLinkBackground`（`semantic.linkContainer`）；`pixelPanel` 改 `@Composable`，取 `surfaceVariant` 底与 `outline` 边框。'
+    - '`ui/theme/Theme.kt`：`ExtendedColors` 增加可选 `inkMutedAlpha: Float? = null`（缺省保持经典 0.52/0.56 不变），供像素主题传 0.7；经典 `AppColors()` 其余字段与语义色不变。'
+    - '`MarkdownText.kt`：链接 SpanStyle/LinkAnnotation 在 `LocalPixelLinkBackground` 非空时带该背景（像素主题为 linkContainer）；经典界面默认 null 不改观感。'
+    - 11 个像素 Compose 文件（`PixelTownBoards.kt`、`PixelTownGrowth.kt`、`PixelFarmView.kt`、`PixelRoomDialog.kt`、`PixelDailyNewsView.kt`、`PixelTownView.kt`、`PixelInworldOverlay.kt`、`PixelChatPanel.kt`、`PixelOfficeScreen.kt`、`PixelAvatarView.kt` 与 `PixelTheme.kt`）：`PixelHudColors.*` 的直接引用改为 `MaterialTheme.colorScheme.onSurface`/`onSurfaceVariant`/`surfaceVariant`/`surfaceContainer`/`outline` 或 `AppColors().semantic.success`/`warning`/`danger`/`info` 及其容器；不新增色值字面量。
+    - 测试：更新 `scripts/android-pixel-chat-ime-and-layout.test.mts`（去掉已不成立的独立固定像素色板对比度分组与过期注释，其余断言保留）；新增 `scripts/android-pixel-hud-theme-follow.test.mts` 锁定无固定 HUD 色板、主题继承皮肤、各文件槽位、链接底色、文档行，并对全部内置主题两档实算对比度（onSurface/onSurfaceVariant/语义色/accentInk/链接容器不低于 4.5:1）。
+    - '`docs/pixel-office-must-disposition.md`：在含 `fix-android-pixel-chat-followups` 的旧行之后追加一行，登记本单让 HUD 与面板跟随团队主题/强调色/本机外观、场景固定、无 delta、系统高对比度仍为 Android 既有缺口。'
+    - 验证：红基线（新测试 × base `e65a3d65` 源码必红；更新后的旧测试仍绿）；改后相关 vitest 全绿；15 项变异定位到对应断言；t1 门（相关 vitest 5 文件 + `node scripts/pixel-tokens.mts` + `assembleDebug`）；t2 门（范围/红线 + 622 字节完整回归 + Android core XML + `NATIVE_REFERENCES=0` + verify 2/2）。
+  out:
+    - 不改像素场景 Canvas 配色与绘制：`android/core` 场景/golden、`PixelTokens` pixel 段、`testdata/design/tokens.json`、`ui/theme/Theme.kt` 的 `PixelHudCanvas*` 固定场景常量、`PixelOfficeScreen` 画布状态点与场景叠层图形不变。
+    - 不改团队主题/强调色/外观的存储、设置页、连接层下发与 `teamColorScheme`/`TeamPrefs` 派生规则；不改 `MainActivity.kt` 的主题选择。
+    - 不实现 Android 系统高对比度模式回退（`pixel-office-hud-skin`/`pixel-office-palette-fixed` 的系统高对比度条款）：Android 侧目前无对应实现，属既有缺口，记残余另立。
+    - 不改经典（非像素）界面配色与 `ExtendedColors.inkMuted` 默认值（0.52/0.56）；不动聊天发送/草稿/离线队列/附件/语音/布局/无障碍；不改 Electron 与其他端。
+    - 不新增/修改 main spec、技术标准、场景或 roadmap；不新增文案/图标/资产/依赖。
+unchanged_behavior:
+  - 像素界面仍使用 Fusion Pixel 字体、0 圆角、像素边框皮肤与原有布局/交互/无障碍/文案；`PixelOfficeScreen`、`PixelBotChatView`、`PixelRoomChatView`、`PixelRoomBoardPanel`、`PixelWriteDock` 仍以 `PixelHudTheme`/`PixelMonospaceTheme` 包裹，经典界面不引用。
+  - 像素场景（小镇、房间、小人、状态图标、图形叠层）配色不随主题/强调色/明暗变化；昼夜、四季、镜头、寻路与场景逻辑不变。
+  - 切换主题/强调色/外观即时生效、不重连、不离开当前页；强杀重开保持所选外观；未连接或冷启动 `teamPrefs == null` 仍用 DeepSeek 品牌配色，团队偏好到达后按运行时主题更新。
+  - 经典 `ExtendedColors` 默认值、语义色与 `teamColorScheme` 映射不变；DesignTokens 与现有对比度/像素令牌/布局测试其余断言不变。

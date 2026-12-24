@@ -1,0 +1,111 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-pixel-hud-theme-follow
+sections:
+  Implementation:
+    t1-implement-and-tests:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-hud-theme-follow（分支 fix/android-pixel-hud-theme-follow，base dev e65a3d65，当前 HEAD 为本次提案提交）实施（环境准备：npm ci；补 android/app/libs/tstunnel.aar，缺则从主仓复制）。1) PixelTheme.kt：删除 PixelHudColors 与 PixelColorScheme 全部定义；PixelHudTheme 不覆盖 colorScheme（不传 colorScheme，继承 AppTheme），保留像素字体与形状；新增 `val LocalPixelLinkBackground = staticCompositionLocalOf<Color?> { null }`；PixelHudTheme 读取当前 MaterialTheme.colorScheme 与 AppColors()，用 remember(scheme, base.dark) 构造 `ExtendedColors(dark = base.dark, fallback = scheme.primary, onSurface = scheme.onSurface, inkMutedAlpha = 0.7f)`，经 CompositionLocalProvider 提供 LocalExtendedColors 与 `LocalPixelLinkBackground provides extended.semantic.linkContainer`（内层 MaterialTheme 只设 shapes=PixelHudShapes、typography=PixelTypography(...) 与 content）。`pixelPanel` 改为 `@Composable`：background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)、border(borderWidth, MaterialTheme.colorScheme.outline, RectangleShape)；PixelCard 保持用 MaterialTheme 槽位；KDoc 更新为 HUD 跟随主题、场景 Canvas 常量固定在 ui/theme。2) ui/theme/Theme.kt：ExtendedColors 构造增加可选参数 `inkMutedAlpha: Float? = null`，`inkMuted = onSurface.copy(alpha = inkMutedAlpha ?: if (dark) 0.56f else 0.52f)`；其余不动（默认经典 0.52/0.56 不变）。3) MarkdownText.kt：InlineText 读 `LocalPixelLinkBackground.current`，传给 buildAnnotatedString 与 linkAnnotation；链接 SpanStyle（annotation 及每个 withStyle 的链接 span）在 linkBackground 非 null 时带 `background = linkBackground`，null 时用 `Color.Unspecified`（与改前一致）；覆盖所有经 InlineText 的链接路径。4) 以下 10 个文件的 PixelHudColors.* 逐处替换（文件头/KDoc 如有固定配色表述一并更正；不留下 PixelHudColors 引用）：PixelTownBoards.kt：ink→MaterialTheme.colorScheme.onSurface、inkMuted→onSurfaceVariant、panel→surfaceVariant、panelRaised→surfaceContainer、warn→AppColors().semantic.warning、ok→AppColors().semantic.success；PixelTownGrowth.kt / PixelFarmView.kt / PixelDailyNewsView.kt：ink→onSurface、inkMuted→onSurfaceVariant；PixelRoomDialog.kt：ink→onSurface、inkMuted→onSurfaceVariant、panel→surfaceVariant、panelRaised→surfaceContainer、warn→AppColors().semantic.warning；PixelTownView.kt：ok→AppColors().semantic.success、warn→AppColors().semantic.warning、ink→onSurface、inkMuted→onSurfaceVariant；PixelInworldOverlay.kt：card→surfaceContainer、ink→onSurface；PixelChatPanel.kt：panel→surfaceVariant、ink→onSurface；PixelOfficeScreen.kt 的 PixelBubblePlate：ink→onSurface；PixelAvatarView.kt 的 PixelAvatarPromptPlate：ink→onSurface。需要时补 import（MaterialTheme、AppColors、CompositionLocalProvider 等）；不得新增 Color(0x 字面量或自算半透明色，不得改场景 Canvas 颜色/绘制。5) 不改其他产品文件（尤其 MainActivity.kt、BotChatPage.kt、RoomChatPage.kt、ChatComposer.kt、PendingDockViews.kt、ui/theme/TeamColorScheme.kt、ui/theme/Palettes.kt、PixelBitmapRenderer.kt、PixelWalkController.kt、android/core、testdata、scripts/pixel-*.mts）。6) 测试：更新 scripts/android-pixel-chat-ime-and-layout.test.mts：themeGroups() 删除已不成立的「像素」固定色板分组与 Tokens.pixel 字段（像素 HUD 现在与经典同为团队主题，保留经典浅/深组），更新注释，其余断言/用例保留；新增 scripts/android-pixel-hud-theme-follow.test.mts，须含 6 个用例标记：pixel-hud-no-fixed-palette、pixel-hud-theme-skin、pixel-hud-compose-colors、pixel-hud-link-container、pixel-hud-theme-contrast、pixel-hud-docs。新测试至少断言：PixelTheme.kt 无 PixelHudColors/PixelColorScheme/PixelTokens/darkColorScheme 且 PixelHudTheme 的 MaterialTheme 调用无 colorScheme=；全 app Kotlin 无 PixelHudColors/PixelColorScheme 引用；PixelHudTheme 提供 LocalExtendedColors（inkMutedAlpha = 0.7f）与 LocalPixelLinkBackground（semantic.linkContainer），ExtendedColors 默认仍 0.52/0.56（经典不变）；pixelPanel 为 @Composable 且用 surfaceVariant+outline；上述 10 文件按第 4 步的槽位替换（逐文件断言旧字段不再出现、期望槽位出现；改错槽也红）；MarkdownText 链接路径用 LocalPixelLinkBackground 且带 background；ui/theme/Theme.kt 的 PixelHudCanvas* 场景常量与 PixelOfficeScreen 引用保留；docs 按第 7 步；对比度实算（读 testdata/design/tokens.json 与内联 teamColorScheme/inkOnAccent 公式）：全部内置主题 deepseek/mono/paper/moonlight/fei × light/dark 下，onSurface 在 bg/card/bubble ≥4.5，onSurfaceVariant（text@0.7 合成）在 bg/card/bubble ≥4.5，全部 semantic fg 在 bg/card 及各自 container ≥4.5（link 不在 bubble 断言），semantic.link 在 linkContainer ≥4.5，inkMuted α0.7 在 bg/card/bubble ≥4.5，userText 在 user ≥4.5，tokens.accents 各强调色（各档值）经 inkOnAccent 后 ≥4.5。7) docs/pixel-office-must-disposition.md：在含 fix-android-pixel-chat-followups 的旧行之后紧接追加一行表格行（旧行原文保留，不锁绝对行号）；内容含 fix-android-pixel-hud-theme-follow、PixelHudTheme、团队主题、强调色、本机外观、PixelTokens、场景、linkContainer、高对比度、无 delta 等关键词，注明本单让像素 HUD 跟随团队主题/强调色/本机外观、场景色板固定、经典默认不变、系统高对比度回退仍为 Android 既有缺口。8) 红/绿/变异：拷贝 base e65a3d65 源码到临时目录跑最终测试（新测试+更新后的旧测试）必须红，失败在新测试的 pixel-hud-no-fixed-palette、pixel-hud-theme-skin、pixel-hud-compose-colors、pixel-hud-link-container、pixel-hud-docs 等结构/固定色/docs 断言（对比度用例可绿），保存 evidence/red-final.log；改后两测试文件全绿；做 15 项变异（各在独立 /tmp 副本，逐项确认修改生效），每项必须命中对应新测试变红，control 全绿（另存）：01 PixelTheme.kt 恢复 PixelHudColors/PixelColorScheme 或 darkColorScheme 固定；02 PixelHudTheme 传 colorScheme = darkColorScheme(...)；03 PixelHudTheme 不提供 LocalExtendedColors；04 inkMutedAlpha = 0.7f 改为 0.52f；05 pixelPanel 背景改 surfaceContainer；06 PixelRoomDialog 把手 Surface 背景改 surfaceContainer；07 PixelChatPanel 折叠把手背景改 surfaceContainer；08 PixelTownView 徽标 ok 改回固定色/PixelHudColors；09 PixelInworldOverlay 行底去掉 surfaceContainer；10 PixelBubblePlate 或 PixelAvatarPromptPlate 文字改 PixelHudColors.ink；11 MarkdownText 链接 SpanStyle 去掉 background；12 PixelHudTheme 去掉 LocalPixelLinkBackground provider；13 Theme.kt ExtendedColors 默认 inkMutedAlpha 改为 0.7（经典默认被改）；14 PixelTheme.kt 重新引用 PixelTokens；15 删除/篡改 docs 新行（或改写旧行）。9) 原样跑 gates/t1.sh（2131B/ead56666984ec83c；5 个 vitest 文件 + node scripts/pixel-tokens.mts + assembleDebug + 固定色 grep），必须 EXIT=0 且输出 T1_ANDROID_PIXEL_HUD_THEME_OK；只暂存上述 13 个源码文件、scripts/android-pixel-hud-theme-follow.test.mts、scripts/android-pixel-chat-ime-and-layout.test.mts、docs/pixel-office-must-disposition.md 与 change 目录提交（禁用 git add -A）；apply 标 t1 complete。失败保留日志停手回报架构师，不放宽断言。'
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/android-pixel-hud-theme
+        grep -qF 'pixel-hud-no-fixed-palette' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-theme-skin' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-compose-colors' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-link-container' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-theme-contrast' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-docs' scripts/android-pixel-hud-theme-follow.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        if grep -rqF 'PixelHudColors' "$K"; then echo PIXEL_HUD_COLORS_LEFT; exit 1; fi
+        if grep -rqF 'PixelColorScheme' "$K"; then echo PIXEL_COLOR_SCHEME_LEFT; exit 1; fi
+        grep -qF 'LocalPixelLinkBackground' "$K/PixelTheme.kt"
+        grep -qF 'LocalPixelLinkBackground' "$K/MarkdownText.kt"
+        grep -qF 'inkMutedAlpha' "$K/PixelTheme.kt"
+        grep -qF 'inkMutedAlpha' "$K/ui/theme/Theme.kt"
+        npx vitest run scripts/android-pixel-hud-theme-follow.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts scripts/android-pixel-chat-followups.test.mts scripts/android-pixel-private-chat-collapse.test.mts scripts/pixel-tokens.test.mts > /tmp/android-pixel-hud-theme/t1-tests.log 2>&1
+        grep -qE 'Test Files[[:space:]]+5 passed \(5\)' /tmp/android-pixel-hud-theme/t1-tests.log
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-hud-theme/t1-tests.log
+        node scripts/pixel-tokens.mts > /tmp/android-pixel-hud-theme/pixel-tokens.log 2>&1
+        grep -qxF '像素令牌校验通过' /tmp/android-pixel-hud-theme/pixel-tokens.log
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug > /tmp/android-pixel-hud-theme/compile.log 2>&1
+        grep -qF 'BUILD SUCCESSFUL' /tmp/android-pixel-hud-theme/compile.log
+        echo T1_ANDROID_PIXEL_HUD_THEME_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门：确认 t1 complete 且树干净后，先 strict-spec-cli apply fix-android-pixel-hud-theme-follow 标 t2 complete 并提交 tasks 状态，再原样执行 gates/t2.sh（6485B/e7df8a37960c7d8e）：测试标记 grep（pixel-hud-* 六个标记）+ 源码锚点（PixelTheme.kt/MarkdownText.kt 的 LocalPixelLinkBackground、PixelTheme.kt/Theme.kt 的 inkMutedAlpha）；范围白名单只允许 PixelTheme.kt、PixelTownBoards.kt、PixelTownGrowth.kt、PixelFarmView.kt、PixelRoomDialog.kt、PixelDailyNewsView.kt、PixelTownView.kt、PixelInworldOverlay.kt、PixelChatPanel.kt、PixelOfficeScreen.kt、PixelAvatarView.kt、MarkdownText.kt、ui/theme/Theme.kt、scripts/android-pixel-hud-theme-follow.test.mts、scripts/android-pixel-chat-ime-and-layout.test.mts、docs/pixel-office-must-disposition.md 十六文件与 change 目录，且十六文件确有改动；红线（src、electron、e2e、android/core、AndroidManifest.xml、android/app/build.gradle.kts、MainActivity.kt、BotChatPage.kt、RoomChatPage.kt、ChatComposer.kt、PendingDockViews.kt、TeamColorScheme.kt、Palettes.kt、PixelBitmapRenderer.kt、PixelWalkController.kt、tools、package*.json、config.yaml、CI、testdata、assets、scripts/pixel-tokens*.mts、scripts/pixel-scene.mts、scripts/pixel-atlas.mts、scripts/pixel-prototype.mts）零改动；干净树无未跟踪；622 字节回归原文（sha256 205db76f…7e11）bash -c 执行并 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；Android core XML 0 失败；NATIVE_REFERENCES=0；verify 2/2（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/android-pixel-hud-theme/ 产物（t1-tests.log、pixel-tokens.log、compile.log、regression.log、guard.out、verify.json、base-cmd.txt 及红/绿/变异日志）复制到 ~/.local/share/dsh-handoff/fix-android-pixel-hud-theme-follow/evidence/，写 IMPLEMENTER_HANDOFF.md/STATUS.md 并记残余（未模拟器/真机实测外观、团队主题含 my-* 与强调色切换后的即时变化与观感；系统高对比度回退仍为 Android 既有缺口未实现；经典 inkMuted 默认 0.52/0.56 未改；约 93 处替换机械性；直接替换用 MaterialTheme 槽位与 ExtendedColors 令牌并存的 SHOULD 说明；链接底色覆盖 InlineText 路径；对比度实算为 tokens 静态公式；结构测试按源码形状匹配；无独立复核）。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        mkdir -p /tmp/android-pixel-hud-theme
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        base=$(git merge-base HEAD dev)
+        grep -qF 'pixel-hud-no-fixed-palette' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-theme-skin' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-compose-colors' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-link-container' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-theme-contrast' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'pixel-hud-docs' scripts/android-pixel-hud-theme-follow.test.mts
+        grep -qF 'LocalPixelLinkBackground' "$K/PixelTheme.kt"
+        grep -qF 'LocalPixelLinkBackground' "$K/MarkdownText.kt"
+        grep -qF 'inkMutedAlpha' "$K/PixelTheme.kt"
+        grep -qF 'inkMutedAlpha' "$K/ui/theme/Theme.kt"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(PixelTheme|PixelTownBoards|PixelTownGrowth|PixelFarmView|PixelRoomDialog|PixelDailyNewsView|PixelTownView|PixelInworldOverlay|PixelChatPanel|PixelOfficeScreen|PixelAvatarView|MarkdownText)\.kt|android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme\.kt|scripts/android-pixel-hud-theme-follow\.test\.mts|scripts/android-pixel-chat-ime-and-layout\.test\.mts|docs/pixel-office-must-disposition\.md|\.strict-spec-driven/changes/fix-android-pixel-hud-theme-follow/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTheme.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownBoards.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownGrowth.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelFarmView.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelRoomDialog.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelDailyNewsView.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTownView.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelInworldOverlay.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelChatPanel.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelAvatarView.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt scripts/android-pixel-hud-theme-follow.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts docs/pixel-office-must-disposition.md | wc -l)" = 16
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src electron e2e android/core android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts android/app/src/main/kotlin/work/keepwriting/dshanywhere/MainActivity.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatComposer.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PendingDockViews.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/TeamColorScheme.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Palettes.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelBitmapRenderer.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelWalkController.kt tools package.json package-lock.json .strict-spec-driven/config.yaml .github/workflows testdata assets scripts/pixel-tokens.mts scripts/pixel-tokens.test.mts scripts/pixel-scene.mts scripts/pixel-atlas.mts scripts/pixel-prototype.mts | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > /tmp/android-pixel-hud-theme/base-cmd.txt
+        bash -c "$(cat /tmp/android-pixel-hud-theme/base-cmd.txt)" > /tmp/android-pixel-hud-theme/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-hud-theme/regression.log
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-hud-theme/regression.log
+        grep -qE '^All files' /tmp/android-pixel-hud-theme/regression.log
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' /tmp/android-pixel-hud-theme/regression.log
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" /tmp/android-pixel-hud-theme/regression.log; done
+        grep -qxF '像素令牌校验通过' /tmp/android-pixel-hud-theme/regression.log
+        grep -qxF '像素图集校验通过' /tmp/android-pixel-hud-theme/regression.log
+        grep -qxF '场景规格与夹具校验通过' /tmp/android-pixel-hud-theme/regression.log
+        grep -qxF '原型图校验通过' /tmp/android-pixel-hud-theme/regression.log
+        grep -q '^未本地化中文扫描通过' /tmp/android-pixel-hud-theme/regression.log
+        grep -q '^入口可达性扫描通过' /tmp/android-pixel-hud-theme/regression.log
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails = []; total = 0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root = ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total += 1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname', '') + '.' + tc.get('name', ''))
+        sys.exit(0 if total > 0 and len(fails) == 0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/android-pixel-hud-theme/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/android-pixel-hud-theme/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-pixel-hud-theme-follow > /tmp/android-pixel-hud-theme/verify.json
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/android-pixel-hud-theme/verify.json'))
+        assert d.get('valid') is True, d
+        assert d.get('totalTasks') == 2, d
+        assert d.get('completeTasks') == 2, d
+        assert d.get('remainingPending') == 0, d
+        assert d.get('openQuestionCount') == 0, d
+        assert d.get('diagnostics') == [], d.get('diagnostics')
+        print('T2_VERIFY_OK')
+        "
