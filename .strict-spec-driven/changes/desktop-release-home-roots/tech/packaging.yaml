@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: packaging
+operations:
+  ADDED:
+    release-packages-embed-home-roots:
+      strength: MUST
+      statement: 正式发布的 Android 与 Electron 三平台安装包必须内置家里的公开根证书（当前根与离线备用根两张；不得含 CA 私钥）：Android 本地发布与发版入口在 preflight 校验本机根证书来源（`DSH_HOME_ROOTS` 或默认 `~/.config/dsh-anywhere/home-roots.pem`）含至少两张有效公开证书且无私钥；GitHub Actions 的桌面三平台打包必须经仓库 secret `DSH_HOME_ROOTS_B64` 解码到打包机临时文件并通过 `DSH_HOME_ROOTS` 供构建使用，复用工作流时显式传入该 secret；secret 缺失、解码失败、证书不足两张或含私钥时打包与发版必须失败，不得产出或发布缺根证书的正式包。根证书内容与 CA 私钥不得进入仓库、工作流文件或日志。
+      rationale: runbook 第 19 行的未完成前置导致 GitHub 打包机产出的桌面正式包没有家里根证书、无法绑定；且 Android 本地发布在根证书文件缺失时会静默产出不能绑定的包。正式包不能带着缺口发布，换根时旧 App 还依赖备用根。
+      enforcement:
+        method: test
+        detail: 'workflows.test.mts 锁定 package.yml 从 secret 准备根证书、三个 Package 步骤带 `DSH_HOME_ROOTS`、release.yml 显式传 secret、workflow 不含明文证书或 `secrets: inherit`；ci-home-roots.test.mts 与 home-roots.test.mts 覆盖缺 secret、坏 base64、少于两张证书、含私钥均失败且不回显 secret；release.test.mts 覆盖 preflight 缺失/不合规根证书失败；actionlint 通过；打包命令仍走既有 npm 打包脚本。'
+  MODIFIED: {}
+  REMOVED: {}

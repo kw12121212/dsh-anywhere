@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: desktop-release-home-roots
+approach:
+  - 用 GitHub Actions secret 搬运两张公开家根证书：新增 `scripts/ci-home-roots.mts` 从 `DSH_HOME_ROOTS_B64` 严格 base64 解码、写入 runner 临时文件并用既有 `readHomeRoots` 校验（至少两张有效证书、拒绝私钥），不输出证书内容；`package.yml` 在 checkout/install 后、打包前调用它，三个 `Package (…)` 步骤显式设置 `DSH_HOME_ROOTS` 指向 `${{ runner.temp }}/home-roots.pem`；`release.yml` 调用 `package.yml` 时显式传 `DSH_HOME_ROOTS_B64`。`scripts/release.mts` 的 preflight 复用同一校验，检查本机 `DSH_HOME_ROOTS`/默认 `home-roots.pem` 至少两张有效公开证书且无私钥，不合格即停在 preflight；`scripts/workflows.test.mts` 锁定工作流结构，`scripts/ci-home-roots.test.mts` 与 `scripts/release.test.mts` 覆盖正反例，runbook 记录 secret 设置/轮换与验证方法。
+decisions:
+  ci-secret-injection:
+    decision: GitHub Actions 通过仓库 secret `DSH_HOME_ROOTS_B64` 注入两张公开根证书的 base64；专用脚本解码到 `$RUNNER_TEMP` 并用 `DSH_HOME_ROOTS` 交给 npm 打包脚本。
+    rationale: 打包机没有本机根证书文件；Actions secret 不落仓库/日志，脚本复用既有解析并保持打包命令与工作流复用结构。
+  explicit-secret-pass:
+    decision: '`release.yml` 调用复用工作流时显式传 `DSH_HOME_ROOTS_B64`，不用 `secrets: inherit`。'
+    rationale: 只传打包需要的这一个 secret，最小权限且可被结构测试断言。
+  fail-fast-two-roots:
+    decision: secret 缺失、base64 解码失败、有效证书少于两张或混入私钥时，CI 打包与发版 preflight 一律失败，不降级为无根证书构建。
+    rationale: 正式包必须内置当前根与备用根；静默产出缺根证书的包会导致桌面绑定不可用或未来换根失败。
+  reuse-parser:
+    decision: CI 脚本与发版 preflight 复用 `scripts/home-roots.mts` 的解析校验和同一 `DSH_HOME_ROOTS`/默认路径语义。
+    rationale: 避免两套证书校验漂移，并复用已测的私钥拒绝与解析规则。
+  no-delta-spec:
+    decision: 不修改主规格的用户可见需求：绑定/登录/线路行为不变；本次只补正式包的构建交付规则，以 delta-tech `packaging` 记录。
+    rationale: 纯技术/交付流程缺口，无主规格行为变化，符合技术-only 变更判定。
+alternatives:
+  - option: 把 `home-roots.pem` 直接提交进仓库供 CI 读取
+    reason: 违背 runbook『证书不进仓库』的约定，把家里信任根固化进仓库历史；换根需要改仓库并留痕。
+  - option: 桌面三平台改为在本地或自建 runner 打包
+    reason: 需要 macOS/Windows 可信构建环境，当前没有；且会重复打包命令、违反 packaging/ci-calls-electron-builder-package 与 release-reuses-package-workflow。
+  - option: 在 workflow 内联 bash 解码并校验证书
+    reason: 跨 Windows/Linux/macOS runner 的 shell 差异大、无法用 Vitest 单测且容易把错误上下文/secret 打进日志；专用 Node 脚本复用现有解析更可测。
+risks:
+  - GitHub Actions secret 要由运维/Chief 在仓库里创建，换根/加根时同步更新；漏配或过期时 CI 打包会失败（有意 fail-fast），发版需顺延。
+  - 能修改仓库 Actions 工作流的人可以读取该 secret；公开根证书本身不是机密，但仍按仓库 Secret 管理并在日志中不回显。
+  - 发布 preflight 会先拦下当前缺 `home-roots.pem` 的本机；在根证书文件补齐前不能发版；本机验证需使用经批准的两张根证书文件或测试夹具，不能用假证书做正式发布。
+  - CI 注入只有在仓库 secret 配好后才能做真实打包演练；若来不及演练，必须在最终桌面包中核对两张根证书确已编入。

@@ -1,0 +1,36 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: desktop-release-home-roots
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 让 GitHub Actions 的桌面三平台打包工作流在构建前从仓库 Actions secret `DSH_HOME_ROOTS_B64` 解码家里公开根证书（当前根 + 离线备用根）到构建机临时文件，并经 `DSH_HOME_ROOTS` 传给 electron-vite/electron-builder；secret 缺失、base64/证书不合规、证书不足两张或混入私钥时打包直接失败，不得产出没有根证书的桌面包。
+    - 固定发版入口在 preflight 复用同一校验：本机根证书来源（`DSH_HOME_ROOTS` 或默认 `~/.config/dsh-anywhere/home-roots.pem`）必须含至少两张有效公开证书且无私钥，否则在升版/完整回归/合并之前失败；Android 本地发布包也因此必须在带根证书的前提下构建。
+    - 新增可单测的根证书准备脚本与工作流结构断言，并更新 runbook：写明 GitHub Actions secret 的设置/轮换方法、根证书文件组成、失败即停行为与验证方法；公开根证书可进构建机的临时文件，CA 私钥绝不进构建机、仓库、日志。
+    - 既有桌面/Android 绑定与登录行为、三平台打包命名与脚本、发版步骤和更新通道不变；证书继续不入库。
+  why:
+    - runbook 第 19 行与 §2.1 标明的未完成前置：GitHub 打包机没有 `~/.config/dsh-anywhere/home-roots.pem`，当前三平台桌面正式包无法内置家里根证书，桌面绑定不可用；不补就发版属于带着缺口发布。
+    - 老板 2026-12-24 指示「先补齐该补齐的东西、不带着缺口发版」；桌面端是现役客户端，后续整体公网接入（B）需要所有电脑升级并绑定家里。
+    - Android 本地发布在根证书文件缺失时也会静默产出不能绑定的包；发版入口加前置可避免再次漏带。
+scope:
+  in:
+    - '`.github/workflows/package.yml`：在打包前新增根证书准备步骤（从 `secrets.DSH_HOME_ROOTS_B64` 经脚本生成本机临时文件），三个 `Package` 步骤注入 `DSH_HOME_ROOTS`；不新增工作流/触发器，不改打包命令。'
+    - '`.github/workflows/release.yml`：`package` job 复用 `package.yml` 时显式传入 `DSH_HOME_ROOTS_B64` secret。'
+    - '`scripts/ci-home-roots.mts`（新）与 `scripts/ci-home-roots.test.mts`：严格 base64 解码、写 0600 临时文件、校验至少两张有效公开证书且无私钥；错误信息不回显 secret；缺 secret/坏输入退出非零。'
+    - '`scripts/release.mts` preflight 与 `scripts/release.test.mts`、`scripts/home-roots.mts`/测试：发布前校验本机根证书来源，缺失/不足两张/含私钥直接停在 preflight；复用现有 `readHomeRoots` 解析。'
+    - '`scripts/workflows.test.mts`：新增正向/负向结构断言（secret 步骤、三个平台 env、release.yml 显式传 secret、workflow 不含明文证书或 `secrets: inherit`）；`docs/public-access-runbook.md` 更新 §2.1/§2.2 与发布前置。'
+    - 测试与验证：scripts 相关 Vitest、`actionlint`、typecheck/build；合入后在仓库 secret 配置好时做一次桌面打包演练或在最终桌面包里核对两张根证书已编入。
+  out:
+    - 不改用户可见行为需求：绑定、路线、登录、更新、诊断等主规格需求不变；不改桌面/Android 绑定或登录逻辑。
+    - 不改 `DSH_HOME_ROOTS` 的既有优先级与解析语义、不改根证书/备用根的签发方式与有效期；不改 SDK/依赖、不加第三方包。
+    - 不把 `home-roots.pem`、证书明文或 CA 私钥放进仓库/工作流/日志；不在本变更中执行发版、重启网关、开 13083、动现网/旧入口/华为手机。
+    - 不新增工作流或触发器；CI 仍只打包不上回归；不改打包产物命名、Release 复用结构。
+unchanged_behavior:
+  - 现有三平台打包脚本、`dsh-office_*` 命名、Release 草稿校验后发布、CI 只打包及 `ci-regression` 规则不变。
+  - 本地构建（`npm run dist:*`、Android `assembleRelease`）读取 `DSH_HOME_ROOTS` 优先、缺省 `~/.config/dsh-anywhere/home-roots.pem` 的语义不变；开发包缺根证书时仍照常构建但绑定不可用。
+  - 版本号、发版入口 `scripts/release.mts` 的步骤顺序/续跑逻辑、更新通道与自托管同步、远程登记与配对码代码均不改。
+  - CA 私钥始终只留在家里的受控位置/离线介质，不进构建机/仓库/日志；公开根证书只经 Actions secret 传输。
