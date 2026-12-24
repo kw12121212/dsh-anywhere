@@ -326,6 +326,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/lesson-ea22a7.yaml
+    compose-remember-remember-key-24e5da:
+      title: Compose 把无键 remember 改成 remember(key) 重建有状态实例前，先核旧实例迟到回调的去向
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-remember-remember-key-24e5da.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
