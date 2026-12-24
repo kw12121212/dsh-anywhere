@@ -248,6 +248,12 @@ func freePort() string {
 	}
 }
 
+// serverCert 是网关出示的服务端证书与私钥文件。
+func (r *rig) serverCert() (cert, key string) {
+	dir := filepath.Dir(r.state)
+	return filepath.Join(dir, "gw.pem"), filepath.Join(dir, "gw-key.pem")
+}
+
 func newRig(t *testing.T) *rig { return newRigWith(t, func(*serveConfig) {}) }
 
 func newRigWith(t *testing.T, adjust func(*serveConfig)) *rig {
@@ -259,7 +265,7 @@ func newRigWith(t *testing.T, adjust func(*serveConfig)) *rig {
 	r.dsh = newFakeDsh(t, r.web)
 	r.setLaunch("LAUNCH-TOKEN-1")
 	leaf := r.web.leaf("home.example")
-	certFile, keyFile := filepath.Join(dir, "gw.pem"), filepath.Join(dir, "gw-key.pem")
+	certFile, keyFile := r.serverCert()
 	(&deviceCA{must(x509.ParseCertificate(leaf.Certificate[0])), leaf.PrivateKey.(*ecdsa.PrivateKey)}).save(certFile, keyFile)
 	os.WriteFile(r.caFile, certPEM(r.web.cert.Raw), 0o600)
 	if err := initState(r.state, nowFunc()); err != nil {

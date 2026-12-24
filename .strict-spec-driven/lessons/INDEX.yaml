@@ -140,6 +140,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/import-type-node-06b9f2.yaml
+    lesson-13a01b:
+      title: 命令中断或超时与不可撤销的操作抢跑：两端都要以操作的实际结果为准
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/lesson-13a01b.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
