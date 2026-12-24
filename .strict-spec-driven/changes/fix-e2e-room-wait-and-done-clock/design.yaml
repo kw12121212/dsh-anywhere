@@ -7,8 +7,8 @@ approach:
   - 只改测试层等待与断言容差：`e2e/pixel-actor-interaction.spec.ts` 的 `openRoomView` 去掉固定 400ms 等待，新增与 `pixel-player-avatar.spec.ts` 同款的 `waitRoomViewSettled(page)` 条件等待（白板热区矩形连续两次一致）；`e2e/pixel-office.spec.ts` 两处动画时钟下界 450→300（保留 fadedAt 非空与 1100 上界）；`scripts/e2e-stability.test.mts` 新增两条只读结构断言锁这两处，先只改测试取红（2 红 4 绿），再改两个 spec 取绿（6/6、typecheck、build、定向 e2e 两个 spec），最后 622 字节完整回归 + verify 3/3。不改任何产品代码。
 decisions:
   room-wait-is-test-only:
-    decision: 改用条件等待而非固定睡眠：openRoomView 等白板热区矩形连续两次（间隔 150ms）完全一致才返回（timeout 3000ms），与 pixel-player-avatar 的 waitRoomViewSettled 同构。
-    rationale: 固定 400ms 只是碰巧耗过 250ms 镜头过渡，负载高时仍可能读到过渡中的热区；条件等待绑定界面真实状态，有界超时且不引入测试专用产品钩子，也有既有实现与 lesson e2e-3e60eb 可复用。实施者同时核查白板热区在像素互动房间视图存在（worldMapRoom 已用它换算坐标）。
+    decision: '改用条件等待而非固定睡眠：openRoomView 等白板热区矩形连续两次（间隔 150ms）完全一致才返回（timeout 3000ms），与 pixel-player-avatar 的 waitRoomViewSettled 同构；`发言 ①` 与 `举手 ③` 把 `emulateMedia({ reducedMotion: ''reduce'' })` 移到 `waitBotAt(page, room, ''bot-b'', RAISE)` 之后，让 waitBotAt 在正常动效下等真实到达与朝向落定后再切减少动态效果（旧 400ms 碰巧等掉约 430ms 的朝向稳定期）。'
+    rationale: 固定 400ms 只是碰巧耗过 250ms 镜头过渡与减少动态效果下约 430ms 的朝向稳定；负载高时仍可能读到过渡中的热区。条件等待绑定界面真实状态，有界超时且不引入测试专用产品钩子。实施中 t2 定向 e2e 发现 `举手 ③` 在先用 emulateMedia 的写法下 10/10 失败（减少动态效果下热区先跳、场景仍在逐拍走），按此把两用例的 emulateMedia 移到 waitBotAt 之后，副本复测整 spec repeat 2 8/8、两用例各 5 次 10/10 通过（断言未改）。
   done-clock-lower-bound:
     decision: 动画时钟断言下界从 450ms 放宽到 300ms（仍要求至少两拍，上界 1100ms 与 fadedAt 非空不变），两处用例都改，并更新注释。
     rationale: 主仓回归实测 446.1ms 失败（fix-offline-first-display §7：该下界相对正常 600ms 本有一拍余量，但探针以 25ms 间隔在并行负载下采样，appearedAt 可滞后，实际差值会低于理论值）；下界 450 把采样延迟误判为功能抖动。300ms（两拍）仍能拦截「打勾立刻消失/一直挂着」的错误，同时给足采样余量；已记残余为仅放宽下界。
@@ -31,3 +31,4 @@ risks:
   - 动画时钟下界 450→300 是放宽测试容差（不是修产品）；若打勾在 300–450ms 间异常消失会被旧断言拦下、新断言放过，属已知取舍，需在 CLOSURE 写明。
   - 结构断言按源码形状/文本匹配，等价重写（换 helper 名、把等待并入 clickCell、改写断言表达式）会误红；与既有 e2e-stability.test.mts 同类，命中时同步维护。
   - 原失败为偶发（pixel-office:644 曾在并行负载下 446.1ms），本机不保证稳定重现；以既有失败记录 + 读码/采样分析 + 结构断言红绿 + 定向 e2e 通过为证据，不构成概率证明。home-access:152、offline-hit 竞态与 flock 无提示不在本单，留 08:00 续跑。
+  - '`发言 ①`/`举手 ③` 在减少动态效果下热区直接跳到目标格而场景逐拍走、朝向约 430ms 才定；旧的固定 400ms 等待把这段稳定期碰巧掩盖。本单把两用例的 `emulateMedia({ reducedMotion: ''reduce'' })` 移到 `waitBotAt` 之后，断言一字未改；若后续再把 emulateMedia 提前或改动走向状态机，需重新核这两条用例的时序。'
