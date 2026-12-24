@@ -173,9 +173,12 @@ describe('安卓像素办公室聊天界面：群聊键盘、私聊标题、待�
     expect(fn, '可选参数，缺省不改既有调用').toContain('maxHeightCap: Dp? = null,')
     expect(fn, '默认上限仍先按可用高度一半并钳 120dp 下限').toContain('val defaultMaxHeight = with(density) { (availablePx * 0.5f).coerceAtLeast(120.dp.toPx()).toDp() }')
     const defaultAt = fn.indexOf('val defaultMaxHeight = with(density) { (availablePx * 0.5f).coerceAtLeast(120.dp.toPx()).toDp() }')
-    const capAt = fn.indexOf('val maxHeight = if (maxHeightCap != null) minOf(defaultMaxHeight, maxHeightCap) else defaultMaxHeight')
+    const capAt = fn.indexOf('val cappedMaxHeight = if (maxHeightCap != null) minOf(defaultMaxHeight, maxHeightCap) else defaultMaxHeight')
     expect(capAt, 'cap 在 120dp 下限之后再取小（下限让位给 cap）').toBeGreaterThan(defaultAt)
-    expect(fn.indexOf('Modifier.heightIn(max = maxHeight)'), '限高仍用合并后的 maxHeight').toBeGreaterThan(capAt)
+    // 焦点在卡内时上限再保底 120dp（fix-android-pixel-chat-followups）；没有焦点时就是 cappedMaxHeight
+    const focusAt = fn.indexOf('val maxHeight = if (cardFocused && maxHeightCap != null) cappedMaxHeight.coerceAtLeast(120.dp) else cappedMaxHeight')
+    expect(focusAt, '焦点保底在取 cap 之后').toBeGreaterThan(capAt)
+    expect(fn.indexOf('Modifier.heightIn(max = maxHeight)'), '限高仍用合并后的 maxHeight').toBeGreaterThan(focusAt)
     expect(fn, '不再单独用 defaultMaxHeight 限高').not.toContain('heightIn(max = defaultMaxHeight)')
     for (const [name, path] of [['BotChatPage', paths.botPage], ['RoomChatPage', paths.roomPage]] as const) {
       const page = read(path)

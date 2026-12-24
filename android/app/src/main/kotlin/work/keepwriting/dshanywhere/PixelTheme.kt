@@ -14,6 +14,8 @@ import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
@@ -28,6 +30,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import work.keepwriting.core.PixelTokens
 import work.keepwriting.core.PixelFontScale
+import work.keepwriting.dshanywhere.ui.theme.ExtendedColors
+import work.keepwriting.dshanywhere.ui.theme.LocalExtendedColors
 
 /**
  * Android 像素界面主题（android-pixel-scene-alive）：只在像素界面套用（PixelOfficeScreen 及其像素面板），经典界面不引用。
@@ -157,16 +161,23 @@ fun PixelTypography(density: Float, fontScale: Float): Typography {
     )
 }
 
-/** 像素界面主题：MaterialTheme 套像素配色、0 圆角与像素字号；只在像素界面入口调用。 */
+/**
+ * 像素界面主题：MaterialTheme 套像素配色、0 圆角与像素字号；只在像素界面入口调用。
+ * 同时覆盖 LocalExtendedColors，按固定深色取值：像素界面不随系统明暗变化，子树里的 AppColors() 不能再继承经典主题
+ * （浅色系统下会把深色字压在深色卡片上）。
+ */
 @Composable
 fun PixelHudTheme(content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    MaterialTheme(
-        colorScheme = PixelColorScheme,
-        shapes = PixelHudShapes,
-        typography = PixelTypography(density = density.density, fontScale = density.fontScale),
-        content = content
-    )
+    val extended = remember { ExtendedColors(dark = true, fallback = PixelHudColors.accent, onSurface = PixelHudColors.ink) }
+    CompositionLocalProvider(LocalExtendedColors provides extended) {
+        MaterialTheme(
+            colorScheme = PixelColorScheme,
+            shapes = PixelHudShapes,
+            typography = PixelTypography(density = density.density, fontScale = density.fontScale),
+            content = content
+        )
+    }
 }
 
 /** 像素面板皮肤：面板底色 + 1dp 像素边框，矩形无阴影。 */

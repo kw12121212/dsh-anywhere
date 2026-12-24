@@ -499,7 +499,9 @@ fun RoomChatPage(
             }
             androidx.compose.runtime.key(roomId) {
                 // 待处理卡限高收紧（fix-android-pixel-chat-ime-and-layout）：按聊天容器实际高度给 DockArea 一个上限，给输入卡 / 发送钮预留 ≥96dp；
-                // 经典全屏页走同一页面也传 cap：键盘收起时上限由「可用高一半」收到「容器高 0.45 倍」（卡内可滚动，不遮输入区），键盘弹起时仍取默认上限
+                // 经典全屏页走同一页面也传 cap。BoxWithConstraints 是 Column 的无 weight 子项，maxHeight 是扣掉前面固定兄弟后的剩余高，
+                // 0.45 倍通常小于可用高一半，键盘弹起与否上限通常都由 cap 决定（卡内可滚动）；焦点在待处理卡内时上限保底 120dp
+                //（fix-android-pixel-chat-followups），实际高度仍受剩余高约束，横屏 + 键盘下打字时卡片不会归零
                 BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
                     DockArea(
                         items = dockItems,
