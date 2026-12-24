@@ -4,23 +4,23 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-android-pixel-chat-followups
 approach:
-  - 三个独立小项同一批：① DockArea 焦点跟踪 + 焦点在卡内时 cap 保底 120dp（横屏+键盘卡内打字不消失，失焦让位）；② PixelHudTheme 覆盖 LocalExtendedColors（ExtendedColors dark=true、pixel onSurface/fallback），像素子树 AppColors() 不再继承经典主题；③ 更正代码注释/KDoc/docs 的 cap 错误说明并追加 docs 行。测试先用新结构断言在改动前源码上取红、改后取绿并做 ≥6 项变异；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 断言按两段式更新（不削弱）；t1 跑 7 个相关 vitest 文件 + assembleDebug，t2 跑 622 字节完整回归 + Android core XML + NATIVE_REFERENCES=0 + verify 2/2。
+  - 三个独立小项同一批：① DockArea 焦点跟踪 + 焦点在卡内时上限保底 120dp（实际高度仍不超过剩余高；横屏+键盘卡内打字不消失，失焦/收键盘让位）；② PixelHudTheme 覆盖 LocalExtendedColors（ExtendedColors dark=true、pixel onSurface/fallback），像素子树 AppColors() 不再继承经典主题；③ 更正代码注释/KDoc/docs 的 cap 错误说明并在 docs 第 341 行后插入新第 342 行。测试先用新结构/对比度断言在改动前源码上取红、改后取绿并做 ≥8 项变异；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 断言按两段式更新（不削弱）；t1 跑 7 个相关 vitest 文件 + assembleDebug，t2 跑 622 字节完整回归 + Android core XML + NATIVE_REFERENCES=0 + verify 2/2。
 decisions:
   focus-gated-floor:
-    decision: focus-gated-floor：在 DockArea 内用 `onFocusChanged { cardFocused = it.hasFocus }` 跟踪焦点；把限高拆成 cappedMaxHeight（默认上限与 maxHeightCap 取小）与 maxHeight（cardFocused 且 maxHeightCap != null 时 cappedMaxHeight 保底 120dp，否则 cappedMaxHeight）。页面 cap 公式不变。
-    rationale: 页面 cap 在横屏+键盘下可因剩余高小于 96dp 变成 0（卡片不可见）；只有「焦点在待处理卡内」时才需要优先保证卡片可见（用户正在卡内输入），失焦仍让位给输入卡/发送钮。直接把页面 cap 下限改成 120dp 会让未聚焦时也挤掉输入区。
+    decision: focus-gated-floor：在 DockArea 内用 `onFocusChanged { cardFocused = it.hasFocus }` 跟踪焦点（不加 focusTarget/focusGroup：verticalScroll 自带焦点节点会把后代焦点上报到 Surface，hasFocus=true/isFocused=false）。把限高拆成 cappedMaxHeight（默认上限与 maxHeightCap 取小）与 maxHeight（cardFocused 且 maxHeightCap != null 时 cappedMaxHeight.coerceAtLeast(120.dp)，否则 cappedMaxHeight）。保底的是上限，实际高度仍不超过容器剩余高（横屏估算剩余约 87dp 时卡片约 79dp）。页面 cap 公式不变。
+    rationale: 页面 cap 在横屏+键盘下可因剩余高小于 96dp 变成 0（卡片不可见）；只有焦点在待处理卡内时才需优先保证卡片可见，失焦/收键盘仍让位。Compose 1.11.4 源码核对：不需要 focusTarget/focusGroup，也不要加在容器上（会让容器自己成为焦点目标、没打字也保底）。
   pixel-extended-colors-dark:
     decision: pixel-extended-colors-dark：PixelHudTheme 用 CompositionLocalProvider 覆盖 LocalExtendedColors，ExtendedColors(dark = true, fallback = PixelHudColors.accent, onSurface = PixelHudColors.ink)。
-    rationale: '像素界面固定深色主题；此前 AppColors() 落回经典 AppTheme 的 ExtendedColors（跟随系统明暗），浅色系统下 inkMuted 在像素深色卡上对比不足。像素 onSurface=wall.light：#e6e1d6@0.56 合成到 #26262e 为 4.67:1 ≥4.5；经典浅色 0.52 口径仅 4.21:1，dark=true 是必要口径。'
+    rationale: '像素界面固定深色主题；此前 AppColors() 落回经典 AppTheme 的 ExtendedColors（跟随系统明暗），浅色系统下 inkMuted 在像素深色卡上对比不足。像素 onSurface=wall.light：#e6e1d6@0.56 合成到 #26262e 为 4.67:1 ≥4.5；0.52 口径为 4.21:1（旧实际值 #141414@0.52 只有 1.12:1）；alpha 从 Theme.kt 的 inkMuted 定义读取。4.67 只对卡片底成立，面板底 #4a4e73 上 inkMuted 3.09（既有 onSurfaceVariant 也 3.0，非本单引入，记残余）。'
   docs-correction-append:
-    decision: docs-correction-append：修正 PendingDockViews.kt KDoc 与 BotChatPage/RoomChatPage 注释中「键盘弹起时仍取默认上限」；docs/pixel-office-must-disposition.md 只追加新行记录本批与更正，不改旧行。
-    rationale: BoxWithConstraints 在 Column 无 weight 子项中拿到的是扣掉前面固定兄弟后的剩余高，0.45 倍通常小于可用高一半，键盘弹起与否上限通常都由 cap 决定；旧文档与注释错误，需要与行为一致。docs 旧行保留历史，追加更正可追溯。
+    decision: docs-correction-append：修正 PendingDockViews.kt KDoc 与 BotChatPage/RoomChatPage 注释中「键盘弹起时仍取默认上限」；docs/pixel-office-must-disposition.md 紧接第 341 行之后插入新第 342 行记录本批与更正（旧行不改）；注释/KDoc/新行都写「上限保底 120dp（实际不超过剩余高）」。
+    rationale: BoxWithConstraints 在 Column 无 weight 子项中拿到的是扣掉前面固定兄弟后的剩余高，0.45 倍通常小于可用高一半，键盘弹起与否上限通常都由 cap 决定；旧文档与注释错误，需要与行为一致。docs 旧行保留历史，追加更正可追溯；表格末尾有歧义，固定插在第 341 行后。
   send-clip-out-of-scope:
     decision: send-clip-out-of-scope：发送键下缘约 19px 被键盘压住不在本单修改，留模拟器验收窗口实测后再定。
     rationale: 这是上一单方案 B（consumeWindowInsets + 系统整窗平移）的已知取舍；WSL 无模拟器无法验证 padding / 焦点矩形的实际结果，无量化依据改 layout 风险大。
   tests-red-green-mutation:
-    decision: tests-red-green-mutation：新增 scripts/android-pixel-chat-followups.test.mts 三条源码结构/对比度断言，先在改前源码上跑红留日志，改后转绿；至少 6 项变异验证断言有牙；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 按新两段式更新而不削弱；t1 门加跑 6 个既有相关测试 + assembleDebug。
-    rationale: 本批无模拟器运行时验证，结构/对比度断言与编译是最小可执行证据；变异确保断言能在对应行为被回退时变红，既有测试同步防止改坏上一单口径。
+    decision: tests-red-green-mutation：新增三条源码结构/对比度断言，先在改前源码上跑红留日志，改后转绿；≥8 项变异验证断言有牙（含把 onFocusChanged 注释掉、挪到标题节点）；focus-floor 去注释后断言 onFocusChanged 在 Surface 调用内；extended-colors 的 0.56/0.52 alpha 从 Theme.kt inkMuted 定义读取；docs 只断言新第 342 行；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 按新两段式更新而不削弱；t1 门加跑 6 个既有相关测试 + assembleDebug。
+    rationale: 本批无模拟器运行时验证，结构/对比度断言与编译是最小可执行证据；变异与去注释/Surface 归属防松锚，alpha 读源码防 Theme 变更失联，docs 旧行已有 LocalExtendedColors 等词故只对新行断言。
   review-plan-architect-fallback:
     decision: review-plan-architect-fallback：本单 L2；方案由架构师出，方案预审交铁匠（独立于方案作者）；实现由铁匠（代程序员），铁匠不能自审实现，副脑禁用到 12-25 结束，实现评审由架构师兜底并注明「无独立复核」，12-26 后可请副脑补审/抽查。
     rationale: 老板 17:45 指令铁匠代替程序员继续；副脑按老板要求 12-23 起禁用到 12-25；团队规矩在副脑禁用期间由架构师做实现评审兜底。
@@ -37,8 +37,8 @@ alternatives:
   - option: 让像素主题跟随系统明暗或让像素组件全部改回 MaterialTheme 槽位
     reason: 像素配色固定深色是既有设计；本单只补 LocalExtendedColors 的深色覆盖，不重做像素配色与对比度体系。
 risks:
-  - 焦点跟踪依赖 Compose onFocusChanged 对后代焦点的 hasFocus 聚合；WSL 无模拟器运行时验证，仅 assembleDebug 编译 + 结构断言。若该版本行为不符，横屏+键盘焦点保底不生效，留模拟器验收确认。
-  - 焦点保底 120dp 时横屏+键盘下卡片可占满剩余空间，输入卡/发送钮暂被挤出，直到焦点离开卡片（有意让位给正在输入的内容）；观感待模拟器确认。
-  - 像素子树 AppColors() 改按深色取值后，inkMuted/semantic 等颜色相对旧行为（继承经典主题）会变化；对固定深色像素主题是正确方向，但未逐屏截图，留模拟器/人工观感验收。
-  - 结构测试按源码形状匹配（精确代码串、KDoc/docs 关键词），等价改写会误红；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 已同步更新为新两段式，其它断言不动。
-  - 本批未做模拟器/真机复验；发送键下缘 19px 仍为方案 B 已知取舍，不在本单。
+  - 焦点聚合依据 Compose 1.11.4 源码（verticalScroll 自带 FocusTarget 把文本框焦点上报到 Surface 的 onFocusChanged，hasFocus=true/isFocused=false），未在模拟器运行验证；若行为不符，横屏+键盘焦点保底不生效，留模拟器验收。
+  - 保底的是上限（120dp），实际高度受容器剩余高约束：横屏估算剩余约 87dp 时卡片约 79dp；保底生效时输入卡/发送钮可能被挤出，收起键盘后恢复。残余：Android 返回键收键盘不清焦点，保底继续生效；容器剩余高低于约 216dp 时输入区会少于 96dp；写进 CLOSURE。
+  - '像素 ExtendedColors 改按深色取值后 inkMuted/semantic 等观感相对旧行为变化（正确方向）；inkMuted 在卡片底 4.67:1 达标、面板底 #4a4e73 上仅 3.09:1（既有 onSurfaceVariant 也 3.0，非本单引入）；未逐屏截图，留模拟器/人工观感验收。'
+  - 结构测试按源码形状匹配（精确代码串、KDoc、docs 新第 342 行），等价改写会误红；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 同步更新为两段式，其它断言不动。
+  - 本批未做模拟器/真机复验；发送键下缘 19px 仍为方案 B 已知取舍，不在本单；docs 旧行保留错误历史，新行注明更正。
