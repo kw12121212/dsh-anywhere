@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-voice-dictation-return
+approach:
+  - 把听写实例留存表从页面组合内移到 controller：VoiceInputUi.kt 新增 `VoiceDictationStore`（HashMap + instance getOrPut），`rememberVoiceDictation(store, key, transcribe)` 用 `remember(store, key)` 向 store 取回/创建实例；ChatController/RoomChatController 各持有 `val voiceDictations = VoiceDictationStore()`（生命周期随连接、不随 ShellPage 组合销毁）；两页调用时传 `controller.voiceDictations`。经典壳切走再切回、页面组合重建后仍取回原实例（含 offlineTarget），页面重组把 onTranscribed/离线回调重新接回当前页面，迟到转写能显示且不重复；像素面板与离线的既有行为不变。更新既有 late-voice 结构测试（三条，含 controller 持有 store）与 t1/t2 门。
+decisions:
+  voice-dictation-store-on-controller:
+    decision: 'voice-dictation-store-on-controller：VoiceInputUi.kt 新增顶层 `class VoiceDictationStore`（`private val instances = HashMap<Any?, VoiceDictation>()`，`fun instance(key, transcribe) = instances.getOrPut(key) { VoiceDictation(transcribe) }`）；`rememberVoiceDictation(store: VoiceDictationStore, key: Any?, transcribe)` 使用 `remember(store, key) { store.instance(key, transcribe) }`；ChatController 与 RoomChatController 各声明 `val voiceDictations = VoiceDictationStore()`；BotChatPage/RoomChatPage 传 `controller.voiceDictations`。'
+    rationale: 经典壳 ShellRouter 的 AnimatedContent 按 ShellPage.Chat 重建页面组合，页面级 remember 的表随组合销毁（铁匠 R1/R2 核实）；controller 的生命周期是连接、两页本来就持有 controller，把留存表挂 controller 最小改动地跨页面组合重建保留实例。切社交/聊天时旧实例回调保留旧聊天键，切回时 `.also` 把 onTranscribed/captureOfflineTarget/onRecordedOffline 重新接回当前输入框，补偿 saveChatDraft 不递增 chatDraftRevision 的缺口（迟到文字能显示且不重复）。不用进程级全局 object（生命周期超出连接、跨宿主残留、测试隔离差）；不用 CompositionLocal（要改 ShellRouter/PixelOfficeScreen/NativeShell 多个壳文件才能拿到同生命周期）；不依赖草稿版本重读（saveChatDraft 不递增 revision，需改存储/UI 语义，重复风险仍在）。
+  review-plan-architect-fallback:
+    decision: review-plan-architect-fallback：本单 L2；方案由架构师出，方案预审交铁匠（独立于方案作者；铁匠本轮起代程序员做实施，尚未开始实现）；实现由铁匠做，因此实现评审不能由铁匠本人做；副脑按老板要求禁用到 12-25 结束（12-26 解除），按团队兜底由架构师做实现评审并在验收/回报里注明「无独立复核」；12-26 后可请副脑对实现与评审做一次补审/抽查。
+    rationale: 老板 17:45 指令：程序员额度未恢复，由铁匠代替程序员继续实施；铁匠既做实现就不能审自己的实现；副脑禁用期间实现评审由架构师兜底并注明「无独立复核」，或留待 12-26 副脑补审。方案预审仍可在铁匠实施前由铁匠做（方案由架构师出）。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：主 spec android-dsbot.yaml:1651 要求听写「转写文字追加插入输入框」、离线查看语音行为已规定；本单是恢复既有行为的缺陷修复（经典壳页面重建后迟到转写不显示/再打字草稿重复），没有新增用户可见需求或工程规则，lane=light、不出 delta-spec/delta-tech（若归档技能技术标准终检发现可复用约定，按技能要求当场处理并在 CLOSURE 记明）。
+    rationale: 本单修复既有行为，不改变主 spec 契约；按 strict lane 判为 light。团队分级 L2：跨 UI/两个 controller 的实例生命周期调整与 rememberVoiceDictation 签名变化，需保留方案预审；方案预审交铁匠（架构师出方案），实现评审按 review-plan-architect-fallback 处理。
+alternatives:
+  - option: 把留存表做成进程级全局 object（object VoiceDictationStore）供所有页面共用
+    reason: 生命周期超出连接（换连接/换宿主仍持有旧实例与回调闭包，内存与状态跨越连接残留），结构测试/单测隔离也变差；controller 持有即可随连接释放。
+  - option: 通过 CompositionLocal 在 ShellRouter/PixelOfficeScreen 根部提供共享 store，供两页 rememberVoiceDictation 读取
+    reason: 要改 ShellRouter、PixelOfficeScreen、NativeShell 多个壳文件并多一层提供/读取，生命周期与 controller 相同却没有收益；两页已持有 controller。
+  - option: 不动留存表，改为让 saveChatDraft 递增 chatDraftRevision 使草稿重新加载显示
+    reason: 会改变草稿存储/页面重载语义（草稿回填时机与输入框合并/重复风险波及所有聊天与失败退回路径），超出本缺陷范围；让听写实例跨页面组合保留更贴近既有行为。
+risks:
+  - 经典壳 A→B→A 迟到转写不显示与草稿重复为读码推演 + 真实合并函数模拟（铁匠 R1/R2），本单未在模拟器/真机复现；以结构测试（含变异）+ assembleDebug + Android core + 完整回归验证；铁匠建议后续模拟器补一次「经典壳 A 录音→切 B→切回 A→转写回来→输入框显示且不重复」。
+  - 留存表生命周期变为 controller（连接）：按访问过的聊天数保留 VoiceDictation 实例及其最后绑定的页面回调闭包（旧页面闭包在切回并重新绑定后被替换释放；未返回的聊天条目保留到连接结束）；每实例很小，未做内存上限与长期压力实测。
+  - 若同一 draftKey 同时存在两份页面组合（正常壳下不会：像素面板与经典壳互斥，同一聊天只挂一份），两者会拿到同一 VoiceDictation 实例，后绑定者覆盖前者的回调；记录为边界假设。
+  - 若 NativeShellConnection/controller 在录音或转写途中被整体重建（连接重建），新的 controller 没有旧留存表，极端情况下仍可能落到「新实例只写存储」；属连接生命周期边界，未做运行时验证，记残余。
+  - 实现评审按 review-plan-architect-fallback 由架构师兜底并注明「无独立复核」（副脑禁用到 12-25；铁匠为实施者）；12-26 后可请副脑对实现/评审做补审或抽查。
