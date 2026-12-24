@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: border-hover-css-computed-fbce32
+  title: 内联 border 简写会盖过 :hover 的边框变色：要悬停变化的属性写进 CSS 类，并用真实指针断言 computed 值
+category: ui
+status: active
+created_at: '2026-12-24T17:33:29.458Z'
+updated_at: '2026-12-24T17:33:35.140Z'
+context: fix-pixel-electron-small-nits 修像素办公室状态灯旁重试按钮：上一单 add-pixel-status-lamp-retry 为了紧凑外观把 border 写在内联样式里。
+observation: 内联 border 的优先级高于全局 button:hover 的 border-color，悬停不变色，单测全绿、归档时作为残余记下。修复时把描边移到类并补了类的 :hover 规则，变异又显示：删掉类的 :hover 规则只有结构测试变红，因为全局 button:hover（类型加伪类）优先级本来就高于单个类，真正修好悬停的是去掉内联 border；在真实 Electron 里把内联 border 加回来，悬停边框停在 rgb(20, 20, 20)，不是强调色 rgb(77, 107, 254)。
+takeaway: 会随 :hover、:focus-visible、aria-pressed 变化的属性不要写内联，放进 CSS 类。验收在真实浏览器里先移开鼠标取一次值，再悬停，断言 computed 颜色等于主题变量探针；happy-dom 的结构断言只能防写法回归。用变异逐条确认是哪处改动真正起作用，只改测试目标值的变异（如把窗口宽度改成 800）只证明断言有效，要另写明它不证明实现。
+applies_when: 给渲染层的按钮或可交互元素写内联样式、调整悬停或焦点外观，或为这类外观修复设计测试与变异时
+occurrences:
+  - origin: fix-pixel-electron-small-nits
+    date: '2026-12-25'
+    evidence: 实现 b774605d；e2e/pixel-hud-skin.spec.ts「状态灯重试按钮 ⑥」；handoff evidence/impl/mutations.log 的 01、02、e02、11 行
