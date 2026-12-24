@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-room-wait-and-done-clock
+approach:
+  - 只改测试层等待与断言容差：`e2e/pixel-actor-interaction.spec.ts` 的 `openRoomView` 去掉固定 400ms 等待，新增与 `pixel-player-avatar.spec.ts` 同款的 `waitRoomViewSettled(page)` 条件等待（白板热区矩形连续两次一致）；`e2e/pixel-office.spec.ts` 两处动画时钟下界 450→300（保留 fadedAt 非空与 1100 上界）；`scripts/e2e-stability.test.mts` 新增两条只读结构断言锁这两处，先只改测试取红（2 红 4 绿），再改两个 spec 取绿（6/6、typecheck、build、定向 e2e 两个 spec），最后 622 字节完整回归 + verify 3/3。不改任何产品代码。
+decisions:
+  room-wait-is-test-only:
+    decision: 改用条件等待而非固定睡眠：openRoomView 等白板热区矩形连续两次（间隔 150ms）完全一致才返回（timeout 3000ms），与 pixel-player-avatar 的 waitRoomViewSettled 同构。
+    rationale: 固定 400ms 只是碰巧耗过 250ms 镜头过渡，负载高时仍可能读到过渡中的热区；条件等待绑定界面真实状态，有界超时且不引入测试专用产品钩子，也有既有实现与 lesson e2e-3e60eb 可复用。实施者同时核查白板热区在像素互动房间视图存在（worldMapRoom 已用它换算坐标）。
+  done-clock-lower-bound:
+    decision: 动画时钟断言下界从 450ms 放宽到 300ms（仍要求至少两拍，上界 1100ms 与 fadedAt 非空不变），两处用例都改，并更新注释。
+    rationale: 主仓回归实测 446.1ms 失败（fix-offline-first-display §7：该下界相对正常 600ms 本有一拍余量，但探针以 25ms 间隔在并行负载下采样，appearedAt 可滞后，实际差值会低于理论值）；下界 450 把采样延迟误判为功能抖动。300ms（两拍）仍能拦截「打勾立刻消失/一直挂着」的错误，同时给足采样余量；已记残余为仅放宽下界。
+  structural-lock:
+    decision: 在 scripts/e2e-stability.test.mts 增加两条只读结构断言锁等待 helper、openRoomView 调用与动画时钟阈值；原有 4 条断言不动。
+    rationale: 这条竞态与阈值抖动靠偶发跑 e2e 不能稳定证伪；结构断言在 base 上确定变红、修后变绿，能防后续重构退回固定睡眠或把下界改回 450，沿用 fix-e2e-pixel-avatar-room-wait 的做法。
+  light-lane-review-fallback:
+    decision: lane=light、L1（仅 3 个测试文件小改、约 60 行、不改接口/产品行为/规格/技术标准/场景，不出 delta）；跳过方案预审，实施由铁匠代程序员，实现评审由架构师兜底并注明「无独立复核」（副脑禁用到 12-25 结束）。
+    rationale: 改动只在测试层，回归风险低，符合 L1 定级；副脑 12-25 全程禁用，团队规矩允许且要求架构师兜底实现评审。本单在 03:25 前立项，目标 04:30 前到归档阶段，不赶新单。
+alternatives:
+  - option: 只加大固定等待（如 waitForTimeout(800)）或给动画时钟加更大超时/重试
+    reason: 固定时间依赖机器速度，负载高时仍会失败；重试/超时只掩盖根因且无法被结构断言锁住；弃用。
+  - option: 给 PixelShell 增加镜头过渡完成或动画时钟状态标记供测试读取
+    reason: 为测试改产品接口/行为，超出测试修复范围；现有白板热区几何稳定已是可观测信号；弃用。
+  - option: 删除或跳过动画时钟 ② 的时长下界断言
+    reason: 会失去对完成打勾不会立即消失/至少维持数拍的回归保护；放宽到 300ms 仍保留该保护；弃用。
+risks:
+  - await waitRoomViewSettled 依赖房间视图白板热区（data-hit-kind=whiteboard、data-target-id=whiteboard）存在；若以后改名或移除会超时失败，同时结构断言变红需同步。
+  - 连续两次采样一致在极端帧停顿下可能提前判定落定（两次之间无新帧）；已保留 150ms 间隔与 3000ms 上限，记残余。
+  - 动画时钟下界 450→300 是放宽测试容差（不是修产品）；若打勾在 300–450ms 间异常消失会被旧断言拦下、新断言放过，属已知取舍，需在 CLOSURE 写明。
+  - 结构断言按源码形状/文本匹配，等价重写（换 helper 名、把等待并入 clickCell、改写断言表达式）会误红；与既有 e2e-stability.test.mts 同类，命中时同步维护。
+  - 原失败为偶发（pixel-office:644 曾在并行负载下 446.1ms），本机不保证稳定重现；以既有失败记录 + 读码/采样分析 + 结构断言红绿 + 定向 e2e 通过为证据，不构成概率证明。home-access:152、offline-hit 竞态与 flock 无提示不在本单，留 08:00 续跑。
