@@ -190,9 +190,12 @@ ss -ltn | grep -E ':(13082|13083)' || echo 未监听
 journalctl --user -u dsh-authgw --since -15min | grep enroll_   # 打开、预检、请求、配对码、确认、结果、关闭
 ```
 
-**手工撤销残留映射。** 命令被强行结束（例如 `kill -9`、断电）时映射可能留下。它只指向已关闭的端口，但仍要撤掉：
+**手工撤销残留映射。** 命令被强行结束（例如 `kill -9`、断电）时映射可能留下。它只指向已关闭的端口，但仍要撤掉。
+
+录入配对码时终端不回显；如果命令正好在这时被强行结束，终端可能一直不显示键入的内容。先运行 `stty echo` 恢复（看不见输入也照常键入并回车），再撤销映射：
 
 ```sh
+stty echo
 sudo -n tailscale serve --tcp=13083 off
 tailscale serve status --json | sha256sum          # 应回到开始前的值
 ```

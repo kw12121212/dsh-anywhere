@@ -74,9 +74,10 @@ dsh-authgw onboard --remote --label "<设备名>" --text
 | 新增 tailnet 映射失败，或状态与预期不符 | 命令已尝试撤销；核对后再试 |
 | 映射没有撤销，或其他映射与执行前不同 | 立即按下面处理，并人工核对 |
 
-手工撤销与核对：
+手工撤销与核对。录入配对码时终端不回显，命令被 `kill -9` 等强行结束后可能保持不回显，所以先用 `stty echo` 恢复（看不见输入也照常键入并回车）：
 
 ```sh
+stty echo
 sudo -n tailscale serve --tcp=13083 off
 tailscale serve status --json      # 不应再有 13083，其他映射与执行前一致
 ```
