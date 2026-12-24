@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-go-toolchain-security
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 B5 的 Go 工具链：五个 Go 工具模块 `tools/dsh-authgw`、`tools/dsh-relay`、`tools/dsh-access`、`tools/diagserve`、`tools/diagfix` 的 `go.mod` 将 `go 1.27` 升到 `go 1.27.5`，强制测试与构建使用已修补的 Go 1.27.5（旧于 1.27.5 的本地 Go 会按 go.mod 自动切换或拒绝）；用 Go 1.27.5 跑通各模块 `go test ./...` 并对全部五个模块重跑 `govulncheck`，用固定方式临时构建 `dsh-authgw` 与 `dsh-relay` 并用 `go version -m` 核对工具链为 go1.27.5；同步更新 `docs/public-access-runbook.md` §2.2 的工具链说明。
+    - 修复 B5 的 Android 隧道工具链：`scripts/build-android-tstunnel.mts` 的固定 Go 版本从 `go1.26.1` 改为 `go1.26.12`（仍不走 Go 1.27，避开 Tailscale v1.94.1 的 encoding/json 兼容问题）；在 `android/tstunnel` 将 `golang.org/x/net` 从 v0.59.0 升到 v0.65.0、`github.com/klauspost/compress` 从 v1.18.2 升到 v1.21.0，`go mod tidy` 解析直接/间接依赖（`tailscale.com` 保持 v1.94.1）；用 go1.26.12 跑通全部 tstunnel Go 测试（含 `TestMapResponseSSHJSON`）并重跑 `govulncheck`，确认无已知漏洞。
+    - 处理安全审查 N4：`scripts/build-android-tstunnel.mts` 增加强制重建入口（如 `--force`，忽略并清理旧缓存、删除旧 AAR 与 stamp 后重建），AAR 缓存 stamp 同时包含 Go 版本、实际 NDK 版本与源文件哈希；`scripts/android-release.mts` 在正式发版构建 APK 前强制重建 AAR，`scripts/android-release.test.mts` 锁定发版命令带强制重建参数；保留本地非发版构建的缓存命中能力。
+    - 重新构建 AAR 与候选调试 APK，核对 AAR 内 arm64-v8a、armeabi-v7a、x86、x86_64 四个架构的 `go version -m` 均为 go1.26.12、`tailscale.com v1.94.1` 与升级后的 x/net、compress 版本；在已连接的 Redmi Note 5（Android 9，设备 427076ea）上安装包含新 AAR 的调试包，按既有隔离测试方式验证内嵌 Tailscale 隧道能正常启动并连接（状态与经隧道请求均通过），保存构建日志、四架构版本输出、APK/AAR 哈希与真机结果。
+  why:
+    - 安全审查 B5 是五项阻塞之一：网关与中转原先由 Go 1.27.3 构建，存在已知漏洞；审查已实测换成 Go 1.27.5 后 `dsh-authgw` 与 `dsh-relay` 的 `govulncheck` 均为 `No vulnerabilities found`。Android 隧道固定在 Go 1.26.1，扫描也报出多项漏洞，且不能直接换 Go 1.27（Tailscale 1.94.1 的 MapResponse SSH 规则在 Go 1.27 下解析失败导致隧道停在 NeedsLogin）；需要升到 go1.26.12、升级 x/net 与 compress 并做真机连接验证。最终安全审查 R3 要求工具链漏洞已处理且 AAR 从干净状态重建、四架构 Go 版本一致。
+    - 安全审查 N4 指出隧道 AAR 缓存只认 Go 版本与源码哈希，换 NDK 或 AAR 被替换时仍会命中旧缓存；正式发版必须从干净状态重建，避免把与当前工具链/源码不一致的 AAR 打进正式包，同时把 NDK 版本纳入缓存标记消除本地换 NDK 的陈旧命中。
+scope:
+  in:
+    - '`tools/dsh-authgw/go.mod`、`tools/dsh-relay/go.mod`、`tools/dsh-access/go.mod`、`tools/diagserve/go.mod`、`tools/diagfix/go.mod`：`go` 指令由 `1.27` 改为 `1.27.5`；不改工具业务代码与协议。'
+    - '`scripts/build-android-tstunnel.mts`：固定 `go1.26.12`；支持强制重建参数（清除旧 AAR/stamp、不命中缓存，兼容可选 NDK 版本参数）；stamp 包含 Go 版本、NDK 版本与源文件哈希；保留 4 个架构与原有 gomobile 参数、AAR 路径。'
+    - '`scripts/android-release.mts` 与 `scripts/android-release.test.mts`：正式发版调用 AAR 构建时强制重建；单测断言发版命令含强制重建参数且原有前置/同步/上传顺序不变。'
+    - '`android/tstunnel/go.mod`、`android/tstunnel/go.sum`：Go 1.26 工具链下升级 `golang.org/x/net` 到 v0.65.0、`github.com/klauspost/compress` 到 v1.21.0，由 `go mod tidy` 同步必要的间接依赖；`tailscale.com` 保持 v1.94.1。'
+    - '`docs/public-access-runbook.md` §2.2：说明 Go 工具由 go.mod 要求 Go 1.27.5（可自动切换，旧工具链会失败），构建前先跑测试的要求不变。'
+    - 验证与证据：Go 1.27.5 下五个 tools 模块测试与 govulncheck、`dsh-authgw`/`dsh-relay` 临时构建的 `go version -m`、go1.26.12 下 tstunnel 测试与 govulncheck、AAR 强制重建/缓存命中与四架构版本核对、候选调试 APK 在 Redmi 的真机连接结果、完整回归命令原文、`strict-spec-cli verify`。全部日志存持久证据目录，临时二进制不进仓库。
+  out:
+    - 不改网关/中转/工具的业务逻辑、CLI 参数、协议、证书、审计或状态格式；不升级 `tailscale.com`，不把隧道改到 Go 1.27，不改 gomobile API/ABI/四个目标架构。
+    - 不改 Android 应用产品代码、桌面/Electron 代码、配对码/登记协议、根证书校验、发版顺序与更新通道；不改 `package.json` 依赖、不新增 npm 依赖。
+    - 不处理公开仓真实地址清理、`20-gateway.sh` 更新/回滚缺口、N3 诊断脱敏、APK 签名指纹比对、截屏保护、备用根/secret/最终安装包与最终安全审查等其它待办。
+    - 不做生产动作：不安装或替换 `~/.local/bin` 下任何现役二进制、不更新/重启 `dsh-authgw`、不发版、不设 secret、不开 13082/13083/13084、不动旧入口/防火墙/生产设备名单/华为手机；只使用已连接的测试机 Redmi Note 5 进行真机验证。
+unchanged_behavior:
+  - 网关/中转与所有 Go 工具的工具行为、命令行、协议、证书/审计、数据格式与安全校验保持不变；Go 版本升级只影响编译与标准库。
+  - Android 隧道的公共 API、App 行为、Tailscale 1.94.1、四个目标架构、AAR 输出路径、gomobile bind 参数与选路流程不变；Go 1.26.12 与依赖升级不改变已定义的隧道重连/单线程语义。
+  - 完整回归命令、覆盖率门槛、CI 工作流、发版顺序、根证书与最终包核对、已有测试断言均不变；非发版本地构建在 stamp 匹配时仍可跳过重建。
+  - 本地主机默认 Go 1.27.3 安装不改；由各 go.mod 的 go 指令驱动工具链切换，Go 1.26 隧道脚本仍以 GOTOOLCHAIN 固定 1.26.12。
