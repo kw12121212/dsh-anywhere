@@ -4,29 +4,29 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-android-pixel-chat-followups
 approach:
-  - 三个独立小项同一批：① DockArea 焦点跟踪 + 焦点在卡内时上限保底 120dp（实际高度仍不超过剩余高；横屏+键盘卡内打字不消失，失焦/收键盘让位）；② PixelHudTheme 覆盖 LocalExtendedColors（ExtendedColors dark=true、pixel onSurface/fallback），像素子树 AppColors() 不再继承经典主题；③ 更正代码注释/KDoc/docs 的 cap 错误说明并在 docs 第 341 行后插入新第 342 行。测试先用新结构/对比度断言在改动前源码上取红、改后取绿并做 ≥8 项变异；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 断言按两段式更新（不削弱）；t1 跑 7 个相关 vitest 文件 + assembleDebug，t2 跑 622 字节完整回归 + Android core XML + NATIVE_REFERENCES=0 + verify 2/2。
+  - 两个保留项 + 一项按老板决定撤出：① DockArea 焦点跟踪 + 焦点在卡内时上限保底 120dp（实际高度仍不超过剩余高；横屏+键盘卡内打字不消失，失焦/收键盘让位）；③ 更正代码注释/KDoc/docs 的 cap 错误说明并在 docs 旧行后插入新行（注明 PixelHudTheme 扩展色覆盖已按老板选项 2 撤出、另立后续单）。原 ②（PixelHudTheme 覆盖 LocalExtendedColors）与 HUD/聊天面板跟随主题的 MUST 冲突，经 modify 撤出：PixelTheme.kt 恢复原样，删 pixel-hud-extended-colors 测试与对比度断言，门改为检查 PixelTheme.kt 未变。测试先用新结构断言在改前源码上取红、改后取绿并做 ≥8 项变异；既有 pending-dock-cap 按两段式更新（不削弱）；t1/t2 保留为已完成的原实施历史门，t3 重做门跑 7 个相关 vitest 文件 + assembleDebug + PixelTheme 未变，t4 最终门跑 622 字节完整回归 + Android core XML + NATIVE_REFERENCES=0 + verify 4/4 + 6 文件白名单。
 decisions:
   focus-gated-floor:
     decision: focus-gated-floor：在 DockArea 内用 `onFocusChanged { cardFocused = it.hasFocus }` 跟踪焦点（不加 focusTarget/focusGroup：verticalScroll 自带焦点节点会把后代焦点上报到 Surface，hasFocus=true/isFocused=false）。把限高拆成 cappedMaxHeight（默认上限与 maxHeightCap 取小）与 maxHeight（cardFocused 且 maxHeightCap != null 时 cappedMaxHeight.coerceAtLeast(120.dp)，否则 cappedMaxHeight）。保底的是上限，实际高度仍不超过容器剩余高（横屏估算剩余约 87dp 时卡片约 79dp）。页面 cap 公式不变。
     rationale: 页面 cap 在横屏+键盘下可因剩余高小于 96dp 变成 0（卡片不可见）；只有焦点在待处理卡内时才需优先保证卡片可见，失焦/收键盘仍让位。Compose 1.11.4 源码核对：不需要 focusTarget/focusGroup，也不要加在容器上（会让容器自己成为焦点目标、没打字也保底）。
-  pixel-extended-colors-dark:
-    decision: pixel-extended-colors-dark：PixelHudTheme 用 CompositionLocalProvider 覆盖 LocalExtendedColors，ExtendedColors(dark = true, fallback = PixelHudColors.accent, onSurface = PixelHudColors.ink)。
-    rationale: '像素界面固定深色主题；此前 AppColors() 落回经典 AppTheme 的 ExtendedColors（跟随系统明暗），浅色系统下 inkMuted 在像素深色卡上对比不足。像素 onSurface=wall.light：#e6e1d6@0.56 合成到 #26262e 为 4.67:1 ≥4.5；0.52 口径为 4.21:1（旧实际值 #141414@0.52 只有 1.12:1）；alpha 从 Theme.kt 的 inkMuted 定义读取。4.67 只对卡片底成立，面板底 #4a4e73 上 inkMuted 3.09（既有 onSurfaceVariant 也 3.0，非本单引入，记残余）。'
   docs-correction-append:
-    decision: docs-correction-append：修正 PendingDockViews.kt KDoc 与 BotChatPage/RoomChatPage 注释中「键盘弹起时仍取默认上限」；docs/pixel-office-must-disposition.md 紧接第 341 行之后插入新第 342 行记录本批与更正（旧行不改）；注释/KDoc/新行都写「上限保底 120dp（实际不超过剩余高）」。
-    rationale: BoxWithConstraints 在 Column 无 weight 子项中拿到的是扣掉前面固定兄弟后的剩余高，0.45 倍通常小于可用高一半，键盘弹起与否上限通常都由 cap 决定；旧文档与注释错误，需要与行为一致。docs 旧行保留历史，追加更正可追溯；表格末尾有歧义，固定插在第 341 行后。
+    decision: docs-correction-append：修正 PendingDockViews.kt KDoc 与 BotChatPage/RoomChatPage 注释中「键盘弹起时仍取默认上限」；docs/pixel-office-must-disposition.md 紧接旧第 341 行之后插入新行记录本批与更正（旧行不改），新行注明 PixelHudTheme 扩展色覆盖按老板决定撤出、另立后续单；注释/KDoc/新行都写「上限保底 120dp（实际不超过剩余高）」。
+    rationale: BoxWithConstraints 在 Column 无 weight 子项中拿到的是扣掉前面固定兄弟后的剩余高，0.45 倍通常小于可用高一半，键盘弹起与否上限通常都由 cap 决定；旧文档与注释错误。docs 旧行保留历史，追加更正可追溯；表格末尾有歧义，固定插在旧行后；新行不写已撤出的扩展色覆盖。
   send-clip-out-of-scope:
     decision: send-clip-out-of-scope：发送键下缘约 19px 被键盘压住不在本单修改，留模拟器验收窗口实测后再定。
     rationale: 这是上一单方案 B（consumeWindowInsets + 系统整窗平移）的已知取舍；WSL 无模拟器无法验证 padding / 焦点矩形的实际结果，无量化依据改 layout 风险大。
   tests-red-green-mutation:
-    decision: tests-red-green-mutation：新增三条源码结构/对比度断言，先在改前源码上跑红留日志，改后转绿；≥8 项变异验证断言有牙（含把 onFocusChanged 注释掉、挪到标题节点）；focus-floor 去注释后断言 onFocusChanged 在 Surface 调用内；extended-colors 的 0.56/0.52 alpha 从 Theme.kt inkMuted 定义读取；docs 只断言新第 342 行；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 按新两段式更新而不削弱；t1 门加跑 6 个既有相关测试 + assembleDebug。
-    rationale: 本批无模拟器运行时验证，结构/对比度断言与编译是最小可执行证据；变异与去注释/Surface 归属防松锚，alpha 读源码防 Theme 变更失联，docs 旧行已有 LocalExtendedColors 等词故只对新行断言。
+    decision: tests-red-green-mutation：新增两条源码结构断言（pending-dock-focus-floor、pending-dock-cap-docs），先在改前源码上跑红留日志，改后转绿；≥8 项变异验证断言有牙（含注释掉 onFocusChanged、挪到标题节点）；focus-floor 去注释后断言 onFocusChanged 在 Surface 参数表内；docs 只断言新行并按旧行内容找相邻行；删 pixel-hud-extended-colors 与对比度断言；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 按新两段式更新而不削弱；t3 门加跑 6 个既有相关测试 + assembleDebug + PixelTheme 未变。
+    rationale: 本批无模拟器运行时验证，结构断言与编译是最小可执行证据；变异与去注释/ Surface 归属防松锚，docs 旧行已有旧说法故只对新行断言；撤出 ② 后不再保留对比度测试，PixelTheme.kt 由门检查与 base 一致。
   review-plan-architect-fallback:
     decision: review-plan-architect-fallback：本单 L2；方案由架构师出，方案预审交铁匠（独立于方案作者）；实现由铁匠（代程序员），铁匠不能自审实现，副脑禁用到 12-25 结束，实现评审由架构师兜底并注明「无独立复核」，12-26 后可请副脑补审/抽查。
     rationale: 老板 17:45 指令铁匠代替程序员继续；副脑按老板要求 12-23 起禁用到 12-25；团队规矩在副脑禁用期间由架构师做实现评审兜底。
   no-delta-light-lane:
     decision: no-delta-light-lane：lane=light，不新增/修改主 spec、技术标准或场景，不出 delta-spec/delta-tech/delta-scene。
     rationale: 本批是既有界面的 NIT/体验修复（焦点保底、扩展色覆盖、注释/文档更正），不改变用户可见需求或工程规则契约；按 strict lane 判 light，团队分级 L2（跨 4 个 Android 文件 + 文档 + 测试，需方案预审）。
+  extended-colors-withdrawn-boss-option2:
+    decision: extended-colors-withdrawn-boss-option2：按老板 2026-12-24 决定（选项 2，HUD/聊天面板跟随外观与团队主题）撤出原 ②：PixelTheme.kt 恢复 99e6f844 原样、删 pixel-hud-extended-colors 测试和对比度断言、docs 新行去掉扩展色覆盖描述并注明撤出；t3/t4 门加 PixelTheme.kt 未变检查；另立后续单让 PixelHudTheme 整体跟随团队主题/强调色/本机明暗（含既有 MaterialTheme 固定深色偏离）。
+    rationale: 原 ② 与 android-dsbot phone-appearance/team-prefs、pixel-office pixel-office-palette-fixed/pixel-office-hud-skin 的 MUST 冲突；tech/pixel-office-exceptions 的 scene-palette-theme-independent 只豁免场景色板，exemption-only-via-spec-delta 要求偏离经原规格 delta 登记，归档无固定深色登记；老板不为 NIT 放宽 MUST，且 Electron 像素版跟随主题，避免两端口径分叉。代价：浅色系统下像素聊天走 AppColors() 槽位仍低对比（旧值 1.12:1），留后续单。
 alternatives:
   - option: 把页面 cap 公式的下限改成 120dp（如 (maxHeight - 96.dp).coerceAtLeast(120.dp)）
     reason: 未聚焦时卡片也占 120dp 会把输入卡/发送钮挤出，无法区分是否正在卡内输入；焦点门控才能只在该保底时保底。
@@ -34,11 +34,11 @@ alternatives:
     reason: 老板 12-23 已暂缓方案 A；定高贴底对话框再垫 imePadding 会把正文挤没（上一单实现评审 V1 已踩过）。
   - option: 在 ChatComposer 改 padding 修发送键下缘 19px
     reason: 无模拟器实测量化改后坐标，改 padding 可能改变视觉却未必消除聚焦矩形裁切；留模拟器窗口实测。
-  - option: 让像素主题跟随系统明暗或让像素组件全部改回 MaterialTheme 槽位
-    reason: 像素配色固定深色是既有设计；本单只补 LocalExtendedColors 的深色覆盖，不重做像素配色与对比度体系。
+  - option: 保留 ② 并修改 MUST 规格登记固定深色（选项 1）
+    reason: 老板 2026-12-24 选 2：不为一个 NIT 放宽两条 MUST，Electron 像素版跟随主题，固定深色会两端口径分叉。
 risks:
   - 焦点聚合依据 Compose 1.11.4 源码（verticalScroll 自带 FocusTarget 把文本框焦点上报到 Surface 的 onFocusChanged，hasFocus=true/isFocused=false），未在模拟器运行验证；若行为不符，横屏+键盘焦点保底不生效，留模拟器验收。
   - 保底的是上限（120dp），实际高度受容器剩余高约束：横屏估算剩余约 87dp 时卡片约 79dp；保底生效时输入卡/发送钮可能被挤出，收起键盘后恢复。残余：Android 返回键收键盘不清焦点，保底继续生效；容器剩余高低于约 216dp 时输入区会少于 96dp；写进 CLOSURE。
-  - '像素 ExtendedColors 改按深色取值后 inkMuted/semantic 等观感相对旧行为变化（正确方向）；inkMuted 在卡片底 4.67:1 达标、面板底 #4a4e73 上仅 3.09:1（既有 onSurfaceVariant 也 3.0，非本单引入）；未逐屏截图，留模拟器/人工观感验收。'
   - 结构测试按源码形状匹配（精确代码串、KDoc、docs 新第 342 行），等价改写会误红；既有 android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 同步更新为两段式，其它断言不动。
   - 本批未做模拟器/真机复验；发送键下缘 19px 仍为方案 B 已知取舍，不在本单；docs 旧行保留错误历史，新行注明更正。
+  - 本单撤出 ② 后，浅色系统下像素聊天走 AppColors() 的槽位仍有低对比（旧值 1.12:1；ChatComposer 占位/箭头上一单已改走 MaterialTheme 槽位不受影响），直到后续 PixelHudTheme 跟随主题的单完成；PixelHudTheme 的 MaterialTheme 固定深色为既有偏离（自 d0188fb6），同由后续单修。
