@@ -1949,13 +1949,15 @@ class ChatController(
 
     /**
      * 离线查看时按住麦克风录完（offline-media-outbox）：录音写入私有暂存目录并入队为待转写语音行（不发出转写请求、
-     * 不产生音频消息），联网补发时先转写再发文字。仅离线查看、会话已就绪且队列未满时执行；其它情况提示并返回 false。
+     * 不产生音频消息），联网补发时先转写再发文字。松手时已判离线就入队，这里不再看 offlineHint：它由连接线程在
+     * 离开离线状态时清空（连接中、会话失效也会清），录音封装期间恢复在线时再据此拒绝会悄悄丢掉录音。Agent 会话直接返回 false；
+     * 拿不到归属、队列已满或暂存失败时提示并返回 false。
      * 行的聊天归属（含对账窗口）取自开始录音时的快照 [target]：切聊天后仍排进原聊天，拿不到即提示拒绝、不回落当前聊天。
      * 主线程回调（录音封装在后台线程完成）。
      */
     fun queueOfflineVoice(bytes: ByteArray, target: OfflineVoiceTarget?): Boolean {
         val queue = sendQueue ?: return false
-        if (offlineHint == null || agent) return false
+        if (agent) return false
         // 行的归属（含对账窗口）一律取开始录音时的快照：切聊天后当前 botId / 会话已指向新聊天，不得回落去读
         val voice = target ?: run {
             notice = tr("会话未就绪，稍后再录", "Session not ready, try again shortly")

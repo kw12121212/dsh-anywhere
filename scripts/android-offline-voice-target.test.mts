@@ -241,6 +241,7 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
     const calls = [...code.matchAll(/\bonRecordedOffline\s*\(/g)]
     expect(calls.length, 'onRecordedOffline( 调用全文件恰一处').toBe(1)
     expect(count(code, /\bcaptureOfflineTarget\s*\(\s*\)/g), 'captureOfflineTarget() 的调用全文件恰两处（start 快照、stop 兜底各一）').toBe(2)
+    expect(count(code, /\bofflineTarget\s*=(?!=)/g), 'offlineTarget 的赋值全文件恰一处（start 快照；声明不算）：别处清空或改写会丢掉进行中录音的归属').toBe(1)
   })
 
   it('offline-voice-target-enqueue：两控制器的 snapshotOfflineVoiceTarget 校验当前聊天并带对账窗口；queueOfflineVoice 只用快照字段建行、拿不到归属即拒绝、不读当前聊天；滚动只在当前聊天是目标时', () => {
@@ -249,7 +250,7 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
         name: 'ChatController.kt',
         path: chatController,
         notice: '会话未就绪，稍后再录',
-        guard: /if\s*\(\s*offlineHint\s*==\s*null\s*\|\|\s*agent\s*\)\s*return\s+false/,
+        guard: 'if (agent) return false',
         snapshotBody: 'if (agent || chatId != botId) return null val sid = currentSessionId ?: return null return OfflineVoiceTarget(keyOf(chatId), chatId, sid, maxKnownSeq())',
         currentId: 'botId',
         via: 'BOT_SEND',
@@ -258,7 +259,7 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
         name: 'RoomChatController.kt',
         path: roomChatController,
         notice: '群会话未就绪，稍后再录',
-        guard: /if\s*\(\s*offlineHint\s*==\s*null\s*\)\s*return\s+false/,
+        guard: '',
         snapshotBody: 'if (chatId != roomId) return null val id = roomId ?: return null return OfflineVoiceTarget(keyOf(id), id, id, window())',
         currentId: 'roomId',
         via: 'PROMPT',
@@ -278,12 +279,16 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
         /\bfun\s+queueOfflineVoice\s*\(\s*bytes\s*:\s*ByteArray\s*\)\s*:/,
       )
       const q = queue.body
-      // offline / agent 检查之后才解包；拿不到归属即提示拒绝，不回落当前聊天
-      const guard = q.search(c.guard)
-      expect(guard, `${c.name} 必须先做 offline / agent 检查`).toBeGreaterThanOrEqual(0)
+      // 取队列之后、解包之前只剩 Agent 检查（Room 什么都没有）：松手时已判离线就入队，不再按 offlineHint 早退；
+      // 拿不到归属即提示拒绝，不回落当前聊天
+      const takeQueue = /\bval\s+queue\s*=\s*sendQueue\s*\?\:\s*return\s+false\b/
+      const head = q.search(takeQueue)
+      expect(head, `${c.name} 必须先取队列 val queue = sendQueue ?: return false`).toBeGreaterThanOrEqual(0)
+      expect(q.slice(0, head).trim(), `${c.name} 取队列之前不得有别的语句`).toBe('')
       const unpack = q.search(/\bval\s+voice\s*=\s*target\s*\?\:\s*run\s*\{/)
-      expect(unpack, `${c.name} 必须有 val voice = target ?: run { … }（拿不到归属即拒绝）`).toBeGreaterThan(guard)
-      expect(q.slice(guard, unpack).trim().replace(c.guard, '').trim(), `${c.name} 的 offline / agent 检查与解包之间不得有别的语句`).toBe('')
+      expect(unpack, `${c.name} 必须有 val voice = target ?: run { … }（拿不到归属即拒绝）`).toBeGreaterThan(head)
+      expect(squeeze(q.slice(head, unpack).replace(takeQueue, '')), `${c.name} 取队列与解包之间只能是 ${c.guard || '空'}（不得有 offlineHint 早退）`).toBe(c.guard)
+      expect(q, `${c.name} 入队函数体不得读 offlineHint`).not.toContain('offlineHint')
       expect(q, `${c.name} 拒绝时必须写 notice、清 noticeIsLoadError 并 return false`).toMatch(
         /\bval\s+voice\s*=\s*target\s*\?\:\s*run\s*\{\s*notice\s*=\s*tr\s*\(\s*,\s*\)\s*;?\s*noticeIsLoadError\s*=\s*false\s*;?\s*return\s+false\s*\}/,
       )
@@ -294,7 +299,7 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
       expect(draftAt, `${c.name} 必须构造 SendQueue.Draft`).toBeGreaterThanOrEqual(0)
       const draft = callArgs(q, draftAt, 'Draft')
       for (const field of draftFields) {
-        expect(count(draft, new RegExp(`\\b${field}\\s*=\\s*voice\\.${field}\\b`, 'g')), `${c.name} 的 Draft.${field} 必须恰为 ${field} = voice.${field}`).toBe(1)
+        expect(count(draft, new RegExp(`\\b${field}\\s*=\\s*voice\\.${field}\\s*,`, 'g')), `${c.name} 的 Draft.${field} 必须恰为 ${field} = voice.${field}（后面紧跟逗号，不得再参与运算）`).toBe(1)
       }
       for (const banned of ['botId', 'roomId', 'currentSessionId', 'maxKnownSeq', 'keyOf', 'window(']) {
         expect(draft, `${c.name} 的 Draft 实参表不得出现 ${banned}（行字段不从当前聊天取）`).not.toContain(banned)
@@ -314,6 +319,32 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
       expect(draft, `${c.name} 的入队路径不变`).toContain(`via = work.keepwriting.core.SendQueue.Via.${c.via}`)
       expect(draft, `${c.name} 仍标为待转写语音行`).toContain('voicePending = true')
     }
+  })
+
+  it('offline-voice-restore-still-queued：松手时已判离线就入队，封装期间恢复在线（hint 被清空）也不拒绝；录音前预检仍看 offlineHint；NativeShell 入队成功后立即请求补发', () => {
+    // 1) 两控制器入队不读 offlineHint：它由连接线程在离开 OFFLINE 时清空，再据此拒绝会悄悄丢掉录音
+    for (const [name, path, ready] of [
+      ['ChatController.kt', chatController, 'currentSessionId'],
+      ['RoomChatController.kt', roomChatController, 'roomId'],
+    ] as const) {
+      const code = codeOnly(read(path))
+      expect(memberFun(code, 'queueOfflineVoice').body, `${name} 的 queueOfflineVoice 不得读 offlineHint`).not.toContain('offlineHint')
+      const precheck = `fun canQueueOfflineVoice(): Boolean = offlineHint != null && ${ready} != null && sendQueue?.canAccept(0) == true`
+      expect(squeeze(code), `${name} 的录音前预检不变`).toContain(precheck)
+    }
+    // 2) 入队结果回到 executor 后：重画 → 告知结果 → 成功才补发，一条不多一条不少
+    const shell = codeOnly(read(join(kotlinDir, 'NativeShell.kt')))
+    const enqueue = memberFun(shell, 'enqueue').body
+    const posts = [...enqueue.matchAll(/\bexecutor\s*\.\s*execute\s*\{/g)]
+    expect(posts.length, 'sendQueueAccess.enqueue 应恰有一处 executor.execute { … }').toBe(1)
+    const open = enqueue.indexOf('{', posts[0]!.index)
+    expect(squeeze(enqueue.slice(open + 1, matchBrace(enqueue, open))), '入队回调：onDone(ok) 之后、仅成功时请求补发').toBe(
+      'onSendQueueChanged() onDone(ok) if (ok) flushQueuedSends()',
+    )
+    // 3) 补发入口自己挡住不在线的情况，入队处不用先判状态
+    expect(squeeze(memberFun(shell, 'flushQueuedSends').body), 'flushQueuedSends 首句仍须在不在线时返回').toMatch(
+      /^if \(status != DsbotConnection\.Status\.ONLINE\) return (?=if )/,
+    )
   })
 
   it('offline-voice-target-pages：BotChatPage / RoomChatPage 各恰一处快照回调（botId|roomId）与两参入队回调，挂在 speechLive 门控的同一个 rememberVoiceDictation 上；全 app 没有别的调用点', () => {

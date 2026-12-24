@@ -204,6 +204,7 @@ describe('安卓语音听写按聊天隔离并保留实例（fix-android-late-vo
     // 全 app 源码里 VoiceDictation 的构造点只有这一处（类声明不算），且就在 VoiceDictationStore 的类体里
     const sites = sitesOf(/\bVoiceDictation\s*\(/g).filter((s) => !/\bclass\s+$/.test(s.code.slice(0, s.index)))
     expect(sites.map((s) => relative(repoRoot, s.path)), 'VoiceDictation 只能经 VoiceDictationStore 构造（全 app 恰一处）').toEqual([voiceInputUiRel])
+    expect(sitesOf(/::\s*VoiceDictation\b/g).map((s) => relative(repoRoot, s.path)), '全 app 不得用 ::VoiceDictation 构造器引用绕过唯一构造点').toEqual([])
     expect(sites[0]!.index > store.start && sites[0]!.index < store.end, '唯一的构造点必须在 VoiceDictationStore 的类体里').toBe(true)
   })
 
@@ -218,6 +219,7 @@ describe('安卓语音听写按聊天隔离并保留实例（fix-android-late-vo
       )
       const draftKeyDecl = new RegExp(`\\bval\\s+draftKey\\s*=\\s*controller\\.draftKey\\(\\s*${page.idParam}\\s*\\)`, 'g')
       expect(count(code, draftKeyDecl), `${page.name} 的 draftKey 必须恰一处取自 controller.draftKey(${page.idParam})`).toBe(1)
+      expect(count(code, /\b(?:val|var)\s+draftKey\s*(?::[^=]+)?=/g), `${page.name} 的 draftKey 全页只能声明一次（内层同名声明会遮蔽，听写按错的键取实例）`).toBe(1)
       // 调用必须是 `if (voiceTranscribe != null && …speechLive(state)) {` 块里的第一条语句：语音入口的显示条件不变
       const head = code.slice(0, at)
       const brace = head.lastIndexOf('{')
@@ -230,9 +232,13 @@ describe('安卓语音听写按聊天隔离并保留实例（fix-android-late-vo
       expect(cond, `${page.name} 的门控条件里不得嵌套别的块`).not.toContain('{')
       expect(cond, `${page.name} 仍须以 voiceTranscribe != null 门控`).toContain('voiceTranscribe != null')
       expect(cond, `${page.name} 仍须以 VoiceInput.speechLive(state) 门控`).toContain('VoiceInput.speechLive(state)')
+      expect(squeeze(cond), `${page.name} 的门控条件必须恰为 voiceTranscribe != null && …VoiceInput.speechLive(state)`).toMatch(
+        /^voiceTranscribe != null && (?:[A-Za-z0-9_.]+\.)?VoiceInput\.speechLive\(state\)\)$/,
+      )
       // 转写文字仍接到本页输入框：取回的实例靠这条赋值把 onTranscribed 接回当前输入框；只能有一处，多了会把别处也接上
       const wiring = /\bd\.onTranscribed\s*=\s*\{\s*text\s*->\s*setDraft\s*\(\s*input\s*\+\s*text\s*\)\s*\}/g
       expect(count(code, wiring), `${page.name} 的 d.onTranscribed = { text -> setDraft(input + text) } 必须恰一处`).toBe(1)
+      expect(count(code, /\bonTranscribed\s*=(?!=)/g), `${page.name} 的 onTranscribed 全页只能赋值一次（换个写法再赋一次会覆盖上面的接线）`).toBe(1)
       expect(code.slice(at, at + 400), `${page.name} 的 onTranscribed 赋值必须紧随 rememberVoiceDictation 调用（.also { d -> … }）`).toMatch(
         /\.also\s*\{\s*d\s*->\s*d\.onTranscribed\s*=\s*\{\s*text\s*->\s*setDraft\s*\(\s*input\s*\+\s*text\s*\)\s*\}/,
       )

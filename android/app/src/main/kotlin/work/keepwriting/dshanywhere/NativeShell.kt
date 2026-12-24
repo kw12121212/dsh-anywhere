@@ -1271,6 +1271,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                     executor.execute {
                         onSendQueueChanged()
                         onDone(ok)
+                        // 入队途中可能已恢复在线：不补发的话这一行要等到下次重连
+                        if (ok) flushQueuedSends()
                     }
                 }
             }
@@ -2352,6 +2354,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
      * 上一条还没回来时只留一个标记：恢复在线的这次要求不能丢，否则迟到的不成功结果会让剩余的行一直等到下一次上线。executor 线程。
      * 首个 state 还没应用而 state 请求在途时同样只留标记（[flushAfterState]）：空快照会让文件附件误走旧上传链路，
      * 等 fetchStateOnce 回投结束（成败不论）再放行。
+     * 入队成功（onDone(ok)）后也会调用：与 onStatus 同在 executor 上串行，入队途中恢复在线的行不会漏发。
      */
     private fun flushQueuedSends() {
         if (status != DsbotConnection.Status.ONLINE) return

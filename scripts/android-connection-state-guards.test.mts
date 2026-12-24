@@ -226,7 +226,7 @@ describe('fix-android-connection-state-guards：二进制上传按发送时的 l
       const queued = funRange(controller, 'private fun uploadQueuedMedia(')
       const queuedText = text(controller, queued)
       expect(count(queuedText, 'binaryUploadEnabled()'), `${name} uploadQueuedMedia 应恰经一处 binaryUploadEnabled() 门控`).toBe(1)
-      expect(queuedText, `${name} uploadQueuedMedia：binaryFirst 应取 binaryUploadEnabled()`).toMatch(/val\s+binaryFirst\s*=\s*binaryUploadEnabled\(\)/)
+      expect(queuedText, `${name} uploadQueuedMedia：binaryFirst 应取 binaryUploadEnabled()`).toMatch(/^[ \t]*val\s+binaryFirst\s*=\s*binaryUploadEnabled\(\)[ \t]*$/m)
       expect(/\bval\s+limits\b/.test(queuedText), `${name} uploadQueuedMedia 不再残留 val limits`).toBe(false)
       expect(queuedText.includes('binaryUploadAvailable('), `${name} uploadQueuedMedia 不得绕过 binaryUploadEnabled()`).toBe(false)
       const attachment = funRange(controller, 'private fun uploadAttachment(')
@@ -272,8 +272,8 @@ describe('fix-android-connection-state-guards：state 应答的连接代际守�
     expect(norm(text(code, fetchCallback))).toContain('else { applyStateResult(reply, quiet, generation) }')
     // refreshStateQuietly / pollTick：派发 readExecutor 之前取
     for (const [fn, sig, call] of [
-      ['refreshStateQuietly', 'private fun refreshStateQuietly(', 'applyStateResult(parsed, quiet = true, generation)'],
-      ['pollTick', 'private fun pollTick(', 'applyStateResult(reply, quiet = true, generation)'],
+      ['refreshStateQuietly', 'private fun refreshStateQuietly(', 'if (!stopped) applyStateResult(parsed, quiet = true, generation)'],
+      ['pollTick', 'private fun pollTick(', 'if (status == DsbotConnection.Status.ONLINE && reply != null) applyStateResult(reply, quiet = true, generation)'],
     ] as const) {
       const range = funRange(code, sig)
       const capture = captureOf(code, range, fn)
@@ -281,7 +281,7 @@ describe('fix-android-connection-state-guards：state 应答的连接代际守�
       expect(capture, `${fn}：派发 readExecutor 之前取 generation`).toBeLessThan(read.start)
       const callback = blockAfter(code, 'executor.execute', read, read.start)
       expect(count(text(code, callback), 'probeGeneration.get()'), `${fn} 回投回调里不得才取 generation（守卫会永远放行）`).toBe(0)
-      expect(norm(text(code, callback)), `${fn} 回投回调应传入捕获的 generation`).toContain(call)
+      expect(norm(text(code, callback)), `${fn} 回投回调应为完整的受守卫调用，并传入捕获的 generation`).toContain(call)
     }
   })
 })
