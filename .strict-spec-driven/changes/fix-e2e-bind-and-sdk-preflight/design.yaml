@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-bind-and-sdk-preflight
+approach:
+  - 两处最小、独立的技术收尾：① 在 `e2e/home-access.spec.ts` 的 `bind()` 中，调用 `act(answer)` 前用有界 `expect.poll` 等待隔离环境终端日志 `onboard.log` 出现桌面显示的同一指纹（与首个设置页用例同一判据），并在 `scripts/e2e-stability.test.mts` 增加只读结构断言锁定等待在发送应答之前，先红后绿；不改产品与网关。② 在 `scripts/release.mts` 的 preflight 收集问题处增加 Android SDK 环境变量冲突检查：`ANDROID_HOME` 与 `ANDROID_SDK_ROOT` 都非空且规范化路径不同时加入 problems 并提示 unset 其中一个（保留 Linux 原生 SDK），同路径或只设一项不报；在 `scripts/release.test.mts` 补冲突拒绝与不误报用例。验证：改前红、改后绿，定向 vitest、`npm run typecheck`、完整回归命令原文和 `strict-spec-cli verify`；不处理其它待办。
+decisions:
+  bind-waits-for-terminal-fingerprint:
+    decision: e2e 的 `bind()` 在发送 y/n 前等待网关终端日志出现与桌面相同的指纹；不修改网关清空提前输入的行为，也不把等待藏进 `home-lab.sh` 的 `approve` 动作。
+    rationale: 网关按安全设计要求在显示指纹前清空提前输入，只接受显示之后的确认；测试必须按真实操作时序等待网关提示。首个设置页用例已经这样等待，`bind()` 漏掉导致偶发失败；把等待放进 lab 动作会掩盖测试应表达的协议顺序。
+  structural-lock-for-e2e-order:
+    decision: 在 `scripts/e2e-stability.test.mts` 新增只读结构断言，锁住 `bind()` 中等待 `onboard.log` 指纹的语句位于 `act(answer)` 之前。
+    rationale: 该竞态依赖时序，单纯重复 e2e 难以稳定复现；结构断言在改动前确定失败、改动后通过，可防止后续重构再次丢掉等待，且不替代定向 e2e 和完整回归。
+  release-preflight-sdk-conflict:
+    decision: 在 `scripts/release.mts` 的 preflight 中检查 `ANDROID_HOME` 与 `ANDROID_SDK_ROOT`：两者都非空且路径规范化后不同才报告问题，列出两个值并提示 unset 其中一个、保留 Linux 原生 SDK；相同路径或只设一项时不报。
+    rationale: 12-24 的实际失败是登录 shell 仍导出 Windows SDK 的 `ANDROID_SDK_ROOT`，只把 `ANDROID_HOME` 改为 Linux SDK 时 Gradle 在 `assembleRelease` 报不同 SDK 路径；提前到发版第一步拦下可避免 main/tag 与桌面包已发布后的半发布。自动 unset 或改写环境会隐藏操作者配置错误并可能选错 SDK，因此选择 fail-closed。
+  no-delta-spec:
+    decision: 不修改主规格、技术标准或场景：纯 e2e 测试等待修正与发版预检缺陷修复，无用户可见行为或工程规则变化，按 light lane 跳过方案预审（L1；副脑当前禁用），保留架构师实现评审。
+    rationale: e2e 修复只是让测试忠实于既有的指纹后确认协议；SDK 冲突检查是发版前置校验的缺陷修复，没有新增或改变主规格承诺，也无需 delta-tech 或 delta-scene。
+alternatives:
+  - option: 在网关侧放宽清空提前输入，或让 `home-lab.sh approve` 内部等待后再发送应答
+    reason: 放宽网关会重新引入预粘贴 y 绕过指纹核对的 B1 漏洞；把等待藏进 lab 动作会掩盖测试应等待网关提示的语义，也不利于评审测试顺序。
+  - option: 自动 unset `ANDROID_SDK_ROOT` 或在 `sync-android` 子进程环境里去掉它
+    reason: 自动改写环境会掩盖操作者的 SDK 配置错误，且可能仍选中 Windows SDK；发版应在第一步明确失败并要求操作者修正环境。
+  - option: 提高 e2e 重试次数或放宽超时
+    reason: 重试与放宽超时只会掩盖真实竞态，不能修正测试在网关提示前发送应答的错误时序；既有口径也明确不靠重试提升稳定性。
+risks:
+  - e2e 等待依赖终端日志在合理时间内出现；`expect.poll` 默认超时只有数秒，负载重时应在实现中给足有界超时（如 30 秒），否则会在等待步骤超时。
+  - SDK 路径比较按当前平台规范化：符号链接或不同写法可能被判定为冲突而拒绝发版；这属于 fail-closed 的保守行为，操作者对齐两个变量即可，但需在错误文案中给出可执行提示。
+  - 只修发版入口 `release.mts` 的预检，单独执行 `android-release.mts` 时仍可能到 Gradle 才失败；本 change 的发版固定入口覆盖该路径，独立入口留作后续需要时另议。
