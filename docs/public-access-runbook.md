@@ -16,7 +16,7 @@
 | 加固家里 sshd | `90-ssh` 之前 | `PermitRootLogin no`、`AllowUsers <用户名>`、`LoginGraceTime 20`，清理不用的公钥 |
 | 升级所有手机和电脑 | `80-front-door` 之前 | 没升级的设备在切换后进不来 |
 
-**发布新 App 与桌面端还有一个前置：** 安装包必须内置家里的根证书。GitHub 打包机上没有这个文件，要等单独的 change 解决；在那之前，正式发行包不能绑定家里。
+**发布新 App 与桌面端还有一个前置：** 安装包必须内置家里的两张根证书。发版前要备齐三样：本机的 `home-roots.pem`、仓库里的指纹清单、GitHub 的 secret，做法见 2.1。缺任何一样，发版或打包都会停下。
 
 家里主机 05:00 到 08:00 关机。步骤脚本从 04:00 起拒绝执行，回退随时可以。
 
@@ -42,9 +42,45 @@ dsh-access roots bundle --root $T/root-ca.pem --backup <离线介质上的目录
 
 `home-roots.pem` 只有公开证书，打包 App 和桌面端时自动读取。
 
+**发版前还要登记这两张根证书，** 顺序如下：
+
+1. **填指纹清单。** 对 `root-ca.pem` 和 `backup-root.pem` 分别运行下面的命令，结果填进 `scripts/home-root-fingerprints.json` 的 `current`（在用的根）和 `backup`（备用根），提交到 `dev`。清单只放指纹，不放证书。`backup` 还是 `null` 时不能发版，**不要填假值**。
+
+   ```sh
+   openssl x509 -in <证书> -noout -fingerprint -sha256 | cut -d= -f2 | tr -d : | tr A-F a-f
+   ```
+
+2. **设置 GitHub secret。** 桌面三平台在 GitHub 上打包，从这里取证书：
+
+   ```sh
+   base64 -w0 ~/.config/dsh-anywhere/home-roots.pem | gh secret set DSH_HOME_ROOTS_B64 --repo <仓库>
+   ```
+
+   只能放这个公开证书文件，**任何 `*-key.pem` 都不能放**。
+
+发版时会核对三次，每次都要求恰好两张、不重复、都是 CA、在有效期内，并且指纹与清单逐张一致：
+
+| 核对什么 | 在哪里 | 不符时 |
+|---|---|---|
+| 本机的 `home-roots.pem` | `npm run release` 的预检（`--dry-run` 也查）和 Android 发布脚本 | 停在升版之前 |
+| GitHub secret | 打包之前，`scripts/ci-home-roots.mts` | 不打包 |
+| **最终安装包**里取出的证书 | 桌面：打包后、上传前；Android：同步和上传之前 | 桌面不发布；Android 不同步、不上传 |
+
+Android 在桌面发布之后才构建。如果只有 APK 核对失败，桌面新版已经发出，手机仍停在旧版；修好后重跑同一条发版命令即可。
+
+手工核对任意安装包（需要 `7z`；deb 另需 `dpkg-deb`）：
+
+```sh
+node scripts/verify-package-roots.mts <安装包>...
+```
+
+**更换或增加根证书时，** 本机文件、指纹清单、GitHub secret 要一起更新，再发新版。已经装好的旧版只认旧的两张，所以先让设备升级，再更换家里在用的证书。
+
 离线备份的做法：把私钥拷到加密的 U 盘，至少两份，分开放；再用 `openssl pkey -in <文件> -noout` 确认能读。
 
 ### 2.2 构建程序
+
+App 和桌面端不在这里构建，走固定发版入口 `npm run release -- <版本>`，先完成 2.1 的登记。
 
 四个工具各自先过测试再构建，放进同一个目录：
 
