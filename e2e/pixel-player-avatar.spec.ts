@@ -258,8 +258,7 @@ test.describe('玩家化身（pixel-player-avatar）', () => {
     await waitSaved(page, { x: DOOR.x, y: 8 }, null)
     await page.keyboard.press('ArrowUp')
     await waitSaved(page, DOOR, 'room-1')
-    await expect(page.getByTestId('floor-view')).toBeVisible()
-    await expect(page.getByTestId('crumb-overview')).toBeVisible()
+    await waitRoomViewSettled(page)
     // 在建筑内部：走到工位正下方一格 (9,3)，与小甲相邻 → 提示
     const roomMap = await worldMapRoom(page)
     await clickCell(page, roomMap, { x: SEAT.x, y: SEAT.y + 1 })
@@ -294,7 +293,10 @@ test.describe('玩家化身（pixel-player-avatar）', () => {
     await waitSaved(english, { x: DOOR.x, y: 8 }, null)
     await english.keyboard.press('ArrowUp')
     await waitSaved(english, DOOR, 'room-1')
-    await clickCell(english, await worldMapRoom(english), { x: SEAT.x, y: SEAT.y + 1 })
+    await waitRoomViewSettled(english)
+    const roomMap = await worldMapRoom(english)
+    await clickCell(english, roomMap, { x: SEAT.x, y: SEAT.y + 1 })
+    await waitSaved(english, { x: SEAT.x, y: SEAT.y + 1 }, 'room-1')
     await expect(english.getByTestId('avatar-prompt')).toHaveText('Talk')
     // 可见界面文案无未本地化中文：团队数据里的名字（Bot 名、分组名、房间名）是数据不翻译，剔除后再查
     const dataNames = ['小甲', '小丙', '研发', '运营', '平台组', '客服组']
@@ -405,6 +407,34 @@ test.describe('玩家化身（pixel-player-avatar）', () => {
     expect(pageErrors).toEqual([])
   })
 })
+
+/**
+ * 进入建筑后等房间镜头落定：进房有 250ms 镜头过渡（PixelShell 的 CAMERA_TRANSITION_MS），期间热区 transform 每帧更新；
+ * 过渡中读白板热区换算坐标再点击会落错格，化身走不到工位旁、avatar-prompt 不出现（对话 ③ English 用例偶发失败的根因）。
+ * 落定判据：白板热区矩形连续两次采样完全一致。
+ */
+async function waitRoomViewSettled(page: Page): Promise<void> {
+  await expect(page.getByTestId('floor-view')).toBeVisible()
+  await expect(page.getByTestId('crumb-overview')).toBeVisible()
+  let previous: CssRect | null = null
+  await expect
+    .poll(
+      async () => {
+        const current = await hitRect(page, 'whiteboard', 'whiteboard')
+        const same =
+          current !== null &&
+          previous !== null &&
+          current.x === previous.x &&
+          current.y === previous.y &&
+          current.width === previous.width &&
+          current.height === previous.height
+        previous = current
+        return same
+      },
+      { timeout: 3000, intervals: [150] }
+    )
+    .toBe(true)
+}
 
 /** 建筑内部的换算基准：平台组在房间视图里的热区（房间视图不画建筑热区，改用白板热区所在的内部左上角换算）。 */
 async function worldMapRoom(page: Page): Promise<WorldMap> {
