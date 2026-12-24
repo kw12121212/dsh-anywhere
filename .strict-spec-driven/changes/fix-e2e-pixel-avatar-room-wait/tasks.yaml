@@ -53,7 +53,7 @@ sections:
   Verification:
     t3-final-regression-and-verify:
       text: 最终回归与 verify 门：确认 t1、t2 均 complete 且树干净后，先 strict-spec-cli apply fix-e2e-pixel-avatar-room-wait 标记 t3 complete 并提交 tasks 状态，再原样执行下方 command（与 gates/t3.sh 逐字节一致）：范围白名单只允许 e2e/pixel-player-avatar.spec.ts、scripts/e2e-stability.test.mts 与本 change 目录，且两测试文件确有改动；红线路径（src、electron、android、tools、package*.json、playwright.config.ts、vitest.config.mts、.strict-spec-driven/config.yaml）零改动；树干净、无未跟踪文件；从 config.yaml 读出的 622 字节回归命令（sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11，含 xvfb-run -a npm run test:e2e 经 flock）原文 bash -c 执行并退出 0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；单跑 node scripts/native-retirement.mts 得 NATIVE_REFERENCES=0；strict-spec-cli verify 2/2（valid、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics 空）。产物复制到 ~/.local/share/dsh-handoff/fix-e2e-pixel-avatar-room-wait/evidence/（red.json/red.log、green.json/green.log、typecheck.log、build.log、spec.log、english-2.log、english-3.log、regression.log、guard.out、verify.json、base-cmd.txt）；若失败保留日志停手回报架构师，不改门禁/断言/用例；不 archive、不合/推 dev、不清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         mkdir -p /tmp/e2e-avatar-wait
