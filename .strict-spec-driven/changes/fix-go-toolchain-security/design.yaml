@@ -24,6 +24,9 @@ decisions:
   no-delta-spec:
     decision: 不改主规格或场景：这是纯构建工具链与 AAR 缓存/发版构建方式的修复，不改变用户可见行为；按 light lane 处理，不生成 delta-spec 或场景。N4 的耐久规则通过新增 `android-client` 技术标准规则 `tstunnel-aar-release-clean-rebuild` 固化。
     rationale: 网关、中转、工具与隧道的用户可见契约都不变，漏洞修复不应改变协议或功能；只有 AAR 正式发版必须干净重建属于新的工程规则，因此只加 delta-tech。
+  edwards25519-1.1.1:
+    decision: 在 `android/tstunnel` 的依赖升级中，把间接依赖 `filippo.io/edwards25519` 从 v1.1.0 升到 v1.1.1（GO-2026-4503），与 x/net v0.65.0、compress v1.21.0 一起 tidy 并重跑 Go 测试与 govulncheck，目标输出 No vulnerabilities found。
+    rationale: 该条在改前就存在且扫描判定不可达，但升级是一行依赖变动、单测已验证全过并让扫描完全清零；若保留它，提案与最终安全审查 R3 的「无已知漏洞」就无法直接对上，残留项会被再次追问。
 alternatives:
   - option: 直接把隧道工具链升到 Go 1.27.5（与 tools 统一）
     reason: Go 1.27 的 encoding/json 解析 Tailscale 1.94.1 的 SSH 规则 MapResponse 会失败，隧道无法获得网络配置；这是已被回归测试与真机诊断确认的阻塞，不能为统一版本牺牲连接。
