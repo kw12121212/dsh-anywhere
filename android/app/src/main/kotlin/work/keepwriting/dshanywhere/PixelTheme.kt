@@ -8,15 +8,17 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardColors
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.Typography
-import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
@@ -26,100 +28,22 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import work.keepwriting.core.PixelTokens
 import work.keepwriting.core.PixelFontScale
+import work.keepwriting.dshanywhere.ui.theme.AppColors
+import work.keepwriting.dshanywhere.ui.theme.ExtendedColors
+import work.keepwriting.dshanywhere.ui.theme.LocalExtendedColors
 
 /**
  * Android 像素界面主题（android-pixel-scene-alive）：只在像素界面套用（PixelOfficeScreen 及其像素面板），经典界面不引用。
  * - 字体：Electron 同款 Fusion Pixel 12px 的 GB2312 + ASCII + 常用标点子集；字号取 12 的整数倍个设备像素（不受系统字体缩放影响）；
  *   缺字由系统字体回退，不改任何文案。
- * - 配色：底色、面板、边框、强调色与状态色全部取自共享设计令牌 DesignTokens.PixelTokens（像素源码不出现令牌外的色值字面量）。
+ * - 配色：HUD、聊天面板、卡片与对话框继承 AppTheme 的团队主题 / 强调色 / 本机明暗，语义状态色取 AppColors().semantic；
+ *   只有强调色上的文字改取黑白中对比度较高者。像素场景 Canvas 配色固定，不在这里（画布固定色常量在 ui/theme）。
  * - 皮肤：0 圆角、1dp 像素边框、无阴影；字重一律常规（像素字体不做合成粗体）。
  */
 
 /** 像素字体：Fusion Pixel 12px 子集（res/font/pixel_fusion.ttf）。 */
 val PixelFontFamily = FontFamily(Font(R.font.pixel_fusion))
-
-/**
- * 像素配色：夜间叠加色做底、描边墨色做卡片、傍晚叠加色与走廊暗阶做面板、墙面亮阶 / 暗阶做正文与次要文字、
- * 工作中状态蓝做强调色、各材质暗阶做容器色，状态色直接取状态令牌。
- */
-object PixelHudColors {
-    private fun token(value: String): Color = Color(android.graphics.Color.parseColor(value))
-
-    /** 界面底色：夜间叠加色（场景色板里最暗的一档）。 */
-    val background = token(PixelTokens.DAYLIGHT_NIGHT)
-
-    /** 卡片底色：描边墨色。 */
-    val card = token(PixelTokens.OUTLINE_INK)
-
-    /** 面板底色：傍晚叠加色；再抬一层用走廊暗阶。 */
-    val panel = token(PixelTokens.DAYLIGHT_DUSK)
-    val panelRaised = token(PixelTokens.CORRIDOR.dark)
-
-    /** 正文用墙面亮阶（暖白），次要文字用墙面暗阶。 */
-    val ink = token(PixelTokens.WALL.light)
-    val inkMuted = token(PixelTokens.WALL.dark)
-
-    /** 强调色：工作中状态蓝；压在亮黄警示色上的文字用夜间叠加色。 */
-    val accent = status("working")
-    val accentInk = token(PixelTokens.DAYLIGHT_NIGHT)
-
-    /** 边框：走廊基阶。 */
-    val border = token(PixelTokens.CORRIDOR.base)
-
-    /** 信息色与各类容器色：门的基阶 / 暗阶、屋顶备用暗阶、家具暗阶、屋顶暗阶。 */
-    val info = token(PixelTokens.DOOR.base)
-    val infoContainer = token(PixelTokens.DOOR.dark)
-    val linkContainer = token(PixelTokens.ROOF_ALT.dark)
-    val warnContainer = token(PixelTokens.FURNITURE.dark)
-    val dangerContainer = token(PixelTokens.ROOF.dark)
-
-    /** 状态色（working / waiting / error / done / paused / offline）与描边墨色取自共享设计令牌。 */
-    private fun status(key: String): Color = token(PixelTokens.STATUS.getValue(key))
-    val working = status("working")
-    val warn = status("waiting")
-    val danger = status("error")
-    val ok = status("done")
-    val paused = status("paused")
-    val offline = status("offline")
-    val outlineInk = token(PixelTokens.OUTLINE_INK)
-}
-
-/** 像素界面的暗色配色。 */
-val PixelColorScheme: ColorScheme = darkColorScheme(
-    primary = PixelHudColors.accent,
-    onPrimary = PixelHudColors.ink,
-    primaryContainer = PixelHudColors.linkContainer,
-    onPrimaryContainer = PixelHudColors.ink,
-    secondary = PixelHudColors.info,
-    onSecondary = PixelHudColors.ink,
-    secondaryContainer = PixelHudColors.infoContainer,
-    onSecondaryContainer = PixelHudColors.ink,
-    tertiary = PixelHudColors.warn,
-    onTertiary = PixelHudColors.accentInk,
-    tertiaryContainer = PixelHudColors.warnContainer,
-    onTertiaryContainer = PixelHudColors.ink,
-    error = PixelHudColors.danger,
-    onError = PixelHudColors.ink,
-    errorContainer = PixelHudColors.dangerContainer,
-    onErrorContainer = PixelHudColors.ink,
-    background = PixelHudColors.background,
-    onBackground = PixelHudColors.ink,
-    surface = PixelHudColors.background,
-    onSurface = PixelHudColors.ink,
-    surfaceVariant = PixelHudColors.panel,
-    onSurfaceVariant = PixelHudColors.inkMuted,
-    // 取消 Material 3 抬升表面的主色蒙层
-    surfaceTint = PixelHudColors.background,
-    outline = PixelHudColors.border,
-    outlineVariant = PixelHudColors.border,
-    surfaceContainerLowest = PixelHudColors.outlineInk,
-    surfaceContainerLow = PixelHudColors.card,
-    surfaceContainer = PixelHudColors.card,
-    surfaceContainerHigh = PixelHudColors.panel,
-    surfaceContainerHighest = PixelHudColors.panelRaised
-)
 
 /** 0 圆角：所有 Material 形状都是矩形（圆角阶梯取 0dp，Material 的形状表只收圆角形状）。 */
 private val SquareCorner = RoundedCornerShape(0.dp)
@@ -157,22 +81,52 @@ fun PixelTypography(density: Float, fontScale: Float): Typography {
     )
 }
 
-/** 像素界面主题：MaterialTheme 套像素配色、0 圆角与像素字号；只在像素界面入口调用。 */
+/** 像素界面里链接的底色：像素主题提供语义链接容器色；经典界面为 null，链接不带底色。 */
+val LocalPixelLinkBackground = staticCompositionLocalOf<Color?> { null }
+
+/** 强调色上的文字：纯黑与纯白中取 WCAG 对比度较高者（与 Electron 像素版同口径），任意强调色都不低于 4.5:1。 */
+internal fun pixelAccentInk(color: Color): Color {
+    val l = color.luminance()
+    return if ((l + 0.05f) * (l + 0.05f) > 1.05f * 0.05f) Color.Black else Color.White
+}
+
+/**
+ * 像素界面主题：继承外层团队主题配色，只换强调色上的文字、0 圆角与像素字号；只在像素界面入口调用。
+ * 像素子树的弱化文字取 0.7 透明度（与 Electron 像素版一致），链接带语义链接容器底色。
+ */
 @Composable
 fun PixelHudTheme(content: @Composable () -> Unit) {
     val density = LocalDensity.current
-    MaterialTheme(
-        colorScheme = PixelColorScheme,
-        shapes = PixelHudShapes,
-        typography = PixelTypography(density = density.density, fontScale = density.fontScale),
-        content = content
-    )
+    val inherited = MaterialTheme.colorScheme
+    val scheme = remember(inherited) {
+        inherited.copy(
+            onPrimary = pixelAccentInk(inherited.primary),
+            onSecondary = pixelAccentInk(inherited.secondary),
+            onTertiary = pixelAccentInk(inherited.tertiary)
+        )
+    }
+    val base = AppColors()
+    val extended = remember(scheme, base.dark) {
+        ExtendedColors(dark = base.dark, fallback = scheme.primary, onSurface = scheme.onSurface, inkMutedAlpha = 0.7f)
+    }
+    CompositionLocalProvider(
+        LocalExtendedColors provides extended,
+        LocalPixelLinkBackground provides extended.semantic.linkContainer
+    ) {
+        MaterialTheme(
+            colorScheme = scheme,
+            shapes = PixelHudShapes,
+            typography = PixelTypography(density = density.density, fontScale = density.fontScale),
+            content = content
+        )
+    }
 }
 
-/** 像素面板皮肤：面板底色 + 1dp 像素边框，矩形无阴影。 */
+/** 像素面板皮肤：主题面板底色 + 1dp 像素边框，矩形无阴影。 */
+@Composable
 fun Modifier.pixelPanel(borderWidth: Dp = 1.dp): Modifier = this
-    .background(PixelHudColors.panel, RectangleShape)
-    .border(borderWidth, PixelHudColors.border, RectangleShape)
+    .background(MaterialTheme.colorScheme.surfaceVariant, RectangleShape)
+    .border(borderWidth, MaterialTheme.colorScheme.outline, RectangleShape)
 
 /** 像素卡片皮肤：0 圆角、1dp 像素边框、无阴影（替代 Material 卡片默认的圆角与投影）。 */
 @Composable

@@ -412,15 +412,17 @@ private fun InlineText(
     val styled = parts
     val colors = AppColors()
     val linkColor = colors.semantic.link
+    // 像素主题下链接带底色（不裸放在气泡底板上）；经典界面为 null，等同不设背景
+    val linkBackground = LocalPixelLinkBackground.current
     val inlineCodeBg = LocalContentColor.current.copy(alpha = 0.07f)
     if (onOpenLink == null) {
-        Text(buildAnnotatedString(styled, null, outer, linkColor, inlineCodeBg), style = style, modifier = modifier)
+        Text(buildAnnotatedString(styled, null, outer, linkColor, linkBackground, inlineCodeBg), style = style, modifier = modifier)
         return
     }
     val haptic = LocalHapticFeedback.current
     var linkRects by remember { mutableStateOf<List<Pair<Rect, String>>>(emptyList()) }
     Text(
-        buildAnnotatedString(styled, { url -> linkAnnotation(url, linkColor) { onOpenLink(url, false) } }, outer, linkColor, inlineCodeBg),
+        buildAnnotatedString(styled, { url -> linkAnnotation(url, linkColor, linkBackground) { onOpenLink(url, false) } }, outer, linkColor, linkBackground, inlineCodeBg),
         style = style,
         onTextLayout = { layout ->
             linkRects = linkRanges(styled).mapNotNull { (s, e, url) ->
@@ -501,8 +503,8 @@ private fun linkRanges(parts: List<InlinePart>): List<Triple<Int, Int, String>> 
     return out
 }
 
-private fun linkAnnotation(url: String, linkColor: Color, onClick: () -> Unit): LinkAnnotation.Clickable {
-    val style = SpanStyle(color = linkColor)
+private fun linkAnnotation(url: String, linkColor: Color, linkBackground: Color?, onClick: () -> Unit): LinkAnnotation.Clickable {
+    val style = SpanStyle(color = linkColor, background = linkBackground ?: Color.Unspecified)
     return LinkAnnotation.Clickable(tag = url, styles = TextLinkStyles(style), linkInteractionListener = {
         onClick()
     })
@@ -513,6 +515,7 @@ private fun buildAnnotatedString(
     makeLink: ((String) -> LinkAnnotation.Clickable)?,
     outer: SpanStyle? = null,
     linkColor: Color,
+    linkBackground: Color?,
     inlineCodeBg: Color,
 ) = buildAnnotatedString {
     withStyle(outer ?: SpanStyle()) {
@@ -530,13 +533,13 @@ private fun buildAnnotatedString(
                 InlineKind.LINK -> {
                     val url = part.url
                     if (url != null && makeLink != null) {
-                        withStyle(SpanStyle(color = linkColor)) {
+                        withStyle(SpanStyle(color = linkColor, background = linkBackground ?: Color.Unspecified)) {
                             pushLink(makeLink(url))
                             append(part.text)
                             pop()
                         }
                     } else {
-                        withStyle(SpanStyle(color = linkColor)) { append(part.text) }
+                        withStyle(SpanStyle(color = linkColor, background = linkBackground ?: Color.Unspecified)) { append(part.text) }
                     }
                 }
                 InlineKind.PLAIN -> append(part.text)

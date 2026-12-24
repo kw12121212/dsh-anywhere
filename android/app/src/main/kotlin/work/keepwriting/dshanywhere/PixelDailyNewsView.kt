@@ -144,7 +144,7 @@ internal fun PixelDailyNewsDialog(
                 }
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall, color = PixelHudColors.ink, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
+                Text(text = title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
                 TextButton(
                     onClick = {
                         nowMs = System.currentTimeMillis()
@@ -158,7 +158,7 @@ internal fun PixelDailyNewsDialog(
                     Text(closeLabel)
                 }
             }
-            Text(text = daysLabel, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).semantics { heading() })
+            Text(text = daysLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).semantics { heading() })
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 8.dp)) {
                 for (day in days) {
                     val isToday = day == todayKey
@@ -177,12 +177,12 @@ internal fun PixelDailyNewsDialog(
                                 contentDescription = tabLabel
                             }
                     ) {
-                        Text(text = if (isToday) tabLabel else dayLabel(day), style = MaterialTheme.typography.labelLarge, color = if (shown) PixelHudColors.ink else PixelHudColors.inkMuted)
+                        Text(text = if (isToday) tabLabel else dayLabel(day), style = MaterialTheme.typography.labelLarge, color = if (shown) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                 }
             }
             if (!live) {
-                Text(text = lookbackNote, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                Text(text = lookbackNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             }
             // 昨日收成：账本或任务记录缺失时整栏隐藏
             issue.harvest?.let { harvest ->
@@ -249,7 +249,7 @@ internal fun PixelDailyNewsDialog(
 
 @Composable
 private fun NewsHeading(text: String) {
-    Text(text = text, style = MaterialTheme.typography.labelLarge, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
+    Text(text = text, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
 }
 
 @Composable
@@ -257,7 +257,7 @@ private fun NewsLine(text: String, indent: Boolean = false, muted: Boolean = fal
     Text(
         text = text,
         style = MaterialTheme.typography.bodySmall,
-        color = if (muted) PixelHudColors.inkMuted else PixelHudColors.ink,
+        color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
         maxLines = 2,
         overflow = TextOverflow.Ellipsis,
         modifier = Modifier.padding(start = if (indent) 20.dp else 12.dp, end = 12.dp, top = 1.dp, bottom = 1.dp)

@@ -167,6 +167,7 @@ import work.keepwriting.core.readPathfindingRules
 import work.keepwriting.core.SecretsSettings
 import work.keepwriting.core.TeamInbox
 
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 import work.keepwriting.dshanywhere.ui.theme.PixelHudCanvasBackground
 import work.keepwriting.dshanywhere.ui.theme.PixelHudCanvasOverlay
 import work.keepwriting.dshanywhere.ui.theme.PixelHudIdleDot
@@ -663,7 +664,7 @@ private fun PixelOfficeContent(
                                 Icon(
                                     imageVector = Icons.Filled.Warning,
                                     contentDescription = androidx.compose.ui.res.stringResource(R.string.version_mismatch_marker_desc),
-                                    tint = MaterialTheme.colorScheme.tertiary
+                                    tint = AppColors().semantic.warning
                                 )
                             }
                         }
@@ -1848,7 +1849,7 @@ private fun PixelBubblePlate(
         Text(
             text = text,
             style = if (isBubble) MaterialTheme.typography.bodySmall else MaterialTheme.typography.labelSmall,
-            color = PixelHudColors.ink,
+            color = MaterialTheme.colorScheme.onSurface,
             maxLines = if (isBubble) 3 else 1,
             overflow = TextOverflow.Ellipsis
         )

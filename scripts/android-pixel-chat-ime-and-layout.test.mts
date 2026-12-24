@@ -65,7 +65,7 @@ function callBody(src: string, at: number, prefix: string): string {
   return src.slice(at, at) + params + ' ' + matching(src, open, '{', '}')
 }
 
-// ---- WCAG 对比度实算：读 tokens.json 真实色值，按 Android 三组主题的槽位语义合成 ----
+// ---- WCAG 对比度实算：读 tokens.json 真实色值，按 Android 团队主题的槽位语义合成（像素界面与经典界面同为团队主题） ----
 const hex = (h: string): [number, number, number] => {
   const s = h.replace('#', '')
   return [parseInt(s.slice(0, 2), 16), parseInt(s.slice(2, 4), 16), parseInt(s.slice(4, 6), 16)]
@@ -92,22 +92,14 @@ const blend = (fg: string, bg: string, alpha: number): string => {
 }
 
 interface Tokens {
-  pixel: { scene: { wall: { light: string; base: string; dark: string }; outline: { ink: string } } }
   themes: Record<string, { light: Record<string, string>; dark: Record<string, string> }>
 }
 const tokens = JSON.parse(read(paths.tokens)) as Tokens
-/** 三组主题下 onSurfaceVariant 在 surfaceContainer 上的占位文字色 / 底色（Compose 槽位语义）：
- *  像素 PixelColorScheme：surfaceContainer = card = outline.ink，onSurface = wall.light，onSurfaceVariant = wall.dark；
- *  经典 teamColorScheme：surfaceContainer 取 bg 与 card 两种可能底色（取更严的），onSurface = text，onSurfaceVariant = text @ 0.7。 */
+/** 两组主题下 onSurfaceVariant 在 surfaceContainer 上的占位文字色 / 底色（Compose 槽位语义）：
+ *  teamColorScheme：surfaceContainer 取 bg 与 card 两种可能底色（取更严的），onSurface = text，onSurfaceVariant = text @ 0.7。
+ *  像素界面继承同一份团队配色，没有单独的固定色板（全部内置主题的实算见 android-pixel-hud-theme-follow.test.mts）。 */
 const themeGroups = (): { name: string; fg: string; onSurface: string; bgs: string[] }[] => {
-  const groups = [
-    {
-      name: '像素',
-      fg: tokens.pixel.scene.wall.dark,
-      onSurface: tokens.pixel.scene.wall.light,
-      bgs: [tokens.pixel.scene.outline.ink],
-    },
-  ]
+  const groups: { name: string; fg: string; onSurface: string; bgs: string[] }[] = []
   for (const mode of ['light', 'dark'] as const) {
     const theme = tokens.themes['deepseek']![mode]
     groups.push({
@@ -195,7 +187,7 @@ describe('安卓像素办公室聊天界面：群聊键盘、私聊标题、待�
     }
   })
 
-  it('composer-contrast：ChatComposer 不用 AppColors 的 inkMuted/subtleFill/cardBorder；占位与禁用箭头 onSurfaceVariant、禁用圆底 onSurface@0.08、边框 outline、加号底 onSurface@0.08；三组主题 WCAG 实算达标', () => {
+  it('composer-contrast：ChatComposer 不用 AppColors 的 inkMuted/subtleFill/cardBorder；占位与禁用箭头 onSurfaceVariant、禁用圆底 onSurface@0.08、边框 outline、加号底 onSurface@0.08；两组主题 WCAG 实算达标', () => {
     const src = read(paths.composer)
     expect(src, '不再引用 AppColors 的三个低对比槽位').not.toMatch(/colors\.(inkMuted|subtleFill|cardBorder)/)
     expect(src, 'AppColors 局部变量已删').not.toContain('val colors = AppColors()')
@@ -214,7 +206,7 @@ describe('安卓像素办公室聊天界面：群聊键盘、私聊标题、待�
     expect(src, '加号底用 onSurface alpha 0.08').toContain('.background(MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f))')
     // 零硬编码 Color（既有 import 允许留着；不新增 Color(0x…) 字面量）
     expect(count(src, 'Color(0x'), '不新增硬编码色值').toBe(0)
-    // 三组主题实算：占位 ≥ 4.5:1，禁用箭头（onSurfaceVariant on onSurface@0.08 底）≥ 3:1
+    // 两组主题实算：占位 ≥ 4.5:1，禁用箭头（onSurfaceVariant on onSurface@0.08 底）≥ 3:1
     for (const g of themeGroups()) {
       for (const bg of g.bgs) {
         const placeholderRatio = contrast(g.fg, bg)

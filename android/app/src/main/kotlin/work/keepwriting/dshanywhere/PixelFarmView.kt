@@ -697,7 +697,7 @@ internal fun PixelFarmView(
         Text(
             text = text,
             style = MaterialTheme.typography.labelSmall,
-            color = PixelHudColors.inkMuted,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp).semantics { liveRegion = LiveRegionMode.Polite }
         )
     }
@@ -740,7 +740,7 @@ private fun FarmCropRow(
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(text = "$form · $status", style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (goal != null) Text(text = goal, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (goal != null) Text(text = goal, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (harvestable) {
             Text(text = tr("可收获", "Harvestable"), style = MaterialTheme.typography.labelSmall)
@@ -832,7 +832,7 @@ private fun PixelFarmOverlay(
             Text(
                 text = text,
                 style = MaterialTheme.typography.labelSmall,
-                color = PixelHudColors.ink,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .placeAnchor((head.x + head.width / 2).toFloat(), head.y.toFloat(), anchorX = 0.5f, anchorY = 1f)
                     .pixelPanel()
@@ -913,7 +913,7 @@ internal fun PixelFarmBinDialog(bin: FarmBinCounts, onClose: () -> Unit) {
                 }
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall, color = PixelHudColors.ink, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
+                Text(text = title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
                 TextButton(
                     onClick = onClose,
                     modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = closeLabel }
@@ -922,13 +922,13 @@ internal fun PixelFarmBinDialog(bin: FarmBinCounts, onClose: () -> Unit) {
                 }
             }
             if (bin.today.isEmpty() && bin.yesterday.isEmpty()) {
-                Text(text = empty, style = MaterialTheme.typography.bodySmall, color = PixelHudColors.inkMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
+                Text(text = empty, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp))
             }
             for ((day, lines) in rows) {
                 if (lines.isEmpty()) continue
-                Text(text = day, style = MaterialTheme.typography.labelLarge, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
+                Text(text = day, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
                 for (line in lines) {
-                    Text(text = line, style = MaterialTheme.typography.bodySmall, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                    Text(text = line, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                 }
             }
         }
@@ -961,7 +961,7 @@ internal fun PixelFarmPrivateTaskCard(
                 }
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall, color = PixelHudColors.ink, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
+                Text(text = title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
                 TextButton(onClick = onClose, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp).semantics { contentDescription = closeLabel }) {
                     Text(tr("关闭", "Close"))
                 }
@@ -969,7 +969,7 @@ internal fun PixelFarmPrivateTaskCard(
             Text(
                 text = task?.title ?: untitled,
                 style = MaterialTheme.typography.bodyMedium,
-                color = PixelHudColors.ink,
+                color = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
             )
             val lines = listOf(
@@ -982,7 +982,7 @@ internal fun PixelFarmPrivateTaskCard(
                 Text(
                     text = tr("${label}：$value", "$label: $value"),
                     style = MaterialTheme.typography.bodySmall,
-                    color = PixelHudColors.inkMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp)
                 )
             }

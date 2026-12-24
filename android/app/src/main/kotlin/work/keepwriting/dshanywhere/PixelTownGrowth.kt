@@ -64,6 +64,7 @@ import work.keepwriting.core.unlockedProjects
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /**
  * 小镇成长显示（android-pixel-farm-growth t5，对齐 Electron PixelShell 的 growth 部分）：
@@ -71,7 +72,7 @@ import kotlin.math.sin
  * - [PixelProjectsDialog] 是 role=dialog 的只读像素面板（社区告示）；
  * - [PixelTownFireworks] 是首次解锁项目时在小镇全景播一次的像素烟花覆盖层（无焦点元素）；
  * - [FriendshipHearts] 是成员名片 / 私聊标题区的心数（心形图标 + n/10 文字，role=img）。
- * 新增文案全部经 I18n 中英双语；色值只取主题与 PixelHudColors；触控 ≥ 48dp。
+ * 新增文案全部经 I18n 中英双语；色值只取团队主题槽位与语义色；触控 ≥ 48dp。
  */
 
 /** 社区告示牌的瓦片 id。 */
@@ -164,20 +165,20 @@ internal fun PixelProjectsDialog(totalCompleted: Int, projects: List<TownProject
                 }
         ) {
             Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = title, style = MaterialTheme.typography.titleSmall, color = PixelHudColors.ink, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
+                Text(text = title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp))
                 TextButton(onClick = onClose, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
                     Text(closeLabel)
                 }
             }
-            Text(text = totalText, style = MaterialTheme.typography.bodyMedium, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
-            Text(text = completedHeading, style = MaterialTheme.typography.labelLarge, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
+            Text(text = totalText, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            Text(text = completedHeading, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
             if (unlocked.isEmpty()) {
-                Text(text = emptyText, style = MaterialTheme.typography.bodySmall, color = PixelHudColors.inkMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                Text(text = emptyText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
             }
             for (project in unlocked) {
                 val name = townProjectName(project)
                 val threshold = remember(project.threshold, I18n.lang) { tr("门槛 ${project.threshold}", "Threshold ${project.threshold}") }
-                Text(text = "$name · $threshold", style = MaterialTheme.typography.bodySmall, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                Text(text = "$name · $threshold", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
             }
             val progress = next?.let { projectProgress(it, totalCompleted) }
             if (next != null && progress != null) {
@@ -185,8 +186,8 @@ internal fun PixelProjectsDialog(totalCompleted: Int, projects: List<TownProject
                 val fraction = if (progress.threshold == 0) 1f else progress.current.toFloat() / progress.threshold.toFloat()
                 val progressAria = remember(name, I18n.lang) { tr("$name 的进度", "Progress of $name") }
                 val progressText = remember(progress, I18n.lang) { tr("${progress.current} / ${progress.threshold}", "${progress.current} / ${progress.threshold}") }
-                Text(text = nextHeading, style = MaterialTheme.typography.labelLarge, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
-                Text(text = name, style = MaterialTheme.typography.bodyMedium, color = PixelHudColors.ink, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
+                Text(text = nextHeading, style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp).semantics { heading() })
+                Text(text = name, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, modifier = Modifier.padding(horizontal = 12.dp, vertical = 2.dp))
                 Row(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                     LinearProgressIndicator(
                         progress = { fraction },
@@ -199,12 +200,12 @@ internal fun PixelProjectsDialog(totalCompleted: Int, projects: List<TownProject
                             }
                     )
                     Spacer(Modifier.width(8.dp))
-                    Text(text = progressText, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted)
+                    Text(text = progressText, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             } else if (projects.isNotEmpty()) {
-                Text(text = allDone, style = MaterialTheme.typography.bodySmall, color = PixelHudColors.inkMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+                Text(text = allDone, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
             }
-            Text(text = localNote, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
+            Text(text = localNote, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp))
         }
     }
 }
@@ -237,7 +238,7 @@ internal fun PixelTownFireworks(
     val resolvedFrame = frame ?: return
     if (anchors.isEmpty()) return
     val k = resolvedFrame.scale / density
-    val palette = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.tertiary, PixelHudColors.ink)
+    val palette = listOf(MaterialTheme.colorScheme.primary, AppColors().semantic.success, AppColors().semantic.warning)
     val particle = with(LocalDensity.current) { 3.dp.toPx() }
     Canvas(modifier = Modifier.fillMaxSize().clearAndSetSemantics { }) {
         // 在绘制 lambda 里读 tick：烟花按帧推进
@@ -278,7 +279,7 @@ internal fun FriendshipHearts(state: FriendshipState?, modifier: Modifier = Modi
     val hearts = state?.hearts ?: 0
     val aria = remember(hearts, I18n.lang) { tr("好感度：$hearts/10 颗心", "Affection: $hearts/10 hearts") }
     val filled = MaterialTheme.colorScheme.primary
-    val outline = PixelHudColors.inkMuted.copy(alpha = 0.35f)
+    val outline = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f)
     Row(
         modifier = modifier.semantics { role = Role.Image; contentDescription = aria },
         verticalAlignment = Alignment.CenterVertically,
@@ -302,7 +303,7 @@ internal fun FriendshipHearts(state: FriendshipState?, modifier: Modifier = Modi
         }
     }
     if (showText) {
-        Text(text = "$hearts/10", style = MaterialTheme.typography.labelSmall, color = PixelHudColors.ink)
+        Text(text = "$hearts/10", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
     }
     }
 }
@@ -315,8 +316,8 @@ internal fun FriendshipLines(state: FriendshipState?, modifier: Modifier = Modif
     val days = remember(state.interactionDays, I18n.lang) { tr("来往天数：${state.interactionDays}", "Days interacted: ${state.interactionDays}") }
     val note = remember(I18n.lang) { tr("数值来自本机推算", "Figures are derived on this device") }
     Column(modifier = modifier) {
-        Text(text = completed, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted)
-        Text(text = days, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted)
-        Text(text = note, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted)
+        Text(text = completed, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text = days, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text = note, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

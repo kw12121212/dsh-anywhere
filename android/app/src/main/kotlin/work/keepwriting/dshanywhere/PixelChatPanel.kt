@@ -195,7 +195,7 @@ fun PixelBotChatView(
             if (collapsed) {
                 Surface(
                     shape = RectangleShape,
-                    color = PixelHudColors.panel,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
                     modifier = Modifier
                         .fillMaxSize()
                         .pixelPanel()
@@ -207,7 +207,7 @@ fun PixelBotChatView(
                         Text(
                             text = handleLabel,
                             style = MaterialTheme.typography.labelMedium,
-                            color = PixelHudColors.ink,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

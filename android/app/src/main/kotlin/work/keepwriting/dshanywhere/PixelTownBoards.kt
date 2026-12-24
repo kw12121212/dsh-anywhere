@@ -62,6 +62,7 @@ import work.keepwriting.core.localClock
 import work.keepwriting.core.monthDayCounts
 import work.keepwriting.core.tasksOnDay
 import work.keepwriting.core.toScheduleTask
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /**
  * 小镇全景的公告栏与小镇日历面板（android-pixel-avatar t5，对齐 Electron pixel-town-bulletin-board / pixel-town-calendar
@@ -175,9 +176,9 @@ private fun PixelBoardReadOnlyNotice(reason: String?) {
 private fun PixelBoardHeader(title: String, subtitle: String?, onClose: () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
         Column(modifier = Modifier.weight(1f).padding(start = 8.dp, top = 6.dp, bottom = 6.dp)) {
-            Text(text = title, style = MaterialTheme.typography.titleSmall, color = PixelHudColors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(text = title, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (subtitle != null) {
-                Text(text = subtitle, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, maxLines = 1)
+                Text(text = subtitle, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
             }
         }
         TextButton(onClick = onClose, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
@@ -195,9 +196,9 @@ private fun BulletinGroupHeader(group: TeamInbox.Group, count: Int) {
         TeamInbox.Group.SUGGEST -> "◇"
     }
     val color = when (group) {
-        TeamInbox.Group.DECIDE -> PixelHudColors.warn
+        TeamInbox.Group.DECIDE -> AppColors().semantic.warning
         TeamInbox.Group.FIX -> MaterialTheme.colorScheme.error
-        TeamInbox.Group.SUGGEST -> PixelHudColors.ok
+        TeamInbox.Group.SUGGEST -> AppColors().semantic.success
     }
     Text(
         text = tr("$marker ${group.label()}，$count 项", "$marker ${group.label()}, $count ${if (count == 1) "item" else "items"}"),
@@ -216,7 +217,7 @@ private fun BulletinPaperRow(item: TeamInbox.Item, nowMs: Long, onClick: () -> U
         .joinToString(tr("，", ", "))
     Surface(
         shape = RectangleShape,
-        color = PixelHudColors.panelRaised,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 8.dp, vertical = 3.dp)
@@ -231,22 +232,22 @@ private fun BulletinPaperRow(item: TeamInbox.Item, nowMs: Long, onClick: () -> U
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(text = TeamInbox.kindTag(item.kind), style = MaterialTheme.typography.labelSmall, color = PixelHudColors.ink)
+                Text(text = TeamInbox.kindTag(item.kind), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface)
                 Text(
                     text = TeamInbox.sourceLabel(item),
                     style = MaterialTheme.typography.labelSmall,
-                    color = PixelHudColors.inkMuted,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 if (wait.isNotEmpty()) {
-                    Text(text = wait, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, maxLines = 1)
+                    Text(text = wait, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
                 }
             }
             Text(
                 text = summary,
                 style = MaterialTheme.typography.bodySmall,
-                color = PixelHudColors.ink,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
@@ -300,7 +301,7 @@ fun PixelBulletinBoardDialog(
             Text(
                 text = TeamInbox.emptyText(),
                 style = MaterialTheme.typography.bodySmall,
-                color = PixelHudColors.inkMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(10.dp)
             )
         } else if (current == null) {
@@ -310,7 +311,7 @@ fun PixelBulletinBoardDialog(
                         Text(
                             text = TeamInbox.emptyText(),
                             style = MaterialTheme.typography.bodySmall,
-                            color = PixelHudColors.inkMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(10.dp)
                         )
                     }
@@ -358,7 +359,7 @@ fun PixelBulletinBoardDialog(
                         Text(
                             text = tr("这一项要在对应页面处理", "Handle this item on its page"),
                             style = MaterialTheme.typography.bodySmall,
-                            color = PixelHudColors.inkMuted,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(vertical = 4.dp)
                         )
                     }
@@ -412,9 +413,9 @@ fun PixelBulletinBoardDialog(
 private fun BulletinPaperReadOnlyDetail(item: TeamInbox.Item, nowMs: Long) {
     val wait = TeamInbox.waitLabel(item.at, nowMs)
     Column(modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        Text(text = "${TeamInbox.kindTag(item.kind)} · ${TeamInbox.sourceLabel(item)}", style = MaterialTheme.typography.labelMedium, color = PixelHudColors.inkMuted)
-        if (wait.isNotEmpty()) Text(text = wait, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted)
-        Text(text = TeamInbox.summary(item), style = MaterialTheme.typography.bodyMedium, color = PixelHudColors.ink)
+        Text(text = "${TeamInbox.kindTag(item.kind)} · ${TeamInbox.sourceLabel(item)}", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (wait.isNotEmpty()) Text(text = wait, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(text = TeamInbox.summary(item), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface)
     }
 }
 
@@ -473,8 +474,8 @@ private fun CalendarDayCellButton(cell: CalendarDayCell, count: Int, selected: B
         shape = RectangleShape,
         color = when {
             selected -> MaterialTheme.colorScheme.primaryContainer
-            count > 0 -> PixelHudColors.panelRaised
-            else -> PixelHudColors.panel
+            count > 0 -> MaterialTheme.colorScheme.surfaceContainer
+            else -> MaterialTheme.colorScheme.surfaceVariant
         },
         modifier = Modifier
             .padding(1.dp)
@@ -487,12 +488,12 @@ private fun CalendarDayCellButton(cell: CalendarDayCell, count: Int, selected: B
                 Text(
                     text = if (count > 0) "■ ${cell.day}" else "${cell.day}",
                     style = MaterialTheme.typography.labelMedium,
-                    color = if (count > 0) PixelHudColors.warn else PixelHudColors.ink
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else if (count > 0) AppColors().semantic.warning else MaterialTheme.colorScheme.onSurface
                 )
                 Text(
                     text = if (count > 0) "$count" else "",
                     style = MaterialTheme.typography.labelSmall,
-                    color = PixelHudColors.inkMuted
+                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }
@@ -519,7 +520,7 @@ private fun CalendarTaskRow(task: CalendarTask, nowMs: Long, zone: ZoneId, state
         .joinToString(tr("，", ", "))
     Surface(
         shape = RectangleShape,
-        color = PixelHudColors.panelRaised,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 3.dp)
@@ -533,16 +534,16 @@ private fun CalendarTaskRow(task: CalendarTask, nowMs: Long, zone: ZoneId, state
                 .clearAndSetSemantics { },
             verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            Text(text = "${localClock(at, zone)}  ${task.title}", style = MaterialTheme.typography.bodyMedium, color = PixelHudColors.ink, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(text = "${localClock(at, zone)}  ${task.title}", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurface, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
                 text = listOf(owner, roomNote, statusText).filterNotNull().joinToString(" · "),
                 style = MaterialTheme.typography.labelSmall,
-                color = if (paused) PixelHudColors.warn else PixelHudColors.inkMuted,
+                color = if (paused) AppColors().semantic.warning else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            if (timing.isNotEmpty()) Text(text = timing, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            if (next.isNotEmpty()) Text(text = next, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (timing.isNotEmpty()) Text(text = timing, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (next.isNotEmpty()) Text(text = next, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -623,7 +624,7 @@ fun PixelCalendarDialog(
             null -> Text(
                 text = tr("正在加载日程…", "Loading schedules…"),
                 style = MaterialTheme.typography.bodySmall,
-                color = PixelHudColors.inkMuted,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(10.dp)
             )
             SchedulesState.Disabled -> CalendarMessage(tr("需要在 DSH 插件页开启 Automation tasks 后才有日程", "Turn on Automation tasks on the DSH plugin page to see schedules"))
@@ -643,7 +644,7 @@ fun PixelCalendarDialog(
                             "${Month.of(shownMonth).getDisplayName(TextStyle.FULL, Locale.ENGLISH)} $shownYear"
                         ),
                         style = MaterialTheme.typography.titleSmall,
-                        color = PixelHudColors.ink,
+                        color = MaterialTheme.colorScheme.onSurface,
                         modifier = Modifier.weight(1f)
                     )
                     TextButton(
@@ -673,7 +674,7 @@ fun PixelCalendarDialog(
                                 modifier = Modifier.padding(1.dp).defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                                 contentAlignment = Alignment.Center
                             ) {
-                                Text(text = Schedules.dayName(weekday), style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted)
+                                Text(text = Schedules.dayName(weekday), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                             }
                         }
                     }
@@ -703,7 +704,7 @@ fun PixelCalendarDialog(
                             Text(
                                 text = tr("这一天没有日程", "No tasks on this day"),
                                 style = MaterialTheme.typography.bodySmall,
-                                color = PixelHudColors.inkMuted,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(10.dp)
                             )
                         }
@@ -732,14 +733,14 @@ fun PixelCalendarDialog(
 private fun CalendarFilterChip(selected: Boolean, label: String, onClick: () -> Unit) {
     Surface(
         shape = RectangleShape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else PixelHudColors.panelRaised,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         modifier = Modifier
             .defaultMinSize(minHeight = 48.dp)
             .clickable(onClickLabel = tr("按归属筛选", "Filter by owner")) { onClick() }
             .semantics { contentDescription = label; this.selected = selected }
     ) {
         Box(modifier = Modifier.padding(horizontal = 10.dp), contentAlignment = Alignment.Center) {
-            Text(text = label, style = MaterialTheme.typography.labelMedium, color = PixelHudColors.ink, maxLines = 1)
+            Text(text = label, style = MaterialTheme.typography.labelMedium, color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface, maxLines = 1)
         }
     }
 }
@@ -748,7 +749,7 @@ private fun CalendarFilterChip(selected: Boolean, label: String, onClick: () -> 
 @Composable
 private fun CalendarMessage(text: String, onRetry: (() -> Unit)? = null) {
     Column(modifier = Modifier.fillMaxWidth().padding(10.dp)) {
-        Text(text = text, style = MaterialTheme.typography.bodySmall, color = PixelHudColors.inkMuted)
+        Text(text = text, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (onRetry != null) {
             TextButton(onClick = onRetry, modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp)) {
                 Text(tr("重试", "Retry"))
