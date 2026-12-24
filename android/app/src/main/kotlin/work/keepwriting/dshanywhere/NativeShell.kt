@@ -1026,7 +1026,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     /**
      * 离线判定的两连败闸（weak-network-chat-resilience）：三条离线入口（重试步、探活与建会话、feed 断流后的不可达确认）
      * 共用的连续网络层失败计数，首次失败只保持「重连中」，连续第 2 次才进入离线查看；探测成功、回到在线与手动重试时归零。
-     * 不复用协调器的计数：首败转「重连中」会经 onStatus → leaveOffline 把协调器的退避与连败一起归零。
+     * 不复用协调器的计数：它只数自己的探活，切网时还会归零；这里要跨三条入口累计，切网不清零。
+     * 首败转「重连中」不走 leaveOffline，也不会清协调器的退避与连败。
      */
     private val offlineFailureGate = work.keepwriting.core.OfflineFailureGate()
     private var networkCallback: android.net.ConnectivityManager.NetworkCallback? = null

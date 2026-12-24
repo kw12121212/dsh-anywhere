@@ -596,7 +596,7 @@ class ChatController(
         }
         val gen = ++anchorHydrationGen
         hydratingAnchor = true
-        fetchEarlierForAnchor(id) { ok ->
+        fetchEarlierForAnchor(id, gen) { ok ->
             // 先判代际与当前会话：换聊天 / 切分段后旧回调直接作废，不能把新会话的水合锁清掉（fix-android-offline-queue-robustness）
             if (gen != anchorHydrationGen || botId != id) return@fetchEarlierForAnchor
             hydratingAnchor = false
@@ -613,7 +613,7 @@ class ChatController(
      * 为找回阅读位置读一页更早记录并前插（请求与 [loadEarlier] 相同；结果只进当前列表与内存缓存，持久化离线缓存由读取通道落库）。
      * [onDone](是否读到了) 回到 executor 线程。
      */
-    private fun fetchEarlierForAnchor(id: String, onDone: (Boolean) -> Unit) {
+    private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit) {
         val cursor = earlierCursor ?: return onDone(false)
         val (endpoint, payload) = if (agent) {
             "agent-chat" to work.keepwriting.core.DshAgents.Requests.chat(id, Json.encode(cursor))
@@ -621,7 +621,10 @@ class ChatController(
             "chat" to work.keepwriting.core.BotParts.chatRequest(id, cursor)
         }
         readApi(endpoint, payload) { res ->
-            if (botId != id) return@readApi onDone(false)
+            // 两道过期检查都在改列表 / 游标 / 缓存之前（fix-android-offline-stale-hydration）：先判代际与会话（换聊天 / 切分段后作废），
+            // 再判游标：同一会话里加载更早或整页重取已改了列表，这一页丢弃，回 true 让外层按新列表重新找锚点
+            if (gen != anchorHydrationGen || botId != id) return@readApi onDone(false)
+            if (earlierCursor != cursor) return@readApi onDone(true)
             val page = (res as? DsbotApi.Result.Ok)?.value?.let { DsbotModels.decodeChatPage(it) } ?: return@readApi onDone(false)
             // agent-chat 总按「最新会话」翻页：其间别处新建了会话时这一页属于另一个会话，不拿它水合
             if (agent && page.sessionId != null && page.sessionId != currentSessionId) return@readApi onDone(false)

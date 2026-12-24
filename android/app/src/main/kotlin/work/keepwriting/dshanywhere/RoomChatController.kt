@@ -491,7 +491,7 @@ class RoomChatController(
         }
         val gen = ++anchorHydrationGen
         hydratingAnchor = true
-        fetchEarlierForAnchor(id) { ok ->
+        fetchEarlierForAnchor(id, gen) { ok ->
             // 先判代际与当前群聊：换群聊后旧回调直接作废，不能把新群聊的水合锁清掉（fix-android-offline-queue-robustness）
             if (gen != anchorHydrationGen || roomId != id) return@fetchEarlierForAnchor
             hydratingAnchor = false
@@ -508,10 +508,13 @@ class RoomChatController(
      * 为找回阅读位置读一页更早群消息并前插（请求与 [loadEarlier] 相同；结果只进当前列表与内存缓存，持久化离线缓存由读取通道落库）。
      * [onDone](是否读到了) 回到 executor 线程。
      */
-    private fun fetchEarlierForAnchor(id: String, onDone: (Boolean) -> Unit) {
+    private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit) {
         val earlier = cursor ?: return onDone(false)
         readApi("room-chat", RoomChat.roomChatRequest(id, Json.encode(earlier))) { res ->
-            if (roomId != id) return@readApi onDone(false)
+            // 两道过期检查都在改列表 / 游标 / 缓存之前（fix-android-offline-stale-hydration）：先判代际与会话（换群聊后作废），
+            // 再判游标：同一会话里加载更早或整页重取已改了列表，这一页丢弃，回 true 让外层按新列表重新找锚点
+            if (gen != anchorHydrationGen || roomId != id) return@readApi onDone(false)
+            if (cursor != earlier) return@readApi onDone(true)
             val page = (res as? DsbotApi.Result.Ok)?.value?.let { RoomChat.decodeRoomPage(it) } ?: return@readApi onDone(false)
             val rendered = RoomChat.renderRoom(page, roster)
             if (rendered.isEmpty()) {

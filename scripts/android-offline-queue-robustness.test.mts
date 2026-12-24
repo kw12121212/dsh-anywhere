@@ -145,7 +145,7 @@ describe('阅读锚点水合防重入与代际（fix-android-offline-queue-robus
           `val id = ${idExpr} ?: return`,
           'val gen = ++anchorHydrationGen',
           'hydratingAnchor = true',
-          'fetchEarlierForAnchor(id) { ok ->',
+          'fetchEarlierForAnchor(id, gen) { ok ->',
           `if (gen != anchorHydrationGen || ${idExpr} != id) return@fetchEarlierForAnchor`,
           'hydratingAnchor = false',
           'resolvePendingAnchor(pagesLeft - 1)',
@@ -179,6 +179,59 @@ describe('阅读锚点水合防重入与代际（fix-android-offline-queue-robus
     expect(between.split('\n').length, '同处重置：清 pendingAnchor 后紧接着代际 +1').toBeLessThanOrEqual(3)
     const between2 = invalidate.slice(genAt + 'anchorHydrationGen++'.length, lockAt)
     expect(between2.split('\n').length, '代际 +1 后紧接着清锁').toBeLessThanOrEqual(2)
+  })
+})
+
+describe('过期水合页不写进列表（fix-android-offline-stale-hydration）', () => {
+  const controllers = [
+    {
+      file: 'ChatController.kt',
+      idExpr: 'botId',
+      capture: 'val cursor = earlierCursor ?: return onDone(false)',
+      stale: 'if (earlierCursor != cursor) return@readApi onDone(true)',
+      decode: 'DsbotModels.decodeChatPage(it)',
+      cursorWrite: 'earlierCursor = ',
+    },
+    {
+      file: 'RoomChatController.kt',
+      idExpr: 'roomId',
+      capture: 'val earlier = cursor ?: return onDone(false)',
+      stale: 'if (cursor != earlier) return@readApi onDone(true)',
+      decode: 'RoomChat.decodeRoomPage(it)',
+      cursorWrite: 'cursor = ',
+    },
+  ]
+  for (const { file, idExpr, capture, stale, decode, cursorWrite } of controllers) {
+    it(`stale-hydration-page-guard：${file} 读取回调先判代际与 ${idExpr}、再判游标，两句都早于解码与列表 / 游标 / 缓存写入`, () => {
+      const body = funBody(read(file), 'private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit)')
+      const readAt = body.indexOf('readApi(')
+      expect(readAt, '要经 readApi 读取').toBeGreaterThanOrEqual(0)
+      // 游标随请求捕获（在发请求之前），回调里才有得比
+      expect(body.slice(0, readAt), '发请求前捕获游标').toContain(capture)
+      // 只看回调块：ChatController 函数开头的捕获行也含「cursor = 」，按整个函数找会误命中
+      const callback = braceBlock(body, readAt)
+      const head = '{ res ->'
+      expect(callback, '读取回调').toContain(head)
+      const statements = callback
+        .slice(callback.indexOf(head) + head.length)
+        .split('\n')
+        .map((line) => line.trim())
+        .filter((line) => line !== '' && !line.startsWith('//'))
+      const genCheck = `if (gen != anchorHydrationGen || ${idExpr} != id) return@readApi onDone(false)`
+      expect(statements[0], '回调第一句：代际与会话').toBe(genCheck)
+      expect(statements[1], '回调第二句：游标').toBe(stale)
+      inOrder(callback, [genCheck, stale, 'val page =', decode, 'rows = ', cursorWrite, 'saveToCache()', 'onDone(true)'], '读取回调')
+    })
+  }
+
+  it('offline-gate-comment-current：offlineFailureGate 的注释写明不复用协调器计数的现行原因，旧说法不再出现', () => {
+    const src = read('NativeShell.kt')
+    for (const point of ['不复用协调器的计数：它只数自己的探活，切网时还会归零', '首败转「重连中」不走 leaveOffline', '不会清协调器的退避与连败']) {
+      expect(src).toContain(point)
+    }
+    for (const old of ['把协调器的退避与连败一起归零', '会经 onStatus → leaveOffline']) {
+      expect(src).not.toContain(old)
+    }
   })
 })
 
