@@ -1,0 +1,133 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-own-message-markdown-contrast
+sections:
+  Implementation:
+    own-message-muted:
+      text: |-
+        修经典界面「自己消息（用户气泡）里的列表标记与代码块标题」低对比：它们用 `colors.inkMuted`（主题 onSurface 加透明度），压在 `primaryContainer`（用户气泡）底上对比仅约 1.0–1.5（fei 除外）。改为按气泡内容色选弱化色：用户气泡（`fromUser && !flat`）用 `MaterialTheme.colorScheme.onPrimaryContainer`（tokens 里 userText/user 对比全主题 ≥4.72:1）；其余保持 `colors.inkMuted`。只改这 4 个文件 + 新测试 + change 目录：`MarkdownText.kt`、`CollapsibleMessage.kt`、`BotChatPage.kt`、`RoomChatPage.kt`、新 `scripts/android-own-message-markdown-contrast.test.mts`；不改其它文件、不改规格/标准。
+
+        1. `MarkdownText.kt`：
+           - `fun MarkdownText(...)` 增加参数 `muted: Color = AppColors().inkMuted`（KDoc 写明用途）。
+           - `private fun ListItemRow(marker: String, muted: Color, content: @Composable () -> Unit)`，标记 `Text` 的 `color = muted`（不再用 `colors.inkMuted`）；`MdBlock.Bullet/Ordered/Task` 三处调用传 `muted = muted`。
+           - `private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?, muted: Color)`，标题「代码/Code」的 `color = muted`；`MdBlock.Code` 调用传 `muted = muted`。其它颜色/布局不动。
+        2. `CollapsibleMessage.kt`：`CollapsibleMessageBody(...)` 增加参数 `muted: Color = AppColors().inkMuted`；内部两处 `MarkdownText(...)` 都传 `muted = muted`。
+        3. `BotChatPage.kt` 的 `MessageBubble`：在 `val colors = AppColors()` 后加 `val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted`；把该函数内 `CollapsibleMessageBody(...)` 与 `MarkdownText(markdown, ...)` 两处都传 `muted = markdownMuted`。不要改其它调用点（如 `StreamingBubble`）。
+        4. `RoomChatPage.kt` 的 `RoomMessageBubble`：同样在 `val colors = AppColors()` 后加 `val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted`；该函数内 `CollapsibleMessageBody(...)` 与 `MarkdownText(markdown, ...)` 两处都传 `muted = markdownMuted`。
+        5. 新增 `scripts/android-own-message-markdown-contrast.test.mts`（只读源码 + tokens.json 的结构/对比断言；至少 3 个 `it`，旧文件上必须失败）：
+           - `markdown-muted-threading`：`MarkdownText` 签名含 `muted: Color = AppColors().inkMuted`；`ListItemRow` 与 `MdCodeBlock` 形参含 `muted: Color`，且标记/标题 Text 使用 `color = muted`（不得再用 `color = colors.inkMuted` 在这两处）；三处列表与 `Code` 块调用都传 `muted = muted`。
+           - `bubble-uses-content-muted`：用 funBody 截取 `internal fun MessageBubble(` 与 `private fun RoomMessageBubble(`：「`val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted`」在函数内；函数内 `CollapsibleMessageBody(` 与 `MarkdownText(markdown` 调用都含 `muted = markdownMuted`；`CollapsibleMessageBody` 签名含 `muted: Color = AppColors().inkMuted` 且其内部两处 `MarkdownText(` 含 `muted = muted`。
+           - `user-muted-contrast-tokens`：读 `testdata/design/tokens.json` 的 `themes`，对全部内置主题 light/dark 实算 WCAG 对比度：`userText` 对 `user` ≥ 4.5（当前最低约 4.72）；同时验证旧做法（把 `text` 以 light 0.52 / dark 0.56 透明度叠在 `user` 上）至少有一档 < 4.5（说明为何要按气泡取 contentColor；若实算没有低于 4.5 的档位请如实调整断言阈值/枚举，并在报告说明）。
+        6. 红/绿/变异：
+           - 先只放测试（源码未改）跑 `npx vitest run scripts/android-own-message-markdown-contrast.test.mts` 取红存 `/tmp/android-own-msg-contrast/red.log`；改完重跑全绿存 `green.log`。
+           - 至少 3 项变异（/tmp 源码副本，每项让新测试红后还原，日志 `mutations.log`）：a) MessageBubble 把 markdownMuted 改回 `colors.inkMuted`；b) RoomMessageBubble 改回；c) MdCodeBlock 标题改回 `colors.inkMuted`（或 ListItemRow 改回）。
+           - 流程（门过才 apply）：只暂存 5 个文件提交（不含 tasks 状态，禁用 `git add -A`）→ 树干净后原样执行下面 command（EXIT=0 且 `T1_OWN_MSG_CONTRAST_OK`）→ 通过后 `strict-spec-cli apply fix-android-own-message-markdown-contrast` 标 t1 complete 并提交 tasks 状态。失败停手回报。
+           - 环境：`:app` 构建需本机既有 keystore；缺则停手回报不绕过；门会处理 `node_modules` 与 `tstunnel.aar`。
+           - 完成后证据复制到 `~/.local/share/dsh-handoff/fix-android-own-message-markdown-contrast/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`（只写 t1）；不要归档/合推/清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-own-message-markdown-contrast
+        D=/tmp/android-own-msg-contrast
+        mkdir -p "$D"
+        T=scripts/android-own-message-markdown-contrast.test.mts
+        M=android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText.kt
+        C=android/app/src/main/kotlin/work/keepwriting/dshanywhere/CollapsibleMessage.kt
+        B=android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        R=android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt
+        test -s "$T"
+        grep -qF 'markdownMuted' "$B"
+        grep -qF 'markdownMuted' "$R"
+        grep -qF 'muted' "$M"
+        grep -qF 'muted' "$C"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(MarkdownText|CollapsibleMessage|BotChatPage|RoomChatPage)\.kt|scripts/android-own-message-markdown-contrast\.test\.mts|\.strict-spec-driven/changes/fix-android-own-message-markdown-contrast/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$T" > "$D/t1-struct.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-struct.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/t1-struct.log"
+        grep -qF "$T" "$D/t1-struct.log"
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest > "$D/t1-build.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-build.log"
+        grep -qE '> Task :app:testDebugUnitTest' "$D/t1-build.log"
+        echo T1_OWN_MSG_CONTRAST_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净且改动已提交后，执行 `strict-spec-cli apply fix-android-own-message-markdown-contrast` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 存在性护栏（新测试文件、`markdownMuted` 已进 BotChatPage/RoomChatPage、`muted` 已进 MarkdownText），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `MarkdownText.kt`/`CollapsibleMessage.kt`/`BotChatPage.kt`/`RoomChatPage.kt`/新测试/change 目录；红线路径 0 diff；清旧 Android core XML 后跑 622 字节完整回归（sha256 205db76f…）EXIT=0、标记齐（含新测试被 vitest 执行）、Android core XML 零失败、`NATIVE_REFERENCES=0`、`strict-spec-cli verify` valid 2/2。通过后复制证据到 `~/.local/share/dsh-handoff/fix-android-own-message-markdown-contrast/evidence/impl/`，更新 HANDOFF/STATUS（含 t2 数字）；不要归档/合推/清理 worktree。若 dev 前进：先 `git merge dev`，冲突停手回报，合并后重跑 t1/t2；失败保留日志停手回报。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-own-message-markdown-contrast
+        D=/tmp/android-own-msg-contrast
+        mkdir -p "$D"
+        T=scripts/android-own-message-markdown-contrast.test.mts
+        B=android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        R=android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt
+        M=android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText.kt
+        test -s "$T"
+        grep -qF 'markdownMuted' "$B"
+        grep -qF 'markdownMuted' "$R"
+        grep -qF 'muted' "$M"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(MarkdownText|CollapsibleMessage|BotChatPage|RoomChatPage)\.kt|scripts/android-own-message-markdown-contrast\.test\.mts|\.strict-spec-driven/changes/fix-android-own-message-markdown-contrast/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src/test android/core src electron e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android/app/build.gradle.kts | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-own-message-markdown-contrast\.test\.mts \([0-9]+ tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no core xml'
+        fail = 0
+        for p in files:
+            root = ET.parse(p).getroot()
+            fail += int(root.get('failures', '0')) + int(root.get('errors', '0'))
+        assert fail == 0, fail
+        print('T2_CORE_XML_OK files=%d' % len(files))
+        "
+        node scripts/native-retirement.mts > "$D/guard.out" 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' "$D/guard.out"
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-own-message-markdown-contrast > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
