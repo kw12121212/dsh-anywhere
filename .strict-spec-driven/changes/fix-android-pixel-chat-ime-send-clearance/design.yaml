@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-pixel-chat-ime-send-clearance
+approach:
+  - 两处竖屏外层 Column（PixelBotChatOverlay、PixelRoomView）保留 .consumeWindowInsets(WindowInsets.ime)（子树聊天页自带 imePadding 不再在定高框内二次挤压），在 Column 前读取 val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)，modifier 追加 .then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)；PIXEL_CHAT_IME_LIFT_DP = 12.dp（文件内私有常量）。系统平移量按键盘弹出前布局固定为 743px（V1 实证），12dp=31.5px 补偿输入框底与按钮行底约 19–29px 的差，使发送/添加按钮下缘落到键盘顶上方；键盘收起时 imeBottomPx=0、布局与现版一致。宽屏/横屏分支、清单与其它文件不动。新增 scripts/android-pixel-chat-ime-send-clearance.test.mts（结构锁定常量、两处 consume+条件抬升、无 imePadding、宽屏不动），最小适配 scripts/android-pixel-chat-ime-and-layout.test.mts 的 pixel-room-ime-consume。模拟器（Windows 侧 API 36 只读实例 + mock）修前/修后测私聊与群聊：发送/添加按钮节点下缘 ≤ 键盘顶 − 4px，键盘关时发送键中心 y 与修前一致；先在未改源码上取红，改后取绿并留证据。L1：跳方案预审，程序员实施、铁匠实现评审。
+decisions:
+  ime-visible-lift:
+    decision: 键盘可见时两处竖屏外层 Column 追加 12dp 底部内边距（读取 WindowInsets.ime.getBottom(LocalDensity.current) > 0），不改为全量 imePadding()。
+    rationale: V1 实证系统平移固定 743px、外层全量 imePadding 会叠成整块再上移约 790px（E1）；实测发送键下缘超键盘约 19px（节点 40dp），触控区约 29px；12dp=31.5px 两者都覆盖并留约 12px；不动清单（方案 A 暂缓）；键盘收起零变化。
+  structural-test-and-adapt:
+    decision: 新增 scripts/android-pixel-chat-ime-send-clearance.test.mts 锁两处竖屏 Column 的 consume + 条件 12dp 抬升与宽屏不动/无 imePadding；最小适配既有 pixel-room-ime-consume 断言。
+    rationale: 旧断言锁「只 consume」与新行为冲突，旧源码即红基线；像素坐标只能模拟器验收（CI 无模拟器），源码结构测试可在完整回归里防回退。
+  emulator-evidence:
+    decision: 模拟器修前/修后各测私聊与群聊并保存 uiautomator XML + 键盘帧；t1 门解析 evidence XML 断言 after 发送/添加按钮节点 bottom ≤ ime_top − 4 且 before > ime_top，键盘关时发送键中心 y 前后一致，APK sha256 与 evidence/apk-sha256.txt 一致。
+    rationale: 19px 是像素级缺陷，结构测试不能证明消除；解析真实 XML/frame 比人读截图可判真伪；APK 哈希绑定证据与最终代码。
+  lane-light:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 只恢复像素聊天可用性，2 个生产改动点（约 6 行）+ 结构测试 + 测试适配，不改规格/标准/场景/接口；范围单一、风险局部。
+alternatives:
+  - option: 外层直接用 imePadding()（全量 IME 高度）
+    reason: V1 E1 实测叠加系统平移：标题被推出屏、发送键 y≈600、键盘上方留白约 830px；弃用。
+  - option: 清单声明 windowSoftInputMode=adjustResize（方案 A）
+    reason: 改全 App 键盘策略，约 24 个含输入框页面需补 insets；老板 12-23 已决定暂缓；弃用。
+  - option: 只改 ChatComposerCard 让按钮底与焦点输入框底对齐（缩输入框底部内边距/挪按钮）
+    reason: 48dp 按钮与 24dp 文字行视觉居中本身差约 12dp，强行对齐会让按钮比文字高约 12dp；经典页共用同一组件；弃用。
+  - option: 在对话框/输入卡加固定底部留白
+    reason: 系统平移按焦点输入框底计算，输入框与按钮相对位置不变、平移跟着输入框走，留白随整体平移，按钮仍低同样距离；无效。
+  - option: 把发送键从 ChatComposerCard 的 Row 里移出单独定位或改字号
+    reason: 改动面大、与经典页共用、超 L1；弃用。
+risks:
+  - 12dp 基于 API 36/1080×2400/420dpi 实测的 19–29px 差；系统平移公式（输入框底对齐键盘顶）对不同 IME 高度不变，结论应适用；若未来改 ChatComposer 内边距/按钮高度需复核抬升量（常量由测试锁定）。
+  - 键盘弹起时整块内容再上移 12dp，背景/场景可用高少 12dp；顶栏仍被系统平移推出屏顶（现状不变）。
+  - 模拟器只覆盖 API 36 竖屏；横屏/宽屏、其它 API、真机未测，记残余。
+  - 结构测试绑定表达式文本，等价重写会红；模拟器验收不进 CI（完整回归只跑结构测试与单测）。
+  - 其余 IME 遗留（经典页/全局策略）不在本单。
