@@ -48,12 +48,16 @@ requirements:
         - THEN: 指出是哪一项有问题并退出，不留下部分文件
   steps-print-by-default:
     strength: MUST
-    statement: 每个步骤脚本不带参数时 MUST 只打印说明和将执行的命令，不改动任何东西；只有明确写 run 或 rollback 才执行，参数不认识时拒绝。
+    statement: 每个步骤脚本不带参数时 MUST 只打印说明和将执行的命令，不改动任何东西；只有明确写 run 或 rollback 才执行；20-gateway 另外只接受 upgrade <新程序 SHA-256> 与 upgrade-rollback，其它步骤以及任何不认识的参数 MUST 拒绝。
     scenarios:
       dry:
         - GIVEN: 一份刚生成的步骤脚本
         - WHEN: 机主不带参数运行
         - THEN: 看到命令清单，系统命令一次都没有被调用，文件没有变化
+      upgrade-only-gateway:
+        - GIVEN: 20-gateway 以外的步骤脚本
+        - WHEN: 机主传入 upgrade 或 upgrade-rollback
+        - THEN: 退出非 0，系统命令一次都没有被调用，文件没有变化
   steps-guarded:
     strength: MUST
     statement: 执行步骤 MUST 先检查前提再动手，任一命令失败立即停止，结束后核对结果；失败时说明停在哪里和怎样回退。04:00 到 08:00 之间拒绝执行。会重启 dsh-web 的执行与回退必须带固定参数 --owner-approved-dsh-web-restart，否则在改动前拒绝；脚本自己运行在 dsh-web 之内时也拒绝，并给出脱离它运行的命令。
@@ -170,3 +174,107 @@ requirements:
         - GIVEN: 手册与生成的脚本
         - WHEN: 核对步骤名和命令
         - THEN: 每个脚本都在手册里，手册没有提到不存在的脚本或子命令
+  rollback-requires-verifiable-save:
+    strength: MUST
+    statement: 每个改动现网的步骤在回滚时 MUST 先确认第一次执行前的保存完整：清单存在且版本受支持，每个文件或目录（目录按内部条目递归）原来有或没有、类型、权限与内容校验都与备份一致，单元启用与运行状态、Tailscale 映射记录齐全。清单缺失、旧格式、条目缺失、内容、类型或哈希不符时，MUST 以非 0 退出且不停止服务、不改任何文件或映射。原来不存在的文件 MUST 在清单里留记录，回滚时据此删除，不得把备份缺失当作原来不存在。远端步骤的备份目录缺失但目标文件仍存在时同样 MUST 拒绝，不得静默成功。
+    scenarios:
+      legacy-save-refused:
+        - GIVEN: 某步骤只有旧版保存，只有实际备份文件而没有清单
+        - WHEN: 机主回滚
+        - THEN: 退出非 0，文件、单元、服务和映射零改动
+      missing-entry-refused:
+        - GIVEN: 新格式清单缺一项，或某个备份文件丢失
+        - WHEN: 机主回滚
+        - THEN: 退出非 0，零改动
+      tampered-save-refused:
+        - GIVEN: 备份文件的内容、类型或权限与清单不符
+        - WHEN: 机主回滚
+        - THEN: 退出非 0，零改动
+      absent-recorded:
+        - GIVEN: 首次执行前某文件原本不存在，清单已记录
+        - WHEN: 机主回滚
+        - THEN: 只删除该步骤新装的文件，其它文件和单元恢复原状
+      remote-relay-legacy:
+        - GIVEN: 公网主机上只有旧的 relay 备份且没有清单
+        - WHEN: 40-relay-server 回滚
+        - THEN: 远端文件与服务零改动并报错
+      symlink-preserved:
+        - GIVEN: 首次执行前某路径是符号链接且清单记录了类型与目标
+        - WHEN: 机主回滚
+        - THEN: 恢复为原来的符号链接，其他文件和单元回到原状
+      remote-relay-missing-backup:
+        - GIVEN: 本地 saved 存在，但公网主机上的 relay 备份目录缺失且目标文件仍在
+        - WHEN: 40-relay-server 回滚
+        - THEN: 退出非 0，本地与远端都零改动
+      remote-relay-state-lost:
+        - GIVEN: 公网主机上的 relay 备份清单缺少 enabled 或 active 条目，或哈希与备份不符
+        - WHEN: 40-relay-server 回滚
+        - THEN: 退出非 0，远端文件与服务零改动
+  gateway-upgrade-rollback:
+    strength: MUST
+    statement: 20-gateway MUST 支持独立升级与撤销升级：upgrade <新程序 SHA-256> 只在网关已部署且运行时接受，核对新程序哈希与无副作用试运行后，在替换任何文件之前把上一版程序、单元、单元状态和当时 state.json 的 schema 完整写入 upgrades 下的临时目录并原子改名为正式编号快照；未完成临时目录不算正式快照，下次升级前清理。每次升级单独保留快照；upgrade-rollback 不要求网关当前在运行，只要最新正式快照完整且当前 state.json 的 schema 与快照一致，就按后进先出恢复上一版程序、单元及单元状态并重启核对，保留升级后的 state.json、设备登记与会话；没有任何正式快照时安全退出 0 且不改动；存在正式快照但缺失、未完成、损坏或 schema 不同时 MUST 拒绝且不改动。upgrade 与 upgrade-rollback 不校验也不修改 saved，旧格式 saved 上 MUST 可正常升级和撤销，撤销后旧 saved 保持原样且整步 rollback 仍因旧格式拒绝。存在升级快照时 rollback MUST 拒绝并提示先撤销升级。已部署后 run 仅在 saved 已存在、且已安装的程序或单元存在并与待安装源内容不同时 MUST 拒绝并提示用 upgrade；已安装目标缺失时 MUST 允许 run 续跑补齐。升级在 04:00 到 08:00 之间拒绝，撤销升级不受时间窗限制。
+    scenarios:
+      upgrade-success:
+        - GIVEN: 20-gateway 已部署运行，新程序哈希匹配且能运行
+        - WHEN: 机主执行 upgrade 并给出正确 SHA-256
+        - THEN: 替换程序和单元、重启并核对，state.json 与设备保留，快照包含上一版
+      upgrade-rejects-bad-input:
+        - GIVEN: 新程序哈希不匹配，或新程序无法无副作用试运行
+        - WHEN: 机主执行 upgrade
+        - THEN: 退出非 0，网关和保存不变
+      upgrade-rejects-not-deployed:
+        - GIVEN: 网关未运行，或该步骤没有部署过
+        - WHEN: 机主执行 upgrade
+        - THEN: 退出非 0，零改动
+      upgrade-rollback-success:
+        - GIVEN: 网关已经升级
+        - WHEN: 机主执行 upgrade-rollback
+        - THEN: 恢复上一版程序、单元和启停状态，当前 state.json、设备登记与吊销不变
+      upgrade-rollback-multiple:
+        - GIVEN: 连续两次升级
+        - WHEN: 连续执行两次 upgrade-rollback
+        - THEN: 先回到中间版，再回到最初版
+      upgrade-rollback-schema-changed:
+        - GIVEN: 升级后 state.json 的 schema 值发生变化
+        - WHEN: 机主执行 upgrade-rollback
+        - THEN: 退出非 0，程序、单元和状态都不变
+      upgrade-rollback-corrupt:
+        - GIVEN: 最近一次升级快照缺项或内容损坏
+        - WHEN: 机主执行 upgrade-rollback
+        - THEN: 退出非 0，零改动
+      rollback-blocked-by-upgrade:
+        - GIVEN: 存在尚未撤销的升级快照
+        - WHEN: 机主执行整步 rollback
+        - THEN: 退出非 0，零改动，并提示先执行 upgrade-rollback
+      run-refuses-changed:
+        - GIVEN: 网关已部署，新渲染的程序或单元与已部署内容不同
+        - WHEN: 机主执行 run
+        - THEN: 退出非 0，零改动，并提示改用 upgrade
+      upgrade-other-step:
+        - GIVEN: 20-gateway 以外的步骤脚本
+        - WHEN: 机主执行 upgrade 或 upgrade-rollback
+        - THEN: 退出非 0，零改动
+      old-saved-upgrade:
+        - GIVEN: 20-gateway 的 saved 是旧格式且网关在运行
+        - WHEN: 连续执行 upgrade 与 upgrade-rollback
+        - THEN: 两次都成功并回到上一版，旧 saved 原样保留，之后整步 rollback 仍因旧格式拒绝
+      rollback-gateway-stopped:
+        - GIVEN: 升级在替换程序与单元之间中断或重启失败，网关当前未运行，最新正式快照完整且 schema 一致
+        - WHEN: 机主执行 upgrade-rollback
+        - THEN: 恢复上一版程序和单元、重启并核对成功
+      rollback-no-snapshot:
+        - GIVEN: 没有任何正式编号的升级快照
+        - WHEN: 机主执行 upgrade-rollback
+        - THEN: 退出 0，不修改程序、单元、状态或保存
+      run-repair-missing-target:
+        - GIVEN: saved 已存在，首次 run 已安装的程序与源内容一致但单元尚未安装
+        - WHEN: 机主重跑 run
+        - THEN: 允许续跑补齐，不因程序或单元不同拒绝
+      incomplete-snapshot-ignored:
+        - GIVEN: upgrades 下只有未完成的临时目录，没有正式编号快照
+        - WHEN: 机主执行 upgrade-rollback，随后再执行 upgrade
+        - THEN: 撤销视为没有快照退出 0 零改动；下次 upgrade 清理临时目录并成功
+      upgrade-time-window:
+        - GIVEN: 04:00 到 08:00 之间
+        - WHEN: 机主执行 upgrade，随后执行 upgrade-rollback
+        - THEN: upgrade 在改动前拒绝；upgrade-rollback 允许执行
