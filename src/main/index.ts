@@ -539,22 +539,22 @@ function wirePixelWindow(window: BrowserWindow): void {
   noteOriginChange(initialConfig.status === 'ok' ? initialConfig.url : null)
   // 离线读缓存：只缓存只读应答（state 的只读字段投影、chat、room-chat）与图片附件；
   // cookie 与任何写操作应答从不进入，缓存异常不影响主流程。聊天应答同时进入离线消息索引。
-  const cacheRead = (origin: string, endpoint: string, cacheKey: string, payload: unknown, value: unknown): void => {
+  const cacheRead = (origin: string, endpoint: string, cacheKey: string, payload: unknown, value: unknown, epoch: number): void => {
     try {
       if (endpoint === 'state') {
-        offlineStore.putReadCache(origin, cacheKey, endpoint, JSON.stringify(teamPayload(value)))
+        offlineStore.putReadCache(origin, cacheKey, endpoint, JSON.stringify(teamPayload(value)), Date.now(), epoch)
       } else if (endpoint === 'agent-chat') {
         // DSH Agent 会话页进入只读缓存与预取（electron-offline-first），不建消息索引
-        offlineStore.putReadCache(origin, cacheKey, endpoint, JSON.stringify(value))
+        offlineStore.putReadCache(origin, cacheKey, endpoint, JSON.stringify(value), Date.now(), epoch)
       } else if (endpoint === 'chat' || endpoint === 'room-chat') {
-        offlineStore.putReadCache(origin, cacheKey, endpoint, JSON.stringify(value))
+        offlineStore.putReadCache(origin, cacheKey, endpoint, JSON.stringify(value), Date.now(), epoch)
         const p = payload as { roomId?: unknown; sessionId?: unknown; botId?: unknown } | null
         const chatId = [p?.roomId, p?.sessionId, p?.botId].find((id): id is string => typeof id === 'string' && id !== '')
-        if (chatId !== undefined) offlineStore.indexMessages(origin, chatId, chatMessagesOf(value))
+        if (chatId !== undefined) offlineStore.indexMessages(origin, chatId, chatMessagesOf(value), epoch)
       } else if (endpoint === 'image') {
         const image = value as { mime?: unknown; data?: unknown } | null
         if (typeof image?.mime === 'string' && typeof image.data === 'string') {
-          offlineStore.putMedia(origin, cacheKey, image.mime, Buffer.from(image.data, 'base64'))
+          offlineStore.putMedia(origin, cacheKey, image.mime, Buffer.from(image.data, 'base64'), Date.now(), epoch)
         }
       }
     } catch {
@@ -655,9 +655,11 @@ function wirePixelWindow(window: BrowserWindow): void {
     post: async (base, endpoint, payload, timeoutMs) => {
       const origin = originOf(base)
       const cacheKey = `${endpoint}:${JSON.stringify(payload ?? {})}`
+      // 必须在请求前取：等待应答期间清过缓存或换过源，旧应答就不再写回缓存
+      const cacheEpoch = origin === null ? null : offlineStore.cacheWriteToken(origin)
       const res = await askHome(() => post(create, base, endpoint, payload, timeoutMs), home?.bound === true ? () => connection.recheck() : null)
       if (res.ok) {
-        if (origin !== null) cacheRead(origin, endpoint, cacheKey, payload, res.value)
+        if (origin !== null && cacheEpoch !== null) cacheRead(origin, endpoint, cacheKey, payload, res.value, cacheEpoch)
         return res
       }
       // 网络失败且当前离线：用同一请求的缓存应答顶上（没有缓存就原样返回失败）

@@ -355,6 +355,8 @@ function migrateCacheDb(db: DatabaseSync, queueDb: DatabaseSync): void {
 }
 
 export class PixelOfflineStore {
+  /** 按源的缓存写入代际（仅内存），clearCache 时递增。 */
+  private readonly cacheEpochs = new Map<string, number>()
   private readonly cacheDb: DatabaseSync
   private readonly queueDb: DatabaseSync
   private readonly attachmentsDir: string
@@ -381,7 +383,8 @@ export class PixelOfflineStore {
   // ---- 读缓存 / 媒体缓存 / 消息索引（缓存库）----
 
   /** 写入离线读应答缓存：仅允许白名单只读端点；首页（见 isPinnedPage）置顶，超限时只淘汰非置顶的最旧条目。 */
-  putReadCache(origin: string, cacheKey: string, endpoint: string, body: string, now = Date.now()): boolean {
+  putReadCache(origin: string, cacheKey: string, endpoint: string, body: string, now = Date.now(), epoch?: number): boolean {
+    if (epoch !== undefined && epoch !== this.cacheWriteToken(origin)) return false
     if (!CACHEABLE_READ_ENDPOINTS.has(endpoint)) return false
     const bytes = Buffer.byteLength(body, 'utf8')
     const pinned = isPinnedPage(endpoint, cacheKey) ? 1 : 0
@@ -428,7 +431,8 @@ export class PixelOfflineStore {
   }
 
   /** 写入媒体缓存（独立配额，超限只淘汰最旧媒体且不删刚写入的一条）；单条超过 16MiB 根本不写入，返回 false。 */
-  putMedia(origin: string, mediaKey: string, mime: string, data: Uint8Array, now = Date.now()): boolean {
+  putMedia(origin: string, mediaKey: string, mime: string, data: Uint8Array, now = Date.now(), epoch?: number): boolean {
+    if (epoch !== undefined && epoch !== this.cacheWriteToken(origin)) return false
     const bytes = data.byteLength
     if (bytes > MAX_MEDIA_ITEM_BYTES) return false
     this.cacheDb
@@ -465,7 +469,8 @@ export class PixelOfflineStore {
   }
 
   /** 索引聊天消息用于离线搜索。 */
-  indexMessages(origin: string, chatId: string, messages: readonly IndexedMessage[]): void {
+  indexMessages(origin: string, chatId: string, messages: readonly IndexedMessage[], epoch?: number): void {
+    if (epoch !== undefined && epoch !== this.cacheWriteToken(origin)) return
     const stmt = this.cacheDb.prepare(
       'INSERT OR REPLACE INTO message_index (origin, chat_id, msg_id, text, time) VALUES (?, ?, ?, ?, ?)'
     )
@@ -508,8 +513,14 @@ export class PixelOfflineStore {
     }
   }
 
+  /** 该源当前的缓存写入代际：发起读取前取，写入时带上；期间清过缓存或换源，旧代际的写入会被丢弃。 */
+  cacheWriteToken(origin: string): number {
+    return this.cacheEpochs.get(origin) ?? 0
+  }
+
   /** 清除缓存：只清缓存库三张表（队列库与附件目录不受影响），随后 checkpoint 与 VACUUM 回收空间。 */
   clearCache(origin: string): void {
+    this.cacheEpochs.set(origin, (this.cacheEpochs.get(origin) ?? 0) + 1)
     this.cacheDb.prepare('DELETE FROM read_cache WHERE origin = ?').run(origin)
     this.cacheDb.prepare('DELETE FROM media_cache WHERE origin = ?').run(origin)
     this.cacheDb.prepare('DELETE FROM message_index WHERE origin = ?').run(origin)
