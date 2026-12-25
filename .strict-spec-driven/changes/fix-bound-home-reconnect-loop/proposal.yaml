@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-bound-home-reconnect-loop
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 绑定家里电脑后的重连探活改为以家里网关状态为准：只有通过家里的认证网关或明确可识别的网关状态响应才算可达；旧入口或其他服务返回的 404/401、非网关响应、路由/TLS 失败都按不可达处理，进入既有退避与两连败离线。未绑定的旧入口探活与分流保持原样。
+    - 新增回归测试：在端口可达但 `/__gw/api/status` 返回 404/401 时，绑定后的 App 不出现约 1 秒一次的重连空转，退避按既有曲线增长，连续两次失败进入离线/可读错误，网关恢复应答后恢复在线并清零；结构测试锁定绑定/未绑定两条分支。
+  why:
+    - Redmi 远程登记成功后，新 App 绑定后只走 13080 的设备网关（HomeAccess.kt:71,261、Discovery.kt:166），而当前 13080 仍是旧 dsh-web。重连探活 DialProbe.probe 只要收到 HTTP 状态行就算可达，旧入口对 `/__gw/api/status` 的 404/401 被当成 Success；NetworkReconnectCoordinator/NativeShell 随即清零 offlineFailureGate 并立即重新 beginConnect，形成约 1 秒一次、无退避、不转离线的循环。
+    - 该循环违反 phone-home-access.problems-are-named（连不上时按原有离线方式处理）以及 android-dsbot 的退避/两连败离线行为；对用户是耗电、刷流量和永远“正在连接”，也会在切前门和后续设备上线时掩盖真实状态。
+scope:
+  in:
+    - Android 绑定家里后的重连探活与失败分类：NativeShell.kt 的 probeDialer（含 graph.home.handles(clean) 绑定分支），以及为做只读、无提示的网关健康判定所需的最小 HomeAccess/GatewaySession/DialProbe/NetworkReconnectCoordinator 改动。
+    - 新增回归测试 android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt 与结构测试 scripts/android-bound-home-reconnect.test.mts；允许为可测试性抽小函数/小类，但行为须由绑定后的真实探活路径使用，并在修复前复现 404/401 循环。
+  out:
+    - 不切前门，不部署或修改网关、dsh-web、tailscale serve、dsh-lan.socket、发现服务、13080/18791、ACL/SSH/防火墙/frp；不发版、不动华为或发布物、不改 Redmi 的设备/登录/锁屏/数据。
+    - 不新增绑定后回退旧 token/旧入口的兜底；不改绑定、登录/TOTP、证书、吊销、解除绑定、发现与路线选择语义；不修改桌面端/Electron、Go 工具或服务端。
+    - 不新增规范或技术标准（修复的是已有要求的实现）；不新增/改公共 UI 文案（沿用既有离线/连接错误状态）；手册的 L0 修正另做，不属本 change。
+    - 不把 Android 真机复测和候选包安装纳入本 change；保留 Redmi 作为修复后的复测与切前门金丝雀。
+unchanged_behavior:
+  - 未绑定家里时的旧入口/token 路线、其探活/连接/离线/重试行为以及 DialProbe 对普通地址按 HTTP 响应可达的判定保持不变。
+  - 网络回调、回前台、手动重试、发送触发等既有入口、代际、前台标志与 refreshNetworkFacts 等前置副作用不变（lesson-f8af3a）；不改变协调器对普通 tailnet 目标的判定。
+  - 绑定后的网关登录/TOTP、证书续期、吊销、解除绑定、发现、路线选择、离线查看/缓存和排队发送行为不变；仅非网关不可达的探活分类及由此触发的既有离线重试改变。
+  - 项目完整回归命令与现有测试、构建/发版规则不变；任何服务、tailscale 映射、systemd 单元和现网文件都不变。

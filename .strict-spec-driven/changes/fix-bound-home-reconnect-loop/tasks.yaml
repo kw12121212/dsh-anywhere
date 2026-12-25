@@ -1,0 +1,135 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-bound-home-reconnect-loop
+sections:
+  Implementation:
+    t1-implement-probe-fix-and-tests:
+      text: |-
+        在 worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-bound-home-reconnect-loop`（分支 `fix/bound-home-reconnect-loop`，起点为包含本提案与 L0 手册修正的最新 dev）实施；先确认工作树干净，准备 `android/app/libs/tstunnel.aar` 与依赖。
+
+        1) 先写红基线（尚未改生产代码）：新增 `android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt` 和 `scripts/android-bound-home-reconnect.test.mts`。用本地假网关/假连接器让端口可达、`/__gw/api/status` 返回真实 404/401，另覆盖 200 JSON（含 `authenticated=false`）与合法网关错误 JSON；先在未改生产代码的 base 副本上运行并保留红日志：旧实现把 404/401 当可达、`offlineFailureGate` 被清零、退避不增长且不转离线；结构测试在 base 也应红。记录“红”的日志到 `/tmp/dsh-bound-home-reconnect/red.log`（不得把生产修复提前改上再伪造红）。
+
+        2) 生产修复（只按本单范围）：`graph.home.handles(clean)` 的绑定分支不再用 `DialProbe` 的“任意 HTTP 状态行即可达”，改走只读、无提示、不登录、不续证的网关健康判定（复用 `GatewaySession.status` 对 `/__gw/api/status` 的证书与 JSON 语义，可按 design 抽出最小可测试的 core 方法）。合法网关响应或合法网关结构化错误（如吊销、登录过期、重绑类）算可达，交回既有 check-in/错误页处理；路由/TLS 失败、无响应、非网关 HTTP 404/401/HTML/非法 JSON 算不可达，映射为协调器失败，使既有 `RetryScheduled`、两连败离线与退避生效。非绑定分支继续使用原 `DialProbe.probe`；网络回调、回前台、手动重试、发送 nudge 等入口与 `refreshNetworkFacts`、代际、前台标志等前置副作用不变。禁止测试专用开关或把分类常量只写在测试里。
+
+        3) 测试要求：`BoundHomeReconnectTest` 至少 4 个 `@Test`，覆盖 404 与 401 时反复探活不返回 `Connected`、退避延迟按既有曲线增长且失败计数不归零、连续失败达到两连败离线阈值（真实 `OfflineFailureGate` 或既有状态路径）、切回 200/合法网关响应后恢复并清零；绑定探活分类与重试决策必须由生产代码使用且测试可直接驱动。`android-bound-home-reconnect.test.mts` 用源码结构断言锁定：绑定分支使用网关健康探针、未绑定分支保留 `DialProbe.probe`、既有离线/重连失败入口未被绕过，并至少有一条负向断言。
+
+        4) 变异：至少两项——(a) 把绑定分支探针退回 `DialProbe`（任意 HTTP 可达）；(b) 把 404/401 分类成可达——都必须让针对性测试变红；还原后全绿。把变异与红/绿证据存到 `/home/wx766/.local/share/dsh-handoff/fix-bound-home-reconnect-loop/evidence/impl/`，并写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`（记录红/绿/变异、残余、未做真机复测）。
+
+        5) 只改允许的 Android 生产/测试文件和本 change 目录；不改 docs、规则、配置、其它模块或服务；不安装真机、不提交/推送 main/tag。完成后用 `strict-spec-cli apply fix-bound-home-reconnect-loop` 标 t1 complete，只暂存本单文件提交（禁用 git add -A），记录 commit hash，再原样执行下面 command。失败即停手回报，不放宽断言/测试。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-bound-home-reconnect-loop
+        D=/tmp/dsh-bound-home-reconnect
+        mkdir -p "$D"
+        T1=android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt
+        S1=scripts/android-bound-home-reconnect.test.mts
+        test -s "$T1"
+        test -s "$S1"
+        grep -qF 'class BoundHomeReconnectTest' "$T1"
+        test "$(grep -c '@Test' "$T1")" -ge 4
+        grep -qF '404' "$T1"
+        grep -qF '401' "$T1"
+        grep -qF 'BoundHomeReconnect' "$S1"
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        export JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=/home/wx766/Android/Sdk
+        export ANDROID_SDK_ROOT=/home/wx766/Android/Sdk
+        npx vitest run scripts/android-bound-home-reconnect.test.mts > "$D/structure.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/structure.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/structure.log"
+        android/gradlew -p android/core test --tests 'work.keepwriting.core.BoundHomeReconnectTest' > "$D/core-test.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/core-test.log"
+        android/gradlew -p android :app:testDebugUnitTest :app:assembleDebug > "$D/app-test.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/app-test.log"
+        grep -qE '> Task :app:testDebugUnitTest' "$D/app-test.log"
+        echo T1_BOUND_HOME_RECONNECT_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门：确认 t1 complete、树干净后，先自行跑一遍完整回归确保无环境问题；再执行 `strict-spec-cli apply fix-bound-home-reconnect-loop` 标 t2 complete 并提交 tasks 状态，随后原样执行下面 command 作为最终门。command 会校验范围白名单、红线、干净树、config 原文 622B/sha 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11 的完整回归、全量回归标记、Android core XML 零失败、:app:testDebugUnitTest 真跑，以及 `strict-spec-cli verify` 2/2（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/dsh-bound-home-reconnect/ 产物（red/green/structure/app/regression/verify、变异日志等）复制到 `~/.local/share/dsh-handoff/fix-bound-home-reconnect-loop/evidence/impl/`，并留 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`（含红/绿/变异、残余：真机复测、切前门后登录、无副脑独立预审）。本单不 archive、不合推 main、不清理 worktree；失败保留日志并停手回报，不改门禁/断言。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-bound-home-reconnect-loop
+        D=/tmp/dsh-bound-home-reconnect
+        mkdir -p "$D"
+        base=$(git merge-base HEAD dev)
+        allowed='^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell\.kt|android/core/src/main/kotlin/work/keepwriting/core/(HomeAccess|GatewaySession|DialProbe|NetworkReconnectCoordinator)\.kt|android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest\.kt|scripts/android-bound-home-reconnect\.test\.mts|\.strict-spec-driven/changes/fix-bound-home-reconnect-loop/.*)$'
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE "$allowed" | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt | wc -l)" = 1
+        test "$(git diff --name-only "$base" -- android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt | wc -l)" = 1
+        test "$(git diff --name-only "$base" -- scripts/android-bound-home-reconnect.test.mts | wc -l)" = 1
+        echo T2_REQUIRED_FILES_OK
+        test "$(git diff --name-only "$base" -- docs tools package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows testdata assets src electron e2e android/tstunnel | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        echo T2_MARKERS_OK
+        export JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=/home/wx766/Android/Sdk
+        export ANDROID_SDK_ROOT=/home/wx766/Android/Sdk
+        android/gradlew -p android :app:testDebugUnitTest > "$D/app-tests-final.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/app-tests-final.log"
+        grep -qE '> Task :app:testDebugUnitTest' "$D/app-tests-final.log"
+        python3 - <<'PY'
+        import glob, xml.etree.ElementTree as ET, sys
+        fails = []
+        total = 0
+        seen_bound = False
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root = ET.parse(p).getroot()
+            if 'BoundHomeReconnectTest' in p:
+                seen_bound = True
+            for tc in root.iter('testcase'):
+                total += 1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname', '') + '.' + tc.get('name', ''))
+        assert total > 0 and seen_bound and not fails, (total, seen_bound, fails)
+        print('T2_ANDROID_CORE_XML_OK', total)
+        PY
+        strict-spec-cli verify fix-bound-home-reconnect-loop > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True, d
+        assert d.get('totalTasks') == 2, d
+        assert d.get('completeTasks') == 2, d
+        assert d.get('remainingPending') == 0, d
+        assert d.get('openQuestionCount') == 0, d
+        assert d.get('diagnostics') == [], d.get('diagnostics')
+        print('T2_VERIFY_OK')
+        "
+        E=/home/wx766/.local/share/dsh-handoff/fix-bound-home-reconnect-loop/evidence/impl
+        mkdir -p "$E"
+        for f in red.log npm-ci.log structure.log core-test.log app-test.log base-cmd.txt regression.log app-tests-final.log verify.json; do
+          test -f "$D/$f" && cp "$D/$f" "$E/$f"
+        done
+        echo T2_EVIDENCE_COPIED
