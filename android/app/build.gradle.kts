@@ -120,6 +120,16 @@ android {
     }
 
     sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/pixelAssets").get().asFile.absolutePath)
+
+    testOptions {
+        unitTests {
+            all {
+                it.useJUnitPlatform()
+                // 测试每次都真跑：本工程开了构建缓存，不加这行时删掉结果再跑只会取缓存
+                it.outputs.upToDateWhen { false }
+            }
+        }
+    }
 }
 
 val syncPixelAssets = tasks.register<Copy>("syncPixelAssets") {
@@ -168,4 +178,7 @@ dependencies {
     // WebView 代理覆盖（android-proxy-routing）：把 WebView 指向进程内代理桥。
     // 设备上的仪器测试（device-sign-in：系统 Keystore 与确认界面只能在设备上验证），不进安装包
     androidTestImplementation("androidx.test:runner:1.7.0")
+    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

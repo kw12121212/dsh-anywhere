@@ -25,7 +25,7 @@ sections:
         echo T1_APP_UNIT_TEST_RED_OK
     t2-wire-gradle:
       text: 实施构建配置（只改 `android/app/build.gradle.kts`）：1) 在 `android { ... }` 块内（`sourceSets` 之后、`syncPixelAssets` 之前）加 `testOptions { unitTests { all { it.useJUnitPlatform(); it.outputs.upToDateWhen { false } } } }`（注释说明 `upToDateWhen` 防构建缓存假跑；不设 `isReturnDefaultValues`）；2) 在 `dependencies { ... }` 末尾加 `testImplementation(platform("org.junit:junit-bom:5.13.4"))`、`testImplementation("org.junit.jupiter:junit-jupiter")`、`testRuntimeOnly("org.junit.platform:junit-platform-launcher")`（与 android/core 同坐标版本）；其它构建配置/插件/依赖一字不动。3) 原样运行下方 command（与 gates/t2.sh 逐字节一致，1621B/dae892214ad22644；会先 rm -rf android/app/build/test-results/testDebugUnitTest，复制主仓 gitignored 的 tstunnel.aar，export JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk 后跑 `:app:testDebugUnitTest :app:assembleDebug`），必须 EXIT=0，`BUILD SUCCESSFUL`，日志恰有 `> Task :app:testDebugUnitTest` 行（真跑，非 FROM-CACHE/UP-TO-DATE），JUnit XML：HydrationAnchorTest 15 条、failures=0、errors=0、skipped=0，输出 T2_APP_UNIT_TESTS_OK；若失败保留 /tmp/app-jvm-tests/ 日志停手回报架构师，不改产品/不放宽断言。只暂存 android/app/build.gradle.kts 与 change 目录提交；完成后 strict-spec-cli apply wire-android-app-unit-tests 标 t2 complete 并提交。
-      status: pending
+      status: complete
       command: |-
         set -e
         D=/tmp/app-jvm-tests
