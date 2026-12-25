@@ -105,7 +105,7 @@ describe('本机转发口（local-door-private）', () => {
     expect((await tunnel()).status).toContain('502')
     const impostor = await FakeHome.start(serverLeaf(publicCA))
     const other = new Computer(impostor, pc.dir, pc.vault, pc.jar)
-    other.reachable = (host) => host !== '192.168.0.122'
+    other.reachable = (host) => host !== '192.168.77.1'
     const fooled = new LocalDoor(HOST, (await other.access()).connector)
     await fooled.start()
     const { status } = await say(`CONNECT ${HOST}:13080 HTTP/1.1\r\n${token(fooled.secret)}\r\n`, connect(fooled.port, '127.0.0.1'))

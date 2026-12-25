@@ -90,7 +90,7 @@ describe('动态码与登记证明（与网关、Android 共用向量）', () =>
 
 describe('发现内容', () => {
   const { config } = parseServiceConfig(LINE)
-  const service = (url: string, dial = '192.168.0.122:1', kind = 'lan'): unknown => ({ url, routes: [{ kind, dial }] })
+  const service = (url: string, dial = '192.168.77.1:1', kind = 'lan'): unknown => ({ url, routes: [{ kind, dial }] })
   const doc = (change: Record<string, unknown> = {}, schema = 'dsh-discovery/1'): string =>
     JSON.stringify({
       schema,
@@ -108,7 +108,7 @@ describe('发现内容', () => {
       routes: [
         { kind: 'relay', dial: '203.0.113.10:13080' },
         { kind: 'pigeon', dial: '?' },
-        { kind: 'lan', dial: '192.168.0.122:13080' }
+        { kind: 'lan', dial: '192.168.77.1:13080' }
       ]
     }
     expect(parseDiscovery(doc({ dsh }), config)?.dsh).toMatchObject({ port: 13080, routes: [{ kind: 'lan' }, { kind: 'relay' }] })

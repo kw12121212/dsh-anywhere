@@ -18,7 +18,7 @@ import type { Vault } from './identity'
 import { totpCode, totpStep } from './totp'
 
 export const HOST = 'home.test'
-export const LAN = '192.168.0.122'
+export const LAN = '192.168.77.1'
 export const RELAY = '203.0.113.10'
 export const TOKEN = '0123456789abcdef0123456789abcdef'
 export const LINE = `dsh1;origin=https://${HOST}:18791;lan=${LAN}:18791;relay=${RELAY}:18791`

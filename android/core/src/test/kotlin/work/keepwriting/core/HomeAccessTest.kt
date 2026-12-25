@@ -28,7 +28,7 @@ class HomeAccessTest {
     @Volatile private var reachable: (String) -> Boolean = { true }
     private val dials = CopyOnWriteArrayList<String>()
     private val routes = CopyOnWriteArrayList<RouteStatus>()
-    private val lan = "192.168.0.122"
+    private val lan = "192.168.77.1"
     private val relay = "203.0.113.10"
     private val line = "dsh1;origin=https://${TestPki.HOST}:18791;lan=$lan:18791;relay=$relay:18791"
     private val code = "$line;enroll=${gateway.token}"

@@ -141,8 +141,8 @@ func TestSafeNext(t *testing.T) {
 }
 
 func TestParseCode(t *testing.T) {
-	lan, origin, token, err := parseCode("dsh1;origin=https://home.example:18791;lan=192.168.0.122:18791;relay=203.0.113.9:18791;enroll=abc\n")
-	if err != nil || lan != "192.168.0.122" || origin != "home.example" || token != "abc" {
+	lan, origin, token, err := parseCode("dsh1;origin=https://home.example:18791;lan=192.168.77.1:18791;relay=203.0.113.9:18791;enroll=abc\n")
+	if err != nil || lan != "192.168.77.1" || origin != "home.example" || token != "abc" {
 		t.Fatalf("%q %q %q %v", lan, origin, token, err)
 	}
 	for _, s := range []string{"", "dsh2;origin=https://a:1;lan=b:1", "dsh1;origin=http://a:1;lan=b:1", "dsh1;origin=https://a:1", "dsh1;origin=https://a:1;lan=b:1;lan=c:1", "dsh1;origin=https://a:1;lan="} {

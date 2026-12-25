@@ -340,11 +340,11 @@ func TestReportRedact(t *testing.T) {
 		{"DSH_SECRET KV", "DSH_SECRET_FOO=barbaz", "DSH_SECRET_FOO=***"},
 		{"JSON secret 字段", `{"api_key": "val123"}`, `{"api_key": "***"}`},
 		{"passphrase KV", `passphrase="my pass"`, `passphrase=***`},
-		{"ts.net 主机", "来自 gamepc.tail89569c.ts.net:13080", "来自 <HOST>:13080"},
-		{"ts.net 大小写", "GAMEPC.TAIL89569C.TS.NET 端口", "<HOST> 端口"},
-		{"ts.net 尾点", "node dsh-anywhere-android-10.tail89569c.ts.net. done", "node <HOST> done"},
+		{"ts.net 主机", "来自 home.example.ts.net:13080", "来自 <HOST>:13080"},
+		{"ts.net 大小写", "HOME.EXAMPLE.TS.NET 端口", "<HOST> 端口"},
+		{"ts.net 尾点", "node phone.example.ts.net. done", "node <HOST> done"},
 		{"私有 IP", "peer 100.100.1.2 down", "peer <PRIV-IP> down"},
-		{"邮箱", "login workjames999@gmail.com here", "login <EMAIL> here"},
+		{"邮箱", "login user@example.com here", "login <EMAIL> here"},
 		{"邮箱 + 变体", "user a+b@x.com ok", "user <EMAIL> ok"},
 		{"邮箱 %40 变体", "user john.doe%40mail.com ok", "user <EMAIL> ok"},
 	}
@@ -374,6 +374,7 @@ func TestReportRedact(t *testing.T) {
 func TestReportFilesWritten(t *testing.T) {
 	rep, _, _, repo := reportFixture(t)
 	// 注入含敏感信息的簇（模拟 title 带内网 URL 的真实形态）
+	rep.Entries[0].RootCause = "来自 home.example.ts.net:13080，登录 user@example.com"
 	dir := filepath.Join(filepath.Dir(repo), "repo-diag")
 	rdir, err := writeReportFiles(dir, rep, nil)
 	if err != nil {
@@ -398,7 +399,7 @@ func TestReportFilesWritten(t *testing.T) {
 	}
 	// md 不含真实主机/邮箱
 	mb, _ := os.ReadFile(filepath.Join(rdir, "report.md"))
-	if strings.Contains(string(mb), "tail89569c") || strings.Contains(string(mb), "@gmail.com") {
+	if strings.Contains(string(mb), "ts.net") || strings.Contains(string(mb), "@example.com") {
 		t.Error("report.md 出站必须脱敏")
 	}
 	_ = fmt.Sprint()
