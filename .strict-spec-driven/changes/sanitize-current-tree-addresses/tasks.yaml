@@ -16,7 +16,7 @@ sections:
         2) `testdata/dsh1-config-vectors.json` 的输入和预期成对替换，保持 52 个用例无重复/不截断；`tools/diagfix/report_test.go` 的脱敏断言改用新的示例域/邮箱并保持能失败；保留其中全大写 `ts.net` 主机测试形态（用虚构示例值，如 `HOME.EXAMPLE.TS.NET`）并同步相邻断言；`tools/diagfix/cluster_test.go` 与伪值保持不同；`HttpLocationTest.kt` 输入/预期成对替换；`tools/dsh-authgw/main.go` 只改帮助文案示例；`testdata/dsbot/state-full.json` 只改路径，ID/UUID 等不动。
         3) 归档 Markdown `.strict-spec-driven/changes/archive/2026-12-22-diagserve-discovery-public/evidence/verification/summary.md` 只替换其中一处公网 IP 为报告给的文档保留地址并注明已脱敏；归档 YAML、roadmap archive YAML、lessons 均不动；运行时绑定标识（`--repo` 默认、序列号、agent-gamepc、rules.json、活动 specs/tech 别名）和 state-full UUID 不动。
         4) 先记录改动前的模式命中作为基线，再完成替换；完成后在 worktree 提交（只暂存本单文件），按 tasks 的 t1 command 原样验证（使用仓库外 0600 模式文件，不打印真实值），把红/绿验证日志和交接说明存到 `~/.local/share/dsh-handoff/sanitize-current-tree-addresses/evidence/impl/`；通过后把 t1 标 complete（用 apply）。失败即停手回报，不放宽断言或扩大范围。实现后停在实现评审前，不归档/合 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         umask 077
