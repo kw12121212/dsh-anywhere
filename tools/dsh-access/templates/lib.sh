@@ -24,6 +24,7 @@ MODE=print
 STAGE=before
 APPROVED=no
 NEEDS_APPROVAL=no
+UPGRADABLE=no  # 只有 20-gateway 能升级
 FILES=()      # 本步骤会改的文件；第一次执行前保存
 USER_UNITS=() # 本步骤会改的用户单元；第一次执行前记下是否启用、是否运行
 MAPPINGS=()   # 本步骤会改的 Tailscale 端口；第一次执行前记下去向
@@ -94,7 +95,7 @@ journal_clean() {
 }
 
 save_state() {
-  local f u p n=0
+  local f u p
   if [ "$MODE" = print ]; then
     for f in "${FILES[@]}"; do say "  保存原状：$f"; done
     for u in "${USER_UNITS[@]}"; do say "  记下原状态：$u"; done
@@ -106,19 +107,69 @@ save_state() {
     return
   fi
   rm -rf "$SAVED.partial"
-  mkdir -p "$SAVED.partial"
+  save_into "$SAVED.partial"
+  manifest_of "$SAVED.partial" >"$SAVED.partial/manifest"
+  mv "$SAVED.partial" "$SAVED"
+}
+
+# save_into 把文件、单元状态和映射的现状写进一个新目录；清单由调用者最后写。
+save_into() {
+  local f u p n=0
+  mkdir -p "$1"
   for f in "${FILES[@]}"; do
-    if [ -e "$f" ] || [ -L "$f" ]; then cp -a "$f" "$SAVED.partial/file-$n"; fi
+    if [ -e "$f" ] || [ -L "$f" ]; then cp -a "$f" "$1/file-$n"; fi
     n=$((n + 1))
   done
   for u in "${USER_UNITS[@]}"; do
     # is-enabled 和 is-active 在「否」时返回非 0，这里只要文字。
-    { systemctl --user is-enabled "$u" 2>/dev/null || true; } >"$SAVED.partial/enabled-$u"
-    { systemctl --user is-active "$u" 2>/dev/null || true; } >"$SAVED.partial/active-$u"
+    { systemctl --user is-enabled "$u" 2>/dev/null || true; } >"$1/enabled-$u"
+    { systemctl --user is-active "$u" 2>/dev/null || true; } >"$1/active-$u"
   done
-  for p in "${MAPPINGS[@]}"; do mapping "$p" >"$SAVED.partial/mapping-$p"; done
-  mv "$SAVED.partial" "$SAVED"
+  for p in "${MAPPINGS[@]}"; do mapping "$p" >"$1/mapping-$p"; done
 }
+
+# entry 写出一项备份的类型、权限和内容校验，目录逐项往下写；没有的写 absent。
+# remote/relay-server.sh 里有同样的一份：它单独送到公网主机上运行。
+entry() {
+  local name="$1" path="$2" f mode sum
+  if [ -L "$path" ]; then
+    sum="$(readlink "$path" | sha256sum)"
+    printf '%q symlink %s\n' "$name" "${sum%% *}"
+  elif [ -d "$path" ]; then
+    mode="$(stat -c %a "$path")"
+    printf '%q dir %s\n' "$name" "$mode"
+    for f in "$path"/* "$path"/.[!.]* "$path"/..?*; do
+      if [ -e "$f" ] || [ -L "$f" ]; then entry "$name/${f##*/}" "$f"; fi
+    done
+  elif [ -f "$path" ]; then
+    mode="$(stat -c %a "$path")"
+    sum="$(sha256sum <"$path")"
+    printf '%q file %s %s\n' "$name" "$mode" "${sum%% *}"
+  elif [ -e "$path" ]; then
+    die "不认识的文件类型：$path"
+  else
+    printf '%q absent\n' "$name"
+  fi
+}
+
+# manifest_of 由保存目录算出清单。保存时写下来，回退前重算一遍，一字不差才算完整。
+manifest_of() {
+  local LC_ALL=C f u p n=0
+  say "dsh-access-saved/1 $STEP"
+  for f in "${FILES[@]}"; do
+    say "path file-$n $f"
+    entry "file-$n" "$1/file-$n"
+    n=$((n + 1))
+  done
+  for u in "${USER_UNITS[@]}"; do
+    entry "enabled-$u" "$1/enabled-$u"
+    entry "active-$u" "$1/active-$u"
+  done
+  for p in "${MAPPINGS[@]}"; do entry "mapping-$p" "$1/mapping-$p"; done
+}
+
+# intact 核对保存目录与它的清单；第二个参数是算清单用的函数。旧版保存没有清单，也算不完整。
+intact() { [ -f "$1/manifest" ] && [ "$("$2" "$1")" = "$(<"$1/manifest")" ]; }
 
 # was 只在回退时用：was enabled|active 单元 值，或 was mapping 端口 去向。
 was() { [ "$(<"$SAVED/$1-$2")" = "$3" ]; }
@@ -142,6 +193,7 @@ restore_files() {
     if [ "$MODE" = print ]; then
       say "  恢复原文件：$f"
     else
+      # 清单已核对过：没有备份就是原来没有这个文件。
       act rm -f "$f"
       if [ -e "$SAVED/file-$n" ] || [ -L "$SAVED/file-$n" ]; then act cp -a "$SAVED/file-$n" "$f"; fi
     fi
@@ -194,8 +246,16 @@ finish() {
   if [ "$STAGE" = before ]; then
     say "没有做任何改动。" >&2
   else
-    say "停在「$STAGE」。已完成的改动没有自动撤销；查清原因后可以重跑，或回退：" >&2
-    say "  $SELF rollback$([ "$NEEDS_APPROVAL" = no ] || printf ' %s' "$APPROVE")" >&2
+    case "$MODE" in
+      upgrade | upgrade-rollback)
+        say "停在「$STAGE」。已完成的改动没有自动撤销；用下面的命令回到上一版，不要用 rollback：" >&2
+        say "  $SELF upgrade-rollback" >&2
+        ;;
+      *)
+        say "停在「$STAGE」。已完成的改动没有自动撤销；查清原因后可以重跑，或回退：" >&2
+        say "  $SELF rollback$([ "$NEEDS_APPROVAL" = no ] || printf ' %s' "$APPROVE")" >&2
+        ;;
+    esac
   fi
 }
 trap finish EXIT

@@ -20,6 +20,49 @@ unit_restore() {
   if [ "$(<"$2/active")" = active ]; then systemctl restart "$1"; fi
 }
 
+die() {
+  printf '公网主机：%s\n' "$*" >&2
+  exit 1
+}
+there() { [ -e "$1" ] || [ -L "$1" ]; }
+
+# entry 写出一项备份的类型、权限和内容校验，目录逐项往下写；没有的写 absent。与 lib.sh 里的相同。
+entry() {
+  local name="$1" path="$2" f mode sum
+  if [ -L "$path" ]; then
+    sum="$(readlink "$path" | sha256sum)"
+    printf '%q symlink %s\n' "$name" "${sum%% *}"
+  elif [ -d "$path" ]; then
+    mode="$(stat -c %a "$path")"
+    printf '%q dir %s\n' "$name" "$mode"
+    for f in "$path"/* "$path"/.[!.]* "$path"/..?*; do
+      if there "$f"; then entry "$name/${f##*/}" "$f"; fi
+    done
+  elif [ -f "$path" ]; then
+    mode="$(stat -c %a "$path")"
+    sum="$(sha256sum <"$path")"
+    printf '%q file %s %s\n' "$name" "$mode" "${sum%% *}"
+  elif [ -e "$path" ]; then
+    die "不认识的文件类型：$path"
+  else
+    printf '%q absent\n' "$name"
+  fi
+}
+# manifest_of 目录 各项：保存时写下来，恢复前重算一遍，一字不差才算完整。
+manifest_of() {
+  local LC_ALL=C dir="$1" n
+  shift
+  echo "dsh-access-before/1"
+  for n in "$@"; do entry "$n" "$dir/$n"; done
+}
+RELAY_ITEMS=(bin unit conf enabled active)
+FRP_ITEMS=(frps.yml enabled active)
+intact() {
+  local dir="$1"
+  shift
+  [ -f "$dir/manifest" ] && [ "$(manifest_of "$dir" "$@")" = "$(<"$dir/manifest")" ]
+}
+
 case "${1:-}" in
   install)
     dir="${2:?缺少上传目录}"
@@ -28,9 +71,10 @@ case "${1:-}" in
       rm -rf "$BEFORE/relay.partial"
       mkdir -p "$BEFORE/relay.partial"
       unit_save "$UNIT" "$BEFORE/relay.partial"
-      if [ -e "$BIN" ]; then cp -a "$BIN" "$BEFORE/relay.partial/bin"; fi
-      if [ -e "$UNIT_FILE" ]; then cp -a "$UNIT_FILE" "$BEFORE/relay.partial/unit"; fi
-      if [ -e "$CONF" ]; then cp -a "$CONF" "$BEFORE/relay.partial/conf"; fi
+      if there "$BIN"; then cp -a "$BIN" "$BEFORE/relay.partial/bin"; fi
+      if there "$UNIT_FILE"; then cp -a "$UNIT_FILE" "$BEFORE/relay.partial/unit"; fi
+      if there "$CONF"; then cp -a "$CONF" "$BEFORE/relay.partial/conf"; fi
+      manifest_of "$BEFORE/relay.partial" "${RELAY_ITEMS[@]}" >"$BEFORE/relay.partial/manifest"
       mv "$BEFORE/relay.partial" "$BEFORE/relay"
     fi
     if ! id dsh-relay >/dev/null 2>&1; then
@@ -47,12 +91,18 @@ case "${1:-}" in
     systemctl restart "$UNIT"
     ;;
   remove)
-    if [ ! -e "$BEFORE/relay" ]; then exit 0; fi
+    if [ ! -e "$BEFORE/relay" ]; then
+      if there "$BIN" || there "$UNIT_FILE" || there "$CONF"; then
+        die "安装前的备份不见了，但中转的文件还在，没有改动"
+      fi
+      exit 0
+    fi
+    if ! intact "$BEFORE/relay" "${RELAY_ITEMS[@]}"; then die "安装前的备份不完整，或是没有清单的旧格式，没有改动"; fi
     if [ -e "$UNIT_FILE" ]; then systemctl disable --now "$UNIT"; fi
     rm -rf "$BIN" "$UNIT_FILE" "$CONF"
-    if [ -e "$BEFORE/relay/bin" ]; then cp -a "$BEFORE/relay/bin" "$BIN"; fi
-    if [ -e "$BEFORE/relay/conf" ]; then cp -a "$BEFORE/relay/conf" "$CONF"; fi
-    if [ -e "$BEFORE/relay/unit" ]; then cp -a "$BEFORE/relay/unit" "$UNIT_FILE"; fi
+    if there "$BEFORE/relay/bin"; then cp -a "$BEFORE/relay/bin" "$BIN"; fi
+    if there "$BEFORE/relay/conf"; then cp -a "$BEFORE/relay/conf" "$CONF"; fi
+    if there "$BEFORE/relay/unit"; then cp -a "$BEFORE/relay/unit" "$UNIT_FILE"; fi
     systemctl daemon-reload
     if [ -e "$UNIT_FILE" ]; then unit_restore "$UNIT" "$BEFORE/relay"; fi
     mv "$BEFORE/relay" "$BEFORE/relay-restored-$(date +%s)-$$"
@@ -67,6 +117,7 @@ case "${1:-}" in
       mkdir -p "$BEFORE/frp.partial"
       unit_save frps.service "$BEFORE/frp.partial"
       install -m 0600 "$ROOT/usr/local/frp/frps.yml" "$BEFORE/frp.partial/frps.yml"
+      manifest_of "$BEFORE/frp.partial" "${FRP_ITEMS[@]}" >"$BEFORE/frp.partial/manifest"
       mv "$BEFORE/frp.partial" "$BEFORE/frp"
     fi
     systemctl disable --now frps.service
@@ -76,7 +127,14 @@ case "${1:-}" in
     ss -Hltn | awk '$4 ~ /:7000$/ { f = 1 } END { exit f }'
     ;;
   frp-restore)
-    if [ ! -e "$BEFORE/frp" ]; then exit 0; fi
+    if [ ! -e "$BEFORE/frp" ]; then
+      # 停用前一定先备份：没有备份而 frps 还在运行，说明没有停过它。
+      if systemctl cat frps.service >/dev/null 2>&1 && [ "$(systemctl is-active frps.service || true)" != active ]; then
+        die "停用前的备份不见了，而 frps 没有运行，没有改动"
+      fi
+      exit 0
+    fi
+    if ! intact "$BEFORE/frp" "${FRP_ITEMS[@]}"; then die "停用前的备份不完整，或是没有清单的旧格式，没有改动"; fi
     systemctl disable --now frps.service
     unit_restore frps.service "$BEFORE/frp"
     mv "$BEFORE/frp" "$BEFORE/frp-restored-$(date +%s)-$$"

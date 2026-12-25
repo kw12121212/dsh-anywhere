@@ -53,6 +53,27 @@ func TestStepsPrintByDefault(t *testing.T) {
 		if code, _ := l.run(s, "run", "extra"); code != 2 {
 			t.Errorf("%s 多余参数应退出 2，得到 %d", s, code)
 		}
+		sha := strings.Repeat("a", 64)
+		for _, args := range [][]string{{"upgrade"}, {"upgrade", "abc"}, {"upgrade", sha + "a"}, {"upgrade", sha, sha}, {"upgrade-rollback", sha}, {"run", sha}, {"rollback", sha}} {
+			if code, _ := l.run(s, args...); code != 2 {
+				t.Errorf("%s %q 应退出 2，得到 %d", s, args, code)
+			}
+		}
+		if s == "20-gateway" { // 只有这一步能升级，用法和命令都要列出来
+			if usage := l.ok(s, "-h"); !strings.Contains(usage, "upgrade 新程序的SHA-256") || !strings.Contains(usage, "upgrade-rollback") {
+				t.Errorf("用法没有列出升级：%s", usage)
+			}
+			_, up, _ := strings.Cut(out, "升级（upgrade")
+			if !strings.Contains(up, "+ mv ") || !strings.Contains(up, "撤销升级（upgrade-rollback）") {
+				t.Errorf("没有列出升级的命令：%s", out)
+			}
+			continue
+		}
+		for _, args := range [][]string{{"upgrade", sha}, {"upgrade-rollback"}} {
+			if code, _ := l.run(s, args...); code != 2 {
+				t.Errorf("%s 没有升级操作，%q 应退出 2，得到 %d", s, args, code)
+			}
+		}
 	}
 	if c := l.calls(); len(c) != 1 || c[0] != "" {
 		t.Errorf("打印模式调用了系统命令：%v", c)
