@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-keystore-gate-scope
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 收窄 android/app/build.gradle.kts 的 keystore 签名门任务名匹配：只对真正的出包任务（assemble*，以及名称不含 Resources/Classes 的 bundle*/package*）要求 keystore；package*Resources、bundle*Classes* 等编译/单测依赖任务不再触发签名门。同步更新注释。
+    - 新增 scripts/android-signing-gate.test.mts 源码结构断言锁定新判定与注释；t1 门用 Gradle dry-run 行为测试验证无 keystore 时 :app:testDebugUnitTest 与 :app:compileDebugKotlin 通过、:app:assembleDebug 与 :app:bundleRelease 失败并带原生成提示，有 keystore 时真实 assembleDebug 与单测成功。
+  why:
+    - android-uniform-signing（MUST）规定「出包任务（assemble*/bundle*/package*）在 keystore 缺失时必须失败并提示生成脚本的用法，编译与单元测试不需要签名」。当前签名门按宽任务名匹配（含 packageDebugResources、bundleDebugClassesTo*、contains("Apk")），无 keystore 时 :app:testDebugUnitTest 与 :app:compileDebugKotlin 也会被拦（2026-12-25 用 DSH_KEYSTORE_PROPS 指向不存在路径实测 4 个任务全部 EXIT=1），与 MUST 规定相反；fix-android-test-wording 收尾时程序员已指出。
+    - 本单让门禁实现回到 MUST 既定行为，不改 MUST 条文（改 MUST 需先报 Chief，而原条文本身合理）；修复后无 keystore 的机器可照常编译与跑 :app 单测，出包仍必须带 keystore 并给出原提示。
+scope:
+  in:
+    - android/app/build.gradle.kts：gradle.taskGraph.whenReady 的 signingWanted 任务名匹配（收窄为 assemble* 与不含 Resources/Classes 的 bundle*/package*；去掉 contains("Apk")）及上方注释。
+    - 新增 scripts/android-signing-gate.test.mts（结构断言）；tasks 内的红基线/行为门与证据要求。
+  out:
+    - 不改 android-uniform-signing 的 MUST 条文、任何规格/技术标准/场景（不新增 delta-tech/delta-spec/delta-scene）；不改 keystore 配置读取/优先级、debug/release 统一签名、whenReady 异常文案与提示生成方法；不改发布脚本或 CI。
+    - 不改任何产品 Kotlin/TS 代码、测试（新增结构测试除外）、依赖或完整回归命令；不涉及 Electron、Go 工具、服务端、现网或发版。
+unchanged_behavior:
+  - 有 keystore 时 assembleDebug/Release、bundleRelease、:app:testDebugUnitTest 等所有任务照旧成功；无 keystore 时真正的出包任务（assembleDebug、bundleRelease 等）仍失败并含「缺少 Android 签名 keystore」原提示。
+  - 签名门对 core 测试无影响；android-uniform-signing 规则的强度/条文/enforcement 不变。
+  - 完整回归命令（622 字节）、CI、发布脚本与既有测试不变。
