@@ -7,7 +7,8 @@
 // 背景为房间时房间自己的对话框、审批浮层与把手让位（suppressDialog），进入私聊不再覆写房间的收起记录；
 // 返回键在旁路未打开时（含收起态）直接关闭私聊。
 // 实现评审返工（t3）：收起回调先算 next，状态赋值与落盘用同一个 next（private-chat-toggle-next）；
-// 竖屏叠加层的外层 Column 用 consumeWindowInsets(WindowInsets.ime) 声明键盘 insets 已处理、不自行 padding（private-chat-ime-padding）；
+// 竖屏叠加层的外层 Column 用 consumeWindowInsets(WindowInsets.ime) 声明键盘 insets 已处理、不自行 imePadding，
+// 键盘可见时只补 12dp 抬升（private-chat-ime-padding；fix-android-pixel-chat-ime-send-clearance 最小适配）；
 // 主动进入房间的入口统一走 openPixelRoom 并同时关掉私聊（private-chat-nav-closes-dialog）。
 // Android :app 没有 Compose 单测环境，本测试按项目既有 scripts/*.test.mts 做法锁定端侧结构契约；
 // 布局层叠、焦点与返回、把手观感仍需真机验收。
@@ -276,7 +277,7 @@ describe('安卓像素私聊可收起对话框（fix-android-pixel-private-chat-
     expect(toggle, '不得残留先翻状态的旧写法').not.toContain('botDialogCollapsed = !botDialogCollapsed')
   })
 
-  it('private-chat-ime-padding：竖屏叠加层的外层 Column 用 consumeWindowInsets(WindowInsets.ime) 声明键盘 insets 已处理（不自行 padding），宽屏分支不动', () => {
+  it('private-chat-ime-padding：竖屏叠加层的外层 Column 保留 consumeWindowInsets(WindowInsets.ime)、不加 imePadding，键盘可见时只补 12dp 抬升；宽屏分支不动', () => {
     const src = read(officeScreen)
     expect(src, '导入 WindowInsets').toContain('import androidx.compose.foundation.layout.WindowInsets\n')
     expect(src, '导入 consumeWindowInsets').toContain('import androidx.compose.foundation.layout.consumeWindowInsets\n')
@@ -289,9 +290,21 @@ describe('安卓像素私聊可收起对话框（fix-android-pixel-private-chat-
     // 实现评审返工 V1（方案 B，API 36 模拟器实测）：清单未声明 windowSoftInputMode，API 35+ 强制 edge-to-edge 下
     // 键盘弹起时系统已把整窗上移；内层 BotChatPage 自带的 imePadding 再在定高的贴底框里垫一次会把正文挤没，
     // 外层若再加 imePadding() 则与系统平移叠成第三次处理（标题 0×0、键盘上方大片留白）。
-    // 外层只 consumeWindowInsets：子树看到的键盘 insets 为 0，对话框仍按屏高定高、随窗口停在键盘上方。
-    expect(portraitBranch, '竖屏外层 Column 声明键盘 insets 已处理，且不自行 padding')
-      .toContain('Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {')
+    // 外层只 consumeWindowInsets：子树看到的键盘 insets 为 0，对话框仍按屏高定高、随窗口停在键盘上方；
+    // 键盘可见时只补 12dp 抬升让同排发送 / 附件按钮的下缘离开键盘，系统整窗平移仍保留
+    // （fix-android-pixel-chat-ime-send-clearance）。键盘高度在外层 Column 之前声明：getBottom 读的是原始 insets 值、不受 consume 影响，
+    // consume 只是不让子树的 imePadding 修饰符再垫；这里锁的是「先读、再在外层 Column 的修饰符里用」的结构。
+    const imeReadAt = portraitBranch.indexOf('val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)')
+    const outerColumnAt = portraitBranch.indexOf('Column(')
+    expect(imeReadAt, '竖屏分支先读键盘高度 imeBottomPx').toBeGreaterThanOrEqual(0)
+    expect(outerColumnAt, '竖屏分支有外层 Column，且在读键盘高度之后').toBeGreaterThan(imeReadAt)
+    const outerColumn = callArgs(portraitBranch, outerColumnAt, 'Column(')
+    const consumeAt = outerColumn.indexOf('.consumeWindowInsets(WindowInsets.ime)')
+    const liftAt = outerColumn.indexOf('.then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)')
+    expect(consumeAt, '竖屏外层 Column 保留 consumeWindowInsets(WindowInsets.ime)').toBeGreaterThanOrEqual(0)
+    expect(liftAt, '键盘可见时只补 12dp 抬升（PIXEL_CHAT_IME_LIFT_DP），键盘收起不加').toBeGreaterThanOrEqual(0)
+    expect(liftAt, '先 consume 再补抬升').toBeGreaterThan(consumeAt)
+    expect(count(outerColumn, 'PIXEL_CHAT_IME_LIFT_DP'), '抬升量只用统一常量 PIXEL_CHAT_IME_LIFT_DP').toBe(1)
     expect(portraitBranch, '贴底对话框仍按屏高定高（不被键盘挤压）')
       .toContain('.height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)')
     expect(count(overlay, 'consumeWindowInsets(WindowInsets.ime)'), 'consumeWindowInsets(WindowInsets.ime) 只加在竖屏外层一处').toBe(1)
