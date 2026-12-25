@@ -811,6 +811,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/junit-tempdir-10cc90.yaml
+    lesson-b4c0a1:
+      title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-b4c0a1.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
