@@ -12,7 +12,7 @@ sections:
             // 无 keystore 时 :app 的编译与单测也会因 packageDebugResources、bundleDebugClasses* 被拦下；
             // 签名本身只用于出包，core 测试不受影响。
         依据：gradle.taskGraph.whenReady 的签名门按任务名（assemble/bundle/package 前缀与名称含 Apk）判定；:app:testDebugUnitTest 的任务图包含 packageDebugResources、bundleDebugClassesToCompileJar、bundleDebugClassesToRuntimeJar（2026-12-25 12:26 用 --dry-run 复核），缺 keystore 时连只编译/跑 :app 单测也会被拦。只改这处注释：不改任何可执行代码、不改签名门匹配逻辑或异常文案、不改测试或其它文件、不手改 .strict-spec-driven 下 YAML（本单 delta-tech 由提案方写入 change 目录）。完成后用 `strict-spec-cli apply fix-android-test-wording` 标 t1 complete，按范围只暂存本单文件提交（禁用 git add -A），记录 commit hash，并原样执行下面 command；失败即停手回报。command 断言：旧句消失、新三句各恰 1 处、相对 merge-base 的非注释改动 0 行、范围外改动 0。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-test-wording
