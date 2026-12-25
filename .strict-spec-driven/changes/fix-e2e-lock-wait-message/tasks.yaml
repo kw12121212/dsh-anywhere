@@ -83,7 +83,7 @@ sections:
   Verification:
     t3-final-regression-and-verify:
       text: 最终回归与 verify 门：确认 t1、t2 均 complete 且树干净后，先 strict-spec-cli apply fix-e2e-lock-wait-message 标 t3 complete 并提交 tasks 状态，再原样执行下方 command（与 gates/t3.sh 逐字节一致，2979B/af110359759d37de）：`bash -n scripts/run-e2e.sh`；package.json 只允许 `scripts.test:e2e` 与 base 不同（其余 JSON 逐键相等）；`scripts/run-e2e.sh` 含 `playwright test "$@"`、结构测试含 `e2e-lock-wait-message`；范围白名单只允许 `scripts/run-e2e.sh`、`scripts/e2e-stability.test.mts`、`package.json` 与本 change 目录且三文件确有改动；红线（src、electron、android、tools、package-lock.json、playwright.config.ts、vitest.config.mts、config.yaml、.github/workflows、testdata、assets）零改动；树干净无未跟踪；622 字节完整回归原文（sha256 205db76f…7e11，经新包装脚本跑 e2e）bash -c 执行 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；`node scripts/native-retirement.mts` 得 NATIVE_REFERENCES=0；verify 3/3（valid、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/e2e-lock-wait/ 产物（红/绿日志、package.base.json、wait.out/err、timeout.out/err、regression.log、guard.out、verify.json、base-cmd.txt）复制到 ~/.local/share/dsh-handoff/fix-e2e-lock-wait-message/evidence/impl/，写 IMPLEMENTER_HANDOFF.md/STATUS.md 并记残余（探测与等待间窄窗可能漏等待提示；退出码 75 与 Playwright 冲突的极低概率；锁只在 npm run test:e2e 生效/无 XDG_RUNTIME_DIR 落 /tmp 既有口径；结构断言按文本匹配；超时分支用假 flock 冒烟；L1 跳方案预审、实现评审无独立复核）。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         D=/tmp/e2e-lock-wait
