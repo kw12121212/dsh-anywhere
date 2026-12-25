@@ -12,10 +12,10 @@ sections:
         先写红测试并保存红日志，再改生产代码；不能伪造红基线。红日志、绿日志和变异证据存到 `/home/wx766/.local/share/dsh-handoff/fix-enroll-redaction-and-apk-cert-fingerprint/evidence/impl/`。
 
         N3 诊断脱敏：
-        - 桌面 `src/main/diagnostics.ts` 的 `sanitizeDiagText` 在既有 URL/`token=` 替换后追加 `enroll=` 参数值的替换，边界沿用 `token=` 的 `[^&\s"'<>]*` 字符集，值替换为 `***`；不得误伤 `enrollhost=` 或其它参数，不改变既有 token/secret/URL 规则。
+        - 桌面 `src/main/diagnostics.ts` 的 `sanitizeDiagText` 在既有 URL/`token=` 替换后追加 `enroll=` 参数值的替换，边界为 `[^&;\s"'<>]*`（分号也作为终止符，保留 `;enrollhost=...`），值替换为 `***`；`token=` 既有边界与规则不动；不得误伤 `enrollhost=` 或其它参数。
         - Android `DiagReport.kt` 的 `DiagText.sanitize` 在既有脱敏链末尾追加同样规则（用 `ENROLL_VALUE` 一类清晰名称），值替换为 `enroll=***`；顺序和既有规则兼容。
-        - 桌面 `src/main/diagnostics.test.ts` 增加用例：URL `?enroll=...`、`dsh1;...;enroll=...;enrollhost=...` 配置行、裸 `enroll=...` 都不含值；`enrollhost=` 保留；原有 token 测试仍通过。
-        - Android `DiagReportingTest.kt` 增加 `@Test fun sanitizeRedactsEnrollPairs()`，覆盖 `dsh1;...;enroll=...;enrollhost=...`、裸 `enroll=...`、URL `?enroll=...`，断言值不外泄且 `enrollhost` 保留。
+        - 桌面 `src/main/diagnostics.test.ts` 增加用例：URL `?enroll=...`、`enroll=...;enrollhost=...` 片段、裸 `enroll=...` 都不含值；不含 `https origin` 的片段断言 `enrollhost=` 保留；带 `origin=https://...` 的整行因既有 URL 脱敏规则只断言登记码不外泄，不断言 `enrollhost`；原有 token 测试仍通过。
+        - Android `DiagReportingTest.kt` 增加 `@Test fun sanitizeRedactsEnrollPairs()`，覆盖 `dsh1;...;enroll=...;enrollhost=...` 片段（不含 https origin）、裸 `enroll=...`、URL `?enroll=...`，断言值不外泄且片段里的 `enrollhost` 保留；带 https origin 的整行只断言登记码不外泄。
 
         R4 APK 签名指纹：
         - `scripts/android-release.mts` 的 `certificatesMatch(apksignerOut, keytoolOut)` 不再以 DN 为判据：从 apksigner 输出提取 `Signer #N certificate SHA-256 digest` 的 64 位十六进制，从 keytool 输出提取 `SHA256:` 指纹，去冒号转小写并规范化；两端各必须恰好一个，二者相等且等于固定发布签名证书 SHA-256 `49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8` 才返回 true；缺失、多个 signer、任一侧无法解析或不同全部返回 false。保留导出函数与既有调用方式（无须加第三个参数；固定期望值放模块常量）。

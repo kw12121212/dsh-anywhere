@@ -13,9 +13,9 @@ summary:
     - 最终安全审查的 N3/R4 缺口：诊断上报遇到 enroll= 会把登记凭据原样带出；APK 发布仅比较 DN，同 DN 的另一张证书也会通过，不能保证与已安装版本使用同一签名证书。
 scope:
   in:
-    - 桌面 src/main/diagnostics.ts 的 sanitizeDiagText 与 Android core DiagReport.kt 的 DiagText.sanitize 增加 enroll 参数值脱敏，沿用 token= 的边界和 *** 替换；补两端测试。
     - scripts/android-release.mts 的 certificatesMatch 从 DN 比对改为提取 apksigner 的签名证书 SHA-256 digest 与 keytool 的 SHA256 指纹，规范化后二者相等且等于固定发布签名证书 SHA-256 49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8；缺输出、多个 signer 或不符即拒绝。
     - 更新 src/main/diagnostics.test.ts、android/core/src/test/kotlin/work/keepwriting/core/DiagReportingTest.kt、scripts/android-release.test.mts 的新回归用例与既有成功路径 fixture。
+    - 桌面 src/main/diagnostics.ts 的 sanitizeDiagText 与 Android core DiagReport.kt 的 DiagText.sanitize 增加 enroll 参数值脱敏，边界为 [^&;\s"'<>]*（排除分号以保留 enrollhost，token= 边界不变），值替换为 ***；补两端测试；带 https origin 的整行仍按既有 URL 脱敏规则处理。
   out:
     - 不改现有 token、secret、URL 等其他脱敏规则或诊断报告字段；不改 APK 构建、签名、上传、自托管同步流程；不改规格、技术标准、依赖、文档；不实际发布或构建最终候选。
 unchanged_behavior:
