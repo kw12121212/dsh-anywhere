@@ -25,7 +25,7 @@ sections:
            - 环境：本机需有默认 keystore（`~/.config/dsh-anywhere/keys/keystore.properties`）；缺则停手回报，不绕过签名门。门里会处理 `node_modules` 与 `tstunnel.aar`（从主仓复制，gitignored）。
         5. 流程（门过才 apply）：只暂存 `android/app/build.gradle.kts` 与 `scripts/android-signing-gate.test.mts` 提交（不含 tasks 状态，禁用 `git add -A`）→ 树干净后原样执行下面 command（EXIT=0 且 `T1_KEYSTORE_GATE_OK`）→ 通过后再 `strict-spec-cli apply fix-android-keystore-gate-scope` 标 t1 complete 并提交 tasks 状态。失败保留日志停手回报，不放宽断言、不改异常文案。
         6. t1 完成后把 `/tmp/android-keystore-gate/` 日志复制到 `~/.local/share/dsh-handoff/fix-android-keystore-gate-scope/evidence/impl/`，写 IMPLEMENTER_HANDOFF.md/STATUS.md（只写 t1 进度）。不要归档、不要合推、不要清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-keystore-gate-scope
