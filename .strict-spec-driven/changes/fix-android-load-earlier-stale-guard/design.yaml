@@ -10,8 +10,8 @@ decisions:
     decision: 两控制器 loadEarlier() 捕获 `val gen = loadEarlierGen`；Chat 另捕获 `val part = viewPart`；api 回调第一句 `if (gen != loadEarlierGen || botId != target || viewPart != part) return@api`（Room：`if (gen != loadEarlierGen || roomId != id) return@api`），第二句 `loadingEarlier = false`，第三句游标检查 `if (earlierCursor != cursor) return@api` / `if (cursor != cur) return@api`，之后才进入 when(res) 的解码与列表/游标/缓存/提示写入。
     rationale: 换聊天/切分段/换群后旧页必须无副作用；捕获 viewPart 是因为 Chat 的 openPart 与发送后回最新段只改 viewPart 不改 botId（P5 水合路径有同样教训，P5 用 anchorHydrationGen 覆盖）；捕获游标挡住同一会话内刷新/水合改写列表后的旧页。三句都在 loadingEarlier 复位与 when(res) 之前：过期回调不能清掉后来请求的 loadingEarlier，也不能把错误提示写进新会话。
   reset-on-switch-sites:
-    decision: Chat：openOnExecutor 的 `if (botId != id)` 块、openPart 的 execute 块、附件发送成功回最新段 `if (!agent && viewPart != null && botId == id)` 块都做 `loadEarlierGen++` 和 `loadingEarlier = false`；Room：openOnExecutor 的 `if (roomId != id)` 块在 `val hit = cache[k]` 之前无条件做这两句（缓存命中分支也覆盖）。
-    rationale: 否则在途旧请求的 loadingEarlier 会被带到新会话，导致新会话无法加载更早；也会让旧回调清掉新会话在途请求的锁。Room 原代码只在缓存未命中分支重置 loadingEarlier，命中分支会继承 true，本单顺带修掉；viewPart 的三处变更点全部重置，避免发送附件回最新段等路径漏掉。
+    decision: 'Chat：openOnExecutor 的 `if (botId != id)` 块与 `private fun invalidate(id: String)` 函数体各做 `loadEarlierGen++` 和 `loadingEarlier = false`（`invalidate` 已覆盖 openPart、旧分段发送回最新段、sendOfflineWithMedia、sessionChanged、newPart、recoverSession、agent 漂移等全部调用点，收敛为 2 处）；Room：openOnExecutor 的 `if (roomId != id)` 块在 `val hit = cache[k]` 之前无条件做这两句（缓存命中分支也覆盖），并删去原未命中分支重复的 `loadingEarlier = false`。'
+    rationale: 否则在途旧请求的 loadingEarlier 会被带到新会话，导致新会话无法加载更早；也会让旧回调清掉新会话在途请求的锁。副脑 R1 指出 Chat 的作废路径有 8 处全部调用 invalidate(id)，而 invalidate 内部已负责 anchorHydrationGen++/hydratingAnchor=false，因此把重置收敛到 invalidate 与 openOnExecutor 切聊天两处，覆盖全部路径且与代际重置对称；Room 原代码只在缓存未命中分支重置 loadingEarlier，命中分支会继承 true，本单顺带修掉并去重（N1）。
   no-watermark-change:
     decision: 不改 prefetchEarlierPage / fetchEarlierForAnchor / readApi 的读取行为，也不把 loadEarlier 改成 readApi；loadEarlier 继续用 api(...) 读取并在成功时写内存/离线缓存。
     rationale: 本单只修过期应答守卫与锁重置；改为 readApi 会改变缓存写入语义和读路径，超出小修范围并可能影响离线预取行为。
@@ -38,9 +38,9 @@ alternatives:
     reason: 改变缓存写入与读取语义，范围扩大；弃用。
 risks:
   - 结构断言按源码文本与顺序匹配，等价重写/改名可能误红；测试必须按设计锁关键片段（braceBlock 限定回调块与切换块）而非整函数逐字，评审核对测试是否真有牙。
-  - 未来新增切会话/切分段/改 viewPart 的入口若漏了 loadEarlierGen++ 与 loadingEarlier=false，同类窗口会回归；测试已锁 Chat 三处与 Room 一处，新增入口要同步。
   - 无模拟器/真机复现：弱网跨会话竞态靠结构断言 + 变异 + 代码审查证明；真机/模拟器复验记残余。
   - 同游标替换列表的刷新（cursor 与捕获相同但 rows 已被替换）不会被游标检查拦下；与 P5 的 fetchEarlierForAnchor 同口径，若将来出现同游标整页替换入口需复核。
   - 切会话/分段后旧请求的 BotError/Failure 提示会被丢弃（按设计）；若产品希望保留旧会话提示需另设计。
   - Room 原未命中分支的 loadingEarlier=false 挪到切换块后，若未来有人只改命中/未命中分支需保持切换块内重置。
   - 若实现者不是程序员（改由铁匠实施），实现评审需交副脑兜底（同一人不能既实现又评审），并注明分工变化；计划是程序员实施、铁匠评审。
+  - Chat 的全部作废路径经 invalidate(id) 与 openOnExecutor 切聊天两处重置；若未来新增不经这两处的切段/切会话/改 viewPart 入口，需同步 loadEarlierGen++ 与 loadingEarlier=false，否则同类窗口回归（测试锁 loadEarlierGen++ 在 Chat 全文件恰 2 处、Room 恰 1 处）。

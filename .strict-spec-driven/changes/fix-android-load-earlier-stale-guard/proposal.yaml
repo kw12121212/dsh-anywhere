@@ -16,9 +16,9 @@ summary:
     - 该缺陷会跨会话串消息和缓存污染（用户看到新聊天出现旧聊天的更早消息、顺序错乱）；而切换后 loadingEarlier 未重置会让新会话的加载更早入口卡住（旧应答不回来时永不恢复）。
 scope:
   in:
-    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt：loadEarlier() 的代际/视图/游标捕获与三句守卫；openOnExecutor 切聊天分支、openPart、附件发送成功回最新段分支的 loadEarlierGen++ 与 loadingEarlier=false。
     - android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt：loadEarlier() 的代际/群/游标捕获与三句守卫；openOnExecutor 切群分支的 loadEarlierGen++ 与 loadingEarlier=false（缓存命中/未命中两支都覆盖）。
     - 新增 scripts/android-load-earlier-stale-guard.test.mts（只读 Kotlin 源码的结构断言）、tasks 内的红基线/变异/门与证据要求。
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt：loadEarlier() 的代际/视图/游标捕获与三句守卫；openOnExecutor 切聊天分支与 private fun invalidate(id) 两处的 loadEarlierGen++ 与 loadingEarlier=false（invalidate 已覆盖 openPart、旧分段发送回最新段、新建分段、找回会话、agent 漂移等全部调用点）。
   out:
     - 不改 fetchEarlierForAnchor / resolvePendingAnchor 等水合路径（P5 已修）、不改 prefetchEarlierPage、不改其它分页/缓存/协议/IPC/UI 文案。
     - 不改既有测试文件（scripts/android-offline-queue-robustness.test.mts 等）及其断言；不改构建脚本、config.yaml 完整回归命令、CI 或 :app 单测接入。
