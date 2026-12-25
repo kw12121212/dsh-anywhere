@@ -7,7 +7,7 @@ sections:
   Implementation:
     t1-add-test-file:
       text: 红基线（确定性失败；本任务只新增测试文件，不改 build.gradle.kts 与产品代码）：在 worktree（分支 wire-android-app-unit-tests，base dev 36acf568）新增 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt`：以 `/home/wx766/.local/share/dsh-handoff/wire-android-app-unit-tests/evidence/review/r1-prototype/HydrationAnchorTest.kt`（或从 `/home/wx766/.local/share/dsh-handoff/fix-android-offline-stale-hydration/evidence/impl/HydrationProtoTest.kt` 迁入并改类名）为准：package `work.keepwriting.dshanywhere`、类名 `HydrationAnchorTest`、JUnit 5 的 `org.junit.jupiter.api.Test` 与 `org.junit.jupiter.api.Assertions.assertEquals`；15 个 @Test（chat0_normal、chat1_switchPart、chat1b_switchPart_late、chat2_ABA、chat3_loadEarlier_sameGen、chat4_refreshReplaced_sameGen、chat5_loadEarlier_continues、chat6_bounded、chat7_reachedOldest、chat8_lockKept、room2_ABA、room3_loadEarlier_sameGen、room4_refreshReplaced_sameGen、room5_loadEarlier_continues、room6_bounded）；必须包含补强断言：`chat8_lockKept` 与 `room2_ABA` 各加「旧回调到达后 `jumpSignal` 不变」断言（条数仍 15）；临时目录必须用 `Files.createTempDirectory("p5")`，不得用 `@TempDir`（R1 实测 @TempDir 与后台线程写文件竞态）。只暂存该测试文件与 change 目录提交（禁用 git add -A）。原样运行下方 command（与 gates/t1.sh 逐字节一致，876B/805df263153456fa；会从主仓复制 gitignored 的 android/app/libs/tstunnel.aar），必须 EXIT=0 且输出 RED_RC!=0、T1_APP_UNIT_TEST_RED_OK：日志含 `Task :app:compileDebugUnitTestKotlin FAILED` 与 `Unresolved reference 'junit'`（red.log 留在 /tmp/app-jvm-tests/）；若失败原因不符（例如环境缺 SDK/缺 aar），停手保留日志回报架构师，不放宽断言。完成后 strict-spec-cli apply wire-android-app-unit-tests 标 t1 complete 并提交。
-      status: pending
+      status: complete
       command: |-
         set -e
         D=/tmp/app-jvm-tests
