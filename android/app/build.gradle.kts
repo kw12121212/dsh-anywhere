@@ -94,13 +94,15 @@ android {
     }
 
     // 出包（assemble*/bundle*/package*）必须拿到 keystore：缺失即失败并指出生成方法。
-    // 本门按任务名判定（assemble/bundle/package 前缀与名称含 Apk），命中面比出包宽：
-    // 无 keystore 时 :app 的编译与单测也会因 packageDebugResources、bundleDebugClasses* 被拦下；
+    // 本门只对真正的出包任务判定：assemble*，以及名称不含 Resources/Classes 的 bundle*/package*；
+    // package*Resources、bundle*Classes* 等编译/单测依赖的任务不算，无 keystore 的机器可照常编译与跑 :app 单测。
     // 签名本身只用于出包，core 测试不受影响。
     gradle.taskGraph.whenReady {
         val signingWanted = allTasks.any {
-            it.name.startsWith("assemble") || it.name.startsWith("bundle") ||
-                it.name.startsWith("package") || it.name.contains("Apk", ignoreCase = true)
+            val n = it.name
+            n.startsWith("assemble") ||
+                (n.startsWith("package") && !n.contains("Resources")) ||
+                (n.startsWith("bundle") && !n.contains("Classes") && !n.contains("Resources"))
         }
         if (signingWanted && dshKeystore == null) {
             throw GradleException(

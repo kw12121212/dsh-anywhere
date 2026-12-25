@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-b4c0a1
+  title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
+category: testing
+status: active
+created_at: '2026-12-25T12:15:44.095Z'
+updated_at: '2026-12-25T12:15:44.095Z'
+context: fix-android-keystore-gate-scope 收窄 Android 的 keystore 签名门，新增 scripts/android-signing-gate.test.mts 源码结构断言；任务文本要求「断言 signingWanted && dshKeystore == null 与 缺少 Android 签名 keystore 仍在」，设计写明「只锁关键片段与排除项」。
+observation: 第一版按文本只查子串存在，结构红绿与 t1 门全过；变异演练里在抛错条件前加 false &&（签名门整个失效）测试仍全绿，因为子串还在。收紧为「门内以 if ( 开头且含 signingWanted 的行恰为 if (signingWanted && dshKeystore == null) {，其后依次是 throw GradleException( 与提示」并重取红绿后，16 项变异全红、对照绿。实现评审另试 4 种「插入条件」的变异（assemble 子句加 && !n.contains("Debug")、package 子句加排除 Bundle、块首对 Release 提前返回 false、再加一条 n.startsWith("compile")）仍不红：片段式断言挡不住在块里插入条件，只有行为门（无 keystore 的 --dry-run）拦得住，而它不在完整回归里。
+takeaway: 给守卫、门禁的判定条件写源码结构断言时，不要只断言条件子串「仍在」：把守卫条件整行（trim 后）与期望文本锁定并限定只出现一次，断言其后的动作与提示在同一块内依次出现；写完必须用「把守卫关掉」的变异（条件前加 false &&、取反、删 throw、块首提前返回）自证会红。片段断言挡不住插入条件，重要门禁要另配行为验证（如 Gradle --dry-run）并在升级依赖时复核任务图；以后动这类文件时可改成整块去空白后与期望文本整体比对。
+applies_when: 为守卫或门禁的判定条件（构建脚本的 taskGraph 门、控制器的代际或在途守卫等）写或改源码结构断言（按文本片段锁定）并做变异自证时
+occurrences:
+  - origin: fix-android-keystore-gate-scope
+    date: '2026-12-25'
+    evidence: evidence/impl/t1-first-run/mutations.log 第一轮 m11 漏网、收紧后第二轮 16/16 红（对照绿）；scripts/android-signing-gate.test.mts 的 signing-gate-narrow；实现评审 R1 的 NIT 1（evidence/review/impl-review-r1.md，impl-r1-probe/ 里 4 种插入条件变异不红）
