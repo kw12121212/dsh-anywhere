@@ -84,6 +84,8 @@ export function secureToHome(
     servername: host,
     ALPNProtocols: ['http/1.1'],
     minVersion: 'TLSv1.2',
+    // 显式核对证书：不指定时 Node 会读 NODE_TLS_REJECT_UNAUTHORIZED，=0 时冒充家里的证书也会被接受。
+    rejectUnauthorized: true,
     ...(ca === undefined ? {} : { ca: [...ca] }),
     ...(device === null ? {} : { key: device.key, cert: device.chain })
   })
@@ -100,6 +102,11 @@ export function secureToHome(
     socket.once('error', fail)
     socket.once('close', () => fail(new Error('连接已关闭')))
     socket.once('secureConnect', () => {
+      // 纵深兜底：即使上面的选项被误删或握手期间环境变化，也不把未经核对的连接交给调用方；CERT_ 前缀归为 untrusted。
+      if (!socket.authorized) {
+        fail(Object.assign(new Error('连接不安全'), { code: 'CERT_REJECTED' }))
+        return
+      }
       socket.setNoDelay(true)
       resolve(socket)
     })
