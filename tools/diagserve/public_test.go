@@ -122,7 +122,7 @@ func newPublicRig(t *testing.T, adjust ...func(*publicConfig)) *publicRig {
 	r.asset("secret.txt", []byte("SECRET"))
 	r.writeList()
 	leaf := r.webCA.issue(testHost, time.Now().Add(time.Hour), x509.ExtKeyUsageServerAuth)
-	r.cfg = publicConfig{host: testHost, lan: "192.168.0.122", relay: "203.0.113.10", devices: r.devices,
+	r.cfg = publicConfig{host: testHost, lan: "192.168.77.1", relay: "203.0.113.10", devices: r.devices,
 		tlsCert:   pemFile(filepath.Join(dir, "web.pem"), "CERTIFICATE", leaf.Certificate[0]),
 		tlsKey:    pemFile(filepath.Join(dir, "web-key.pem"), "PRIVATE KEY", must(x509.MarshalPKCS8PrivateKey(leaf.PrivateKey))),
 		deviceCA:  pemFile(filepath.Join(dir, "device-ca.pem"), "CERTIFICATE", r.deviceCA.cert.Raw),
@@ -447,7 +447,7 @@ func TestDiscoveryDocument(t *testing.T) {
 		"updates": {"https://home.example:18791/dsh-updates/", "mtls", "18791"}, "diagnostics": {"https://home.example:18791/api/diagnostics/reports", "mtls", "18791"}} {
 		s := d.Services[name]
 		routes := fmt.Sprint(s.Routes)
-		if s.URL != want[0] || s.Auth != want[1] || routes != fmt.Sprintf("[{lan 192.168.0.122:%[1]s} {relay 203.0.113.10:%[1]s} {tailscale home.example:%[1]s}]", want[2]) {
+		if s.URL != want[0] || s.Auth != want[1] || routes != fmt.Sprintf("[{lan 192.168.77.1:%[1]s} {relay 203.0.113.10:%[1]s} {tailscale home.example:%[1]s}]", want[2]) {
 			t.Errorf("%s: %+v", name, s)
 		}
 	}
@@ -556,7 +556,7 @@ func FuzzPublicPath(f *testing.F) {
 	dir := f.TempDir()
 	os.WriteFile(filepath.Join(dir, "latest.json"), []byte("{}"), 0o600)
 	st := must(OpenStore(filepath.Join(f.TempDir(), "store.json"), discardLogger()))
-	h := newPublicHandler(entryTailnet, NewHandler(st, discardLogger()).WithUpdatesDir(dir), publicConfig{host: testHost, lan: "192.168.0.122", idle: time.Second}, nil)
+	h := newPublicHandler(entryTailnet, NewHandler(st, discardLogger()).WithUpdatesDir(dir), publicConfig{host: testHost, lan: "192.168.77.1", idle: time.Second}, nil)
 	h.limits = nil // 这里只看路径
 	f.Fuzz(func(t *testing.T, target string) {
 		u, err := url.ParseRequestURI(target)
@@ -819,7 +819,7 @@ func TestPublicLogs(t *testing.T) {
 func TestPublicFlagValidation(t *testing.T) {
 	r := newPublicRig(t)
 	r.stop()
-	full := map[string]string{"public-host": testHost, "public-lan": "192.168.0.122", "public-relay": "203.0.113.10", "tls-cert": r.cfg.tlsCert, "tls-key": r.cfg.tlsKey, "device-ca": r.cfg.deviceCA, "devices": r.devices}
+	full := map[string]string{"public-host": testHost, "public-lan": "192.168.77.1", "public-relay": "203.0.113.10", "tls-cert": r.cfg.tlsCert, "tls-key": r.cfg.tlsKey, "device-ca": r.cfg.deviceCA, "devices": r.devices}
 	run := func(change map[string]string) (int, string) {
 		args := []string{"serve", "--listen", "127.0.0.1:0", "--store", r.storePath, "--updates-dir", r.updates}
 		for k, v := range full {
@@ -853,11 +853,11 @@ func TestPublicFlagValidation(t *testing.T) {
 		"缺名单":           {map[string]string{"devices": ""}, exitUsage, "--devices"},
 		"只给中转地址":        {map[string]string{"public-host": "", "public-lan": "", "tls-cert": "", "tls-key": "", "device-ca": "", "devices": ""}, exitUsage, "--public-host"},
 		"主机名带端口":        {map[string]string{"public-host": testHost + ":18791"}, exitUsage, "--public-host"},
-		"主机名是地址":        {map[string]string{"public-host": "192.168.0.122"}, exitUsage, "--public-host"},
+		"主机名是地址":        {map[string]string{"public-host": "192.168.77.1"}, exitUsage, "--public-host"},
 		"局域网是公网地址":      {map[string]string{"public-lan": "203.0.113.5"}, exitUsage, "--public-lan"},
 		"局域网是通配地址":      {map[string]string{"public-lan": "0.0.0.0"}, exitUsage, "--public-lan"},
 		"局域网是回环":        {map[string]string{"public-lan": "127.0.0.1"}, exitUsage, "--public-lan"},
-		"局域网带端口":        {map[string]string{"public-lan": "192.168.0.122:18791"}, exitUsage, "--public-lan"},
+		"局域网带端口":        {map[string]string{"public-lan": "192.168.77.1:18791"}, exitUsage, "--public-lan"},
 		"中转是回环":         {map[string]string{"public-relay": "127.0.0.1"}, exitUsage, "--public-relay"},
 		"中转是 localhost": {map[string]string{"public-relay": "localhost"}, exitUsage, "--public-relay"},
 		"中转是私网":         {map[string]string{"public-relay": "192.168.0.9"}, exitUsage, "--public-relay"},
@@ -870,7 +870,7 @@ func TestPublicFlagValidation(t *testing.T) {
 			t.Errorf("%s: code=%d %s", name, code, errOut)
 		}
 	}
-	if fixedPorts("192.168.0.122") != [3]string{"192.168.0.122:18791", "127.0.0.1:18792", "127.0.0.1:18793"} {
+	if fixedPorts("192.168.77.1") != [3]string{"192.168.77.1:18791", "127.0.0.1:18792", "127.0.0.1:18793"} {
 		t.Error("固定端口变了：中转 agent 与部署文档依赖它们")
 	}
 }

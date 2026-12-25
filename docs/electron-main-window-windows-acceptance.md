@@ -11,9 +11,9 @@
 
 | 位置 | 内容 |
 |---|---|
-| `C:\Users\wx766\dsh-anywhere-win\app` | 当前 Electron 版源码副本，已在 Windows 上执行 `npm ci` 与 `electron-vite build`，Electron 二进制已下载 |
-| `C:\Users\wx766\dsh-anywhere-win\manual-dsh.mts` | 手工验收用的模拟 dsh（`http://127.0.0.1:18085/`），启动时会话为失效状态 |
-| `C:\Users\wx766\dsh-anywhere-win\userdata` | 独立的应用数据目录，其中 `config.json` 指向模拟 dsh；不读写真实的 `%APPDATA%\dsh-anywhere` |
+| `C:\Users\user\dsh-anywhere-win\app` | 当前 Electron 版源码副本，已在 Windows 上执行 `npm ci` 与 `electron-vite build`，Electron 二进制已下载 |
+| `C:\Users\user\dsh-anywhere-win\manual-dsh.mts` | 手工验收用的模拟 dsh（`http://127.0.0.1:18085/`），启动时会话为失效状态 |
+| `C:\Users\user\dsh-anywhere-win\userdata` | 独立的应用数据目录，其中 `config.json` 指向模拟 dsh；不读写真实的 `%APPDATA%\dsh-anywhere` |
 
 副本已同步到代码审查修复之后的源码。如果源码之后还有改动，需要重新同步并构建这份副本（见文末“重新准备环境”）。
 
@@ -24,7 +24,7 @@
 打开一个 cmd 窗口：
 
 ```bat
-cd C:\Users\wx766\dsh-anywhere-win
+cd C:\Users\user\dsh-anywhere-win
 node manual-dsh.mts
 ```
 
@@ -35,8 +35,8 @@ node manual-dsh.mts
 再打开一个 cmd 窗口：
 
 ```bat
-cd C:\Users\wx766\dsh-anywhere-win\app
-node_modules\electron\dist\electron.exe . --user-data-dir=C:\Users\wx766\dsh-anywhere-win\userdata
+cd C:\Users\user\dsh-anywhere-win\app
+node_modules\electron\dist\electron.exe . --user-data-dir=C:\Users\user\dsh-anywhere-win\userdata
 ```
 
 - [ ] 窗口标题为 **DSH Anywhere**
@@ -102,7 +102,7 @@ node_modules\electron\dist\electron.exe . --user-data-dir=C:\Users\wx766\dsh-any
 | 7 file:///C:/Windows/win.ini → 完全忽略（无浏览器、无导航、无新窗口） | ☑ |
 | 会话再次失效后 Ctrl+R 回到“需要重新认证”页 | ☑ |
 
-证据：模拟 dsh 的请求日志中，每次 Ctrl+R 都是一对请求（探测与加载），同源链接各产生一次请求，外部链接、不同端口与 `file:` 都没有请求到达模拟 dsh；系统默认浏览器中出现对应的外部页面。截图与日志保存在 `C:\Users\wx766\dsh-anywhere-win\auto\`。
+证据：模拟 dsh 的请求日志中，每次 Ctrl+R 都是一对请求（探测与加载），同源链接各产生一次请求，外部链接、不同端口与 `file:` 都没有请求到达模拟 dsh；系统默认浏览器中出现对应的外部页面。截图与日志保存在 `C:\Users\user\dsh-anywhere-win\auto\`。
 
 验收时 18080 端口已被本机其他服务占用，因此模拟 dsh 改用 18085；本文档的步骤已按 18085 更新。
 
@@ -111,7 +111,7 @@ node_modules\electron\dist\electron.exe . --user-data-dir=C:\Users\wx766\dsh-any
 在 WSL 的仓库根目录执行：
 
 ```bash
-W=/mnt/c/Users/wx766/dsh-anywhere-win
+W=/mnt/c/Users/user/dsh-anywhere-win
 rsync -a --delete --exclude node_modules --exclude out \
   package.json package-lock.json electron.vite.config.ts tsconfig.json src "$W/app/"
 cd "$W/app" && /mnt/c/Windows/System32/cmd.exe /c "npm ci --no-audit --no-fund && npx electron-vite build"

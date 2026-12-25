@@ -16,7 +16,7 @@ import work.keepwriting.core.TestNetwork.Companion.REFUSE
 
 /** 选路（home-route-selection 的 staggered-routes、sticky-route、verified-routes）：真实 TLS，可控拨号。 */
 class HomeConnectorTest {
-    private val lan = Route(RouteKind.LAN, "192.168.0.122", 13080)
+    private val lan = Route(RouteKind.LAN, "192.168.77.1", 13080)
     private val relay = Route(RouteKind.RELAY, "203.0.113.10", 13080)
     private val tail = Route(RouteKind.TAILSCALE, TestPki.HOST, 13080)
     private val opened = CopyOnWriteArrayList<AutoCloseable>()
@@ -35,7 +35,7 @@ class HomeConnectorTest {
         }
 
     private fun TestNetwork.on(lan: Any = REFUSE, relay: Any = REFUSE, tail: Any = REFUSE) = apply {
-        behaviour = { mapOf("192.168.0.122" to lan, "203.0.113.10" to relay, TestPki.HOST to tail).getValue(it) }
+        behaviour = { mapOf("192.168.77.1" to lan, "203.0.113.10" to relay, TestPki.HOST to tail).getValue(it) }
     }
 
     private fun HomeConnector.connect() = open(TestPki.HOST, 13080, true, 5_000).also { opened += it }

@@ -75,7 +75,7 @@ const serveUsage = `dsh-authgw serve — 运行网关
                    --upstream-ca <pem> --launch-url <文件> --config-line <一行配置> [--state <目录>]
 
 参数:
-  --lan           局域网入口，例如 192.168.0.122:13080；登记口用同一 IP 的 13082
+  --lan           局域网入口，例如 192.168.77.1:13080；登记口用同一 IP 的 13082
   --host          客户端使用的规范主机名与端口，也是 dsh 核对的 Host
   --tls-cert, --tls-key   网关出示的服务端证书与私钥；每次握手重读
   --upstream-ca   校验本机 dsh-web 证书的 CA

@@ -150,7 +150,7 @@ func TestNormalizeMessage(t *testing.T) {
 	if normalizeMessage("index: 198, size: 110") != normalizeMessage("index: 203, size: 0") {
 		t.Error("数字漂移应归一化同键")
 	}
-	if normalizeMessage("harness 加载失败（连接失败）：https://gamepc.tail89569c.ts.net:13080/") !=
+	if normalizeMessage("harness 加载失败（连接失败）：https://home.example.ts.net:13080/") !=
 		normalizeMessage("harness 加载失败（连接失败）：https://other.tail999999c.ts.net:13080/") {
 		t.Error("URL 与主机名应归一化占位")
 	}

@@ -7,7 +7,7 @@ import kotlin.test.assertNull
 
 /** 从相机画面里识别家里终端的二维码（phone-home-access 的 bind-by-scan）。 */
 class QrScanTest {
-    private val code = "dsh1;origin=https://home.test:18791;lan=192.168.0.122:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef"
+    private val code = "dsh1;origin=https://home.test:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef"
 
     /** 画成一帧灰度图：[turns] 次 90 度旋转，行宽比画面宽（相机常见），带亮度噪声；[inverted] 为深色终端里的反色码。 */
     private fun frame(text: String, turns: Int = 0, inverted: Boolean = false): Triple<ByteArray, IntArray, Int> {

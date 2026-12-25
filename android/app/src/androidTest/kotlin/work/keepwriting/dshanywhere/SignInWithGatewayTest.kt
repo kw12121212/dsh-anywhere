@@ -61,7 +61,7 @@ class SignInWithGatewayTest {
         val vault = KeystoreSecretVault(context, args.getString("perUse") != "false" && android.os.Build.VERSION.SDK_INT >= 30) { activity }
         val identity = DeviceIdentity(dir.toPath(), keys, vault)
         val trust = TlsTrust(roots, identity::keyManager)
-        val connector = HomeConnector({ h, p -> if (h == host && p == 13080) HomeTarget(listOf(Route(RouteKind.LAN, "192.168.0.122", 13080)), false) else null }, trust, dial, dial)
+        val connector = HomeConnector({ h, p -> if (h == host && p == 13080) HomeTarget(listOf(Route(RouteKind.LAN, "192.168.77.1", 13080)), false) else null }, trust, dial, dial)
         val session = GatewaySession(identity, dir.toPath(), connector, { origin })
         fun leaf() = identity.registered(host)!!.chain[0]
         fun get(path: String): Pair<HttpSocket.Response, String?> {

@@ -179,9 +179,9 @@ internal class Phone(val gateway: FakeGateway, val keys: SoftKeys, val vault: So
     val dials = CopyOnWriteArrayList<Pair<String, Int>>()
     val identity = DeviceIdentity(dir, keys, vault)
     val trust = TlsTrust(listOf(TestPki.homeRoot, TestPki.backupRoot), identity::keyManager, TestPki.systemFactory)
-    val config: ServiceConfig.Parsed = ServiceConfig.parse("dsh1;origin=https://${TestPki.HOST}:18791;lan=192.168.0.122:18791;relay=203.0.113.10:18791;enroll=${gateway.token}")
+    val config: ServiceConfig.Parsed = ServiceConfig.parse("dsh1;origin=https://${TestPki.HOST}:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=${gateway.token}")
     val connector = HomeConnector(
-        { h, p -> if (h == TestPki.HOST && p == 13080) HomeTarget(listOf(Route(RouteKind.LAN, "192.168.0.122", 13080)), false) else null },
+        { h, p -> if (h == TestPki.HOST && p == 13080) HomeTarget(listOf(Route(RouteKind.LAN, "192.168.77.1", 13080)), false) else null },
         trust, ::dial, ::dial,
     )
     val session = GatewaySession(identity, dir, connector, { "https://${TestPki.HOST}:13080" }, { now }, { ms -> slept += ms; now += ms })
