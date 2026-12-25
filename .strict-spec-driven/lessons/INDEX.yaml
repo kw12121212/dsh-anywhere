@@ -789,8 +789,13 @@ categories:
     e2e-3e60eb:
       title: 像素 e2e 进建筑后先等镜头过渡落定，再读场景热区换算坐标并点击格子
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-3e60eb.yaml
+    e2e-8e2835:
+      title: 把 e2e 的固定等待换成条件等待前，先查后续断言是否靠它顺带等掉了别的过程；像素小人要走到位后再切减少动态效果
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-8e2835.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
