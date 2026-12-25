@@ -1,0 +1,57 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: chat-draft-persist-and-restore
+open: []
+resolved:
+  - id: requirement-problem
+    question: |
+      What is concretely going wrong today, and for whom?
+    context: |
+      本项来自老板 2026-12-22 23:50 群反馈与 Chief 2026-12-23 转达，以及架构师对两端输入框草稿与发送失败路径的代码核实（Android BotChatPage/RoomChatPage remember 内存态、ChatController/RoomChatController/NativeShell 失败留未发送行；Electron ChatPanel draft 单组件 state、dispatchSend 失败只标 outbox failed）。
+    answer: |
+      老板 2026-12-22 23:50 反馈：输入框内容要立即存起来、不能丢失、当成有草稿的状态、不管任何连接状态，便于恢复；发送失败要把输入内容退回输入框当草稿。核实：Android 草稿只在 remember(botId/roomId) 内存中，离开页面/进程结束即丢；Electron ChatPanel 的 draft 是单一组件 state，未按会话隔离也不持久化（切换会话串稿）；两端发送先清空输入框，失败消息只在发送箱/离线队列留「未发送」行，文字不回输入框；草稿与离线待发队列边界未定义。受影响：Android 经典/像素版私聊、群聊、Agent 会话与 Electron 像素版私聊/群聊。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: |
+      What observable difference proves the problem is solved?
+    context: |
+      本项来自老板 2026-12-22 23:50 群反馈与 Chief 2026-12-23 转达，以及架构师对两端输入框草稿与发送失败路径的代码核实（Android BotChatPage/RoomChatPage remember 内存态、ChatController/RoomChatController/NativeShell 失败留未发送行；Electron ChatPanel draft 单组件 state、dispatchSend 失败只标 outbox failed）。
+    answer: |
+      输入内容一变就立即持久化为本机会话草稿，不依赖连接状态，切会话、退后台、重启后都能恢复；发送被受理（在线派发或离线入队）后清空草稿；发送失败（在线请求失败/被拒、离线队列补发失败转「未发送」、补发中断/重启恢复转未发送）的纯文字消息把文字退回该会话输入框作为草稿（已打开立即显示、未打开下次进入恢复），不再留「未发送」行，内容不丢；再次发送复用未编辑文字的原 requestId 防重复，输入框已有草稿时失败文本在前换行拼接；带附件或语音消息失败保留既有「未发送，点按重试/删除」行，不退回输入框。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: |
+      Why now — what forced this?
+    context: |
+      本项来自老板 2026-12-22 23:50 群反馈与 Chief 2026-12-23 转达，以及架构师对两端输入框草稿与发送失败路径的代码核实（Android BotChatPage/RoomChatPage remember 内存态、ChatController/RoomChatController/NativeShell 失败留未发送行；Electron ChatPanel draft 单组件 state、dispatchSend 失败只标 outbox failed）。
+    answer: |
+      老板 2026-12-22 23:50 在群里追加的第三条要求（与私聊收起、离线优先显示同批反馈）；Chief 2026-12-23 转达要求按 strict 流程定档并与前两项一起处理。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: |
+      What is explicitly out of scope?
+    context: |
+      本项来自老板 2026-12-22 23:50 群反馈与 Chief 2026-12-23 转达，以及架构师对两端输入框草稿与发送失败路径的代码核实（Android BotChatPage/RoomChatPage remember 内存态、ChatController/RoomChatController/NativeShell 失败留未发送行；Electron ChatPanel draft 单组件 state、dispatchSend 失败只标 outbox failed）。
+    answer: |
+      不改离线待发队列的成功补发顺序/上限/暂存目录/后台同步与缓存语义；不持久化附件/语音草稿、不把附件/语音失败消息退回输入框；不覆盖 Side chat 旁路、Bot 后台任务详情页、审批/设置/管理输入框；不持久化「发送中」在途消息；不改远程协议/端点/请求体；不改 Electron 经典外壳（仅连接状态页、无聊天）与既有聊天渲染；不新增依赖、不发版、不动 main/tag。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: |
+      Which reading of the request is intended, where more than one is possible?
+    context: |
+      本项来自老板 2026-12-22 23:50 群反馈与 Chief 2026-12-23 转达，以及架构师对两端输入框草稿与发送失败路径的代码核实（Android BotChatPage/RoomChatPage remember 内存态、ChatController/RoomChatController/NativeShell 失败留未发送行；Electron ChatPanel draft 单组件 state、dispatchSend 失败只标 outbox failed）。
+    answer: |
+      老板原话：发送失败就退回输入框的内容到输入框，当成草稿；Chief 转达：需区分「输入框草稿」与「离线待发队列」边界，已入队列的待发消息与草稿不要重复/混淆，若发送失败已入队列怎么退回/保留由架构师按规格与既有队列语义定清，附件/语音范围按现状与 Phase 2 口径说明。架构师据此定边界：输入框草稿=尚未被发送受理的文字；离线入队成功的消息属于队列而非草稿（清空输入框与草稿）；纯文字消息一旦发送失败（在线失败/离线补发失败/恢复转未发送）即移除发送箱/队列失败行并把文字退回该会话草稿（避免重复），未编辑文字的再次发送复用原 requestId；带附件/语音的失败消息保留未发送行（输入框无法承载附件/语音）；三通道中 Android 覆盖私聊/群聊/Agent，Electron 像素版仅私聊/群聊（无 Agent 聊天输入），两端规则一致。
+    status: resolved
+    kind: requirement
+    answered_by: human

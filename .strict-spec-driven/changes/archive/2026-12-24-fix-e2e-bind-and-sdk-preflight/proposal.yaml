@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-bind-and-sdk-preflight
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复家里绑定 e2e 的确认时序：`e2e/home-access.spec.ts` 的 `bind()` 在桌面显示指纹后立刻发送确认应答，可能早于隔离网关显示指纹并清空提前输入的时刻，导致重新绑定用例偶发等待在线超时。改为在发送应答前等待终端日志 `onboard.log` 出现与桌面相同的公钥指纹（与首个设置页用例一致），并在 `scripts/e2e-stability.test.mts` 增加只读结构断言锁定该顺序。只改测试与测试工具，不改产品代码或网关行为。
+    - 发版预检拦截 Android SDK 环境变量冲突：`scripts/release.mts` 的 preflight 在 `ANDROID_HOME` 与 `ANDROID_SDK_ROOT` 同时非空且规范化后指向不同目录时列出问题并停止，提示只保留 Linux 原生 SDK（unset 另一个）；`scripts/release.test.mts` 增加冲突拒绝以及相同路径/只设一项不误报的用例。避免桌面新版和 main/tag 已发布之后，才在 Android 同步阶段因 Gradle 报不同 SDK 路径而失败。
+  why:
+    - 12-24 完整回归的 `07b-final-regression-e2e-flake.log` 中，`e2e/home-access.spec.ts` 的重新绑定用例等待「在线」30 秒超时。桌面端在生成密钥时就先显示指纹，而测试的 `bind()` 随即发送 y，可能落在网关清空提前输入之前被丢弃；首个设置页用例已经在发送确认前等待网关日志，`bind()` 漏了同样的等待。这个偶发失败会持续污染完整回归证据。
+    - 12-24 本次在 WSL 里构建 Android 时，登录 shell 同时导出指向 Windows 的 `ANDROID_HOME` 与 `ANDROID_SDK_ROOT`；只把 `ANDROID_HOME` 改为 Linux SDK 后，Gradle `assembleRelease` 报 `Several environment variables contain different paths to the SDK` 失败。现有发版预检只看选中的 SDK 目录是否存在，发现不了这种冲突；而 Android 同步在桌面发布与 main/tag 推送之后执行，失败会留下半发布。
+scope:
+  in:
+    - '`e2e/home-access.spec.ts`：`bind(page, answer)` 在调用 `act(answer)` 前等待 `${lab}/onboard.log` 包含桌面显示的指纹 `shown`；保留既有的等待、断言与用例范围不变。'
+    - '`scripts/e2e-stability.test.mts`：新增只读结构断言，读取 `e2e/home-access.spec.ts`，要求 `bind()` 中等待 `onboard.log` 指纹的语句出现在 `act(answer)` 之前；改前应红、改后转绿。'
+    - '`scripts/release.mts`：preflight 收集问题阶段增加 Android SDK 环境变量冲突检查；`ANDROID_HOME` 与 `ANDROID_SDK_ROOT` 都非空且规范化后的路径不同时报告问题，文案列出两个值并提示 unset 其中一个、保留 Linux SDK；相同路径或只设置一个时不报。'
+    - '`scripts/release.test.mts`：新增冲突拒绝用例（例如 ANDROID_HOME 指向 Linux SDK、ANDROID_SDK_ROOT 指向 Windows SDK）以及两者相同或只设一项不新增问题的用例。'
+    - 验证与证据：新增断言与用例先在改前跑出红灯并保存日志，修复后转绿；跑定向 vitest 与 `npm run typecheck`；按 `.strict-spec-driven/config.yaml` 的完整回归命令原文在最终树执行并通过，日志存到持久证据目录；`strict-spec-cli verify` 通过。只提交本 change 涉及文件。
+  out:
+    - 不改网关 Go 代码、CLI、Android、桌面产品代码或任何用户可见行为；不改配对码协议、审计、13083 映射生命周期、e2e 其它用例与断言。
+    - 不改 `scripts/android-release.mts`、`sync-android` 的环境注入、`package.json` 脚本与 CI 工作流；不自动 unset 或改写操作者环境变量，只 fail-closed 并提示。
+    - 不处理 Go 1.27.5 网关/中转升级、Android 隧道 Go 1.26.12 与依赖升级、公开仓真实地址清理、`20-gateway.sh` 更新/回滚缺口、诊断脱敏、APK 签名指纹比对与截屏保护等其它待办。
+    - 不做任何生产动作：不发版、不设置 GitHub secret、不更新或重启 `dsh-authgw`、不开 13082/13083/13084、不动旧入口/防火墙/华为手机；不动其他 Bot 的 worktree 与未提交改动。
+unchanged_behavior:
+  - 网关登记确认行为不变：显示指纹前清空已排队输入，只接受指纹显示后的 y/n；远程配对码协议、审计、映射生命周期、本机 13082 与远程流程均不变。
+  - 家里绑定 e2e 的其余用例、等待、断言、测试超时与 flock 串行化不变；新增等待只发生在发送确认应答之前，不改变测试覆盖范围与断言强度。
+  - 发版入口、步骤顺序、推送与同步行为不变；Android SDK 两个变量相同或只设置一个时预检结果与现有行为一致；不新增依赖，不改 `package-lock.json`。
+  - 完整回归命令、覆盖率门槛、CI 工作流与已有产物/证据不变。

@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-desktop-home-tls-reject-unauthorized
+approach:
+  - 'src/main/home/routes.ts 的 secureToHome：在 tlsConnect({...}) 中显式加 rejectUnauthorized: true；secureConnect 回调第一句判 if (!socket.authorized)，不满足时 fail(Object.assign(new Error("连接不安全"), { code: "CERT_REJECTED" })) 并 return（走既有 cancel() 再 reject；CERT_ 前缀命中 classifyRouteError 归为 untrusted）。src/main/home/routes.test.ts 新增一条回归测试：保存 process.env.NODE_TLS_REJECT_UNAUTHORIZED、设为 "0"，用既有 serverLeaf(publicCA) 冒充服务器——局域网冒充仍切到中转、公网中转冒充得到 untrusted 且冒充服务器 seen 为空——finally 还原 env。先在旧源码上跑出新测试红，修改后在默认与 env=0 下全绿；两项变异：删 rejectUnauthorized: true 只靠 guard 仍绿、再删 guard 新测试红。L1：跳方案预审，程序员实施、铁匠实现评审。'
+decisions:
+  explicit-reject-unauthorized:
+    decision: 'tlsConnect 选项显式写 rejectUnauthorized: true。'
+    rationale: Node 的 tls.connect 未指定该选项时读取 NODE_TLS_REJECT_UNAUTHORIZED（实测 =0 时接受自签冒充且 authorized=false，显式 true 仍拒绝）；根因是选项未固定，与 ca 固定根池同一处意图，1 行修复。
+  secure-connect-authorized-guard:
+    decision: secureConnect 回调先检查 if (!socket.authorized)，不满足时以 code 为 CERT_REJECTED 的错误拒绝并断开。
+    rationale: 纵深兜底：即使选项将来被误删或握手期间环境变化，也不把未核对连接交给调用方；CERT_ 前缀命中 classifyRouteError 既有 untrusted 分支，不新增分类、不改变换路规则；失败走既有 fail 与 cancel()，不发送内容。
+  runtime-env-regression-test:
+    decision: 回归测试在用例内设置并还原 NODE_TLS_REJECT_UNAUTHORIZED=0，不另起子进程。
+    rationale: 实测 Node 24 在 tls.connect 调用时读取该变量，运行时设置即可在旧源码上复现红；finally 还原避免污染同文件后续用例；无需新增测试基础设施。
+  lane-light-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 只恢复既有 MUST（desktop-home-access same-route-for-all：核对不通过时请求失败、不退回普通连接；impostor 场景）要求的行为，不改规格/标准/场景；生产代码 2 处、测试 1 条、不改接口。
+alternatives:
+  - option: '只在 secureConnect 回调加 !socket.authorized 判断，不显式写 rejectUnauthorized: true'
+    reason: env=0 时靠回调也能拒绝，但 tls.connect 仍按不安全默认运行，根因未被选项固定；显式选项与回调兜底并用才有纵深，只加 guard 弃用。
+  - option: 进程启动时删除或强制覆盖 NODE_TLS_REJECT_UNAUTHORIZED 环境变量
+    reason: 影响整个桌面进程与其它模块，且变量在每次连接时读取、可能被再次设置；保护不在连接点，范围外。
+  - option: 改 Node/Electron fuses 或启动参数屏蔽该变量
+    reason: 现有 fuses 不拦截该变量，改运行时配置超出最小修复范围且影响全进程。
+  - option: 用 spawn 子进程带 env=0 跑回归测试
+    reason: 更慢且依赖外部进程；实测运行时设置 process.env 生效，用例内设置即可复现红并还原。
+  - option: 顺带处理最终安全审查 S-1..S-7 或 Android/Go 侧证书逻辑
+    reason: 超出 I-1 范围；本单最小修复，其余按既定口径另单或维持。
+risks:
+  - 测试内修改 process.env 必须在 finally 还原；routes.test.ts 用例同文件顺序执行，若将来改成并发用例需复核。
+  - '显式 rejectUnauthorized: true 只覆盖 Node tls.connect 这一入口；若未来新增其它 TLS 客户端需同样显式设置并补测试。'
+  - CERT_REJECTED 使失败分类为 untrusted（公网路线停止换路）；默认环境不会走到该分支，仅纵深兜底触发，符合既有 untrusted 语义。
+  - 本 change 不含候选重建与发版；合入后候选树与产物需按 Chief 方案 A 重新构建、核验与完整回归。
+  - 桌面端未代码签名、公开仓历史等既有残余风险不变，由 Chief 代老板签认并写入发版说明/CLOSURE。

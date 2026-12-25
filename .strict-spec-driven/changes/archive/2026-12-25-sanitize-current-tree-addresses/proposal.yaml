@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: sanitize-current-tree-addresses
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 清理当前树中活动测试、文档和 fixture 的真实公网/局域网/TailNet 地址、个人邮箱与用户路径，并同步测试预期；仅修改归档 Markdown 中泄露的一处公网 IP。不改写 Git 历史，不改归档 YAML、运行时绑定的标识或活动规格。
+  why:
+    - 公开仓库当前树仍能检索到真实的公网中转 IP、LAN IP、Tailnet IP/主机名、个人邮箱和用户路径；最终安全审查要求清理当前候选树中的这些环境标识（历史提交另行由老板决定，不在本单重写历史）。
+scope:
+  in:
+    - 归档 Markdown `.strict-spec-driven/changes/archive/2026-12-22-diagserve-discovery-public/evidence/verification/summary.md` 中唯一公网 IP 替换并注明已脱敏；归档 YAML 不动。
+    - 同步 `testdata/dsh1-config-vectors.json`、各端测试/断言与 `tools/diagfix/report_test.go` 的脱敏断言，运行活动测试、Android core/app androidTest 编译、Go 测试与完整回归。
+    - 按 0600 盘点报告的替换表，把活动测试、文档和 fixture 中的真实公网 IP、Tailnet 主机名/IP、LAN IP、个人邮箱替换为文档保留网段、example.ts.net 示例域、私网示例地址与 example 邮箱；同步输入、预期与断言。
+    - 活动测试、文档和 fixture 中带有个人用户名的路径改为通用 user（含 URL 编码及 Windows 路径形式），仅限盘点报告列出的活动文件；不改运行时默认参数。
+  out:
+    - 不改写 Git 历史、不换中转 IP、不把仓库转私有；不碰归档 YAML、roadmap archive YAML、lessons 等严格流程/归档证据。
+    - 不改运行时默认值与标识：diagfix 的 --repo 默认路径、手机序列号、agent-gamepc 默认值/rules.json、活动 specs/tech 里的主机别名、state-full.json 的 workspaceId 与会话 ID。
+    - 不改业务逻辑、端口、证书、配置、依赖、接口、部署/更新流程，不做真实发布/网关/手机操作。
+unchanged_behavior:
+  - 所有行为、默认值、端口、连接与安全规则不变；只替换示例/测试/文档中的标识值并保持测试语义（包含脱敏断言仍能真正失败）。
+  - main/tag、现网服务、13083、Redmi、华为、GitHub secret、更新通道、备用根/证书均不动。

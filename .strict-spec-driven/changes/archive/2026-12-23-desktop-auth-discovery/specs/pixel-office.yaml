@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED: {}
+  MODIFIED:
+    pixel-office-about-and-self-update:
+      strength: MUST
+      statement: Electron 像素版系统设置提供「关于 DSH Office」页签（经 HUD 系统设置按钮或 Ctrl/Cmd+Shift+S 进入系统设置第 4 页签可达，不改变帮助菜单「关于 DSH Office」原生对话框）：展示来自 package.json 的版本号与诊断上报入口；支持配置与清除独立存储的更新源（正式环境仅允许 HTTPS）；检查更新与下载经独立无 cookie 通道发出（绝不携带认证 cookie），拒绝非 HTTPS 或跨源重定向，流式下载实时显示进度且受硬大小上限保护；检查更新与下载遇到临时网络错误、超时或 HTTP 5xx/429 时按指数退避自动重试（其他失败不重试），下载中断后从已下载字节用 HTTP Range 续传并校验 206/Content-Range 与 ETag/Last-Modified，服务端不支持 Range 或文件已变时从头重下；配置更新源后，应用启动、网络由离线恢复在线、应用回到前台或系统唤醒时自动检查更新，发现新版本自动下载，下载中断或等待网络时恢复后自动续传，无需用户再点按钮；设置页显示下载进度、重试次数与倒计时、等待网络恢复状态、失败原因与已校验可安装状态；下载完成后校验 sha256，不匹配时立即删除临时文件并拒绝安装；校验通过后点击安装须经二次确认框（点取消不发送安装请求），确认后由主进程复核哈希并执行安装动作（Linux AppImage 跨盘先复制到目标同目录临时文件再 chmod +x 原子替换并 relaunch/exit，无 APPIMAGE 或不可写、Linux deb 及 Windows/macOS 统一回退 shell.showItemInFolder）。 绑定了家里电脑时，更新源与诊断端点使用家里的地址，手工填写的更新源为只读，请求仍不带 cookie，见 desktop-home-access。
+      scenarios:
+        about-update-https-and-no-cookie:
+          - GIVEN: 用户在像素办公室打开「关于 DSH Office」页签
+          - WHEN: 配置更新源并点击检查更新
+          - THEN: 正式环境拒绝非 HTTPS 更新源；合法更新源的检查与下载请求头不含 Cookie 与 Authorization
+        about-update-download-verify-confirm:
+          - GIVEN: 更新源返回合法候选包与 sha256 不匹配反例包
+          - WHEN: 分别执行下载、校验与安装确认
+          - THEN: 合法包显示流式下载进度并通过校验，点安装弹出二次确认框且点取消不触发安装；反例包返回 sha256 不匹配、立即删除临时文件并拒绝安装
+        about-update-auto-retry-backoff:
+          - GIVEN: 配置了合法更新源，检查更新或下载首次返回临时网络错误、超时或 HTTP 5xx/429，随后恢复正常
+          - WHEN: 服务自动重试
+          - THEN: 按指数退避自动重试直至成功（有限次数内）；HTTP 4xx（除 408/429）、sha256 不匹配、重定向被拒与超限等非临时失败不重试并如实返回
+        about-update-resume-range:
+          - GIVEN: 下载在写入部分字节后因临时网络错误中断并保留临时文件，服务端支持 Range
+          - WHEN: 重试同一候选下载
+          - THEN: 请求带 Range 与 If-Range，响应 206 且 Content-Range 起点等于已下载字节、总长合法、ETag/Last-Modified 未变时从已下载字节续传；服务端返回 200、校验器变化或 Content-Range 不符时从头重下；416 且已完整时交 sha256 校验；最终 sha256 校验失败时删除临时文件并拒绝安装
+        about-update-auto-start-and-resume:
+          - GIVEN: 已配置更新源且应用在线，更新源有更高版本
+          - WHEN: 应用启动、网络由离线恢复在线、应用回到前台或系统唤醒
+          - THEN: 自动检查更新并在发现新版本后自动下载；下载中断或等待网络后恢复联网时自动续传，无需用户再点按钮；安装仍需用户在二次确认框中确认
+        about-update-ui-retry-state:
+          - GIVEN: 自动检查、下载或重试正在进行，或已校验可安装
+          - WHEN: 用户打开设置「关于 DSH Office」页签
+          - THEN: 页面显示检查中、下载进度、校验中、第 N 次重试倒计时、等待网络恢复后自动继续、失败原因或已校验可安装状态；手动检查、下载、安装按钮仍可用且安装需二次确认
+  REMOVED: {}

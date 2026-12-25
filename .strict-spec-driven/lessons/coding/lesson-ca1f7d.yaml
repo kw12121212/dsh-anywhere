@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-ca1f7d
+  title: 分页读取的迟到回调写列表前要核两件事：会话代际，以及发请求时捕获的游标仍是当前游标
+category: coding
+status: active
+created_at: '2026-12-24T18:48:08.799Z'
+updated_at: '2026-12-24T18:48:08.799Z'
+context: fix-android-offline-stale-hydration 修 Android 私聊与群聊的阅读位置水合：fetchEarlierForAnchor 的读取回调先把旧页写进列表、游标和缓存，外层 onDone 才判代际。
+observation: 方案初稿只把发起时的代际传进回调。预审用真实控制器在 JVM 上手动安排应答次序：换聊天和切分段被拦住了，但同一会话内代际不变，水合在途时点「加载更早」会用同一游标再读一页，列表重复；整页重取整体替换列表后，旧页又插到新列表前面。9 条用例 base 红 8 条，只加代际仍红 4 条，再加游标检查全过。
+takeaway: 分页回调在解码和任何列表、游标、缓存写入之前依次判：代际与会话未变，发请求时捕获的游标仍等于当前游标。游标失效时丢弃这一页，但让外层清锁并按新列表重新定位，不要当成失败直接跳到底部；重试要有页数上限。:app 控制器的依赖是注入闭包，在 /tmp 副本里加 JUnit 依赖和 returnDefaultValues 就能手动排应答次序复现竞态，不必只靠结构断言。
+applies_when: 给聊天列表或其它分页列表写异步翻页、锚点水合、整页刷新的回调，且同一会话里可能有另一个读取同时改动列表或游标时
+occurrences:
+  - origin: fix-android-offline-stale-hydration
+    date: '2026-12-25'
+    evidence: 实现 eabb5536；scripts/android-offline-queue-robustness.test.mts 的 stale-hydration-page-guard；handoff evidence/review/proposal-review-r1.md 的 B1 与 evidence/impl/mutations.log、jvm-final.txt

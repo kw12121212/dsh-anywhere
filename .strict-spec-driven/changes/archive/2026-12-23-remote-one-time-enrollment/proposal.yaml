@@ -1,0 +1,56 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: remote-one-time-enrollment
+  status: proposed
+summary:
+  what:
+    - |
+      为 dsh-authgw 增加显式、一次性、临时的远程设备登记模式：在终端运行远程登记命令的 5 分钟窗口内，只在 tailnet 上临时新增一条 13083 映射到网关临时登记口（127.0.0.1:13083，PROXY v2 真实来源），只放行预先指定的华为手机 tailnet 节点；沿用 128 位一次性注册码、设备私钥持有证明、人核对指纹后按 y、签发设备证书与 TOTP 的既有流程；窗口结束、拒绝、超时或中断立即关口撤映射并留审计。
+    - |
+      Android 客户端支持远程登记码：合一码新增可选 enrollhost 字段（与家里同主机、固定 13083），绑定流程经内嵌 Tailscale 连接该登记口并显示本机公钥指纹，由老板在运维私聊与终端显示的指纹核对确认；默认本机 LAN 登记与既有绑定、登录、路线行为不变；桌面端只评估协议兼容、不改其本地登记。
+    - |
+      补充运维操作与回滚步骤及文档：开映射、传递一次性码、指纹确认、按 y、验证端口与 serve JSON 回基线、失败清理；并把带网关客户端的新版 App 到达华为列为项目依赖与发版前验证计划（不在此次执行）。
+  why:
+    - |
+      老板在外期间需要用华为手机登记到新认证网关（设备证书 + 每设备 TOTP）；原设计只允许在家里 LAN 13082、由人在终端按 y，会阻塞新网关设备准备与后续切换。
+    - |
+      老板 2026-12-23 明确立项并同意批准模型：老板本人在运维私聊确认指纹、运维终端按 y；要求显式、一次性、不常设，默认仍 home-only。
+    - |
+      只新增 tailnet-only 临时入口、不公网暴露，不改 13080/18791、dsh-lan.socket、dsh-web、frp/frpc、ACL/SSH、防火墙。
+scope:
+  in:
+    - |
+      dsh-authgw 远程登记模式与 CLI：onboard 增加 --remote --peer <tailnet IP>，运行期间在 127.0.0.1:13083 开临时登记监听并临时新增 tailnet 映射（13083→127.0.0.1:13083，PROXY v2）；按真实来源精确放行该节点；沿用 128 位一次性 token、ECDSA 持有证明、单次 CAS、5 分钟窗口、终端 y；失败/超时/中断立即关口撤映射。
+    - |
+      审计与证据：网关对登记窗口记录结构化事件 enroll_open、enroll_attempt、enroll_confirm、enroll_enrolled、enroll_declined、enroll_timeout、enroll_closed；含窗口/来源/指纹/设备标识，不含 token、私钥、TOTP secret 与证书；记录映射前后 serve JSON 与端口未监听证据。
+    - |
+      Android 端：合一码解析可选 enrollhost；有 enrollhost 时经内嵌 Tailscale 连接 https://<家里主机>:13083/enroll（内置根证书与规范主机名校验），无 enrollhost 时保持本机 LAN:13082；绑定页显示本机公钥指纹并适配远程提示文案；失败原因按既有枚举说明；旧码与旧配置不变。
+    - |
+      部署/运维步骤与回滚文档：远程登记命令、一次性码安全交接、运维把终端来源与指纹发到老板私聊、老板核对手机指纹并明确确认后运维按 y、结束核对 serve 哈希回基线；残留映射的手工撤销命令；每次运行前 13083 已被占用则拒绝。
+    - |
+      规格与文档：修订 access-gateway 的 home-only-enrollment（默认本机 + 显式一次性远程例外），新增远程登记来源限制与审计要求；修订 device-sign-in 的 phone-enrollment、phone-home-access 的 bind-by-scan、home-route-selection 的 one-line-config（enrollhost）；更新 runbook 与测试。
+    - |
+      桌面端按同一协议评估，确认新增字段不破坏现有本地登记与旧配置；桌面端远程登记实现不在本次范围。
+    - |
+      技术标准例外：新增 access-gateway-security 的 delta-tech，为 13083 临时登记口开两项窄例外——dsh-authgw onboard --remote 可增撤唯一一条 13083 映射（其他系统改动仍只在 dsh-access 生成步骤里）；PROXY v2 真实来源只用于额外拒绝，来源不得替代注册码、私钥证明与人工 y。
+  out:
+    - |
+      不发版、不推更新通道、不部署现网、不实际开启 13083 或任何登记口、不操作老板华为手机（均为后续需老板/Chief 批准的生产动作）。
+    - |
+      不改 13080/18791 的 tailscale serve 映射、dsh-lan.socket、dsh-web、frp/frpc、ACL/SSH 规则与 Windows 防火墙。
+    - |
+      不做常设远程登记、任意节点放行、旧设备授权新设备、远程恢复码、公网暴露；不弱化 mTLS 与 TOTP。
+    - |
+      不做桌面端远程登记实现，不改 App 发版流程；新版 App 到达华为只列为项目依赖与发版前验证计划。
+unchanged_behavior:
+  - |
+    默认本机 LAN 登记原样：仅 onboard 运行期间监听 LAN 13082、最长 5 分钟、128 位一次性码、私钥持有证明、终端按 y、拒绝/超时/退出不签发证书且注册口立即关闭。
+  - |
+    已登记设备的登录、TOTP、会话、吊销、路线选择、更新与诊断行为不变；不含 enrollhost 的旧合一码继续走 LAN 流程；旧配置照旧解析。
+  - |
+    旧入口 13080/18791、dsh-lan.socket、dsh-web、frp/frpc、ACL/SSH、防火墙与现网服务状态不变；旧 dsh-url token 入口照旧可用；老板华为手机不动。
+  - |
+    现有 POC 与兼容性验证证据不重做；既有 home-only 登记的 5 分钟窗口、一次签发、公钥指纹显示等语义不弱化。

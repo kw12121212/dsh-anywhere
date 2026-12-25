@@ -3,6 +3,9 @@ import { PACKAGED_ORIGIN, allowedLocalOrigins, isTrustedSender, registerLocalPag
 import type { IpcEvent } from './ipc'
 import type { UiMode } from './ui-mode'
 import { IPC_CHANNELS } from './view-state'
+import type { HomeView } from './view-state'
+
+const HOME: HomeView = { available: true, host: null, route: '', fetchedAt: null, stale: false, step: { kind: 'idle' }, unbinding: false, notice: null }
 
 function mainFrame(url: string): IpcEvent {
   return { senderFrame: { url, parent: null } }
@@ -38,7 +41,10 @@ describe('registerLocalPageIpc', () => {
       saveSettings: [] as string[],
       setUiMode: [] as UiMode[],
       diagSaved: [] as string[],
-      diagCleared: 0
+      diagCleared: 0,
+      homeBound: [] as string[],
+      homeCancelled: 0,
+      homeUnbound: 0
     }
     registerLocalPageIpc(
       { handle: (channel, listener) => handlers.set(channel, listener) },
@@ -71,7 +77,14 @@ describe('registerLocalPageIpc', () => {
           calls.diagSaved.push(raw)
           return { ok: true }
         },
-        clearDiagEndpoint: () => calls.diagCleared++
+        clearDiagEndpoint: () => calls.diagCleared++,
+        getHome: () => HOME,
+        bindHome: async (raw) => {
+          calls.homeBound.push(raw)
+          return { ok: true }
+        },
+        cancelBindHome: () => calls.homeCancelled++,
+        unbindHome: async () => void calls.homeUnbound++
       }
     )
     return { handlers, calls }
@@ -93,7 +106,10 @@ describe('registerLocalPageIpc', () => {
       saveSettings: ['https://b.example.test/'],
       setUiMode: [],
       diagSaved: ['https://gamepc.example.ts.net:18790'],
-      diagCleared: 1
+      diagCleared: 1,
+      homeBound: [],
+      homeCancelled: 0,
+      homeUnbound: 0
     })
   })
 
@@ -132,6 +148,23 @@ describe('registerLocalPageIpc', () => {
     expect(() => handlers.get(IPC_CHANNELS.diagSaveEndpoint)?.(remote, 'https://x/')).toThrow()
     expect(calls.saveSettings).toHaveLength(0)
     expect(calls.diagSaved).toHaveLength(0)
+  })
+
+  it('家里电脑的通道只接受本地来源，绑定码按单个字符串校验', async () => {
+    const { handlers, calls } = setup()
+    expect(handlers.get(IPC_CHANNELS.homeGet)?.(local)).toEqual(HOME)
+    expect(await handlers.get(IPC_CHANNELS.homeBind)?.(local, 'dsh1;x')).toEqual({ ok: true })
+    handlers.get(IPC_CHANNELS.homeCancelBind)?.(local)
+    await handlers.get(IPC_CHANNELS.homeUnbind)?.(local)
+    expect(calls).toMatchObject({ homeBound: ['dsh1;x'], homeCancelled: 1, homeUnbound: 1 })
+    const remote = mainFrame('https://dsh.example.test/')
+    for (const channel of [IPC_CHANNELS.homeGet, IPC_CHANNELS.homeCancelBind, IPC_CHANNELS.homeUnbind]) {
+      expect(() => handlers.get(channel)?.(remote)).toThrow()
+      expect(() => handlers.get(channel)?.(local, '多余')).toThrow()
+    }
+    expect(() => handlers.get(IPC_CHANNELS.homeBind)?.(remote, 'dsh1;x')).toThrow()
+    expect(() => handlers.get(IPC_CHANNELS.homeBind)?.(local, 1)).toThrow()
+    expect(calls).toMatchObject({ homeCancelled: 1, homeUnbound: 1 })
   })
 
   it('地址通道只接受单个字符串，参数缺失、多余、类型不符或超长即拒绝', () => {

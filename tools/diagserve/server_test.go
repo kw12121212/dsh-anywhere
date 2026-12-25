@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -193,8 +192,8 @@ func TestServeContextGracefulShutdown(t *testing.T) {
 	addrCh := make(chan string, 1)
 	errCh := make(chan error, 1)
 	go func() {
-		errCh <- serveContext(ctx, "127.0.0.1:0", storePath, updatesDir, discardLogger(), func(a net.Addr) {
-			addrCh <- a.String()
+		errCh <- serveContext(ctx, serveOptions{listen: "127.0.0.1:0", store: storePath, updates: updatesDir}, discardLogger(), func(l listening) {
+			addrCh <- l.management
 		})
 	}()
 

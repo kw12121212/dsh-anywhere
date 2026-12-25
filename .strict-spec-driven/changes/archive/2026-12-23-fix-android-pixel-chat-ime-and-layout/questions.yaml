@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-android-pixel-chat-ime-and-layout
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 本项来自老板 2026-12-23「继续修复问题」「马上进行开发」与 Chief 12-23 14:10 派单及 12-23 遗留清单；核实代码：群聊竖屏对话框 RoomChatPage 在 0.42 屏高定高框内 imePadding，PixelOfficeScreen 群聊竖屏外层无 consumeWindowInsets；PixelChatPanel 私聊第 1 行同时放标题+心数+收起+返回；DockArea 限高按整屏/键盘外高度一半；ChatComposer 占位/发送箭头用低对比 inkMuted；ShellTopBar 更多菜单用 stringResource 跟系统语言。
+    answer: Android 像素办公室群聊/私聊用户：群聊竖屏弹键盘后输入框不可见；411dp 宽私聊标题被挤成「私聊：…」看不到 Bot 名；长待处理卡可能挤掉输入框；输入框占位/发送箭头几乎看不清；中文界面更多菜单显示英文。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 需要可判定的验收：模拟器 API 36 竖屏 411dp 截图/坐标测量 + 源码结构断言。
+    answer: 群聊竖屏弹键盘时输入框与发送键在键盘上方可见；411dp 私聊标题第一行完整显示 Bot 名，心数在第 2 行且收起/返回仍 ≥48dp；长待处理卡+键盘时输入框与发送键仍可见可点；占位文字对比度 ≥4.5:1、发送箭头 ≥3:1（WCAG）；更多菜单在中文界面显示中文（设置/刷新/连接详情）；Android 编译与结构测试通过；既有收起/待处理卡/发送/草稿行为不变。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 本项来自老板 2026-12-23 13:52 群反馈「继续修复问题」、14:10「马上进行开发」及 Chief 派单。
+    answer: 老板取消 14:00–18:10 停开发窗口并要求立即开发；此前 12-23 遗留清单已列这些用户可见问题且老板接受「方案 A 暂缓、定向修群聊键盘」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What is explicitly out of scope?
+    context: 来自 Chief 派单与老板 12-23 决定：本变更只做 Android 像素聊天 UI 定向修复。
+    answer: 不做方案 A 全局 adjustResize（24 个输入页补 insets）；不改 AndroidManifest/MainActivity、不改 Electron/经典界面布局与其它页面键盘行为；不改 android/core 场景/布局/寻路/golden；不改聊天发送/草稿/离线队列/附件/语音逻辑；不改服务端协议/缓存/队列；不发版不动 main/tag。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 需要明确范围口径与处理方式。
+    answer: 按定向修复处理：群聊键盘用与私聊相同的 consumeWindowInsets 方案 B；私聊心数移到第 2 行而不是隐藏；待处理卡限高按容器实际高度收紧但不改逻辑；占位/箭头改可读主题色并给出对比度；更多菜单改用应用内 tr() 双语文案；以 API 36 竖屏 411dp 模拟器证据验收。
+    status: resolved
+    kind: requirement
+    answered_by: human

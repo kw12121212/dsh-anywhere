@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-lock-wait-message
+approach:
+  - 把 `test:e2e` 的 flock 串行逻辑收进 `scripts/run-e2e.sh`：先用 `flock -n -E 75` 探测锁并在忙时打印等待提示，再用 `flock -w 2400 -E 75` 等锁并运行 `playwright test "$@"`，以 75 区分「等锁超时」与测试失败、打印明确超时原因后原样返回退出码；`package.json` 改为 `bash scripts/run-e2e.sh`；`scripts/e2e-stability.test.mts` 更新原锁测试并新增等待/超时文案与顺序断言；t2 门做真实占锁等待提示与假 flock 超时的行为冒烟，t3 门跑 622 字节完整回归与 verify 3/3。
+decisions:
+  shell-wrapper-for-prompt:
+    decision: 用独立脚本 `scripts/run-e2e.sh` 承载 flock 等待提示与超时文案，`package.json` 的 `test:e2e` 只调用它。
+    rationale: 提示需要先探测再等待两段命令，内联进 package.json 会有引号/转义脆弱且难做结构断言与冒烟；独立 bash 脚本可 `bash -n`、可用真实占锁与假 flock 两个分支验证，npm 仍可原样转发 `--` 参数。
+  flock-conflict-exit-code:
+    decision: flock 使用 `-E 75`（冲突退出码 75），脚本据此只在等锁超时时打超时提示；测试自身的非零退出码原样返回。
+    rationale: flock 默认冲突与命令失败都用 1，不能区分超时与失败；`-E 75` 是 util-linux 既有能力（已实测 busy/timeout 均返回 75、空闲返回 0），Playwright 失败返回 1，区分可靠且无需改测试框架。
+  structural-and-smoke:
+    decision: 更新 `e2e-lock-serializes-electron-runs` 并新增 `e2e-lock-wait-message` 结构断言；t2 门另做真实占锁的等待提示冒烟与假 flock 超时冒烟。
+    rationale: 结构断言在 base 上确定变红（旧 package.json 与缺脚本）并能防止提示文案被删；2400 秒超时无法真等，用假 flock 返回 75 的冒烟验证超时分支，等待提示用临时 XDG_RUNTIME_DIR 真实占锁 3 秒验证，不等真实 2400 秒。
+  light-lane-review-fallback:
+    decision: lane=light、L1（仅测试入口脚本 + package.json 一条 script + 结构测试，约 50 行、不改产品/接口/行为/规格/技术标准/场景，不出 delta）；跳过方案预审；实施由铁匠代程序员，实现评审由架构师兜底并注明「无独立复核」（副脑禁用到 12-25 结束）。
+    rationale: 改动只在测试入口工具链，无用户可见产品行为变化；副脑 12-25 全程禁用，按团队规矩由架构师兜底实现评审。本单 08:20 前立项，14:00 停开发前可闭环。
+alternatives:
+  - option: 把两段命令内联写进 package.json 的 test:e2e
+    reason: 多处引号/转义脆弱，难读难测，且 e2e-stability 只能断言长串字面量；独立脚本更清晰；弃用。
+  - option: 后台 sleep 1 秒后若还没拿到锁再打印提示
+    reason: 需要管理后台进程与清理、在快速拿锁/快速失败时可能来不及打印，增加竞态且难确定性测试；阻塞式先探测再等待更简单；弃用。
+  - option: 只在等满 2400 秒超时后打印一条文案，等待时不提示
+    reason: 等待最长 40 分钟期间仍然看起来像卡死，没解决「排队时无提示」的核心问题；弃用。
+risks:
+  - 先 `flock -n` 探测再 `flock -w` 等待之间存在极窄窗口：探测时空闲但下一次调用前被另一进程抢占时不会打印等待提示（仍会正常等待/超时报错）；不保证每一条等待都有提示。
+  - 退出码 75 作为冲突标记；若 Playwright 自身未来因某种错误返回 75，会被误判为等锁超时并多打一条超时文案（当前 Playwright 失败返回 1，风险低，记残余）。
+  - 锁仍只在走 `npm run test:e2e` 时生效（直接 playwright test、旧 worktree 或 Android 构建不受约束）；无 `XDG_RUNTIME_DIR` 的会话落 /tmp 锁与登录会话不是同一把——均为既有口径，不在本单改。
+  - 结构断言按脚本文本匹配，等价重写（换变量名/文案措辞或合并两段 flock）会误红，需同步维护；超时分支用假 flock 冒烟，验证的是脚本对 75 的处理，不是真实 2400 秒等待（真等待由 util-linux flock 语义保证）。
+  - L1 跳过方案预审；实现评审由架构师兜底、无独立复核（12-26 后可补审）；不修 P6 其他项。

@@ -4,16 +4,19 @@ import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import work.keepwriting.core.TeamPrefs
+import work.keepwriting.dshanywhere.pixelAccentInk
 
 /**
  * 团队主题配色 → Material3 配色（dsbot-prefs-theme；自 TeamPrefsPage 移入 ui/theme）：
- * primary/secondary/tertiary=强调色（文字墨色同网页端 accentInk）、背景/卡片/气泡/用户气泡按主题，
- * 分隔线取文字色的网页端透明度；不加色调叠层（surfaceTint=背景）。
+ * primary/secondary/tertiary=强调色；强调色上的文字（onPrimary/onSecondary/onTertiary）取纯黑/纯白中
+ * WCAG 对比度更高者（见 [pixelAccentInk]）——任意强调色（含自定义）都 ≥ 4.5:1，与像素界面同口径，
+ * 不再取 core 的深墨/白（深墨 0x141414 在 deepseek、fei 的浅色强调色上只有 4.33 / 4.49）。
+ * 背景/卡片/气泡/用户气泡按主题，分隔线取文字色的网页端透明度；不加色调叠层（surfaceTint=背景）。
  */
 fun teamColorScheme(p: TeamPrefs.Palette, dark: Boolean): ColorScheme {
     val base = if (dark) darkColorScheme() else lightColorScheme()
     val accent = fromRgb(p.accent)
-    val ink = fromRgb(TeamPrefs.inkOnAccent(p.accent))
+    val ink = pixelAccentInk(accent)
     val text = fromRgb(p.text)
     return base.copy(
         primary = accent,

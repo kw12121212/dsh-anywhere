@@ -1,6 +1,6 @@
 {
   "name": "dsh-anywhere",
-  "version": "1.24.3",
+  "version": "1.25.0",
   "private": true,
   "description": "接入远程 DeepSeek harness 的桌面客户端",
   "homepage": "https://github.com/kw12121212/dsh-anywhere",
@@ -17,7 +17,7 @@
     "test": "vitest run",
     "postinstall": "node scripts/install-electron.mts",
     "test:coverage": "vitest run --coverage",
-    "test:e2e": "playwright test",
+    "test:e2e": "bash scripts/run-e2e.sh",
     "flip-fuses": "node scripts/flip-fuses.mts",
     "dist": "node scripts/dist.mts",
     "dist:linux": "node scripts/dist.mts --linux",

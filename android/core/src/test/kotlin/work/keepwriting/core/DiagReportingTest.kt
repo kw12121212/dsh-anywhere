@@ -59,6 +59,17 @@ class DiagReportingTest {
     }
 
     @Test
+    fun sanitizeRedactsEnrollPairs() {
+        val code = "0123456789abcdef0123456789abcdef"
+        assertEquals("bind enroll=*** failed", DiagText.sanitize("bind enroll=$code failed"))
+        assertEquals("https://h.example.test/x?enroll=***&a=1", DiagText.sanitize("https://h.example.test/x?enroll=$code&a=1"))
+        val part = "lan=192.0.2.1:18791;enroll=$code;enrollhost=h.example.test:13083"
+        assertEquals("dsh1;lan=192.0.2.1:18791;enroll=***;enrollhost=h.example.test:13083", DiagText.sanitize("dsh1;$part"))
+        // 完整登记行带 https origin，整段按无法解析的地址隐藏，登记码同样不出现。
+        assertFalse(DiagText.sanitize("dsh1;origin=https://h.example.test:18791;$part").contains(code))
+    }
+
+    @Test
     fun sanitizeRedactsBareMcpClientTokens() {
         val out = DiagText.sanitize("copied dsb_AbC-123_xyz0987654321 to clipboard; env DSBOT_MCP_TOKEN=dsb_Zz9_-Qq8ww and dsb_short")
         assertFalse(out.contains("AbC-123_xyz0987654321"))

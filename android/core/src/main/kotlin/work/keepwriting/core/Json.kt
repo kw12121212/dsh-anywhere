@@ -232,3 +232,6 @@ object Json {
         }
     }
 }
+
+/** 对象里的字符串字段；缺失或不是字符串时为 null。 */
+internal fun Map<String, Json.Value>.string(key: String): String? = (this[key] as? Json.Value.StringValue)?.value

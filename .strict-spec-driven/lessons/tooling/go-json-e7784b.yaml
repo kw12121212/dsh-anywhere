@@ -1,0 +1,22 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: go-json-e7784b
+  title: 升级本机 Go 后，依赖库的 JSON 解析可能在运行时才坏：编译和假服务器测试都通过，真实服务才报错
+category: tooling
+status: active
+created_at: '2026-12-23T12:28:12.790Z'
+updated_at: '2026-12-24T07:09:53.456Z'
+context: Android 内嵌 Tailscale 1.94.1，构建脚本用本机默认 Go；本机升到 Go 1.27.3 后所有安装包都由它构建
+observation: Tailscale 只对无 tag 设备下发带 sessionDuration 的 SSH 规则，Go 1.27 的 encoding/json 不支持该字段的 format 标签，整份网络配置解析失败；App 只显示等待登录超时，假控制服务器不下发 SSH 规则所以测不出来，先后用掉三把一次性密钥才定位
+takeaway: 内嵌的第三方网络库要固定构建用的 Go 版本，并让缓存标记包含版本；排查真实服务才出现的故障时，先用一把凭据跑带完整日志的诊断程序，不要多台设备同时消耗一次性凭据。换工具链后先用隔离控制端在真机上验证：用 tailscale 的 testcontrol 监听本机回环、经 adb reverse 给手机，在 ModifyFirstMapResponse 里主动下发带 SessionDuration 的 SSH 规则，并用已知坏的 Go 版本另打一个 AAR 作对照，对照不失败就说明测试没测到点上；这只是旁证，最终仍要真实 tailnet 验证一次
+applies_when: 升级 Go 工具链或 tailscale.com 等内嵌 Go 依赖，或遇到「假服务器通过、真实服务卡住且无报错」
+occurrences:
+  - origin: fix-android-tunnel-go-pin
+    date: '2026-12-23'
+    evidence: 2026-12-23 Redmi 真机诊断日志：PollNetMap 解析失败 47 次，字段为 SSHAction.SessionDuration；回归测试 TestMapResponseSSHJSON 在 Go 1.27.3 失败、Go 1.26.1 通过
+  - origin: fix-go-toolchain-security
+    date: '2026-12-24'
+    evidence: Redmi 真机：假控制端下发 SSH 规则后，Go 1.27.5 构建的 AAR 60 秒停在 NeedsLogin，go1.26.12 构建的约 3.5 秒进入 Running；随后只用一把一次性密钥就在真实 tailnet 验证通过

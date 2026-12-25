@@ -1,0 +1,100 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-electron-offline-nits
+sections:
+  Implementation:
+    t1-electron-offline-nits:
+      text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-electron-offline-nits（分支 fix/electron-offline-nits，base dev fa884f35）实施 L1 低风险 Electron 离线收尾：只改 src/renderer/pixel/i18n.ts、src/main/pixel-offline.ts、src/main/pixel-offline.test.ts、src/renderer/pixel/PixelShell.tsx、src/renderer/pixel/PixelShell.test.tsx。1) i18n.ts：offlineAttachmentTooLarge 中文改为「附件超过离线单条上限（约 18 MiB；按编码后 24 MiB 计），未加入待发送」，英文改「Attachment exceeds the offline per-item limit (~18 MiB raw; 24 MiB base64-encoded) and was not added」（保留占位/接口与其它文案不动）。2) pixel-offline.ts enqueueSend：把 offline_queue 与 queue_attachments 两条 `INSERT OR REPLACE INTO` 改为 `INSERT INTO`，其余校验/事务/失败回滚删文件/IPC catch 行为不改；在 pixel-offline.test.ts 新增用例名含「重复 localId 入队失败」（同源同 localId 带附件二次入队应抛错/失败，原队列行与附件元数据不变，附件目录不新增孤儿文件；再入队新 localId 正常）。3) PixelShell.tsx 清缓存：offlineClearCache 成功回调里在 setOfflineCleared(true) 同时 `offlineSearchSeq.current += 1; setOfflineHits([])`（清掉当前命中并让在途旧搜索响应作废；不清 offlineQuery；失败路径保持）；在 PixelShell.test.tsx 新增用例名含「清缓存后旧搜索结果不回填」（mock offlineSearch 延迟 Promise，打开离线面板输入查询使旧搜索在途，点清缓存 mock 成功，resolve 旧命中后断言无 offline-hit/命中不出现，再输入新查询仍正常空结果；并覆盖清缓存前已有命中被立即清掉）。4) 先让两条新测试在改前/未改实现时红并保存日志，改后绿；再跑 t1 门（gates/t1.sh：i18n 两处文案 grep、! INSERT OR REPLACE grep、两测试名 grep、npx vitest run pixel-offline.test.ts + PixelShell.test.tsx、npm run typecheck），期望 T1_ELECTRON_OFFLINE_NITS_OK、EXIT=0；只暂存 5 文件提交，apply t1。
+      status: complete
+      command: |-
+        set -e
+        grep -qF '约 18 MiB' src/renderer/pixel/i18n.ts
+        grep -qF '~18 MiB' src/renderer/pixel/i18n.ts
+        ! grep -qE 'INSERT OR REPLACE INTO (offline_queue|queue_attachments)' src/main/pixel-offline.ts
+        grep -qF '重复 localId 入队失败' src/main/pixel-offline.test.ts
+        grep -qF '清缓存后旧搜索结果不回填' src/renderer/pixel/PixelShell.test.tsx
+        npx vitest run src/main/pixel-offline.test.ts src/renderer/pixel/PixelShell.test.tsx
+        npm run typecheck
+        echo T1_ELECTRON_OFFLINE_NITS_OK
+    t3-offline-retry-rework:
+      text: R1 返工（铁匠 B1），worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-electron-offline-nits（分支 fix/electron-offline-nits，base dev fa884f35）：1) src/renderer/pixel/ChatPanel.tsx 的 handleRetry：保持先 startOutboxRetry 把行置 sending；当 !online 且 window.dshPixel.offlineRetryQueueItem 存在时，调用 offlineRetryQueueItem(localId)（catch 按 false）：返回 true 则 setOutbox 把该行 status 标回 queued（保留 attachmentNames/requestId/text，不调用 offlineEnqueue）；返回 false/抛错/接口缺失则调用原 dispatchSend(retriedEntry, draftKey, false, 既有附件标记)。在线路径保持原样直接 dispatchSend。不新增/修改 IPC、preload、主进程队列存储。2) src/renderer/pixel/ChatPanel.test.tsx 新增 3 条用例，名称分别含固定标记：①「离线重试优先复用队列行」：离线 failed 行（带附件名）点重试 → offlineRetryQueueItem 被调一次且带该 localId、offlineEnqueue 不被调用（可让 offlineEnqueue 对重复 localId 返回 {ok:false,reason:'error'} 以证明不走它）、行变 queued 且附件名保留、无「离线入队失败」横幅；②「离线重试失败回退原路径」：offlineRetryQueueItem 返回 false 以及抛错两种情况都回退 dispatchSend → offlineEnqueue 被调用、成功入队且行保留；③「在线重试不走队列重试」：online=true 时点重试不调用 offlineRetryQueueItem，按原在线 dispatchSend 路径。渲染层测试不得 import 主进程 store（tsconfig 无 node 类型），用 mock 即可。3) 先让新测试在改前红（至少①红），改后绿并保留日志；做变异演练（去掉 offlineRetryQueueItem 分支 / 成功后不标 queued / true 当 false 处理 / 在线也调用队列重试）确认相关断言红并保存日志。4) 原样跑 gates/t3.sh（三条测试名与 offlineRetryQueueItem grep、npx vitest run ChatPanel.test.tsx pixel-offline.test.ts PixelShell.test.tsx、npm run typecheck），期望 T3_OFFLINE_RETRY_REWORK_OK、EXIT=0。5) 只暂存 ChatPanel.tsx 与 ChatPanel.test.tsx 提交（禁用 git add -A），apply t3。
+      status: complete
+      command: |-
+        set -e
+        grep -qF '离线重试优先复用队列行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '离线重试失败回退原路径' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '在线重试不走队列重试' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF 'offlineRetryQueueItem' src/renderer/pixel/ChatPanel.tsx
+        npx vitest run src/renderer/pixel/ChatPanel.test.tsx src/main/pixel-offline.test.ts src/renderer/pixel/PixelShell.test.tsx
+        npm run typecheck
+        echo T3_OFFLINE_RETRY_REWORK_OK
+    t4-offline-retry-queued-reuse:
+      text: R2 返工（铁匠 B2），worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-electron-offline-nits（分支 fix/electron-offline-nits，base dev fa884f35）：1) src/renderer/pixel/ChatPanel.tsx 的 handleRetry：offlineRetryQueueItem(localId) 返回 false 或抛错后不直接 viaDispatch；先调用 window.dshPixel?.offlineListQueue?.()（取不到/抛错/非数组按无行处理）：若数组中有同一 localId 且 status 为 'queued' 或 'sending'，视为复用成功——setOutbox 把该行 status 标为 'queued'、error 清空（保留 attachmentNames/requestId/text），不调用 offlineEnqueue；否则（行不存在/其它状态/列表失败）才调用原 dispatchSend。offlineRetryQueueItem 返回 true 的既有路径、接口缺失路径与在线路径不变。不改 IPC/preload/主进程存储。2) src/renderer/pixel/ChatPanel.test.tsx 新增用例名称含「状态灯重试后聊天行重试复用排队行」：离线带附件失败行，mock offlineRetryQueueItem 返回 false、offlineListQueue 返回同一 localId 且 status 为 'queued'；点聊天行重试 → offlineRetryQueueItem 调 1 次、offlineEnqueue 不被调用（可令其对重复 localId 返回 error 证明没走）、聊天行仍在且变 queued、附件名保留、无「离线入队失败」横幅；同一用例可再覆盖 status 'sending' 也按复用成功。3) 先让新用例在改前红（复现 B2），改后绿；做变异演练（去掉 offlineListQueue 检查 / 只认 queued 不认 sending / 状态判断写反）确认对应用例红并保存日志。4) 原样跑 gates/t4.sh（期望 T4_OFFLINE_RETRY_QUEUED_REUSE_OK、EXIT=0），只暂存 ChatPanel.tsx 与 ChatPanel.test.tsx 提交（禁用 git add -A），apply t4。
+      status: complete
+      command: |-
+        set -e
+        grep -qF '状态灯重试后聊天行重试复用排队行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF 'offlineRetryQueueItem' src/renderer/pixel/ChatPanel.tsx
+        grep -qF 'offlineListQueue' src/renderer/pixel/ChatPanel.tsx
+        npx vitest run src/renderer/pixel/ChatPanel.test.tsx src/main/pixel-offline.test.ts src/renderer/pixel/PixelShell.test.tsx
+        npm run typecheck
+        echo T4_OFFLINE_RETRY_QUEUED_REUSE_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门（R2 返工后、合并最新 dev 重跑）：t4 complete 后先 `git merge --no-edit dev` 合入最新 dev（当前 ddb5a208；若 dev 又推进则合最新，有冲突停手报告），确认 merge-base = dev、相对 dev 改动仅 i18n.ts / PixelShell(.test).tsx / pixel-offline(.test).ts / ChatPanel(.test).tsx 与变更目录、门镜像与 tasks.yaml 逐字节 MATCH；再 strict-spec-cli apply fix-electron-offline-nits 标记 t2 完成并提交状态，原样执行 gates/t2.sh（i18n 文案、原两条测试、ChatPanel 四条测试名与 offlineRetryQueueItem 护栏；622 字节 config 回归原文；范围白名单同上；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 4/4）；跑 Electron e2e 前确认无其它 worktree 并行；产物复制到 ~/.local/share/dsh-handoff/fix-electron-offline-nits/evidence/（新结果用 gate-t2.r3.*、regression.r3.log、verify.r3.json、guard.r3.out、base-cmd.r3.txt，旧 gate-t2.r1/r2 与所有报告保留）；失败保留日志，不放宽断言；不 archive/push/合 dev/清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        grep -qF '约 18 MiB' src/renderer/pixel/i18n.ts
+        grep -qF '重复 localId 入队失败' src/main/pixel-offline.test.ts
+        grep -qF '清缓存后旧搜索结果不回填' src/renderer/pixel/PixelShell.test.tsx
+        grep -qF '离线重试优先复用队列行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '状态灯重试后聊天行重试复用排队行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF 'offlineRetryQueueItem' src/renderer/pixel/ChatPanel.tsx
+        mkdir -p /tmp/dnr-electron-offline-nits
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-electron-offline-nits/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-electron-offline-nits/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-electron-offline-nits/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(src/renderer/pixel/(i18n|PixelShell|PixelShell\.test|ChatPanel|ChatPanel\.test)\.(ts|tsx)|src/main/(pixel-offline|pixel-offline\.test)\.ts|\.strict-spec-driven/changes/fix-electron-offline-nits/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src/preload android e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-electron-offline-nits/base-cmd.txt)" > /tmp/dnr-electron-offline-nits/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-electron-offline-nits/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-electron-offline-nits/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-electron-offline-nits > /tmp/dnr-electron-offline-nits/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-electron-offline-nits/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 4
+        assert d.get('completeTasks') == 4
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "

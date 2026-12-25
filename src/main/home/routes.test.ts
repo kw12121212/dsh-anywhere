@@ -1,0 +1,201 @@
+import type { Socket } from 'node:net'
+import { connect } from 'node:net'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { sendOver } from './http'
+import { HomeConnector, ROUTE_TIMINGS, RouteError } from './routes'
+import type { HomeTrust, Route } from './routes'
+import { FAST, FakeHome, HOST, LAN, REFUSED, RELAY, SILENT, backupCA, deviceCA, deviceCertificate, homeCA, publicCA, serverLeaf } from './testkit'
+import { generateKeyPairSync } from 'node:crypto'
+
+const lan: Route = { kind: 'lan', host: LAN, port: 1 }
+const relay: Route = { kind: 'relay', host: RELAY, port: 1 }
+const tail: Route = { kind: 'tailscale', host: HOST, port: 1 }
+
+const { publicKey, privateKey } = generateKeyPairSync('ec', { namedCurve: 'P-256' })
+const trust: HomeTrust = {
+  roots: [homeCA.cert, backupCA.cert],
+  systemRoots: [publicCA.cert],
+  device: () => ({ key: privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, chain: deviceCertificate(publicKey, 'pc') + deviceCA.cert })
+}
+
+const homes: FakeHome[] = []
+const start = async (...args: Parameters<typeof FakeHome.start>): Promise<FakeHome> => {
+  const home = await FakeHome.start(...args)
+  homes.push(home)
+  return home
+}
+afterEach(() => homes.splice(0).forEach((h) => h.close()))
+
+type Peer = FakeHome | (() => Socket)
+function network(peers: { lan?: Peer; relay?: Peer; tail?: Peer }): { dials: string[]; at: Map<string, number>; dial: (host: string) => Socket; peers: typeof peers } {
+  const dials: string[] = []
+  const at = new Map<string, number>()
+  const began = Date.now()
+  return {
+    dials,
+    at,
+    peers,
+    dial: (host) => {
+      dials.push(host)
+      at.set(host, Date.now() - began)
+      const peer = (host === LAN ? peers.lan : host === RELAY ? peers.relay : peers.tail) ?? REFUSED
+      return peer instanceof FakeHome ? connect(peer.port, '127.0.0.1') : peer()
+    }
+  }
+}
+
+function connector(net: ReturnType<typeof network>, system = false, statuses: string[] = []): HomeConnector {
+  return new HomeConnector(
+    (host, port) => (host === HOST && port === 13080 ? { routes: [lan, relay, tail], systemTrustOnTailscale: system } : null),
+    trust,
+    (host) => net.dial(host),
+    FAST,
+    (_port, s) => statuses.push(`${s.phase}:${s.route ?? '-'}`)
+  )
+}
+const timed = async <T>(run: () => Promise<T>): Promise<[T, number]> => {
+  const t = Date.now()
+  return [await run(), Date.now() - t]
+}
+const open = (c: HomeConnector) => c.open(HOST, 13080)
+const failure = (c: HomeConnector): Promise<RouteError> =>
+  open(c).then(
+    () => Promise.reject(new Error('不该连上')),
+    (e: RouteError) => e
+  )
+
+describe('选路（home-route-selection）', () => {
+  let home: FakeHome
+  beforeAll(() => {
+    expect(ROUTE_TIMINGS).toEqual({ staggerMs: [800, 1200], stickyGraceMs: 3000, deadlineMs: 12_000 })
+  })
+
+  it('在家只用局域网；离家按间隔换到中转', async () => {
+    home = await start()
+    const atHome = network({ lan: home, relay: home, tail: home })
+    ;(await open(connector(atHome))).destroy()
+    expect(atHome.dials).toEqual([LAN])
+    const away = network({ lan: SILENT, relay: home, tail: home })
+    const c = connector(away)
+    ;(await open(c)).destroy()
+    expect(away.dials).toEqual([LAN, RELAY])
+    expect(away.at.get(RELAY)! - away.at.get(LAN)!).toBeGreaterThanOrEqual(75)
+    expect(c.status(HOST, 13080)).toEqual({ phase: 'connected', route: 'relay' })
+  })
+
+  it('提前失败立即试下一条；全部失败时逐条说明，且不含地址', async () => {
+    home = await start()
+    const [, ms] = await timed(() => open(connector(network({ relay: home }))))
+    expect(ms).toBeLessThan(75)
+    const c = connector(network({ lan: SILENT }))
+    const e = await failure(c)
+    expect(e.failures).toEqual({ lan: 'timeout', relay: 'refused', tailscale: 'refused' })
+    expect(c.status(HOST, 13080).phase).toBe('offline')
+    for (const secret of [LAN, RELAY, HOST]) expect(String(e)).not.toContain(secret)
+  })
+
+  it('记住路线；变慢时先独占再放开；网络变化后重新从局域网选', async () => {
+    home = await start()
+    const net = network({ lan: REFUSED, relay: home, tail: home })
+    const statuses: string[] = []
+    const c = connector(net, false, statuses)
+    ;(await open(c)).destroy()
+    net.dials.length = 0
+    net.peers.lan = home
+    ;(await open(c)).destroy()
+    expect(net.dials).toEqual([RELAY])
+    net.peers.relay = SILENT
+    net.dials.length = 0
+    const [socket, ms] = await timed(() => open(c))
+    socket.destroy()
+    expect(ms).toBeGreaterThanOrEqual(290)
+    expect(net.dials).toEqual([RELAY, LAN])
+    net.peers.relay = home
+    c.networkChanged()
+    net.dials.length = 0
+    ;(await open(c)).destroy()
+    expect(net.dials).toEqual([LAN])
+    expect(statuses).toEqual(['switching:-', 'connected:relay', 'switching:relay', 'connected:lan', 'switching:-', 'connected:lan'])
+  })
+
+  it('网络变化之前开始的连接不改写之后的选择', async () => {
+    home = await start()
+    const net = network({ lan: SILENT, relay: home, tail: home })
+    const c = connector(net)
+    const old = open(c)
+    net.peers.lan = home
+    c.networkChanged()
+    ;(await open(c)).destroy()
+    ;(await old).destroy()
+    expect(c.status(HOST, 13080)).toEqual({ phase: 'connected', route: 'lan' })
+  })
+
+  it('局域网证书不对是不在家；公网路线证书不对就停止换路，且不发送内容', async () => {
+    home = await start()
+    const stranger = await start(serverLeaf(publicCA))
+    const c = connector(network({ lan: stranger, relay: home }))
+    ;(await open(c)).destroy()
+    expect(c.status(HOST, 13080).route).toBe('relay')
+    const net = network({ lan: REFUSED, relay: stranger, tail: home })
+    const d = connector(net)
+    const e = await failure(d)
+    expect(e.untrusted).toBe('relay')
+    expect(net.dials).not.toContain(HOST)
+    expect(d.status(HOST, 13080).phase).toBe('untrusted')
+    expect(stranger.seen).toEqual([])
+  })
+
+  it('信任表：每条路线认哪种证书、是否出示设备证书', async () => {
+    const leaves = { home: serverLeaf(homeCA), backup: serverLeaf(backupCA), public: serverLeaf(publicCA), other: serverLeaf(homeCA, 'other.test') }
+    for (const system of [false, true]) {
+      for (const route of ['lan', 'relay', 'tail'] as const) {
+        const usesSystem = system && route === 'tail'
+        for (const [name, leaf] of Object.entries(leaves)) {
+          const label = `${system ? '发现类' : 'dsh'} ${route} ${name}`
+          const server = await start(leaf)
+          const c = connector(network({ [route]: server }), system)
+          const accepted = usesSystem ? name === 'public' : name === 'home' || name === 'backup'
+          if (!accepted) {
+            expect((await failure(c)).failures[route === 'tail' ? 'tailscale' : route], label).toBe('untrusted')
+            expect(server.seen, label).toEqual([])
+            continue
+          }
+          await sendOver(await open(c), { method: 'GET', host: HOST, port: 13080, path: '/x' })
+          expect(server.seen[0], label).toMatchObject({ device: usesSystem ? null : 'pc', protocol: 'http/1.1' })
+        }
+      }
+    }
+  })
+
+  it('不认识的目标不拨号', async () => {
+    const net = network({})
+    const c = connector(net)
+    await expect(c.open('other.test', 13080)).rejects.toBeInstanceOf(RouteError)
+    await expect(c.open(HOST, 80)).rejects.toBeInstanceOf(RouteError)
+    expect(c.knows(HOST, 80)).toBe(false)
+    expect(net.dials).toEqual([])
+  })
+
+  it('NODE_TLS_REJECT_UNAUTHORIZED=0 时仍核对证书：局域网冒充换中转，公网冒充报 untrusted 且对方未见任何内容', async () => {
+    // 1.25.0 安全审查 I-1：该环境变量会让未显式指定 rejectUnauthorized 的 tls.connect 关掉证书核对；secureToHome 必须不受它影响。
+    const prev = process.env.NODE_TLS_REJECT_UNAUTHORIZED
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+    try {
+      home = await start()
+      const stranger = await start(serverLeaf(publicCA))
+      const c = connector(network({ lan: stranger, relay: home }))
+      ;(await open(c)).destroy()
+      expect(c.status(HOST, 13080).route).toBe('relay')
+      const net = network({ lan: REFUSED, relay: stranger, tail: home })
+      const d = connector(net)
+      const e = await failure(d)
+      expect(e.untrusted).toBe('relay')
+      expect(net.dials).not.toContain(HOST)
+      expect(d.status(HOST, 13080).phase).toBe('untrusted')
+      expect(stranger.seen).toEqual([])
+    } finally {
+      if (prev === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED
+      else process.env.NODE_TLS_REJECT_UNAUTHORIZED = prev
+    }
+  })
+})

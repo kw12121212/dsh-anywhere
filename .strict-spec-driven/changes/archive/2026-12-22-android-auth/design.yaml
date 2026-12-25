@@ -1,0 +1,45 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-auth
+approach:
+  - core 定义两个小接口：DeviceKeys（生成、取用、删除设备私钥）和 SecretVault（加密、解密动态码密钥，内部负责让用户确认）。流程和协议全部在 core，用软件实现的替身跑测试
+  - 登记分两步：request 提交公钥并等家里终端确认，finish 让用户确认一次后加密保存。确认被取消时可以重试 finish，不用重新扫码；紧接着的首次登录直接用手里的密钥，不再要求第二次确认
+  - app 里只有两个类：KeystoreDeviceKeys 与 KeystoreSecretVault，不引入新依赖
+decisions:
+  keystore-key-types:
+    decision: 设备私钥用 Keystore 的 ECDSA P-256，不要求用户确认；动态码密钥用 Keystore 的 AES-256-GCM 加密，要求用户确认
+    rationale: 设备证书每次建立连接都要用，后台同步也要用，要求确认就不可能零操作。动态码只在登录时用，正好作为人在场的证明
+  presence-by-api-level:
+    decision: Android 11 起，每次使用都用系统确认框授权，指纹与锁屏密码都可以；Android 8 到 10 改用「确认后 10 秒内有效」，由系统的确认锁屏界面授权
+    rationale: 官方文档写明 Android 11 以前，每次授权的密钥只认指纹，不能用锁屏密码。老板的测试机是 Android 9，只认指纹会让没录指纹或指纹失灵的人登不进去。10 秒内的残余风险是刚解锁手机时可以不再确认，而那时人本来就在场
+  no-code-reuse:
+    decision: 把提交过的最后一个时间步存下来，同一时间步的码不提交第二次；请求发出后没有收到答复，等到下一个时间步自动再试一次。网关明确说码不对时不重试
+    rationale: 网关对重复的码和错误的码给出同样的回答，手机必须自己知道有没有提交过。码不对通常是手机时间不准，重试只会累计失败次数
+  gateway-codes-only:
+    decision: 只有网关错误码 login_required 才算会话失效；dsh 自己的 401 按普通错误处理。会话 cookie 只发给 dsh 的规范地址
+    rationale: 网关会把 dsh 的业务 401 原样转发，当成会话失效会反复要求按指纹
+  fresh-tls-after-new-certificate:
+    decision: 设备证书变化后，TLS 上下文重新建立，不沿用旧的 TLS 会话
+    rationale: 恢复旧的 TLS 会话会让网关看到旧证书；新证书一用上旧证书就作废，手机会误以为自己被吊销
+  outside-backup:
+    decision: 登记信息与会话放在系统不备份的目录
+    rationale: 关闭备份的开关在新系统上不覆盖换机传输；这个目录两种都排除
+  one-login-at-a-time:
+    decision: 会话失效时先清掉那一个 cookie，再登录；登录期间的其他调用等待并得到同一个结果，用户取消也算结果。结束后再调用才重新询问
+    rationale: 会话到期时会有好几个请求同时失败，不能弹出好几个确认框，也不能用同一个码登录两次；取消之后逐个再问，等于没有取消
+  lost-key-on-old-android:
+    decision: 取不出动态码密钥时一律当作已经丢失：登录提示重新登记，重新登记时换一把新的
+    rationale: 移除锁屏后，Android 12 报「永久作废」，Android 9 却报「内容损坏」。只认前一种，Android 9 上重新登记也会一直失败
+alternatives:
+  - option: 用 RSA 公钥加密动态码密钥，这样保存时不用确认
+    reason: 登记后紧接着就要登录，本来就需要确认一次；方案已定 AES-256-GCM，没有必要偏离
+  - option: 引入 androidx.biometric
+    reason: 它在 Android 11 以前同样不支持锁屏密码与每次授权并用，换来的只是多一个依赖
+  - option: 收到网关说码不对就自动再试
+    reason: 会加快触发锁定，也掩盖手机时间不准这个真正原因
+risks:
+  - 用户关掉锁屏后系统会永久作废动态码密钥，只能回家重新登记；界面需要说清楚
+  - 家里已签发但手机没能存下来时，家里会留下一台没人用的设备，要在家里电脑上吊销
+  - Keystore 私钥做 TLS 客户端认证与两种确认方式已在 Android 9 与 12 的模拟器上验证（密码与指纹）；真机的安全芯片与厂商确认界面还没有验证，不可用时停下来报告，不改用弱存储

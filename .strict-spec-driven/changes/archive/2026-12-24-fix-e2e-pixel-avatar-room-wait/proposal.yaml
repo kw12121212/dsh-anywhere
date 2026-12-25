@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-pixel-avatar-room-wait
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修复 e2e/pixel-player-avatar.spec.ts 的进房时序竞态（:291「对话 ③ English 模式」偶发等不到 avatar-prompt）：进入建筑后、读取房间热区坐标并点击格子前，先等房间镜头过渡落定。新增顶层辅助 waitRoomViewSettled(page)：等 floor-view 与 crumb-overview 可见，再用 expect.poll 轮询白板热区矩形，连续两次采样 x/y/width/height 完全一致才返回；「对话 ③」中文与 English 用例进房后都调用它（中文原来的两次可见检查由它替代），English 用例补上与中文一致的「点格后 waitSaved 到目标格 (SEAT.x, SEAT.y+1, room-1) 再断言 avatar-prompt 为 Talk」；其余断言与 9 条用例不变。scripts/e2e-stability.test.mts 新增一条只读结构断言锁定辅助实现与两处调用顺序（改前红、改后绿）。只改两个测试文件，不改产品代码。
+  why:
+    - 主仓完整回归首轮（2026-12-24 18:12:59–18:25:07，b286c3cf 干净树）e2e 1 failed / 223 passed / 2 skipped：e2e/pixel-player-avatar.spec.ts:291「对话 ③ English 模式：提示为 Talk，可见界面文案无中文」等待 avatar-prompt 5 秒超时（element(s) not found）；vitest 167 文件 / 2512 条通过，首轮 EXIT=1。该条在 electron-offline-first、chat-draft-persist-and-restore 与本次首轮累计至少 3 次；Chief 已决定立项归入第二批 e2e 稳定项（不阻塞 fix-android-voice-dictation-return 收口）。
+    - 按代码核对的根因：src/renderer/pixel/PixelShell.tsx:292 定义 CAMERA_TRANSITION_MS = 250，进入建筑时 retargetCamera（:1214）调用 startTransition（:1185）做 250ms 镜头过渡，白板与格子热区 transform 每帧更新；English 用例 waitSaved 到 DOOR/room-1 后立即 worldMapRoom（读过渡中的白板热区矩形）并 clickCell，读坐标与点击时刻的镜头帧不一致，点击落到错格或右侧聊天面板，化身没走到工位旁，avatar-prompt 不出现。中文用例比 English 多等 floor-view 与 crumb-overview 可见，通常耗过过渡，但也没有显式等镜头落定，存在同类窄窗。
+    - 本单 L1（测试文件内约 30 行小改，不改接口、不改用户行为）：跳过方案预审；由铁匠代程序员实施（程序员额度未恢复），实现评审由架构师兜底并注明「无独立复核」（副脑禁用到 12-25 结束，12-26 后可补审或抽查）。
+scope:
+  in:
+    - 'e2e/pixel-player-avatar.spec.ts：新增顶层 `async function waitRoomViewSettled(page: Page): Promise<void>`（先等 floor-view 与 crumb-overview 可见；再用 expect.poll timeout 3000ms、intervals 150ms 轮询白板热区 hitRect(page, ''whiteboard'', ''whiteboard'')，连续两次采样 x/y/width/height 完全相同才返回）；中文「对话 ③」用例进房 waitSaved 后原来的两次可见检查替换为 `await waitRoomViewSettled(page)`；English「对话 ③ English 模式」用例进房 waitSaved 后调用 `await waitRoomViewSettled(english)`，再 worldMapRoom/clickCell，点击后新增 `await waitSaved(english, { x: SEAT.x, y: SEAT.y + 1 }, ''room-1'')`，之后保留 avatar-prompt 为 Talk 与无中文断言；用例数仍 9、其余断言不变。'
+    - scripts/e2e-stability.test.mts：新增一条只读结构断言 `e2e-pixel-avatar-room-wait：进房后先等镜头落定再读热区点击`，读取 e2e/pixel-player-avatar.spec.ts，锁定 waitRoomViewSettled 辅助实现（floor-view/crumb-overview 可见、whiteboard hitRect、.poll(、.toBe(true)）与两个 ③ 用例的调用顺序（waitSaved DOOR room-1 → waitRoomViewSettled → worldMapRoom → clickCell → waitSaved 目标格 → avatar-prompt），现有 3 条断言与文件头注释不改。
+    - 验证：红基线（只加结构断言时 4 条中 1 failed / 3 passed，失败消息含 waitRoomViewSettled）；改后结构测试 4/4 过、npm run typecheck EXIT=0、npm run build 成功、xvfb-run -a npx playwright test e2e/pixel-player-avatar.spec.ts 9 passed、English 单条再重复 2 次均通过；622 字节完整回归命令原文（含 e2e 经 flock）通过；strict-spec-cli verify 2/2；红/绿/回归/verify 证据放 ~/.local/share/dsh-handoff/fix-e2e-pixel-avatar-room-wait/evidence/。
+  out:
+    - 不改任何产品代码（src/、electron/、PixelShell 的镜头过渡/热区/avatar-prompt 逻辑）、不改其他 e2e spec 或其它用例断言、不新增依赖、不改 playwright.config.ts、package*.json、vitest.config.mts、.strict-spec-driven/config.yaml、覆盖率门槛；无 delta-spec/delta-tech/delta-scene（lane=light）。
+    - 不处理 pixel-office.spec.ts:644、home-access.spec.ts:152 等其它 e2e 观察点；不处理 Android/Electron NIT、OVT 残余、模拟器验收或发版；不 archive、不合/推 dev、不动 main/tag（由实施者在实现评审通过后按归档流程收尾）。
+unchanged_behavior:
+  - 产品行为与界面不变：进入建筑 250ms 镜头过渡、热区布局与 avatar-prompt 判定逻辑保持原样。
+  - e2e/pixel-player-avatar.spec.ts 仍为 9 条用例且用例名不变；中文 ③ 的点击、Enter 打开聊天、点小甲热区等价、saved state 断言与 English 的无未本地化中文检查不变；helpers hitRect/worldMapRoom/clickCell/waitSaved 语义不变；scripts/e2e-stability.test.mts 原有 3 条断言不变；完整回归命令 622 字节原文不变。

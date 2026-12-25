@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-remember-remember-key-24e5da
+  title: Compose 把无键 remember 改成 remember(key) 重建有状态实例前，先核旧实例迟到回调的去向
+category: coding
+status: active
+created_at: '2026-12-24T03:53:59.682Z'
+updated_at: '2026-12-24T10:12:37.280Z'
+context: Android 聊天页的语音听写实例原是无键 remember，切到别的聊天后迟到的转写会写进新聊天的输入框；修复方案是改成按聊天键 remember(draftKey) 重建实例。
+observation: 只写成 remember(key) { VoiceDictation(transcribe) } 时，A 录音→切到 B→切回 A 会新建实例：旧实例的迟到转写只经 saveChatDraft 写存储，而 saveChatDraft 不递增 chatDraftRevision，输入框不重读，再打字按旧 base 合并出重复草稿。design 原写「保存后会经 draftRevision 重新显示」，不成立（铁匠实现评审 R1 读码并用真实草稿合并函数模拟指出，未做设备复现）。后续：先在页面组合内用 remember { HashMap } 留存实例，只修好了组合跨聊天存活的像素办公面板；经典壳每个聊天一份独立组合、离开即销毁，留存表随之丢失，切回仍取不回原实例。fix-android-voice-dictation-return 已把留存表从页面组合移到 ChatController / RoomChatController 持有的 VoiceDictationStore，跨页面组合重建仍保留实例。
+takeaway: 按 key 重建 remember 实例会切断旧实例迟到回调与原聊天界面的联系。需要切回时取回原实例的，留存表必须放在比页面组合活得久的持有者上（聊天页用 controller 的类体成员，如 val voiceDictations = VoiceDictationStore()，不能写成每次新建的 getter），页面用 remember(store, key) { store.instance(key, transcribe) } 取回，并在每次组合时把回调重接到当前输入框。不要用页面组合内的 remember { HashMap }：AnimatedContent(targetState = 页面) 未设 contentKey 时每个目标一份独立组合，离开即销毁，表也没了。动手前先核全部宿主的组合是否跨 key 存活。留存后实例状态（忙碌、提示文字）也跟着活到 controller 结束，要一并核对。
+applies_when: 在 Compose 里把无键 remember（或按别的键）创建的有状态对象改成 remember(key) 按键重建，且该对象的异步回调可能在 key 已变之后才返回。
+occurrences:
+  - origin: fix-android-late-voice-dictation
+    date: '2026-12-24'
+    evidence: android/app/src/main/kotlin/work/keepwriting/dshanywhere/VoiceInputUi.kt 的 rememberVoiceDictation（提交 8e5422e3）；评审报告 evidence/review/impl-review-fix-android-late-voice-dictation-r1.md（~/.local/share/dsh-handoff/fix-android-late-voice-dictation/）

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-own-message-markdown-contrast
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 经典界面自己消息（用户气泡）中 Markdown 列表标记与代码块标题改用气泡内容色 onPrimaryContainer 作为弱化色（fromUser && !flat 时），不再用主题 inkMuted（onSurface 加透明度）；其它气泡/场景仍用 inkMuted。
+    - MarkdownText 增加 muted 参数并透传到 ListItemRow/MdCodeBlock；CollapsibleMessageBody 透传；BotChatPage.MessageBubble 与 RoomChatPage.RoomMessageBubble 按 fromUser && !flat 选择颜色；新增结构/对比测试锁定。
+  why:
+    - '旧实现列表标记与代码块标题用 colors.inkMuted（onSurface 加透明度）压在用户气泡底 primaryContainer 上，对比度约 1.0–1.5（fei 除外；HUD 主题单残余 #5，经典既有缺陷）。tokens 中 userText 对 user 全主题实算 ≥4.72:1，改用气泡 contentColor（onPrimaryContainer）即可达 ≥4.5。'
+    - 用户消息里出现列表或代码块时文字难以辨认；属于可读性/对比修复，不改规格与主题色板。
+scope:
+  in:
+    - MarkdownText.kt（新增 muted 参数、ListItemRow/MdCodeBlock 使用 muted）、CollapsibleMessage.kt（muted 透传）、BotChatPage.kt 与 RoomChatPage.kt（MessageBubble/RoomMessageBubble 计算并传递 markdownMuted）、新增 scripts/android-own-message-markdown-contrast.test.mts。
+  out:
+    - 不改任何规格、技术标准、场景或主题色板（tokens.json）；不新增 delta-tech/delta-spec/delta-scene；不改强调色墨色（另一小单）。
+    - 不改机器人/群成员气泡的正文与弱化色（保持 inkMuted）、不改 flat 模式、代码块底色/字体/布局、其它 Markdown 元素（标题/链接/表格）颜色；不改产品逻辑/依赖/CI/完整回归命令；不涉及 Electron/Go/服务端/发版。
+unchanged_behavior:
+  - 机器人/群成员消息（非用户气泡）和 flat 模式下的列表标记/代码块标题仍为 inkMuted，观感不变。
+  - 用户气泡的正文、背景、复制/表格按钮等其它颜色不变；代码块内容、表格、链接、图片渲染不变。
+  - tokens、主题、颜色色板与完整回归（622 字节）不变；:app 既有 15 条单测不变。

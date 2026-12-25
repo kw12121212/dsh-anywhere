@@ -1,0 +1,130 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-desktop-home-tls-reject-unauthorized
+sections:
+  Implementation:
+    tls-fix-and-regression:
+      text: |-
+        修桌面端 1.25.0 最终安全审查重要项 I-1：`src/main/home/routes.ts` 的 `secureToHome` 未显式指定 `rejectUnauthorized`，`NODE_TLS_REJECT_UNAUTHORIZED=0` 时 `tls.connect` 会接受冒充家里的证书（架构师独立核对与副脑复核均已在候选上复现：env=0 时 routes.test.ts 2 failed | 5 passed）。只改 2 个文件 + change 目录：`src/main/home/routes.ts`、`src/main/home/routes.test.ts`；不改其它文件、不改规格/标准。
+
+        1. `routes.ts` 的 `secureToHome`：
+           - `tlsConnect({...})` 选项里加 `rejectUnauthorized: true,`（放在 `minVersion` 附近即可）。
+           - `socket.once('secureConnect', () => { ... })` 回调第一句加纵深兜底：
+             `if (!socket.authorized) { fail(Object.assign(new Error('连接不安全'), { code: 'CERT_REJECTED' })); return }`
+             必须走已有 `fail`（它先 `cancel()` 断开再 reject）；错误码 `CERT_REJECTED` 命中 `classifyRouteError` 的 `CERT_` 前缀 → 失败分类为 `untrusted`（公网路线停止换路）。选路/超时/错误分类等其它逻辑不动。
+        2. `routes.test.ts` 新增 1 条 `it`（追加在文件末尾 describe 内），标题含 `NODE_TLS_REJECT_UNAUTHORIZED=0`（使 verbose 输出可 grep）：
+           - 保存旧值：`const prev = process.env.NODE_TLS_REJECT_UNAUTHORIZED`；`process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'`；`try { ... } finally { if (prev === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED; else process.env.NODE_TLS_REJECT_UNAUTHORIZED = prev }`。
+           - 用例内容：起冒充服务器 `await start(serverLeaf(publicCA))`；先 `network({ lan: stranger, relay: home })` 的 `connector` → `open` 成功且 `status(HOST, 13080).route === 'relay'`（局域网证书不对是不在家）；再 `network({ lan: REFUSED, relay: stranger, tail: home })` → `await failure(d)` 的 `e.untrusted === 'relay'`、`net.dials` 不含 `HOST`、`d.status(HOST, 13080).phase === 'untrusted'`、`stranger.seen` 为 `[]`；成功后 destroy socket。
+           - 先在未改 `routes.ts` 时取红并留日志 `/tmp/fix-desktop-home-tls/red.log`（`NODE_TLS_REJECT_UNAUTHORIZED=0 npx vitest run src/main/home/routes.test.ts`）；改后默认与 env=0 各跑一次全绿，存 `green-default.log`、`green-env0.log`（默认 `Test Files 1 passed (1)`、`Tests 8 passed (8)`）。
+        3. 变异（可用 /tmp 独立源码副本，或在 worktree 临时改后必须还原并确认树干净；日志 `mutations.log`）：
+           - a) 只删 `rejectUnauthorized: true`（保留 guard）→ env=0 下新测试仍应绿（证明 guard 单独有牙）；
+           - b) a 的基础上再删 `if (!socket.authorized)` 兜底 → env=0 下新测试必须红（证明显式选项有牙）；
+           - c) 只删 guard（保留选项）→ 不红属预期；
+           - 至少记录 a、b 两项结果与日志。
+        4. 流程（门过才 apply）：只暂存 `src/main/home/routes.ts`、`src/main/home/routes.test.ts` 与本 change 目录文件提交（禁用 `git add -A`；本 change 的 proposal/design/tasks 已由架构师写好，可先作为一个「提案」提交；tasks 状态按惯例单独提交）；树干净后原样执行下面 command（EXIT=0 且 `T1_HOME_TLS_OK`）→ 通过后 `strict-spec-cli apply fix-desktop-home-tls-reject-unauthorized` 标 t1 complete 并提交 tasks 状态。失败停手回报，不要绕过。
+        5. 证据：完成后把红/绿/变异日志、`git show --stat`、测试输出复制到 `~/.local/share/dsh-handoff/fix-desktop-home-tls-reject-unauthorized/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`（本阶段做到哪、gate 原件路径与 SHA-256）；不要归档、不要合推 dev、不要清理 worktree（等铁匠实现评审由架构师安排）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-desktop-home-tls-reject-unauthorized
+        D=/tmp/fix-desktop-home-tls
+        mkdir -p "$D"
+        S=src/main/home/routes.ts
+        T=src/main/home/routes.test.ts
+        test -s "$S"
+        test -s "$T"
+        grep -qF 'rejectUnauthorized: true' "$S"
+        grep -qF 'if (!socket.authorized)' "$S"
+        grep -qF 'CERT_REJECTED' "$S"
+        grep -qF 'NODE_TLS_REJECT_UNAUTHORIZED' "$T"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(src/main/home/routes\.ts|src/main/home/routes\.test\.ts|\.strict-spec-driven/changes/fix-desktop-home-tls-reject-unauthorized/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$T" --reporter=verbose > "$D/t1-default.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-default.log"
+        grep -qE 'Tests[[:space:]]+8 passed \(8\)' "$D/t1-default.log"
+        grep -qF 'NODE_TLS_REJECT_UNAUTHORIZED=0' "$D/t1-default.log"
+        NODE_TLS_REJECT_UNAUTHORIZED=0 npx vitest run "$T" --reporter=verbose > "$D/t1-env0.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-env0.log"
+        grep -qE 'Tests[[:space:]]+8 passed \(8\)' "$D/t1-env0.log"
+        echo T1_HOME_TLS_OK
+  Verification:
+    final-gate:
+      text: |-
+        最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-desktop-home-tls-reject-unauthorized` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（routes.ts 含 rejectUnauthorized: true / if (!socket.authorized) / CERT_REJECTED，routes.test.ts 含 NODE_TLS_REJECT_UNAUTHORIZED），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `src/main/home/routes.ts`、`src/main/home/routes.test.ts` 与 change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `src/main/home/routes.test.ts (8 tests)`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-desktop-home-tls-reject-unauthorized` 通过。
+        通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-desktop-home-tls-reject-unauthorized/evidence/impl/`，更新 HANDOFF/STATUS（含 t2 数字）；不要归档/合推/清理 worktree（等铁匠实现评审由架构师安排）。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-desktop-home-tls-reject-unauthorized
+        D=/tmp/fix-desktop-home-tls
+        mkdir -p "$D"
+        S=src/main/home/routes.ts
+        T=src/main/home/routes.test.ts
+        test -s "$S"
+        test -s "$T"
+        grep -qF 'rejectUnauthorized: true' "$S"
+        grep -qF 'if (!socket.authorized)' "$S"
+        grep -qF 'CERT_REJECTED' "$S"
+        grep -qF 'NODE_TLS_REJECT_UNAUTHORIZED' "$T"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/main/home/routes\.ts|src/main/home/routes\.test\.ts|\.strict-spec-driven/changes/fix-desktop-home-tls-reject-unauthorized/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows src/renderer src/preload | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'src/main/home/routes\.test\.ts \([0-9]+ tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-desktop-home-tls-reject-unauthorized > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

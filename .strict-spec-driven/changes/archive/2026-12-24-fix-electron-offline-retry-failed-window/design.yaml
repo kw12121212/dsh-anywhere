@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-electron-offline-retry-failed-window
+approach:
+  - 在 ChatPanel.tsx 把现有队列查询 helper 扩展为 `queueRowState(localId)`（返回 queued/sending/failed/absent；offlineListQueue 缺失、抛错或非数组按 absent），handleRetry 保持先 startOutboxRetry 与 offlineRetryQueueItem 优先：返回 false/抛错后按状态处理——queued/sending 标回 queued；failed 再调一次 offlineRetryQueueItem，true 标 queued，否则把本地行标回 failed 保留（不调用 offlineEnqueue、无横幅）；absent 才 dispatchSend 回退。ChatPanel.test.tsx 补 5 类用例并做变异演练；t1 跑 ChatPanel + pixel-offline 定向测试与 typecheck，t2 跑 622 字节完整回归 + verify 2/2。
+decisions:
+  failed-state-retry-and-hold:
+    decision: failed-state-retry-and-hold：offlineRetryQueueItem 返回 false/抛错后，offlineListQueue 查得同一 localId 且 status 为 failed 时，再调用一次 offlineRetryQueueItem(localId)：返回 true → setOutbox 把行标回 queued（保留 attachmentNames/requestId/text，error 清空）；仍返回 false/抛错 → 把行标回 failed（保留行与附件名、不调用 offlineEnqueue、不显示错误横幅）；queued/sending → 标回 queued；absent/列表缺失/抛错/非数组 → 原 dispatchSend 回退。在线路径与 offlineRetryQueueItem 接口缺失路径不变。
+    rationale: 行列已在队列（failed）时再次离线入队必撞普通 INSERT 主键；再调一次队列重试是唯一合法路径，仍失败则保留未发送行（可稍后再试或从状态灯重试），避免聊天行消失与误报；队列已无该行或列表不可得时才回退原 dispatchSend 新入队。
+  list-unavailable-falls-back:
+    decision: list-unavailable-falls-back：offlineListQueue 接口缺失、抛错或返回非数组时按 absent 处理，回退原 dispatchSend（与 ③ 既有行为一致）；只有明确查到同一 localId 的 queued/sending/failed 才走复用/保持路径。
+    rationale: 列表不可得时无法判断队列行状态，保持 ③ 已验证的回退与可重试行为；不新增或改动 IPC，把判定限定在渲染层既有接口上。
+  no-delta-light-lane:
+    decision: no-delta-light-lane：no-delta-spec——本变更只修复 ③ 引入的离线重试边界缺陷并补齐测试，恢复/保持既有规格行为，不改主 spec 条款或场景、不生成 delta-spec/delta-tech；lane=light 跳过方案预审（L1），保留铁匠实现评审。
+    rationale: 无新用户契约或工程规则；按团队 L1 流程（副脑按老板要求禁用到 12-25，方案预审跳过）只保留铁匠实现评审。
+alternatives:
+  - option: 把 offlineRetryQueueItem 改成对 queued/sending/failed 都返回 true，由主进程直接告知状态
+    reason: 改 IPC 语义与主进程存储影响其它调用面；本变更限定在 ChatPanel 渲染层，无需改 IPC 即可消除撞主键回退。
+risks:
+  - 二次 offlineRetryQueueItem 与列表查询之间仍可能有并发补发改变行状态；极端下若回退入队仍撞主键，既有 IPC 返回 error 会移除聊天行（消息与附件仍在队列、状态灯可重试）；本变更按铁匠 R3 建议收窄窗口，不宣称消灭所有并发竞态。
+  - 新测试只 mock IPC、不 import 主进程 store；真实 store 复现由铁匠 R3 临时副本验证过，实施者若复核也只能用临时副本，不提交跨层 import。

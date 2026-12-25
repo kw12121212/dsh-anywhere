@@ -324,7 +324,7 @@ internal fun PixelAvatarPromptPlate(text: String, modifier: Modifier = Modifier)
             .clearAndSetSemantics { }
             .padding(horizontal = 4.dp, vertical = 2.dp)
     ) {
-        Text(text = text, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = text, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

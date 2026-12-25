@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-load-earlier-stale-guard
+  status: proposed
+  lane: light
+summary:
+  what:
+    - ChatController.loadEarlier() 与 RoomChatController.loadEarlier() 的异步分页回调加过期守卫：发起时捕获 loadEarlierGen 与目标会话（Chat 另捕获 viewPart）和游标；回调最前按顺序判代际/会话/视图、复位 loadingEarlier、判捕获游标是否仍为当前游标，过期即直接丢弃这一页——不插 rows、不改游标/canLoadEarlier/serverCount、不写缓存、不写错误提示，也不清别的请求的 loadingEarlier。
+    - 切聊天/切分段/换群聊及附件发送后回最新段时递增 loadEarlierGen 并重置 loadingEarlier=false，避免旧请求的代际/锁卡住新会话，或被旧回调清掉新请求的锁。
+    - 新增 scripts/android-load-earlier-stale-guard.test.mts 源码结构断言锁定捕获、三句守卫顺序与重置点；红基线在修复前失败，至少 5 项变异都要让测试变红。
+  why:
+    - 2026-12-25 副脑对已归档 fix-android-offline-stale-hydration 的独立补审发现同源漏网（F1）：两控制器 loadEarlier() 的 api 回调完全没有目标会话/分段/游标过期检查，切聊天/群聊或分段时 loadingEarlier 也不重置；弱网下在 A 点「加载更早」后、应答前切到 B，A 的旧页会前插进 B 的 rows、改写 B 的 earlierCursor/cursor 并 saveToCache() 污染 B 的缓存，直接命中 lesson-ca1f7d。P5 只修了水合路径 fetchEarlierForAnchor，手动翻页入口漏网。
+    - 该缺陷会跨会话串消息和缓存污染（用户看到新聊天出现旧聊天的更早消息、顺序错乱）；而切换后 loadingEarlier 未重置会让新会话的加载更早入口卡住（旧应答不回来时永不恢复）。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt：loadEarlier() 的代际/群/游标捕获与三句守卫；openOnExecutor 切群分支的 loadEarlierGen++ 与 loadingEarlier=false（缓存命中/未命中两支都覆盖）。
+    - 新增 scripts/android-load-earlier-stale-guard.test.mts（只读 Kotlin 源码的结构断言）、tasks 内的红基线/变异/门与证据要求。
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt：loadEarlier() 的代际/视图/游标捕获与三句守卫；openOnExecutor 切聊天分支与 private fun invalidate(id) 两处的 loadEarlierGen++ 与 loadingEarlier=false（invalidate 已覆盖 openPart、旧分段发送回最新段、新建分段、找回会话、agent 漂移等全部调用点）。
+  out:
+    - 不改 fetchEarlierForAnchor / resolvePendingAnchor 等水合路径（P5 已修）、不改 prefetchEarlierPage、不改其它分页/缓存/协议/IPC/UI 文案。
+    - 不改既有测试文件（scripts/android-offline-queue-robustness.test.mts 等）及其断言；不改构建脚本、config.yaml 完整回归命令、CI 或 :app 单测接入。
+    - 不改规格、技术标准或场景（修复的是既有 reading-position-persistence/离线缓存口径；不新增 delta-tech/delta-spec/delta-scene）；不新增依赖。
+    - 不做真机/模拟器复验（记残余）；不涉及 Electron、Go 工具、服务端、网关、Redmi/华为、现网或发版。
+unchanged_behavior:
+  - 正常情况下（同会话/同视图、游标仍为当前值）的「加载更早」行为、顺序、合并、缓存与提示文案不变；loadingEarlier 的正常置位/复位时机不变。
+  - 换聊天/换群/切分段时既有的缓存命中/未命中、rows/cursor/anchorHydrationGen 等重置与页面恢复逻辑不变（只额外递增 loadEarlierGen 并重置 loadingEarlier）。
+  - agent 会话不匹配时的 invalidate+reopen 处理保留；同会话整页刷新后旧页被丢弃的语义与 fetchEarlierForAnchor 的 P5 口径一致。
+  - 完整回归命令（622 字节）、CI、:app 既有单测与既有结构测试不变。

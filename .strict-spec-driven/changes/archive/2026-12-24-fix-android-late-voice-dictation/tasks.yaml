@@ -1,0 +1,79 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-late-voice-dictation
+sections:
+  Implementation:
+    t1-implement-and-tests:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-late-voice-dictation（分支 fix/android-late-voice-dictation，base dev d4f5c578）按铁匠实现评审 R1 的 B1 返工（node_modules 已在，若缺再 npm ci；补 android/app/libs/tstunnel.aar）：1) android/app/src/main/kotlin/work/keepwriting/dshanywhere/VoiceInputUi.kt：`fun rememberVoiceDictation(key: Any?, transcribe: (audioBase64: String, onDone: (text: String?, error: String?) -> Unit) -> Unit): VoiceDictation { val dictations = remember { HashMap<Any?, VoiceDictation>() }; return remember(key) { dictations.getOrPut(key) { VoiceDictation(transcribe) } } }`；KDoc 改为按聊天键保留实例（页面组合跨聊天存活的宿主如像素面板生效；切走时旧实例迟到转写只写旧聊天；切回时取回原实例并重新接到当前输入框）；VoiceDictation 类与录音/转写/离线队列行为不变。留存表在页面组合内，不改 ShellRouter/NativeShell/ShellPage（经典壳 AnimatedContent 按聊天重建组合、留存不可达属基线既有残余，另立）。2) BotChatPage.kt 与 RoomChatPage.kt 保持 `rememberVoiceDictation(draftKey, voiceTranscribe)` 调用不变（各恰一处、在 speechLive 门控内、draftKey 取 controller.draftKey(botId|roomId)、onTranscribed 仍 setDraft(input + text)）。3) scripts/android-late-voice-dictation.test.mts：`voice-dictation-keyed-remember` 改为断言首参 key、无键 remember 的 `HashMap<Any?, VoiceDictation>()` 留存表、返回 `remember(key) { dictations.getOrPut(key) { VoiceDictation(transcribe) } }`、不得出现直接 `remember(key) { VoiceDictation(transcribe) }` 重建与无键 remember 构造、VoiceDictation 构造点唯一且在工厂内；`voice-dictation-callers-pass-draft-key` 保留两页调用与门控断言，并加两条：各页 `val draftKey = controller.draftKey(botId|roomId)` 恰一处、`d.onTranscribed = { text -> setDraft(input + text) }` 恰一处。4) 红/绿/变异：最终测试对改前源码（base dev 源码副本）跑红留日志、改后绿；变异至少覆盖：VoiceInputUi 改回 `remember(key) { VoiceDictation(transcribe) }`（B1 回归，必须红）、去掉 HashMap 留存（每次新建）、去掉 getOrPut(key) 缓存（每次新建不保留）、VoiceInputUi 改回无键 remember、两页各改回 `rememberVoiceDictation(voiceTranscribe)`、lambda 作 key、调用挪出门控、RoomChatPage 只用 roomId 作 key、另起无键构造；恢复后对照绿、worktree 未污染。5) 上一轮 t1/t2 证据作废复制到 `evidence/superseded-pre-b1/` 保留（不删）；原样跑 gates/t1.sh（两标记 grep + vitest 新测试 + assembleDebug；t1 门命令未变），期望 T1_ANDROID_LATE_VOICE_DICTATION_OK、EXIT=0；只暂存 VoiceInputUi.kt 与 scripts/android-late-voice-dictation.test.mts 提交（禁用 git add -A），apply t1。若改后需要连带修改其它产品文件，先停下报我。'
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-late-voice-dictation.test.mts
+        grep -qF 'voice-dictation-keyed-remember' scripts/android-late-voice-dictation.test.mts
+        grep -qF 'voice-dictation-callers-pass-draft-key' scripts/android-late-voice-dictation.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-late-voice-dictation.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_ANDROID_LATE_VOICE_DICTATION_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门（铁匠实现评审 R1 的 B1 返工后在最终 HEAD 上重跑）：树干净、t1 complete 后先 strict-spec-cli apply fix-android-late-voice-dictation 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（两标记 grep；VoiceInputUi.kt 的 remember(key)、getOrPut(key)、HashMap<Any?, VoiceDictation>() 留存 grep；两页 rememberVoiceDictation(draftKey, voiceTranscribe) grep；622 字节 config 回归原文（其中 npm run test:e2e 经 flock）；范围白名单 VoiceInputUi.kt、BotChatPage.kt、RoomChatPage.kt、scripts/android-late-voice-dictation.test.mts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 2/2）；产物复制到 ~/.local/share/dsh-handoff/fix-android-late-voice-dictation/evidence/（gate-t1.*、gate-t2.*、regression.log、verify.json、guard.out、base-cmd.txt、红绿与变异日志）；上一轮证据作废留证不删；Go 若为 cached 如实记录；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-late-voice-dictation.test.mts
+        grep -qF 'voice-dictation-keyed-remember' scripts/android-late-voice-dictation.test.mts
+        grep -qF 'voice-dictation-callers-pass-draft-key' scripts/android-late-voice-dictation.test.mts
+        grep -qF 'remember(key)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/VoiceInputUi.kt
+        grep -qF 'getOrPut(key)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/VoiceInputUi.kt
+        grep -qF 'HashMap<Any?, VoiceDictation>()' android/app/src/main/kotlin/work/keepwriting/dshanywhere/VoiceInputUi.kt
+        grep -qF 'rememberVoiceDictation(draftKey, voiceTranscribe)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        grep -qF 'rememberVoiceDictation(draftKey, voiceTranscribe)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt
+        mkdir -p /tmp/dnr-fix-android-late-voice-dictation
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-fix-android-late-voice-dictation/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-fix-android-late-voice-dictation/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-fix-android-late-voice-dictation/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(VoiceInputUi|BotChatPage|RoomChatPage)\.kt|scripts/android-late-voice-dictation\.test\.mts|\.strict-spec-driven/changes/fix-android-late-voice-dictation/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-fix-android-late-voice-dictation/base-cmd.txt)" > /tmp/dnr-fix-android-late-voice-dictation/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-fix-android-late-voice-dictation/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-fix-android-late-voice-dictation/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-late-voice-dictation > /tmp/dnr-fix-android-late-voice-dictation/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-fix-android-late-voice-dictation/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 2
+        assert d.get('completeTasks') == 2
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "

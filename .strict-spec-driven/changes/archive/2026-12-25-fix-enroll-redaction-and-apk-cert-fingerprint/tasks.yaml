@@ -1,0 +1,83 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-enroll-redaction-and-apk-cert-fingerprint
+sections:
+  Implementation:
+    t1-enroll-redaction-and-apk-fingerprint:
+      text: |-
+        在 worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-enroll-redaction-and-apk-cert-fingerprint`（分支 `fix/enroll-redaction-and-apk-cert-fingerprint`，基于包含本计划提交的最新 dev）实施；只改本单文件：`src/main/diagnostics.ts`、`src/main/diagnostics.test.ts`、`android/core/src/main/kotlin/work/keepwriting/core/DiagReport.kt`、`android/core/src/test/kotlin/work/keepwriting/core/DiagReportingTest.kt`、`scripts/android-release.mts`、`scripts/android-release.test.mts`。不改规格、技术标准、依赖、文档、CI 或其它文件；不发布、不构建/上传真实 APK、不发版、不碰 main/tag/现网/Redmi/华为。
+
+        先写红测试并保存红日志，再改生产代码；不能伪造红基线。红日志、绿日志和变异证据存到 `/home/wx766/.local/share/dsh-handoff/fix-enroll-redaction-and-apk-cert-fingerprint/evidence/impl/`。
+
+        N3 诊断脱敏：
+        - 桌面 `src/main/diagnostics.ts` 的 `sanitizeDiagText` 在既有 URL/`token=` 替换后追加 `enroll=` 参数值的替换，边界为 `[^&;\s"'<>]*`（分号也作为终止符，保留 `;enrollhost=...`），值替换为 `***`；`token=` 既有边界与规则不动；不得误伤 `enrollhost=` 或其它参数。
+        - Android `DiagReport.kt` 的 `DiagText.sanitize` 在既有脱敏链末尾追加同样规则（用 `ENROLL_VALUE` 一类清晰名称），值替换为 `enroll=***`；顺序和既有规则兼容。
+        - 桌面 `src/main/diagnostics.test.ts` 增加用例：URL `?enroll=...`、`enroll=...;enrollhost=...` 片段、裸 `enroll=...` 都不含值；不含 `https origin` 的片段断言 `enrollhost=` 保留；带 `origin=https://...` 的整行因既有 URL 脱敏规则只断言登记码不外泄，不断言 `enrollhost`；原有 token 测试仍通过。
+        - Android `DiagReportingTest.kt` 增加 `@Test fun sanitizeRedactsEnrollPairs()`，覆盖 `dsh1;...;enroll=...;enrollhost=...` 片段（不含 https origin）、裸 `enroll=...`、URL `?enroll=...`，断言值不外泄且片段里的 `enrollhost` 保留；带 https origin 的整行只断言登记码不外泄。
+
+        R4 APK 签名指纹：
+        - `scripts/android-release.mts` 的 `certificatesMatch(apksignerOut, keytoolOut)` 不再以 DN 为判据：从 apksigner 输出提取 `Signer #N certificate SHA-256 digest` 的 64 位十六进制，从 keytool 输出提取 `SHA256:` 指纹，去冒号转小写并规范化；两端各必须恰好一个，二者相等且等于固定发布签名证书 SHA-256 `49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8` 才返回 true；缺失、多个 signer、任一侧无法解析或不同全部返回 false。保留导出函数与既有调用方式（无须加第三个参数；固定期望值放模块常量）。
+        - 更新 `scripts/android-release.test.mts`：现有成功路径 fixture 的 apksigner/keytool stdout 补上匹配的 SHA-256；新增/改写断言覆盖：正确指纹通过；apksigner 与 keytool 各自匹配固定值才通过；仅 DN 相同但指纹不同失败；apksigner 与 keytool 互相匹配但不是固定发布指纹失败；缺失指纹、多个 signer、格式异常失败。原 DN 测试相应更新，不保留仅 DN 可通过的旧断言。
+
+        完成后只暂存本单文件提交，再执行下面 command，然后把 t1 标 complete（apply）。失败即停手回报，不改门禁/断言或扩大范围。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-enroll-redaction-and-apk-cert-fingerprint
+        D=/tmp/dsh-n3r4
+        mkdir -p "$D"
+        grep -q 'enroll' src/main/diagnostics.ts
+        grep -q 'enroll' android/core/src/main/kotlin/work/keepwriting/core/DiagReport.kt
+        grep -qF '49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8' scripts/android-release.mts
+        grep -q 'enroll' src/main/diagnostics.test.ts
+        grep -q 'sanitizeRedactsEnrollPairs' android/core/src/test/kotlin/work/keepwriting/core/DiagReportingTest.kt
+        grep -qF '49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8' scripts/android-release.test.mts
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run src/main/diagnostics.test.ts scripts/android-release.test.mts > "$D/vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+2 passed \(2\)' "$D/vitest.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/vitest.log"
+        export JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem
+        android/gradlew -p android/core test --tests 'work.keepwriting.core.DiagReportingTest' --rerun-tasks > "$D/core-test.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/core-test.log"
+        echo N3R4_T1_OK
+  Verification:
+    t2-full-regression-and-verify:
+      text: t1 完成并提交、worktree 树干净后，按 `.strict-spec-driven/config.yaml` 的 `review_evidence.project_regression.command` 原样跑完整回归确认无环境问题，再用 apply 把 t2 置 complete 并提交 tasks 状态，随后原样执行下面的 command 作为最终门。command 会验证回归命令为 622 字节且 SHA-256 为 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`，执行完整回归并核对标记、范围白名单、`strict-spec-cli verify`（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空），复制证据到 handoff。不要改门禁、断言或放宽标记；失败保留日志并停手回报。完成后写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md` 并保留红/绿/变异证据。本任务不归档、不合并 main、不打 tag；实现评审通过后按流程由实施者归档并合推 dev。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-enroll-redaction-and-apk-cert-fingerprint
+        D=/tmp/dsh-n3r4
+        mkdir -p "$D"
+        base=$(git merge-base HEAD dev)
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        allowed='^(src/main/diagnostics\.ts|src/main/diagnostics\.test\.ts|android/core/src/main/kotlin/work/keepwriting/core/DiagReport\.kt|android/core/src/test/kotlin/work/keepwriting/core/DiagReportingTest\.kt|scripts/android-release\.mts|scripts/android-release\.test\.mts|\.strict-spec-driven/changes/fix-enroll-redaction-and-apk-cert-fingerprint/.*)$'
+        test "$(printf '%s\n' "$changed" | grep -vE "$allowed" | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_SCOPE_AND_CLEAN_OK
+        python3 -c "import sys,yaml,hashlib; c=yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']; b=c.encode(); assert len(b)==622 and hashlib.sha256(b).hexdigest()=='205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest()); sys.stdout.write(c)" > "$D/base-cmd.txt"
+        echo T2_CONFIG_COMMAND_LOCK_OK
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        echo T2_MARKERS_OK
+        strict-spec-cli verify fix-enroll-redaction-and-apk-cert-fingerprint > "$D/verify.json"
+        python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('valid') is True, d; assert d.get('totalTasks') == 2, d; assert d.get('completeTasks') == 2, d; assert d.get('remainingPending') == 0, d; assert d.get('openQuestionCount') == 0, d; assert d.get('diagnostics') == [], d.get('diagnostics'); print('T2_VERIFY_OK')" "$D/verify.json"
+        E=/home/wx766/.local/share/dsh-handoff/fix-enroll-redaction-and-apk-cert-fingerprint/evidence/impl
+        mkdir -p "$E"
+        for f in base-cmd.txt regression.log verify.json vitest.log core-test.log; do if [ -f "$D/$f" ]; then cp "$D/$f" "$E/$f"; fi; done
+        chmod -R go-rwx "$E"
+        echo T2_EVIDENCE_COPIED

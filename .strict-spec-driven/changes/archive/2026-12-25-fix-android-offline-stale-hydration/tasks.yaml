@@ -1,0 +1,118 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-offline-stale-hydration
+sections:
+  Implementation:
+    t1-implement-and-tests:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-offline-stale-hydration（分支 fix/android-offline-stale-hydration，base dev 5282eb4e，当前 HEAD 为提案修订提交）实施（环境准备：npm ci；补 android/app/libs/tstunnel.aar，缺则从主仓复制）。1) ChatController.kt：`resolvePendingAnchor` 启动水合处保持 `val gen = ++anchorHydrationGen` 与 `hydratingAnchor = true`，把调用改为 `fetchEarlierForAnchor(id, gen) { ok -> ... }`；`fetchEarlierForAnchor` 签名改为 `private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit)`；保留函数起始的 `val cursor = earlierCursor ?: return onDone(false)`；`readApi(endpoint, payload) { res ->` 回调第一句改为 `if (gen != anchorHydrationGen || botId != id) return@readApi onDone(false)`，第二句新增 `if (earlierCursor != cursor) return@readApi onDone(true)`；这两句都必须在 decode、agent session 校验、空页处理、render、junction、rows 前插、earlierCursor/canLoadEarlier、saveToCache、onDone(true) 之前；外层 onDone 的 `if (gen != anchorHydrationGen || botId != id) return@fetchEarlierForAnchor`、`hydratingAnchor = false`、递归/回落保持。2) RoomChatController.kt：同样改为 `fetchEarlierForAnchor(id, gen) { ok -> ... }`，签名 `(id: String, gen: Int, onDone: (Boolean) -> Unit)`；保留函数起始的 `val earlier = cursor ?: return onDone(false)`；回调第一句 `if (gen != anchorHydrationGen || roomId != id) return@readApi onDone(false)`，第二句新增 `if (cursor != earlier) return@readApi onDone(true)`；这两句都必须在 `RoomChat.decodeRoomPage`、render、rows 合并、serverCount、cursor/saveToCache、onDone(true) 之前；外层 onDone 守卫/清锁/回落保持。3) NativeShell.kt：把 `offlineFailureGate` 的 KDoc 注释旧句「不复用协调器的计数：首败转「重连中」会经 onStatus → leaveOffline 把协调器的退避与连败一起归零。」整句（含该行缩进与结尾换行）替换为两行：「不复用协调器的计数：它只数自己的探活，切网时还会归零；这里要跨三条入口累计，切网不清零。」和「首败转「重连中」不走 leaveOffline，也不会清协调器的退避与连败。」；仅此一处注释，不改任何代码行为。4) 不改其它文件（含其它注释/文档/测试/规格/构建脚本，不把 :app 单测接进 Gradle）。5) 测试 scripts/android-offline-queue-robustness.test.mts：更新现有 `hydrating-anchor-guard` 用例，把 resolvePendingAnchor 的调用期望改为 `fetchEarlierForAnchor(id, gen) { ok ->`（两控制器），并保留原有 open 重置、guard、gen 只赋值一次、无 `--` 等断言；新增 `stale-hydration-page-guard`：两控制器分别取 `funBody(src, ''private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit)'')`，断言 `readApi(` 之前含发起时游标捕获（Chat `val cursor = earlierCursor` / Room `val earlier = cursor`），用 `braceBlock(body, body.indexOf(''readApi(''))` 取回调块并在 `{ res ->` 之后的非空非注释语句中断言第一句为 gen+id 检查、第二句为游标检查（Chat `if (earlierCursor != cursor) return@readApi onDone(true)` / Room `if (cursor != earlier) return@readApi onDone(true)`），再用 `inOrder` 在回调块内断言两句检查早于 `val page =`、`DsbotModels.decodeChatPage(it)`/`RoomChat.decodeRoomPage(it)`、`rows = `、`earlierCursor = ` / `cursor = `、`saveToCache()`、`onDone(true)`；断言顺序写在回调块内，不得按整函数找 `cursor = `（Chat 函数起始的捕获行会误命中）；外层 onDone 守卫与 `hydratingAnchor = false` 保留由 hydrating-anchor-guard 覆盖；新增 `offline-gate-comment-current`：NativeShell.kt 含「不复用协调器的计数：它只数自己的探活，切网时还会归零」「首败转「重连中」不走 leaveOffline」「不会清协调器的退避与连败」，且不含旧句「把协调器的退避与连败一起归零」与「会经 onStatus → leaveOffline」。结构断言按函数/文本顺序锚定，不锁绝对行号。6) 红/绿/变异：拷贝 base 5282eb4e 源码副本跑最终测试，必须恰红 5 条：`hydrating-anchor-guard` 两控制器各 1 条（共 2 条）、`stale-hydration-page-guard` 2 条、`offline-gate-comment-current` 1 条；其余 4 条绿（transcribe-onDone-fallback、offline-media-viewpart、hydrating-anchor-guard invalidate、leave-offline-narrowed）；改后该测试文件 9/9 全绿；做至少 17 项变异（各在独立 /tmp 副本，逐项确认修改生效，control 全绿）：两控制器各 8 项（Chat、Room 分别各做一遍，共 16 项）——删 gen 只留 id；删除 gen 检查行；gen 检查移到 decode 之后；gen 检查移到 rows 赋值之后；调用不传 gen；删外层 onDone 守卫；删除回调第二句游标检查；游标检查移到 decode 之后；另加 1 项恢复 NativeShell 旧注释。各必须命中对应断言变红，control 全绿。7) 原样跑 gates/t1.sh（2242B/deef905db53deb42；test -d node_modules || npm ci、新旧源码锚点与注释 grep（含两句游标检查与三句新注释、旧句禁用）、`npx vitest run scripts/android-offline-queue-robustness.test.mts`、env JAVA_HOME/ANDROID_HOME 的 `android/gradlew -p android assembleDebug`），必须 EXIT=0 且输出 T1_ANDROID_STALE_HYDRATION_OK；只暂存 ChatController.kt、RoomChatController.kt、NativeShell.kt、scripts/android-offline-queue-robustness.test.mts 与 change 目录提交（禁用 git add -A）；apply 标 t1 complete。失败保留日志停手回报架构师，不放宽断言。'
+      status: complete
+      command: |-
+        set -e
+        D=/tmp/android-stale-hydration
+        mkdir -p "$D"
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        grep -qF 'hydrating-anchor-guard' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'stale-hydration-page-guard' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'offline-gate-comment-current' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit)' "$K/ChatController.kt"
+        grep -qF 'private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit)' "$K/RoomChatController.kt"
+        grep -qF 'if (gen != anchorHydrationGen || botId != id) return@readApi onDone(false)' "$K/ChatController.kt"
+        grep -qF 'if (gen != anchorHydrationGen || roomId != id) return@readApi onDone(false)' "$K/RoomChatController.kt"
+        grep -qF 'if (earlierCursor != cursor) return@readApi onDone(true)' "$K/ChatController.kt"
+        grep -qF 'if (cursor != earlier) return@readApi onDone(true)' "$K/RoomChatController.kt"
+        grep -qF '不复用协调器的计数：它只数自己的探活，切网时还会归零' "$K/NativeShell.kt"
+        grep -qF '首败转「重连中」不走 leaveOffline' "$K/NativeShell.kt"
+        grep -qF '不会清协调器的退避与连败' "$K/NativeShell.kt"
+        if grep -qF '把协调器的退避与连败一起归零' "$K/NativeShell.kt"; then echo STALE_COMMENT; exit 1; fi
+        if grep -qF '会经 onStatus → leaveOffline' "$K/NativeShell.kt"; then echo STALE_COMMENT; exit 1; fi
+        npx vitest run scripts/android-offline-queue-robustness.test.mts > "$D/t1-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-tests.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/t1-tests.log"
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug > "$D/compile.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/compile.log"
+        echo T1_ANDROID_STALE_HYDRATION_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门：确认 t1 complete 且树干净后，先 strict-spec-cli apply fix-android-offline-stale-hydration 标 t2 complete 并提交 tasks 状态，再原样执行 gates/t2.sh（4907B/2ce1bed353c2cb35）：标记与源码锚点（hydrating-anchor-guard/stale-hydration-page-guard/offline-gate-comment-current、两控制器 fetchEarlierForAnchor 新签名与回调首句 gen 检查、两句游标检查、NativeShell 新注释三要点且无旧句）；范围白名单只允许 ChatController.kt、RoomChatController.kt、NativeShell.kt、scripts/android-offline-queue-robustness.test.mts 四文件与 change 目录，且四文件确有改动；红线（src、electron、e2e、android/core、AndroidManifest.xml、android/app/build.gradle.kts、PixelTheme.kt、VoiceInputUi.kt、tools、package*.json、config.yaml、CI、testdata、assets）零改动；干净树无未跟踪；622 字节回归原文（sha256 205db76f…7e11）bash -c 执行并 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；Android core XML 0 失败；NATIVE_REFERENCES=0；verify 2/2（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/android-stale-hydration/ 产物（t1-tests.log、compile.log、npm-ci.log、regression.log、guard.out、verify.json、base-cmd.txt 及红/绿/变异日志）复制到 ~/.local/share/dsh-handoff/fix-android-offline-stale-hydration/evidence/impl/，写 IMPLEMENTER_HANDOFF.md/STATUS.md 并记残余（未模拟器/真机复验 N1 切分段/换聊天/同会话并发弱网迟到页，N1 已在 JVM 原型复现但未做设备复验；结构测试按源码形状/顺序匹配、等价重写会红；不把 :app 单测接进 Gradle（红线内），另立一单；换服务器地址（syncOrigin）不使在途水合作废的既有缺口（相同 botId/roomId 且代际/游标未变时旧源迟到页理论上可写入，R2 仅读码未复现，不在本单修）；N3 隧道重建早一次真机观察、offline-hit e2e 竞态未修；无独立复核）。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        D=/tmp/android-stale-hydration
+        mkdir -p "$D"
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        base=$(git merge-base HEAD dev)
+        grep -qF 'hydrating-anchor-guard' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'stale-hydration-page-guard' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'offline-gate-comment-current' scripts/android-offline-queue-robustness.test.mts
+        grep -qF 'private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit)' "$K/ChatController.kt"
+        grep -qF 'private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit)' "$K/RoomChatController.kt"
+        grep -qF 'if (gen != anchorHydrationGen || botId != id) return@readApi onDone(false)' "$K/ChatController.kt"
+        grep -qF 'if (gen != anchorHydrationGen || roomId != id) return@readApi onDone(false)' "$K/RoomChatController.kt"
+        grep -qF 'if (earlierCursor != cursor) return@readApi onDone(true)' "$K/ChatController.kt"
+        grep -qF 'if (cursor != earlier) return@readApi onDone(true)' "$K/RoomChatController.kt"
+        grep -qF '不复用协调器的计数：它只数自己的探活，切网时还会归零' "$K/NativeShell.kt"
+        grep -qF '首败转「重连中」不走 leaveOffline' "$K/NativeShell.kt"
+        grep -qF '不会清协调器的退避与连败' "$K/NativeShell.kt"
+        if grep -qF '把协调器的退避与连败一起归零' "$K/NativeShell.kt"; then echo STALE_COMMENT; exit 1; fi
+        if grep -qF '会经 onStatus → leaveOffline' "$K/NativeShell.kt"; then echo STALE_COMMENT; exit 1; fi
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(ChatController|RoomChatController|NativeShell)\.kt|scripts/android-offline-queue-robustness\.test\.mts|\.strict-spec-driven/changes/fix-android-offline-stale-hydration/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt scripts/android-offline-queue-robustness.test.mts | wc -l)" = 4
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src electron e2e android/core android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTheme.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/VoiceInputUi.kt tools package.json package-lock.json .strict-spec-driven/config.yaml .github/workflows testdata assets | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails = []; total = 0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root = ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total += 1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname', '') + '.' + tc.get('name', ''))
+        sys.exit(0 if total > 0 and len(fails) == 0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > "$D/guard.out" 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' "$D/guard.out"
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-offline-stale-hydration > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True, d
+        assert d.get('totalTasks') == 2, d
+        assert d.get('completeTasks') == 2, d
+        assert d.get('remainingPending') == 0, d
+        assert d.get('openQuestionCount') == 0, d
+        assert d.get('diagnostics') == [], d.get('diagnostics')
+        print('T2_VERIFY_OK')
+        "

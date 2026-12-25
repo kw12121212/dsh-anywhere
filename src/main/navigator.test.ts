@@ -181,6 +181,24 @@ describe('Navigator.openRemote', () => {
   })
 })
 
+describe('Navigator 绑定家里电脑（desktop-home-access）', () => {
+  it('检查时取得新地址就用新地址；需要用户处理时说明原因且不加载远程', async () => {
+    const h = harness(saved)
+    const opening = h.navigator.open()
+    h.deps.config = { status: 'ok', url: 'https://dsh.example.test:13443/' }
+    h.probes[0]?.resolve({ ok: true })
+    await opening
+    expect(h.shown.at(-1)).toEqual({ remote: 'https://dsh.example.test:13443/' })
+    expect(h.navigator.harnessURL).toBe('https://dsh.example.test:13443/')
+
+    const again = h.navigator.open()
+    h.probes[1]?.resolve({ ok: false, problem: { kind: 'revoked' } } as never)
+    await again
+    expect(h.shown.at(-1)).toMatchObject({ local: { view: 'home-problem', title: '这台电脑已被吊销', action: 'settings' } })
+    expect(h.navigator.showsHarness).toBe(false)
+  })
+})
+
 describe('Navigator.dispose', () => {
   it('窗口关闭后迟到的探测结果、远程事件与新的导航都不再产生副作用', async () => {
     const h = harness(saved)

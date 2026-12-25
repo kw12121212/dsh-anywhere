@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-enroll-redaction-and-apk-cert-fingerprint
+approach:
+  - '桌面 sanitizeDiagText 与 Android DiagText.sanitize 在既有 URL/token/凭据替换后增加 enroll 参数值替换为 enroll=***，边界为 [^&;\s"''<>]*（分号也排除，保留 enrollhost，token= 边界不动）；APK 签名校验提取 apksigner 的 Signer #N certificate SHA-256 digest 与 keytool 的 SHA256 指纹，各要求恰好一个，去掉冒号转小写后两者相等且等于固定发布签名证书 SHA-256；既有成功路径 fixture 补上匹配的 SHA-256。'
+decisions:
+  n3-enroll-redaction-pattern:
+    decision: 在两端既有脱敏链中追加 enroll=[^&;\s"'<>]* 的整段替换，分号作为终止符，值固定为 ***；保留 enrollhost 与其它参数，不改既有 token 等规则。
+    rationale: 登记码 enroller 参数是同等凭据，诊断文本可能包含 dsh1 配置行或 URL；dsh1 用分号分隔，边界必须排除分号才能保留 enrollhost 且不会漏出登记码（32 位十六进制，分号后即下一字段）；token= 边界不变。
+  r4-fingerprint-pin:
+    decision: certificatesMatch 改为解析 apksigner 证书 SHA-256 digest 与 keytool SHA256 指纹并比较固定发布签名证书指纹 49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8；DN 不再作为判据，任一缺失、多个或不同即失败。
+    rationale: 仅比 DN 会让同 DN 的另一张证书通过；仅比 apksigner 与 keytool 互相一致也挡不住整个 keystore 被替换，固定指纹才能保证与已安装版本同一签名。
+alternatives:
+  - option: 只比较 apksigner 与 keytool 的 SHA-256 是否相同而不固定期望指纹
+    reason: 若 keystore.properties 指到另一张同 DN 证书，两边仍一致但无法覆盖升级，必须锚定发布签名指纹。
+  - option: 继续比较 DN 并加 SHA-256 日志提示
+    reason: DN 相同且不同的证书仍可通过校验，不能满足发布门禁；提示不能替代拒绝。
+risks:
+  - 固定发布签名证书指纹 49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8 写死在发布脚本；将来换签名证书必须同步改脚本与测试，否则发布按 fail-closed 拒绝。
+  - keytool 输出各版本的 SHA256 标签/换行可能不同；提取不到指纹时直接失败，不退回 DN 或宽松匹配。
+  - 仅做本地单测和脚本测试，未运行真实发布；最终候选中仍需由发布脚本实际打出 APK 核验签名。

@@ -1,0 +1,17 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: first-run-setup
+operations:
+  ADDED: {}
+  MODIFIED:
+    setup-when-unconfigured:
+      strength: MUST
+      statement: 当本机无已保存配置时，Electron 首启先只读尝试从旧 dsh-anywhere 目录导入合法 harness URL（不复制 cookie/会话）；若仍未配置，主窗口默认经典界面直接显示「未配置」状态并提供打开设置窗口的入口（用户切到像素办公室时同样显示未配置提示与打开设置入口）。 未配置页同时提供粘贴家里绑定码的入口，见 desktop-home-access。
+      scenarios:
+        unconfigured-shows-prompt:
+          - GIVEN: 本机无已保存配置且无旧配置可导入
+          - WHEN: 用户启动应用
+          - THEN: 主窗口默认经典界面显示未配置提示并可打开本地设置窗口
+  REMOVED: {}

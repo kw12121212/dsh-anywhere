@@ -1,0 +1,88 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: home-route-selection
+spec:
+  title: 自动选择回家的路线
+  path: .strict-spec-driven/specs/home-route-selection.yaml
+operations:
+  ADDED:
+    one-line-config:
+      strength: MUST
+      statement: 一行配置以 dsh1; 开头，字段为 origin、lan、relay，合一码另含 enroll；首尾空白忽略，字段顺序任意，lan 与 relay 可省略或留空。origin 必须是 https 地址，只含域名形式的主机名、可选端口和可选的结尾斜杠；lan 与 relay 必须是 主机:端口；enroll 是 32 位十六进制。去掉首尾空白后，不认识或重复的字段、超过 512 字节、含空白或控制字符时拒绝，并给出能指明哪一项有问题的错误类别，错误信息不含原文里的注册码。保存失败或新内容不合法时，原有配置不变；注册码从不保存。
+      scenarios:
+        parse-combined:
+          - GIVEN: 扫到含 enroll 的合一码
+          - WHEN: 解析并保存
+          - THEN: 得到配置与注册码，保存的文件里没有注册码
+        invalid-keeps-old:
+          - GIVEN: 已保存一份配置
+          - WHEN: 保存 origin 为 http 地址的新配置
+          - THEN: 报 origin 不合法，读取到的仍是原配置
+    discovery-cache:
+      strength: MUST
+      statement: 发现内容只在 schema 为 dsh-discovery/1、三个服务齐全、地址都是 https 且主机名与配置的 origin 相同时接受；dsh 与发现、更新、诊断共用端口，或更新与诊断端口相同而路线不同时也不接受。不接受时整份拒绝并继续使用已有缓存。取到后保存；300 秒内直接使用，过期后带 ETag 重新请求，304 视为仍然有效；请求失败时使用旧内容并标明它是缓存及获取时间。更换配置后旧缓存作废；缓存损坏按没有缓存处理。访问发现入口时，局域网与公网中转地址以一行配置为准，配置没写的由发现内容补上。
+      scenarios:
+        offline-uses-cache:
+          - GIVEN: 缓存已过期，三条路线都连不上
+          - WHEN: 请求发现内容
+          - THEN: 得到旧内容，并标明是缓存
+        foreign-host-rejected:
+          - GIVEN: 发现内容把 dsh 指向另一个主机名
+          - WHEN: 解析
+          - THEN: 整份拒绝，原有缓存不变
+    staggered-routes:
+      strength: MUST
+      statement: 没有记住路线时，按局域网、公网中转、Tailscale 的顺序在约 0、0.8、2 秒启动，前一条提前失败则立即启动下一条；第一条完成身份核对的胜出，其余随即关闭。全部失败或 12 秒内没有结果时报告失败，并给出每条路线各自的原因。
+      scenarios:
+        away-from-home:
+          - GIVEN: 局域网地址没有任何响应，公网中转可用
+          - WHEN: 建立连接
+          - THEN: 1.5 秒内经公网中转连上，局域网的尝试被关闭
+        relay-down:
+          - GIVEN: 局域网无响应，公网中转拒绝连接，Tailscale 可用
+          - WHEN: 建立连接
+          - THEN: 公网中转失败后立即改试 Tailscale，不等到第 2 秒
+    sticky-route:
+      strength: MUST
+      statement: 连上后记住这条路线，之后的连接先单独使用它；3 秒仍未连上或它失败时，再启动其余路线。收到网络变化或回到前台的通知后忘记路线，下一次连接重新从局域网比起；通知之前就开始的连接不得改写通知之后的选择。当前路线与切换、失败状态可被界面读取，状态变化按发生的先后通知界面。
+      scenarios:
+        back-home:
+          - GIVEN: 当前路线是公网中转
+          - WHEN: 手机连回家里 Wi-Fi 并收到网络变化通知
+          - THEN: 下一次连接使用局域网
+        no-flapping:
+          - GIVEN: 当前路线是公网中转，每次握手需要 1 秒
+          - WHEN: 连续建立多条连接
+          - THEN: 只使用公网中转，没有启动其他路线
+    verified-routes:
+      strength: MUST
+      statement: 每条路线都以配置的规范主机名核对服务器证书。dsh 的三条路线，以及发现、更新、诊断的局域网与公网中转路线，只信任内置根证书列表；发现、更新、诊断的 Tailscale 路线只信任系统证书，并且不出示设备证书。局域网路线证书不受信任时视为不在家，继续其他路线；公网中转或 Tailscale 路线证书不受信任时停止换路，报告安全错误与所在路线。任何情况下都不在核对通过前发送请求内容。
+      scenarios:
+        wrong-lan-certificate:
+          - GIVEN: 局域网地址上的服务出示别的证书
+          - WHEN: 建立连接
+          - THEN: 改用公网中转，不报错
+        relay-impostor:
+          - GIVEN: 公网中转地址上的服务出示系统信任但不是家里根证书签发的证书
+          - WHEN: 读取发现内容
+          - THEN: 报告公网中转路线的安全错误，没有改用 Tailscale
+    answers-end-routing:
+      strength: MUST
+      statement: 只要收到 HTTP 响应，不论状态码，都不换路重发。家里返回的错误码能被识别为：需要重新登录、设备被吊销、过期、未登记、需要设备证书、尝试过多（含等待秒数）、暂时不可用；不认识的错误码与非 JSON 正文按普通 HTTP 错误处理。
+      scenarios:
+        revoked-does-not-reroute:
+          - GIVEN: 公网中转返回 403 device_revoked
+          - WHEN: 发出请求
+          - THEN: 得到「设备被吊销」，其他路线没有收到连接
+    legacy-address-unchanged:
+      strength: MUST
+      statement: 没有一行配置时，原有的单地址连接方式、超时、证书信任与错误分类保持不变；一行配置只对它的 origin 主机名生效，不影响其他地址。
+      scenarios:
+        no-config:
+          - GIVEN: 只保存了旧的 harness 地址
+          - WHEN: 发出请求
+          - THEN: 仍按原方式直连或经内嵌节点连接
+  MODIFIED: {}
+  REMOVED: {}

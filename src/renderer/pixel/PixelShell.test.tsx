@@ -424,6 +424,61 @@ describe('Shell > 提醒横幅与 English', () => {
     expect(bare.querySelector('[data-testid="version-hint"]')).toBeNull()
   })
 
+  // 缓存内容先上屏时的状态灯与离线徽标（fix-offline-first-display）：外壳带着非在线快照挂载是常态，
+  // 顶栏状态灯如实显示连接中 / 重连中（不伪装在线），离线徽标与面包屑只在真实断开（重连中）时出现。
+  // 入参 online 与入口一致：快照非在线即 false。
+  describe('缓存优先显示时的状态灯与离线徽标', () => {
+    const snapshotOf = (status: 'connecting' | 'reconnecting'): Record<string, unknown> => ({
+      status,
+      capabilityMode: 'declared',
+      versionHint: null,
+      counts: { bots: 2, rooms: 2, sections: 2, agents: 0 },
+      revision: 1,
+      lastEventAt: null
+    })
+    const lampOf = (host: HTMLElement): Element | null => host.querySelector('.pixel-shell__bar [data-testid="connection-status"]')
+
+    it('缓存内容显示时顶栏状态灯按真实连接状态显示', async () => {
+      const host = mount({ online: false, snapshot: snapshotOf('connecting') })
+      await waitUntil(() => meets(() => expect(lampOf(host)).not.toBeNull()))
+      const lamp = lampOf(host)
+      expect(lamp?.getAttribute('data-status')).toBe('connecting')
+      expect(lamp?.getAttribute('role')).toBe('status')
+      expect(lamp?.getAttribute('aria-label')).toBe('连接状态: 连接中')
+      // 缓存内容照常显示，不因连接中而空白
+      expect(host.querySelector('.pixel-overview h1')?.textContent).toBe('小镇全景')
+      expect(host.querySelector('[data-testid="room-cell"]')).not.toBeNull()
+    })
+
+    it('离线和重连中不伪装在线', async () => {
+      const host = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(lampOf(host)?.getAttribute('data-status')).toBe('reconnecting')))
+      expect(lampOf(host)?.getAttribute('aria-label')).toBe('连接状态: 重连中')
+      // 整个外壳没有任何元素把状态标成在线
+      expect(host.querySelector('[data-status="online"]')).toBeNull()
+    })
+
+    it('连接中不显示离线徽标', async () => {
+      const host = mount({ online: false, snapshot: snapshotOf('connecting') })
+      await waitUntil(() => meets(() => expect(lampOf(host)).not.toBeNull()))
+      expect(host.querySelector('[data-testid="shell-offline-badge"]')).toBeNull()
+      expect(host.querySelector('[data-testid="crumb-offline"]')).toBeNull()
+      expect(lampOf(host)?.getAttribute('data-status')).toBe('connecting')
+      // 进到建筑内部：面包屑里同样没有离线项
+      ;(host.querySelector('[data-testid="room-cell"]') as HTMLButtonElement).click()
+      await waitUntil(() => meets(() => expect(host.querySelector('[data-testid="floor-view"]')).not.toBeNull()))
+      expect(host.querySelector('nav[aria-label="面包屑"] [data-testid="crumb-offline"]')).toBeNull()
+    })
+
+    it('重连中显示离线徽标与面包屑', async () => {
+      const host = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(host.querySelector('[data-testid="shell-offline-badge"]')).not.toBeNull()))
+      expect(host.querySelector('[data-testid="shell-offline-badge"]')?.textContent).toBe('离线')
+      expect(host.querySelector('nav[aria-label="面包屑"] [data-testid="crumb-offline"]')?.textContent).toBe('离线')
+      expect(lampOf(host)?.getAttribute('data-status')).toBe('reconnecting')
+    })
+  })
+
   it('面包屑与列表缺名显示通用名称：缺名分组「街区」、缺名房间「房间」、缺名 Bot「Bot」，绝不出现原始 id', async () => {
     const nameless = {
       ...team,
@@ -692,6 +747,62 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     await flush()
     expect(offlineClearCache).toHaveBeenCalledTimes(1)
     expect(host.querySelector('[data-testid="offline-cleared"]')?.textContent).toContain('缓存已清除')
+  })
+
+  it('清缓存后旧搜索结果不回填：已有命中立即清掉、在途旧响应作废、再搜新查询仍正常空结果', async () => {
+    // 旧查询（report）的响应被挂起，等清缓存之后再 resolve：这种迟到响应不得把已清除缓存的命中写回界面
+    let releaseStale: ((hits: readonly { chatId: string; msgId: string; text: string; time: number }[]) => void) | null = null
+    const offlineSearch = vi.fn((query: string) => {
+      if (query.includes('report')) {
+        return new Promise((resolve) => {
+          releaseStale = () => resolve([{ chatId: 'room-1', msgId: 'm1', text: 'quarterly report', time: 1 }])
+        })
+      }
+      return Promise.resolve([])
+    })
+    const offlineClearCache = vi.fn(async () => true)
+    const offlineListQueue = vi.fn(async () => [])
+    ;(window as { dshPixel?: unknown }).dshPixel = { offlineSearch, offlineClearCache, offlineListQueue }
+    const host = mount({ online: false })
+    await flush()
+    ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
+    await flush()
+    const input = host.querySelector('[data-testid="offline-search-input"]') as HTMLInputElement
+    const type = async (value: string) => {
+      input.value = value
+      input.dispatchEvent(new Event('input', { bubbles: true }))
+      await flush()
+    }
+    const hits = () => host.querySelectorAll('[data-testid="offline-hit"]').length
+
+    // 先有一次正常命中（第一轮），证明搜索本身能把命中画出来
+    await type('report')
+    expect(offlineSearch).toHaveBeenCalledWith('report')
+    ;(releaseStale as unknown as () => void)()
+    await flush()
+    expect(hits()).toBe(1)
+
+    // 第二轮：旧搜索在途（响应未回）时点清缓存——已有命中应立即清掉，而不是等到下一次输入
+    await type('report ')
+    expect(offlineSearch).toHaveBeenCalledTimes(2)
+    ;(host.querySelector('[data-testid="offline-clear-btn"]') as HTMLButtonElement).click()
+    await flush()
+    expect(offlineClearCache).toHaveBeenCalledTimes(1)
+    expect(host.querySelector('[data-testid="offline-cleared"]')?.textContent).toContain('缓存已清除')
+    expect(hits()).toBe(0)
+    // 查询文本不清空（用户还看得到自己搜的是什么）
+    expect(input.value).toBe('report ')
+
+    // 迟到的旧命中现在才回来：不得回填
+    ;(releaseStale as unknown as () => void)()
+    await flush()
+    expect(hits()).toBe(0)
+    expect(host.querySelector('[data-testid="offline-hit"]')).toBeNull()
+
+    // 再输入新查询：正常走空结果路径（无命中、无异常）
+    await type('nothing-matches')
+    expect(offlineSearch).toHaveBeenLastCalledWith('nothing-matches')
+    expect(hits()).toBe(0)
   })
 
   it('在线时没有离线提示；群内没有在途工作也不暂停时不出现管控卡，有工作时才出现', async () => {
@@ -3441,7 +3552,7 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     expect(events()).toEqual(['hover', 'hover'])
   })
 
-  it('聊天发送失败播 error：ChatPanel 经 onSendFailure 通知外壳；失败后的手动重试成功不再响', async () => {
+  it('聊天发送失败播 error：ChatPanel 经 onSendFailure 通知外壳；纯文字失败退回输入框且无重试入口，再点发送成功不再响', async () => {
     let fail = true
     const calls: string[] = []
     ;(window as { dshPixel?: unknown }).dshPixel = {
@@ -3466,13 +3577,17 @@ describe('Shell > 音效引擎接线（electron-office-sound-engine）', () => {
     // 点击音先响（冒泡），发送失败的错误音随后（send 返回失败）
     expect(events()).toEqual(['click', 'error'])
     expect(calls.filter((c) => c === 'send')).toHaveLength(1)
-    expect(host.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
+    // 新规格（pixel-office-send-failure）：纯文字失败不留未发送行、不出重试入口，文字退回输入框草稿
+    expect(host.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(input.value).toBe('hello')
     fail = false
     soundLog.notes.length = 0
-    byId(host, 'chat-retry-btn').click()
+    byId(host, 'chat-send-btn').click()
     await flush()
     expect(events()).toEqual(['click'])
+    expect(calls.filter((c) => c === 'send')).toHaveLength(2)
     expect(host.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
+    expect(input.value).toBe('')
     delete (window as { dshPixel?: unknown }).dshPixel
   })
 
@@ -8069,5 +8184,113 @@ describe('Shell > 信箱与小镇日报（pixel-town-daily-news）', () => {
     expect(q(noHost, 'daily-news-harvest')).toBeNull()
     expect(q(noHost, 'daily-news-news')).toBeNull()
     expect(text(noHost, 'daily-news-pending-total')).toBe('共 2 项待处理')
+  })
+})
+
+// 顶栏状态灯旁的重试按钮（add-pixel-status-lamp-retry）：界面把重连中同时显示为「离线」徽标（没有独立的 offline 状态），
+// 按钮与徽标并存，判定一律按 data-status=reconnecting；点击走与完整面板相同的 window.dshPixel.retry() 通道。
+describe('Shell > 状态灯重试按钮（status-lamp-retry）', () => {
+  const snapshotOf = (status: 'online' | 'reconnecting'): Record<string, unknown> => ({
+    status,
+    capabilityMode: 'declared',
+    versionHint: null,
+    counts: { bots: 2, rooms: 2, sections: 2, agents: 0 },
+    revision: 1,
+    lastEventAt: null
+  })
+  const badgeOf = (host: HTMLElement): Element | null => host.querySelector('[data-testid="shell-offline-badge"]')
+  const lampOf = (host: HTMLElement): Element | null => host.querySelector('.pixel-shell__bar [data-testid="connection-status"]')
+  const retryOf = (host: HTMLElement): HTMLButtonElement | null => host.querySelector('.pixel-shell__bar [data-testid="status-lamp-retry"]')
+  const setDshPixel = (value: unknown): void => {
+    ;(window as { dshPixel?: unknown }).dshPixel = value
+  }
+
+  afterEach(() => {
+    delete (window as { dshPixel?: unknown }).dshPixel
+  })
+
+  it('status-lamp-retry：重连中状态灯旁显示重试按钮并与离线徽标并存；点击调用 dshPixel.retry 一次、不展开完整面板；在线快照无该按钮；retry 缺失时点击不抛', async () => {
+    const retry = vi.fn(async () => {})
+    setDshPixel({ retry })
+    const host = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+    await waitUntil(() => meets(() => expect(retryOf(host)).not.toBeNull()))
+    // 并存：离线徽标 + 状态灯（data-status 仍 reconnecting）+ 重试按钮
+    expect(badgeOf(host)?.textContent).toBe('离线')
+    expect(lampOf(host)?.getAttribute('data-status')).toBe('reconnecting')
+    expect(lampOf(host)?.getAttribute('role')).toBe('status')
+    expect(retryOf(host)?.tagName).toBe('BUTTON')
+    expect(retryOf(host)?.textContent).toBe('重试')
+    expect(host.querySelector('.pixel-status')).toBeNull()
+    ;(retryOf(host) as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(retry).toHaveBeenCalledTimes(1))
+    expect(retry).toHaveBeenCalledTimes(1)
+    // 点击后仍不展开完整面板，按钮与徽标都还在
+    expect(host.querySelector('.pixel-status')).toBeNull()
+    expect(retryOf(host)).not.toBeNull()
+    expect(badgeOf(host)).not.toBeNull()
+    // 在线快照：有状态灯，没有重试按钮，也没有离线徽标
+    const online = mount({ online: true, snapshot: snapshotOf('online') })
+    await waitUntil(() => meets(() => expect(lampOf(online)).not.toBeNull()))
+    expect(lampOf(online)?.getAttribute('data-status')).toBe('online')
+    expect(retryOf(online)).toBeNull()
+    expect(badgeOf(online)).toBeNull()
+    // retry 缺失（接口没暴露）：点击不抛
+    setDshPixel({})
+    const bare = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+    await waitUntil(() => meets(() => expect(retryOf(bare)).not.toBeNull()))
+    expect(() => (retryOf(bare) as HTMLButtonElement).click()).not.toThrow()
+  })
+
+  it('status-lamp-retry-error-safe：retry 返回 rejected Promise 或同步抛错时点击不产生未处理拒绝 / 未捕获异常，页面不崩；正常 resolve 不受影响', async () => {
+    const unhandled: unknown[] = []
+    const onUnhandled = (reason: unknown): void => {
+      unhandled.push(reason)
+    }
+    const nodeProcess = (globalThis as unknown as { process?: { on(event: string, listener: (reason: unknown) => void): unknown; off(event: string, listener: (reason: unknown) => void): unknown } })
+      .process
+    nodeProcess?.on('unhandledRejection', onUnhandled)
+    try {
+      // 拒绝：点击后等微任务跑完，没有未处理拒绝，页面照旧。
+      // retry 这里不能用 vi.fn：vitest 的 spy 为了记录 settledResults 会给 mock 返回的 promise 挂上处理，它就成了「已处理」的拒绝，
+      // 去掉实现里的 .catch 也不会产生未处理拒绝（变异演练实测的假绿）。用普通函数 + 手工计数。
+      let rejectCalls = 0
+      const rejecting = (): Promise<void> => {
+        rejectCalls += 1
+        return Promise.reject(new Error('retry ipc down'))
+      }
+      setDshPixel({ retry: rejecting })
+      const rejectingHost = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(retryOf(rejectingHost)).not.toBeNull()))
+      ;(retryOf(rejectingHost) as HTMLButtonElement).click()
+      await flush()
+      expect(rejectCalls).toBe(1)
+      expect(unhandled).toEqual([])
+      expect(retryOf(rejectingHost)).not.toBeNull()
+      expect(badgeOf(rejectingHost)).not.toBeNull()
+      // 同步抛错：直接 click、外面不包 try——异常若冒出来用例本身就红，不能靠吞掉异常来断言「没崩」
+      const throwing = vi.fn(() => {
+        throw new Error('retry sync boom')
+      })
+      setDshPixel({ retry: throwing })
+      const throwingHost = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(retryOf(throwingHost)).not.toBeNull()))
+      ;(retryOf(throwingHost) as HTMLButtonElement).click()
+      await flush()
+      expect(throwing).toHaveBeenCalledTimes(1)
+      expect(retryOf(throwingHost)).not.toBeNull()
+      expect(badgeOf(throwingHost)).not.toBeNull()
+      // 正常 resolve：照常调用一次
+      const resolving = vi.fn(async () => {})
+      setDshPixel({ retry: resolving })
+      const resolvingHost = mount({ online: false, snapshot: snapshotOf('reconnecting') })
+      await waitUntil(() => meets(() => expect(retryOf(resolvingHost)).not.toBeNull()))
+      ;(retryOf(resolvingHost) as HTMLButtonElement).click()
+      await vi.waitFor(() => expect(resolving).toHaveBeenCalledTimes(1))
+      expect(resolving).toHaveBeenCalledTimes(1)
+      await flush()
+      expect(unhandled).toEqual([])
+    } finally {
+      nodeProcess?.off('unhandledRejection', onUnhandled)
+    }
   })
 })

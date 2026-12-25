@@ -456,14 +456,18 @@ test.describe('electron-office-chat-ops-wiring', () => {
     s.fake.apiStatus(500)
     await s.page.getByTestId('chat-input').fill('online-fail-msg')
     await s.page.getByTestId('chat-send-btn').click()
-    await expect(s.page.getByTestId('chat-retry-btn')).toBeVisible()
-    await expect(s.page.locator('[data-testid="chat-outbox-row"]').filter({ hasText: 'online-fail-msg' })).toContainText('未发送')
+    // 纯文字发送失败（pixel-office-chat-draft）：不留未发送行、不出重试入口，文字退回输入框成为草稿；应用从不自动重发
+    await expect(s.page.getByTestId('chat-input')).toHaveValue('online-fail-msg')
+    await expect(s.page.getByTestId('chat-retry-btn')).toHaveCount(0)
+    await expect(s.page.locator('[data-testid="chat-outbox-row"]').filter({ hasText: 'online-fail-msg' })).toHaveCount(0)
     s.fake.apiStatus(null)
     await s.page.waitForTimeout(1500)
     expect(sendsOf('online-fail-msg')).toHaveLength(1)
-    await s.page.getByTestId('chat-retry-btn').click()
+    // 未编辑再次发送：只发送一次且复用原 requestId
+    await s.page.getByTestId('chat-send-btn').click()
     await expect.poll(() => sendsOf('online-fail-msg').length).toBe(2)
     expect(sendsOf('online-fail-msg')[1]!.payload?.['requestId']).toBe(sendsOf('online-fail-msg')[0]!.payload?.['requestId'])
+    await expect(s.page.getByTestId('chat-input')).toHaveValue('')
 
     // —— 离线模拟（带 --dsh-test-offline-sim 时暴露 offlineSetSimulated）：状态条与面包屑同时提示，场景无水印 ——
     const hasOfflineSim = await s.page.evaluate(
@@ -524,13 +528,26 @@ test.describe('electron-office-chat-ops-wiring', () => {
       ])
     await expect.poll(queueTexts).toEqual([])
 
-    // 清缓存：清掉消息索引后同一查询不再命中；离线队列不受影响
+    // 清缓存改在离线模拟下验证：恢复在线后应用会在后台重读并按设计重建消息索引，
+    // 那时断言「同一查询不再命中」是与后台重读赛跑；离线下没有后台重读，
+    // 这里断言的才是「清缓存本身清掉了消息索引」。离线发送队列不受清缓存影响。
+    await setOffline(true)
+    await expect(s.page.getByTestId('shell-offline-badge')).toBeVisible()
     await s.page.getByTestId('open-offline').click()
     await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()
     await s.page.getByTestId('offline-clear-btn').click()
     await expect(s.page.getByTestId('offline-cleared')).toBeVisible()
+    // 界面的 0 命中是弱断言：点清缓存时命中列表先被界面自己清空、新搜索又是异步的，不等搜索返回就能通过，
+    // 「清缓存没删掉消息索引」时它仍然绿。所以直接问接口，确认索引真的被清掉了。
+    expect(
+      await s.page.evaluate(() => (window as unknown as { dshPixel: { offlineSearch(query: string): Promise<unknown[]> } }).dshPixel.offlineSearch('cached room'))
+    ).toEqual([])
     await s.page.getByTestId('offline-search-input').fill('cached room ')
     await expect(s.page.getByTestId('offline-hit')).toHaveCount(0)
+    // 清缓存只清读缓存与消息索引：离线发送队列不受影响，清完仍是空的
+    await expect(s.page.getByTestId('offline-queue-empty')).toBeVisible()
+    await setOffline(false)
+    await expect(s.page.getByTestId('shell-offline-badge')).toHaveCount(0)
   })
 
   test('⑦ 静音开关：双语 aria-label 与键盘可达', async () => {

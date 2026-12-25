@@ -1,0 +1,270 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: chat-draft-persist-and-restore
+sections:
+  Implementation:
+    t1-android-draft-persist-and-restore:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-chat-draft-persist-and-restore（分支 fix/chat-draft-persist-and-restore，base dev bf866336）实现 Android 输入框草稿即时持久化与发送失败回退（见 design 的 draft-identity-and-persistence 与 draft-queue-boundary-and-failure-return 及 delta-spec chat-draft-persistence/chat-outbox/chat-offline-send-queue）：0) 开工先 `test -d android/app/libs || mkdir -p android/app/libs`，再 `test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar`（gitignored，不进提交）。1) 新增 core 纯逻辑 `android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts.kt`：`key(host, kind, id)` 复用 ChatCache.key(host, kind, id)；`kindOfVia(via)`（PROMPT→room、BOT_SEND→bot、AGENT_SEND→agent）；`mergeDraft(current, failed)`（failed 空→current；current 空→failed；否则 failed + "\n" + current）；`keepRequestId(current)`（current 为空才保留原 requestId）；新增 `ChatDraftsTest.kt` 覆盖以上规则。2) PhonePrefsStore.kt：新增独立 SharedPreferences 文件 `chat_drafts` 的草稿方法——loadChatDraft(key): String、saveChatDraft(key, text)（onValueChange 用；写文字并清除待复用 requestId；text 空则删除文字与 requestId 键）、restoreChatDraft(key, failedText, requestId)（用 ChatDrafts.mergeDraft 合并现有草稿；仅当现有草稿为空时保存 requestId；先写 SharedPreferences，再经 `Handler(Looper.getMainLooper()).post { chatDraftRevision++ }` 在主线程递增 Compose 可观察 `chatDraftRevision`——restoreChatDraft 可在任意线程调用）、chatDraftRequestId(key): String?、clearChatDraft(key)（删文字与 requestId）；不写日志、不上传、不混入 phone 偏好、不随离线缓存清除；键用 ChatCache.key 或 ChatDrafts.key 的 host+kind+id 口径。3) ChatController.kt / RoomChatController.kt：暴露 `draftKey(): String?`（bot/agent/room 的 keyOf(id)）；新增可选构造参数 `onRestoreDraft: ((key: String, text: String, requestId: String?) -> Unit)? = null`（NativeShell 构造时传 `{ k,t,r -> graph.phone.restoreChatDraft(k,t,r) }`）；send/sendOrAttach 增加可选参数 `requestId: String? = null` 并仅在无附件纯文字路径优先使用传入 requestId（否则维持原生成逻辑），RoomChatController.send/sendOrAttach 同样接收 requestId 并写入 entry/队列 Draft；纯文字发送失败（online send/steer/queue 失败或被拒，ChatController.onDispatched 与 RoomChatController.dispatch 的 botSend/prompt 失败分支）判定 entry 无附件/无回执且 text 非空 → 从 outboxStore 移除该行（不保留未发送行），调用 onRestoreDraft(keyOf(botId/roomId), entry.text, entry.requestId)，notice 文案改为「…，内容已退回输入框」（带附件/回执行保持原 FAILED 与可点按重试）；dispatchQueued 的失败提示对纯文字行改为内容已退回输入框（媒体行保持可点按重试）。4) NativeShell.kt / BackgroundSync.kt（SendQueue 非线程安全，修改只能在 graph.offlineWriter 线程）：在 NativeShell.kt 新增 top-level `internal fun reclaimFailedTextRows(graph: AppGraph): Int`——遍历 graph.sendQueue.snapshot 中 state==FAILED、media 为空、!voicePending、text 非空的纯文字行，`if (graph.sendQueue.remove(row.outboxId)) graph.phone.restoreChatDraft(row.chatKey, row.text, row.requestId)`（row.chatKey 即 host+kind+id 草稿键；remove 返回 true 才回退，避免重复拼接）；调用点必须在 offlineWriter 线程：a) NativeShell 在 `graph.sendQueue.activate(origin)` 之后同 offlineWriter 块内调用；b) NativeShell.onQueuedResult 写线程块失败分支：纯文字行先 markFailed(row.id) 再 `if (graph.sendQueue.remove(row.outboxId)) graph.phone.restoreChatDraft(...)`，带附件/语音行只 markFailed（不 remove）；c) BackgroundSync.kt 的 finally 块 `graph.sendQueue.failSending()` 之后同 offlineWriter 块调用 reclaimFailedTextRows(graph)；回收后用既有 `executor.execute { onSendQueueChanged() }` 刷新视图；不得在 executor 线程直接调 graph.sendQueue.remove，也不在 onSendQueueChanged 中回收；带附件/语音行保持「未发送」。5) BotChatPage.kt / RoomChatPage.kt（Agent 复用 BotChatPage agentMode）：`val draftKey = controller.draftKey()`，`val prefs = PhonePrefsStore.current`；`var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }`；读 `prefs?.chatDraftRevision` 并在 `LaunchedEffect(draftRevision, draftKey)` 中仅当 `prefs.loadChatDraft(draftKey) != input` 时才回写 input（避免其他会话后台回收递增 revision 打断当前编辑光标/IME 组合态）；所有输入修改统一走 setDraft(v)（写 input 并 prefs.saveChatDraft(draftKey, v)）——包括 onValueChange、语音听写的 onTranscribed 追加、RoomChatPage 的 enterToSend 换行替换；发送时读取 `prefs?.chatDraftRequestId(draftKey)` 作为 requestId 仅当 controller.attachments.isEmpty() 时传给 sendOrAttach（BotChatPage 的发送/onQueue/onSteer 与 RoomChatPage 的 sendOrAttach），返回 true 后 clearChatDraft(draftKey) 并 setDraft("")，返回 false 保留草稿与待复用 id。6) 新增 scripts/android-chat-draft.test.mts（vitest 源码结构断言，参照既有结构测试）：断言 core ChatDrafts 与 ChatDraftsTest 存在、PhonePrefsStore 含 chat_drafts/loadChatDraft/saveChatDraft/restoreChatDraft/clearChatDraft/chatDraftRequestId/chatDraftRevision 且 revision 经 getMainLooper 主线程 post、BotChatPage 与 RoomChatPage 含 loadChatDraft/saveChatDraft/clearChatDraft 且所有输入修改（onValueChange/onTranscribed/enterToSend）经保存、LaunchedEffect 仅 loaded != input 时回写、发送传 requestId、失败 restore 在 ChatController/RoomChatController、NativeShell 含 reclaimFailedTextRows 且在 activate 后与 onQueuedResult 写线程块调用、BackgroundSync 在 failSending 后调用 reclaimFailedTextRows、纯文字失败移除行且媒体/语音行保持、reclaim 仅 remove 返回 true 才 restore；测试改动前红、改动后绿保存日志。7) 显式暂存本任务文件提交，原样跑 t1 门（scripts 结构测试 + `env JAVA_HOME=… ANDROID_HOME=… ANDROID_SDK_ROOT=… android/gradlew -p android/core test` + assembleDebug），期望 T1_ANDROID_DRAFT_OK、EXIT=0；门未过不得 apply。不改其它 Android 界面、不持久化附件/语音草稿、不改 Side chat。'
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-chat-draft.test.mts
+        test -f android/core/src/test/kotlin/work/keepwriting/core/ChatDraftsTest.kt
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        grep -qF 'chat_drafts' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt
+        grep -qF 'loadChatDraft' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        grep -qF 'saveChatDraft' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        grep -qF 'loadChatDraft' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt
+        grep -qF 'restoreChatDraft' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'restoreChatDraft' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'restoreChatDraft' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'reclaimFailedTextRows' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        grep -qF 'reclaimFailedTextRows' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BackgroundSync.kt
+        npx vitest run scripts/android-chat-draft.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android/core test
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_ANDROID_DRAFT_OK
+    t2-electron-draft-persist-and-restore:
+      text: 在 worktree 同根目录实现 Electron 像素版输入框草稿即时持久化与发送失败回退（见 design draft-identity-and-persistence / draft-queue-boundary-and-failure-return 与 delta-spec pixel-office-chat-draft/pixel-office-send-failure/pixel-office-offline-queue）：1) 新增 src/renderer/pixel/chat-drafts.ts：chatDraftKey(hostId,mode,targetId) = `dsh-pixel-draft:${hostId ?? 'local'}:${mode}:${targetId}`；readChatDraft(key) 读 localStorage JSON {text, requestId?}（坏 JSON/异常按空草稿）、writeChatDraft(key,{text,requestId?})（text 空则删除键，异常吞掉不抛）、saveChatDraft(key,text)（写文字并清 requestId）、restoreChatDraft(key, failedText, requestId)（现有草稿空→文字原样并保留 requestId；非空→failedText+"\n"+现有草稿且不保留 requestId；写后通知订阅者）、subscribeChatDraftChanges(listener)（模块级 Set，返回退订）、rememberQueuedDraftKey(hostId, localId, draftKey)（localStorage 键 dsh-pixel-queue-draft:<host|local>:<localId>）、pruneQueuedDraftKeys(hostId, presentLocalIds)（清理队列里已不存在/已发送行的映射）与 consumeFailedQueuedTextRows(hostId, queue, removeItem)（仅 status==='failed'、无 attachments、text 非空且有映射的行：await removeItem(localId) 返回 true 才 restoreChatDraft(mappedKey, row.text, row.requestId) 并删除映射；remove 失败/无映射保留行）。2) ChatPanel.tsx：用 chatDraftKey(hostId ?? 'local', mode, targetId) 得 draftKey；输入值按 draftKey 从草稿记录派生（同一组件切换会话不得串稿），onInput 立即 saveChatDraft(draftKey, value) 并更新本地 state；订阅 subscribeChatDraftChanges，当 key===draftKey 时更新本地草稿（失败回退/队列回收回填）；handleSend：text=draft.trim()，记录 stored=readChatDraft(draftKey)，待复用 requestId 仅当 stored.requestId 存在且当前输入文字与 stored.text 一致（trim 后相等）时取用，否则 nextRequestId；在发送前锁定 `hasAttachmentsAtSend = stagedImages.length + stagedFiles.length + pendingAttachments.length > 0` 并作为 dispatchSend 入参传递（不要改 chat.ts 的 OutboxEntry——该文件不在 t3 白名单；在 ChatPanel 本地用 Map 按 localId 记录附件标记供 handleRetry 复用）；在线路径（online===true）立即清空该会话草稿与输入框并 setDraft("") 后调用 dispatchSend(entry, draftKey, true, hasAttachmentsAtSend)；离线路径（online===false）先清空该会话草稿/输入框暂缓，交由 dispatchSend 等 offlineEnqueue 结果：res?.ok === true 才 clearChatDraft(draftKey)、清空输入框、清 pendingAttachments、rememberQueuedDraftKey(hostId, entry.localId, draftKey) 并把 outbox 行标 queued；res === undefined 或 !res.ok 视为失败——移除临时 outbox 行、保留输入框文字与 localStorage 草稿及原 requestId（不标 queued、不写映射）、errorBanner 显示队列满/失败文案（含无 offlineEnqueue 通道）。3) dispatchSend(entry, draftKeyForRestore, allowDraftRestore, hasAttachmentsAtSend)：仅当 allowDraftRestore 且 `!hasAttachmentsAtSend` 且 entry 无 attachmentNames 且正文非空时，对失败分支（window.dshPixel.call 缺失、busy steer 失败、send 失败）执行：从 outbox 移除该 localId 行（不标未发送）、restoreChatDraft(draftKeyForRestore, entry.text, entry.requestId)、更新当前草稿 state（若 draftKey 匹配）、setErrorBanner(errorForReason(res.reason))、保留 onSendFailure?.() 音效；带附件失败及 stage 上传失败保持现有 markOutboxFailed 行与重试；离线入队成功时的清理与映射见上条；离线入队被拒分支不得覆盖用户当前输入（不 setDraft(entry.text) 硬写回——文字本来就还在输入框/草稿里）。handleRetry 保持重试已存在失败行（allowDraftRestore=false），媒体失败行语义不变。4) 失败纯文字队列行回收：ChatPanel 挂载时与在线期间每 1500ms（仅在线；卸载清理）调用 window.dshPixel.offlineListQueue()，拿到队列后先 pruneQueuedDraftKeys(hostId, 队列 localId 列表)，再 await consumeFailedQueuedTextRows(hostId, queue, (id)=>window.dshPixel.offlineRemoveQueueItem?.(id) ?? Promise.resolve(false))，对被回收的 localId 从 outbox state 移除，并更新当前 draft（若 key 匹配）与 errorBanner；保留现有 online 恢复 800/2000/5000ms reconcileQueuedWithQueue 逻辑并对剩余队列行生效；不新增 preload/IPC 通道、不改主进程队列 schema。5) 既有 e2e 最小适配（按新规格：纯文字失败退回输入框草稿、不保留未发送行/重试按钮；只改这两处）：e2e/pixel-chat-ops.spec.ts 第 ⑥ 用例 online-fail-msg 段——apiStatus(500) 发送后断言 `chat-input` toHaveValue('online-fail-msg') 且无 chat-retry-btn/chat-outbox-row（不出现「未发送」），wait 1500 后 sendsOf 仍 1 条；apiStatus(null) 后点 chat-send-btn 再发，断言 sendsOf 长度 2 且第 2 条 payload.requestId 等于第 1 条；e2e/pixel-sound-engine.spec.ts 发送失败段——发送 'hello' 失败后断言 error 音效仍播、chat-retry-btn 不出现且 `chat-input` toHaveValue('hello')；关掉 setSendFail 后 clearNotes 再点 chat-send-btn 发送，断言 chat-input 变空且不再响 error。6) 测试：新增 src/renderer/pixel/chat-drafts.test.ts 覆盖键隔离、坏数据降级、保存清 requestId、restore 合并规则与订阅、队列映射写入/清理与 consume（remove 成功才回退、无映射/带附件不消费）；ChatPanel.test.tsx 新增/覆盖用例名含「输入即持久化草稿并按会话隔离恢复」「发送成功后清除该会话草稿」「纯文字发送失败退回输入框草稿并移除未发送行」「离线入队被拒保留输入与草稿且不新增排队行」「离线入队成功记录映射并在队列失败后回退对应会话草稿」「带附件发送失败保留未发送行不退回输入框」「失败回退草稿再次发送复用原 requestId」；既有断言与新规则冲突只按新规则最小适配。7) 显式暂存本任务文件提交，原样跑 t2 门（greps + vitest 两文件 + npm run typecheck），期望 T2_ELECTRON_DRAFT_OK、EXIT=0。
+      status: complete
+      command: |-
+        set -e
+        test -f src/renderer/pixel/chat-drafts.ts
+        test -f src/renderer/pixel/chat-drafts.test.ts
+        grep -qF "from './chat-drafts'" src/renderer/pixel/ChatPanel.tsx
+        grep -qF 'restoreChatDraft' src/renderer/pixel/ChatPanel.tsx
+        grep -qF 'offlineRemoveQueueItem' src/renderer/pixel/ChatPanel.tsx
+        grep -qF '输入即持久化草稿并按会话隔离恢复' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '发送成功后清除该会话草稿' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '纯文字发送失败退回输入框草稿并移除未发送行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '离线入队被拒保留输入与草稿且不新增排队行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '离线入队成功记录映射并在队列失败后回退对应会话草稿' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '带附件发送失败保留未发送行不退回输入框' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '失败回退草稿再次发送复用原 requestId' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF "toHaveValue('online-fail-msg')" e2e/pixel-chat-ops.spec.ts
+        grep -qF "toHaveValue('hello')" e2e/pixel-sound-engine.spec.ts
+        npx vitest run src/renderer/pixel/chat-drafts.test.ts src/renderer/pixel/ChatPanel.test.tsx
+        npm run typecheck
+        echo T2_ELECTRON_DRAFT_OK
+    t4-electron-review-rework:
+      text: '实现评审 R1 返工（Electron，阻塞 B1/B2 + 建议同修 N1）：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-chat-draft-persist-and-restore（当前 HEAD d6d21f8f，dev=0b3a3e63）只改 src/renderer/pixel/ChatPanel.tsx 与 src/renderer/pixel/ChatPanel.test.tsx（必要时可改 chat-drafts.ts/test，不得改 e2e、src/main、src/preload 或其它文件），按 design 的 R1 补充与 delta-spec pixel-office-chat-draft 新场景 failure-while-away-returns-on-return / offline-send-single-flight / queue-read-failure-keeps-mapping 修复：1) B1：ChatPanel 草稿变更订阅回调除当前 draftKey 外，还要更新 draftRecord 正记着的会话键（如 setDraftRecord(prev => (key === draftKey || prev.key === key ? { key, text: readChatDraft(key).text } : prev))），确保在私聊 A 发送后切到 B、A 在后台失败、再切回 A 时输入框恢复退回文字，随后继续键入不覆盖该文字；2) B2：离线发送按 draftKey 记录「入队中」（useRef Set），offlineEnqueue 在途时 handleSend 直接返回（必须在创建 outbox 行与调用 dispatchSend 之前拦截），完成/失败后 finally 清除，连点发送或连按回车只入队一条、只清一次输入与草稿；在线路径保持受理后立即清空；3) N1：离线队列轮询读取失败（offlineListQueue 抛异常或返回非数组）时跳过本轮，不调用 pruneQueuedDraftKeys/consumeFailedQueuedTextRows，保留 localId→草稿键映射，下一轮成功再继续；4) 测试：把铁匠复现用例（/tmp/impl-review-cdr/src/renderer/pixel/zz-review.test.tsx）迁入 ChatPanel.test.tsx，并保证新增用例名含「切走期间发送失败」「离线连点发送」「离线队列读取失败」；先只加测试跑 `npx vitest run src/renderer/pixel/ChatPanel.test.tsx` 确认复现（B1/B2/N1 用例失败，保存红日志），再修复并跑绿，既有全部用例保持通过。完成后只暂存本任务文件提交（不得夹带其它改动），原样跑 t4 门（gates/t4.sh：vitest chat-drafts/ChatPanel/PixelShell 三文件 + npm run typecheck），期望 T4_ELECTRON_REWORK_OK、EXIT=0；门未过不得 apply；不改 Android 与制品，不 archive/push/合 dev/清理。'
+      status: complete
+      command: |-
+        set -e
+        test -f src/renderer/pixel/chat-drafts.ts
+        grep -qF '切走期间发送失败' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '离线连点发送' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '离线队列读取失败' src/renderer/pixel/ChatPanel.test.tsx
+        npx vitest run src/renderer/pixel/chat-drafts.test.ts src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/PixelShell.test.tsx
+        npm run typecheck
+        echo T4_ELECTRON_REWORK_OK
+    t5-android-review-rework:
+      text: '实现评审 R1 返工（Android，阻塞 B3 + N2 口径 + 结构测试）：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-chat-draft-persist-and-restore 只改 android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts.kt 与 ChatDraftsTest.kt、android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt、BotChatPage.kt、RoomChatPage.kt、NativeShell.kt 及 scripts/android-chat-draft.test.mts（不改其它文件），按 design 的 R1 补充与 delta-spec（chat-draft-persistence 新场景 typing-while-failure-returns、chat-outbox/chat-offline-send-queue 的语音转写口径）实现：1) core ChatDrafts.kt 新增两个纯函数：`fun reconcileSavedDraft(stored: String, base: String, next: String): String`——若 stored == base 返回 next；否则先把存储里先到的退回文字恢复出来再与 next 合并：base 为空时 returned=stored；stored 以 "\n"+base 结尾时 returned=stored.removeSuffix("\n"+base)；其它异常形态 returned=stored（保底不丢）；返回 mergeDraft(next, returned)（即 returned 空→next、next 空→returned、否则 returned+"\n"+next）。`fun sentDraftUnchanged(stored: String, sent: String): Boolean = stored == sent`。ChatDraftsTest 覆盖：stored==base、base 空、失败文字先退回后页面继续键入（保留退回文字在前与新输入在后）、用户清空新输入仍保留退回文字、多条/连续退回、异常存储保底、sentDraftUnchanged 相等/不等/空值。2) PhonePrefsStore.kt：新增同一把私有锁 `private val draftLock = Any()`，loadChatDraft/chatDraftRequestId/saveChatDraft/restoreChatDraft/clearChatDraft 的读写都在 synchronized(draftLock) 内；saveChatDraft 改为 `fun saveChatDraft(key: String?, text: String, base: String): String`——锁内读当前草稿 stored，effective=ChatDrafts.reconcileSavedDraft(stored, base, text)，写入 effective（空则删除文字与 requestId，否则写文字并清除 requestId），返回 effective；clearChatDraft 改为 `fun clearChatDraft(key: String?, expected: String? = null): Boolean`——锁内若 expected != null 且 !ChatDrafts.sentDraftUnchanged(stored, expected) 则返回 false 不改动，否则删除文字与 requestId 返回 true（expected 缺省 null 兼容）；restoreChatDraft 保持 mergeDraft/keepRequestId 语义并在同一锁内写，再经主线程 Handler post 递增 chatDraftRevision；不写日志/不上传。3) BotChatPage.kt / RoomChatPage.kt：setDraft(value) 捕获 `val base = input`，先 `input = value`，再 `val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value`，若 effective != input 则 `input = effective`（合并结果立即回填）；每处发送受理（BotChatPage 的发送/onQueue/onSteer、RoomChatPage 的 sendOrAttach）：调用 sendOrAttach 前捕获 `val sentDraft = input`，仅当返回 true 时执行 `val cleared = prefs?.clearChatDraft(draftKey, expected = sentDraft) ?: true`，再 `input = if (cleared) "" else (prefs?.loadChatDraft(draftKey) ?: "")`；删除旧的 clearChatDraft(draftKey) 与 setDraft("") 组合；返回 false 保留输入/草稿；其它输入修改仍统一走 setDraft。4) N2 口径（架构师定）：离线语音转写成功后 updateTranscribed 已把文字写回队列行、清除待转写标记/媒体并删除录音，该行此后视为纯文字队列行，发送失败按纯文字移除并退回输入框草稿（与控制器「内容已退回输入框」提示一致）；尚未转写或转写失败/为空/录音缺失的语音行仍保留未发送可重试。在 NativeShell.onQueuedResult 的 offlineWriter 块开头按 row.id 取队列当前行：`val current = graph.sendQueue.snapshot.firstOrNull { it.id == row.id } ?: row`，之后成功/失败分支、deleteStagedMedia、markFailed、`current.media.isEmpty() && !current.voicePending` 判定与 remove+restoreChatDraft 全部使用 current（转写后的行 media 空、voicePending=false、text 非空，会立即移除并退回草稿；未转写语音行仍只 markFailed），并更新相关注释。5) scripts/android-chat-draft.test.mts：更新旧 save/clear 结构断言为新锁/base/expected 形态，新增测试名含「R1 返工」的断言：同一 draftLock 用于 save/restore/clear；save 带 base 并返回 effective、页面把 effective 回写 input；发送受理走 clearChatDraft(key, expected=...) 且不再 setDraft("")；onQueuedResult 用队列当前行快照判定纯文字（含转写后的语音行）并 remove+restore；保留原有全部断言；先针对旧源码跑最终结构测试确认红（至少 B3/N2 断言失败），实现后全绿。6) 完成后只暂存本任务文件提交，原样跑 t5 门（gates/t5.sh：结构测试 + android/core test + assembleDebug），期望 T5_ANDROID_REWORK_OK、EXIT=0；门未过不得 apply；不改 Electron/制品，不 archive/push/合 dev/清理。'
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-chat-draft.test.mts
+        grep -qF 'R1 返工' scripts/android-chat-draft.test.mts
+        grep -qF 'reconcileSavedDraft' android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts.kt
+        grep -qF 'sentDraftUnchanged' android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts.kt
+        grep -qF 'draftLock' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt
+        grep -qF 'saveChatDraft(key: String?, text: String, base: String): String' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt
+        grep -qF 'clearChatDraft(key: String?, expected: String? = null): Boolean' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt
+        grep -qF 'reconcileSavedDraft' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt
+        grep -qF 'graph.sendQueue.snapshot.firstOrNull { it.id == row.id }' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-chat-draft.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android/core test
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T5_ANDROID_REWORK_OK
+    t7-r2-review-rework:
+      text: '实现评审 R2 返工（阻塞 B3 + 三条 NIT 顺手修）：在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-chat-draft-persist-and-restore 只改 android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt、RoomChatPage.kt、PhonePrefsStore.kt、android/core/src/test/kotlin/work/keepwriting/core/ChatDraftsTest.kt、scripts/android-chat-draft.test.mts、src/renderer/pixel/ChatPanel.tsx、ChatPanel.test.tsx（core ChatDrafts.kt 不需要改；不改其它文件）。1) B3 阻断：两页用一个非 Compose 状态的持有对象 fieldText（如 private class DraftFieldText(var value: String)）记录输入框实际显示内容，在 input 声明后 remember(draftKey) 初始化，并在每次重组后用 `SideEffect { fieldText.value = input }` 同步；onValueChange 单独走 `setDraftFromInput(value)`：`val base = fieldText.value; fieldText.value = value; input = value; val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value; if (effective != input) input = effective`；原 setDraft(value) 保留给听写/@提及/引用/回车换行替换等由 input 派生的修改（base 仍取 input）；把两页 onValueChange 改为调用 setDraftFromInput（RoomChatPage 同时保留 showMentions 逻辑）。补 import androidx.compose.runtime.SideEffect。2) NIT1 极快失败重复：PhonePrefsStore.clearChatDraft 在 expected 守卫未通过（存储已变）时，在锁内计算 `val remaining = ChatDrafts.reconcileSavedDraft(stored, expected, "")` 并写回（空则删除文字与 requestId，非空写 remaining 并清 requestId），返回 false；页面随后 load 到的是去掉已发内容/重复后的草稿。3) NIT2：ChatPanel.handleSend 的入队防重入改为 `if (enqueueingRef.current.has(draftKey)) return`（去掉 !online 条件），入队途中恢复在线再次点击也拦截，finally 清标记；4) NIT3：ChatPanel dispatchSend 离线分支对 offlineEnqueue 抛异常按入队失败处理（try/catch 把异常视为 res=undefined，移除临时 outbox 行、保留输入/草稿、显示 offlineQueueFailed 横幅、finally 清入队标记），不留下永久「发送中」行。5) 测试：ChatDraftsTest 补路径②「input 已显示退回文字但输入框缓冲仍是旧值」、路径③「同帧两次输入」序列与 clear 守卫回写序列（如 stored="hello\nhello", sent="hello" 经 reconcileSavedDraft(stored,sent,"") 得 "hello"），并保留现有全部单测；scripts/android-chat-draft.test.mts 新增测试名含「R2 返工」的断言：两页有 DraftFieldText/fieldText、SideEffect 同步、setDraftFromInput 的 base 取 fieldText.value、onValueChange 调 setDraftFromInput、听写/@提及/引用/换行仍走 setDraft（base=input）、clearChatDraft 守卫失败时用 reconcileSavedDraft 回写剩余草稿，更新 input 赋值计数等既有断言；先针对旧源码跑最终结构测试与相关测试表红并保存日志，改完表绿；至少做一条变异「setDraftFromInput 的 base 改回 input」须红（另可加 clear 回写、!online 去掉等变异）；ChatPanel.test.tsx 新增用例名含「入队途中恢复在线」（离线入队 Promise 未决时切 online=true 再点发送仍只入队一次）与「离线入队抛异常」（offlineEnqueue reject 时临时行被移除、输入/草稿保留、错误横幅显示、之后可再次发送）。6) 只暂存本任务涉及文件提交（可一提交或按平台两提交，不得夹带制品/其它文件），原样跑 t7 门（gates/t7.sh：Electron 两测试文件+typecheck、Android 结构测试+core test+assembleDebug），期望 T7_R2_REWORK_OK、EXIT=0；门未过不得 apply；不 archive/push/合 dev/清理。'
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-chat-draft.test.mts
+        grep -qF 'R2 返工' scripts/android-chat-draft.test.mts
+        grep -qF '入队途中恢复在线' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '离线入队抛异常' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF 'SideEffect' android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        grep -qF 'SideEffect' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run src/renderer/pixel/chat-drafts.test.ts src/renderer/pixel/ChatPanel.test.tsx
+        npm run typecheck
+        npx vitest run scripts/android-chat-draft.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android/core test
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T7_R2_REWORK_OK
+  Verification:
+    t3-final-regression-and-verify:
+      text: 最终回归与 verify 门：在 worktree 根目录确认 t1/t2 complete、树干净后先 strict-spec-cli apply chat-draft-persist-and-restore 标记 t3 完成，再原样执行本任务 command（gates/t3.sh）：顶部存在性护栏（scripts/android-chat-draft.test.mts、src/renderer/pixel/chat-drafts.ts 存在，PhonePrefsStore.kt 含 chat_drafts，ChatPanel.tsx 含 restoreChatDraft，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言字节数；范围白名单仅放行本变更文件（Android：BotChatPage/RoomChatPage/ChatController/RoomChatController/NativeShell/BackgroundSync/PhonePrefsStore.kt、core ChatDrafts.kt 与 ChatDraftsTest.kt、scripts/android-chat-draft.test.mts；Electron：src/renderer/pixel 下 chat-drafts(.test).ts、ChatPanel(.test).tsx、PixelShell.test.tsx、e2e/pixel-chat-ops.spec.ts、e2e/pixel-sound-engine.spec.ts；变更目录）；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/main/src/preload 0（e2e 两个适配文件与 PixelShell.test.tsx 已白名单放行，不再列为红线；PixelShell.test.tsx 仅对既有纯文字失败用例按新规格最小适配：失败后输入框保持 hello 且无 chat-retry-btn，手动重试改为再点 chat-send-btn，不新增行为）；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test 清旧 XML；原样执行 580 字节完整回归 → T3_REGRESSION_EXIT=0；Android core XML 无失败 → T3_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T3_GUARD_ZERO；verify 断言 valid:true、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics=[] → T3_VERIFY_OK。把 gate-t3.log、regression.log、verify.json 复制到 ~/.local/share/dsh-handoff/chat-draft-persist-and-restore/evidence/；失败保留日志报架构师，不放宽断言；不 archive、不 push、不合 dev。
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-chat-draft.test.mts
+        test -f src/renderer/pixel/chat-drafts.ts
+        grep -qF 'chat_drafts' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt
+        grep -qF 'restoreChatDraft' src/renderer/pixel/ChatPanel.tsx
+        mkdir -p /tmp/dnr-chat-draft
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-chat-draft/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-chat-draft/base-cmd.txt)" = 580
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-chat-draft/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(BotChatPage|RoomChatPage|ChatController|RoomChatController|NativeShell|BackgroundSync|PhonePrefsStore)\.kt|android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts\.kt|android/core/src/test/kotlin/work/keepwriting/core/ChatDraftsTest\.kt|scripts/android-chat-draft\.test\.mts|src/renderer/pixel/(ChatPanel|ChatPanel\.test)\.tsx|src/renderer/pixel/(chat-drafts|chat-drafts\.test)\.ts|src/renderer/pixel/PixelShell\.test\.tsx|e2e/(pixel-chat-ops|pixel-sound-engine)\.spec\.ts|\.strict-spec-driven/changes/chat-draft-persist-and-restore/.*)$' | wc -l)" = 0
+        echo T3_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src/main src/preload | wc -l)" = 0
+        echo T3_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T3_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-chat-draft/base-cmd.txt)" > /tmp/dnr-chat-draft/regression.log 2>&1
+        echo T3_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T3_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-chat-draft/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-chat-draft/guard.out
+        echo T3_GUARD_ZERO
+        strict-spec-cli verify chat-draft-persist-and-restore > /tmp/dnr-chat-draft/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-chat-draft/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 3
+        assert d.get('completeTasks') == 3
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T3_VERIFY_OK')
+        "
+    t6-final-regression-after-rework:
+      text: 最终回归与 verify 门（评审返工后）：在 worktree 根目录确认 t1-t5 complete、树干净后先 strict-spec-cli apply chat-draft-persist-and-restore 标记 t6 完成，再原样执行本任务 command（gates/t6.sh）：顶部护栏（scripts/android-chat-draft.test.mts、src/renderer/pixel/chat-drafts.ts 存在；core ChatDrafts.kt 含 reconcileSavedDraft；ChatPanel.test.tsx 含离线连点发送；PhonePrefsStore.kt 含 chat_drafts；ChatPanel.tsx 含 restoreChatDraft，缺失即 <1s 退出 1）；抽取 config.yaml 580 字节 project_regression.command 原文并断言 580 字节；范围白名单仅放行本变更文件（Android：BotChatPage/RoomChatPage/ChatController/RoomChatController/NativeShell/BackgroundSync/PhonePrefsStore.kt、core ChatDrafts.kt 与 ChatDraftsTest.kt、scripts/android-chat-draft.test.mts；Electron：src/renderer/pixel 下 chat-drafts(.test).ts、ChatPanel(.test).tsx、PixelShell.test.tsx、e2e/pixel-chat-ops.spec.ts、e2e/pixel-sound-engine.spec.ts；变更目录）；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/main/src/preload 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test；原样执行 580 字节完整回归 → T6_REGRESSION_EXIT=0；Android core XML 无失败 → T6_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T6_GUARD_ZERO；verify 断言 valid:true、totalTasks=6、completeTasks=6、remainingPending=0、openQuestionCount=0、diagnostics=[] → T6_VERIFY_OK。把 gate-t6.log、regression.log、verify.json、guard.out、base-cmd.txt 复制到 ~/.local/share/dsh-handoff/chat-draft-persist-and-restore/evidence/；失败保留日志报架构师，不放宽断言；跑 Electron e2e 前确认没有其它 worktree 并行跑 Electron e2e；不 archive、不 push、不合 dev、不清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-chat-draft.test.mts
+        test -f src/renderer/pixel/chat-drafts.ts
+        grep -qF 'reconcileSavedDraft' android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts.kt
+        grep -qF '离线连点发送' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF 'chat_drafts' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt
+        grep -qF 'restoreChatDraft' src/renderer/pixel/ChatPanel.tsx
+        mkdir -p /tmp/dnr-chat-draft-rework
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-chat-draft-rework/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-chat-draft-rework/base-cmd.txt)" = 580
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-chat-draft-rework/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(BotChatPage|RoomChatPage|ChatController|RoomChatController|NativeShell|BackgroundSync|PhonePrefsStore)\.kt|android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts\.kt|android/core/src/test/kotlin/work/keepwriting/core/ChatDraftsTest\.kt|scripts/android-chat-draft\.test\.mts|src/renderer/pixel/(ChatPanel|ChatPanel\.test|PixelShell\.test)\.tsx|src/renderer/pixel/(chat-drafts|chat-drafts\.test)\.ts|e2e/(pixel-chat-ops|pixel-sound-engine)\.spec\.ts|\.strict-spec-driven/changes/chat-draft-persist-and-restore/.*)$' | wc -l)" = 0
+        echo T6_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src/main src/preload | wc -l)" = 0
+        echo T6_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T6_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-chat-draft-rework/base-cmd.txt)" > /tmp/dnr-chat-draft-rework/regression.log 2>&1
+        echo T6_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T6_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-chat-draft-rework/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-chat-draft-rework/guard.out
+        echo T6_GUARD_ZERO
+        strict-spec-cli verify chat-draft-persist-and-restore > /tmp/dnr-chat-draft-rework/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-chat-draft-rework/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 6
+        assert d.get('completeTasks') == 6
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T6_VERIFY_OK')
+        "
+    t8-final-regression-after-r2-rework:
+      text: 最终回归与 verify 门（R2 返工后）：在 worktree 根目录确认 t1-t7 complete、树干净后先 strict-spec-cli apply chat-draft-persist-and-restore 标记 t8 完成，再原样执行本任务 command（gates/t8.sh）：顶部护栏（scripts/android-chat-draft.test.mts 与 src/renderer/pixel/chat-drafts.ts 存在；core ChatDrafts.kt 含 reconcileSavedDraft；scripts/android-chat-draft.test.mts 含「R2 返工」；ChatPanel.test.tsx 含「离线连点发送」；PhonePrefsStore.kt 含 chat_drafts；ChatPanel.tsx 含 restoreChatDraft，缺失即 <1s 退出 1）；抽取 config.yaml 622 字节 project_regression.command 原文并断言 622 字节；范围白名单仅放行本变更文件（同 t6）；红线 testdata/assets/package*.json/tools/.github/workflows/config.yaml/AGENTS.md/roadmap/src/main/src/preload 0；回归前树干净；跑回归前 rm -rf android/core/build/test-results/test；原样执行 622 字节完整回归 → T8_REGRESSION_EXIT=0；Android core XML 无失败 → T8_ANDROID_CORE_OK；NATIVE_REFERENCES=0 → T8_GUARD_ZERO；verify 断言 valid:true、totalTasks=8、completeTasks=8、remainingPending=0、openQuestionCount=0、diagnostics=[] → T8_VERIFY_OK。把 gate-t8.log、gate-t8.exit、gate-t8.meta、regression.log、verify.json、guard.out、base-cmd.txt 复制到 ~/.local/share/dsh-handoff/chat-draft-persist-and-restore/evidence/（用 t8- 前缀避免覆盖既有证据）；失败保留日志报架构师，不放宽断言；跑 Electron e2e 前确认没有其它 worktree 并行跑 Electron e2e；不 archive、不 push、不合 dev、不清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-chat-draft.test.mts
+        test -f src/renderer/pixel/chat-drafts.ts
+        grep -qF 'reconcileSavedDraft' android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts.kt
+        grep -qF 'R2 返工' scripts/android-chat-draft.test.mts
+        grep -qF '离线连点发送' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF 'chat_drafts' android/app/src/main/kotlin/work/keepwriting/dshanywhere/PhonePrefsStore.kt
+        grep -qF 'restoreChatDraft' src/renderer/pixel/ChatPanel.tsx
+        mkdir -p /tmp/dnr-chat-draft-r2
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-chat-draft-r2/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-chat-draft-r2/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-chat-draft-r2/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(BotChatPage|RoomChatPage|ChatController|RoomChatController|NativeShell|BackgroundSync|PhonePrefsStore)\.kt|android/core/src/main/kotlin/work/keepwriting/core/ChatDrafts\.kt|android/core/src/test/kotlin/work/keepwriting/core/ChatDraftsTest\.kt|scripts/android-chat-draft\.test\.mts|src/renderer/pixel/(ChatPanel|ChatPanel\.test|PixelShell\.test)\.tsx|src/renderer/pixel/(chat-drafts|chat-drafts\.test)\.ts|e2e/(pixel-chat-ops|pixel-sound-engine)\.spec\.ts|\.strict-spec-driven/changes/chat-draft-persist-and-restore/.*)$' | wc -l)" = 0
+        echo T8_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src/main src/preload | wc -l)" = 0
+        echo T8_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T8_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-chat-draft-r2/base-cmd.txt)" > /tmp/dnr-chat-draft-r2/regression.log 2>&1
+        echo T8_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T8_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-chat-draft-r2/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-chat-draft-r2/guard.out
+        echo T8_GUARD_ZERO
+        strict-spec-cli verify chat-draft-persist-and-restore > /tmp/dnr-chat-draft-r2/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-chat-draft-r2/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 8
+        assert d.get('completeTasks') == 8
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T8_VERIFY_OK')
+        "

@@ -1,0 +1,77 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-e2e-stability-offline-clear
+sections:
+  Implementation:
+    t1-e2e-stability:
+      text: 在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-stability-offline-clear（分支 fix/e2e-stability-offline-clear，base dev 517f6513）按铁匠实现评审 R1 的 B1 返工（worktree 无 node_modules 时先 npm ci 或由门内 `test -d node_modules || npm ci` 安装）：1) package.json 保持上一轮实现（scripts['test:e2e'] = `flock -w 2400 "${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock" playwright test`，其余 scripts、package-lock 不动，不新增依赖）。2) e2e/pixel-chat-ops.spec.ts ⑥：保留上一轮离线化与后置断言（清缓存前 setOffline(true) 等离线徽标；清缓存后 offline-search-input 填 'cached room ' 后 offline-hit 为 0；清缓存后 offline-queue-empty 仍可见；末尾 setOffline(false) 等徽标隐藏；原查询文本与其余断言不变），并新增有牙断言：在 `offline-cleared` 可见之后、`setOffline(false)` 之前，用 page.evaluate 直接调 `window.dshPixel.offlineSearch('cached room')`，断言返回 `[]`（界面命中列表在点清缓存时已被清空、新搜索异步，只断界面 0 命中在「清缓存不删消息索引」变异下仍绿）。3) scripts/e2e-stability.test.mts：e2e-offline-clear-runs-offline 在现有顺序断言上新增：⑥ 体内存在 `offlineSearch('cached room')` 直接调用及对 `[]` 的断言，且位置在 offline-clear-btn 点击之后、setOffline(false) 之前；用例名与另一条不变。4) 先让新结构测试/新断言在改前红并留日志，改后绿；变异演练 5 项旧变异（去 flock / 去 -w / 去清缓存前 setOffline(true) / 把界面 offline-hit 0 移出离线段 / 去后置 offline-queue-empty）全命中，并新增 MU6：只在 /tmp 副本（不提交、不改产品源码）把 src/main/pixel-offline.ts 的 clearCache 中 `DELETE FROM message_index` 一行去掉并重建，跑定向 ⑥，断言直接 offlineSearch 返回 [] 的断言变红（界面 offline-hit 0 可以仍绿，如实记录），日志留证。5) 原样跑 gates/t1.sh（结构测试 + npm run typecheck + `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts -g "⑥ 在线失败" --repeat-each=2`），期望 T1_E2E_STABILITY_OK、EXIT=0；只暂存 package.json、e2e/pixel-chat-ops.spec.ts、scripts/e2e-stability.test.mts 提交（禁用 git add -A），apply t1。注意：t1 定向 e2e 经 flock 锁，若遇其它 worktree 正在跑会等待（预期）；上一轮 t1/t2 证据作废，复制到新留证目录保留不改。
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/e2e-stability.test.mts
+        grep -qF 'e2e-lock-serializes-electron-runs' scripts/e2e-stability.test.mts
+        grep -qF 'e2e-offline-clear-runs-offline' scripts/e2e-stability.test.mts
+        grep -qF 'dsh-anywhere-electron-e2e.lock' package.json
+        test -d node_modules || npm ci
+        npx vitest run scripts/e2e-stability.test.mts
+        npm run typecheck
+        xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts -g "⑥ 在线失败" --repeat-each=2
+        echo T1_E2E_STABILITY_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门（铁匠实现评审 R1 的 B1 返工后在最终 HEAD 上重跑）：树干净、t1 complete 后先 strict-spec-cli apply fix-e2e-stability-offline-clear 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（两条结构测试标记与 lock/offline grep；622 字节 config 回归原文（其中 npm run test:e2e 走锁）；范围白名单 package.json、e2e/pixel-chat-ops.spec.ts、scripts/e2e-stability.test.mts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 2/2）；产物复制到 ~/.local/share/dsh-handoff/fix-e2e-stability-offline-clear/evidence/（gate-t1.*、gate-t2.*、regression.log、verify.json、guard.out、base-cmd.txt、红绿与变异日志）；上一轮 t2 r3 等旧证据作废留证不删；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/e2e-stability.test.mts
+        grep -qF 'e2e-lock-serializes-electron-runs' scripts/e2e-stability.test.mts
+        grep -qF 'e2e-offline-clear-runs-offline' scripts/e2e-stability.test.mts
+        grep -qF 'dsh-anywhere-electron-e2e.lock' package.json
+        grep -qF 'setOffline(true)' e2e/pixel-chat-ops.spec.ts
+        mkdir -p /tmp/dnr-fix-e2e-stability-offline-clear
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-fix-e2e-stability-offline-clear/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-fix-e2e-stability-offline-clear/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-fix-e2e-stability-offline-clear/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(e2e/pixel-chat-ops\.spec\.ts|package\.json|scripts/e2e-stability\.test\.mts|\.strict-spec-driven/changes/fix-e2e-stability-offline-clear/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src android | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-fix-e2e-stability-offline-clear/base-cmd.txt)" > /tmp/dnr-fix-e2e-stability-offline-clear/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-fix-e2e-stability-offline-clear/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-fix-e2e-stability-offline-clear/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-e2e-stability-offline-clear > /tmp/dnr-fix-e2e-stability-offline-clear/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-fix-e2e-stability-offline-clear/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 2
+        assert d.get('completeTasks') == 2
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "

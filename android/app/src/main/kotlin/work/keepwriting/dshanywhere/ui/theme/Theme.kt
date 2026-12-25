@@ -20,7 +20,7 @@ import work.keepwriting.core.TeamPrefs
 fun fromRgb(rgb: Int): Color = Color(0xFF000000.toInt() or (rgb and 0xFFFFFF))
 
 /**
- * 像素办公室 HUD 固定色（像素版深色画布、建筑内部叠层底与状态点，与 Electron 像素版同值，不随团队主题变化）。
+ * 像素办公室场景画布固定色（HUD 已随主题；像素版深色画布、建筑内部叠层底与状态点，与 Electron 像素版同值，不随团队主题变化）。
  * 像素视图只引用这些常量，Theme 之外不得再写 Color(0x 字面量（app-color-literals-in-theme）。
  */
 val PixelHudCanvasBackground: Color = Color(0xFF23222A)
@@ -67,6 +67,8 @@ class ExtendedColors internal constructor(
     val dark: Boolean,
     private val fallback: Color,
     private val onSurface: Color,
+    /** 弱化墨色的透明度；null 取经典值（深 0.56 / 浅 0.52），像素主题传 0.7。 */
+    inkMutedAlpha: Float? = null,
 ) {
     /** DS-Bot 工作中绿点（--bt-green）。 */
     val workingDot: Color = fromRgb(0x00C972)
@@ -87,7 +89,7 @@ class ExtendedColors internal constructor(
     val cardBorder: Color = onSurface.copy(alpha = if (dark) 0.15f else 0.11f)
 
     /** 弱化次要墨色（时间戳、图标、辅助文案）。 */
-    val inkMuted: Color = onSurface.copy(alpha = if (dark) 0.56f else 0.52f)
+    val inkMuted: Color = onSurface.copy(alpha = inkMutedAlpha ?: if (dark) 0.56f else 0.52f)
 
     /** 形象未取到颜色时的兜底墨色。 */
     private val fallbackInk: Color = fromRgb(if (dark) 0x6E737B else 0x8A8F98)

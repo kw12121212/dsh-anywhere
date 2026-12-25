@@ -1,5 +1,6 @@
 import { resolve } from 'node:path'
 import { defineConfig } from 'electron-vite'
+import { readHomeRoots } from './scripts/home-roots.mts'
 import { readPackageVersion } from './scripts/package-version.mts'
 
 export default defineConfig({
@@ -7,7 +8,9 @@ export default defineConfig({
     define: {
       // 版本号构建期注入（packaging/package-version-single-source）：唯一登记处是
       // package.json 的 version，define 与 electron-builder 元数据读取同一文件。
-      __APP_VERSION__: JSON.stringify(readPackageVersion(resolve(__dirname, 'package.json')))
+      __APP_VERSION__: JSON.stringify(readPackageVersion(resolve(__dirname, 'package.json'))),
+      // 家里根证书构建期注入，与 Android 用同一个文件；没有时绑定功能不可用
+      __HOME_ROOTS__: JSON.stringify(readHomeRoots())
     },
     build: {
       rollupOptions: {

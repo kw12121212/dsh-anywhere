@@ -1,0 +1,7 @@
+go version go1.27.3 linux/amd64
+--- FAIL: TestMapResponseSSHJSON (0.00s)
+    mapresponse_ssh_test.go:18: 解析带 SSH 规则的 MapResponse 失败: json: cannot unmarshal object into Go struct field MapResponse.SSHPolicy.rules.0.action of type tailcfg.SSHAction: Go struct field SessionDuration has unsupported `format` tag option
+FAIL
+FAIL	work.keepwriting/tstunnel	0.010s
+FAIL
+exit=1

@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-electron-offline-nits
+  status: proposed
+  lane: light
+summary:
+  what:
+    - Electron 离线优先三处低风险收尾：① i18n 离线附件超限文案明确「约 18 MiB 原始附件（按编码后 24 MiB 计）」而不是误导性的 24 MiB 原始上限；② 主进程离线队列入队 offline_queue / queue_attachments 由 INSERT OR REPLACE 改普通 INSERT，重复 localId 在事务内报错并回滚、清理附件文件，由既有 IPC 捕获返回 {ok:false,reason:"error"}；③ PixelShell 离线面板清缓存成功后立即清空当前 offlineHits 并递增 offlineSearchSeq 使在途旧搜索结果作废，消除清缓存后界面残留的陈旧命中（用户可见改进；不宣称是 pixel-chat-ops ⑥ e2e 竞态的根因）；补对应单测与 t1/t2 门。
+    - R1/R2 返工（铁匠 B1+B2）：ChatPanel.tsx 离线重试失败行优先调用 offlineRetryQueueItem(localId)：true 标回 queued；false/抛错先查 offlineListQueue，同一 localId 已是 queued/sending 也按复用成功（标回 queued、不调用 offlineEnqueue），否则再走原 dispatchSend；在线不变。ChatPanel.test.tsx 新增 B1 三条与 B2 一条回归用例并重跑 t2（范围白名单加入 ChatPanel.tsx/ChatPanel.test.tsx，verify 4/4；修完合最新 dev 后重跑 t2）。
+  why:
+    - 来源：electron-offline-first CLOSURE §7 NIT3/NIT4（24MiB 文案口径、INSERT OR REPLACE 防御性写法）；pixel-chat-ops ⑥ offline-hit 在 ①/② 主仓与 t2 多次偶发（chat-draft 记录、private-chat 首轮、② t2 attempt1），此前误判为 PixelShell 未清命中/未失效在途搜索的根因；铁匠 R1 复核更正：PixelShell 改动本身正确、是用户可见陈旧命中改进，但不是 e2e ⑥ 的根因（该 e2e 清缓存后会换查询词重搜，旧代码也会刷新；更可能是恢复在线后 0.8/2/5s loadLatest 及 feed/预取读取重建索引，读码推断未抓时序）；e2e ⑥ 竞态继续挂在 e2e 稳定性口径，不在本变更宣称已修。老板要求继续修复问题，Chief 指定次批。
+    - 铁匠实现评审 R1 发现 B1（已复现）：普通 INSERT 后，带附件的失败队列行（status failed）再次离线时在聊天行点「重试」会沿用原 localId 调 offlineEnqueue，主键冲突导致离线入队失败并把聊天行移除；修法为优先调用既有 offlineRetryQueueItem 复用已有队列行，保留普通 INSERT 语义，并补 ChatPanel 回归测试。
+    - 铁匠 R2 发现 B2（已复现）：离线带附件的失败行先在状态灯队列点「重试」（库行已 queued），再点聊天行「重试」时 offlineRetryQueueItem 返回 false，原「false 即回退」逻辑重新 offlineEnqueue 撞主键 → 误报「离线入队失败」且聊天行消失（消息与附件未丢，但用户可能重发造成重复）；修法为 false/抛错后先查 offlineListQueue，同一 localId 为 queued/sending 即按复用成功，否则回退原 dispatchSend；补 ChatPanel 用例先红后绿。
+scope:
+  in:
+    - src/renderer/pixel/i18n.ts 离线附件超限双语文案；src/main/pixel-offline.ts enqueueSend 的 offline_queue 与 queue_attachments 改 INSERT，既有事务/失败清理/错误返回保持；src/main/pixel-offline.test.ts 重复 localId 失败与不留孤儿文件单测；src/renderer/pixel/PixelShell.tsx offlineClearCache 成功分支清空 offlineHits 并 offlineSearchSeq++; src/renderer/pixel/PixelShell.test.tsx 清缓存后旧搜索结果不回填/在途响应作废用例；新增门与完整回归。
+    - src/renderer/pixel/ChatPanel.tsx handleRetry 离线时优先调用 offlineRetryQueueItem(localId)：true 标回 queued；false/抛错先查 offlineListQueue，同一 localId 为 queued 或 sending 也视为复用成功（标回 queued、保留附件名、不调用 offlineEnqueue），否则回退原 dispatchSend；在线重试不变。src/renderer/pixel/ChatPanel.test.tsx 新增回归用例（离线重试优先复用队列行 / 离线重试失败回退原路径 / 在线重试不走队列重试 / 状态灯重试后聊天行重试复用排队行）；ChatPanel.tsx 与 ChatPanel.test.tsx 纳入 t2 范围白名单（更新 t2 门与 4/4 verify）。
+  out:
+    - 不改离线队列 schema/上限/512MiB 语义/附件暂存布局、不改 main/index.ts 与 preload、不改协议/端点/请求体；不改状态灯重试按钮与 fetchStateOnce（另立）；不改 PixelShell 离线搜索 UI 其它行为；不改 e2e/ 既有断言；不新增依赖、不发版、不动 main/tag。
+    - 不修复 pixel-chat-ops ⑥ offline-hit e2e 竞态、不改 e2e/ 等待逻辑或断言（PixelShell 清缓存失效仅解决用户可见陈旧命中，不宣称根因；竞态归 e2e 稳定性口径另立）；不新增或改动 offlineRetryQueueItem/offlineEnqueue 的 IPC、主进程队列存储与补发实现。
+unchanged_behavior:
+  - 正常离线入队/补发/失败转草稿/附件暂存清理、离线搜索命中与无命中状态、清缓存只清缓存库不动队列的行为、i18n 其它文案、经典与 PixelShell 其它交互均保持不变；本变更只明文案、收紧重复 localId 防御并消除清缓存后的陈旧搜索结果。
+  - 离线重试失败行（含带附件）仍必须能用原 localId 重新排队并保留附件名；在线重试、在线/离线发送、入队/补发/失败回退草稿行为不变；offlineRetryQueueItem/offlineEnqueue IPC 与主进程队列存储不改。
+  - 状态灯队列重试与聊天行重试先后交替（队列行已 queued/sending）时，聊天行重试不得重复入队或误报失败，聊天行与附件名保留。

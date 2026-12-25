@@ -64,7 +64,7 @@ describe('pixel-reachability（入口可达性扫描与双向门禁）', () => {
     expect(formatReport(report)).toContain('src/wired.ts')
   })
 
-  it('当前仓库扫描全绿（本条 7 文件已可达、合法豁免 2 个、待接线名单 14 个）', () => {
+  it('当前仓库扫描全绿（本条 7 文件已可达、合法豁免 3 个、待接线名单 14 个）', () => {
     const report = scanReachability({ rootDir: REPO_ROOT })
     expect(report.ok).toBe(true)
     expect(report.unlistedOrphans).toEqual([])

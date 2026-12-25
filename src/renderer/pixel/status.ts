@@ -1,6 +1,7 @@
 // 像素办公室开发期入口连接状态面板的视图模型：由主进程推送的连接快照派生全部可见文案。
 // 纯函数，中英双语（pixel-office-a11y-minimal：English 模式无未本地化中文；状态有文字与形状，不只靠颜色）。
 import type { ConnectionSnapshot, ConnectionStatus } from '../../main/dsbot/connection'
+import { problemText } from '../../main/home/messages'
 
 export type Lang = 'zh' | 'en'
 export type Tone = 'ok' | 'busy' | 'bad'
@@ -136,17 +137,20 @@ export function statusView(snapshot: ConnectionSnapshot, lang: Lang): StatusView
     return value === null ? [] : [{ label: s.counts[key], value }]
   })
   const isInvalid = snapshot.status === 'unconfigured' && snapshot.configInvalid === true
+  // 绑定了家里电脑时按原因说明（desktop-home-access/problems-are-named），不提示粘贴 dsh-url
+  const problem = snapshot.status === 'auth-expired' && snapshot.homeProblem !== undefined ? problemText(snapshot.homeProblem, lang) : null
+  const actions: Action[] = problem === null ? ACTIONS[snapshot.status] : problem.action === 'retry' ? ['retry', 'open-settings'] : ['open-settings']
   return {
     title: s.title,
     statusName: s.statusName,
-    label: isInvalid ? s.configInvalidLabel : s.statusLabel[snapshot.status],
+    label: problem?.title ?? (isInvalid ? s.configInvalidLabel : s.statusLabel[snapshot.status]),
     icon: ICON[snapshot.status],
     tone: isInvalid ? 'bad' : TONE[snapshot.status],
-    detail: isInvalid ? s.configInvalidDetail : s.statusDetail[snapshot.status],
+    detail: problem?.detail ?? (isInvalid ? s.configInvalidDetail : s.statusDetail[snapshot.status]),
     versionHint: snapshot.versionHint === null ? null : s.versionHint(snapshot.versionHint.dsBot ?? '?', snapshot.versionHint.dsh ?? '?'),
     legacy: snapshot.status === 'online' && snapshot.capabilityMode === 'legacy' ? s.legacy : null,
     counts,
     lastEvent: snapshot.lastEventAt === null ? null : s.lastEvent(clock(snapshot.lastEventAt)),
-    actions: ACTIONS[snapshot.status].map((action) => ({ action, label: s.actions[action] }))
+    actions: actions.map((action) => ({ action, label: s.actions[action] }))
   }
 }

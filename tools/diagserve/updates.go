@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
@@ -55,30 +56,55 @@ func (h *Handler) serveUpdates(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, http.StatusText(http.StatusMethodNotAllowed), http.StatusMethodNotAllowed)
 		return
 	}
-	if h.updatesDir == "" {
-		http.NotFound(w, r)
-		return
-	}
 	if raw := strings.ToLower(r.URL.RawPath); strings.Contains(raw, "%2f") || strings.Contains(raw, "%5c") {
 		http.NotFound(w, r)
 		return
 	}
 	name := strings.TrimPrefix(r.URL.Path, "/dsh-updates/")
-	if !isAllowedUpdateAsset(name) {
+	// 大体积安装包在移动网/DERP 中继下可能超过默认 30s WriteTimeout，取消本请求写超时而不影响诊断 JSON 接口。
+	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
+	h.serveAsset(w, r, name)
+}
+
+// serveAsset 分发一个更新文件；管理入口与对外入口共用。
+func (h *Handler) serveAsset(w http.ResponseWriter, r *http.Request, name string) {
+	if h.updatesDir == "" || !isAllowedUpdateAsset(name) {
 		http.NotFound(w, r)
 		return
 	}
-	full := filepath.Join(h.updatesDir, name)
-	fi, err := os.Lstat(full)
-	if err != nil || !fi.Mode().IsRegular() {
+	f, fi, err := openUpdateAsset(h.updatesDir, name)
+	if err != nil {
 		http.NotFound(w, r)
 		return
 	}
+	defer f.Close()
+	// 续传靠 ETag 判断是不是同一个文件（design: update-etag）。
+	w.Header().Set("ETag", fmt.Sprintf(`"%x-%x-%x"`, fi.ModTime().UnixNano(), changeStamp(fi), fi.Size()))
 	if name == updateLatestName {
 		w.Header().Set("Cache-Control", "no-cache")
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	}
-	// 大体积安装包在移动网/DERP 中继下可能超过默认 30s WriteTimeout，取消本请求写超时而不影响诊断 JSON 接口。
-	_ = http.NewResponseController(w).SetWriteDeadline(time.Time{})
-	http.ServeFile(w, r, full)
+	http.ServeContent(w, r, name, fi.ModTime(), f)
+}
+
+// openUpdateAsset 只打开更新目录内的普通文件：先看目录项本身，再限定在目录内打开，
+// 并核对打开的就是刚才看到的那个文件，避免中途被换成符号链接。
+func openUpdateAsset(dir, name string) (*os.File, os.FileInfo, error) {
+	before, err := os.Lstat(filepath.Join(dir, name))
+	if err != nil {
+		return nil, nil, err
+	}
+	if !before.Mode().IsRegular() {
+		return nil, nil, os.ErrNotExist
+	}
+	f, err := os.OpenInRoot(dir, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	fi, err := f.Stat()
+	if err != nil || !os.SameFile(before, fi) {
+		f.Close()
+		return nil, nil, errors.Join(err, os.ErrNotExist)
+	}
+	return f, fi, nil
 }

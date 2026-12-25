@@ -1,0 +1,56 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsh-authgw
+approach:
+  - 单个 Go 进程持有全部状态（设备、会话、设备 CA 私钥），命令行子命令通过状态目录里只有本人可读的 Unix socket 请它办事；进程没在运行时，list 与 revoke 直接改状态文件。TLS 层只判断证书是不是本家设备 CA 签发，设备是否被吊销、过期在每个 HTTP 请求里判断并给出明确错误码。反向代理用标准库 httputil.ReverseProxy。
+  - 测试在本机回环上起真实的网关、假的 dsh-web（按已核实的 dsh 0.3.0-rc.1 行为实现换登录、401 两种正文、SSE、WebSocket、Range），证书现场签发；时间可注入。
+decisions:
+  status-per-request:
+    decision: TLS 用 RequireAnyClientCert，在 VerifyConnection 里校验证书链与用途（不看有效期）；设备是否存在、吊销、过期在每个请求里查，分别返回 403 device_unknown、device_revoked、device_expired
+    rationale: TLS 1.3 下客户端要到读数据才知道证书被拒，会误当网络故障来回换路线；放到 HTTP 层能给出明确原因。逐请求检查也让 TLS 会话恢复无法绕过吊销
+  session-bound-to-device:
+    decision: 会话绑定设备 ID，而不是证书指纹；续期后的新旧证书都映射到同一设备，新证书首次使用后旧证书作废
+    rationale: 设计文档写的是设备 ID 加证书指纹。证书本来就一一映射到设备，把 cookie 拷到别的设备仍然无效；只绑设备 ID 可以避免自动续期把用户踢下线
+  upstream-login-per-device:
+    decision: 每台设备首次访问时，网关用启动 token 走 /?token= 换一份独立的 dsh 登录并存盘，剩余不足一成有效期时提前更换；识别出上游登录失效时，只对没有正文的请求重换后重试一次
+    rationale: dsh 把每份 cookie 当作一台登录设备，共用会互相踢下线。cookie 签名密钥持久保存，dsh-web 重启后仍有效，所以不需要每次重启都换。带正文的请求已经发出，无法安全重放
+  narrow-token-block:
+    decision: 只拦截根路径上的 token 参数和 /connect；其余路径的 token 参数原样转发。含点段、反斜杠或以双斜杠开头的路径一律 400
+    rationale: 核对 dsh 源码：启动 token 只在这两个路径有效；DS-Bot 的 workspace-media 自己也用 token 参数。dsh 用 WHATWG URL 解析路径，会把点段和反斜杠规范化，网关必须先拒绝，避免两边理解不同
+  all-cookies-isolated:
+    decision: 客户端发来的 Cookie 一律不转给 dsh，dsh 返回的 Set-Cookie 一律不发给客户端
+    rationale: 两侧只各有一份由网关管理的登录凭据，全部隔离最简单，也不会因为将来 dsh 改了 cookie 名而泄露
+  http1-only:
+    decision: 对客户端只提供 HTTP/1.1
+    rationale: dsh-web 本身只有 HTTP/1.1；WebSocket 与现有客户端都走 HTTP/1.1，不提供 HTTP/2 可减少一整类解析差异
+  enrollment-by-daemon:
+    decision: 注册口由常驻进程代开：onboard 通过控制 socket 发起并保持连接，断开即关闭注册口；设备 CA 私钥只由常驻进程读取
+    rationale: 注册口的存续天然等于命令的存续，Ctrl+C、终端断开都会立刻关闭，不会留下孤儿监听
+  export-files:
+    decision: 设备变动时原子写出两个文件：ssh-allow（允许用 SSH 的证书指纹，给 dsh-relay agent）和 devices.json（全部设备指纹与状态，给发现服务）
+    rationale: 其他程序不需要理解网关状态文件，也拿不到动态码密钥；SSH 默认不开放，登记时加 --ssh 才写入，手机不会顺带获得 SSH 权限
+  qr-dependency:
+    decision: 引入第三方库 rsc.io/qr v0.2.0 生成终端二维码，go.sum 入库；这是对 go-cli-stdlib-only（SHOULD）的有理由偏离
+    rationale: 标准库没有二维码编码；该库只用标准库、BSD 许可、代码量小，自写编码器没有收益
+  throttle-in-memory:
+    decision: 失败计数与锁定只放内存；动态码最近使用的时间步存盘
+    rationale: 能走到动态码这一步的都已持有合法证书，网关重启清零锁定的风险很小；防重放必须跨重启，所以存盘
+  login-check-probe:
+    decision: dsh 返回 401 时，用同一份登录对 dsh 的固定需登录地址发一次 HEAD：401 判定登录失效，换新后重试；404 判定登录有效，按业务 401 原样返回；其他结果说明判断不了，返回 502。不看业务响应的正文与方法
+    rationale: 实测 dsh 0.3.0-rc.1 未登录时首页给整页 HTML，其他页面和接口给 unauthorized，HEAD 没有正文；按正文辨认会漏掉首页，也会把正文恰好相同的业务 401 误判。判断不了时宁可 502，也不把可能是 dsh 登录页的内容交给客户端
+  commit-or-restore:
+    decision: 登记、换发、旧证书作废共用一个提交函数：先写状态文件，成功后再写两个名单；任一步失败就撤回内存改动，并重写状态文件与名单。吊销不撤回：失败也保持内存中已吊销并断开
+    rationale: 几个文件无法一起原子替换。先写状态再写名单，可以保证状态没存下时名单不变；吊销若撤回会让本该失效的设备恢复可用
+alternatives:
+  - option: 网关进程不持有状态，每个子命令直接改文件并发信号
+    reason: 吊销要立即断开连接、注册要等终端确认，都需要与运行中的进程双向通信
+  - option: 吊销状态也放在 TLS 层判断
+    reason: 客户端分不清吊销和断网，会反复换路线重试
+  - option: 共用一份上游登录
+    reason: 一台设备退出会让全部设备掉线，dsh 里也分不清设备
+risks:
+  - dsh-web 升级若改变换登录方式、401 正文或启动日志格式，网关与包装器需要同步调整；RUNBOOK 列为升级检查项
+  - 动态码密钥与设备 CA 私钥都在家里主机，主机失守则全部失守
+  - 包装器上线需要重启 dsh-web，会中断所有 Bot，必须先经老板批准

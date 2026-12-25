@@ -100,6 +100,7 @@ import work.keepwriting.core.projectBoardInteractables
 import work.keepwriting.core.PixelGridPoint
 import java.util.Calendar
 import kotlinx.coroutines.delay
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /**
  * 小镇全景（android-pixel-building t3）：取代旧的楼层总览缩略图与楼层视图，成为像素办公室的默认视图。
@@ -552,15 +553,15 @@ private fun TownBuildingButton(building: TownBuilding, blockName: String, onClic
                     if (building.working) {
                         TownBadge(
                             text = tr("■ 有人工作", "■ Working"),
-                            color = PixelHudColors.ok,
+                            color = AppColors().semantic.success,
                             container = MaterialTheme.colorScheme.surfaceContainerHighest
                         )
                     }
                     if (building.pending) {
                         TownBadge(
                             text = tr("◆ 等待处理", "◆ Needs you"),
-                            color = PixelHudColors.warn,
-                            container = MaterialTheme.colorScheme.tertiaryContainer
+                            color = AppColors().semantic.warning,
+                            container = AppColors().semantic.warningContainer
                         )
                     }
                 }
@@ -812,8 +813,8 @@ private fun TownSign(name: String, count: String, modifier: Modifier = Modifier)
             .padding(horizontal = 4.dp, vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text = name, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(text = count, style = MaterialTheme.typography.labelSmall, color = PixelHudColors.inkMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = name, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurface, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(text = count, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 

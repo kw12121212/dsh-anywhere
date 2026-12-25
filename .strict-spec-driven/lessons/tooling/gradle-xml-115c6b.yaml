@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: gradle-xml-115c6b
+  title: Gradle 开了构建缓存时，删掉测试结果再跑只会取回旧 XML：门要断言测试任务真的执行过
+category: tooling
+status: active
+created_at: '2026-12-25T03:17:03.556Z'
+updated_at: '2026-12-25T03:17:03.556Z'
+context: 给 :app 接 JVM 单测，t3 门删掉 test-results 后再跑一次 testDebugUnitTest，用来证明测试真跑过。
+observation: android/gradle.properties 开了 org.gradle.caching=true。预审实测：删结果再跑时任务行是 FROM-CACHE，不删是 UP-TO-DATE，两种都没有执行测试，XML 仍是 15 条全过，只数 XML 的门照样通过。给测试任务加 outputs.upToDateWhen { false } 后每次都执行，也不再取缓存。
+takeaway: 新接的 Gradle 测试任务加 outputs.upToDateWhen { false }；门除了数 JUnit XML，还要用 grep -qxF 整行匹配任务行，带 FROM-CACHE 或 UP-TO-DATE 后缀的行匹配不上。复跑别人的门之前也看这一行，否则复跑等于没跑。
+applies_when: 在 android 工程里新增 Gradle 测试任务，或写以 Gradle 测试结果为证据的门、复跑这类门时
+occurrences:
+  - origin: wire-android-app-unit-tests
+    date: '2026-12-25'
+    evidence: 实现 f0f0eb4a；handoff evidence/review/proposal-review-r1.md 的 B1 与 r1-prototype/logs/green3-rm-rerun.log、neg1.log

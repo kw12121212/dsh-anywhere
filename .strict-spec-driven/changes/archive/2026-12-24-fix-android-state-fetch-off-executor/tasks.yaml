@@ -1,0 +1,94 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-state-fetch-off-executor
+sections:
+  Implementation:
+    t1-state-fetch-off-executor:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-state-fetch-off-executor（分支 fix/android-state-fetch-off-executor，base dev 7bfaab89）实施：1) android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt：新增私有 `stateFetchWorker`（ShutdownTolerantExecutor + Executors.newSingleThreadExecutor，线程名 dsbot-state-fetch，守护线程）；在 executor 线程维护 stateFetchRunning/stateFetchPending/stateFetchPendingFull/stateFetchPendingQuiet（初始 running=false、pending=false、pendingFull=false、pendingQuiet=true）。重写 fetchStateOnce（仍只在 executor 线程调用）：`if (stopped) return`；`val full = localRevision == null`；若 stateFetchRunning → `stateFetchPending = true; stateFetchPendingFull = stateFetchPendingFull || full; stateFetchPendingQuiet = stateFetchPendingQuiet && quiet; return`；否则 `stateFetchRunning = true`，stateFetchWorker.execute { if (stopped) return@execute; val reply = try { requestState(localRevision, liveKey) } catch (_: Exception) { null }; executor.execute { if (stopped) return@execute; try { if (reply == null) { if (headless) failHeadless(BackgroundSyncPolicy.SyncResult.UNREACHABLE) } else applyStateResult(reply, quiet) } finally { stateFetchRunning = false; if (stateFetchPending) { val needFull = stateFetchPendingFull; val needQuiet = stateFetchPendingQuiet; stateFetchPending = false; stateFetchPendingFull = false; stateFetchPendingQuiet = true; val base = lastState; fetchStateOnce(if (needFull) null else base?.revision, if (needFull) null else base?.liveKey, needQuiet) } } } }。可提取私有 helper 但须保留：requestState 只在 stateFetchWorker 内、applyStateResult/failHeadless 只在 executor.execute 回调、状态字段只在 executor 线程读写、完成后 pending 用最新 lastState 重跑、finally 清理保证异常时 running 不永久卡住。stop() 增加 stateFetchWorker.shutdownNow()；更新过时注释。其它调用点不变。2) 新增 scripts/android-state-fetch-off-executor.test.mts（// @vitest-environment node，只读源码结构测试，独立括号配对解析，注释中文本不算；参照 scripts/android-offline-queue-robustness.test.mts / android-pixel-chat-ime-and-layout.test.mts 写法），4 条用例名称含固定标记：state-fetch-off-executor（提取 fetchStateOnce 及其调度/worker 回调函数体，断言 requestState( 只在 stateFetchWorker.execute 的 lambda 内，executor 同步路径无 requestState；stateFetchWorker 用 newSingleThreadExecutor 且线程名 dsbot-state-fetch）、state-fetch-worker-serial（断言单飞分支存在且 return、pending 字段及 full/quiet 合并在 fetchStateOnce 路径被使用、完成后以最新 lastState 重跑；stop() 调 stateFetchWorker.shutdownNow()）、state-fetch-apply-on-executor（applyStateResult( 与 failHeadless( 的调用只在 executor.execute 回调 lambda 内，不在 worker lambda 内）、state-fetch-stopped-guard（调度前、worker 内与回投应用前均有 stopped 检查，reply==null 且 headless 时调 failHeadless(UNREACHABLE)）。3) 先做变异演练（把 requestState 移回 fetchStateOnce 同步；去掉 pending rerun；把 applyStateResult 挪到 worker lambda；去掉回投前 stopped 检查）确认对应断言红并保存日志，恢复源码后跑 t1 门（gates/t1.sh：测试文件与 4 标记 grep、npx vitest run scripts/android-state-fetch-off-executor.test.mts、env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug），期望 T1_ANDROID_STATE_FETCH_OFF_EXECUTOR_OK、EXIT=0。4) 只暂存 NativeShell.kt 与新测试文件提交（禁用 git add -A），apply t1。'
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-off-executor' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-worker-serial' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-apply-on-executor' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-stopped-guard' scripts/android-state-fetch-off-executor.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-state-fetch-off-executor.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_ANDROID_STATE_FETCH_OFF_EXECUTOR_OK
+    t3-online-before-state-flush-guard:
+      text: R1 返工（铁匠 B1），worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-state-fetch-off-executor（分支 fix/android-state-fetch-off-executor）：1) NativeShell.kt：在 flush 相关字段旁新增 `private var flushAfterState = false`（executor 线程）。`flushQueuedSends()` 在 `if (status != DsbotConnection.Status.ONLINE) return` 之后、`if (flushing)` 之前加：`if (lastState == null && stateFetchRunning) { flushAfterState = true; return }`。`fetchStateOnce` 回投的 finally 中，在 `stateFetchRunning = false` 与既有 pending 重跑分支之后追加：`if (flushAfterState) { flushAfterState = false; flushQueuedSends() }`（成功/失败都放行；有 pending 重跑时先登记重跑使 stateFetchRunning 为真，若仍无 state 放行的 flush 会再次记标记等重跑结束，不以空快照抢跑）。不改 flushRerun/endFlush/认领/退避/上传模式判定。2) scripts/android-state-fetch-off-executor.test.mts 新增 2 条结构用例（名称含固定标记）：`state-fetch-flush-after-state`（在 flushQueuedSends 函数体内断言：status 在线判断之后、flushing 判断之前存在 `if (lastState == null && stateFetchRunning)` 分支，置 `flushAfterState = true` 并 return，未直接进入 flushing/claimNextQueued；并断言 flushAfterState 声明初始为 false）、`state-fetch-flush-after-state-release`（在 fetchStateOnce 回投 callback 的 finally 文本中，`stateFetchRunning = false` 与 pending 重跑分支之后存在 `if (flushAfterState)` 清标记并调用 `flushQueuedSends()`；用现有 scan/structure helper 剥注释字符串、括号配对）。3) 先让两条新测试在改前红并保存日志；做变异演练（去掉 guard / guard 放到 flushing 判断之后 / finally 不放行 / 放行放到 pending 分支之前或 running 清理之前）确认对应用例红并保存日志。4) 原样跑 gates/t3.sh（两标记与 flushAfterState grep、npx vitest run scripts/android-state-fetch-off-executor.test.mts、env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug），期望 T3_STATE_FETCH_FLUSH_GUARD_OK、EXIT=0；只暂存 NativeShell.kt 与测试文件提交（禁用 git add -A），apply t3。
+      status: complete
+      command: |-
+        set -e
+        grep -qF 'state-fetch-flush-after-state' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-flush-after-state-release' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'flushAfterState' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        npx vitest run scripts/android-state-fetch-off-executor.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T3_STATE_FETCH_FLUSH_GUARD_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门（R1 返工后重跑）：树干净、t3 complete 后先 strict-spec-cli apply fix-android-state-fetch-off-executor 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（6 个测试名标记与 stateFetchWorker grep；622 字节 config 回归原文；范围白名单 NativeShell.kt、scripts/android-state-fetch-off-executor.test.mts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 3/3）。跑前确认无其它 worktree 并行 Electron e2e（别人 worktree 勿动）；产物复制到 ~/.local/share/dsh-handoff/fix-android-state-fetch-off-executor/evidence/，新轮用 gate-t2.r2.* / regression.r2.log / verify.r2.json / guard.r2.out / base-cmd.r2.txt，旧 gate-t2.r1 证据与 R1 报告保留；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-off-executor' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-worker-serial' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-apply-on-executor' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-stopped-guard' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-flush-after-state' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'state-fetch-flush-after-state-release' scripts/android-state-fetch-off-executor.test.mts
+        grep -qF 'stateFetchWorker' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        mkdir -p /tmp/dnr-android-state-fetch-off-executor
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-android-state-fetch-off-executor/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-android-state-fetch-off-executor/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-android-state-fetch-off-executor/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell\.kt|scripts/android-state-fetch-off-executor\.test\.mts|\.strict-spec-driven/changes/fix-android-state-fetch-off-executor/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-android-state-fetch-off-executor/base-cmd.txt)" > /tmp/dnr-android-state-fetch-off-executor/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-android-state-fetch-off-executor/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-android-state-fetch-off-executor/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-state-fetch-off-executor > /tmp/dnr-android-state-fetch-off-executor/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-android-state-fetch-off-executor/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 3
+        assert d.get('completeTasks') == 3
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "

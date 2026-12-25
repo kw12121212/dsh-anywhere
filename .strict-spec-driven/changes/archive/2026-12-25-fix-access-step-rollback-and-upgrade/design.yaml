@@ -1,0 +1,66 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-access-step-rollback-and-upgrade
+approach:
+  - 在 dsh-access 生成的步骤脚本中把首次执行前保存改为带清单的完整快照：清单记录每个 FILES 项原来存在与否、类型、权限和内容 SHA-256，单元启用与运行状态、Tailscale 映射一并登记，全部写完后才原子改名为 saved。回滚先校验依赖顺序，再整份校验清单与备份；校验不通过时在停服务、删文件或改映射之前退出，旧格式 saved 一律拒绝并零改动，原来不存在的文件按清单记录删除。20-gateway 增加独立 upgrade <新程序 SHA-256> 与 upgrade-rollback：升级先校验哈希并试运行新二进制，保存上一版程序、单元、单元状态和 state.json 的 schema 值，再原子替换并重启；有升级快照时整步 rollback 先拒绝并指向 upgrade-rollback；撤销升级只恢复程序、单元和单元状态，不覆盖 state.json，schema 已变化或快照损坏时拒绝。已部署的 20-gateway 再 run 遇到不同程序或单元时拒绝并指向 upgrade。40-relay-server 的远端 remove 对首次安装前备份增加清单校验，旧格式或缺失时拒绝且不动远端文件。同步更新 access-operations 规格与 public-access-runbook。
+decisions:
+  saved-manifest-fail-closed:
+    decision: 首次执行前保存改为完整清单（包括原来不存在的文件）；回滚先全量校验清单与备份，缺清单、旧格式、缺项、哈希或类型不符时非 0 退出且零改动。
+    rationale: 旧格式无法区分原来没有与备份丢了，任何删文件前的猜测都会重现删正在用网关的缺陷；全量校验先于副作用才能保证失败无痕。
+  upgrade-separate-from-rollback:
+    decision: 升级另设 upgrade 与 upgrade-rollback，且仅 20-gateway 支持；rollback 仍回第一次执行前；有升级快照时整步 rollback 拒绝并先要求撤销升级；已部署后 run 遇程序或单元变化拒绝并指向 upgrade。
+    rationale: 让升级撤销与整步卸载两种意图不混淆；混用 run 与 rollback 会覆盖部署或丢掉升级；阻止整步 rollback 可避免留下无法安全重放的升级快照。
+  upgrade-input-and-snapshot:
+    decision: 升级必须带新程序 SHA-256；先核对给定哈希和 -h 无副作用可运行，再用临时文件加改名逐个原子替换程序与单元；每次升级单独编号快照并按后进先出撤销；04:00 到 08:00 拒绝升级，撤销升级不受时间窗限制。
+    rationale: 固定哈希使实际部署字节可核对；原子替换加保留快照覆盖两个文件替换之间中断；时间窗与 run 和 rollback 保持同一安全边界。
+  upgrade-preserves-state:
+    decision: 升级快照保存 state.json 的 schema 值，但不保存或还原 state.json；撤销升级只恢复程序、单元与单元启停状态，当前 schema 与升级时不同就拒绝。
+    rationale: 覆盖 state 会丢升级后的新登记或恢复已吊销设备；旧程序遇到新 schema 会拒绝启动，所以只在 schema 不变时撤销，同 schema 新字段风险留给发布审查。
+  runbook-upgrade-rewrite:
+    decision: public-access-runbook 把升级程序等于重跑 run 改为 20-gateway 的 upgrade 与 upgrade-rollback 步骤，写明旧格式 saved 回滚会被拒绝、其它步骤没有升级操作。
+    rationale: 操作者若继续按旧手册重跑 run 会触发新拒绝；必须事前说清确切命令、失败提示和旧保存处置办法。
+  relay-rollback-only:
+    decision: 40-relay-server 的远端备份也加完整清单，remove 先校验再停服务或删文件；不为它新增 upgrade 命令。
+    rationale: 它存在同类的先删后恢复缺陷且可复用清单设计；本轮点名的是网关升级，远端升级涉及上传和另一套生命周期，保持范围可控。
+  tests-before-fix:
+    decision: 把铁匠的临时复现用例转成 tools/dsh-access 的永久测试，先红后绿；覆盖旧格式、缺清单、缺备份、哈希不符、原来不存在、升级哈希错误、两次升级逐次撤销、schema 变化、中断、run 拒绝变化、relay 旧备份拒绝。
+    rationale: 复现已确定性证明缺陷；永久化红用例并做反向验证才能防止实现把失败分支写成恒绿。
+  upgrade-ignores-saved-and-run-repair:
+    decision: upgrade 与 upgrade-rollback 不校验也不修改 saved，旧格式 saved 上可正常升级与撤销；有升级快照时整步 rollback 拒绝。已部署后 run 仅当 saved 已存在、且已安装的程序或单元存在并与待安装源内容不同时拒绝，目标缺失时允许 run 续跑补齐。
+    rationale: 现网 saved 是旧格式且不能自动迁移，升级与撤销不能被它卡死。首次 run 半途失败时已安装目标可能缺失，必须允许续跑，否则会同时被 run 和 upgrade 拒绝而死锁。
+  upgrade-snapshot-atomic-and-offline-recovery:
+    decision: 每次升级在替换任何文件前，先把上一版程序、单元、单元状态和 state schema 完整写入 upgrades 下的 .partial 临时目录，写完后原子改名为正式编号快照；只有正式编号目录算快照，旧 .partial 在下次升级前清理。upgrade-rollback 不要求网关当前在运行，只校验最新正式快照完整且当前 schema 相同，然后恢复并重启；无正式快照时安全退出 0。
+    rationale: 未完成快照若被当成最新会让撤销与整步回退都拒绝。升级失败时网关常常已停止，撤销必须不依赖运行状态才能恢复；忽略并清理临时目录可避免半截状态挡路。
+  relay-manifest-complete-and-missing-fails:
+    decision: 40-relay-server 的远端备份清单记录 bin、unit、conf（原为目录时递归列出目录及内部每个条目的类型、权限与哈希）、enabled 与 active，先写 .partial 再原子改名。remove 前先验证；备份目录缺失但目标文件仍在、或旧格式、缺项、哈希/类型不符时，一律非 0 退出且远端零改动。
+    rationale: 远端 remove 原先在备份缺失时退出 0，会让本地误以为已回退；缺少 enabled/active 会在删完文件后中断。目录必须按递归条目校验和恢复，且缺备份不能被当作没有动过。
+  state-schema-parsed-as-json:
+    decision: 20-gateway 读取 state.json 顶层 schema 必须使用 python3 的 json 解析并断言它是整型且不是布尔值，不用 grep/sed 行匹配；测试 helper 的封闭 PATH 仅增补需要且无害的只读工具（如 sha256sum、stat、readlink、find、sort、cmp、python3），假 dsh-authgw init 写出含 schema 为 1 的 state.json。
+    rationale: 状态文件可能带同名嵌套键、空白或转义，文本匹配会误判；json 解析取顶层整型才可靠。封闭 PATH 仍只含显式允许的工具，不接触系统 PATH。
+  test-surfaces-and-config-lock:
+    decision: 测试拆为 TestStepRollbackRequiresVerifiableSave、TestGatewayUpgradeRollback、TestRelayRollbackRequiresManifest；TestRunbook 永久断言手册包含 upgrade-rollback 且不再有“再执行对应步骤的 run”旧句；t2 校验完整回归命令恰为 622 字节且 SHA-256 为 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11。
+    rationale: 预审发现正文与 command 的测试名矛盾，且手册和配置门禁需要永久锁定，避免实现或后续改动让证据失去约束。
+alternatives:
+  - option: 继续使用旧 saved 并在备份缺失时提示人工确认
+    reason: 旧格式无法区分缺失与原来不存在，人工确认也无法恢复已删的备份，仍可能误删或停在半路。
+  - option: 把升级并入 run，并把 rollback 改成恢复上一版
+    reason: 与规格中 rollback 回到第一次执行前冲突，同一命令无法同时表达卸载和升级回退，会让所有步骤的语义含混。
+  - option: 撤销升级时一并恢复 state.json
+    reason: 会抹掉升级后新登记的设备与吊销记录，这些是不可丢的安全状态。
+  - option: 只修 20-gateway，不处理 40-relay-server
+    reason: 远端 remove 仍有先删后恢复的同类破坏性缺陷，最终安全审查仍会失败。
+  - option: 在升级成功前删除升级快照
+    reason: 两个文件替换之间或重启失败时没有回退依据；快照必须保留到撤销成功。
+  - option: 把旧格式 saved 自动迁移为新清单
+    reason: 无法判断未备份的项是原本不存在还是已丢失，自动迁移等于猜测并可能授权删除。
+risks:
+  - 旧格式 saved 的步骤在更新脚本后回滚会被拒绝；runbook 必须写明人工处理，不可直接删除状态目录。
+  - 升级哈希只证明与执行者给出的值一致，不证明来源真实性；哈希须来自可信构建证据。
+  - 同 schema 新增字段仍可能被旧程序静默丢弃；schema 检查拦不住，需靠发布审查和后续版本化。
+  - 程序与单元只能逐个原子替换，二者之间中断仍可能留下混合状态；快照保留且可重跑撤销，但需要测试中断点。
+  - 40-relay-server 的测试依赖既有假远端系统，未在真实公网主机上演练；本轮不得执行生产操作。
+  - 使用 upgrade 时单元文件来自重新渲染的脚本，哈希只约束二进制；渲染后的单元若有破坏性变化，仍靠操作者与发布审查核对差异。
+  - 20-gateway 的 schema 校验依赖 python3；缺 python3 时 upgrade 应在改动前明确拒绝，不得退回正则或猜测。
+  - relay 的远端目录备份和 .partial 快照都依赖 shell 清单格式的稳健解析；格式或递归清单损坏必须一律拒绝，不能静默跳过。

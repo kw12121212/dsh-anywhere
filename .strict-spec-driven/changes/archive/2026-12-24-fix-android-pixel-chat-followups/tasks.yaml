@@ -1,0 +1,202 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-pixel-chat-followups
+sections:
+  Implementation:
+    t1-implement-and-tests:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-followups（分支 fix/android-pixel-chat-followups，base dev 99e6f844）实施（环境准备：npm ci；补 android/app/libs/tstunnel.aar，缺则从主仓复制）。1) PendingDockViews.kt：加 import androidx.compose.ui.focus.onFocusChanged；DockArea 把原 `val maxHeight = if (maxHeightCap != null) minOf(defaultMaxHeight, maxHeightCap) else defaultMaxHeight` 替换为 `val cappedMaxHeight = if (maxHeightCap != null) minOf(defaultMaxHeight, maxHeightCap) else defaultMaxHeight`、`var cardFocused by remember { mutableStateOf(false) }`、`val maxHeight = if (cardFocused && maxHeightCap != null) cappedMaxHeight.coerceAtLeast(120.dp) else cappedMaxHeight`（注释：焦点在卡内时上限保底 120dp、实际高度仍不超过剩余高，失焦后让位）；Surface 的 modifier 末尾加 `.onFocusChanged { cardFocused = it.hasFocus }`（不加 focusTarget/focusGroup，不要挂到标题或其它子节点）；KDoc 删「键盘弹起时仍取默认上限」并改为「BoxWithConstraints 是 Column 的无 weight 子项，拿到的 maxHeight 是扣掉前面固定兄弟后的剩余高，0.45 倍通常小于可用高一半，所以键盘弹起与否上限通常都由 cap 决定；焦点在待处理卡内时上限保底 120dp（fix-android-pixel-chat-followups），实际高度仍不超过剩余高，失焦后让位给输入卡 / 发送钮」；heightIn(max = maxHeight)、verticalScroll、作答/固定/收起逻辑不动。2) PixelTheme.kt：import CompositionLocalProvider、remember、ui.theme.ExtendedColors、ui.theme.LocalExtendedColors；PixelHudTheme 内 `val extended = remember { ExtendedColors(dark = true, fallback = PixelHudColors.accent, onSurface = PixelHudColors.ink) }`，把原 MaterialTheme 包进 `CompositionLocalProvider(LocalExtendedColors provides extended) { MaterialTheme(...) }`；KDoc 说明像素子树覆盖 LocalExtendedColors、固定深色；不改配色/形状/字号与经典 AppTheme。3) BotChatPage.kt、RoomChatPage.kt 只改 DockArea 上方注释：删「键盘弹起时仍取默认上限」，改为「BoxWithConstraints 是 Column 的无 weight 子项，maxHeight 是扣掉前面固定兄弟后的剩余高，0.45 倍通常小于可用高一半，键盘弹起与否上限通常都由 cap 决定（卡内可滚动）；焦点在待处理卡内时上限保底 120dp（fix-android-pixel-chat-followups），实际高度仍受剩余高约束，横屏 + 键盘下打字时卡片不会归零」；cap 调用与代码不动。docs/pixel-office-must-disposition.md 紧接第 341 行之后插入新的一行（成为第 342 行；旧行不改）：内容含 fix-android-pixel-chat-followups、上一行「键盘弹起时仍取默认上限」不成立的更正、剩余高口径、上限保底 120dp（实际不超过剩余高）、LocalExtendedColors、PixelHudTheme、发送键下缘 19px 不在本批。4) 测试：scripts/android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 按两段式更新（defaultMaxHeight 原式 → cappedMaxHeight 式 → 焦点分支 maxHeight 式 → heightIn(max = maxHeight)；其余断言与其它 4 条不动）。新增 scripts/android-pixel-chat-followups.test.mts（node 环境、读源码与 testdata/design/tokens.json）三条，标记 pending-dock-focus-floor、pixel-hud-extended-colors、pending-dock-cap-docs：focus-floor 去注释行后断言 `.onFocusChanged { cardFocused = it.hasFocus }` 在 Surface 调用内（不在注释或标题节点），Surface 调用体仍含 `heightIn(max = maxHeight)`，含 `var cardFocused by remember { mutableStateOf(false) }`、cappedMaxHeight 与焦点分支式、旧单行 maxHeight 式不存在，KDoc 不含错误句且含「剩余高」「保底 120dp」；extended-colors 断言 PixelHudTheme 的 CompositionLocalProvider 与 ExtendedColors(dark = true, fallback = PixelHudColors.accent, onSurface = PixelHudColors.ink) 及 MaterialTheme 在其内，从 ui/theme/Theme.kt 的 `val inkMuted: Color = onSurface.copy(alpha = if (dark) 0.56f else 0.52f)` 解析两个 alpha（不写死），用 tokens 算 wall.light@darkAlpha 合成到 outline.ink ≥4.5、@lightAlpha <4.5；cap-docs 断言两页注释不含错误句且含「剩余高」「保底 120dp」，docs 新行是第 342 行（紧接第 341 行之后）且只对该行断言 fix-android-pixel-chat-followups、剩余高、保底 120dp、LocalExtendedColors、PixelHudTheme，第 341 行仍含 fix-android-pixel-chat-ime-and-layout 追加（旧行未改）。5) 先取红再改：最终测试对改动前源码副本跑必红（至少 3 条新断言红；保存 evidence/red-*.log）；改后全绿（7 个相关 vitest 文件全过）。做至少 8 项变异并各留日志：去掉焦点保底（maxHeight 只用 cappedMaxHeight）、保底不看焦点（去掉 cardFocused）、onFocusChanged 换 isFocused、删掉 onFocusChanged、把 onFocusChanged 注释掉、把它从 Surface 挪到标题 Row/文字、PixelHudTheme 去掉 CompositionLocalProvider、ExtendedColors dark=false、恢复错误注释、删 docs 行；各变异必须命中对应断言变红。6) 原样跑 gates/t1.sh（7 个 vitest 文件 + assembleDebug；门的错误句检查为 if grep …; then echo STALE_CAP_COMMENT; exit 1; fi），必须 EXIT=0 并打印 T1_ANDROID_PIXEL_CHAT_FOLLOWUPS_OK；只暂存 PendingDockViews.kt、PixelTheme.kt、BotChatPage.kt、RoomChatPage.kt、docs/pixel-office-must-disposition.md、scripts/android-pixel-chat-followups.test.mts、scripts/android-pixel-chat-ime-and-layout.test.mts 与 change 目录提交（禁用 git add -A）；apply 标 t1 complete。若任一失败保留日志停手回报架构师，不放宽断言。'
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/android-pixel-chat-followups
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        grep -qF 'pending-dock-focus-floor' scripts/android-pixel-chat-followups.test.mts
+        grep -qF 'pixel-hud-extended-colors' scripts/android-pixel-chat-followups.test.mts
+        grep -qF 'pending-dock-cap-docs' scripts/android-pixel-chat-followups.test.mts
+        grep -qF '.onFocusChanged { cardFocused = it.hasFocus }' "$K/PendingDockViews.kt"
+        grep -qF 'if (cardFocused && maxHeightCap != null) cappedMaxHeight.coerceAtLeast(120.dp) else cappedMaxHeight' "$K/PendingDockViews.kt"
+        grep -qF 'CompositionLocalProvider(LocalExtendedColors provides extended)' "$K/PixelTheme.kt"
+        grep -qF 'ExtendedColors(dark = true, fallback = PixelHudColors.accent, onSurface = PixelHudColors.ink)' "$K/PixelTheme.kt"
+        grep -qF 'fix-android-pixel-chat-followups' docs/pixel-office-must-disposition.md
+        if grep -qF '键盘弹起时仍取默认上限' "$K/PendingDockViews.kt" "$K/BotChatPage.kt" "$K/RoomChatPage.kt"; then echo STALE_CAP_COMMENT; exit 1; fi
+        npx vitest run scripts/android-pixel-chat-followups.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts scripts/android-chat-draft.test.mts scripts/android-late-voice-dictation.test.mts scripts/android-offline-voice-target.test.mts scripts/android-pixel-office-voice.test.mts scripts/android-collapse-toggle-hitarea.test.mts > /tmp/android-pixel-chat-followups/t1-tests.log 2>&1
+        grep -qE 'Test Files[[:space:]]+7 passed \(7\)' /tmp/android-pixel-chat-followups/t1-tests.log
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-chat-followups/t1-tests.log
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug > /tmp/android-pixel-chat-followups/compile.log 2>&1
+        grep -qF 'BUILD SUCCESSFUL' /tmp/android-pixel-chat-followups/compile.log
+        echo T1_ANDROID_PIXEL_CHAT_FOLLOWUPS_OK
+    t3-withdraw-extended-colors:
+      text: 老板 2026-12-24 决定（选项 2，HUD/聊天面板跟随外观与团队主题）后撤出原 ②，只保留 ①③（worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-followups，分支 fix/android-pixel-chat-followups，base dev 99e6f844，当前 HEAD 272099b2）：1) 恢复 android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTheme.kt 与 base 99e6f844 逐字节一致（去掉 CompositionLocalProvider/remember/ExtendedColors/LocalExtendedColors 导入与 PixelHudTheme 的 extended/provider 包裹及 KDoc 扩展色说明；不得改 PixelColorScheme/PixelHudColors/PixelHudShapes/PixelTypography；可用 `git show 99e6f844:<path> > <path>` 或等价方式写回，最后 `git diff --name-only 99e6f844 -- <PixelTheme.kt>` 为空）。2) 更新 scripts/android-pixel-chat-followups.test.mts：删除 pixel-hud-extended-colors 那一条及只被它用的 paths.pixelTheme/paths.theme/paths.tokens、对比度/hex/luminance/blend 辅助与相关 import；只保留 pending-dock-focus-floor 与 pending-dock-cap-docs 两条（文件头注释同步，不再写扩展色/对比度）。pending-dock-focus-floor 断言保持不变（去注释后 DockArea 四段顺序、旧单行不在、onFocusChanged 只在 Surface 参数表内且无 focus(Target|Group|able)、heightIn(max = maxHeight)、KDoc 不含错误句且含「剩余高」「保底 120dp」）；pending-dock-cap-docs 断言两页注释不含错误句且含「剩余高」「保底 120dp」，docs 按内容找旧行（含 fix-android-pixel-chat-ime-and-layout 追加）并断言新行紧跟其后、旧行保留错误句；只对新行断言 fix-android-pixel-chat-followups、剩余高、保底 120dp、撤出本单（不锁绝对行号、不要求新行含扩展色覆盖描述）。既有 scripts/android-pixel-chat-ime-and-layout.test.mts 的 pending-dock-cap 两段式适配保留不动。3) docs/pixel-office-must-disposition.md：本单新行改成只记录 ① 焦点保底与 ③ 上限说法更正，并加「PixelHudTheme 覆盖 LocalExtendedColors 的扩展色改动已按老板决定（HUD/聊天面板跟随主题）撤出本单，另立后续单让像素主题整体跟随团队主题 / 强调色 / 本机明暗」与「撤出本单」字样；新行仍紧跟旧行之后，旧行与其余行不改，新行不再写扩展色覆盖已实现。BotChatPage.kt/RoomChatPage.kt 注释与 PendingDockViews.kt 焦点保底不变（①③已实现）。4) 红/绿/变异重取：用撤 ② 后的最终测试对改前 base 99e6f844 源码副本（跑这两个测试文件）必须红：pending-dock-focus-floor、pending-dock-cap-docs、pending-dock-cap 共 3 条红、其余 4 条绿（保存 evidence/red-rework.log）；改后全绿。做 ≥8 项变异并留日志（去掉焦点保底、保底不看焦点、onFocusChanged 换 isFocused、删掉、注释掉、挪到标题 Row/文字、heightIn 误用 cappedMaxHeight、加 focusTarget、恢复错误注释页、恢复错误 KDoc、删 docs 新行、挪 docs 新行），各命中对应断言变红；`mutate.py` 相应删掉三条主题变异。5) 原样跑 gates/t3.sh（2100B/66c2173de1227508；7 个相关 vitest 文件 + assembleDebug + PixelTheme 与 base 一致 + 无 pixel-hud-extended-colors 标记 + 错误句 if grep 守卫），必须 EXIT=0 并输出 T3_PIXEL_THEME_UNCHANGED、T3_ANDROID_PIXEL_CHAT_FOLLOWUPS_OK。只暂存 PixelTheme.kt、PendingDockViews.kt、BotChatPage.kt、RoomChatPage.kt、docs/pixel-office-must-disposition.md、scripts/android-pixel-chat-followups.test.mts、scripts/android-pixel-chat-ime-and-layout.test.mts 与 change 目录提交（禁用 git add -A）；apply 标 t3 complete。失败保留日志停手回报架构师。
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/android-pixel-chat-followups
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        test "$(git diff --name-only 99e6f844 -- "$K/PixelTheme.kt" | wc -l)" = 0
+        echo T3_PIXEL_THEME_UNCHANGED
+        grep -qF 'pending-dock-focus-floor' scripts/android-pixel-chat-followups.test.mts
+        grep -qF 'pending-dock-cap-docs' scripts/android-pixel-chat-followups.test.mts
+        if grep -qF 'pixel-hud-extended-colors' scripts/android-pixel-chat-followups.test.mts; then echo EXTENDED_COLORS_TEST_STILL_PRESENT; exit 1; fi
+        grep -qF '.onFocusChanged { cardFocused = it.hasFocus }' "$K/PendingDockViews.kt"
+        grep -qF 'if (cardFocused && maxHeightCap != null) cappedMaxHeight.coerceAtLeast(120.dp) else cappedMaxHeight' "$K/PendingDockViews.kt"
+        grep -qF 'fix-android-pixel-chat-followups' docs/pixel-office-must-disposition.md
+        if grep -qF '键盘弹起时仍取默认上限' "$K/PendingDockViews.kt" "$K/BotChatPage.kt" "$K/RoomChatPage.kt"; then echo STALE_CAP_COMMENT; exit 1; fi
+        npx vitest run scripts/android-pixel-chat-followups.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts scripts/android-chat-draft.test.mts scripts/android-late-voice-dictation.test.mts scripts/android-offline-voice-target.test.mts scripts/android-pixel-office-voice.test.mts scripts/android-collapse-toggle-hitarea.test.mts > /tmp/android-pixel-chat-followups/t3-tests.log 2>&1
+        grep -qE 'Test Files[[:space:]]+7 passed \(7\)' /tmp/android-pixel-chat-followups/t3-tests.log
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-chat-followups/t3-tests.log
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug > /tmp/android-pixel-chat-followups/t3-compile.log 2>&1
+        grep -qF 'BUILD SUCCESSFUL' /tmp/android-pixel-chat-followups/t3-compile.log
+        echo T3_ANDROID_PIXEL_CHAT_FOLLOWUPS_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: '最终回归与 verify 门：确认 t1 complete 且树干净后，先 strict-spec-cli apply fix-android-pixel-chat-followups 标 t2 complete 并提交 tasks 状态，再原样执行 gates/t2.sh（与 tasks command 逐字节一致；门的错误句检查为 if grep …; then echo STALE_CAP_COMMENT; exit 1; fi）：源码锚点 grep（onFocusChanged/cardFocused、CompositionLocalProvider、ExtendedColors dark=true、docs 新行、错误句不在三文件）；范围白名单只允许 PendingDockViews.kt、PixelTheme.kt、BotChatPage.kt、RoomChatPage.kt、docs/pixel-office-must-disposition.md、scripts/android-pixel-chat-followups.test.mts、scripts/android-pixel-chat-ime-and-layout.test.mts 与 change 目录，且 7 文件确有改动；红线（src、electron、e2e、android/core、AndroidManifest.xml、android/app/build.gradle.kts、tools、package*.json、config.yaml、CI、testdata、assets）零改动；干净树无未跟踪；622 字节回归原文（sha256 205db76f…7e11）bash -c 执行并 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；Android core XML 0 失败；NATIVE_REFERENCES=0；verify 2/2（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/android-pixel-chat-followups/ 产物（t1-tests.log、compile.log、regression.log、guard.out、verify.json、base-cmd.txt 及红/绿/变异日志）复制到 ~/.local/share/dsh-handoff/fix-android-pixel-chat-followups/evidence/；在 IMPLEMENTER_HANDOFF.md/STATUS.md 记残余：返回键收键盘不清焦点 → 保底继续生效、容器剩余低于约 216dp 时输入区不足 96dp；inkMuted 在面板底 #4a4e73 仅 3.09:1（既有 onSurfaceVariant 也 3.0，非本单引入）；横屏焦点保底与像素主题观感未模拟器复验；发送键下缘 19px 不在本单；docs 旧行保留错误历史由新 342 行更正。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。'
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/android-pixel-chat-followups
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        base=$(git merge-base HEAD dev)
+        grep -qF 'pending-dock-focus-floor' scripts/android-pixel-chat-followups.test.mts
+        grep -qF 'pixel-hud-extended-colors' scripts/android-pixel-chat-followups.test.mts
+        grep -qF 'pending-dock-cap-docs' scripts/android-pixel-chat-followups.test.mts
+        grep -qF '.onFocusChanged { cardFocused = it.hasFocus }' "$K/PendingDockViews.kt"
+        grep -qF 'if (cardFocused && maxHeightCap != null) cappedMaxHeight.coerceAtLeast(120.dp) else cappedMaxHeight' "$K/PendingDockViews.kt"
+        grep -qF 'CompositionLocalProvider(LocalExtendedColors provides extended)' "$K/PixelTheme.kt"
+        grep -qF 'ExtendedColors(dark = true, fallback = PixelHudColors.accent, onSurface = PixelHudColors.ink)' "$K/PixelTheme.kt"
+        grep -qF 'fix-android-pixel-chat-followups' docs/pixel-office-must-disposition.md
+        if grep -qF '键盘弹起时仍取默认上限' "$K/PendingDockViews.kt" "$K/BotChatPage.kt" "$K/RoomChatPage.kt"; then echo STALE_CAP_COMMENT; exit 1; fi
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(PendingDockViews|PixelTheme|BotChatPage|RoomChatPage)\.kt|docs/pixel-office-must-disposition\.md|scripts/android-pixel-chat-followups\.test\.mts|scripts/android-pixel-chat-ime-and-layout\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-followups/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- android/app/src/main/kotlin/work/keepwriting/dshanywhere/PendingDockViews.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelTheme.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt docs/pixel-office-must-disposition.md scripts/android-pixel-chat-followups.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts | wc -l)" = 7
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src electron e2e android/core android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts tools package.json package-lock.json .strict-spec-driven/config.yaml .github/workflows testdata assets | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > /tmp/android-pixel-chat-followups/base-cmd.txt
+        bash -c "$(cat /tmp/android-pixel-chat-followups/base-cmd.txt)" > /tmp/android-pixel-chat-followups/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-chat-followups/regression.log
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-chat-followups/regression.log
+        grep -qE '^All files' /tmp/android-pixel-chat-followups/regression.log
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' /tmp/android-pixel-chat-followups/regression.log
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" /tmp/android-pixel-chat-followups/regression.log; done
+        grep -qxF '像素令牌校验通过' /tmp/android-pixel-chat-followups/regression.log
+        grep -qxF '像素图集校验通过' /tmp/android-pixel-chat-followups/regression.log
+        grep -qxF '场景规格与夹具校验通过' /tmp/android-pixel-chat-followups/regression.log
+        grep -qxF '原型图校验通过' /tmp/android-pixel-chat-followups/regression.log
+        grep -q '^未本地化中文扫描通过' /tmp/android-pixel-chat-followups/regression.log
+        grep -q '^入口可达性扫描通过' /tmp/android-pixel-chat-followups/regression.log
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails = []; total = 0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root = ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total += 1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname', '') + '.' + tc.get('name', ''))
+        sys.exit(0 if total > 0 and len(fails) == 0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/android-pixel-chat-followups/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/android-pixel-chat-followups/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-pixel-chat-followups > /tmp/android-pixel-chat-followups/verify.json
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/android-pixel-chat-followups/verify.json'))
+        assert d.get('valid') is True, d
+        assert d.get('totalTasks') == 2, d
+        assert d.get('completeTasks') == 2, d
+        assert d.get('remainingPending') == 0, d
+        assert d.get('openQuestionCount') == 0, d
+        assert d.get('diagnostics') == [], d.get('diagnostics')
+        print('T2_VERIFY_OK')
+        "
+    t4-final-regression-and-verify:
+      text: 最终回归与 verify 门（撤 ② 后的最终树）：确认 t3 complete 且树干净后，先 strict-spec-cli apply fix-android-pixel-chat-followups 标 t4 complete 并提交 tasks 状态，再原样执行 gates/t4.sh（4988B/9c2ec64fc699a95f）：PixelTheme.kt 与 base 一致；源码锚点（onFocusChanged/cardFocused、焦点保底式、docs 新行、无 pixel-hud-extended-colors 测试标记、错误句 if grep 守卫）；范围白名单只允许 PendingDockViews.kt、BotChatPage.kt、RoomChatPage.kt、docs/pixel-office-must-disposition.md、scripts/android-pixel-chat-followups.test.mts、scripts/android-pixel-chat-ime-and-layout.test.mts 六文件与 change 目录，且六文件确有改动；红线（src、electron、e2e、android/core、AndroidManifest.xml、android/app/build.gradle.kts、PixelTheme.kt、tools、package*.json、config.yaml、CI、testdata、assets）零改动；干净树无未跟踪；622 字节回归原文（sha256 205db76f…7e11）bash -c 执行并 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；Android core XML 0 失败；NATIVE_REFERENCES=0；verify 4/4（valid、totalTasks=4、completeTasks=4、remainingPending=0、openQuestionCount=0、diagnostics 空）。通过后把 /tmp/android-pixel-chat-followups/ 产物（t3-tests.log、t3-compile.log、t4-regression.log、guard.out、verify.json、base-cmd.txt、红/绿/变异日志）复制到 ~/.local/share/dsh-handoff/fix-android-pixel-chat-followups/evidence/，写 IMPLEMENTER_HANDOFF.md/STATUS.md，记残余：老板拍板选项 2、原 ② 撤出；浅色系统下像素聊天走 AppColors() 槽位仍有低对比（旧值 1.12:1）留后续单；PixelHudTheme MaterialTheme 固定深色既有偏离由后续单修；未模拟器/真机复验；保底是上限（横屏估算剩余约 87dp 时卡片约 79dp）；返回键收键盘不清焦点→容器剩余低于约 216dp 时输入区不足 96dp；发送键 19px 不在本单；docs 旧行保留错误历史由新行更正。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        mkdir -p /tmp/android-pixel-chat-followups
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        base=$(git merge-base HEAD dev)
+        test "$(git diff --name-only "$base" -- "$K/PixelTheme.kt" | wc -l)" = 0
+        echo T4_PIXEL_THEME_UNCHANGED
+        grep -qF 'pending-dock-focus-floor' scripts/android-pixel-chat-followups.test.mts
+        grep -qF 'pending-dock-cap-docs' scripts/android-pixel-chat-followups.test.mts
+        if grep -qF 'pixel-hud-extended-colors' scripts/android-pixel-chat-followups.test.mts; then echo EXTENDED_COLORS_TEST_STILL_PRESENT; exit 1; fi
+        grep -qF '.onFocusChanged { cardFocused = it.hasFocus }' "$K/PendingDockViews.kt"
+        grep -qF 'if (cardFocused && maxHeightCap != null) cappedMaxHeight.coerceAtLeast(120.dp) else cappedMaxHeight' "$K/PendingDockViews.kt"
+        grep -qF 'fix-android-pixel-chat-followups' docs/pixel-office-must-disposition.md
+        if grep -qF '键盘弹起时仍取默认上限' "$K/PendingDockViews.kt" "$K/BotChatPage.kt" "$K/RoomChatPage.kt"; then echo STALE_CAP_COMMENT; exit 1; fi
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(PendingDockViews|BotChatPage|RoomChatPage)\.kt|docs/pixel-office-must-disposition\.md|scripts/android-pixel-chat-followups\.test\.mts|scripts/android-pixel-chat-ime-and-layout\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-followups/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- android/app/src/main/kotlin/work/keepwriting/dshanywhere/PendingDockViews.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt docs/pixel-office-must-disposition.md scripts/android-pixel-chat-followups.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts | wc -l)" = 6
+        echo T4_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src electron e2e android/core android/app/src/main/AndroidManifest.xml android/app/build.gradle.kts "$K/PixelTheme.kt" tools package.json package-lock.json .strict-spec-driven/config.yaml .github/workflows testdata assets | wc -l)" = 0
+        echo T4_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T4_CLEAN_TREE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > /tmp/android-pixel-chat-followups/base-cmd.txt
+        bash -c "$(cat /tmp/android-pixel-chat-followups/base-cmd.txt)" > /tmp/android-pixel-chat-followups/t4-regression.log 2>&1
+        echo T4_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-chat-followups/t4-regression.log
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' /tmp/android-pixel-chat-followups/t4-regression.log
+        grep -qE '^All files' /tmp/android-pixel-chat-followups/t4-regression.log
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' /tmp/android-pixel-chat-followups/t4-regression.log
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" /tmp/android-pixel-chat-followups/t4-regression.log; done
+        grep -qxF '像素令牌校验通过' /tmp/android-pixel-chat-followups/t4-regression.log
+        grep -qxF '像素图集校验通过' /tmp/android-pixel-chat-followups/t4-regression.log
+        grep -qxF '场景规格与夹具校验通过' /tmp/android-pixel-chat-followups/t4-regression.log
+        grep -qxF '原型图校验通过' /tmp/android-pixel-chat-followups/t4-regression.log
+        grep -q '^未本地化中文扫描通过' /tmp/android-pixel-chat-followups/t4-regression.log
+        grep -q '^入口可达性扫描通过' /tmp/android-pixel-chat-followups/t4-regression.log
+        echo T4_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails = []; total = 0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root = ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total += 1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname', '') + '.' + tc.get('name', ''))
+        sys.exit(0 if total > 0 and len(fails) == 0 else 1)
+        "
+        echo T4_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/android-pixel-chat-followups/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/android-pixel-chat-followups/guard.out
+        echo T4_GUARD_ZERO
+        strict-spec-cli verify fix-android-pixel-chat-followups > /tmp/android-pixel-chat-followups/verify.json
+        python3 -c "
+        import json
+        d = json.load(open('/tmp/android-pixel-chat-followups/verify.json'))
+        assert d.get('valid') is True, d
+        assert d.get('totalTasks') == 4, d
+        assert d.get('completeTasks') == 4, d
+        assert d.get('remainingPending') == 0, d
+        assert d.get('openQuestionCount') == 0, d
+        assert d.get('diagnostics') == [], d.get('diagnostics')
+        print('T4_VERIFY_OK')
+        "

@@ -29,11 +29,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.ApprovalReview
 import work.keepwriting.core.LineDiff
@@ -57,6 +59,15 @@ fun DockArea(
     onOpenConnector: ((String) -> Unit)? = null,
     /** 当前 state（邮件卡取发件地址）。 */
     state: work.keepwriting.core.Json.Value.Object? = null,
+    /**
+     * 调用方按容器实际高度给出的上限（fix-android-pixel-chat-ime-and-layout）：像素竖屏对话框只有 0.42 屏高，长待处理卡按「可用高度一半」
+     * 限高仍可能把输入卡 / 发送钮挤出可视区；页面用 BoxWithConstraints 算 `minOf(maxHeight*0.45f, (maxHeight-96dp))` 传进来，
+     * 在默认上限（含 120dp 下限）算出之后再取小——下限让位给 cap；null 时保持既有行为；经典全屏页走同一页面也收到 cap（上限由「可用高一半」变为「容器高 0.45 倍」，卡内可滚动）。
+     * BoxWithConstraints 是 Column 的无 weight 子项，拿到的 maxHeight 是扣掉前面固定兄弟后的剩余高，0.45 倍通常小于可用高一半，
+     * 所以键盘弹起与否上限通常都由 cap 决定；焦点在待处理卡内时上限保底 120dp（fix-android-pixel-chat-followups），
+     * 实际高度仍不超过剩余高，失焦后让位给输入卡 / 发送钮。
+     */
+    maxHeightCap: Dp? = null,
 ) {
     if (items.isEmpty()) return
     val view = LocalView.current
@@ -71,7 +82,13 @@ fun DockArea(
         awaitDispose { view.removeOnLayoutChangeListener(listener) }
     }
     val availablePx = listOf(screenPx - imePx, viewHeightPx.toFloat()).filter { it > 0f }.minOrNull() ?: screenPx
-    val maxHeight = with(density) { (availablePx * 0.5f).coerceAtLeast(120.dp.toPx()).toDp() }
+    // 默认上限：可用高度一半、不低于 120dp；调用方给了 cap 就在默认上限之后再取小（120dp 下限让位给 cap，保证输入区有空间）
+    val defaultMaxHeight = with(density) { (availablePx * 0.5f).coerceAtLeast(120.dp.toPx()).toDp() }
+    val cappedMaxHeight = if (maxHeightCap != null) minOf(defaultMaxHeight, maxHeightCap) else defaultMaxHeight
+    // 横屏 + 键盘时剩余高可能不足 96dp，cap 会到 0、正在打字的卡片整个消失：焦点在卡内时上限保底 120dp
+    //（实际高度仍不超过剩余高），失焦后让位给输入卡 / 发送钮
+    var cardFocused by remember { mutableStateOf(false) }
+    val maxHeight = if (cardFocused && maxHeightCap != null) cappedMaxHeight.coerceAtLeast(120.dp) else cappedMaxHeight
     // pinned：当前展开项 id（首次为第一项）；collapsed：用户主动收起全部
     var pinned by remember { mutableStateOf<String?>(null) }
     var collapsed by remember { mutableStateOf(false) }
@@ -98,7 +115,9 @@ fun DockArea(
     Surface(
         tonalElevation = 2.dp,
         shape = MaterialTheme.shapes.medium,
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp),
+        // 得焦的是卡内文本框，这里收到的是后代上报的 hasFocus（isFocused 恒为 false）
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp)
+            .onFocusChanged { cardFocused = it.hasFocus },
     ) {
         Column(modifier = Modifier.heightIn(max = maxHeight).verticalScroll(rememberScrollState())) {
             val actionable = PendingDock.actionableCount(items)

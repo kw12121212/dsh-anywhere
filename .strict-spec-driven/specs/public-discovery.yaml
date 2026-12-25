@@ -1,0 +1,104 @@
+schema: strict-spec-driven/main-spec/v1
+schema_version: 1
+artifact_type: main_spec
+schema_file: templates/strict-spec-driven/schemas/main-spec.yaml
+spec:
+  id: public-discovery
+  title: 对外发现、更新与诊断入口
+requirements:
+  entry-permissions:
+    strength: MUST
+    statement: 启用对外参数后，服务按入口区分权限。局域网入口（家里局域网地址的 18791 端口，HTTPS）：没有设备证书时只能读取发现内容，请求其他任何地址返回 401 与错误码 device_certificate_required；有有效设备证书时可读取发现内容、下载更新、提交诊断报告。公网中转入口（127.0.0.1:18792，HTTPS）：没有本家设备 CA 签发的客户端证书时 TLS 连接失败，读不到任何内容，包括发现内容；有有效证书时开放同样三类。Tailscale 入口（127.0.0.1:18793，HTTP）：不要求设备证书，开放同样三类。三个入口都不提供健康检查、问题列表与详情、改状态、导入。
+    scenarios:
+      lan-without-certificate:
+        - GIVEN: 设备在家里局域网，没有设备证书
+        - WHEN: 依次请求发现内容、latest.json 与提交诊断报告
+        - THEN: 发现内容返回 200，其余两个返回 401 device_certificate_required，更新目录与诊断存储没有被访问
+      relay-without-certificate:
+        - GIVEN: 访问者经公网中转连入，没有设备证书
+        - WHEN: 请求发现内容
+        - THEN: TLS 连接失败，收不到 HTTP 响应
+      management-not-exposed:
+        - GIVEN: 持有有效设备证书
+        - WHEN: 在三个对外入口请求 /healthz、/api/diagnostics/issues、/api/diagnostics/import 或改状态地址
+        - THEN: 全部返回 404，诊断存储没有被读取或修改
+  device-status-enforced:
+    strength: MUST
+    statement: 需要设备证书的请求，每次都按认证网关导出的设备名单判断：名单里没有返回 403 device_unknown，已吊销返回 403 device_revoked，证书过期返回 403 device_expired；名单更新后的下一个请求就生效，恢复 TLS 会话或复用连接不能绕过。名单缺失、损坏、缺少必需字段，或版本、状态、指纹、重复条目不合规时返回 503 device_list_unavailable，不沿用旧名单；名单里多出的字段忽略不计。局域网入口的发现内容不受设备状态影响。
+    scenarios:
+      revoked-on-open-connection:
+        - GIVEN: 设备用同一条连接刚成功读取 latest.json
+        - WHEN: 名单把它标为已吊销后，它在这条连接上再次请求
+        - THEN: 返回 403 device_revoked
+      broken-list-fails-closed:
+        - GIVEN: 设备名单文件被截断
+        - WHEN: 持有效证书的设备请求更新
+        - THEN: 返回 503 device_list_unavailable；Tailscale 入口与管理入口不受影响
+      missing-devices-field:
+        - GIVEN: 名单内容为 {"schema":"dsh-devices/1"}
+        - WHEN: 持有效证书的设备请求更新
+        - THEN: 返回 503 device_list_unavailable，而不是 403
+  discovery-document:
+    strength: MUST
+    statement: 'GET 或 HEAD /api/discovery/v1 返回 schema 为 dsh-discovery/1 的 JSON，含 generated_at、cache_ttl_seconds（300）和 services 下的 dsh、updates、diagnostics；每个服务有规范地址 url、鉴权方式 auth（dsh 为 mtls+totp，其余为 mtls）与按局域网、公网中转、Tailscale 顺序排列的 routes，每条路线含 kind 与 dial（主机:端口）；没有配置公网中转地址时不列出该路线。内容不含 token、密钥、本机回环地址或内部端口。响应带 Cache-Control: public, max-age=300 与 ETag，If-None-Match 匹配时返回 304；不带跨域许可头。'
+    scenarios:
+      three-routes:
+        - GIVEN: 启动时给出规范主机名、局域网地址与公网中转地址
+        - WHEN: 读取发现内容
+        - THEN: 三个服务各有三条路线，url 使用规范主机名，dsh 的端口为 13080，更新与诊断为 18791
+      unchanged-content-304:
+        - GIVEN: 客户端保存了上次的 ETag
+        - WHEN: 服务重启后带着它再次请求
+        - THEN: 地址没有变化时返回 304，响应没有正文
+  exact-public-paths:
+    strength: MUST
+    statement: 对外入口只识别逐字匹配的发现地址、诊断提交地址，以及 /dsh-updates/ 加白名单文件名；含点段、百分号编码、双重编码、反斜杠、多余斜杠的写法与未知地址一律不会得到内容，也不会得到重定向：通过入口鉴权的请求返回 404，未通过的先得到鉴权错误；地址正确但方法不对返回 405 并注明允许的方法。更新文件只从更新目录内的普通文件读取，符号链接返回 404。对外入口自身的拒绝响应，包括文件不存在与续传区间无效，统一为含 ok、code、error 的 JSON；诊断报告内容不合格时保持原有错误格式。
+    scenarios:
+      traversal-never-redirects:
+        - GIVEN: 持有效证书的设备
+        - WHEN: 以原始字节请求 /dsh-updates/../api/diagnostics/issues、/dsh-updates/%2e%2e/store.json 或 //api/discovery/v1
+        - THEN: 全部返回 404，没有 Location 头
+      uniform-refusal:
+        - GIVEN: 持有效证书的设备
+        - WHEN: 请求白名单内但不存在的安装包，或对已有安装包给出超出长度的 Range
+        - THEN: 分别返回 404 not_found 与 416 range_not_satisfiable，正文都是 JSON
+  public-limits:
+    strength: MUST
+    statement: 对外入口按来源地址限制请求频率、诊断提交频率与同时下载安装包的数量，并限制每个入口同时下载的总数；读取版本清单与校验文件不占下载名额；超出时返回 429 并注明重试秒数，其他来源不受影响。下载不设总时限，但连续 60 秒没有进展即断开并释放名额。
+    scenarios:
+      one-source-throttled:
+        - GIVEN: 来源 A 的请求已超出频率上限
+        - WHEN: 来源 A 与来源 B 各请求一次发现内容
+        - THEN: A 得到 429 与 Retry-After，B 得到 200
+  relay-source-address:
+    strength: MUST
+    statement: 公网中转入口只接受以合法 PROXY protocol v2 头开始的连接，否则立即断开；来源地址取自该头，局域网入口取自连接本身；来源地址只用于限流和日志，不参与授权，请求头里自报的来源地址无效。
+    scenarios:
+      relay-missing-header:
+        - GIVEN: 本机程序直接连接 127.0.0.1:18792，没有来源地址头
+        - WHEN: 发起 TLS 连接
+        - THEN: 连接被断开
+  management-local-only:
+    strength: MUST
+    statement: 管理入口始终只监听本机地址，保留现有全部接口。对外参数不完整、局域网地址不是私有 IPv4、公网中转地址是本机地址、服务端证书与规范主机名不符时，服务报错退出，不监听任何端口；不给对外参数时只有管理入口，行为与之前相同。
+    scenarios:
+      partial-public-flags:
+        - GIVEN: 只给了局域网地址，没有给证书
+        - WHEN: 启动服务
+        - THEN: 以参数错误退出并指明缺少的参数
+      default-unchanged:
+        - GIVEN: 不带任何对外参数
+        - WHEN: 启动服务
+        - THEN: 只监听 127.0.0.1:18791，原有接口全部可用
+  public-log-hygiene:
+    strength: MUST
+    statement: 对外入口处理每个请求只写一条日志，只记录入口名、方法、地址类别、状态码、耗时、来源地址与设备 ID；不记录查询串、请求头、请求体或未识别的原始路径。设备名单变为不可用或恢复时各记一条服务日志，同样不含请求内容。
+    scenarios:
+      unknown-path-not-logged:
+        - GIVEN: 访问者请求 /secret-token-abc?token=xyz
+        - WHEN: 查看服务日志
+        - THEN: 找不到 secret-token-abc 与 xyz
+      rejected-report-not-logged:
+        - GIVEN: 持有效证书的设备提交 kind 为 SECRET-KIND 的报告、含未知字段的报告或残缺 JSON
+        - WHEN: 查看服务日志
+        - THEN: 报告被拒绝，日志里找不到这些内容

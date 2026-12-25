@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: access-ops
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板要在外面不靠 Tailscale 也能用家里的 dsh（方案 D1、D2）。组件已写好，但还没有可照着执行和退回的上线脚本与手册。Chief 2026-12-23 派单原话：「之后开始 C8（部署运维脚本/手册），按 handoff 的 C8 验收」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: handoff 第 108 到 110 行列出的内容齐全：systemd、证书生成与续期（叶不超过 800 天，覆盖网关和发现服务）、Windows 与 Hyper-V 两道防火墙、Tailscale 策略与 serve 的变更和回滚、frp 下线备份与回滚、证据目录 0600/0700；按设计第 9 节和 POC P0 到 P8 验收，并能做回退演练：公网 13080 不可达，不暴露裸 dsh-web。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: C1 到 C7 已全部合入 dev，老板确认「开始」之前要先把这部分准备好。老板 2026-12-22 原话：「等全部准备好后让我来确认开始」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: Chief 2026-12-23 原话：「仍不部署、不动现网、不碰手机；等老板确认『开始』才做现网 POC/部署」。未经老板批准不重启 dsh-web；不动 zwali 自己的 2222 和 UFW。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 本 change 只交付脚本、手册和离线测试，由铁匠实现、架构师审核。脚本写好不等于执行；真实上线和 POC 是老板确认后的另一件事。
+    status: resolved
+    kind: requirement
+    answered_by: human

@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: add-pixel-status-lamp-retry
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 像素办公室顶栏状态灯在重连中提供「重试」按钮：StatusLamp 在 statusView(snapshot, lang).actions 含 retry 动作时（即 reconnecting；界面同时显示「离线」徽标时 data-status 仍为 reconnecting），在状态灯旁（role=status 元素之外）渲染一个独立原生按钮，可见文案取 statusView 的「重试」/「Retry」，可键盘聚焦；点按经 Shell 回调调用既有 window.dshPixel.retry() 立即触发一次重连重试，并对 retry 返回的拒绝 Promise 与同步抛错都捕获（无未处理拒绝/异常；缺失安全）。不展开完整状态面板、不改自动退避与重连逻辑、不新增 IPC。在线、连接中不显示该按钮；完整状态面板的既有重试/打开设置按钮与样式不变。按钮使用紧凑内联样式不换行。同步更新 pixel-office-hud-skin 规格并补组件、Shell 接线、异常安全与 main 测试。
+  why:
+    - 老板 2026-12-23 拍板「连接状态灯加重试按钮」，Chief 列入本批次清单。当前像素办公室在已有本地缓存可显示时，连接中/重连中/离线不展开完整状态面板，只显示顶栏状态灯；状态灯只展示状态、没有立即重试入口（statusView.actions 的 retry 只在完整面板渲染），重连中用户只能等自动退避。完整面板已有重试按钮与 window.dshPixel.retry() 通道，可为状态灯复用。
+scope:
+  in:
+    - src/renderer/pixel/StatusPanel.tsx：StatusLamp 新增可选 onAction（或 onRetry）回调；当 statusView(snapshot, lang).actions 含 retry 时（reconnecting，含界面离线徽标），在状态灯（role=status 的 `.pixel-status-lamp`）旁用 inline-flex 容器渲染独立原生 button（data-testid="status-lamp-retry"，文本取 action.label：重试 / Retry，可键盘聚焦；紧凑内联样式如 padding 0.1rem 0.4rem、font inherit、lineHeight 1.2、whiteSpace nowrap，不换行）；点击调用回调；保留既有 connection-status 元素的 role=status、data-status、data-tone、aria-label/title、形状符号与短标签；在线/连接中不渲染按钮。
+    - src/renderer/pixel/PixelShell.tsx：向 StatusLamp 传入重试回调，调用 window.dshPixel.retry() 时同时捕获 Promise 拒绝与同步抛错（例如 try { void Promise.resolve(window.dshPixel?.retry?.()).catch(() => {}) } catch {}；缺失/返回 undefined 安全，不产生 unhandledRejection）；不改变离线徽标 offlineShown（snapshot.status === 'reconnecting'）、重连、队列或其它顶栏逻辑。
+    - src/renderer/pixel/StatusPanel.test.tsx、PixelShell.test.tsx、main.test.tsx：覆盖重连中（含离线徽标与按钮并存、data-status=reconnecting）显示重试按钮、点按调用 retry 恰一次、在线/连接中无按钮、English 显示 Retry 且无未本地化中文、retry 返回拒绝 Promise 与同步抛错均无未处理拒绝/异常（用例名含 status-lamp-retry-error-safe）、既有灯的可读名/形状/无面板断言；先红后绿并做变异演练。
+    - delta-spec：修改主规格 pixel-office.yaml 的 pixel-office-hud-skin（statement 增加重连中含离线徽标时状态灯重试按钮要求；cached-content-while-connecting 场景补充；新增 status-lamp-retry 场景）；门：t1 组件/Shell/main 测试 + typecheck，t2 622 字节完整回归 + Android core XML + 红线 + verify 2/2。
+  out:
+    - 不改连接/重连/退避/探测算法与主进程 retry IPC；不改完整 StatusPanel 的按钮/布局/文案与其它状态面板行为；不把按钮放进 role=status 元素内或改变其 data-testid/aria 约定；不新增依赖、不发版、不动 main/tag；不改 Android、e2e/、离线队列/聊天面板等其它功能；不改 pixel-office-hud-skin 之外的规格。
+    - 不新增防连点、点击可见反馈或焦点恢复机制（点击清零退避/打断在途握手、无可见反馈与完整面板一致；在线后按钮消失可能丢焦点，记残余）；不改 main.tsx 完整面板既有未捕获 retry 异常（范围外旧问题）。
+unchanged_behavior:
+  - 在线与连接中状态灯的可读名称、形状符号与无按钮行为；未配置、会话失效、请求被拒与无缓存时完整状态面板及其重试/打开设置按钮；连接状态机、重连退避与恢复流程；版本提示/旧远端提示与状态灯显示/隐藏的既有条件；English 模式无未本地化中文与所有 DOM 文本；其它 HUD、聊天、离线队列与主题行为保持不变。
+  - 界面在 reconnecting 时的「离线」徽标显示与文案不变；在线/连接中状态灯不出现按钮；重试调用语义（调用主进程 retry、清零退避、打断在途握手）与完整面板一致，不因状态灯按钮改变。

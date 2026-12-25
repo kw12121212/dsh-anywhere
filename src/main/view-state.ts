@@ -8,10 +8,25 @@ export type LocalState =
   | { view: 'error'; url: string; reason: FailureReason }
   | { view: 'unconfigured'; invalidConfig: boolean }
   | { view: 'reauth' }
+  | { view: 'home-problem'; title: string; detail: string; action: 'retry' | 'settings' }
 
 // 保存类 IPC（设置保存）的返回：失败时 error 为不含 token 的固定可读文本，
 // 不经由抛错传递，避免 IPC 错误包装把通道名等细节暴露给页面。
 export type SaveResult = { ok: true } | { ok: false; error: string }
+
+// HomeView 是「家里电脑」在本地页面上的显示内容（desktop-home-access），不含注册码、密钥与会话。
+export interface HomeView {
+  // 安装包内置了家里根证书。
+  available: boolean
+  // 绑定的家里主机名；没有绑定时为 null。
+  host: string | null
+  route: string
+  fetchedAt: number | null
+  stale: boolean
+  step: { kind: 'idle' } | { kind: 'waiting'; fingerprint: string | null } | { kind: 'failed'; message: string }
+  unbinding: boolean
+  notice: string | null
+}
 
 // 设置窗口与主进程之间的 IPC 通道。
 export const IPC_CHANNELS = {
@@ -26,5 +41,10 @@ export const IPC_CHANNELS = {
   setUiMode: 'settings:set-ui-mode',
   diagGetEndpoint: 'diag:get-endpoint',
   diagSaveEndpoint: 'diag:save-endpoint',
-  diagClearEndpoint: 'diag:clear-endpoint'
+  diagClearEndpoint: 'diag:clear-endpoint',
+  homeGet: 'home:get',
+  homeView: 'home:view',
+  homeBind: 'home:bind',
+  homeCancelBind: 'home:cancel-bind',
+  homeUnbind: 'home:unbind'
 } as const

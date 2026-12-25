@@ -8,7 +8,7 @@ spec:
 requirements:
   setup-when-unconfigured:
     strength: MUST
-    statement: 当本机无已保存配置时，Electron 首启先只读尝试从旧 dsh-anywhere 目录导入合法 harness URL（不复制 cookie/会话）；若仍未配置，主窗口默认经典界面直接显示「未配置」状态并提供打开设置窗口的入口（用户切到像素办公室时同样显示未配置提示与打开设置入口）。
+    statement: 当本机无已保存配置时，Electron 首启先只读尝试从旧 dsh-anywhere 目录导入合法 harness URL（不复制 cookie/会话）；若仍未配置，主窗口默认经典界面直接显示「未配置」状态并提供打开设置窗口的入口（用户切到像素办公室时同样显示未配置提示与打开设置入口）。 未配置页同时提供粘贴家里绑定码的入口，见 desktop-home-access。
     scenarios:
       unconfigured-shows-prompt:
         - GIVEN: 本机无已保存配置且无旧配置可导入

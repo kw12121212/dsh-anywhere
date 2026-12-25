@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-pixel-chat-ime-and-layout
+approach:
+  - Android 像素办公室聊天界面缺陷的定向修复：① 群聊键盘遮挡沿用私聊已验证的方案 B——在 PixelOfficeScreen 的群聊竖屏布局外层 Column 加 `.consumeWindowInsets(WindowInsets.ime)`，只声明键盘 insets 已处理、不自行 padding，让 RoomChatPage 自带的 imePadding 不再在 0.42 屏高定高框里二次挤压；不改 AndroidManifest/MainActivity（方案 A 全局 adjustResize 按老板 12-23 决定暂缓）。② 私聊标题区把 `FriendshipHearts` 移到第 2 行（与分段/旁路同排），第 1 行只留标题（weight(1f)/ellipsis）+ 收起聊天 + 返回，保证 411dp 宽下 Bot 名可见，控件仍 ≥48dp。③ 待处理卡限高改为受聊天容器实际高度约束（在 BotChatPage/RoomChatPage 用 BoxWithConstraints 或等价方式把 DockArea 最大高度限制为容器可用高度的一部分，保证输入框/发送键始终有固有高度；必要时加可选参数仅对像素对话框收紧，保留既有作答/固定/收起逻辑），并在模拟器用长待处理卡+键盘复现验证。④ ChatComposer 的占位字与发送箭头改用与背景有足够对比度的主题色：占位文字 ≥4.5:1、发送箭头 ≥3:1（WCAG 相对亮度），并在测试/证据里记录实际色值与比值。⑤ ShellTopBar 的三处「更多」菜单项由 stringResource(R.string...) 改为 tr("设置","Settings")/tr("刷新","Refresh")/tr("连接详情","Connection details")，让文案跟随应用内语言而不是系统资源语言。新增 scripts/android-pixel-chat-ime-and-layout.test.mts 源码/对比度结构回归与模拟器证据（API 36 竖屏 411dp：群聊键盘下输入框可见、私聊标题含 Bot 名、长待处理卡+键盘 composer 可见、占位/箭头可读、更多菜单中文）；docs/pixel-office-must-disposition.md 追加说明。
+decisions:
+  android-chat-ime-and-dialog-layout:
+    decision: 群聊键盘与私聊标题布局：PixelOfficeScreen 群聊竖屏分支最外层 Column 加 `consumeWindowInsets(WindowInsets.ime)`（仅竖屏，与 PixelBotChatOverlay 同口径；保留 RoomChatPage 的 imePadding 不改，不改 AndroidManifest/MainActivity/宽屏分支）；私聊 PixelChatPanel 第 1 行保持 `标题(weight(1f), maxLines=1, Ellipsis) + 收起聊天(≥48dp) + 返回(≥48dp)`，把心数 `FriendshipHearts` 移到第 2 行（与分段/旁路同排，Row 末尾或合适位置），保证 411dp 宽下标题不再被挤成「私聊：…」。群聊标题不显示单人心数。
+    rationale: 方案 B 已在私聊变更的 API 36 模拟器实测确认根因与效果（系统窗口平移+insets 重复处理），定向修复避免方案 A 对 24 个输入页的大范围改造；把心数移到第 2 行不牺牲可点控件尺寸，直接解决 411dp 标题不可读。
+  pending-dock-contrast-and-i18n:
+    decision: '待处理卡限高、对比度与顶栏更多菜单（预审 R1 修订）：DockArea 新增可选参数 `maxHeightCap: Dp? = null`，在既有 `(availablePx * 0.5f).coerceAtLeast(120.dp.toPx())` 算出默认上限之后再 `minOf(default, maxHeightCap)`（下限让位给 cap）；BotChatPage/RoomChatPage 用 BoxWithConstraints 的容器 maxHeight 传 `minOf(maxHeight * 0.45f, (maxHeight - 96.dp).coerceAtLeast(0.dp))`（或等价只在像素对话框收紧），保证给输入卡/发送钮预留 ≥96dp 且经典全屏页不回归。ChatComposer.kt 不再使用 `AppColors().inkMuted/subtleFill/cardBorder`（PixelHudTheme 未覆盖 LocalExtendedColors，浅色系统下深色字压在 #26262e 上只有 1.12:1）：占位与禁用态发送箭头改用 `MaterialTheme.colorScheme.onSurfaceVariant`（像素 5.64:1、经典浅 6.72:1、经典深 7.91:1），禁用发送钮圆底改用 `MaterialTheme.colorScheme.onSurface.copy(alpha = 0.08f)`，边框/加号底等改用 MaterialTheme 槽位（outline/onSurface alpha），零硬编码 Color。ShellTopBar 三处更多菜单文案改 tr()（设置/刷新/连接详情）；该文件 StatusPill/版本警告等其它 stringResource 不在本次范围，记入 out。私齐心数移第 2 行后用 Spacer(Modifier.weight(1f)) 推到行尾，保持分段/旁路 ≥48dp。PixelTheme.kt 不改（LocalExtendedColors 暗色覆盖登记后续）；如认为必须改 PixelTheme.kt 停手报架构师扩白名单，不得自行改。'
+    rationale: 既有 rationale 补：预审实证确认对比度根因是 PixelHudTheme 未覆盖 LocalExtendedColors；让 ChatComposer 全部改走 MaterialTheme 槽位并读取 tokens.json 实算三组对比度，避免依赖未覆盖的 AppColors，也不扩散到全局主题。DockArea 的 cap 放在 120dp 下限之后并在页面层按真实容器高度计算，才能保证输入区有 96dp 且不影响经典全屏页。
+  verification-and-docs:
+    decision: 验证与文档（预审 R1 修订）：新增 scripts/android-pixel-chat-ime-and-layout.test.mts 锁定：群聊竖屏 consumeWindowInsets(WindowInsets.ime)；私聊第 1 行不含 FriendshipHearts、第 2 行含 FriendshipHearts 且位于 Spacer(weight(1f)) 之后（或等价行尾）且分段/旁路 ≥48dp；DockArea 有 maxHeightCap 且在 120dp 下限后 minOf、页面传 minOf(maxHeight*0.45f,(maxHeight-96.dp))；ChatComposer 不含 colors.inkMuted/colors.subtleFill/colors.cardBorder、占位与禁用箭头使用 MaterialTheme.colorScheme.onSurfaceVariant、禁用圆底使用 onSurface.copy(alpha=0.08f)，并读取 testdata/design/tokens.json 实际色值计算像素/经典浅/经典深三组 WCAG 比值（占位 ≥4.5:1、箭头 ≥3:1）；ShellTopBar 不含 R.string.main_refresh/main_open_settings/connection_details_open 且含 tr() 三文案。t1 门额外做源码级护栏：! grep -qE R.string.(main_refresh|main_open_settings|connection_details_open) ShellTopBar.kt；! grep -qE colors\.(inkMuted|subtleFill|cardBorder) ChatComposer.kt；测试标记 pixel-room-ime-consume/private-chat-title-hearts-row2/pending-dock-cap/composer-contrast/topbar-more-i18n 均在测试文件。先跑红、后跑绿并做至少 5 条变异（去掉 consumeWindowInsets、心数移回第 1 行、cap 放在 120dp 下限之前或删掉、回退一处颜色槽位、回退一处 stringResource）均红。模拟器验收：Windows 侧 API 36 竖屏 411dp 跑 5 项，截图用 read_image 逐张自检，坐标/颜色对比度实测写入 evidence/emulator/MEASUREMENT.md 后才 apply t1；模拟器不可用停手报告。docs/pixel-office-must-disposition.md 追加说明。
+    rationale: 既有 rationale 补：预审指出原对比度测试仅 grep 标签有假绿风险；改为读取真实 tokens.json 色值并源码级锁定槽位与门护栏，结构断言和变异可判真伪；模拟器截图需逐张自检与实测记录。
+  no-delta-spec:
+    decision: no-delta-spec：本变更是 Android 像素办公室既有 UI 可用性缺陷的定向修复（键盘遮挡、标题挤压、待处理卡/对比度、更多菜单 i18n），不改变任何主 MUST 规格条款或场景步骤，按 android-pixel-building/fix-android-pixel-private-chat-collapse 先例记为 no-delta-spec，只更新 docs/pixel-office-must-disposition.md 说明；不新增 delta-spec/delta-tech/delta-scene。
+    rationale: Android 像素办公室的实现对齐登记在处置文档而非主规格；本变更只恢复可用性，不引入新的用户可观察规格契约或工程规则。
+alternatives:
+  - option: 采用方案 A：在 AndroidManifest/MainActivity 全局开启 adjustResize 并逐页补 insets
+    reason: 老板 12-23 已决定暂缓方案 A：影响全 App 34 个含输入框文件（24 个需补 insets），远超本轮定向修复范围，且需全量回归；先用已在私聊验证的 consumeWindowInsets 定向解决群聊键盘遮挡。
+  - option: 隐藏私齐心数或缩短收起/返回按钮文案以给标题让位
+    reason: 隐藏心数会丢失既有可见信息，缩短按钮文案不能保证 ≥48dp 下宽度且可读性差；把心数移到第 2 行既保留信息又释放第 1 行标题宽度。
+risks:
+  - 键盘与布局只能靠源码结构断言、编译和 API 36 竖屏 411dp 模拟器证据；方案 B 保留系统整窗平移（顶栏/场景部分移出屏幕）与 App 其它页面现状一致，其他 API/宽屏/横屏/真机仍需后续验证。待处理卡限高如影响共享经典页面需保持默认行为或证明不回退；对比度依赖主题实际色值，需记录计算过程。

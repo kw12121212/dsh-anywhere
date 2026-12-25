@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: node-tls-connect-rejectunauthorized-91549d
+  title: Node tls.connect 未显式 rejectUnauthorized 时会被环境变量关掉证书核对
+category: security
+status: active
+created_at: '2026-12-25T14:37:08.205Z'
+updated_at: '2026-12-25T14:37:08.205Z'
+context: 桌面子进程 src/main/home/routes.ts 的 secureToHome 经 node:tls 连接家里网关；原实现只依赖 Node 默认证书校验，没有显式设置 rejectUnauthorized。
+observation: '在 NODE_TLS_REJECT_UNAUTHORIZED=0 的进程环境里，tls.connect 会接受冒充家里的自签证书，routes.test.ts 既有两条不可信证书用例失败（2 failed/5 passed）；显式写 rejectUnauthorized: true 并在 secureConnect 复核 socket.authorized 后，默认与环境变量为 0 都拒绝冒充并归为 untrusted。'
+takeaway: '安全边界的 Node TLS 客户端必须显式写 rejectUnauthorized: true 并对 socket.authorized 做兜底，不能依赖运行时默认；回归测试要在用例内设置并还原 NODE_TLS_REJECT_UNAUTHORIZED=0，断言默认与恶劣环境都拒绝冒充证书。'
+applies_when: 在 Node/Electron 主进程新增或修改 node:tls 客户端、或审查家里/公网 TLS 信任边界时
+occurrences:
+  - origin: fix-desktop-home-tls-reject-unauthorized
+    date: '2026-12-25'
+    evidence: 铁匠评审报告 evidence/review/impl-review-r1.md 的独立探针：旧源码 env=0 四种坏证书全接受，新源码全拒且 0 字节应用数据；evidence/impl/t2-first-run.log 完整回归 vitest 174/2554、routes.test.ts 8/8

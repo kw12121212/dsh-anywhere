@@ -5,6 +5,9 @@ on:
     branches: [main]
   workflow_dispatch:
   workflow_call:
+    secrets:
+      DSH_HOME_ROOTS_B64:
+        required: true
 
 jobs:
   package:
@@ -31,6 +34,13 @@ jobs:
           cache-dependency-path: package-lock.json
       - name: Install dependencies
         run: npm ci
+      # 正式包必须内置家里两张公开根证书（packaging/release-packages-embed-home-roots）：
+      # 从仓库 secret 解码到打包机临时文件并按固定指纹清单核对，缺失或不符即停，不出包。
+      - name: Prepare home roots
+        env:
+          DSH_HOME_ROOTS_B64: ${{ secrets.DSH_HOME_ROOTS_B64 }}
+          DSH_HOME_ROOTS: ${{ runner.temp }}/home-roots.pem
+        run: node scripts/ci-home-roots.mts
       # 打包只经 npm 打包 script（内部执行 electron-vite build 与 electron-builder，
       # 版本号从 package.json 注入 define 与 extraMetadata.version，fuses 由
       # electron-builder 内建 electronFuses 配置），不得在工作流复制打包命令
@@ -40,12 +50,21 @@ jobs:
       - name: Package (Linux)
         if: runner.os == 'Linux'
         run: npm run dist:linux
+        env:
+          DSH_HOME_ROOTS: ${{ runner.temp }}/home-roots.pem
       - name: Package (Windows)
         if: runner.os == 'Windows'
         run: npm run dist:win
+        env:
+          DSH_HOME_ROOTS: ${{ runner.temp }}/home-roots.pem
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: npm run dist:mac:electron
+        env:
+          DSH_HOME_ROOTS: ${{ runner.temp }}/home-roots.pem
+      # 从最终安装包里取出根证书再核对一遍；不符则本平台失败，不上传，发布 job 也不会运行。
+      - name: Verify home roots in final packages
+        run: node scripts/verify-package-roots.mts
       - name: Upload artifacts
         uses: actions/upload-artifact@v7
         with:

@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-test-wording
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 更正技术标准 android-client 的 android-controller-inflight-guard 执行细则（enforcement.detail）：删除已过时的「:app 无单元测试，无法机器强制」，写明 :app 已有 JVM 单测（android/app/src/test/kotlin，经 :app:testDebugUnitTest 运行，不进 config.yaml 完整回归），但不覆盖本规则所涉控制器写入口，仍由评审人工核对；规则强度、statement、rationale、enforcement.method 与示例保持不变（经 delta-tech MODIFIED，归档时合并）。
+    - 更正 android/app/build.gradle.kts 的签名校验注释：写明该门按任务名（assemble/bundle/package 前缀与名称含 Apk）判定，命中面比出包宽；无 keystore 时 :app 的编译与单测也会因 packageDebugResources、bundleDebugClasses* 被拦下，core 测试不受影响；签名本身只用于出包。不改变任何构建行为。
+  why:
+    - wire-android-app-unit-tests 已于 2026-12-25 归档，:app 已有 HydrationAnchorTest（15 条，经 :app:testDebugUnitTest 运行，不进完整回归/CI）；技术标准仍写「:app 无单元测试，无法机器强制」，与仓库现状不符，会误导后续评审。
+    - gradle.taskGraph.whenReady 的签名门按任务名匹配，:app:testDebugUnitTest 的任务图包含 packageDebugResources、bundleDebugClassesToCompileJar、bundleDebugClassesToRuntimeJar，命中签名门；缺 keystore 时连只编译/跑 :app 单测也会失败，而现有注释写「无 keystore 的机器可照常跑 core 测试与 :app 单测」，与实测相反（wire-android-app-unit-tests 方案预审 R1 记录，2026-12-25 12:26 用 --dry-run 任务清单复核）。本单只更正注释与标准文字，不改门禁行为。
+scope:
+  in:
+    - 技术标准 android-client 的 android-controller-inflight-guard 规则 enforcement.detail 文字（变更内经 delta-tech MODIFIED，归档时合并进 .strict-spec-driven/tech/android-client.yaml）。
+    - android/app/build.gradle.kts 签名门旁的注释（现约第 96–97 行，仅注释）。
+  out:
+    - 不改签名门的判定逻辑、任务名匹配或异常文案，不改变任何构建/签名行为；不新增「缺 keystore 也能跑 :app 单测」的能力（另单评估）。
+    - 不改 android/app/src/test 下的测试、产品代码、脚本或完整回归命令/CI；本单不新增任何测试。
+    - 不改 android-client.yaml 其它规则与该规则的 strength、statement、rationale、enforcement.method、examples；不改其它技术标准与规格。
+    - 不涉及 Electron、Go 工具、服务端、网关、Redmi、华为或发版。
+unchanged_behavior:
+  - 签名门行为不变：无 keystore 时 :app 编译/单测被拦、core 测试照常；有 keystore 时所有任务照旧。
+  - ':app 单测（15 条 HydrationAnchorTest）的内容、运行方式、构建缓存设置与 assembleDebug 行为不变。'
+  - config.yaml 的 622 字节完整回归命令、CI 与 android-build-outside-gate 等标准不变。

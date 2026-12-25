@@ -1,3 +1,4 @@
+import { startHomeBlock } from './home'
 import { bindValidation } from './validation'
 import { validateDiagnosticsEndpoint } from '../../main/diagnostics'
 import type { UiMode } from '../../main/view-state'
@@ -10,7 +11,7 @@ function element(id: string): HTMLElement {
   return found
 }
 
-const MAIN_WINDOW_SECTIONS = ['connecting', 'unconfigured', 'reauth', 'load-failed']
+const MAIN_WINDOW_SECTIONS = ['connecting', 'unconfigured', 'reauth', 'load-failed', 'home-problem']
 
 // startSettingsPage 渲染设置窗口（?view=settings）：读取当前地址填入输入框并实时校验；
 // 保存经主进程校验、写配置并按需让主窗口打开原始地址，成功后页面自行关窗，
@@ -38,7 +39,32 @@ export async function startSettingsPage(): Promise<void> {
     input.value = ''
   }
   validation.validate()
-  input.focus()
+  // 绑定家里电脑期间，原来的地址与诊断端点只读（old-settings-while-bound）
+  const diagInput = element('diag-endpoint') as HTMLInputElement
+  const diagButtons = ['diag-save', 'diag-clear'].map((id) => element(id) as HTMLButtonElement)
+  let bound = false
+  await startHomeBlock(document.querySelector<HTMLElement>('#settings [data-home]')!, (home) => {
+    const next = home.host !== null
+    if (next === bound) {
+      return
+    }
+    bound = next
+    element('old-settings-note').hidden = !bound
+    input.disabled = bound
+    diagInput.disabled = bound
+    if (bound) {
+      for (const button of [saveButton, ...diagButtons]) {
+        button.disabled = true
+      }
+    } else {
+      validation.validate()
+      diagButtons[1]!.disabled = false
+      diagInput.dispatchEvent(new Event('input'))
+    }
+  }).catch(() => {})
+  if (!bound) {
+    input.focus()
+  }
 
   form.addEventListener('submit', async (event) => {
     event.preventDefault()
@@ -128,7 +154,7 @@ export function startDiagnosticsBlock(): void {
 
   const validate = (): void => {
     const raw = input.value.trim()
-    if (raw === '') {
+    if (raw === '' || input.disabled) {
       errorText.textContent = ''
       saveButton.disabled = true
       return

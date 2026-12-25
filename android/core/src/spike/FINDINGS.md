@@ -1,6 +1,6 @@
 # DS-Bot API spike 结论（dsbot-api-spike）
 
-对真实 dsh（WSL `dsh-web` systemd 服务，`https://gamepc.tail89569c.ts.net:13080`，tailscale serve）的实测结论。
+对真实 dsh（WSL `dsh-web` systemd 服务，`https://home.example.ts.net:13080`，tailscale serve）的实测结论。
 基准：DS-Bot **0.3.2**（`~/.dsh/profiles/web/node_modules/ds-bot`）、dsh **0.2.2-rc.1**（nvm 全局运行时）。
 验证工具：`android/core` 的 spike source set（`gradlew -p android/core runSpike`），复用 core 的
 Socks5Dialer/TailnetRouting/HarnessUrl/SessionAuth；凭据经 `DSH_SPIKE_*` 环境变量传入，不打印不入库。
@@ -11,7 +11,7 @@ Socks5Dialer/TailnetRouting/HarnessUrl/SessionAuth；凭据经 `DSH_SPIKE_*` 环
 
 - `GET <base>/?token=<launch-token>`（带 token 的 dsh-url 输出，只用一次）→ **303 重定向** + `Set-Cookie: dsh-auth-<随机名>=<v1 JWT 形态值>`。
 - cookie 属性实测：`Max-Age=2592000; Path=/; HttpOnly; SameSite=Strict`（30 天）。
-- cookie **值内嵌颁发 authority**（`"authority":"gamepc.tail89569c.ts.net:13080"`，base64 JWT 载荷）——即 cookie 绑定 host:port，换地址需重新认证。
+- cookie **值内嵌颁发 authority**（`"authority":"home.example.ts.net:13080"`，base64 JWT 载荷）——即 cookie 绑定 host:port，换地址需重新认证。
 - 重定向跟随需带已收 cookie（首次 401 即 cookie 未随行）。
 - 之后所有请求带 `Cookie: dsh-auth-…=…`；token 不再出现。
 

@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-offline-queue-robustness
+approach:
+  - 四处定向最小修复：NativeShell.transcribeQueuedRow 在 updateTranscribed 返回 false（转写途中行被清除/换源）时在 executor 回调 onDone(SendOutcome.REJECTED)，避免补发循环 flushing 永真；NativeShell.onStatus 记录前一状态，leaveOffline 只在退出 OFFLINE 或进入 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 时调用，首败 RECONNECTING 不再清零重连协调器退避/连败与 offlineReconnectActive（保留两连败闸与对外状态语义）；ChatController.sendOfflineWithMedia 补齐与 send() 相同的旧分段切回最新段（viewPart=null + invalidate + openOnExecutor(jump=true)），避免离线带附件发送后仍留在旧分段；ChatController/RoomChatController.resolvePendingAnchor 开头加 `if (hydratingAnchor) return` 防并发二次水合（回调先置 false 再递归，不受守卫影响）。新增 scripts/android-offline-queue-robustness.test.mts 源码结构断言并做红→绿与变异，跑 assembleDebug 与完整回归。
+decisions:
+  android-offline-queue-robustness-fixes:
+    decision: 四缺陷修法与测试（预审 R1 修订）：1) transcribeQueuedRow 的 `if (!written)` 分支在 executor 上调用 `onDone(work.keepwriting.core.SendOutcome.REJECTED)` 后返回，并加一行注释说明行已不在队列/不会误触草稿回退且能释放 flushing；仍不 dispatch 未写回的行，其它路径不变。2) ChatController.sendOfflineWithMedia：不要在入口切段；把 `!agent && viewPart != null` 的旧分段切回（`viewPart = null; invalidate(id); openOnExecutor(id, jump = true)`，与 send() 同款）放到所有同步预检与 `stageMedia` 之后——推荐直接放在 `queue.enqueue(...)` 的 `if (ok)` 回调内（已在 executor 执行，与 attachments.clear()/refreshOutboxView() 同轮串行；预检/暂存/异步入队失败都不切段）。3) 阅读锚点水合：两控制器新增单调 `anchorHydrationGen`；`open()` 与 ChatController 切分段清 `pendingAnchor` 的同处同步 `anchorHydrationGen++; hydratingAnchor = false`；resolvePendingAnchor 顶部保留 `if (hydratingAnchor) return`；启动水合 `val gen = ++anchorHydrationGen; hydratingAnchor = true`；回调**先**校验 `if (gen != anchorHydrationGen || botId != id) return@fetchEarlierForAnchor`（RoomChatController 用 roomId != id），通过后再 `hydratingAnchor = false`，再递归/回落；失败回落与换 bot/room 重置保持原样。4) NativeShell.onStatus：赋 `status = next` 前保存 previous（保留 CONNECTING && offlineReconnectActive 早退）；仅当 `(previous == OFFLINE && next != OFFLINE) || next == ONLINE || next == AUTH_EXPIRED || next == FORBIDDEN_HOST` 时调用 leaveOffline；RECONNECTING/CONNECTING 不再清零 reconnectCoordinator 退避/连败与 offlineReconnectActive；其它 errorMessage/prefetch/重试代际/headless 记录保持；不改两连败闸与重连参数。
+    rationale: 既有 rationale 补：预审指出切段若放入口会在预检/暂存失败时强行跳走，放入 enqueue 成功回调才符合失败保留契约；水合只加守卫会因切会话不重置而卡死下一个会话、回调先清锁会误清别人的水合，必须用单调代际并在回调先判代际/id 再清；onDone 与 leaveOffline 方案已通过预审。
+  structural-tests-and-gates:
+    decision: 验证（预审 R1 修订）：新增 scripts/android-offline-queue-robustness.test.mts（标记 transcribe-onDone-fallback/offline-media-viewpart/hydrating-anchor-guard/leave-offline-narrowed）：断言 !written 分支调用 onDone(REJECTED) 并有说明注释；ChatController.sendOfflineWithMedia 的 viewPart=null/invalidate/openOnExecutor(jump = true) 出现在 stageMedia 之后、queue.enqueue 的 if (ok) 回调内（不得在入口）；两控制器有 anchorHydrationGen 字段、open()/切分段清 pendingAnchor 处重置 gen 与 hydratingAnchor=false、resolvePendingAnchor 顶部 hydrate guard、启动时记录 gen 并置 true、回调先判 gen != anchorHydrationGen || botId/roomId != id 再置 hydratingAnchor=false；onStatus 的 leaveOffline 条件含 previous==OFFLINE 与 ONLINE/AUTH_EXPIRED/FORBIDDEN_HOST 且不存在旧的 next != OFFLINE 无条件调用。先红后绿并做至少 5 条变异（去掉 onDone、切段移回入口、去掉 gen 重置、回调先清锁再判 gen/id、恢复无条件 leaveOffline）均红。t1 门跑结构测试 + assembleDebug；t2 门 622 字节完整回归 + verify 2/2 + 范围/红线/干净树。
+    rationale: 既有 rationale 补：预审要求结构测试锁住切段时机与代际清理顺序，避免只断言关键字而漏掉竞态；变异覆盖入口切段、回调顺序倒置和 gen 重置缺失。
+  no-delta-spec:
+    decision: no-delta-spec：四处修复均为恢复既有规格/健壮性行为（不改变主 MUST 规格条款或场景步骤），不改 API/协议/队列 schema/UI 契约，按 bugfix 先例记 no-delta-spec，不新增 delta-spec/delta-tech/delta-scene、不改 docs。
+    rationale: 本变更只补兜底与竞态/时机，不引入新用户可观察契约；已有规格对离线队列、阅读位置与重连行为的要求不变。
+alternatives:
+  - option: 把 leaveOffline 整个删掉或改为只在手动重试时调用
+    reason: 会破坏退出离线/进入在线/会话失效时清理 offlineNotice 与恢复页面的既有行为；只收窄触发条件可保留退避计数并维持原状态机语义。
+  - option: 把四处 NIT 继续留在 CLOSURE 等下次功能变更顺手处理
+    reason: 其中 transcribeQueuedRow 漏回调可能卡住补发循环、旧分段不切回和并发水合是用户可感知/真实竞态，老板要求立即修复真实缺陷；单独小变更可控且不阻塞其它功能。
+risks:
+  - 四处依赖源码结构断言+编译+完整回归，无 Android 框架层运行时单测；onStatus 条件收窄需确认两连败闸、CONNECTING 抑制、会话失效与 headless 记录路径不被破坏；模拟器/真机弱网重连、旧分段离线附件与语音转写失败路径仍建议在后续模拟器验收中抽查。

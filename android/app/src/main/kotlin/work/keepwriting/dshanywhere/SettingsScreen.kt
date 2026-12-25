@@ -60,7 +60,14 @@ import work.keepwriting.core.TunnelStateMachine
  */
 @Composable
 fun SettingsScreen(graph: AppGraph, onSaved: () -> Unit, onCancelled: () -> Unit) {
-    var input by remember { mutableStateOf(graph.cleanUrl.orEmpty()) }
+    // 绑定家里电脑（phone-home-access）叠在设置页上；绑定途中界面重建后接着显示
+    var binding by remember { mutableStateOf(graph.homeBinding.busy) }
+    if (binding) {
+        HomeBindScreen(graph, onDone = { binding = false; onCancelled() }, onClose = { binding = false })
+        return
+    }
+    val bound = graph.homeBound
+    var input by remember(bound) { mutableStateOf(graph.cleanUrl.orEmpty()) }
     var saveError by remember { mutableStateOf(false) }
     var verifying by remember { mutableStateOf(false) }
     var stage by remember { mutableStateOf<SetupCheck.Stage?>(null) }
@@ -95,6 +102,8 @@ fun SettingsScreen(graph: AppGraph, onSaved: () -> Unit, onCancelled: () -> Unit
             Text(stringResource(R.string.settings_title), style = MaterialTheme.typography.headlineMedium)
             // 页头统一：标题字阶与子页 PageHeader 一致（android-settings-polish）
             Spacer(Modifier.height(24.dp))
+            Column(modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp)) { HomeCard(graph, onBind = { binding = true }) }
+            if (!bound) {
             OutlinedTextField(
                 value = input,
                 onValueChange = {
@@ -177,16 +186,43 @@ fun SettingsScreen(graph: AppGraph, onSaved: () -> Unit, onCancelled: () -> Unit
                 )
             }
             Spacer(Modifier.height(32.dp))
+            }
             TunnelCard(tunnel)
             Spacer(Modifier.height(24.dp))
             AppearanceCard(graph.phone)
             LanguageCard(graph.phone)
             NoticeBannerCard(graph.noticePrefs)
-            DiagnosticsCard(graph.diagnostics)
+            if (!bound) DiagnosticsCard(graph.diagnostics)
             OfflineCacheCard(graph)
-            UpdateSourceCard(graph.updates)
+            if (bound) OldWayCard(graph) else UpdateSourceCard(graph.updates)
             Spacer(Modifier.height(24.dp))
             UpdateCard(graph.updates)
+        }
+    }
+}
+
+/** 绑定家里电脑后，原来手工填写的更新源与诊断地址折叠在这里：保留、可改，但在解除绑定之前不使用。 */
+@Composable
+private fun OldWayCard(graph: AppGraph) {
+    var open by remember { mutableStateOf(false) }
+    Column(modifier = Modifier.fillMaxWidth().widthIn(max = 480.dp).padding(top = 12.dp)) {
+        work.keepwriting.dshanywhere.ui.components.SectionCard {
+            work.keepwriting.dshanywhere.ui.components.SettingsRow(
+                title = tr("旧的连接方式", "Old connection settings"),
+                value = if (open) tr("收起", "Hide") else tr("展开", "Show"),
+                hint = tr("已绑定家里电脑，这些设置暂不使用；解除绑定后恢复", "Not used while bound to your home computer. They apply again after unbinding"),
+                valueWidth = 48.dp,
+                onClick = { open = !open },
+            )
+        }
+        if (open) {
+            graph.savedOldUrl()?.let {
+                Text(tr("原来的地址：$it", "Previous address: $it"), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp))
+            }
+            Spacer(Modifier.height(12.dp))
+            DiagnosticsCard(graph.diagnostics)
+            Spacer(Modifier.height(12.dp))
+            UpdateSourceCard(graph.updates)
         }
     }
 }
@@ -419,7 +455,7 @@ private fun DiagnosticsCard(diagnostics: DiagnosticsManager) {
         Column(modifier = Modifier.padding(16.dp)) {
             Text(stringResource(R.string.diag_title), style = MaterialTheme.typography.titleMedium)
             Spacer(Modifier.height(4.dp))
-            val configured = diagnostics.endpoint
+            val configured = diagnostics.configured
             if (configured == null) {
                 Text(stringResource(R.string.diag_state_unconfigured), style = MaterialTheme.typography.bodyMedium)
                 Spacer(Modifier.height(8.dp))

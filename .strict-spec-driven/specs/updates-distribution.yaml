@@ -28,7 +28,7 @@ requirements:
         - THEN: 返回 405 Method Not Allowed 且目录文件未被改动
   updates-range-and-headers:
     strength: MUST
-    statement: '/dsh-updates/ 静态分发支持 HTTP Range 断点续传（返回 206 Partial Content 与精确字节区间）及条件请求（If-Modified-Since）；latest.json 响应携带 Cache-Control: no-cache，防止客户端缓存陈旧版本清单。'
+    statement: '/dsh-updates/ 静态分发支持 HTTP Range 断点续传（返回 206 Partial Content 与精确字节区间）及条件请求（If-Modified-Since，以及按 ETag 的 If-None-Match 与 If-Range）；文件内容更换后 ETag 随之改变；latest.json 响应携带 Cache-Control: no-cache，防止客户端缓存陈旧版本清单。'
     scenarios:
       range-partial-content-206:
         - GIVEN: 更新目录存在合法版本的安装包文件
@@ -38,6 +38,10 @@ requirements:
         - GIVEN: 更新目录存在 latest.json
         - WHEN: 请求 GET /dsh-updates/latest.json
         - THEN: 返回 200 且响应头 Cache-Control 包含 no-cache
+      resume-after-replacement:
+        - GIVEN: 客户端下载到一半时，同名文件被替换
+        - WHEN: 携带旧 ETag 的 If-Range 与 Range 续传
+        - THEN: 返回 200 与新文件的完整内容，不拼接新旧内容
   updates-isolated-from-diagnostics:
     strength: MUST
     statement: 更新分发目录与诊断存储文件默认分目录存放；即使更新目录与诊断存储误指向同一路径，/dsh-updates/ 白名单也必须拒绝暴露 store.json 与 store.json.bak；更新文件只由发版脚本经 DSH_UPDATES_DIR 写入，分发路由严格只读。

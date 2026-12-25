@@ -1,0 +1,73 @@
+HEAD 82e330cc2fd8c436818ed6482cefe5a2e4dee2d5 clean 2026-12-23T12:00:53+0800
+exit=0 7s npm ci
+exit=0 2s npm run typecheck
+exit=0 1s npm run build
+exit=0 107s npm run test:coverage
+exit=0 1s node scripts/pixel-tokens.mts
+exit=0 1s node scripts/pixel-scene.mts
+exit=0 1s node scripts/pixel-i18n-scan.mts
+exit=0 1s node scripts/pixel-reachability.mts
+exit=0 1s (cd tools/diagfix && go test ./...)
+exit=0 1s (cd tools/diagserve && go test ./...)
+exit=0 1s (cd tools/dsh-relay && go test ./...)
+exit=0 1s (cd tools/dsh-authgw && go test ./...)
+exit=0 1s (cd tools/dsh-access && go test ./...)
+exit=0 1s node scripts/pixel-atlas.mts
+exit=0 8s node scripts/pixel-prototype.mts
+exit=0 89s (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test)
+exit=0 626s xvfb-run -a npm run test:e2e
+REGRESSION_EXIT=0 2026-12-23T12:13:17+0800
+
+== 段 03（末尾）
+  home.ts          |   95.31 |    89.36 |    90.9 |   98.14 | 53                
+  main.ts          |       0 |        0 |       0 |       0 | 8-147             
+  settings.ts      |       0 |        0 |       0 |       0 | 7-195             
+  validation.ts    |       0 |        0 |       0 |       0 | 13-30             
+-------------------|---------|----------|---------|---------|-------------------
+
+=============================== Coverage summary ===============================
+Statements   : 87.35% ( 17951/20549 )
+Branches     : 80.78% ( 12576/15567 )
+Functions    : 84.68% ( 3428/4048 )
+Lines        : 89.6% ( 15707/17529 )
+================================================================================
+
+== 段 04（末尾）
+  ✓  218 e2e/setup-settings.spec.ts:154:7 › 设置窗口（像素办公室触发） › 从应用菜单打开设置并回显已保存地址 (708ms)
+  ✓  219 e2e/setup-settings.spec.ts:165:7 › 设置窗口（像素办公室触发） › 保存新地址后重启应用仍使用该新地址 (1.4s)
+  ✓  220 e2e/setup-settings.spec.ts:190:7 › 设置窗口（像素办公室触发） › 保存失败时设置窗口保持打开、错误信息不含 token 且主进程不重连 (1.8s)
+  ✓  221 e2e/smoke.spec.ts:36:5 › 无旗标启动默认显示经典页 app://local/index.html 且不创建 ui-mode.json，并使用临时 userData (82ms)
+  ✓  222 e2e/smoke.spec.ts:46:5 › 主窗口使用安全的 webPreferences (4ms)
+  ✓  223 e2e/smoke.spec.ts:71:5 › 渲染进程中没有 Node 能力 (8ms)
+  ✓  224 e2e/smoke.spec.ts:83:5 › 本地页面的 CSP 拒绝字符串求值与内联脚本 (12ms)
+  ✓  225 e2e/smoke.spec.ts:101:5 › app:// 响应头带 CSP，越界路径返回 404，其他来源被 CSP 拦截 (12ms)
+  ✓  226 e2e/smoke.spec.ts:119:5 › 首启旧配置只读导入：仅导入合法 harnessURL，不复制 Cookies/Partitions、persist:dsh 无 cookie、旧目录哈希不变 (494ms)
+
+  2 skipped
+  224 passed (10.4m)
+
+== 段 05（末尾）
+> Task :processResources NO-SOURCE
+> Task :classes UP-TO-DATE
+> Task :jar UP-TO-DATE
+> Task :compileTestKotlin UP-TO-DATE
+> Task :compileTestJava NO-SOURCE
+> Task :processTestResources UP-TO-DATE
+> Task :testClasses UP-TO-DATE
+> Task :test
+
+BUILD SUCCESSFUL in 1m 27s
+5 actionable tasks: 1 executed, 4 up-to-date
+Consider enabling configuration cache to speed up this build: https://docs.gradle.org/9.6.0/userguide/configuration_cache_enabling.html
+
+== 段 06（末尾）
+ok  	diagfix	(cached)
+
+== 段 07（末尾）
+ok  	diagserve	(cached)
+
+== 段 08（末尾）
+ok  	dsh-relay	(cached)
+
+== 段 09（末尾）
+ok  	dsh-authgw	(cached)

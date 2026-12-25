@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-access-step-rollback-and-upgrade
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 修复接入步骤的回滚与升级安全缺口：首次执行前的保存改为带清单的可校验快照，回滚先整体校验、缺失或损坏即零改动拒绝；20-gateway 增加独立的升级和撤销升级操作，40-relay-server 的移除也按清单校验。
+  why:
+    - 当前 saved 只保存仍存在的文件，回滚先删再恢复；升级又复用 run 不刷新保存，导致升级后回滚会删掉在用的网关或单元、或无法回到上一版。该缺陷已在 dev 6f457d43 的临时副本中确定性复现，现网 20-gateway 的旧格式 saved 也处于相同风险。
+scope:
+  in:
+    - dsh-access 渲染的本地步骤在首次执行前保存每个 FILES 文件的原始状态（原有则记录类型、权限与内容 SHA-256，原来没有也留记录），并保存单元启用/运行状态与 Tailscale 映射；清单完整写入后才替换 saved。
+    - 本地步骤回滚在停止服务、删文件或启动任何服务之前校验整份清单；清单缺失、旧格式、缺项、哈希不符、类型不符或损坏时退出非 0 且不做任何改动。
+    - 20-gateway 增加 upgrade 与 upgrade-rollback：每次升级单独保存上一版二进制、单元、单元状态和当时 state.json 的 schema 值；升级先核对新二进制 SHA-256、可执行性与网关在运行，再原子替换；撤销升级按快照校验并恢复上一版，但不覆盖 state.json 或设备数据，schema 已变化时拒绝。
+    - 20-gateway 已部署后再次执行 run 时，若程序或单元内容与已部署的不同则拒绝并提示用 upgrade；内容相同保持幂等通过。其它步骤若重复执行，沿用既有语义。
+    - 40-relay-server 的远端 remove 按清单先校验它第一次安装前记录的备份；旧格式或缺少任何备份项时拒绝且不删远端文件；该步骤不新增 upgrade 命令。
+    - 同步更新 access-operations 规格与 public-access-runbook：新增升级/撤销升级及回滚失败拒绝的行为，把“升级程序 = 重跑 run”改为 20-gateway upgrade 的流程。
+    - 存在未撤销的升级快照时，20-gateway 的整步 rollback 先拒绝并提示先执行 upgrade-rollback，避免把升级历史留成无法安全重放的快照。
+    - 旧格式 saved 上必须能正常执行 20-gateway upgrade 与 upgrade-rollback（不改旧 saved，整步 rollback 仍拒绝）；首次部署半途失败后已安装目标缺失时，run 继续允许续跑补齐，不形成死锁。
+  out:
+    - 不改变 rollback 恢复“第一次执行前”状态的语义；不把升级伪装成 run 覆盖第一次保存。
+    - 不自动迁移既有旧格式 saved；不自动修复或猜测缺失备份，需要人工确认或重新部署。
+    - 不真实执行网关升级、步骤回滚、40-relay-server 或生产切换；不发布、不合并 main、不打 tag、不改现网服务/旧入口/13083/设备。
+    - 不改变其它步骤（除 40-relay-server 回滚校验外）的部署行为与平台范围；不新增第三方依赖或运行时。
+unchanged_behavior:
+  - 20-gateway 首次部署的行为不变：监听 127.0.0.1:13081，生成或保留设备 CA、state.json、export/devices.json；设备登记、吊销和证书内容不受升级/回滚影响。
+  - 步骤的无参数打印模式、run/rollback 审批参数、04:00–08:00 拒绝执行、回退不受时间窗限制、依赖顺序检查、失败即停和证据输出保持。
+  - 普通（清单完整且对应）的首次部署回滚仍恢复单元、服务与映射到第一次执行前；幂等的 run 与正常回滚测试保持通过。
+  - 旧入口 13080、dsh-web、Tailscale ACL、SSH、frp、gateway 当前进程、Redmi 金丝雀、更新目录以及备用根/发布资料均不变。

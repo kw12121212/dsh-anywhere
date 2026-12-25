@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    device-checks-name-the-device:
+      strength: MUST
+      statement: 在 Android 设备上安装、运行仪器测试或改动系统设置的脚本与命令，必须逐条写明目标设备的序列号（adb -s），没有给出序列号时拒绝运行；不得使用 connectedAndroidTest 等会作用于全部已连接设备的 Gradle 任务。只在模拟器或指定的测试机上改动锁屏等系统设置，结束后恢复
+      rationale: 开发机上常年插着老板的真机，而仪器测试会设置和清除锁屏密码。作用于全部设备的命令会改动真机的锁屏，并使真机上依赖锁屏的密钥永久作废
+      enforcement:
+        method: review
+        detail: 评审检查新增的设备脚本是否强制要求序列号，如 scripts/android-sign-in-check.sh 的 --serial
+  MODIFIED: {}
+  REMOVED: {}

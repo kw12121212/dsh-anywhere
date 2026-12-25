@@ -1,0 +1,22 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: e2e-3e60eb
+  title: 像素 e2e 进建筑后先等镜头过渡落定，再读场景热区换算坐标并点击格子
+category: testing
+status: active
+created_at: '2026-12-24T11:47:53.826Z'
+updated_at: '2026-12-25T00:02:45.876Z'
+context: e2e/pixel-player-avatar.spec.ts「对话 ③ English 模式」在主仓完整回归里偶发等不到 avatar-prompt：5 秒超时，error-context 显示已在平台组室内、但化身没站到工位旁。
+observation: 进建筑有 250ms 镜头过渡（PixelShell 的 CAMERA_TRANSITION_MS），热区的内联 transform 每帧更新。用例在保存状态变为 room-1 后立刻读白板热区换算世界坐标并点击：保存状态早于镜头落定，读到的是过渡中的坐标，按读码判断点击落到错格。中文用例多等了两个元素可见，通常刚好耗过过渡，所以少见失败，但可见不等于落定。原失败未在本机复现，根因来自读码与失败现场。
+takeaway: 用热区矩形算坐标再点画布前，先轮询该矩形，直到连续两次采样的 x、y、width、height 完全一致；不要用保存状态、元素可见或固定等待代替。点击后先断言化身到了目标格，再断言由此触发的界面，失败时能直接看出是没走到还是没提示。偶发难复现时，用只读结构断言锁住等待顺序，先红后绿。
+applies_when: 编写或排查像素场景 e2e，进出建筑或镜头变化之后要读 scene-hit-target 的内联矩形、换算格坐标并用鼠标点击画布时。
+occurrences:
+  - origin: fix-e2e-pixel-avatar-room-wait
+    date: '2026-12-24'
+    evidence: 主仓完整回归首轮（2026-12-24 18:12:59–18:25:07，b286c3cf）1 failed / 223 passed / 2 skipped；修复提交 b108f41c（waitRoomViewSettled），结构断言 scripts/e2e-stability.test.mts「e2e-pixel-avatar-room-wait」提交 f542b6ff；证据在 ~/.local/share/dsh-handoff/fix-e2e-pixel-avatar-room-wait/evidence/
+  - origin: fix-e2e-room-wait-and-done-clock
+    date: '2026-12-25'
+    evidence: e2e/pixel-actor-interaction.spec.ts 的 openRoomView 用固定 400ms 躲镜头过渡，改为同做法的 waitRoomViewSettled（691b88ee），结构断言 e2e-pixel-actor-room-wait（1b06b69e）；本例为预防性修复，没有对应的失败记录

@@ -1,0 +1,45 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-go-toolchain-security
+approach:
+  - 工具链与隧道的最小安全修复：① 把五个 `tools/*` Go 模块的 `go.mod` 指令统一升到 `go 1.27.5`，用 Go 1.27.5 跑通测试、构建并 `govulncheck`，临时构建的 `dsh-authgw`/`dsh-relay` 用 `go version -m` 核对 go1.27.5，更新 runbook §2.2；不改主机默认 Go，也不动现役二进制。② 在 `scripts/build-android-tstunnel.mts` 把固定工具链改为 `go1.26.12`，在 `android/tstunnel` 升级 `golang.org/x/net@v0.65.0` 与 `github.com/klauspost/compress@v1.21.0` 并 tidy，保持 `tailscale.com v1.94.1` 与 Go 1.26 系列；跑通 tstunnel 测试与 govulncheck，用新 AAR 重建调试包并在 Redmi Note 5 上做隔离测试 tailnet 的连接验证。③ 按 N4 给 AAR 构建增加强制重建入口，正式发版强制重建，stamp 纳入实际 NDK 版本，并用 `android-release.test.mts` 锁定发版参数；本地非发版构建保留缓存。最后跑完整回归与 verify，全部证据落持久目录。
+decisions:
+  all-go-tools-1.27.5:
+    decision: 五个 Go 工具模块 `dsh-authgw`、`dsh-relay`、`dsh-access`、`diagserve`、`diagfix` 的 `go.mod` 都要求 `go 1.27.5`；用 Go 1.27.5 测试并重扫 govulncheck，临时构建网关与中转核对 `go version -m` 为 go1.27.5，不替换主机默认 Go 安装、不安装到 `~/.local/bin`。
+    rationale: B5 的漏洞来自 Go 1.27.3 标准库/工具链；五个工具共享同一构建工具链，只升级网关与中转会把其余部署工具留在旧工具链下。`go` 指令由 Go 1.27.5 的 go.mod 自动驱动工具链切换：旧于 1.27.5 的 Go 会选择/拒绝而不是静默用它构建；不全局改主机 Go 可避免影响其它项目。
+  tunnel-1.26.12-deps:
+    decision: 隧道继续使用 Go 1.26 系列并固定到 `go1.26.12`；升级 `golang.org/x/net` 到 v0.65.0、`github.com/klauspost/compress` 到 v1.21.0，由 `go mod tidy` 同步间接依赖；`tailscale.com` 保持 v1.94.1，`TestMapResponseSSHJSON` 必须通过。
+    rationale: Go 1.27 的 encoding/json 处理不了 Tailscale v1.94.1 的 SSH 规则 MapResponse（已由先前真机诊断与回归测试证实）；升级 Go 主版本或 tailscale.com 都会扩大行为面且需要额外验证。1.26.12 是 1.26 系列已修补工具链，配合依赖升级可关闭扫描发现且保留既有隧道路径。
+  aar-release-force-clean:
+    decision: '`scripts/build-android-tstunnel.mts` 支持强制重建（如 `--force`）：不命中缓存、删除旧 AAR 与 stamp 后重建；缓存 stamp 同时包含 Go 版本、实际 NDK 版本与源文件哈希。`scripts/android-release.mts` 正式发版时带强制重建参数，`android-release.test.mts` 断言该参数；非发版本地构建在 stamp 匹配时仍跳过重建。'
+    rationale: N4 指出旧 AAR 缓存只认 Go 版本与源码，换 NDK 或 AAR 被替换时仍可能命中旧缓存；正式包必须从干净状态重建，才能在 R3 证明四架构 Go 版本与当前源码/工具链一致。把 NDK 版本写入 stamp 消除本地换 NDK 的陈旧命中；强制重建只放在发版路径，避免拖慢日常开发。
+  redmi-device-connection-gate:
+    decision: 用新 AAR 构建候选调试 APK，在已连接的 Redmi Note 5（Android 9，设备 427076ea）上安装，按既有隔离测试 tailnet 方式验证内嵌隧道可启动并连接（状态与经隧道请求）；不登记生产网关、不碰华为手机/13083/生产设备名单；若缺少测试授权或节点，报告阻塞而不是声称通过。
+    rationale: 安全审查 B5 明确要求真机连接验证：先前 Go 1.27 的 MapResponse 解析问题在单元测试之前未被发现，直到真机隧道停在 NeedsLogin；只有四架构版本输出与真机连接证据一起，才能证明升级后的 AAR 可实际使用。
+  govulncheck-and-version-evidence:
+    decision: B5 的验收证据必须包含：五个 tools 模块在 Go 1.27.5 下的测试与 govulncheck 输出、`dsh-authgw`/`dsh-relay` 临时构建的 `go version -m`（go1.27.5）、tstunnel 在 go1.26.12 下的测试与 govulncheck、AAR 四架构 `go version -m`（go1.26.12 与升级后的依赖版本）、强制重建与缓存命中日志、Redmi 真机连接记录。
+    rationale: 最终安全审查 R3 要核对工具链漏洞是否已修且 AAR 是否从干净状态重建；仅口头说升级不够，必须保留可复核的版本与扫描输出，并让评审把四架构产物和真机结果对上。
+  no-delta-spec:
+    decision: 不改主规格或场景：这是纯构建工具链与 AAR 缓存/发版构建方式的修复，不改变用户可见行为；按 light lane 处理，不生成 delta-spec 或场景。N4 的耐久规则通过新增 `android-client` 技术标准规则 `tstunnel-aar-release-clean-rebuild` 固化。
+    rationale: 网关、中转、工具与隧道的用户可见契约都不变，漏洞修复不应改变协议或功能；只有 AAR 正式发版必须干净重建属于新的工程规则，因此只加 delta-tech。
+  edwards25519-1.1.1:
+    decision: 在 `android/tstunnel` 的依赖升级中，把间接依赖 `filippo.io/edwards25519` 从 v1.1.0 升到 v1.1.1（GO-2026-4503），与 x/net v0.65.0、compress v1.21.0 一起 tidy 并重跑 Go 测试与 govulncheck，目标输出 No vulnerabilities found。
+    rationale: 该条在改前就存在且扫描判定不可达，但升级是一行依赖变动、单测已验证全过并让扫描完全清零；若保留它，提案与最终安全审查 R3 的「无已知漏洞」就无法直接对上，残留项会被再次追问。
+alternatives:
+  - option: 直接把隧道工具链升到 Go 1.27.5（与 tools 统一）
+    reason: Go 1.27 的 encoding/json 解析 Tailscale 1.94.1 的 SSH 规则 MapResponse 会失败，隧道无法获得网络配置；这是已被回归测试与真机诊断确认的阻塞，不能为统一版本牺牲连接。
+  - option: 升级 tailscale.com 到支持 Go 1.27 的新版本，再把隧道也切到 1.27.5
+    reason: 会引入大范围上游行为变化与新的依赖组合，需要额外的真机与协议验证；B5 的最小修复是留在 1.26 系列并升级到已修补的 1.26.12 与依赖。
+  - option: 只升级网关与中转两个模块，其余 Go 工具保持 1.27
+    reason: dsh-access、diagserve、diagfix 同样用 Go 1.27.3 构建，会继续携带已知工具链漏洞；统一到 1.27.5 改动同样小，且避免最终审查再问其余二进制。
+  - option: 只给 AAR stamp 加 NDK 版本，不做正式发版强制重建
+    reason: stamp 仍无法发现 AAR 被手工替换或其它环境差异；N4 的建议明确要求正式发版强制重建，安全发版路径应以干净构建为准。
+risks:
+  - Go 1.27.5/1.26.12 若未缓存，首次使用会触发 GOTOOLCHAIN 下载；离线且只有旧 Go 的机器会明确失败。当前开发机已缓存两版工具链，需要把这一前提写入 runbook 与证据。
+  - '`golang.org/x/net`、`x/crypto` 等间接依赖升级可能与 Tailscale 1.94.1 存在细微行为差异；必须同时通过 tstunnel 单测、govulncheck 与 Redmi 真机连接，任一失败都停下查因，不靠放宽断言。'
+  - Redmi 真机验证依赖设备在线与可用的隔离测试 tailnet 授权/节点；若授权缺失或无法在不触碰生产的情况下验证，这是阻塞项，必须报回而不是用模拟器或单元测试替代。
+  - 正式发版每次强制重建 AAR 会增加 5–8 分钟构建时间；这是防止陈旧 AAR 的必要成本，且只作用于 `android-release`。
+  - govulncheck 可能报出运行路径不可达的漏洞或新版本引入的间接依赖问题；若出现未修复的可达漏洞，需停下报告并评估，不得只记录而放行。
+  - stamp 格式变更会让旧缓存一次性失效并触发一次重建；这符合预期，但需在证据中说明不是构建异常。

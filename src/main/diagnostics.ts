@@ -40,12 +40,14 @@ export function byteLength(text: string): number {
 }
 
 // sanitizeDiagText 报告文本脱敏：URL 形态片段经 redactURL（剥 token、隐藏密码、无法解析
-// 不回显原文），残余 token=值 一律替换为 ***——两条都做，token 值绝不离开设备。
+// 不回显原文），残余 token=值 与登记码 enroll=值 一律替换为 ***，两者的值绝不离开设备。
 const URL_TOKEN = /https?:\/\/[^\s"'<>]+/g
 const TOKEN_VALUE = /token=[^&\s"'<>]*/g
+// 登记行用分号分隔各项，所以分号也是值的结尾。
+const ENROLL_VALUE = /enroll=[^&;\s"'<>]*/g
 
 export function sanitizeDiagText(text: string): string {
-  return text.replace(URL_TOKEN, (m) => redactURL(m)).replace(TOKEN_VALUE, 'token=***')
+  return text.replace(URL_TOKEN, (m) => redactURL(m)).replace(TOKEN_VALUE, 'token=***').replace(ENROLL_VALUE, 'enroll=***')
 }
 
 // truncateBytes 按字节截断（UTF-8），回退到字符边界，不产生半个字符：

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: chromium-92bd98
+  title: 换了客户端证书或绑定后，Chromium 保留的连接仍出示旧证书：代理与会话分区两头都要断开
+category: security
+status: active
+created_at: '2026-12-22T18:19:13.795Z'
+updated_at: '2026-12-22T18:19:13.795Z'
+context: 桌面端绑定家里电脑后，重新绑定同一个家
+observation: 登记和登录都成功了，页面却一直重连：网关日志显示请求仍来自已吊销的旧设备。Chromium 复用着经本机转发口建立的旧连接，而设备证书只在建立连接时出示
+takeaway: 凡是改变连接身份的操作（重新登记、换证、换家）之后，主动断开转发口的连接并调用 session.closeAllConnections，再重新连接
+applies_when: Electron 请求的身份由连接决定（双向 TLS、代理口令），而身份会在运行中变化
+occurrences:
+  - origin: desktop-auth-discovery
+    date: '2026-12-22'
+    evidence: e2e/home-access.spec.ts 的吊销后重新绑定用例首次失败；src/main/home/runtime.ts 的 dropConnections

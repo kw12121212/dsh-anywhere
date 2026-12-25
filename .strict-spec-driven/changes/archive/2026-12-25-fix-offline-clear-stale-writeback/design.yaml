@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-offline-clear-stale-writeback
+approach:
+  - 在离线库 `PixelOfflineStore` 内维护按源的缓存写入代际：`clearCache(origin)`（含 `clearOriginAll` 换源清空）递增该源令牌，`putReadCache`/`putMedia`/`indexMessages` 接受可选 `epoch`，旧令牌写入被静默拒绝、省略令牌保持原行为；主进程 `post` 发请求前捕获 `cacheWriteToken(origin)`，成功应答经 `cacheRead(..., epoch)` 传给三处写入，响应照常返回。`pixel-offline.test.ts` 加确定性代际测试，`e2e-stability.test.mts` 加只读结构断言锁 index 接线；任务顺序为 t1 红基线（28 条恰 2 红）→ t2 实现转绿 + typecheck/build → t3 622 字节完整回归 + verify 3/3。
+decisions:
+  cache-epoch-in-store:
+    decision: 把代际令牌放进 `PixelOfflineStore` 并以可选末尾参数 `epoch` 传给三个写入方法；`clearCache`/`clearOriginAll` 在同一处递增，index.ts 只负责捕获与透传。
+    rationale: 清除与写入都在离线库里，代际由库自己维护，换源 `clearOriginAll` 自动经过 `clearCache` 覆盖；可选参数使既有调用与 `now` 参数兼容，且能在 `pixel-offline.test.ts` 直接做确定性红绿（不依赖 e2e 偶发复现）。
+  capture-before-request:
+    decision: 在 `src/main/index.ts` 的 `post` 中先捕获令牌再请求，并把令牌随成功应答传给 `cacheRead`；不在请求返回后重取当前令牌。
+    rationale: 若返回后重取当前令牌，旧应答也会拿到新令牌而写回，窗口仍在；必须在发起请求前捕获，请求期间的任何 clearCache/换源都会使捕获令牌与当前不一致。`cacheRead` 只做透传，不改响应路径与离线回退。
+  unit-plus-structural:
+    decision: 单元测试锁代际语义（`pixel-offline.test.ts`），结构断言锁 `index.ts` 捕获与三处透传（`e2e-stability.test.mts`）；不加新的 e2e 等待或放宽 `pixel-chat-ops ⑥` 断言。
+    rationale: 清缓存后被在途应答回写的竞态在 e2e 中是偶发，靠重复跑无法证明修好；单元测试 + 结构接线断言在 base 上确定变红、改后转绿，完整回归继续覆盖真实 ⑥ 路径。不改现有 e2e 的离线清缓存与直接 offlineSearch 断言。
+  l2-light-review-fallback:
+    decision: lane=light、L2（产品代码 + 存储 API + 测试，无规格/技术标准/场景变化）；方案预审交铁匠（最多两轮），实施由铁匠，副脑禁用到 12-25 → 实现评审架构师兜底并注明「无独立复核」。
+    rationale: 修复"清除缓存后未清除在途写入"属于既有 MUST（清除缓存清空缓存与消息索引）的实现补全，不改变需求；涉及主进程请求/缓存路径与存储接口，按 L2 走方案预审与完整回归。
+alternatives:
+  - option: 只改 e2e 测试：清理前等待/断网更早/加长等待以躲开在途应答
+    reason: 仍是测试侧规避，用户真实操作（在线清缓存）与换源后的写回窗口仍在，且靠时间假设脆弱；弃用。
+  - option: 清除缓存时先等所有在途读取结束（跟踪 pending count）再清
+    reason: 需要等待未知时长的网络请求，可能阻塞清除入口并引入取消/超时状态机；代际拒绝写回更简单、无阻塞；弃用。
+  - option: 只在 `offlineClearCache` 的 IPC handler 处理后清空而不覆盖换源与其它清除入口
+    reason: 换源 `clearOriginAll` 也走 `clearCache`，放在库里递增可统一覆盖；只在 IPC 处改会漏掉换源窗口；弃用。
+risks:
+  - 代际只在内存中（进程内）；应用重启后从 0 开始，在途请求已随进程结束，无持久化需求；若未来有跨进程共享同一离线库的写入者，代际不可见，需另议。
+  - 结构断言按源码文本/顺序匹配 `index.ts` 与 `pixel-offline.ts` 的具体写法，等价重写会误红，需同步维护；单元测试不覆盖 Electron 主进程通信，只锁库语义与接线形状。
+  - '`cacheRead` 内部失败仍由原有 try/catch 吞掉、不影响主流程；`putReadCache` 曾经在只读端点白名单外返回 false，新增代际检查保持 false 语义，不改调用方判断。'
+  - '`pixel-chat-ops ⑥` 的 e2e 偶发无法靠重复跑证明归零；本单提供确定性单元/结构证据，不声称在真机/长稳上概率为零；其它 `offline-hit` 相关残余（在线读取按设计重建索引）不变。'
+  - L2 方案预审交铁匠（独立于方案作者），实施也是铁匠；副脑禁用到 12-25，实现评审由架构师兜底、无独立复核（12-26 后可补审）。
+  - 清除后新发起的读取（含恢复在线后的预取与刷新）仍会按现有设计写缓存并重建消息索引；在线点清除后稍后又能搜到属于现有产品行为，不属于本单关闭的旧代际写回窗口，不写成已修。
+  - '`askHome` 被拒后重发沿用请求开始前捕获的旧令牌：若第一次被拒与重发期间发生清除，这次重发的应答将不再写入缓存，下一次新发起的读取再写（预审 NIT-2，按设计接受）。'

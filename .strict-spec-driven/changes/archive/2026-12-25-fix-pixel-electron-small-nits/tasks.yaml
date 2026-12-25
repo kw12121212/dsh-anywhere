@@ -1,0 +1,109 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-electron-small-nits
+sections:
+  Implementation:
+    t1-implement-and-tests:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-electron-small-nits（分支 fix/pixel-electron-small-nits，base dev 6735707b，当前 HEAD 为本次提案提交）实施（环境准备：npm ci；e2e 在 xvfb-run 下跑，需 npm run build）。1) src/renderer/pixel/StatusPanel.tsx：重试按钮加 `pixel-status-lamp-retry` 类，LAMP_ACTION_STYLE 删除 `border`（保留 padding/font/lineHeight/whiteSpace/borderRadius/background/color/cursor）；新增常量 `LAMP_RETRY_COOLDOWN_MS = 500`，StatusLamp 内用 `useRef` 记录上次接受点击的时间，点击时若 `Date.now() - last < LAMP_RETRY_COOLDOWN_MS` 则忽略，否则更新时间并调用 `onAction?.(retry.action)`（首次点击立即触发；onAction 缺失仍不抛）；状态灯 span 加 `ref` 和 `tabIndex={-1}`；用 `useRef` 记录重试按钮是否曾 onFocus（onFocus 置 true，不在 onBlur 清除），当 `retry` 变为 undefined 且此前曾在按钮上聚焦、当前 `document.activeElement` 为 `document.body` 或 null 时，在 effect 中 `lampRef.current?.focus()` 并重置标记；焦点在其它元素时不抢，但重置标记；保留 role=status、data-testid=connection-status、data-status、aria-label、title、文本、层次与既有 onAction 抛错/拒绝安全（PixelShell.tsx 不改）。2) src/renderer/pixel/pixel.css：在全局 button 规则附近新增 `.pixel-status-lamp-retry { border: 1px solid currentColor; }` 与 `.pixel-status-lamp-retry:hover { border-color: var(--px-accent); }`（零硬编码色值；不改其它规则）。3) src/renderer/pixel/ChatPanel.tsx：二次队列重试分支改为先取二次 `retryQueueItem(retriedEntry.localId).catch((): boolean => false)` 结果，失败时再 `const after = await offlineQueueRowState(retriedEntry.localId)`；`after === ''queued'' || after === ''sending''` → `markRequeued()`；否则 → `markOutboxFailed(e, ''offline'')`；其余分支不动。4) 测试：StatusPanel.test.tsx 新增 3 条（`status-lamp-retry-hover`：按钮有类且内联 style 无 border；`status-lamp-retry-cooldown`：同一实例 Date.now 在 500ms 内连点只调一次 onAction(''retry'')，满 500ms 后再点调第二次，用 vi.spyOn(Date,''now'') 控时并恢复；`status-lamp-retry-focus-restore`：聚焦按钮后重渲染为 online，按钮消失且 activeElement 为 data-testid=connection-status 的灯、tabIndex=-1；另一元素持焦点时重渲染不抢），保留既有 4 条 lamp 测试；src/main/pixel-hud-tokens.test.ts 新增 `pixel-status-lamp-retry-hover`：pixel.css 含两条规则、StatusPanel.tsx 中 LAMP_ACTION_STYLE 不含 `border:` 且按钮通过类取描边；ChatPanel.test.tsx 新增 2 条：`二次队列重试抛错保留未发送行`（首次 false、队列 failed、第二次抛错被捕获→共调 2 次、行保留 Not sent 且重试按钮仍在、offlineEnqueue 不增、无横幅、无未处理拒绝）与 `二次重试仍失败但队列行已回到排队`（二次重试返回 false 时队列行已变 queued→复查后行显示 Queued offline、重试按钮消失、不调 offlineEnqueue、无横幅）；e2e/pixel-hud-skin.spec.ts 新增标题含 `状态灯重试按钮 ⑥` 的测试：在线会话后用 BrowserWindow.setContentSize(1024,768) 并断言 innerWidth 为 1024，`fake.setPaused(true)` 等 `status-lamp-retry` 出现，量按钮 boundingBox、scrollWidth<=clientWidth、whiteSpace=nowrap、右侧不超视口、与状态灯同行不换行，先移开鼠标再 hover 断言 computed borderTopColor 等于用探针取得的 `--px-accent` computed 色，并 `console.log(''[pixel-lamp-retry-metrics]'', JSON.stringify(metrics))`；随后 `fake.setPaused(false)`，focus 按钮并 click，等 connection-status 回 online、按钮消失后断言 `document.activeElement` 是状态灯；finally 恢复 paused 并 close，不新增依赖/环境变量。5) 不改其它文件（PixelShell.tsx、src/main 身份/队列/IPC/preload、Android、其它 e2e/测试、docs/规格不改）。6) 红/绿/变异：拷贝 base 6735707b 源码副本跑新增/修改单测：StatusPanel 3 条、ChatPanel 排队回归 1 条、pixel-hud-tokens 新增 1 条必须红；ChatPanel 抛错护栏用例 base 可绿；改后 4 个 vitest 文件全绿；e2e 新用例在改后通过；做至少 10 项变异（各在独立 /tmp 副本并确认修改生效）：01 删除 `.pixel-status-lamp-retry:hover` 规则；02 按钮恢复内联 `border: ''1px solid currentColor''`；03 删除类名；04 删除冷却判断；05 冷却阈值改为 0/立即；06 删除焦点恢复 effect；07 焦点恢复不判断 activeElement（抢焦点）；08 二次重试失败后不复查队列；09 复查后 queued 仍标 markOutboxFailed；10 二次重试去掉 catch；11 把 e2e 窗口目标改为 800 宽（断言应红）；每项命中对应新测试，control 全绿（11 若在副本中只改测试目标而实现不变，须红并说明；或改为可运行的等效变异并记录）。7) 原样跑 gates/t1.sh（1465B/cd3a23a1749fa245；4 个 vitest 文件 + typecheck + build + `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts`），必须 EXIT=0 且输出 T1_PIXEL_ELECTRON_SMALL_NITS_OK；只暂存 StatusPanel.tsx、pixel.css、ChatPanel.tsx、StatusPanel.test.tsx、ChatPanel.test.tsx、src/main/pixel-hud-tokens.test.ts、e2e/pixel-hud-skin.spec.ts 与 change 目录（禁用 git add -A）；apply 标 t1 complete。失败保留日志停手回报架构师，不放宽断言。'
+      status: complete
+      command: |-
+        set -e
+        D=/tmp/pixel-electron-small-nits
+        mkdir -p "$D"
+        grep -qF 'pixel-status-lamp-retry' src/renderer/pixel/StatusPanel.tsx
+        grep -qF '.pixel-status-lamp-retry:hover' src/renderer/pixel/pixel.css
+        grep -qF 'border-color: var(--px-accent);' src/renderer/pixel/pixel.css
+        grep -qF 'status-lamp-retry-hover' src/renderer/pixel/StatusPanel.test.tsx
+        grep -qF 'status-lamp-retry-cooldown' src/renderer/pixel/StatusPanel.test.tsx
+        grep -qF 'status-lamp-retry-focus-restore' src/renderer/pixel/StatusPanel.test.tsx
+        grep -qF 'pixel-status-lamp-retry-hover' src/main/pixel-hud-tokens.test.ts
+        grep -qF '二次队列重试抛错保留未发送行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '二次重试仍失败但队列行已回到排队' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '状态灯重试按钮 ⑥' e2e/pixel-hud-skin.spec.ts
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run src/renderer/pixel/StatusPanel.test.tsx src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/PixelShell.test.tsx src/main/pixel-hud-tokens.test.ts > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+4 passed \(4\)' "$D/t1-vitest.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/t1-vitest.log"
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts > "$D/t1-e2e.log" 2>&1
+        grep -qE '[0-9]+ passed \(' "$D/t1-e2e.log"
+        echo T1_PIXEL_ELECTRON_SMALL_NITS_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: '最终回归与 verify 门：确认 t1 complete 且树干净后，先 strict-spec-cli apply fix-pixel-electron-small-nits 标 t2 complete 并提交 tasks 状态，再原样执行 gates/t2.sh（4265B/a3ee380205ed7687）：测试标记 grep（status-lamp-retry-hover/cooldown/focus-restore、pixel-status-lamp-retry-hover、二次队列重试抛错保留未发送行、二次重试仍失败但队列行已回到排队、状态灯重试按钮 ⑥）+ 源码锚点（StatusPanel.tsx 的 pixel-status-lamp-retry、pixel.css 的 `.pixel-status-lamp-retry:hover` 与 `border-color: var(--px-accent);`）；范围白名单只允许 src/renderer/pixel/StatusPanel.tsx、StatusPanel.test.tsx、ChatPanel.tsx、ChatPanel.test.tsx、pixel.css、src/main/pixel-hud-tokens.test.ts、e2e/pixel-hud-skin.spec.ts 七文件与 change 目录，且七文件确有改动；红线（testdata、assets、package.json、package-lock.json、tools、.github/workflows、.strict-spec-driven/config.yaml、AGENTS.md、.strict-spec-driven/roadmap、src/preload、PixelShell.tsx、src/main/index.ts、src/main/pixel-ipc.ts、src/main/pixel-offline.ts、src/main/window.ts、android、scripts、docs）零改动，且除 e2e/pixel-hud-skin.spec.ts 外其它 e2e 零改动；干净树；622 字节回归原文（sha256 205db76f…7e11）bash -c 执行并 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；Android core XML 0 失败；NATIVE_REFERENCES=0；verify 2/2（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/pixel-electron-small-nits/ 产物（t1-vitest.log、t1-typecheck.log、t1-build.log、t1-e2e.log、npm-ci.log、base-cmd.txt、regression.log、guard.out、verify.json 及红/绿/变异日志；e2e 的 `[pixel-lamp-retry-metrics]` 数值写入 HANDOFF）复制到 ~/.local/share/dsh-handoff/fix-pixel-electron-small-nits/evidence/impl/，写 IMPLEMENTER_HANDOFF.md/STATUS.md 并记残余（1024 测量仅中文/默认主题/单一 1024×768 窗口；500ms 冷却期点击被忽略与完整面板不防连点不同；焦点恢复只处理落回 body/null；e2e hover/焦点依赖真实 Chromium/Xvfb；ChatPanel 复核多一次只读列表调用，残余 B list-unavailable-falls-back 保持；offline-hit 竞态未修；未做其它窗口尺寸/设备；无独立复核；L1 按团队分级跳过方案预审）。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。'
+      status: complete
+      command: |-
+        set -e
+        D=/tmp/pixel-electron-small-nits
+        mkdir -p "$D"
+        base=$(git merge-base HEAD dev)
+        grep -qF 'pixel-status-lamp-retry' src/renderer/pixel/StatusPanel.tsx
+        grep -qF '.pixel-status-lamp-retry:hover' src/renderer/pixel/pixel.css
+        grep -qF 'border-color: var(--px-accent);' src/renderer/pixel/pixel.css
+        grep -qF 'status-lamp-retry-hover' src/renderer/pixel/StatusPanel.test.tsx
+        grep -qF 'status-lamp-retry-cooldown' src/renderer/pixel/StatusPanel.test.tsx
+        grep -qF 'status-lamp-retry-focus-restore' src/renderer/pixel/StatusPanel.test.tsx
+        grep -qF 'pixel-status-lamp-retry-hover' src/main/pixel-hud-tokens.test.ts
+        grep -qF '二次队列重试抛错保留未发送行' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '二次重试仍失败但队列行已回到排队' src/renderer/pixel/ChatPanel.test.tsx
+        grep -qF '状态灯重试按钮 ⑥' e2e/pixel-hud-skin.spec.ts
+        test "$(git diff --name-only "$base" | grep -vE '^(src/renderer/pixel/(StatusPanel|StatusPanel\.test|ChatPanel|ChatPanel\.test)\.tsx|src/renderer/pixel/pixel\.css|src/main/pixel-hud-tokens\.test\.ts|e2e/pixel-hud-skin\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-electron-small-nits/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- src/renderer/pixel/StatusPanel.tsx src/renderer/pixel/StatusPanel.test.tsx src/renderer/pixel/ChatPanel.tsx src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/pixel.css src/main/pixel-hud-tokens.test.ts e2e/pixel-hud-skin.spec.ts | wc -l)" = 7
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src/preload src/renderer/pixel/PixelShell.tsx src/main/index.ts src/main/pixel-ipc.ts src/main/pixel-offline.ts src/main/window.ts android scripts docs | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git diff --name-only "$base" -- e2e | grep -v '^e2e/pixel-hud-skin\.spec\.ts$' | wc -l)" = 0
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails = []; total = 0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root = ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total += 1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname', '') + '.' + tc.get('name', ''))
+        sys.exit(0 if total > 0 and len(fails) == 0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > "$D/guard.out" 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' "$D/guard.out"
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-pixel-electron-small-nits > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True, d
+        assert d.get('totalTasks') == 2, d
+        assert d.get('completeTasks') == 2, d
+        assert d.get('remainingPending') == 0, d
+        assert d.get('openQuestionCount') == 0, d
+        assert d.get('diagnostics') == [], d.get('diagnostics')
+        print('T2_VERIFY_OK')
+        "

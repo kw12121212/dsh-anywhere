@@ -1,0 +1,41 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-bound-home-reconnect-loop
+approach:
+  - 在 Android 绑定家里的连接路径上，把「网络可拨通或收到任意 HTTP 响应」改为「家里新网关确实可用」后再恢复计数：仅当 graph.home.handles(clean) 时，NativeShell 的重连探活改走一个只读、无提示、不触发登录/续证的网关健康判定（复用 GatewaySession 对 `/__gw/api/status` 的证书与 JSON 语义，必要时新增最小探针方法）；返回不可达则让 NetworkReconnectCoordinator 返回带增长的退避重试，并沿用 NativeShell 现有的 offlineFailureGate 两连败离线与恢复归零。未绑定的旧入口继续使用 DialProbe 原逻辑。新增可复现 404/401 循环的回归测试与锁定两条分支的结构测试。
+decisions:
+  gateway-health-authoritative:
+    decision: 绑定家里的重连探活必须由家里网关的真实答复判定，而不是任意 HTTP 响应：在 `graph.home.handles(clean)` 分支使用只读、无提示、不登录/不续证的 `GatewaySession.ping`/`HomeAccess.probe`。可达：HTTP 200 且 JSON 对象含布尔 `authenticated`（true/false 均可），或网关白名单内的结构化错误（login_required、invalid_code、device_revoked、device_expired、device_unknown、device_certificate_required、throttled），交回既有 check-in/错误页处理。不可达并映射为 `NetworkFailure`：路由失败、无响应、非网关 HTTP 404/401/HTML/非法 JSON/其他 HTTP 错误，以及网关明确表示暂不可用的 upstream_unavailable/state_unavailable/device_list_unavailable；这些走既有 RetryScheduled、两连败离线与退避。证书不受信（RouteException.untrusted 非空）保留现有 TlsError → ReachableWithAppError → check-in Impostor 的可读安全提示，不进网络失败退避。
+    rationale: 旧入口 404/401 被当成可达会与 checkIn 的 Unreachable 互相清零，形成约 1 秒空转；网关返回 UNAVAILABLE 时 checkIn 也判 Unreachable，若结构化错误一律算可达同样空转，所以只把能交回 checkIn 给出明确行动的网关拒绝算可达。证书不受信是安全事件，沿用既有 TlsError 交给 checkIn 显示“有人冒充”，避免伪装成网络抖动反复退避。
+  reuse-existing-retry:
+    decision: 不新造重试循环、计数或定时器：不可达探针返回协调器已有失败结果（如 NetworkFailure），直接使用既有 RetryScheduled 延迟曲线（1s 起、逐步翻倍、±25% 抖动、30s 封顶）、两连败闸、enterOffline 与恢复归零。网络回调、回前台、手动重试、发送 nudge 等入口与 refreshNetworkFacts、代际、前台标志等前置副作用全部保持；不改变普通 tailnet/非绑定目标的协调器语义。
+    rationale: 最小修面且与 android-client 的 reconnect-liveness-invariants 一致；lesson-f8af3a 说明改走另一协调器入口最容易漏掉前置副作用，本单不搬入口，只改探活判定，因此保留既有副作用。若另起计数器，会与 offlineFailureGate、协调器 attempt 及 leaveOffline 的归零规则形成两套状态。
+  unbound-legacy-unchanged:
+    decision: 未绑定家里时维持原样：DialProbe 对普通地址的语义不变，旧 token 入口的探活/连接/离线/重试/证书信任都不改；只对绑定家里的目标改走网关健康探针。绑定路径的回退旧入口兜底不新增，发现/路线选择/登录/TOTP/证书/吊销/解除绑定语义不变。
+    rationale: 本次是已复现的绑定后重连缺陷，不能扩大到旧入口或未绑定流程（Redmi 升级未绑定时已验证可走旧入口）；绑定后回退旧入口也不符合 phone-home-access 的安全模型。
+  light-lane-no-spec-change:
+    decision: 按团队分级 L2、strict bugfix 的 light lane；不生成 delta spec 或 delta tech。修复的是 phone-home-access.problems-are-named（连不上时按原有离线方式处理）与 android-dsbot 离线重连/弱网两连败行为，不改规格文字。手册矛盾（public-access-runbook §4/§5 与远程登记第 8 步）作为独立 L0 文档提交处理，不混入本变更。立项时副脑禁用，方案先由架构师自审；2026-12-25 副脑恢复后已独立预审通过（0 阻塞），并承担实现独立复核；由铁匠实现、架构师主导和验收。
+    rationale: 现有规格与 android-client 已经要求连不上时进入既有离线方式、自动重连按退避进行、两连败进离线；不需要新增需求，强行加 delta 会扩大评审面。L0 文档与代码修复责任/验证不同，分开提交更清楚；独立复核在副脑恢复后补齐，不改变 lane 或范围。
+  tests-against-real-status:
+    decision: 回归测试必须驱动生产使用的探活分类而不是复制常量：BoundHomeReconnectTest 使用本地假网关/本机 HTTP 服务器或假连接器返回真实 404/401、503 state_unavailable、200 JSON（含 authenticated=false 与合法网关结构化错误）及证书不受信场景，结合真实 HomeAccess.probe、NetworkReconnectCoordinator 与 OfflineFailureGate 断言：非网关 404/401、503 与非法 JSON 时不返回到 Connected、失败计数递增、退避按 1s→2s→4s→8s→16s→30s 增长且不归零、连续失败达到离线阈值；切回 200 后恢复并归零；合法网关结构化错误交回 checkIn，证书不受信返回 TlsError 并由 checkIn 给出 Impostor。结构测试 android-bound-home-reconnect.test.mts 锁定 NativeShell 的绑定分支使用网关健康探针、未绑定分支仍用 DialProbe；至少一项变异（把绑定分支还原为 DialProbe 的任意 HTTP 可达）必须让测试变红。Bind 映射的真实接线由结构测试覆盖，核心行为由 JUnit 覆盖。
+    rationale: 只写源码 grep 证明不了退避与循环；只写协调器 mock 又可能绕开真实分类。使用真实 HTTP 状态与核心协调器能让红基线对应到实际缺陷，并让恢复归零也被验证；结构测试补上 NativeShell 私有闭包无法在 JVM 直接驱动的缺口。
+  keep-offline-ui:
+    decision: 不新增专用中文 UI 文案或改离线/连接状态视觉；修复后的可读错误沿用既有离线查看/连接失败状态。若产品要求明确的「新入口未启用」文案，另开单处理。
+    rationale: 当前用户问题由循环造成；进入既有离线状态已是 phone-home-access 要求的可读失败结果。加新文案要改 strings/多语言/UI，与 L2 bugfix 范围无关。
+alternatives:
+  - option: 只把 DialProbe 全局改成收到 404/401 就不可达
+    reason: 会破坏未绑定旧入口对普通 HTTP 状态的既有判定，也误伤非 home 目标；本单必须保持旧入口流程不变。
+  - option: 在绑定后探测失败时回退旧 token 地址或旧入口
+    reason: 违背绑定后只走家里认证网关的安全模型，且会把切前门前的状态误显示成旧入口可用；不做。
+  - option: 保持 DialProbe 的 Success，只在 NativeShell 中延后清零 offlineFailureGate 并自行另算退避
+    reason: 协调器内部仍会在每次探活成功时清零 attempt，必须再引入第二套退避状态，且成功/失败会继续互相打架；不如让探活本身对非网关响应报失败。
+  - option: 直接切前门或改网关/服务让 13080 指向新网关
+    reason: 这是部署切换，不是客户端缺陷修复；受最终安全审查与老板批准门禁，不能作为本次 bugfix 的验证或前提。
+risks:
+  - 探针若复用完整 checkIn(false) 会触发发现刷新/续证并可能与前台等待确认争用 HomeAccess 的 flow 锁；实现须采用只读网关状态探针（不弹确认、不登录、不续证），或在设计允许范围内证明复用不阻塞、不双重提示。探针仍在既有后台线程链上，不进状态 executor。
+  - JVM/结构测试不能完全覆盖真实 Android 线程、证书与 Tailscale 网络；修复候选包在旧入口仍存在时的真机复测、以及切前门后成功登录，需作为后续验证并用已保留的 Redmi（设备、锁屏、真实登录和节点）完成。
+  - 切前门之前即使修复上线，已绑定设备也只会进入退避/离线而不能在线；客服/操作口径必须说明这是前门未切换的部署限制，不是登录成功。文档修正为独立 L0 提交。
+  - 分类不当会吞掉吊销/登录过期/换绑等合法网关拒绝；必须测试 200 JSON 且 authenticated=false、合法网关结构化拒绝、以及 404/401/HTML/非法 JSON 的区分。除 `UNAVAILABLE`（checkIn 同判 Unreachable，必须进退避，否则互相清零）外，合法网关拒绝不能被当网络失败。
+  - weaker-network-chat-resilience 原本规定 HTTP 401/403、TLS 错与 HTTP 应答不按网络层失败计数；本单边界是：绑定家里且目标是新网关地址时，非网关 404/401/HTML/非法 JSON 与网关 `UNAVAILABLE` 按网络失败计数（checkIn 同样判 Unreachable，否则互相清零空转）；合法网关的登录/吊销/换绑/限流等结构化拒绝仍算可达，TLS 错仍走 `TlsError` 交回 checkIn、不计网络失败。该边界已在 design/tasks 写明；若后续认为需要改规范文字，应走 delta spec/full lane，而不是静默偏离。

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: gotoolchain-go-govulncheck-path-e934ff
+  title: 用 GOTOOLCHAIN 切到较旧 Go 跑 govulncheck 会混用两套工具链，要把目标工具链放进 PATH
+category: tooling
+status: active
+created_at: '2026-12-24T07:09:53.690Z'
+updated_at: '2026-12-24T07:09:53.690Z'
+context: 本机默认 Go 1.27.3，要用固定的 Go 1.26.x 扫描 android/tstunnel
+observation: 只设 GOTOOLCHAIN=go1.26.1 运行 govulncheck，即使它本身由 Go 1.26 编译，也报 package requires newer Go version go1.27 并以 EXIT=1 退出；这是加载失败，不是扫描结果
+takeaway: 把目标版本的 bin 目录放到 PATH 最前并设 GOTOOLCHAIN=local，扫描前打印 go version；govulncheck 用同一主次版本编译。退出码 0 是无可达漏洞、3 是有漏洞，1 是没扫成，不能当成任何一种结论；用 -show verbose 才会列出未调用到的漏洞
+applies_when: 用与本机默认版本不同的 Go 工具链运行 govulncheck 或其他会自行调用 go list 的分析工具时
+occurrences:
+  - origin: fix-go-toolchain-security
+    date: '2026-12-24'
+    evidence: evidence-logs/2026-12-24-fix-go-toolchain-security：首次扫描 EXIT=1；改用 PATH 加 GOTOOLCHAIN=local 后，go1.26.1 得 37 个可达漏洞（EXIT=3），go1.26.12 得 No vulnerabilities found（EXIT=0）

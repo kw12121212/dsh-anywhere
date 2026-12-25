@@ -98,7 +98,7 @@ import { newlyUnlockedProjects, projectBoardInteractables, readTownCelebrated, u
 import { earliestPendingAt, isDailyNewsUnread, mailboxInteractables, readDailyNewsReadDay, writeDailyNewsReadDay } from './town-daily-news'
 import { friendshipHearts, friendshipSignature, friendshipStates } from './town-friendship'
 import { TownProjectsPanel } from './TownProjectsPanel'
-import type { Lang } from './status'
+import type { Action, Lang } from './status'
 
 export interface ShellProps {
   lang: Lang
@@ -271,6 +271,20 @@ function browserClockEnv(): AnimationClockEnv {
     clearTimer: (handle) => window.clearTimeout(handle as number),
     now: () => performance.now(),
     isVisible: () => document.visibilityState !== 'hidden'
+  }
+}
+
+/**
+ * 顶栏状态灯上动作的回调（add-pixel-status-lamp-retry）：目前只有重试，走与完整面板相同的重试通道
+ * （主进程 retry 会清零退避并作废在途握手再重来）。接口缺失安全，并同时吞掉同步抛错与 Promise 拒绝（lamp-retry-error-safe）：
+ * 重连中点击不能把未处理异常带到页面上，这次没发出去就等下一次自动重连。
+ */
+function onStatusLampAction(action: Action): void {
+  if (action !== 'retry') return
+  try {
+    void Promise.resolve(window.dshPixel?.retry?.()).catch(() => {})
+  } catch {
+    // 同步抛错：与拒绝同样按「这次重试没发出去」处理
   }
 }
 
@@ -1711,8 +1725,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
   inworldDataRef.current = { roomRaw: currentRoom ?? undefined, work: team?.work }
   const roomCrumb: string =
     roomName ?? (hasRoom ? s.roomFallback : (botName ?? (hasBot ? s.chatFallback : s.roomFallback)))
-  // 在线时的紧凑状态（online-status-lamp-layout）：顶栏状态灯与顶栏下方的版本/旧远端提示条，文案取 statusView。
-  const statusLite = online && snapshot !== undefined ? statusView(snapshot, lang) : null
+  // 顶栏的紧凑状态（online-status-lamp-layout）：有连接快照就显示状态灯与顶栏下方的版本/旧远端提示条，文案取 statusView。
+  // 缓存内容先上屏时连接可能还在进行（fix-offline-first-display）：状态灯如实反映连接中/重连中/在线，data-status 是真实状态，不伪装在线。
+  const statusLite = snapshot !== undefined ? statusView(snapshot, lang) : null
+  // 离线徽标与面包屑只在真实断开（重连中）时显示，连接中不算离线；没有快照（既有挂法）时退回 online 入参。
+  // 发送与离线队列仍只用 online 入参（快照状态为在线），行为不变。
+  const offlineShown = snapshot !== undefined ? snapshot.status === 'reconnecting' : !online
   const chatTarget: ChatTarget | null =
     nav.level === 'room' && nav.roomId !== null ? (currentRoom !== undefined ? { kind: 'room', id: nav.roomId } : { kind: 'bot', id: nav.roomId }) : null
   const targetKey = chatTarget === null ? '' : `${chatTarget.kind}:${chatTarget.id}`
@@ -2777,7 +2795,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               {s.farmCrumb}
             </span>
           )}
-          {!online && (
+          {offlineShown && (
             // 离线提示同时在状态条与面包屑出现；像素场景内不画水印
             <span class="pixel-shell__crumb pixel-shell__crumb--offline" data-testid="crumb-offline">
               {s.offline}
@@ -2790,12 +2808,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               {s.unread(unread.total)}
             </span>
           )}
-          {!online && (
+          {offlineShown && (
             <span class="pixel-shell__offline" data-testid="shell-offline-badge">
               {s.offline}
             </span>
           )}
-          {statusLite !== null && snapshot !== undefined && <StatusLamp snapshot={snapshot} lang={lang} />}
+          {statusLite !== null && snapshot !== undefined && <StatusLamp snapshot={snapshot} lang={lang} onAction={onStatusLampAction} />}
           <button
             type="button"
             class="pixel-icon-btn"
@@ -3926,7 +3944,12 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
               void window.dshPixel
                 ?.offlineClearCache?.()
                 .then((ok) => {
-                  if (ok) setOfflineCleared(true)
+                  if (ok) {
+                    // 缓存已清：现有命中与在途的旧搜索响应都属于已删除的数据，立即清掉并作废（查询文本保留）
+                    offlineSearchSeq.current += 1
+                    setOfflineHits([])
+                    setOfflineCleared(true)
+                  }
                 })
                 .catch(() => {})
             }}

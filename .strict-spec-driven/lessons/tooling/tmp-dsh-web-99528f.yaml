@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: tmp-dsh-web-99528f
+  title: 家里主机每天按计划重启：验收日志只放 /tmp 会丢，现场门写死 dsh-web 进程号会误报
+category: tooling
+status: active
+created_at: '2026-12-24T02:48:41.760Z'
+updated_at: '2026-12-24T02:48:41.760Z'
+context: 跨夜推进一个变更：前一晚跑完全部验收，第二天早上评审。任务命令把日志写到 /tmp，现场未动门断言 dsh-web 的 MainPID 等于固定值。
+observation: 主机按计划重启后 /tmp 下全部验收日志消失，评审无证据可查，只能整套重跑；dsh-web 随系统启动换了进程号，现场未动门报失败，但并没有人重启过它。
+takeaway: 验收日志和退出码跑的当时就写进仓库外的持久证据目录，并记下 HEAD、起止时间与命令原文；现场未动门断言服务 active/running、进程号大于 0、NRestarts 为 0，不写死进程号。
+applies_when: 在家里主机上给变更写验证命令或留验收证据，且评审、归档可能隔夜进行时
+occurrences:
+  - origin: remote-enroll-pairing-code
+    date: '2026-12-24'
+    evidence: 2026-12-24 08:00:36 主机重启，/tmp/pair-*.log 全部丢失；dsh-web MainPID 由 1466 变为 1081，live-untouched 判据在 76bbddb8 改为不写死进程号

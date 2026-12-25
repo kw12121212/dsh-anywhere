@@ -250,7 +250,7 @@ func TestPrepStateAtomic(t *testing.T) {
 
 // TestPrepStateDir 状态目录在仓库外同级。
 func TestPrepStateDir(t *testing.T) {
-	const repo = "/home/wx766/Code/dsh-anywhere"
+	const repo = "/home/user/Code/dsh-anywhere"
 	abs, err := filepath.Abs(repo)
 	if err != nil {
 		abs = repo

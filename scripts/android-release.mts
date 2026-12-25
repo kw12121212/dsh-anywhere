@@ -4,11 +4,12 @@
 // 步骤序列（任一前置不满足即失败退出且不上传）：
 //   1. 前置校验：工作区干净、HEAD 正好位于 v<package.json version> tag 提交、
 //      对应 GitHub Release 已存在（由现有 Release 工作流创建）、keystore 可用、
-//      DSH_UPDATES_DIR 已设置且目录存在（自托管同步强制）；
-//   2. 构建：node scripts/build-android-tstunnel.mts（stamp 幂等）+ assembleRelease；
+//      DSH_UPDATES_DIR 已设置且目录存在（自托管同步强制）、家里两张根证书与固定指纹清单相符；
+//   2. 构建：node scripts/build-android-tstunnel.mts --force（不用缓存，干净重建）+ assembleRelease；
 //   3. 产物：复制为 DSH-Anywhere-<version>.apk 并生成同名 .sha256
 //      （版本唯一来源 package.json；APK 的 sha256 是独立文件，不进桌面 SHA256SUMS）；
-//   4. 签名核验：apksigner verify --print-certs 与 keystore 侧证书 DN 比对；
+//   4. 核验：从最终 APK 取出内置根证书按固定指纹清单逐张比对；apksigner verify --print-certs
+//      与 keystore 侧的证书 SHA-256 都须等于固定的发布签名指纹；
 //   5. 自托管同步（先于 GitHub 上传，本地写盘幂等可重跑）：APK、.sha256 与
 //      latest.json（version_code 按 MAJOR*10000+MINOR*100+PATCH 派生）写入 diagserve 的
 //      updates 目录，latest.json 以临时文件加改名原子落盘，旧版本文件保留；
@@ -22,7 +23,10 @@ import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { homeRootsProblems, loadFingerprints } from './home-roots.mts'
+import type { HomeRootFingerprints } from './home-roots.mts'
 import { readPackageVersion } from './package-version.mts'
+import { packageRootProblems, runnerExec } from './verify-package-roots.mts'
 
 const repoRoot = fileURLToPath(new URL('..', import.meta.url))
 
@@ -114,6 +118,7 @@ export function preflight(
   version: string,
   env: NodeJS.ProcessEnv = process.env,
   fileExists: (path: string) => boolean = existsSync,
+  pinned: () => HomeRootFingerprints = loadFingerprints,
 ): string | null {
   // 1. 工作区干净。
   const status = runner('git', ['status', '--porcelain'])
@@ -149,6 +154,10 @@ export function preflight(
   if (!fileExists(updatesDir)) {
     return `DSH_UPDATES_DIR 目录不存在：${updatesDir}（检查 WSL/diagserve 目录是否存在与路径拼写）`
   }
+
+  // 6. 家里根证书齐全且与固定指纹清单相符：缺了照样能构建，但装上后绑定不了家里电脑。
+  const roots = homeRootsProblems(env, { pinned })
+  if (roots.length > 0) return `家里根证书不合规：${roots.join('；')}`
   return null
 }
 
@@ -164,15 +173,19 @@ export function assetExists(runner: Runner, tag: string, name: string): boolean 
   }
 }
 
-/** 从 apksigner 与 keystore 侧输出提取证书 DN 并比对。 */
+// 发布签名证书的 SHA-256。换证书会让已装的 App 无法覆盖升级，所以固定在这里；真要更换时与测试一起改。
+const RELEASE_CERT_SHA256 = '49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8'
+
+/** APK 与 keystore 两侧各恰好一张证书，且 SHA-256 都等于固定的发布签名证书；缺失、多个或认不出格式都算不符。 */
 export function certificatesMatch(apksignerOut: string, keytoolOut: string): boolean {
-  const dn = (s: string): string | null => {
-    const m = /CN=DSH Anywhere,\s*O=Keepwriting/.exec(s)
-    return m ? m[0].replace(/\s+/g, '') : null
+  // 先数出所有指纹行，再逐行严格解析：其他形态的签名者（如按系统版本区分的）也计入个数。
+  const only = (out: string, line: RegExp, format: RegExp): string | null => {
+    const lines = out.split(/\r?\n/).filter((l) => line.test(l))
+    return lines.length === 1 ? (format.exec(lines[0]!.trim())?.[1]?.replaceAll(':', '').toLowerCase() ?? null) : null
   }
-  const a = dn(apksignerOut)
-  const k = dn(keytoolOut)
-  return a !== null && a === k
+  const apk = only(apksignerOut, /certificate SHA-256 digest:/i, /^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$/i)
+  const keystore = only(keytoolOut, /SHA256:/i, /^SHA256: ((?:[0-9a-f]{2}:){31}[0-9a-f]{2})$/i)
+  return apk === RELEASE_CERT_SHA256 && keystore === RELEASE_CERT_SHA256
 }
 
 /** gradle 调用按平台选入口：win32 的 CreateProcess 不能执行无扩展名 POSIX 脚本，走 gradlew.bat 且经 shell。 */
@@ -208,7 +221,7 @@ export function shellCommandLine(command: string, args: string[]): string {
   return [command, ...args].map(quoteForCmd).join(' ')
 }
 
-/** keytool 证书 DN 查询：-v 才输出 DN；密码经 -storepass:env 注入环境，不进命令行。 */
+/** keytool 证书指纹查询：-v 才输出 SHA-256 指纹；密码经 -storepass:env 注入环境，不进命令行。 */
 export function keytoolInvocation(storeFile: string, keyAlias: string, storePassword: string): { command: 'keytool'; args: string[]; env: Record<string, string> } {
   return {
     command: 'keytool',
@@ -224,12 +237,25 @@ function describeFailure(r: RunnerResult): string {
   return s ? `：${s.slice(0, 120)}` : ''
 }
 
-export function main(argv: string[] = process.argv.slice(2), runner: Runner = spawnRunner, env: NodeJS.ProcessEnv = process.env, fileExists: (path: string) => boolean = existsSync): void {
+export interface MainOptions {
+  /** 固定指纹清单与 APK 输出目录，供测试替换。 */
+  pinned?: () => HomeRootFingerprints
+  outDir?: string
+}
+
+export function main(
+  argv: string[] = process.argv.slice(2),
+  runner: Runner = spawnRunner,
+  env: NodeJS.ProcessEnv = process.env,
+  fileExists: (path: string) => boolean = existsSync,
+  options: MainOptions = {},
+): void {
+  const pinned = options.pinned ?? loadFingerprints
   const overwrite = argv.includes('--overwrite')
   const version = readPackageVersion(join(repoRoot, 'package.json'))
   console.log(`==> android-release v${version}${overwrite ? '（--overwrite 覆盖同名资产）' : ''}`)
 
-  const problem = preflight(runner, version, env, fileExists)
+  const problem = preflight(runner, version, env, fileExists, pinned)
   if (problem) fail(problem)
 
   const apkName = apkArtifactName(version)
@@ -238,15 +264,15 @@ export function main(argv: string[] = process.argv.slice(2), runner: Runner = sp
     fail(`Release ${tag} 已有同名资产 ${apkName}：确认后用 --overwrite 覆盖`)
   }
 
-  // 构建：AAR（stamp 幂等）+ assembleRelease。
-  const aar = runner('node', ['scripts/build-android-tstunnel.mts'])
+  // 构建：AAR 强制干净重建（不复用缓存，避免打进与当前工具链不一致的旧 AAR）+ assembleRelease。
+  const aar = runner('node', ['scripts/build-android-tstunnel.mts', '--force'])
   if (aar.status !== 0) fail('AAR 构建失败（scripts/build-android-tstunnel.mts）')
   const gradleCmd = gradleInvocation()
   const gradle = runner(gradleCmd.command, gradleCmd.args, gradleCmd.shell ? { shell: true } : undefined)
   if (gradle.status !== 0) fail(`assembleRelease 失败${describeFailure(gradle)}`)
 
   // 产物命名 + sha256。
-  const outDir = join(repoRoot, 'android', 'app', 'build', 'outputs', 'apk', 'release')
+  const outDir = options.outDir ?? join(repoRoot, 'android', 'app', 'build', 'outputs', 'apk', 'release')
   const built = join(outDir, 'app-release.apk')
   if (!fileExists(built)) fail(`未找到构建产物：${built}`)
   const apk = join(outDir, apkName)
@@ -256,7 +282,11 @@ export function main(argv: string[] = process.argv.slice(2), runner: Runner = sp
   // 格式与 sha256sum 兼容：<hash>  <filename>（两个空格）。
   writeFileSync(shaFile, `${sha256}  ${apkName}\n`)
 
-  // 签名核验：apksigner 证书 DN 与 keystore 侧一致（Android SDK build-tools）。
+  // 根证书核验：看的是最终 APK，不是构建输入（缓存或打包配置都可能让两者不同）。
+  const roots = packageRootProblems(apk, pinned(), { exec: runnerExec(runner) })
+  if (roots.length > 0) fail(`最终 APK 的家里根证书不合规，拒绝发布：${roots.join('；')}`)
+
+  // 签名核验：apksigner 与 keystore 侧都是固定的发布签名证书（Android SDK build-tools）。
   const androidHome = env.ANDROID_HOME ?? join(env.LOCALAPPDATA ?? '', 'Android', 'Sdk')
   const verify = runner(apksignerPath(androidHome), ['verify', '--print-certs', apk], process.platform === 'win32' ? { shell: true } : undefined)
   if (verify.status !== 0) fail(`apksigner verify 失败${describeFailure(verify)}`)

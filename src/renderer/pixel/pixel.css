@@ -99,6 +99,15 @@ button[aria-pressed='true'] {
   border-color: var(--px-accent);
 }
 
+/* 顶栏状态灯旁的重试按钮：描边随状态灯文字色，悬停变强调色；其余紧凑样式在 StatusPanel.tsx 内联 */
+.pixel-status-lamp-retry {
+  border: 1px solid currentColor;
+}
+
+.pixel-status-lamp-retry:hover {
+  border-color: var(--px-accent);
+}
+
 ::placeholder {
   color: var(--px-muted);
   opacity: 1;

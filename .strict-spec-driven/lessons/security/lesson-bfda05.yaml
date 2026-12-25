@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-bfda05
+  title: 给内部处理函数加对外入口时，它写的日志和错误文本也一起对外了
+category: security
+status: active
+created_at: '2026-12-22T08:04:18.244Z'
+updated_at: '2026-12-22T08:04:18.244Z'
+context: diagserve-discovery-public：对外的诊断上报入口直接复用管理入口的处理函数
+observation: 新入口自己的访问日志只记固定字段，测试也通过；但复用的处理函数在校验失败时把请求里的 kind、platform 和未知字段名写进日志，标准库下载逻辑的 404/416 则返回纯文本，都绕过了新入口的约定。原测试只提交了合法内容，没有发现。
+takeaway: 复用内部处理函数时，给它换上静音日志或脱敏日志，并统一改写它与标准库产生的拒绝响应。日志测试要覆盖每一种拒绝路径，并断言请求数与日志条数相等。
+applies_when: 把只在本机或内网使用的处理函数接到新的对外入口时
+occurrences:
+  - origin: diagserve-discovery-public
+    date: '2026-12-22'
+    evidence: 架构师复现：kind 为 SECRET-KIND-XYZ 的报告返回 400，日志出现该值；修正后 TestPublicLogs 断言 6 个请求恰好 6 条日志

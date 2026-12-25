@@ -132,7 +132,7 @@ requirements:
         - THEN: 直接进入团队页骨架，不出现首次设置页或重新认证页
   session-expired-reauth:
     strength: MUST
-    statement: 会话失效时（原生请求对干净地址收到 401，http 与 https 地址同样判定），App 先自动重试一次，仍失效则把主界面切换为本地重新认证提示页：说明需要在 DSH 主机上运行 dsh-url 获取新地址，并提供「打开设置」按钮；提示页不显示 token，也不显示 dsh 返回的 401 原文。在重新认证提示页经设置页粘贴新的带 token 地址并保存后，无需重启 App 即恢复团队页骨架。
+    statement: 会话失效时（原生请求对干净地址收到 401，http 与 https 地址同样判定），App 先自动重试一次，仍失效则把主界面切换为本地重新认证提示页：说明需要在 DSH 主机上运行 dsh-url 获取新地址，并提供「打开设置」按钮；提示页不显示 token，也不显示 dsh 返回的 401 原文。在重新认证提示页经设置页粘贴新的带 token 地址并保存后，无需重启 App 即恢复团队页骨架。 绑定了家里电脑时不适用，改按 phone-home-access 处理。
     scenarios:
       'reauth-recovers-native:':
         - GIVEN: 主界面显示重新认证提示页
@@ -188,7 +188,7 @@ requirements:
         - THEN: 隧道凭持久状态自动重连，卡片先显示连接中随后回到已连接，全程无需输入 key
   proxy-split-routing:
     strength: MUST
-    statement: App 的全部原生网络请求（探测、会话建立、API、feed 长连接）按目标分流：tailnet 目标（100.64.0.0/10、fd7a:115c:a1e0::/48、*.ts.net、MagicDNS 短名）经内嵌 Tailscale 节点的 SOCKS5 转发，其他目标经手机网络直连；feed 的 SSE 长连接在同一分流路径上持续工作；非 tailnet 的 harness 地址在隧道任何状态下都照常直连，不受隧道影响；不存在本机监听的代理端口。
+    statement: App 的全部原生网络请求（探测、会话建立、API、feed 长连接）按目标分流：tailnet 目标（100.64.0.0/10、fd7a:115c:a1e0::/48、*.ts.net、MagicDNS 短名）经内嵌 Tailscale 节点的 SOCKS5 转发，其他目标经手机网络直连；feed 的 SSE 长连接在同一分流路径上持续工作；非 tailnet 的 harness 地址在隧道任何状态下都照常直连，不受隧道影响；不存在本机监听的代理端口。 绑定了家里电脑时，发往家里主机名的请求按 home-route-selection 选路，其他目标照旧。
     scenarios:
       'native-split-dial:':
         - GIVEN: 已配置 tailnet 上的 harness 地址，隧道已连接
@@ -196,7 +196,7 @@ requirements:
         - THEN: 请求全部经内嵌节点发出，feed 持续收到事件；非 tailnet 地址的全部请求经手机网络直连
   tunnel-gated-tailnet-load:
     strength: MUST
-    statement: 配置的 harness 地址为 tailnet 目标时，原生骨架按隧道状态联动：隧道未配置时显示需要接入 tailnet 的本地说明与「去设置」入口，不发起连接；隧道连接中、需要 key 或失败时显示隧道状态与「重试连接」「去设置」入口；隧道变为已连接后自动进入连接流程（探测、feed 同步）；全部网络请求（探测、会话、API、feed）经同一分流路径发出（tailnet 目标经内嵌节点 SOCKS5、其余直连）。
+    statement: 配置的 harness 地址为 tailnet 目标时，原生骨架按隧道状态联动：隧道未配置时显示需要接入 tailnet 的本地说明与「去设置」入口，不发起连接；隧道连接中、需要 key 或失败时显示隧道状态与「重试连接」「去设置」入口；隧道变为已连接后自动进入连接流程（探测、feed 同步）；全部网络请求（探测、会话、API、feed）经同一分流路径发出（tailnet 目标经内嵌节点 SOCKS5、其余直连）。 绑定了家里电脑时不适用：Tailscale 只是其中一条路线，隧道未连接不妨碍其他路线。
     scenarios:
       'auto-connect-on-tunnel-up:':
         - GIVEN: 已配置 tailnet 地址，骨架显示隧道等待面板

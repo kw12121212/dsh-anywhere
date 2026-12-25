@@ -55,6 +55,7 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
   const client = api ?? defaultApi()
 
   const [info, setInfo] = useState<OfficeAboutInfo | null>(null)
+  const homeBound = info?.homeBound === true
   const [sourceInput, setSourceInput] = useState('')
   const [sourceStatus, setSourceStatus] = useState<string | null>(null)
   const [sourceError, setSourceError] = useState<string | null>(null)
@@ -256,14 +257,16 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
           placeholder={t.aboutOfficeSourcePlaceholder}
           aria-label={t.aboutOfficeSourceLabel}
           data-testid="about-update-source-input"
+          readOnly={homeBound}
           onInput={(e) => setSourceInput((e.target as HTMLInputElement).value)}
         />
       </label>
+      {homeBound && <p data-testid="about-home-bound">{t.aboutOfficeHomeBound}</p>}
       <div class="pixel-settings-actions">
-        <button type="button" onClick={() => void handleSaveSource()} data-testid="about-update-source-save">
+        <button type="button" disabled={homeBound} onClick={() => void handleSaveSource()} data-testid="about-update-source-save">
           {t.aboutOfficeSourceSave}
         </button>
-        <button type="button" onClick={() => void handleClearSource()} data-testid="about-update-source-clear">
+        <button type="button" disabled={homeBound} onClick={() => void handleClearSource()} data-testid="about-update-source-clear">
           {t.aboutOfficeSourceClear}
         </button>
         <button type="button" disabled={checking || downloading} onClick={() => void handleCheck()} data-testid="about-check-update-btn">

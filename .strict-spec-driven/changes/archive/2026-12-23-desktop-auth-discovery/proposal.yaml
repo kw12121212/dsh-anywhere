@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: desktop-auth-discovery
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 桌面端可以绑定家里电脑：在设置窗口或首次设置页粘贴家里终端显示的一行文字，核对指纹，家里按 y，就完成地址、设备登记和登录
+    - 绑定后远程页面、主进程请求、更新和诊断都自动在局域网、公网中转、Tailscale 之间选路，并出示这台电脑的设备证书
+    - 会话到期时自动重新登录；被吊销、过期或有人冒充家里时说明原因，不反复重连
+    - 设置窗口显示绑定状态、当前路线、地址获取时间，可以重新绑定和解除绑定
+  why:
+    - 公网入口要求设备证书和动态码后，靠粘贴 dsh-url 的桌面端一条路也走不通
+    - 老板确认桌面端仍在使用，要求 Windows、macOS、Linux 同期支持
+scope:
+  in:
+    - src/main 下的绑定、发现、选路、证书核对、登录、本机转发口；设置窗口与首次设置页；更新与诊断接线
+    - 构建时从本机文件读入家里根证书，与 Android 用同一份；没有文件时绑定不可用，其他功能照常
+    - 规格 desktop-home-access，以及 session-auth、diagnostics-reporting 中受影响的条目；技术标准 electron-layout-security、security-secrets
+  out:
+    - 不部署、不发版、不碰现网；Windows 与 macOS 真机、真实钥匙串要等老板确认「开始」或另行批准
+    - 不删除粘贴 dsh-url 的旧方式，切换前门之后再停用
+    - 不改 Android 与 Go 工具；不做浏览器支持
+unchanged_behavior:
+  - 没有绑定的桌面端：地址保存、token 换会话、远程页面、像素办公室、更新、诊断都和现在一样
+  - 绑定不删除原来的地址、更新源和诊断端点；解除绑定后恢复使用

@@ -19,6 +19,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.MessageCollapse
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /**
  * 聊天长内容消息共享正文组件：短消息直接渲染 MarkdownText 零改动；
@@ -33,9 +34,10 @@ internal fun CollapsibleMessageBody(
     onOpenLink: (String, Boolean) -> Unit,
     collapse: MessageCollapse.Result = remember(markdown) { MessageCollapse.evaluate(markdown) },
     buttonColor: Color = MaterialTheme.colorScheme.primary,
+    muted: Color = AppColors().inkMuted,
 ) {
     if (!collapse.collapsible) {
-        MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+        MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = muted)
         return
     }
     Column {
@@ -43,6 +45,7 @@ internal fun CollapsibleMessageBody(
             markdown = if (expanded) markdown else collapse.previewMarkdown,
             onCopyBlock = onCopyBlock,
             onOpenLink = onOpenLink,
+            muted = muted,
         )
         val label = if (expanded) {
             tr("收起 ▴", "Collapse ▴")

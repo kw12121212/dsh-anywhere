@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-electron-small-nits
+approach:
+  - 把状态灯重试按钮的边框移到 `pixel.css` 的 `.pixel-status-lamp-retry` 类与 `:hover` 规则，内联样式只留不影响 hover 的紧凑属性；`StatusLamp` 内用实例 ref 做 500ms 点击冷却与按钮卸载时的焦点回归（仅当焦点原本在按钮上且已落回 body/null，目标为 `tabIndex=-1` 的状态灯）。e2e 在 1024×768 的真实 Electron 窗口里，用 FakeDsh 暂停制造重连中，实测按钮矩形、scrollWidth、whiteSpace、与状态灯同一行、悬停 computed borderColor 等于 `--px-accent`，并在按钮聚焦状态下恢复正常后断言 activeElement 为状态灯。`ChatPanel` 在二次重试 false/抛错后再读一次队列行状态，queued/sending 改标排队，其余维持未发送。
+decisions:
+  lamp-hover-css-class:
+    decision: 状态灯重试按钮描边改由 CSS 类提供（base 与 `:hover`），按钮加冷却 500ms 防连点，卸载时把曾聚焦过的焦点还给状态灯（不抢其它焦点）；ChatPanel 二次重试失败后再查队列状态，queued/sending 显示排队；e2e 在 1024 宽实测布局、悬停与焦点。
+    rationale: 内联 `border` 简写优先级高于 `button:hover` 的 `border-color`，必须移到有 `:hover` 的类规则；重复点击会清零退避/打断握手，实例级冷却（500ms）避免连点又不永久禁用按钮；焦点随卸载落到 body 会丢失键盘位置，状态灯 `tabIndex=-1` 可程序聚焦且不进 Tab 序；`jsdom/happy-dom` 无布局无法量 1024 宽，需要真实 Electron 页面 e2e；ChatPanel 的复查避免把已回队列的行误显未发送，成本仅一次只读列表调用。
+  light-lane-l1-skip-pre-review:
+    decision: lane=light、L1（单仓低风险小修、不改接口/规格）；本单无 delta-spec/delta-tech/delta-scene，按团队分级跳过方案预审，保留实现评审；副脑禁用到 12-25，实现评审由架构师兜底并注明「无独立复核」，12-26 后可补审。
+    rationale: 现有 `pixel-office-hud-skin` 重试语义与离线重试行为已在规格内，本单仅修实现 NIT 与补测试；L1 按团队分级跳方案预审、保留实现评审；副脑 12-25 全天仍禁用。
+  renderer-only-no-ipc:
+    decision: 不改主进程/IPC/preload/离线存储与 PixelShell 的 retry 通道；只在 renderer 的 StatusPanel/CSS/ChatPanel 与测试/e2e 内修复。
+    rationale: 避免触碰主进程与跨进程契约（L1 风险最小）；冷却、焦点、hover 均可只在组件/CSS 层实现；ChatPanel 复查复用已有 `offlineListQueue` 只读接口。
+alternatives:
+  - option: 用内联样式或 JS `onMouseEnter` 改 borderColor
+    reason: 需要额外状态与重渲染且不能表达原生 `:hover` 语义；CSS 类规则最简并与全局按钮 hover 一致。
+  - option: 删掉内联 border、完全沿用全局 button 样式
+    reason: 全局 button 的 border 用 `--px-border` 而非 currentColor，且 padding/font 会破坏紧凑外观；类规则保留原描边并只让 hover 生效。
+  - option: 在 PixelShell 模块级 onStatusLampAction 里做时间节流
+    reason: 模块级状态跨挂载与测试残留、与外壳耦合；放 StatusLamp 组件实例 ref 更局部且可单测。
+  - option: 连点后永久 disabled 直到状态变化
+    reason: 重试后若仍为重连中，按钮永久不可用，用户无法再次手动重试；时间冷却更符合语义。
+  - option: 按钮卸载时把焦点移到顶栏其它按钮（如静音按钮）
+    reason: 会劫持用户当前意图并落到无关控件；状态灯是状态播报区，`tabIndex=-1` 可程序聚焦且不新增 Tab 停靠点。
+  - option: 在 1024 宽用 happy-dom/jsdom 量按钮尺寸
+    reason: jsdom/happy-dom 不做布局，宽高恒为 0；只能真实 Electron/Chromium 页面量。
+risks:
+  - e2e 在 1024×768 下依赖 Xvfb 屏幕足够、无窗口管理器，且 `setContentSize` 后 innerWidth 可能不是恰好 1024；测试内断言实际值并如实报告，不通过放宽阈值绕过，失败停手报告。
+  - hover computed style 依赖真实指针事件：测试须先把鼠标移开再 hover，断言 `borderTopColor` 等于 `--px-accent` 探针值；若 flaky 停手报告，不改成仅结构断言（结构断言另在单测与 pixel-hud-tokens 测试）。
+  - 焦点恢复依赖浏览器在卸载聚焦按钮后把 activeElement 落到 body；若真实 Electron 行为不同（如转到其它元素），按 e2e 实测调整，保留「不抢其它焦点」分支。
+  - 500ms 冷却期间第二次点击被忽略（有意防连点）；与完整面板重试不防连点的现状不同，记残余/说明；如 Chief 要求完全一致可回调。
+  - ChatPanel 二次 false 后多一次 offlineListQueue 只读调用；接口缺失/异常按 absent → 仍未发送，不会误入队；残余 B（列表读取失败回退入队撞主键）保持原设计口径。
+  - 本单 e2e 只覆盖中文/默认主题/一个 1024×768 窗口；英文、其他主题与非 1024 宽度由既有 nowrap/主题测试与后续实测覆盖；未做模拟器/真机（Electron 由 e2e 实跑）。
+  - 实现评审无独立复核（副脑禁用到 12-25），12-26 后可补审/抽查；L1 跳过方案预审按团队分级。

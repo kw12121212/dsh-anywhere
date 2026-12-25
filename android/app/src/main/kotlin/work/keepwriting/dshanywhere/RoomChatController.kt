@@ -71,6 +71,11 @@ class RoomChatController(
      * 401/403 等非网络失败不触发。缺省为 null——不触发，行为同以前。
      */
     private val onSendNetworkFailure: (() -> Unit)? = null,
+    /**
+     * 纯文字发送失败退回草稿（chat-draft-persistence）：在线发送失败且该行无附件、正文非空时，从发送箱移除该行并经此通道
+     * 把文字与待复用 requestId 写回该群草稿（外壳注入 PhonePrefsStore.restoreChatDraft）。缺省 null——失败仍留「未发送」行。
+     */
+    private val onRestoreDraft: ((key: String, text: String, requestId: String?) -> Unit)? = null,
 ) {
     data class Row(val key: Long, val item: ChatRender.Item)
 
@@ -122,6 +127,8 @@ class RoomChatController(
         private set
     var loadingEarlier by mutableStateOf(false)
         private set
+    /** 「加载更早」代际：UI 线程在 loadEarlier() 里读取，executor 线程在换群时递增，所以是 volatile；在途旧页的回调据此丢弃（fix-android-load-earlier-stale-guard）。 */
+    @Volatile private var loadEarlierGen = 0
     var running by mutableStateOf<List<String>>(emptyList())
         private set
     /** 停止请求在途的成员（fix-room-stop-entries）：成员活动行上的停止键在请求期间禁用，回调后清除。 */
@@ -174,6 +181,12 @@ class RoomChatController(
     private var serverCount = 0
 
     private fun keyOf(id: String) = work.keepwriting.core.ChatCache.key(hostOf(), "room", id)
+
+    /**
+     * 群的草稿键（chat-draft-persistence）：与聊天缓存同口径（宿主 + room + id）。页面按自己的 roomId 取键，
+     * 这样切换群的第一帧就拿到新群的键（控制器打开在 executor 上异步完成）；不传 id 为当前打开的群，没打开为 null。
+     */
+    fun draftKey(id: String? = roomId): String? = id?.let { keyOf(it) }
 
     private fun pruneMetaToCache() {
         val activeKeys = cache.keys().toSet()
@@ -265,6 +278,8 @@ class RoomChatController(
             pageMaxTime = -1L
             attachments.clear() // 0.4.3 暂存池不绑定 sessionId，切换群聊必须清空草稿附件，避免跨群串发
             refreshOutboxView() // 发送箱按群保存：换群显示目标群自己的本地行
+            loadEarlierGen++ // 换群聊：在途的旧「加载更早」应答作废，在途标记不带入新群（缓存命中与未命中都覆盖）
+            loadingEarlier = false
             val k = keyOf(id)
             val hit = cache[k]
             if (hit != null) {
@@ -282,7 +297,6 @@ class RoomChatController(
                 rows = emptyList()
                 cursor = null
                 canLoadEarlier = false
-                loadingEarlier = false
                 announcement = null
                 pageMaxTime = -1L
                 pageUserRows = emptyList()
@@ -294,6 +308,8 @@ class RoomChatController(
             offlineEmptyText = null
             prefetchedEarlier.clear()
             pendingAnchor = null
+            anchorHydrationGen++ // 换群聊：在途的旧阅读位置水合作废（fix-android-offline-queue-robustness）
+            hydratingAnchor = false
             running = emptyList()
             stoppingMembers = emptySet()
             stoppingRoom = false
@@ -447,6 +463,8 @@ class RoomChatController(
 
     /** 为找回阅读位置读更早页在途。 */
     private var hydratingAnchor = false
+    /** 阅读锚点水合代际（fix-android-offline-queue-robustness）：换群聊时自增，让在途的旧水合回调作废；只增不减。 */
+    private var anchorHydrationGen = 0
 
     /** 行的稳定键（reading-position-persistence）：消息按序号或时间；分隔符等非消息行没有。 */
     private fun stableKeyOf(item: ChatRender.Item): String? =
@@ -458,6 +476,7 @@ class RoomChatController(
      * 本地缓存链走）；仍未命中回落到最新底部。正在加载更早页时不水合，直接回落。
      */
     private fun resolvePendingAnchor(pagesLeft: Int = work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES) {
+        if (hydratingAnchor) return // 防重入（fix-android-offline-queue-robustness）：慢水合在途时再触发不二次水合；回调先清锁再递归，递归不受影响
         val id = roomId ?: return
         val pending = pendingAnchor ?: return
         val stableKeys = rows.map { stableKeyOf(it.item) ?: "" } // 没有稳定键的行（分隔符等）不会与锚点的行键相等
@@ -473,10 +492,12 @@ class RoomChatController(
             fallbackToBottom()
             return
         }
+        val gen = ++anchorHydrationGen
         hydratingAnchor = true
-        fetchEarlierForAnchor(id) { ok ->
+        fetchEarlierForAnchor(id, gen) { ok ->
+            // 先判代际与当前群聊：换群聊后旧回调直接作废，不能把新群聊的水合锁清掉（fix-android-offline-queue-robustness）
+            if (gen != anchorHydrationGen || roomId != id) return@fetchEarlierForAnchor
             hydratingAnchor = false
-            if (roomId != id) return@fetchEarlierForAnchor
             if (ok) resolvePendingAnchor(pagesLeft - 1) else fallbackToBottom()
         }
     }
@@ -490,10 +511,13 @@ class RoomChatController(
      * 为找回阅读位置读一页更早群消息并前插（请求与 [loadEarlier] 相同；结果只进当前列表与内存缓存，持久化离线缓存由读取通道落库）。
      * [onDone](是否读到了) 回到 executor 线程。
      */
-    private fun fetchEarlierForAnchor(id: String, onDone: (Boolean) -> Unit) {
+    private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit) {
         val earlier = cursor ?: return onDone(false)
         readApi("room-chat", RoomChat.roomChatRequest(id, Json.encode(earlier))) { res ->
-            if (roomId != id) return@readApi onDone(false)
+            // 两道过期检查都在改列表 / 游标 / 缓存之前（fix-android-offline-stale-hydration）：先判代际与会话（换群聊后作废），
+            // 再判游标：同一会话里加载更早或整页重取已改了列表，这一页丢弃，回 true 让外层按新列表重新找锚点
+            if (gen != anchorHydrationGen || roomId != id) return@readApi onDone(false)
+            if (cursor != earlier) return@readApi onDone(true)
             val page = (res as? DsbotApi.Result.Ok)?.value?.let { RoomChat.decodeRoomPage(it) } ?: return@readApi onDone(false)
             val rendered = RoomChat.renderRoom(page, roster)
             if (rendered.isEmpty()) {
@@ -546,12 +570,17 @@ class RoomChatController(
     }
 
     fun loadEarlier() {
-        val id = roomId ?: return
-        val cur = cursor ?: return
-        if (loadingEarlier) return
+        if (loadingEarlier || roomId == null || cursor == null) return
+        // 先置位在途标记、再捕获代际（fix-android-load-earlier-stale-guard，实现评审 R1 的 M1）：本函数由 UI 线程直接调用，
+        // 反过来写的话，与 executor 切会话交错时旧请求会过期返回而不复位，新会话的「加载更早」就一直卡在加载中
         loadingEarlier = true
+        val gen = loadEarlierGen
+        val id = roomId ?: run { loadingEarlier = false; return }
+        val cur = cursor ?: run { loadingEarlier = false; return }
         api("room-chat", RoomChat.roomChatRequest(id, Json.encode(cur))) { res ->
+            if (gen != loadEarlierGen || roomId != id) return@api // 过期应答：换群后到达的旧页整体丢弃，不碰任何状态
             loadingEarlier = false
+            if (cursor != cur) return@api // 同一群内首页刷新或水合改写：捕获的游标不再是当前游标
             when (res) {
                 is DsbotApi.Result.Ok -> {
                     val page = RoomChat.decodeRoomPage(res.value)
@@ -691,14 +720,15 @@ class RoomChatController(
     }
 
     /** 群消息提交：进入发送箱后经 session/prompt（或 0.4.3 带暂存附件时走 send；@提及/引用都在文本中）。 */
-    fun send(text: String): Boolean {
+    fun send(text: String, requestId: String? = null): Boolean {
         if (roomId == null) return false
         // 离线查看中纯文字消息排队等联网后补发（chat-offline-send-queue）；队列已满时拒绝并保留输入内容
         if (offlineHint != null && sendQueue?.isFull == true) {
             showQueueFullNotice()
             return false
         }
-        execute(Runnable { enqueue(text, text, emptyList()) })
+        // 失败后退回草稿、未编辑就重发的文字复用原 requestId（chat-draft-persistence）；没传则维持原逻辑（在线留空、离线入队生成）
+        execute(Runnable { enqueue(text, text, emptyList(), requestId = requestId) })
         return true
     }
 
@@ -706,7 +736,7 @@ class RoomChatController(
      * 离线查看中把一条纯文字群消息排进离线队列（chat-offline-send-queue）：请求发不出去，联网后自动补发。
      * 同步预检之后队列刚好被占满时返回 false，调用方改走原来的发送流程；落盘时才发现已满也一样，不悄悄丢掉用户写的内容。
      */
-    private fun queueOffline(id: String, text: String): Boolean {
+    private fun queueOffline(id: String, text: String, requestId: String? = null): Boolean {
         val queue = sendQueue ?: return false
         if (offlineHint == null) return false
         if (queue.isFull) return false
@@ -719,7 +749,7 @@ class RoomChatController(
                 text = text,
                 display = text,
                 window = window(),
-                requestId = java.util.UUID.randomUUID().toString(),
+                requestId = requestId ?: java.util.UUID.randomUUID().toString(),
                 mode = null,
                 via = work.keepwriting.core.SendQueue.Via.PROMPT,
             ),
@@ -729,7 +759,7 @@ class RoomChatController(
                 sendScrollSignal++
                 onOfflineQueued?.invoke()
             } else {
-                enqueue(text, text, emptyList())
+                enqueue(text, text, emptyList(), requestId = requestId)
             }
         }
         return true
@@ -749,7 +779,7 @@ class RoomChatController(
             return
         }
         // 纯文字消息在离线查看中排队；带附件的消息在外层已被拒绝，不会走到这里
-        if (receipts.isEmpty() && stagedImages.isEmpty() && stagedFiles.isEmpty() && queueOffline(id, text)) return
+        if (receipts.isEmpty() && stagedImages.isEmpty() && stagedFiles.isEmpty() && queueOffline(id, text, requestId)) return
         val entry = outboxStore.add(
             chatKey = keyOf(id),
             text = text,
@@ -786,18 +816,11 @@ class RoomChatController(
                         if (roomId == sessionId) openOnExecutor(sessionId, keepStream = true)
                     }
                     is DsbotApi.Result.BotError -> {
-                        outboxStore.setState(entry.id, work.keepwriting.core.Outbox.State.FAILED)
-                        val why = work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message)
-                        notice = tr("$why，可点按重试", "$why. Tap to retry")
-                        noticeIsLoadError = false
-                        refreshOutboxView()
+                        failDispatched(entry, work.keepwriting.core.StagedAttachments.errorMessage(res.code, res.message))
                     }
                     is DsbotApi.Result.Failure -> {
                         if (res.reason == DsbotApi.Reason.NETWORK) onSendNetworkFailure?.invoke()
-                        outboxStore.setState(entry.id, work.keepwriting.core.Outbox.State.FAILED)
-                        notice = tr("发送失败（网络），可点按重试", "Send failed (network). Tap to retry")
-                        noticeIsLoadError = false
-                        refreshOutboxView()
+                        failDispatched(entry, tr("发送失败（网络）", "Send failed (network)"))
                     }
                 }
             }
@@ -808,10 +831,7 @@ class RoomChatController(
             if (res is work.keepwriting.core.DshMux.Result.Err) {
                 // mux 通道把断连、超时等传输层失败统一报成 gateway/closed
                 if (res.code == "gateway/closed") onSendNetworkFailure?.invoke()
-                outboxStore.setState(entry.id, work.keepwriting.core.Outbox.State.FAILED)
-                notice = tr("发送失败：${res.code}，可点按重试", "Send failed: ${res.code}. Tap to retry")
-                noticeIsLoadError = false
-                refreshOutboxView()
+                failDispatched(entry, tr("发送失败：${res.code}", "Send failed: ${res.code}"))
             } else {
                 outboxStore.setState(entry.id, work.keepwriting.core.Outbox.State.SENT)
                 sentSignal++
@@ -823,6 +843,27 @@ class RoomChatController(
             }
         }
     }
+
+    /**
+     * 发送失败（chat-draft-persistence）：纯文字行不留「未发送」行——从发送箱移除并把文字与待复用 requestId 退回该群草稿，
+     * 提示「内容已退回输入框」；带附件 / 回执的行仍转「未发送」，等用户点按重试或删除（草稿不承载附件）。
+     */
+    private fun failDispatched(entry: work.keepwriting.core.Outbox.Entry, failure: String) {
+        if (isPlainTextEntry(entry) && onRestoreDraft != null) {
+            outboxStore.remove(entry.id)
+            onRestoreDraft.invoke(entry.chatKey, entry.text, entry.requestId)
+            notice = tr("$failure，内容已退回输入框", "$failure. Returned to the input box")
+        } else {
+            outboxStore.setState(entry.id, work.keepwriting.core.Outbox.State.FAILED)
+            notice = tr("$failure，可点按重试", "$failure. Tap to retry")
+        }
+        noticeIsLoadError = false
+        refreshOutboxView()
+    }
+
+    /** 纯文字行：无附件（旧版回执与 0.4.3 暂存都为空）且正文非空——发送失败才退回草稿；带附件行保持「未发送」可重试。 */
+    private fun isPlainTextEntry(entry: work.keepwriting.core.Outbox.Entry): Boolean =
+        entry.receipts.isEmpty() && entry.stagedImages.isEmpty() && entry.stagedFiles.isEmpty() && entry.text.isNotBlank()
 
     /** 文字（或旧版附件）群消息的 session/prompt 请求体；在线发送、手动重试与离线补发共用。 */
     private fun promptRequest(sessionId: String, text: String, receiptIds: List<String>, requestId: String?): String =
@@ -880,14 +921,19 @@ class RoomChatController(
         })
     }
 
+    /**
+     * 0.4.7 二进制上传是否可用（fix-android-connection-state-guards）：通道已注入，且按发送时的 [imageLimits] 判定。
+     * 控制器贯穿整次连接，不能用构造时的 state 快照固化——无缓存首连时首份 state 尚未到达。
+     */
+    private fun binaryUploadEnabled(): Boolean = binaryUpload != null && work.keepwriting.core.StagedAttachments.binaryUploadAvailable(imageLimits())
+
     /** 逐个（串行）上传行内附件；结果经 [onDone] 一次交回。 */
     private fun uploadQueuedMedia(row: work.keepwriting.core.SendQueue.Row, useStaged: Boolean, onDone: (QueuedUploads) -> Unit) {
         val media = row.media
         val images = ArrayList<String>()
         val files = ArrayList<String>()
         val receipts = ArrayList<String>()
-        val limits = imageLimits()
-        val binaryFirst = binaryUpload != null && work.keepwriting.core.StagedAttachments.binaryUploadAvailable(limits)
+        val binaryFirst = binaryUploadEnabled()
 
         fun fail(outcome: work.keepwriting.core.SendOutcome, why: String) = onDone(QueuedUploads.Failed(outcome, why))
 
@@ -1034,10 +1080,11 @@ class RoomChatController(
                 }
                 // 补发失败的提示只给正开着这个群的人看：行本身已经转成「未发送，点按重试」
                 if (outcome != work.keepwriting.core.SendOutcome.SENT && roomId == row.chatId) {
-                    notice = if (outcome == work.keepwriting.core.SendOutcome.REJECTED) {
-                        tr("排队消息发送失败，可点按重试", "A queued message could not be sent. Tap to retry")
-                    } else {
-                        tr("排队消息发送失败（网络），可点按重试", "A queued message could not be sent (network). Tap to retry")
+                    // 纯文字排队行失败由外壳从队列移除并退回草稿（chat-draft-persistence）：提示改为「内容已退回输入框」
+                    val rejected = outcome == work.keepwriting.core.SendOutcome.REJECTED
+                    notice = when {
+                        rejected -> tr("排队消息发送失败，内容已退回输入框", "A queued message could not be sent. Returned to the input box")
+                        else -> tr("排队消息发送失败（网络），内容已退回输入框", "A queued message could not be sent (network). Returned to the input box")
                     }
                     noticeIsLoadError = false
                 }
@@ -1269,8 +1316,9 @@ class RoomChatController(
         if (att.staged) {
             att.stagedId = null
             // 0.4.7 二进制上传（dsbot047-send-idempotency）：普通文件优先原始字节路由，失败回退 stage-file
+            // 是否启用按发送时的 limits 判定（fix-android-connection-state-guards）：0.4.3 远端回退 stage-file
             val channel = binaryUpload
-            if (!att.isImage && channel != null && att.bytes != null) {
+            if (!att.isImage && channel != null && binaryUploadEnabled() && att.bytes != null) {
                 channel(att.name, att.mediaType, att.bytes!!) { res ->
                     if (attachments.none { it.id == att.id } || !att.staged) return@channel
                     val okId = (res as? DsbotApi.Result.Ok)?.let { work.keepwriting.core.StagedAttachments.decodeStagedId(it.value) }
@@ -1317,8 +1365,9 @@ class RoomChatController(
     }
 
     /** 发送：有附件时要求全部 ready，0.4.3/send-images 经 send 提交，旧远端经 session/prompt 提交。 */
-    fun sendOrAttach(text: String): Boolean {
-        if (attachments.isEmpty()) return send(text)
+    fun sendOrAttach(text: String, requestId: String? = null): Boolean {
+        // 纯文字路径把待复用 requestId 交给 send；带附件路径沿用原来的生成逻辑（草稿不承载附件，不复用其 requestId）
+        if (attachments.isEmpty()) return send(text, requestId = requestId)
         // 离线查看中带附件的消息（offline-media-outbox）：附件字节写入私有暂存目录，随文字一起进离线队列，联网后自动上传并发送
         if (sendQueue != null && offlineHint != null) {
             return sendOfflineWithMedia(text)
@@ -1471,18 +1520,33 @@ class RoomChatController(
         return true
     }
 
+    /** 听写实例的留存表（voice-dictation-return）：随本控制器 / 连接存活，页面组合销毁重建后切回原聊天仍取回原实例。只在主线程访问。 */
+    val voiceDictations = VoiceDictationStore()
+
     /** 离线时还能不能再录一条语音排队：处于离线查看、群会话已就绪且队列未满（条数与媒体字节）。主线程同步预检。 */
     fun canQueueOfflineVoice(): Boolean = offlineHint != null && roomId != null && sendQueue?.canAccept(0) == true
 
     /**
+     * 离线录音开始时快照群聊归属（offline-voice-target）：开始录音的群仍是当前群才返回；window 取此刻的对账窗口
+     * （入队后不再重算）。主线程调用。
+     */
+    fun snapshotOfflineVoiceTarget(chatId: String): OfflineVoiceTarget? {
+        if (chatId != roomId) return null
+        val id = roomId ?: return null
+        return OfflineVoiceTarget(keyOf(id), id, id, window())
+    }
+
+    /**
      * 离线查看时按住麦克风录完（offline-media-outbox，群聊）：录音写入私有暂存目录并入队为待转写语音行（不发出转写
-     * 请求、不产生音频消息），联网补发时先转写再发文字。仅离线查看、群会话已就绪且队列未满时执行；其它情况提示并返回 false。
+     * 请求、不产生音频消息），联网补发时先转写再发文字。松手时已判离线就入队，这里不再看 offlineHint（原因见
+     * ChatController.queueOfflineVoice）；拿不到归属、队列已满或暂存失败时提示并返回 false。
+     * 行的群归属（含对账窗口）取自开始录音时的快照 [target]：切群后仍排进原群，拿不到即提示拒绝、不回落当前群。
      * 主线程回调（录音封装在后台线程完成）。
      */
-    fun queueOfflineVoice(bytes: ByteArray): Boolean {
+    fun queueOfflineVoice(bytes: ByteArray, target: OfflineVoiceTarget?): Boolean {
         val queue = sendQueue ?: return false
-        if (offlineHint == null) return false
-        val id = roomId ?: run {
+        // 行的归属（含对账窗口）一律取开始录音时的快照：切聊天后当前 roomId 已指向新群，不得回落去读
+        val voice = target ?: run {
             notice = tr("群会话未就绪，稍后再录", "Group session not ready, try again shortly")
             noticeIsLoadError = false
             return false
@@ -1509,12 +1573,12 @@ class RoomChatController(
         queue.enqueue(
             work.keepwriting.core.SendQueue.Draft(
                 outboxId = outboxStore.reserveId(),
-                chatKey = keyOf(id),
-                chatId = id,
-                sessionId = id,
+                chatKey = voice.chatKey,
+                chatId = voice.chatId,
+                sessionId = voice.sessionId,
                 text = "",
                 display = tr("语音（联网后转写发送）", "Voice (transcribed and sent when back online)"),
-                window = window(),
+                window = voice.window,
                 requestId = work.keepwriting.core.StagedAttachments.newRequestId(),
                 mode = null,
                 via = work.keepwriting.core.SendQueue.Via.PROMPT,
@@ -1524,7 +1588,8 @@ class RoomChatController(
         ) { ok ->
             if (ok) {
                 refreshOutboxView()
-                sendScrollSignal++
+                // 只在用户仍停在这个群时滚动：在别的群入队原群的语音行，不把当前页面滚到底
+                if (roomId == voice.chatId) sendScrollSignal++
                 onOfflineQueued?.invoke()
             } else {
                 queue.deleteMedia(media)

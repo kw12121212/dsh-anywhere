@@ -1,0 +1,43 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-keystore-gate-scope
+approach:
+  - 只改 android/app/build.gradle.kts 的签名门任务名匹配与上方注释，并新增 scripts/android-signing-gate.test.mts：signingWanted 改为取 `val n = it.name`，判 `n.startsWith("assemble") || (n.startsWith("package") && !n.contains("Resources")) || (n.startsWith("bundle") && !n.contains("Classes") && !n.contains("Resources"))`，去掉 contains("Apk", ignoreCase=true)；异常文案与签名配置不变。任务 t1 跑结构测试 + Gradle dry-run 行为门（无 keystore 时 testDebugUnitTest/compileDebugKotlin 通过，assembleDebug/bundleRelease 失败且含提示；默认 keystore 下真实 assembleDebug+testDebugUnitTest 成功），t2 跑 622 字节完整回归 + verify 2/2。L1 跳方案预审，程序员实施、铁匠实现评审。
+decisions:
+  narrow-task-matcher:
+    decision: signingWanted 改为取 `val n = it.name`，判定 `n.startsWith("assemble") || (n.startsWith("package") && !n.contains("Resources")) || (n.startsWith("bundle") && !n.contains("Classes") && !n.contains("Resources"))`；删除 `it.name.contains("Apk", ignoreCase = true)`；异常文案与签名配置不变。
+    rationale: 实测任务图：:app:testDebugUnitTest 含 packageDebugResources、bundleDebugClassesToCompileJar/RuntimeJar；:app:compileDebugKotlin 含 packageDebugResources；:app:assembleDebug 含 packageDebug/assembleDebug；:app:bundleRelease 含 packageReleaseResources/bundleReleaseResources/packageReleaseBundle/bundleRelease。排除 Resources/Classes 后，真实出包任务仍命中，编译/单测依赖任务不再误拦，正好对齐 MUST 的「编译与单元测试不需要签名」。
+  keep-must-unchanged:
+    decision: 只修门禁使其符合现有 android-uniform-signing（MUST），不改 MUST 条文、不新增 delta-tech/delta-spec。
+    rationale: MUST 明确「编译与单元测试不需要签名」，门禁按宽任务名误拦是实现偏差；改条文等于把偏差写成规范，且改 MUST 需先报 Chief。原条文合理，故修实现不改规范。
+  signing-gate-tests:
+    decision: 新增 scripts/android-signing-gate.test.mts（2 个结构断言：判定表达式关键片段与排除项、注释要点且旧句消失）；t1 门做真实行为验证：DSH_KEYSTORE_PROPS 指向不存在路径时 :app:testDebugUnitTest 与 :app:compileDebugKotlin 的 --dry-run EXIT=0、:app:assembleDebug 与 :app:bundleRelease 的 --dry-run EXIT=1 且含原 keystore 提示；默认 keystore 下真实 :app:assembleDebug :app:testDebugUnitTest 成功。
+    rationale: 纯源码结构断言证明不了 Gradle 真实任务图；--dry-run 会触发 whenReady 且无需编译，可快速区分误拦与真实出包；再加真实 assembleDebug+单测确保正路径未破。
+  l1-full-gate:
+    decision: lane=light，L1（单仓低风险构建门修复，不改接口/运行时代码）；L1 跳过方案预审，保留实现评审：程序员实施、铁匠实现评审、架构师验收。
+    rationale: 改动仅 build.gradle.kts 的一处任务名匹配 + 新结构测试；风险低，但涉及构建门行为，保留独立的实现评审（同一人不能既实现又评审）。
+  worktree-base:
+    decision: worktree 基于 dev 09123c5e 新建；实施排在 fix-android-load-earlier-stale-guard 收口之后（同时仅 1 个在实施）。
+    rationale: 符合单仓 active change ≤2、同时仅 1 个在实施的流程约定；本单提案先备好，等前一单归档后立即派实施。
+alternatives:
+  - option: 改 MUST 条文承认签名门会拦 :app 单测
+    reason: 把实现偏差写成规范，违背「编译与单元测试不需要签名」原意，且改 MUST 需先报 Chief；弃用。
+  - option: 在任务图里检测是否产出 .apk/.aab 文件
+    reason: 配置期拿不到可靠产物路径且改动大；弃用。
+  - option: 只排除 package*Resources，不排除 bundle*Classes*
+    reason: ':app:testDebugUnitTest 仍含 bundleDebugClassesToCompileJar/RuntimeJar，会被误拦；弃用。'
+  - option: 逐个列出要放开的具体任务名（黑名单）
+    reason: AGP 任务名多、易漏；规则式排除 Resources/Classes 更简单稳定；弃用。
+  - option: 不写结构测试，只靠门命令
+    reason: 仓内缺少回归信号，未来改动无提示；保留结构测试 + 行为门。
+  - option: 提前删掉 whenReady 门，让签名配置自己报错
+    reason: 失败信息不友好且违反 MUST 的提示要求；弃用。
+risks:
+  - 排除按名字子串 Resources/Classes：若未来出现真正出包且名字含这些词的变体会被误放开；目前无，t1 行为门覆盖 assembleDebug/bundleRelease/testDebugUnitTest/compileDebugKotlin，AGP 升级时需复核任务图。
+  - 未来 AGP 新增不以 assemble/package/bundle 开头的出包任务或改名，门可能漏判；后果是无 keystore 时构建在签名/打包阶段才失败；升级 AGP 时用 dry-run 门清单核查。
+  - 结构测试绑定表达式文本，等价改写可能误红；只锁关键片段与排除项。
+  - 行为门用 --dry-run 依赖 whenReady 在 dry-run 也运行（当前 AGP 9.4 于 12-25 已验证）；Gradle/AGP 升级若改变 dry-run 语义，门需调整。
+  - 真实 assembleDebug 需本机默认 keystore；缺 keystore 的机器跑 t1 门会在真实构建段失败——门要求有 keystore 的构建机，缺则停手回报。
+  - 本单不改发布脚本；发布时 preflight 仍自行检查 keystore（scripts/android-release.test.mts 覆盖），两者保持一致。

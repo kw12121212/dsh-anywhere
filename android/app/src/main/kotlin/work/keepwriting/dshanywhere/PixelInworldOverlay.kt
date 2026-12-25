@@ -185,7 +185,7 @@ internal fun PixelInworldOverlay(
                             .offset { IntOffset(left.dp.roundToPx(), top.dp.roundToPx()) }
                             .size(width.dp, height.dp)
                             .clipToBounds()
-                            .background(PixelHudColors.card)
+                            .background(MaterialTheme.colorScheme.surfaceContainer)
                             .padding(horizontal = 1.dp)
                             .semantics { contentDescription = text.aria },
                         contentAlignment = Alignment.CenterStart
@@ -193,7 +193,7 @@ internal fun PixelInworldOverlay(
                         Text(
                             text = text.text,
                             style = MaterialTheme.typography.labelSmall,
-                            color = PixelHudColors.ink,
+                            color = MaterialTheme.colorScheme.onSurface,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )

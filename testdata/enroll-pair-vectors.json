@@ -1,0 +1,29 @@
+{
+  "comment": "远程登记配对码承诺：hex(SHA-256(\"dsh-enroll-pair-v1\" 0x00 token 0x00 code))。tools/dsh-authgw 与 Android core 读同一份文件断言，改动时两端必须同时通过。",
+  "cases": [
+    {
+      "name": "普通",
+      "token": "0123456789abcdef0123456789abcdef",
+      "code": "493817",
+      "commit": "399eab84893a2a1c5df43deb2d1b88c896c9772a7182d235336e50a9cc3b1946"
+    },
+    {
+      "name": "含前导零",
+      "token": "0123456789abcdef0123456789abcdef",
+      "code": "004271",
+      "commit": "4e09a1f76ae2bcac0fb55c9749a3967c0f92aa7f66aa72e393cf29b478a9777e"
+    },
+    {
+      "name": "全零",
+      "token": "0123456789abcdef0123456789abcdef",
+      "code": "000000",
+      "commit": "a65738a9872d48ecc8ee77e720125d9337162d33522d0f11d490b86cf02e4809"
+    },
+    {
+      "name": "同一个码换注册码",
+      "token": "fedcba9876543210fedcba9876543210",
+      "code": "004271",
+      "commit": "af399eab849066588d1f54b4405eddf8bc07dedadf318c8dea3bbd5c7955e6e0"
+    }
+  ]
+}

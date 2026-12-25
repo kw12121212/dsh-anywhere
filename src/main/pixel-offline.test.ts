@@ -264,6 +264,49 @@ describe('PixelOfflineStore（electron-office-offline → offline-first 存储�
     store.close()
   })
 
+  it('重复 localId 入队失败：同源同 localId 带附件二次入队抛错，原队列行与附件元数据不变、不新增孤儿文件；换新 localId 正常', () => {
+    const dbPath = tempDb()
+    const store = openOfflineStore(dbPath)
+    const origin = ORIGIN
+    const attDir = join(dirname(dbPath), 'pixel-offline-attachments')
+    const item = (localId: string, text: string, createdAt: number) => ({ localId, targetId: 'b1', mode: 'chat' as const, requestId: `req-${localId}`, text, createdAt })
+    const first = attachment(16)
+    const second = attachment(24)
+
+    // 首次入队：一条队列行 + 两个附件
+    expect(store.enqueueSend(origin, item('dup-1', 'original', 1), [first, second])).toEqual({ ok: true })
+    const filesAfterFirst = readdirSync(join(attDir)).flatMap((d) => readdirSync(join(attDir, d)))
+    expect(filesAfterFirst).toHaveLength(2)
+    const usageAfterFirst = store.queueUsage(origin)
+    expect(usageAfterFirst.count).toBe(1)
+    expect(usageAfterFirst.attachmentBytes).toBe(16 + 24)
+
+    // 同源同 localId 再入队（带另一个附件）：INSERT OR REPLACE 会静默覆盖旧行并遗留旧附件引用；普通 INSERT 触发主键冲突 → 事务回滚 → 刚写的附件文件撤掉 → 抛错
+    const intruder = attachment(8)
+    expect(() => store.enqueueSend(origin, item('dup-1', 'silently replaced', 2), [intruder])).toThrow()
+
+    // 原队列行与附件元数据不变
+    const queue = store.listQueue(origin)
+    expect(queue).toHaveLength(1)
+    expect(queue[0]!.localId).toBe('dup-1')
+    expect(queue[0]!.text).toBe('original')
+    expect(queue[0]!.requestId).toBe('req-dup-1')
+    expect((queue[0]!.attachments ?? []).map((a) => a.bytes)).toEqual([16, 24])
+    expect(store.readAttachment(origin, 'dup-1', 0)?.data).toEqual(first.data)
+    expect(store.readAttachment(origin, 'dup-1', 1)?.data).toEqual(second.data)
+    expect(store.queueUsage(origin)).toEqual(usageAfterFirst)
+
+    // 附件目录不新增孤儿文件（回滚后刚写入的那个文件已撤掉）
+    const filesAfterDup = readdirSync(join(attDir)).flatMap((d) => readdirSync(join(attDir, d)))
+    expect(filesAfterDup).toHaveLength(2)
+    expect([...filesAfterDup].sort()).toEqual([...filesAfterFirst].sort())
+
+    // 再入队新 localId 正常
+    expect(store.enqueueSend(origin, item('dup-2', 'next', 3), [attachment(8)])).toEqual({ ok: true })
+    expect(store.listQueue(origin).map((i) => i.localId)).toEqual(['dup-1', 'dup-2'])
+    store.close()
+  })
+
   it('清除附件队列跳过发送中', async () => {
     const dbPath = tempDb()
     const store = openOfflineStore(dbPath)
@@ -490,5 +533,35 @@ describe('离线库接线约束（electron-office-chat-ops-wiring）', () => {
     ])
     expect(chatMessagesOf(null)).toEqual([])
     expect(chatMessagesOf({ items: 'not-a-list' })).toEqual([])
+  })
+
+  it('缓存写入代际：清缓存/换源后旧代际写入被拒，新代际与无代际写入正常，其它源不受影响', () => {
+    const store = openOfflineStore(tempDb())
+    const before = store.cacheWriteToken(ORIGIN)
+    const other = store.cacheWriteToken(OTHER)
+    expect(store.putReadCache(ORIGIN, 'k-before', 'state', '{"v":1}', 100, before)).toBe(true)
+    expect(store.putMedia(ORIGIN, 'media-before', 'image/png', new Uint8Array([1, 2, 3]), 100, before)).toBe(true)
+    store.indexMessages(ORIGIN, 'room-1', [{ msgId: 'm1', text: 'before hit', time: 1 }], before)
+    expect(store.searchMessages(ORIGIN, 'before hit')).toHaveLength(1)
+    store.clearCache(ORIGIN)
+    const after = store.cacheWriteToken(ORIGIN)
+    expect(after).not.toBe(before)
+    expect(store.putReadCache(ORIGIN, 'k-stale', 'state', '{"v":2}', 200, before)).toBe(false)
+    expect(store.getReadCache(ORIGIN, 'k-stale')).toBeNull()
+    expect(store.putMedia(ORIGIN, 'media-stale', 'image/png', new Uint8Array([4, 5]), 200, before)).toBe(false)
+    expect(store.getMedia(ORIGIN, 'media-stale')).toBeNull()
+    store.indexMessages(ORIGIN, 'room-1', [{ msgId: 'm2', text: 'stale hit', time: 2 }], before)
+    expect(store.searchMessages(ORIGIN, 'stale hit')).toEqual([])
+    expect(store.putReadCache(ORIGIN, 'k-after', 'state', '{"v":3}', 300, after)).toBe(true)
+    expect(store.getReadCache(ORIGIN, 'k-after')).toBe('{"v":3}')
+    store.indexMessages(ORIGIN, 'room-1', [{ msgId: 'm3', text: 'after hit', time: 3 }], after)
+    expect(store.searchMessages(ORIGIN, 'after hit')).toHaveLength(1)
+    expect(store.cacheWriteToken(OTHER)).toBe(other)
+    expect(store.putReadCache(OTHER, 'k-other', 'state', '{"o":1}', 400, other)).toBe(true)
+    store.clearOriginAll(ORIGIN)
+    expect(store.cacheWriteToken(ORIGIN)).not.toBe(after)
+    expect(store.putReadCache(ORIGIN, 'k-stale-2', 'state', '{"v":4}', 500, after)).toBe(false)
+    expect(store.putReadCache(ORIGIN, 'k-legacy', 'state', '{"legacy":true}', 600)).toBe(true)
+    store.close()
   })
 })

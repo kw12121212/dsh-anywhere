@@ -43,6 +43,19 @@ fun keystoreProps(): Properties? {
 
 val dshKeystore = keystoreProps()
 
+// ── 家里根证书：来自构建机本机，不进仓库（android-discovery-app 的 roots-at-build）──
+// PEM 文件，可含多张（在用的根与离线备用根）。优先级：环境变量 DSH_HOME_ROOTS > 缺省位置。
+// 没有这个文件时照常构建，App 里的「绑定家里电脑」不可用；指定了却读不到证书时直接失败。
+fun homeRootsPem(): String {
+    val named = System.getenv("DSH_HOME_ROOTS")
+    val f = File(named ?: "${System.getProperty("user.home")}/.config/dsh-anywhere/home-roots.pem")
+    val text = if (f.isFile) f.readText() else ""
+    val blocks = Regex("-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\\s]+-----END CERTIFICATE-----").findAll(text).map { it.value }.toList()
+    if (blocks.isEmpty() && (named != null || text.isNotEmpty())) throw GradleException("家里根证书文件里没有证书：$f")
+    if (text.contains("PRIVATE KEY")) throw GradleException("家里根证书文件里混入了私钥，拒绝打进安装包：$f")
+    return blocks.joinToString("\n")
+}
+
 android {
     namespace = "work.keepwriting.dshanywhere"
     compileSdk = 36
@@ -53,6 +66,8 @@ android {
         targetSdk = 36
         versionCode = appVersionCode
         versionName = appVersionName
+        buildConfigField("String", "HOME_ROOTS_PEM", "\"" + homeRootsPem().replace("\r", "").replace("\n", "\\n") + "\"")
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
     signingConfigs {
@@ -79,11 +94,15 @@ android {
     }
 
     // 出包（assemble*/bundle*/package*）必须拿到 keystore：缺失即失败并指出生成方法。
-    // 编译与单元测试不需要签名，无 keystore 的机器可照常跑 core 测试与 :app 单测。
+    // 本门只对真正的出包任务判定：assemble*，以及名称不含 Resources/Classes 的 bundle*/package*；
+    // package*Resources、bundle*Classes* 等编译/单测依赖的任务不算，无 keystore 的机器可照常编译与跑 :app 单测。
+    // 签名本身只用于出包，core 测试不受影响。
     gradle.taskGraph.whenReady {
         val signingWanted = allTasks.any {
-            it.name.startsWith("assemble") || it.name.startsWith("bundle") ||
-                it.name.startsWith("package") || it.name.contains("Apk", ignoreCase = true)
+            val n = it.name
+            n.startsWith("assemble") ||
+                (n.startsWith("package") && !n.contains("Resources")) ||
+                (n.startsWith("bundle") && !n.contains("Classes") && !n.contains("Resources"))
         }
         if (signingWanted && dshKeystore == null) {
             throw GradleException(
@@ -105,6 +124,16 @@ android {
     }
 
     sourceSets["main"].assets.directories.add(layout.buildDirectory.dir("generated/pixelAssets").get().asFile.absolutePath)
+
+    testOptions {
+        unitTests {
+            all {
+                it.useJUnitPlatform()
+                // 测试每次都真跑：本工程开了构建缓存，不加这行时删掉结果再跑只会取缓存
+                it.outputs.upToDateWhen { false }
+            }
+        }
+    }
 }
 
 val syncPixelAssets = tasks.register<Copy>("syncPixelAssets") {
@@ -146,5 +175,14 @@ dependencies {
     implementation("androidx.activity:activity-compose:1.13.0")
     // 后台同步的调度（background-sync）：WorkManager 的周期任务与带联网约束的即时任务
     implementation("androidx.work:work-runtime:2.10.0")
+    // 扫描绑定二维码（phone-home-access）：CameraX 取画面，识别在 core 的 QrScan
+    implementation("androidx.camera:camera-camera2:1.6.2")
+    implementation("androidx.camera:camera-lifecycle:1.6.2")
+    implementation("androidx.camera:camera-view:1.6.2")
     // WebView 代理覆盖（android-proxy-routing）：把 WebView 指向进程内代理桥。
+    // 设备上的仪器测试（device-sign-in：系统 Keystore 与确认界面只能在设备上验证），不进安装包
+    androidTestImplementation("androidx.test:runner:1.7.0")
+    testImplementation(platform("org.junit:junit-bom:5.13.4"))
+    testImplementation("org.junit.jupiter:junit-jupiter")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }

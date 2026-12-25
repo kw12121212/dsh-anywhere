@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-3c3fce
+  title: 清除缓存只删当时的数据不够：清除前发出的读取应答晚到会写回来，要在请求前取代际、写入时比对
+category: coding
+status: active
+created_at: '2026-12-25T02:01:58.432Z'
+updated_at: '2026-12-25T02:01:58.432Z'
+context: 修桌面离线缓存：清除缓存或换源后，清除前发出、清除后才到的读取应答会经 cacheRead 重新写进读缓存、媒体缓存和消息索引。
+observation: e2e 的 offline-hit 偶发失败先被当成测试时序问题，改到离线模拟下清除后窗口仍在，因为离线模拟不取消已发出的请求。预审用能扣住应答的 fake-dsh 在真实 Electron 上稳定复现：base 命中 1，加代际后命中 0。同一实验也看到清除后新发起的读取会按设计重建索引，与写回是两回事。
+takeaway: 代际由存储层持有，清除时递增，三个写入口都比对；调用方在发请求前取令牌并一路透传，应答回来后再取等于没有守卫。可选的代际参数放在已有可选参数之后，插到前面会让既有调用错位。复现这类偶发时让假服务扣住应答，不靠重复跑；同时分清旧应答写回和清除后的新读取，根因不要写成唯一。
+applies_when: 给缓存、索引或其它本地副本加清除、换源、登出入口，而读取应答会异步写进同一份数据时
+occurrences:
+  - origin: fix-offline-clear-stale-writeback
+    date: '2026-12-25'
+    evidence: 实现 ebd4f6bf；src/main/pixel-offline.test.ts 的「缓存写入代际」与 scripts/e2e-stability.test.mts 的 e2e-offline-hit-stale-writeback；handoff evidence/review/proposal-review-r1.md 与 evidence/impl/mutations-impl.txt

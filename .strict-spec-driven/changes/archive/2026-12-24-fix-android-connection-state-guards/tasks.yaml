@@ -1,0 +1,79 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-connection-state-guards
+sections:
+  Implementation:
+    t1-implement-and-tests:
+      text: '在 worktree /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-connection-state-guards（分支 fix/android-connection-state-guards，base dev d4f5c578）实施（环境准备：npm ci 安装 node_modules；补 android/app/libs/tstunnel.aar）：1) NativeShell.kt retryFailed：status != ONLINE 分支不动；ONLINE 之后、graph.offlineWriter.execute 之前加 `if (lastState == null)` 守卫——若 !stateFetchRunning 先调 fetchStateOnce(null, null, quiet = true)，再 executor.execute { onStarted(false) } 并 return；守卫分支不认领行、不调 dispatchQueuedRow。2) NativeShell.kt 仅 chatController（:721）与 roomChatController（:910）两处构造的 `binaryUpload = if (binaryUploadAvailable()) ::binaryUploadChannel else null` 改为 `binaryUpload = ::binaryUploadChannel`（agentChatController 纯文字、无 binaryUpload 参数，不接）；删除只被这两处使用的 internal fun binaryUploadAvailable()；同步更新 :720/:909/:2242 的过时注释（不再说按构造时快照决定是否启用/把通道定成 null）。3) ChatController.kt 与 RoomChatController.kt 各加 `private fun binaryUploadEnabled(): Boolean = binaryUpload != null && work.keepwriting.core.StagedAttachments.binaryUploadAvailable(imageLimits())`；uploadQueuedMedia 的 binaryFirst 改调 binaryUploadEnabled()，并删掉不再使用的 `val limits = imageLimits()`（ChatController ~1081、RoomChatController ~919，避免闲置变量）；uploadAttachment 保留 `val channel = binaryUpload`，条件写 `!att.isImage && channel != null && binaryUploadEnabled() && att.bytes != null`（channel != null 为 Kotlin 2.2.10 智能转换所需，不可省），不满足时保持原 stageViaBase64 回退。4) NativeShell.kt state 代际：fetchStateOnce 在 stateFetchRunning = true 后、投 worker 之前捕 `val generation = probeGeneration.get()`，回投回调调用 `applyStateResult(reply, quiet, generation)`；refreshStateQuietly 在 readExecutor.execute 之前捕 generation，回调调 `applyStateResult(parsed, quiet = true, generation)`；pollTick 在 readExecutor.execute 之前捕 generation，回调调 `applyStateResult(reply, quiet = true, generation)`；applyStateResult 签名改 `(reply: StateReply, quiet: Boolean, generation: Long)`，方法体最前（refreshing = false 之前）加 `if (generation != probeGeneration.get()) return`。generation 必须在发请求/派发之前取，不得在回调里才取 `probeGeneration.get()`（那样守卫永远放行）。5) 新增 scripts/android-connection-state-guards.test.mts（node 环境、只读 Kotlin 源码）：三条用例名称含固定标记 retry-failed-first-state-guard、binary-upload-dynamic、state-reply-generation-guard，分别锁：守卫在 ONLINE 与写线程认领之前且守卫内不认领/dispatch、条件分支含补拉/onStarted(false)/return；NativeShell 恰两处 `binaryUpload = ::binaryUploadChannel` 且 agentChatController 构造不含 binaryUpload、无构造期 binaryUploadAvailable() 门控，两控制器都定义 binaryUploadEnabled 用 imageLimits()，uploadQueuedMedia 与 uploadAttachment 两路径都经它门控且 uploadAttachment 条件含 `channel != null`，uploadQueuedMedia 不再残留 `val limits`；applyStateResult 首行在 refreshing=false 之前比较 generation，且 fetchStateOnce/refreshStateQuietly/pollTick 三处都捕发起时的 generation（取值位置早于请求派发）并传入 applyStateResult。更新 scripts/android-state-fetch-off-executor.test.mts 中 `applyStateResult(reply, quiet)` 的正则为带 generation 的新调用形状（其余断言不变）。6) 红/绿/变异：用最终测试对改前源码（base dev d4f5c578 源码副本）跑红留日志，改后全绿；变异逐项拆开并各留日志，覆盖 17 项——retryFailed 守卫整体删除、守卫不 return（仍认领/dispatch）、去掉 !stateFetchRunning 时的 fetchStateOnce 补拉（3）；两处二进制通道构造分别改回构造期 if（2）；ChatController 与 RoomChatController 各自去掉 uploadAttachment 的 binaryUploadEnabled 门控、各自去掉 uploadQueuedMedia 的 binaryUploadEnabled 门控（4）；applyStateResult 删除 generation 比较、把比较移到 refreshing=false 之后（2）；fetchStateOnce/refreshStateQuietly/pollTick 三个入口各自不捕或不传发起时的 generation（3）；三个入口各自改为在回投回调里才取 probeGeneration.get() 再传（3，须证明仍放行的守卫会红）。各变异的对应用例须红。7) 原样跑 gates/t1.sh（三条标记 grep + npx vitest run 两个测试文件 + Android assembleDebug），期望 T1_ANDROID_CONNECTION_GUARDS_OK、EXIT=0；只暂存 NativeShell.kt、ChatController.kt、RoomChatController.kt、scripts/android-connection-state-guards.test.mts、scripts/android-state-fetch-off-executor.test.mts 提交（禁用 git add -A），apply t1。'
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-connection-state-guards.test.mts
+        grep -qF 'retry-failed-first-state-guard' scripts/android-connection-state-guards.test.mts
+        grep -qF 'binary-upload-dynamic' scripts/android-connection-state-guards.test.mts
+        grep -qF 'state-reply-generation-guard' scripts/android-connection-state-guards.test.mts
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        npx vitest run scripts/android-connection-state-guards.test.mts scripts/android-state-fetch-off-executor.test.mts
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android assembleDebug
+        echo T1_ANDROID_CONNECTION_GUARDS_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: 最终回归与 verify 门：树干净、t1 complete 后先 strict-spec-cli apply fix-android-connection-state-guards 标记 t2 完成并提交状态，再原样执行 gates/t2.sh（三条标记与 binaryUploadEnabled/applyStateResult 调用 grep；622 字节 config 回归原文（其中 npm run test:e2e 经 flock）；范围白名单 NativeShell.kt、ChatController.kt、RoomChatController.kt、scripts/android-connection-state-guards.test.mts、scripts/android-state-fetch-off-executor.test.mts 与变更目录；红线 0；干净树；完整回归 + Android core XML + NATIVE_REFERENCES=0；verify 2/2）；产物复制到 ~/.local/share/dsh-handoff/fix-android-connection-state-guards/evidence/（gate-t1.*、gate-t2.*、regression.log、verify.json、guard.out、base-cmd.txt、红绿与变异日志）；Go 若为 cached 如实记录；失败保留日志、不放宽断言；不 archive/push/合 dev/清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        test -f scripts/android-connection-state-guards.test.mts
+        grep -qF 'retry-failed-first-state-guard' scripts/android-connection-state-guards.test.mts
+        grep -qF 'binary-upload-dynamic' scripts/android-connection-state-guards.test.mts
+        grep -qF 'state-reply-generation-guard' scripts/android-connection-state-guards.test.mts
+        grep -qF 'binaryUploadEnabled' android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        grep -qF 'binaryUploadEnabled' android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'applyStateResult(reply, quiet, generation)' android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        mkdir -p /tmp/dnr-fix-android-connection-state-guards
+        python3 -c "
+        import sys, yaml
+        sys.stdout.write(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])
+        " > /tmp/dnr-fix-android-connection-state-guards/base-cmd.txt
+        test "$(wc -c < /tmp/dnr-fix-android-connection-state-guards/base-cmd.txt)" = 622
+        grep -qF 'xvfb-run -a npm run test:e2e' /tmp/dnr-fix-android-connection-state-guards/base-cmd.txt
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(NativeShell|ChatController|RoomChatController)\.kt|scripts/android-connection-state-guards\.test\.mts|scripts/android-state-fetch-off-executor\.test\.mts|\.strict-spec-driven/changes/fix-android-connection-state-guards/.*)$' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$(git merge-base HEAD dev)" -- testdata assets package.json package-lock.json tools .github/workflows .strict-spec-driven/config.yaml AGENTS.md .strict-spec-driven/roadmap src e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat /tmp/dnr-fix-android-connection-state-guards/base-cmd.txt)" > /tmp/dnr-fix-android-connection-state-guards/regression.log 2>&1
+        echo T2_REGRESSION_EXIT=0
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET, sys
+        fails=[]
+        total=0
+        for p in glob.glob('android/core/build/test-results/test/*.xml'):
+            root=ET.parse(p).getroot()
+            for tc in root.iter('testcase'):
+                total+=1
+                if tc.find('failure') is not None or tc.find('error') is not None:
+                    fails.append(tc.get('classname','')+'.'+tc.get('name',''))
+        sys.exit(0 if total>0 and len(fails)==0 else 1)
+        "
+        echo T2_ANDROID_CORE_OK
+        node scripts/native-retirement.mts > /tmp/dnr-fix-android-connection-state-guards/guard.out 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' /tmp/dnr-fix-android-connection-state-guards/guard.out
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-connection-state-guards > /tmp/dnr-fix-android-connection-state-guards/verify.json
+        python3 -c "
+        import json
+        d=json.load(open('/tmp/dnr-fix-android-connection-state-guards/verify.json'))
+        assert d.get('valid') is True
+        assert d.get('totalTasks') == 2
+        assert d.get('completeTasks') == 2
+        assert d.get('remainingPending') == 0
+        assert d.get('openQuestionCount') == 0
+        assert d.get('diagnostics') == []
+        print('T2_VERIFY_OK')
+        "

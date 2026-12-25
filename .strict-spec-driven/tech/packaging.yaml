@@ -145,3 +145,10 @@ rules:
         - verify-cross 输出一行「OK   更新服务探测」（一次 GET 清单的 version_name 与三个 office 条目版本一致，五件 Electron 安装包与 Android APK 的 HEAD 均 200 且带 Content-Length）后进入 report。
       bad:
         - 更新服务仍是旧二进制时 verify-cross 判 FAIL 并打印「重建安装并 restart」，发版停下，修复后续跑 npm run release -- 1.19.0 --yes。
+  release-packages-embed-home-roots:
+    strength: MUST
+    statement: 正式发布的 Android 与 Electron 三平台安装包必须内置家里的公开根证书（当前根与离线备用根两张；不得含 CA 私钥），且两张证书的 SHA-256 指纹必须与仓库中仅含指纹的固定清单逐张一致（恰好两张、不重复、是 CA、在有效期内）：Android 本地发布与发版入口在 preflight 校验本机根证书来源（`DSH_HOME_ROOTS` 或默认 `~/.config/dsh-anywhere/home-roots.pem`）；GitHub Actions 的桌面三平台打包必须经仓库 secret `DSH_HOME_ROOTS_B64` 解码到打包机临时文件并通过 `DSH_HOME_ROOTS` 供构建使用，复用工作流时显式传入该 secret；secret 缺失、解码失败、指纹或证书检查不符时打包与发版必须失败。Android 与桌面三平台打包完成后，必须从最终安装包中取出根证书按同一指纹清单逐张核对，缺失或不符即失败，不得发布。根证书内容与 CA 私钥不得进入仓库、工作流文件或日志。
+    rationale: runbook 第 19 行的未完成前置导致 GitHub 打包机产出的桌面正式包没有家里根证书、无法绑定；Android 本地发布在根证书文件缺失时也会静默产出不能绑定的包；只校验“至少两张”还可能信任配错/被换的根。正式包不能带着缺口或错误信任根发布，固定指纹与最终产物核对是必要闭环。
+    enforcement:
+      method: test
+      detail: 'workflows.test.mts 锁定 package.yml 从 secret 准备根证书、三个 Package 步骤带 `DSH_HOME_ROOTS`、release.yml 显式传 secret、workflow 不含明文证书或 `secrets: inherit`；ci-home-roots.test.mts 与 home-roots.test.mts 覆盖缺 secret、坏 base64、少于/多于两张、重复、非 CA、过期、指纹不符、含私钥均失败且不回显 secret；release.test.mts 覆盖 preflight 缺失/不合规根证书失败；打包后检查脚本测试覆盖最终产物缺证书/错指纹失败；actionlint 通过；打包命令仍走既有 npm 打包脚本。'

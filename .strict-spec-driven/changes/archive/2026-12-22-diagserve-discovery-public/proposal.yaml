@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: diagserve-discovery-public
+  status: proposed
+summary:
+  what:
+    - tools/diagserve 的 serve 增加一组可选的对外参数。给出后，同一进程除原有的本机管理入口外，再开三个只放行发现、更新下载、诊断上报的入口：家里局域网（HTTPS）、供公网中转使用的本机 18792（HTTPS，必须有设备证书和来源地址头）、供 Tailscale 使用的本机 18793（HTTP）
+    - 新增 GET/HEAD /api/discovery/v1：返回 dsh、更新、诊断三个服务的规范地址，以及局域网、公网中转、Tailscale 三条可拨号的路线，设备据此自动找路
+    - 没有设备证书时，局域网入口只能读发现内容，公网中转入口什么都读不到；设备被吊销、过期或没登记时，更新与诊断返回与认证网关相同的错误码。设备名单取自 dsh-authgw 导出的 devices.json
+    - 对外入口按完整路径逐字匹配，任何编码、点段、反斜杠写法都直接 404，不再出现重定向；下载前校验真实文件；请求频率和同时下载数有上限
+    - 修订技术标准 diagserve-tailnet-exposure-only，使其与新的入口划分一致
+  why:
+    - 公网中转接通后，诊断服务会第一次面对 tailnet 以外的访问者；现有入口没有任何鉴权，而且把问题列表、导入、改状态等管理接口和更新下载放在一起
+    - 审核实测：公网主机 zwali 也在 tailnet 里，可以不经鉴权读到家里的诊断问题列表；对外入口必须与管理接口分开
+    - 手机和桌面端要在三条路线间自动切换，需要一个统一的地方告诉它们当前有哪些地址，而不是每台设备手工填
+scope:
+  in:
+    - tools/diagserve：server.go、main.go、updates.go，新增对外入口、发现内容、来源地址头、设备名单、限流相关文件与测试、RUNBOOK.md、deploy 附加配置样例
+    - 规格：新增 public-discovery，修改 updates-distribution 的条件请求说明；新增场景；修改技术标准 diagnostics 的一条规则
+  out:
+    - 不部署：不改现网 diagserve 服务、dsh-lan-discovery.socket、tailscale serve、防火墙和 Tailscale ACL，等老板确认「开始」
+    - 不做客户端：Android 与桌面端读取发现内容、出示证书是后续 change
+    - 不做诊断上报 token（老板已确认取消）；不改诊断数据的聚合、存储和查询
+unchanged_behavior:
+  - 不带对外参数时，serve 的行为与现在一致，仍只监听本机地址；发版脚本、diagfix 与巡检继续用 127.0.0.1:18791
+  - 诊断报告的格式、大小上限、幂等与聚合规则，以及 latest.json 的内容和文件名白名单不变

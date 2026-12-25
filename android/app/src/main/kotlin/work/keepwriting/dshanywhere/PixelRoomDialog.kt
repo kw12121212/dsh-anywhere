@@ -34,6 +34,7 @@ import kotlin.math.min
 import kotlin.math.roundToInt
 import work.keepwriting.core.PIXEL_CAMERA_CELL_PX
 import work.keepwriting.core.PixelFramesManifest
+import work.keepwriting.dshanywhere.ui.theme.AppColors
 
 /** 对话框体内的页签：聊天 / 成员（成员列表与房间对象入口）。 */
 internal enum class PixelRoomDialogTab { CHAT, MEMBERS }
@@ -104,14 +105,14 @@ internal fun PixelRoomDialog(
                     Text(
                         text = title,
                         style = MaterialTheme.typography.labelLarge,
-                        color = PixelHudColors.ink,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = tr("${memberCount} 名成员", "$memberCount members"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = PixelHudColors.inkMuted,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1
                     )
                 }
@@ -154,7 +155,7 @@ internal fun PixelRoomDialog(
         if (collapsed) {
             Surface(
                 shape = RectangleShape,
-                color = PixelHudColors.panel,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier
                     .fillMaxSize()
                     .pixelPanel()
@@ -166,7 +167,7 @@ internal fun PixelRoomDialog(
                     Text(
                         text = tr("聊天", "Chat"),
                         style = MaterialTheme.typography.labelMedium,
-                        color = PixelHudColors.ink,
+                        color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1
                     )
                 }
@@ -180,7 +181,7 @@ internal fun PixelRoomDialog(
 private fun PixelRoomDialogTabButton(selected: Boolean, label: String, modifier: Modifier = Modifier, onClick: () -> Unit) {
     Surface(
         shape = RectangleShape,
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer else PixelHudColors.panelRaised,
+        color = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer,
         modifier = modifier
             .defaultMinSize(minHeight = 48.dp)
             .clickable { onClick() }
@@ -204,7 +205,7 @@ internal fun PixelRoomApprovalDock(count: Int, onOpen: () -> Unit) {
     val description = tr("$count 项等待处理的审批，打开审批与写操作中心", "$count pending approvals; open the approvals center")
     Surface(
         shape = RectangleShape,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
+        color = AppColors().semantic.warningContainer,
         modifier = Modifier
             .fillMaxWidth()
             .defaultMinSize(minHeight = 48.dp)
@@ -219,12 +220,12 @@ internal fun PixelRoomApprovalDock(count: Int, onOpen: () -> Unit) {
             Text(
                 text = tr("◆ 等待处理", "◆ Needs you"),
                 style = MaterialTheme.typography.labelLarge,
-                color = PixelHudColors.warn
+                color = AppColors().semantic.warning
             )
             Text(
                 text = tr("$count 项审批", "$count approvals"),
                 style = MaterialTheme.typography.labelSmall,
-                color = PixelHudColors.ink
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }

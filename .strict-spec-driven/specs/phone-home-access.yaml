@@ -1,0 +1,105 @@
+schema: strict-spec-driven/main-spec/v1
+schema_version: 1
+artifact_type: main_spec
+schema_file: templates/strict-spec-driven/schemas/main-spec.yaml
+spec:
+  id: phone-home-access
+  title: 手机绑定家里电脑后的使用
+requirements:
+  bind-by-scan:
+    strength: MUST
+    statement: |
+      手机和电脑都能绑定家里电脑：首次设置页与设置页可以扫描二维码，或粘贴同一行文字；相机权限被拒绝时说明原因，仍可粘贴。只有识别出以 dsh1; 开头的二维码才采用，其他二维码忽略并提示。绑定期间显示进行到哪一步和公钥指纹，用户确认身份之前都可以取消，受理取消之后不再请用户确认，也不保存；失败时按原因说明怎么办，原有绑定与旧地址都不变。远程一次性登记的绑定页在预检成功后清晰显示分组 6 位配对码、本次登记目标（家里主机名与终端设备标签）以及只在本人手机发起登记时把码报给运维私聊的提示；公钥指纹照常显示；配对码只在内存，成功、失败或取消立即清除，不进入日志、诊断或持久化。界面、日志与报错都不显示注册码、动态码、密钥和会话。安装包没有内置家里根证书时说明不能绑定，其他功能照常。已绑定的手机粘贴同一个家、不含注册码的一行文字时，只更新地址，不重新登记。
+    scenarios:
+      scan-to-team:
+        - GIVEN: 手机没有任何配置，家里终端显示二维码
+        - WHEN: 扫码、电脑按 y、手机确认一次
+        - THEN: 进入团队页，没有再要求输入地址或 token
+      camera-denied:
+        - GIVEN: 相机权限被拒绝
+        - WHEN: 用户打开绑定页
+        - THEN: 说明原因并提供粘贴输入，粘贴后可完成绑定
+      declined-keeps-old:
+        - GIVEN: 已有可用的绑定
+        - WHEN: 重新绑定时电脑按了 n
+        - THEN: 说明家里没有同意，原有绑定仍可使用
+      cancel-as-answer-arrives:
+        - GIVEN: 已有绑定，手机正在等家里确认
+        - WHEN: 用户点取消，家里几乎同时按了 y
+        - THEN: 取消受理时不弹出确认、不保存，原有绑定不变；没有受理时进入确认，仍可放弃
+      remote-bind-by-code:
+        - GIVEN: 手机已有可用的内嵌 Tailscale 节点状态，家里打开远程登记窗口并给出带 enrollhost 的合一码
+        - WHEN: 手机扫码或粘贴、预检成功、老板在私聊发码、运维录入校验通过后按 y、手机确认一次
+        - THEN: 经内嵌 Tailscale 完成登记并进入团队页，没有要求输入地址或 token，手机显示的指纹与终端一致
+      remote-pair-code-shown:
+        - GIVEN: 远程登记预检成功
+        - WHEN: 绑定页显示等待确认
+        - THEN: 页面显示分组 6 位配对码、登记目标（主机名与终端标签）和仅在本人手机发起时把码报给运维私聊的提示，公钥指纹同时可见
+      remote-pair-code-cleared:
+        - GIVEN: 一次远程登记成功、失败或用户取消
+        - WHEN: 绑定页离开等待状态
+        - THEN: 内存中的配对码被清除，不再显示，也不进入日志或持久化文件
+  check-before-connect:
+    strength: MUST
+    statement: 绑定后，App 每次连接前先确认登录状态：发现内容过期就刷新，刷新失败继续用旧的；已登录就直接连接，证书到了换新时间就顺带换新，换新失败不影响使用。请求只有发往家里这个主机名时才走家里的路线并携带会话，其他主机照旧。绑定后不再需要带 token 的地址，也不要求手机上的 Tailscale 已连接。
+    scenarios:
+      open-away:
+        - GIVEN: 已绑定并登录，手机在外面，没有开 Tailscale
+        - WHEN: 打开 App
+        - THEN: 经公网中转进入团队页，没有出现隧道等待页
+      discovery-down:
+        - GIVEN: 发现服务连不上，dsh 可以连上
+        - WHEN: 打开 App
+        - THEN: 用上次的地址正常进入
+  ask-once:
+    strength: MUST
+    statement: 需要确认身份时，只有 App 在前台才弹出系统确认，同一次到期只弹一次；用户取消或确认失败后显示说明与「确认身份」按钮，不再自动弹出，直到用户点按钮。后台同步遇到会话到期时停止本轮，不弹出确认，也不清除缓存与排队的消息。
+    scenarios:
+      cancel-stays-quiet:
+        - GIVEN: 会话到期，用户取消了确认
+        - WHEN: App 退到后台再回来
+        - THEN: 没有再弹出确认，页面仍是说明与按钮
+      background-stops:
+        - GIVEN: 会话到期，App 在后台
+        - WHEN: 后台同步运行
+        - THEN: 本轮以需要登录结束，没有弹出确认，排队的消息还在
+  problems-are-named:
+    strength: MUST
+    statement: 绑定后的问题按原因说明：需要确认身份、动态码不被接受（检查手机时间）、尝试过多（含等待秒数）、手机已被吊销、过期或未登记（回家重新绑定）、有人冒充家里、连不上。需要重新绑定或确认身份时停止自动重连；连不上时按原有的离线方式处理，保留已显示的内容。使用中得知会话失效或手机被吊销时，不论来自普通请求还是实时更新的长连接，同样转到对应的说明。
+    scenarios:
+      revoked-in-use:
+        - GIVEN: 正在使用
+        - WHEN: 手机在家里被吊销，App 发出下一个请求
+        - THEN: 显示已被吊销与「重新绑定」，不再自动重连
+      revoked-while-idle:
+        - GIVEN: App 在线停着，没有任何操作
+        - WHEN: 手机在家里被吊销
+        - THEN: 显示已被吊销与「重新绑定」，不再自动重连
+  route-visible:
+    strength: MUST
+    statement: 绑定后，设置页与连接详情显示当前路线（局域网、公网中转、Tailscale）或正在切换；设置页还显示家里主机名、地址获取时间，以及是否在用旧地址。网络变化或回到前台时重新从局域网选起。
+    scenarios:
+      back-home:
+        - GIVEN: 当前走公网中转
+        - WHEN: 手机连回家里 Wi-Fi
+        - THEN: 下一次连接走局域网，界面显示局域网
+  home-updates-and-diagnostics:
+    strength: MUST
+    statement: 绑定后，检查更新、下载更新与诊断上报都使用发现内容给出的家里地址，走同样的路线并核对证书，不使用手工填写的更新源与诊断地址，也不访问 GitHub；诊断上报自动开启。上报时收到 401、403、429 或服务器错误保留报告，其他 4xx 丢弃该批。
+    scenarios:
+      update-away:
+        - GIVEN: 已绑定，手机在外面
+        - WHEN: 检查更新
+        - THEN: 经公网中转取得家里的更新清单
+      revoked-keeps-reports:
+        - GIVEN: 有积压的报告，手机被吊销
+        - WHEN: 上报收到 403
+        - THEN: 报告仍在队列里
+  unbind-restores-old-way:
+    strength: MUST
+    statement: 解除绑定要求再次确认。解除时尝试退出家里的会话，不论是否成功，都清除本机的登记、密钥、会话、一行配置与发现缓存，并说明家里电脑上仍要吊销这台手机；之后恢复使用原来的地址、更新源与诊断地址，没有旧地址就回到首次设置页。
+    scenarios:
+      back-to-old:
+        - GIVEN: 绑定前保存过旧地址
+        - WHEN: 解除绑定
+        - THEN: App 用旧地址连接，设置页显示未绑定

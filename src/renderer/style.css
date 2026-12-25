@@ -80,7 +80,8 @@ button:disabled {
 }
 
 #harness-url,
-#settings-url {
+#settings-url,
+.home-code {
   align-self: stretch;
   padding: 0.6rem 0.7rem;
   border: 1px solid #3a3d4a;
@@ -91,12 +92,14 @@ button:disabled {
 }
 
 #harness-url:disabled,
-#settings-url:disabled {
+#settings-url:disabled,
+.home-code:disabled {
   opacity: 0.6;
 }
 
 #harness-url:focus-visible,
-#settings-url:focus-visible {
+#settings-url:focus-visible,
+.home-code:focus-visible {
   outline: 1px solid #3b6cf6;
 }
 
@@ -121,4 +124,31 @@ code {
   align-items: center;
   gap: 0.4rem;
   cursor: pointer;
+}
+
+/* 家里电脑：首次设置页与设置窗口共用（home.ts）。 */
+.home-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin: 1.2rem 0;
+  padding-top: 1rem;
+  border-top: 1px solid #262938;
+}
+
+.home-block h2,
+.home-block p {
+  margin: 0;
+}
+
+.home-fingerprint {
+  font-size: 1.4rem;
+  letter-spacing: 0.08em;
+}
+
+.home-hint {
+  color: #8a8d99;
+  font-size: 0.85rem;
+  line-height: 1.6;
 }

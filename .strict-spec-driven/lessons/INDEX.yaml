@@ -92,8 +92,8 @@ categories:
       path: .strict-spec-driven/lessons/architecture/activity-6a9786.yaml
     executor-3f9363:
       title: 单线程状态 executor 上同步发网络请求时，「立即显示缓存」做不到
-      status: active
-      occurrences: 1
+      status: promoted
+      occurrences: 2
       path: .strict-spec-driven/lessons/architecture/executor-3f9363.yaml
     lesson-9b57a1:
       title: 多线程共用的连接对象收尾：线程池关闭后别的线程的迟到投递会以未捕获异常杀掉进程
@@ -128,7 +128,7 @@ categories:
     android-fb4210:
       title: Android 生命周期状态标志不能挂在受代际校验的异步探测任务里更新
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/architecture/android-fb4210.yaml
     effect-d7be7d:
       title: 只推不拉的订阅只在页面就绪事件补推不够：页面被动 effect 注册监听可能晚于推送，应以主动请求为确定性锚点
@@ -140,6 +140,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/architecture/import-type-node-06b9f2.yaml
+    lesson-13a01b:
+      title: 命令中断或超时与不可撤销的操作抢跑：两端都要以操作的实际结果为准
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/lesson-13a01b.yaml
+    lesson-4cb769:
+      title: 延后投递的操作快照目标归属时，对账用的顺序值必须一起快照，不能留到投递时取当前聊天的值
+      status: promoted
+      occurrences: 1
+      path: .strict-spec-driven/lessons/architecture/lesson-4cb769.yaml
   coding:
     post-ec9ab1:
       title: 心跳式看门狗的检查点与阈值间隔不得恰好相等:post 前后观察值比较才是正确语义
@@ -321,6 +331,31 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/lesson-ea22a7.yaml
+    compose-remember-remember-key-24e5da:
+      title: Compose 把无键 remember 改成 remember(key) 重建有状态实例前，先核旧实例迟到回调的去向
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/compose-remember-remember-key-24e5da.yaml
+    lesson-499c44:
+      title: 异步回调里别拿连接线程写的在线标志重判：操作时定去向，入队成功后主动补发
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-499c44.yaml
+    lesson-ca1f7d:
+      title: 分页读取的迟到回调写列表前要核两件事：会话代际，以及发请求时捕获的游标仍是当前游标
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-ca1f7d.yaml
+    lesson-3c3fce:
+      title: 清除缓存只删当时的数据不够：清除前发出的读取应答晚到会写回来，要在请求前取代际、写入时比对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-3c3fce.yaml
+    executor-6b2b2f:
+      title: 界面线程直接发起、由 executor 作废的在途标记要先置位再捕获代际，否则过期回调不复位会卡死
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/executor-6b2b2f.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -395,6 +430,26 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/security/tailscale-serve-tagged-tsnet-d320bd.yaml
+    lesson-bfda05:
+      title: 给内部处理函数加对外入口时，它写的日志和错误文本也一起对外了
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/security/lesson-bfda05.yaml
+    android-keystore-4ef87d:
+      title: Android Keystore 密钥失效在不同系统上抛不同异常：取不出就当作丢失，并要能换新
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/security/android-keystore-4ef87d.yaml
+    chromium-92bd98:
+      title: 换了客户端证书或绑定后，Chromium 保留的连接仍出示旧证书：代理与会话分区两头都要断开
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/security/chromium-92bd98.yaml
+    node-tls-connect-rejectunauthorized-91549d:
+      title: Node tls.connect 未显式 rejectUnauthorized 时会被环境变量关掉证书核对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/security/node-tls-connect-rejectunauthorized-91549d.yaml
   testing:
     playwright-page-evaluate-cdp-csp-eval-7bf922:
       title: Playwright page.evaluate 经 CDP 执行会绕过 CSP 的 eval 检查
@@ -726,6 +781,46 @@ categories:
       status: active
       occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-spec-5545d8.yaml
+    lesson-f6ab28:
+      title: 测试用的假服务要先用真实服务的响应逐个路径校准，不能只抄源码里的一处常量
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-f6ab28.yaml
+    lesson-b91b63:
+      title: 验收会话失效或吊销时，必须在线停着不操作：别的请求会掩盖长连接这条路径
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-b91b63.yaml
+    lesson-7a3389:
+      title: 验证「恢复原状」时，替身必须真正运行被测脚本，并从多种初始状态出发
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-7a3389.yaml
+    lesson-cccce2:
+      title: 测试替人回答交互式确认时，要等对端终端真正显示出提示再发：对端会按设计丢弃提前输入
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-cccce2.yaml
+    e2e-3e60eb:
+      title: 像素 e2e 进建筑后先等镜头过渡落定，再读场景热区换算坐标并点击格子
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/e2e-3e60eb.yaml
+    e2e-8e2835:
+      title: 把 e2e 的固定等待换成条件等待前，先查后续断言是否靠它顺带等掉了别的过程；像素小人要走到位后再切减少动态效果
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-8e2835.yaml
+    junit-tempdir-10cc90:
+      title: 被测对象在后台线程写文件时不要用 JUnit 的 @TempDir：用例结束删目录会和写入撞车，偶发变红
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/junit-tempdir-10cc90.yaml
+    lesson-b4c0a1:
+      title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-b4c0a1.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -840,7 +935,7 @@ categories:
     pkill-f-shell-144-9e23d5:
       title: pkill -f 的模式会匹配到执行它的那条 shell 命令自身，命令以 144 退出且后续步骤静默没跑
       status: active
-      occurrences: 4
+      occurrences: 5
       path: .strict-spec-driven/lessons/tooling/pkill-f-shell-144-9e23d5.yaml
     generate-tasks-status-complete-apply-5f7615:
       title: 用 generate tasks --status complete 预置已完成任务后再调 apply，会把下一个待办错标为完成
@@ -905,7 +1000,7 @@ categories:
     wsl-dsh-anywhere-shell-linux-android-sdk-3f515f:
       title: 在 WSL 里跑 dsh-anywhere 发版必须用登录 shell、Linux 原生 Android SDK，并保持启动会话存活
       status: active
-      occurrences: 3
+      occurrences: 5
       path: .strict-spec-driven/lessons/tooling/wsl-dsh-anywhere-shell-linux-android-sdk-3f515f.yaml
     notice-snackbar-a88353:
       title: 接入成功类提示前先核对提示位的颜色语义：聊天页行内 notice 固定为错误色，成功提示走 Snackbar
@@ -987,6 +1082,51 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/android-app-clean-apk-fd2e64.yaml
+    uiautomator-dump-d5fbeb:
+      title: uiautomator dump 失败时旧文件还在：每次抓取前先删，否则读到的是上一屏
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/uiautomator-dump-d5fbeb.yaml
+    json-electron-f07fe9:
+      title: 变异用的克隆目录旁边不要放同名的 .json：electron . 会把它当成入口加载
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/json-electron-f07fe9.yaml
+    go-json-e7784b:
+      title: 升级本机 Go 后，依赖库的 JSON 解析可能在运行时才坏：编译和假服务器测试都通过，真实服务才报错
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/tooling/go-json-e7784b.yaml
+    go-build-main-1f30c3:
+      title: 任务命令用 go build ./... 会在单一 main 包目录留下二进制，让检查残留产物的测试失败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/go-build-main-1f30c3.yaml
+    tmp-dsh-web-99528f:
+      title: 家里主机每天按计划重启：验收日志只放 /tmp 会丢，现场门写死 dsh-web 进程号会误报
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/tmp-dsh-web-99528f.yaml
+    gotoolchain-go-govulncheck-path-e934ff:
+      title: 用 GOTOOLCHAIN 切到较旧 Go 跑 govulncheck 会混用两套工具链，要把目标工具链放进 PATH
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/gotoolchain-go-govulncheck-path-e934ff.yaml
+    set-e-grep-f1738f:
+      title: set -e 不拦取反命令：门里写 ! grep 断言「不得出现」会假通过
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/set-e-grep-f1738f.yaml
+    lesson-3f8622:
+      title: 门里写死某个测试文件的用例总数前，先在当前基线上数一遍：上一单刚加过用例，照旧数字写的门必败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-3f8622.yaml
+    gradle-xml-115c6b:
+      title: Gradle 开了构建缓存时，删掉测试结果再跑只会取回旧 XML：门要断言测试任务真的执行过
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/gradle-xml-115c6b.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
@@ -1058,3 +1198,28 @@ categories:
       status: promoted
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/lesson-9e6f66.yaml
+    hud-must-6d786f:
+      title: 改像素 HUD 与聊天面板的配色前先核主题跟随 MUST，不能拿既有固定深色实现当设计依据
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/hud-must-6d786f.yaml
+    lesson-547858:
+      title: 换配色槽位要按「文字色 × 实际底色」成对核对比度，选中态与强调色底最容易漏
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/lesson-547858.yaml
+    border-hover-css-computed-fbce32:
+      title: 内联 border 简写会盖过 :hover 的边框变色：要悬停变化的属性写进 CSS 类，并用真实指针断言 computed 值
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/border-hover-css-computed-fbce32.yaml
+    markdown-design-e95d0e:
+      title: 改经典聊天页的气泡或 Markdown 组件时，像素聊天复用同一页面会同步变色：design 写「像素不受影响」前先查页面复用
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/markdown-design-e95d0e.yaml
+    material-onprimary-design-1cdae7:
+      title: 改 Material 强调色槽位（onPrimary 等）前，先核默认主题与默认取该槽位的组件，把用户可见的变化面写进 design 与发版说明
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/material-onprimary-design-1cdae7.yaml

@@ -1,0 +1,16 @@
+# 家里主机的用户服务：~/.config/systemd/user/dsh-authgw.service
+# 尖括号处换成实际值；--config-line 含分号，必须整体加引号。
+[Unit]
+Description=dsh-authgw home access gateway (device certificate + per-device code)
+After=network.target
+
+[Service]
+ExecStart=%h/.local/bin/dsh-authgw serve --lan <局域网IP>:13080 --host <规范主机名>:13080 --tls-cert <网关证书链.pem> --tls-key <网关私钥.pem> --upstream-ca <LAN CA.pem> --launch-url %t/dsh-authgw/dsh-web-url --config-line "dsh1;origin=https://<规范主机名>:18791;lan=<局域网IP>:18791;relay=<公网IP>:18791"
+Restart=always
+RestartSec=2
+UMask=0077
+LimitNOFILE=8192
+NoNewPrivileges=yes
+
+[Install]
+WantedBy=default.target

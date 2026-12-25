@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -91,7 +92,36 @@ fun RoomChatPage(
     val mediaUi = rememberChatMediaUi()
     OutboxEffects(listState, controller.sendScrollSignal, controller.sentSignal, jump)
     val dockAnswered = remember(roomId) { androidx.compose.runtime.mutableStateListOf<String>() }
-    var input by remember(roomId) { mutableStateOf("") }
+    // 输入框草稿（chat-draft-persistence）：按会话键（宿主 + room + id）从本机装载，每次变化立即保存，不依赖连接状态；
+    // 失败回退由 restoreChatDraft 写入并递增 chatDraftRevision，这里重读——只在草稿与当前输入不同时回写，
+    // 其它群的回退不打断正在编辑的光标 / 输入法组合态
+    val draftKey = controller.draftKey(roomId)
+    val prefs = PhonePrefsStore.current
+    var input by remember(draftKey) { mutableStateOf(prefs?.loadChatDraft(draftKey) ?: "") }
+    // 实现评审 R2（B3）：输入框有自己的编辑缓冲，重组后才换成新内容——退回已写进 input、输入框还没重画时敲字，回调给的是旧缓冲加新字；
+    // 用普通持有对象记「输入框实际显示的内容」，每次重组后同步，onValueChange 以它为 base（不以 input 为 base，否则整段覆盖丢掉退回文字）
+    val fieldText = remember(draftKey) { DraftFieldText(input) }
+    SideEffect { fieldText.value = input }
+    fun setDraft(value: String) {
+        // 实现评审 R1（B3）：带上页面旧值；失败退回恰好在这一帧到了存储，保存会把退回文字并入，合并结果立即回填输入框
+        val base = input
+        input = value
+        val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value
+        if (effective != input) input = effective
+    }
+    // 输入框回调专用（R2）：base 取缓冲、先把它更新成新值再保存，同一帧连来两次输入也不会把退回文字盖掉
+    fun setDraftFromInput(value: String) {
+        val base = fieldText.value
+        fieldText.value = value
+        input = value
+        val effective = prefs?.saveChatDraft(draftKey, value, base) ?: value
+        if (effective != input) input = effective
+    }
+    val draftRevision = prefs?.chatDraftRevision ?: 0
+    LaunchedEffect(draftRevision, draftKey) {
+        val loaded = prefs?.loadChatDraft(draftKey) ?: ""
+        if (loaded != input) input = loaded
+    }
     var showMentions by remember(roomId) { mutableStateOf(false) }
     var showGoalDialog by remember(roomId) { mutableStateOf(false) }
     var collapseState by remember(roomId) { mutableStateOf(MessageCollapse.CollapseState()) }
@@ -468,12 +498,19 @@ fun RoomChatPage(
                 work.keepwriting.core.PendingDock.collect(state, roomSessions, botId = null, roomId = roomId, answered = dockAnswered.toSet())
             }
             androidx.compose.runtime.key(roomId) {
-                DockArea(
-                    items = dockItems,
-                    onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
-                    onAnswered = { dockAnswered.add(it) },
-                    onNotice = { controller.postNotice(it) },
-                )
+                // 待处理卡限高收紧（fix-android-pixel-chat-ime-and-layout）：按聊天容器实际高度给 DockArea 一个上限，给输入卡 / 发送钮预留 ≥96dp；
+                // 经典全屏页走同一页面也传 cap。BoxWithConstraints 是 Column 的无 weight 子项，maxHeight 是扣掉前面固定兄弟后的剩余高，
+                // 0.45 倍通常小于可用高一半，键盘弹起与否上限通常都由 cap 决定（卡内可滚动）；焦点在待处理卡内时上限保底 120dp
+                //（fix-android-pixel-chat-followups），实际高度仍受剩余高约束，横屏 + 键盘下打字时卡片不会归零
+                BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+                    DockArea(
+                        items = dockItems,
+                        onAnswer = { ep, pj, done -> controller.answerCard(ep, pj, done) },
+                        onAnswered = { dockAnswered.add(it) },
+                        onNotice = { controller.postNotice(it) },
+                        maxHeightCap = minOf(maxHeight * 0.45f, (maxHeight - 96.dp).coerceAtLeast(0.dp)),
+                    )
+                }
             }
             // 离线查看中本地没有这个群的缓存、但列表区仍显示着来自上次 state 的目标进度与运行状态：离线提示显示在这里
             // （空列表时已在列表区中央显示，不重复）
@@ -502,35 +539,44 @@ fun RoomChatPage(
                 onRetry = { controller.retryAttachment(it) },
             )
             val dictation = if (voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state)) {
-                rememberVoiceDictation(voiceTranscribe).also { d ->
-                    d.onTranscribed = { text -> input += text }
+                rememberVoiceDictation(controller.voiceDictations, draftKey, voiceTranscribe).also { d ->
+                    d.onTranscribed = { text -> setDraft(input + text) }
                     // 离线查看（offline-media-outbox）：录音不转写，排进离线语音队列，联网后自动转写发送
                     d.offlineAvailable = { controller.offlineHint != null }
                     d.canQueueOffline = { controller.canQueueOfflineVoice() }
-                    d.onRecordedOffline = { controller.queueOfflineVoice(it) }
+                    // 归属在开始录音时按本页的 roomId 快照：切聊天后离线录音仍排进原群（offline-voice-target）
+                    d.captureOfflineTarget = { controller.snapshotOfflineVoiceTarget(roomId) }
+                    d.onRecordedOffline = { bytes, target -> controller.queueOfflineVoice(bytes, target) }
                 }
             } else {
                 null
             }
             val enterToSend = LocalTeamPrefs.current.enterToSend
             LaunchedEffect(enterToSend) {
-                if (enterToSend && input.contains('\n')) input = input.replace('\n', ' ')
+                // 回车发送模式下把已有草稿里的换行压成空格：同样走 setDraft，保存的草稿与输入框一致
+                if (enterToSend && input.contains('\n')) setDraft(input.replace('\n', ' '))
             }
             val attachmentsReady = controller.attachments.all { it.status == "ready" }
             // 离线查看时带附件也把发送交给控制器，由它提示「离线时暂不支持发送附件」并保留输入（chat-offline-send-queue）：
             // 附件多半因断网上传失败，按就绪态拦下的话发送键没有任何反应，用户不知道这条为什么没排队
             val canTapSend = attachmentsReady || controller.offlineHint != null
             val hasDraft = input.isNotBlank() || controller.attachments.isNotEmpty()
+            // 待复用 requestId（chat-draft-persistence）：失败回退的草稿未编辑就重发时复用原值，避免重复投递；带附件时不复用
+            val reusableRequestId = if (controller.attachments.isEmpty()) prefs?.chatDraftRequestId(draftKey) else null
             val doSend: () -> Unit = {
                 val text = input.trim()
-                if (!controller.busy && canTapSend && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text)) {
-                    input = ""
+                // 发送受理后的清除（实现评审 R1 B3）：记下刚发出的内容，受理后只在存储仍是它时才清——发送极快失败、退回已先写进存储的文字不被清掉
+                val sentDraft = input
+                if (!controller.busy && canTapSend && (text.isNotEmpty() || controller.attachments.isNotEmpty()) && controller.sendOrAttach(text, requestId = reusableRequestId)) {
+                    // 清了就清空输入；没清（存储已变）则把存储里的内容回填输入框，退回的文字不丢
+                    val cleared = prefs?.clearChatDraft(draftKey, expected = sentDraft) ?: true
+                    input = if (cleared) "" else (prefs?.loadChatDraft(draftKey) ?: "")
                 }
             }
             ChatComposerCard(
                 value = input,
                 onValueChange = { fresh ->
-                    input = fresh
+                    setDraftFromInput(fresh)
                     showMentions = fresh.isNotEmpty() && fresh.last() == '@'
                 },
                 placeholder = tr("发消息（@ 提及成员）", "Message (@ to mention)"),
@@ -603,7 +649,7 @@ fun RoomChatPage(
                 Column {
                     members.forEach { name ->
                         TextButton(onClick = {
-                            input = input.dropLast(1) + "@" + name + " "
+                            setDraft(input.dropLast(1) + "@" + name + " ")
                             showMentions = false
                         }) { Text("@$name") }
                     }
@@ -646,7 +692,7 @@ fun RoomChatPage(
                 Column {
                     members.forEach { name ->
                         TextButton(onClick = {
-                            input = (if (input.isBlank()) "" else input + " ") + tr("（引用了 $name 的聊天）", "(Quoted $name's chat)")
+                            setDraft((if (input.isBlank()) "" else input + " ") + tr("（引用了 $name 的聊天）", "(Quoted $name's chat)"))
                             showRefPicker = false
                         }) { Text(name) }
                     }
@@ -687,6 +733,7 @@ private fun RoomMessageBubble(
 ) {
     val flat = LocalTeamPrefs.current.flat
     val colors = AppColors()
+    val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted
     val collapseEval = remember(markdown) { MessageCollapse.evaluate(markdown) }
     val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
     val topPad = if (chained) 2.dp else 7.dp
@@ -796,9 +843,10 @@ private fun RoomMessageBubble(
                         } else {
                             MaterialTheme.colorScheme.primary
                         },
+                        muted = markdownMuted,
                     )
                 } else {
-                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = markdownMuted)
                 }
                 if (onReadFull != null) {
                     TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }

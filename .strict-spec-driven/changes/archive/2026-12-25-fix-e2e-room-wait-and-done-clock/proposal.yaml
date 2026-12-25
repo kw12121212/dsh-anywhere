@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-room-wait-and-done-clock
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`e2e/pixel-actor-interaction.spec.ts`：`openRoomView(page)` 进房后原来的固定 `await page.waitForTimeout(400)` 改为 `await waitRoomViewSettled(page)`；新增顶层 `async function waitRoomViewSettled(page: Page): Promise<void>`（先等 `floor-view` 与 `crumb-overview` 可见，再用 `expect.poll` timeout 3000ms、intervals 150ms 轮询白板热区 `hitRect(page, ''whiteboard'', ''whiteboard'')`，连续两次采样 x/y/width/height 完全一致才返回，与 `pixel-player-avatar.spec.ts` 同做法）。'
+    - '`e2e/pixel-office.spec.ts`：动画时钟 ① 与 ② 的 `shown >= 450` 下界放宽为 `shown >= 300`（期望仍是 4 × 150 = 600ms；保留 `fadedAt` 非空与上界 `<= 1100`，注释说明下界为并行负载下的探针采样延迟留两拍余量），修复主仓回归实测 446.1ms 触发的既有抖动。'
+    - '`scripts/e2e-stability.test.mts`：新增两条只读结构断言 `e2e-pixel-actor-room-wait`（锁 `waitRoomViewSettled` 实现、openRoomView 调用且无 `waitForTimeout(`）与 `e2e-done-clock-tolerance`（锁动画时钟 ①② 下界 300、上界 1100 与 fadedAt 断言、不再有 450 下界），原有 4 条断言保留。'
+  why:
+    - Chief 2026-12-25 03:15 巡检安排 P6 e2e 稳定性，要求只接可在一小时内闭环的小项。`e2e/pixel-actor-interaction.spec.ts:234`（`openRoomView` 内）用固定 `waitForTimeout(400)` 躲镜头过渡，与已修的 `fix-e2e-pixel-avatar-room-wait` 同根因、同批残余（该单 CLOSURE 残余 6）；主仓回归已实测 `e2e/pixel-office.spec.ts:644` 动画时钟 ② 的 `fadedAt − appearedAt = 446.1ms` 低于下界 450（`fix-offline-first-display` CLOSURE §7），并记录了「建议另立变更留余量」。本单只改测试文件（约 60 行，不改产品代码/接口/行为）：按团队分级 L1，跳过方案预审；实现由铁匠代程序员实施，实现评审由架构师兜底并注明「无独立复核」（副脑禁用到 12-25 结束，12-26 后可补审）；04:30 前必须到归档阶段，否则停手留 05:00 关机交接。
+scope:
+  in:
+    - '`e2e/pixel-office.spec.ts`：动画时钟 ① 与 ② 各把 `expect(shown).toBeGreaterThanOrEqual(450)` 改为 `expect(shown).toBeGreaterThanOrEqual(300)`（两处；`expect(shown).toBeLessThanOrEqual(1100)`、`expect(probe.fadedAt, ...).not.toBeNull()`、`floorWithProbe(page, 450)` 与其余断言不变），并把 ① 的时长注释改为说明下界 300ms 容忍并行负载下的采样延迟、期望仍为 4×150=600ms。'
+    - '`scripts/e2e-stability.test.mts`：在现有 describe 内新增两条只读结构断言（原有 4 条与文件头注释不动）：`e2e-pixel-actor-room-wait`（用正则取 `waitRoomViewSettled` 与 `openRoomView` 函数体，断言 helper 含 floor-view/crumb-overview 可见、`hitRect(page, ''whiteboard'', ''whiteboard'')`、`.poll(`、`.toBe(true)`；openRoomView 含 `await waitRoomViewSettled(page)` 且不含 `waitForTimeout(`，调用在 `return worldMapRoom(page)` 之前）与 `e2e-done-clock-tolerance`（分别取 `动画时钟 ①` 与 `动画时钟 ②` 用例正文，断言各含 `expect(shown).toBeGreaterThanOrEqual(300)`、`expect(shown).toBeLessThanOrEqual(1100)`、`expect(probe.fadedAt`，且不含 `toBeGreaterThanOrEqual(450)`）。'
+    - 验证：红基线（只加两条结构断言时 6 条中恰 2 failed / 4 passed，失败标题含 `e2e-pixel-actor-room-wait` 与 `e2e-done-clock-tolerance`、消息含 `waitRoomViewSettled`）；改后结构测试 6/6 通过、`npm run typecheck` 与 `npm run build` 成功、定向 e2e `e2e/pixel-actor-interaction.spec.ts` + `e2e/pixel-office.spec.ts` 全部通过；t3 门跑 622 字节完整回归原文（601 秒级，含 flock e2e）、范围/红线/干净树、Android core/Go/像素六项标记、`NATIVE_REFERENCES=0` 与 verify 3/3。
+    - '`e2e/pixel-actor-interaction.spec.ts`：顶层新增 `async function waitRoomViewSettled(page: Page): Promise<void>`（`floor-view` 与 `crumb-overview` 可见 + 白板热区矩形连续两次一致，timeout 3000、intervals 150，`.toBe(true)`）；`openRoomView(page)` 中删除 `await page.waitForTimeout(400)`，在 `floor-canvas` 可见检查之后、`return worldMapRoom(page)` 之前加 `await waitRoomViewSettled(page)`；因减少动态效果下小人热区先跳到目标格、场景逐拍走约 430ms 朝向才定（旧 400ms 等待碰巧掩盖），`发言 ①` 与 `举手 ③` 两用例把 `await page.emulateMedia({ reducedMotion: ''reduce'' })` 从用例开头移到各自 `await waitBotAt(page, room, ''bot-b'', RAISE)` 之后（`举手 ③` 保留其后原有 `await page.waitForTimeout(400)`）；其它用例、断言与文件其余 `waitForTimeout` 不动。'
+  out:
+    - 不改任何产品代码（src/、electron/、PixelShell 的镜头过渡/动画时钟/完成打勾逻辑）、不改 Android/Electron、不改其它 e2e spec 或断言、不改 scripts/e2e-stability.test.mts 原有 4 条断言与头注释、不改 package.json/playwright.config.ts/vitest.config.mts/config.yaml、不新增依赖、无 delta-spec/delta-tech/delta-scene（lane=light）。
+    - 不处理 `home-access.spec.ts:152`（无确定根因的并行负载观察项）、`pixel-chat-ops ⑥ offline-hit` 竞态、`test:e2e` flock 锁等待无提示（改 package.json 与结构断言，风险/改动面更大，留 08:00 续跑）、不接 `:app` 单测、不做真机/模拟器验收、不 archive/合推 dev（归档由实施者在实现评审通过后按流程做）。
+unchanged_behavior:
+  - 产品行为与界面不变：镜头 250ms 过渡、热区布局、完成打勾动效与 4×150ms 节拍、减少动态效果下静态图标与不推进相位逻辑保持原样。
+  - '`e2e/pixel-actor-interaction.spec.ts` 用例数、标题与断言不变（仅 openRoomView 内的等待方式变为条件等待）；`e2e/pixel-office.spec.ts` 动画时钟 ①② 的 fadedAt 非空、上界 1100、基线 450ms 与其它用例不变；`scripts/e2e-stability.test.mts` 原有 4 条断言不变（共 6 条）；622 字节完整回归命令原文不变。'

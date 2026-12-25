@@ -2,6 +2,8 @@
 
 > 状态：初版代码，**未部署**。老板确认「开始」之前，不要执行第 2 节以后的任何步骤。
 
+**上线、回退和检查统一按 [`docs/public-access-runbook.md`](../../docs/public-access-runbook.md) 做。** 单元、防火墙与 Tailscale 命令由 `dsh-access render` 生成；本手册只讲这个组件自己。
+
 ## 1. 它做什么
 
 | 公网端口 | 服务 | 家里目标（写死，不能改） |
@@ -25,30 +27,18 @@ dsh-relay pki --dir ~/.config/dsh-relay --server-ip <公网IP>
 - 叶证书有效期 2 年。续期：同一命令加 `--renew`，再把 server 的两个文件拷过去。两端都会在下次握手时重读证书，不用重启。
 - 更换 CA 不同：server 只在启动时读 `--ca`，要重启；agent 在下次重连时生效。先让两端的 `relay-ca.pem` 同时包含新旧两张 CA 证书，再换叶证书，最后去掉旧 CA。
 
-## 3. 部署顺序
+## 3. 部署
 
-前提：认证网关（13081）和发现服务（18792）已经在家里运行并通过验收。
+执行 `40-relay-server` 和 `50-relay-agent`。认证网关（13081）和发现服务（18792）要先在家里运行。
 
-1. 构建：`CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o dsh-relay .`（先过 `go test ./...`）。
-2. 公网主机：建系统用户 `dsh-relay`；二进制放 `/usr/local/bin/`；三个证书文件放 `/etc/dsh-relay/`，属主 `root:dsh-relay`，权限 0640；安装 `deploy/dsh-relay-server.service` 并启动。
-3. 此时从外部连接三个数据口，应立即断开且收到 0 字节。
-4. 家里主机：二进制放 `~/.local/bin/`；安装 `deploy/dsh-relay-agent.service`，填好公网 IP 并启动。它是用户级服务，先确认 `loginctl show-user $USER -p Linger` 为 `yes`，否则用 `loginctl enable-linger` 打开，不然没人登录时不会运行。公网一侧日志出现 `agent_online`。
-
-frps 与它端口不冲突，可以并存。
+公网主机上，证书放在 `/etc/dsh-relay/`，属主 `root:dsh-relay`，权限 0640。agent 上线前，从外部连接三个数据口，应立即断开且收到 0 字节。frps 与它端口不冲突，可以并存。
 
 ## 4. 打开 SSH
 
 不加 ssh 参数时，27422 一律拒绝。打开前先完成：
 
 - 家里 sshd：`PermitRootLogin no`、`AllowUsers <用户名>`、`LoginGraceTime 20`，清理不用的公钥。
-- agent 启动参数加上这四项，缺一不可：
-
-  ```sh
-  --ssh-cert  <家里 LAN CA 签发的服务端证书>
-  --ssh-key   <它的私钥>
-  --device-ca <设备 CA 公开证书，用来校验来访设备>
-  --ssh-allow <允许文件，由认证网关在登记和吊销设备时更新>
-  ```
+- 执行 `90-ssh`，它给 agent 装上附加配置 `deploy/dsh-relay-agent-ssh.conf`，里面的四个 ssh 参数缺一不可。
 
 在外面的电脑上，`connect` 的 `--ca` 指的是**家里 LAN CA**（用来确认对面真是家里），不是设备 CA；`--server-name` 填家里服务端证书上的主机名。
 

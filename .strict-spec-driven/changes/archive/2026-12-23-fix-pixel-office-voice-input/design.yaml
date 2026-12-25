@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-office-voice-input
+approach:
+  - 在 PixelChatPanel.kt 两处既有调用各补一行 voiceTranscribe = connection.manageApi.transcribe（与 ShellRouter.kt 经典路径同源同参），复用页面已有 speechLive 门控与 rememberVoiceDictation；不新建通道、不改页面签名。新增只读结构测试 scripts/android-pixel-office-voice.test.mts，解析像素面板两处调用与经典 ShellRouter 两处调用，并检查 BotChatPage/RoomChatPage 内部仍以 voiceTranscribe != null && work.keepwriting.core.VoiceInput.speechLive(state) 门控；t1 跑该测试 + assembleDebug 证明编译，t2 跑 622 字节完整回归与 verify。
+decisions:
+  pixel-panel-shares-classic-transcribe:
+    decision: 像素面板直接复用 connection.manageApi.transcribe（与经典 ShellRouter.kt:129/165 同一传参），不为像素路径单建转写通道、不改 BotChatPage/RoomChatPage API。
+    rationale: 页面已实现 speechLive 门控与离线语音队列，缺的是像素容器未传参；显式传同一通道最小、无新契约，属恢复既有规格行为。
+  no-delta-light-lane:
+    decision: no-delta-spec：主规格 android-dsbot voice-input 已要求私聊与群聊输入栏按 live speech 显示麦克风；像素办公室是同一功能的另一 UI 路径，本变更只补传参恢复既有行为，不改主规格条款/场景、不生成 delta-spec/delta-tech；lane=light 跳过方案预审（L1），保留铁匠实现评审。
+    rationale: 无新用户契约或工程规则；按团队 L1 流程跳过方案预审（副脑按老板 12-23 要求禁用到 12-25），实现评审交铁匠。
+alternatives:
+  - option: 让 BotChatPage / RoomChatPage 的 voiceTranscribe 默认从 connection/全局取得，或在 PixelOfficeScreen 上层统一注入。
+    reason: 改页面签名或上层统一注入会牵动经典与其它调用面、放大改动；L1 只需像素面板两处显式传参。
+risks:
+  - 像素叠加层内语音听写 UI 的可视性与交互（键盘/收起/高度）仍需模拟器或真机验证；本轮 L1 以结构测试 + assembleDebug + 完整回归为门，不做模拟器验收（按需另行安排）。
+  - 结构测试需精确解析两处像素调用，避免匹配到 ShellRouter 同名调用；t1 门与变异演练校验断言能对撤销传参变红。

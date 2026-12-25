@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: sanitize-current-tree-addresses
+approach:
+  - 只做标识值替换与测试同步：按盘点报告替换活动测试、文档、fixture 中的四类真实地址、个人邮箱和用户路径为文档/测试保留示例值，输入与期望成对替换、断言同步；归档 Markdown 的单个公网 IP 替换并注明已脱敏；归档 YAML、diagfix 运行时默认、手机序列号、agent-gamepc、活动 spec/tech 别名与 state-full 的 UUID 全部不在本单。验证用 git grep 零命中、允许清单、定向测试与完整回归。
+decisions:
+  scope-active-and-archive-markdown:
+    decision: 修改活动测试、文档、fixture 中的真实地址/邮箱/用户名路径，以及归档 evidence summary.md 的唯一公网 IP；不修改归档 YAML、roadmap archive YAML、lessons 或运行期默认。
+    rationale: 这些值在公开仓当前树可见且可安全替换；归档 YAML 受 strict 规则和工具限制不能手改，运行期默认改动会破坏已签发名称或巡检配置，故分开列遗留。
+  replace-map:
+    decision: 替换值只在 0600 盘点报告的替换表与本机校验模式文件中，不写进本 change 的 YAML 或其它仓库文件；按表将真实公网/LAN/Tailnet 地址、邮箱替换为文档保留网段、example.ts.net 域、私网/CGNAT 示例与 example 邮箱；用户名路径统一改为 user（含 URL 编码与 Windows 路径）。
+    rationale: 示例值满足解析和网关校验约束，保留测试语义；具体真实值不落库，避免修复本身新增泄露副本。用户路径用通用 user，输入/预期成对更新，测试断言保持可失败。
+  preserve-test-assertions:
+    decision: report_test 的脱敏断言改为检查 ts.net 与 @example.com 等仍然可失真的具体值，不改成恒真；dsh1-config-vectors 的输入/预期成对替换并验证无重复；cluster_test 与伪值保持不同；Android app androidTest 必须编译。
+    rationale: 替换真实值后若断言仍匹配旧值会变成永远通过，反而丢掉防泄漏能力；测试语义必须保持可失败。
+  archive-yaml-left:
+    decision: 归档 YAML（3 个 change 归档 YAML 与 roadmap archive harness-web-shell.yaml）保留原值，不在本单修改，列为最终风险。
+    rationale: strict CLI 无编辑归档命令且项目规则禁止手改 YAML；手改会破坏流程一致性。
+  runtime-and-inactive-ids-left:
+    decision: diagfix 的 --repo 默认值/日志路径、rules.json 序列号、dsh-relay 的 agent-gamepc 默认值、活动 specs/tech 主机别名、state-full 的 workspaceId/会话 UUID、lessons 等保留并另列后续项。
+    rationale: 前几项与已签发证书、巡检配置或运行时行为绑定，改值需要单独变更/重新登记；specs/tech 需 delta；UUID 非凭据且改 fixture 需另定测试影响；均不属于安全地址清理的最小可验证范围。
+alternatives:
+  - option: 直接手改归档 YAML 和 lessons YAML
+    reason: 违反 strict YAML 只能经 CLI 修改的硬规则，且没有编辑归档/lessons 的 CLI 路径。
+  - option: 同时修改 diagfix --repo 默认值、agent-gamepc 和活动 specs/tech 的 host/alias
+    reason: 会影响当前运行配置或已签发证书名称；specs/tech 必须改需求/标准并重新评审，不能混入数据清理。
+  - option: 改写 Git 历史清除旧提交中的地址
+    reason: 需强推公开仓、影响所有克隆与 tag，未经老板批准且不在本单只清当前树的要求内。
+risks:
+  - 历史提交和归档 YAML 仍保留真实环境标识；清理当前树不能撤回已公开历史。需要老板决定接受风险、更换中转 IP 或转私有。
+  - 703 张图片未逐张 OCR；盘点仅抽看代表图，可能存在未识别文本。
+  - 运行期默认值（diagfix --repo、agent-gamepc、序列号等）与其绑定状态未清，仍需后续独立变更与审批。
+  - 只改测试数据可能意外放宽断言；必须先在旧值下建红/确保新断言能失败并跑完整回归。

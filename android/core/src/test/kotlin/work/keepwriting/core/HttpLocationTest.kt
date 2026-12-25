@@ -6,13 +6,13 @@ import kotlin.test.assertNull
 
 /** HttpLocation 契约：真实 dsh /api/file 只给查询串 Location（"?path=…&v=…"），其余按 RFC 3986。 */
 class HttpLocationTest {
-    private val base = "http://100.104.191.49:13080/api/file?path=%2Fhome%2Fwx766%2Fdemo.mp4"
+    private val base = "http://100.64.0.7:13080/api/file?path=%2Fhome%2Fuser%2Fdemo.mp4"
 
     @Test
     fun `查询串 Location 换掉原查询`() {
         assertEquals(
-            "http://100.104.191.49:13080/api/file?path=%2Fhome%2Fwx766%2Fdemo.mp4&v=abc123",
-            HttpLocation.resolve(base, "?path=%2Fhome%2Fwx766%2Fdemo.mp4&v=abc123"),
+            "http://100.64.0.7:13080/api/file?path=%2Fhome%2Fuser%2Fdemo.mp4&v=abc123",
+            HttpLocation.resolve(base, "?path=%2Fhome%2Fuser%2Fdemo.mp4&v=abc123"),
         )
     }
 
@@ -29,17 +29,17 @@ class HttpLocationTest {
 
     @Test
     fun `根相对路径替换整个路径`() {
-        assertEquals("http://100.104.191.49:13080/api/next?a=1", HttpLocation.resolve(base, "/api/next?a=1"))
+        assertEquals("http://100.64.0.7:13080/api/next?a=1", HttpLocation.resolve(base, "/api/next?a=1"))
     }
 
     @Test
     fun `相对路径按基准目录归并`() {
         assertEquals(
-            "http://100.104.191.49:13080/api/ver",
+            "http://100.64.0.7:13080/api/ver",
             HttpLocation.resolve(base, "ver"),
         )
         assertEquals(
-            "http://100.104.191.49:13080/ver",
+            "http://100.64.0.7:13080/ver",
             HttpLocation.resolve(base, "../ver"),
         )
     }

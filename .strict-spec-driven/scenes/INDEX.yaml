@@ -204,7 +204,39 @@ areas:
       status: draft
       path: .strict-spec-driven/scenes/release/serve-app-updates.yaml
   remote-access:
+    bind-new-device:
+      title: 在家里登记一台新设备
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/bind-new-device.yaml
+    find-home-addresses:
+      title: 设备自动找到家里的三条路线
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/find-home-addresses.yaml
     reach-home-through-relay:
       title: 在外面经公网中转连回家里
       status: draft
       path: .strict-spec-driven/scenes/remote-access/reach-home-through-relay.yaml
+    roll-out-public-access:
+      title: 把公网接入安全地上线，必要时退回
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/roll-out-public-access.yaml
+    sign-in-from-phone:
+      title: 把手机绑定到家里并保持登录
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/sign-in-from-phone.yaml
+    stay-connected-while-moving:
+      title: 离家和回家时连接自动换路
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/stay-connected-while-moving.yaml
+    use-app-home-and-away:
+      title: 绑定家里电脑后，在家和在外都能直接用
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/use-app-home-and-away.yaml
+    use-desktop-home-and-away:
+      title: 电脑绑定家里电脑后，在家和在外都能直接用
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/use-desktop-home-and-away.yaml
+    use-dsh-through-gateway:
+      title: 用登记过的设备打开家里的 dsh
+      status: draft
+      path: .strict-spec-driven/scenes/remote-access/use-dsh-through-gateway.yaml

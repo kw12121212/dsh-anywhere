@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: hud-must-6d786f
+  title: 改像素 HUD 与聊天面板的配色前先核主题跟随 MUST，不能拿既有固定深色实现当设计依据
+category: ui
+status: active
+created_at: '2026-12-24T13:56:36.054Z'
+updated_at: '2026-12-24T13:56:36.054Z'
+context: fix-android-pixel-chat-followups 想修浅色系统下像素聊天的低对比文字，方案是在 PixelHudTheme 里覆盖 LocalExtendedColors 并固定为深色。
+observation: 方案以 PixelHudTheme 的 MaterialTheme 已固定深色为前提，沿用了它。方案预审两轮和实现评审都通过，归档终检对照规格时才发现：android-dsbot 的 phone-appearance、team-prefs 与 pixel-office 的 pixel-office-palette-fixed、pixel-office-hud-skin 都要求 HUD 与聊天面板跟随主题，scene-palette-theme-independent 只豁免场景色板。既有实现本身就是未登记的偏离。老板选择跟随主题，该项撤出并重做门与完整回归。
+takeaway: 方案阶段先按界面区域（场景、HUD、面板）查规格 MUST 与已登记的例外，再看代码；design 里写明每处配色依据哪条规格。既有实现与 MUST 不符时当成缺陷上报，交需求方定，不能沿用。预审要把「有没有违反既有 MUST」单列一项核对。
+applies_when: 设计或评审像素办公室 HUD、聊天面板、卡片的配色或对比度改动，尤其方案要固定明暗或沿用 PixelHudTheme 现有色值时。
+occurrences:
+  - origin: fix-android-pixel-chat-followups
+    date: '2026-12-24'
+    evidence: 撤出提交 d2856a8a（modify）与 13220b96（PixelTheme.kt 恢复为 99e6f844 原样）；记录在 ~/.local/share/dsh-handoff/fix-android-pixel-chat-followups/evidence/modify-option2.md；既有固定深色来自 d0188fb6

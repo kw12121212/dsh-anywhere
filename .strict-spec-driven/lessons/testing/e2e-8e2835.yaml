@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: e2e-8e2835
+  title: 把 e2e 的固定等待换成条件等待前，先查后续断言是否靠它顺带等掉了别的过程；像素小人要走到位后再切减少动态效果
+category: testing
+status: active
+created_at: '2026-12-25T00:02:46.223Z'
+updated_at: '2026-12-25T00:02:46.223Z'
+context: fix-e2e-room-wait-and-done-clock 把像素房间进门后的固定 400ms 换成等白板热区落定，只针对镜头过渡。
+observation: 换完后「举手 ③」必败：副本里新写法 10 次全败，旧写法 10 次全过。减少动态效果下小人热区直接跳到目标格，等到位的断言马上通过，而场景仍逐拍走，约 430ms 后朝向才定；旧的 400ms 碰巧把这段也等掉了。同文件「发言 ①」在旧代码上就把中间朝向当成基准，后面「画面变了」的断言走完路就能满足，用例一直是绿的，却证明不了转身。
+takeaway: 删固定等待前，列出它之后每个断言依赖的状态，逐个配上对应的等待条件。热区在减少动态效果下不代表场景走完：先在正常动效下等小人走到位，再切减少动态效果取画面。换完后把受影响用例新旧写法各连跑多次对照，并核对基准画面本身是不是最终状态，不能只看用例是绿的。
+applies_when: 替换或缩短 e2e 里的固定等待，或在减少动态效果下用热区位置判断像素小人到位、再取画面签名做基准时
+occurrences:
+  - origin: fix-e2e-room-wait-and-done-clock
+    date: '2026-12-25'
+    evidence: 修复 691b88ee；~/.local/share/dsh-handoff/fix-e2e-room-wait-and-done-clock/evidence/impl/t2-fail/ 的 base.log、new.log、diag.log、first-0.png、first-1.png、fix-c13.log
