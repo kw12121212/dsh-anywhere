@@ -3,63 +3,63 @@
   "cases": [
     {
       "name": "三段齐全",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net:18791",
-      "lan": "192.168.0.122:18791",
-      "relay": "47.99.94.61:18791",
+      "origin": "https://home.example.ts.net:18791",
+      "lan": "192.168.77.1:18791",
+      "relay": "203.0.113.10:18791",
       "enroll": null,
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791"
+      "line": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791"
     },
     {
       "name": "合一码",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net:18791",
-      "lan": "192.168.0.122:18791",
-      "relay": "47.99.94.61:18791",
+      "origin": "https://home.example.ts.net:18791",
+      "lan": "192.168.77.1:18791",
+      "relay": "203.0.113.10:18791",
       "enroll": "0123456789abcdef0123456789abcdef",
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791"
+      "line": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791"
     },
     {
       "name": "顺序任意且两端有空白",
-      "input": "  dsh1;relay=47.99.94.61:18791;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791\n",
+      "input": "  dsh1;relay=203.0.113.10:18791;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791\n",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net:18791",
-      "lan": "192.168.0.122:18791",
-      "relay": "47.99.94.61:18791",
+      "origin": "https://home.example.ts.net:18791",
+      "lan": "192.168.77.1:18791",
+      "relay": "203.0.113.10:18791",
       "enroll": null,
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791"
+      "line": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791"
     },
     {
       "name": "只有 origin",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net:18791",
+      "origin": "https://home.example.ts.net:18791",
       "lan": null,
       "relay": null,
       "enroll": null,
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791"
+      "line": "dsh1;origin=https://home.example.ts.net:18791"
     },
     {
       "name": "留空等于省略",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=;relay=",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=;relay=",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net:18791",
+      "origin": "https://home.example.ts.net:18791",
       "lan": null,
       "relay": null,
       "enroll": null,
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791"
+      "line": "dsh1;origin=https://home.example.ts.net:18791"
     },
     {
       "name": "主机名转小写",
-      "input": "dsh1;origin=https://GamePC.Tail89569c.TS.net:18791;relay=Relay.Example:18791",
+      "input": "dsh1;origin=https://Home.Example.TS.net:18791;relay=Relay.Example:18791",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net:18791",
+      "origin": "https://home.example.ts.net:18791",
       "lan": null,
       "relay": "relay.example:18791",
       "enroll": null,
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;relay=relay.example:18791"
+      "line": "dsh1;origin=https://home.example.ts.net:18791;relay=relay.example:18791"
     },
     {
       "name": "origin 省略端口",
@@ -83,13 +83,13 @@
     },
     {
       "name": "局域网用主机名",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=gamepc:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=gamepc:18791",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net:18791",
+      "origin": "https://home.example.ts.net:18791",
       "lan": "gamepc:18791",
       "relay": null,
       "enroll": null,
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=gamepc:18791"
+      "line": "dsh1;origin=https://home.example.ts.net:18791;lan=gamepc:18791"
     },
     {
       "name": "空",
@@ -105,13 +105,13 @@
     },
     {
       "name": "版本不认识",
-      "input": "dsh2;origin=https://gamepc.tail89569c.ts.net:18791",
+      "input": "dsh2;origin=https://home.example.ts.net:18791",
       "valid": false,
       "error": "NOT_DSH1"
     },
     {
       "name": "前缀大写",
-      "input": "DSH1;origin=https://gamepc.tail89569c.ts.net:18791",
+      "input": "DSH1;origin=https://home.example.ts.net:18791",
       "valid": false,
       "error": "NOT_DSH1"
     },
@@ -123,7 +123,7 @@
     },
     {
       "name": "缺 origin",
-      "input": "dsh1;lan=192.168.0.122:18791",
+      "input": "dsh1;lan=192.168.77.1:18791",
       "valid": false,
       "error": "BAD_ORIGIN"
     },
@@ -135,31 +135,31 @@
     },
     {
       "name": "不认识的字段",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;token=abc",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;token=abc",
       "valid": false,
       "error": "UNKNOWN_FIELD"
     },
     {
       "name": "字段名大写",
-      "input": "dsh1;Origin=https://gamepc.tail89569c.ts.net:18791",
+      "input": "dsh1;Origin=https://home.example.ts.net:18791",
       "valid": false,
       "error": "UNKNOWN_FIELD"
     },
     {
       "name": "重复字段",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;lan=192.168.0.9:1",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;lan=192.168.0.9:1",
       "valid": false,
       "error": "DUPLICATE_FIELD"
     },
     {
       "name": "没有等号",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;oops",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;oops",
       "valid": false,
       "error": "MALFORMED"
     },
     {
       "name": "结尾多余分号",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;",
       "valid": false,
       "error": "MALFORMED"
     },
@@ -177,25 +177,25 @@
     },
     {
       "name": "origin 带路径",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791/x",
+      "input": "dsh1;origin=https://home.example.ts.net:18791/x",
       "valid": false,
       "error": "BAD_ORIGIN"
     },
     {
       "name": "origin 带查询",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791/?token=abc",
+      "input": "dsh1;origin=https://home.example.ts.net:18791/?token=abc",
       "valid": false,
       "error": "BAD_ORIGIN"
     },
     {
       "name": "origin 带片段",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791#x",
+      "input": "dsh1;origin=https://home.example.ts.net:18791#x",
       "valid": false,
       "error": "BAD_ORIGIN"
     },
     {
       "name": "origin 是 IP",
-      "input": "dsh1;origin=https://192.168.0.122:18791",
+      "input": "dsh1;origin=https://192.168.77.1:18791",
       "valid": false,
       "error": "BAD_ORIGIN"
     },
@@ -219,143 +219,143 @@
     },
     {
       "name": "局域网缺端口",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1",
       "valid": false,
       "error": "BAD_LAN"
     },
     {
       "name": "局域网带协议",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=https://192.168.0.122:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=https://192.168.77.1:18791",
       "valid": false,
       "error": "BAD_LAN"
     },
     {
       "name": "局域网地址越界",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.300:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.0.300:18791",
       "valid": false,
       "error": "BAD_LAN"
     },
     {
       "name": "局域网端口不是数字",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:x",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:x",
       "valid": false,
       "error": "BAD_LAN"
     },
     {
       "name": "局域网是回环",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=127.0.0.1:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=127.0.0.1:18791",
       "valid": false,
       "error": "BAD_LAN"
     },
     {
       "name": "中转缺端口",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;relay=47.99.94.61",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;relay=203.0.113.10",
       "valid": false,
       "error": "BAD_RELAY"
     },
     {
       "name": "中转是 localhost",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;relay=localhost:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;relay=localhost:18791",
       "valid": false,
       "error": "BAD_RELAY"
     },
     {
       "name": "注册码太短",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=abc",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=abc",
       "valid": false,
       "error": "BAD_ENROLL"
     },
     {
       "name": "注册码不是十六进制",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz",
       "valid": false,
       "error": "BAD_ENROLL"
     },
     {
       "name": "注册码为空",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=",
       "valid": false,
       "error": "BAD_ENROLL"
     },
     {
       "name": "中间有换行",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;\nlan=192.168.0.122:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;\nlan=192.168.77.1:18791",
       "valid": false,
       "error": "MALFORMED"
     },
     {
       "name": "中间有空格",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791; lan=192.168.0.122:18791",
+      "input": "dsh1;origin=https://home.example.ts.net:18791; lan=192.168.77.1:18791",
       "valid": false,
       "error": "MALFORMED"
     },
     {
       "name": "过长",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef;x=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       "valid": false,
       "error": "TOO_LONG"
     },
     {
       "name": "远程合一码",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=gamepc.tail89569c.ts.net:13083",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=home.example.ts.net:13083",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net:18791",
-      "lan": "192.168.0.122:18791",
-      "relay": "47.99.94.61:18791",
+      "origin": "https://home.example.ts.net:18791",
+      "lan": "192.168.77.1:18791",
+      "relay": "203.0.113.10:18791",
       "enroll": "0123456789abcdef0123456789abcdef",
-      "enrollhost": "gamepc.tail89569c.ts.net:13083",
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791"
+      "enrollhost": "home.example.ts.net:13083",
+      "line": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791"
     },
     {
       "name": "远程合一码只有主机、顺序任意、大写归一",
-      "input": "dsh1;enrollhost=GamePC.tail89569c.ts.net:13083;enroll=0123456789abcdef0123456789abcdef;origin=https://gamepc.tail89569c.ts.net",
+      "input": "dsh1;enrollhost=Home.example.ts.net:13083;enroll=0123456789abcdef0123456789abcdef;origin=https://home.example.ts.net",
       "valid": true,
-      "origin": "https://gamepc.tail89569c.ts.net",
+      "origin": "https://home.example.ts.net",
       "lan": null,
       "relay": null,
       "enroll": "0123456789abcdef0123456789abcdef",
-      "enrollhost": "gamepc.tail89569c.ts.net:13083",
-      "line": "dsh1;origin=https://gamepc.tail89569c.ts.net"
+      "enrollhost": "home.example.ts.net:13083",
+      "line": "dsh1;origin=https://home.example.ts.net"
     },
     {
       "name": "远程登记地址是别的主机",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=other.tail89569c.ts.net:13083",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=other.example.ts.net:13083",
       "valid": false,
       "error": "BAD_ENROLL_HOST"
     },
     {
       "name": "远程登记地址是 IP",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=192.168.0.122:13083",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=192.168.77.1:13083",
       "valid": false,
       "error": "BAD_ENROLL_HOST"
     },
     {
       "name": "远程登记地址端口不是 13083",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=gamepc.tail89569c.ts.net:13082",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=home.example.ts.net:13082",
       "valid": false,
       "error": "BAD_ENROLL_HOST"
     },
     {
       "name": "远程登记地址缺端口",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=gamepc.tail89569c.ts.net",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=home.example.ts.net",
       "valid": false,
       "error": "BAD_ENROLL_HOST"
     },
     {
       "name": "远程登记地址为空",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enroll=0123456789abcdef0123456789abcdef;enrollhost=",
       "valid": false,
       "error": "BAD_ENROLL_HOST"
     },
     {
       "name": "只有远程登记地址没有注册码",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net:18791;lan=192.168.0.122:18791;relay=47.99.94.61:18791;enrollhost=gamepc.tail89569c.ts.net:13083",
+      "input": "dsh1;origin=https://home.example.ts.net:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791;enrollhost=home.example.ts.net:13083",
       "valid": false,
       "error": "BAD_ENROLL_HOST"
     },
     {
       "name": "远程登记地址重复",
-      "input": "dsh1;origin=https://gamepc.tail89569c.ts.net;enroll=0123456789abcdef0123456789abcdef;enrollhost=gamepc.tail89569c.ts.net:13083;enrollhost=gamepc.tail89569c.ts.net:13083",
+      "input": "dsh1;origin=https://home.example.ts.net;enroll=0123456789abcdef0123456789abcdef;enrollhost=home.example.ts.net:13083;enrollhost=home.example.ts.net:13083",
       "valid": false,
       "error": "DUPLICATE_FIELD"
     }

@@ -42,7 +42,7 @@ class BoundHomeReconnectTest {
         val identity = DeviceIdentity(dir, keys, vault)
         val dial = { _: String, _: Int, _: Int -> if (refused) throw java.net.ConnectException("refused") else Socket("127.0.0.1", redirect ?: gateway.server.port) }
         HomeAccess(dir, identity, TlsTrust(listOf(TestPki.homeRoot), identity::keyManager, TestPki.systemFactory), dial, dial, clock = { now }, sleep = { now += it })
-            .also { it.bind("dsh1;origin=https://${TestPki.HOST}:18791;lan=192.168.0.122:18791;enroll=${gateway.token}").run { request {}; finish() } }
+            .also { it.bind("dsh1;origin=https://${TestPki.HOST}:18791;lan=192.168.77.1:18791;enroll=${gateway.token}").run { request {}; finish() } }
     }
 
     private fun json(status: Int, code: String) = TestHome.response(status, """{"ok":false,"code":"$code","error":"说明"}""")

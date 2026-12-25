@@ -11,9 +11,11 @@
 ## 三个工具串联冒烟
 在独立网络命名空间里用真实二进制起 dsh-authgw、dsh-relay server 与 agent、diagserve，用 `onboard` + `enroll` 登记一台设备。没有连接现网服务，没有使用真实诊断数据。
 
+（下方输出中的中转 IP 已脱敏，替换为文档保留地址。）
+
 ```
 == 局域网
-{'diagnostics': ['lan=192.168.77.1:18791', 'relay=47.99.94.61:18791', 'tailscale=home.test:18791'], 'dsh': ['lan=192.168.77.1:13080', 'relay=47.99.94.61:13080', 'tailscale=home.test:13080'], 'updates': ['lan=192.168.77.1:18791', 'relay=47.99.94.61:18791', 'tailscale=home.test:18791']}
+{'diagnostics': ['lan=192.168.77.1:18791', 'relay=203.0.113.10:18791', 'tailscale=home.test:18791'], 'dsh': ['lan=192.168.77.1:13080', 'relay=203.0.113.10:13080', 'tailscale=home.test:13080'], 'updates': ['lan=192.168.77.1:18791', 'relay=203.0.113.10:18791', 'tailscale=home.test:18791']}
 == via 192.168.77.1
 /api/discovery/v1 nocert=200 cert=200
 /dsh-updates/latest.json nocert=401 cert=200

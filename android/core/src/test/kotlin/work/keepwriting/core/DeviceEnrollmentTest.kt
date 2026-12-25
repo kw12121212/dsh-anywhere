@@ -31,7 +31,7 @@ class DeviceEnrollmentTest {
         var shown = ""
         val e = phone.enrollment()
         val grant = e.request { shown = it }
-        assertEquals(listOf("192.168.0.122" to 13082), phone.dials.toList(), "只连局域网注册口")
+        assertEquals(listOf("192.168.77.1" to 13082), phone.dials.toList(), "只连局域网注册口")
         assertEquals(0, phone.tailnetDials.size + phone.tailnetWaits.get(), "本机登记不等也不用 Tailscale")
         assertEquals(DeviceEnrollment.fingerprint(keys.issued.values.single().chain[0].publicKey.encoded), shown)
         assertEquals(0, phone.vault.prompts.get(), "家里同意之前不打扰用户")
@@ -256,7 +256,7 @@ class DeviceEnrollmentTest {
         keys.broken = false
         fun config(s: String) = phone.enrollment(ServiceConfig.parse("dsh1;origin=https://${TestPki.HOST}:18791$s"))
         assertEquals(Reason.NO_LAN_ADDRESS, fails(config(";enroll=${gateway.token}")).reason)
-        assertEquals(Reason.BAD_CODE, fails(config(";lan=192.168.0.122:18791")).reason)
+        assertEquals(Reason.BAD_CODE, fails(config(";lan=192.168.77.1:18791")).reason)
         assertEquals(0, gateway.server.requests.size)
         assertEquals(0, keys.issued.size)
     }

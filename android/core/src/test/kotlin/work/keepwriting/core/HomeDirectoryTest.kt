@@ -15,7 +15,7 @@ import work.keepwriting.core.TestNetwork.Companion.REFUSE
 
 /** 发现内容、缓存与网关答复（home-route-selection 的 discovery-cache、answers-end-routing）。 */
 class HomeDirectoryTest {
-    private val config = ServiceConfig.parse("dsh1;origin=https://${TestPki.HOST}:18791;lan=192.168.0.122:18791;relay=203.0.113.10:18791").config
+    private val config = ServiceConfig.parse("dsh1;origin=https://${TestPki.HOST}:18791;lan=192.168.77.1:18791;relay=203.0.113.10:18791").config
     private val dir: Path = Files.createTempDirectory("discovery")
     private val servers = mutableListOf<TestHome>()
     private var now = 1_000_000L
@@ -24,7 +24,7 @@ class HomeDirectoryTest {
     @AfterTest
     fun tearDown() = servers.forEach { it.close() }
 
-    private fun service(url: String, port: Int, lan: String = "192.168.0.122") =
+    private fun service(url: String, port: Int, lan: String = "192.168.77.1") =
         """{"url":"$url","auth":"mtls","routes":[{"kind":"lan","dial":"$lan:$port"},{"kind":"relay","dial":"203.0.113.10:$port"},{"kind":"carrier-pigeon","dial":"x"},{"kind":"tailscale","dial":"${TestPki.HOST}:$port"}]}"""
 
     private fun document(
@@ -41,7 +41,7 @@ class HomeDirectoryTest {
     fun parsesAndIgnoresUnknownRouteKinds() {
         val d = assertNotNull(Discovery.parse(document(), config))
         assertEquals("https://home.test:13080", d.dsh.url)
-        assertEquals(listOf(Route(RouteKind.LAN, "192.168.0.122", 13080), Route(RouteKind.RELAY, "203.0.113.10", 13080), Route(RouteKind.TAILSCALE, TestPki.HOST, 13080)), d.dsh.routes)
+        assertEquals(listOf(Route(RouteKind.LAN, "192.168.77.1", 13080), Route(RouteKind.RELAY, "203.0.113.10", 13080), Route(RouteKind.TAILSCALE, TestPki.HOST, 13080)), d.dsh.routes)
         assertEquals("https://home.test:18791/dsh-updates/", d.updates.url)
     }
 
@@ -131,7 +131,7 @@ class HomeDirectoryTest {
     @Test
     fun revokedDeviceStopsAndIsNamed() {
         val home = server { TestHome.response(403, """{"ok":false,"code":"device_revoked","error":"回家重新绑定"}""") }
-        net.behaviour = { if (it == "192.168.0.122") REFUSE else home }
+        net.behaviour = { if (it == "192.168.77.1") REFUSE else home }
         val e = assertFailsWith<GatewayException> { directory().discover() }
         assertEquals(GatewayError.Code.DEVICE_REVOKED, e.error.code)
         assertTrue(e.error.needsRebinding)
@@ -164,7 +164,7 @@ class HomeDirectoryTest {
         net.behaviour = { if (it == "203.0.113.10") home else REFUSE }
         d.connector.networkChanged()
         d.discover(force = true)
-        assertEquals(0, net.dialed("192.168.0.122"), "发现端口的局域网地址以配置为准")
+        assertEquals(0, net.dialed("192.168.77.1"), "发现端口的局域网地址以配置为准")
         assertTrue(net.dialed("203.0.113.10") > 0, "配置没写公网中转时，用发现内容补上")
     }
 

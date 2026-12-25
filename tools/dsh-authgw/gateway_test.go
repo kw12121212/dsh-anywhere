@@ -613,7 +613,7 @@ func TestHostAndOrigin(t *testing.T) {
 	r := newRig(t)
 	c := r.loggedIn("a", "")
 	before := len(r.dsh.seen())
-	if x := c.get("/api/x", "Host", "192.168.0.122:13080"); x.status != 421 {
+	if x := c.get("/api/x", "Host", "192.168.77.1:13080"); x.status != 421 {
 		t.Errorf("主机名: %d", x.status)
 	}
 	if x := c.get("//evil.example/api/x"); x.status != 421 { // 绝对地址形式：以地址里的主机名为准

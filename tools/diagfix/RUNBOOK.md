@@ -106,12 +106,12 @@ fix-attempt.json 在下一轮 round 会被校验拒绝，不得产出「建议�
 
 ```bash
 # 1) 起（后台，headless）
-/mnt/c/Users/wx766/AppData/Local/Android/Sdk/emulator/emulator.exe -avd api31 \
+/mnt/c/Users/user/AppData/Local/Android/Sdk/emulator/emulator.exe -avd api31 \
   -no-window -no-audio -no-boot-anim -gpu swiftshader_indirect -no-snapshot &
 # 2) 等 boot（轮询到 =1）
 ~/.local/bin/adb -s emulator-5554 shell getprop sys.boot_completed
-# 3) 装包（先 cp APK 到 /mnt/c/Users/wx766/AppData/Local/Temp/，用完删）
-~/.local/bin/adb -s emulator-5554 install -r 'C:\Users\wx766\AppData\Local\Temp\DSH-Anywhere-<版本>.apk'
+# 3) 装包（先 cp APK 到 /mnt/c/Users/user/AppData/Local/Temp/，用完删）
+~/.local/bin/adb -s emulator-5554 install -r 'C:\Users\user\AppData\Local\Temp\DSH-Anywhere-<版本>.apk'
 ~/.local/bin/adb -s emulator-5554 shell am start -n work.keepwriting.dshanywhere/.MainActivity
 ~/.local/bin/adb -s emulator-5554 logcat -d -b crash
 # 收尾
