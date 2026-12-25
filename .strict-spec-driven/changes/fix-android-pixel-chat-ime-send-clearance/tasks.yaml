@@ -164,7 +164,7 @@ sections:
            - 重建 debug APK（`android/gradlew -p android :app:assembleDebug`），把新 APK 覆盖 `evidence/emulator/after.apk`，`apk-sha256.txt` 同步；**重测私聊（从房间打开）与群聊**的键盘开/关 4 组文件（`after/{private,group}-{ui.xml,ime.txt,closed-ui.xml,closed-ime.txt}` 覆盖为返工后数据，before 不动）。
            - 验收 M1：从房间点成员打开私聊、键盘弹起后，场景与私聊对话框之间无空带（32px 的页面底色条）；截 `after/private-keyboard.png` 并做像素扫描/肉眼核对（可沿用读图方式，例如在 x=60 与 x=1020 两列确认 y=500 附近没有连续 32px 的页面底色带），在 `MEASUREMENT.md` 增加一行 `M1_NO_BAND_OK` 与说明、截图名与数字；同时订正 MEASUREMENT 中「修后私聊键盘帧直接读到」的事实错误（如实写修前/修后私聊均为推算或实际读到，按本轮实测记录）。更新「数字」表（返工后发送/添加下缘与键盘顶的差；键盘关 y 仍 2226）。
         5. 流程：只暂存 `PixelOfficeScreen.kt` + 三个测试文件提交（`git add` 显式路径，禁 `git add -A`）；另把架构师本次 modify 写好的 change YAML（proposal/design/tasks）单独提交（如「范围补充：M1 私聊双抬修复与门同步」）；树干净后原样执行本任务 command（EXIT=0 且 `T_DOUBLE_LIFT_OK`）→ `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标本任务 complete 并提交 tasks 状态。之后原样重跑 t1 门（tasks 里 `ime-send-lift` 的 command 已按返工更新，期望 T1_PIXEL_IME_OK）和 t2 门（`final-gate` 的 command 已更新：source 计数、verify 4/4、markers 含 collapse；期望 T2_FINAL_OK；ChatPanel 若再现按口径停手回报）。不要归档/合推/清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-send-clearance
