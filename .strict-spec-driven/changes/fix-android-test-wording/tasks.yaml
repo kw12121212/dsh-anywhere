@@ -1,0 +1,94 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-test-wording
+sections:
+  Implementation:
+    correct-build-comment:
+      text: |-
+        更正 android/app/build.gradle.kts 的签名门注释（现约第 96–97 行）：把「编译与单元测试不需要签名，无 keystore 的机器可照常跑 core 测试与 :app 单测」这行替换为下面三行（缩进与周围注释一致）：
+            // 本门按任务名判定（assemble/bundle/package 前缀与名称含 Apk），命中面比出包宽：
+            // 无 keystore 时 :app 的编译与单测也会因 packageDebugResources、bundleDebugClasses* 被拦下；
+            // 签名本身只用于出包，core 测试不受影响。
+        依据：gradle.taskGraph.whenReady 的签名门按任务名（assemble/bundle/package 前缀与名称含 Apk）判定；:app:testDebugUnitTest 的任务图包含 packageDebugResources、bundleDebugClassesToCompileJar、bundleDebugClassesToRuntimeJar（2026-12-25 12:26 用 --dry-run 复核），缺 keystore 时连只编译/跑 :app 单测也会被拦。只改这处注释：不改任何可执行代码、不改签名门匹配逻辑或异常文案、不改测试或其它文件、不手改 .strict-spec-driven 下 YAML（本单 delta-tech 由提案方写入 change 目录）。完成后用 `strict-spec-cli apply fix-android-test-wording` 标 t1 complete，按范围只暂存本单文件提交（禁用 git add -A），记录 commit hash，并原样执行下面 command；失败即停手回报。command 断言：旧句消失、新三句各恰 1 处、相对 merge-base 的非注释改动 0 行、范围外改动 0。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-test-wording
+        D=/tmp/android-test-wording
+        mkdir -p "$D"
+        F=android/app/build.gradle.kts
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(grep -cF '无 keystore 的机器可照常跑 core 测试与 :app 单测' "$F")" = 0
+        test "$(grep -cF '本门按任务名判定（assemble/bundle/package 前缀与名称含 Apk），命中面比出包宽：' "$F")" = 1
+        test "$(grep -cF '无 keystore 时 :app 的编译与单测也会因 packageDebugResources、bundleDebugClasses* 被拦下；' "$F")" = 1
+        test "$(grep -cF '签名本身只用于出包，core 测试不受影响。' "$F")" = 1
+        test "$(git diff "$base" -- "$F" | grep -E '^[+-]' | grep -vE '^(---|\+\+\+)' | grep -vcE '^[+-][[:space:]]*//')" = 0
+        test -n "$(git diff "$base" -- "$F")"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/build\.gradle\.kts|\.strict-spec-driven/changes/fix-android-test-wording/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T1_WORDING_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净、当前改动已提交后，先执行 `strict-spec-cli apply fix-android-test-wording` 标 t2 complete 并提交 tasks 状态，再原样执行下面 command。command 校验：树干净、相对 merge-base 只改 `android/app/build.gradle.kts` 与 change 目录、禁改红线路径 0 改动、build.gradle.kts 相对基线只有注释行变化、从 config.yaml 原样取出的 622 字节完整回归（sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）EXIT=0 且各门标记齐（vitest、e2e、Go 五项、像素六项、Android core BUILD SUCCESSFUL）、Android core XML 无失败、`strict-spec-cli verify fix-android-test-wording` 2/2（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。本单只改注释与标准文字，不改产品逻辑。通过后把 /tmp/android-test-wording/（base-cmd.txt、regression.log、verify.json 等）复制到 ~/.local/share/dsh-handoff/fix-android-test-wording/evidence/impl/，写 IMPLEMENTER_HANDOFF.md 与 STATUS.md；不要 archive、不要合推 dev/main、不要清理 worktree，等架构师兜底实现评审。若 command 失败：保留日志停手回报，不改门禁或断言。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-test-wording
+        D=/tmp/android-test-wording
+        mkdir -p "$D"
+        F=android/app/build.gradle.kts
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/build\.gradle\.kts|\.strict-spec-driven/changes/fix-android-test-wording/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src android/core src electron e2e tools scripts docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test "$(git diff "$base" -- "$F" | grep -E '^[+-]' | grep -vE '^(---|\+\+\+)' | grep -vcE '^[+-][[:space:]]*//')" = 0
+        echo T2_COMMENT_ONLY_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no core xml'
+        fail = 0
+        for p in files:
+            root = ET.parse(p).getroot()
+            fail += int(root.get('failures', '0')) + int(root.get('errors', '0'))
+        assert fail == 0, fail
+        print('T2_CORE_XML_OK files=%d' % len(files))
+        "
+        strict-spec-cli verify fix-android-test-wording > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "

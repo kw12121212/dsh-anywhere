@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-test-wording
+approach:
+  - 纯技术文字更正：一处技术标准规则细则经 delta-tech MODIFIED 修改，一处构建脚本注释就地改写；不改任何可执行逻辑、测试或构建产物，因此无场景（no-scene-technical-change）。
+decisions:
+  no-scene-technical-change:
+    decision: 不新增或修改场景：本单只更正标准细则与构建注释，没有用户可观察的行为变化。
+    rationale: 提案的 in/out 与不变行为都表明没有 actor flow；按 propose 技能的场景路由，纯技术变更记录无场景理由而不造场景。
+  comment-only-build-change:
+    decision: build.gradle.kts 只改注释文字，不调整 whenReady 签名门的任务名匹配。
+    rationale: 本轮目标是把注释改成与实测一致；收窄任务名匹配会改变无 keystore 机器上的构建行为，超出小技术债单范围，另单评估。
+alternatives:
+  - option: 修改签名门只匹配出包任务，让 :app 单测在无 keystore 机器上也能运行
+    reason: 会改变无 keystore 机器的构建行为并需要额外验证，超出本单只更正文字的范围。
+risks:
+  - 注释与标准文字可能随构建配置或测试布局再次漂移；本次已写明当前实测依据（任务名清单与单测路径）。
+  - delta-tech MODIFIED 携带了规则全部字段，归档合并时需复核 android-client.yaml 中该规则未丢失 examples 等字段。
