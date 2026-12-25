@@ -6,7 +6,7 @@ change: fix-e2e-lock-wait-message
 sections:
   Implementation:
     t1-red-structural:
-      text: 红基线（确定性失败回归测试；本任务只改 scripts/e2e-stability.test.mts，不改 package.json、不建 scripts/run-e2e.sh）：在 worktree（分支 fix/e2e-lock-wait-message，base 见 proposal 提交）的 scripts/e2e-stability.test.mts 中：① 更新现有 `e2e-lock-serializes-electron-runs` 用例：把 `pkg.scripts['test:e2e']` 期望改为 `'bash scripts/run-e2e.sh'`，保留「不新增 flock 依赖」与 playwright.config.ts workers/retries/timeout 口径断言；② 在现有 describe 内新增 `it('e2e-lock-wait-message：test:e2e 等锁时打印提示，等满 2400 秒以 75 退出并说明超时', ...)`：读取 `scripts/run-e2e.sh`，用 `positionOf` 断言包含 `XDG_RUNTIME_DIR:-/tmp`、`dsh-anywhere-electron-e2e.lock`、`flock -n -E 75`、`flock -w 2400 -E 75`、`playwright test "$@"`、等待提示 `等待锁（最多 2400 秒）`、超时提示 `等待 Electron e2e 锁超时（2400 秒）`、`exit "$status"`，并按位置断言顺序：探测 `flock -n -E 75` → 等待提示 → `flock -w 2400 -E 75` → 超时提示 → `exit "$status"`，且含 `-E 75` 两处；原有 4 条断言保留（其中锁用例按 ① 更新），文件头注释相应补充 flock 等待提示说明；共 5 条。只暂存 scripts/e2e-stability.test.mts 与 change 目录提交。原样运行下方 command（与 gates/t1.sh 逐字节一致，853B/c606057f06495a4e），必须 EXIT=0 且输出 RED_RC=1 与 T1_LOCK_RED_OK（5 条中恰 2 failed / 3 passed，失败标题含 `e2e-lock-serializes-electron-runs` 与 `e2e-lock-wait-message`）；若不符，保留 /tmp/e2e-lock-wait/red.log 停手回报架构师，不放宽断言。完成后 strict-spec-cli apply fix-e2e-lock-wait-message 标 t1 complete 并提交。
+      text: 红基线（确定性失败回归测试；本任务只改 scripts/e2e-stability.test.mts，不改 package.json、不建 scripts/run-e2e.sh）：在 worktree（分支 fix/e2e-lock-wait-message，base dev 9d3fccf0，提案提交 f8464c94 后经 modify）的 scripts/e2e-stability.test.mts 中：① 更新现有 `e2e-lock-serializes-electron-runs` 用例：把 `pkg.scripts['test:e2e']` 期望改为 `'bash scripts/run-e2e.sh'`，保留「不新增 flock 依赖」与 playwright.config.ts workers/retries/timeout 口径断言；② 在现有 describe 内新增 `it('e2e-lock-wait-message：test:e2e 等锁时打印提示，等满 2400 秒以 75 退出并说明超时', ...)`：读取 `scripts/run-e2e.sh`，用 `positionOf` 断言包含 `XDG_RUNTIME_DIR:-/tmp`、`dsh-anywhere-electron-e2e.lock`、`flock -n -E 75`、`flock -w 2400 -E 75`、`playwright test "$@"`、等待提示 `等待锁（最多 2400 秒）`、超时提示 `等待 Electron e2e 锁超时（2400 秒）`、`exit "$status"`，并按位置断言顺序：探测 `flock -n -E 75` → 等待提示 → `flock -w 2400 -E 75` → 超时提示 → `exit "$status"`，且含 `-E 75` 两处；原有 6 条断言保留（其中锁用例按 ① 更新），文件头注释相应补充 flock 等待提示说明；共 7 条。只暂存 scripts/e2e-stability.test.mts 与 change 目录提交。原样运行下方 command（与 gates/t1.sh 逐字节一致，853B/c600a8f1c938361d），必须 EXIT=0 且输出 RED_RC=1 与 T1_LOCK_RED_OK（7 条中恰 2 failed / 5 passed，失败标题含 `e2e-lock-serializes-electron-runs` 与 `e2e-lock-wait-message`）；若不符，保留 /tmp/e2e-lock-wait/red.log 停手回报架构师，不放宽断言。完成后 strict-spec-cli apply fix-e2e-lock-wait-message 标 t1 complete 并提交。
       status: pending
       command: |-
         set -e
@@ -21,7 +21,7 @@ sections:
         python3 -c "
         import json
         d = json.load(open('$D/red.json'))
-        assert d['numTotalTests'] == 5 and d['numPassedTests'] == 3 and d['numFailedTests'] == 2, (d.get('numTotalTests'), d.get('numPassedTests'), d.get('numFailedTests'))
+        assert d['numTotalTests'] == 7 and d['numPassedTests'] == 5 and d['numFailedTests'] == 2, (d.get('numTotalTests'), d.get('numPassedTests'), d.get('numFailedTests'))
         failed = [t for r in d['testResults'] for t in r.get('assertionResults', []) if t.get('status') == 'failed']
         titles = [t['title'] for t in failed]
         assert any('e2e-lock-serializes-electron-runs' in x for x in titles), titles
@@ -29,7 +29,7 @@ sections:
         print('T1_LOCK_RED_OK')
         "
     t2-run-e2e-script:
-      text: 实施两个文件：1) 新建 `scripts/run-e2e.sh`：`#!/usr/bin/env bash`、`set -euo pipefail`；`lock="${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock"`；`if ! flock -n -E 75 "$lock" true; then echo "[test:e2e] 另一个 Electron e2e 正在运行，等待锁（最多 2400 秒）：$lock" >&2; fi`；`status=0`；`flock -w 2400 -E 75 "$lock" playwright test "$@" || status=$?`；`if [ "$status" -eq 75 ]; then echo "[test:e2e] 等待 Electron e2e 锁超时（2400 秒），未启动测试：$lock" >&2; fi`；`exit "$status"`。注释写明跨 worktree flock 串行、等待提示与超时的用意（fix-e2e-lock-wait-message）。2) `package.json` 只把 `scripts["test:e2e"]` 改为 `bash scripts/run-e2e.sh`，其余字段一字不动。3) 原样运行下方 command（与 gates/t2.sh 逐字节一致，1836B/79f43a04da2dd405），必须 EXIT=0 且输出 T2_PACKAGE_OK、T2_STRUCTURAL_GREEN_OK、T2_WAIT_PROMPT_OK、T2_TIMEOUT_MESSAGE_OK（package.json 只 test:e2e 变化；结构测试 5/5；真实占锁 3 秒时 stderr 有等待提示且 `--list` 正常输出 `Total:`、EXIT=0；假 flock 返回 75 时脚本 EXIT=75 且 stderr 有超时提示、stdout 为空）；失败保留 /tmp/e2e-lock-wait/ 日志停手回报架构师，不放宽断言、不改产品。只暂存 scripts/run-e2e.sh、package.json 与 change 目录提交（禁用 git add -A）；完成后 strict-spec-cli apply fix-e2e-lock-wait-message 标 t2 complete 并提交。
+      text: 实施两个文件：1) 新建 `scripts/run-e2e.sh`：`#!/usr/bin/env bash`、`set -euo pipefail`；`lock="${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock"`；`if ! flock -n -E 75 "$lock" true; then echo "[test:e2e] 另一个 Electron e2e 正在运行，等待锁（最多 2400 秒）：$lock" >&2; fi`；`status=0`；`flock -w 2400 -E 75 "$lock" playwright test "$@" || status=$?`；`if [ "$status" -eq 75 ]; then echo "[test:e2e] 等待 Electron e2e 锁超时（2400 秒），未启动测试：$lock" >&2; fi`；`exit "$status"`。注释写明跨 worktree flock 串行、等待提示与超时的用意（fix-e2e-lock-wait-message）。2) `package.json` 只把 `scripts["test:e2e"]` 改为 `bash scripts/run-e2e.sh`，其余字段一字不动。3) 原样运行下方 command（与 gates/t2.sh 逐字节一致，1836B/58369658488d2de7），必须 EXIT=0 且输出 T2_PACKAGE_OK、T2_STRUCTURAL_GREEN_OK、T2_WAIT_PROMPT_OK、T2_TIMEOUT_MESSAGE_OK（package.json 只 test:e2e 变化；结构测试 7/7；真实占锁 3 秒时 stderr 有等待提示且 `--list` 正常输出 `Total:`、EXIT=0；假 flock 返回 75 时脚本 EXIT=75 且 stderr 有超时提示、stdout 为空）；失败保留 /tmp/e2e-lock-wait/ 日志停手回报架构师，不放宽断言、不改产品。只暂存 scripts/run-e2e.sh、package.json 与 change 目录提交（禁用 git add -A）；完成后 strict-spec-cli apply fix-e2e-lock-wait-message 标 t2 complete 并提交。
       status: pending
       command: |-
         set -e
@@ -54,7 +54,7 @@ sections:
         python3 -c "
         import json
         d = json.load(open('$D/green.json'))
-        assert d['numTotalTests'] == 5 and d['numPassedTests'] == 5 and d['numFailedTests'] == 0, (d.get('numTotalTests'), d.get('numPassedTests'), d.get('numFailedTests'))
+        assert d['numTotalTests'] == 7 and d['numPassedTests'] == 7 and d['numFailedTests'] == 0, (d.get('numTotalTests'), d.get('numPassedTests'), d.get('numFailedTests'))
         print('T2_STRUCTURAL_GREEN_OK')
         "
         : > "$D/runtime/dsh-anywhere-electron-e2e.lock"
