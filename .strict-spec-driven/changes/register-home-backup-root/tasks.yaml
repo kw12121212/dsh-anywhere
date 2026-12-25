@@ -1,0 +1,68 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: register-home-backup-root
+sections:
+  Implementation:
+    t1-register-fingerprint:
+      text: |-
+        在 worktree `/home/wx766/Code/.worktrees/dsh-anywhere-register-home-backup-root`（分支 `chore/register-home-backup-root`，基于包含本 change 计划提交的最新 dev）把 `scripts/home-root-fingerprints.json` 的 `backup` 从 `null` 改成已核对指纹 `f1ab4e1d402182e399c4c734978c9adad4c9be9ca92d176a8f335f15447460dc`，`current` 保持 `c7b13f88a39c43c5f3f39be77008ec0725f709e31cb26743fa4686c903fc715d`。只改这一个仓库文件；不读取私钥，不改源码/测试/工作流/版本号/文档。
+
+        确认本地 `~/.config/dsh-anywhere/home-roots.pem` 由当前根与 `/home/wx766/dsh-backup-root/backup-root.pem` 合成且恰好两张公开证书；确认 GitHub secret 名为 `DSH_HOME_ROOTS_B64` 已设置。运行相关测试：`scripts/home-roots.test.mts`、`scripts/ci-home-roots.test.mts`、`scripts/workflows.test.mts`。提交仅暂存本 change 的计划文件（如需）与指纹清单，不改 main/tag、不发布、不碰现网/手机/网关。把证据日志留到 `/home/wx766/.local/share/dsh-handoff/register-home-backup-root/evidence/impl/`。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-register-home-backup-root
+        python3 -c "import json; d=json.load(open('scripts/home-root-fingerprints.json')); assert d['current']=='c7b13f88a39c43c5f3f39be77008ec0725f709e31cb26743fa4686c903fc715d', d; assert d['backup']=='f1ab4e1d402182e399c4c734978c9adad4c9be9ca92d176a8f335f15447460dc', d; print('ROOT_FINGERPRINTS_OK')"
+        D=/tmp/register-home-backup-root
+        mkdir -p "$D"
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run scripts/home-roots.test.mts scripts/ci-home-roots.test.mts scripts/workflows.test.mts > "$D/root-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/root-tests.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/root-tests.log"
+        H="$HOME/.config/dsh-anywhere/home-roots.pem"
+        test -s "$H"
+        test "$(grep -c -- '-----BEGIN CERTIFICATE-----' "$H")" = 2
+        if grep -q 'PRIVATE KEY' "$H"; then exit 1; fi
+        node -e "const {X509Certificate}=require('node:crypto'); const fs=require('node:fs'); const b=fs.readFileSync(process.argv[1],'utf8'); const certs=(b.match(/-----BEGIN CERTIFICATE-----[\s\S]+?-----END CERTIFICATE-----/g)||[]).map(p=>new X509Certificate(p)); const fps=certs.map(c=>c.fingerprint256.replaceAll(':','').toLowerCase()); if(certs.length!==2||!fps.includes('c7b13f88a39c43c5f3f39be77008ec0725f709e31cb26743fa4686c903fc715d')||!fps.includes('f1ab4e1d402182e399c4c734978c9adad4c9be9ca92d176a8f335f15447460dc')) throw new Error('bundle fingerprint mismatch'); console.log('BUNDLE_TWO_ROOTS_OK')" "$H"
+        gh secret list --repo kw12121212/dsh-anywhere | awk '{print $1}' | grep -qx DSH_HOME_ROOTS_B64
+        echo T1_BACKUP_ROOT_REGISTERED_OK
+  Verification:
+    t2-full-regression-and-verify:
+      text: t1 完成并提交、worktree 树干净后，从 `.strict-spec-driven/config.yaml` 读取 `review_evidence.project_regression.command` 原样执行完整回归；确认通过后再把本任务置 complete、提交任务状态并执行下方 command。command 会再跑同一完整回归，核对范围白名单、回归标记、`strict-spec-cli verify`（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空），并把日志复制到 handoff。不要改门禁或断言；失败保留日志并停手回报。本任务只提交指纹登记与流程文件，不发布、不合并 main、不打 tag、不碰现网。评审通过后由实施者归档并合推 dev。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-register-home-backup-root
+        D=/tmp/register-home-backup-root
+        mkdir -p "$D"
+        base=$(git merge-base HEAD dev)
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        allowed='^(scripts/home-root-fingerprints\.json|\.strict-spec-driven/changes/register-home-backup-root/.*)$'
+        test "$(printf '%s\n' "$changed" | grep -vE "$allowed" | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_SCOPE_AND_CLEAN_OK
+        python3 -c "import yaml; print(yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command'])" > "$D/base-cmd.txt"
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        echo T2_MARKERS_OK
+        strict-spec-cli verify register-home-backup-root > "$D/verify.json"
+        python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('valid') is True, d; assert d.get('totalTasks') == 2, d; assert d.get('completeTasks') == 2, d; assert d.get('remainingPending') == 0, d; assert d.get('openQuestionCount') == 0, d; assert d.get('diagnostics') == [], d.get('diagnostics'); print('T2_VERIFY_OK')" "$D/verify.json"
+        E=/home/wx766/.local/share/dsh-handoff/register-home-backup-root/evidence/impl
+        mkdir -p "$E"
+        for f in base-cmd.txt regression.log verify.json root-tests.log npm-ci.log; do if [ -f "$D/$f" ]; then cp "$D/$f" "$E/$f"; fi; done
+        chmod -R go-rwx "$E"
+        echo T2_EVIDENCE_COPIED

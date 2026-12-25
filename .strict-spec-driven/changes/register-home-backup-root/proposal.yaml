@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: register-home-backup-root
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 登记已生成并离线备份的备用根公开证书指纹，并完成本地 home-roots.pem 与 GitHub Actions secret 的准备，使发版预检和 CI 能核对当前根与备用根两张证书。
+  why:
+    - 离线备用根已按 runbook 生成、核验并由用户复制到两份独立加密磁盘镜像；1.25.0 最终候选与发版要求 scripts/home-root-fingerprints.json 的 backup 不再为 null，且本机 bundle 与 CI secret 必须使用同一对公开根证书。
+scope:
+  in:
+    - 核对 /home/wx766/dsh-backup-root/backup-root.pem 是公开的 CA 证书、在有效期内、不是私钥，计算并复核 SHA-256 指纹；把 scripts/home-root-fingerprints.json 的 backup 从 null 改为该指纹，current 保持既有值。
+    - 用当前根与备用根运行 dsh-access roots bundle 生成 ~/.config/dsh-anywhere/home-roots.pem，核对恰好两张证书且指纹正确。
+    - 用公开的 home-roots.pem 设置 GitHub 仓库 secret DSH_HOME_ROOTS_B64，只确认名称存在，不输出 secret 内容。
+    - 提交指纹清单改动到 dev；按流程跑相关测试与完整回归门。
+  out:
+    - 不改任何源码、测试、工作流、依赖、版本号、文档或部署步骤；不发布、不合并 main、不打 tag。
+    - 不更新或重启网关，不切前门，不开 13083，不动现网服务、旧入口、更新目录、Redmi 或华为设备。
+    - 不读取、复制或打印备用根私钥；不把证书或私钥提交进仓库。
+unchanged_behavior:
+  - current 指纹保持 c7b13f88a39c43c5f3f39be77008ec0725f709e31cb26743fa4686c903fc715d；根证书校验、CI secret 使用方式与发版门禁逻辑不变。
+  - M1 的备用根离线备份与 MacBook 两份加密镜像不变；仓库和 GitHub secret 只接收公开证书，不含任何私钥。
