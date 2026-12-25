@@ -70,7 +70,7 @@ sections:
         echo ADDRESS_CLEANUP_T1_OK
   Verification:
     t2-final-regression-and-verify:
-      text: t1 完成并提交、worktree 树干净后，按 `.strict-spec-driven/config.yaml` 的 `review_evidence.project_regression.command` 原样跑完整回归确认无环境问题，再用 apply 把 t2 置 complete 并提交 tasks 状态，随后原样执行下面 command 作为最终门。command 会锁定回归命令 622 字节与 SHA-256，再执行完整回归，核对范围白名单、测试/像素标记与 `strict-spec-cli verify`（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空），并把 t1/t2 产物证据复制到 handoff（缺任一 t1 日志即失败）。不要改门禁/断言、不要打印或提交任何真实地址/邮箱/用户名模式内容；失败保留日志并停手回报。本任务不归档、不合并 main、不打 tag；实现评审通过后由实施者归档并合推 dev。
+      text: t1 完成并提交、worktree 树干净后，按 `.strict-spec-driven/config.yaml` 的 `review_evidence.project_regression.command` 原样跑完整回归确认无环境问题，再用 apply 把 t2 置 complete 并提交 tasks 状态，随后原样执行下面 command 作为最终门。回归子进程使用 umask 022（匹配既有 dsh-access 夹具的 0750 断言），外层仍 umask 077、日志保持 0600。command 会锁定回归命令 622 字节与 SHA-256，再执行完整回归，核对范围白名单、测试/像素标记与 `strict-spec-cli verify`（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空），并把 t1/t2 产物证据复制到 handoff（缺任一 t1 日志即失败）。不要改门禁/断言、不要打印或提交任何真实地址/邮箱/用户名模式内容；失败保留日志并停手回报。本任务不归档、不合并 main、不打 tag；实现评审通过后由实施者归档并合推 dev。
       status: pending
       command: |-
         set -e
@@ -88,7 +88,7 @@ sections:
         echo T2_SCOPE_AND_CLEAN_OK
         python3 -c "import sys,yaml,hashlib; c=yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']; b=c.encode(); assert len(b)==622 and hashlib.sha256(b).hexdigest()=='205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest()); sys.stdout.write(c)" > "$D/base-cmd.txt"
         echo T2_CONFIG_COMMAND_LOCK_OK
-        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        (umask 022; bash -c "$(cat "$D/base-cmd.txt")") > "$D/regression.log" 2>&1
         echo T2_REGRESSION_EXIT=0
         grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
         grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
