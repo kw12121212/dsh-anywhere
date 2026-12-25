@@ -23,10 +23,14 @@ func TestRunbook(t *testing.T) {
 		}
 	}
 	for _, want := range []string{"P0", "P1", "P2", "P2b", "P3", "P4", "P5", "P6", "P7", "P7b", "P8", "root-ca-key.pem", "device-ca-key.pem", "relay-ca-key.pem", "backup-root-key.pem",
-		"dsh-authgw init", "dsh-relay pki", "注销旧", "回退演练", "云安全组", approve, "firewall.ps1", "tailscale-policy.md", "27422", "老板确认"} {
+		"dsh-authgw init", "dsh-relay pki", "注销旧", "回退演练", "云安全组", approve, "firewall.ps1", "tailscale-policy.md", "27422", "老板确认",
+		"20-gateway.sh upgrade ", "20-gateway.sh upgrade-rollback"} {
 		if !strings.Contains(doc, want) {
 			t.Errorf("手册缺 %s", want)
 		}
+	}
+	if strings.Contains(doc, "再执行对应步骤的 `run`") {
+		t.Error("手册仍让人用 run 升级")
 	}
 	for _, m := range regexp.MustCompile(`dsh-access ((?:certs|roots|render|check|mapping)(?: (?:issue|renew|status|backup|bundle))?)((?: +--[a-z-]+(?: +[^\s-][^\s]*)?)*)`).FindAllStringSubmatch(doc, -1) {
 		code, usage := cli(append(strings.Fields(m[1]), "-h")...)

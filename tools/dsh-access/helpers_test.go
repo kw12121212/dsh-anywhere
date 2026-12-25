@@ -252,7 +252,7 @@ func fakeCommand(w, name string, args []string) int {
 	case "dsh-authgw":
 		if args[0] == "init" {
 			check(os.MkdirAll(filepath.Join(home, ".config/dsh-authgw/export"), 0o700))
-			check(os.WriteFile(filepath.Join(home, ".config/dsh-authgw/state.json"), []byte("{}"), 0o600))
+			check(os.WriteFile(filepath.Join(home, ".config/dsh-authgw/state.json"), []byte(`{"schema":1}`), 0o600))
 			check(os.WriteFile(filepath.Join(home, ".config/dsh-authgw/device-ca.pem"), []byte("x"), 0o600))
 		}
 	case "ss":
@@ -442,7 +442,8 @@ func newLab(t *testing.T) *lab {
 	}
 	self := filepath.Join(toolDir, "fake")
 	// PATH 里只有假命令和下面这些无害的程序：漏配一个假命令时会报找不到，而不会用上本机真正的 sudo。
-	for _, n := range []string{"bash", "sh", "env", "install", "mkdir", "mv", "rm", "cp", "chmod", "dirname", "basename", "awk", "sed", "grep", "tail", "id", "mktemp"} {
+	for _, n := range []string{"bash", "sh", "env", "install", "mkdir", "mv", "rm", "cp", "chmod", "dirname", "basename", "awk", "sed", "grep", "tail", "id", "mktemp",
+		"sha256sum", "stat", "readlink", "cmp", "timeout", "python3"} {
 		check(os.Symlink(must(exec.LookPath(n)), filepath.Join(bin, n)))
 	}
 	for _, n := range []string{"systemctl", "tailscale", "ssh", "scp", "sudo", "ss", "sleep", "date", "loginctl", "journalctl", "curl", "sshd", "cat", "useradd", "chgrp"} {
