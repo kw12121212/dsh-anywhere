@@ -61,6 +61,8 @@ object DiagText {
 
     private val URL_TOKEN = Regex("""https?://[^\s"'<>]+""")
     private val TOKEN_VALUE = Regex("""token=[^&\s"'<>]*""")
+    // 登记码；登记行用分号分隔各项，所以分号也是值的结尾。
+    private val ENROLL_VALUE = Regex("""enroll=[^&;\s"'<>]*""")
     // JSON 字符串形态的凭据、密钥、口令与合成音频字段（不区分大小写；匹配含转义引号的完整 JSON 字符串值）。
     private val JSON_SECRET_FIELD = Regex(
         """("(?:passphrase|secret|secretValue|secret_value|password|apiKey|api_key|clientSecret|client_secret|accessToken|access_token|refreshToken|refresh_token|token|authorization|cookie|audioBase64|audio_base64)"\s*:\s*)"(?:[^"\\]|\\.)*"""",
@@ -87,7 +89,7 @@ object DiagText {
 
     /**
      * 报告文本脱敏：URL 形态的片段经 [HarnessUrl.redact]（剥 token 参数、隐藏密码、
-     * 无法解析时不回显原文），残余的 token=值、JSON 密钥/口令字段、secret-set 的 value、
+     * 无法解析时不回显原文），残余的 token=值、登记码 enroll=值、JSON 密钥/口令字段、secret-set 的 value、
      * 环境变量与键值形态的敏感字段一律把值替换为 ***，保证凭据、密钥与口令绝不离开设备。
      */
     fun sanitize(text: String): String {
@@ -97,7 +99,8 @@ object DiagText {
         val noAuthHeader = AUTH_HEADER.replace(noSecretSetValue) { "${it.groupValues[1]}***" }
         val noKvSecrets = KV_SECRET_VALUE.replace(noAuthHeader) { "${it.groupValues[1]}***" }
         val noMcpTokens = MCP_CLIENT_TOKEN.replace(noKvSecrets, "dsb_***")
-        return TOKEN_VALUE.replace(noMcpTokens, "token=***")
+        val noTokens = TOKEN_VALUE.replace(noMcpTokens, "token=***")
+        return ENROLL_VALUE.replace(noTokens, "enroll=***")
     }
 
     /** breadcrumb 行：先脱敏再按行上限截断。 */

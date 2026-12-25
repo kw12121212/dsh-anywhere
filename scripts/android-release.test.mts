@@ -113,6 +113,16 @@ describe('preflight', () => {
   })
 })
 
+// 发布签名证书的指纹在这里独立写一遍，脚本里的常量被改动时测试会失败。
+const RELEASE_CERT = '49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8'
+const DN = 'CN=DSH Anywhere, O=Keepwriting'
+const colons = (hex: string) => hex.toUpperCase().replace(/..(?=.)/g, '$&:')
+// 两个工具的真实输出形态：指纹前后还有 SHA-1 等其他行。
+const apksignerCert = (sha: string, signer = 'Signer #1') =>
+  `${signer} certificate DN: ${DN}\n${signer} certificate SHA-256 digest: ${sha}\n${signer} certificate SHA-1 digest: ${'11'.repeat(20)}\n`
+const keytoolCert = (sha: string) =>
+  `Owner: ${DN}\nCertificate fingerprints:\n\t SHA1: ${colons('11'.repeat(20))}\n\t SHA256: ${colons(sha)}\nSignature algorithm name: SHA384withRSA\n`
+
 describe('assetExists / certificatesMatch / 命名', () => {
   it('按资产名判定存在', () => {
     const r = fakeRunner([
@@ -122,10 +132,31 @@ describe('assetExists / certificatesMatch / 命名', () => {
     expect(assetExists(r, 'v1.0.1', 'DSH-Anywhere-1.0.2.apk')).toBe(false)
   })
 
-  it('证书 DN 一致才通过（大小写空白无关）', () => {
-    expect(certificatesMatch('V2 Signer: certificate DN: CN=DSH Anywhere, O=Keepwriting', 'CN=DSH Anywhere,  O=Keepwriting')).toBe(true)
-    expect(certificatesMatch('CN=Someone Else', 'CN=DSH Anywhere, O=Keepwriting')).toBe(false)
-    expect(certificatesMatch('no cert here', 'CN=DSH Anywhere, O=Keepwriting')).toBe(false)
+  it('签名证书：两侧各恰好一个 SHA-256 指纹，且都等于固定的发布签名指纹才通过', () => {
+    const other = 'ab'.repeat(32)
+    expect(certificatesMatch(apksignerCert(RELEASE_CERT), keytoolCert(RELEASE_CERT))).toBe(true)
+    expect(certificatesMatch(apksignerCert(RELEASE_CERT).replaceAll('\n', '\r\n'), keytoolCert(RELEASE_CERT).replaceAll('\n', '\r\n'))).toBe(true)
+    // DN 相同、证书不同；包括两侧一致但不是发布证书。
+    expect(certificatesMatch(apksignerCert(other), keytoolCert(RELEASE_CERT))).toBe(false)
+    expect(certificatesMatch(apksignerCert(RELEASE_CERT), keytoolCert(other))).toBe(false)
+    expect(certificatesMatch(apksignerCert(other), keytoolCert(other))).toBe(false)
+    // 缺指纹：只有 DN 不算。
+    expect(certificatesMatch(`Signer #1 certificate DN: ${DN}`, `Owner: ${DN}`)).toBe(false)
+    expect(certificatesMatch(apksignerCert(RELEASE_CERT), `Owner: ${DN}`)).toBe(false)
+    expect(certificatesMatch('', keytoolCert(RELEASE_CERT))).toBe(false)
+    // 多个签名者或证书，不论是否相同。
+    for (const extra of [RELEASE_CERT, other]) {
+      expect(certificatesMatch(apksignerCert(RELEASE_CERT) + apksignerCert(extra, 'Signer #2'), keytoolCert(RELEASE_CERT))).toBe(false)
+      expect(certificatesMatch(apksignerCert(RELEASE_CERT) + apksignerCert(extra, 'Signer (minSdkVersion=33, maxSdkVersion=2147483647)'), keytoolCert(RELEASE_CERT))).toBe(false)
+      expect(certificatesMatch(apksignerCert(RELEASE_CERT), keytoolCert(RELEASE_CERT) + keytoolCert(extra))).toBe(false)
+    }
+    // 格式异常：过长、过短、多出内容、缺冒号。
+    for (const bad of [`${RELEASE_CERT}00`, RELEASE_CERT.slice(2)]) {
+      expect(certificatesMatch(apksignerCert(bad), keytoolCert(RELEASE_CERT))).toBe(false)
+      expect(certificatesMatch(apksignerCert(RELEASE_CERT), keytoolCert(bad))).toBe(false)
+    }
+    expect(certificatesMatch(apksignerCert(`${RELEASE_CERT} x`), keytoolCert(RELEASE_CERT))).toBe(false)
+    expect(certificatesMatch(apksignerCert(RELEASE_CERT), `SHA256: ${RELEASE_CERT}`)).toBe(false)
   })
 
   it('APK 命名带版本', () => {
@@ -326,13 +357,12 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
       mkdirSync(join(tmpHome, 'build-tools', '99.0.0'), { recursive: true })
       writeFileSync(join(tmpHome, 'build-tools', '99.0.0', process.platform === 'win32' ? 'apksigner.bat' : 'apksigner'), '')
       writeFileSync(join(outDir, 'app-release.apk'), 'dummy-apk')
-      const dn = 'CN=DSH Anywhere, O=Keepwriting'
       const r = fakeRunner([
         ...goodGit,
         unpackApk([homeCA.cert, backupCA.cert]),
         { match: (c, a) => c === 'gh' && a[0] === 'release' && a[1] === 'view', result: { status: 0, stdout: '{"assets":[]}', stderr: '' } },
-        { match: (c, a) => (c.endsWith('apksigner') || c.endsWith('apksigner.bat')) && a.includes('verify'), result: { status: 0, stdout: `Signer #1 certificate DN: ${dn}`, stderr: '' } },
-        { match: (c) => c === 'keytool', result: { status: 0, stdout: `Owner: ${dn}`, stderr: '' } },
+        { match: (c, a) => (c.endsWith('apksigner') || c.endsWith('apksigner.bat')) && a.includes('verify'), result: { status: 0, stdout: apksignerCert(RELEASE_CERT), stderr: '' } },
+        { match: (c) => c === 'keytool', result: { status: 0, stdout: keytoolCert(RELEASE_CERT), stderr: '' } },
         {
           // match 在命令命中时才执行：此刻记录自托管是否已落盘（顺序断言）。
           match: (c, a) => {
@@ -397,13 +427,12 @@ describe('main 序列（假 Runner，process.exit 打桩）', () => {
       mkdirSync(join(tmpHome, 'build-tools', '99.0.0'), { recursive: true })
       writeFileSync(join(tmpHome, 'build-tools', '99.0.0', process.platform === 'win32' ? 'apksigner.bat' : 'apksigner'), '')
       writeFileSync(join(outDir, 'app-release.apk'), 'dummy-apk')
-      const dn = 'CN=DSH Anywhere, O=Keepwriting'
       const r = fakeRunner([
         ...goodGit,
         unpackApk([homeCA.cert, backupCA.cert]),
         { match: (c, a) => c === 'gh' && a[0] === 'release' && a[1] === 'view', result: { status: 0, stdout: '{"assets":[]}', stderr: '' } },
-        { match: (c, a) => (c.endsWith('apksigner') || c.endsWith('apksigner.bat')) && a.includes('verify'), result: { status: 0, stdout: `Signer #1 certificate DN: ${dn}`, stderr: '' } },
-        { match: (c) => c === 'keytool', result: { status: 0, stdout: `Owner: ${dn}`, stderr: '' } },
+        { match: (c, a) => (c.endsWith('apksigner') || c.endsWith('apksigner.bat')) && a.includes('verify'), result: { status: 0, stdout: apksignerCert(RELEASE_CERT), stderr: '' } },
+        { match: (c) => c === 'keytool', result: { status: 0, stdout: keytoolCert(RELEASE_CERT), stderr: '' } },
         { match: (c, a) => c === 'gh' && a[0] === 'release' && a[1] === 'upload', result: { status: 1, stdout: '', stderr: 'upload boom' } },
       ])
       const fileExists = (p: string) =>
