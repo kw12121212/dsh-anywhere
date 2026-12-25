@@ -35,7 +35,7 @@ sections:
            - 红必须在真机上取到：修前 `发送`/`添加附件` 节点下缘 > 键盘顶（约 19px）；改后 ≤ 键盘顶 − 4。若修后仍越界，停手回报架构师（走 modify 调抬升量或换方案），不要自行改别处。
         5. 流程（门过才 apply）：只暂存 3 个文件与本 change 目录提交（`git add` 显式路径，禁用 `git add -A`；本 change 的 proposal/design/tasks 已由架构师写好，可先作为一个「提案」提交；tasks 状态按惯例单独提交）；树干净后原样执行下面 command（EXIT=0 且 `T1_PIXEL_IME_OK`）→ 通过后 `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标 t1 complete 并提交 tasks 状态。失败停手回报，不绕过。
         6. 证据归档：把 t1 日志、测试红/绿/变异日志、门日志、`git show --stat` 复制到 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-send-clearance/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`；模拟器测完关闭 emulator 与 mock（只 kill 自己的 PID），清理 `/tmp` 里自己的临时文件（保留门需要的证据目录）。**不要归档、不要合推 dev、不要清理 worktree**（等铁匠实现评审与架构师安排）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-send-clearance
