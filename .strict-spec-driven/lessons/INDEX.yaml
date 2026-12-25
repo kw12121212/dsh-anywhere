@@ -346,6 +346,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/lesson-ca1f7d.yaml
+    lesson-3c3fce:
+      title: 清除缓存只删当时的数据不够：清除前发出的读取应答晚到会写回来，要在请求前取代际、写入时比对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-3c3fce.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
