@@ -93,6 +93,8 @@ fun MarkdownText(
     onCopyBlock: ((String) -> Unit)? = null,
     /** 链接打开回调：[chooser] 为 false 走默认应用，true 时由上层弹「选择打开方式」。 */
     onOpenLink: ((url: String, chooser: Boolean) -> Unit)? = null,
+    /** 列表标记与代码块标题的弱化色：缺省取主题 inkMuted；压在用户气泡底上时由气泡改传气泡内容色以保证对比度。 */
+    muted: Color = AppColors().inkMuted,
 ) {
     val blocks = rememberBlocks(markdown)
     Column {
@@ -121,16 +123,16 @@ fun MarkdownText(
                     },
                     outer = SpanStyle(fontWeight = FontWeight.SemiBold),
                 )
-                is MdBlock.Bullet -> ListItemRow(marker = "•") {
+                is MdBlock.Bullet -> ListItemRow(marker = "•", muted = muted) {
                     InlineText(block.parts, onOpenLink)
                 }
-                is MdBlock.Ordered -> ListItemRow(marker = "${block.index}.") {
+                is MdBlock.Ordered -> ListItemRow(marker = "${block.index}.", muted = muted) {
                     InlineText(block.parts, onOpenLink)
                 }
-                is MdBlock.Task -> ListItemRow(marker = if (block.checked) "☑" else "☐") {
+                is MdBlock.Task -> ListItemRow(marker = if (block.checked) "☑" else "☐", muted = muted) {
                     InlineText(block.parts, onOpenLink)
                 }
-                is MdBlock.Code -> MdCodeBlock(block.code, onCopyBlock)
+                is MdBlock.Code -> MdCodeBlock(block.code, onCopyBlock, muted = muted)
                 is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock)
                 is MdBlock.Paragraph -> InlineText(block.parts, onOpenLink)
                 is MdBlock.Image -> MdImage(block)
@@ -140,13 +142,12 @@ fun MarkdownText(
 }
 
 @Composable
-private fun ListItemRow(marker: String, content: @Composable () -> Unit) {
-    val colors = AppColors()
+private fun ListItemRow(marker: String, muted: Color, content: @Composable () -> Unit) {
     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.Top) {
         Text(
             marker,
             style = MaterialTheme.typography.bodyMedium,
-            color = colors.inkMuted,
+            color = muted,
             modifier = Modifier.padding(end = 6.dp),
         )
         Box(modifier = Modifier.weight(1f)) { content() }
@@ -154,7 +155,7 @@ private fun ListItemRow(marker: String, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?) {
+private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?, muted: Color) {
     val colors = AppColors()
     Surface(
         color = colors.codeBg,
@@ -174,7 +175,7 @@ private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?) {
                     Text(
                         tr("代码", "Code"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = colors.inkMuted,
+                        color = muted,
                     )
                     Text(
                         tr("复制", "Copy"),

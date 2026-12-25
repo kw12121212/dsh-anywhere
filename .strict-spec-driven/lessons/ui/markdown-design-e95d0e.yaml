@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: markdown-design-e95d0e
+  title: 改经典聊天页的气泡或 Markdown 组件时，像素聊天复用同一页面会同步变色：design 写「像素不受影响」前先查页面复用
+category: ui
+status: active
+created_at: '2026-12-25T12:51:12.158Z'
+updated_at: '2026-12-25T12:51:12.158Z'
+context: fix-android-own-message-markdown-contrast 把经典界面用户气泡里的 Markdown 列表标记与代码块标题改用气泡内容色；design 的 scope-classic-only 写「不动像素办公室的 Markdown 渲染，默认参数使其保持原色，像素办公室若使用同一组件不受影响」。
+observation: 实现评审查到 PixelChatPanel.kt 直接复用 BotChatPage 与 RoomChatPage，像素聊天里的用户气泡走同一条路径，也一起换成了气泡内容色（按 5 主题 × 明暗逐档实算十档都变好，不需要改代码）；design 的「不受影响」是没有查页面复用关系就写的。同一份 design 里「旧值约 1.0–1.5（fei 除外）」也漏了 moonlight 深色（列表标记旧值 2.30）。
+takeaway: 改共享页面或组件（BotChatPage、RoomChatPage、MarkdownText、CollapsibleMessageBody）的配色或排版时，先查谁在复用（像素聊天面板直接复用这两个聊天页），把受影响面按实际调用点写进 design 的 scope 与 unchanged_behavior，不凭「默认参数」推断某个界面不受影响；对比度的旧值范围要按全部主题 × 明暗逐档实算后再写。
+applies_when: 在 Android 客户端改聊天页、气泡或 Markdown 渲染组件的配色或排版，且 design 或 proposal 要声明某个界面（如像素办公室）不受影响时
+occurrences:
+  - origin: fix-android-own-message-markdown-contrast
+    date: '2026-12-25'
+    evidence: 实现评审 R1 的 NIT 1、2（evidence/review/impl-review-r1.md，探针 impl-r1-probe/contrast.py）；PixelChatPanel.kt 复用 BotChatPage/RoomChatPage，用户气泡同步变色
