@@ -58,7 +58,7 @@ sections:
       text: |-
         最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-desktop-home-tls-reject-unauthorized` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（routes.ts 含 rejectUnauthorized: true / if (!socket.authorized) / CERT_REJECTED，routes.test.ts 含 NODE_TLS_REJECT_UNAUTHORIZED），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `src/main/home/routes.ts`、`src/main/home/routes.test.ts` 与 change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `src/main/home/routes.test.ts (8 tests)`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-desktop-home-tls-reject-unauthorized` 通过。
         通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-desktop-home-tls-reject-unauthorized/evidence/impl/`，更新 HANDOFF/STATUS（含 t2 数字）；不要归档/合推/清理 worktree（等铁匠实现评审由架构师安排）。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-desktop-home-tls-reject-unauthorized
