@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: executor-6b2b2f
+  title: 界面线程直接发起、由 executor 作废的在途标记要先置位再捕获代际，否则过期回调不复位会卡死
+category: coding
+status: active
+created_at: '2026-12-25T11:39:54.422Z'
+updated_at: '2026-12-25T11:39:54.422Z'
+context: fix-android-load-earlier-stale-guard 给 Android 私聊与群聊的「加载更早」加迟到回调守卫（代际、会话、视图分段与游标）：loadEarlier() 由界面点击在主线程直接调用，应答回到状态 executor，切换会话或分段时 executor 递增代际并复位在途标记 loadingEarlier
+observation: 首轮实现先捕获代际、后置位 loadingEarlier，结构测试与 21 项变异全过、两道门全绿。实现评审用真实控制器压测：主线程取到旧代际后、置位前，executor 恰好切换（代际已递增、标记已复位），随后主线程才置位并发请求；应答回来按旧代际判过期直接返回、不复位，新会话的「加载更早」从此被在途标记挡住。6 万轮里 Chat 切聊天卡死 109 次、切分段 404、Room 切群 687，生产接线 25/41；KDoc 写「只在 executor 线程读写」但实际不是。改成先置位、再捕获代际并给代际加 @Volatile 后全部归零。
+takeaway: 由界面线程直接调用、应答回到 executor、且切换时由 executor 作废（递增代际并复位标记）的在途标记，必须在同一次调用里先置位、再捕获代际与其余状态，捕获不到就地复位；代际声明 @Volatile；新增切换入口的次序固定为先改目标或分段、再递增代际、最后复位标记，颠倒会重新卡死。这类交错源码文本断言抓不到，验证要用真实控制器的并发压测。
+applies_when: 在 :app 控制器（ChatController、RoomChatController 等）里给由界面线程直接发起、应答回到 executor、且切换会话或分段时由 executor 作废的在途标记新增或修改迟到回调守卫时
+occurrences:
+  - origin: fix-android-load-earlier-stale-guard
+    date: '2026-12-25'
+    evidence: 实现评审 R1 的 M1（evidence/review/impl-review-r1.md，探针 impl-r1-probe/）；返工提交 451a44d6 改为先置位后捕获并加 @Volatile，R2 用真实控制器各压 6 万轮卡死 109/404/687 → 0（evidence/review/impl-review-r2.md，impl-r2-probe/）；结构测试 scripts/android-load-earlier-stale-guard.test.mts 4 条、变异 32 项全红（evidence/impl/rework-r1/mutations.log）

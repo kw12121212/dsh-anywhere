@@ -351,6 +351,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/lesson-3c3fce.yaml
+    executor-6b2b2f:
+      title: 界面线程直接发起、由 executor 作废的在途标记要先置位再捕获代际，否则过期回调不复位会卡死
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/executor-6b2b2f.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
