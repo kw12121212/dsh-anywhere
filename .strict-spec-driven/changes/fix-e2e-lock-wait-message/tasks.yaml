@@ -1,0 +1,144 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-e2e-lock-wait-message
+sections:
+  Implementation:
+    t1-red-structural:
+      text: 红基线（确定性失败回归测试；本任务只改 scripts/e2e-stability.test.mts，不改 package.json、不建 scripts/run-e2e.sh）：在 worktree（分支 fix/e2e-lock-wait-message，base 见 proposal 提交）的 scripts/e2e-stability.test.mts 中：① 更新现有 `e2e-lock-serializes-electron-runs` 用例：把 `pkg.scripts['test:e2e']` 期望改为 `'bash scripts/run-e2e.sh'`，保留「不新增 flock 依赖」与 playwright.config.ts workers/retries/timeout 口径断言；② 在现有 describe 内新增 `it('e2e-lock-wait-message：test:e2e 等锁时打印提示，等满 2400 秒以 75 退出并说明超时', ...)`：读取 `scripts/run-e2e.sh`，用 `positionOf` 断言包含 `XDG_RUNTIME_DIR:-/tmp`、`dsh-anywhere-electron-e2e.lock`、`flock -n -E 75`、`flock -w 2400 -E 75`、`playwright test "$@"`、等待提示 `等待锁（最多 2400 秒）`、超时提示 `等待 Electron e2e 锁超时（2400 秒）`、`exit "$status"`，并按位置断言顺序：探测 `flock -n -E 75` → 等待提示 → `flock -w 2400 -E 75` → 超时提示 → `exit "$status"`，且含 `-E 75` 两处；原有 4 条断言保留（其中锁用例按 ① 更新），文件头注释相应补充 flock 等待提示说明；共 5 条。只暂存 scripts/e2e-stability.test.mts 与 change 目录提交。原样运行下方 command（与 gates/t1.sh 逐字节一致，853B/c606057f06495a4e），必须 EXIT=0 且输出 RED_RC=1 与 T1_LOCK_RED_OK（5 条中恰 2 failed / 3 passed，失败标题含 `e2e-lock-serializes-electron-runs` 与 `e2e-lock-wait-message`）；若不符，保留 /tmp/e2e-lock-wait/red.log 停手回报架构师，不放宽断言。完成后 strict-spec-cli apply fix-e2e-lock-wait-message 标 t1 complete 并提交。
+      status: pending
+      command: |-
+        set -e
+        D=/tmp/e2e-lock-wait
+        mkdir -p "$D"
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        grep -qF 'e2e-lock-wait-message' scripts/e2e-stability.test.mts
+        RC=0
+        npx vitest run scripts/e2e-stability.test.mts --reporter=json --outputFile="$D/red.json" > "$D/red.log" 2>&1 || RC=$?
+        echo RED_RC=$RC
+        test "$RC" = 1
+        python3 -c "
+        import json
+        d = json.load(open('$D/red.json'))
+        assert d['numTotalTests'] == 5 and d['numPassedTests'] == 3 and d['numFailedTests'] == 2, (d.get('numTotalTests'), d.get('numPassedTests'), d.get('numFailedTests'))
+        failed = [t for r in d['testResults'] for t in r.get('assertionResults', []) if t.get('status') == 'failed']
+        titles = [t['title'] for t in failed]
+        assert any('e2e-lock-serializes-electron-runs' in x for x in titles), titles
+        assert any('e2e-lock-wait-message' in x for x in titles), titles
+        print('T1_LOCK_RED_OK')
+        "
+    t2-run-e2e-script:
+      text: 实施两个文件：1) 新建 `scripts/run-e2e.sh`：`#!/usr/bin/env bash`、`set -euo pipefail`；`lock="${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock"`；`if ! flock -n -E 75 "$lock" true; then echo "[test:e2e] 另一个 Electron e2e 正在运行，等待锁（最多 2400 秒）：$lock" >&2; fi`；`status=0`；`flock -w 2400 -E 75 "$lock" playwright test "$@" || status=$?`；`if [ "$status" -eq 75 ]; then echo "[test:e2e] 等待 Electron e2e 锁超时（2400 秒），未启动测试：$lock" >&2; fi`；`exit "$status"`。注释写明跨 worktree flock 串行、等待提示与超时的用意（fix-e2e-lock-wait-message）。2) `package.json` 只把 `scripts["test:e2e"]` 改为 `bash scripts/run-e2e.sh`，其余字段一字不动。3) 原样运行下方 command（与 gates/t2.sh 逐字节一致，1836B/79f43a04da2dd405），必须 EXIT=0 且输出 T2_PACKAGE_OK、T2_STRUCTURAL_GREEN_OK、T2_WAIT_PROMPT_OK、T2_TIMEOUT_MESSAGE_OK（package.json 只 test:e2e 变化；结构测试 5/5；真实占锁 3 秒时 stderr 有等待提示且 `--list` 正常输出 `Total:`、EXIT=0；假 flock 返回 75 时脚本 EXIT=75 且 stderr 有超时提示、stdout 为空）；失败保留 /tmp/e2e-lock-wait/ 日志停手回报架构师，不放宽断言、不改产品。只暂存 scripts/run-e2e.sh、package.json 与 change 目录提交（禁用 git add -A）；完成后 strict-spec-cli apply fix-e2e-lock-wait-message 标 t2 complete 并提交。
+      status: pending
+      command: |-
+        set -e
+        D=/tmp/e2e-lock-wait
+        mkdir -p "$D/runtime" "$D/fakebin"
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        base=$(git merge-base HEAD dev)
+        bash -n scripts/run-e2e.sh
+        git show "$base:package.json" > "$D/package.base.json"
+        python3 -c "
+        import json
+        cur = json.load(open('package.json'))
+        base = json.load(open('$D/package.base.json'))
+        assert cur['scripts']['test:e2e'] == 'bash scripts/run-e2e.sh', cur['scripts']['test:e2e']
+        cur['scripts'].pop('test:e2e')
+        base['scripts'].pop('test:e2e')
+        assert cur == base, 'package.json changed outside scripts.test:e2e'
+        print('T2_PACKAGE_OK')
+        "
+        grep -qF 'playwright test "$@"' scripts/run-e2e.sh
+        npx vitest run scripts/e2e-stability.test.mts --reporter=json --outputFile="$D/green.json" > "$D/green.log" 2>&1
+        python3 -c "
+        import json
+        d = json.load(open('$D/green.json'))
+        assert d['numTotalTests'] == 5 and d['numPassedTests'] == 5 and d['numFailedTests'] == 0, (d.get('numTotalTests'), d.get('numPassedTests'), d.get('numFailedTests'))
+        print('T2_STRUCTURAL_GREEN_OK')
+        "
+        : > "$D/runtime/dsh-anywhere-electron-e2e.lock"
+        ( flock "$D/runtime/dsh-anywhere-electron-e2e.lock" sleep 3 ) &
+        HOLDER=$!
+        sleep 0.3
+        set +e
+        XDG_RUNTIME_DIR="$D/runtime" PATH="$PWD/node_modules/.bin:$PATH" timeout 30 bash scripts/run-e2e.sh --list > "$D/wait.out" 2> "$D/wait.err"
+        WAIT_RC=$?
+        set -e
+        wait "$HOLDER" || true
+        test "$WAIT_RC" = 0
+        grep -qF '等待锁（最多 2400 秒）' "$D/wait.err"
+        grep -qF 'Total:' "$D/wait.out"
+        echo T2_WAIT_PROMPT_OK
+        printf '#!/bin/sh\nexit 75\n' > "$D/fakebin/flock"
+        chmod +x "$D/fakebin/flock"
+        set +e
+        PATH="$D/fakebin:$PATH" XDG_RUNTIME_DIR="$D/runtime" bash scripts/run-e2e.sh > "$D/timeout.out" 2> "$D/timeout.err"
+        TIMEOUT_RC=$?
+        set -e
+        test "$TIMEOUT_RC" = 75
+        grep -qF '等待 Electron e2e 锁超时（2400 秒）' "$D/timeout.err"
+        test ! -s "$D/timeout.out"
+        echo T2_TIMEOUT_MESSAGE_OK
+  Verification:
+    t3-final-regression-and-verify:
+      text: 最终回归与 verify 门：确认 t1、t2 均 complete 且树干净后，先 strict-spec-cli apply fix-e2e-lock-wait-message 标 t3 complete 并提交 tasks 状态，再原样执行下方 command（与 gates/t3.sh 逐字节一致，2979B/af110359759d37de）：`bash -n scripts/run-e2e.sh`；package.json 只允许 `scripts.test:e2e` 与 base 不同（其余 JSON 逐键相等）；`scripts/run-e2e.sh` 含 `playwright test "$@"`、结构测试含 `e2e-lock-wait-message`；范围白名单只允许 `scripts/run-e2e.sh`、`scripts/e2e-stability.test.mts`、`package.json` 与本 change 目录且三文件确有改动；红线（src、electron、android、tools、package-lock.json、playwright.config.ts、vitest.config.mts、config.yaml、.github/workflows、testdata、assets）零改动；树干净无未跟踪；622 字节完整回归原文（sha256 205db76f…7e11，经新包装脚本跑 e2e）bash -c 执行 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；`node scripts/native-retirement.mts` 得 NATIVE_REFERENCES=0；verify 3/3（valid、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/e2e-lock-wait/ 产物（红/绿日志、package.base.json、wait.out/err、timeout.out/err、regression.log、guard.out、verify.json、base-cmd.txt）复制到 ~/.local/share/dsh-handoff/fix-e2e-lock-wait-message/evidence/impl/，写 IMPLEMENTER_HANDOFF.md/STATUS.md 并记残余（探测与等待间窄窗可能漏等待提示；退出码 75 与 Playwright 冲突的极低概率；锁只在 npm run test:e2e 生效/无 XDG_RUNTIME_DIR 落 /tmp 既有口径；结构断言按文本匹配；超时分支用假 flock 冒烟；L1 跳方案预审、实现评审无独立复核）。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        D=/tmp/e2e-lock-wait
+        mkdir -p "$D"
+        base=$(git merge-base HEAD dev)
+        git show "$base:package.json" > "$D/package.base.json"
+        bash -n scripts/run-e2e.sh
+        grep -qF 'playwright test "$@"' scripts/run-e2e.sh
+        grep -qF 'e2e-lock-wait-message' scripts/e2e-stability.test.mts
+        python3 -c "
+        import json
+        cur = json.load(open('package.json'))
+        base = json.load(open('$D/package.base.json'))
+        assert cur['scripts']['test:e2e'] == 'bash scripts/run-e2e.sh', cur['scripts']['test:e2e']
+        cur['scripts'].pop('test:e2e')
+        base['scripts'].pop('test:e2e')
+        assert cur == base, 'package.json changed outside scripts.test:e2e'
+        print('T3_PACKAGE_OK')
+        "
+        test "$(git diff --name-only "$base" | grep -vE '^(scripts/run-e2e\.sh|scripts/e2e-stability\.test\.mts|package\.json|\.strict-spec-driven/changes/fix-e2e-lock-wait-message/.*)$' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- scripts/run-e2e.sh scripts/e2e-stability.test.mts package.json | wc -l)" = 3
+        echo T3_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src electron android tools package-lock.json playwright.config.ts vitest.config.mts .strict-spec-driven/config.yaml .github/workflows testdata assets | wc -l)" = 0
+        echo T3_REDLINE_ZERO
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T3_CLEAN_TREE_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T3_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        echo T3_MARKERS_OK
+        node scripts/native-retirement.mts > "$D/guard.out" 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' "$D/guard.out"
+        echo T3_GUARD_ZERO
+        strict-spec-cli verify fix-e2e-lock-wait-message > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 3 and d.get('completeTasks') == 3 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T3_VERIFY_OK')
+        "
