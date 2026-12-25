@@ -1017,6 +1017,7 @@ private const val ROOM_DIALOG_COMPACT_HEIGHT_FRACTION = 0.42f
  * 键盘弹起时系统整窗平移只把焦点输入框底对齐键盘顶，同排发送 / 附件按钮底比输入框底低约 19–29px，下缘会被键盘压住；
  * 键盘可见时给两处竖屏外层 Column 补 12dp（31.5px @420dpi）底部抬升，键盘收起时不加（fix-android-pixel-chat-ime-send-clearance）。
  * 不用全量 imePadding：它会叠在系统平移上把整块再推高。
+ * 房间视图在私聊叠在它上面（suppressDialog）时不抬，防两层各抬一次在场景与私聊对话框之间露出 32px 空带（铁匠 R1 M1）。
  */
 private val PIXEL_CHAT_IME_LIFT_DP = 12.dp
 
@@ -1053,8 +1054,9 @@ private fun ColumnScope.PixelBotChatOverlay(
             // 竖屏：背景在上、私聊对话框贴底（收起 / 展开时高度过渡一次，减少动态效果直接切）
             // 外层声明键盘 insets 已处理（实现评审返工 V1）：API 35+ 强制 edge-to-edge 且清单未声明 windowSoftInputMode 时，
             // 系统在键盘弹起时已把整窗上移；内层聊天页自带的 imePadding 若再在定高的贴底框里垫一次，正文会被挤没。
-            // 这里保留 consumeWindowInsets、不加 imePadding：子树看到的键盘高度为 0，对话框保持原有高度、随窗口停在键盘上方；
-            // 系统平移只对齐焦点输入框底，键盘可见时再补 12dp 抬升让同排发送 / 附件按钮的下缘离开键盘（fix-android-pixel-chat-ime-send-clearance）
+            // 这里保留 consumeWindowInsets、不加 imePadding：consume 只让内层的 imePadding 修饰符不再垫（getBottom 读的是原始值、不受影响），
+            // 对话框保持原有高度、随窗口停在键盘上方；系统平移只对齐焦点输入框底，
+            // 键盘可见时再补 12dp 抬升让同排发送 / 附件按钮的下缘离开键盘（fix-android-pixel-chat-ime-send-clearance；本层是最上层，键盘可见即抬）
             val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
             Column(
                 modifier = Modifier
@@ -1430,15 +1432,16 @@ private fun ColumnScope.PixelRoomView(
             // 竖屏：场景在上、对话框贴底（收起 / 展开时高度过渡一次，减少动态效果直接切）
             // 外层声明键盘 insets 已处理（fix-android-pixel-chat-ime-and-layout，与私聊 PixelBotChatOverlay 方案 B 同口径）：
             // API 35+ 键盘弹起时系统已把整窗上移，RoomChatPage 自带的 imePadding 若再在 0.42 屏高的贴底框里垫一次，输入框会被挤出可视区；
-            // 这里保留 consumeWindowInsets、不加 imePadding，对话框保持高度停在键盘上方；系统平移只对齐焦点输入框底，
-            // 键盘可见时再补 12dp 抬升让同排发送 / 附件按钮的下缘离开键盘（fix-android-pixel-chat-ime-send-clearance）。
+            // 这里保留 consumeWindowInsets、不加 imePadding（consume 只让内层 imePadding 修饰符不再垫），对话框保持高度停在键盘上方；系统平移只对齐焦点输入框底，
+            // 键盘可见时再补 12dp 抬升让同排发送 / 附件按钮的下缘离开键盘（fix-android-pixel-chat-ime-send-clearance）；
+            // 私聊叠在本视图上时（suppressDialog）本层不抬：两层各读原始键盘高度各抬 12dp 会在场景与私聊对话框之间露出 32px 空带（铁匠 R1 M1），抬升由私聊层负责。
             // 宽屏分支不加（右列浮层靠系统平移即可）
             val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
             Column(
                 modifier = Modifier
                     .fillMaxSize()
                     .consumeWindowInsets(WindowInsets.ime)
-                    .then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)
+                    .then(if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)
             ) {
                 Box(modifier = Modifier.weight(1f).fillMaxWidth()) { scene(Modifier.fillMaxSize()) }
                 if (!suppressDialog) {

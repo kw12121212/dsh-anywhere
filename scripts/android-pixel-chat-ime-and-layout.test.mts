@@ -113,7 +113,7 @@ const themeGroups = (): { name: string; fg: string; onSurface: string; bgs: stri
 }
 
 describe('安卓像素办公室聊天界面：群聊键盘、私聊标题、待处理卡限高、对比度、更多菜单（fix-android-pixel-chat-ime-and-layout）', () => {
-  it('pixel-room-ime-consume：群聊竖屏外层 Column 保留 consumeWindowInsets(WindowInsets.ime)、不新增 imePadding，键盘可见时加条件 12dp 抬升；宽屏分支不加；私聊 overlay 同口径', () => {
+  it('pixel-room-ime-consume：群聊竖屏外层 Column 保留 consumeWindowInsets(WindowInsets.ime)、不新增 imePadding，键盘可见时加条件 12dp 抬升（私聊叠加时房间层不抬）；宽屏分支不加；私聊 overlay 键盘可见即抬', () => {
     const src = read(paths.screen)
     // 群聊竖屏分支（场景在上、对话框贴底）：外层 Column 声明键盘 insets 已处理
     const roomPortraitAt = src.indexOf('// 竖屏：场景在上、对话框贴底')
@@ -125,14 +125,15 @@ describe('安卓像素办公室聊天界面：群聊键盘、私聊标题、待�
     // fix-android-pixel-chat-ime-send-clearance：保留 consume，键盘可见时只补 12dp 抬升（系统整窗平移不动）
     const columnCall = callBody(src, src.indexOf('Column(', roomPortraitAt), 'Column(')
     expect(columnCall, '群聊竖屏保留 consume').toContain('.consumeWindowInsets(WindowInsets.ime)')
-    expect(columnCall, '群聊竖屏键盘可见时 12dp 抬升').toContain('if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier')
+    expect(columnCall, '群聊竖屏键盘可见时 12dp 抬升，且私聊叠加（suppressDialog）时不抬').toContain('if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier')
     // 宽屏分支不 consume（右列浮层走系统平移即可）
     const dialogAt = src.indexOf('val dialog: @Composable (Modifier) -> Unit')
     const wide = blockAfter(src, src.indexOf('if (wide) {', dialogAt), 'if (wide) {')
     expect(wide, '宽屏分支不加 consume').not.toContain('consumeWindowInsets')
-    // 全文件恰好两处代码级 consume 与两处条件抬升：私聊 overlay + 群聊竖屏各一处（fix-android-pixel-chat-ime-send-clearance）
+    // 全文件恰好两处代码级 consume；条件抬升两种形状各一处：私聊 overlay（键盘可见即抬）+ 群聊竖屏（私聊叠加时不抬）（fix-android-pixel-chat-ime-send-clearance，铁匠 R1 M1）
     expect(count(src, '.consumeWindowInsets(WindowInsets.ime)'), 'consume 只在私聊 overlay 与群聊竖屏各一处').toBe(2)
-    expect(count(src, 'if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier'), '条件 12dp 抬升只在两处竖屏 Column').toBe(2)
+    expect(count(src, 'if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier'), '私聊形状的条件 12dp 抬升恰一处').toBe(1)
+    expect(count(src, 'if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier'), '房间形状（含 !suppressDialog）的条件 12dp 抬升恰一处').toBe(1)
     expect(src, 'import 齐全').toContain('import androidx.compose.foundation.layout.consumeWindowInsets')
     expect(src, 'import 齐全').toContain('import androidx.compose.foundation.layout.WindowInsets')
     expect(src, 'import 齐全').toContain('import androidx.compose.foundation.layout.ime')

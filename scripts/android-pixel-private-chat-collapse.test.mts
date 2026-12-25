@@ -292,7 +292,8 @@ describe('安卓像素私聊可收起对话框（fix-android-pixel-private-chat-
     // 外层若再加 imePadding() 则与系统平移叠成第三次处理（标题 0×0、键盘上方大片留白）。
     // 外层只 consumeWindowInsets：子树看到的键盘 insets 为 0，对话框仍按屏高定高、随窗口停在键盘上方；
     // 键盘可见时只补 12dp 抬升让同排发送 / 附件按钮的下缘离开键盘，系统整窗平移仍保留
-    // （fix-android-pixel-chat-ime-send-clearance）。键盘高度必须在 consume 之前读：consume 之后子树读到的键盘高度为 0。
+    // （fix-android-pixel-chat-ime-send-clearance）。键盘高度在外层 Column 之前声明：getBottom 读的是原始 insets 值、不受 consume 影响，
+    // consume 只是不让子树的 imePadding 修饰符再垫；这里锁的是「先读、再在外层 Column 的修饰符里用」的结构。
     const imeReadAt = portraitBranch.indexOf('val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)')
     const outerColumnAt = portraitBranch.indexOf('Column(')
     expect(imeReadAt, '竖屏分支先读键盘高度 imeBottomPx').toBeGreaterThanOrEqual(0)

@@ -1,7 +1,9 @@
 // @vitest-environment node
 // fix-android-pixel-chat-ime-send-clearance：像素聊天（私聊 / 群聊）竖屏外层 Column 的源码结构回归。
 // 键盘弹起时系统整窗平移只对齐焦点输入框底，同排发送 / 附件按钮底比输入框底低约 19–29px；两处竖屏 Column 保留 consumeWindowInsets(WindowInsets.ime)、
-// 不加 imePadding（会叠在系统平移上），键盘可见时只补 PIXEL_CHAT_IME_LIFT_DP（12dp）底部抬升。只读 Kotlin 源码文本，不编译；像素级效果由模拟器实测验收。
+// 不加 imePadding（会叠在系统平移上），键盘可见时只补 PIXEL_CHAT_IME_LIFT_DP（12dp）底部抬升；
+// 房间视图在私聊叠在它上面（suppressDialog=true）时不抬——两层各抬 12dp 会在场景与私聊对话框之间露出 32px 空带（铁匠 R1 M1）。
+// 只读 Kotlin 源码文本，不编译；像素级效果由模拟器实测验收。
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -39,28 +41,39 @@ function funBody(src: string, signature: string): string {
 const CONSTANT = 'private val PIXEL_CHAT_IME_LIFT_DP = 12.dp'
 const READ_IME = 'val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)'
 const CONSUME = '.consumeWindowInsets(WindowInsets.ime)'
-const LIFT = '.then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)'
-const FUNCTIONS = ['private fun ColumnScope.PixelBotChatOverlay(', 'private fun ColumnScope.PixelRoomView('] as const
+// 私聊 overlay：它是最上层，键盘可见即抬
+const LIFT_PRIVATE = '.then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)'
+// 房间视图：私聊叠在它上面（suppressDialog=true）时不抬，防两层各抬 12dp 露出 32px 空带
+const LIFT_ROOM = '.then(if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)'
+// 函数签名 → 该函数竖屏外层 Column 应有的抬升形状
+const FUNCTIONS = [
+  ['private fun ColumnScope.PixelBotChatOverlay(', LIFT_PRIVATE],
+  ['private fun ColumnScope.PixelRoomView(', LIFT_ROOM],
+] as const
 
 describe('安卓像素聊天键盘弹起时发送键下缘离开键盘（fix-android-pixel-chat-ime-send-clearance）', () => {
-  it('pixel-chat-ime-lift：两处竖屏外层 Column 保留 consume、不加 imePadding，键盘可见时只补 12dp 抬升；宽屏分支不动', () => {
+  it('pixel-chat-ime-lift：两处竖屏外层 Column 保留 consume、不加 imePadding，键盘可见时只补 12dp 抬升（房间层在私聊叠加时不抬）；宽屏分支不动', () => {
     const src = read(screen)
     // 常量（12dp = 31.5px @420dpi，覆盖按钮底比输入框底低的 19–29px）
     expect(src, '抬升常量').toContain(CONSTANT)
     expect(count(src, CONSTANT), '抬升常量只定义一次').toBe(1)
-    // 全文件恰两处：读父级（未被 consume）的键盘高度 + 条件抬升 + consume
+    // 全文件恰两处：读键盘高度 + consume；条件抬升两种形状各恰一处（私聊 / 房间）
     expect(count(src, READ_IME), '读键盘高度恰两处（私聊 overlay + 群聊）').toBe(2)
-    expect(count(src, 'if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier'), '条件抬升恰两处').toBe(2)
+    expect(count(src, LIFT_PRIVATE), '私聊形状的条件抬升恰一处').toBe(1)
+    expect(count(src, LIFT_ROOM), '房间形状（含 !suppressDialog）的条件抬升恰一处').toBe(1)
     expect(count(src, CONSUME), 'consumeWindowInsets(WindowInsets.ime) 恰两处').toBe(2)
     expect(src, '不加 imePadding（会叠在系统整窗平移上）').not.toContain('imePadding(')
     expect(src, 'import 齐全').toContain('import androidx.compose.ui.platform.LocalDensity')
-    // 两处各自落在私聊 overlay 与群聊视图的函数体里，各恰一处；读取与抬升要成对出现
-    for (const signature of FUNCTIONS) {
+    // 两处各自落在私聊 overlay 与群聊视图的函数体里，各恰一处，形状不得互换
+    for (const [signature, lift] of FUNCTIONS) {
       const body = funBody(src, signature)
+      const other = lift === LIFT_PRIVATE ? LIFT_ROOM : LIFT_PRIVATE
       expect(count(body, READ_IME), `${signature} 读键盘高度恰一处`).toBe(1)
-      expect(count(body, LIFT), `${signature} 条件抬升恰一处`).toBe(1)
+      expect(count(body, lift), `${signature} 条件抬升恰一处（形状见 LIFT 常量）`).toBe(1)
+      expect(body, `${signature} 不得出现另一种抬升形状`).not.toContain(other)
       expect(count(body, CONSUME), `${signature} consume 恰一处`).toBe(1)
-      // 读取在 consume 之前（父级 insets 未被 consume，否则恒为 0、抬升永不生效）
+      // 键盘高度在外层 Column 之前声明：getBottom 读的是原始 insets 值、不受 consume 影响（consume 只是不让子树的 imePadding 修饰符再垫）；
+      // 这里锁「先读、再在外层 Column 的修饰符里用」的结构，防读取被挪进子树
       expect(body.indexOf(READ_IME), `${signature} 先读键盘高度`).toBeLessThan(body.indexOf(CONSUME))
       // 宽屏分支（右列浮层靠系统平移）不动：if (wide) 块里没有抬升常量与键盘读取
       const wideAt = body.indexOf('if (wide) {')
@@ -68,12 +81,14 @@ describe('安卓像素聊天键盘弹起时发送键下缘离开键盘（fix-and
       const wide = matching(body, body.indexOf('{', wideAt), '{', '}')
       expect(wide, `${signature} 宽屏分支不加抬升`).not.toContain('PIXEL_CHAT_IME_LIFT_DP')
       expect(wide, `${signature} 宽屏分支不读键盘高度`).not.toContain('WindowInsets.ime.getBottom')
-      // 竖屏分支（else）里：抬升紧随 consume 之后，且只在键盘可见（> 0）时生效
+      // 竖屏分支（else）里：抬升紧随 consume 之后，且只在键盘可见（> 0）时生效；房间层再加 !suppressDialog
       const elseAt = body.lastIndexOf('} else {')
       expect(elseAt, `${signature} 竖屏分支`).toBeGreaterThan(wideAt)
       const portrait = body.slice(elseAt)
-      expect(portrait, `${signature} 竖屏分支含抬升`).toContain(LIFT)
-      expect(portrait, `${signature} 抬升以键盘可见为条件`).toContain('if (imeBottomPx > 0)')
+      expect(portrait, `${signature} 竖屏分支含抬升`).toContain(lift)
+      expect(portrait, `${signature} 抬升以键盘可见为条件`).toContain('if (imeBottomPx > 0')
     }
+    // 房间视图的抬升条件含 !suppressDialog（私聊叠加时不抬）；私聊 overlay 的条件不带它（自己就是最上层）
+    expect(count(src, '!suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP)'), '房间抬升条件含 !suppressDialog 恰一处').toBe(1)
   })
 })
