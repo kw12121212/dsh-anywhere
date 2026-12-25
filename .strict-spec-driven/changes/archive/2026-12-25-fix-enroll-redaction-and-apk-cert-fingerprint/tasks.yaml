@@ -12,17 +12,17 @@ sections:
         先写红测试并保存红日志，再改生产代码；不能伪造红基线。红日志、绿日志和变异证据存到 `/home/wx766/.local/share/dsh-handoff/fix-enroll-redaction-and-apk-cert-fingerprint/evidence/impl/`。
 
         N3 诊断脱敏：
-        - 桌面 `src/main/diagnostics.ts` 的 `sanitizeDiagText` 在既有 URL/`token=` 替换后追加 `enroll=` 参数值的替换，边界沿用 `token=` 的 `[^&\s"'<>]*` 字符集，值替换为 `***`；不得误伤 `enrollhost=` 或其它参数，不改变既有 token/secret/URL 规则。
+        - 桌面 `src/main/diagnostics.ts` 的 `sanitizeDiagText` 在既有 URL/`token=` 替换后追加 `enroll=` 参数值的替换，边界为 `[^&;\s"'<>]*`（分号也作为终止符，保留 `;enrollhost=...`），值替换为 `***`；`token=` 既有边界与规则不动；不得误伤 `enrollhost=` 或其它参数。
         - Android `DiagReport.kt` 的 `DiagText.sanitize` 在既有脱敏链末尾追加同样规则（用 `ENROLL_VALUE` 一类清晰名称），值替换为 `enroll=***`；顺序和既有规则兼容。
-        - 桌面 `src/main/diagnostics.test.ts` 增加用例：URL `?enroll=...`、`dsh1;...;enroll=...;enrollhost=...` 配置行、裸 `enroll=...` 都不含值；`enrollhost=` 保留；原有 token 测试仍通过。
-        - Android `DiagReportingTest.kt` 增加 `@Test fun sanitizeRedactsEnrollPairs()`，覆盖 `dsh1;...;enroll=...;enrollhost=...`、裸 `enroll=...`、URL `?enroll=...`，断言值不外泄且 `enrollhost` 保留。
+        - 桌面 `src/main/diagnostics.test.ts` 增加用例：URL `?enroll=...`、`enroll=...;enrollhost=...` 片段、裸 `enroll=...` 都不含值；不含 `https origin` 的片段断言 `enrollhost=` 保留；带 `origin=https://...` 的整行因既有 URL 脱敏规则只断言登记码不外泄，不断言 `enrollhost`；原有 token 测试仍通过。
+        - Android `DiagReportingTest.kt` 增加 `@Test fun sanitizeRedactsEnrollPairs()`，覆盖 `dsh1;...;enroll=...;enrollhost=...` 片段（不含 https origin）、裸 `enroll=...`、URL `?enroll=...`，断言值不外泄且片段里的 `enrollhost` 保留；带 https origin 的整行只断言登记码不外泄。
 
         R4 APK 签名指纹：
         - `scripts/android-release.mts` 的 `certificatesMatch(apksignerOut, keytoolOut)` 不再以 DN 为判据：从 apksigner 输出提取 `Signer #N certificate SHA-256 digest` 的 64 位十六进制，从 keytool 输出提取 `SHA256:` 指纹，去冒号转小写并规范化；两端各必须恰好一个，二者相等且等于固定发布签名证书 SHA-256 `49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8` 才返回 true；缺失、多个 signer、任一侧无法解析或不同全部返回 false。保留导出函数与既有调用方式（无须加第三个参数；固定期望值放模块常量）。
         - 更新 `scripts/android-release.test.mts`：现有成功路径 fixture 的 apksigner/keytool stdout 补上匹配的 SHA-256；新增/改写断言覆盖：正确指纹通过；apksigner 与 keytool 各自匹配固定值才通过；仅 DN 相同但指纹不同失败；apksigner 与 keytool 互相匹配但不是固定发布指纹失败；缺失指纹、多个 signer、格式异常失败。原 DN 测试相应更新，不保留仅 DN 可通过的旧断言。
 
         完成后只暂存本单文件提交，再执行下面 command，然后把 t1 标 complete（apply）。失败即停手回报，不改门禁/断言或扩大范围。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-enroll-redaction-and-apk-cert-fingerprint
@@ -45,7 +45,7 @@ sections:
   Verification:
     t2-full-regression-and-verify:
       text: t1 完成并提交、worktree 树干净后，按 `.strict-spec-driven/config.yaml` 的 `review_evidence.project_regression.command` 原样跑完整回归确认无环境问题，再用 apply 把 t2 置 complete 并提交 tasks 状态，随后原样执行下面的 command 作为最终门。command 会验证回归命令为 622 字节且 SHA-256 为 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`，执行完整回归并核对标记、范围白名单、`strict-spec-cli verify`（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空），复制证据到 handoff。不要改门禁、断言或放宽标记；失败保留日志并停手回报。完成后写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md` 并保留红/绿/变异证据。本任务不归档、不合并 main、不打 tag；实现评审通过后按流程由实施者归档并合推 dev。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-enroll-redaction-and-apk-cert-fingerprint

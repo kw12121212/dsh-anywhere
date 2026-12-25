@@ -48,6 +48,16 @@ describe('sanitizeDiagText', () => {
   it('残余 token 键值对被替换', () => {
     expect(sanitizeDiagText('msg token=supersecret tail')).toBe('msg token=*** tail')
   })
+
+  it('登记码 enroll 的值被替换，enrollhost 保留', () => {
+    const code = '0123456789abcdef0123456789abcdef'
+    expect(sanitizeDiagText(`bind enroll=${code} failed`)).toBe('bind enroll=*** failed')
+    expect(sanitizeDiagText(`https://h.example.test/x?enroll=${code}&a=1`)).toBe('https://h.example.test/x?enroll=***&a=1')
+    const part = `lan=192.0.2.1:18791;enroll=${code};enrollhost=h.example.test:13083`
+    expect(sanitizeDiagText(`dsh1;${part}`)).toBe('dsh1;lan=192.0.2.1:18791;enroll=***;enrollhost=h.example.test:13083')
+    // 完整登记行带 https origin，整段按无法解析的地址隐藏，登记码同样不出现。
+    expect(sanitizeDiagText(`dsh1;origin=https://h.example.test:18791;${part}`)).not.toContain(code)
+  })
 })
 
 describe('truncateBytes', () => {

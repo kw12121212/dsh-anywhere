@@ -9,7 +9,7 @@
 //   3. 产物：复制为 DSH-Anywhere-<version>.apk 并生成同名 .sha256
 //      （版本唯一来源 package.json；APK 的 sha256 是独立文件，不进桌面 SHA256SUMS）；
 //   4. 核验：从最终 APK 取出内置根证书按固定指纹清单逐张比对；apksigner verify --print-certs
-//      与 keystore 侧证书 DN 比对；
+//      与 keystore 侧的证书 SHA-256 都须等于固定的发布签名指纹；
 //   5. 自托管同步（先于 GitHub 上传，本地写盘幂等可重跑）：APK、.sha256 与
 //      latest.json（version_code 按 MAJOR*10000+MINOR*100+PATCH 派生）写入 diagserve 的
 //      updates 目录，latest.json 以临时文件加改名原子落盘，旧版本文件保留；
@@ -173,15 +173,19 @@ export function assetExists(runner: Runner, tag: string, name: string): boolean 
   }
 }
 
-/** 从 apksigner 与 keystore 侧输出提取证书 DN 并比对。 */
+// 发布签名证书的 SHA-256。换证书会让已装的 App 无法覆盖升级，所以固定在这里；真要更换时与测试一起改。
+const RELEASE_CERT_SHA256 = '49b073193b91b1a9ca551c31079e5dabbf2885997f7a285ee284d19eebb04cb8'
+
+/** APK 与 keystore 两侧各恰好一张证书，且 SHA-256 都等于固定的发布签名证书；缺失、多个或认不出格式都算不符。 */
 export function certificatesMatch(apksignerOut: string, keytoolOut: string): boolean {
-  const dn = (s: string): string | null => {
-    const m = /CN=DSH Anywhere,\s*O=Keepwriting/.exec(s)
-    return m ? m[0].replace(/\s+/g, '') : null
+  // 先数出所有指纹行，再逐行严格解析：其他形态的签名者（如按系统版本区分的）也计入个数。
+  const only = (out: string, line: RegExp, format: RegExp): string | null => {
+    const lines = out.split(/\r?\n/).filter((l) => line.test(l))
+    return lines.length === 1 ? (format.exec(lines[0]!.trim())?.[1]?.replaceAll(':', '').toLowerCase() ?? null) : null
   }
-  const a = dn(apksignerOut)
-  const k = dn(keytoolOut)
-  return a !== null && a === k
+  const apk = only(apksignerOut, /certificate SHA-256 digest:/i, /^Signer #\d+ certificate SHA-256 digest: ([0-9a-f]{64})$/i)
+  const keystore = only(keytoolOut, /SHA256:/i, /^SHA256: ((?:[0-9a-f]{2}:){31}[0-9a-f]{2})$/i)
+  return apk === RELEASE_CERT_SHA256 && keystore === RELEASE_CERT_SHA256
 }
 
 /** gradle 调用按平台选入口：win32 的 CreateProcess 不能执行无扩展名 POSIX 脚本，走 gradlew.bat 且经 shell。 */
@@ -217,7 +221,7 @@ export function shellCommandLine(command: string, args: string[]): string {
   return [command, ...args].map(quoteForCmd).join(' ')
 }
 
-/** keytool 证书 DN 查询：-v 才输出 DN；密码经 -storepass:env 注入环境，不进命令行。 */
+/** keytool 证书指纹查询：-v 才输出 SHA-256 指纹；密码经 -storepass:env 注入环境，不进命令行。 */
 export function keytoolInvocation(storeFile: string, keyAlias: string, storePassword: string): { command: 'keytool'; args: string[]; env: Record<string, string> } {
   return {
     command: 'keytool',
@@ -282,7 +286,7 @@ export function main(
   const roots = packageRootProblems(apk, pinned(), { exec: runnerExec(runner) })
   if (roots.length > 0) fail(`最终 APK 的家里根证书不合规，拒绝发布：${roots.join('；')}`)
 
-  // 签名核验：apksigner 证书 DN 与 keystore 侧一致（Android SDK build-tools）。
+  // 签名核验：apksigner 与 keystore 侧都是固定的发布签名证书（Android SDK build-tools）。
   const androidHome = env.ANDROID_HOME ?? join(env.LOCALAPPDATA ?? '', 'Android', 'Sdk')
   const verify = runner(apksignerPath(androidHome), ['verify', '--print-certs', apk], process.platform === 'win32' ? { shell: true } : undefined)
   if (verify.status !== 0) fail(`apksigner verify 失败${describeFailure(verify)}`)
