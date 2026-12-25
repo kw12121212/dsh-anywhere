@@ -54,7 +54,7 @@ sections:
         - 流程（门过才 apply）：只暂存 3 个文件提交（不含 tasks 状态，禁用 `git add -A`）→ 树干净后原样执行下面 command（EXIT=0 且 `T1_LOAD_EARLIER_OK`）→ 通过后再 `strict-spec-cli apply fix-android-load-earlier-stale-guard` 标 t1 complete 并提交 tasks 状态。失败保留日志停手回报，不放宽断言。
         - 环境：`:app` 构建需本机签名 keystore（`~/.config/dsh-anywhere/keys/keystore.properties` 既有配置）；缺则停手回报，不得绕过签名门；门里会处理 `node_modules` 与 `tstunnel.aar`。
         - t1 完成后把 `/tmp/android-load-earlier/` 新日志复制到 `~/.local/share/dsh-handoff/fix-android-load-earlier-stale-guard/evidence/impl/`（red-r1、green-r1、mutations、t1 门日志等），更新 `IMPLEMENTER_HANDOFF.md`、`STATUS.md`（写清 R1 返工）；不要归档、不要合推、不要清理 worktree，等 t2 与复评。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-stale-guard
