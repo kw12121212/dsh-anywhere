@@ -1,0 +1,46 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-load-earlier-stale-guard
+approach:
+  - 两控制器同构修改：新增 executor 线程内递增的 loadEarlierGen（两控制器各一个）；loadEarlier() 在发请求前捕获 gen、目标（botId/roomId）、Chat 的 viewPart、游标；api 回调最前按顺序写 `if (gen != loadEarlierGen || 目标/视图变了) return@api`、`loadingEarlier = false`、`if (捕获游标 != 当前游标) return@api`，之后才进入 when(res) 与任何解码/列表/游标/缓存/提示写入。Chat 在 openOnExecutor 切聊天、openPart、附件发送成功回最新段三处，Room 在 openOnExecutor 切群分支（val hit = cache[k] 之前）加 loadEarlierGen++ 与 loadingEarlier=false。新增 scripts/android-load-earlier-stale-guard.test.mts 结构断言，红基线在修复前失败，至少 5 项变异都要让测试变红；L2 走副脑方案预审、程序员实施、铁匠实现评审、架构师验收。
+decisions:
+  generation-and-viewpart-guard:
+    decision: 两控制器 loadEarlier() 捕获 `val gen = loadEarlierGen`；Chat 另捕获 `val part = viewPart`；api 回调第一句 `if (gen != loadEarlierGen || botId != target || viewPart != part) return@api`（Room：`if (gen != loadEarlierGen || roomId != id) return@api`），第二句 `loadingEarlier = false`，第三句游标检查 `if (earlierCursor != cursor) return@api` / `if (cursor != cur) return@api`，之后才进入 when(res) 的解码与列表/游标/缓存/提示写入。
+    rationale: 换聊天/切分段/换群后旧页必须无副作用；捕获 viewPart 是因为 Chat 的 openPart 与发送后回最新段只改 viewPart 不改 botId（P5 水合路径有同样教训，P5 用 anchorHydrationGen 覆盖）；捕获游标挡住同一会话内刷新/水合改写列表后的旧页。三句都在 loadingEarlier 复位与 when(res) 之前：过期回调不能清掉后来请求的 loadingEarlier，也不能把错误提示写进新会话。
+  reset-on-switch-sites:
+    decision: Chat：openOnExecutor 的 `if (botId != id)` 块、openPart 的 execute 块、附件发送成功回最新段 `if (!agent && viewPart != null && botId == id)` 块都做 `loadEarlierGen++` 和 `loadingEarlier = false`；Room：openOnExecutor 的 `if (roomId != id)` 块在 `val hit = cache[k]` 之前无条件做这两句（缓存命中分支也覆盖）。
+    rationale: 否则在途旧请求的 loadingEarlier 会被带到新会话，导致新会话无法加载更早；也会让旧回调清掉新会话在途请求的锁。Room 原代码只在缓存未命中分支重置 loadingEarlier，命中分支会继承 true，本单顺带修掉；viewPart 的三处变更点全部重置，避免发送附件回最新段等路径漏掉。
+  no-watermark-change:
+    decision: 不改 prefetchEarlierPage / fetchEarlierForAnchor / readApi 的读取行为，也不把 loadEarlier 改成 readApi；loadEarlier 继续用 api(...) 读取并在成功时写内存/离线缓存。
+    rationale: 本单只修过期应答守卫与锁重置；改为 readApi 会改变缓存写入语义和读路径，超出小修范围并可能影响离线预取行为。
+  light-lane-two-gates:
+    decision: lane=light，无 delta-spec/delta-tech/delta-scene；L2 按团队分级：方案预审交副脑（Gemini），实施交程序员，实现评审交铁匠，架构师验收与归档协调。
+    rationale: 行为回到既有阅读位置/缓存规格与 lesson-ca1f7d 的意图，不改需求或接口，不需要改 MUST 或新增标准；L2 属常规跨文件修复（两控制器 + 新结构测试），走完整两道独立评审。
+  no-delta-lesson:
+    decision: 不新增或修改 lesson 与技术标准：lesson-ca1f7d 已记录迟到回调须核代际与游标，本单只是落实，不重复维护。
+    rationale: 现有 lesson 与 P5 的同一口径已覆盖；再写一条相同教训是冗余。若未来出现新的同类入口，届时再评估是否提炼为技术标准。
+alternatives:
+  - option: 只在切换处重置 loadingEarlier，不加代际
+    reason: 旧回调仍会在切换后写新会话列表/游标/缓存；弃用。
+  - option: 复用 anchorHydrationGen 作为翻页代际
+    reason: 与水合路径共享代际会让翻页/水合互相作废（用户翻页时恰逢水合会丢页或反之），语义混杂；新开关量更清晰；弃用。
+  - option: 只在回调判断 botId/roomId，不判 viewPart 与游标
+    reason: 同 Bot 切分段（viewPart 变、botId 不变）与同会话刷新/水合改写游标后仍会误写；弃用。
+  - option: 在 when(res) 分支内部各自判过期
+    reason: 错误/失败路径仍会把提示写进新会话，且 loadingEarlier 先被清；统一在回调入口判；弃用。
+  - option: 把守卫放到 decode/render 之后、只拦列表写入
+    reason: 白做解码且错误提示仍可能先写，结构测试也难以锁定顺序；弃用。
+  - option: 在 UI 层禁用「加载更早」或禁止切换来规避
+    reason: 覆盖不了在途应答与后台 refresh，且伤正常体验；弃用。
+  - option: 把 loadEarlier 改为走 readApi/水位缓存
+    reason: 改变缓存写入与读取语义，范围扩大；弃用。
+risks:
+  - 结构断言按源码文本与顺序匹配，等价重写/改名可能误红；测试必须按设计锁关键片段（braceBlock 限定回调块与切换块）而非整函数逐字，评审核对测试是否真有牙。
+  - 未来新增切会话/切分段/改 viewPart 的入口若漏了 loadEarlierGen++ 与 loadingEarlier=false，同类窗口会回归；测试已锁 Chat 三处与 Room 一处，新增入口要同步。
+  - 无模拟器/真机复现：弱网跨会话竞态靠结构断言 + 变异 + 代码审查证明；真机/模拟器复验记残余。
+  - 同游标替换列表的刷新（cursor 与捕获相同但 rows 已被替换）不会被游标检查拦下；与 P5 的 fetchEarlierForAnchor 同口径，若将来出现同游标整页替换入口需复核。
+  - 切会话/分段后旧请求的 BotError/Failure 提示会被丢弃（按设计）；若产品希望保留旧会话提示需另设计。
+  - Room 原未命中分支的 loadingEarlier=false 挪到切换块后，若未来有人只改命中/未命中分支需保持切换块内重置。
+  - 若实现者不是程序员（改由铁匠实施），实现评审需交副脑兜底（同一人不能既实现又评审），并注明分工变化；计划是程序员实施、铁匠评审。

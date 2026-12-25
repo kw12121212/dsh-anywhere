@@ -1,0 +1,136 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-load-earlier-stale-guard
+sections:
+  Implementation:
+    load-earlier-guard:
+      text: |-
+        实现 `ChatController.loadEarlier()` 与 `RoomChatController.loadEarlier()` 的过期应答守卫（副脑补审 F1；同一 lesson 见 `.strict-spec-driven/lessons/coding/lesson-ca1f7d.yaml`），并新增 `scripts/android-load-earlier-stale-guard.test.mts`。只改这 3 个文件 + 本 change 目录：`android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt`、`scripts/android-load-earlier-stale-guard.test.mts`；不改其它文件、不改规格/标准。
+
+        一、ChatController.kt：
+        1. 在 `var loadingEarlier by mutableStateOf(false)` 附近新增 `private var loadEarlierGen = 0`。
+        2. `fun loadEarlier()`：在 `val target = botId ?: return` 之后、`api(` 之前捕获 `val part = viewPart` 与 `val gen = loadEarlierGen`（保留现有 `val cursor = earlierCursor ?: return`、`loadingEarlier` 早退与置 true、`endpoint/payload` 选择）。`api(endpoint, payload) { res ->` 的回调开头严格按顺序三句：
+           `if (gen != loadEarlierGen || botId != target || viewPart != part) return@api`
+           `loadingEarlier = false`
+           `if (earlierCursor != cursor) return@api`
+           之后才是 `when (res) {`。过期回调不得写 `rows`、`earlierCursor`、`canLoadEarlier`、`saveToCache()`、`notice`；`when (res)` 内既有逻辑（含 agent 的 `page.sessionId != sid` 分支、BotError/Failure 提示）保持。
+        3. 目标/分段变化处都同时做 `loadEarlierGen++` 与 `loadingEarlier = false`：
+           - `openOnExecutor` 的 `if (botId != id) { ... }` 切聊天分支（放在 `anchorHydrationGen++` 附近）；
+           - `fun openPart(partIndex: Int, total: Int)` 的 `execute { ... }` 中、`openOnExecutor` 调用之前；
+           - 附件发送成功后回最新段分支 `if (!agent && viewPart != null && botId == id) { ... }` 中、`openOnExecutor(id, jump = true)` 之前。
+
+        二、RoomChatController.kt：
+        1. 在 `var loadingEarlier by mutableStateOf(false)` 附近新增 `private var loadEarlierGen = 0`。
+        2. `fun loadEarlier()`：`val cur = cursor ?: return` 之后、`api(` 之前捕获 `val gen = loadEarlierGen`；`api("room-chat", ...) { res ->` 回调开头严格按顺序三句：
+           `if (gen != loadEarlierGen || roomId != id) return@api`
+           `loadingEarlier = false`
+           `if (cursor != cur) return@api`
+           之后才是 `when (res) {`；过期回调不写 `rows`、`serverCount`、`cursor`、`canLoadEarlier`、`saveToCache()`、`notice`；既有逻辑不变。
+        3. `openOnExecutor` 的 `if (roomId != id) { ... }` 切群分支里，在 `val hit = cache[k]` 之前（缓存命中/未命中两支之外）加 `loadEarlierGen++` 与 `loadingEarlier = false`（原未命中分支里的 `loadingEarlier = false` 可保留或删去，命中分支必须也重置）。
+
+        三、新增 `scripts/android-load-earlier-stale-guard.test.mts`（只读 Kotlin 源码的结构断言；可复用 `scripts/android-offline-queue-robustness.test.mts` 的 read/funBody/braceBlock/inOrder 写法，但不要修改既有测试文件）。至少 4 个 `it`：
+        1. `chat-load-earlier-stale-guard`：Chat `fun loadEarlier()` 在 `api(` 之前有 `val gen = loadEarlierGen` 与 `val part = viewPart`；回调块去注释/空行后的前三条语句依次为上述三句；并用 inOrder 锁定三句都早于 `when (res)`、`DsbotModels.decodeChatPage`、`rows =`、`earlierCursor =`、`saveToCache()`、`notice =`。
+        2. `chat-load-earlier-reset-points`：用 braceBlock 精确定位 Chat 的 `if (botId != id) {` 块、`fun openPart(` 的函数体、`if (!agent && viewPart != null && botId == id) {` 块，三处都必须含 `loadEarlierGen++` 与 `loadingEarlier = false`（别按整文件搜，防其它同名行误命中）。
+        3. `room-load-earlier-stale-guard`：Room `fun loadEarlier()` 在 `api(` 之前有 `val gen = loadEarlierGen`；回调块前三条语句依次为上述三句（`roomId != id`、`cursor != cur` 版本）；inOrder 早于 `when (res)`、`RoomChat.decodeRoomPage`、`rows =`、`serverCount +=`、`cursor =`、`saveToCache()`、`notice =`。
+        4. `room-load-earlier-reset-on-switch`：Room `openOnExecutor` 的 `if (roomId != id) {` 块中，`loadEarlierGen++` 与 `loadingEarlier = false` 都出现在 `val hit = cache[k]` 之前。
+        测试必须有牙：断言不得永真，必须能在缺守卫/缺重置时失败。
+
+        四、红/绿与变异：
+        - 先只把测试文件放到路径、两控制器保持原样，运行 `npx vitest run scripts/android-load-earlier-stale-guard.test.mts`（先 `npm ci` 如缺 node_modules），确认红并把 red 日志存 `/tmp/android-load-earlier/red.log`（写明失败的是哪几条）；再实现两控制器，重跑到全绿存 `/tmp/android-load-earlier/green.log`。
+        - 在 `/tmp` 源码副本或临时 git worktree 上做至少 5 项变异（每项必须让新测试变红并还原；日志 `/tmp/android-load-earlier/mutations.log`）：a) Chat 回调删掉三句守卫；b) Chat 删掉 `if (earlierCursor != cursor) return@api`（或把守卫移到 `when (res)` 之后）；c) Chat 删掉 `openPart` 或发送成功分支的 `loadEarlierGen++`/`loadingEarlier = false`；d) Room 回调删掉三句守卫或游标检查；e) Room 切换块删掉 `loadEarlierGen++`/`loadingEarlier = false`。
+        - 只暂存 3 个文件 + change 目录提交（禁用 `git add -A`）；用 `strict-spec-cli apply fix-android-load-earlier-stale-guard` 标 t1 complete；提交后原样执行下面 command（检查文件与范围、树干净、新测试全绿、`:app:assembleDebug` 与 `:app:testDebugUnitTest` 成功）。失败即停手回报，不放宽断言。
+        - t1 完成后把 `/tmp/android-load-earlier/` 日志复制到 `~/.local/share/dsh-handoff/fix-android-load-earlier-stale-guard/evidence/impl/`（red/green/mutations/t1-test/t1-build 等），写 `IMPLEMENTER_HANDOFF.md`、`STATUS.md`（只写 t1 进度）；不要归档、不要合推、不要清理 worktree，等 t2。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-stale-guard
+        D=/tmp/android-load-earlier
+        mkdir -p "$D"
+        T=scripts/android-load-earlier-stale-guard.test.mts
+        C=android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        R=android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        test -s "$T"
+        grep -qF 'loadEarlierGen' "$T"
+        grep -qF 'loadEarlierGen' "$C"
+        grep -qF 'loadEarlierGen' "$R"
+        test "$(grep -c 'loadEarlierGen' "$C")" -ge 4
+        test "$(grep -c 'loadEarlierGen' "$R")" -ge 3
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(ChatController|RoomChatController)\.kt|scripts/android-load-earlier-stale-guard\.test\.mts|\.strict-spec-driven/changes/fix-android-load-earlier-stale-guard/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$T" > "$D/t1-test.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-test.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/t1-test.log"
+        grep -qF "$T" "$D/t1-test.log"
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest > "$D/t1-build.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-build.log"
+        grep -qE '> Task :app:testDebugUnitTest' "$D/t1-build.log"
+        echo T1_LOAD_EARLIER_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净且改动已提交后，执行 `strict-spec-cli apply fix-android-load-earlier-stale-guard` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 校验：树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `ChatController.kt`、`RoomChatController.kt`、`scripts/android-load-earlier-stale-guard.test.mts` 与本 change 目录；红线路径 0 diff；从 config.yaml 原样取出的 622 字节完整回归（sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）EXIT=0、标记齐（含新测试文件被 vitest 执行）、Android core XML 零失败；`strict-spec-cli verify fix-android-load-earlier-stale-guard` valid 2/2（totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。通过后把 `/tmp/android-load-earlier/` 证据复制到 `~/.local/share/dsh-handoff/fix-android-load-earlier-stale-guard/evidence/impl/`，更新 `IMPLEMENTER_HANDOFF.md` 与 `STATUS.md`（含 t2 数字）；不要归档、不要合推 dev/main、不要清理 worktree，等架构师验收。若 dev 在期间前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报，不改门禁或断言。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-stale-guard
+        D=/tmp/android-load-earlier
+        mkdir -p "$D"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(ChatController|RoomChatController)\.kt|scripts/android-load-earlier-stale-guard\.test\.mts|\.strict-spec-driven/changes/fix-android-load-earlier-stale-guard/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src/test android/core src electron e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android/app/build.gradle.kts | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-load-earlier-stale-guard\.test\.mts \([0-9]+ tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no core xml'
+        fail = 0
+        for p in files:
+            root = ET.parse(p).getroot()
+            fail += int(root.get('failures', '0')) + int(root.get('errors', '0'))
+        assert fail == 0, fail
+        print('T2_CORE_XML_OK files=%d' % len(files))
+        "
+        strict-spec-cli verify fix-android-load-earlier-stale-guard > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
