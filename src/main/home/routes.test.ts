@@ -175,4 +175,27 @@ describe('选路（home-route-selection）', () => {
     expect(c.knows(HOST, 80)).toBe(false)
     expect(net.dials).toEqual([])
   })
+
+  it('NODE_TLS_REJECT_UNAUTHORIZED=0 时仍核对证书：局域网冒充换中转，公网冒充报 untrusted 且对方未见任何内容', async () => {
+    // 1.25.0 安全审查 I-1：该环境变量会让未显式指定 rejectUnauthorized 的 tls.connect 关掉证书核对；secureToHome 必须不受它影响。
+    const prev = process.env.NODE_TLS_REJECT_UNAUTHORIZED
+    process.env.NODE_TLS_REJECT_UNAUTHORIZED = '0'
+    try {
+      home = await start()
+      const stranger = await start(serverLeaf(publicCA))
+      const c = connector(network({ lan: stranger, relay: home }))
+      ;(await open(c)).destroy()
+      expect(c.status(HOST, 13080).route).toBe('relay')
+      const net = network({ lan: REFUSED, relay: stranger, tail: home })
+      const d = connector(net)
+      const e = await failure(d)
+      expect(e.untrusted).toBe('relay')
+      expect(net.dials).not.toContain(HOST)
+      expect(d.status(HOST, 13080).phase).toBe('untrusted')
+      expect(stranger.seen).toEqual([])
+    } finally {
+      if (prev === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED
+      else process.env.NODE_TLS_REJECT_UNAUTHORIZED = prev
+    }
+  })
 })

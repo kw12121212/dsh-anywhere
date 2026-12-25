@@ -445,6 +445,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/security/chromium-92bd98.yaml
+    node-tls-connect-rejectunauthorized-91549d:
+      title: Node tls.connect 未显式 rejectUnauthorized 时会被环境变量关掉证书核对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/security/node-tls-connect-rejectunauthorized-91549d.yaml
   testing:
     playwright-page-evaluate-cdp-csp-eval-7bf922:
       title: Playwright page.evaluate 经 CDP 执行会绕过 CSP 的 eval 检查
