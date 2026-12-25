@@ -835,6 +835,7 @@ internal fun MessageBubble(
 ) {
     val flat = LocalTeamPrefs.current.flat
     val colors = AppColors()
+    val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted
     val collapseEval = remember(markdown) { MessageCollapse.evaluate(markdown) }
     val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
     val topPad = if (chained) 2.dp else 6.dp
@@ -911,9 +912,10 @@ internal fun MessageBubble(
                         } else {
                             MaterialTheme.colorScheme.primary
                         },
+                        muted = markdownMuted,
                     )
                 } else {
-                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = markdownMuted)
                 }
             }
         }
