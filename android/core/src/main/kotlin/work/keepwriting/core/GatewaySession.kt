@@ -20,7 +20,7 @@ class GatewayStatus(val authenticated: Boolean, val renewDue: Boolean)
 class GatewaySession(
     private val identity: DeviceIdentity,
     private val dir: Path,
-    connector: Connector,
+    private val connector: Connector,
     private val dshUrl: () -> String?,
     private val clock: () -> Long = System::currentTimeMillis,
     private val sleep: (Long) -> Unit = Thread::sleep,
@@ -66,9 +66,17 @@ class GatewaySession(
     fun status(): GatewayStatus {
         val sent = cookie()?.let(::header)
         val m = json(call("GET", "status", sent))
-        val authenticated = (m["authenticated"] as? Json.Value.BoolValue)?.value ?: throw HttpException("网关答复不合要求")
+        val authenticated = authenticated(m)
         if (!authenticated) expire(sent)
         return GatewayStatus(authenticated, m["renew_due"] == Json.Value.BoolValue(true))
+    }
+
+    /** 只看一眼家里的网关在不在：不带会话、不改本机状态，也不登录、不换证。没有得到网关的正常答复时抛异常，种类同 [status]。 */
+    fun ping(timeoutMs: Int) {
+        val r = request("GET", "status", null, via = HttpSocket(connector, timeoutMs))
+        GatewayError.of(r)?.let { throw GatewayException(it) }
+        if (r.status != 200) throw HttpException("网关 HTTP ${r.status}")
+        authenticated(json(r))
     }
 
     /**
@@ -175,11 +183,11 @@ class GatewaySession(
     private fun record(): DeviceRecord = dshUrl()?.let(::httpsUri)?.let { identity.registered(it.host) }
         ?: throw GatewayException(GatewayError(GatewayError.Code.DEVICE_UNKNOWN, null))
 
-    private fun request(method: String, action: String, cookie: String?, body: String = ""): HttpSocket.Response {
+    private fun request(method: String, action: String, cookie: String?, body: String = "", via: HttpSocket = http): HttpSocket.Response {
         record()
         val base = httpsUri(dshUrl()!!)!!
         val headers = listOfNotNull(cookie?.let { "Cookie" to it }, ("Content-Type" to "application/json").takeIf { method == "POST" })
-        return http.request(method, "https://${base.host}:${base.port}/__gw/api/$action", headers, body.toByteArray().takeIf { method == "POST" }, maxBody = MAX_BODY)
+        return via.request(method, "https://${base.host}:${base.port}/__gw/api/$action", headers, body.toByteArray().takeIf { method == "POST" }, maxBody = MAX_BODY)
     }
 
     /** 同 [request]，但请求途中换了证书、因旧证书作废而被拒时，用新证书再发一次。 */
@@ -201,6 +209,8 @@ class GatewaySession(
     }
 
     private fun call(method: String, action: String, cookie: String?) = accepted(send(method, action, cookie), cookie)
+
+    private fun authenticated(m: Map<String, Json.Value>) = (m["authenticated"] as? Json.Value.BoolValue)?.value ?: throw HttpException("网关答复不合要求")
 
     private fun json(r: HttpSocket.Response) = (Json.parse(r.bodyText()) as? Json.Value.Object)?.members ?: throw HttpException("网关答复不合要求")
 

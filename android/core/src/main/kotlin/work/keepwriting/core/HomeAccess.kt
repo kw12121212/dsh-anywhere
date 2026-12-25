@@ -193,6 +193,24 @@ class HomeAccess(
         }
     }
 
+    /**
+     * 重连用的探活（只读，不询问用户）：家里的网关答复了才算可达，别的服务答什么都不算。口径与 [checkIn] 一致：
+     * 它会判为连不上的，这里也不可达，否则两者互相清零，重连就不会放慢；有人冒充时报 TLS 错，交给 [checkIn] 说明。
+     */
+    fun probe(timeoutMs: Int): NetworkReconnectCoordinator.ProbeOutcome {
+        val a = active ?: return NetworkReconnectCoordinator.ProbeOutcome.NetworkFailure
+        return try {
+            a.session.ping(timeoutMs)
+            NetworkReconnectCoordinator.ProbeOutcome.Success
+        } catch (e: Exception) {
+            when {
+                e is GatewayException && e.error.code != GatewayError.Code.UNAVAILABLE -> NetworkReconnectCoordinator.ProbeOutcome.Success
+                e is RouteException && e.untrusted != null -> NetworkReconnectCoordinator.ProbeOutcome.TlsError
+                else -> NetworkReconnectCoordinator.ProbeOutcome.NetworkFailure
+            }
+        }
+    }
+
     /** 用户点了「确认身份」：下一次 [checkIn] 可以再次询问。 */
     fun askAgain() = synchronized(flow) { declined = null }
 

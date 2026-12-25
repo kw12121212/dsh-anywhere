@@ -18,7 +18,7 @@ sections:
         4) 变异：至少两项——(a) 把绑定分支探针退回 `DialProbe`（任意 HTTP 可达）；(b) 把 404/401 分类成可达——都必须让针对性测试变红；还原后全绿。把变异与红/绿证据存到 `/home/wx766/.local/share/dsh-handoff/fix-bound-home-reconnect-loop/evidence/impl/`，并写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`（记录红/绿/变异、残余、未做真机复测）。
 
         5) 只改允许的 Android 生产/测试文件和本 change 目录；不改 docs、规则、配置、其它模块或服务；不安装真机、不提交/推送 main/tag。完成后用 `strict-spec-cli apply fix-bound-home-reconnect-loop` 标 t1 complete，只暂存本单文件提交（禁用 git add -A），记录 commit hash，再原样执行下面 command。失败即停手回报，不放宽断言/测试。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-bound-home-reconnect-loop
