@@ -127,6 +127,8 @@ class RoomChatController(
         private set
     var loadingEarlier by mutableStateOf(false)
         private set
+    /** 「加载更早」代际（只在 executor 线程读写）：换群时递增，在途旧页的回调据此丢弃（fix-android-load-earlier-stale-guard）。 */
+    private var loadEarlierGen = 0
     var running by mutableStateOf<List<String>>(emptyList())
         private set
     /** 停止请求在途的成员（fix-room-stop-entries）：成员活动行上的停止键在请求期间禁用，回调后清除。 */
@@ -276,6 +278,8 @@ class RoomChatController(
             pageMaxTime = -1L
             attachments.clear() // 0.4.3 暂存池不绑定 sessionId，切换群聊必须清空草稿附件，避免跨群串发
             refreshOutboxView() // 发送箱按群保存：换群显示目标群自己的本地行
+            loadEarlierGen++ // 换群聊：在途的旧「加载更早」应答作废，在途标记不带入新群（缓存命中与未命中都覆盖）
+            loadingEarlier = false
             val k = keyOf(id)
             val hit = cache[k]
             if (hit != null) {
@@ -293,7 +297,6 @@ class RoomChatController(
                 rows = emptyList()
                 cursor = null
                 canLoadEarlier = false
-                loadingEarlier = false
                 announcement = null
                 pageMaxTime = -1L
                 pageUserRows = emptyList()
@@ -569,10 +572,13 @@ class RoomChatController(
     fun loadEarlier() {
         val id = roomId ?: return
         val cur = cursor ?: return
+        val gen = loadEarlierGen
         if (loadingEarlier) return
         loadingEarlier = true
         api("room-chat", RoomChat.roomChatRequest(id, Json.encode(cur))) { res ->
+            if (gen != loadEarlierGen || roomId != id) return@api // 过期应答：换群后到达的旧页整体丢弃，不碰任何状态
             loadingEarlier = false
+            if (cursor != cur) return@api // 同一群内首页刷新或水合改写：捕获的游标不再是当前游标
             when (res) {
                 is DsbotApi.Result.Ok -> {
                     val page = RoomChat.decodeRoomPage(res.value)
