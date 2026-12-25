@@ -1,0 +1,42 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-own-message-markdown-contrast
+approach:
+  - 'MarkdownText 增加 muted: Color = AppColors().inkMuted；ListItemRow 与 MdCodeBlock 标题改用该参数；CollapsibleMessageBody 增加同名参数并透传两处 MarkdownText；BotChatPage.MessageBubble 与 RoomChatPage.RoomMessageBubble 在 val colors = AppColors() 后计算 val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted，传给 CollapsibleMessageBody/MarkdownText。新测试锁签名/透传/气泡选择 + tokens 实算 userText/user ≥4.5 与旧 inkMuted 做法 <4.5。L1：程序员实施、铁匠实现评审（跳方案预审）。'
+decisions:
+  content-muted-for-user-bubble:
+    decision: 用户气泡（fromUser && !flat）的列表标记/代码块标题用 MaterialTheme.colorScheme.onPrimaryContainer（气泡 contentColor）而不是 inkMuted；其它场景保持 inkMuted。
+    rationale: onPrimaryContainer 是气泡已选定的内容色（userText），对 user 底全主题 light/dark 实算最低约 4.72:1；inkMuted 是 onSurface 的透明度版本，在用户气泡底上仅约 1.0–1.5（fei 除外）。用内容色而不是新造色值，与正文一致且随主题/强调色自动更新。
+  parameterized-muted:
+    decision: 'MarkdownText 增加 muted: Color = AppColors().inkMuted，ListItemRow/MdCodeBlock 仅对列表标记与代码块标题用该色；CollapsibleMessageBody 增加同名参数并透传；MessageBubble/RoomMessageBubble 只在调用点传值。'
+    rationale: 只在两个气泡调用点决定颜色，MarkdownText 保持默认 inkMuted 以覆盖其它调用（StreamingBubble、工具卡片等）与 bot 气泡；不把气泡语义写进 MarkdownText，改动可控。
+  contrast-math-test:
+    decision: 新测试除源码结构外，读取 testdata/design/tokens.json 对 5 主题 × light/dark 实算 userText/user ≥4.5，并验证旧 inkMuted 做法至少有一档 <4.5。
+    rationale: 静态 tokens 对比计算能证明换色真的达到 ≥4.5 而不是凭感觉；旧做法 <4.5 的断言能说明修复对象，若实际枚举不符合则在实施/评审时调整口径。
+  l1-split:
+    decision: lane=light，L1；跳方案预审，程序员实施、铁匠实现评审；与经典界面强调色墨色小单分开（本单不碰强调色墨色）。
+    rationale: 改动 4 个文件各几行 + 新测试，低风险 UI 对比度修复，不改接口/规格；按团队分级走 L1 漏斗。
+  scope-classic-only:
+    decision: 只改经典界面（BotChatPage/RoomChatPage/MarkdownText/CollapsibleMessage），不动像素办公室的 Markdown 渲染（默认参数使其保持原色，不新增像素特化）。
+    rationale: 残余与首发表面是经典界面自聊消息；像素办公室若使用同一组件不受影响（默认 inkMuted），避免扩大范围。
+alternatives:
+  - option: 全局把 inkMuted 改为 onPrimaryContainer
+    reason: 会改变 bot 气泡/其它 UI；弃用。
+  - option: 直接改 tokens / codeBg 提高对比
+    reason: 影响全局主题与 Web 对齐；弃用。
+  - option: 在 MarkdownText 里用 LocalContentColor 自动取色
+    reason: 会连带改变 bot 气泡与父级 Surface 颜色语义，且 codeBg Surface 的 contentColor 不稳；显式参数更可控；弃用。
+  - option: 用 alpha 0.8 的 onPrimaryContainer
+    reason: 最差主题可能跌破 4.5（全量最低 4.72）；显式全量内容色更稳；弃用。
+  - option: 只改 BotChatPage 不改 RoomChatPage
+    reason: 群聊用户消息同样低对比；弃用。
+  - option: 同时把复制按钮/链接颜色也换成内容色
+    reason: 超出本单可读性缺口且按钮色与强调色有关；弃用。
+risks:
+  - 结构断言按源码文本匹配，等价重写会误红；用 funBody 限定 MessageBubble/RoomMessageBubble，参数名/表达式按 design 固定。
+  - 若未来更多气泡类型（如流式用户输入、转发）复用 MessageBubble 以外实现，需同样传 markdownMuted；当前只有 BotChatPage/RoomChatPage 两处气泡。
+  - 代码块标题改为 onPrimaryContainer 后，codeBg 叠在 user 底上，极个别主题（如 moonlight dark 的 userText 对 codeBg 约 3.98）可能仍低于 4.5——本单双测以 tokens 的 userText/user ≥4.5 为准（与残余口径一致）；若要求 codeBg 上也 ≥4.5，另单处理代码块配色。
+  - 旧 inkMuted 对比 <4.5 的断言基于 tokens 与透明度模型（light 0.52 / dark 0.56）；若实际枚举/计算有出入，实施/评审时调整口径并记录。
+  - 测试只验证 tokens 与源码形状，未在模拟器/真机看实际渲染；CLOSURE 记残余（可选模拟器观察）。
