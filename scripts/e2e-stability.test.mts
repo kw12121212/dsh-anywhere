@@ -1,5 +1,6 @@
 // e2e 稳定性的结构断言（变更 fix-e2e-stability-offline-clear）。
-// 只读 package.json、scripts/run-e2e.sh、e2e/pixel-chat-ops.spec.ts、e2e/home-access.spec.ts 与 playwright.config.ts，不起 Electron、不跑 e2e。
+// 只读 package.json、scripts/run-e2e.sh、e2e/pixel-chat-ops.spec.ts、e2e/home-access.spec.ts 与 playwright.config.ts，不起 Electron、不跑 e2e；
+// 也读取 src/main/index.ts 与 src/main/pixel-offline.ts，锁住「清除缓存后旧应答不写回」的接线（变更 fix-offline-clear-stale-writeback）。
 // 三条断言各自对应一个已复现的偶发根因：
 //   1) 多个 worktree 并行跑 Electron e2e 时窗口、剪贴板与 fake 远端的时序互相干扰 → test:e2e 经跨 worktree 的 flock 串行。
 //      锁收在 scripts/run-e2e.sh：排队时打印等待提示，等满 2400 秒以 75 退出并说明没有启动测试（变更 fix-e2e-lock-wait-message）。
@@ -241,6 +242,46 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
         expect(body, `「${title}」必须包含：${fragment}`).toContain(fragment)
       }
       expect(body, `「${title}」不得把下界收回 450ms`).not.toContain('toBeGreaterThanOrEqual(450)')
+    }
+  })
+
+  it('e2e-offline-hit-stale-writeback：读请求捕获缓存代际，清除缓存后旧应答不写回读缓存/媒体/消息索引', () => {
+    const locate = (file: string, source: string, needle: string, from = 0): number => {
+      const at = source.indexOf(needle, from)
+      expect(at, `${file} 里位置 ${from} 之后找不到片段：${needle}`).toBeGreaterThan(-1)
+      return at
+    }
+    /** 取 source 中从 head 起到其后第一个 tail 之前的代码块。 */
+    const blockOf = (file: string, source: string, head: string, tail: string): string => {
+      const start = locate(file, source, head)
+      return source.slice(start, locate(file, source, tail, start))
+    }
+
+    const indexFile = 'src/main/index.ts'
+    const index = repoFile('src', 'main', 'index.ts')
+    // 令牌必须在请求发出前取：应答回来后再取，旧应答也会拿到新代际而写回。
+    const post = blockOf(indexFile, index, '\n    post: async (', '\n    },\n')
+    const capture = locate(`${indexFile} 的 post`, post, 'const cacheEpoch = origin === null ? null : offlineStore.cacheWriteToken(origin)')
+    const request = locate(`${indexFile} 的 post`, post, 'await askHome(')
+    expect(capture, `${indexFile} 的 post 必须先捕获缓存代际再发请求`).toBeLessThan(request)
+    locate(`${indexFile} 的 post`, post, 'cacheRead(origin, endpoint, cacheKey, payload, res.value, cacheEpoch)', request)
+
+    const cacheRead = blockOf(indexFile, index, '\n  const cacheRead = (', '\n  }\n')
+    expect(cacheRead, `${indexFile} 的 cacheRead 不得重取当前代际`).not.toContain('cacheWriteToken(')
+    for (const [name, count] of [['putReadCache', 3], ['putMedia', 1]] as const) {
+      const calls = cacheRead.split('\n').filter((line) => line.includes(`offlineStore.${name}(`))
+      expect(calls, `${indexFile} 的 cacheRead 里 ${name} 调用数`).toHaveLength(count)
+      for (const call of calls) expect(call, `${indexFile} 的 cacheRead 里 ${name} 必须带代际`).toContain(', Date.now(), epoch)')
+    }
+    locate(`${indexFile} 的 cacheRead`, cacheRead, 'indexMessages(origin, chatId, chatMessagesOf(value), epoch)')
+
+    const storeFile = 'src/main/pixel-offline.ts'
+    const store = repoFile('src', 'main', 'pixel-offline.ts')
+    locate(storeFile, store, 'cacheWriteToken(origin: string): number')
+    const method = (name: string): string => blockOf(storeFile, store, `\n  ${name}(origin: string`, '\n  }\n')
+    expect(method('clearCache'), `${storeFile} 的 clearCache 必须递增代际`).toContain('this.cacheEpochs.set(origin')
+    for (const name of ['putReadCache', 'putMedia', 'indexMessages']) {
+      expect(method(name), `${storeFile} 的 ${name} 必须拒绝旧代际`).toContain('epoch !== undefined && epoch !== this.cacheWriteToken(origin)')
     }
   })
 })
