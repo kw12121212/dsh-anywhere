@@ -61,7 +61,7 @@ sections:
   Verification:
     final-gate:
       text: 最终门：确认 t1 complete、树干净且改动已提交后，执行 `strict-spec-cli apply fix-android-own-message-markdown-contrast` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 存在性护栏（新测试文件、`markdownMuted` 已进 BotChatPage/RoomChatPage、`muted` 已进 MarkdownText），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `MarkdownText.kt`/`CollapsibleMessage.kt`/`BotChatPage.kt`/`RoomChatPage.kt`/新测试/change 目录；红线路径 0 diff；清旧 Android core XML 后跑 622 字节完整回归（sha256 205db76f…）EXIT=0、标记齐（含新测试被 vitest 执行）、Android core XML 零失败、`NATIVE_REFERENCES=0`、`strict-spec-cli verify` valid 2/2。通过后复制证据到 `~/.local/share/dsh-handoff/fix-android-own-message-markdown-contrast/evidence/impl/`，更新 HANDOFF/STATUS（含 t2 数字）；不要归档/合推/清理 worktree。若 dev 前进：先 `git merge dev`，冲突停手回报，合并后重跑 t1/t2；失败保留日志停手回报。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-own-message-markdown-contrast
