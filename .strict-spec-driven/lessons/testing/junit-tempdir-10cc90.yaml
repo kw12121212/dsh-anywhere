@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: junit-tempdir-10cc90
+  title: 被测对象在后台线程写文件时不要用 JUnit 的 @TempDir：用例结束删目录会和写入撞车，偶发变红
+category: testing
+status: active
+created_at: '2026-12-25T03:17:03.792Z'
+updated_at: '2026-12-25T03:17:03.792Z'
+context: 把阅读锚点水合的 15 条用例接进 :app 单测，用例里的 ReadingAnchorStore 需要一个临时目录。
+observation: ReadingAnchorStore.save 把写文件投到自己的守护线程，也不提供等待或关闭入口。@TempDir 在用例结束时立刻删目录，偶发报 Failed to delete temp directory，失败的用例每次不同；连跑 10 次红 2 次，换成 Files.createTempDirectory 连跑 20 次全过。单次通过看不出这个问题。
+takeaway: 先看被测类会不会异步写盘。会写又没有可等待的关闭入口时，用 Files.createTempDirectory，并把 /tmp 残留记进残余；或者先给被测类加关闭入口再用 @TempDir。换临时目录写法后至少连跑十几次再定。
+applies_when: 给带后台写线程的存储类或持有它的控制器写 JUnit 用例、选择临时目录写法时
+occurrences:
+  - origin: wire-android-app-unit-tests
+    date: '2026-12-25'
+    evidence: 实现 327c0f36；handoff evidence/review/proposal-review-r1.md 的 B2 与 r1-prototype/HydrationAnchorTest.tempdir-flaky.kt.txt

@@ -801,6 +801,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-8e2835.yaml
+    junit-tempdir-10cc90:
+      title: 被测对象在后台线程写文件时不要用 JUnit 的 @TempDir：用例结束删目录会和写入撞车，偶发变红
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/junit-tempdir-10cc90.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1102,6 +1107,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/lesson-3f8622.yaml
+    gradle-xml-115c6b:
+      title: Gradle 开了构建缓存时，删掉测试结果再跑只会取回旧 XML：门要断言测试任务真的执行过
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/gradle-xml-115c6b.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
