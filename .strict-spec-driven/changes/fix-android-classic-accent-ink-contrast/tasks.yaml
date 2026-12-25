@@ -21,7 +21,7 @@ sections:
            - 流程（门过才 apply）：只暂存 2 个文件提交（不含 tasks 状态，禁用 `git add -A`）→ 树干净后原样执行下面 command（EXIT=0 且 `T1_CLASSIC_INK_OK`）→ 通过后 `strict-spec-cli apply fix-android-classic-accent-ink-contrast` 标 t1 complete 并提交 tasks 状态。失败停手回报。
            - 环境：`:app` 构建需本机既有 keystore；缺则停手回报不绕过；门会处理 `node_modules` 与 `tstunnel.aar`。
            - 完成后证据复制到 `~/.local/share/dsh-handoff/fix-android-classic-accent-ink-contrast/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`（只写 t1）；不要归档/合推/清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-classic-accent-ink-contrast
