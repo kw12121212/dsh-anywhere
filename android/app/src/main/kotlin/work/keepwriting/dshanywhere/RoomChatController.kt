@@ -127,8 +127,8 @@ class RoomChatController(
         private set
     var loadingEarlier by mutableStateOf(false)
         private set
-    /** 「加载更早」代际（只在 executor 线程读写）：换群时递增，在途旧页的回调据此丢弃（fix-android-load-earlier-stale-guard）。 */
-    private var loadEarlierGen = 0
+    /** 「加载更早」代际：UI 线程在 loadEarlier() 里读取，executor 线程在换群时递增，所以是 volatile；在途旧页的回调据此丢弃（fix-android-load-earlier-stale-guard）。 */
+    @Volatile private var loadEarlierGen = 0
     var running by mutableStateOf<List<String>>(emptyList())
         private set
     /** 停止请求在途的成员（fix-room-stop-entries）：成员活动行上的停止键在请求期间禁用，回调后清除。 */
@@ -570,11 +570,13 @@ class RoomChatController(
     }
 
     fun loadEarlier() {
-        val id = roomId ?: return
-        val cur = cursor ?: return
-        val gen = loadEarlierGen
-        if (loadingEarlier) return
+        if (loadingEarlier || roomId == null || cursor == null) return
+        // 先置位在途标记、再捕获代际（fix-android-load-earlier-stale-guard，实现评审 R1 的 M1）：本函数由 UI 线程直接调用，
+        // 反过来写的话，与 executor 切会话交错时旧请求会过期返回而不复位，新会话的「加载更早」就一直卡在加载中
         loadingEarlier = true
+        val gen = loadEarlierGen
+        val id = roomId ?: run { loadingEarlier = false; return }
+        val cur = cursor ?: run { loadingEarlier = false; return }
         api("room-chat", RoomChat.roomChatRequest(id, Json.encode(cur))) { res ->
             if (gen != loadEarlierGen || roomId != id) return@api // 过期应答：换群后到达的旧页整体丢弃，不碰任何状态
             loadingEarlier = false

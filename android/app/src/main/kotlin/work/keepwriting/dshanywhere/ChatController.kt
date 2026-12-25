@@ -175,8 +175,8 @@ class ChatController(
         private set
     var loadingEarlier by mutableStateOf(false)
         private set
-    /** 「加载更早」代际（只在 executor 线程读写）：换聊天 / 换分段 / 作废时递增，在途旧页的回调据此丢弃（fix-android-load-earlier-stale-guard）。 */
-    private var loadEarlierGen = 0
+    /** 「加载更早」代际：UI 线程在 loadEarlier() 里读取，executor 线程在换聊天 / 换分段 / 作废时递增，所以是 volatile；在途旧页的回调据此丢弃（fix-android-load-earlier-stale-guard）。 */
+    @Volatile private var loadEarlierGen = 0
     /** 首页加载/分段切换完成后自增：UI 据此滚动到底（与网页端重进在底部一致）。 */
     var jumpSignal by mutableIntStateOf(0)
         private set
@@ -654,13 +654,15 @@ class ChatController(
 
     /** 更早记录分页：earlier 端点取上一页并前插；应答无 cursor 即到最早。 */
     fun loadEarlier() {
-        val sid = currentSessionId ?: return
-        val cursor = earlierCursor ?: return
-        val target = botId ?: return
-        val part = viewPart // 发请求时的视图分段：应答到达前换了分段则丢弃这一页
-        val gen = loadEarlierGen
-        if (loadingEarlier) return
+        if (loadingEarlier || currentSessionId == null || earlierCursor == null || botId == null) return
+        // 先置位在途标记、再捕获代际（fix-android-load-earlier-stale-guard，实现评审 R1 的 M1）：本函数由 UI 线程直接调用，
+        // 反过来写的话，与 executor 切会话交错时旧请求会过期返回而不复位，新会话的「加载更早」就一直卡在加载中
         loadingEarlier = true
+        val gen = loadEarlierGen
+        val sid = currentSessionId ?: run { loadingEarlier = false; return }
+        val cursor = earlierCursor ?: run { loadingEarlier = false; return }
+        val target = botId ?: run { loadingEarlier = false; return }
+        val part = viewPart // 发请求时的视图分段：应答到达前换了分段则丢弃这一页
         // Agent 只有当前会话一段：更早内容由 agent-chat 带 cursor 分页（earlier 只走 Bot/群的分段链）
         val (endpoint, payload) = if (agent) {
             "agent-chat" to work.keepwriting.core.DshAgents.Requests.chat(target, Json.encode(cursor))

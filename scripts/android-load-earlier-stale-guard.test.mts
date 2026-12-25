@@ -4,11 +4,15 @@ import { describe, expect, it } from 'vitest'
 
 /**
  * fix-android-load-earlier-stale-guard 源码结构断言：ChatController / RoomChatController 的 loadEarlier() 过期应答守卫。
- * 只读 Kotlin 源码文本（不编译）；按 design 锁定「回调前三句守卫及其先后」与「重置点恰好两处 / 一处」，而不是只数关键字。
+ * 只读 Kotlin 源码文本（不编译）；按 design 锁定「先置位、后捕获代际、再捕获其余」「回调前三句守卫及其先后」与「重置点恰好两处 / 一处」，而不是只数关键字。
+ * 线程交错本身（实现评审 R1 的 M1）源码文本看不到，这里锁的是防卡死的次序：置位在途标记必须早于捕获代际。
  * 写法沿用 scripts/android-offline-queue-robustness.test.mts 的 read / funBody / braceBlock / inOrder（本文件自带一份，不改既有测试）。
  */
 const KOTLIN = 'android/app/src/main/kotlin/work/keepwriting/dshanywhere'
 const read = (file: string) => readFileSync(resolve(process.cwd(), KOTLIN, file), 'utf8')
+
+/** 代际声明：UI 线程读取、executor 线程递增，必须 volatile。 */
+const GEN_DECL = '@Volatile private var loadEarlierGen = 0'
 
 /** 从签名处起到配对的右花括号（这几段源码的字符串 / 注释里没有不配对的花括号）。 */
 function funBody(src: string, signature: string): string {
@@ -102,16 +106,28 @@ function uniqueBlock(src: string, head: string, what: string): string {
 }
 
 describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard）', () => {
-  it('chat-load-earlier-stale-guard：发请求前捕获 gen 与 viewPart；回调前三句依次为代际/会话/视图守卫、复位 loadingEarlier、游标守卫，且都早于任何写入', () => {
-    const fun = funBody(read('ChatController.kt'), 'fun loadEarlier() {')
+  it('chat-load-earlier-stale-guard：先置位、后捕获 gen、再捕获其余；回调前三句依次为代际/会话/视图守卫、复位 loadingEarlier、游标守卫，且都早于任何写入', () => {
+    const src = read('ChatController.kt')
+    expect(count(src, GEN_DECL), '代际须 volatile：UI 线程读取、executor 线程递增').toBe(1)
+    const fun = funBody(src, 'fun loadEarlier() {')
     const callHead = 'api(endpoint, payload) { res ->'
     const apiAt = fun.indexOf(callHead)
     expect(apiAt, 'loadEarlier 仍经 api(...) 读取').toBeGreaterThan(0)
     const before = fun.slice(0, apiAt)
-    const [targetAt] = inOrder(before, ['val cursor = earlierCursor ?: return', 'val target = botId ?: return'], '发请求前')
-    expect(before.indexOf('val part = viewPart'), '捕获发请求时的视图分段').toBeGreaterThan(targetAt)
-    expect(before.indexOf('val gen = loadEarlierGen'), '捕获发请求时的代际').toBeGreaterThan(targetAt)
-    inOrder(before, ['loadingEarlier = true'], '置位在途标记')
+    inOrder(
+      before,
+      [
+        'if (loadingEarlier || currentSessionId == null || earlierCursor == null || botId == null) return',
+        'loadingEarlier = true',
+        'val gen = loadEarlierGen',
+        'val sid = currentSessionId ?: run { loadingEarlier = false; return }',
+        'val cursor = earlierCursor ?: run { loadingEarlier = false; return }',
+        'val target = botId ?: run { loadingEarlier = false; return }',
+        'val part = viewPart',
+      ],
+      'Chat 发请求前（置位须早于捕获 gen，gen 须早于其余捕获）',
+    )
+    expect(count(fun, 'loadingEarlier = true'), '每次请求只置位一次').toBe(1)
 
     const cb = apiCallback(fun, callHead, 'Chat loadEarlier')
     const guard = 'if (gen != loadEarlierGen || botId != target || viewPart != part) return@api'
@@ -124,25 +140,37 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     )
   })
 
-  it('chat-load-earlier-reset-points：切聊天分支与 invalidate(id) 两处都重置；loadEarlierGen++ 全文件恰 2 处', () => {
+  it('chat-load-earlier-reset-points：切聊天分支与 invalidate(id) 两处都重置；loadEarlierGen++ 全文件恰 2 处、loadingEarlier = false 恰 6 处', () => {
     const src = read('ChatController.kt')
-    expect(count(src, 'private var loadEarlierGen = 0'), 'loadEarlierGen 是控制器内私有的 executor 线程计数').toBe(1)
     const switched = uniqueBlock(src, 'if (botId != id) {', 'Chat 切聊天分支')
     inOrder(switched, ['loadEarlierGen++', 'loadingEarlier = false'], 'Chat 切聊天分支')
     expect(funBody(src, 'private fun openOnExecutor('), '切聊天分支须在 openOnExecutor 内').toContain('if (botId != id) {')
     const invalidated = funBody(src, 'private fun invalidate(id: String) {')
     inOrder(invalidated, ['loadEarlierGen++', 'loadingEarlier = false'], 'invalidate(id)')
     expect(count(src, 'loadEarlierGen++'), 'Chat 的重置点恰 2 处（openOnExecutor 切聊天 + invalidate），不得在 openPart / 发送路径另加').toBe(2)
-    expect(count(src, 'loadingEarlier = false'), 'Chat 的 loadingEarlier 复位恰 3 处（两处重置点 + loadEarlier 回调）').toBe(3)
+    expect(count(src, 'loadingEarlier = false'), 'Chat 的 loadingEarlier 复位恰 6 处（两处重置点 + 回调 + 三处捕获到 null 的复位）').toBe(6)
   })
 
-  it('room-load-earlier-stale-guard：发请求前捕获 gen；回调前三句依次为代际/群守卫、复位 loadingEarlier、游标守卫，且都早于任何写入', () => {
-    const fun = funBody(read('RoomChatController.kt'), 'fun loadEarlier() {')
+  it('room-load-earlier-stale-guard：先置位、后捕获 gen、再捕获其余；回调前三句依次为代际/群守卫、复位 loadingEarlier、游标守卫，且都早于任何写入', () => {
+    const src = read('RoomChatController.kt')
+    expect(count(src, GEN_DECL), '代际须 volatile：UI 线程读取、executor 线程递增').toBe(1)
+    const fun = funBody(src, 'fun loadEarlier() {')
     const callHead = 'api("room-chat", RoomChat.roomChatRequest(id, Json.encode(cur))) { res ->'
     const apiAt = fun.indexOf(callHead)
     expect(apiAt, 'loadEarlier 仍经 api(...) 读取').toBeGreaterThan(0)
     const before = fun.slice(0, apiAt)
-    inOrder(before, ['val id = roomId ?: return', 'val cur = cursor ?: return', 'val gen = loadEarlierGen', 'loadingEarlier = true'], '发请求前')
+    inOrder(
+      before,
+      [
+        'if (loadingEarlier || roomId == null || cursor == null) return',
+        'loadingEarlier = true',
+        'val gen = loadEarlierGen',
+        'val id = roomId ?: run { loadingEarlier = false; return }',
+        'val cur = cursor ?: run { loadingEarlier = false; return }',
+      ],
+      'Room 发请求前（置位须早于捕获 gen，gen 须早于其余捕获）',
+    )
+    expect(count(fun, 'loadingEarlier = true'), '每次请求只置位一次').toBe(1)
 
     const cb = apiCallback(fun, callHead, 'Room loadEarlier')
     const guard = 'if (gen != loadEarlierGen || roomId != id) return@api'
@@ -155,15 +183,14 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     )
   })
 
-  it('room-load-earlier-reset-on-switch：切群块在读缓存前重置；loadEarlierGen++ 恰 1 处、loadingEarlier = false 恰 2 处', () => {
+  it('room-load-earlier-reset-on-switch：切群块在读缓存前重置；loadEarlierGen++ 恰 1 处、loadingEarlier = false 恰 4 处', () => {
     const src = read('RoomChatController.kt')
-    expect(count(src, 'private var loadEarlierGen = 0'), 'loadEarlierGen 是控制器内私有的 executor 线程计数').toBe(1)
     const switched = uniqueBlock(src, 'if (roomId != id) {', 'Room 切群块')
     const [genAt, flagAt, hitAt] = inOrder(switched, ['loadEarlierGen++', 'loadingEarlier = false', 'val hit = cache[k]'], 'Room 切群块')
     expect(genAt, '重置须在切群块内').toBeGreaterThan(0)
     expect(flagAt).toBeLessThan(hitAt)
     expect(funBody(src, 'private fun openOnExecutor('), '切群块须在 openOnExecutor 内').toContain('if (roomId != id) {')
     expect(count(src, 'loadEarlierGen++'), 'Room 的重置点恰 1 处（切群块）').toBe(1)
-    expect(count(src, 'loadingEarlier = false'), 'Room 的 loadingEarlier 复位恰 2 处（切群块 + loadEarlier 回调），未命中分支的重复已删').toBe(2)
+    expect(count(src, 'loadingEarlier = false'), 'Room 的 loadingEarlier 复位恰 4 处（切群块 + 回调 + 两处捕获到 null 的复位），未命中分支的重复已删').toBe(4)
   })
 })
