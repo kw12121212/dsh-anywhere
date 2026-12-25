@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-offline-clear-stale-writeback
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 给 `PixelOfflineStore` 增加按源缓存写入代际：`cacheWriteToken(origin)` 返回当前代际，`clearCache(origin)`（含换源 `clearOriginAll` 调用的清空）递增该源代际；`putReadCache`、`putMedia`、`indexMessages` 增加可选 `epoch` 参数（放在原参数末尾，省略时保持原行为），传入旧代际时静默丢弃写入（`put*` 返回 false、`indexMessages` 不写）。
+    - '`src/main/index.ts` 的 `post` 在发起远端读取前捕获 `offlineStore.cacheWriteToken(origin)`，成功应答经 `cacheRead(..., epoch)` 传给 `putReadCache`/`putMedia`/`indexMessages`：清缓存或换源前发出的读取，即使应答在清除之后才到，也不再写回读缓存、媒体缓存或消息索引；应答本身照常返回给调用方。'
+    - 补确定性回归：`src/main/pixel-offline.test.ts` 新增缓存写入代际用例（清缓存/换源后旧代际写入被拒、新代际正常写入、其它源不受影响、省略 epoch 兼容）；`scripts/e2e-stability.test.mts` 新增只读结构断言 `e2e-offline-hit-stale-writeback` 锁 `index.ts` 的捕获令牌、先捕获后请求、经 cacheRead 传入三处写入。
+  why:
+    - P6 最后一项 `pixel-chat-ops ⑥ offline-hit` e2e 竞态：`fix-e2e-stability-offline-clear` 把清缓存移入离线模拟仍是测试侧规避；实际根因是主进程 `cacheRead` 会把读应答写读缓存/媒体缓存并 `indexMessages` 重建消息索引，清除缓存前发出、清除后才返回的在途读取会把已清的数据写回来（恢复在线后的 `loadLatest`/feed/预取读取即触发源）。同类风险也存在于换源 `clearOriginAll` 之后旧源在途应答写回。次数复发集中在 12-23～12-24 的多 worktree 并行窗口；现有 flock 与离线清缓存降低了概率但未消除窗口，`offline-hit` 期望 0 实得 1 的失败在 12-24 前至少 4 次复现。本单在产品层关闭该窗口：按源缓存写入代际，清除时递增、请求时捕获、旧应答写入静默丢弃。L2（产品代码 + 存储 API + 测试）；方案预审交铁匠；副脑禁用到 12-25 结束，实现评审由架构师兜底并注明「无独立复核」。
+scope:
+  in:
+    - '`src/main/pixel-offline.ts`：`PixelOfflineStore` 增加私有 `cacheEpochs = new Map<string, number>()` 与公开方法 `cacheWriteToken(origin: string): number`（返回 `cacheEpochs.get(origin) ?? 0`）；`clearCache(origin)` 递增该源代际（`cacheEpochs.set(origin, (cacheEpochs.get(origin) ?? 0) + 1)`，`clearOriginAll` 经 `clearCache` 自动覆盖）；`putReadCache(origin, cacheKey, endpoint, body, now = Date.now(), epoch?: number)`、`putMedia(origin, mediaKey, mime, data, now = Date.now(), epoch?: number)` 在写库/淘汰前若 `epoch !== undefined && epoch !== this.cacheWriteToken(origin)` 返回 false，`indexMessages(origin, chatId, messages, epoch?: number)` 同条件直接返回不写；省略 `epoch` 时行为与原来完全一致。'
+    - '`src/main/index.ts`：`cacheRead(origin, endpoint, cacheKey, payload, value, epoch: number)` 把 epoch 传给 `putReadCache`（state/agent-chat/chat/room-chat 四处，第 6 参 `Date.now(), epoch`）、`putMedia`（image，第 6 参 `Date.now(), epoch`）与 `indexMessages`（第 4 参 `epoch`）；`post` 在 `await askHome(...)` 之前捕获 `const cacheEpoch = origin === null ? null : offlineStore.cacheWriteToken(origin)`，成功时 `if (origin !== null && cacheEpoch !== null) cacheRead(origin, endpoint, cacheKey, payload, res.value, cacheEpoch)`；响应返回、离线回退与大括号内其它逻辑不变。'
+    - '测试：`src/main/pixel-offline.test.ts` 新增 1 条 `缓存写入代际：清缓存/换源后旧代际写入被拒，新代际与无代际写入正常，其它源不受影响`（先以 `before = store.cacheWriteToken(ORIGIN)` 写读缓存/媒体/消息索引成功；`clearCache(ORIGIN)` 后 `after !== before`，用 before 调三方法均被拒且读/查/媒体为空；用 after 重写成功；`clearOriginAll(ORIGIN)` 再次递增并拒旧代际；`OTHER` 的令牌不受 `clearCache(ORIGIN)` 影响；省略 epoch 的 `putReadCache` 仍成功）；`scripts/e2e-stability.test.mts` 新增 1 条 `e2e-offline-hit-stale-writeback` 只读结构断言（读 `src/main/index.ts`：含 `const cacheEpoch = origin === null ? null : offlineStore.cacheWriteToken(origin)` 且位置早于 `await askHome(`，含 `cacheRead(origin, endpoint, cacheKey, payload, res.value, cacheEpoch)`，cacheRead 内三处写入分别带 epoch：`putReadCache(...，Date.now(), epoch)`、`putMedia(...，Date.now(), epoch)`、`indexMessages(origin, chatId, chatMessagesOf(value), epoch)`；读 `src/main/pixel-offline.ts`：含 `cacheWriteToken(origin: string): number` 且 `clearCache` 方法体含 `this.cacheEpochs.set(origin` 与三处旧代际早退），并更新该文件头注释提及读取的源码（原有 7 条保留，共 8 条）。'
+    - 验证：红基线（只加两条新测试时运行 `src/main/pixel-offline.test.ts` + `scripts/e2e-stability.test.mts`，28 条恰 2 failed / 26 passed：新单元测试缺 `cacheWriteToken`、新结构断言缺 index 接线）；改后 28/28；`npm run typecheck`、`npm run build` 通过；t3 门跑 622 字节完整回归原文、范围/红线/干净树、`NATIVE_REFERENCES=0`、verify 3/3。
+  out:
+    - 不改产品可见行为与 UI（只让清除缓存/换源后旧在途读应答不写回缓存）、不改其它离线缓存/队列/补发逻辑、不改 e2e spec 或 package.json/playwright 配置/依赖、不改规格/技术标准/场景（无 delta-spec/delta-tech/delta-scene，lane=light）。
+    - 不修其它 P6 项（`home-access:152` 保持观察口径、flock 等待提示已由 `fix-e2e-lock-wait-message` 单独收口）、不做 `:app` 单测接 Gradle、不跑模拟器/真机；不 archive/合推 dev（由实施者在实现评审通过后按流程收尾）。
+unchanged_behavior:
+  - 读取应答本身与离线回退行为不变：成功的读应答仍返回调用方，网络失败时的缓存回退/离线读取不变；清除缓存只清缓存库三表与媒体索引、不动发送队列与附件暂存的既有语义不变；清缓存之后新发起的读取仍正常写缓存与索引。
+  - 未传 epoch 的既有 `putReadCache`/`putMedia`/`indexMessages` 调用行为与返回语义不变；换源时 `noteOriginChange` 清旧源（`clearOriginAll(previous)`）的既有顺序与内容不变，仅新增旧源代际递增；622 字节完整回归命令原文与其它文件不变。
