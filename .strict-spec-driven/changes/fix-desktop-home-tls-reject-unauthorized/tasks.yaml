@@ -25,7 +25,7 @@ sections:
            - 至少记录 a、b 两项结果与日志。
         4. 流程（门过才 apply）：只暂存 `src/main/home/routes.ts`、`src/main/home/routes.test.ts` 与本 change 目录文件提交（禁用 `git add -A`；本 change 的 proposal/design/tasks 已由架构师写好，可先作为一个「提案」提交；tasks 状态按惯例单独提交）；树干净后原样执行下面 command（EXIT=0 且 `T1_HOME_TLS_OK`）→ 通过后 `strict-spec-cli apply fix-desktop-home-tls-reject-unauthorized` 标 t1 complete 并提交 tasks 状态。失败停手回报，不要绕过。
         5. 证据：完成后把红/绿/变异日志、`git show --stat`、测试输出复制到 `~/.local/share/dsh-handoff/fix-desktop-home-tls-reject-unauthorized/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`（本阶段做到哪、gate 原件路径与 SHA-256）；不要归档、不要合推 dev、不要清理 worktree（等铁匠实现评审由架构师安排）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-desktop-home-tls-reject-unauthorized
