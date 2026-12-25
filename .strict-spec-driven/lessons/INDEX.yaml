@@ -1092,6 +1092,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/set-e-grep-f1738f.yaml
+    lesson-3f8622:
+      title: 门里写死某个测试文件的用例总数前，先在当前基线上数一遍：上一单刚加过用例，照旧数字写的门必败
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-3f8622.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

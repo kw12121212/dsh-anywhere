@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-3f8622
+  title: 门里写死某个测试文件的用例总数前，先在当前基线上数一遍：上一单刚加过用例，照旧数字写的门必败
+category: tooling
+status: active
+created_at: '2026-12-25T01:01:08.313Z'
+updated_at: '2026-12-25T01:01:08.313Z'
+context: fix-e2e-lock-wait-message 的 t1、t2 门断言 scripts/e2e-stability.test.mts 的总数、通过数与失败数，草稿写在上一单收口期间。
+observation: 方案按原有 4 条加 1 条写成共 5 条，而前面的变更已把该文件加到 6 条，加 1 条应为 7 条，t1 照跑必败。实施者开工核对时数出差异，先在 /tmp 克隆里只改条数走通 t1、t2，再由架构师 modify 一次改完命令、任务文字、提案与门镜像。
+takeaway: 写带总数的门之前，在当前基线上实跑一次该测试文件取总数，再加本单新增数；基线推进后重数。数字同时出现在命令、任务文字和提案里，要一起改。更稳的写法是断言指定标题的失败与通过，加上「其余全部通过」，少依赖绝对总数。实施者开工第一步先核总数，不对就停手报方案作者，不自行改门。
+applies_when: 给任务写断言某个测试文件用例总数、通过数或失败数的门，而该文件最近被别的变更改过或草稿早于当前基线时
+occurrences:
+  - origin: fix-e2e-lock-wait-message
+    date: '2026-12-25'
+    evidence: modify 657e6be8；~/.local/share/dsh-handoff/fix-e2e-lock-wait-message/evidence/t1-precheck/（t1.proposed.sh、t2.proposed.sh、red.json、green.json）
