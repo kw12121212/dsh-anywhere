@@ -30,7 +30,7 @@ sections:
         "
     t2-run-e2e-script:
       text: 实施两个文件：1) 新建 `scripts/run-e2e.sh`：`#!/usr/bin/env bash`、`set -euo pipefail`；`lock="${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock"`；`if ! flock -n -E 75 "$lock" true; then echo "[test:e2e] 另一个 Electron e2e 正在运行，等待锁（最多 2400 秒）：$lock" >&2; fi`；`status=0`；`flock -w 2400 -E 75 "$lock" playwright test "$@" || status=$?`；`if [ "$status" -eq 75 ]; then echo "[test:e2e] 等待 Electron e2e 锁超时（2400 秒），未启动测试：$lock" >&2; fi`；`exit "$status"`。注释写明跨 worktree flock 串行、等待提示与超时的用意（fix-e2e-lock-wait-message）。2) `package.json` 只把 `scripts["test:e2e"]` 改为 `bash scripts/run-e2e.sh`，其余字段一字不动。3) 原样运行下方 command（与 gates/t2.sh 逐字节一致，1836B/58369658488d2de7），必须 EXIT=0 且输出 T2_PACKAGE_OK、T2_STRUCTURAL_GREEN_OK、T2_WAIT_PROMPT_OK、T2_TIMEOUT_MESSAGE_OK（package.json 只 test:e2e 变化；结构测试 7/7；真实占锁 3 秒时 stderr 有等待提示且 `--list` 正常输出 `Total:`、EXIT=0；假 flock 返回 75 时脚本 EXIT=75 且 stderr 有超时提示、stdout 为空）；失败保留 /tmp/e2e-lock-wait/ 日志停手回报架构师，不放宽断言、不改产品。只暂存 scripts/run-e2e.sh、package.json 与 change 目录提交（禁用 git add -A）；完成后 strict-spec-cli apply fix-e2e-lock-wait-message 标 t2 complete 并提交。
-      status: pending
+      status: complete
       command: |-
         set -e
         D=/tmp/e2e-lock-wait
