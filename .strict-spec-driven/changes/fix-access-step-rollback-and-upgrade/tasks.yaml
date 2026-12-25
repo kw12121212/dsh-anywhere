@@ -32,7 +32,7 @@ sections:
         6) 测试：`TestStepRollbackRequiresVerifiableSave` 覆盖本地步骤的旧格式（含仅 active/enabled 形状）、缺清单/条目/备份、内容/类型/权限不符、符号链接保存与恢复、原来不存在文件；`TestGatewayUpgradeRollback` 覆盖成功、哈希不符、`-h` 失败、未部署、其它步骤拒绝、旧格式 saved 上 upgrade→upgrade-rollback（旧 saved 不变）、两次升级后逐次撤销、schema 变化拒绝、state/登记保留、有快照时 rollback 拒绝、run 拒绝变化、run 在目标缺失时续跑修复、替换中断/重启失败后网关已停时 upgrade-rollback 恢复、无正式快照时 upgrade-rollback 退出 0、忽略只有 .partial 的无快照状态、04:00–08:00 拒绝 upgrade 但允许 upgrade-rollback、快照损坏、失败提示；`TestRelayRollbackRequiresManifest` 覆盖远端缺备份但目标仍在、旧格式、缺 enabled/active、conf 目录原有条目恢复。更新 `TestStepsPrintByDefault` 覆盖新操作与参数，全部旧测试保持通过。至少做三项变异并保留红日志：跳过保存清单校验、去掉升级快照 schema 检查、跳过 relay remove 缺备份校验；每项都必须让对应测试变红，还原后全绿。
 
         7) 把红/绿/变异和测试日志存到 `/home/wx766/.local/share/dsh-handoff/fix-access-step-rollback-and-upgrade/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`；完成后只暂存本单改动提交，再执行下面的 command，然后把 t1 标 complete（用 apply）。命令输出须含 `T1_B4_OK`；失败即停手回报，不改门禁/断言。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-access-step-rollback-and-upgrade
