@@ -217,7 +217,7 @@ sections:
         python3 -c "
         import json
         d = json.load(open('$D/verify-t2.json'))
-        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        assert d.get('valid') is True and d.get('totalTasks') == 3 and d.get('completeTasks') == 3 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
         print('T2_VERIFY_OK')
         "
         echo T2_FINAL_OK
