@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-desktop-home-tls-reject-unauthorized
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 'src/main/home/routes.ts 的 secureToHome 创建 TLS 连接时显式写 rejectUnauthorized: true，并在 secureConnect 回调增加 if (!socket.authorized) 兜底：未经核对的连接以 CERT_REJECTED 错误拒绝（既有 classifyRouteError 归为 untrusted，公网路线停止换路），不解析为可用连接、不发送内容。'
+    - src/main/home/routes.test.ts 新增回归测试：用例内临时设置 NODE_TLS_REJECT_UNAUTHORIZED=0 并在 finally 还原，冒充家里证书仍被拒（局域网冒充换中转、公网冒充报 untrusted 且对方未见任何内容）；另以两项变异证明显式选项与回调兜底各自有效。
+  why:
+    - 1.25.0 最终安全审查重要项 I-1：NODE_TLS_REJECT_UNAUTHORIZED=0 会让 Node 的 tls.connect 在未显式指定时关掉证书核对，冒充家里的服务器被接受；secureToHome 是桌面端登录、发现、更新、登记与本机转发口唯一的 TLS 客户端入口，开发机或代理环境可能带该变量。默认环境安全，但发版前须修复（Chief 按方案 A 决定）。
+    - 现有 7 条 routes 测试在默认环境全绿，但没有覆盖环境变量被设为 0 的情形；需要一条在旧代码上必红的回归测试锁定该行为不再回退。
+scope:
+  in:
+    - src/main/home/routes.ts：只改 secureToHome 的 tlsConnect 选项与 secureConnect 回调。
+    - src/main/home/routes.test.ts：新增 1 条回归测试（含 env 还原）。
+    - 本 change 目录下的 strict 制品（proposal/design/tasks 与归档所需的 evidence）。
+  out:
+    - 不改 routes.ts 其余逻辑（选路、超时、错误分类、转发口等）与其它 TLS/网络栈（enroll.ts、door.ts、Electron net.request）；不改 Android、Go、网页端与构建/发版脚本。
+    - 不改规格、技术标准、场景（不新增 delta-spec/delta-tech/delta-scene）；不处理安全审查 S-1..S-7 建议项与既有残余风险（公开仓历史、桌面未代码签名、配对码页截屏、35ms 窗口等）。
+    - 不包含候选重建/发版动作本身；候选重建与 npm run release -- 1.25.0 --yes 由本群在合入 dev 后另行执行。
+unchanged_behavior:
+  - 默认环境（未设 NODE_TLS_REJECT_UNAUTHORIZED）下三条路线的信任表、选路顺序、失败分类与既有 7 条 routes 测试行为不变；system 与 home-without-device 模式仍分别只信系统根池与家里根证书、不出示设备证书。
+  - 未授权或证书不匹配时仍不发送任何应用数据；ready 的失败语义与 cancel 断开行为不变（失败路径仍先 cancel() 再 reject）。
+  - 不改 classifyRouteError 的分类规则；CERT_REJECTED 命中既有的 CERT_ 前缀并归为 untrusted。
