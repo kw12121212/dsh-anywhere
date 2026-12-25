@@ -32,7 +32,7 @@ sections:
   Verification:
     final-gate:
       text: 最终门：确认 t1 complete、树干净、当前改动已提交后，先执行 `strict-spec-cli apply fix-android-test-wording` 标 t2 complete 并提交 tasks 状态，再原样执行下面 command。command 校验：树干净、相对 merge-base 只改 `android/app/build.gradle.kts` 与 change 目录、禁改红线路径 0 改动、build.gradle.kts 相对基线只有注释行变化、从 config.yaml 原样取出的 622 字节完整回归（sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）EXIT=0 且各门标记齐（vitest、e2e、Go 五项、像素六项、Android core BUILD SUCCESSFUL）、Android core XML 无失败、`strict-spec-cli verify fix-android-test-wording` 2/2（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。本单只改注释与标准文字，不改产品逻辑。通过后把 /tmp/android-test-wording/（base-cmd.txt、regression.log、verify.json 等）复制到 ~/.local/share/dsh-handoff/fix-android-test-wording/evidence/impl/，写 IMPLEMENTER_HANDOFF.md 与 STATUS.md；不要 archive、不要合推 dev/main、不要清理 worktree，等架构师兜底实现评审。若 command 失败：保留日志停手回报，不改门禁或断言。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-test-wording
