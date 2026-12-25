@@ -10,8 +10,8 @@ decisions:
     decision: 键盘可见时两处竖屏外层 Column 追加 12dp 底部内边距（读取 WindowInsets.ime.getBottom(LocalDensity.current) > 0），不改为全量 imePadding()。
     rationale: V1 实证系统平移固定 743px、外层全量 imePadding 会叠成整块再上移约 790px（E1）；实测发送键下缘超键盘约 19px（节点 40dp），触控区约 29px；12dp=31.5px 两者都覆盖并留约 12px；不动清单（方案 A 暂缓）；键盘收起零变化。
   structural-test-and-adapt:
-    decision: 新增 scripts/android-pixel-chat-ime-send-clearance.test.mts 锁两处竖屏 Column 的 consume + 条件 12dp 抬升与宽屏不动/无 imePadding；最小适配既有 pixel-room-ime-consume 断言。
-    rationale: 旧断言锁「只 consume」与新行为冲突，旧源码即红基线；像素坐标只能模拟器验收（CI 无模拟器），源码结构测试可在完整回归里防回退。
+    decision: 新增 scripts/android-pixel-chat-ime-send-clearance.test.mts 锁两处竖屏 Column 的 consume + 条件 12dp 抬升与宽屏不动/无 imePadding；最小适配两处既有断言：scripts/android-pixel-chat-ime-and-layout.test.mts 的 pixel-room-ime-consume 与 scripts/android-pixel-private-chat-collapse.test.mts 的 private-chat-ime-padding（原锁旧 Column 单行原文），其余断言不动。
+    rationale: 旧断言锁「只 consume」与新行为冲突，旧源码即红基线；像素坐标只能模拟器验收（CI 无模拟器），源码结构测试可在完整回归里防回退。t2 attempt1 发现第二处旧断言（private-chat-ime-padding）后经 /strict-spec-modify 扩范围补适配。
   emulator-evidence:
     decision: 模拟器修前/修后各测私聊与群聊并保存 uiautomator XML + 键盘帧；t1 门解析 evidence XML 断言 after 发送/添加按钮节点 bottom ≤ ime_top − 4 且 before > ime_top，键盘关时发送键中心 y 前后一致，APK sha256 与 evidence/apk-sha256.txt 一致。
     rationale: 19px 是像素级缺陷，结构测试不能证明消除；解析真实 XML/frame 比人读截图可判真伪；APK 哈希绑定证据与最终代码。

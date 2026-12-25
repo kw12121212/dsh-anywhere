@@ -112,10 +112,42 @@ sections:
         print('EVIDENCE_IME_CLEARANCE_OK')
         PY
         echo T1_PIXEL_IME_OK
+    adapt-collapse-test:
+      text: |-
+        范围补充（架构师 /strict-spec-modify，2026-12-26）：t2 attempt1 发现 scripts/android-pixel-private-chat-collapse.test.mts 的 private-chat-ime-padding（约 :294）也锁旧的单行 `Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {`，与新 Column 形状冲突；本任务只做最小适配，不动产品代码与其它断言：
+        1. 只改 `scripts/android-pixel-private-chat-collapse.test.mts`：把该 expect 改成断言竖屏外层 Column 保留 `consumeWindowInsets(WindowInsets.ime)` 并加条件 12dp 抬升（与 PixelOfficeScreen.kt 实际形状一致：先读 `imeBottomPx`，再 `Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime).then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)) {`）；可同时断言该分支含 `PIXEL_CHAT_IME_LIFT_DP`；原注释「外层只 consumeWindowInsets…」补一句键盘可见时只补 12dp 抬升（系统平移仍保留）。保留同用例其余四条断言：`.height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else ...)`、`count(overlay, 'consumeWindowInsets(WindowInsets.ime)')` 为 1、`not.toContain('.imePadding()')`、宽屏分支不含 `consumeWindowInsets(`。不要改该文件其它用例，不要改产品代码/其它测试。
+        2. 先在当前源码上跑该文件取红（旧断言与新 Column 不符）存 `/tmp/pixel-ime-send-lift/collapse-red.log`，改后与另外两个测试一起全绿存 `collapse-green.log`（`npx vitest run scripts/android-pixel-private-chat-collapse.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts scripts/android-pixel-chat-ime-send-clearance.test.mts` 应 3 文件全过）。
+        3. 只暂存 `scripts/android-pixel-private-chat-collapse.test.mts` 提交（`git add` 显式路径，禁用 `git add -A`）；树干净后执行下面 command（EXIT=0 且 `T_COLLAPSE_ADAPT_OK`）→ 通过后 `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标本任务 complete 并提交 tasks 状态。不重跑 t1（其证据仍属产品实现 f9ef5fd6，模拟器证据已绑定 after APK 哈希）；产品源码不再改动。
+        4. 然后原样重跑 t2 门：从 tasks.yaml 的 final-gate 任务重新取出 command（白名单已加入本文件）执行，期望 T2_FINAL_OK；若 `src/renderer/pixel/ChatPanel.test.tsx` 时序用例再现失败，停手回报架构师（非本单、不改 src/）；通过后归档 t2 证据到 `evidence/impl/`，更新 HANDOFF/STATUS。不要归档/合推/清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-send-clearance
+        D=/tmp/pixel-ime-send-lift
+        mkdir -p "$D"
+        C=scripts/android-pixel-private-chat-collapse.test.mts
+        OT=scripts/android-pixel-chat-ime-and-layout.test.mts
+        NT=scripts/android-pixel-chat-ime-send-clearance.test.mts
+        test -s "$C"
+        test -s "$OT"
+        test -s "$NT"
+        grep -qF 'consumeWindowInsets(WindowInsets.ime)' "$C"
+        if grep -qF 'Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {' "$C"; then echo 'stale old assertion remains'; exit 1; fi
+        grep -qF 'PIXEL_CHAT_IME_LIFT_DP' "$C"
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen\.kt|scripts/android-pixel-chat-ime-and-layout\.test\.mts|scripts/android-pixel-private-chat-collapse\.test\.mts|scripts/android-pixel-chat-ime-send-clearance\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-send-clearance/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$C" "$OT" "$NT" > "$D/collapse-adapt-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+3 passed \(3\)' "$D/collapse-adapt-tests.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/collapse-adapt-tests.log"
+        echo T_COLLAPSE_ADAPT_OK
   Verification:
     final-gate:
       text: |-
-        最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（PixelOfficeScreen.kt 含 PIXEL_CHAT_IME_LIFT_DP = 12.dp、两处 getBottom/条件抬升、无 imePadding；新测试文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `PixelOfficeScreen.kt`、两个 scripts 测试、change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-pixel-chat-ime-send-clearance.test.mts (N tests)` 与 `scripts/android-pixel-chat-ime-and-layout.test.mts (N tests)`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-android-pixel-chat-ime-send-clearance` 通过。
+        最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（PixelOfficeScreen.kt 含 PIXEL_CHAT_IME_LIFT_DP = 12.dp、两处 getBottom/条件抬升、无 imePadding；新测试文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `PixelOfficeScreen.kt`、三个 scripts 测试（新增 send-clearance 与最小适配的 ime-and-layout、private-chat-collapse）、change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-pixel-chat-ime-send-clearance.test.mts (N tests)` 与 `scripts/android-pixel-chat-ime-and-layout.test.mts (N tests)`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-android-pixel-chat-ime-send-clearance` 通过。
         通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-send-clearance/evidence/impl/`，更新 HANDOFF/STATUS（含 t2 数字）；不要归档/合推/清理 worktree（等铁匠实现评审由架构师安排）。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。
       status: complete
       command: |-
@@ -139,7 +171,7 @@ sections:
         echo T2_CLEAN_TREE_OK
         changed=$(git diff --name-only "$base")
         test -n "$changed"
-        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen\.kt|scripts/android-pixel-chat-ime-and-layout\.test\.mts|scripts/android-pixel-chat-ime-send-clearance\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-send-clearance/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen\.kt|scripts/android-pixel-chat-ime-and-layout\.test\.mts|scripts/android-pixel-private-chat-collapse\.test\.mts|scripts/android-pixel-chat-ime-send-clearance\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-send-clearance/.*)$' | sed '/^$/d' | wc -l)" = 0
         echo T2_SCOPE_OK
         test "$(git diff --name-only "$base" -- android/app/src/test android/core e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml src | wc -l)" = 0
         echo T2_REDLINE_ZERO
