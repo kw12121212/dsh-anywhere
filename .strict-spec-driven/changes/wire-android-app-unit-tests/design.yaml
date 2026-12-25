@@ -4,31 +4,40 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: wire-android-app-unit-tests
 approach:
-  - 把 P5 留存的原型测试接入 `:app` 的 JVM 单测源集：新增 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt`（15 条 JUnit 5 用例，照搬 HydrationProtoTest 的断言），`android/app/build.gradle.kts` 加 `testOptions { unitTests { isReturnDefaultValues = true; all { it.useJUnitPlatform() } } }` 与 JUnit 5 测试依赖（与 core 同坐标版本）；先只加测试取红（缺依赖编译失败），再加 build 配置取绿（`:app:testDebugUnitTest` 15/15 + `:app:assembleDebug`），t3 再跑一次 `:app:testDebugUnitTest` 与 622 字节完整回归 + verify 3/3。`:app` 单测不进完整回归/CI，符合 `android-build-outside-gate` MUST。
+  - 把 P5 留存的原型测试接入 `:app` 的 JVM 单测源集：新增 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt`（15 条 JUnit 5 用例，照搬 HydrationProtoTest 的断言并补强 chat8_lockKept/room2_ABA 的旧回调不动 jumpSignal 断言；临时目录用 `Files.createTempDirectory("p5")`，不用 `@TempDir`），`android/app/build.gradle.kts` 加 `testOptions { unitTests { all { it.useJUnitPlatform(); it.outputs.upToDateWhen { false } } } }` 与 JUnit 5 测试依赖（与 core 同坐标版本；不设 isReturnDefaultValues）；先只加测试取红（缺依赖编译失败，日志含 Task :app:compileDebugUnitTestKotlin FAILED 与 Unresolved reference 'junit'），再加 build 配置取绿（`:app:testDebugUnitTest` 真跑 15/15 + `:app:assembleDebug`），t3 删结果后再跑一次 `:app:testDebugUnitTest`（断言 > Task :app:testDebugUnitTest 行，防 FROM-CACHE/UP-TO-DATE）与 622 字节完整回归 + verify 3/3。`:app` 单测不进完整回归/CI，符合 `android-build-outside-gate` MUST。
 decisions:
   test-in-app-source-set:
-    decision: 在 `android/app/src/test/kotlin/...` 放 JUnit 5 单测，`android/app/build.gradle.kts` 仅加测试依赖与 testOptions，不改 `android/core` 结构、不把控制器逻辑移到 core。
-    rationale: ChatController/RoomChatController 是带 Android 依赖的 `:app` 类（依赖注入闭包可控，JVM 原型已证实加 returnDefaultValues 可跑）；下沉到 core 会大改产品结构且超出本次「接 Gradle」的范围。JUnit 5 坐标版本与 core 保持一致，避免双版本。
+    decision: 在 `android/app/src/test/kotlin/...` 放 JUnit 5 单测（15 条，含补强的锁断言；临时目录用 `Files.createTempDirectory("p5")`），`android/app/build.gradle.kts` 只加 JUnit 5 测试依赖与 testOptions（`useJUnitPlatform()` + `outputs.upToDateWhen { false }`，不设 `isReturnDefaultValues`），不改 `android/core` 结构、不把控制器逻辑移到 core。
+    rationale: ChatController/RoomChatController 是:app 类但依赖全为注入闭包，这批用例不调用 Android 框架（R1 实测去掉 returnDefaultValues 仍 15/15），JVM 原型已证实可跑；下沉到 core 会大改产品结构且超出本次「接 Gradle」范围。`@TempDir` 会与 `ReadingAnchorStore` 后台线程写文件竞态（R1 实测 10 次红 2 次），所以固定用 `Files.createTempDirectory`。JUnit 5 坐标版本与 core 保持一致，避免双版本。
   keep-out-of-regression:
     decision: '`:app:testDebugUnitTest` 只在变更任务/门里运行，不加入 config.yaml 的 622 字节完整回归，也不上 GitHub Actions。'
     rationale: '`tech/android-client` 的 `android-build-outside-gate` MUST 规定 `:app` 的 Gradle 构建不得进入完整回归命令或 CI（依赖 Android SDK/本机状态）；该标准明确这些验收由各变更的 Testing/Verification 任务与证据覆盖。本单按此执行，并用门禁实跑留证。'
   red-then-green:
-    decision: 先加测试文件取确定性红（缺 JUnit 依赖编译失败），再加 build.gradle.kts 配置取绿；t2 额外跑 `:app:assembleDebug` 验证构建脚本改动不影响出包编译，t3 再独立跑一次 `:app:testDebugUnitTest` 并跑完整回归。
-    rationale: 纯加测试在已实现产品上本来就绿，无法证明接线生效；先让测试文件在缺 JUnit 依赖时编译失败（红），再由 build 配置转绿，证明 Gradle 真的接上了；assembleDebug 覆盖 build.gradle.kts 改动对出包的影响。
+    decision: 先加测试文件取确定性红（缺 JUnit 依赖编译失败，断言 `Task :app:compileDebugUnitTestKotlin FAILED` + `Unresolved reference 'junit'`），再加 build.gradle.kts 配置取绿；t2 额外跑 `:app:assembleDebug` 验证构建脚本改动不影响出包编译，t3 删结果后独立再跑一次 `:app:testDebugUnitTest` 并断言日志恰有 `> Task :app:testDebugUnitTest` 行（防构建缓存 FROM-CACHE/UP-TO-DATE 假跑），随后跑完整回归。
+    rationale: 纯加测试在已实现产品上本来就绿，无法证明接线生效；先让测试文件在缺 JUnit 依赖时编译失败（红），再由 build 配置转绿，证明 Gradle 真的接上了。工程开了 `org.gradle.caching=true`，仅删结果仍会 `FROM-CACHE`（R1 B1 实测），必须加 `outputs.upToDateWhen { false }` 并在门里断言任务真执行行；assembleDebug 覆盖 build.gradle.kts 改动对出包的影响。
   l2-light-review-fallback:
     decision: lane=light、L2（仅测试源集 + app 构建脚本测试配置，不改产品代码/接口/需求/场景；无 delta-spec/delta-scene；不改技术标准）；方案预审交铁匠，实施由铁匠，副脑禁用到 12-25 → 实现评审架构师兜底并注明「无独立复核」。
     rationale: 本单新增的测试能力属于工程配置（非产品需求变化），按 L2 走方案预审与完整回归；没有修改 any MUST 语义。副脑禁用期间按团队规矩由架构师做实现评审。
+  real-test-runs:
+    decision: '`testOptions.unitTests.all` 同时设置 `it.useJUnitPlatform()` 与 `it.outputs.upToDateWhen { false }`；t2/t3 门用 `grep -qxF ''> Task :app:testDebugUnitTest''` 确认测试任务真执行（不是 FROM-CACHE/UP-TO-DATE）。'
+    rationale: '`android/gradle.properties` 开启 `org.gradle.caching=true`；不加 `upToDateWhen { false }` 时删结果再跑会取构建缓存（实测 `FROM-CACHE`，XML 仍 15/0 但测试没执行），门会假绿。core 模块已用同写法防同一问题；任务的执行行不带后缀才能证明真跑。'
+  tempdir-avoid:
+    decision: 测试临时目录固定用 `Files.createTempDirectory("p5")`，不接受 `@TempDir`。
+    rationale: '`ReadingAnchorStore` 在后台线程写文件，`@TempDir` 用例结束即删目录会与之竞态（R1 实测 10 次红 2 次：Failed to delete temp directory）；`Files.createTempDirectory` 连跑 20 次全过，代价是每跑一次在 /tmp 留 15 个 p5* 小目录，记残余。'
+  no-return-defaults:
+    decision: 不设置 `isReturnDefaultValues = true`，只加 JUnit 5 测试依赖与 testOptions（useJUnitPlatform + upToDateWhen false）。
+    rationale: R1 实测这批 15 条用例不调用 Android 框架，去掉 isReturnDefaultValues 仍 15/15；该开关在本单无作用，还容易让人误以为覆盖了框架路径，删掉更干净。P5 关于「需要 returnDefaultValues」的说法随 R1 实测更正。
 alternatives:
-  - option: 把 HydrationAnchorTest 下移到 android/core 或把控制器依赖改成纯 JVM 可编译
-    reason: 控制器仍是 `:app` 类且依赖 Android 框架（returnDefaultValues 已足够跑单测）；搬到 core 需要重构产品结构，超出「接 Gradle」范围；弃用。
   - option: 把 `:app:testDebugUnitTest` 加入 config.yaml 完整回归命令
     reason: 违反 `android-build-outside-gate` MUST（:app 构建依赖 Android SDK/本机工具链，进门禁会让回归取决于机器环境），且会改 622 字节命令；弃用。
   - option: 用 JUnit 4 + 默认 AndroidJUnitRunner，不启用 JUnit Platform
     reason: 现有 P5 原型与 core 都是 JUnit 5；用 JUnit 4 要重写测试注解/断言并引入另一套版本，没必要；统一 JUnit 5 更一致；弃用。
+  - option: 把 HydrationAnchorTest 下移到 android/core 或把控制器依赖改成纯 JVM 可编译
+    reason: 控制器仍是 `:app` 类；这批用例走注入闭包、不依赖 Android 框架实现（R1 实测不需要 returnDefaultValues），搬到 core 需要重构产品结构，超出「接 Gradle」范围；弃用。
 risks:
   - '`:app:testDebugUnitTest` 不在完整回归里，未来改动若不走本变更的 Testing 任务不会自动跑这些单测；这是 `android-build-outside-gate` MUST 的既有口径，本单只能在门/任务里实跑并留证，无法常驻门禁。'
   - '`:app` 单测依赖 Android SDK 与 `android/app/libs/tstunnel.aar`（本机 gitignored 产物）；新 worktree 跑门需先复制 aar 并 export JAVA_HOME/ANDROID_HOME/ANDROID_SDK_ROOT，缺环境时门失败属环境问题，不是回归。'
-  - '`returnDefaultValues = true` 让 `android.util.Log` 等框架调用返回默认值，掩盖框架层异常路径；HydrationAnchorTest 走的是注入闭包与纯逻辑，不依赖真实 Android 框架实现，仍不能替代模拟器/真机验收。'
   - '`tech/android-client` 的 `android-controller-inflight-guard` enforcement detail 仍写「:app 无单元测试，无法机器强制」，新增单测后该措辞过时；本单不改技术标准（该守卫本身仍无自动化测试），需后续 tech sync 或另单更正，避免标准漂移。'
-  - 原型 15 条用例的临时目录用 `Files.createTempDirectory("p5")`，会在 /tmp 留目录；迁入时可用 `@TempDir` 或保留（仅测试进程内，无产品影响），须在交接/CLOSURE 注明。JUnit XML 的 `tests` 计数以 15 为准，若构建配置调整导致参数化/重复计数变化需同步门。
   - 方案预审与实施同为铁匠，实现评审由架构师兜底、无独立复核（12-26 后可补审）；真机/模拟器验收仍归老板侧排期。
+  - 即使只编译/运行 `:app` 单测也会触发 build.gradle.kts 的签名校验（whenReady 匹配 packageDebugResources / bundleDebugClasses* 等名字前缀），缺 keystore 时被拦；build.gradle.kts 第 96–97 行「无 keystore 可照常跑 :app 单测」与实际不符，属既有问题（本机有 keystore 不受影响），本单记残余另单修。
+  - 测试用 `Files.createTempDirectory("p5")`，每次 `:app:testDebugUnitTest` 会在 /tmp 留 15 个 p5* 小目录；不用 `@TempDir`（后台线程写文件与 JUnit 清理竞态，R1 10 次红 2 次）。JUnit XML 的 `tests` 计数以 15 为准，若构建配置调整导致参数化/重复计数变化需同步门。
