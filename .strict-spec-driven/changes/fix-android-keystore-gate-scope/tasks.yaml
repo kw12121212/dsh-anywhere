@@ -1,0 +1,141 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-keystore-gate-scope
+sections:
+  Implementation:
+    narrow-signing-gate:
+      text: |-
+        收窄 `android/app/build.gradle.kts` 的 keystore 签名门任务名匹配，使实现回到 `android-uniform-signing`（MUST）规定的「编译与单元测试不需要签名」；**不改 MUST 条文本身**。
+
+        1. `gradle.taskGraph.whenReady` 里的 `val signingWanted = allTasks.any { ... }` 改为：
+           `val signingWanted = allTasks.any { val n = it.name; n.startsWith("assemble") || (n.startsWith("package") && !n.contains("Resources")) || (n.startsWith("bundle") && !n.contains("Classes") && !n.contains("Resources")) }`（按正常 Kotlin 多行格式排版）。去掉原 `it.name.contains("Apk", ignoreCase = true)`；`if (signingWanted && dshKeystore == null) throw GradleException(...)` 与异常文案不变。
+        2. 把上方注释替换为 4 行（缩进同周围）：
+           `// 出包（assemble*/bundle*/package*）必须拿到 keystore：缺失即失败并指出生成方法。`
+           `// 本门只对真正的出包任务判定：assemble*，以及名称不含 Resources/Classes 的 bundle*/package*；`
+           `// package*Resources、bundle*Classes* 等编译/单测依赖的任务不算，无 keystore 的机器可照常编译与跑 :app 单测。`
+           `// 签名本身只用于出包，core 测试不受影响。`
+        3. 新增 `scripts/android-signing-gate.test.mts`（只读 `android/app/build.gradle.kts` 的结构断言，至少 2 个 `it`，旧文件上必须失败）：
+           - `signing-gate-narrow`：用括号配对截取 `val signingWanted = allTasks.any {` 块；断言含 `val n = it.name`、`n.startsWith("assemble")`、`n.startsWith("package") && !n.contains("Resources")`、`n.startsWith("bundle") && !n.contains("Classes") && !n.contains("Resources")`；断言不含 `contains("Apk"` 与 `ignoreCase = true`；断言 `signingWanted && dshKeystore == null` 与 `缺少 Android 签名 keystore` 仍在。
+           - `signing-gate-comment`：断言新注释关键句存在（`本门只对真正的出包任务判定`、`package*Resources、bundle*Classes* 等编译/单测依赖的任务不算`、`无 keystore 的机器可照常编译与跑 :app 单测`、`签名本身只用于出包，core 测试不受影响`），旧句 `命中面比出包宽` 不存在。
+        4. 红/绿与行为验证：
+           - 先只放结构测试（代码未改）跑 `npx vitest run scripts/android-signing-gate.test.mts` 取红存 `/tmp/android-keystore-gate/red.log`；并做一次行为红：`DSH_KEYSTORE_PROPS=/tmp/no-such-keystore ./android/gradlew -p android :app:testDebugUnitTest --dry-run`（在仓库根跑）应 EXIT=1 且日志含「缺少 Android 签名 keystore」，存 `nokey-red.log`。
+           - 改完重跑结构测试全绿存 `green.log`；行为绿：无 keystore 时 `:app:testDebugUnitTest --dry-run` 与 `:app:compileDebugKotlin --dry-run` EXIT=0；`:app:assembleDebug --dry-run` 与 `:app:bundleRelease --dry-run` EXIT=1 且含「缺少 Android 签名 keystore」；默认 keystore 下真实 `:app:assembleDebug :app:testDebugUnitTest` 成功。
+           - 环境：本机需有默认 keystore（`~/.config/dsh-anywhere/keys/keystore.properties`）；缺则停手回报，不绕过签名门。门里会处理 `node_modules` 与 `tstunnel.aar`（从主仓复制，gitignored）。
+        5. 流程（门过才 apply）：只暂存 `android/app/build.gradle.kts` 与 `scripts/android-signing-gate.test.mts` 提交（不含 tasks 状态，禁用 `git add -A`）→ 树干净后原样执行下面 command（EXIT=0 且 `T1_KEYSTORE_GATE_OK`）→ 通过后再 `strict-spec-cli apply fix-android-keystore-gate-scope` 标 t1 complete 并提交 tasks 状态。失败保留日志停手回报，不放宽断言、不改异常文案。
+        6. t1 完成后把 `/tmp/android-keystore-gate/` 日志复制到 `~/.local/share/dsh-handoff/fix-android-keystore-gate-scope/evidence/impl/`，写 IMPLEMENTER_HANDOFF.md/STATUS.md（只写 t1 进度）。不要归档、不要合推、不要清理 worktree。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-keystore-gate-scope
+        D=/tmp/android-keystore-gate
+        mkdir -p "$D"
+        T=scripts/android-signing-gate.test.mts
+        G=android/app/build.gradle.kts
+        test -s "$T"
+        grep -qF 'signingWanted' "$T"
+        grep -qF 'Resources' "$G"
+        grep -qF 'Classes' "$G"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/build\.gradle\.kts|scripts/android-signing-gate\.test\.mts|\.strict-spec-driven/changes/fix-android-keystore-gate-scope/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$T" > "$D/t1-struct.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-struct.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/t1-struct.log"
+        grep -qF "$T" "$D/t1-struct.log"
+        export JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=/home/wx766/Android/Sdk
+        export ANDROID_SDK_ROOT=/home/wx766/Android/Sdk
+        for t in testDebugUnitTest compileDebugKotlin; do
+          DSH_KEYSTORE_PROPS=/tmp/no-such-keystore ./android/gradlew -p android :app:$t --dry-run > "$D/$t-nokey.log" 2>&1
+          echo "NOKEY_PASS_$t"
+        done
+        for t in assembleDebug bundleRelease; do
+          if DSH_KEYSTORE_PROPS=/tmp/no-such-keystore ./android/gradlew -p android :app:$t --dry-run > "$D/$t-nokey.log" 2>&1; then
+            echo "NOKEY_UNEXPECTED_PASS_$t"
+            exit 1
+          fi
+          grep -qF '缺少 Android 签名 keystore' "$D/$t-nokey.log"
+          echo "NOKEY_FAIL_$t"
+        done
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        ./android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest > "$D/t1-real.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-real.log"
+        grep -qE '> Task :app:testDebugUnitTest' "$D/t1-real.log"
+        echo T1_KEYSTORE_GATE_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净且改动已提交后，执行 `strict-spec-cli apply fix-android-keystore-gate-scope` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 存在性护栏（新结构测试与 build.gradle.kts 含 Resources/Classes 排除），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `android/app/build.gradle.kts`、`scripts/android-signing-gate.test.mts` 与本 change 目录；红线路径 0 diff；先清旧 Android core XML 再跑从 config.yaml 原样取出的 622 字节完整回归（sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）EXIT=0、标记齐（含新结构测试被 vitest 执行）、Android core XML 零失败、`node scripts/native-retirement.mts` 输出 `NATIVE_REFERENCES=0`、`strict-spec-cli verify fix-android-keystore-gate-scope` valid 2/2（totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。通过后把 `/tmp/android-keystore-gate/` 证据复制到 `~/.local/share/dsh-handoff/fix-android-keystore-gate-scope/evidence/impl/`，更新 IMPLEMENTER_HANDOFF.md 与 STATUS.md（含 t2 数字）；不要归档、不要合推 dev/main、不要清理 worktree，等架构师验收。若 dev 在期间前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报，不改门禁或断言。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-keystore-gate-scope
+        D=/tmp/android-keystore-gate
+        mkdir -p "$D"
+        T=scripts/android-signing-gate.test.mts
+        G=android/app/build.gradle.kts
+        test -s "$T"
+        grep -qF 'signingWanted' "$T"
+        grep -qF 'Resources' "$G"
+        grep -qF 'Classes' "$G"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/build\.gradle\.kts|scripts/android-signing-gate\.test\.mts|\.strict-spec-driven/changes/fix-android-keystore-gate-scope/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src android/core src electron e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-signing-gate\.test\.mts \([0-9]+ tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no core xml'
+        fail = 0
+        for p in files:
+            root = ET.parse(p).getroot()
+            fail += int(root.get('failures', '0')) + int(root.get('errors', '0'))
+        assert fail == 0, fail
+        print('T2_CORE_XML_OK files=%d' % len(files))
+        "
+        node scripts/native-retirement.mts > "$D/guard.out" 2>&1
+        grep -qxF 'NATIVE_REFERENCES=0' "$D/guard.out"
+        echo T2_GUARD_ZERO
+        strict-spec-cli verify fix-android-keystore-gate-scope > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
