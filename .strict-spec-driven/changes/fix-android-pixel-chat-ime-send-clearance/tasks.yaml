@@ -119,7 +119,7 @@ sections:
         2. 先在当前源码上跑该文件取红（旧断言与新 Column 不符）存 `/tmp/pixel-ime-send-lift/collapse-red.log`，改后与另外两个测试一起全绿存 `collapse-green.log`（`npx vitest run scripts/android-pixel-private-chat-collapse.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts scripts/android-pixel-chat-ime-send-clearance.test.mts` 应 3 文件全过）。
         3. 只暂存 `scripts/android-pixel-private-chat-collapse.test.mts` 提交（`git add` 显式路径，禁用 `git add -A`）；树干净后执行下面 command（EXIT=0 且 `T_COLLAPSE_ADAPT_OK`）→ 通过后 `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标本任务 complete 并提交 tasks 状态。不重跑 t1（其证据仍属产品实现 f9ef5fd6，模拟器证据已绑定 after APK 哈希）；产品源码不再改动。
         4. 然后原样重跑 t2 门：从 tasks.yaml 的 final-gate 任务重新取出 command（白名单已加入本文件）执行，期望 T2_FINAL_OK；若 `src/renderer/pixel/ChatPanel.test.tsx` 时序用例再现失败，停手回报架构师（非本单、不改 src/）；通过后归档 t2 证据到 `evidence/impl/`，更新 HANDOFF/STATUS。不要归档/合推/清理 worktree。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-send-clearance
