@@ -22,7 +22,7 @@ sections:
         - 更新 `scripts/android-release.test.mts`：现有成功路径 fixture 的 apksigner/keytool stdout 补上匹配的 SHA-256；新增/改写断言覆盖：正确指纹通过；apksigner 与 keytool 各自匹配固定值才通过；仅 DN 相同但指纹不同失败；apksigner 与 keytool 互相匹配但不是固定发布指纹失败；缺失指纹、多个 signer、格式异常失败。原 DN 测试相应更新，不保留仅 DN 可通过的旧断言。
 
         完成后只暂存本单文件提交，再执行下面 command，然后把 t1 标 complete（apply）。失败即停手回报，不改门禁/断言或扩大范围。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-enroll-redaction-and-apk-cert-fingerprint
