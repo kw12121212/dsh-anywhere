@@ -71,7 +71,7 @@ sections:
   Verification:
     final-gate:
       text: 最终门：确认 t1 complete、树干净且改动已提交后，执行 `strict-spec-cli apply fix-android-keystore-gate-scope` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 存在性护栏（新结构测试与 build.gradle.kts 含 Resources/Classes 排除），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `android/app/build.gradle.kts`、`scripts/android-signing-gate.test.mts` 与本 change 目录；红线路径 0 diff；先清旧 Android core XML 再跑从 config.yaml 原样取出的 622 字节完整回归（sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）EXIT=0、标记齐（含新结构测试被 vitest 执行）、Android core XML 零失败、`node scripts/native-retirement.mts` 输出 `NATIVE_REFERENCES=0`、`strict-spec-cli verify fix-android-keystore-gate-scope` valid 2/2（totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。通过后把 `/tmp/android-keystore-gate/` 证据复制到 `~/.local/share/dsh-handoff/fix-android-keystore-gate-scope/evidence/impl/`，更新 IMPLEMENTER_HANDOFF.md 与 STATUS.md（含 t2 数字）；不要归档、不要合推 dev/main、不要清理 worktree，等架构师验收。若 dev 在期间前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报，不改门禁或断言。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-keystore-gate-scope
