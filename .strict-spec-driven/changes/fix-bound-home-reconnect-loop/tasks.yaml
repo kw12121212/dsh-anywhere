@@ -51,7 +51,7 @@ sections:
   Verification:
     t2-final-regression-and-verify:
       text: 最终回归与 verify 门：确认 t1 complete、树干净后，先自行跑一遍完整回归确保无环境问题；再执行 `strict-spec-cli apply fix-bound-home-reconnect-loop` 标 t2 complete 并提交 tasks 状态，随后原样执行下面 command 作为最终门。command 会校验范围白名单、红线、干净树、config 原文 622B/sha 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11 的完整回归、全量回归标记、Android core XML 零失败、:app:testDebugUnitTest 真跑，以及 `strict-spec-cli verify` 2/2（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/dsh-bound-home-reconnect/ 产物（red/green/structure/app/regression/verify、变异日志等）复制到 `~/.local/share/dsh-handoff/fix-bound-home-reconnect-loop/evidence/impl/`，并留 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`（含红/绿/变异、残余：真机复测、切前门后登录、无副脑独立预审）。本单不 archive、不合推 main、不清理 worktree；失败保留日志并停手回报，不改门禁/断言。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-bound-home-reconnect-loop
