@@ -1,0 +1,92 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-access-step-rollback-and-upgrade
+sections:
+  Implementation:
+    t1-implement-snapshot-upgrade:
+      text: |-
+        在 worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-access-step-rollback-and-upgrade`（分支 `fix/access-step-rollback-and-upgrade`，基于包含本 change 计划提交的最新 dev）实施；如 worktree 还不存在，先在主仓确认树干净后创建，不能动其它工作树。只改本单允许文件（templates、测试、runbook 与 change 目录），不合并/推送 main、不打 tag、不执行真实网关/步骤/远端操作。
+
+        1) 先把 `/home/wx766/Code/dsh-anywhere-diag/evidence-logs/2026-12-25-b4-rollback-repro/` 的红用例转成永久测试：新增 `tools/dsh-access/rollback_upgrade_test.go`，可扩展 `helpers_test.go`/`steps_test.go`（仅测试）。测试注释引用 `[req:access-operations#rollback-requires-verifiable-save]`、`[req:access-operations#gateway-upgrade-rollback]`、`[req:access-operations#steps-print-by-default]`。先在未改生产模板的副本上跑出新测试失败并保存红日志，不伪造红基线。测试 helper 的封闭 PATH 只增补实际需要且无害的只读工具（如 sha256sum、stat、readlink、find、sort、cmp、python3），不让测试接触系统 PATH；假 `dsh-authgw init` 的初始 state.json 改为 `{"schema":1}`。
+
+        2) `templates/lib.sh` 与 `templates/main.sh`：
+        - 首次执行保存写完整 `manifest`：每个 FILES 项原来存在或不存在、类型、权限、普通文件内容或符号链接目标的 SHA-256，单元 enabled/active 与 Tailscale 映射也写入可校验记录；全部写进临时目录后才原子改名为 saved。原来没有的文件也留记录。
+        - 回滚在停服务、删文件、改映射之前先校验依赖顺序与整份清单及备份；清单缺失、旧格式（没有清单）、条目缺失、内容/类型/权限/哈希不符时退出非 0 且零改动。旧格式一律拒绝，不自动迁移或补写。普通完整清单回滚恢复原行为，原来不存在的文件按清单删除。
+        - 参数：20-gateway 另外只接受 `upgrade <64位十六进制 SHA-256>` 与 `upgrade-rollback`；其它步骤拒绝这两个操作（退出非 0、零改动）。保持现有 run/rollback 的 `70-dsh-web-wrap` 批准参数与其余未知参数拒绝；无参数打印模式保持，但 20-gateway 的用法要列出新操作。
+        - `upgrade` 与 `upgrade-rollback` 必须不校验也不修改 saved：旧格式 saved 上必须能正常升级与撤销，撤销后旧 saved 原样保留、之后整步 `rollback` 仍因旧格式拒绝。存在未撤销升级快照时整步 `rollback` 拒绝并提示先 `upgrade-rollback`。04:00–08:00 仅拒绝 `upgrade`，不拒绝 `upgrade-rollback`；失败提示按操作指向正确撤销命令（升级失败不能指向会清掉部署的 `rollback`）。
+        - 已部署后 `run` 的拒绝条件必须限定为：saved 已存在，且已安装的 `$BIN/dsh-authgw` 或 `$UNITS/dsh-authgw.service` 存在并与待安装源内容不同。已安装目标缺失时允许 run 续跑补齐；内容相同保持幂等通过。
+
+        3) `templates/steps/20-gateway.sh`：
+        - `upgrade` 只在网关已部署且运行时接受；先核对 `$BIN_SRC/dsh-authgw` 的 SHA-256 等于执行者给出的 64 位值，并确认 `-h` 无副作用运行成功；否则在改动前拒绝。state.json 的 schema 必须用 python3 的 json 解析读取顶层整型（明确排除布尔值），不得用 grep/sed 行匹配；缺文件、非 JSON、非顶层整型或缺少 python3 时在改动前拒绝。
+        - 在替换任何文件之前，把上一版程序、单元、单元状态和当时 state schema 完整写入 upgrades 下的临时目录，完整写完后原子改名为正式编号快照；未完成 `.partial-*` 目录不算正式快照，扫描/统计时忽略，新升级前清理旧 `.partial-*`。用临时文件加改名逐个原子替换程序与单元，daemon-reload、启用、重启并核对监听与设备名单导出；保留 state.json、saved 与既有快照。
+        - `upgrade-rollback` 不要求网关当前在运行：只校验最新正式编号快照完整且当前 state.json 的 schema 与快照一致，然后恢复上一版程序、单元和启停状态，启动并核对；保留当前 state.json、设备名单、登记/吊销/会话。没有正式快照时退出 0 且零改动；存在正式快照但缺失、损坏、不完整或 schema 不同时在改动前拒绝。成功后再删除该快照，使连续升级按后进先出逐次撤销。
+
+        4) `templates/remote/relay-server.sh`：
+        - 首次 install 的 relay 备份写清单：记录 bin、unit、conf（conf 原为目录时递归列出目录本身与内部每个条目的类型、权限与哈希）以及 enabled/active 状态记录；先写 `$BEFORE/relay.partial` 再原子改名 `$BEFORE/relay`。
+        - `remove` 在停服务或删任何文件前校验整份清单与备份；遇到 `$BEFORE/relay` 缺失且目标文件仍存在、或旧格式无清单、清单缺项、类型/权限/哈希不符时，一律退出非 0 且远端零改动，不得把备份缺失当作没有动过。不新增 relay 的 upgrade。
+
+        5) 文档：更新 `docs/public-access-runbook.md` 第 8 节升级说明，写明 20-gateway 的 `upgrade <SHA-256>` 与 `upgrade-rollback`、旧格式 saved 上可升级但整步 rollback 仍拒绝、有升级快照时 rollback 先拒绝、其它步骤没有升级操作；删除“升级程序=重跑 run”的旧句。`TestRunbook` 永久断言手册包含 `upgrade-rollback` 且不再有旧句。
+
+        6) 测试：`TestStepRollbackRequiresVerifiableSave` 覆盖本地步骤的旧格式（含仅 active/enabled 形状）、缺清单/条目/备份、内容/类型/权限不符、符号链接保存与恢复、原来不存在文件；`TestGatewayUpgradeRollback` 覆盖成功、哈希不符、`-h` 失败、未部署、其它步骤拒绝、旧格式 saved 上 upgrade→upgrade-rollback（旧 saved 不变）、两次升级后逐次撤销、schema 变化拒绝、state/登记保留、有快照时 rollback 拒绝、run 拒绝变化、run 在目标缺失时续跑修复、替换中断/重启失败后网关已停时 upgrade-rollback 恢复、无正式快照时 upgrade-rollback 退出 0、忽略只有 .partial 的无快照状态、04:00–08:00 拒绝 upgrade 但允许 upgrade-rollback、快照损坏、失败提示；`TestRelayRollbackRequiresManifest` 覆盖远端缺备份但目标仍在、旧格式、缺 enabled/active、conf 目录原有条目恢复。更新 `TestStepsPrintByDefault` 覆盖新操作与参数，全部旧测试保持通过。至少做三项变异并保留红日志：跳过保存清单校验、去掉升级快照 schema 检查、跳过 relay remove 缺备份校验；每项都必须让对应测试变红，还原后全绿。
+
+        7) 把红/绿/变异和测试日志存到 `/home/wx766/.local/share/dsh-handoff/fix-access-step-rollback-and-upgrade/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`；完成后只暂存本单改动提交，再执行下面的 command，然后把 t1 标 complete（用 apply）。命令输出须含 `T1_B4_OK`；失败即停手回报，不改门禁/断言。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-access-step-rollback-and-upgrade
+        test -s tools/dsh-access/rollback_upgrade_test.go
+        grep -qF '[req:access-operations#gateway-upgrade-rollback]' tools/dsh-access/*_test.go
+        grep -qF '[req:access-operations#rollback-requires-verifiable-save]' tools/dsh-access/*_test.go
+        grep -qF '[req:access-operations#steps-print-by-default]' tools/dsh-access/*_test.go
+        grep -qF 'python3' tools/dsh-access/templates/steps/20-gateway.sh
+        mkdir -p /tmp/dsh-access-b4
+        (cd tools/dsh-access && go test ./... -count=1 -v) > /tmp/dsh-access-b4/t1-tests.log 2>&1
+        grep -q '^--- PASS: TestStepRollbackRequiresVerifiableSave' /tmp/dsh-access-b4/t1-tests.log
+        grep -q '^--- PASS: TestGatewayUpgradeRollback' /tmp/dsh-access-b4/t1-tests.log
+        grep -q '^--- PASS: TestRelayRollbackRequiresManifest' /tmp/dsh-access-b4/t1-tests.log
+        grep -q '^--- PASS: TestStepsPrintByDefault' /tmp/dsh-access-b4/t1-tests.log
+        grep -qF 'upgrade-rollback' docs/public-access-runbook.md
+        if grep -qF '再执行对应步骤的 `run`' docs/public-access-runbook.md; then exit 1; fi
+        grep -qF 'upgrade-rollback' tools/dsh-access/runbook_test.go
+        echo T1_B4_OK
+  Verification:
+    t2-final-regression-and-verify:
+      text: t1 完成并提交、worktree 树干净后，按 `.strict-spec-driven/config.yaml` 的 `review_evidence.project_regression.command` 原样跑一遍完整回归确认无环境问题，再用 apply 把 t2 置 complete 并提交 tasks 状态，随后原样执行下面的 command 作为最终门。command 会内核校验完整回归命令为 622 字节且 SHA-256 为 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`，再执行该命令，核对范围白名单、回归成功标记、`strict-spec-cli verify`（valid、totalTasks=2、completeTasks=2、remainingPending=0、openQuestionCount=0、diagnostics 空），并复制证据到 handoff。不要改门禁、断言或放宽标记；失败保留日志并停手回报。完成后把红/绿/变异和最终日志保存在 `/home/wx766/.local/share/dsh-handoff/fix-access-step-rollback-and-upgrade/evidence/impl/`，并写 `IMPLEMENTER_HANDOFF.md` 与 `STATUS.md`（记录残余：未真实升级网关/未动 40-relay 远端、同 schema 新增字段风险、后续需副脑实现复核与归档）。本任务不归档、不合并 main、不打 tag；评审通过后由实施者归档并合推 dev。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-access-step-rollback-and-upgrade
+        D=/tmp/dsh-access-b4
+        mkdir -p "$D"
+        base=$(git merge-base HEAD dev)
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        allowed='^(docs/public-access-runbook\.md|tools/dsh-access/templates/.*|tools/dsh-access/[^/]+_test\.go|\.strict-spec-driven/changes/fix-access-step-rollback-and-upgrade/.*)$'
+        test "$(printf '%s\n' "$changed" | grep -vE "$allowed" | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_SCOPE_AND_CLEAN_OK
+        python3 -c "import sys,yaml,hashlib; c=yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']; b=c.encode(); assert len(b)==622 and hashlib.sha256(b).hexdigest()=='205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest()); sys.stdout.write(c)" > "$D/base-cmd.txt"
+        echo T2_CONFIG_COMMAND_LOCK_OK
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        echo T2_MARKERS_OK
+        strict-spec-cli verify fix-access-step-rollback-and-upgrade > "$D/verify.json"
+        python3 -c "import json,sys; d=json.load(open(sys.argv[1])); assert d.get('valid') is True, d; assert d.get('totalTasks') == 2, d; assert d.get('completeTasks') == 2, d; assert d.get('remainingPending') == 0, d; assert d.get('openQuestionCount') == 0, d; assert d.get('diagnostics') == [], d.get('diagnostics'); print('T2_VERIFY_OK')" "$D/verify.json"
+        E=/home/wx766/.local/share/dsh-handoff/fix-access-step-rollback-and-upgrade/evidence/impl
+        mkdir -p "$E"
+        for f in base-cmd.txt regression.log verify.json t1-tests.log; do if [ -f "$D/$f" ]; then cp "$D/$f" "$E/$f"; fi; done
+        chmod -R go-rwx "$E"
+        echo T2_EVIDENCE_COPIED
