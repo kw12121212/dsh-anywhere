@@ -1052,8 +1052,10 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         },
         probeDialer = work.keepwriting.core.NetworkReconnectCoordinator.ProbeDialer { timeoutMs ->
             val clean = graph.cleanUrl ?: return@ProbeDialer work.keepwriting.core.NetworkReconnectCoordinator.ProbeOutcome.NetworkFailure
+            // 绑定了家里电脑：网关答复了才算可达；旧入口或别的服务答 404/401 仍按连不上退避、转离线（phone-home-access）
+            if (graph.home.handles(clean)) return@ProbeDialer graph.home.probe(timeoutMs)
             var loopbackSocksFailure = false
-            val res = if (graph.home.handles(clean)) DialProbe.probe(clean, graph.connector, timeoutMs) else runCatching {
+            val res = runCatching {
                 DialProbe.probe(
                     clean,
                     DialProbe.Dial { h, p ->

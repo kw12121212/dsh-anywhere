@@ -8,8 +8,8 @@ change:
   lane: light
 summary:
   what:
-    - 绑定家里电脑后的重连探活改为以家里网关状态为准：只有通过家里的认证网关或明确可识别的网关状态响应才算可达；旧入口或其他服务返回的 404/401、非网关响应、路由/TLS 失败都按不可达处理，进入既有退避与两连败离线。未绑定的旧入口探活与分流保持原样。
     - 新增回归测试：在端口可达但 `/__gw/api/status` 返回 404/401 时，绑定后的 App 不出现约 1 秒一次的重连空转，退避按既有曲线增长，连续两次失败进入离线/可读错误，网关恢复应答后恢复在线并清零；结构测试锁定绑定/未绑定两条分支。
+    - 绑定家里电脑后的重连探活改为以家里网关的真实答复为准：合法的 `/__gw/api/status` 响应（含 `authenticated=false`）以及登录过期、吊销、换绑、限流等网关结构化拒绝算可达，交回既有 check-in/错误页处理；旧入口或其他服务返回的 404/401、HTML、非法 JSON、路由/无响应，以及网关明确表示暂不可用的 `upstream_unavailable`/`state_unavailable`/`device_list_unavailable` 不可达，进入既有退避与两连败离线。证书不受信保留现有 `TlsError` → check-in “有人冒充”可读提示，不按断网重试。未绑定的旧入口探活与分流保持原样。
   why:
     - Redmi 远程登记成功后，新 App 绑定后只走 13080 的设备网关（HomeAccess.kt:71,261、Discovery.kt:166），而当前 13080 仍是旧 dsh-web。重连探活 DialProbe.probe 只要收到 HTTP 状态行就算可达，旧入口对 `/__gw/api/status` 的 404/401 被当成 Success；NetworkReconnectCoordinator/NativeShell 随即清零 offlineFailureGate 并立即重新 beginConnect，形成约 1 秒一次、无退避、不转离线的循环。
     - 该循环违反 phone-home-access.problems-are-named（连不上时按原有离线方式处理）以及 android-dsbot 的退避/两连败离线行为；对用户是耗电、刷流量和永远“正在连接”，也会在切前门和后续设备上线时掩盖真实状态。
