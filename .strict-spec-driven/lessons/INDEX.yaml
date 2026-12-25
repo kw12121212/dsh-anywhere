@@ -1213,3 +1213,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/markdown-design-e95d0e.yaml
+    material-onprimary-design-1cdae7:
+      title: 改 Material 强调色槽位（onPrimary 等）前，先核默认主题与默认取该槽位的组件，把用户可见的变化面写进 design 与发版说明
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/material-onprimary-design-1cdae7.yaml
