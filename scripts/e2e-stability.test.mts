@@ -1,7 +1,8 @@
 // e2e 稳定性的结构断言（变更 fix-e2e-stability-offline-clear）。
-// 只读 package.json、e2e/pixel-chat-ops.spec.ts、e2e/home-access.spec.ts 与 playwright.config.ts，不起 Electron、不跑 e2e。
+// 只读 package.json、scripts/run-e2e.sh、e2e/pixel-chat-ops.spec.ts、e2e/home-access.spec.ts 与 playwright.config.ts，不起 Electron、不跑 e2e。
 // 三条断言各自对应一个已复现的偶发根因：
 //   1) 多个 worktree 并行跑 Electron e2e 时窗口、剪贴板与 fake 远端的时序互相干扰 → test:e2e 经跨 worktree 的 flock 串行。
+//      锁收在 scripts/run-e2e.sh：排队时打印等待提示，等满 2400 秒以 75 退出并说明没有启动测试（变更 fix-e2e-lock-wait-message）。
 //   2) pixel-chat-ops ⑥ 在恢复在线后清缓存并立刻断言 0 命中，而恢复在线后的后台重读会按设计重建索引 → 清缓存改到离线模拟下断言。
 //   3) home-access 的 bind() 在桌面显示指纹后立刻作答，可能早于家里终端显示指纹；网关按设计丢弃提前的输入 → 等终端显示同一指纹再作答
 //      （变更 fix-e2e-bind-and-sdk-preflight）。
@@ -69,10 +70,8 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
       devDependencies?: Record<string, string>
     }
 
-    // npm script 由 sh 执行，${XDG_RUNTIME_DIR:-/tmp} 在运行时展开：同一用户下所有 worktree 共用一把锁。
-    expect(pkg.scripts['test:e2e']).toBe(
-      'flock -w 2400 "${XDG_RUNTIME_DIR:-/tmp}/dsh-anywhere-electron-e2e.lock" playwright test'
-    )
+    // 锁、等待提示与超时说明都在 scripts/run-e2e.sh 里，由 e2e-lock-wait-message 锁住。
+    expect(pkg.scripts['test:e2e']).toBe('bash scripts/run-e2e.sh')
     // flock 是 util-linux 自带命令，不引入任何 npm 依赖。
     expect({ ...pkg.dependencies, ...pkg.devDependencies }).not.toHaveProperty('flock')
 
@@ -81,6 +80,21 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
     expect(config).toMatch(/^\s*workers:\s*1,\s*$/m)
     expect(config).toMatch(/^\s*retries:\s*process\.env\.CI\s*\?\s*2\s*:\s*0,\s*$/m)
     expect(config).toMatch(/^\s*timeout:\s*60_000,\s*$/m)
+  })
+
+  it('e2e-lock-wait-message：test:e2e 等锁时打印提示，等满 2400 秒以 75 退出并说明超时', () => {
+    const script = repoFile('scripts', 'run-e2e.sh')
+    // 同一用户下所有 worktree 共用一把锁，路径在运行时展开。
+    positionOf(script, 'XDG_RUNTIME_DIR:-/tmp')
+    positionOf(script, 'dsh-anywhere-electron-e2e.lock')
+    positionOf(script, 'playwright test "$@"')
+    // 先探测、忙时提示，再等锁执行；75 只表示没等到锁，测试自身的退出码原样返回。
+    const probe = positionOf(script, 'flock -n -E 75')
+    const waiting = positionOf(script, '等待锁（最多 2400 秒）', probe)
+    const run = positionOf(script, 'flock -w 2400 -E 75', waiting)
+    const timedOut = positionOf(script, '等待 Electron e2e 锁超时（2400 秒）', run)
+    positionOf(script, 'exit "$status"', timedOut)
+    expect(script.split('-E 75').length - 1, '两处 flock 都要用 -E 75').toBe(2)
   })
 
   it('e2e-offline-clear-runs-offline：pixel-chat-ops ⑥ 的清缓存与 0 命中断言在离线模拟下进行', () => {

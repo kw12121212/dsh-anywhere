@@ -7,7 +7,7 @@ sections:
   Implementation:
     t1-red-structural:
       text: 红基线（确定性失败回归测试；本任务只改 scripts/e2e-stability.test.mts，不改 package.json、不建 scripts/run-e2e.sh）：在 worktree（分支 fix/e2e-lock-wait-message，base dev 9d3fccf0，提案提交 f8464c94 后经 modify）的 scripts/e2e-stability.test.mts 中：① 更新现有 `e2e-lock-serializes-electron-runs` 用例：把 `pkg.scripts['test:e2e']` 期望改为 `'bash scripts/run-e2e.sh'`，保留「不新增 flock 依赖」与 playwright.config.ts workers/retries/timeout 口径断言；② 在现有 describe 内新增 `it('e2e-lock-wait-message：test:e2e 等锁时打印提示，等满 2400 秒以 75 退出并说明超时', ...)`：读取 `scripts/run-e2e.sh`，用 `positionOf` 断言包含 `XDG_RUNTIME_DIR:-/tmp`、`dsh-anywhere-electron-e2e.lock`、`flock -n -E 75`、`flock -w 2400 -E 75`、`playwright test "$@"`、等待提示 `等待锁（最多 2400 秒）`、超时提示 `等待 Electron e2e 锁超时（2400 秒）`、`exit "$status"`，并按位置断言顺序：探测 `flock -n -E 75` → 等待提示 → `flock -w 2400 -E 75` → 超时提示 → `exit "$status"`，且含 `-E 75` 两处；原有 6 条断言保留（其中锁用例按 ① 更新），文件头注释相应补充 flock 等待提示说明；共 7 条。只暂存 scripts/e2e-stability.test.mts 与 change 目录提交。原样运行下方 command（与 gates/t1.sh 逐字节一致，853B/c600a8f1c938361d），必须 EXIT=0 且输出 RED_RC=1 与 T1_LOCK_RED_OK（7 条中恰 2 failed / 5 passed，失败标题含 `e2e-lock-serializes-electron-runs` 与 `e2e-lock-wait-message`）；若不符，保留 /tmp/e2e-lock-wait/red.log 停手回报架构师，不放宽断言。完成后 strict-spec-cli apply fix-e2e-lock-wait-message 标 t1 complete 并提交。
-      status: pending
+      status: complete
       command: |-
         set -e
         D=/tmp/e2e-lock-wait
