@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: material-onprimary-design-1cdae7
+  title: 改 Material 强调色槽位（onPrimary 等）前，先核默认主题与默认取该槽位的组件，把用户可见的变化面写进 design 与发版说明
+category: ui
+status: active
+created_at: '2026-12-25T13:39:35.312Z'
+updated_at: '2026-12-25T13:39:35.312Z'
+context: fix-android-classic-accent-ink-contrast 把经典界面强调色上的文字墨色（onPrimary/onSecondary/onTertiary）从 core 的深墨/白改成纯黑/纯白择优；design 与派单的残余只写「经典界面部分按钮文字由白改黑（如 deepseek-light）属预期」。
+observation: 实现评审查出 deepseek 浅色是默认主题（也用于未连接页），多数浅色用户会直接看到变化；除了按钮文字，Material3 的开关圆点、勾选框对勾、日期选中态默认也取 onPrimary，按组件默认取色推断会一起变黑（未截图验证）；安卓与网页端在 deepseek、fei 浅色上的按钮文字颜色从此不同。变化符合方案方向，但可见面比 design 写的宽，且归档前没有做模拟器 / 真机目视。
+takeaway: 改 TeamColorScheme 这类 Material 槽位（primary / onPrimary / secondary / tertiary 及其 on 色）的取色时，先列三件事：受影响的内置主题里哪个是默认主题；哪些组件默认取该槽位（Material3 组件的默认取色）；与其它端是否出现口径差。把这份清单写进 design 的用户可见影响与发版说明，并在归档前做一次模拟器 / 真机目视。
+applies_when: 在 Android 客户端改 MaterialTheme.colorScheme 里强调色相关槽位（primary、onPrimary、secondary、onSecondary、tertiary、onTertiary）的取色，且 design 或派单要声明外观变化「属预期」或「不影响」时
+occurrences:
+  - origin: fix-android-classic-accent-ink-contrast
+    date: '2026-12-25'
+    evidence: 实现评审 R1 §2、§6（evidence/review/impl-review-r1.md；探针 impl-r1-probe/ink.py）；t1/t2 门 EXIT=0；归档提交含本 lesson

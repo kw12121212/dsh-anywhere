@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-classic-accent-ink-contrast
+approach:
+  - TeamColorScheme.kt：`val ink = pixelAccentInk(accent)`（import work.keepwriting.dshanywhere.pixelAccentInk），更新注释说明纯黑/纯白取优于 ≥4.5；不改 core。新增 scripts/android-classic-accent-ink.test.mts：结构断言 import/赋值/三槽位/旧 KDoc 消失；tokens 实算 accents(7×2) + themes(5×2) 共 24 个 accent 的纯黑/纯白最优对比最小 ≥4.5，且旧 core 口径至少一档 <4.5。至少 3 项变异；t1 门（结构测试 + assembleDebug + :app 单测）、t2 门（622B 回归 + verify 2/2）。L1：程序员实施、铁匠实现评审。
+decisions:
+  pure-black-white-classic-ink:
+    decision: TeamColorScheme 的 `ink` 改为 `pixelAccentInk(accent)`（纯黑/纯白中对比更高者），onPrimary/onSecondary/onTertiary 继续取 `ink`；KDoc 改为说明纯黑/纯白择优 ≥4.5，与像素界面同口径。
+    rationale: tokens 实算：旧 core 口径 deepseek-light 4.33、fei-light 4.49 <4.5；纯黑/纯白择优在 24 个 accent 上最低约 4.68 ≥4.5，且任意 my-* 自定义强调色也 ≥4.5（与 pixelAccentInk 同数学性质）。复用现成函数保持像素/经典同一口径，避免再造一套颜色算法。
+  app-only-change:
+    decision: 只改 app 的经典主题映射，不改 core TeamPrefs.inkOnAccent / TeamPrefsTest / Web accentInk 口径，也不改 PixelTheme.kt。
+    rationale: core 的 inkOnAccent 与网页端 accentInk 同口径并被 core JUnit 锁定，TeamColorScheme 是其唯一消费点；改 app 映射即可修经典界面且不动既有契约与测试，范围最小。
+  contrast-math-and-structure-test:
+    decision: 新增 scripts/android-classic-accent-ink.test.mts：结构断言（import/赋值/三槽位/旧 KDoc 消失）+ tokens 实算（24 个 accent 纯黑/纯白最优最小 ≥4.5、旧 core 口径至少一档 <4.5）。
+    rationale: 结构断言锁接线与注释，tokens 实算证明换色真的达标并记录旧口径问题；两者都可失败（基线缺 pixelAccentInk(accent) 与旧 KDoc 存在 → 结构红）。
+  l1-split:
+    decision: lane=light，L1；跳方案预审，程序员实施、铁匠实现评审；与 own-message markdown contrast 小单分开（本单只改强调色墨色）。
+    rationale: 改动 1 个生产文件 1 行映射 + KDoc + 新测试，低风险 UI 对比度修复，不改接口/规格。
+alternatives:
+  - option: 改 core TeamPrefs.inkOnAccent 为纯黑/纯白并更新 TeamPrefsTest
+    reason: 影响 core 契约与既有单测、与 Web 端 accentInk 口径分叉，范围更大；本单只在 app 映射改，core 不动；弃用。
+  - option: 只把 DARK_INK 从 0x141414 调深为纯黑、白保持
+    reason: 效果接近但不如纯黑/纯白直接择优；且 core 仍会被改动；弃用。
+  - option: 调整 tokens 里的强调色数值
+    reason: 改主题色板并影响 Web/像素，超出本单；弃用。
+  - option: 只针对 deepseek/fei 两个强调色特判
+    reason: 硬编码特例，my-* 自定义仍可能不足；纯黑/纯白择优于任意颜色通用；弃用。
+  - option: 同时改强调色当文字（primary 文本）的对比
+    reason: '残余 #3 涉及以 primary 前景色显示的文本（paper 浅 2.53、sky 最低 2.24），方案与面更大，另单；弃用。'
+risks:
+  - 经典界面部分强调色按钮的文字会由白改黑（如 deepseek-light），视觉变化属预期（为达 ≥4.5）；未做模拟器/真机观感验证，CLOSURE 记残余。
+  - 复用 pixelAccentInk 在 root 包、TeamColorScheme 在 ui.theme 包：靠 Kotlin internal 模块内可见；若未来重构移动/改签名，结构测试与 import 需同步。
+  - 结构断言绑定表达式文本，等价重写可能误红；tokens 实算阈值来自 2026-12-25 tokens（旧口径 <4.5 的枚举/最小值）；tokens 变化需同步测试。
+  - '仅修「强调色做底」的墨色；「强调色当文字」（TextButton/链接 primary on background）仍可能 <4.5（残余 #3），本单不处理，避免写成已修。'
+  - 'my-* 自定义主题的正文对比不由本单保证（残余 #6）；强调色墨色本身任意颜色 ≥4.5。'

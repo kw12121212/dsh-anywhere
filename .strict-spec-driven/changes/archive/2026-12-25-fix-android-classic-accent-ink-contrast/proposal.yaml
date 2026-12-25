@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-classic-accent-ink-contrast
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 经典界面强调色上的文字墨色（TeamColorScheme.ink）改用纯黑/纯白中对比更高者（复用 pixelAccentInk），不再取 core TeamPrefs.inkOnAccent 的深墨 0x141414/白；deepseek-light 4.33:1、fei-light 4.49:1 提升到 ≥4.5（tokens 实算最低约 4.68）。
+    - 新增源码结构断言与 tokens 对比实算测试，锁定三处 onPrimary/onSecondary/onTertiary 用新墨色、core 墨色口径未被修改、纯黑/纯白最小对比 ≥4.5 且旧口径确有 <4.5 的档位。
+  why:
+    - 'HUD 主题单残余 #4：经典界面强调色墨色仍是 core 口径，deepseek-light 4.33、fei-light 4.49，低于 4.5；像素界面用 pixelAccentInk 最低 4.68，同一 App 两套标准不一致，影响论证/按钮可读性。'
+    - core 的 inkOnAccent 与网页端 accentInk 同口径且有 core 单测锁定，本单只在 app 的经典主题映射改用纯黑/纯白，不改 core 与网页对齐契约；任意强调色（含 my-* 自定义）取纯黑/纯白最优都 ≥4.5。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/TeamColorScheme.kt：ink 改用 pixelAccentInk(accent)、import 与 KDoc 更新。
+    - 新增 scripts/android-classic-accent-ink.test.mts（结构 + tokens 对比实算）；tasks 内红基线/变异/门要求。
+  out:
+    - 不改 core TeamPrefs.inkOnAccent、TeamPrefsTest 或 Web 端 accentInk 口径；不改 PixelTheme.kt/pixelAccentInk 实现；不改规格/技术标准/场景（不新增 delta-tech/delta-spec/delta-scene）。
+    - '不改强调色当文字（primary 文本）的对比（残余 #3，另单）；不改主题色板/tokens/其它颜色映射；不改产品逻辑/依赖/CI/完整回归命令；不涉及 Electron/Go/服务端/发版。'
+unchanged_behavior:
+  - 有强调色背景的按钮/选中态仍取 MaterialTheme.colorScheme onPrimary/onSecondary/onTertiary，只是墨色从 core 深墨/白改为纯黑/白择优；非强调色槽位、背景、surface、文本色映射不变。
+  - core 的 inkOnAccent 与既有 core 单测不变；像素界面 pixelAccentInk 与 PixelHudTheme 不变；完整回归（622 字节）与 :app 既有 15 条单测不变。
