@@ -52,7 +52,7 @@ sections:
   Verification:
     t3-final-regression-and-verify:
       text: '最终回归与 verify 门：确认 t1、t2 均 complete 且树干净后，先 strict-spec-cli apply fix-offline-clear-stale-writeback 标 t3 complete 并提交 tasks 状态，再原样执行下方 command（与 gates/t3.sh 逐字节一致，2765B/10cd3273b40ed79f）：源码锚点（`cacheWriteToken(origin: string): number`、`offlineStore.cacheWriteToken(origin)`、结构测试含 `e2e-offline-hit-stale-writeback`）；范围白名单只允许 `src/main/pixel-offline.ts`、`src/main/index.ts`、`src/main/pixel-offline.test.ts`、`scripts/e2e-stability.test.mts` 与本 change 目录且四文件确有改动；红线（e2e、electron、android、tools、package.json、package-lock.json、playwright.config.ts、vitest.config.mts、.strict-spec-driven/config.yaml、.github/workflows、testdata、assets）零改动；树干净无未跟踪；622 字节回归原文（sha256 205db76f…7e11）bash -c 执行 EXIT=0；标记齐全（vitest Test Files/Tests passed、All files、e2e passed、Go 五项 ok、像素六项）；`node scripts/native-retirement.mts` 得 NATIVE_REFERENCES=0；verify 3/3（valid、totalTasks=3、completeTasks=3、remainingPending=0、openQuestionCount=0、diagnostics 空）。把 /tmp/offline-clear-stale/ 产物（red/green 日志与 JSON、typecheck.log、build.log、regression.log、guard.out、verify.json、base-cmd.txt）复制到 ~/.local/share/dsh-handoff/fix-offline-clear-stale-writeback/evidence/impl/，写 IMPLEMENTER_HANDOFF.md/STATUS.md 并记残余（代际仅内存、结构断言按源码形状匹配、cacheRead try/catch 不变、e2e ⑥ 偶发无法靠重复跑证明概率归零；清除后新发起的读取含恢复在线后的预取/刷新仍会重建索引，在线点清除后稍后又能搜到属现有设计；`askHome` 被拒后重发沿用旧令牌，期间若清除则该次应答不入缓存；换源只有单测未做真实 Electron 复现；L2 预审/实施铁匠、实现评审架构师兜底无独立复核）。失败保留日志停手回报，不改门禁/断言/用例；不 archive、不合推 dev、不清理 worktree。'
-      status: pending
+      status: complete
       command: |-
         set -e
         D=/tmp/offline-clear-stale
