@@ -1,6 +1,6 @@
 // 各安装包格式的解包由假命令扮演（把夹具放进输出目录）；zip、APK、deb 另用真实 7z / dpkg-deb 走一遍。
 import { spawnSync } from 'node:child_process'
-import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { chmodSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -124,6 +124,22 @@ describe('桌面安装包', () => {
     calls.length = 0
     packageRootProblems(dmg, pinned, { platform: 'linux', exec: (c, a) => void calls.push(`${c} ${a[0]}`) })
     expect(calls).toEqual(['7z x'])
+  })
+
+  it('dmg 挂载目录里的目录符号链接（Applications → 外部目录）不参与遍历', () => {
+    // 模拟 electron-builder 的 macOS DMG：挂载目录里既有真实 app 的 asar，也有
+    // Applications -> /Applications 符号链接。外部目录放一张不合规的 asar，
+    // 如果递归遍历跟随符号链接，就会把外部文件也当成载体并报「缺少备用根」。
+    const dmg = put(join(dir, 'symlink.dmg'))
+    const external = join(dir, 'symlink-external')
+    put(join(external, 'bad.asar'), appAsar([homeCA.cert]))
+    const exec: Exec = (_cmd, a) => {
+      if (a[0] !== 'attach') return
+      const mount = a[a.indexOf('-mountpoint') + 1]!
+      put(join(mount, 'DSH Office.app/Contents/Resources/app.asar'), appAsar(GOOD))
+      symlinkSync(external, join(mount, 'Applications'), 'dir')
+    }
+    expect(packageRootProblems(dmg, pinned, { platform: 'darwin', exec })).toEqual([])
   })
 })
 
