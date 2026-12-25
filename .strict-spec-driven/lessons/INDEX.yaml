@@ -1208,3 +1208,8 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/ui/border-hover-css-computed-fbce32.yaml
+    markdown-design-e95d0e:
+      title: 改经典聊天页的气泡或 Markdown 组件时，像素聊天复用同一页面会同步变色：design 写「像素不受影响」前先查页面复用
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/ui/markdown-design-e95d0e.yaml
