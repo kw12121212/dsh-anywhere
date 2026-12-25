@@ -38,9 +38,18 @@ const spawnExec = runnerExec((command, args) => {
 
 /** 列出目录下（递归，不跟随符号链接）满足条件的文件。 */
 function filesUnder(dir: string, wanted: (name: string) => boolean): string[] {
-  return readdirSync(dir, { recursive: true, withFileTypes: true })
-    .filter((e) => e.isFile() && wanted(e.name))
-    .map((e) => join(e.parentPath, e.name))
+  const files: string[] = []
+  const walk = (current: string): void => {
+    for (const entry of readdirSync(current, { withFileTypes: true })) {
+      const path = join(current, entry.name)
+      // readdirSync({ recursive: true }) 会跟随目录符号链接；DMG 里的
+      // Applications -> /Applications 会因此把整个 /Applications 卷进来。
+      if (entry.isDirectory()) walk(path)
+      else if (entry.isFile() && wanted(entry.name)) files.push(path)
+    }
+  }
+  walk(dir)
+  return files
 }
 
 interface AsarNode {
