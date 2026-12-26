@@ -1,0 +1,52 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: all-platform-chat-cache-first
+open:
+  - id: desktop-classic-scope
+    question: 「全平台」是否包含桌面端默认的经典版（零 preload 的远程 DSH 网页）？
+    context: 桌面端默认启动进入经典版：Electron 只加载远程 DSH 网页（零 preload），App 没有本地对话数据缓存；要做到「进入对话先显示本地缓存再自动同步」，只能改 DSH web 自身、或调整产品默认界面/架构。请老板选：A（推荐）本次覆盖所有应用自有对话界面（Android 经典界面+像素办公室、桌面像素办公室），桌面经典版维持现有外壳级恢复并明确不纳入；B 同时要求桌面经典版，需另立变更改造 DSH web 或改默认界面，工期/范围另计并回头修订本 change。
+    status: open
+    kind: requirement
+  - id: android-runtime-evidence
+    question: Android 运行时验收是否接受 Windows 模拟器 + mock/代理证据，还是必须 Redmi 真机？
+    context: Redmi 427076ea 当前停在升级测试现场等老板选 ②/③，且本次红线不碰 Redmi；Windows AVD（API 36）可驱动现有 mock/代理做弱网/离线验收。A（推荐）：本 change 的 Android 运行时证据用 Windows 模拟器 + 单测/结构测试，Redmi 真机待解禁后再补/另排、不阻塞本 change；B：必须 Redmi 真机才完成验收 → 相关验收任务等待 Redmi 授权/排期，或另排，不能擅自动 Redmi。
+    status: open
+    kind: technical
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 用户原话：『每次进入对话 应该先显示离线内容，然后自动同步最新内容』——即目前进入对话没有稳定做到先显示离线内容、再自动同步最新内容；受影响的是使用 dsh-anywhere 各平台客户端的用户。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 用户原话：『每次进入对话 应该先显示离线内容，然后自动同步最新内容』，并明确『适用于全平台』。完成后，用户在 Android 与桌面端每次进入对话，都先看到该对话的本地离线内容，再自动同步最新内容。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 用户在本轮对话直接提出该要求并补充『适用于全平台』；未提供额外的事故、期限或外部触发事件。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 本次红线（Chief 转达）：不发布、不合并 main、不打 tag、不动网关/前门/13083/华为/Redmi/现网/更新目录；不改变既有离线缓存/队列、写操作与现网行为（详见 proposal 的 unchanged_behavior）。桌面经典版是否纳入见 open question desktop-classic-scope。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 用户明确『适用于全平台』，指 dsh-anywhere 所有客户端平台：Android App 与 Windows/macOS/Linux 桌面前端。用户未区分桌面经典版与像素办公室；桌面默认经典版是零 preload 的远程 DSH 网页、无本地对话缓存，是否包含在本次范围列为 open question desktop-classic-scope，待老板拍板。
+    status: resolved
+    kind: requirement
+    answered_by: human

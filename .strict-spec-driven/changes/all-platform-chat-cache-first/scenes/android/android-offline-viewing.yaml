@@ -1,0 +1,32 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-offline-viewing
+operations:
+  ADDED:
+    exception_flows:
+      entry-sync-failure:
+        trigger: 进入有本地缓存的对话后，在线刷新失败/返回缓存回退，或连接处于离线
+        steps:
+          keep-cache-and-retry:
+            action: 离线沿用既有连接状态胶囊/离线提示；在线刷新失败时保留已显示缓存可读、不清空不跳底，并显示不阻塞内容、不在列表滚动区的「同步失败，正在显示缓存内容」提示与可点击/可聚焦重试；点重试保留内容、阅读位置与草稿且不跳底；恢复网络或下一次刷新成功后提示清除并合入最新；离线仍按既有自动重连/轮询自动同步
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: offline-first-chat-display
+      stale-response-after-switch:
+        trigger: 切换对话/分段、重进对话、清缓存或换源后，旧缓存回调或网络/更早分页响应晚到
+        steps:
+          discard-stale:
+            action: 旧结果被丢弃：不显示、不写缓存、不改当前目标的列表、游标、阅读位置、加载态或同步失败状态；当前目标按自身缓存/刷新结果显示
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: offline-first-chat-display
+    main_flow:
+      enter-chat-cache-first:
+        action: 用户每次进入对话（冷启动后进入、切换 Bot 私聊/群聊/DSH Agent 会话、重进已打开的会话）先把当前显示绑定到该对话：有本地缓存立即显示该对话的缓存内容（含已缓存更早分页与媒体）并按持久化阅读锚点恢复（必要时沿缓存更早分页最多水合 3 页、不等网络）；没有可显示缓存时显示明确加载态而不是空白或「还没有消息」；随后后台自动同步最新内容并原地增量合入，不清空已显示内容与流式气泡、不跳回底部、草稿保持；旧会话/旧请求/旧分段/已清缓存或换源后的迟到结果不覆盖当前对话
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: offline-first-chat-display
+  MODIFIED: {}
+  REMOVED: {}

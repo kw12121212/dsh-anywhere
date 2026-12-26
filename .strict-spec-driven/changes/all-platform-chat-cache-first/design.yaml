@@ -1,0 +1,70 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: all-platform-chat-cache-first
+approach:
+  - 复用既有每平台离线缓存与通信通道，不新增存储、不迁移 schema、不改协议：Android 继续用 OfflineStore/OfflineCache 的按源页面缓存（页面 128MiB、最近一页置顶、更早分页 LRU、媒体 256MiB）与 ChatCache/ScrollAnchorMemory/ChatReadingAnchor、PhonePrefsStore 草稿；Electron 像素办公室继续用主进程 pixel-offline.sqlite 读缓存与 localStorage 阅读锚点/草稿、既有 offlineReadCache 受控通道。两端分别以 Kotlin/Compose 与 TypeScript/Preact 实现同一行为契约（无法共享运行时），以 delta-spec 与对称测试矩阵统一口径；纯状态判定（进入显示态/加载态/同步失败态）下沉到 android/core 与渲染层可测函数。
+  - Android 进入对话状态机：ChatController/RoomChatController 把「当前显示内容所属目标」与行/提示/错误/阅读锚点在同一 executor 步内一起提交（目标标记只在行/清空落定后更新）；页面仅在标记等于当前目标时渲染内容，否则显示加载态；切换目标/重进时 loading 期间绝不显示上一目标的 rows/notice/error/滚动位置。openingEmpty 只在当前目标的缓存或首次网络结果落定（或空态/离线空态/错误态决定）后转 false；拆出 android/core 纯状态判定 helper（进入显示态：loading / offline-loading / empty / content / error；同步失败提示是否显示）配 JUnit，控制器与页面只做映射。读通道保留 TwoPhaseRead：缓存先上屏，网络刷新随后；缓存回调带打开/目标代际票据（目标切换、分段切换、清缓存、换源均递增/作废），网络结果沿用 ReadFlight 代际与当前目标校验；更早分页/锚点水合保留现有 loadEarlierGen/anchorHydrationGen 并补齐检查。缓存上屏后若当前目标是冷启动且有持久化阅读锚点，立即按既有 3 页上限沿缓存水合恢复位置，不等待网络；fresh 合并/失败/重试不再触发 jumpSignal 或重置位置。
+  - Android 缓存回退与同步失败：缓存回退读结果必须与真实网络成功可区分——给内部读结果加默认 false 的来源标记（例如 DsbotApi.Result.Ok 的 fromCache 布尔字段或专用结果类型），由 OfflineCache.fallback/cached 置真、真实网络 Ok 保持 false；写路径/端点/缓存内容不变。控制器据最近一次刷新结果维护 syncFailed（刷新失败或返回缓存回退且已有行时置真，真实成功、换目标或清缓存时清除）。离线继续沿用既有连接状态胶囊/离线空态/自动重连；当 offlineHint == null 且当前目标有行时，聊天页显示不阻塞内容、不进入列表滚动区的内联提示「同步失败，正在显示缓存内容」+可聚焦/可点的「重试」（Android 放输入区上方既有 notice 位）；重试走不清行、不 jump、不丢草稿的刷新路径（openOnExecutor(id, keepStream=true)，不传 jump），成功后清除 syncFailed；离线恢复后由既有重连、15 秒前台兜底轮询与 refreshIfOpen 自动同步。
+  - Electron 像素办公室 ChatPanel：把 items/outbox/流式提示等展示状态按 sessionKey（mode+targetId+sessionId）作用域化——状态记录所属键，渲染只使用等于当前键的状态；目标切换的首次渲染不再出现上一会话消息、提示或草稿残留。目标切换后加载态保持到该目标缓存读与首次刷新有结果（缓存命中非空即上屏；空/未命中则等首次结果），空态（还没有消息/群聊空态）只在加载结束后显示。保留缓存先读后网络刷新、按消息 id/applyChatRefresh 合并、阅读锚点（首个非空 items 恢复，缓存即可恢复）与草稿；loadLatest 的缓存读与刷新纳入统一单飞+请求序号（同目标最多一请求在途，后续触发排队一次），fetchEarlier 同样校验 sessionKey+loadGen+viewPart，过期结果丢弃且不改列表/游标。刷新 !ok 且已有内容时显示面板内「同步失败，正在显示缓存内容」提示+重试（不清空、不跳底），成功/切目标清除；离线由既有 offline badge/状态条表示，不新增占屏离线条。新增中英文文案并保留可读名称与键盘可达。
+  - 测试与验收：Android 新增 core JUnit（进入/加载/失败状态判定与不变量）+ scripts 结构测试（锁定控制器/页面/读通道路径、目标代际与无状态回退）+ Windows API 36 模拟器（mock 服务 13097 + 延迟/失败代理 13100）行为验收（有缓存/无缓存进入、慢同步、失败保留与重试、切会话旧响应晚到、恢复网络同步、草稿/位置保持）；Electron 扩展 ChatPanel.test.tsx（目标切换不显示旧会话、加载态、失败提示+重试、慢同步合并、草稿/锚点）与 e2e/pixel-offline-first.spec.ts（缓存先显、慢响应/失败、切会话竞态、重连自动同步）；最后执行 config.yaml 完整回归命令并留存证据。测试不碰 Redmi、不依赖真实网络。
+  - Electron 像素办公室 DSH Agent 会话（ManageAgentsPanel）：agentMessages、加载态与同步失败/重试按当前 activeAgent.id 作用域化；切换 Agent 的首帧不显示上一 Agent 的消息/空态，先读 offlineReadCache 缓存并上屏、再经 call(agent-chat) 刷新；读取与刷新带请求代际/当前 Agent 校验，旧响应丢弃且不写状态；刷新 !ok 时保留已有缓存可读并显示不阻塞内容的同步失败提示与可重试入口（data-testid chat-sync-failed/chat-sync-retry；加载态 chat-loading），成功或切 Agent 清除；不新增 Agent 草稿持久化，不清空输入框内容。
+decisions:
+  reuse-existing-caches:
+    decision: 复用 Android OfflineStore/OfflineCache/阅读锚点/草稿与 Electron 像素离线库/offlineReadCache；不新增缓存层、不改 schema、配额、清理与源隔离。
+    rationale: 需求缺口在进入时的显示顺序、目标作用域、加载/失败提示与过期保护，不是缓存能力；新增第二套缓存/迁移会放大风险并违反既有离线口径。依据 state-persistence 的 cache-clear-scope-and-reclaim 与 user-content-separate-from-cache-store，缓存与用户内容现有边界保持不变。
+  target-scoped-render-state:
+    decision: 两端把展示状态绑定当前目标：Android 控制器在行/清空落定后发布目标标记，UI 仅在目标匹配时渲染该目标状态；Electron ChatPanel 按 sessionKey 作用域化状态并只渲染当前键的 items/提示/草稿。目标不匹配或首次结果未到显示加载态，禁止显示上一会话内容/提示/滚动位置。
+    rationale: 当前共享控制器与始终挂载的 ChatPanel 在切换首帧会暴露上一会话状态；老板要求每次进入对话先显示该对话的离线内容，旧会话内容覆盖当前对话不可接受。
+  pure-logic-in-core:
+    decision: Android 将进入/加载/同步失败显示态判定与目标/代际不变量做成 android/core 纯逻辑并配 JUnit，控制器/页面仅映射状态；Electron 对应判定留在可单测的渲染层纯函数/组件。
+    rationale: android-client 的 pure-logic-in-core 与 :app 无 Compose 单测环境的既成约束：纯判定下沉 core 可获得可回归的行为覆盖，避免条件散在页面导致缺陷无拦截。
+  distinguish-cache-fallback:
+    decision: 缓存回退读结果必须可区分于真实网络成功：由 OfflineCache.fallback/cached 标记 fromCache（例如给 DsbotApi.Result.Ok 加默认 false 的内部只读布尔或专用结果类型），真实 Ok 不标记；控制器据最近一次刷新结果维护 syncFailed，成功/换目标/清缓存清零。写路径、端点与缓存内容不变。
+    rationale: 现有 postBot 在网络失败时用缓存应答冒充 Ok，导致有缓存时在线刷新失败完全静默；需求要求同步失败可读并可重试，必须区分来源又不能改变离线回退行为。
+  inline-sync-notice-and-retry:
+    decision: 同步失败提示为聊天页内联、不占屏、不在列表滚动区内的错误提示+可点/可聚焦「重试」；仅在当前目标有可读缓存且离线状态未覆盖（offlineHint == null / 桌面非离线）时显示；离线只沿用既有连接状态胶囊/离线徽标；重试走不 jump、不清行、不清草稿的刷新路径，成功后清除。新增文案中英双语、可读名称并保持键盘可达。
+    rationale: 需求明确要求同步失败或离线时保留缓存可读并显示离线/可读错误、可重试；既有离线口径不允许再显示占屏离线条，且 android-client 的 android-transient-notice-overlay 要求瞬态提示不挤压版面。
+  cache-generation-guard:
+    decision: 两阶段缓存回调带目标与打开代际票据（目标/分段切换、清缓存、换源均作废），网络刷新沿用 ReadFlight 代际，更早分页/锚点水合沿用 loadEarlierGen/anchorHydrationGen 并补齐检查；过期回调不得改行、游标、缓存、锚点、loading 或 syncFailed。
+    rationale: 老板要求旧会话/旧请求结果不得覆盖当前对话；现有缓存回调与 Electron fetchEarlier 只做部分校验，快速切换/重开/换分段时可能上屏旧页或污染状态。
+  anchor-restore-on-cache:
+    decision: Android 缓存上屏后立即按持久化锚点恢复（必要时沿已缓存更早分页最多 3 页），不等待网络；fresh 合并不重置锚点、不触发 jumpSignal；Electron 保持首个非空 items 恢复锚点且在缓存/刷新合并期间不重复恢复、不跳底；重试不改变位置。
+    rationale: 现状 Android 冷启动有缓存时等 onFresh 才 resolvePendingAnchor，慢网下先看到底部再跳；需求要求先显示离线内容并保持阅读位置，不与同步结果耦合。
+  desktop-scoped-loading-and-single-flight:
+    decision: Electron ChatPanel 目标切换先以 sessionKey 隐藏旧状态并进入加载态；loadLatest 的缓存读与刷新用请求序号单飞（同目标一在途一排队），仅键/代际/分段匹配时应用结果；刷新失败且有内容时置 syncFailed 并显示提示+重试，成功/切目标清除；空态只在首次加载结束后显示。
+    rationale: ChatPanel 始终挂载（切页签保持草稿/流式），effect 重置晚一拍，不按 sessionKey 作用域化会在切换首帧显示旧会话并闪空态；单飞+序号避免初始/feed 刷新重复与旧响应覆盖。
+  test-evidence-matrix:
+    decision: 验收按平台分别取证且互不替代：Android core JUnit + scripts 结构测试 + Windows 模拟器 13097/13100 弱网/切会话场景（截图与日志）；Electron vitest 单测 + Playwright e2e；两端通过后执行完整回归并留证据；不使用 Redmi、真实生产网络或真实服务。
+    rationale: Chief/老板要求全平台证据；项目既有 :app 无 Compose 单测、设备验收不进 CI，模拟器 + 单测/结构测试是既有等效证据口径（android-client 的 android-build-outside-gate 与 android-visual-evidence）。
+  desktop-classic-pending-scope:
+    decision: 桌面经典版不进入本变更实现：它是零 preload 的远程 DSH 网页、无本地对话缓存；本变更覆盖应用自有对话界面，经典版纳入与否作为 open question 交老板。依据 electron-layout-security 的 dual-mode-classic-pixel-isolation 与 pixel-renderer-preload-separate，不往经典远程页注入桥/缓存脚本来假造该行为。
+    rationale: 不得为满足行为破坏远程页零 preload 隔离；若老板要求经典版，须另立变更改 DSH web 自身或调整默认界面，不能在本 change 假装已有缓存。
+  electron-agent-chat-entry:
+    decision: Electron 像素办公室 DSH Agent 会话（ManageAgentsPanel）纳入本次 enter-chat 收口：状态按 activeAgent.id 作用域化，首帧隐藏迁移数据并显示加载态，缓存先显后刷新，失败保留缓存+提示+重试，请求按 Agent/代际过期丢弃；沿用既有 offlineReadCache 与 call(agent-chat)，不改主进程与 preload。
+    rationale: DSH Agent 会话也是用户会「进入的对话」，现有 ManageAgentsPanel 已有缓存先读但切换首帧/加载态/失败提示与竞态守卫同样缺失；若只收口 ChatPanel 会在同一像素办公室留下不一致口径。依据既有 pixel-office-offline-first 的 agent-chat-cached-first 场景与 half-app 约束，纳入可保持一套行为契约。
+alternatives:
+  - option: 进入对话先清空显示（loading）再等缓存上屏
+    reason: 会让已有缓存的进入先闪空屏，违背「立即显示本地缓存/离线内容」；只应隐藏不属于当前目标的状态，不应清空目标自身的当前显示。
+  - option: 有缓存时继续用缓存 Ok 顶替网络失败，不另做失败提示，只靠全局离线状态
+    reason: 连接仍在线时（瞬态网络失败/端点失败）界面会静默显示旧内容，用户无法知道未同步且无重试；需求明确要求显示可读错误/离线并可重试。
+  - option: 为两端新建统一缓存/状态服务或给像素页新增 preload/IPC 通道
+    reason: Kotlin/TS 无法共享运行时；新增通道会扩大封闭安全面、需改 preload 键数/生成白名单与 e2e 断言，而现有 offlineReadCache 与缓存已足够，行为收口不需要新通道。
+  - option: 把桌面经典版也纳入：注入 preload/脚本或代理其 API 做本地缓存
+    reason: 破坏零 preload 的远程页隔离（electron-layout-security 的 dual-mode-classic-pixel-isolation / pixel-renderer-preload-separate），且远程页渲染顺序不受控；若老板要求，应改 DSH web 或产品默认界面，另立变更。
+  - option: 在 Android :app 引入 Compose 单测框架或 Robolectric 验证 UI 行为
+    reason: '`:app` 无 Compose 测试环境且设备验收不进 CI；沿用项目既有 core JUnit + scripts 结构测试 + 模拟器验收符合 android-client 的 android-build-outside-gate。'
+  - option: 调整缓存 schema 增加「已同步时间/游标」持久字段判定陈旧
+    reason: 需求不需要新持久状态；额外字段需迁移并可能破坏旧缓存兼容；本轮只以运行期 fromCache/syncFailed 信号与目标/代际校验解决。
+risks:
+  - 目标标记与 rows 跨线程写入 Compose state：若不在同一次 executor 提交里落定，页面可能停在中间态或误显示旧行；需结构测试与模拟器 A→B→A/分段切换验证。
+  - 给 DsbotApi.Result.Ok 增加字段或改读结果类型会影响 core 单测与构造点；必须保持默认构造/既有调用兼容并跑 android core 全量测试。
+  - 缓存回退与离线提示可能重复/冲突：仅当非离线且当前目标有行时显示同步失败提示，离线沿用既有胶囊，避免违反不显示占屏离线条或提示漏清。
+  - 缓存上屏立即恢复锚点可能触发最多 3 页水合：离线走缓存回退、弱网可能挂起；需代际/锁守卫、避免重复水合、失败回落底部且不阻塞首屏。
+  - 清缓存/换源/分段切换与在途缓存/刷新/更早分页交互：旧回调可能写回或覆盖；除代际外还需目标/源票据并在清缓存/换源时作废。
+  - Electron 首帧闪旧会话：仅靠 useEffect 重置不够，必须按 sessionKey 渲染期作用域化；单测要覆盖 targetId/sessionId/mode 变化的首个渲染帧。
+  - 新加载态/失败提示涉及中英文案、可读名称、对比度与键盘操作；需按既有 i18n/无障碍用例验证，不能遮挡输入框或列表。
+  - e2e 慢同步/弱网依赖 fake 延时，可能引入不稳定等待；沿用既有 fake 与条件等待，不写固定 sleep。
+  - Android 运行时验收用模拟器（不碰 Redmi）与真机 MIUI/键盘/性能可能有差异；若老板/Chief 要求真机证据，需等 Redmi 升级测试授权后再排，不能擅自使用。
+  - 桌面经典版范围未定：若老板选 B，本 change 范围/工期/设计要回改并另评估（本方案不假装覆盖）。
