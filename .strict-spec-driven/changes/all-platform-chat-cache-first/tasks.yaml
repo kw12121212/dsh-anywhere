@@ -15,7 +15,7 @@ sections:
         3) 缓存回退与同步失败：让「来自缓存回退的 Ok」与真实网络成功可区分（例如给 DsbotApi.Result.Ok 加默认 false 的内部只读标记 fromCache，由 OfflineCache.fallback/cached 置真，真实网络 Ok 保持 false；或等效内部结果；现有构造/调用/离线回退语义保持兼容）。控制器在最近一次刷新为失败或缓存回退且当前目标有可显示行时置 syncFailed；onFresh 收到 fromCache == true 时不得当作真实成功——不清 syncFailed、不改 currentSessionId、不标已读、不覆写非空 rows/流式气泡/阅读位置，仅 rows.isEmpty() 时才可用它上屏；真实网络 Ok 才清 syncFailed；换目标/清缓存清零。离线沿用既有连接状态胶囊/离线空态/自动重连；当 offlineHint == null 且当前目标有行时，聊天页显示不占屏、不进列表滚动区的内联提示「同步失败，正在显示缓存内容」/English 与可点/可聚焦「重试」/Retry（可读名称、键盘可达）；重试走不清行、不清草稿、不 jump 的刷新（openOnExecutor(id, keepStream=true)）；成功后清除；无缓存刷新失败沿用既有加载失败/恢复卡路径。
         4) 网络刷新、更早分页、锚点水合结果按当前目标与读取代际/分段校验；保留既有 ReadFlight、loadEarlierGen、anchorHydrationGen、stateReady/retryBlockedByPendingState 守卫与行为；旧结果不改任何当前状态、不写缓存。
         5) 测试与证据（固定文件/标识名以便门锁定）：在 android/core/src/main/kotlin/work/keepwriting/core/ChatEntryState.kt 放进入/加载/同步失败纯状态判定，在 android/core/src/test/kotlin/work/keepwriting/core/ChatEntryStateTest.kt 配 JUnit（类名 ChatEntryStateTest，覆盖 loading/offline-loading/empty/content/error 判定与 syncFailed 提示可见性）；新增 scripts/android-chat-entry-cache-first.test.mts（至少一个用例标题含 chat-entry-cache-first），锁定页面只在目标匹配时渲染、目标未绑定/加载中不显示旧内容或空态、loading vs empty 文案、缓存票据过期丢弃、缓存优先阶段锚点水合只走本地缓存且未命中且 onFresh 在途时保留 pendingAnchor、fromCache Ok 不覆盖非空行或误清 syncFailed、不跳底重试、首次 state 守卫未改等契约；适配被本次改动影响的既有结构测试（仅按新口径并注明原因），其余既有断言保持。留失败基线/变异证据与全绿日志到 ~/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/（0700/0600）。不碰 Redmi，不发布，不合 main，不打 tag。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
