@@ -1,0 +1,171 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-retry-before-first-state
+sections:
+  Implementation:
+    retry-guard-first-state:
+      text: |-
+        修 Android 连接守卫 B「首份 state 前点重试」（L1；fix-android-connection-state-guards 的 retryFailed 守卫只查 lastState == null，feed 重连后 lastState 未清空，新连接 state 在途/未起跑时手动重试会派发 send）。按 Chief 08:18 裁决加固：按 feed 连接代际判「当前连接是否已应用 state」，用 feedGeneration（普通 feed 退避重连每次 connectFeed 都递增），不用 probeGeneration。只改 2 个文件 + change 目录：`android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt`、`scripts/android-connection-state-guards.test.mts`；不改其它文件/规格/标准。
+
+        1. `NativeShell.kt`：
+           - 在 `private val feedGeneration = AtomicLong(0)`（约 :981）之后新增字段与谓词（两行代码文本必须与下面完全一致，注释可自拟）：
+             `private var stateGeneration: Long = -1`
+             `private fun stateIsCurrent(): Boolean = lastState != null && stateGeneration == feedGeneration.get()`
+             （注释说明：stateGeneration 是最近一次在线 state 应用时的 feed 连接代际，-1=尚无；只有等于当前 feedGeneration 才算当前连接已应用 state。）
+           - `applyStateResult`：在 Ok 分支的状态 `when { ... }` 之后、`scheduleAllChatPrefetch()` 之前新增一行 `if (applied) stateGeneration = feedGeneration.get()`（全量与可合并增量成功时 applied=true；未知形态/current==null 不写）。不要改 probeGeneration 迟到丢弃、mergeDelta 或其它流程。
+           - 复位 `stateGeneration = -1` 共恰 3 处：`applyTeamContent` 设置 `lastState = full` 之后；`syncOrigin` 清空 `lastState = null` 的分支内（紧随其后）；`onOfflineCacheCleared` 的 offlineViewing 分支清空 `lastState = null` 之后（紧随其后）。注意 applyTeamContent 也被在线全量 state 使用——它先 -1，随后 applyStateResult 的 applied 写入覆盖为当前代际。
+           - `retryFailed`（约 :1333）：
+             - ONLINE 分支（`status != ONLINE` 的 onStarted(false)+nudgeReconnect）不动；写线程认领 `graph.offlineWriter.execute { val row = graph.sendQueue.retryFailed(outboxId) ... dispatchQueuedRow ... }` 不动；`flushQueuedSends` 的 `if (lastState == null && stateFetchRunning) {` 不动。
+             - 把守卫改为：
+               `if (!stateIsCurrent()) {`
+               `    if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)`
+               `    executor.execute { onStarted(false) }`
+               `    return`
+               `}`
+               （注释更新：fix-android-connection-state-guards → fix-android-retry-before-first-state；说明当前 feed 连接尚未应用 state（从未有 state、feed 重连后仍是旧连接快照而新 state 未返回/未取到、离线缓存或换源内容）时都不认领、不派发；state 请求不在途时补拉整份 state。）
+        2. 更新 `scripts/android-connection-state-guards.test.mts`：
+           - `retry-failed-first-state-guard`：守卫条件改为锁 `if (!stateIsCurrent())`；守卫体规范文本改为 `{ if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true) executor.execute { onStarted(false) } return }`；其余位置断言（ONLINE 之后、写线程认领之前、恰一处、守卫内不认领/不派发/不进写线程）保留；子断言补「state 请求不在途先补拉一次」「回 onStarted(false)」「以 return 结束」。
+           - 新增 `it('retry-failed-feed-generation-state-guard：按 feedGeneration 判当前连接已应用 state；三处复位、retryFailed 守卫与 flush 未改', ...)`：锁 `private var stateGeneration: Long = -1` 恰 1 处；`private fun stateIsCurrent(): Boolean = lastState != null && stateGeneration == feedGeneration.get()` 恰 1 处；`if (applied) stateGeneration = feedGeneration.get()` 恰 1 处且在 `applyStateResult` 函数范围内、位于 `scheduleAllChatPrefetch()` 之前；`stateGeneration = -1` 恰 3 处且分别落在 `onOfflineCacheCleared`、`applyTeamContent`、`syncOrigin` 三个函数范围内（各 1）；`retryFailed` 内 `if (!stateIsCurrent()) {` 恰 1 处、位于 ONLINE 分支之后与写线程认领之前、守卫体规范文本正确且不含 `retryFailed(`/`dispatchQueuedRow(`/`offlineWriter`；`flushQueuedSends` 内 `if (lastState == null && stateFetchRunning) {` 仍恰 1 处且不含 `!stateIsCurrent()`；文件头注释同步。
+           - 其余两条用例（binary-upload-dynamic、state-reply-generation-guard）不动。
+        3. 红/绿/变异：先改测试、未改 NativeShell.kt 前跑 `npx vitest run scripts/android-connection-state-guards.test.mts` → 应 2 failed（适配后的 first-state-guard + 新用例），留 `/tmp/retry-first-state/red.log`；改源码后全绿留 `green.log`。变异（/tmp 独立副本，仅改 NativeShell.kt，每项期望红并留 `mutations.log` + diff）：a) retryFailed 守卫条件 `if (!stateIsCurrent()) {` 改回 `if (lastState == null) {`；b) `stateIsCurrent` 定义去掉代际比较（改为 `lastState != null`）；c) 删除 `if (applied) stateGeneration = feedGeneration.get()` 这一行（或改成空操作）；d) 对照不改 → 绿。
+        4. 模拟器 B 复验（Windows 侧 API 36 竖屏只读实例 `emulator-5554`，真机 427076ea 一律不碰；mock `node scripts/mock-dsh-server.mjs --port 13097 --manage --v043 --outbox`（默认 maxFileBytes，不要设 64MB）；代理用 `~/.local/share/dsh-handoff/android-acceptance-2026-12-26/proxy.mjs`，地址 `http://10.0.2.2:13100/?token=emu-token-1`；上次运行的脚本模板在 `~/.local/share/dsh-handoff/fix-android-retry-before-first-state/evidence/void-duplicate/tmp-retry-first-state/`（setup.sh、ui.sh、b-window.sh、b-after.sh，可改路径复用））：
+           - 造未发送行：用 mock 自带开关 `/mock/fail-sends?on=1` 让服务端拒绝 send（已由 08:12 实测，代理 DROP_SEND_WITH_FILES 会导致退回草稿而不是未发送行），发送带附件行 → 界面「未发送，点按重试」+附件 chip → 关掉 fail-sends（on=0）。
+           - 修前复现（dev c70aa526 的 debug APK，上次已产出 base.apk 与 b-before 证据，可直接沿用 `evidence/emulator/b-before.log`、`b-before.png`；若重跑需证 send 早于 released state）：代理重启为 `DELAY_ENDPOINTS=state DELAY_MS=20000`，等 `delayed state` 后在 `released state` 前点重试 → mock 在 released 前收到 `endpoint send`（`send_before_state: true`）。
+           - 修后复验（当前 worktree 构建的 debug APK；sha256 记入 `evidence/emulator/apk-sha256.txt` 第一列，覆盖旧值但保留旧件改名）：同流程再造未发送行 → 代理 delay state 20s → 在 `delayed state` 与 `released state` 之间点重试 → 应被拦：mock 在窗口内无 `endpoint send`、界面仍「未发送」/「稍后再试」（`blocked_before_state: true`），截图 `b-after-blocked.png`；等 `released state` 后再点重试 → mock 出现 `endpoint send` 且 `/mock/sends` 该条计数 1（`send_after_state: true`），截图 `b-after-sent.png`；另做一次正常在线（无 DELAY）重试成功（`normal_online_retry: true`）。
+           - 证据放 `~/.local/share/dsh-handoff/fix-android-retry-before-first-state/evidence/emulator/`：`apk-sha256.txt`（第一列为修后 APK hash）、`b-before.log`、`b-after.log`（mock+proxy 关键行与时间戳）、`b-before.png`、`b-after-blocked.png`、`b-after-sent.png`、`B-REPORT.md`（步骤/时间线/数字）、`B-VERIFY.json` 恰为 `{"before":{"send_before_state":true},"after":{"blocked_before_state":true,"send_after_state":true,"normal_online_retry":true}}`。结束关闭模拟器与 mock/proxy（只 kill 自己的 PID），`adb -s emulator-5554 emu kill`。
+           - 若修后仍被派发或被误拦致正常重试不成功：停手回报架构师，不自行改方案。
+        5. 流程（门过才 apply）：先 `git add` 显式路径提交 change 目录（提案 YAML）与 2 个文件实现（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_FIRST_STATE_RETRY_OK`）→ 通过后 `strict-spec-cli apply fix-android-retry-before-first-state` 标 t1 complete 并提交 tasks 状态。失败停手回报，不绕过。
+        6. 证据归档：t1 日志、红/绿/变异日志、`git show --stat` 复制到 `~/.local/share/dsh-handoff/fix-android-retry-before-first-state/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`（注明 08:16 重复立项→08:18 裁决恢复本单、以及本次加固）。不要归档、不合推 dev、不清理 worktree（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-retry-before-first-state
+        D=/tmp/retry-first-state
+        mkdir -p "$D"
+        S=android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        T=scripts/android-connection-state-guards.test.mts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-android-retry-before-first-state/evidence/emulator
+        test -s "$S"
+        test -s "$T"
+        grep -qF 'if (!stateIsCurrent()) {' "$S"
+        grep -qF 'private var stateGeneration: Long = -1' "$S"
+        grep -qF 'private fun stateIsCurrent(): Boolean = lastState != null && stateGeneration == feedGeneration.get()' "$S"
+        grep -qF 'if (applied) stateGeneration = feedGeneration.get()' "$S"
+        grep -qF 'if (lastState == null && stateFetchRunning) {' "$S"
+        test "$(grep -cF 'stateGeneration = -1' "$S")" = 3
+        test "$(grep -cF 'if (!stateIsCurrent()) {' "$S")" = 1
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell\.kt|scripts/android-connection-state-guards\.test\.mts|\.strict-spec-driven/changes/fix-android-retry-before-first-state/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$T" --reporter=verbose > "$D/t1-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-tests.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/t1-tests.log"
+        grep -qF 'retry-failed-first-state-guard' "$D/t1-tests.log"
+        grep -qF 'retry-failed-feed-generation-state-guard' "$D/t1-tests.log"
+        if grep -qE 'Tests[[:space:]]+[0-9]+ failed' "$D/t1-tests.log"; then echo 'tests failed'; exit 1; fi
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:assembleDebug > "$D/t1-build.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-build.log"
+        APK=android/app/build/outputs/apk/debug/app-debug.apk
+        test -s "$APK"
+        APK_SHA=$(sha256sum "$APK" | awk '{print $1}')
+        test -s "$EV/apk-sha256.txt"
+        test "$(awk '{print $1}' "$EV/apk-sha256.txt")" = "$APK_SHA"
+        test -s "$EV/B-REPORT.md"
+        test -s "$EV/b-before.log"
+        test -s "$EV/b-after.log"
+        test -s "$EV/b-before.png"
+        test -s "$EV/b-after-blocked.png"
+        test -s "$EV/b-after-sent.png"
+        python3 - "$EV/B-VERIFY.json" <<'PY'
+        import json, sys
+        d = json.load(open(sys.argv[1]))
+        assert d.get('before', {}).get('send_before_state') is True, d
+        a = d.get('after', {})
+        for k in ('blocked_before_state', 'send_after_state', 'normal_online_retry'):
+            assert a.get(k) is True, (k, d)
+        print('B_VERIFY_OK')
+        PY
+        echo T1_FIRST_STATE_RETRY_OK
+  Verification:
+    final-gate:
+      text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-retry-before-first-state` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（NativeShell.kt 含 `if (!stateIsCurrent()) {`、`private var stateGeneration: Long = -1`、`private fun stateIsCurrent(): Boolean = lastState != null && stateGeneration == feedGeneration.get()`、`if (applied) stateGeneration = feedGeneration.get()`、`if (lastState == null && stateFetchRunning) {`，且 `stateGeneration = -1` 恰 3 处；测试文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `NativeShell.kt`、`scripts/android-connection-state-guards.test.mts`、change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-connection-state-guards.test.mts (N test(s))`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-android-retry-before-first-state` 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-retry-before-first-state/evidence/impl/`，更新 HANDOFF/STATUS（含 t2 数字）；不要归档/合推/清理 worktree（等铁匠实现评审由架构师安排）。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。'
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-retry-before-first-state
+        D=/tmp/retry-first-state
+        mkdir -p "$D"
+        S=android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt
+        T=scripts/android-connection-state-guards.test.mts
+        test -s "$S"
+        test -s "$T"
+        grep -qF 'if (!stateIsCurrent()) {' "$S"
+        grep -qF 'private var stateGeneration: Long = -1' "$S"
+        grep -qF 'private fun stateIsCurrent(): Boolean = lastState != null && stateGeneration == feedGeneration.get()' "$S"
+        grep -qF 'if (applied) stateGeneration = feedGeneration.get()' "$S"
+        grep -qF 'if (lastState == null && stateFetchRunning) {' "$S"
+        test "$(grep -cF 'stateGeneration = -1' "$S")" = 3
+        test "$(grep -cF 'if (!stateIsCurrent()) {' "$S")" = 1
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell\.kt|scripts/android-connection-state-guards\.test\.mts|\.strict-spec-driven/changes/fix-android-retry-before-first-state/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src/test android/core e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-connection-state-guards\.test\.mts \([0-9]+ tests?\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-retry-before-first-state > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

@@ -1,0 +1,39 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-retry-before-first-state
+approach:
+  - '在 NativeShell 以 feed 连接代际判定「当前连接是否已应用 state」：新增 `private var stateGeneration: Long = -1` 与 `private fun stateIsCurrent(): Boolean = lastState != null && stateGeneration == feedGeneration.get()`（放在 `feedGeneration` 定义之后）；`applyStateResult` 在全量或增量应用成功（applied=true）后、`scheduleAllChatPrefetch()` 之前写 `if (applied) stateGeneration = feedGeneration.get()`；`applyTeamContent` 设置 lastState 后、`syncOrigin` 清空 lastState 的分支、`onOfflineCacheCleared` 清空 lastState 的位置各复位 `stateGeneration = -1`（共恰 3 处）。`retryFailed` 的 ONLINE 后守卫条件由 `if (lastState == null)` 改为 `if (!stateIsCurrent())`，守卫体保持 `if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)`、`executor.execute { onStarted(false) }`、`return`：不认领、不派发；当前 feed 连接尚未应用在线 state（从未有过 state、feed 重连后沿用上一连接快照而新 state 尚未返回或尚未取到、离线缓存/换源/团队内容被当成快照）时都拦，state 请求不在途时补拉一次整份 state。`feedGeneration` 在每次 `connectFeed`（含普通 feed 退避重连与手动/后台重连）递增，因此覆盖「重连后 state 请求起跑前的缝」与「state 拉取失败后旧快照仍在」窗口；headless 不建 feed（feedGeneration 恒 0），首次在线 state 应用后 stateGeneration=0 即当前，离线缓存回填仍为 -1。`flushQueuedSends` 的 `if (lastState == null && stateFetchRunning) {` 保持不动。测试：适配 `retry-failed-first-state-guard` 的新条件 `if (!stateIsCurrent())` 与守卫体；新增 `retry-failed-feed-generation-state-guard` 锁定 stateGeneration 初值、stateIsCurrent 定义、applyStateResult 写入位置（applied 之后、scheduleAllChatPrefetch 之前）、三处 `stateGeneration = -1` 所在函数、retryFailed 守卫位置/守卫体、flush 守卫未改；红/绿/变异演练；模拟器 B 复验（修前派发 / 修后被拦 / state 到后重试成功 + 正常在线重试成功）。L1：跳方案预审，程序员实施、铁匠实现评审。'
+decisions:
+  guard-widen:
+    decision: retryFailed 守卫条件改为 `if (!stateIsCurrent())`：`stateIsCurrent()`  = `lastState != null && stateGeneration == feedGeneration.get()`，只有当前 feed 连接已应用过在线 state 才放行；守卫体保持 `if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)` + `executor.execute { onStarted(false) }` + `return`（不认领、不派发），`flushQueuedSends` 守卫不动。
+    rationale: stateFetchRunning 只表达「state 请求在途」，覆盖不到 feed 重连后 state 请求尚未起跑的缝，也覆盖不到 state 请求失败后旧快照仍在的窗口；feedGeneration 在每次 connectFeed（含 onBackoffElapsed 退避重连）递增，用它判当前连接是否已应用 state 正好对应「新连接首份 state 未到达」。不清 lastState 以保留离线查看、增量合并与团队展示语义；不用 probeGeneration（普通 feed 退避重连不递增，B 场景下 stateIsCurrent() 仍为真）。
+  keep-auto-flush:
+    decision: flushQueuedSends 的自动补发守卫保持 `lastState == null && stateFetchRunning` 不动。
+    rationale: Chief 04:04 裁决明确自动补发守卫已有效、保持；本单只修手动重试；重连旧非空快照下排队行自动补发是否也应等新 state，作为相关风险记残余另评估，不擅自扩范围。
+  tests-and-emulator:
+    decision: 适配 retry-failed-first-state-guard 锁定 `if (!stateIsCurrent())` 与新守卫体；新增 retry-failed-feed-generation-state-guard 锁定 stateGeneration 初值、stateIsCurrent 定义、applyStateResult 写入位置、三处复位所在函数、retryFailed 位置/守卫体与 flush 守卫未改；红/绿/变异演练；模拟器 B 复验按「修前派发 / 修后被拦 / state 到后重试成功 / 正常在线重试成功」判定并留证据。
+    rationale: 守卫是纯源码条件、无 JVM 壳测试；结构测试沿用 android-connection-state-guards.test.mts 的词法扫描锁形状，真实行为由模拟器延迟 state 场景判真伪；变异演练证明每条新断言有牙。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 只改 1 个源码文件（约 +15 行：新增字段/谓词、1 处写入、3 处复位、1 处守卫条件）与 1 个测试文件，不改接口/协议/规格。
+  state-generation-writes:
+    decision: applyStateResult 在应用成功（applied）后、`scheduleAllChatPrefetch()` 前写 `if (applied) stateGeneration = feedGeneration.get()`；applyTeamContent 设置 lastState 后、syncOrigin 清 lastState 的分支、onOfflineCacheCleared 清 lastState 的位置各写 `stateGeneration = -1`（共恰 3 处）。
+    rationale: 离线缓存回填、换源与清缓存得到的 lastState 不是当前 feed 连接的在线 state，必须复位避免旧内容被当成当前 state；applyTeamContent 也被在线全量 state 使用，随后由 applyStateResult 的 applied 写入覆盖为当前 feedGeneration，顺序保证在线全量/增量都记上当前代际，而离线回填保持 -1。
+alternatives:
+  - option: 断连/新连接时清空 lastState
+    reason: 改变 lastState 生命周期（增量合并、离线查看、派生刷新都依赖它）；feed 续传重连不重新取 state 时清空会让手动重试长期被拦或反复整份拉取；弃用。
+  - option: 用 probeGeneration 作连接代际（stateIsCurrent() = lastState != null && stateGeneration == probeGeneration.get()）
+    reason: probeGeneration 只在探活/手动重试/回前台等路径递增，普通 feed 退避重连（onBackoffElapsed→connectFeed）不递增，B 场景下 stateIsCurrent() 仍为真、上一连接快照被误当成当前 state；弃用。
+  - option: 只用 stateFetchRunning 拦（条件 lastState == null || stateFetchRunning），不引入 feed 连接代际
+    reason: state 请求在途时可拦，但重连后 state 请求尚未起跑的缝与 state 请求失败后旧快照仍在的窗口都会放行，不能完整表达「当前连接已应用 state」；弃用。
+  - option: 同时把自动补发守卫 flushQueuedSends 改为 !stateIsCurrent() && stateFetchRunning
+    reason: 超出 Chief 04:04 裁决（自动补发守卫保持）；会改自动补发与 flushAfterState 的押后时机，需单独评估；记残余。
+risks:
+  - feed 重连且服务端续传/无需取 state 时，feedGeneration 已递增而当前连接尚未应用 state：手动重试首次会被拦并触发整份 state 补拉，state 到后才能重试；15s 兜底轮询也会补 state。行为偏保守，可接受并记录。
+  - 退后台再回前台（onBackground 递增 feedGeneration）或其它使 feedGeneration 递增且重新 connectFeed 的路径后，若没有即时 state 应答，手动重试会先被拦并触发整份 state 拉取，state 到后放行。
+  - headless 不建 feed（feedGeneration 恒 0）：首份在线 state 应用后 stateGeneration=0 即当前；离线缓存回填的 stateGeneration=-1 仍被拦；无用户手动重试，行为不变。
+  - 结构测试绑定条件/守卫体文本，等价重写会红；行为由模拟器 B 场景与红/绿/变异验证。
+  - 自动补发守卫未扩：重连旧非空快照 + 排队行在 state 在途时是否抢先补发未改（残余）。
+  - 只覆盖手动重试的媒体/语音未发送行；纯文字重试不走此路径（失败退回草稿）。

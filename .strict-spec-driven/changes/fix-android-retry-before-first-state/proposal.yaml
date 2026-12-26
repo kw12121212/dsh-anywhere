@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-retry-before-first-state
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`NativeShell.retryFailed`（ONLINE 之后、写线程认领之前）的首份 state 守卫由 `lastState == null` 改为按 feed 连接代际判定的 `!stateIsCurrent()`：新增 `private var stateGeneration: Long = -1` 与 `private fun stateIsCurrent(): Boolean = lastState != null && stateGeneration == feedGeneration.get()`；`applyStateResult` 在 state 应用成功（applied）后、`scheduleAllChatPrefetch()` 之前写 `stateGeneration = feedGeneration.get()`，`applyTeamContent`、`syncOrigin`、`onOfflineCacheCleared` 清空/替换 `lastState` 的三处各复位 `stateGeneration = -1`。当前 feed 连接尚未应用在线 state（从未有 state、feed 重连后仍沿用上一连接快照而新 state 未返回/未取到、离线缓存或换源内容被当成快照）时，手动重试一律不认领、不派发、沿用既有 `onStarted(false)`「稍后再试」提示；state 请求不在途时补拉一次整份 state（`fetchStateOnce(null, null, quiet = true)`）。`flushQueuedSends` 自动补发守卫保持原样（`lastState == null && stateFetchRunning`）。更新 `scripts/android-connection-state-guards.test.mts`：`retry-failed-first-state-guard` 适配新条件与守卫体，新增 `retry-failed-feed-generation-state-guard`（锁定 stateGeneration 初值、stateIsCurrent 定义、applyStateResult 写入位置、三处复位所在函数、retryFailed 位置与守卫体、flush 守卫未改）。模拟器复验 B：修前复现（state 延迟 20s，期间点重试 → state 返回前 mock 收到 send）；修复包同场景被拦（state 返回前 mock 无 send、行保持未发送），state 到达后重试成功；正常在线无在途 state 时重试仍成功。'
+  why:
+    - |-
+      12-26 模拟器验收 B 发现：`fix-android-connection-state-guards` 的 `retryFailed` 守卫只查 `lastState == null`；`lastState` 只在离线查看清缓存、换源时清空，重连不清空。重连后新连接的首份 state 尚在途中时（实测代理把 state 应答扣 20s），`status` 已 ONLINE（feed hello 后）、`lastState` 仍是上一连接快照，点「未发送，点按重试」会直接认领并派发 send（19:54:44.8 点时 mock 19:54:44.804 收到 send，state 19:55:01 才释放）。
+      Chief 12-26 04:04 裁决：立项修（L1，08:00 后第一项）——把守卫扩到「新连接首份 state 未到达」，手动重试在首份 state 到达前必须被拦；自动补发守卫保持。
+      12-26 08:16 巡检发现同项在两个群重复立项；Chief 08:18 裁决保留本群 `fix-android-retry-before-first-state` 为唯一 B 修复，并加固为按 feed 连接代际判定当前连接是否已应用 state（用 `feedGeneration`，普通 feed 退避重连会递增；不用 `probeGeneration`，它在此路径不递增）。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt：新增 `stateGeneration` 字段与 `stateIsCurrent()` 方法；`applyStateResult` 在 applied 后写当前 feedGeneration，`applyTeamContent` / `syncOrigin` / `onOfflineCacheCleared` 三处复位 -1；`retryFailed` 守卫条件改为 `if (!stateIsCurrent())`（守卫体保持 `if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)` + `executor.execute { onStarted(false) }` + `return`，注释同步）；不碰 ONLINE 分支、写线程认领、dispatchQueuedRow、flushQueuedSends。
+    - scripts/android-connection-state-guards.test.mts：适配 retry-failed-first-state-guard 到新条件 `if (!stateIsCurrent())` 与守卫体，新增 retry-failed-feed-generation-state-guard（锁 stateGeneration 初值/stateIsCurrent 定义/applyStateResult 写入位置/三处复位所在函数/retryFailed 位置与守卫体/flush 守卫未改）；binary-upload-dynamic 与 state-reply-generation-guard 不动。
+    - 模拟器 B 复验证据（修前复现 / 修后被拦 / state 到达后重试成功 / 正常在线重试成功）与 t1/t2 门、完整回归、change 目录 strict 制品、CLOSURE（含 08:16 重复立项与 08:18 去重反转经过）。
+  out:
+    - 不改 flushQueuedSends 自动补发守卫口径（仍 lastState == null && stateFetchRunning；重连旧非空快照下排队行自动补发是否也押后到新 state 记残余另评估）；不改 probeGeneration 迟到应答丢弃、state 拉取/应用主流程（含 mergeDelta）、lastState 在断连/重连的清空或生命周期、不改 DsbotConnection/FeedSync/协议/其它入口。
+    - 不处理 C（R3 转写途中删行）、D（R2 旧分段离线带附件）、E（P5 迟到水合）与剩余真机/弱网项；不改规格/技术标准/场景；不发版、不碰候选 worktree。
+unchanged_behavior:
+  - 冷启动/从未有 state（lastState == null 且无在途请求）时仍先补拉一次 state 并回 onStarted(false)、行保持未发送；离线（status != ONLINE）分支 onStarted(false) + nudgeReconnect() 不变。
+  - 在线且当前 feed 连接已应用 state 时，手动重试未发送媒体/语音行的正常路径（写线程 graph.sendQueue.retryFailed 认领 → dispatchQueuedRow → 结果回投）不变；flushQueuedSends 自动补发守卫不变；state 拉取/应用与 probeGeneration 代际丢弃、mergeDelta、状态机与协议不变；离线缓存回填/换源/清缓存后 lastState 为空或旧快照的手动重试仍被拦（与修前「lastState == null 拦」一致，换源/清缓存后不误放行）。
