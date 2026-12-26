@@ -777,6 +777,14 @@ export interface ChatStrings {
   loadEarlier: string
   earliest: string
   empty: string
+  /** 进入对话首屏缓存/首次刷新未落定（all-platform-chat-cache-first）。 */
+  loading: string
+  /** 在线刷新失败且仍显示缓存内容（all-platform-chat-cache-first）。 */
+  syncFailed: string
+  /** 无缓存且首次刷新失败时的可读失败提示。 */
+  syncFailedNoCache: string
+  /** 同步失败提示里的重试可读名称。 */
+  syncRetry: string
   inputPlaceholder: string
   send: string
   sending: string
@@ -822,6 +830,10 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
     loadEarlier: '加载更早',
     earliest: '已到最早',
     empty: '暂无消息',
+    loading: '加载中…',
+    syncFailed: '同步失败，正在显示缓存内容',
+    syncFailedNoCache: '同步失败，请重试',
+    syncRetry: '重试',
     inputPlaceholder: '输入消息…',
     send: '发送',
     sending: '发送中',
@@ -899,6 +911,10 @@ export const CHAT_STRINGS: Record<'zh' | 'en', ChatStrings> = {
     loadEarlier: 'Load earlier',
     earliest: 'Beginning of history',
     empty: 'No messages yet',
+    loading: 'Loading…',
+    syncFailed: 'Sync failed, showing cached content',
+    syncFailedNoCache: 'Sync failed, please retry',
+    syncRetry: 'Retry',
     inputPlaceholder: 'Type a message...',
     send: 'Send',
     sending: 'Sending',
@@ -1489,6 +1505,11 @@ export interface ManageStrings {
   dshAgentInputPlaceholder: string
   dshAgentUnsupported: string
   dshAgentEmpty: string
+  /** DSH Agent 会话进入加载态/同步失败/重试（all-platform-chat-cache-first）。 */
+  loading: string
+  syncFailed: string
+  syncFailedNoCache: string
+  syncRetry: string
   dshAgentWorking: string
   localAgentRefresh: string
   localAgentDetected: string
@@ -1603,6 +1624,10 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     dshAgentInputPlaceholder: '向 Agent 发送消息…',
     dshAgentUnsupported: '当前远端不支持 DSH Agent',
     dshAgentEmpty: '暂无 DSH Agent',
+    loading: '加载中…',
+    syncFailed: '同步失败，正在显示缓存内容',
+    syncFailedNoCache: '同步失败，请重试',
+    syncRetry: '重试',
     dshAgentWorking: '运行中',
     localAgentRefresh: '刷新本地 Agent',
     localAgentDetected: '已检测',
@@ -1728,6 +1753,10 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     dshAgentInputPlaceholder: 'Send message to agent...',
     dshAgentUnsupported: 'DSH Agents are not supported by this remote',
     dshAgentEmpty: 'No DSH Agents yet',
+    loading: 'Loading…',
+    syncFailed: 'Sync failed, showing cached content',
+    syncFailedNoCache: 'Sync failed, please retry',
+    syncRetry: 'Retry',
     dshAgentWorking: 'Working',
     localAgentRefresh: 'Refresh local agents',
     localAgentDetected: 'Detected',

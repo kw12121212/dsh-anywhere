@@ -459,3 +459,26 @@ fun DocIcon(tint: Color, modifier: Modifier = Modifier, desc: String? = tr("文�
         drawLine(tint, Offset(size.width * 0.22f, size.height * 0.74f), Offset(size.width * 0.6f, size.height * 0.74f), strokeWidth = stroke.width)
     }
 }
+
+/** 在线刷新失败或缓存回退仍显示缓存内容时的内联提示与重试（all-platform-chat-cache-first）：不占屏、不进列表滚动区。 */
+@Composable
+internal fun SyncFailedNotice(onRetry: () -> Unit) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Text(
+            tr("同步失败，正在显示缓存内容", "Sync failed, showing cached content"),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.error,
+            maxLines = 2,
+            modifier = Modifier.weight(1f).semantics {
+                contentDescription = tr("同步失败，正在显示缓存内容", "Sync failed, showing cached content")
+            },
+        )
+        TextButton(onClick = onRetry) {
+            Text(tr("重试", "Retry"))
+        }
+    }
+}

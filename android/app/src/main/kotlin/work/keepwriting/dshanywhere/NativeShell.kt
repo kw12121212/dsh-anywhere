@@ -715,6 +715,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             readCachedFirst = readCachedFirst,
+            readCachedEarlier = readCachedEarlier,
             readingAnchors = graph.readingAnchors,
             stageUpload = ::stageUpload,
             // 0.4.7 二进制上传（dsbot047-send-idempotency）：通道始终注入，是否启用由控制器在发送时按当前 imageLimits 判定（fix-android-connection-state-guards）
@@ -780,6 +781,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             readCachedFirst = readCachedFirst,
+            readCachedEarlier = readCachedEarlier,
             readingAnchors = graph.readingAnchors,
             agent = true,
             onStateRefresh = ::refreshStateQuietly,
@@ -908,6 +910,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             hostOf = { cacheHost() },
             readApi = ::readOffExecutor,
             readCachedFirst = readCachedFirst,
+            readCachedEarlier = readCachedEarlier,
             readingAnchors = graph.readingAnchors,
             stageUpload = ::stageUpload,
             // 0.4.7 二进制上传（dsbot047-send-idempotency）：通道始终注入，是否启用由控制器在发送时按当前 imageLimits 判定（fix-android-connection-state-guards）
@@ -1701,6 +1704,14 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     } catch (_: InterruptedException) {
         Thread.currentThread().interrupt()
         false
+    }
+
+    /** 缓存优先阶段的更早页水合读取（all-platform-chat-cache-first）：只读本地离线库，不发网络、不等慢网；经 readExecutor 投递回 executor。 */
+    private val readCachedEarlier: (endpoint: String, payloadJson: String, onResult: (DsbotApi.Result?) -> Unit) -> Unit = { endpoint, payloadJson, onResult ->
+        readExecutor.execute {
+            val cached = offline.cached(offline.originOf(graph.cleanUrl), endpoint, payloadJson)
+            executor.execute { onResult(cached) }
+        }
     }
 
     /** 两阶段读通道（offline-first-chat-display，见 TwoPhaseRead）：先投回持久化离线缓存里的上次应答，再发带弱网重试的网络读。 */
