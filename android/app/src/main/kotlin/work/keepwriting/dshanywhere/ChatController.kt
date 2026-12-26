@@ -762,10 +762,10 @@ class ChatController(
             // 0.4.7：chat {botId, cursor} 原样回传游标并跨分段；earlier 只读给定会话之前的分段，接不住当前段游标
             "chat" to work.keepwriting.core.BotParts.chatRequest(target, cursor)
         }
-        api(endpoint, payload) { res ->
-            if (gen != loadEarlierGen || botId != target || viewPart != part) return@api // 过期应答：换聊天 / 换分段 / 作废后到达的旧页整体丢弃，不碰任何状态
+        val handle: (DsbotApi.Result) -> Unit = handle@{ res ->
+            if (gen != loadEarlierGen || botId != target || viewPart != part) return@handle // 过期应答：换聊天 / 换分段 / 作废后到达的旧页整体丢弃，不碰任何状态
             loadingEarlier = false
-            if (earlierCursor != cursor) return@api // 同一会话内列表已被刷新或水合改写：捕获的游标不再是当前游标
+            if (earlierCursor != cursor) return@handle // 同一会话内列表已被刷新或水合改写：捕获的游标不再是当前游标
             when (res) {
                 is DsbotApi.Result.Ok -> {
                     val page = DsbotModels.decodeChatPage(res.value)
@@ -773,7 +773,7 @@ class ChatController(
                     if (agent && page.sessionId != null && page.sessionId != sid) {
                         invalidate(target)
                         openOnExecutor(target, jump = true)
-                        return@api
+                        return@handle
                     }
                     val rendered = ChatRender.render(page)
                     // 交界时间分隔（android-chat-polish）：更早页与既有列表之间按两侧最近带时间消息判定
@@ -791,6 +791,14 @@ class ChatController(
                 is DsbotApi.Result.BotError -> notice = tr("更早记录加载失败：${res.code}", "Could not load earlier messages: ${res.code}")
                 is DsbotApi.Result.Failure -> notice = tr("更早记录加载失败（网络）", "Could not load earlier messages (network)")
             }
+        }
+        // 离线查看时更早分页只读本地缓存（all-platform-chat-cache-first R2）：api 通道不经离线回退，
+        // 用注入的 cache-only 读回调前插已缓存更早页，不发网络、不报「更早记录加载失败（网络）」。
+        val reader = readCachedEarlier
+        if (offlineHint != null && reader != null) {
+            reader(endpoint, payload) { cached -> handle(cached ?: DsbotApi.Result.Failure(null, DsbotApi.Reason.NETWORK)) }
+        } else {
+            api(endpoint, payload) { res -> handle(res) }
         }
     }
 

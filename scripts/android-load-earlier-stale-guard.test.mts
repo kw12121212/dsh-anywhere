@@ -110,9 +110,10 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     const src = read('ChatController.kt')
     expect(count(src, GEN_DECL), '代际须 volatile：UI 线程读取、executor 线程递增').toBe(1)
     const fun = funBody(src, 'fun loadEarlier() {')
-    const callHead = 'api(endpoint, payload) { res ->'
+    // R2 返工（all-platform-chat-cache-first）：离线时经 cache-only 读回调，回调体收敛到共用的 handle lambda
+    const callHead = 'val handle: (DsbotApi.Result) -> Unit = handle@{ res ->'
     const apiAt = fun.indexOf(callHead)
-    expect(apiAt, 'loadEarlier 仍经 api(...) 读取').toBeGreaterThan(0)
+    expect(apiAt, 'loadEarlier 仍保留同一应答处理回调').toBeGreaterThan(0)
     const before = fun.slice(0, apiAt)
     inOrder(
       before,
@@ -131,8 +132,8 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     expect(count(fun, 'loadingEarlier = true'), '每次请求只置位一次').toBe(1)
 
     const cb = apiCallback(fun, callHead, 'Chat loadEarlier')
-    const guard = 'if (gen != loadEarlierGen || botId != target || viewPart != part) return@api'
-    const cursorGuard = 'if (earlierCursor != cursor) return@api'
+    const guard = 'if (gen != loadEarlierGen || botId != target || viewPart != part) return@handle'
+    const cursorGuard = 'if (earlierCursor != cursor) return@handle'
     expect(statements(cb).slice(0, 3), '回调去注释/空行后的前三条语句').toEqual([guard, 'loadingEarlier = false', cursorGuard])
     inOrder(
       cb,

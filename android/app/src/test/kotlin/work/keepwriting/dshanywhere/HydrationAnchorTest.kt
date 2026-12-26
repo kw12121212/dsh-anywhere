@@ -266,6 +266,7 @@ class HydrationAnchorTest {
             api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
             readApi = { _, p, cb -> reads.add(Req(p, cb)) },
             readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+            readCachedEarlier = { _, p, cb -> cachedReads.add(CachedReq(p, cb)) },
             sendQueue = queue,
         )
         c.offlineHint = "离线"
@@ -282,10 +283,11 @@ class HydrationAnchorTest {
         // 离线语音目标可用
         assertTrue(c.canQueueOfflineVoice())
         assertNotNull(c.snapshotOfflineVoiceTarget("A"))
-        // 离线加载更早：入口与会话校验接受缓存会话标识，前插缓存页
+        // 离线加载更早：入口与会话校验接受缓存会话标识，且经注入的 cache-only 读回调前插缓存页（不发网络）
         c.loadEarlier()
-        assertEquals(1, apis.size)
-        apis.removeFirst().cb(cachedPage(3..4, 3))
+        assertEquals(0, apis.size)
+        assertEquals(1, cachedReads.size)
+        cachedReads.removeFirst().cb(cachedPage(3..4, 3))
         assertEquals("m3 m4 m5 m6 m7 m8 m9 m10", c.s())
         // 在线发送只用网络确认的 currentSessionId：缓存标识不得冒充在线会话
         c.offlineHint = null
@@ -328,8 +330,9 @@ class HydrationAnchorTest {
         assertEquals(work.keepwriting.core.SendQueue.Via.AGENT_SEND, queue.drafts[0].via)
         // 加载更早：Agent 会话比对接受缓存标识，前插缓存页且不触发整页重取
         c.loadEarlier()
-        assertEquals(1, apis.size)
-        apis.removeFirst().cb(cachedPage(1..2, null))
+        assertEquals(0, apis.size)
+        assertEquals(1, cachedReads.size)
+        cachedReads.removeFirst().cb(cachedPage(1..2, null))
         assertEquals("m1 m2 m3 m4 m5 m6 m7 m8 m9 m10", c.s())
         assertEquals(0, reads.size)
     }
