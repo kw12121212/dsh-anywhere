@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: dom-04ecd5
+  title: 固定等待、固定拍数或「一段时间没在动」的静止窗口都不能证明异步更新已落地：要等持久状态变化（文本、DOM 条件、与更新前基准帧不同）
+category: testing
+status: active
+created_at: '2026-12-26T16:54:42.425Z'
+updated_at: '2026-12-26T16:54:42.425Z'
+context: 修 dsh-anywhere 偶发测试时机（fix-flaky-test-timing）：ChatPanel 单测在 change 事件后只等两拍 10ms flush 就断言旧分段文本；像素小镇 e2e 在 setLive 后只等 400ms 就量「画面静止」，任务书首版改成「expect.poll 等 200ms 差异为 0 再量」。
+observation: 两拍 flush 在全量回归并发负载下 20ms 不够，报错与沙盒加 50ms 延迟时逐字相同。「等 200ms 没在动」在 600ms 延迟沙盒 6 轮 1 绿 5 红：更新落地前画面本就静止，poll 立刻通过，更新落在随后的取窗里就红；它只把赌注从 400ms 挪到 200ms。改成等「当前帧与更新前基准帧不同」（持久比较）后同延迟 6/6 绿。
+takeaway: 等待异步更新不能靠时间量（固定毫秒、固定拍数、N 毫秒内无变化），要等一个只有更新到达后才会成立的持久状态：目标文本出现、DOM 条件成立、或当前帧与更新前抓的基准帧不同；等到了再做后续断言或测量。
+applies_when: 测试里要在某个异步事件（IPC 回包、feed 推送、状态刷新）之后做断言或测量，而当前写法是固定等待、固定拍数 flush、或「一段时间内无变化」的静止窗口。
+occurrences:
+  - origin: fix-flaky-test-timing
+    date: '2026-12-26'
+    evidence: evidence/impl/repro-e.log（E 沙盒 50ms 延迟旧红新绿）；evidence/impl/repro-b.log 与 b-sandbox/v2-rerun-1..6.log（v2 1 绿 5 红）、v3-rerun-1..6.log（6/6 绿）

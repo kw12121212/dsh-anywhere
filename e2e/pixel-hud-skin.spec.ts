@@ -152,6 +152,13 @@ const hexToRgb = (hex: string): string => {
 const canvasData = (page: Page): Promise<string> =>
   page.evaluate(() => (document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement | null)?.toDataURL() ?? '')
 
+/** 楼层画布的位图尺寸（由舞台 CSS 尺寸 × dpr 经 ResizeObserver 重设）；不在房间视图时为 0×0。 */
+const canvasSize = (page: Page): Promise<{ w: number; h: number }> =>
+  page.evaluate(() => {
+    const c = document.querySelector('[data-testid="floor-canvas"]') as HTMLCanvasElement | null
+    return c ? { w: c.width, h: c.height } : { w: 0, h: 0 }
+  })
+
 /** 在顶栏打开设置面板并切到偏好页，返回页面（面板保持打开）。 */
 async function openPrefs(page: Page): Promise<void> {
   await page.getByTestId('open-settings').click()
@@ -253,6 +260,16 @@ test.describe('像素外壳皮肤', () => {
         // 总览层没有楼层画布：进入房间后读取像素场景位图（motion quiet，场景静止）
         await page.locator('[data-testid="room-cell"]').first().click()
         await expect(page.getByTestId('floor-canvas')).toBeVisible()
+        // 画布常驻但位图尺寸随舞台布局经 ResizeObserver 重设：进房间后先等尺寸稳定（150ms 内两次读数一致），再拍基线
+        await expect
+          .poll(async () => {
+            const a = await canvasSize(page)
+            await page.waitForTimeout(150)
+            const b = await canvasSize(page)
+            return a.w > 0 && a.w === b.w && a.h === b.h
+          })
+          .toBe(true)
+        const beforeSize = await canvasSize(page)
         const canvasBefore = await canvasData(page)
         expect(canvasBefore.startsWith('data:image/png')).toBe(true)
 
@@ -261,6 +278,8 @@ test.describe('像素外壳皮肤', () => {
         await expect.poll(() => rootVar(page, '--px-bg')).toBe('#1f1e1b')
         await expect.poll(() => rootVar(page, '--px-accent')).toBe('#ff6900')
         expect(await page.evaluate(() => document.documentElement.getAttribute('data-pixel-theme'))).toBe('paper')
+        const afterSize = await canvasSize(page)
+        expect(afterSize, `画布尺寸应稳定：换主题前 ${beforeSize.w}×${beforeSize.h}，换主题后 ${afterSize.w}×${afterSize.h}`).toEqual(beforeSize)
         expect(await canvasData(page)).toBe(canvasBefore)
 
         // 已在房间视图：聊天面板可见，其背景与文字取主题变量

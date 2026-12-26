@@ -1,0 +1,161 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-flaky-test-timing
+sections:
+  Implementation:
+    stabilize-test-timing:
+      text: |-
+        修复 2026-12-26 TRIAGE 确认的 5 个测试时机偶发（只改 5 个测试文件 + change 目录；不改产品代码）。L1 light；含架构师对 B/F/e2e 采样的裁决（B 采 v3 基准帧对照；F 首段推进 120ms；e2e 5 轮 4/5 如实接受、不追绿）。
+
+        1. E `src/renderer/pixel/ChatPanel.test.tsx`：
+           - `查看历史旧分段与离线状态下，feedTick 递增不拉取不覆盖`（:919-938）：把 :924-925 的两拍 `await flush()` 换成 `await vi.waitFor(() => expect(document.body.textContent).toContain('old-part-text'))`，随后 `const afterOldPart = chatCalls`；:931 的 `await flush()` 与 :932/:933 的负向/文本断言保持原样。
+           - 同类正向断言改条件等待：:122-123（等 `2 / 4` 出现）、:126-127（等 `A → B` 出现）、:193-195（`await vi.waitFor(() => expect(called).toContain('new-part'))`）、:249-251（等 `from part one` 出现后再断 payload 与文本）、:713-718（先等 `1 个附件` 与 `a.png` 出现，再做两条「不调用 stage-image/stage-file」负向断言）、:823-824（等 `live bot reply` 出现）。保持断言语义不变；不改 `flush` 定义；:818/:931/:1532 等负向/其它等待保持原样。
+        2. F `src/renderer/pixel/ApprovalDock.test.tsx`：`远端回 bot/stale 只提示已变化且不重试`（:197-205）改假计时器：`vi.useFakeTimers()`（`try/finally` 里恢复 `vi.useRealTimers()`）→ `mount(); click(); await vi.advanceTimersByTimeAsync(120)`（10ms 实测不够让 preact afterNextFrame 注册 6s 定时器；同文件 :491-493 `settle()` 即 120ms；不要用真实 flush 兜）→ 断言 `approval-notice` 文案 `This item changed; state refreshed`、`approval-error` 为 null、`calls` 长度 1 → `await vi.advanceTimersByTimeAsync(6000)` → 断言 `maybe('approval-notice')` 为 null（提示消失）。
+        3. A `e2e/pixel-hud-skin.spec.ts`：新增 `canvasSize(page)` helper（返回 `floor-canvas` 的 `{ w: c.width, h: c.height }` 或 0×0）；主题②用例进房间 `floor-canvas` 可见后，用 `await expect.poll(async () => { const a = await canvasSize(page); await page.waitForTimeout(150); const b = await canvasSize(page); return a.w > 0 && a.w === b.w && a.h === b.h }).toBe(true)` 等尺寸稳定，再 `const beforeSize = await canvasSize(page)`、`const canvasBefore = await canvasData(page)`；feed 推送后先 `expect(await canvasSize(page), '画布尺寸应稳定：…').toEqual(beforeSize)`（消息带两尺寸）再 `expect(await canvasData(page)).toBe(canvasBefore)`。
+        4. B `e2e/pixel-town-scene-spec.spec.ts`：新增 `grabFrame(page)`（在页面内抓当前画布整帧为 Uint32Array）与 `diffFrom(page, baseline)`（当前帧与基准帧不同的像素数）；:328-331 改为：`await page.emulateMedia({ reducedMotion: 'reduce' })` → `await expect.poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果应先把场景冻结' }).toBe(0)` → `const liveBaseline = await grabFrame(page)` → `fake.setLive(work({ bots: { 'bot-free': {} } }))` → `await expect.poll(async () => diffFrom(page, liveBaseline), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' }).toBeGreaterThan(0)` → `await expect.poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果下画面应在 live 更新落地后静止' }).toBe(0)` → 保留 `expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)`；之后 :333 起的亮窗断言不动。
+        5. D `e2e/mode-switcher.spec.ts`：加 `clickClosing(win, selector)` helper（`.click().catch((e) => { if (!win.isClosed()) throw e })`），替换 4 处关窗按钮点击（:183、:341 的 `#save`，:439 的 `#cancel`，:452 的 `#save`）；各自 `expect.poll(isClosed)` 保留；其它 click 不动。
+        6. 验证与证据（全部归档 `~/.local/share/dsh-handoff/fix-flaky-test-timing/evidence/impl/`）：
+           - E 沙盒红/绿：`/tmp` 副本给 `chat` 回包加 50ms 延迟（如 `await new Promise((r) => setTimeout(r, 50))`），旧版 `ChatPanel.test.tsx`（基点 `git show <base>:src/renderer/pixel/ChatPanel.test.tsx`）只跑该用例应红（`E_OLD_RED_WITH_DELAY`），新版只跑该用例应绿（`E_NEW_GREEN_WITH_DELAY`），写 `repro-e.log`。
+           - F 覆盖率 10 轮：`npx vitest run --coverage --coverage.reporter=json src/renderer/pixel/ApprovalDock.test.tsx` 连跑 10 轮，逐轮检查 json 里 `ApprovalDock.tsx` 第 122–124 行命中且 10 轮一致 → `f-coverage-10.log` 写 `F_COVERAGE_10_OK`（附每轮命中数）。
+           - 单测 10 轮：`npx vitest run src/renderer/pixel/ChatPanel.test.tsx` 连跑 10 轮全过 → `repeat-vitest.log` 写 `CHATPANEL_10_OK`；`npx vitest run src/renderer/pixel/ApprovalDock.test.tsx` 连跑 10 轮全过 → 同文件写 `APPROVALDOCK_10_OK`。
+           - B 沙盒红/绿（严格整行标记）：`/tmp` 副本把 `fake.setLive(...)` 的 feed 推送延迟 600ms。旧版 spec 应红且与真实偶发一致（Received 92）→ 严格整行 `B_OLD_RED_DELAYED`；原任务书写法（已弃用）在该延迟下红 → 如实记 `B_NEW_RED_DELAYED`；新版 v3 在同延迟下绿 → 严格整行 `B_V3_GREEN_DELAYED`；文件末尾写严格整行 `B_DELAYED_CONTRAST_OK`。更新 `repro-b.log` 时保留既有记录不删；不要写未实测的标记。
+           - e2e 5 轮（已跑：结果 4/5，如实接受、不重跑追绿）：第 3 轮红在 `mode-switcher.spec.ts:438` `#load-failed` 15s 未出现（在本单 D 修改的 :439 click 之前、本单未改该行，与归因 C 同形态，属环境型偶发）。`repeat-e2e.log` 写严格整行：`E2E_5X_RESULT 4/5`、`E2E_A_5_OF_5_GREEN`、`E2E_B_5_OF_5_GREEN`、`E2E_D_FLAKE_438_UNRELATED`；**不写 `E2E_5X_OK`、不重跑追绿**；该新偶发记入 HANDOFF/STATUS 与 CLOSURE 残余另查。新的 e2e 门命令用 `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts e2e/pixel-town-scene-spec.spec.ts e2e/mode-switcher.spec.ts`（npm 会把 `node_modules/.bin` 加进 PATH）。
+           - 跑后核自己的进程（Vitest/Playwright/Electron/Xvfb 无残留；不杀别人的 Kotlin/Gradle/其它 worktree 进程）；不改主仓。
+        7. 流程：只暂存 5 个测试文件与 change 目录提交（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_FLAKY_TIMING_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-flaky-test-timing
+        D=/tmp/flaky-test-timing
+        mkdir -p "$D"
+        CP=src/renderer/pixel/ChatPanel.test.tsx
+        AD=src/renderer/pixel/ApprovalDock.test.tsx
+        E1=e2e/pixel-hud-skin.spec.ts
+        E2=e2e/pixel-town-scene-spec.spec.ts
+        E3=e2e/mode-switcher.spec.ts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-flaky-test-timing/evidence
+        EI="$EV/impl"
+        for f in "$CP" "$AD" "$E1" "$E2" "$E3"; do test -s "$f"; done
+        grep -qF 'old-part-text' "$CP"
+        grep -qF 'vi.waitFor' "$CP"
+        grep -qF 'useFakeTimers' "$AD"
+        grep -qF 'advanceTimersByTimeAsync(120)' "$AD"
+        grep -qF 'advanceTimersByTimeAsync(6000)' "$AD"
+        grep -qF 'approval-notice' "$AD"
+        grep -qF 'canvasSize' "$E1"
+        grep -qF 'grabFrame' "$E2"
+        grep -qF 'diffFrom' "$E2"
+        grep -qF 'diffAfter(page, 200)' "$E2"
+        grep -qF 'clickClosing' "$E3"
+        test -s "$EI/repro-e.log"
+        grep -qxF 'E_OLD_RED_WITH_DELAY' "$EI/repro-e.log"
+        grep -qxF 'E_NEW_GREEN_WITH_DELAY' "$EI/repro-e.log"
+        test -s "$EI/f-coverage-10.log"
+        grep -qxF 'F_COVERAGE_10_OK' "$EI/f-coverage-10.log"
+        test -s "$EI/repeat-vitest.log"
+        grep -qxF 'CHATPANEL_10_OK' "$EI/repeat-vitest.log"
+        grep -qxF 'APPROVALDOCK_10_OK' "$EI/repeat-vitest.log"
+        test -s "$EI/repeat-e2e.log"
+        grep -qxF 'E2E_5X_RESULT 4/5' "$EI/repeat-e2e.log"
+        grep -qxF 'E2E_A_5_OF_5_GREEN' "$EI/repeat-e2e.log"
+        grep -qxF 'E2E_B_5_OF_5_GREEN' "$EI/repeat-e2e.log"
+        grep -qxF 'E2E_D_FLAKE_438_UNRELATED' "$EI/repeat-e2e.log"
+        test -s "$EI/repro-b.log"
+        grep -qxF 'B_OLD_RED_DELAYED' "$EI/repro-b.log"
+        grep -qxF 'B_V3_GREEN_DELAYED' "$EI/repro-b.log"
+        grep -qxF 'B_DELAYED_CONTRAST_OK' "$EI/repro-b.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(src/renderer/pixel/ChatPanel\.test\.tsx|src/renderer/pixel/ApprovalDock\.test\.tsx|e2e/pixel-hud-skin\.spec\.ts|e2e/pixel-town-scene-spec\.spec\.ts|e2e/mode-switcher\.spec\.ts|\.strict-spec-driven/changes/fix-flaky-test-timing/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$CP" "$AD" > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+2 passed \(2\)' "$D/t1-vitest.log"
+        grep -qE 'ChatPanel\.test\.tsx \([0-9]+ tests?\)' "$D/t1-vitest.log"
+        grep -qE 'ApprovalDock\.test\.tsx \([0-9]+ tests?\)' "$D/t1-vitest.log"
+        if grep -qE 'Tests[[:space:]]+[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- "$E1" "$E2" "$E3" > "$D/t1-e2e.log" 2>&1
+        grep -qE '[0-9]+ passed' "$D/t1-e2e.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
+        echo T1_FLAKY_TIMING_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-flaky-test-timing` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（5 个测试文件存在且含条件等待/假计时器/尺寸稳定/静止等待/clickClosing 标记；`git diff` 仅这 5 个测试文件 + change 目录，非测试文件 0 改动），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 范围仅白名单 5 个测试文件与 change 目录、红线路径（config、specs、tech、构建/配置/产品源码）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 179 文件 / 2564 tests、覆盖率 All files、e2e 225 passed、Android core XML 153/1564/0、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-flaky-test-timing/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报（偶发失败按既有裁决流程停手回报、不自行重跑）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-flaky-test-timing
+        D=/tmp/flaky-test-timing
+        mkdir -p "$D"
+        CP=src/renderer/pixel/ChatPanel.test.tsx
+        AD=src/renderer/pixel/ApprovalDock.test.tsx
+        E1=e2e/pixel-hud-skin.spec.ts
+        E2=e2e/pixel-town-scene-spec.spec.ts
+        E3=e2e/mode-switcher.spec.ts
+        for f in "$CP" "$AD" "$E1" "$E2" "$E3"; do test -s "$f"; done
+        grep -qF 'vi.waitFor' "$CP"
+        grep -qF 'useFakeTimers' "$AD"
+        grep -qF 'canvasSize' "$E1"
+        grep -qF 'diffAfter(page, 200)' "$E2"
+        grep -qF 'clickClosing' "$E3"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/renderer/pixel/ChatPanel\.test\.tsx|src/renderer/pixel/ApprovalDock\.test\.tsx|e2e/pixel-hud-skin\.spec\.ts|e2e/pixel-town-scene-spec\.spec\.ts|e2e/mode-switcher\.spec\.ts|\.strict-spec-driven/changes/fix-flaky-test-timing/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.test\.tsx|\.spec\.ts|\.strict-spec-driven/changes/fix-flaky-test-timing/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh e2e/helpers .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src/renderer/pixel/ChatPanel.tsx src/renderer/pixel/ApprovalDock.tsx src/renderer/pixel/PixelShell.tsx | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-flaky-test-timing > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

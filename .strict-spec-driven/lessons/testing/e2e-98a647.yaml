@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: e2e-98a647
+  title: e2e 轮询「一段时间内有无变化」时每轮只采样一小段、两轮之间有空隙会漏掉更新：要在页面内连续采样、不留空隙
+category: testing
+status: active
+created_at: '2026-12-26T16:54:53.323Z'
+updated_at: '2026-12-26T16:54:53.323Z'
+context: fix-flaky-test-timing 铁匠实现评审发现：像素小镇 e2e 后半段用 expect.poll 轮询 diffAfter(120)（每次抓相隔 120ms 的两帧数差异像素），等「有人工作时建筑亮窗」的变化。
+observation: 轮询每轮只看 120ms 窗，expect.poll 两次之间按退避有 100/250/500ms 空隙。给 live 推送加 150/200/400/450ms 延迟时，更新落在空隙里就永远看不到，红在亮窗轮询处；0 与 300ms 绿、600ms 恰好落进第三个采样窗也绿。只看 600ms 一档会误判为稳定。改成 setLive 前就在页面里连续采样（前一次的后帧当下一次的前帧，取第一次变化）后 0/150/200/400/450/600 各一轮全绿。
+takeaway: 轮询「一段时间内是否变化」本身有时间盲区：每轮采样窗之间的空隙会吞掉恰好落在那里的更新。要么在页面内连续采样不留空隙，要么等一个持久状态（与更新前基准帧不同）；验证稳定性时必须扫多档延迟，不能只测一档就下结论。
+applies_when: e2e 或集成测试用轮询检测「某段时间内发生了变化」（两次采样求差、帧差、轮询计数变化），尤其是被等的事件到达时刻不定。
+occurrences:
+  - origin: fix-flaky-test-timing
+    date: '2026-12-26'
+    evidence: ~/.local/share/dsh-handoff/fix-flaky-test-timing/evidence/review/impl-review-r1.md §2（延迟 0/150/200/300/400/450 单轮红绿表）与 impl-r1-probe/chaintown.spec.ts.txt（连续采样改法六档全绿）
