@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-chat-surface-contrast
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 把 `MarkdownText` 的真实容器底色 `surface` 补传到最后两个未传的调用点：`BotChatPage.kt` 的 `StreamingBubble` 用 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)`（其外层 Surface 正是 `surfaceContainer`）；`BotTaskDetailPage.kt` 的 `TaskBriefCard` 用 `MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)`（其外层 Surface 正是 `surfaceVariant`）。改后 `MdCodeBlock` 的 `codeInk`（`compositeOver` 真实表面）与 `MdTable` 的 `readableAccentOn(primary, surface)` 在这两处按真实底色取可读墨色，修掉误用缺省 `colorScheme.surface` 的缺口（任务说明卡 5/10 档、旧路径最低约 4.12；流式气泡 deepseek 深色 4.49）。新增 `scripts/android-chat-surface-callers.test.mts`：结构断言全部 `MarkdownText(` 调用点均传 `surface`、两处新传值精确；tokens 实算真实底色下旧 accent 的失败数（任务卡 5/10、流式气泡 1/10）与新 `readableAccentOn` 结果全部 ≥4.5。按团队判定把规则提炼为 `android-client` 的 delta tech（ADDED `android-markdown-surface-ink`，SHOULD，method=test）：MarkdownText 调用必须传实际容器底色；半透明叠层上的墨色先 `compositeOver` 父表面再按对比度在纯黑/纯白中择优；强调色当文字不足 4.5 时用 `readableAccentOn` 朝纯黑/纯白分步混合到 ≥4.5。
+  why:
+    - 12-26 `fix-android-chat-table-contrast` 铁匠 R1 新出的残余：`MarkdownText` 还有两处调用点未传真实 `surface`（`StreamingBubble`、`TaskBriefCard`），误用缺省 `MaterialTheme.colorScheme.surface` 计算 `codeInk`/`readableAccentOn`：实测任务说明卡（实际 `surfaceVariant` 底）5/10 档不达标（旧路径最低约 4.12）、流式气泡（实际 `surfaceContainer` 底）deepseek 深色 4.49。两处补传真实 surface 即可闭环；`compositeOver` 墨色与 `readableAccentOn` 强调色文字规则已连续在三单使用，按上轮判定在本单提炼进 `android-client`（delta tech）。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt：`StreamingBubble` 的 `MarkdownText(text)` 改为 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)`；不改该气泡 Surface 色与其它调用。
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotTaskDetailPage.kt：`TaskBriefCard` 的 `MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)` 改为加 `surface = MaterialTheme.colorScheme.surfaceVariant`；不改该卡片 Surface 色与其它内容。
+    - scripts/android-chat-surface-callers.test.mts：结构断言所有 `MarkdownText(` 调用点传 `surface`（含两处新传值精确文本），tokens 实算旧 accent 在任务卡/流式气泡实际底色的失败数与新 helper 达标；delta tech `android-client` 新增规则 `android-markdown-surface-ink`；t1/t2 门、红/绿/变异、CLOSURE。
+  out:
+    - 不改 `codeInk`/`readableAccentOn`/面映射算法与实现（沿用 `ui/theme` 现有 helper 与 MarkdownText 的 `surface` 形参）；不改任务说明卡标题 `color = MaterialTheme.colorScheme.primary`（仍可能 <4.5，记残余）；不改其它 UI/令牌/主题配色；不写 `android-client` 之外的 delta tech；不做场景缩放 6→5、loadEarlier、B 签名门 NIT、两条 e2e、滚动锚点持久化待查、真机 F2/N3、offline-clear 真实远端未构造。
+unchanged_behavior:
+  - 其它 4 处 `MarkdownText` 调用（BotChatPage/RoomChatPage 气泡、CollapsibleMessageBody 两处）的 `surface` 传参与行为不变；流式气泡与任务说明卡的布局、Surface 颜色、复制/展开回调不变；`codeInk`、`readableAccentOn` 算法与 tokens 值不变。
+  - '`MarkdownText` 的缺省 `surface = MaterialTheme.colorScheme.surface` 保持（供底色确为 surface 的调用方使用）；不传时行为与上一单一致；`verify` 的 2 任务结构不因 delta tech 改变。'

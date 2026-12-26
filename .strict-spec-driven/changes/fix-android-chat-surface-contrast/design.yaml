@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-chat-surface-contrast
+approach:
+  - 补传最后两处 `MarkdownText` 的真实容器底色：`StreamingBubble` 的外层 Surface 是 `MaterialTheme.colorScheme.surfaceContainer`，调用改为 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)`；`TaskBriefCard` 的外层 Surface 是 `MaterialTheme.colorScheme.surfaceVariant`，调用加 `surface = MaterialTheme.colorScheme.surfaceVariant`。这样 `MdCodeBlock` 的 `codeInk = pixelAccentInk(colors.codeBg.compositeOver(surface))` 与 `MdTable` 的 `actionInk/dialogInk = readableAccentOn(primary, surface)` 都按实际底色计算；`MarkdownText` 的缺省 `surface`、helper 算法、其它 4 处调用不动。新增 `scripts/android-chat-surface-callers.test.mts`：结构扫全部 `MarkdownText(` 调用点均传 `surface` + 两处精确文本 + 外层 Surface 颜色对应；tokens 实算真实底色下旧 accent 失败数（任务卡 bubble 5/10 含 deepseek 深 4.12；流式气泡 card 1/10 即 deepseek 深 4.49）与新 helper 结果 ≥4.5。delta-tech：`android-client` ADDED `android-markdown-surface-ink`（SHOULD，method=test）——MarkdownText 传实际容器底色、半透明叠层墨色先 compositeOver 再黑白择优、强调色当文字不足 4.5 用 readableAccentOn。L1 light：跳方案预审，程序员实施、铁匠实现评审。
+decisions:
+  surface-callers:
+    decision: '`StreamingBubble` 的调用 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)`；`TaskBriefCard` 的调用 `MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)`，与各自外层 Surface 颜色一一对应。'
+    rationale: 两处外层 Surface 分别就是 surfaceContainer 与 surfaceVariant；缺省 surface 与真实底色不同，`codeInk` 的黑/白择优和 `readableAccentOn` 的强调色判定会按错底色算，实测失败 5/10 与 1/10；补传即可复用已验证的 helper，不改算法。
+  tests:
+    decision: 新增测试结构断言全部 `MarkdownText(` 调用点（除 `fun MarkdownText(` 定义）都带 `surface =`，两处新调用精确匹配，StreamingBubble/TaskBriefCard 外层 Surface 色分别匹配；tokens 实算旧 accent 对 bubble/card 的失败数与新 helper 结果。
+    rationale: 结构扫描防将来再漏传；tokens 用内置 10 主题明暗证实缺口与修复口径；不依赖 Compose 的 `lerp` Oklab 行为（只断言旧 accent 失败数与 `readableAccentOn` 结果的对比度、算法本身由上两单测试覆盖）。
+  delta-tech-rule:
+    decision: delta-tech `android-client` 新增规则 `android-markdown-surface-ink`（SHOULD，method=test）：MarkdownText 调用传实际容器底色；半透明叠层墨色先 compositeOver 父表面再按对比度纯黑/纯白择优；强调色当文字对底色不足 4.5 时用 readableAccentOn 分步混合到 ≥4.5。
+    rationale: 规则已在 B 之后的两次对比度小单与本次调用点反复出现（compositeOver、readableAccentOn、表面传递），属跨 change 可复用约定；按团队判定由架构师在 change 内写 delta tech，归档时合入 android-client。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 改 2 个 Kotlin 文件各 1 处调用 + 1 个新测试文件 + delta tech（change 内），不动接口/令牌/主题。
+alternatives:
+  - option: 把 `MarkdownText` 的缺省 surface 改成 `surfaceContainer`（让流式气泡默认正确）
+    reason: 会误伤其它按 `surface`/bg 为底的调用（BotTaskDetailPage 旧调用、CollapsibleMessage 未传时等），且任务说明卡仍是 surfaceVariant；缺省值只有显式传入才可靠；弃用。
+  - option: 把两个外层 Surface 的颜色改成 `MaterialTheme.colorScheme.surface` 来对齐缺省 surface
+    reason: 会改变流式气泡/任务说明卡的视觉层次与现有验收画面，且影响设计语义；补传 surface 才是最小改动；弃用。
+  - option: 把 `surface` 改成必填形参、删掉缺省值，强制所有调用点传
+    reason: 改公共签名影响面大、与上一单 design 的向后兼容口径冲突；测试扫描已能防漏传；弃用。
+  - option: 本单只改代码、不写 delta tech（留待以后再提炼）
+    reason: 规则已连续三单出现并再次因漏传 surface 触发缺口；团队已判定本单提炼，再拖会丢失上下文；弃用。
+risks:
+  - 测试结构断言绑定调用文本与外层 Surface 值；若将来主题把 surfaceContainer/surfaceVariant 映射到别的令牌，结构测试仍要求调用值与 Surface 一致（需同步改断言）。
+  - 任务说明卡标题 `color = MaterialTheme.colorScheme.primary`（在 surfaceVariant 上）仍可能 <4.5（5/10 档），本单不改，记残余；流式气泡/任务卡的 `muted` 列表标记仍走默认 `inkMuted`（经典浅色 0.52/0.56），本单未改。
+  - tokens 实算用 sRGB 镜像 helper，与 Compose `Color.lerp` 的 Oklab 行为有步数差异（已由上一单 lesson `compose-color-lerp-oklab-srgb-0ec2d3` 记录）；本测试只断言旧 accent 失败数与 helper 结果 ≥4.5，不把具体步数当判据。
+  - delta tech 规则是 SHOULD 且由本单新测试落实具体调用点；其它页面若有新的 MarkdownText 调用需测试扫描放行/检查（扫描覆盖 dshanywhere 目录全部 .kt）。
