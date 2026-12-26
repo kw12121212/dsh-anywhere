@@ -11,30 +11,31 @@ sections:
 
         必须满足：
         1) 目标级呈现：ChatController 与 RoomChatController 暴露「当前内容所属目标」状态，并与 rows/notice/error/阅读位置在同一 executor 提交步内绑定；BotChatPage、RoomChatPage（含像素办公室复用的私聊/群聊视图）只在目标匹配时渲染该目标内容；目标不同或该目标缓存/首次刷新尚未落定时显示加载态，禁止先显示上一会话的消息、提示、错误、草稿或滚动位置。同目标刷新/轮询/重试不得清空或隐藏已有内容，也不得触发 jumpSignal。新增「加载中…/Loading…」文案；离线查找缓存沿用既有文案；「还没有消息/群聊还没有消息」只在当前目标加载完成且无消息时显示。
-        2) 缓存优先与阅读位置：保留两阶段读；缓存回调带本次打开/目标票据，目标切换、分段切换、重开、清缓存、换源后旧票据失效，过期回调不改 rows/游标/缓存/锚点/loading/syncFailed。缓存页上屏后若当前目标有持久化阅读锚点（冷启动内存无锚点时），立即按既有 resolvePendingAnchor 流程恢复（沿用 anchorHydrationGen/hydratingAnchor 锁与最多 3 页上限，必要时继续走缓存/既有回退读），不等待网络 onFresh；onFresh 完成、失败、重试都不得重复恢复或跳底；草稿按目标保持。
-        3) 缓存回退与同步失败：让「来自缓存回退的 Ok」与真实网络成功可区分（例如给 DsbotApi.Result.Ok 加默认 false 的内部只读标记 fromCache，由 OfflineCache.fallback/cached 置真，真实网络 Ok 保持 false；或等效内部结果；现有构造/调用/离线回退语义保持兼容）。控制器在最近一次刷新为失败或缓存回退且当前目标有可显示行时置 syncFailed；真实刷新成功、换目标、清缓存时清除。离线沿用既有连接状态胶囊/离线空态/自动重连；当 offlineHint == null 且当前目标有行时，聊天页显示不占屏、不进列表滚动区的内联提示「同步失败，正在显示缓存内容」/English 与可点/可聚焦「重试」/Retry（可读名称、键盘可达）；重试走不清行、不清草稿、不 jump 的刷新（openOnExecutor(id, keepStream=true)）；成功清除；无缓存刷新失败沿用既有加载失败/恢复卡路径。
+        2) 缓存优先与阅读位置：保留两阶段读；缓存回调带本次打开/目标票据，目标切换、分段切换、重开、清缓存、换源后旧票据失效，过期回调不改 rows/游标/缓存/锚点/loading/syncFailed。缓存页上屏后若当前目标有持久化阅读锚点（冷启动内存无锚点时），立即沿本地缓存恢复：缓存优先阶段的锚点水合只走本地缓存读（经注入的 cache-only 读回调/OfflineCache.cached，不发网络、不等慢网），沿用 anchorHydrationGen/hydratingAnchor 锁与最多 3 页上限；若缓存链内未命中且 onFresh 仍在途，保留 pendingAnchor 等 onFresh 落定后再按现有规则恢复/回落最新，不提前清空跳底；onFresh 完成、失败、重试都不得重复恢复或跳底；草稿按目标保持。
+        3) 缓存回退与同步失败：让「来自缓存回退的 Ok」与真实网络成功可区分（例如给 DsbotApi.Result.Ok 加默认 false 的内部只读标记 fromCache，由 OfflineCache.fallback/cached 置真，真实网络 Ok 保持 false；或等效内部结果；现有构造/调用/离线回退语义保持兼容）。控制器在最近一次刷新为失败或缓存回退且当前目标有可显示行时置 syncFailed；onFresh 收到 fromCache == true 时不得当作真实成功——不清 syncFailed、不改 currentSessionId、不标已读、不覆写非空 rows/流式气泡/阅读位置，仅 rows.isEmpty() 时才可用它上屏；真实网络 Ok 才清 syncFailed；换目标/清缓存清零。离线沿用既有连接状态胶囊/离线空态/自动重连；当 offlineHint == null 且当前目标有行时，聊天页显示不占屏、不进列表滚动区的内联提示「同步失败，正在显示缓存内容」/English 与可点/可聚焦「重试」/Retry（可读名称、键盘可达）；重试走不清行、不清草稿、不 jump 的刷新（openOnExecutor(id, keepStream=true)）；成功后清除；无缓存刷新失败沿用既有加载失败/恢复卡路径。
         4) 网络刷新、更早分页、锚点水合结果按当前目标与读取代际/分段校验；保留既有 ReadFlight、loadEarlierGen、anchorHydrationGen、stateReady/retryBlockedByPendingState 守卫与行为；旧结果不改任何当前状态、不写缓存。
-        5) 测试与证据（固定文件/标识名以便门锁定）：在 android/core/src/main/kotlin/work/keepwriting/core/ChatEntryState.kt 放进入/加载/同步失败纯状态判定，在 android/core/src/test/kotlin/work/keepwriting/core/ChatEntryStateTest.kt 配 JUnit（类名 ChatEntryStateTest，覆盖 loading/offline-loading/empty/content/error 判定与 syncFailed 提示可见性）；新增 scripts/android-chat-entry-cache-first.test.mts（至少一个用例标题含 chat-entry-cache-first），锁定页面只在目标匹配时渲染、目标未绑定/加载中不显示旧内容或空态、loading vs empty 文案、缓存票据过期丢弃、缓存上屏立即恢复锚点、fromCache+syncFailed+不跳底重试、首次 state 守卫未改等契约；适配被本次改动影响的既有结构测试（仅按新口径并注明原因），其余既有断言保持。留失败基线/变异证据与全绿日志到 /home/wx766/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/（0700/0600）。不碰 Redmi，不发布，不合 main，不打 tag。
+        5) 测试与证据（固定文件/标识名以便门锁定）：在 android/core/src/main/kotlin/work/keepwriting/core/ChatEntryState.kt 放进入/加载/同步失败纯状态判定，在 android/core/src/test/kotlin/work/keepwriting/core/ChatEntryStateTest.kt 配 JUnit（类名 ChatEntryStateTest，覆盖 loading/offline-loading/empty/content/error 判定与 syncFailed 提示可见性）；新增 scripts/android-chat-entry-cache-first.test.mts（至少一个用例标题含 chat-entry-cache-first），锁定页面只在目标匹配时渲染、目标未绑定/加载中不显示旧内容或空态、loading vs empty 文案、缓存票据过期丢弃、缓存优先阶段锚点水合只走本地缓存且未命中且 onFresh 在途时保留 pendingAnchor、fromCache Ok 不覆盖非空行或误清 syncFailed、不跳底重试、首次 state 守卫未改等契约；适配被本次改动影响的既有结构测试（仅按新口径并注明原因），其余既有断言保持。留失败基线/变异证据与全绿日志到 ~/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/（0700/0600）。不碰 Redmi，不发布，不合 main，不打 tag。
       status: pending
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
         mkdir -p /tmp/all-platform-chat-cache-first
+        chmod 700 /tmp/all-platform-chat-cache-first
         test -s scripts/android-chat-entry-cache-first.test.mts
         test -s android/core/src/main/kotlin/work/keepwriting/core/ChatEntryState.kt
         test -s android/core/src/test/kotlin/work/keepwriting/core/ChatEntryStateTest.kt
         grep -q 'chat-entry-cache-first' scripts/android-chat-entry-cache-first.test.mts
         test -d node_modules || npm ci > /tmp/all-platform-chat-cache-first/npm-ci.log 2>&1
         npx vitest run scripts/android-*.test.mts > /tmp/all-platform-chat-cache-first/android-structural.log 2>&1
-        grep -qE 'Test Files[[:space:]]+[0-9]+ passed' /tmp/all-platform-chat-cache-first/android-structural.log
-        export JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem
+        grep -qE 'Test Files[[:space:]]+[1-9][0-9]* passed' /tmp/all-platform-chat-cache-first/android-structural.log
+        export JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem"
         android/gradlew -p android/core test > /tmp/all-platform-chat-cache-first/android-core.log 2>&1
         grep -q 'BUILD SUCCESSFUL' /tmp/all-platform-chat-cache-first/android-core.log
         test -s android/core/build/test-results/test/TEST-work.keepwriting.core.ChatEntryStateTest.xml
-        grep -q 'tests="[1-9]' android/core/build/test-results/test/TEST-work.keepwriting.core.ChatEntryStateTest.xml
+        grep -q 'tests="[1-9][0-9]*"' android/core/build/test-results/test/TEST-work.keepwriting.core.ChatEntryStateTest.xml
         grep -q 'failures="0"' android/core/build/test-results/test/TEST-work.keepwriting.core.ChatEntryStateTest.xml
-        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
-        ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:assembleDebug > /tmp/all-platform-chat-cache-first/android-build.log 2>&1
+        test -f android/app/libs/tstunnel.aar || cp "$HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar" android/app/libs/tstunnel.aar
+        ANDROID_HOME="$HOME/Android/Sdk" ANDROID_SDK_ROOT="$HOME/Android/Sdk" android/gradlew -p android :app:assembleDebug > /tmp/all-platform-chat-cache-first/android-build.log 2>&1
         grep -q 'BUILD SUCCESSFUL' /tmp/all-platform-chat-cache-first/android-build.log
         test -s android/app/build/outputs/apk/debug/app-debug.apk
     electron-entry-cache-first:
@@ -43,36 +44,40 @@ sections:
 
         必须满足：
         1) 目标作用域：ChatPanel 的对话呈现状态（items、outbox、加载/失败提示、流式相关、锚点恢复标记等）按当前 sessionKey（mode+targetId+sessionId）绑定；渲染只使用当前键的状态，目标/session/模式切换首帧不显示上一会话的消息、提示、草稿或滚动位置。首屏未完成时显示加载态（data-testid="chat-loading"，文案「加载中…/Loading…」双语可读）；空态（「还没有消息」/群聊空态）只在当前目标首次加载结束后显示。
-        2) 缓存优先与合并：loadLatest 先经 offlineReadCache 读缓存并上屏（命中且有内容），再经 dshPixel.call 刷新，按消息 id/applyChatRefresh 原地合并新消息，不清空已有内容与进行中文本、不跳底；草稿按目标保持；阅读锚点在首个非空 items（含缓存命中）恢复，必要时沿缓存更早分页最多水合 3 页，刷新合并期间不重置锚点/不重复恢复。
+        2) 缓存优先与合并：仅当前目标/分段尚无 items 时 loadLatest 才先经 offlineReadCache 读缓存并上屏；随后经 dshPixel.call 刷新，按消息 id/applyChatRefresh 原地合并新消息，不清空已有内容与进行中文本、不跳底；已有内容的 feedTick 刷新与手动重试直接走网络刷新，不重读旧缓存。草稿按目标保持；阅读锚点在首个非空 items（含缓存命中）恢复，必要时沿缓存更早分页最多水合 3 页，刷新合并期间不重置锚点/不重复恢复。
         3) 单飞/过期：loadLatest 的缓存读与刷新用请求序号/代际单飞（同目标至多一请求在途，后续触发排队重跑一次）；缓存结果、刷新结果、fetchEarlier/锚点水合结果应用前校验当前 sessionKey/loadGen/viewPart（fetchEarlier 补齐既有缺失校验）；目标切换、分段、重进、清缓存、换源后的旧结果丢弃，不改当前 items/游标/锚点/加载/失败状态，不写缓存。
         4) 同步失败与重试：刷新返回 !ok 时保留已有内容可读、不清空不跳底，并设置当前目标的 syncFailed：当前面板显示不阻塞内容的提示（data-testid="chat-sync-failed"，文案「同步失败，正在显示缓存内容」/English）与可点击/可聚焦的重试按钮（data-testid="chat-sync-retry"，可读名称「重试」/Retry；键盘可达）；无缓存且刷新失败也显示可读失败提示与重试而不是空态；离线沿用既有 offline badge/状态条，不新增占屏离线条；点重试重新刷新当前目标且不清列表、不跳底、不丢草稿；成功或切目标后清除 syncFailed；恢复在线由既有 feed/online 刷新触发重试/同步。新增文案中英双语、可读名称、English 无未本地化中文，保持既有对比度/主题，不新增快捷键冲突。
-        5) DSH Agent 会话（ManageAgentsPanel）：agentMessages、加载态、同步失败与重试状态按当前 activeAgent.id 作用域化；切换 Agent 首帧不显示上一 Agent 消息或空态；先读 offlineReadCache(agent-chat) 缓存上屏，再 call(agent-chat) 刷新；请求按当前 activeAgent.id 与请求代际校验，旧响应丢弃；刷新 !ok 且有缓存时保留缓存可读并显示不阻塞内容的同步失败提示（data-testid chat-sync-failed）与重试按钮（data-testid chat-sync-retry），加载态 data-testid chat-loading；成功或切 Agent 清除；不清空 agentDraft，不新增草稿持久化。
-        6) 测试与证据（固定标识便于门锁定）：src/renderer/pixel/ChatPanel.tsx 与 src/renderer/pixel/ManageAgentsPanel.tsx 都必须含 data-testid chat-loading、chat-sync-failed、chat-sync-retry；扩展 src/renderer/pixel/ChatPanel.test.tsx、src/renderer/pixel/ManageAgentsPanel.test.tsx 与 e2e/pixel-offline-first.spec.ts，三者至少各一组新用例标题/标记含 chat-entry-cache-first（ManageAgentsPanel 用例覆盖切换 Agent 首帧/加载态/失败提示+重试/旧响应丢弃/缓存先显/草稿不清空），覆盖：有缓存先显后刷新合并不跳底；无缓存加载态而非空态；慢同步期间内容可读；刷新失败保留缓存+提示+重试成功清除；无缓存失败显示可读错误+重试；切换目标首帧不显示旧会话、旧响应晚到不覆盖；草稿保持；锚点在缓存命中时恢复；Electron 真实窗口的缓存首屏、失败重试、切会话竞态、恢复在线自动同步（必要时仅在测试 fake/测试辅助中增加确定性延迟/挂起控制，不改生产协议/接口）；保留所有既有 e2e/单测通过。留失败基线/变异证据与全绿日志到 /home/wx766/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/（0700/0600）。
+        5) DSH Agent 会话（ManageAgentsPanel）：agentMessages、加载态、同步失败与重试状态按当前 activeAgent.id 作用域化；切换 Agent 首帧不显示上一 Agent 消息或空态；先读 offlineReadCache(agent-chat) 缓存上屏（仅当前 Agent 尚无内容时），再 call(agent-chat) 刷新；ManageAgentsPanelProps 增加 online?: boolean 且组件默认 online = true（兼容既有单测），PixelShell.tsx 在 <ManageAgentsPanel ...> 传 online={online}；仅 online && syncFailed 显示 data-testid chat-sync-failed 与 chat-sync-retry（加载态 chat-loading），离线沿用既有 offline badge；loadChat 加单飞 + 请求代际校验，2.5s 轮询/重试走单飞且不重读旧缓存；旧 Agent 响应丢弃且不写状态；成功或切 Agent 清除失败状态；不清空 agentDraft，不新增草稿持久化。
+        6) 测试与证据（固定标识便于门锁定）：src/renderer/pixel/ChatPanel.tsx 与 src/renderer/pixel/ManageAgentsPanel.tsx 都必须含 data-testid chat-loading、chat-sync-failed、chat-sync-retry；扩展 src/renderer/pixel/ChatPanel.test.tsx、src/renderer/pixel/ManageAgentsPanel.test.tsx 与 e2e/pixel-offline-first.spec.ts，三者至少各一组新用例标题/标记含 chat-entry-cache-first（ManageAgentsPanel 用例覆盖 PixelShell 透传 online true/false、切换 Agent 首帧/加载态/失败提示+重试/旧响应丢弃/缓存先显/轮询单飞不重读缓存/草稿不清空），覆盖：有缓存先显后刷新合并不跳底；无缓存加载态而非空态；慢同步期间内容可读；刷新失败保留缓存+提示+重试成功清除；无缓存失败显示可读错误+重试；切换目标首帧不显示旧会话、旧响应晚到不覆盖；草稿保持；锚点在缓存命中时恢复；Electron 真实窗口的缓存首屏、失败重试、切会话竞态、恢复在线自动同步（必要时仅在测试 fake/测试辅助中增加确定性延迟/挂起控制，不改生产协议/接口）；保留所有既有 e2e/单测通过。留失败基线/变异证据与全绿日志到 ~/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/（0700/0600）。
       status: pending
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
         mkdir -p /tmp/all-platform-chat-cache-first
+        chmod 700 /tmp/all-platform-chat-cache-first
         grep -q 'chat-loading' src/renderer/pixel/ChatPanel.tsx
         grep -q 'chat-sync-failed' src/renderer/pixel/ChatPanel.tsx
         grep -q 'chat-sync-retry' src/renderer/pixel/ChatPanel.tsx
         grep -q 'chat-loading' src/renderer/pixel/ManageAgentsPanel.tsx
         grep -q 'chat-sync-failed' src/renderer/pixel/ManageAgentsPanel.tsx
         grep -q 'chat-sync-retry' src/renderer/pixel/ManageAgentsPanel.tsx
+        grep -q 'online?: boolean' src/renderer/pixel/ManageAgentsPanel.tsx
+        grep -q 'online = true' src/renderer/pixel/ManageAgentsPanel.tsx
+        grep -A 8 '<ManageAgentsPanel' src/renderer/pixel/PixelShell.tsx | grep -q 'online={online}'
         grep -q 'chat-entry-cache-first' src/renderer/pixel/ChatPanel.test.tsx
         grep -q 'chat-entry-cache-first' src/renderer/pixel/ManageAgentsPanel.test.tsx
         grep -q 'chat-entry-cache-first' e2e/pixel-offline-first.spec.ts
         test -d node_modules || npm ci > /tmp/all-platform-chat-cache-first/npm-ci.log 2>&1
         npm run typecheck > /tmp/all-platform-chat-cache-first/electron-typecheck.log 2>&1
         npx vitest run src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx > /tmp/all-platform-chat-cache-first/electron-unit.log 2>&1
-        grep -qE 'Test Files[[:space:]]+2 passed' /tmp/all-platform-chat-cache-first/electron-unit.log
+        grep -qE 'Test Files[[:space:]]+[1-9][0-9]* passed' /tmp/all-platform-chat-cache-first/electron-unit.log
         npm run build > /tmp/all-platform-chat-cache-first/electron-build.log 2>&1
-        xvfb-run -a bash scripts/run-e2e.sh e2e/pixel-offline-first.spec.ts > /tmp/all-platform-chat-cache-first/electron-e2e.log 2>&1
-        grep -qE '[0-9]+ passed' /tmp/all-platform-chat-cache-first/electron-e2e.log
+        xvfb-run -a npm run test:e2e -- e2e/pixel-offline-first.spec.ts > /tmp/all-platform-chat-cache-first/electron-e2e.log 2>&1
+        grep -qE '[1-9][0-9]* passed' /tmp/all-platform-chat-cache-first/electron-e2e.log
   Testing:
     android-emulator-acceptance:
       text: |-
-        按老板/Chief 已确认（问题 android-runtime-evidence）：本单 Android 运行时验收用 Windows 模拟器（API 36）+ mock/代理 + 单测/结构测试，不碰 Redmi。在 Windows 侧 Android 模拟器上验证（不使用 Redmi，不碰 427076ea，不操作其它设备/华为）。环境：Windows AVD（现有 API 36 模拟器，如 Medium_Phone_API_36.1；WSL 无 /dev/kvm，必须用 Windows 侧 emulator.exe，通过 adb 驱动），mock `node scripts/mock-dsh-server.mjs --port 13097 --manage --v043 --outbox`，代理沿用 /home/wx766/.local/share/dsh-handoff/android-acceptance-2026-12-26/proxy.mjs（13100→13097，按需用 DELAY_ENDPOINTS/DELAY_MS、停/起代理或 mock、测试脚本制造延迟/失败；不修改业务代码）；APK 从本 change worktree 构建并记录 sha256（构建前 :app:clean 或确认新代码已进包）。
+        按老板/Chief 已确认（问题 android-runtime-evidence）：本单 Android 运行时验收用 Windows 模拟器（API 36）+ mock/代理 + 单测/结构测试，不碰 Redmi。在 Windows 侧 Android 模拟器上验证（不使用 Redmi，不碰 427076ea，不操作其它设备/华为）。环境：Windows AVD（现有 API 36 模拟器，如 Medium_Phone_API_36.1；WSL 无 /dev/kvm，必须用 Windows 侧 emulator.exe，通过 adb 驱动），mock `node scripts/mock-dsh-server.mjs --port 13097 --manage --v043 --outbox`，代理沿用 ~/.local/share/dsh-handoff/android-acceptance-2026-12-26/proxy.mjs（13100→13097，按需用 DELAY_ENDPOINTS/DELAY_MS、停/起代理或 mock、测试脚本制造延迟/失败；不修改业务代码）；APK 从本 change worktree 构建并记录 sha256（构建前 :app:clean 或确认新代码已进包）。
 
         必须覆盖并留证：
         a) 有缓存进入（延迟 chat/room-chat 约 10 秒）：缓存内容先上屏，延迟的新消息到达后按既有规则原地合并、不清空、不跳底；
@@ -82,20 +87,29 @@ sections:
         e) 冷启动/重进带持久化阅读锚点与草稿的会话：缓存上屏即恢复锚点（非底部）、草稿仍在；同步回来不跳底、草稿不丢；
         f) 离线后恢复（不点手动）：既有自动重连/轮询完成后当前对话自动合入最新内容并清除失败提示。
 
-        证据目录 /home/wx766/Code/dsh-anywhere-diag/evidence-logs/all-platform-chat-cache-first/（0700；文件 0600）：REPORT.md（AVD/设备、APK sha256、步骤、时间线、偏差）、android-emulator.log、至少 a–f 各场景截图（01-…png 等；截图含私人内容只报路径）、android-apk.sha256（一行 sha256 + 文件名，与本 change 构建 APK 一致）、ANDROID-VERIFY.json（六个布尔全 true：cache_first_before_network、empty_entry_loading、sync_failure_keeps_cache_and_retry、stale_response_discarded、position_and_draft_preserved、reconnect_auto_sync）。测试后只停自己启动的模拟器/mock/代理，不清理他人进程/文件。环境不可用或无法取证时停手报架构师/Chief，留日志，不伪造证据。
+        证据目录 ~/Code/dsh-anywhere-diag/evidence-logs/all-platform-chat-cache-first/（0700；文件 0600）：REPORT.md（AVD/设备、APK sha256、步骤、时间线、偏差）、android-emulator.log、至少 a–f 各场景截图（01-…png 等；截图含私人内容只报路径）、android-apk.sha256（一行 sha256 + 文件名，与本 change 构建 APK 一致）、ANDROID-VERIFY.json（六个布尔全 true：cache_first_before_network、empty_entry_loading、sync_failure_keeps_cache_and_retry、stale_response_discarded、position_and_draft_preserved、reconnect_auto_sync）。测试后只停自己启动的模拟器/mock/代理，不清理他人进程/文件。环境不可用或无法取证时停手报架构师/Chief，留日志，不伪造证据。
       status: pending
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
-        EV=/home/wx766/Code/dsh-anywhere-diag/evidence-logs/all-platform-chat-cache-first
+        EV="$HOME/Code/dsh-anywhere-diag/evidence-logs/all-platform-chat-cache-first"
         test -d "$EV"
         test -s "$EV/REPORT.md"
         test -s "$EV/android-emulator.log"
         test -s "$EV/ANDROID-VERIFY.json"
         test -s "$EV/android-apk.sha256"
-        for f in "$EV"/0[1-6]-*.png
+        for n in 01 02 03 04 05 06
         do
-          test -s "$f"
+          found=""
+          for f in "$EV/${n}-"*.png
+          do
+            if [ -s "$f" ]
+            then
+              found="$f"
+              break
+            fi
+          done
+          test -n "$found"
         done
         grep -qE '"cache_first_before_network"[[:space:]]*:[[:space:]]*true' "$EV/ANDROID-VERIFY.json"
         grep -qE '"empty_entry_loading"[[:space:]]*:[[:space:]]*true' "$EV/ANDROID-VERIFY.json"
@@ -105,46 +119,53 @@ sections:
         grep -qE '"reconnect_auto_sync"[[:space:]]*:[[:space:]]*true' "$EV/ANDROID-VERIFY.json"
         test "$(sha256sum android/app/build/outputs/apk/debug/app-debug.apk | awk '{print $1}')" = "$(awk '{print $1}' "$EV/android-apk.sha256")"
     cross-platform-test-matrix:
-      text: 两端实现都完成后的同一树目标测试矩阵复核，确认 Android + Electron（ChatPanel、ManageAgentsPanel、e2e）集成无回归并归档日志。运行：全部 scripts/android-*.test.mts、android/core JUnit（含 ChatEntryStateTest）、:app assembleDebug、npm run typecheck、ChatPanel.test.tsx 与 ManageAgentsPanel.test.tsx、npm run build、e2e/pixel-offline-first.spec.ts。任一失败先修相关实现/测试再重跑，不跳过不弱化无关断言。将 /tmp/all-platform-chat-cache-first/targeted-*.log 复制到 /home/wx766/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/。
+      text: 两端实现都完成后的同一树目标测试矩阵复核，确认 Android + Electron（ChatPanel、ManageAgentsPanel、e2e；含 PixelShell 透传 online、ManageAgentsPanel 单飞/不重读缓存）集成无回归并归档日志。运行：全部 scripts/android-*.test.mts、android/core JUnit（含 ChatEntryStateTest）、:app assembleDebug、npm run typecheck、ChatPanel.test.tsx 与 ManageAgentsPanel.test.tsx、npm run build、e2e/pixel-offline-first.spec.ts。任一失败先修相关实现/测试再重跑，不跳过不弱化无关断言。将 /tmp/all-platform-chat-cache-first/targeted-*.log 复制到 ~/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/。
       status: pending
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
         mkdir -p /tmp/all-platform-chat-cache-first
+        chmod 700 /tmp/all-platform-chat-cache-first
         test -s scripts/android-chat-entry-cache-first.test.mts
+        test -s android/core/src/main/kotlin/work/keepwriting/core/ChatEntryState.kt
         test -s android/core/src/test/kotlin/work/keepwriting/core/ChatEntryStateTest.kt
         grep -q 'chat-entry-cache-first' scripts/android-chat-entry-cache-first.test.mts
         grep -q 'chat-entry-cache-first' src/renderer/pixel/ChatPanel.test.tsx
         grep -q 'chat-entry-cache-first' src/renderer/pixel/ManageAgentsPanel.test.tsx
         grep -q 'chat-entry-cache-first' e2e/pixel-offline-first.spec.ts
+        grep -q 'online?: boolean' src/renderer/pixel/ManageAgentsPanel.tsx
+        grep -q 'online = true' src/renderer/pixel/ManageAgentsPanel.tsx
+        grep -A 8 '<ManageAgentsPanel' src/renderer/pixel/PixelShell.tsx | grep -q 'online={online}'
         test -d node_modules || npm ci > /tmp/all-platform-chat-cache-first/npm-ci.log 2>&1
         npx vitest run scripts/android-*.test.mts > /tmp/all-platform-chat-cache-first/targeted-android-structural.log 2>&1
-        grep -qE 'Test Files[[:space:]]+[0-9]+ passed' /tmp/all-platform-chat-cache-first/targeted-android-structural.log
-        export JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem
+        grep -qE 'Test Files[[:space:]]+[1-9][0-9]* passed' /tmp/all-platform-chat-cache-first/targeted-android-structural.log
+        export JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem"
         android/gradlew -p android/core test > /tmp/all-platform-chat-cache-first/targeted-android-core.log 2>&1
         grep -q 'BUILD SUCCESSFUL' /tmp/all-platform-chat-cache-first/targeted-android-core.log
         test -s android/core/build/test-results/test/TEST-work.keepwriting.core.ChatEntryStateTest.xml
+        grep -q 'tests="[1-9][0-9]*"' android/core/build/test-results/test/TEST-work.keepwriting.core.ChatEntryStateTest.xml
         grep -q 'failures="0"' android/core/build/test-results/test/TEST-work.keepwriting.core.ChatEntryStateTest.xml
-        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
-        ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:assembleDebug > /tmp/all-platform-chat-cache-first/targeted-android-build.log 2>&1
+        test -f android/app/libs/tstunnel.aar || cp "$HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar" android/app/libs/tstunnel.aar
+        ANDROID_HOME="$HOME/Android/Sdk" ANDROID_SDK_ROOT="$HOME/Android/Sdk" android/gradlew -p android :app:assembleDebug > /tmp/all-platform-chat-cache-first/targeted-android-build.log 2>&1
         grep -q 'BUILD SUCCESSFUL' /tmp/all-platform-chat-cache-first/targeted-android-build.log
         npm run typecheck > /tmp/all-platform-chat-cache-first/targeted-electron-typecheck.log 2>&1
         npx vitest run src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx > /tmp/all-platform-chat-cache-first/targeted-electron-unit.log 2>&1
-        grep -qE 'Test Files[[:space:]]+2 passed' /tmp/all-platform-chat-cache-first/targeted-electron-unit.log
+        grep -qE 'Test Files[[:space:]]+[1-9][0-9]* passed' /tmp/all-platform-chat-cache-first/targeted-electron-unit.log
         npm run build > /tmp/all-platform-chat-cache-first/targeted-electron-build.log 2>&1
-        xvfb-run -a bash scripts/run-e2e.sh e2e/pixel-offline-first.spec.ts > /tmp/all-platform-chat-cache-first/targeted-electron-e2e.log 2>&1
-        grep -qE '[0-9]+ passed' /tmp/all-platform-chat-cache-first/targeted-electron-e2e.log
-        EV=/home/wx766/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl
+        xvfb-run -a npm run test:e2e -- e2e/pixel-offline-first.spec.ts > /tmp/all-platform-chat-cache-first/targeted-electron-e2e.log 2>&1
+        grep -qE '[1-9][0-9]* passed' /tmp/all-platform-chat-cache-first/targeted-electron-e2e.log
+        EV="$HOME/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl"
         mkdir -p "$EV"
         cp /tmp/all-platform-chat-cache-first/targeted-*.log "$EV/"
   Verification:
     final-full-regression:
-      text: '最终完整回归与证据收口（仅当前置所有实现/测试任务完成、两个前置问题已按老板/Chief 答复解决【desktop-classic-scope=A 不含桌面经典版；android-runtime-evidence=Windows 模拟器+单测/结构测试、不碰 Redmi】、change 文件与代码均已提交、工作树干净后执行）。在 change worktree 根目录运行 `strict-spec-cli evidence-run all-platform-chat-cache-first`（它执行 config.yaml 的完整回归命令，不手改不缩写；可加 --background 等完成后读取结果）。要求输出 passed: true 且 .strict-spec-driven/.runtime/evidence/all-platform-chat-cache-first.log 为完整回归日志且成功；把 full-regression.json 与日志复制到 /home/wx766/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/。证据记录后不得再改代码/制品；不发布、不合 main、不打 tag、不碰现网/设备。若完整回归失败，保留日志定位修复后重跑，不得手改证据。'
+      text: '最终完整回归与证据收口（仅当前置所有实现/测试任务完成、两个前置问题已按老板/Chief 答复解决【desktop-classic-scope=A 不含桌面经典版；android-runtime-evidence=Windows 模拟器+单测/结构测试、不碰 Redmi】、change 文件与代码均已提交、工作树干净后执行）。在 change worktree 根目录运行 `strict-spec-cli evidence-run all-platform-chat-cache-first`（它执行 config.yaml 的完整回归命令，不手改不缩写；可加 --background 等完成后读取结果）。要求输出 passed: true 且 .strict-spec-driven/.runtime/evidence/all-platform-chat-cache-first.log 为完整回归日志且成功；把 full-regression.json 与日志复制到 ~/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/。证据记录后不得再改代码/测试，仅允许提交 evidence.yaml 与经 apply 标记本任务状态（evidence.yaml 不计入树指纹）；不发布、不合 main、不打 tag、不碰现网/设备。若完整回归失败，保留日志定位修复后重跑，不得手改证据。'
       status: pending
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
         mkdir -p /tmp/all-platform-chat-cache-first
+        chmod 700 /tmp/all-platform-chat-cache-first
         test -s scripts/android-chat-entry-cache-first.test.mts
         test -s android/core/src/test/kotlin/work/keepwriting/core/ChatEntryStateTest.kt
         grep -q 'chat-entry-cache-first' src/renderer/pixel/ChatPanel.test.tsx
@@ -154,7 +175,7 @@ sections:
         strict-spec-cli evidence-run all-platform-chat-cache-first > /tmp/all-platform-chat-cache-first/full-regression.json 2>&1
         grep -qE '"passed"[[:space:]]*:[[:space:]]*true' /tmp/all-platform-chat-cache-first/full-regression.json
         test -s .strict-spec-driven/.runtime/evidence/all-platform-chat-cache-first.log
-        EV=/home/wx766/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl
+        EV="$HOME/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl"
         mkdir -p "$EV"
         cp /tmp/all-platform-chat-cache-first/full-regression.json "$EV/full-regression.json"
         cp .strict-spec-driven/.runtime/evidence/all-platform-chat-cache-first.log "$EV/full-regression.log"
