@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-pixel-chat-ime-move-only
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 把私聊竖屏层（`PixelOfficeScreen.kt` 的 `PixelBotChatOverlay` 竖屏分支）的键盘抬升从「外层 Column 加 `padding(bottom = PIXEL_CHAT_IME_LIFT_DP)`」改为「外层 Column 保持 `fillMaxSize().consumeWindowInsets(WindowInsets.ime)`，只给贴底 `dialog(` 的 Modifier 末尾加 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`」：场景 Box(`weight(1f)`) 的可用高度回到键盘弹起前的基线，整数缩放不再从 6 档掉到 5 档；对话框视觉位置与旧 padding 方案一致（上移 12dp，覆盖场景底部 32px 由对话框自己遮住），发送/附件按钮下缘继续离开键盘，M1 空带不回归。房间视图（群聊）的 `imeBottomPx > 0 && !suppressDialog` padding 抬升保持不动。同步更新常量/分支注释与 3 个锁抬升形状的既有测试（`android-pixel-chat-ime-send-clearance`、`android-pixel-chat-ime-and-layout`、`android-pixel-private-chat-collapse`），新增 `scripts/android-pixel-chat-ime-move-only.test.mts` 锁「私聊外层 Column 无 padding 抬升、offset 只在 dialog 上且以键盘可见为条件、场景 Box weight(1f) 不变、房间层 padding 不变」。模拟器 before/after 实测：before（dev `ef47a057` 构建）私聊键盘关=6 档/开=5 档；after（改动 APK）关=6/开=6；发送键下缘相对键盘顶仍有正间隙；M1 空带 `band_rows=0`。
+  why:
+    - '`fix-android-pixel-chat-ime-send-clearance` 铁匠 R2 新发现的残余（非阻塞）：从房间打开私聊并弹出键盘时，背后场景由 6 倍缩到 5 倍；原因是 12dp 用 `padding(bottom)` 实现让场景可用高少 32px，跨过整数缩放档（R2 实测私聊键盘开 5/关 6，群聊开合都 5）。R2 建议「老板若介意另开小单改成只移动、不改尺寸的写法」；12-26 交接 backlog 第 2 项。改为只移动对话框可保留全部发送键间隙且不改场景取景。'
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt：`PixelBotChatOverlay` 竖屏分支外层 Column 去掉 `.then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)`，只保留 `fillMaxSize().consumeWindowInsets(WindowInsets.ime)`；`dialog(` 的 Modifier 末尾加 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`；同步更新 `PIXEL_CHAT_IME_LIFT_DP` 与 `PixelBotChatOverlay` 注释。房间视图（`PixelRoomView`）padding 抬升与宽屏分支不动。
+    - scripts/android-pixel-chat-ime-send-clearance.test.mts、scripts/android-pixel-chat-ime-and-layout.test.mts、scripts/android-pixel-private-chat-collapse.test.mts：把私聊抬升形状最小适配为 offset 在 dialog 修饰符上（`LIFT_PRIVATE`/计数/`liftAt`/注释；房间 padding 断言保持）；新增 scripts/android-pixel-chat-ime-move-only.test.mts（结构断言：私聊外层 Column 无 padding 抬升且只 consume、场景 Box `weight(1f)` 保留、offset 仅在 dialog 且条件 `imeBottomPx > 0`、offset 在 `.height(` 之后、全文件 offset 恰 1 处/房间 padding 恰 1 处/常量 12dp 恰 1 处、import offset 存在）。
+    - 模拟器 before/after 实测 evidence/emulator/（before APK=dev `ef47a057` 构建，after APK=本单构建；私聊键盘关/开场景整数缩放档、发送键下缘相对键盘顶间隙、M1 空带 band_rows=0；`SCALE-BEFORE.txt`/`SCALE-AFTER.txt`/`CLEARANCE-AFTER.txt`/`VERIFICATION.md`）；t1/t2 门、红/绿/变异、CLOSURE。
+  out:
+    - 不改房间视图（群聊）的 `imeBottomPx > 0 && !suppressDialog` padding 抬升（R2 实测群聊开合键盘都 5 档）；不改 `PixelCamera.fitScale`/整数缩放算法；不改键盘输入、发送/附件业务逻辑、宽屏分支、`consumeWindowInsets`/`imePadding` 的既有约定；不改 B 修复的连接守卫与任何其它 UI/主题/令牌；不做 loadEarlier 残余、B 签名门 NIT、两条 e2e 偶发、滚动锚点持久化待查、真机 F2/N3、offline-clear 真实远端。
+unchanged_behavior:
+  - 私聊对话框视觉位置（键盘可见时上移 12dp）、发送/附件按钮下缘离开键盘的间隙、M1 无 32px 空带、房间层 suppressDialog 时不抬；房间/群聊布局与键盘行为；宽屏分栏分支；`PIXEL_CHAT_IME_LIFT_DP = 12.dp` 常量、`consumeWindowInsets(WindowInsets.ime)` 恰两处、全文件不加 `imePadding`。
+  - 场景像素画整数缩放算法与取景目标（roomFraming/townFraming 等）不变；`PixelCameraCanvas` 的 `minScale = fitScale(...).toInt()` 不变；本次只让私聊键盘弹起时场景 Box 高度不再减少 32px。
