@@ -160,7 +160,7 @@ sections:
   Verification:
     final-full-regression:
       text: '最终完整回归与证据收口（仅当前置所有实现/测试任务完成、两个前置问题已按老板/Chief 答复解决【desktop-classic-scope=A 不含桌面经典版；android-runtime-evidence=Windows 模拟器+单测/结构测试、不碰 Redmi】、change 文件与代码均已提交、工作树干净后执行）。在 change worktree 根目录运行 `strict-spec-cli evidence-run all-platform-chat-cache-first`（它执行 config.yaml 的完整回归命令，不手改不缩写；可加 --background 等完成后读取结果）。要求输出 passed: true 且 .strict-spec-driven/.runtime/evidence/all-platform-chat-cache-first.log 为完整回归日志且成功；把 full-regression.json 与日志复制到 ~/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/。证据记录后不得再改代码/测试，仅允许提交 evidence.yaml 与经 apply 标记本任务状态（evidence.yaml 不计入树指纹）；不发布、不合 main、不打 tag、不碰现网/设备。若完整回归失败，保留日志定位修复后重跑，不得手改证据。'
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
