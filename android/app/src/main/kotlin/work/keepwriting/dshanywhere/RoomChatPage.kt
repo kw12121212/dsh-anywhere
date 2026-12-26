@@ -733,7 +733,13 @@ private fun RoomMessageBubble(
 ) {
     val flat = LocalTeamPrefs.current.flat
     val colors = AppColors()
-    val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted
+    val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    // 代码块底色是半透明叠层：按气泡实际所在表面合成后，才选得出可读的代码块标题 / 复制色。
+    val markdownSurface = when {
+        flat -> MaterialTheme.colorScheme.surface
+        fromUser -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
     val collapseEval = remember(markdown) { MessageCollapse.evaluate(markdown) }
     val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
     val topPad = if (chained) 2.dp else 7.dp
@@ -844,9 +850,10 @@ private fun RoomMessageBubble(
                             MaterialTheme.colorScheme.primary
                         },
                         muted = markdownMuted,
+                        surface = markdownSurface,
                     )
                 } else {
-                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = markdownMuted)
+                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = markdownMuted, surface = markdownSurface)
                 }
                 if (onReadFull != null) {
                     TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }
