@@ -7,38 +7,41 @@ sections:
   Implementation:
     ime-move-only-implementation:
       text: |-
-        修「从房间开私聊+键盘时背后场景 6→5 档」：把私聊竖屏层的 12dp 键盘抬升从外层 Column 的 `padding(bottom)` 改成只对贴底 `dialog(` 的修饰符加 `offset`（只移动、不缩场景高度）。L1 light。只改 1 个 Kotlin 文件 + 4 个测试文件 + change 目录：
+        修「从房间开私聊+键盘时背后场景 6→5 档」并关闭铁匠实现评审 R1 的 M1（动画开启时对话框顶边被 animateContentSize 裁掉约 30px）：把私聊竖屏层的 12dp 键盘抬升从外层 Column 的 `padding(bottom)` 改成只对贴底 `dialog(` 的修饰符加条件 `offset`（只移动、不缩场景高度），且 offset 必须在 `animateContentSize` 之前。L1 light；R1 返工。只改 1 个 Kotlin 文件 + 4 个测试文件 + change 目录：
         - android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
         - scripts/android-pixel-chat-ime-send-clearance.test.mts（适配）
         - scripts/android-pixel-chat-ime-and-layout.test.mts（适配）
         - scripts/android-pixel-private-chat-collapse.test.mts（适配）
         - scripts/android-pixel-chat-ime-move-only.test.mts（新增）
+        （R1 证据不动；R2 证据写 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/r2/{impl,emulator}/`。）
 
         1. `PixelOfficeScreen.kt`：`PixelBotChatOverlay` 的竖屏分支（`} else {` 内、`val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)` 之后）：
            - 外层 Column 的 modifier 去掉 `.then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)`，只保留 `.fillMaxSize().consumeWindowInsets(WindowInsets.ime)`；场景 `Box(modifier = Modifier.weight(1f).fillMaxWidth()) { Column(modifier = Modifier.fillMaxSize(), content = background) }` 不动。
-           - `dialog(` 的 Modifier 链末尾（`.height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)` 之后）加 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`（`import androidx.compose.foundation.layout.offset` 已存在）。
-           - 同步更新 `PIXEL_CHAT_IME_LIFT_DP` 上方注释、`PixelBotChatOverlay` KDoc 与竖屏分支注释（私聊层改为 offset 只移动对话）；`private val PIXEL_CHAT_IME_LIFT_DP = 12.dp` 值不变。
+           - `dialog(` 的 Modifier 链：在 `.fillMaxWidth()` 之后、`.then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(PIXEL_CAMERA_TRANSITION_MS.toInt())))` 之前加一行 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`；`.height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)` 仍留在 animateContentSize 之后；**offset 不得放在 animateContentSize 或 height 之后**（R1 M1：animateContentSize 自带 clipToBounds，offset 在它里面会把对话框顶边裁掉约 30px），`import androidx.compose.foundation.layout.offset` 已存在。
+           - 同步更新 `PIXEL_CHAT_IME_LIFT_DP` 上方注释、`PixelBotChatOverlay` KDoc 与竖屏分支注释（说明 offset 位于 animateContentSize 之前、裁剪框随对话框一起移动）；`private val PIXEL_CHAT_IME_LIFT_DP = 12.dp` 值不变。
            - **房间视图（`PixelRoomView`）不动**：`.then(if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)` 保留恰一处；宽屏分支不动。
            - 改完全文件：`Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)` 恰 1 处；`Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP)` 恰 1 处（在房间层）；`if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP)` 恰 0 处；`consumeWindowInsets(WindowInsets.ime)` 恰 2 处；不含 `imePadding(`。
         2. 适配 3 个既有测试（最小改动，房间/其它断言不动）：
            - `android-pixel-chat-ime-send-clearance.test.mts`：`LIFT_PRIVATE` 常量改为 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`，注释同步；在测试里补一条「私聊 overlay 函数体不含 `padding(bottom = PIXEL_CHAT_IME_LIFT_DP)`」的反面断言。其余（LIFT_ROOM、两处 consume、READ_IME 顺序、`if (imeBottomPx > 0` 条件等）保持并能通过。
            - `android-pixel-chat-ime-and-layout.test.mts`：把「私聊形状的条件 12dp 抬升恰一处」断言从旧 padding 形状改为 `if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier` 恰 1 处；房间 padding 形状断言不动；注释同步。
-           - `android-pixel-private-chat-collapse.test.mts`：`liftAt` 改为在 `portraitBranch` 里找 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`；断言 `outerColumn` 不含 `padding(bottom = PIXEL_CHAT_IME_LIFT_DP)`、`outerColumn` 不含该 offset；`count(portraitBranch, 'PIXEL_CHAT_IME_LIFT_DP')` = 1（原为 outerColumn = 1）；其余 `consume`、`.height(...)`、无 `imePadding` 等断言保留；顺手把该测试里「子树看到的键盘 insets 为 0」旧注释改准（铁匠 NIT）。
+           - `android-pixel-private-chat-collapse.test.mts`：`liftAt` 改为在 `portraitBranch` 里找 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`；断言 `outerColumn` 不含 `padding(bottom = PIXEL_CHAT_IME_LIFT_DP)`、`outerColumn` 不含该 offset；`count(portraitBranch, 'PIXEL_CHAT_IME_LIFT_DP')` = 1；其余 `consume`、`.height(...)`、无 `imePadding` 等断言保留；顺手把该测试里「子树看到的键盘 insets 为 0」旧注释改准（铁匠 NIT）。
         3. 新增 `scripts/android-pixel-chat-ime-move-only.test.mts`，一个 `it('ime-move-only-private-overlay：私聊键盘抬升只移动对话框，外层 Column 不缩场景高度；房间层保持 padding', ...)`：
            - 取 `PixelBotChatOverlay` 函数体与竖屏 `else` 分支；断言竖屏外层 `Column(` 实参含 `.fillMaxSize()` 与 `.consumeWindowInsets(WindowInsets.ime)`，不含 `PIXEL_CHAT_IME_LIFT_DP`/`Modifier.offset(`/`padding(`；断言场景 `Box(modifier = Modifier.weight(1f).fillMaxWidth()) {` 仍在；
-           - 断言 `dialog(` 的实参链含 `.height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)` 与 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`，且 offset 在 height 之后；
+           - 断言 `dialog(` 的实参链含 `.height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)` 与 `.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`，且 **offset 在 `.fillMaxWidth()` 之后、`animateContentSize` 之前**（`indexOf(OFFSET) > indexOf('.fillMaxWidth()')` 且 `indexOf(OFFSET) < indexOf('animateContentSize')`），不得位于 animateContentSize 或 height 之后；
            - 全文件：常量 `private val PIXEL_CHAT_IME_LIFT_DP = 12.dp` 恰 1 处；`Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)` 恰 1 处；`Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP)` 恰 1 处且只出现在 `PixelRoomView` 函数体内（含 `!suppressDialog`）；`import androidx.compose.foundation.layout.offset` 存在；`imePadding(` 0 处。
-        4. 红/绿/变异：先在基点上改/写测试（4 个文件）对**基点原源码**（dev `ef47a057`）取红：应失败（旧形状与新断言不符），日志 `/tmp/ime-tmp/red.log` 写 `RED_BASELINE_OK`（失败因形状断言，不是语法/helper 错）；改 `PixelOfficeScreen.kt` 后 4 个文件全绿（`green.log`）。变异（/tmp 独立副本逐个改，每项期望红并留 `mutations.log` + diff，最后写 `MUTATIONS_ALL_OK`）：a) 私聊 Column 改回 padding 抬升（offset 去掉）；b) offset 条件去掉 `if (imeBottomPx > 0)` 变成无条件；c) offset 移到外层 Column 上、dialog 不加；d) 符号改 `+PIXEL_CHAT_IME_LIFT_DP`（向上成正向下）；另留对照（不改）绿。证据归档 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/impl/`。
-        5. 模拟器 before/after 实测（只读 `emulator-5554`，Windows 侧 AVD，真机 427076ea 一律不碰；mock `node scripts/mock-dsh-server.mjs --port 13097 --manage --v043 --outbox`，App 地址指向 mock；只在模拟器上操作）：
-           - 构建 before APK：主仓 dev `ef47a057` 源码 `assembleDebug`（加 `JAVA_HOME=~/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=~/Android/Sdk`；不改主仓源码/不提交），sha 记入 `evidence/emulator/apk-sha256.txt` 行 `before <sha>`；after APK：本工作树 `assembleDebug`，行 `after <sha>`。两个 APK 存 `before.apk`/`after.apk`。
-           - 场景：像素办公室 → 房间（room-1）→ 从房间成员卡打开私聊（`PixelBotChatOverlay`）→ 键盘关截图、点输入框弹键盘后截图。用 PIL 量场景像素块整数倍（如取场景中高对比图形/瓦片块的像素宽度，6 档=6px/源像素、5 档=5px；沿用 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-send-clearance/evidence/emulator/` 的 `band-scan.py`/`emu-measure.sh` 思路与键盘顶测量，PIL 13 可用）：
-             * `SCALE-BEFORE.txt`：`keyboard_closed_scale=6`、`keyboard_open_scale=5`（与铁匠 R2 实测一致；若 before 实测不是 6/5 停手回报）；
-             * `SCALE-AFTER.txt`：`keyboard_closed_scale=6`、`keyboard_open_scale=6`；
-             * `CLEARANCE-AFTER.txt`：`send_bottom_above_kb_px=<正整数>`（发送按钮下缘相对键盘顶之上仍 ≥ ~10px，与修前 −12/−13 一致量级；量不到就停手回报）、`band_rows=0`（沿用 M1 空带扫描：私聊键盘弹起场景与对话框之间无 32px 空带）；
-             * `VERIFICATION.md`：APK sha、mock/地址、步骤、时间线、截图文件名（`before-closed.png`/`before-open.png`/`after-closed.png`/`after-open.png` 等存同目录）、量法与结论。
-           - 结束关模拟器（`adb -s emulator-5554 emu kill`）与 mock（只 kill 自己的 PID），端口空、adb 只剩真机。
-        6. 流程：`git add` 显式路径提交 change 目录与 5 个文件（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_IME_MOVE_ONLY_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠评审）。失败/偏差停手回报。
-      status: complete
+        4. 红/绿/变异：先在基点上改/写测试（4 个文件）对**基点原源码**（dev `ef47a057`）取红：应失败（旧形状与新断言不符），日志 `/tmp/ime-tmp/red.log` 写 `RED_BASELINE_OK`（失败因形状断言，不是语法/helper 错）；改 `PixelOfficeScreen.kt` 后 4 个文件全绿（`green.log`）。变异（/tmp 独立副本逐个改，每项期望红并留 `mutations.log` + diff，最后写 `MUTATIONS_ALL_OK`）：a) 私聊 Column 改回 padding 抬升（offset 去掉）；b) offset 条件去掉 `if (imeBottomPx > 0)` 变成无条件；c) offset 移到外层 Column 上、dialog 不加；d) 符号改 `+PIXEL_CHAT_IME_LIFT_DP`（向上成正向下）；**e) offset 挪回 `animateContentSize` 之后（即 R1 M1 的位置）→ 新测试必红且 red 落在顺序断言上**；另留对照（不改）绿。R2 日志归档 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/r2/impl/`（red.log / green.log / mutations.log），不动 R1 原证据。
+        5. 模拟器 before/after 实测（只读模拟器实例，Windows 侧 AVD，真机 427076ea 一律不碰；mock `node scripts/mock-dsh-server.mjs --port 13097 --manage --v043 --outbox` 或等价只读 mock，App 地址指向 mock；只在模拟器上操作）：
+           - 构建 before APK：主仓 dev `ef47a057` 源码 `assembleDebug`（加 `JAVA_HOME=~/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=~/Android/Sdk`；不改主仓源码/不提交），sha 记入 `evidence/r2/emulator/apk-sha256.txt` 行 `before <sha>`；after APK：本工作树 `assembleDebug`，行 `after <sha>`。两个 APK 存 `evidence/r2/emulator/before.apk`、`after.apk`（before.apk 可复用 R1 的并核 sha）。
+           - 场景：像素办公室 → 房间（room-1）→ 从房间成员卡打开私聊（`PixelBotChatOverlay`）→ 键盘关截图、点输入框弹键盘后截图。
+           - **系统动画设置各测一遍**：`settings put global animator_duration_scale 1`（正常动效，链上有 animateContentSize）与 `0`（减少动态效果）分别跑完整 before / after 流程；证据文件必须写明 `animator_duration_scale=1/0`。每个动画设置下：
+             * `SCALE-BEFORE.txt`：两种设置下均 `keyboard_closed_scale=6`、`keyboard_open_scale=5`（与铁匠 R2 实测一致；若 before 实测不是 6/5 停手回报）；文件含两行 `animator_duration_scale=`（先后 1 与 0）与各两组 `keyboard_closed_scale=`/`keyboard_open_scale=`（每值恰 2 行，按 `animator_duration_scale=1` → 两行 → `animator_duration_scale=0` → 两行写）；
+             * `SCALE-AFTER.txt`：两种设置下均 `keyboard_closed_scale=6`、`keyboard_open_scale=6`（同样格式）；
+             * `CLEARANCE-AFTER.txt`：两种设置下均 `send_bottom_above_kb_px=<正整数>`（after 约 12；发送键下缘在键盘顶上方；**修前 before 是 +13，不是被压住**：`before/private-keyboard-ui.xml` [891,1399][996,1504] 对键盘顶 1517）、`band_rows=0`；文件含两行 `animator_duration_scale=` 与对应的 `send_bottom_above_kb_px=`、`band_rows=0`（每值恰 2 行）；
+             * `TOP-EDGE-BEFORE.txt` / `TOP-EDGE-AFTER.txt`：键盘弹起截图上量「对话框标题上方连续面板底色高度」（沿用铁匠 R1 `impl-r1-probe/run.py` 量法：x=300 列从标题顶向上数连续面板底色 `(250,249,245)` 像素数）与顶边描边（标题上方面板上一像素是描边色约 `(171,170,167)`，不是场景色）：before 两种设置下均 `dialog_top_panel_px=47`、`top_edge_border_present=1`；after 两种设置下均 `dialog_top_panel_px≈47`（≥40）、`top_edge_border_present=1`。每行格式严格为 `animator_duration_scale=<0|1>`、`dialog_top_panel_px=<整数>`、`top_edge_border_present=<0|1>`；**动画=1 时必须完整**（修复后约 47，M1 坏版本 19 是反例）。验收：键盘弹起时对话框顶边完整。
+             * `VERIFICATION.md`：APK sha、mock/地址、步骤、时间线、动画设置、截图文件名（`before-closed.png`/`before-open.png`/`after-closed.png`/`after-open.png`，两种动画各一套或带 anim 后缀）、量法与结论；**订正原事实错误**：修前发送键下缘在键盘顶上方 13px（不是「被压住 12px」/−12），修后 +12px，前后只差 1px，本单不改善发送键间隙。
+           - 结束关模拟器（`adb -s <serial> emu kill`）与 mock（只 kill 自己的 PID），端口空、adb 只剩真机。
+        6. 流程：`git add` 显式路径提交 change 目录与 5 个文件（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_IME_MOVE_ONLY_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠 R2 复审）。失败/偏差停手回报。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-move-only
@@ -49,7 +52,9 @@ sections:
         T2=scripts/android-pixel-chat-ime-and-layout.test.mts
         T3=scripts/android-pixel-private-chat-collapse.test.mts
         T4=scripts/android-pixel-chat-ime-move-only.test.mts
-        EV=/home/wx766/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence
+        EVR=/home/wx766/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/r2
+        EV="$EVR/emulator"
+        EI="$EVR/impl"
         test -s "$S"
         test -s "$T1"
         test -s "$T2"
@@ -63,23 +68,46 @@ sections:
         test "$(grep -cF 'consumeWindowInsets(WindowInsets.ime)' "$S")" = 2
         if grep -qF 'imePadding(' "$S"; then echo 'imePadding found'; exit 1; fi
         grep -qF 'import androidx.compose.foundation.layout.offset' "$S"
+        off_line=$(grep -nF 'Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)' "$S" | cut -d: -f1)
+        test -n "$off_line"
+        prev_dialog=$(awk -v n="$off_line" 'NR<n && /dialog\(/ {last=NR} END{print last+0}' "$S")
+        prev_anim=$(awk -v n="$off_line" 'NR<n && /animateContentSize\(/ {last=NR} END{print last+0}' "$S")
+        test "$prev_dialog" -gt 0
+        test "$off_line" -gt "$prev_dialog"
+        test "$prev_anim" -lt "$prev_dialog"
         grep -qF 'ime-move-only-private-overlay' "$T4"
-        test -s "$EV/emulator/VERIFICATION.md"
-        test -s "$EV/emulator/before.apk"
-        test -s "$EV/emulator/after.apk"
-        test "$(awk '$1=="before" {print $2}' "$EV/emulator/apk-sha256.txt")" = "$(sha256sum "$EV/emulator/before.apk" | awk '{print $1}')"
-        test "$(awk '$1=="after" {print $2}' "$EV/emulator/apk-sha256.txt")" = "$(sha256sum "$EV/emulator/after.apk" | awk '{print $1}')"
-        grep -qF 'keyboard_closed_scale=6' "$EV/emulator/SCALE-BEFORE.txt"
-        grep -qF 'keyboard_open_scale=5' "$EV/emulator/SCALE-BEFORE.txt"
-        grep -qF 'keyboard_closed_scale=6' "$EV/emulator/SCALE-AFTER.txt"
-        grep -qF 'keyboard_open_scale=6' "$EV/emulator/SCALE-AFTER.txt"
-        grep -qE 'send_bottom_above_kb_px=[1-9][0-9]*' "$EV/emulator/CLEARANCE-AFTER.txt"
-        grep -qF 'band_rows=0' "$EV/emulator/CLEARANCE-AFTER.txt"
-        test -s "$EV/impl/red.log"
-        grep -qF 'RED_BASELINE_OK' "$EV/impl/red.log"
-        test -s "$EV/impl/green.log"
-        test -s "$EV/impl/mutations.log"
-        grep -qF 'MUTATIONS_ALL_OK' "$EV/impl/mutations.log"
+        test -s "$EV/VERIFICATION.md"
+        test -s "$EV/before.apk"
+        test -s "$EV/after.apk"
+        test "$(awk '$1=="before" {print $2}' "$EV/apk-sha256.txt")" = "$(sha256sum "$EV/before.apk" | awk '{print $1}')"
+        test "$(awk '$1=="after" {print $2}' "$EV/apk-sha256.txt")" = "$(sha256sum "$EV/after.apk" | awk '{print $1}')"
+        grep -qF 'animator_duration_scale=1' "$EV/SCALE-BEFORE.txt"
+        grep -qF 'animator_duration_scale=0' "$EV/SCALE-BEFORE.txt"
+        test "$(grep -cF 'keyboard_closed_scale=6' "$EV/SCALE-BEFORE.txt")" = 2
+        test "$(grep -cF 'keyboard_open_scale=5' "$EV/SCALE-BEFORE.txt")" = 2
+        grep -qF 'animator_duration_scale=1' "$EV/SCALE-AFTER.txt"
+        grep -qF 'animator_duration_scale=0' "$EV/SCALE-AFTER.txt"
+        test "$(grep -cF 'keyboard_closed_scale=6' "$EV/SCALE-AFTER.txt")" = 2
+        test "$(grep -cF 'keyboard_open_scale=6' "$EV/SCALE-AFTER.txt")" = 2
+        grep -qF 'animator_duration_scale=1' "$EV/CLEARANCE-AFTER.txt"
+        grep -qF 'animator_duration_scale=0' "$EV/CLEARANCE-AFTER.txt"
+        test "$(grep -cE 'send_bottom_above_kb_px=[1-9][0-9]*' "$EV/CLEARANCE-AFTER.txt")" = 2
+        test "$(grep -cF 'band_rows=0' "$EV/CLEARANCE-AFTER.txt")" = 2
+        test -s "$EV/TOP-EDGE-BEFORE.txt"
+        test -s "$EV/TOP-EDGE-AFTER.txt"
+        grep -qF 'animator_duration_scale=1' "$EV/TOP-EDGE-BEFORE.txt"
+        grep -qF 'animator_duration_scale=0' "$EV/TOP-EDGE-BEFORE.txt"
+        grep -qF 'animator_duration_scale=1' "$EV/TOP-EDGE-AFTER.txt"
+        grep -qF 'animator_duration_scale=0' "$EV/TOP-EDGE-AFTER.txt"
+        test "$(grep -cE '^dialog_top_panel_px=([4-9][0-9]|[1-9][0-9][0-9])$' "$EV/TOP-EDGE-BEFORE.txt")" = 2
+        test "$(grep -cE '^dialog_top_panel_px=([4-9][0-9]|[1-9][0-9][0-9])$' "$EV/TOP-EDGE-AFTER.txt")" = 2
+        test "$(grep -cF 'top_edge_border_present=1' "$EV/TOP-EDGE-AFTER.txt")" = 2
+        test -s "$EI/red.log"
+        grep -qF 'RED_BASELINE_OK' "$EI/red.log"
+        test -s "$EI/green.log"
+        test -s "$EI/mutations.log"
+        grep -qF 'MUTATIONS_ALL_OK' "$EI/mutations.log"
+        grep -qF 'animateContentSize' "$EI/mutations.log"
         base=$(git merge-base HEAD dev)
         test -n "$base"
         test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen\.kt|scripts/android-pixel-chat-ime-send-clearance\.test\.mts|scripts/android-pixel-chat-ime-and-layout\.test\.mts|scripts/android-pixel-private-chat-collapse\.test\.mts|scripts/android-pixel-chat-ime-move-only\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-move-only/.*)$' | sed '/^$/d' | wc -l)" = 0
@@ -101,8 +129,8 @@ sections:
         echo T1_IME_MOVE_ONLY_OK
   Verification:
     final-gate:
-      text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-pixel-chat-ime-move-only` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（PixelOfficeScreen.kt 含 `Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)` 恰 1 处、`Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP)` 恰 1 处、旧私聊 padding 形状 0 处、`consumeWindowInsets(WindowInsets.ime)` 恰 2 处、不含 `imePadding(`；4 个测试文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 PixelOfficeScreen.kt / 4 个测试文件 / change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-pixel-chat-ime-move-only.test.mts (N test(s))` 与 `scripts/android-pixel-chat-ime-send-clearance.test.mts (N test(s))`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。
-      status: complete
+      text: 最终门（铁匠 R1 返工后）：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-pixel-chat-ime-move-only` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（PixelOfficeScreen.kt 含 `Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)` 恰 1 处且位于 `dialog(` 链内、`animateContentSize(` 之前；`Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP)` 恰 1 处、旧私聊 padding 形状 0 处、`consumeWindowInsets(WindowInsets.ime)` 恰 2 处、不含 `imePadding(`；4 个测试文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 PixelOfficeScreen.kt / 4 个测试文件 / change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-pixel-chat-ime-move-only.test.mts (N test(s))` 与 `scripts/android-pixel-chat-ime-send-clearance.test.mts (N test(s))`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/r2/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-move-only
@@ -125,6 +153,13 @@ sections:
         test "$(grep -cF 'Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)' "$S")" = 1
         test "$(grep -cF 'consumeWindowInsets(WindowInsets.ime)' "$S")" = 2
         if grep -qF 'imePadding(' "$S"; then echo 'imePadding found'; exit 1; fi
+        off_line=$(grep -nF 'Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)' "$S" | cut -d: -f1)
+        test -n "$off_line"
+        prev_dialog=$(awk -v n="$off_line" 'NR<n && /dialog\(/ {last=NR} END{print last+0}' "$S")
+        prev_anim=$(awk -v n="$off_line" 'NR<n && /animateContentSize\(/ {last=NR} END{print last+0}' "$S")
+        test "$prev_dialog" -gt 0
+        test "$off_line" -gt "$prev_dialog"
+        test "$prev_anim" -lt "$prev_dialog"
         base=$(git merge-base HEAD dev)
         test -n "$base"
         test "$(git ls-files --others --exclude-standard | wc -l)" = 0
