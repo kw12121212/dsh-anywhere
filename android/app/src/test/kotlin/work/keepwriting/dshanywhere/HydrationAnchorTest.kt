@@ -456,6 +456,97 @@ class HydrationAnchorTest {
         assertTrue(c.outbox.any { it.text == "from old part" })
     }
 
+    // ---- 铁匠 R3 复验返工（all-platform-chat-cache-first R4）：离线发送目标守卫与切段整体替换补发跳最新 ----
+
+    @Test fun chatOfflineSendRacingSessionSwitchKeepsOwnSession() {
+        fun runRace(bHasCache: Boolean): Pair<FakeQueue, ChatController> {
+            val queue = FakeQueue()
+            val deferred = ArrayDeque<Runnable>()
+            var hold = false
+            var onCached: ((DsbotApi.Result) -> Unit)? = null
+            var onFresh: ((DsbotApi.Result) -> Unit)? = null
+            val c = ChatController(
+                api = { _, p, cb -> apis.add(Req(p, cb)) },
+                execute = { r -> if (hold) deferred.add(r) else r.run() },
+                readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+                readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+                sendQueue = queue,
+            )
+            c.offlineHint = "离线"
+            if (bHasCache) {
+                // B 先完成真实网络页并被切走，内存缓存保留 B 的会话标识 sB
+                c.open("B")
+                onCached!!.invoke(page(5..6, 5, sessionId = "sB"))
+                onFresh!!.invoke(page(5..6, 5, sessionId = "sB"))
+            }
+            // 切到 A 页离线：cachedSessionId = sA、currentSessionId = null
+            c.open("A")
+            onCached!!.invoke(cachedPage(7..8, 7, sessionId = "sA"))
+            onFresh!!.invoke(cachedPage(7..8, 7, sessionId = "sA"))
+            assertNull(c.shownSessionId)
+            // 状态线程尚未执行 open(B) 时在 B 页触发发送：此时 botId 仍是 A，send 捕获 A 的目标与会话标识
+            hold = true
+            c.open("B")
+            assertTrue(c.send("race to B"))
+            hold = false
+            while (deferred.isNotEmpty()) deferred.removeFirst().run()
+            return queue to c
+        }
+
+        // B 有内存缓存：目标已切到 B，只能用 B 自己的会话标识入 B 的离线队列
+        val (withCache, c1) = runRace(true)
+        assertEquals(1, withCache.drafts.size)
+        assertEquals("B", withCache.drafts[0].chatId)
+        assertEquals("sB", withCache.drafts[0].sessionId)
+        assertTrue(withCache.drafts.none { it.chatId == "B" && it.sessionId == "sA" })
+        assertNull(c1.notice)
+        assertTrue(c1.outbox.any { it.text == "race to B" })
+
+        // B 无缓存：不得把 A 的会话标识写进 B 队列行，按既有「会话未就绪」路径处理
+        val (noCache, c2) = runRace(false)
+        assertEquals(0, noCache.drafts.size)
+        assertEquals("会话未就绪，稍候再发", c2.notice)
+        assertTrue(noCache.drafts.none { it.chatId == "B" && it.sessionId == "sA" })
+        assertTrue(c2.outbox.none { it.text == "race to B" })
+    }
+
+    @Test fun chatOlderPartCacheReplacementJumpsToLatest() {
+        var onCached: ((DsbotApi.Result) -> Unit)? = null
+        var onFresh: ((DsbotApi.Result) -> Unit)? = null
+        val c = ChatController(
+            api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
+            readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+            readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+        )
+        c.offlineHint = "离线"
+        c.open("A")
+        onCached!!.invoke(cachedPage(5..10, 5))
+        onFresh!!.invoke(cachedPage(5..10, 5))
+        assertEquals("m5 m6 m7 m8 m9 m10", c.s())
+        val before = c.jumpSignal
+        // 切到有缓存的旧分段：fromCache 整体替换且本轮 open 带滚动最新意图 → 补发一次
+        c.openPart(0, 2)
+        reads.removeFirst().cb(cachedPage(1..3, 1))
+        assertEquals("m1 m2 m3", c.s())
+        assertEquals(before + 1, c.jumpSignal)
+        // 切回最新段：同样整体替换并补发一次
+        c.openPart(1, 2)
+        reads.removeFirst().cb(cachedPage(5..10, 5))
+        assertEquals("m5 m6 m7 m8 m9 m10", c.s())
+        assertEquals(before + 2, c.jumpSignal)
+
+        // 普通首屏缓存（非切段、rows 为空）：仍按既有 wasEmpty 规则只跳一次，不因本次补发多跳
+        val plain = ChatController(
+            api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
+            readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+        )
+        plain.offlineHint = "离线"
+        plain.open("A")
+        reads.removeFirst().cb(cachedPage(5..10, 5))
+        assertEquals("m5 m6 m7 m8 m9 m10", plain.s())
+        assertEquals(1, plain.jumpSignal)
+    }
+
     @Test fun roomOfflineLoadEarlierReadsCachedPage() {
         var onCached: ((DsbotApi.Result) -> Unit)? = null
         var onFresh: ((DsbotApi.Result) -> Unit)? = null

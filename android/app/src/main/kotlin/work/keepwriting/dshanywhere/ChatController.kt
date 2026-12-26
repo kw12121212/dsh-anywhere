@@ -489,6 +489,7 @@ class ChatController(
                         // 不覆写非空 rows/流式气泡/阅读位置；仅当前无行或同目标切旧分段（forceReset）时用缓存页整体替换上屏。
                         val page = DsbotModels.decodeChatPage(res.value)
                         cachedSessionId = page.sessionId // 另存只读缓存会话标识，供离线入队/更早分页/水合比对
+                        val wasForceReset = forceReset
                         if (rows.isEmpty() || forceReset) {
                             val rendered = ChatRender.render(page)
                             replaceAll(rendered.items)
@@ -500,7 +501,8 @@ class ChatController(
                         contentTarget = id
                         if (rows.isNotEmpty()) {
                             syncFailed = true
-                            if (wasEmpty && pendingAnchor == null) jumpSignal++
+                            // 普通缓存首屏沿用 wasEmpty 规则；切段整体替换且本轮 open 带滚动最新意图时补发一次跳底信号（不重复）
+                            if (pendingAnchor == null && (wasEmpty || (wasForceReset && jump))) jumpSignal++
                         }
                     } else {
                     syncFailed = false
@@ -979,7 +981,8 @@ class ChatController(
             showQueueFullNotice()
             return false
         }
-        // 离线停在旧分段：切回最新段/invalidate 会清掉 cachedSessionId，先把当前可用会话标识捕获给离线入队
+        // 离线停在旧分段：切回最新段/invalidate 会清掉 cachedSessionId，先把当前可用会话标识与发送时的目标一起捕获给离线入队
+        val offlineTarget = botId
         val offlineSid = if (queue != null) currentSessionId ?: cachedSessionId else null
         if (!agent && viewPart != null) {
             // 新消息只进当前段：在旧分段视图里发送时先回到最新段
@@ -995,7 +998,7 @@ class ChatController(
             val rid = requestId ?: if (!agent && (mode != null || attachmentMode() != work.keepwriting.core.StagedAttachments.Mode.LEGACY)) {
                 work.keepwriting.core.StagedAttachments.newRequestId()
             } else null
-            if (queue == null || !queueOffline(text, mode, rid, offlineSid)) {
+            if (queue == null || !queueOffline(text, mode, rid, offlineSid.takeIf { botId == offlineTarget })) {
                 enqueue(text, text, emptyList(), requestId = rid, useBotSend = true, mode = mode)
             }
         })
