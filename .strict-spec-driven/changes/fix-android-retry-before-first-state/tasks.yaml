@@ -81,7 +81,7 @@ sections:
 
         6. 流程：先 `git add` 显式路径提交 change 目录（modify 后的 YAML）与 4 个文件实现（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_FIRST_STATE_RETRY_OK`）→ 通过后 `strict-spec-cli apply fix-android-retry-before-first-state` 标 t1 complete 并提交 tasks 状态。失败停手回报，不绕过。
         7. 证据归档：t1 日志、红/绿/变异日志、`git show --stat` 复制到 `~/.local/share/dsh-handoff/fix-android-retry-before-first-state/evidence/impl/`，更新 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`（注明 08:44 实测两处修正与本次改造）。不要归档、不合推 dev、不清理 worktree（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-retry-before-first-state
