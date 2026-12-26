@@ -74,7 +74,7 @@ sections:
   Verification:
     final-gate:
       text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-signing-gate-test-lock` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`scripts/android-signing-gate.test.mts` 含三个 it 名 `signing-gate-narrow`/`signing-gate-comment`/`signing-gate-resources-flag`、`EXPECTED_GATE_SQUASHED` 与 `isIncludeAndroidResources`；`android/app/build.gradle.kts` 仍存在且含 `signingWanted`），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `scripts/android-signing-gate.test.mts` 与 change 目录（`android/app/build.gradle.kts` 0 diff）；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-signing-gate.test.mts (N tests)`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-signing-gate-test-lock/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报（偶发失败按既有裁决流程停手回报、不自行重跑）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-signing-gate-test-lock
