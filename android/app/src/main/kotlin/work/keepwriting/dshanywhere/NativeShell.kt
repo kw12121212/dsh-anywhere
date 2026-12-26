@@ -729,6 +729,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             onSendNetworkFailure = ::nudgeReconnect,
             // 纯文字发送失败退回草稿（chat-draft-persistence）：控制器从发送箱移除该行后把文字与待复用 requestId 写回本机草稿
             onRestoreDraft = { k, t, r -> graph.phone.restoreChatDraft(k, t, r) },
+            retryBlockedByPendingState = ::retryBlockedByPendingState,
         )
     }
 
@@ -789,6 +790,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             onSendNetworkFailure = ::nudgeReconnect,
             // 纯文字发送失败退回草稿（chat-draft-persistence）：控制器从发送箱移除该行后把文字与待复用 requestId 写回本机草稿
             onRestoreDraft = { k, t, r -> graph.phone.restoreChatDraft(k, t, r) },
+            retryBlockedByPendingState = ::retryBlockedByPendingState,
         )
     }
 
@@ -920,6 +922,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             onSendNetworkFailure = ::nudgeReconnect,
             // 纯文字发送失败退回草稿（chat-draft-persistence）：控制器从发送箱移除该行后把文字与待复用 requestId 写回本机草稿
             onRestoreDraft = { k, t, r -> graph.phone.restoreChatDraft(k, t, r) },
+            retryBlockedByPendingState = ::retryBlockedByPendingState,
         )
     }
 
@@ -979,6 +982,26 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         rejectedExecutionHandler = work.keepwriting.core.DROP_REJECTED_TASKS
     }
     private val feedGeneration = AtomicLong(0)
+    /**
+     * 当前连接是否已应用过在线 state（fix-android-retry-before-first-state）。尚未就绪的情形：从未有过 state、重连后新 state
+     * 未返回或未取到、离线缓存 / 换源 / 清缓存得到的内容都不算。只在 [onStatus] 离开 ONLINE 时作废——0.4.3 的 feed 约每 6 秒
+     * 轮换一次（每次都走 connectFeed 并递增 [feedGeneration]），轮换不改变连接状态，不能当作「新连接」。
+     * 线程约定与 [lastState] 相同：executor 线程写，守卫在 executor 上读。
+     */
+    private var stateReady = false
+    private fun stateIsCurrent(): Boolean = lastState != null && stateReady
+    /**
+     * 未发送行点按重试的首份 state 守卫（fix-android-retry-before-first-state）：在线但当前连接尚未应用在线 state 时返回 true——
+     * 不认领、不派发，留「未发送」并提示稍后再试；state 请求不在途就补拉一次整份 state，避免 ONLINE 却一直没有 state 时每次都被拒。
+     * 非在线或已就绪返回 false，交给各入口原有的离线 / 在线流程。接入点：[retryFailed]（队列里带媒体的未发送行）与
+     * ChatController / RoomChatController.retryOutbox 顶部（在线发送失败的未发送行等其余入口）；自动补发与直接发送不经这里。
+     */
+    private fun retryBlockedByPendingState(): Boolean {
+        if (status != DsbotConnection.Status.ONLINE) return false
+        if (stateIsCurrent()) return false
+        if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)
+        return true
+    }
     // 重连专用单线程（android-reconnect-deadends）：承载 NetworkReconnectCoordinator 的全部阻塞调用
     // （探活 2 秒、隧道重建最长 65 秒），不占共享退避定时线程；scheduler 只负责到点把任务投到这里
     private val reconnectWorker = work.keepwriting.core.ShutdownTolerantExecutor(
@@ -1237,6 +1260,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                 searchGeneration.incrementAndGet()
                 if (offlineViewing) {
                     lastState = null
+                    stateReady = false // 离线查看下清缓存：内存快照已空，下次在线 state 到达前不算已应用
                     stateSnapshot = null
                     team = null
                     contentOrigin = null
@@ -1326,7 +1350,8 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
 
             /**
              * 未发送的媒体/语音行点按重试（offline-media-outbox）：离线时行保持未发送、告知没开始（页面可触发重连）；
-             * 在线但首份 state 尚未应用时同样不认领、不派发（空快照会让附件行误走旧上传链路），state 请求不在途就补拉一次；
+             * 在线但当前连接尚未应用在线 state 时同样不认领、不派发（空快照或上一连接的旧快照会让附件行误走旧上传链路），
+             * 统一经 [retryBlockedByPendingState] 判定与补拉；
              * 在线时在写线程把行转回「发送中」，回 executor 后直接交给 [dispatchQueuedRow] 按同一流水线重发、单条结算，
              * 不走只认领排队行的 flushQueuedSends()，也不让行停留在「发送中」。
              */
@@ -1338,10 +1363,10 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                     }
                     return
                 }
-                // 首份 state 守卫（fix-android-connection-state-guards）：与 flushQueuedSends 同一风险源，但用户显式重试是拒绝而不是押后——
-                // 不认领、不派发；state 请求不在途时补拉一次，避免 ONLINE 却一直没有 state 时每次都被拒
-                if (lastState == null) {
-                    if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)
+                // 当前连接尚未应用在线 state 的守卫（fix-android-retry-before-first-state；原 fix-android-connection-state-guards 只查 lastState 是否为空）：
+                // 与 flushQueuedSends 同一风险源，但用户显式重试是拒绝而不是押后——不认领、不派发，补拉 state 统一在 helper 里；
+                // 离线判断（上面的 ONLINE 分支）先于这里，所以 helper 为 true 一定是「在线但当前连接尚无在线 state」
+                if (retryBlockedByPendingState()) {
                     executor.execute { onStarted(false) }
                     return
                 }
@@ -2220,6 +2245,9 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         if (next == DsbotConnection.Status.CONNECTING && offlineReconnectActive) return
         val previous = status
         status = next
+        // 离开在线即作废当前连接的 state 就绪（fix-android-retry-before-first-state）：下一次在线要等新的 state 应用。
+        // feed 轮换不改变状态、不经过这里，不会把仍在在线的连接误判成「尚未应用 state」
+        if (next != DsbotConnection.Status.ONLINE) stateReady = false
         if (next == DsbotConnection.Status.OFFLINE) versionBanner = null
         if (next == DsbotConnection.Status.ONLINE) {
             offlineFailureGate.reset()
@@ -2288,6 +2316,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     /** 团队内容上屏的共用部分（在线的 state 应用与离线回填都走这里）：state 快照与团队列表。 */
     private fun applyTeamContent(full: DsbotModels.State, origin: String?) {
         lastState = full
+        stateReady = false // 这里上屏的未必是当前连接的在线 state（离线回填也走这里）；在线全量随后由 applyStateResult 置为就绪
         stateSnapshot = full
         team = TeamHome.assemble(full)
         contentOrigin = origin
@@ -2321,6 +2350,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         purgedForOrigin = origin
         if (origin != null && contentOrigin != null && contentOrigin != origin) {
             lastState = null
+            stateReady = false // 换源：上一个源的快照作废
             stateSnapshot = null
             team = null
             contentOrigin = null
@@ -3211,6 +3241,9 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
                         return
                     }
                 }
+                // 当前连接已应用在线 state（全量，或基于现有快照合并成功的增量）：标记就绪，未发送行重试守卫据此放行
+                // （fix-android-retry-before-first-state）；未知形态与无从合并的增量在上面 return 或 applied=false，不置就绪
+                if (applied) stateReady = true
                 // state（全量或增量）到手后排一遍全部会话首页的预取计划：新出现的会话自动补预取
                 scheduleAllChatPrefetch()
                 refreshAgentChat(quiet)
