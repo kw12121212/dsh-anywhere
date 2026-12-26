@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-signing-gate-test-lock
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 加固 `scripts/android-signing-gate.test.mts`：① 在 `signing-gate-narrow` 中把 `android/app/build.gradle.kts` 的整个 `gradle.taskGraph.whenReady { ... }` 签名门块去掉全部空白后与固定期望串整体比对（保留既有片段/抛错条件/顺序断言作为诊断），使「往块里插入条件」类改动必然被测试抓到；② 新增 `signing-gate-resources-flag` 断言 `testOptions.unitTests.isIncludeAndroidResources` 当前未开启（若将来写成 `isIncludeAndroidResources = true` 或 `includeAndroidResources = true` 则测试失败并提示先复核签名门任务范围）。以铁匠 R1 的 4 种插入条件变异（x1 assemble 收窄、x2 package 收窄、x3 块首 Release 提前返回、x4 放宽 compile 前缀）加 x5 开启 isIncludeAndroidResources 自证：旧测试对 x1–x4 全绿（盲区复现）、新测试对 x1–x5 全红、对照绿；只改测试文件，不改 `build.gradle.kts` 与任何产品代码。
+  why:
+    - '`fix-android-keystore-gate-scope` 铁匠实现评审 R1 的 2 条 NIT（留到后续，12-26 交接 backlog 第 3 项 B）：① 结构测试只断言片段仍在，4 种「插入条件」变异仍全绿，挡不住签名门被收窄或放宽；② `unitTests.isIncludeAndroidResources` 若开启，`:app:testDebugUnitTest` 会依赖 `packageDebugUnitTestForUnitTest`，无 keystore 时又会被签名门拦下（已实测），目前未开启也未设防。按铁匠建议把判定块去空白后与期望文本整体比对，并给 `isIncludeAndroidResources` 加开启守卫，使下次打开时回归立刻红并提示复核。'
+scope:
+  in:
+    - scripts/android-signing-gate.test.mts：`signing-gate-narrow` 增加 `EXPECTED_GATE_SQUASHED` 常量与 `squash` helper，对 `braceBlock(src, only(src, GATE_CALL))` 去空白后精确比对；保留既有片段、`THROW_GUARD`、`inOrder` 断言；新增 `it('signing-gate-resources-flag：...')` 断言 `isIncludeAndroidResources`/`includeAndroidResources` 未被设为 true（失败消息提示复核签名门）；`signing-gate-comment` 不变。
+    - 变异与证据（/tmp 独立副本）：旧测试对 x1–x4 全绿（`old-blindgap.log`：x1/x2/x3/x4 OLD_GREEN）；新测试对 x1–x5 全红、对照绿（`mutations.log`：x1..x4 NEW_RED、x5 NEW_RED、CONTROL_GREEN、MUTATIONS_ALL_OK）；日志与差异归档 `~/.local/share/dsh-handoff/fix-android-signing-gate-test-lock/evidence/impl/`。
+    - t1/t2 门与工件流程（见 tasks）：t1 跑 vitest 仅本测试文件（3 passed）、范围仅本测试文件 + change 目录且 `android/app/build.gradle.kts` 0 diff；t2 完整 622B 回归 + verify 2/2；L1 跳方案预审，铁匠实现评审。
+  out:
+    - 不改 `android/app/build.gradle.kts`（签名门判定、注释与 `testOptions` 均不动；isIncludeAndroidResources 开启后的行为不在本单修，仅在开启时让测试红并提示复核）；不改任何 Kotlin/TS 产品代码、依赖、CI、完整回归命令或其它测试文件；不新增 delta spec/delta tech；不顺带做其它 NIT、偶发或真机/模拟器；不新增行为门（无 keystore dry-run 不进回归）。
+unchanged_behavior:
+  - 当前正确的 `android/app/build.gradle.kts` 下，改后 `scripts/android-signing-gate.test.mts` 的 `signing-gate-narrow`/`signing-gate-comment` 判定仍通过，新增 flag 断言通过；签名门现有判定/抛错/提示与无 keystore 时编译/单测放行、出包失败的既有行为不变（本单不改 build.gradle.kts）；其它测试文件、完整回归命令、CI 不变。
