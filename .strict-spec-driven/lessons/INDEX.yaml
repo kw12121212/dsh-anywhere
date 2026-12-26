@@ -1132,6 +1132,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/gradle-xml-115c6b.yaml
+    lesson-e82822:
+      title: 跨群同源清单派单前查重
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-e82822.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
