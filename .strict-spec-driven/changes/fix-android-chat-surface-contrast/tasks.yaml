@@ -23,7 +23,7 @@ sections:
         4. 红/绿/变异：先写测试，未改 2 个源码文件前跑 `npx vitest run scripts/android-chat-surface-callers.test.mts` → 至少 `markdown-surface-callers` 失败，留 `/tmp/surf-tmp/red.log` 并写 `RED_BASELINE_OK`；改完源码全绿留 `green.log`。变异（/tmp 独立副本逐个改，期望红并留 `mutations.log` + diff，最后写 `MUTATIONS_ALL_OK`）：a) StreamingBubble 删 `, surface = ...`；b) StreamingBubble 改成 `surface = MaterialTheme.colorScheme.surface`；c) TaskBriefCard 删 `, surface = ...`；d) TaskBriefCard 改成 `surface = MaterialTheme.colorScheme.surface`；另留对照（不改）绿。证据归档 `~/.local/share/dsh-handoff/fix-android-chat-surface-contrast/evidence/impl/`（red/green/mutations 日志、mut-diffs、git show --stat、IMPLEMENTER_HANDOFF.md、STATUS.md）。
         5. 流程：`git add` 显式路径提交 change 目录（proposal/design/tasks/delta-tech）与 3 个文件（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_CHAT_SURFACE_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态。失败停手回报。
         6. 不要归档、不合推 dev、不清理 worktree（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-chat-surface-contrast
