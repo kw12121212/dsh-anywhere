@@ -831,6 +831,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-b4c0a1.yaml
+    compose-color-lerp-oklab-srgb-0ec2d3:
+      title: 用脚本镜像平台图形库的颜色计算前先验证等价：Compose 的 Color.lerp 走 Oklab，不是 sRGB 逐通道插值
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/compose-color-lerp-oklab-srgb-0ec2d3.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
