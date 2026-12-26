@@ -149,7 +149,7 @@ sections:
   Verification:
     final-gate:
       text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-retry-before-first-state` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（NativeShell.kt 含 `private var stateReady = false`、`private fun stateIsCurrent(): Boolean = lastState != null && stateReady`、`private fun retryBlockedByPendingState(): Boolean {`、`if (next != DsbotConnection.Status.ONLINE) stateReady = false`、`if (applied) stateReady = true`、`stateReady = false` 恰 4 处、`if (retryBlockedByPendingState()) {` 恰 1 处、`retryBlockedByPendingState = ::retryBlockedByPendingState` 恰 3 处、`if (lastState == null && stateFetchRunning) {` 仍在；ChatController.kt / RoomChatController.kt 各含参数默认值与 retryOutbox 守卫；测试文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 NativeShell.kt / ChatController.kt / RoomChatController.kt / scripts/android-connection-state-guards.test.mts / change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-connection-state-guards.test.mts (N test(s))`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-android-retry-before-first-state` 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-retry-before-first-state/evidence/impl/`，更新 HANDOFF/STATUS（含 t2 数字）；不要归档/合推/清理 worktree（等铁匠实现评审由架构师安排）。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。'
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-retry-before-first-state
