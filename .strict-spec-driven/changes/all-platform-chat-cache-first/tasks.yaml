@@ -88,7 +88,7 @@ sections:
         f) 离线后恢复（不点手动）：既有自动重连/轮询完成后当前对话自动合入最新内容并清除失败提示。
 
         证据目录 ~/Code/dsh-anywhere-diag/evidence-logs/all-platform-chat-cache-first/（0700；文件 0600）：REPORT.md（AVD/设备、APK sha256、步骤、时间线、偏差）、android-emulator.log、至少 a–f 各场景截图（01-…png 等；截图含私人内容只报路径）、android-apk.sha256（一行 sha256 + 文件名，与本 change 构建 APK 一致）、ANDROID-VERIFY.json（六个布尔全 true：cache_first_before_network、empty_entry_loading、sync_failure_keeps_cache_and_retry、stale_response_discarded、position_and_draft_preserved、reconnect_auto_sync）。测试后只停自己启动的模拟器/mock/代理，不清理他人进程/文件。环境不可用或无法取证时停手报架构师/Chief，留日志，不伪造证据。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
