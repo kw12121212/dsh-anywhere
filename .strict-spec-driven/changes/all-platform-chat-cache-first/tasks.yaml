@@ -339,7 +339,7 @@ sections:
         4) ANDROID-VERIFY.json 含并全为 true：cache_first_before_network、empty_entry_loading、sync_failure_keeps_cache_and_retry、stale_response_discarded、position_and_draft_preserved、reconnect_auto_sync、offline_send_and_earlier、group_first_load_failed_state；android-apk.sha256 为本轮 debug APK 一行 sha256+文件名，并与当前 worktree 的 android/app/build/outputs/apk/debug/app-debug.apk 一致；REPORT.md 写明 AVD/设备、APK sha256、每个场景步骤/时间线/偏差、新增场景 g/h 与两个新键，并标注为铁匠评审返工后重录的 R2 证据；android-emulator.log 保留完整操作日志。测后只停自己启动的模拟器/mock/代理；环境不可用或无法取证时停手报架构师/Chief，留日志，不伪造证据。证据目录 0700、文件 0600。
 
         基线实跑（修订前 HEAD 8f73177b）：bash 命令退出码 1，首个失败点 test -d "$HOME/Code/dsh-anywhere-diag/evidence-logs/all-platform-chat-cache-first/r2"（R2 新证据目录尚未生成，预期红）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
