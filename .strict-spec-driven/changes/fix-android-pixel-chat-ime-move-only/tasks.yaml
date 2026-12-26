@@ -38,7 +38,7 @@ sections:
              * `VERIFICATION.md`：APK sha、mock/地址、步骤、时间线、截图文件名（`before-closed.png`/`before-open.png`/`after-closed.png`/`after-open.png` 等存同目录）、量法与结论。
            - 结束关模拟器（`adb -s emulator-5554 emu kill`）与 mock（只 kill 自己的 PID），端口空、adb 只剩真机。
         6. 流程：`git add` 显式路径提交 change 目录与 5 个文件（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_IME_MOVE_ONLY_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠评审）。失败/偏差停手回报。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-move-only
