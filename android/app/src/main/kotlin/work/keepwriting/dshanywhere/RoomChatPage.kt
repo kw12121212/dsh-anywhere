@@ -181,7 +181,7 @@ fun RoomChatPage(
             loading = controller.openingEmpty,
             offline = controller.offlineHint != null,
             hasRows = rows.isNotEmpty(),
-            failed = false,
+            failed = controller.loadErrorCode != null,
             offlineEmpty = controller.offlineEmptyText != null,
         ),
     )
@@ -301,14 +301,22 @@ fun RoomChatPage(
                 if (emptyWithoutActivity) {
                     // 离线查看中且本地没有这个群的缓存：显示离线提示而不是「群聊还没有消息」；首屏读取在途时先说明在找缓存
                     val offlineEmpty = if (targetBound) controller.offlineEmptyText else null
+                    val failed = targetBound && controller.loadErrorCode != null
                     work.keepwriting.dshanywhere.ui.components.StatusPanel(
                         title = when {
                             offlineEmpty != null && controller.offlineHint != null -> offlineEmpty
                             controller.offlineHint != null && entryLoading ->
                                 tr("离线，正在查找本地缓存…", "Offline, looking for cached content…")
                             entryLoading -> tr("加载中…", "Loading…")
+                            failed -> if (controller.loadErrorCode == "network")
+                                tr("加载群聊失败（网络）", "Could not load group chat (network)")
+                            else tr("加载群聊失败", "Could not load group chat")
                             else -> tr("群聊还没有消息", "No messages in this group yet")
                         },
+                        actions = if (failed) listOf(
+                            work.keepwriting.dshanywhere.ui.components.StatusAction(tr("重试", "Retry"), { controller.retryOpen() }),
+                        ) else emptyList(),
+                        error = failed,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 } else {

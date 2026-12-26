@@ -117,10 +117,11 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     inOrder(
       before,
       [
-        'if (loadingEarlier || currentSessionId == null || earlierCursor == null || botId == null) return',
+        // R2 返工（all-platform-chat-cache-first）：会话标识接受只读缓存会话标识 cachedSessionId（离线缓存会话也能加载更早）
+        'if (loadingEarlier || earlierCursor == null || botId == null) return',
         'loadingEarlier = true',
         'val gen = loadEarlierGen',
-        'val sid = currentSessionId ?: run { loadingEarlier = false; return }',
+        'val sid = currentSessionId ?: cachedSessionId ?: run { loadingEarlier = false; return }',
         'val cursor = earlierCursor ?: run { loadingEarlier = false; return }',
         'val target = botId ?: run { loadingEarlier = false; return }',
         'val part = viewPart',
@@ -140,15 +141,18 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     )
   })
 
-  it('chat-load-earlier-reset-points：切聊天分支与 invalidate(id) 两处都重置；loadEarlierGen++ 全文件恰 2 处、loadingEarlier = false 恰 6 处', () => {
+  it('chat-load-earlier-reset-points：切聊天分支、invalidate(id) 与 clearOfflineCaches 三处都重置；loadEarlierGen++ 全文件恰 3 处、loadingEarlier = false 恰 7 处', () => {
     const src = read('ChatController.kt')
     const switched = uniqueBlock(src, 'if (botId != id) {', 'Chat 切聊天分支')
     inOrder(switched, ['loadEarlierGen++', 'loadingEarlier = false'], 'Chat 切聊天分支')
     expect(funBody(src, 'private fun openOnExecutor('), '切聊天分支须在 openOnExecutor 内').toContain('if (botId != id) {')
     const invalidated = funBody(src, 'private fun invalidate(id: String) {')
     inOrder(invalidated, ['loadEarlierGen++', 'loadingEarlier = false'], 'invalidate(id)')
-    expect(count(src, 'loadEarlierGen++'), 'Chat 的重置点恰 2 处（openOnExecutor 切聊天 + invalidate），不得在 openPart / 发送路径另加').toBe(2)
-    expect(count(src, 'loadingEarlier = false'), 'Chat 的 loadingEarlier 复位恰 6 处（两处重置点 + 回调 + 三处捕获到 null 的复位）').toBe(6)
+    // R2 返工（all-platform-chat-cache-first）：清缓存也要作废在途更早分页并复位在途标记
+    const cleared = funBody(src, 'fun clearOfflineCaches()')
+    inOrder(cleared, ['loadEarlierGen++', 'loadingEarlier = false'], 'clearOfflineCaches()')
+    expect(count(src, 'loadEarlierGen++'), 'Chat 的重置点恰 3 处（openOnExecutor 切聊天 + invalidate + clearOfflineCaches），不得在 openPart / 发送路径另加').toBe(3)
+    expect(count(src, 'loadingEarlier = false'), 'Chat 的 loadingEarlier 复位恰 7 处（三处重置点 + 回调 + 三处捕获到 null 的复位）').toBe(7)
   })
 
   it('room-load-earlier-stale-guard：先置位、后捕获 gen、再捕获其余；回调前三句依次为代际/群守卫、复位 loadingEarlier、游标守卫，且都早于任何写入', () => {
@@ -183,14 +187,17 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     )
   })
 
-  it('room-load-earlier-reset-on-switch：切群块在读缓存前重置；loadEarlierGen++ 恰 1 处、loadingEarlier = false 恰 4 处', () => {
+  it('room-load-earlier-reset-on-switch：切群块在读缓存前重置、clearOfflineCaches 也重置；loadEarlierGen++ 恰 2 处、loadingEarlier = false 恰 5 处', () => {
     const src = read('RoomChatController.kt')
     const switched = uniqueBlock(src, 'if (roomId != id) {', 'Room 切群块')
     const [genAt, flagAt, hitAt] = inOrder(switched, ['loadEarlierGen++', 'loadingEarlier = false', 'val hit = cache[k]'], 'Room 切群块')
     expect(genAt, '重置须在切群块内').toBeGreaterThan(0)
     expect(flagAt).toBeLessThan(hitAt)
     expect(funBody(src, 'private fun openOnExecutor('), '切群块须在 openOnExecutor 内').toContain('if (roomId != id) {')
-    expect(count(src, 'loadEarlierGen++'), 'Room 的重置点恰 1 处（切群块）').toBe(1)
-    expect(count(src, 'loadingEarlier = false'), 'Room 的 loadingEarlier 复位恰 4 处（切群块 + 回调 + 两处捕获到 null 的复位），未命中分支的重复已删').toBe(4)
+    // R2 返工（all-platform-chat-cache-first）：清缓存也要作废在途更早分页并复位在途标记
+    const cleared = funBody(src, 'fun clearOfflineCaches()')
+    inOrder(cleared, ['loadEarlierGen++', 'loadingEarlier = false'], 'clearOfflineCaches()')
+    expect(count(src, 'loadEarlierGen++'), 'Room 的重置点恰 2 处（切群块 + clearOfflineCaches）').toBe(2)
+    expect(count(src, 'loadingEarlier = false'), 'Room 的 loadingEarlier 复位恰 5 处（两处重置点 + 回调 + 两处捕获到 null 的复位），未命中分支的重复已删').toBe(5)
   })
 })

@@ -236,7 +236,7 @@ class ChatController(
         val id = botId ?: return
         val cur = rows
         if (cur.isEmpty()) return
-        cache.put(keyOf(id), work.keepwriting.core.ChatCache.Entry(cur.map { it.item }, earlierCursor, currentSessionId))
+        cache.put(keyOf(id), work.keepwriting.core.ChatCache.Entry(cur.map { it.item }, earlierCursor, currentSessionId ?: cachedSessionId))
     }
 
     /** 新首页与当前列表按内容复用行 key（未变消息不重组、不跳动；单次原子替换不可变列表）。 */
@@ -293,6 +293,11 @@ class ChatController(
     /** 至少成功读过一次当前聊天（区分「还在读取」与「读到了但没有会话」）。 */
     @Volatile private var openedOnce = false
     @Volatile private var currentSessionId: String? = null
+    /**
+     * 只读缓存会话标识（all-platform-chat-cache-first R2）：源自缓存页/缓存回退的 sessionId，只给离线入队（文字/附件/语音）、
+     * 加载更早与 DSH Agent 锚点水合/更早页的会话比对使用；不参与在线发送与已读确认，随换目标、切分段、清缓存清空。
+     */
+    @Volatile private var cachedSessionId: String? = null
     /**
      * 正在查看的分段号（0.4.7 分段链 = state.bots[].parts 的旧分段 + 当前段，chat 以 cursor {part} 选段读取；null 为最新段）。
      * 只决定读取位置：发送仍发往当前会话（chat 应答的 sessionId 恒为当前段）；查看旧分段时不写聊天缓存。
@@ -388,6 +393,7 @@ class ChatController(
             botId = id
             openedOnce = false
             currentSessionId = null // 切换目标：旧 sessionId 立即失效，读取确认前发送被拒绝而非错发旧会话
+            cachedSessionId = null
             shownSessionId = null
             streamingText = null
             liveInFlight.clear()
@@ -415,12 +421,14 @@ class ChatController(
                 contentTarget = id
                 earlierCursor = hit.cursor
                 canLoadEarlier = hit.cursor != null
+                cachedSessionId = hit.sessionId
                 notice = null
                 noticeIsLoadError = false
             } else {
                 rows = emptyList()
                 earlierCursor = null
                 canLoadEarlier = false
+                cachedSessionId = null
                 notice = null
                 noticeIsLoadError = false
             }
@@ -469,8 +477,9 @@ class ChatController(
                     if (res.fromCache) {
                         // 缓存回退不是真实网络成功（all-platform-chat-cache-first）：不清 syncFailed、不改 currentSessionId/已读、
                         // 不覆写非空 rows/流式气泡/阅读位置；只有当前没有可显示行时才用缓存页上屏，已有内容只置同步失败。
+                        val page = DsbotModels.decodeChatPage(res.value)
+                        cachedSessionId = page.sessionId // 另存只读缓存会话标识，供离线入队/更早分页/水合比对
                         if (rows.isEmpty()) {
-                            val page = DsbotModels.decodeChatPage(res.value)
                             val rendered = ChatRender.render(page)
                             replaceAll(rendered.items)
                             earlierCursor = rendered.cursor
@@ -602,6 +611,7 @@ class ChatController(
         val rendered = ChatRender.render(page)
         if (rendered.items.isEmpty()) return
         replaceAll(rendered.items)
+        cachedSessionId = page.sessionId
         earlierCursor = rendered.cursor
         canLoadEarlier = rendered.cursor != null
         notePage(page)
@@ -676,6 +686,9 @@ class ChatController(
             if (ok) resolvePendingAnchor(pagesLeft - 1, cacheOnly)
             else if (cacheOnly && openPending) {
                 // 本地缓存链没有这一行，且首次网络刷新还在途：保留 pendingAnchor 等 onFresh 落定后再恢复/回落最新
+            } else if (cacheOnly) {
+                // 缓存未命中但网络首屏已先完成（onFresh 已落定）：转网络阶段继续沿更早分页水合（仍最多 HYDRATE_PAGES 页），不提前跳底
+                resolvePendingAnchor(work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES, cacheOnly = false)
             } else fallbackToBottom()
         }
     }
@@ -703,7 +716,7 @@ class ChatController(
             if (earlierCursor != cursor) return@handle onDone(true)
             val page = (res as? DsbotApi.Result.Ok)?.value?.let { DsbotModels.decodeChatPage(it) } ?: return@handle onDone(false)
             // agent-chat 总按「最新会话」翻页：其间别处新建了会话时这一页属于另一个会话，不拿它水合
-            if (agent && page.sessionId != null && page.sessionId != currentSessionId) return@handle onDone(false)
+            if (agent && page.sessionId != null && page.sessionId != currentSessionId && page.sessionId != cachedSessionId) return@handle onDone(false)
             val rendered = ChatRender.render(page)
             if (rendered.items.isEmpty()) {
                 earlierCursor = null
@@ -733,12 +746,12 @@ class ChatController(
 
     /** 更早记录分页：earlier 端点取上一页并前插；应答无 cursor 即到最早。 */
     fun loadEarlier() {
-        if (loadingEarlier || currentSessionId == null || earlierCursor == null || botId == null) return
+        if (loadingEarlier || earlierCursor == null || botId == null) return
         // 先置位在途标记、再捕获代际（fix-android-load-earlier-stale-guard，实现评审 R1 的 M1）：本函数由 UI 线程直接调用，
         // 反过来写的话，与 executor 切会话交错时旧请求会过期返回而不复位，新会话的「加载更早」就一直卡在加载中
         loadingEarlier = true
         val gen = loadEarlierGen
-        val sid = currentSessionId ?: run { loadingEarlier = false; return }
+        val sid = currentSessionId ?: cachedSessionId ?: run { loadingEarlier = false; return }
         val cursor = earlierCursor ?: run { loadingEarlier = false; return }
         val target = botId ?: run { loadingEarlier = false; return }
         val part = viewPart // 发请求时的视图分段：应答到达前换了分段则丢弃这一页
@@ -890,6 +903,13 @@ class ChatController(
         execute(Runnable {
             cacheTicket++
             flight.reset()
+            openPending = false // 复位加载/打开中标记：首屏在途时清缓存也不会停在「加载中」
+            openingEmpty = false
+            anchorHydrationGen++ // 作废在途锚点水合：旧页不得插回当前列表
+            hydratingAnchor = false
+            loadEarlierGen++ // 作废在途更早分页
+            loadingEarlier = false
+            cachedSessionId = null
             syncFailed = false
             cache.clear()
             scrollMemory.clear()
@@ -913,7 +933,7 @@ class ChatController(
      * 队列已满时拒绝并保留输入内容。
      */
     fun send(text: String, mode: String? = null, requestId: String? = null): Boolean {
-        if (currentSessionId == null) {
+        if (currentSessionId == null && !(offlineHint != null && cachedSessionId != null)) {
             // Agent 的会话全部归档后没有会话可发：提示去「会话」菜单新建，而不是让用户等待
             notice = if (agent && openedOnce) tr("还没有会话，请在「会话」菜单新建", "No session yet. Create one from the Sessions menu")
             else tr("会话未就绪，稍候再发", "Session not ready, try again shortly")
@@ -952,7 +972,7 @@ class ChatController(
      */
     private fun queueOffline(text: String, mode: String?, requestId: String?): Boolean {
         val queue = sendQueue ?: return false
-        val sid = currentSessionId ?: return false
+        val sid = currentSessionId ?: cachedSessionId ?: return false
         val id = botId ?: return false
         if (queue.isFull) return false
         queue.enqueue(
@@ -990,7 +1010,7 @@ class ChatController(
         useBotSend: Boolean = false,
         mode: String? = null,
     ) {
-        val sid = currentSessionId ?: run {
+        val sid = currentSessionId ?: (if (offlineHint != null) cachedSessionId else null) ?: run {
             notice = tr("会话未就绪，稍候再发", "Session not ready, try again shortly")
             return
         }
@@ -1503,6 +1523,7 @@ class ChatController(
         cacheTicket++
         contentTarget = null
         syncFailed = false
+        cachedSessionId = null
         cache.invalidate(keyOf(id))
         scrollMemory.forget(keyOf(id))
         pendingAnchor = null // 换了分段：旧分段的阅读位置不再适用
@@ -1974,7 +1995,7 @@ class ChatController(
      */
     private fun sendOfflineWithMedia(text: String, mode: String?): Boolean {
         val queue = sendQueue ?: return false
-        val sid = currentSessionId ?: run {
+        val sid = currentSessionId ?: cachedSessionId ?: run {
             notice = tr("会话未就绪，稍候再发", "Session not ready, try again shortly")
             noticeIsLoadError = false
             return false
@@ -2050,7 +2071,7 @@ class ChatController(
     val voiceDictations = VoiceDictationStore()
 
     /** 离线时还能不能再录一条语音排队：处于离线查看、会话已就绪且队列未满（条数与媒体字节）。主线程同步预检。 */
-    fun canQueueOfflineVoice(): Boolean = offlineHint != null && currentSessionId != null && sendQueue?.canAccept(0) == true
+    fun canQueueOfflineVoice(): Boolean = offlineHint != null && (currentSessionId != null || cachedSessionId != null) && sendQueue?.canAccept(0) == true
 
     /**
      * 离线录音开始时快照聊天归属（offline-voice-target）：开始录音的聊天仍是当前聊天、非 Agent 会话且会话已就绪才返回；
@@ -2058,7 +2079,7 @@ class ChatController(
      */
     fun snapshotOfflineVoiceTarget(chatId: String): OfflineVoiceTarget? {
         if (agent || chatId != botId) return null
-        val sid = currentSessionId ?: return null
+        val sid = currentSessionId ?: cachedSessionId ?: return null
         return OfflineVoiceTarget(keyOf(chatId), chatId, sid, maxKnownSeq())
     }
 
