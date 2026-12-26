@@ -24,7 +24,7 @@ sections:
            - e2e 5 轮（已跑：结果 4/5，如实接受、不重跑追绿）：第 3 轮红在 `mode-switcher.spec.ts:438` `#load-failed` 15s 未出现（在本单 D 修改的 :439 click 之前、本单未改该行，与归因 C 同形态，属环境型偶发）。`repeat-e2e.log` 写严格整行：`E2E_5X_RESULT 4/5`、`E2E_A_5_OF_5_GREEN`、`E2E_B_5_OF_5_GREEN`、`E2E_D_FLAKE_438_UNRELATED`；**不写 `E2E_5X_OK`、不重跑追绿**；该新偶发记入 HANDOFF/STATUS 与 CLOSURE 残余另查。新的 e2e 门命令用 `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts e2e/pixel-town-scene-spec.spec.ts e2e/mode-switcher.spec.ts`（npm 会把 `node_modules/.bin` 加进 PATH）。
            - 跑后核自己的进程（Vitest/Playwright/Electron/Xvfb 无残留；不杀别人的 Kotlin/Gradle/其它 worktree 进程）；不改主仓。
         7. 流程：只暂存 5 个测试文件与 change 目录提交（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_FLAKY_TIMING_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-flaky-test-timing
