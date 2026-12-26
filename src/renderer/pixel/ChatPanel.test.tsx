@@ -1958,4 +1958,84 @@ describe('进入对话先本地后同步（chat-entry-cache-first）', () => {
     expect(msgRows().find((r) => r.id === 'new-a')?.text).toContain('newest A')
     expect(msgRows().find((r) => r.id === 'new-a')?.text).not.toContain('stale A')
   })
+
+  it('chat-entry-cache-first-host-switch：换源（hostId 变化）清空旧源列表后立即为新源读取并显示，旧源在途响应晚到不落屏', async () => {
+    let cacheCalls = 0
+    const offlineReadCache = vi.fn(async () => {
+      cacheCalls += 1
+      if (cacheCalls === 1) return { hit: false }
+      return {
+        hit: true,
+        value: {
+          sessionId: 'b1',
+          items: [{ id: 'b-cache', kind: 'bot', botId: 'b1', text: 'source B cache', time: 1 }],
+          cursor: null
+        }
+      }
+    })
+    let chatCalls = 0
+    let releaseOldA: (value: unknown) => void = () => {}
+    let releaseNewB: (value: unknown) => void = () => {}
+    const call = vi.fn((endpoint: string, payload: Record<string, unknown>) => {
+      if (endpoint !== 'chat') return Promise.resolve({ ok: true, value: {} })
+      chatCalls += 1
+      if (chatCalls === 1) {
+        return Promise.resolve({
+          ok: true,
+          value: { sessionId: 'b1', items: [{ id: 'a-1', kind: 'bot', botId: 'b1', text: 'source A content', time: 1 }], cursor: null }
+        })
+      }
+      if (chatCalls === 2) {
+        // 源 A 的第二次刷新在途（切源后晚到）
+        return new Promise((resolve) => {
+          releaseOldA = resolve
+        })
+      }
+      // 源 B 的刷新在途：先由 B 的缓存上屏
+      return new Promise((resolve) => {
+        releaseNewB = resolve
+      })
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    // 源 A：先显示在线内容
+    render(<ChatPanel {...propsFor('b1')} hostId="host-a" feedTick={0} />, document.body)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['a-1']))
+    expect(msgRows()[0]!.text).toContain('source A content')
+    expect(cacheCalls).toBe(1)
+    expect(chatCalls).toBe(1)
+    // 源 A 触发一次在途刷新（挂起）
+    render(<ChatPanel {...propsFor('b1')} hostId="host-a" feedTick={1} />, document.body)
+    await vi.waitFor(() => expect(chatCalls).toBe(2), { timeout: 1500 })
+    // 换源到 host-b：旧源列表清空，新源立即读缓存并上屏（不等轮询、不显示空态），并立即发起新源刷新
+    render(<ChatPanel {...propsFor('b1')} hostId="host-b" feedTick={0} />, document.body)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['b-cache']))
+    expect(msgRows()[0]!.text).toContain('source B cache')
+    expect(msgRows().some((r) => r.text.includes('source A'))).toBe(false)
+    expect(emptyEl()).toBeNull()
+    expect(cacheCalls).toBe(2)
+    expect(chatCalls).toBe(3)
+    // 旧源在途响应晚到：不落屏、不覆盖新源
+    releaseOldA({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'a-late', kind: 'bot', botId: 'b1', text: 'source A late', time: 9 }], cursor: null }
+    })
+    await flush(40)
+    expect(msgRows().map((r) => r.id)).toEqual(['b-cache'])
+    expect(document.body.textContent).not.toContain('source A late')
+    // 新源刷新返回：合入新源内容
+    releaseNewB({
+      ok: true,
+      value: {
+        sessionId: 'b1',
+        items: [
+          { id: 'b-cache', kind: 'bot', botId: 'b1', text: 'source B fresh', time: 2 },
+          { id: 'b-2', kind: 'bot', botId: 'b1', text: 'source B more', time: 3 }
+        ],
+        cursor: null
+      }
+    })
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['b-cache', 'b-2']))
+    expect(msgRows()[0]!.text).toContain('source B fresh')
+    expect(document.body.textContent).not.toContain('source A')
+  })
 })

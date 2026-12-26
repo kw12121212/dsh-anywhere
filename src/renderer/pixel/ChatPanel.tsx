@@ -331,6 +331,9 @@ export function ChatPanel({
   const feedThrottleTimerRef = useRef<number | null>(null)
   const onlineRef = useRef(online)
   onlineRef.current = online
+  // 换源（hostId）身份：重置后加载 effect 与在途请求校验都按它区分，旧源晚到结果不落屏
+  const hostRef = useRef(hostId)
+  hostRef.current = hostId
 
   useEffect(() => {
     loadGenRef.current += 1
@@ -399,8 +402,8 @@ export function ChatPanel({
   // 同目标单飞：在途请求带递增请求令牌，收尾只清仍属于本请求的标记（A→B→A 旧请求不得清新请求标记/造并发/覆盖新结果）；
   // 目标/分段切换时旧请求仍在途也立即为新目标发请求，旧结果按代际与分段丢弃
   const loadTokenRef = useRef(0)
-  const loadInFlightRef = useRef<{ token: number; key: string; viewPart: number | null } | null>(null)
-  const loadQueuedRef = useRef<{ useTip: boolean; key: string; viewPart: number | null } | null>(null)
+  const loadInFlightRef = useRef<{ token: number; host: string | undefined; key: string; viewPart: number | null } | null>(null)
+  const loadQueuedRef = useRef<{ useTip: boolean; host: string | undefined; key: string; viewPart: number | null } | null>(null)
   // 已加载过的分段（sessionKey + viewPart 键记录；切会话/重进/换源后在重置 effect 里失效）
   const loadedSegmentsRef = useRef<Set<string>>(new Set())
   const segmentKeyOf = (key: string, part: number | null): string => `${key}#${part === null ? 'latest' : `part:${part}`}`
@@ -410,6 +413,7 @@ export function ChatPanel({
     const capturedKey = sessionKeyRef.current
     const capturedGen = loadGenRef.current
     const capturedViewPart = viewPartRef.current
+    const capturedHost = hostRef.current
     const endpoint = mode === 'room' ? 'room-chat' : 'chat'
     const payload: Record<string, unknown> =
       mode === 'room'
@@ -421,7 +425,10 @@ export function ChatPanel({
           ? { botId: targetId }
           : { botId: targetId, cursor: { part: capturedViewPart } }
     const stale = (): boolean =>
-      sessionKeyRef.current !== capturedKey || loadGenRef.current !== capturedGen || viewPartRef.current !== capturedViewPart
+      sessionKeyRef.current !== capturedKey ||
+      loadGenRef.current !== capturedGen ||
+      viewPartRef.current !== capturedViewPart ||
+      hostRef.current !== capturedHost
     const segKey = segmentKeyOf(capturedKey, capturedViewPart)
     const segLoaded = loadedSegmentsRef.current.has(segKey)
     const hadItemsAtStart = itemsRef.current.length > 0
@@ -463,13 +470,14 @@ export function ChatPanel({
   const loadLatest = (useTip: boolean): Promise<void> => {
     const key = sessionKeyRef.current
     const part = viewPartRef.current
+    const host = hostRef.current
     const current = loadInFlightRef.current
-    if (current !== null && current.key === key && current.viewPart === part) {
-      loadQueuedRef.current = { useTip, key, viewPart: part }
+    if (current !== null && current.host === host && current.key === key && current.viewPart === part) {
+      loadQueuedRef.current = { useTip, host, key, viewPart: part }
       return Promise.resolve()
     }
     const token = ++loadTokenRef.current
-    loadInFlightRef.current = { token, key, viewPart: part }
+    loadInFlightRef.current = { token, host, key, viewPart: part }
     return runLoadLatest(useTip).finally(() => {
       const cur = loadInFlightRef.current
       // 只清仍属于本请求的在途标记：A→B→A 后旧请求完成不得清掉新请求的标记或替它消费排队
@@ -477,7 +485,7 @@ export function ChatPanel({
       loadInFlightRef.current = null
       const queued = loadQueuedRef.current
       loadQueuedRef.current = null
-      if (queued && queued.key === sessionKeyRef.current && queued.viewPart === viewPartRef.current) {
+      if (queued && queued.host === hostRef.current && queued.key === sessionKeyRef.current && queued.viewPart === viewPartRef.current) {
         void loadLatest(queued.useTip)
       }
     })
@@ -573,7 +581,7 @@ export function ChatPanel({
 
   useEffect(() => {
     void loadLatest(false)
-  }, [activeSessionId, mode, viewPart])
+  }, [activeSessionId, mode, viewPart, hostId])
 
   // 阅读锚点恢复：首屏（缓存或刷新）上屏后执行一次，不把阅读位置强行跳到底部（除非回落分支）
   useEffect(() => {
