@@ -221,6 +221,82 @@ async function diffAfter(page: Page, waitMs: number): Promise<{ count: number; m
   }, waitMs)
 }
 
+/** 连续采样的状态：页面内异步循环把第一次变化记进 first 后置 done 并停止；到超时仍无变化则 first 为 null。 */
+type FirstChangeProbe = {
+  stop: boolean
+  done: boolean
+  first: { count: number; minX: number; minY: number; maxX: number; maxY: number } | null
+}
+
+/**
+ * 在页面内启动连续采样：前一次的后帧直接作下一次的前帧、两次之间不留空隙，捕捉画布的**第一次**变化并停止。
+ * `diffAfter` 只能看「一段固定时间内」有无变化，`expect.poll` 两次之间又有空隙，晚到的更新落在空隙里就永远看不到（fix-flaky-test-timing 残余）。
+ * 循环本身在页面里持续执行，本函数不等它跑完。
+ */
+async function startFirstChangeSampler(page: Page, timeoutMs = 5000): Promise<void> {
+  await page.evaluate((limit) => {
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    const w = canvas.width
+    const h = canvas.height
+    const grab = (): Uint32Array => new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer.slice(0))
+    const state: FirstChangeProbe = { stop: false, done: false, first: null }
+    ;(window as unknown as { __firstChangeProbe: FirstChangeProbe }).__firstChangeProbe = state
+    const startedAt = performance.now()
+    let prev = grab()
+    const tick = (): void => {
+      if (state.stop) return
+      const cur = grab()
+      let count = 0
+      let minX = w
+      let minY = h
+      let maxX = -1
+      let maxY = -1
+      for (let y = 0; y < h; y += 1) {
+        const row = y * w
+        for (let x = 0; x < w; x += 1) {
+          if (prev[row + x] !== cur[row + x]) {
+            count += 1
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          }
+        }
+      }
+      if (count > 0) {
+        state.first = { count, minX, minY, maxX, maxY }
+        state.done = true
+        return
+      }
+      prev = cur
+      if (performance.now() - startedAt >= limit) {
+        state.done = true
+        return
+      }
+      setTimeout(tick, 20)
+    }
+    setTimeout(tick, 20)
+  }, timeoutMs)
+}
+
+/** 读连续采样的结果：done 为 true 时 first 是第一次变化（或超时时的 null）。 */
+async function readFirstChange(page: Page): Promise<{ done: boolean; first: FirstChangeProbe['first'] }> {
+  return page.evaluate(() => {
+    const state = (window as unknown as { __firstChangeProbe: FirstChangeProbe }).__firstChangeProbe
+    return state ? { done: state.done, first: state.first } : { done: false, first: null }
+  })
+}
+
+/** 停止并清理连续采样，不跨用例残留。 */
+async function stopFirstChangeSampler(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __firstChangeProbe?: FirstChangeProbe }
+    if (w.__firstChangeProbe) w.__firstChangeProbe.stop = true
+    delete w.__firstChangeProbe
+  })
+}
+
 interface Cell {
   x: number
   y: number
@@ -363,17 +439,12 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
       .toBe(0)
     expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)
     // 【适配理由：同上，下发给小甲的工作状态同时带上小丙，免得小丙回到空闲后在下一帧踱步、混进「只有窗行变化」的比对】
+    await startFirstChangeSampler(page)
     fake.setLive(work({ bots: { 'bot-a': {}, 'bot-free': {} } }))
-    let change = { count: 0, minX: 0, minY: 0, maxX: 0, maxY: 0 }
     await expect
-      .poll(
-        async () => {
-          change = await diffAfter(page, 120)
-          return change.count
-        },
-        { timeout: 4000 }
-      )
-      .toBeGreaterThan(0)
+      .poll(async () => (await readFirstChange(page)).first !== null, { timeout: 4000, message: '亮窗变化应被连续采样捕捉到' })
+      .toBe(true)
+    const change = (await readFirstChange(page)).first!
     const top = m.toWorldY(change.minY)
     const bottom = m.toWorldY(change.maxY + 1)
     const left = m.toWorldX(change.minX)
@@ -382,6 +453,7 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     expect(bottom, '变化区域（亮起的窗）在窗行里').toBeLessThanOrEqual(7 * 16 + 1)
     expect(left, '变化区域在门列及其左侧的窗').toBeGreaterThanOrEqual((9 - 2) * 16 - 1)
     expect(right, '变化区域在门列及其右侧的窗').toBeLessThanOrEqual((9 + 2 + 1) * 16 + 1)
+    await stopFirstChangeSampler(page)
   })
 
   test('跨街区委派：小人沿主路逐格走到另一街区的建筑，出门第一格落在主路上、相邻两拍只差一格；到达后可进入建筑并返回小镇全景', async () => {
