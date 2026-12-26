@@ -621,7 +621,7 @@ sections:
         完成且门全绿后提交并回报；不得归档、合入/推送 dev 或清理 worktree（等铁匠复验）。
 
         基线实跑（R4 修订前 HEAD c4306781）：bash 命令退出码 1，首个失败点 grep -q 'fun chatOfflineSendRacingSessionSwitchKeepsOwnSession(' android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt（R4 新用例尚未实现，预期红）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
