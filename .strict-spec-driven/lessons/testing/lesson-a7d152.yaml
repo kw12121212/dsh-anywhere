@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-a7d152
+  title: 源码文本的词法扫描必须先匹配字符串字面量再匹配注释，并配可失败的最小样本自检
+category: testing
+status: active
+created_at: '2026-12-26T11:13:55.195Z'
+updated_at: '2026-12-26T11:13:55.195Z'
+context: fix-android-chat-surface-contrast：写 scripts/android-chat-surface-callers.test.mts，按文本扫描 Kotlin 源码里全部 MarkdownText( 调用、断言都传了 surface =，防漏传真实底色。
+observation: stripComments 先用正则删块注释、再删行注释，不认识字符串字面量。BotChatPage.kt:173 的 CreateDocument("*/*") 里的 /* 被当成块注释开头，一路吞到下一个 */：该文件 1002 行里 561 行扫不到（ChatMedia.kt 也有 31 行）。在这个盲区里（第 200 行后）插一处漏传调用，测试照样 2/2 全绿；反过来，字符串里写 MarkdownText(x) 会被误红。铁匠实现评审 R1 判为阻塞 M1。
+takeaway: 对源码文本做词法扫描（找调用、找声明、数出现次数）前，预处理必须按「字符串字面量 → 注释」的顺序匹配：先认 raw string、带转义的普通字符串与字符字面量并整体抹成空串，再认块注释与行注释；否则字符串里的 /* 或 // 会把后面的代码当成注释吞掉，扫描结果静默失明。扫描器要内嵌一组最小样本自检并证明它能失败：含「形似注释起始符的字符串」后紧跟一个应被抓到的目标，换回有缺陷的实现时自检必须变红。新增目标调用点后要在原盲区位置做一次插入变异，确认能红。
+applies_when: 写或改「读源码文本再按正则 / 子串做结构断言」的测试或脚本（扫描调用点、声明、import、门禁条件），且被扫语言有字符串字面量时
+occurrences:
+  - origin: fix-android-chat-surface-contrast
+    date: '2026-12-26'
+    evidence: 评审报告 ~/.local/share/dsh-handoff/fix-android-chat-surface-contrast/evidence/review/impl-review-r1.md（M1）与 impl-r1-probe/blind.txt、mut2.txt；修法提交 118b2665；自检在旧扫描器下变红的日志 evidence/impl/r2/selfcheck-old-scanner.log；R2 关闭报告 evidence/review/impl-review-r2.md（独立词法器比对 99 个顶层 Kotlin 文件，误吞 0 处）。

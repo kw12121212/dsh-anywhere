@@ -972,7 +972,7 @@ internal fun StreamingBubble(text: String) {
             border = BorderStroke(1.dp, colors.hairline),
         ) {
             Column(modifier = Modifier.padding(horizontal = 13.dp, vertical = 9.dp)) {
-                MarkdownText(text)
+                MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)
             }
         }
     }
