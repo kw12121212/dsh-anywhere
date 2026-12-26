@@ -85,7 +85,7 @@ describe('安卓像素聊天键盘弹起时发送键下缘离开键盘（fix-and
       const wide = matching(body, body.indexOf('{', wideAt), '{', '}')
       expect(wide, `${signature} 宽屏分支不加抬升`).not.toContain('PIXEL_CHAT_IME_LIFT_DP')
       expect(wide, `${signature} 宽屏分支不读键盘高度`).not.toContain('WindowInsets.ime.getBottom')
-      // 竖屏分支（else）里：抬升紧随 consume 之后，且只在键盘可见（> 0）时生效；房间层再加 !suppressDialog
+      // 竖屏分支（else）里：抬升只在键盘可见（> 0）时生效（私聊层以 offset 加在对话框上、房间层垫在外层 Column 上）；房间层再加 !suppressDialog
       const elseAt = body.lastIndexOf('} else {')
       expect(elseAt, `${signature} 竖屏分支`).toBeGreaterThan(wideAt)
       const portrait = body.slice(elseAt)

@@ -1018,6 +1018,7 @@ private const val ROOM_DIALOG_COMPACT_HEIGHT_FRACTION = 0.42f
  * 键盘可见时补 12dp（31.5px @420dpi）抬升，键盘收起时不加（fix-android-pixel-chat-ime-send-clearance）。
  * 两处落点不同（fix-android-pixel-chat-ime-move-only）：私聊层只把贴底对话框向上平移，外层 Column 不动——
  * 给外层 Column 垫底部 padding 会缩小场景 Box 的高度，背后场景的像素块整数倍会从 6 档掉到 5 档；
+ * 私聊层的平移排在对话框高度过渡之前（过渡自带裁剪，平移排在它里面会把对话框顶边连描边裁掉一截，铁匠 R1 M1）；
  * 房间视图仍垫在外层 Column 的底部。
  * 不用全量 imePadding：它会叠在系统平移上把整块再推高。
  * 房间视图在私聊叠在它上面（suppressDialog）时不抬，防两层各抬一次在场景与私聊对话框之间露出 32px 空带（铁匠 R1 M1）。
@@ -1030,7 +1031,8 @@ private val PIXEL_CHAT_IME_LIFT_DP = 12.dp
  * 收起后收成把手宽）；竖屏背景占剩余高度、对话框贴底（展开占 ROOM_DIALOG_COMPACT_HEIGHT_FRACTION 的屏高，收起后只剩把手高）。
  * 竖屏外层 Column 保留 consumeWindowInsets（ime）、不加 imePadding：子树里聊天页自带的 imePadding 不再在定高的贴底框里
  * 挤一次，对话框保住高度（实现评审返工 V1）；系统整窗平移仍保留，键盘可见时只把对话框向上平移 PIXEL_CHAT_IME_LIFT_DP
- * （offset，不加在外层 Column 上——那会缩小场景高度，fix-android-pixel-chat-ime-move-only）。
+ * （offset，不加在外层 Column 上——那会缩小场景高度，fix-android-pixel-chat-ime-move-only）；
+ * offset 排在高度过渡之前、裁剪框随对话框一起移动，排进过渡里会裁掉对话框顶边（铁匠 R1 M1）。
  * 背景视图要 ColumnScope，这里各给一层 Column；收起状态由调用方按 botId 存本机，这里只排版。
  */
 @Composable
@@ -1062,7 +1064,9 @@ private fun ColumnScope.PixelBotChatOverlay(
             // 对话框保持原有高度、随窗口停在键盘上方；系统平移只对齐焦点输入框底，
             // 键盘可见时再把对话框向上平移 12dp 让同排发送 / 附件按钮的下缘离开键盘（fix-android-pixel-chat-ime-send-clearance；本层是最上层，键盘可见即抬）。
             // 平移加在对话框上、不加在外层 Column 上：外层 Column 垫底部 padding 会缩小场景 Box 的高度，
-            // 背后场景的像素块整数倍会从 6 档掉到 5 档（fix-android-pixel-chat-ime-move-only）
+            // 背后场景的像素块整数倍会从 6 档掉到 5 档（fix-android-pixel-chat-ime-move-only）。
+            // offset 排在高度过渡之前：过渡自带裁剪，排进它里面是对话框上移而裁剪框不动，
+            // 键盘弹起后顶边连描边会被裁掉一截（铁匠 R1 M1，动画开启时可复现）
             val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)
             Column(
                 modifier = Modifier
@@ -1075,9 +1079,9 @@ private fun ColumnScope.PixelBotChatOverlay(
                 dialog(
                     Modifier
                         .fillMaxWidth()
+                        .then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)
                         .then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(PIXEL_CAMERA_TRANSITION_MS.toInt())))
                         .height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else (screenHeightDp * ROOM_DIALOG_COMPACT_HEIGHT_FRACTION).dp)
-                        .then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)
                 )
             }
         }

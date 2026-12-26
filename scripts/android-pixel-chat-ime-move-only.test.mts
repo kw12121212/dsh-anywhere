@@ -4,6 +4,7 @@
 // 场景按「整数倍缩放、放不下就降一档」的规则从 6 档降到 5 档。改法：外层 Column 不再垫 padding，只把贴底对话框上移（offset）——
 // 只移动、不缩场景高度。房间视图（PixelRoomView）仍用外层 Column 的 bottom padding（私聊叠加时不抬），宽屏分支不动。
 // 只读 Kotlin 源码文本，不编译；像素块倍数与发送键间隙由模拟器实测验收（evidence/emulator/）。
+// 铁匠 R1 M1：animateContentSize 自带 clipToBounds，offset 必须在它之前——放进去会把对话框顶边连描边裁掉约 30px（动画开启时可复现）。
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { join } from 'node:path'
@@ -69,13 +70,24 @@ describe('安卓像素私聊键盘抬升只移动对话框、不缩场景高度�
     // 场景 Box 仍在：占外层 Column 的剩余高度
     expect(portraitBranch, '场景 Box 仍占剩余高度').toContain(SCENE_BOX)
 
-    // 抬升挪到贴底对话框的修饰符链末尾：在定高之后
+    // 抬升挪到贴底对话框的修饰符链上：offset 在 .fillMaxWidth() 之后、animateContentSize 之前（不得在它或定高之后）。
+    // animateContentSize 自带 clipToBounds：offset 放在它里面，对话框上移而裁剪框不动，键盘弹起后顶边约 30px 连同描边被裁掉（铁匠 R1 M1）
     const dialogAt = portraitBranch.indexOf('dialog(')
     expect(dialogAt, '竖屏分支有贴底对话框').toBeGreaterThanOrEqual(0)
     const dialogCall = callArgs(portraitBranch, dialogAt, 'dialog(')
-    expect(dialogCall, '对话框仍按屏高定高').toContain(HEIGHT)
-    expect(dialogCall, '对话框修饰符含条件 offset 抬升').toContain(OFFSET)
-    expect(dialogCall.indexOf(OFFSET), 'offset 在 height 之后').toBeGreaterThan(dialogCall.indexOf(HEIGHT))
+    const fillAt = dialogCall.indexOf('.fillMaxWidth()')
+    const animAt = dialogCall.indexOf('animateContentSize')
+    const heightAt = dialogCall.indexOf(HEIGHT)
+    const offsetAt = dialogCall.indexOf(OFFSET)
+    expect(fillAt, '对话框铺满宽度').toBeGreaterThanOrEqual(0)
+    expect(animAt, '对话框修饰符含高度过渡 animateContentSize（减少动态效果时不加）').toBeGreaterThanOrEqual(0)
+    expect(heightAt, '对话框仍按屏高定高').toBeGreaterThanOrEqual(0)
+    expect(offsetAt, '对话框修饰符含条件 offset 抬升').toBeGreaterThanOrEqual(0)
+    expect(count(dialogCall, OFFSET), '条件 offset 抬升在对话框链里恰一处').toBe(1)
+    expect(offsetAt, 'offset 在 .fillMaxWidth() 之后').toBeGreaterThan(fillAt)
+    expect(offsetAt, 'offset 在 animateContentSize 之前（放在它里面会裁掉对话框顶边，铁匠 R1 M1）').toBeLessThan(animAt)
+    expect(offsetAt, 'offset 在 height 之前').toBeLessThan(heightAt)
+    expect(heightAt, '定高仍在 animateContentSize 之后').toBeGreaterThan(animAt)
     expect(dialogCall, '对话框不垫 padding 抬升').not.toContain('padding(bottom = PIXEL_CHAT_IME_LIFT_DP)')
 
     // 全文件：常量与两种抬升形状各恰一处；带底部 padding 的抬升只出现在房间视图里
