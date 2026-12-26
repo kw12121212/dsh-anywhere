@@ -34,7 +34,7 @@ sections:
         5. 红/绿/变异：先写测试（新增 + 适配），未改 4 个源码文件前 `npx vitest run scripts/android-chat-markdown-contrast.test.mts scripts/android-own-message-markdown-contrast.test.mts` → 应至少 2 failed，留 `/tmp/con-tmp/red.log` 并写 `RED_BASELINE_OK`；改完源码全绿留 `green.log`。变异（/tmp 独立副本逐个改，期望红并留 `mutations.log` + diff，最后写 `MUTATIONS_ALL_OK`）：a) 复制按钮 color 改回 `MaterialTheme.colorScheme.primary`；b) codeInk 去掉 `compositeOver(surface)`（改用 `pixelAccentInk(colors.codeBg)`）；c) 两气泡 markdownMuted 的非 user 支改回 `colors.inkMuted`；d) 删 BotChatPage 两处 `surface = markdownSurface`；e) 删 CollapsibleMessageBody 两处 `surface = surface`；另留对照（不改）绿。证据归档到 `~/.local/share/dsh-handoff/fix-android-chat-markdown-contrast/evidence/impl/`（red.log/green.log/mutations.log/mut-diffs/、git show --stat、IMPLEMENTER_HANDOFF.md、STATUS.md）。
         6. 流程：先 `git add` 显式路径提交 change 目录（proposal/design/tasks）与 6 个文件实现（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_CHAT_MARKDOWN_CONTRAST_OK`）→ 通过后 `strict-spec-cli apply fix-android-chat-markdown-contrast` 标 t1 complete 并提交 tasks 状态。失败停手回报，不绕过。
         7. 不要归档、不合推 dev、不清理 worktree（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-chat-markdown-contrast
