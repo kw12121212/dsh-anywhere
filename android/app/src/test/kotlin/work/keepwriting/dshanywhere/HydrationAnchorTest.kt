@@ -28,6 +28,38 @@ class HydrationAnchorTest {
     fun ChatController.s() = t(rows.map { it.item })
     fun RoomChatController.s() = t(rows.map { it.item })
 
+    @Test fun chatCacheFirstRestoresAnchorBeforeFresh() {
+        val store = store("bot", "A", "s7")
+        var cachedCb: ((DsbotApi.Result) -> Unit)? = null
+        var freshCb: ((DsbotApi.Result) -> Unit)? = null
+        val c = ChatController(api = { _, _, _ -> }, execute = { it.run() }, readApi = { _, p, cb -> apis.add(Req(p, cb)) },
+            readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, onCached, onFresh -> cachedCb = onCached; freshCb = onFresh },
+            readingAnchors = store)
+        c.open("A")
+        cachedCb!!.invoke(page(5..10, 5))
+        // 缓存页上屏后立即按持久化锚点恢复（不等网络刷新），restoreSignal 自增一次
+        assertEquals(1, c.restoreSignal)
+        assertEquals("A", c.restoreAnchor?.first)
+        assert(store.load(null, "bot", "A")?.rowKey == "s7")
+        // 网络刷新稍后返回：合并不再触发跳底或重复恢复
+        val j = c.jumpSignal
+        freshCb!!.invoke(page(10..12, 10))
+        assertEquals(j, c.jumpSignal)
+        assertEquals(1, c.restoreSignal)
+    }
+
+    @Test fun purgeKeepsSameOriginAuthority() {
+        val dir = Files.createTempDirectory("p5-purge").toFile()
+        val s = ReadingAnchorStore(dir)
+        s.save("10.0.2.2:13100", ChatReadingAnchor.Anchor("bot", "A", "s5", 0, false))
+        s.save("10.0.2.2:13100", ChatReadingAnchor.Anchor("bot", "B", "s6", 0, false))
+        s.purgeOtherOrigins("http://10.0.2.2:13100")
+        assertEquals("s5", s.load("10.0.2.2:13100", "bot", "A")?.rowKey)
+        assertEquals("s6", s.load("10.0.2.2:13100", "bot", "B")?.rowKey)
+        s.purgeOtherOrigins("http://other:13100")
+        assertEquals(null, s.load("10.0.2.2:13100", "bot", "A"))
+    }
+
     @Test fun chat0_normal() { val c = chat("s5"); c.open("A")
         reads.removeFirst().cb(page(9..10, 9)); reads.removeFirst().cb(page(7..8, 7)); reads.removeFirst().cb(page(5..6, 5))
         assertEquals("m5 m6 m7 m8 m9 m10", c.s()); assertEquals(0, reads.size); assertEquals(1, c.restoreSignal) }

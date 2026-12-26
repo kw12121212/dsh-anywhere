@@ -37,11 +37,17 @@ class ReadingAnchorStore(dir: File) {
         writer.execute { write(text) }
     }
 
-    /** 清掉不是 [current] 源的全部记录（换源后旧源的阅读位置没有意义）。 */
+    /**
+     * 清掉不是 [current] 源的全部记录（换源后旧源的阅读位置没有意义）。
+     * 保存/读取用的源键是 harness 的 host:port（ChatController 的 hostOf），而外壳传入的 [current] 是
+     * scheme://host:port（OfflineCache.originOf）：两种写法都算当前源，避免启动同步把当前源的锚点误清
+     * （all-platform-chat-cache-first：冷启动缓存上屏后要按持久化锚点恢复位置）。
+     */
     fun purgeOtherOrigins(current: String?) {
-        val prefix = "${current.orEmpty()}|"
+        val origins = if (current == null) listOf("") else listOf(current, current.substringAfter("://", current)).distinct()
+        val prefixes = origins.map { "$it|" }
         val text = synchronized(lock) {
-            anchors.entries.removeAll { (key, _) -> !key.startsWith(prefix) }
+            anchors.entries.removeAll { (key, _) -> prefixes.none { key.startsWith(it) } }
             ChatReadingAnchor.encode(anchors)
         }
         writer.execute { write(text) }
