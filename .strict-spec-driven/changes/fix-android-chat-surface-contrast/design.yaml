@@ -8,7 +8,7 @@ approach:
 decisions:
   surface-callers:
     decision: '`StreamingBubble` 的调用 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)`；`TaskBriefCard` 的调用 `MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)`，与各自外层 Surface 颜色一一对应。'
-    rationale: 两处外层 Surface 分别就是 surfaceContainer 与 surfaceVariant；缺省 surface 与真实底色不同，`codeInk` 的黑/白择优和 `readableAccentOn` 的强调色判定会按错底色算，实测失败 5/10 与 1/10；补传即可复用已验证的 helper，不改算法。
+    rationale: 两处外层 Surface 分别就是 surfaceContainer 与 surfaceVariant；缺省 surface 与真实底色不同时，`readableAccentOn` 的强调色判定会按错底色算（按裁决旧路径口径实算：任务说明卡 bubble 5/10、流式气泡 card 1/10 不达标）；`codeInk` 的黑/白择优在当前 10 个内置主题下恰未受影响（0 档选错），但明暗极性不同的自定义主题仍可能选错；补传即可复用已验证的 helper，不改算法。
   tests:
     decision: 新增测试结构断言全部 `MarkdownText(` 调用点（除 `fun MarkdownText(` 定义）都带 `surface =`，两处新调用精确匹配，StreamingBubble/TaskBriefCard 外层 Surface 色分别匹配；tokens 实算旧 accent 对 bubble/card 的失败数与新 helper 结果。
     rationale: 结构扫描防将来再漏传；tokens 用内置 10 主题明暗证实缺口与修复口径；不依赖 Compose 的 `lerp` Oklab 行为（只断言旧 accent 失败数与 `readableAccentOn` 结果的对比度、算法本身由上两单测试覆盖）。

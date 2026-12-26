@@ -8,7 +8,7 @@ operations:
     android-markdown-surface-ink:
       strength: SHOULD
       statement: Android 聊天/任务页用 MarkdownText 渲染内容时，调用必须把实际容器底色经 surface 形参传入（用户气泡=primaryContainer、bot 气泡=surfaceContainer、扁平=surface、流式气泡=surfaceContainer、任务说明卡=surfaceVariant），不得依赖缺省 surface 猜底色；渲染在半透明叠层上的墨色（如 MdCodeBlock 的 codeInk）先 compositeOver 父表面再按对比度在纯黑/纯白中择优；强调色当文字（如 MdTable 的复制/展开按钮）对实际底色不足 4.5 时经 readableAccentOn(accent, surface) 朝纯黑/纯白分步混合到 ≥4.5，已达标则保持原强调色。
-      rationale: 聊天气泡、流式气泡与任务说明卡的底色随主题和明暗不同；缺省 surface 与真实底色不一致时，纯黑/纯白择优会选错墨色，强调色当文字也会误判达标（2026-12-26 实测任务说明卡 5/10 档、流式气泡 deepseek 深色 4.49 不达标）。compositeOver 与 readableAccentOn 已是 ui/theme 共享工具，显式传 surface 是唯一可靠口径。
+      rationale: 聊天气泡、流式气泡与任务说明卡的底色随主题和明暗不同；缺省 surface 与真实底色不一致时，强调色当文字的可读判定会被误判（2026-12-26 按内置 10 档实算：任务说明卡 5/10 档、流式气泡 1/10 档不达标），纯黑/纯白墨色的择优也可能在明暗极性不同的自定义主题下选错。compositeOver 与 readableAccentOn 已是 ui/theme 共享工具，显式传 surface 是唯一可靠口径。
       enforcement:
         method: test
         detail: 新测试 scripts/android-chat-surface-callers.test.mts 扫描 dshanywhere/*.kt 的 MarkdownText( 调用点必须带 surface =，并锁 StreamingBubble=surfaceContainer、TaskBriefCard=surfaceVariant 两处精确文本；既有 scripts/android-chat-markdown-contrast.test.mts 与 android-chat-table-action-contrast.test.mts 锁 codeInk = pixelAccentInk(colors.codeBg.compositeOver(surface))、MdTable 动作按钮 readableAccentOn(primary, surface) 与 tokens 实算达标。
