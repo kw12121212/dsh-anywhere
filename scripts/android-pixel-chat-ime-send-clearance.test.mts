@@ -1,7 +1,8 @@
 // @vitest-environment node
 // fix-android-pixel-chat-ime-send-clearance：像素聊天（私聊 / 群聊）竖屏外层 Column 的源码结构回归。
 // 键盘弹起时系统整窗平移只对齐焦点输入框底，同排发送 / 附件按钮底比输入框底低约 19–29px；两处竖屏 Column 保留 consumeWindowInsets(WindowInsets.ime)、
-// 不加 imePadding（会叠在系统平移上），键盘可见时只补 PIXEL_CHAT_IME_LIFT_DP（12dp）底部抬升；
+// 不加 imePadding（会叠在系统平移上），键盘可见时只补 PIXEL_CHAT_IME_LIFT_DP（12dp）抬升——
+// 私聊层只把贴底对话框上移（offset，不缩场景高度；fix-android-pixel-chat-ime-move-only），房间层用外层 Column 的底部 padding；
 // 房间视图在私聊叠在它上面（suppressDialog=true）时不抬——两层各抬 12dp 会在场景与私聊对话框之间露出 32px 空带（铁匠 R1 M1）。
 // 只读 Kotlin 源码文本，不编译；像素级效果由模拟器实测验收。
 import { readFileSync } from 'node:fs'
@@ -41,8 +42,11 @@ function funBody(src: string, signature: string): string {
 const CONSTANT = 'private val PIXEL_CHAT_IME_LIFT_DP = 12.dp'
 const READ_IME = 'val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)'
 const CONSUME = '.consumeWindowInsets(WindowInsets.ime)'
-// 私聊 overlay：它是最上层，键盘可见即抬
-const LIFT_PRIVATE = '.then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)'
+// 私聊 overlay：它是最上层，键盘可见即抬；只移动对话框（offset），外层 Column 不垫 padding——padding 会缩小场景 Box 的高度，
+// 背后场景的像素块整数倍从 6 掉到 5（fix-android-pixel-chat-ime-move-only）
+const LIFT_PRIVATE = '.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)'
+// 旧形状：私聊层的外层 Column 用 padding 抬升——不得再出现
+const LIFT_PRIVATE_OLD = 'padding(bottom = PIXEL_CHAT_IME_LIFT_DP)'
 // 房间视图：私聊叠在它上面（suppressDialog=true）时不抬，防两层各抬 12dp 露出 32px 空带
 const LIFT_ROOM = '.then(if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)'
 // 函数签名 → 该函数竖屏外层 Column 应有的抬升形状
@@ -52,7 +56,7 @@ const FUNCTIONS = [
 ] as const
 
 describe('安卓像素聊天键盘弹起时发送键下缘离开键盘（fix-android-pixel-chat-ime-send-clearance）', () => {
-  it('pixel-chat-ime-lift：两处竖屏外层 Column 保留 consume、不加 imePadding，键盘可见时只补 12dp 抬升（房间层在私聊叠加时不抬）；宽屏分支不动', () => {
+  it('pixel-chat-ime-lift：两处竖屏外层 Column 保留 consume、不加 imePadding，键盘可见时只补 12dp 抬升（私聊层只 offset 对话框、房间层 padding 且在私聊叠加时不抬）；宽屏分支不动', () => {
     const src = read(screen)
     // 常量（12dp = 31.5px @420dpi，覆盖按钮底比输入框底低的 19–29px）
     expect(src, '抬升常量').toContain(CONSTANT)
@@ -90,5 +94,11 @@ describe('安卓像素聊天键盘弹起时发送键下缘离开键盘（fix-and
     }
     // 房间视图的抬升条件含 !suppressDialog（私聊叠加时不抬）；私聊 overlay 的条件不带它（自己就是最上层）
     expect(count(src, '!suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP)'), '房间抬升条件含 !suppressDialog 恰一处').toBe(1)
+    // fix-android-pixel-chat-ime-move-only：私聊 overlay 函数体不得再用 padding 抬升（会缩小场景高度）；
+    // 全文件带底部 padding 的抬升只剩房间层那一处，offset 抬升只有私聊那一处
+    const overlayBody = funBody(src, 'private fun ColumnScope.PixelBotChatOverlay(')
+    expect(overlayBody, '私聊 overlay 函数体不得再含 padding(bottom = PIXEL_CHAT_IME_LIFT_DP)').not.toContain(LIFT_PRIVATE_OLD)
+    expect(count(src, `Modifier.${LIFT_PRIVATE_OLD}`), '全文件 Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) 恰一处（房间层）').toBe(1)
+    expect(count(src, 'Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)'), '全文件 Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) 恰一处（私聊层）').toBe(1)
   })
 })

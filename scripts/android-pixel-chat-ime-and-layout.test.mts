@@ -130,9 +130,10 @@ describe('安卓像素办公室聊天界面：群聊键盘、私聊标题、待�
     const dialogAt = src.indexOf('val dialog: @Composable (Modifier) -> Unit')
     const wide = blockAfter(src, src.indexOf('if (wide) {', dialogAt), 'if (wide) {')
     expect(wide, '宽屏分支不加 consume').not.toContain('consumeWindowInsets')
-    // 全文件恰好两处代码级 consume；条件抬升两种形状各一处：私聊 overlay（键盘可见即抬）+ 群聊竖屏（私聊叠加时不抬）（fix-android-pixel-chat-ime-send-clearance，铁匠 R1 M1）
+    // 全文件恰好两处代码级 consume；条件抬升两种形状各一处：私聊 overlay 只把贴底对话框上移（offset，键盘可见即抬；
+    // fix-android-pixel-chat-ime-move-only，不缩场景高度）+ 群聊竖屏用外层 Column 的底部 padding（私聊叠加时不抬）（fix-android-pixel-chat-ime-send-clearance，铁匠 R1 M1）
     expect(count(src, '.consumeWindowInsets(WindowInsets.ime)'), 'consume 只在私聊 overlay 与群聊竖屏各一处').toBe(2)
-    expect(count(src, 'if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier'), '私聊形状的条件 12dp 抬升恰一处').toBe(1)
+    expect(count(src, 'if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier'), '私聊形状的条件 12dp 抬升恰一处（offset，只移动对话框）').toBe(1)
     expect(count(src, 'if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier'), '房间形状（含 !suppressDialog）的条件 12dp 抬升恰一处').toBe(1)
     expect(src, 'import 齐全').toContain('import androidx.compose.foundation.layout.consumeWindowInsets')
     expect(src, 'import 齐全').toContain('import androidx.compose.foundation.layout.WindowInsets')
