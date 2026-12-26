@@ -12,8 +12,8 @@ import { describe, expect, it } from 'vitest'
 const KOT = 'android/app/src/main/kotlin/work/keepwriting/dshanywhere'
 const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8')
 
-/** 用户气泡里 Markdown 弱化色的取法：气泡底上是气泡内容色，其它场景仍是主题 inkMuted。 */
-const MUTED_VAL = 'val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted'
+/** 用户气泡里 Markdown 弱化色的取法：气泡底上是气泡内容色，其它场景（bot / flat）是 onSurfaceVariant（见 fix-android-chat-markdown-contrast）。 */
+const MUTED_VAL = 'val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant'
 
 /** 片段在 text 里恰好出现一次，返回其下标（防别处再放一份同样的片段来凑断言）。 */
 function only(text: string, needle: string): number {
@@ -124,14 +124,14 @@ describe('自己消息气泡里 Markdown 列表标记 / 代码块标题的弱化
     expect(marker[0], '列表标记应着 muted').toContain('color = muted')
     expect(row, 'ListItemRow 不得再用 colors.inkMuted').not.toContain('colors.inkMuted')
 
-    // 代码块标题：形参接 muted，「代码/Code」那次 Text 用 muted，函数体里不再出现 colors.inkMuted。
+    // 代码块标题：形参接 muted，「代码/Code」那次 Text 着 codeInk（按实际底色取黑 / 白，见 fix-android-chat-markdown-contrast），函数体里不再出现 colors.inkMuted。
     const code = funBody(src, 'private fun MdCodeBlock(')
     expect(argsOf(code, 'private fun MdCodeBlock('), 'MdCodeBlock 应接 muted: Color').toContain('muted: Color')
     const headerOpen = code.lastIndexOf('Text(', only(code, 'tr("代码", "Code")'))
     expect(headerOpen, '「代码/Code」标题前应有 Text(').toBeGreaterThanOrEqual(0)
     const header = parenGroup(code, headerOpen + 'Text('.length - 1)
     expect(header).toContain('tr("代码", "Code")')
-    expect(header, '代码块标题应着 muted').toContain('color = muted')
+    expect(header, '代码块标题应着 codeInk').toContain('color = codeInk')
     expect(code, 'MdCodeBlock 不得再用 color = colors.inkMuted').not.toContain('color = colors.inkMuted')
 
     // 四处调用都把 muted 传下去。

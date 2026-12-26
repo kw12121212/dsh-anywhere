@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: kotlin-427c14
+  title: 完整回归前先结束自己构建留下的空转 Kotlin 编译守护进程，负载型超时先查环境
+category: tooling
+status: active
+created_at: '2026-12-26T04:35:23.142Z'
+updated_at: '2026-12-26T04:35:23.142Z'
+context: dsh-anywhere 的 622B 完整回归（vitest 覆盖率 + e2e + Android core + Go + 像素）与 :app 的 Gradle 构建在同一台 WSL 上先后跑。
+observation: fix-android-chat-markdown-contrast 的 t1（:app:assembleDebug）结束后，本单构建拉起的 Kotlin 编译守护进程（kotlin-compiler-embeddable）仍持续占 60–68% CPU，4 分钟后还在转；紧接着跑的 t2 attempt1 在 vitest 覆盖率阶段挂了 src/renderer/pixel/draw-floor.test.ts:103（Test timed out in 15000ms），该文件 13 个用例平时就要 28–32 秒，本单 src 零 diff。按裁决只结束该 PID 后原样重跑 attempt2 全绿（该文件 28.6 秒）。回归里 core 测试结束后又出现一次同样的空转守护进程。没有做对照实验，守护进程占核是合理解释而非已证根因。
+takeaway: 跑完整回归、vitest 或 e2e 之前，先看有没有自己刚跑的 Gradle 构建留下的 Kotlin 编译守护进程还在占核；有就只结束那一个 PID（先确认没有 Gradle 客户端在跑），不动共享的 Gradle daemon。遇到与本单 diff 无关的超时，先保全日志、查当时负载并回报，不靠连续重试掩盖。
+applies_when: 在本机跑过 android/gradlew（:app 构建或 core 测试）之后，紧接着要跑完整回归、vitest 覆盖率或 e2e；或回归里出现与本次 diff 无关的单测超时
+occurrences:
+  - origin: fix-android-chat-markdown-contrast（2026-12-26，t2 attempt1）
+    date: '2026-12-26'
+    evidence: handoff fix-android-chat-markdown-contrast：evidence/impl/t2-run.attempt1/（regression.log、t2-gate.log）与 t2-run.attempt2/；IMPLEMENTER_HANDOFF.md §7、§12

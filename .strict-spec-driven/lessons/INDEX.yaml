@@ -1142,6 +1142,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/lesson-e82822.yaml
+    kotlin-427c14:
+      title: 完整回归前先结束自己构建留下的空转 Kotlin 编译守护进程，负载型超时先查环境
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/kotlin-427c14.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
@@ -1221,7 +1226,7 @@ categories:
     lesson-547858:
       title: 换配色槽位要按「文字色 × 实际底色」成对核对比度，选中态与强调色底最容易漏
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/ui/lesson-547858.yaml
     border-hover-css-computed-fbce32:
       title: 内联 border 简写会盖过 :hover 的边框变色：要悬停变化的属性写进 CSS 类，并用真实指针断言 computed 值
