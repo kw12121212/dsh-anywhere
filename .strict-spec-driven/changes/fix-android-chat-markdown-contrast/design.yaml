@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-chat-markdown-contrast
+approach:
+  - '只在聊天 Markdown 气泡组件内做三处对比度修正：`MarkdownText` 加 `surface: Color = MaterialTheme.colorScheme.surface`（缺省不破坏既有调用），经 `CollapsibleMessageBody` 与 `MdCodeBlock` 透传；`MdCodeBlock` 用 `val codeInk = pixelAccentInk(colors.codeBg.compositeOver(surface))`（`colors.codeBg` 是 onSurface 的透明度叠层，先与父表面合成得到实际底色，再按亮度选纯黑/纯白）同时用于「代码/Code」标题与「复制/Copy」按钮，替代 muted 与 primary，保证任意主题/明暗 ≥4.5（WCAG 下黑/白择优最少约 4.58）；`MessageBubble`/`RoomMessageBubble` 的 `markdownMuted` 对 `fromUser && !flat` 保持 `onPrimaryContainer`，其余改 `MaterialTheme.colorScheme.onSurfaceVariant`（0.7，浅色五档由 3.26–3.77 提到 ≥5.5）；两个气泡按 `flat -> surface`、`fromUser -> primaryContainer`、否则 `surfaceContainer` 计算 `markdownSurface` 并传给 MarkdownText/CollapsibleMessageBody。不动主题 primary、tokens、PixelTheme、MdTable 的 primary 动作按钮与其它 93 处 accent-as-text（记残余）。新增 `scripts/android-chat-markdown-contrast.test.mts` 锁源码形状与 tokens 实算。L1 light：跳方案预审，程序员实施、铁匠实现评审。'
+decisions:
+  code-ink:
+    decision: '`MdCodeBlock` 的标题与复制按钮统一用 `codeInk = pixelAccentInk(colors.codeBg.compositeOver(surface))`；复制按钮不再用 `MaterialTheme.colorScheme.primary`。'
+    rationale: 纯黑/纯白对任意底色的较高者对比度恒 ≥4.5（约 4.58 起），不依赖主题/强调色/透明度；`colors.codeBg` 是半透明叠层，必须先用 `compositeOver(surface)` 合成实际底色再算，否则 moonlight 深色 user 气泡仍会误判（userText 压合成色 3.98、压原始 user 4.72）；用 `pixelAccentInk` 复用像素主题同口径，不再新增配色。
+  bubble-muted:
+    decision: bot/flat 气泡 `markdownMuted` 改用 `MaterialTheme.colorScheme.onSurfaceVariant`（onSurface 0.7 透明度），user 气泡保持 `onPrimaryContainer`。
+    rationale: '`colors.inkMuted` 经典界面浅色 0.52/深 0.56，浅色五档叠在气泡/卡片上只有 3.26–3.77；`onSurfaceVariant` 0.7 在 10 档全部 ≥5.5，且与像素主题弱化口径（0.7）一致。不改全局 inkMuted 透明度（会影响时间戳、提示等全 app 弱化文字），只改 Markdown 气泡这一处。'
+  surface-threading:
+    decision: '`MarkdownText` 与 `CollapsibleMessageBody` 各加 `surface: Color = MaterialTheme.colorScheme.surface`；两个气泡按 flat/fromUser/bot 三种表面计算 `markdownSurface` 并显式传入。'
+    rationale: 代码块是对半透明 codeBg 的 Surface，只有拿到父表面才能算实际底色；默认参数保持 StreamingBubble、BotTaskDetailPage 等既有调用不红且仍按默认 surface 可读，避免跨模块改接口与行为。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 只改 4 个 Kotlin 文件（约 +20 行）与 1 个新测试文件，不动接口/协议/令牌/主题配色。
+alternatives:
+  - option: 全局把 MaterialTheme.colorScheme.primary 改成对 bg/bubble/card 都 ≥4.5 的深/浅强调色来一并修「强调色当文字」
+    reason: 会改所有主题的强调色观感（paper 浅色等要明显变暗）、牵动 93 处 primary 用法与填充按钮，属主题级设计与老板拍板范围，远超小单；弃用，记残余另评估。
+  - option: 把 ExtendedColors.inkMuted 的经典透明度从浅 0.52/深 0.56 全局上调到 0.7
+    reason: 会改变全 app 时间戳、辅助说明等弱化文字的观感，超出本单气泡列表标记范围；弃用，只在 Markdown 气泡 muted 改用 onSurfaceVariant。
+  - option: 直接改 tokens.json 里 moonlight 深色 user 或主题配色让旧值达标
+    reason: tokens 为桌面/Android 共享设计令牌，改一处会改变全平台主题观感且需同步像素图集/校验，不属小修；弃用。
+  - option: 对 10 个主题逐个硬编码标题/复制按钮颜色
+    reason: 自定义主题/自定义强调色仍可能漏，且新增主题要同步维护；按实际底色黑/白择优可对任意配色成立；弃用。
+risks:
+  - 不传 surface 的既有调用（StreamingBubble、BotTaskDetailPage）以默认 MaterialTheme.colorScheme.surface 计算 codeInk；若其实际容器底色与 surface 有明显差异，理论对比度可能略偏离 ≥4.5（默认 surface 与实际容器一般接近，可接受并记录，必要时后续补传）。
+  - 经典界面其它「强调色当文字」（TextButton/链接/发送者名、MdTable 的复制表格/展开按钮等 93 处 primary 用法）仍可能 <4.5，本单不修，记残余另评估。
+  - 代码块标题/复制按钮由 muted/primary 变为纯黑或纯白，部分主题的观感会变（例如浅色 bot 气泡内标题变纯黑）；属可读性提升，未做真机/模拟器目视（结构测试 + tokens 实算为准，可在后续验收看一眼）。
+  - 结构测试绑定形参名、变量名与调用形状；tokens 实算以 10 个内置主题为检查对象，自定义主题不覆盖。等价重写会红。
