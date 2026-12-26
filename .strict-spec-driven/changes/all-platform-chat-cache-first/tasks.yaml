@@ -206,7 +206,7 @@ sections:
         完成且本任务门全绿后提交并回报；不得归档、合入/推送 dev 或清理 worktree（等铁匠复验与架构师安排）。
 
         基线实跑（R3 修订前 HEAD 86fc914e）：bash 命令退出码 1，首个失败点 grep -q 'fun chatOlderPartCacheReplacesLatestWhenOffline(' android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt（R3 新用例尚未实现，预期红）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
@@ -258,7 +258,7 @@ sections:
         门禁：typecheck、ChatPanel+ManageAgentsPanel 单测（含新用例 token）、build、e2e/pixel-offline-first.spec.ts 全绿。完成并提交后回报；不归档、不合 dev、不推、不清理 worktree。
 
         基线实跑（R3 修订前 HEAD 86fc914e）：bash 命令退出码 1，首个失败点 grep -q 'chat-entry-cache-first-host-switch' src/renderer/pixel/ChatPanel.test.tsx（换源重载用例尚未实现，预期红）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
