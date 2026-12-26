@@ -4,36 +4,42 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-android-retry-before-first-state
 approach:
-  - '在 NativeShell 以 feed 连接代际判定「当前连接是否已应用 state」：新增 `private var stateGeneration: Long = -1` 与 `private fun stateIsCurrent(): Boolean = lastState != null && stateGeneration == feedGeneration.get()`（放在 `feedGeneration` 定义之后）；`applyStateResult` 在全量或增量应用成功（applied=true）后、`scheduleAllChatPrefetch()` 之前写 `if (applied) stateGeneration = feedGeneration.get()`；`applyTeamContent` 设置 lastState 后、`syncOrigin` 清空 lastState 的分支、`onOfflineCacheCleared` 清空 lastState 的位置各复位 `stateGeneration = -1`（共恰 3 处）。`retryFailed` 的 ONLINE 后守卫条件由 `if (lastState == null)` 改为 `if (!stateIsCurrent())`，守卫体保持 `if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)`、`executor.execute { onStarted(false) }`、`return`：不认领、不派发；当前 feed 连接尚未应用在线 state（从未有过 state、feed 重连后沿用上一连接快照而新 state 尚未返回或尚未取到、离线缓存/换源/团队内容被当成快照）时都拦，state 请求不在途时补拉一次整份 state。`feedGeneration` 在每次 `connectFeed`（含普通 feed 退避重连与手动/后台重连）递增，因此覆盖「重连后 state 请求起跑前的缝」与「state 拉取失败后旧快照仍在」窗口；headless 不建 feed（feedGeneration 恒 0），首次在线 state 应用后 stateGeneration=0 即当前，离线缓存回填仍为 -1。`flushQueuedSends` 的 `if (lastState == null && stateFetchRunning) {` 保持不动。测试：适配 `retry-failed-first-state-guard` 的新条件 `if (!stateIsCurrent())` 与守卫体；新增 `retry-failed-feed-generation-state-guard` 锁定 stateGeneration 初值、stateIsCurrent 定义、applyStateResult 写入位置（applied 之后、scheduleAllChatPrefetch 之前）、三处 `stateGeneration = -1` 所在函数、retryFailed 守卫位置/守卫体、flush 守卫未改；红/绿/变异演练；模拟器 B 复验（修前派发 / 修后被拦 / state 到后重试成功 + 正常在线重试成功）。L1：跳方案预审，程序员实施、铁匠实现评审。'
+  - '以「当前连接是否已应用在线 state」作为唯一门槛，并覆盖所有未发送行重试入口：NativeShell 新增 `private var stateReady = false` 与 `private fun stateIsCurrent(): Boolean = lastState != null && stateReady`；`onStatus(next)` 在 `next != DsbotConnection.Status.ONLINE` 时置 `stateReady = false`（只有真正离开 ONLINE 才失效——feed 断线转 RECONNECTING/CONNECTING、退后台、换源、清缓存；0.4.3 服务端约每 6s 一次 feed 轮换经 onFeedEnded(rotated) 返回 0 立即重连、不触发 onStatus，stateReady 保持为真）；`applyStateResult` 在 state 应用成功（applied）后、`scheduleAllChatPrefetch()` 之前置 `if (applied) stateReady = true`；`applyTeamContent` 设置 `lastState = full` 后、`syncOrigin` 清空 lastState 的分支、`onOfflineCacheCleared` 的 offlineViewing 清空分支各置 `stateReady = false`（连 onStatus 共 4 处 `stateReady = false`）。新增 `private fun retryBlockedByPendingState(): Boolean`：`if (status != DsbotConnection.Status.ONLINE) return false; if (stateIsCurrent()) return false; if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true); return true`——ONLINE 但当前连接未应用 state 时拦并补拉，离线/连接中返回 false 交既有逻辑。`NativeShell.retryFailed` 改用 `if (retryBlockedByPendingState()) { executor.execute { onStarted(false) }; return }`；`ChatController.retryOutbox` 与 `RoomChatController.retryOutbox` 在 execute 体开头加 `if (retryBlockedByPendingState()) { notice = tr(\"尚未连接或该条已不在未发送状态，稍后再试\", ...); noticeIsLoadError = false; return@Runnable }`，覆盖在线失败 outbox 行、队列纯文字行、队列媒体/语音行的所有重试分支（控制器各新增参数 `retryBlockedByPendingState: () -> Boolean = { false }`，NativeShell 在 chatController / agentChatController / roomChatController 三处接线 `retryBlockedByPendingState = ::retryBlockedByPendingState`）。`flushQueuedSends` 的 `if (lastState == null && stateFetchRunning) {` 保持不动。测试：适配 `retry-failed-first-state-guard`，新增 `retry-failed-pending-state-guard` 锁 stateReady 初值/stateIsCurrent 定义/helper 函数体/onStatus 失效/applyStateResult 置真位置/4 处置假所在函数/retryFailed 位置与守卫体/两个控制器 retryOutbox 顶部守卫与参数/三处接线/flush 未改；红/绿/变异；模拟器 B 复验（修前派发 / 修后被拦 / 不点窗口内无 send / state 到后重试成功 / 正常在线跨 feed 轮换首次点击成功）。L1：跳方案预审，程序员实施、铁匠实现评审。'
 decisions:
   guard-widen:
-    decision: retryFailed 守卫条件改为 `if (!stateIsCurrent())`：`stateIsCurrent()`  = `lastState != null && stateGeneration == feedGeneration.get()`，只有当前 feed 连接已应用过在线 state 才放行；守卫体保持 `if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)` + `executor.execute { onStarted(false) }` + `return`（不认领、不派发），`flushQueuedSends` 守卫不动。
-    rationale: stateFetchRunning 只表达「state 请求在途」，覆盖不到 feed 重连后 state 请求尚未起跑的缝，也覆盖不到 state 请求失败后旧快照仍在的窗口；feedGeneration 在每次 connectFeed（含 onBackoffElapsed 退避重连）递增，用它判当前连接是否已应用 state 正好对应「新连接首份 state 未到达」。不清 lastState 以保留离线查看、增量合并与团队展示语义；不用 probeGeneration（普通 feed 退避重连不递增，B 场景下 stateIsCurrent() 仍为真）。
+    decision: stateIsCurrent() = lastState != null && stateReady；stateReady 只在 onStatus 离开 ONLINE（next != ONLINE）时置 false、只在 applyStateResult applied 后置 true（进入 ONLINE 本身不置真）。
+    rationale: feedGeneration 在 0.4.3 每 ~6s 轮换时每次 connectFeed 递增，会把正常在线误判为未就绪（08:44 实测连续两次误拦）；probeGeneration 在真实断线重连不递增，拦不住 B；onStatus 离开 ONLINE 正好只覆盖真断线/退后台/换源/清缓存，feed 轮换不改变状态。单用 stateFetchRunning 会漏掉重连后 state 请求起跑前与请求失败后的窗口。不清 lastState 以保留增量合并与离线查看。
   keep-auto-flush:
     decision: flushQueuedSends 的自动补发守卫保持 `lastState == null && stateFetchRunning` 不动。
     rationale: Chief 04:04 裁决明确自动补发守卫已有效、保持；本单只修手动重试；重连旧非空快照下排队行自动补发是否也应等新 state，作为相关风险记残余另评估，不擅自扩范围。
   tests-and-emulator:
-    decision: 适配 retry-failed-first-state-guard 锁定 `if (!stateIsCurrent())` 与新守卫体；新增 retry-failed-feed-generation-state-guard 锁定 stateGeneration 初值、stateIsCurrent 定义、applyStateResult 写入位置、三处复位所在函数、retryFailed 位置/守卫体与 flush 守卫未改；红/绿/变异演练；模拟器 B 复验按「修前派发 / 修后被拦 / state 到后重试成功 / 正常在线重试成功」判定并留证据。
-    rationale: 守卫是纯源码条件、无 JVM 壳测试；结构测试沿用 android-connection-state-guards.test.mts 的词法扫描锁形状，真实行为由模拟器延迟 state 场景判真伪；变异演练证明每条新断言有牙。
+    decision: 适配 retry-failed-first-state-guard 锁定 retryFailed 的 `if (retryBlockedByPendingState())` 与新守卫体；新增 retry-failed-pending-state-guard 锁定 stateReady 初值、stateIsCurrent 定义、helper 函数体、onStatus 失效行、applyStateResult 置真位置、4 处 stateReady=false 所在函数、两个控制器 retryOutbox 顶部守卫与参数、NativeShell 三处接线、flush 守卫未改；红/绿/变异演练；模拟器 B 复验按「修前派发 / 修后被拦 / 不点窗口内无 send / state 到后重试成功 / 正常在线跨 feed 轮换首次点击成功」判定并留证据。
+    rationale: 守卫是纯源码条件、无 JVM 壳测试；结构测试沿用 android-connection-state-guards.test.mts 的词法扫描锁形状，真实行为由模拟器延迟 state 与跨轮换在线场景判真伪；变异演练证明每条新断言有牙。
   lane-l1:
     decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
-    rationale: 只改 1 个源码文件（约 +15 行：新增字段/谓词、1 处写入、3 处复位、1 处守卫条件）与 1 个测试文件，不改接口/协议/规格。
-  state-generation-writes:
-    decision: applyStateResult 在应用成功（applied）后、`scheduleAllChatPrefetch()` 前写 `if (applied) stateGeneration = feedGeneration.get()`；applyTeamContent 设置 lastState 后、syncOrigin 清 lastState 的分支、onOfflineCacheCleared 清 lastState 的位置各写 `stateGeneration = -1`（共恰 3 处）。
-    rationale: 离线缓存回填、换源与清缓存得到的 lastState 不是当前 feed 连接的在线 state，必须复位避免旧内容被当成当前 state；applyTeamContent 也被在线全量 state 使用，随后由 applyStateResult 的 applied 写入覆盖为当前 feedGeneration，顺序保证在线全量/增量都记上当前代际，而离线回填保持 -1。
+    rationale: 改 3 个源码文件（NativeShell.kt 约 +25 行；ChatController.kt、RoomChatController.kt 各约 +12 行）与 1 个测试文件，不改接口/协议/规格。
+  retry-entrypoints:
+    decision: '统一 helper `retryBlockedByPendingState(): Boolean` 放在 NativeShellConnection；NativeShell.retryFailed 与 ChatController/RoomChatController.retryOutbox 开头调用；控制器新增参数 `retryBlockedByPendingState: () -> Boolean = { false }`，NativeShell 在 chatController / agentChatController / roomChatController 三处控制器构造接线。'
+    rationale: 在线发送失败的未发送行与队列纯文字行经控制器 retryOutbox → dispatch / retryFromQueue，不经 retryFailed（08:44 实测 state 在途时仍派发）；不统一入口就会漏 b-before 同类行。helper 先判 status ONLINE 再判 state，离线行为原样保留；控制器守卫复用既有「尚未连接或该条已不在未发送状态，稍后再试」文案，不改接口/协议。
+  state-ready-writes:
+    decision: applyStateResult applied 后、scheduleAllChatPrefetch() 前置 `if (applied) stateReady = true`；onStatus 在 `next != DsbotConnection.Status.ONLINE` 时、applyTeamContent 在 `lastState = full` 后、syncOrigin 在清空 lastState 分支内、onOfflineCacheCleared 在 offlineViewing 清空分支内各置 `stateReady = false`（共 4 处）。
+    rationale: 离线缓存回填、换源、清缓存得到的 lastState 不是当前连接在线 state；applyTeamContent 也服务在线全量 state，先置 false 再由 applied 置 true 保证顺序；onStatus 失效覆盖所有离开 ONLINE 的路径（断线、退后台、失效、换源），且轮换不触发。
 alternatives:
   - option: 断连/新连接时清空 lastState
     reason: 改变 lastState 生命周期（增量合并、离线查看、派生刷新都依赖它）；feed 续传重连不重新取 state 时清空会让手动重试长期被拦或反复整份拉取；弃用。
   - option: 用 probeGeneration 作连接代际（stateIsCurrent() = lastState != null && stateGeneration == probeGeneration.get()）
-    reason: probeGeneration 只在探活/手动重试/回前台等路径递增，普通 feed 退避重连（onBackoffElapsed→connectFeed）不递增，B 场景下 stateIsCurrent() 仍为真、上一连接快照被误当成当前 state；弃用。
-  - option: 只用 stateFetchRunning 拦（条件 lastState == null || stateFetchRunning），不引入 feed 连接代际
-    reason: state 请求在途时可拦，但重连后 state 请求尚未起跑的缝与 state 请求失败后旧快照仍在的窗口都会放行，不能完整表达「当前连接已应用 state」；弃用。
+    reason: 普通 feed 退避重连不递增 probeGeneration，B 场景下 stateIsCurrent() 仍为真、拦不住手动重试；弃用。
+  - option: 只在 NativeShell.retryFailed 加守卫
+    reason: 在线发送失败的未发送行与队列纯文字行经 ChatController/RoomChatController.retryOutbox → dispatch/retryFromQueue，不经 retryFailed，state 在途时仍派发（08:44 实测）；弃用。
   - option: 同时把自动补发守卫 flushQueuedSends 改为 !stateIsCurrent() && stateFetchRunning
     reason: 超出 Chief 04:04 裁决（自动补发守卫保持）；会改自动补发与 flushAfterState 的押后时机，需单独评估；记残余。
+  - option: 以 feedGeneration 判连接代际（stateIsCurrent() = lastState != null && stateGeneration == feedGeneration.get()）
+    reason: 0.4.3 服务端约每 6s 轮换 feed，onFeedEnded(rotated) → connectFeed 每次都递增 feedGeneration，每份 state 后 ≤6s stateIsCurrent() 就变假，正常在线首次点重试也被误拦（08:44 实测连续两次被拦）；弃用。
 risks:
-  - feed 重连且服务端续传/无需取 state 时，feedGeneration 已递增而当前连接尚未应用 state：手动重试首次会被拦并触发整份 state 补拉，state 到后才能重试；15s 兜底轮询也会补 state。行为偏保守，可接受并记录。
-  - 退后台再回前台（onBackground 递增 feedGeneration）或其它使 feedGeneration 递增且重新 connectFeed 的路径后，若没有即时 state 应答，手动重试会先被拦并触发整份 state 拉取，state 到后放行。
-  - headless 不建 feed（feedGeneration 恒 0）：首份在线 state 应用后 stateGeneration=0 即当前；离线缓存回填的 stateGeneration=-1 仍被拦；无用户手动重试，行为不变。
+  - 真实断线后即使服务端续传/无需新 state，stateReady 已置 false：手动重试首次会被拦并补拉 state，state 到后才能重试；15s 兜底轮询也会补。只影响真实断线/退后台后的首次点击，feed 轮换不触发。
+  - onStatus 离开 ONLINE 即失效：退后台/回前台、换源、Auth 过期等都会要求重新应用在线 state；行为偏保守但符合「新连接首份 state」口径。
+  - headless 不建 feed（无轮换、无 onStatus 变化）：首份在线 state 应用后 stateReady=true 即当前；离线缓存回填为 false；无用户手动重试，行为不变。
   - 结构测试绑定条件/守卫体文本，等价重写会红；行为由模拟器 B 场景与红/绿/变异验证。
-  - 自动补发守卫未扩：重连旧非空快照 + 排队行在 state 在途时是否抢先补发未改（残余）。
-  - 只覆盖手动重试的媒体/语音未发送行；纯文字重试不走此路径（失败退回草稿）。
+  - 自动补发守卫未扩：重连旧非空快照 + 排队中（未失败）队列行在 state 在途时是否抢先补发未改（残余）。
+  - 只拦未发送行点按重试（含 outbox 失败行与队列行）；直接发送新消息不走此守卫（保持原行为）；SideChat 无 retryOutbox 路径。
+  - stateReady 为布尔：若断线期间旧 state 应答迟到并在 RECONNECTING 期间应用，stateReady 会先变真（数据来自新 HTTP 应答，仍算新鲜）；不区分该 state 请求是否在本连接内发起，记残余。
