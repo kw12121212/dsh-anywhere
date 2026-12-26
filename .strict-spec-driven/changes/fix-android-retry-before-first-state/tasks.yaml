@@ -102,7 +102,7 @@ sections:
         grep -qF 'if (next != DsbotConnection.Status.ONLINE) stateReady = false' "$S"
         grep -qF 'if (applied) stateReady = true' "$S"
         grep -qF 'if (lastState == null && stateFetchRunning) {' "$S"
-        test "$(grep -cF 'stateReady = false' "$S")" = 4
+        test "$(grep -F 'stateReady = false' "$S" | grep -vcF 'private var stateReady = false')" = 4
         test "$(grep -cF 'if (retryBlockedByPendingState()) {' "$S")" = 1
         test "$(grep -cF 'retryBlockedByPendingState = ::retryBlockedByPendingState' "$S")" = 3
         grep -qF 'if (retryBlockedByPendingState()) {' "$C"
@@ -169,7 +169,7 @@ sections:
         grep -qF 'if (next != DsbotConnection.Status.ONLINE) stateReady = false' "$S"
         grep -qF 'if (applied) stateReady = true' "$S"
         grep -qF 'if (lastState == null && stateFetchRunning) {' "$S"
-        test "$(grep -cF 'stateReady = false' "$S")" = 4
+        test "$(grep -F 'stateReady = false' "$S" | grep -vcF 'private var stateReady = false')" = 4
         test "$(grep -cF 'if (retryBlockedByPendingState()) {' "$S")" = 1
         test "$(grep -cF 'retryBlockedByPendingState = ::retryBlockedByPendingState' "$S")" = 3
         grep -qF 'if (retryBlockedByPendingState()) {' "$C"
