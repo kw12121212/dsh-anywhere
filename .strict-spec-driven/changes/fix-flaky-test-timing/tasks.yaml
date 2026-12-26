@@ -7,21 +7,21 @@ sections:
   Implementation:
     stabilize-test-timing:
       text: |-
-        修复 2026-12-26 TRIAGE 确认的 5 个测试时机偶发（只改 5 个测试文件 + change 目录；不改产品代码）。L1 light；含架构师对 B/F 偏差的裁决（B 采 v3 基准帧对照；F 首段推进 120ms）。
+        修复 2026-12-26 TRIAGE 确认的 5 个测试时机偶发（只改 5 个测试文件 + change 目录；不改产品代码）。L1 light；含架构师对 B/F/e2e 采样的裁决（B 采 v3 基准帧对照；F 首段推进 120ms；e2e 5 轮 4/5 如实接受、不追绿）。
 
         1. E `src/renderer/pixel/ChatPanel.test.tsx`：
            - `查看历史旧分段与离线状态下，feedTick 递增不拉取不覆盖`（:919-938）：把 :924-925 的两拍 `await flush()` 换成 `await vi.waitFor(() => expect(document.body.textContent).toContain('old-part-text'))`，随后 `const afterOldPart = chatCalls`；:931 的 `await flush()` 与 :932/:933 的负向/文本断言保持原样。
            - 同类正向断言改条件等待：:122-123（等 `2 / 4` 出现）、:126-127（等 `A → B` 出现）、:193-195（`await vi.waitFor(() => expect(called).toContain('new-part'))`）、:249-251（等 `from part one` 出现后再断 payload 与文本）、:713-718（先等 `1 个附件` 与 `a.png` 出现，再做两条「不调用 stage-image/stage-file」负向断言）、:823-824（等 `live bot reply` 出现）。保持断言语义不变；不改 `flush` 定义；:818/:931/:1532 等负向/其它等待保持原样。
         2. F `src/renderer/pixel/ApprovalDock.test.tsx`：`远端回 bot/stale 只提示已变化且不重试`（:197-205）改假计时器：`vi.useFakeTimers()`（`try/finally` 里恢复 `vi.useRealTimers()`）→ `mount(); click(); await vi.advanceTimersByTimeAsync(120)`（10ms 实测不够让 preact afterNextFrame 注册 6s 定时器；同文件 :491-493 `settle()` 即 120ms；不要用真实 flush 兜）→ 断言 `approval-notice` 文案 `This item changed; state refreshed`、`approval-error` 为 null、`calls` 长度 1 → `await vi.advanceTimersByTimeAsync(6000)` → 断言 `maybe('approval-notice')` 为 null（提示消失）。
         3. A `e2e/pixel-hud-skin.spec.ts`：新增 `canvasSize(page)` helper（返回 `floor-canvas` 的 `{ w: c.width, h: c.height }` 或 0×0）；主题②用例进房间 `floor-canvas` 可见后，用 `await expect.poll(async () => { const a = await canvasSize(page); await page.waitForTimeout(150); const b = await canvasSize(page); return a.w > 0 && a.w === b.w && a.h === b.h }).toBe(true)` 等尺寸稳定，再 `const beforeSize = await canvasSize(page)`、`const canvasBefore = await canvasData(page)`；feed 推送后先 `expect(await canvasSize(page), '画布尺寸应稳定：…').toEqual(beforeSize)`（消息带两尺寸）再 `expect(await canvasData(page)).toBe(canvasBefore)`。
-        4. B `e2e/pixel-town-scene-spec.spec.ts`：新增 `grabFrame(page)`（在页面内抓当前画布整帧为 Uint32Array）与 `diffFrom(page, baseline)`（当前帧与基准帧不同的像素数）；:328-331 改为：`await page.emulateMedia({ reducedMotion: 'reduce' })` → `await expect.poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果应先把场景冻结' }).toBe(0)` → `const liveBaseline = await grabFrame(page)` → `fake.setLive(work({ bots: { 'bot-free': {} } }))` → `await expect.poll(async () => diffFrom(page, liveBaseline), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' }).toBeGreaterThan(0)` → `await expect.poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果下画面应在 live 更新落地后静止' }).toBe(0)` → 保留 `expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)`；之后 :333 起的亮窗断言不动。（原任务书写法「仅等 200ms 静止再量 400ms」在 600ms 延迟沙盒中仍红，已弃用，不要再用。）
+        4. B `e2e/pixel-town-scene-spec.spec.ts`：新增 `grabFrame(page)`（在页面内抓当前画布整帧为 Uint32Array）与 `diffFrom(page, baseline)`（当前帧与基准帧不同的像素数）；:328-331 改为：`await page.emulateMedia({ reducedMotion: 'reduce' })` → `await expect.poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果应先把场景冻结' }).toBe(0)` → `const liveBaseline = await grabFrame(page)` → `fake.setLive(work({ bots: { 'bot-free': {} } }))` → `await expect.poll(async () => diffFrom(page, liveBaseline), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' }).toBeGreaterThan(0)` → `await expect.poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果下画面应在 live 更新落地后静止' }).toBe(0)` → 保留 `expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)`；之后 :333 起的亮窗断言不动。
         5. D `e2e/mode-switcher.spec.ts`：加 `clickClosing(win, selector)` helper（`.click().catch((e) => { if (!win.isClosed()) throw e })`），替换 4 处关窗按钮点击（:183、:341 的 `#save`，:439 的 `#cancel`，:452 的 `#save`）；各自 `expect.poll(isClosed)` 保留；其它 click 不动。
         6. 验证与证据（全部归档 `~/.local/share/dsh-handoff/fix-flaky-test-timing/evidence/impl/`）：
            - E 沙盒红/绿：`/tmp` 副本给 `chat` 回包加 50ms 延迟（如 `await new Promise((r) => setTimeout(r, 50))`），旧版 `ChatPanel.test.tsx`（基点 `git show <base>:src/renderer/pixel/ChatPanel.test.tsx`）只跑该用例应红（`E_OLD_RED_WITH_DELAY`），新版只跑该用例应绿（`E_NEW_GREEN_WITH_DELAY`），写 `repro-e.log`。
            - F 覆盖率 10 轮：`npx vitest run --coverage --coverage.reporter=json src/renderer/pixel/ApprovalDock.test.tsx` 连跑 10 轮，逐轮检查 json 里 `ApprovalDock.tsx` 第 122–124 行命中且 10 轮一致 → `f-coverage-10.log` 写 `F_COVERAGE_10_OK`（附每轮命中数）。
            - 单测 10 轮：`npx vitest run src/renderer/pixel/ChatPanel.test.tsx` 连跑 10 轮全过 → `repeat-vitest.log` 写 `CHATPANEL_10_OK`；`npx vitest run src/renderer/pixel/ApprovalDock.test.tsx` 连跑 10 轮全过 → 同文件写 `APPROVALDOCK_10_OK`。
-           - B 沙盒红/绿（严格整行标记）：`/tmp` 副本把 `fake.setLive(...)` 的 feed 推送延迟 600ms。旧版 spec（基点固定 `waitForTimeout(400)`）应红且与真实偶发一致（Received 92）→ 严格整行 `B_OLD_RED_DELAYED`；原任务书写法（已弃用）在该延迟下也红 → 如实记 `B_NEW_RED_DELAYED`；新版 v3 在同延迟下绿 → 严格整行 `B_V3_GREEN_DELAYED`；文件末尾写严格整行 `B_DELAYED_CONTRAST_OK`。更新 `repro-b.log` 时保留既有记录不删；不要写未实测的标记。
-           - e2e 5 轮：`npm run build` 后连跑 5 次 `xvfb-run -a bash scripts/run-e2e.sh e2e/pixel-hud-skin.spec.ts e2e/pixel-town-scene-spec.spec.ts e2e/mode-switcher.spec.ts` 全绿 → `repeat-e2e.log` 写 `E2E_5X_OK`（与别人的 worktree 共用 e2e flock，排队属正常，不杀别人进程）。
+           - B 沙盒红/绿（严格整行标记）：`/tmp` 副本把 `fake.setLive(...)` 的 feed 推送延迟 600ms。旧版 spec 应红且与真实偶发一致（Received 92）→ 严格整行 `B_OLD_RED_DELAYED`；原任务书写法（已弃用）在该延迟下红 → 如实记 `B_NEW_RED_DELAYED`；新版 v3 在同延迟下绿 → 严格整行 `B_V3_GREEN_DELAYED`；文件末尾写严格整行 `B_DELAYED_CONTRAST_OK`。更新 `repro-b.log` 时保留既有记录不删；不要写未实测的标记。
+           - e2e 5 轮（已跑：结果 4/5，如实接受、不重跑追绿）：第 3 轮红在 `mode-switcher.spec.ts:438` `#load-failed` 15s 未出现（在本单 D 修改的 :439 click 之前、本单未改该行，与归因 C 同形态，属环境型偶发）。`repeat-e2e.log` 写严格整行：`E2E_5X_RESULT 4/5`、`E2E_A_5_OF_5_GREEN`、`E2E_B_5_OF_5_GREEN`、`E2E_D_FLAKE_438_UNRELATED`；**不写 `E2E_5X_OK`、不重跑追绿**；该新偶发记入 HANDOFF/STATUS 与 CLOSURE 残余另查。新的 e2e 门命令用 `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts e2e/pixel-town-scene-spec.spec.ts e2e/mode-switcher.spec.ts`（npm 会把 `node_modules/.bin` 加进 PATH）。
            - 跑后核自己的进程（Vitest/Playwright/Electron/Xvfb 无残留；不杀别人的 Kotlin/Gradle/其它 worktree 进程）；不改主仓。
         7. 流程：只暂存 5 个测试文件与 change 目录提交（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_FLAKY_TIMING_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
       status: pending
@@ -58,7 +58,10 @@ sections:
         grep -qxF 'CHATPANEL_10_OK' "$EI/repeat-vitest.log"
         grep -qxF 'APPROVALDOCK_10_OK' "$EI/repeat-vitest.log"
         test -s "$EI/repeat-e2e.log"
-        grep -qxF 'E2E_5X_OK' "$EI/repeat-e2e.log"
+        grep -qxF 'E2E_5X_RESULT 4/5' "$EI/repeat-e2e.log"
+        grep -qxF 'E2E_A_5_OF_5_GREEN' "$EI/repeat-e2e.log"
+        grep -qxF 'E2E_B_5_OF_5_GREEN' "$EI/repeat-e2e.log"
+        grep -qxF 'E2E_D_FLAKE_438_UNRELATED' "$EI/repeat-e2e.log"
         test -s "$EI/repro-b.log"
         grep -qxF 'B_OLD_RED_DELAYED' "$EI/repro-b.log"
         grep -qxF 'B_V3_GREEN_DELAYED' "$EI/repro-b.log"
@@ -75,7 +78,7 @@ sections:
         grep -qE 'ApprovalDock\.test\.tsx \([0-9]+ tests?\)' "$D/t1-vitest.log"
         if grep -qE 'Tests[[:space:]]+[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
         npm run build > "$D/t1-build.log" 2>&1
-        xvfb-run -a bash scripts/run-e2e.sh "$E1" "$E2" "$E3" > "$D/t1-e2e.log" 2>&1
+        xvfb-run -a npm run test:e2e -- "$E1" "$E2" "$E3" > "$D/t1-e2e.log" 2>&1
         grep -qE '[0-9]+ passed' "$D/t1-e2e.log"
         if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
         echo T1_FLAKY_TIMING_OK

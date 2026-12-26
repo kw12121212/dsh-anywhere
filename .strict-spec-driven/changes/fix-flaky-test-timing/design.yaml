@@ -27,6 +27,9 @@ decisions:
   b-baseline-frame-update-landed:
     decision: 'B 的 `setLive` 前先 `emulateMedia({ reducedMotion: ''reduce'' })` 等场景冻结，再抓基准帧 `liveBaseline = grabFrame(page)`；`setLive` 后先 `expect.poll(() => diffFrom(page, liveBaseline), { timeout: 4000 }) > 0` 等「live 更新落地」，再 `expect.poll(diffAfter(page, 200)===0, { timeout: 4000 })` 等静止，最后正式 `diffAfter(page, 400)===0`。'
     rationale: 原任务书写法「`expect.poll(diffAfter(200)===0)` 等静止再量 400ms」在 600ms 延迟沙盒中实测仍红：静止判定在更新落地前就通过，更新落在随后的 400ms 取窗里（Received 92，与真实偶发逐字相同）。持久对照基准帧能确认更新的那次变化已发生（`diffFrom > 0`），不依赖猜测静止窗口；基准帧在 reducedMotion 冻结后抓，避免冻结帧与基准帧之差提前满足「更新落地」。v3 在 600ms 延迟沙盒中实测绿。
+  accept-e2e-4of5-sample:
+    decision: 接受 e2e 5 轮 4/5 的如实结果，不重跑追绿；t1 门改为认 `E2E_5X_RESULT 4/5` + A/B 5/5 + D 的 :438 无关环境偶发标记，**不再要求 `E2E_5X_OK`**；`mode-switcher.spec.ts:438`（`#load-failed` 15s）作为新环境型偶发记入 CLOSURE 残余另查。
+    rationale: 第 3 轮失败在 `mode-switcher.spec.ts:438`（`#load-failed` 15s 未出现），位于本单 D 修改的 :439 click 之前，`clickClosing` 根本没执行到，本单未改该行、产品代码零改动；与归因 C（`home-access:159`）同形态（后端那一刻没应答）。A 5/5、B 5/5（另 600ms 延迟沙盒 v3 6/6 绿）、D 的修改行在 4/5 轮被走到且通过；重跑追一个全绿样本只会掩盖真实采样，不能证明更多。t1 门 e2e 调用改用 `npm run test:e2e --` 让 npm 把 `node_modules/.bin` 加进 PATH（裸调 `bash scripts/run-e2e.sh` 会找不到 `playwright`，rc=69）。
 alternatives:
   - option: 只改 E 的 :925 断言，其余同类等待不动
     reason: 同文件还有 249/823 等正向断言同样用固定 flush；完整回归并发负载下仍可能被它们打断，TRIAGE 建议一并改。
