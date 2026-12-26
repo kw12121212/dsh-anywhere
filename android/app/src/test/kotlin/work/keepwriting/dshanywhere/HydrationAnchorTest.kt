@@ -20,9 +20,9 @@ class HydrationAnchorTest {
     fun store(kind: String, id: String, row: String) = ReadingAnchorStore(Files.createTempDirectory("p5").toFile()).apply {
         save(null, ChatReadingAnchor.Anchor(kind, id, row, 0, false))
     }
-    fun page(range: IntRange, cur: Int?): DsbotApi.Result {
+    fun page(range: IntRange, cur: Int?, sessionId: String = "s"): DsbotApi.Result {
         val items = range.joinToString(",") { "{\"kind\":\"user\",\"text\":\"m$it\",\"time\":${1000 + it},\"seq\":$it}" }
-        return DsbotApi.Result.Ok(Json.parse("{\"sessionId\":\"s\",\"items\":[$items],\"cursor\":${cur?.let { "{\"part\":0,\"beforeSeq\":$it}" } ?: "null"}}")!!)
+        return DsbotApi.Result.Ok(Json.parse("{\"sessionId\":\"$sessionId\",\"items\":[$items],\"cursor\":${cur?.let { "{\"part\":0,\"beforeSeq\":$it}" } ?: "null"}}")!!)
     }
     fun chat(anchor: String) = ChatController(api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
         readApi = { _, p, cb -> reads.add(Req(p, cb)) }, readingAnchors = store("bot", "A", anchor))
@@ -144,7 +144,16 @@ class HydrationAnchorTest {
         val drafts = mutableListOf<work.keepwriting.core.SendQueue.Draft>()
         override val isFull: Boolean get() = false
         override fun canAccept(mediaBytes: Long): Boolean = true
-        override fun rows(chatKey: String): List<work.keepwriting.core.SendQueue.Row> = emptyList()
+        override fun rows(chatKey: String): List<work.keepwriting.core.SendQueue.Row> = drafts
+            .filter { it.chatKey == chatKey }
+            .mapIndexed { idx, d ->
+                work.keepwriting.core.SendQueue.Row(
+                    id = (idx + 1).toLong(), outboxId = d.outboxId, origin = "", chatKey = d.chatKey, chatId = d.chatId,
+                    sessionId = d.sessionId, text = d.text, display = d.display, window = d.window, requestId = d.requestId,
+                    mode = d.mode, via = d.via, state = work.keepwriting.core.SendQueue.State.QUEUED, createdAt = 0L,
+                    media = d.media, voicePending = d.voicePending,
+                )
+            }
         override fun enqueue(draft: work.keepwriting.core.SendQueue.Draft, onDone: (Boolean) -> Unit) {
             drafts += draft
             onDone(true)
@@ -348,16 +357,17 @@ class HydrationAnchorTest {
         assertTrue(c.openingEmpty)
         val staleFresh = onFresh!!
         c.clearOfflineCaches()
-        // 清缓存复位加载标记：首屏仍在途也不会停在加载中
-        assertFalse(c.openingEmpty)
+        // R3：首屏在途且无行时清缓存会重绑当前目标并重新发起读取（旧首屏回调按旧票据作废），不会停在加载中
+        assertEquals("A", c.contentTarget)
+        val fresh2 = onFresh!!
+        assertTrue(fresh2 !== staleFresh)
+        assertTrue(c.openingEmpty)
         // 过期首屏回调（旧票据）整体丢弃，不再改状态
         staleFresh(cachedPage(5..10, 5))
-        assertFalse(c.openingEmpty)
-        assertEquals("", c.s())
-        // 清缓存释放了读取单飞：重新打开能正常加载
-        c.retryOpen()
         assertTrue(c.openingEmpty)
-        onFresh!!(page(5..10, 5))
+        assertEquals("", c.s())
+        // 重新发起的新读取落定后正常加载
+        fresh2(page(5..10, 5))
         assertFalse(c.openingEmpty)
         assertEquals("m5 m6 m7 m8 m9 m10", c.s())
     }
@@ -381,5 +391,247 @@ class HydrationAnchorTest {
         assertEquals("m5 m6 m7 m8 m9 m10", c.s())
         assertEquals(0, c.restoreSignal)
         assertEquals(0, c.jumpSignal)
+    }
+
+    // ---- 铁匠实现评审 R2 返工（all-platform-chat-cache-first R3）：旧分段缓存/发送、Room 离线翻页、Agent 会话收紧、清缓存重绑、锚点 3 页共享预算 ----
+
+    @Test fun chatOlderPartCacheReplacesLatestWhenOffline() {
+        var onCached: ((DsbotApi.Result) -> Unit)? = null
+        var onFresh: ((DsbotApi.Result) -> Unit)? = null
+        val c = ChatController(
+            api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
+            readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+            readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+        )
+        c.offlineHint = "离线"
+        c.open("A")
+        onCached!!.invoke(cachedPage(5..10, 5))
+        onFresh!!.invoke(cachedPage(5..10, 5))
+        assertEquals("m5 m6 m7 m8 m9 m10", c.s())
+        // 切到旧分段：invalidate 置 forceReset，rows 仍是最新分段内容
+        c.openPart(0, 2)
+        assertEquals("m5 m6 m7 m8 m9 m10", c.s())
+        // 旧分段的缓存回退页（fromCache Ok）在 forceReset 时整体替换并清标记
+        assertEquals(1, reads.size)
+        reads.removeFirst().cb(cachedPage(1..3, 1))
+        assertEquals("m1 m2 m3", c.s())
+        // forceReset 已清：同一旧分段后续 fromCache 页在 rows 非空时不再整体替换
+        c.retrySync()
+        assertEquals(1, reads.size)
+        reads.removeFirst().cb(cachedPage(2..4, 2))
+        assertEquals("m1 m2 m3", c.s())
+    }
+
+    @Test fun chatOfflineSendFromOlderPartQueuesMessage() {
+        var onCached: ((DsbotApi.Result) -> Unit)? = null
+        var onFresh: ((DsbotApi.Result) -> Unit)? = null
+        val queue = FakeQueue()
+        val c = ChatController(
+            api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
+            readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+            readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+            sendQueue = queue,
+        )
+        c.offlineHint = "离线"
+        c.open("A")
+        onCached!!.invoke(cachedPage(5..10, 5))
+        onFresh!!.invoke(cachedPage(5..10, 5))
+        // 切到有缓存的旧分段（离线 fromCache 替换）
+        c.openPart(0, 2)
+        reads.removeFirst().cb(cachedPage(1..3, null))
+        assertEquals("m1 m2 m3", c.s())
+        // 在线发送仍只认网络确认标识：缓存标识不能冒充在线会话
+        c.offlineHint = null
+        assertFalse(c.send("online blocked"))
+        assertEquals("会话未就绪，稍候再发", c.notice)
+        // 离线停在旧分段发送：返回 true、离线队列实际写入 1 条（sessionId 为缓存会话标识）、本地行可见且不报会话未就绪
+        c.offlineHint = "离线"
+        c.postNotice(null)
+        assertTrue(c.send("from old part"))
+        assertEquals(1, queue.drafts.size)
+        assertEquals("from old part", queue.drafts[0].text)
+        assertEquals("s", queue.drafts[0].sessionId)
+        assertNull(c.notice)
+        assertEquals("m1 m2 m3", c.s())
+        assertTrue(c.outbox.any { it.text == "from old part" })
+    }
+
+    @Test fun roomOfflineLoadEarlierReadsCachedPage() {
+        var onCached: ((DsbotApi.Result) -> Unit)? = null
+        var onFresh: ((DsbotApi.Result) -> Unit)? = null
+        val c = RoomChatController(
+            api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() }, rpcCall = { _, _, _ -> },
+            readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+            readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+            readCachedEarlier = { _, p, cb -> cachedReads.add(CachedReq(p, cb)) },
+        )
+        c.offlineHint = "离线"
+        c.open("A")
+        onCached!!.invoke(cachedPage(5..10, 5))
+        onFresh!!.invoke(cachedPage(5..10, 5))
+        assertEquals("m5 m6 m7 m8 m9 m10", c.s())
+        // 离线群聊翻页只读本地缓存：不发 api 网络请求
+        c.loadEarlier()
+        assertEquals(0, apis.size)
+        assertEquals(1, cachedReads.size)
+        cachedReads.removeFirst().cb(cachedPage(3..4, 3))
+        assertEquals("m3 m4 m5 m6 m7 m8 m9 m10", c.s())
+        assertNull(c.notice)
+    }
+
+    @Test fun agentHydrationRejectsOldSessionPage() {
+        var onCached: ((DsbotApi.Result) -> Unit)? = null
+        var onFresh: ((DsbotApi.Result) -> Unit)? = null
+        val c = ChatController(
+            api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
+            readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+            readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+            readCachedEarlier = { _, p, cb -> cachedReads.add(CachedReq(p, cb)) },
+            readingAnchors = store("agent", "A", "s3"),
+            agent = true,
+        )
+        c.open("A")
+        // 缓存页属旧会话 O（cachedSessionId=O），缓存水合在途
+        onCached!!.invoke(cachedPage(5..10, 5, sessionId = "old"))
+        assertEquals(1, cachedReads.size)
+        val held = cachedReads.removeFirst()
+        // 网络首屏是新会话 N：currentSessionId=N，cachedSessionId 仍为 O
+        onFresh!!.invoke(page(5..10, 5, sessionId = "new"))
+        // 水合拿到旧会话页（sessionId=old，游标相同）：只接受单一当前已知标识 currentSessionId，旧页被丢弃、不插入列表
+        held.cb(cachedPage(3..4, 3, sessionId = "old"))
+        assertEquals("m5 m6 m7 m8 m9 m10", c.s())
+        assertEquals(0, c.restoreSignal)
+        // 转入网络阶段后，当前会话（new）的更早页仍可继续水合并恢复锚点
+        assertEquals(1, reads.size)
+        reads.removeFirst().cb(page(3..4, 3, sessionId = "new"))
+        assertEquals("m3 m4 m5 m6 m7 m8 m9 m10", c.s())
+        assertEquals(1, c.restoreSignal)
+    }
+
+    @Test fun clearCacheWhileOpeningRebindsAndReloads() {
+        var onCached: ((DsbotApi.Result) -> Unit)? = null
+        var onFresh: ((DsbotApi.Result) -> Unit)? = null
+        val c = ChatController(
+            api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
+            readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+            readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+        )
+        c.open("A")
+        assertTrue(c.openingEmpty)
+        val staleFresh = onFresh!!
+        c.clearOfflineCaches()
+        // 首屏在途且无行：清缓存后重绑当前目标并重新发起读取（不靠重新进入）
+        assertEquals("A", c.contentTarget)
+        val fresh2 = onFresh!!
+        assertTrue(fresh2 !== staleFresh)
+        assertTrue(c.openingEmpty)
+        // 旧首屏回调按旧票据作废
+        staleFresh(cachedPage(5..10, 5))
+        assertEquals("", c.s())
+        assertEquals("A", c.contentTarget)
+        assertTrue(c.openingEmpty)
+        // 新读取落定后绑定目标并结束加载态
+        fresh2(page(5..10, 5))
+        assertFalse(c.openingEmpty)
+        assertEquals("A", c.contentTarget)
+        assertEquals("m5 m6 m7 m8 m9 m10", c.s())
+    }
+
+    @Test fun chatAnchorHydrationBudgetSharedAcrossPhases() {
+        for (freshFirst in listOf(true, false)) {
+            cachedReads.clear(); reads.clear(); apis.clear()
+            var onCached: ((DsbotApi.Result) -> Unit)? = null
+            var onFresh: ((DsbotApi.Result) -> Unit)? = null
+            val c = ChatController(
+                api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
+                readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+                readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+                readCachedEarlier = { _, p, cb -> cachedReads.add(CachedReq(p, cb)) },
+                readingAnchors = store("bot", "A", "s1"),
+            )
+            c.open("A")
+            onCached!!.invoke(cachedPage(9..10, 9))
+            // 缓存阶段第 1 页在途
+            val first = cachedReads.removeFirst()
+            if (freshFirst) onFresh!!.invoke(page(7..11, 7))
+            // 第 1 页未命中锚点（游标前进），继续缓存阶段第 2 页
+            first.cb(cachedPage(7..8, 7))
+            assertEquals(1, cachedReads.size)
+            val second = cachedReads.removeFirst()
+            // 第 2 页缓存未命中（null）：剩余 1 页预算转到网络阶段继续
+            second.cb(null)
+            if (!freshFirst) {
+                assertEquals(0, reads.size)
+                onFresh!!.invoke(page(7..11, 7))
+            }
+            assertEquals(1, reads.size)
+            reads.removeFirst().cb(page(1..2, null))
+            assertEquals("m1 m2 m7 m8 m9 m10 m11", c.s())
+            assertEquals(1, c.restoreSignal)
+            assertEquals(0, c.jumpSignal)
+            assertEquals(0, cachedReads.size)
+            assertEquals(0, reads.size)
+        }
+    }
+
+    @Test fun chatAnchorHydrationBudgetExhaustedBothOrders() {
+        for (freshFirst in listOf(true, false)) {
+            cachedReads.clear(); reads.clear(); apis.clear()
+            var onCached: ((DsbotApi.Result) -> Unit)? = null
+            var onFresh: ((DsbotApi.Result) -> Unit)? = null
+            val c = ChatController(
+                api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() },
+                readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+                readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+                readCachedEarlier = { _, p, cb -> cachedReads.add(CachedReq(p, cb)) },
+                readingAnchors = store("bot", "A", "s2"),
+            )
+            c.open("A")
+            onCached!!.invoke(cachedPage(9..10, 9))
+            val h1 = cachedReads.removeFirst()
+            if (freshFirst) onFresh!!.invoke(page(9..11, 9))
+            h1.cb(cachedPage(7..8, 7))
+            cachedReads.removeFirst().cb(cachedPage(5..6, 5))
+            cachedReads.removeFirst().cb(cachedPage(3..4, 3))
+            if (!freshFirst) {
+                // 预算已用尽：缓存阶段退出但不读网络；onFresh 后到也不读网络，回落底部一次
+                assertEquals(0, reads.size)
+                onFresh!!.invoke(page(9..11, 9))
+            }
+            assertEquals(0, reads.size)
+            assertEquals(0, cachedReads.size)
+            assertEquals(0, c.restoreSignal)
+            assertEquals(1, c.jumpSignal)
+        }
+    }
+
+    @Test fun roomAnchorHydrationBudgetExhaustedBothOrders() {
+        for (freshFirst in listOf(true, false)) {
+            cachedReads.clear(); reads.clear(); apis.clear()
+            var onCached: ((DsbotApi.Result) -> Unit)? = null
+            var onFresh: ((DsbotApi.Result) -> Unit)? = null
+            val c = RoomChatController(
+                api = { _, p, cb -> apis.add(Req(p, cb)) }, execute = { it.run() }, rpcCall = { _, _, _ -> },
+                readApi = { _, p, cb -> reads.add(Req(p, cb)) },
+                readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, oc, of -> onCached = oc; onFresh = of },
+                readCachedEarlier = { _, p, cb -> cachedReads.add(CachedReq(p, cb)) },
+                readingAnchors = store("room", "A", "s2"),
+            )
+            c.open("A")
+            onCached!!.invoke(cachedPage(9..10, 9))
+            val h1 = cachedReads.removeFirst()
+            if (freshFirst) onFresh!!.invoke(page(9..11, 9))
+            h1.cb(cachedPage(7..8, 7))
+            cachedReads.removeFirst().cb(cachedPage(5..6, 5))
+            cachedReads.removeFirst().cb(cachedPage(3..4, 3))
+            if (!freshFirst) {
+                assertEquals(0, reads.size)
+                onFresh!!.invoke(page(9..11, 9))
+            }
+            assertEquals(0, reads.size)
+            assertEquals(0, cachedReads.size)
+            assertEquals(0, c.restoreSignal)
+            assertEquals(1, c.jumpSignal)
+        }
     }
 }

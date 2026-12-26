@@ -138,9 +138,9 @@ describe('阅读锚点水合防重入与代际（fix-android-offline-queue-robus
       expect(src).not.toMatch(/anchorHydrationGen--/)
 
       const body = funBody(src, 'private fun resolvePendingAnchor(')
-      // all-platform-chat-cache-first：fetchEarlierForAnchor 增加 cacheOnly 参数（缓存优先阶段只读本地缓存），
-      // 递归调用同步带 cacheOnly；回调标签与三参数形态随之更新，其余守卫/清锁/顺序断言保持。
-      const [guardAt, idAt, startAt, trueAt, cbAt, checkAt, clearAt, recurseAt] = inOrder(
+      // all-platform-chat-cache-first：fetchEarlierForAnchor 增加 cacheOnly 参数（缓存优先阶段只读本地缓存）；
+      // R3：缓存阶段与网络阶段共享 HYDRATE_PAGES 总预算，实际发起一页读取才扣预算（不再按 pagesLeft 参数递归）。
+      const [guardAt, idAt, startAt, trueAt, cbAt, checkAt, clearAt, budgetAt, recurseAt] = inOrder(
         body,
         [
           'if (hydratingAnchor) return',
@@ -150,7 +150,8 @@ describe('阅读锚点水合防重入与代际（fix-android-offline-queue-robus
           'fetchEarlierForAnchor(id, gen, cacheOnly) { ok ->',
           `if (gen != anchorHydrationGen || ${idExpr} != id) return@fetchEarlierForAnchor`,
           'hydratingAnchor = false',
-          'resolvePendingAnchor(pagesLeft - 1, cacheOnly)',
+          'anchorHydrationBudget -= 1',
+          'if (ok) resolvePendingAnchor(cacheOnly)',
         ],
         'resolvePendingAnchor',
       )
@@ -165,10 +166,12 @@ describe('阅读锚点水合防重入与代际（fix-android-offline-queue-robus
       // 判代际 / 会话的那一行之后紧接着清锁，中间不能有别的语句
       expect(callback.slice(checkAt - cbAt, clearAt - cbAt), '回调先判代际 / 会话再清锁').toMatch(/^\S[^\n]*\n\s*$/)
       // 命中回收锚点；缓存优先阶段未命中且 onFresh 在途时保留 pendingAnchor（不提前跳底），其余回落底部
-      expect(callback).toContain('if (ok) resolvePendingAnchor(pagesLeft - 1, cacheOnly)')
+      expect(callback).toContain('if (ok) resolvePendingAnchor(cacheOnly)')
+      expect(callback).not.toContain('resolvePendingAnchor(work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES')
       expect(callback).toContain('else fallbackToBottom()')
       expect(callback).toContain('else if (cacheOnly && openPending)')
       expect(clearAt).toBeLessThan(recurseAt)
+      expect(budgetAt).toBeLessThan(recurseAt)
     })
   }
 
