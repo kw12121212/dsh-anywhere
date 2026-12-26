@@ -119,12 +119,10 @@ describe('ChatPanel（electron-office-chat-core）', () => {
 
     expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).disabled).toBe(true)
     ;(document.body.querySelector('[data-testid="chat-stats-btn"]') as HTMLButtonElement).click()
-    await flush()
-    expect(document.body.querySelector('[data-testid="chat-stats-drawer"]')?.textContent).toContain('2 / 4')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-stats-drawer"]')?.textContent).toContain('2 / 4'))
 
     ;(document.body.querySelector('[data-testid="chat-exchange-btn"]') as HTMLButtonElement).click()
-    await flush()
-    expect(document.body.querySelector('[data-testid="chat-exchange-drawer"]')?.textContent).toContain('A → B')
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-exchange-drawer"]')?.textContent).toContain('A → B'))
   })
 
   it('English 模式按 reason 显示英文错误（不泄露主进程中文哨兵）且大文件超 256 块报错不保存', async () => {
@@ -191,8 +189,7 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     await flush()
 
     ;(document.body.querySelector('[data-testid="chat-new-part"]') as HTMLButtonElement).click()
-    await flush()
-    expect(called).toContain('new-part')
+    await vi.waitFor(() => expect(called).toContain('new-part'))
     expect(called).toContain('bot-new-part')
     const chatCall = mockCall.mock.calls.find((c) => c[0] === 'chat')
     expect(chatCall?.[1]).toEqual({ botId: 'b1' })
@@ -246,7 +243,7 @@ describe('ChatPanel（electron-office-chat-core）', () => {
 
     select.value = '0'
     select.dispatchEvent(new Event('change'))
-    await flush()
+    await vi.waitFor(() => expect(document.body.textContent).toContain('from part one'))
     expect(calls.filter((c) => c.endpoint === 'chat').at(-1)?.payload).toEqual({ botId: 'b1', cursor: { part: 0 } })
     expect(document.body.textContent).toContain('from part one')
 
@@ -712,6 +709,8 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     // 离线选图：不调用 stage-image / stage-file，转 base64 进入待发送栏并计入暂存数
     selectFile(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }))
     await flush()
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件'))
+    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('a.png'))
     expect(call.mock.calls.map((c) => c[0])).not.toContain('stage-image')
     expect(call.mock.calls.map((c) => c[0])).not.toContain('stage-file')
     expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件')
@@ -820,8 +819,7 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
 
     replyArrived = true
     render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
-    await flush()
-    expect(document.body.textContent).toContain('live bot reply')
+    await vi.waitFor(() => expect(document.body.textContent).toContain('live bot reply'))
   })
 
   it('群聊收到 feedTick 递增时携带 tip 增量拉取新消息', async () => {
@@ -921,8 +919,7 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
     const select = document.body.querySelector('[data-testid="chat-part-select"]') as HTMLSelectElement
     select.value = '0'
     select.dispatchEvent(new Event('change'))
-    await flush()
-    await flush()
+    await vi.waitFor(() => expect(document.body.textContent).toContain('old-part-text'))
     const afterOldPart = chatCalls
     expect(document.body.textContent).toContain('old-part-text')
 
