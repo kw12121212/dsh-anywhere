@@ -91,6 +91,11 @@ class ChatController(
      * 把文字与待复用 requestId 写回该会话草稿（外壳注入 PhonePrefsStore.restoreChatDraft）。缺省 null——失败仍留「未发送」行。
      */
     private val onRestoreDraft: ((key: String, text: String, requestId: String?) -> Unit)? = null,
+    /**
+     * 未发送行重试的首份 state 守卫（fix-android-retry-before-first-state）：ONLINE 但当前连接尚未应用在线 state 时返回 true（外壳已补拉 state），
+     * 此时点按重试不认领、不派发，行留「未发送」并提示稍后再试。缺省 false 不拦。
+     */
+    private val retryBlockedByPendingState: () -> Boolean = { false },
 ) {
     /** 读取当前聊天的端点与 payload（按种类）。 */
     private fun readRequest(id: String): Pair<String, String> =
@@ -1222,6 +1227,13 @@ class ChatController(
     /** 点按「未发送」重试：只在未发送状态下重新发出一次（发送中重复点按无效）。队列里的未发送行先移出队列，再按在线流程重发。 */
     fun retryOutbox(id: Long) {
         execute(Runnable {
+            // 首份 state 守卫（fix-android-retry-before-first-state）：在线但当前连接尚未应用在线 state 时，任何未发送行（队列行、在线失败行）
+            // 的重试都不认领、不派发——空快照或上一连接的旧快照会让附件行误走旧上传链路；外壳已补拉 state，提示稍后再试
+            if (retryBlockedByPendingState()) {
+                notice = tr("尚未连接或该条已不在未发送状态，稍后再试", "Not connected yet or this item is no longer unsent. Try again later")
+                noticeIsLoadError = false
+                return@Runnable
+            }
             if (work.keepwriting.core.SendQueue.isQueueEntry(id)) {
                 val queue = sendQueue ?: return@Runnable
                 val outboxId = work.keepwriting.core.SendQueue.outboxIdOf(id)

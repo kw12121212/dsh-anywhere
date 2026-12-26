@@ -1,7 +1,10 @@
 // @vitest-environment node
 // fix-android-connection-state-guards：NativeShell / ChatController / RoomChatController 的连接与上传状态守卫（源码结构回归）。
-// 只读 Kotlin 源码、不跑构建。三条用例分别锁：
-//  - retry-failed-first-state-guard：retryFailed 在 ONLINE 判断之后、写线程认领之前加「首份 state 未应用」守卫（不认领、不派发）；
+// 只读 Kotlin 源码、不跑构建。四条用例分别锁：
+//  - retry-failed-first-state-guard：retryFailed 在 ONLINE 判断之后、写线程认领之前加「当前连接尚未应用在线 state」守卫（不认领、不派发）；
+//    fix-android-retry-before-first-state 把条件从 lastState == null 加固为统一 helper retryBlockedByPendingState()；
+//  - retry-failed-pending-state-guard：stateReady 只随离开 ONLINE 失效（feed 轮换不失效）；统一 helper 接到 retryFailed 与
+//    ChatController / RoomChatController 的 retryOutbox 顶部（在线发送失败的未发送行也走这里）；flushQueuedSends 自动补发守卫未改；
 //  - binary-upload-dynamic：二进制上传通道始终注入，由控制器在发送时按当前 imageLimits 判定，两条上传路径都门控；
 //  - state-reply-generation-guard：state 应答带发起时的 probeGeneration，旧周期的迟到应答在 applyStateResult 入口丢弃。
 // 断言只看词法扫描后的代码文本（注释与字符串字面量抹成空格）：注释或文案里的同名文本冒充不了代码。
@@ -181,23 +184,146 @@ describe('fix-android-connection-state-guards：retryFailed 的首份 state 守�
     const claim = 'graph.offlineWriter.execute {'
     expect(count(text(code, fn), claim), 'retryFailed 里应恰有一处写线程认领').toBe(1)
     const claimAt = code.indexOf(claim, fn.start)
-    const guards = positions(code, 'if (lastState == null)', fn.start, fn.end)
-    expect(guards.length, 'retryFailed 里应恰有一处 if (lastState == null) 守卫').toBe(1)
-    const guard = blockAfter(code, 'if (lastState == null)', fn, fn.start)
+    // fix-android-retry-before-first-state：统一 helper 判「在线但当前连接尚未应用在线 state」，不再只查 lastState == null（重连后旧快照非空）
+    const cond = 'if (retryBlockedByPendingState())'
+    const guards = positions(code, cond, fn.start, fn.end)
+    expect(guards.length, 'retryFailed 里应恰有一处 if (retryBlockedByPendingState()) 守卫').toBe(1)
+    expect(positions(code, 'if (lastState == null)', fn.start, fn.end).length, '守卫不得退回只查 lastState == null').toBe(0)
+    const guard = blockAfter(code, cond, fn, fn.start)
     expect(online.start, '应先判断在线').toBeGreaterThan(fn.start)
     expect(guard.start, '守卫必须在 ONLINE 分支之后').toBeGreaterThan(online.end)
     expect(guard.end, '守卫必须在写线程认领之前').toBeLessThanOrEqual(claimAt)
     const g = norm(text(code, guard))
-    expect(g, '守卫分支应只有：不在途先补拉 state → onStarted(false) → return').toBe(
-      '{ if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true) executor.execute { onStarted(false) } return }',
-    )
+    expect(g, '守卫分支应只有：onStarted(false) → return（补拉在 helper 里）').toBe('{ executor.execute { onStarted(false) } return }')
     // 子断言：整体不符时给出具体原因
-    expect(g, 'state 请求不在途时应先补拉一次').toContain('if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true)')
     expect(g, '应告知没开始（行保持未发送）').toContain('executor.execute { onStarted(false) }')
     expect(g.endsWith('return }'), '守卫必须以 return 结束，不进入认领 / 派发').toBe(true)
+    expect(g.includes('fetchStateOnce('), '守卫分支不得内联补拉（统一在 helper）').toBe(false)
     expect(count(g, 'retryFailed('), '守卫内不得认领行').toBe(0)
     expect(count(g, 'dispatchQueuedRow('), '守卫内不得派发').toBe(0)
     expect(count(g, 'offlineWriter'), '守卫内不得进写线程').toBe(0)
+  })
+})
+
+describe('fix-android-retry-before-first-state：首份 state 守卫按 stateReady 判定，覆盖全部未发送行重试入口', () => {
+  it('retry-failed-pending-state-guard：stateReady 只随离开 ONLINE 失效；retryFailed 与两个控制器 retryOutbox 统一守卫；flush 未改', () => {
+    const code = codeOf('NativeShell.kt')
+    // 字段与谓词：各恰一处
+    const field = 'private var stateReady = false'
+    const predicate = 'private fun stateIsCurrent(): Boolean = lastState != null && stateReady'
+    expect(count(code, field), 'stateReady 初值应为 false 且恰一处').toBe(1)
+    expect(count(code, predicate), 'stateIsCurrent 应恰一处：lastState 非空且当前连接已应用 state').toBe(1)
+    // 统一 helper：定义恰一处，函数体恰为「非在线不拦 → 已应用 state 不拦 → 不在途先补拉 → 拦」
+    const helperSig = 'private fun retryBlockedByPendingState(): Boolean {'
+    expect(count(code, helperSig), 'retryBlockedByPendingState 定义应恰一处').toBe(1)
+    const helper = funRange(code, 'private fun retryBlockedByPendingState(')
+    expect(norm(text(code, { start: helper.bodyOpen, end: helper.end })), 'helper 函数体应为：非在线不拦 → 已应用 state 不拦 → 不在途先补拉 → 拦').toBe(
+      '{ if (status != DsbotConnection.Status.ONLINE) return false if (stateIsCurrent()) return false if (!stateFetchRunning) fetchStateOnce(null, null, quiet = true) return true }',
+    )
+    // onStatus：离开 ONLINE 即作废当前连接的 state 就绪，位于 status = next 之后（feed 轮换不改状态、不触发）
+    const invalidate = 'if (next != DsbotConnection.Status.ONLINE) stateReady = false'
+    const onStatus = funRange(code, 'override fun onStatus(')
+    expect(count(text(code, onStatus), invalidate), 'onStatus 内应恰一处离开 ONLINE 的失效').toBe(1)
+    const statusAt = code.indexOf('status = next', onStatus.bodyOpen)
+    const invalidateAt = code.indexOf(invalidate, onStatus.start)
+    expect(statusAt, 'onStatus 应有 status = next').toBeGreaterThan(onStatus.bodyOpen)
+    expect(statusAt).toBeLessThan(onStatus.end)
+    expect(invalidateAt, '失效行应在 status = next 之后').toBeGreaterThan(statusAt)
+    expect(invalidateAt).toBeLessThan(onStatus.end)
+    // applyStateResult：应用成功才就绪，位于状态 when 之后、scheduleAllChatPrefetch() 之前
+    const ready = 'if (applied) stateReady = true'
+    expect(count(code, ready), 'stateReady 置真应恰一处').toBe(1)
+    const apply = funRange(code, 'private fun applyStateResult(')
+    const readyAt = code.indexOf(ready)
+    const stateWhen = blockAfter(code, 'when {', apply, apply.bodyOpen)
+    const prefetchAt = code.indexOf('scheduleAllChatPrefetch()', apply.bodyOpen)
+    expect(prefetchAt, 'applyStateResult 应调用 scheduleAllChatPrefetch()').toBeGreaterThan(stateWhen.end)
+    expect(prefetchAt).toBeLessThan(apply.end)
+    expect(readyAt, '置真应在状态 when 之后').toBeGreaterThan(stateWhen.end)
+    expect(readyAt, '置真应在 scheduleAllChatPrefetch() 之前').toBeLessThan(prefetchAt)
+    // 失效恰四处：onStatus / applyTeamContent / syncOrigin / onOfflineCacheCleared 各一处，后三处紧随 lastState 的清空或覆盖
+    // 字段初值声明 private var stateReady = false 也含同一子串：全文件出现次数 − 声明次数 = 失效语句数
+    expect(count(code, 'stateReady = false') - count(code, field), 'stateReady 失效语句应恰四处（不含字段初值声明）').toBe(4)
+    for (const [sig, name] of [
+      ['override fun onStatus(', 'onStatus'],
+      ['private fun applyTeamContent(', 'applyTeamContent'],
+      ['private fun syncOrigin(', 'syncOrigin'],
+      ['private fun onOfflineCacheCleared(', 'onOfflineCacheCleared'],
+    ] as const) {
+      const range = funRange(code, sig)
+      expect(positions(code, 'stateReady = false', range.start, range.end).length, `${name} 内应恰一处 stateReady = false`).toBe(1)
+    }
+    const team = funRange(code, 'private fun applyTeamContent(')
+    const teamFull = code.indexOf('lastState = full', team.bodyOpen)
+    expect(teamFull, 'applyTeamContent 应有 lastState = full').toBeGreaterThan(team.bodyOpen)
+    expect(teamFull).toBeLessThan(team.end)
+    expect(
+      norm(code.slice(teamFull, code.indexOf('stateReady = false', team.start) + 'stateReady = false'.length)),
+      'applyTeamContent：失效应紧随 lastState = full（离线回填不是当前连接的在线 state）',
+    ).toBe('lastState = full stateReady = false')
+    const sync = funRange(code, 'private fun syncOrigin(')
+    const syncClear = blockAfter(code, 'if (origin != null && contentOrigin != null && contentOrigin != origin)', sync, sync.start)
+    expect(positions(code, 'stateReady = false', syncClear.start, syncClear.end).length, 'syncOrigin：失效应在清空 lastState 的分支内').toBe(1)
+    const cleared = funRange(code, 'private fun onOfflineCacheCleared(')
+    const clearedBranch = blockAfter(code, 'if (offlineViewing)', cleared, cleared.start)
+    expect(positions(code, 'stateReady = false', clearedBranch.start, clearedBranch.end).length, 'onOfflineCacheCleared：失效应在离线查看清空分支内').toBe(1)
+    // retryFailed：统一 helper 守卫恰一处，在 ONLINE 分支之后、写线程认领之前；守卫体只回 onStarted(false) 并 return
+    const retry = funRange(code, 'override fun retryFailed(')
+    const online = blockAfter(code, 'if (status != DsbotConnection.Status.ONLINE)', retry, retry.start)
+    const guards = positions(code, 'if (retryBlockedByPendingState()) {', retry.start, retry.end)
+    expect(guards.length, 'retryFailed 里应恰一处 if (retryBlockedByPendingState()) { 守卫').toBe(1)
+    const guard = blockAfter(code, 'if (retryBlockedByPendingState()) {', retry, retry.start)
+    const claimAt = code.indexOf('graph.offlineWriter.execute {', retry.start)
+    expect(claimAt, 'retryFailed 里应有写线程认领').toBeGreaterThan(retry.start)
+    expect(guard.start, '守卫必须在 ONLINE 分支之后').toBeGreaterThan(online.end)
+    expect(guard.end, '守卫必须在写线程认领之前').toBeLessThanOrEqual(claimAt)
+    const g = norm(text(code, guard))
+    expect(g, '守卫体应为：回 onStarted(false) → return（补拉在 helper 里）').toBe('{ executor.execute { onStarted(false) } return }')
+    expect(g.includes('fetchStateOnce('), 'retryFailed 守卫体不得内联补拉（统一在 helper）').toBe(false)
+    expect(count(g, 'retryFailed('), '守卫内不得认领行').toBe(0)
+    expect(count(g, 'dispatchQueuedRow('), '守卫内不得派发').toBe(0)
+    expect(count(g, 'offlineWriter'), '守卫内不得进写线程').toBe(0)
+    // 接线：bot / agent / room 三处控制器构造各注入一次 helper
+    const wire = 'retryBlockedByPendingState = ::retryBlockedByPendingState'
+    expect(count(code, wire), 'NativeShell 应恰三处注入 retryBlockedByPendingState（bot / agent / room）').toBe(3)
+    for (const [ctor, n] of [
+      ['ChatController', 2],
+      ['RoomChatController', 1],
+    ] as const) {
+      const ctors = callRanges(code, ctor)
+      expect(ctors.length, `${ctor} 构造处数`).toBe(n)
+      for (const r of ctors) expect(count(text(code, r), wire), `${ctor} 构造应恰注入一次 retryBlockedByPendingState`).toBe(1)
+    }
+    // 两个控制器：构造参数缺省 false；retryOutbox 顶部守卫位于队列行判定与 FAILED entry 分支之前，只提示并 return@Runnable
+    const notice = '尚未连接或该条已不在未发送状态，稍后再试'
+    for (const name of ['ChatController.kt', 'RoomChatController.kt'] as const) {
+      const raw = readFileSync(join(ktDir, name), 'utf8').replaceAll('\r\n', '\n')
+      const ctl = scan(raw)
+      expect(count(ctl, 'retryBlockedByPendingState: () -> Boolean = { false }'), `${name} 应恰一处构造参数 retryBlockedByPendingState（缺省 false 不拦）`).toBe(1)
+      const retryOutbox = funRange(ctl, 'fun retryOutbox(')
+      const tops = positions(ctl, 'if (retryBlockedByPendingState()) {', retryOutbox.start, retryOutbox.end)
+      expect(tops.length, `${name}.retryOutbox 应恰一处守卫`).toBe(1)
+      const top = blockAfter(ctl, 'if (retryBlockedByPendingState()) {', retryOutbox, retryOutbox.start)
+      const queueCheck = ctl.indexOf('SendQueue.isQueueEntry(', retryOutbox.bodyOpen)
+      const failedEntry = ctl.indexOf('outboxStore.get(', retryOutbox.bodyOpen)
+      expect(queueCheck, `${name}.retryOutbox 应有队列行判定`).toBeGreaterThan(retryOutbox.bodyOpen)
+      expect(failedEntry, `${name}.retryOutbox 应有 FAILED entry 分支`).toBeGreaterThan(retryOutbox.bodyOpen)
+      expect(top.start, `${name}.retryOutbox 守卫应在 execute 开头`).toBeGreaterThan(retryOutbox.bodyOpen)
+      expect(top.end, `${name}.retryOutbox 守卫必须在队列行判定之前`).toBeLessThanOrEqual(queueCheck)
+      expect(top.end, `${name}.retryOutbox 守卫必须在 FAILED entry 分支之前`).toBeLessThanOrEqual(failedEntry)
+      const tg = norm(text(ctl, top))
+      expect(tg, `${name}.retryOutbox 守卫体形状应为：提示 → noticeIsLoadError = false → return@Runnable`).toBe('{ notice = tr( , ) noticeIsLoadError = false return@Runnable }')
+      expect(raw.slice(top.start, top.end), `${name}.retryOutbox 守卫应含既有提示文案`).toContain(notice)
+      expect(count(tg, 'isQueueEntry('), `${name} 守卫内不得认领队列行`).toBe(0)
+      expect(count(tg, 'takeFailed('), `${name} 守卫内不得移出队列`).toBe(0)
+      expect(count(tg, 'dispatch('), `${name} 守卫内不得派发`).toBe(0)
+    }
+    // flushQueuedSends：自动补发守卫保持不动（本单不拦自动补发，也不拦直接发送新消息）
+    const flushText = text(code, funRange(code, 'private fun flushQueuedSends('))
+    expect(count(flushText, 'if (lastState == null && stateFetchRunning) {'), 'flushQueuedSends 的自动补发守卫应保持且恰一处').toBe(1)
+    expect(count(code, 'if (lastState == null && stateFetchRunning) {'), '全文件该自动补发守卫应恰一处').toBe(1)
+    expect(flushText.includes('stateReady'), 'flushQueuedSends 不得引用 stateReady').toBe(false)
+    expect(flushText.includes('retryBlockedByPendingState'), 'flushQueuedSends 不得调用统一守卫').toBe(false)
   })
 })
 
