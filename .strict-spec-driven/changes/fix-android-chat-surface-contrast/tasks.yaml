@@ -69,7 +69,7 @@ sections:
   Verification:
     final-gate:
       text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-chat-surface-contrast` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（BotChatPage.kt 含 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)` 恰 1 处且 `MarkdownText(text)` 0 处；BotTaskDetailPage.kt 含带 `surface = MaterialTheme.colorScheme.surfaceVariant` 的 TaskBriefCard 调用恰 1 处；测试文件与 delta-tech 文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 BotChatPage.kt / BotTaskDetailPage.kt / scripts/android-chat-surface-callers.test.mts / change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-chat-surface-callers.test.mts (N test(s))`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-android-chat-surface-contrast` 通过（totalTasks 2/completeTasks 2、diagnostics 空）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-chat-surface-contrast/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-chat-surface-contrast
