@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: animator-duration-scale-1-0-bb2469
+  title: 动画相关的布局改动，模拟器验收必须在 animator_duration_scale=1 与 0 两种设置下各实测一遍，并在证据里写明该设置
+category: testing
+status: active
+created_at: '2026-12-26T13:47:49.474Z'
+updated_at: '2026-12-26T13:47:49.474Z'
+context: fix-android-pixel-chat-ime-move-only：把私聊键盘抬升从外层 Column 的 bottom padding 改成只平移对话框的 offset，模拟器 before / after 实测各拍了一遍，全部达标后交评审。
+observation: 这台 AVD 默认 animator_duration_scale=0，App 的 reducedMotion 在进程内只读一次：动画为 0 时对话框修饰符链上不加 animateContentSize，顶边被裁的问题完全不出现（实测 6/6、间隙与空带都达标）。铁匠 R1 把系统动画打开（=1）才测出对话框顶边被裁（标题上方面板 47px → 19px、描边没了）。VERIFICATION 没有记录动画设置，没人发现证据只覆盖了 reducedMotion 这一个分支。
+takeaway: 改动若涉及 Compose 的尺寸 / 位置过渡修饰符（animateContentSize 等）或 reducedMotion 分支，模拟器验收要在 settings put global animator_duration_scale 设为 1 与 0 下各跑一遍完整流程：只测默认设置等于只测了一个分支。reducedMotion 的判定缓存在页面 composition 里（见 compose-composition-d007ed），所以设置要在 pm clear 之后、App 首次启动之前改好并读回；证据文件与 VERIFICATION 逐轮写明 animator_duration_scale 的值，有过渡的改动取证前等过渡收尾。
+applies_when: Android / Compose 的布局改动用到 animateContentSize 等尺寸 / 位置过渡修饰符或 reducedMotion 分支，并且靠模拟器截图做验收——改动在「动画开启」与「减少动态效果」下走的代码路径不同时。
+occurrences:
+  - origin: fix-android-pixel-chat-ime-move-only
+    date: '2026-12-26'
+    evidence: 铁匠 R1 报告 ~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/review/impl-review-r1.md（M1）；R2 重测 ~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/r2/emulator/VERIFICATION.md 与 TOP-EDGE-BEFORE.txt / TOP-EDGE-AFTER.txt（动画 1、0 各一套：修前 47px、R1 版对照 19px、修后 47px）

@@ -366,6 +366,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/state-feed-online-484e24.yaml
+    modifier-offset-animatecontentsize-offset-animat-0f2921:
+      title: 用 Modifier.offset 平移带 animateContentSize 的节点时，offset 必须排在 animateContentSize 之前
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/modifier-offset-animatecontentsize-offset-animat-0f2921.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -841,6 +846,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-a7d152.yaml
+    animator-duration-scale-1-0-bb2469:
+      title: 动画相关的布局改动，模拟器验收必须在 animator_duration_scale=1 与 0 两种设置下各实测一遍，并在证据里写明该设置
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/animator-duration-scale-1-0-bb2469.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
