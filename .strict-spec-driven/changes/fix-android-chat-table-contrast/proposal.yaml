@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-chat-table-contrast
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`MdTable` 的动作按钮（「复制表格」「展开」及展开弹窗里的两个 TextButton）不再直接使用 `MaterialTheme.colorScheme.primary`：`ui/theme/Theme.kt` 新增 `internal fun readableAccentOn(accent: Color, surface: Color): Color`（`contrastOn(accent, surface) >= 4.5f` 时原样返回 accent；否则以 `pixelAccentInk(surface)` 为 target，按 `for (step in 1..20)` 取 `lerp(accent, target, step / 20f)` 中首个 `contrastOn(candidate, surface) >= 4.5f` 的候选，兜底返回 target）与 `internal fun contrastOn(a: Color, b: Color): Float`（WCAG 相对亮度对比度，`(hi + 0.05f) / (lo + 0.05f)`）；`MarkdownText` 把既有 `surface` 形参传给 `MdTable`（`MdTable(block, onOpenLink, onCopyBlock, surface = surface)`），`MdTable` 用 `val actionInk = readableAccentOn(MaterialTheme.colorScheme.primary, surface)` 给「复制表格」「展开」着色，用 `val dialogInk = readableAccentOn(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surface)` 给展开弹窗两个 TextButton 的 `contentColor`（`ButtonDefaults.textButtonColors(contentColor = dialogInk)`）；改后 MarkdownText.kt 不再出现 `color = MaterialTheme.colorScheme.primary`。新增 `scripts/android-chat-table-action-contrast.test.mts`（结构断言 + tokens 实算：10 主题明暗 × user/card/bubble/bg 四表面 helper 结果 ≥4.5；旧 accent 对 user 恰 8/10 <4.5 且 mono 明暗 = 1.00；已达标原样返回）。红/绿/变异、t1（vitest + :app:assembleDebug :app:testDebugUnitTest）、t2（622B 完整回归 + verify 2/2）。'
+  why:
+    - 上一单 `fix-android-chat-markdown-contrast`（`393b0647`）铁匠 R1 新发现的残余：自己消息气泡里表格的「复制表格」「展开」仍用 `MaterialTheme.colorScheme.primary` 当文字，10 个内置主题明暗里 8 档对 user 气泡底色 <4.5（mono 明暗 1.00 看不见）；bot/flat 气泡同样存在 accent 对 card/bg 不达标；12-26 08:00 清单与上一单 CLOSURE 都把「表格按钮」列为优先小单，也是「经典界面强调色当文字」的表格部分。用可读强调色 helper 保住强调色身份同时保证 ≥4.5。
+scope:
+  in:
+    - 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt：新增 `internal fun contrastOn(a: Color, b: Color): Float` 与 `internal fun readableAccentOn(accent: Color, surface: Color): Color`（算法见 what；依赖 `pixelAccentInk` 需 import `work.keepwriting.dshanywhere.pixelAccentInk`，`luminance`/`lerp` 从 `androidx.compose.ui.graphics` 导入）。'
+    - 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText.kt：`MdTable` 签名加 `surface: Color` 形参；`MarkdownText` 的 `is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock, surface = surface)`；`MdTable` 内计算 `actionInk`/`dialogInk` 并替换两处动作 Text color 与展开弹窗两个 TextButton 的 contentColor；不再出现 `color = MaterialTheme.colorScheme.primary`。'
+    - scripts/android-chat-table-action-contrast.test.mts：结构断言 + tokens 实算（10 主题明暗 × user/card/bubble/bg）；t1/t2 门、红/绿/变异、CLOSURE。
+  out:
+    - 不改其它「强调色当文字」（TextButton/链接/发送者名等约 78 处 `colorScheme.primary` 用法；改主题 primary 会牵动所有主题观感，需老板拍板，记残余）；不改 `codeInk`/`markdownMuted`/`surface` 映射；不改 MdTable 的布局、展开弹窗结构与复制/链接行为；不改 tokens/PixelTheme/teamColorScheme；本单不写 delta tech（`compositeOver`/可读墨色规则提炼留到下一单或评估，记残余）；不处理场景缩放 6→5、loadEarlier、B 签名门 NIT、两条 e2e、滚动锚点持久化待查、真机 F2/N3、offline-clear 真实远端未构造。
+unchanged_behavior:
+  - 强调色对底色已 ≥4.5 时 `readableAccentOn` 原样返回 accent（如 deepseek 浅 user 4.65）；表格结构、列宽、复制/展开行为、链接语义色、行内代码底色不变；上一单的 `codeInk`、`markdownMuted`、`surface` 透传行为不变。
+  - '`readableAccentOn` 对不达标强调色只在 accent 与纯黑/纯白之间混合，不改主题配色、tokens 与其它组件；展开弹窗的 TextButton 仅在内容色上覆盖，按钮形状/点击/回调不变。'

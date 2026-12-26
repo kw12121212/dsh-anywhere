@@ -1,0 +1,187 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-chat-table-contrast
+sections:
+  Implementation:
+    table-contrast-implementation:
+      text: |-
+        修聊天 Markdown 表格动作按钮（「复制表格」「展开」及展开弹窗两个 TextButton）对比度（L1 light）。只改 2 个 Kotlin 文件 + 1 个新测试 + change 目录：
+        - android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme.kt
+        - android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText.kt
+        - scripts/android-chat-table-action-contrast.test.mts（新增）
+
+        1. `ui/theme/Theme.kt`：补 import `androidx.compose.ui.graphics.lerp`、`androidx.compose.ui.graphics.luminance`、`work.keepwriting.dshanywhere.pixelAccentInk`；文件末尾新增（文本需与下面一致，注释可自拟）：
+           `internal fun contrastOn(a: Color, b: Color): Float {`
+           `    val la = a.luminance()`
+           `    val lb = b.luminance()`
+           `    val hi = maxOf(la, lb)`
+           `    val lo = minOf(la, lb)`
+           `    return (hi + 0.05f) / (lo + 0.05f)`
+           `}`
+           `internal fun readableAccentOn(accent: Color, surface: Color): Color {`
+           `    if (contrastOn(accent, surface) >= 4.5f) return accent`
+           `    val target = pixelAccentInk(surface)`
+           `    for (step in 1..20) {`
+           `        val candidate = lerp(accent, target, step / 20f)`
+           `        if (contrastOn(candidate, surface) >= 4.5f) return candidate`
+           `    }`
+           `    return target`
+           `}`
+        2. `MarkdownText.kt`：
+           - import `work.keepwriting.dshanywhere.ui.theme.readableAccentOn` 与 `androidx.compose.material3.ButtonDefaults`。
+           - `is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock)` 改为 `is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock, surface = surface)`。
+           - `private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?)` 改为带 `surface: Color` 形参（文本：`private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?, surface: Color)`）。
+           - `MdTable` 内 `val colors = AppColors()` 之后加：
+             `val actionInk = readableAccentOn(MaterialTheme.colorScheme.primary, surface)`
+             `val dialogInk = readableAccentOn(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surface)`
+           - 「复制表格」与「展开」两处 `Text(...)` 的 color 由 `MaterialTheme.colorScheme.primary` 改为 `color = actionInk`（恰 2 处 `color = actionInk`）。
+           - 展开弹窗里两个 `TextButton(onClick = {...})` 加 `colors = ButtonDefaults.textButtonColors(contentColor = dialogInk)`（恰 2 处 `contentColor = dialogInk`）；按钮结构与回调不动。
+           - 改完后 MarkdownText.kt 中 `color = MaterialTheme.colorScheme.primary` 恰 0 处、`readableAccentOn(` 恰 2 处（两个 val）。
+        3. 新增 `scripts/android-chat-table-action-contrast.test.mts`，两个 `it`（名称固定）：
+           - `markdown-table-action-ink-guard`：结构断言 Theme.kt 有 `internal fun contrastOn(a: Color, b: Color): Float {`、`internal fun readableAccentOn(accent: Color, surface: Color): Color {` 及其全文片段（阈值 `4.5f`、`pixelAccentInk(surface)`、`for (step in 1..20)`、`lerp(accent, target, step / 20f)`、兜底 `return target`）；MarkdownText.kt 有 import + `MdTable(block, onOpenLink, onCopyBlock, surface = surface)` + 新 MdTable 签名 + 两个 val 精确文本 + `color = actionInk` 恰 2 + `contentColor = dialogInk` 恰 2 + `color = MaterialTheme.colorScheme.primary` 恰 0 + `readableAccentOn(` 恰 2；两个 `TextButton` 都带 `colors = ButtonDefaults.textButtonColors(contentColor = dialogInk)`。
+           - `markdown-table-action-contrast-tokens`：tokens 实算（公式与 `scripts/android-own-message-markdown-contrast.test.mts` 同：sRGB 线性化阈值 0.04045；另镜像 `readableAccentOn`：`contrast(accent, surface) >= 4.5` 原样返回，否则 target = pixelAccentInk(surface)（`(l+0.05)^2 > 1.05*0.05` 取黑否则白，l 为 0..1 相对亮度），step 1..20 取 `lerp(accent,target,step/20)` 首个 contrast≥4.5，兜底 target；lerp 按 float 通道不取整）。断言：公式自检（白/黑 21，`#767676`/白≈4.54）；10 个内置主题明暗 × 表面 user/card/bubble/bg：结果对比度全部 ≥4.5；旧 accent 对 user 恰 8/10 档 <4.5 且 mono 明暗两档≈1.00（±0.02）；已达标时原样返回（deepseek 浅 user 4.65、paper 浅 user 4.60 两档 `readableAccentOn(accent,user) === accent`）。
+        4. 红/绿/变异：先写测试，未改源码前跑 `npx vitest run scripts/android-chat-table-action-contrast.test.mts` 应失败，留 `/tmp/tab-tmp/red.log` 并写 `RED_BASELINE_OK`；改完源码全绿留 `green.log`。变异（/tmp 独立副本逐个改，每项期望红并留 `mutations.log` + diff，最后写 `MUTATIONS_ALL_OK`）：a) 两个 Text color 改回 `MaterialTheme.colorScheme.primary`；b) `actionInk` 计算把 `surface` 换成 `MaterialTheme.colorScheme.surface`；c) 删 `if (contrastOn(accent, surface) >= 4.5f) return accent` 行；d) `for (step in 1..20)` 改 `1..5`；e) 删一处 TextButton 的 `colors = ButtonDefaults.textButtonColors(contentColor = dialogInk)`；f) `MdTable` 调用删 `surface = surface`；另留对照（不改）绿。证据归档 `~/.local/share/dsh-handoff/fix-android-chat-table-contrast/evidence/impl/`（red/green/mutations 日志、mut-diffs、git show --stat、IMPLEMENTER_HANDOFF.md、STATUS.md）。
+        5. 流程：`git add` 显式路径提交 change 目录与 3 个文件（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_CHAT_TABLE_CONTRAST_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态。失败停手回报。
+        6. 不要归档、不合推 dev、不清理 worktree（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-chat-table-contrast
+        D=/tmp/tab-tmp
+        mkdir -p "$D"
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        S=$K/MarkdownText.kt
+        TH=$K/ui/theme/Theme.kt
+        T=scripts/android-chat-table-action-contrast.test.mts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-android-chat-table-contrast/evidence/impl
+        test -s "$S"
+        test -s "$TH"
+        test -s "$T"
+        grep -qF 'internal fun contrastOn(a: Color, b: Color): Float {' "$TH"
+        grep -qF 'internal fun readableAccentOn(accent: Color, surface: Color): Color {' "$TH"
+        grep -qF 'if (contrastOn(accent, surface) >= 4.5f) return accent' "$TH"
+        grep -qF 'val target = pixelAccentInk(surface)' "$TH"
+        grep -qF 'for (step in 1..20) {' "$TH"
+        grep -qF 'val candidate = lerp(accent, target, step / 20f)' "$TH"
+        grep -qF 'import work.keepwriting.dshanywhere.ui.theme.readableAccentOn' "$S"
+        grep -qF 'MdTable(block, onOpenLink, onCopyBlock, surface = surface)' "$S"
+        grep -qF 'private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?, surface: Color)' "$S"
+        grep -qF 'val actionInk = readableAccentOn(MaterialTheme.colorScheme.primary, surface)' "$S"
+        grep -qF 'val dialogInk = readableAccentOn(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surface)' "$S"
+        test "$(grep -cF 'color = actionInk' "$S")" = 2
+        test "$(grep -cF 'contentColor = dialogInk' "$S")" = 2
+        test "$(grep -cF 'color = MaterialTheme.colorScheme.primary' "$S")" = 0
+        test "$(grep -cF 'readableAccentOn(' "$S")" = 2
+        grep -qF 'markdown-table-action-ink-guard' "$T"
+        grep -qF 'markdown-table-action-contrast-tokens' "$T"
+        test -s "$EV/red.log"
+        grep -qF 'RED_BASELINE_OK' "$EV/red.log"
+        test -s "$EV/green.log"
+        test -s "$EV/mutations.log"
+        grep -qF 'MUTATIONS_ALL_OK' "$EV/mutations.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme\.kt|android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText\.kt|scripts/android-chat-table-action-contrast\.test\.mts|\.strict-spec-driven/changes/fix-android-chat-table-contrast/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$T" --reporter=verbose > "$D/t1-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-tests.log"
+        grep -qE 'Tests[[:space:]]+2 passed \(2\)' "$D/t1-tests.log"
+        grep -qF 'markdown-table-action-ink-guard' "$D/t1-tests.log"
+        grep -qF 'markdown-table-action-contrast-tokens' "$D/t1-tests.log"
+        if grep -qE 'Tests[[:space:]]+[0-9]+ failed' "$D/t1-tests.log"; then echo 'tests failed'; exit 1; fi
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest > "$D/t1-build.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-build.log"
+        echo T1_CHAT_TABLE_CONTRAST_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-chat-table-contrast` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（Theme.kt 含 contrastOn/readableAccentOn 定义与阈值/20 步；MarkdownText.kt 含 `MdTable(block, onOpenLink, onCopyBlock, surface = surface)`、新 MdTable 签名、actionInk/dialogInk、`color = actionInk` 恰 2、`contentColor = dialogInk` 恰 2、`color = MaterialTheme.colorScheme.primary` 恰 0；测试文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 ui/theme/Theme.kt / MarkdownText.kt / scripts/android-chat-table-action-contrast.test.mts / change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-chat-table-action-contrast.test.mts (N test(s))`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-android-chat-table-contrast` 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-chat-table-contrast/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-chat-table-contrast
+        D=/tmp/tab-tmp
+        mkdir -p "$D"
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        S=$K/MarkdownText.kt
+        TH=$K/ui/theme/Theme.kt
+        T=scripts/android-chat-table-action-contrast.test.mts
+        test -s "$S"
+        test -s "$TH"
+        test -s "$T"
+        grep -qF 'internal fun contrastOn(a: Color, b: Color): Float {' "$TH"
+        grep -qF 'internal fun readableAccentOn(accent: Color, surface: Color): Color {' "$TH"
+        grep -qF 'if (contrastOn(accent, surface) >= 4.5f) return accent' "$TH"
+        grep -qF 'val target = pixelAccentInk(surface)' "$TH"
+        grep -qF 'for (step in 1..20) {' "$TH"
+        grep -qF 'val candidate = lerp(accent, target, step / 20f)' "$TH"
+        grep -qF 'import work.keepwriting.dshanywhere.ui.theme.readableAccentOn' "$S"
+        grep -qF 'MdTable(block, onOpenLink, onCopyBlock, surface = surface)' "$S"
+        grep -qF 'private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?, surface: Color)' "$S"
+        grep -qF 'val actionInk = readableAccentOn(MaterialTheme.colorScheme.primary, surface)' "$S"
+        grep -qF 'val dialogInk = readableAccentOn(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surface)' "$S"
+        test "$(grep -cF 'color = actionInk' "$S")" = 2
+        test "$(grep -cF 'contentColor = dialogInk' "$S")" = 2
+        test "$(grep -cF 'color = MaterialTheme.colorScheme.primary' "$S")" = 0
+        test "$(grep -cF 'readableAccentOn(' "$S")" = 2
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/ui/theme/Theme\.kt|android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText\.kt|scripts/android-chat-table-action-contrast\.test\.mts|\.strict-spec-driven/changes/fix-android-chat-table-contrast/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src/test android/core e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-chat-table-action-contrast\.test\.mts \([0-9]+ tests?\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-chat-table-contrast > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
