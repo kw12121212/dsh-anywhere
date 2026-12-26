@@ -72,7 +72,7 @@ sections:
   Testing:
     android-emulator-acceptance:
       text: |-
-        Android 运行时验收：在 Windows 侧 Android 模拟器上验证（不使用 Redmi，不碰 427076ea，不操作其它设备/华为）。环境：Windows AVD（现有 API 36 模拟器，如 Medium_Phone_API_36.1；WSL 无 /dev/kvm，必须用 Windows 侧 emulator.exe，通过 adb 驱动），mock `node scripts/mock-dsh-server.mjs --port 13097 --manage --v043 --outbox`，代理沿用 /home/wx766/.local/share/dsh-handoff/android-acceptance-2026-12-26/proxy.mjs（13100→13097，按需用 DELAY_ENDPOINTS/DELAY_MS、停/起代理或 mock、测试脚本制造延迟/失败；不修改业务代码）；APK 从本 change worktree 构建并记录 sha256（构建前 :app:clean 或确认新代码已进包）。
+        按老板/Chief 已确认（问题 android-runtime-evidence）：本单 Android 运行时验收用 Windows 模拟器（API 36）+ mock/代理 + 单测/结构测试，不碰 Redmi。在 Windows 侧 Android 模拟器上验证（不使用 Redmi，不碰 427076ea，不操作其它设备/华为）。环境：Windows AVD（现有 API 36 模拟器，如 Medium_Phone_API_36.1；WSL 无 /dev/kvm，必须用 Windows 侧 emulator.exe，通过 adb 驱动），mock `node scripts/mock-dsh-server.mjs --port 13097 --manage --v043 --outbox`，代理沿用 /home/wx766/.local/share/dsh-handoff/android-acceptance-2026-12-26/proxy.mjs（13100→13097，按需用 DELAY_ENDPOINTS/DELAY_MS、停/起代理或 mock、测试脚本制造延迟/失败；不修改业务代码）；APK 从本 change worktree 构建并记录 sha256（构建前 :app:clean 或确认新代码已进包）。
 
         必须覆盖并留证：
         a) 有缓存进入（延迟 chat/room-chat 约 10 秒）：缓存内容先上屏，延迟的新消息到达后按既有规则原地合并、不清空、不跳底；
@@ -139,7 +139,7 @@ sections:
         cp /tmp/all-platform-chat-cache-first/targeted-*.log "$EV/"
   Verification:
     final-full-regression:
-      text: '最终完整回归与证据收口（仅当前置所有实现/测试任务完成、open questions 已按老板/Chief 答复处理且 change 文件与代码均已提交、工作树干净后执行）。在 change worktree 根目录运行 `strict-spec-cli evidence-run all-platform-chat-cache-first`（它执行 config.yaml 的完整回归命令，不手改不缩写；可加 --background 等完成后读取结果）。要求输出 passed: true 且 .strict-spec-driven/.runtime/evidence/all-platform-chat-cache-first.log 为完整回归日志且成功；把 full-regression.json 与日志复制到 /home/wx766/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/。证据记录后不得再改代码/制品；不发布、不合 main、不打 tag、不碰现网/设备。若完整回归失败，保留日志定位修复后重跑，不得手改证据。'
+      text: '最终完整回归与证据收口（仅当前置所有实现/测试任务完成、两个前置问题已按老板/Chief 答复解决【desktop-classic-scope=A 不含桌面经典版；android-runtime-evidence=Windows 模拟器+单测/结构测试、不碰 Redmi】、change 文件与代码均已提交、工作树干净后执行）。在 change worktree 根目录运行 `strict-spec-cli evidence-run all-platform-chat-cache-first`（它执行 config.yaml 的完整回归命令，不手改不缩写；可加 --background 等完成后读取结果）。要求输出 passed: true 且 .strict-spec-driven/.runtime/evidence/all-platform-chat-cache-first.log 为完整回归日志且成功；把 full-regression.json 与日志复制到 /home/wx766/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/。证据记录后不得再改代码/制品；不发布、不合 main、不打 tag、不碰现网/设备。若完整回归失败，保留日志定位修复后重跑，不得手改证据。'
       status: pending
       command: |-
         set -e

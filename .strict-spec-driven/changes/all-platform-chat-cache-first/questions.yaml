@@ -3,17 +3,7 @@ schema_version: 1
 artifact_type: question_list
 schema_file: templates/strict-spec-driven/schemas/question-list.yaml
 change: all-platform-chat-cache-first
-open:
-  - id: desktop-classic-scope
-    question: 「全平台」是否包含桌面端默认的经典版（零 preload 的远程 DSH 网页）？
-    context: 桌面端默认启动进入经典版：Electron 只加载远程 DSH 网页（零 preload），App 没有本地对话数据缓存；要做到「进入对话先显示本地缓存再自动同步」，只能改 DSH web 自身、或调整产品默认界面/架构。请老板选：A（推荐）本次覆盖所有应用自有对话界面（Android 经典界面+像素办公室、桌面像素办公室），桌面经典版维持现有外壳级恢复并明确不纳入；B 同时要求桌面经典版，需另立变更改造 DSH web 或改默认界面，工期/范围另计并回头修订本 change。
-    status: open
-    kind: requirement
-  - id: android-runtime-evidence
-    question: Android 运行时验收是否接受 Windows 模拟器 + mock/代理证据，还是必须 Redmi 真机？
-    context: Redmi 427076ea 当前停在升级测试现场等老板选 ②/③，且本次红线不碰 Redmi；Windows AVD（API 36）可驱动现有 mock/代理做弱网/离线验收。A（推荐）：本 change 的 Android 运行时证据用 Windows 模拟器 + 单测/结构测试，Redmi 真机待解禁后再补/另排、不阻塞本 change；B：必须 Redmi 真机才完成验收 → 相关验收任务等待 Redmi 授权/排期，或另排，不能擅自动 Redmi。
-    status: open
-    kind: technical
+open: []
 resolved:
   - id: requirement-problem
     question: What is concretely going wrong today, and for whom?
@@ -49,4 +39,18 @@ resolved:
     answer: 用户明确『适用于全平台』，指 dsh-anywhere 所有客户端平台：Android App 与 Windows/macOS/Linux 桌面前端。用户未区分桌面经典版与像素办公室；桌面默认经典版是零 preload 的远程 DSH 网页、无本地对话缓存，是否包含在本次范围列为 open question desktop-classic-scope，待老板拍板。
     status: resolved
     kind: requirement
+    answered_by: human
+  - id: desktop-classic-scope
+    question: 「全平台」是否包含桌面端默认的经典版（零 preload 的远程 DSH 网页）？
+    context: 桌面端默认启动进入经典版：Electron 只加载远程 DSH 网页（零 preload），App 没有本地对话数据缓存；要做到「进入对话先显示本地缓存再自动同步」，只能改 DSH web 自身、或调整产品默认界面/架构。请老板选：A（推荐）本次覆盖所有应用自有对话界面（Android 经典界面+像素办公室、桌面像素办公室），桌面经典版维持现有外壳级恢复并明确不纳入；B 同时要求桌面经典版，需另立变更改造 DSH web 或改默认界面，工期/范围另计并回头修订本 change。
+    answer: 老板答复：a（选 A）。本次不含桌面默认经典版（远程 DSH 网页、无本地缓存）；范围=Android 经典界面+像素办公室、桌面像素办公室（含 DSH Agent 会话）。经典版若要同样行为另立变更改 DSH web 或调整产品默认界面，不在本次扩面。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: android-runtime-evidence
+    question: Android 运行时验收是否接受 Windows 模拟器 + mock/代理证据，还是必须 Redmi 真机？
+    context: Redmi 427076ea 当前停在升级测试现场等老板选 ②/③，且本次红线不碰 Redmi；Windows AVD（API 36）可驱动现有 mock/代理做弱网/离线验收。A（推荐）：本 change 的 Android 运行时证据用 Windows 模拟器 + 单测/结构测试，Redmi 真机待解禁后再补/另排、不阻塞本 change；B：必须 Redmi 真机才完成验收 → 相关验收任务等待 Redmi 授权/排期，或另排，不能擅自动 Redmi。
+    answer: 老板/Chief 确认按推荐：Android 运行时用 Windows 模拟器（API 36）+ mock/代理 + 单测/结构测试验收；不碰 Redmi（Redmi 仍停在升级测试等老板选②/③，不受本单影响）。
+    status: resolved
+    kind: technical
     answered_by: human

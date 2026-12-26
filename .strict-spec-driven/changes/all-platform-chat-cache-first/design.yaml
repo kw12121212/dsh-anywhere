@@ -38,12 +38,12 @@ decisions:
   test-evidence-matrix:
     decision: 验收按平台分别取证且互不替代：Android core JUnit + scripts 结构测试 + Windows 模拟器 13097/13100 弱网/切会话场景（截图与日志）；Electron vitest 单测 + Playwright e2e；两端通过后执行完整回归并留证据；不使用 Redmi、真实生产网络或真实服务。
     rationale: Chief/老板要求全平台证据；项目既有 :app 无 Compose 单测、设备验收不进 CI，模拟器 + 单测/结构测试是既有等效证据口径（android-client 的 android-build-outside-gate 与 android-visual-evidence）。
-  desktop-classic-pending-scope:
-    decision: 桌面经典版不进入本变更实现：它是零 preload 的远程 DSH 网页、无本地对话缓存；本变更覆盖应用自有对话界面，经典版纳入与否作为 open question 交老板。依据 electron-layout-security 的 dual-mode-classic-pixel-isolation 与 pixel-renderer-preload-separate，不往经典远程页注入桥/缓存脚本来假造该行为。
-    rationale: 不得为满足行为破坏远程页零 preload 隔离；若老板要求经典版，须另立变更改 DSH web 自身或调整默认界面，不能在本 change 假装已有缓存。
   electron-agent-chat-entry:
     decision: Electron 像素办公室 DSH Agent 会话（ManageAgentsPanel）纳入本次 enter-chat 收口：状态按 activeAgent.id 作用域化，首帧隐藏迁移数据并显示加载态，缓存先显后刷新，失败保留缓存+提示+重试，请求按 Agent/代际过期丢弃；沿用既有 offlineReadCache 与 call(agent-chat)，不改主进程与 preload。
     rationale: DSH Agent 会话也是用户会「进入的对话」，现有 ManageAgentsPanel 已有缓存先读但切换首帧/加载态/失败提示与竞态守卫同样缺失；若只收口 ChatPanel 会在同一像素办公室留下不一致口径。依据既有 pixel-office-offline-first 的 agent-chat-cached-first 场景与 half-app 约束，纳入可保持一套行为契约。
+  desktop-classic-out-of-scope:
+    decision: 老板答复 a（选 A）：桌面默认经典版（零 preload 的远程 DSH 网页、无本地对话缓存）不纳入本变更；本变更范围=Android 经典界面+像素办公室、桌面像素办公室（含 ChatPanel 与 DSH Agent 会话 ManageAgentsPanel）。经典版若要同样行为另立变更改 DSH web 自身或调整产品默认界面，不在本次偷偷扩面。依据 electron-layout-security 的 dual-mode-classic-pixel-isolation 与 pixel-renderer-preload-separate，不往远程经典页注入桥/缓存脚本。
+    rationale: 老板已明确选定 A；经典版无本地对话缓存且必须保持零 preload 隔离，硬纳入需改 DSH web 或产品默认界面、属另立变更，不能在本 change 假造。
 alternatives:
   - option: 进入对话先清空显示（loading）再等缓存上屏
     reason: 会让已有缓存的进入先闪空屏，违背「立即显示本地缓存/离线内容」；只应隐藏不属于当前目标的状态，不应清空目标自身的当前显示。
@@ -66,5 +66,4 @@ risks:
   - Electron 首帧闪旧会话：仅靠 useEffect 重置不够，必须按 sessionKey 渲染期作用域化；单测要覆盖 targetId/sessionId/mode 变化的首个渲染帧。
   - 新加载态/失败提示涉及中英文案、可读名称、对比度与键盘操作；需按既有 i18n/无障碍用例验证，不能遮挡输入框或列表。
   - e2e 慢同步/弱网依赖 fake 延时，可能引入不稳定等待；沿用既有 fake 与条件等待，不写固定 sleep。
-  - Android 运行时验收用模拟器（不碰 Redmi）与真机 MIUI/键盘/性能可能有差异；若老板/Chief 要求真机证据，需等 Redmi 升级测试授权后再排，不能擅自使用。
-  - 桌面经典版范围未定：若老板选 B，本 change 范围/工期/设计要回改并另评估（本方案不假装覆盖）。
+  - Android 运行时按老板/Chief 确认用 Windows 模拟器（API 36）+ mock/代理 + 单测/结构测试验收，不碰 Redmi；模拟器与真机 MIUI/键盘/性能可能有差异，Redmi 真机不纳入本变更验收（仍等升级测试选择 ②/③），不得擅自使用。
