@@ -836,6 +836,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/compose-color-lerp-oklab-srgb-0ec2d3.yaml
+    lesson-a7d152:
+      title: 源码文本的词法扫描必须先匹配字符串字面量再匹配注释，并配可失败的最小样本自检
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-a7d152.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
