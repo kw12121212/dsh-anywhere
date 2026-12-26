@@ -1505,6 +1505,8 @@ export interface ManageStrings {
   dshAgentInputPlaceholder: string
   dshAgentUnsupported: string
   dshAgentEmpty: string
+  /** DSH Agent 会话无消息的空态（all-platform-chat-cache-first R2）：区别于 Agent 列表为空的 dshAgentEmpty。 */
+  dshAgentChatEmpty: string
   /** DSH Agent 会话进入加载态/同步失败/重试（all-platform-chat-cache-first）。 */
   loading: string
   syncFailed: string
@@ -1624,6 +1626,7 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     dshAgentInputPlaceholder: '向 Agent 发送消息…',
     dshAgentUnsupported: '当前远端不支持 DSH Agent',
     dshAgentEmpty: '暂无 DSH Agent',
+    dshAgentChatEmpty: '暂无消息',
     loading: '加载中…',
     syncFailed: '同步失败，正在显示缓存内容',
     syncFailedNoCache: '同步失败，请重试',
@@ -1753,6 +1756,7 @@ export const MANAGE_STRINGS: Record<'zh' | 'en', ManageStrings> = {
     dshAgentInputPlaceholder: 'Send message to agent...',
     dshAgentUnsupported: 'DSH Agents are not supported by this remote',
     dshAgentEmpty: 'No DSH Agents yet',
+    dshAgentChatEmpty: 'No messages yet',
     loading: 'Loading…',
     syncFailed: 'Sync failed, showing cached content',
     syncFailedNoCache: 'Sync failed, please retry',

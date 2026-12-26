@@ -350,7 +350,10 @@ export function ChatPanel({
     prevLenRef.current = 0
     earlierCursorsRef.current = []
     anchorRestoredRef.current = ''
-  }, [targetId, sessionId, mode])
+    // 已加载过分段记录随切会话/重进/换源失效（R2：当前分段是否已加载按分段键判断，不看会话整体 items）
+    loadedSegmentsRef.current = new Set()
+    loadQueuedRef.current = null
+  }, [targetId, sessionId, mode, hostId])
 
   // 页面上屏：rich 元数据、btw 卡、tip、游标与消息列表（chat 按消息 id 原地合并，room 走 applyRoomRefresh）；
   // 缓存页与在线刷新页都经它，不清空已显示内容与进行中回复
@@ -392,10 +395,15 @@ export function ChatPanel({
   }
 
   // 读取单飞（all-platform-chat-cache-first）：同目标至多一个请求在途，期间后续触发合并成排队重跑一次；
-  // 只有当前目标/分段尚无 items 时才先读本地缓存并上屏，已有内容的 feedTick 刷新与手动重试直接走网络，不重读旧缓存。
-  // 同目标单飞：在途请求按「键+分段」识别；目标/分段切换时旧请求仍在途也立即为新目标发请求，旧结果按代际丢弃
-  const loadInFlightRef = useRef<{ key: string; viewPart: number | null } | null>(null)
+  // 当前分段从未加载过时（即使同一会话其他分段已有 items）仍先读本地缓存并上屏，已加载的当前分段 feedTick 刷新与手动重试不重读旧缓存。
+  // 同目标单飞：在途请求带递增请求令牌，收尾只清仍属于本请求的标记（A→B→A 旧请求不得清新请求标记/造并发/覆盖新结果）；
+  // 目标/分段切换时旧请求仍在途也立即为新目标发请求，旧结果按代际与分段丢弃
+  const loadTokenRef = useRef(0)
+  const loadInFlightRef = useRef<{ token: number; key: string; viewPart: number | null } | null>(null)
   const loadQueuedRef = useRef<{ useTip: boolean; key: string; viewPart: number | null } | null>(null)
+  // 已加载过的分段（sessionKey + viewPart 键记录；切会话/重进/换源后在重置 effect 里失效）
+  const loadedSegmentsRef = useRef<Set<string>>(new Set())
+  const segmentKeyOf = (key: string, part: number | null): string => `${key}#${part === null ? 'latest' : `part:${part}`}`
   const runLoadLatest = async (useTip: boolean): Promise<void> => {
     const call = window.dshPixel?.call
     if (!call) return
@@ -414,11 +422,13 @@ export function ChatPanel({
           : { botId: targetId, cursor: { part: capturedViewPart } }
     const stale = (): boolean =>
       sessionKeyRef.current !== capturedKey || loadGenRef.current !== capturedGen || viewPartRef.current !== capturedViewPart
+    const segKey = segmentKeyOf(capturedKey, capturedViewPart)
+    const segLoaded = loadedSegmentsRef.current.has(segKey)
     const hadItemsAtStart = itemsRef.current.length > 0
     if (!hadItemsAtStart) setLoading(true)
-    // 两阶段读（electron-offline-first 本地优先）：先取本地缓存页上屏，再照常刷新并按消息 id 原地合并
+    // 两阶段读（electron-offline-first 本地优先）：当前分段从未加载过时先取该分段本地缓存页上屏，再照常刷新并按消息 id 原地合并
     const readCache = window.dshPixel?.offlineReadCache
-    if (readCache && !hadItemsAtStart) {
+    if (readCache && !segLoaded) {
       try {
         const hit = await readCache(endpoint, payload)
         if (stale()) return
@@ -437,11 +447,13 @@ export function ChatPanel({
     // 失败 / 离线：保留已显示的 items 与进行中回复（不清空），恢复后按 id 合并续接；
     // 有内容或无缓存都置同步失败（在线时显示内联「同步失败，正在显示缓存内容」/可读失败 + 重试，离线沿用既有离线徽标）
     if (!res.ok) {
+      loadedSegmentsRef.current.add(segKey)
       setLoading(false)
       setLoadedOnce(true)
       setSyncFailed(true)
       return
     }
+    loadedSegmentsRef.current.add(segKey)
     setSyncFailed(false)
     setLoading(false)
     setLoadedOnce(true)
@@ -456,11 +468,13 @@ export function ChatPanel({
       loadQueuedRef.current = { useTip, key, viewPart: part }
       return Promise.resolve()
     }
-    loadInFlightRef.current = { key, viewPart: part }
+    const token = ++loadTokenRef.current
+    loadInFlightRef.current = { token, key, viewPart: part }
     return runLoadLatest(useTip).finally(() => {
-      if (loadInFlightRef.current?.key === key && loadInFlightRef.current?.viewPart === part) {
-        loadInFlightRef.current = null
-      }
+      const cur = loadInFlightRef.current
+      // 只清仍属于本请求的在途标记：A→B→A 后旧请求完成不得清掉新请求的标记或替它消费排队
+      if (cur === null || cur.token !== token) return
+      loadInFlightRef.current = null
       const queued = loadQueuedRef.current
       loadQueuedRef.current = null
       if (queued && queued.key === sessionKeyRef.current && queued.viewPart === viewPartRef.current) {

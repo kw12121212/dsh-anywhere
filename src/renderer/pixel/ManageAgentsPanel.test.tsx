@@ -326,4 +326,117 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
     await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('agent recovered'))
     expect(root.querySelector('[data-testid="chat-sync-failed"]')).toBeNull()
   })
+
+  it('chat-entry-cache-first-tab-switch-refresh：在途请求时切走页签再切回仍补发刷新，旧请求不吞新请求、同 Agent 不并发', async () => {
+    const pending: { agentId: string; resolve: (value: PixelCallResult) => void }[] = []
+    let active = 0
+    let maxActive = 0
+    ;(window as { dshPixel?: unknown }).dshPixel = { offlineReadCache: vi.fn(async () => ({ hit: false })) }
+    const call = vi.fn((endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
+      if (endpoint !== 'agent-chat') return Promise.resolve({ ok: true, value: {} })
+      active += 1
+      maxActive = Math.max(maxActive, active)
+      return new Promise((resolve) => {
+        pending.push({
+          agentId: String(payload['agentId']),
+          resolve: (value) => {
+            active -= 1
+            resolve(value)
+          }
+        })
+      })
+    })
+    const root = mount(
+      <ManageAgentsPanel
+        lang="zh"
+        team={TEAM_WITH_AGENT}
+        capabilities={['agents']}
+        readOnly={false}
+        pollIntervalMs={100_000}
+        onClose={() => {}}
+        call={call}
+      />
+    )
+    await flush()
+    expect(pending.length).toBe(1)
+    expect(pending[0]!.agentId).toBe('ag-1')
+    expect(byId(root, 'chat-loading')).toBeTruthy()
+    // 请求在途时切走页签再切回
+    byId(root, 'tab-member-agents').click()
+    await flush()
+    byId(root, 'tab-dsh-agents').click()
+    await flush()
+    // 返回页签后首帧仍是加载态（不显示空态），不因旧请求的在途标记而卡住
+    expect(byId(root, 'chat-loading')).toBeTruthy()
+    expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeNull()
+    // 旧页签代际的请求返回：丢弃，不写当前状态；收尾时立即补发排队的刷新（不等下一次轮询）
+    pending[0]!.resolve({ ok: true, value: { items: [{ id: 'old', text: 'old tab response' }] } })
+    await vi.waitFor(() => expect(pending.length).toBe(2))
+    expect(maxActive).toBe(1)
+    expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('old tab response')
+    // 补发的刷新返回：上屏并结束加载态
+    pending[1]!.resolve({ ok: true, value: { items: [{ id: 'f1', text: 'returned fresh' }] } })
+    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('returned fresh'))
+    expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('old tab response')
+    expect(root.querySelector('[data-testid="chat-loading"]')).toBeNull()
+    expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeNull()
+  })
+
+  it('chat-entry-cache-first-empty-copy：DSH Agent 会话无消息空态显示「暂无消息」/ No messages yet，Agent 列表空态仍是「暂无 DSH Agent」', async () => {
+    ;(window as { dshPixel?: unknown }).dshPixel = { offlineReadCache: vi.fn(async () => ({ hit: false })) }
+    const call = vi.fn(async (endpoint: string): Promise<PixelCallResult> =>
+      endpoint === 'agent-chat' ? { ok: true, value: { items: [] } } : { ok: true, value: {} }
+    )
+    const root = mount(
+      <ManageAgentsPanel
+        lang="zh"
+        team={TEAM_WITH_AGENT}
+        capabilities={['agents']}
+        readOnly={false}
+        pollIntervalMs={10_000}
+        onClose={() => {}}
+        call={call}
+      />
+    )
+    await vi.waitFor(() => expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeTruthy())
+    expect(byId(root, 'dsh-agent-empty').textContent).toContain('暂无消息')
+    expect(byId(root, 'dsh-agent-empty').textContent).not.toContain('暂无 DSH Agent')
+    render(null, root)
+    root.remove()
+    host = null
+
+    const rootEn = mount(
+      <ManageAgentsPanel
+        lang="en"
+        team={TEAM_WITH_AGENT}
+        capabilities={['agents']}
+        readOnly={false}
+        pollIntervalMs={10_000}
+        onClose={() => {}}
+        call={call}
+      />
+    )
+    await vi.waitFor(() => expect(rootEn.querySelector('[data-testid="dsh-agent-empty"]')).toBeTruthy())
+    expect(byId(rootEn, 'dsh-agent-empty').textContent).toContain('No messages')
+    expect(byId(rootEn, 'dsh-agent-empty').textContent).not.toMatch(/[\u4e00-\u9fff]/)
+    render(null, rootEn)
+    rootEn.remove()
+    host = null
+
+    // Agent 列表为空的文案仍保留原样
+    const emptyTeam = { bots: [], agents: [], work: { agents: {} } } as PixelTeamPayload
+    const rootNoAgents = mount(
+      <ManageAgentsPanel
+        lang="zh"
+        team={emptyTeam}
+        capabilities={['agents']}
+        readOnly={false}
+        pollIntervalMs={10_000}
+        onClose={() => {}}
+        call={call}
+      />
+    )
+    await flush()
+    expect(byId(rootNoAgents, 'dsh-agents-empty').textContent).toContain('暂无 DSH Agent')
+  })
 })

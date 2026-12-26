@@ -138,8 +138,11 @@ export function ManageAgentsPanel({
     return Array.isArray(items) ? items.map((it, idx) => ({ id: it.id ?? String(idx), text: it.text ?? '' })) : []
   }
   const agentChatGenRef = useRef(0)
-  const agentLoadInFlightRef = useRef<string | null>(null)
-  const agentLoadQueuedRef = useRef<string | null>(null)
+  // 请求令牌/代际归属（R2）：agent-chat 单飞按「Agent → 请求令牌」记录，收尾只清仍属于本请求的标记；
+  // 离开/返回页签或切 Agent 时旧请求的在途标记不得吞掉新请求或丢已排队的刷新。
+  const agentReqTokenRef = useRef(0)
+  const agentInFlightRef = useRef<Map<string, number>>(new Map())
+  const agentQueuedRef = useRef<Set<string>>(new Set())
   const loadAgentChatRef = useRef<(() => void) | null>(null)
   const [agentDraft, setAgentDraft] = useState('')
   const [renameDraft, setRenameDraft] = useState('')
@@ -158,11 +161,14 @@ export function ManageAgentsPanel({
       alive && mountedRef.current && agentChatGenRef.current === gen && activeAgentIdRef.current === agentId
     const loadChat = async (): Promise<void> => {
       if (!isCurrent()) return
-      if (agentLoadInFlightRef.current === agentId) {
-        agentLoadQueuedRef.current = agentId
+      if (agentInFlightRef.current.has(agentId)) {
+        // 同 Agent 至多一请求在途；期间的触发排队一次，由在途请求收尾时用当前活动页签的加载函数补发
+        agentQueuedRef.current.add(agentId)
         return
       }
-      agentLoadInFlightRef.current = agentId
+      const token = ++agentReqTokenRef.current
+      agentQueuedRef.current.delete(agentId)
+      agentInFlightRef.current.set(agentId, token)
       try {
         const current = agentChatRef.current.agentId === agentId ? agentChatRef.current : freshAgentChat(agentId)
         // 本地优先：仅当前 Agent 尚无内容时才先读缓存上屏，再刷新；轮询/重试不重读旧缓存。
@@ -201,11 +207,13 @@ export function ManageAgentsPanel({
           syncFailed: false
         }))
       } finally {
-        if (agentLoadInFlightRef.current === agentId) {
-          agentLoadInFlightRef.current = null
-          const queued = agentLoadQueuedRef.current
-          agentLoadQueuedRef.current = null
-          if (queued === agentId && isCurrent()) void loadChat()
+        if (agentInFlightRef.current.get(agentId) === token) {
+          agentInFlightRef.current.delete(agentId)
+          const queued = agentQueuedRef.current.delete(agentId)
+          // 在途请求结束后若仍有排队的刷新且当前页签/Agent 需要它，立即用当前加载函数补发（不等下一次轮询）
+          if (queued && mountedRef.current && activeAgentIdRef.current === agentId) {
+            loadAgentChatRef.current?.()
+          }
         }
       }
     }
@@ -565,7 +573,7 @@ export function ManageAgentsPanel({
                       </ul>
                       {activeAgentId !== '' && currentAgentChat.loadedOnce && !currentAgentChat.loading && !currentAgentChat.syncFailed && agentMessages.length === 0 && (
                         <p class="pixel-manage-panel__empty" data-testid="dsh-agent-empty">
-                          {m.dshAgentEmpty}
+                          {m.dshAgentChatEmpty}
                         </p>
                       )}
                       <div class="pixel-manage-panel__composer">

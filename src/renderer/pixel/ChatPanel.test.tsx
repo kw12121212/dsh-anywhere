@@ -1828,4 +1828,134 @@ describe('进入对话先本地后同步（chat-entry-cache-first）', () => {
     expect(q('chat-sync-failed')).toBeNull()
     expect(q('chat-loading')).toBeNull()
   })
+
+  it('chat-entry-cache-first-old-part-cache：离线/失败时切到已有缓存的旧分段先读并显示该分段缓存；已加载分段刷新/重试不重读旧缓存', async () => {
+    const cacheReads: Record<string, unknown>[] = []
+    const callPayloads: Record<string, unknown>[] = []
+    const offlineReadCache = vi.fn(async (_endpoint: string, payload: Record<string, unknown>) => {
+      cacheReads.push(payload)
+      if (payload['cursor'] !== undefined) {
+        return {
+          hit: true,
+          value: {
+            sessionId: 's1',
+            items: [{ id: 'old-1', kind: 'bot', botId: 'b1', text: 'old part cached', time: 2 }],
+            cursor: null
+          }
+        }
+      }
+      return {
+        hit: true,
+        value: {
+          sessionId: 's2',
+          items: [{ id: 'new-1', kind: 'bot', botId: 'b1', text: 'latest cached', time: 1 }],
+          cursor: { part: 0, beforeSeq: 9 }
+        }
+      }
+    })
+    const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      callPayloads.push(payload)
+      if (endpoint !== 'chat') return { ok: true, value: {} }
+      return { ok: false, reason: 'network', error: 'offline' }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    const withParts = { ...propsFor('b1'), sessionId: 's2', parts: ['s1', 's2'] }
+    render(<ChatPanel {...withParts} />, document.body)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toContain('new-1'))
+    expect(msgRows()[0]!.text).toContain('latest cached')
+    // 首次只读最新分段缓存
+    expect(cacheReads).toHaveLength(1)
+    expect(cacheReads[0]!['cursor']).toBeUndefined()
+
+    // 切到旧分段：同一会话最新分段已有 items，但旧分段从未加载过 → 仍先读该分段缓存并上屏
+    const sel = q('chat-part-select') as HTMLSelectElement
+    expect(sel).not.toBeNull()
+    sel.value = '0'
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toContain('old-1'))
+    expect(msgRows().find((r) => r.id === 'old-1')?.text).toContain('old part cached')
+    expect(cacheReads.some((p) => JSON.stringify(p['cursor']) === JSON.stringify({ part: 0 }))).toBe(true)
+    await vi.waitFor(() => expect(q('chat-sync-failed')).not.toBeNull())
+    const cacheReadsAfterOldPart = cacheReads.length
+    expect(cacheReadsAfterOldPart).toBe(2)
+
+    // 已加载过的旧分段：手动重试直接走网络，不重读旧缓存
+    const callsBeforeRetry = callPayloads.length
+    ;(q('chat-sync-retry') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeRetry))
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+
+    // 切回最新分段（已加载过）：不重读缓存；feedTick 刷新同样直接走网络
+    sel.value = '1'
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeRetry + 1))
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+    const callsBeforeFeed = callPayloads.length
+    render(<ChatPanel {...withParts} feedTick={1} />, document.body)
+    await vi.waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeFeed), { timeout: 1500 })
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+  })
+
+  it('chat-entry-cache-first-aba-request-seq：A→B→A 挂起响应时旧请求不得清掉新请求标记或让两个并发，旧结果不覆盖新结果', async () => {
+    interface Pending {
+      botId: string
+      resolve: (value: unknown) => void
+    }
+    const pending: Pending[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      offlineReadCache: vi.fn(async () => ({ hit: false })),
+      call: (endpoint: string, payload: Record<string, unknown>) =>
+        endpoint === 'chat'
+          ? new Promise((resolve) => {
+              pending.push({ botId: String(payload['botId']), resolve })
+            })
+          : Promise.resolve({ ok: true, value: {} })
+    }
+    render(<ChatPanel {...propsFor('b1')} feedTick={0} />, document.body)
+    await flush()
+    render(<ChatPanel {...propsFor('b2')} feedTick={0} />, document.body)
+    await flush()
+    render(<ChatPanel {...propsFor('b1')} feedTick={0} />, document.body)
+    await flush()
+    expect(pending.map((p) => p.botId)).toEqual(['b1', 'b2', 'b1'])
+    // 旧 A 请求（第一个）返回旧内容：目标代际已过期，丢弃；此时新 A 请求仍在途
+    pending[0]!.resolve({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'stale-a', kind: 'bot', botId: 'b1', text: 'stale A', time: 1 }], cursor: null }
+    })
+    await flush(40)
+    expect(msgRows().map((r) => r.id)).not.toContain('stale-a')
+    expect(q('chat-loading')).not.toBeNull()
+    // 旧请求收尾后新 A 请求仍在途：feedTick 只能排队，不得让两个请求并发
+    render(<ChatPanel {...propsFor('b1')} feedTick={1} />, document.body)
+    await flush(380)
+    expect(pending.length).toBe(3)
+    // 旧 B 请求返回同样不得清新 A 的在途标记
+    pending[1]!.resolve({ ok: true, value: { sessionId: 'b2', items: [{ id: 'stale-b', kind: 'bot', botId: 'b2', text: 'stale B', time: 1 }], cursor: null } })
+    await flush(40)
+    expect(pending.length).toBe(3)
+    expect(msgRows().map((r) => r.id)).not.toContain('stale-b')
+    // 新 A 请求返回：旧结果不覆盖新结果，排队的 feedTick 随即补发一次
+    pending[2]!.resolve({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'new-a', kind: 'bot', botId: 'b1', text: 'newer A', time: 2 }], cursor: null }
+    })
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['new-a']))
+    await vi.waitFor(() => expect(pending.length).toBe(4))
+    expect(pending[3]!.botId).toBe('b1')
+    pending[3]!.resolve({
+      ok: true,
+      value: {
+        sessionId: 'b1',
+        items: [
+          { id: 'new-a', kind: 'bot', botId: 'b1', text: 'newest A', time: 3 },
+          { id: 'extra-a', kind: 'bot', botId: 'b1', text: 'merged extra', time: 4 }
+        ],
+        cursor: null
+      }
+    })
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['new-a', 'extra-a']))
+    expect(msgRows().find((r) => r.id === 'new-a')?.text).toContain('newest A')
+    expect(msgRows().find((r) => r.id === 'new-a')?.text).not.toContain('stale A')
+  })
 })
