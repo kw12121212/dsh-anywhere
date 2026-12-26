@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +66,7 @@ import work.keepwriting.core.MarkdownParse.InlineKind
 import work.keepwriting.core.MarkdownParse.InlinePart
 import work.keepwriting.core.MarkdownParse.MdBlock
 import work.keepwriting.dshanywhere.ui.theme.AppColors
+import work.keepwriting.dshanywhere.ui.theme.readableAccentOn
 import kotlin.time.TimeSource
 
 /**
@@ -139,7 +141,7 @@ fun MarkdownText(
                     InlineText(block.parts, onOpenLink)
                 }
                 is MdBlock.Code -> MdCodeBlock(block.code, onCopyBlock, muted = muted, surface = surface)
-                is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock)
+                is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock, surface = surface)
                 is MdBlock.Paragraph -> InlineText(block.parts, onOpenLink)
                 is MdBlock.Image -> MdImage(block)
             }
@@ -218,8 +220,12 @@ private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?, muted: C
 }
 
 @Composable
-private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?) {
+private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?, surface: Color) {
     val colors = AppColors()
+    // 「复制表格」「展开」压在气泡表面上，强调色在十档里 8 档 < 4.5（mono 两档与气泡同色只剩 1.00）：按所在表面换成可读的强调色。
+    val actionInk = readableAccentOn(MaterialTheme.colorScheme.primary, surface)
+    // 展开弹窗铺满整屏，底色是 surface 而不是气泡底。
+    val dialogInk = readableAccentOn(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surface)
     val widths = remember(table) { columnWidths(table) }
     var expanded by remember { mutableStateOf(false) }
     Surface(
@@ -245,7 +251,7 @@ private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit
                     Text(
                         tr("复制表格", "Copy table"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = actionInk,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { onCopy(work.keepwriting.core.MarkdownParse.tsv(table)) }
@@ -255,7 +261,7 @@ private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit
                 Text(
                     tr("展开", "Expand"),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = actionInk,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { expanded = true }
@@ -269,8 +275,8 @@ private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit
             Surface(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        if (onCopy != null) TextButton(onClick = { onCopy(work.keepwriting.core.MarkdownParse.tsv(table)) }) { Text(tr("复制表格", "Copy table")) }
-                        TextButton(onClick = { expanded = false }) { Text(tr("关闭", "Close")) }
+                        if (onCopy != null) TextButton(onClick = { onCopy(work.keepwriting.core.MarkdownParse.tsv(table)) }, colors = ButtonDefaults.textButtonColors(contentColor = dialogInk)) { Text(tr("复制表格", "Copy table")) }
+                        TextButton(onClick = { expanded = false }, colors = ButtonDefaults.textButtonColors(contentColor = dialogInk)) { Text(tr("关闭", "Close")) }
                     }
                     Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp)) {
                         TableGrid(table, widths, onOpenLink)
