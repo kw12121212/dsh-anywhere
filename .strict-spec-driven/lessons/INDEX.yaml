@@ -361,6 +361,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/android-edge-to-edge-ime-lift-single-layer-92c82a.yaml
+    state-feed-online-484e24:
+      title: 连接 state 就绪判定不能绑定 feed 代际，要用只在离开 ONLINE 时失效的标志
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/state-feed-online-484e24.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: state-feed-online-484e24
+  title: 连接 state 就绪判定不能绑定 feed 代际，要用只在离开 ONLINE 时失效的标志
+category: coding
+status: active
+created_at: '2026-12-26T01:59:12.367Z'
+updated_at: '2026-12-26T01:59:12.367Z'
+context: Android 原生壳在「新连接首份 state 未到达」的窗口内拦住未发送行的手动重试（fix-android-retry-before-first-state）。
+observation: 最初按 feed 连接代际（connectFeed 递增 feedGeneration）判当前连接是否已应用 state；实测 DS-Bot 0.4.3 下 feed 每约 6 秒轮换一次，每次轮换都递增代际，判据常态为 false，正常在线首次点重试必被误拦（第 3 次才成功）。另外在线发送失败的未发送行点击走 ChatController/RoomChatController.retryOutbox → dispatch，不经 NativeShell.retryFailed，只改 retryFailed 拦不住。
+takeaway: 「当前连接是否已有 state」用独立的就绪标志：首份 state 应用成功后置真，只在连接状态离开 ONLINE（以及离线缓存、换源、清缓存等清空 state 的地方）置假；feed 轮换、重建 SSE 不动它。未发送行重试有多个入口（队列行 retryFailed、控制器 retryOutbox），守卫做成统一 helper 并放在每个入口执行体的第一句。
+applies_when: 在 Android 原生壳给依赖「服务端 state 已到达」的操作（重试、补发、上传通道判定等）加连接级守卫，或打算用 feed/SSE 连接代际判定连接是否就绪时。
+occurrences:
+  - origin: fix-android-retry-before-first-state
+    date: '2026-12-26'
+    evidence: ~/.local/share/dsh-handoff/fix-android-retry-before-first-state/evidence/emulator/B-REPORT.md「与 08:44 实测（feedGeneration 版）的对照」；NativeShell.kt retryBlockedByPendingState()/stateReady；scripts/android-connection-state-guards.test.mts retry-failed-pending-state-guard
