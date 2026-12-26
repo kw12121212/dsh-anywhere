@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-town-bright-window-poll
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '只改 `e2e/pixel-town-scene-spec.spec.ts`（不改产品代码、不改其它测试）：把「小镇全景」用例后半段亮窗检测的轮询 `await expect.poll(async () => { change = await diffAfter(page, 120); return change.count }, { timeout: 4000 }).toBeGreaterThan(0)` 换掉——`diffAfter(120)` 每次只比较一个 120ms 窗口、`expect.poll` 两次尝试之间还有 100/250/500ms 空隙，live 更新落在空隙里就永远看不到（铁匠 R1 实测延迟 150/200/400/450ms 时红在 :376，旧版 150/200ms 也红在同一处）。改为在 `fake.setLive(work({ bots: { ''bot-a'': {}, ''bot-free'': {} } }))` **之前**启动页面内连续采样器：页面循环抓帧，前一次的后帧当下一次的前帧（无空隙），记录第一次非零差异的整帧包围盒（`count/minX/minY/maxX/maxY`），直到第一次变化出现或自超时；`setLive` 后用 `expect.poll` 等第一次变化出现，读取包围盒；原 `top/bottom/left/right` 的四条窗行断言原样保留；采样器在拿到第一次变化后自行停止并清理（不跨用例残留）。以铁匠探针 0/150/200/400/450/600ms 六档延迟各一轮全绿为验证基线（`chaintown.spec.ts.txt`），实现在 /tmp 沙盒按同一延迟档重跑验证并留日志。'
+  why:
+    - '`fix-flaky-test-timing` 铁匠实现评审 R1 的 B 残余（`~/.local/share/dsh-handoff/fix-flaky-test-timing/evidence/review/impl-review-r1.md` §2）：`fix-flaky-test-timing` 关闭了 `:331` 的静止判定竞态，但后半段亮窗轮询 `:376` 仍是既有空隙型竞态——`diffAfter(120)` 只看 120ms 窗，`expect.poll` 两次尝试之间还有间隔，live 更新落进空隙就永远检测不到；铁匠实测延迟 150/200/400/450ms 时红在 `:376`（旧版 150/200ms 也红在旧行号 :343，不是上单引入、也未变差）；同一份探针给出「在页面内连续采样、前一次后帧当下一次前帧」的改法，六档延迟各一轮全绿。本单只改这一条 e2e 测试。'
+scope:
+  in:
+    - 'e2e/pixel-town-scene-spec.spec.ts：在小镇全景用例 :366-376 处，在 `fake.setLive(work({ bots: { ''bot-a'': {}, ''bot-free'': {} } }))` 之前启动页面内连续采样器（新增 `startFirstChangeSampler` / `readFirstChange` / `stopFirstChangeSampler` helper：页面内循环抓帧、前次后帧当下次前帧、无空隙；第一次非零差异记录 `{count, minX, minY, maxX, maxY}` 并停止；自超时约 5s；读取后清理），`setLive` 后用 `expect.poll`（≤4s）等第一次变化出现并读取包围盒，执行原有四条窗行/门列范围断言；删除原 `diffAfter(page, 120)` 轮询循环；前半段（减少动态效果冻结/400ms 静止）不动。'
+    - 验证与证据（`~/.local/share/dsh-handoff/fix-pixel-town-bright-window-poll/evidence/impl/`）：`repro-chain.log`——/tmp 副本给 `setLive` 的 feed 推送分别加 0/150/200/400/450/600ms 延迟，各跑一次「小镇全景」用例，新版全绿，写严格整行 `CHAIN_0_GREEN`、`CHAIN_150_GREEN`、`CHAIN_200_GREEN`、`CHAIN_400_GREEN`、`CHAIN_450_GREEN`、`CHAIN_600_GREEN`、`CHAIN_ALL_OK`；旧版（基点 spec）在 150ms/200ms 延迟下红在亮窗断言/timeout，写严格整行 `CHAIN_OLD_150_RED`、`CHAIN_OLD_200_RED`（若某档实测不红，如实记录并停手回报，不伪造）；`repeat-town-5x.log`——正常无延迟下该 spec 连跑 5 轮全绿，写严格整行 `TOWN_5X_OK`；t1 门（build + 该 spec 一次 + 静态检查）与 t2 门（622B 完整回归 + verify 2/2）。
+  out:
+    - 不改产品代码（`src/**` 0 diff）与其它 e2e spec/helpers；不改亮窗断言语义与四条范围阈值、不改 `showTown`/`diffAfter`/`grabFrame`/`diffFrom` 其它用例的用法；不动 `fix-flaky-test-timing` 已归档的既有改法（A/B 前半段/D/E/F）；不并入 `pixel-chat-rich:401`、`mode-switcher:438`、C `home-access:152`、G1、G2、`ChatPanel.test.tsx:192`、`grabFrame` 跨进程传参 NIT；不新增 delta spec/tech；不改 Android/Go/构建/CI/完整回归命令/覆盖率；不做模拟器/真机；不碰别人 worktree `all-platform-chat-cache-first`。
+unchanged_behavior:
+  - 「小镇全景」用例前半段（全景布局、热区、窗行范围断言）与四条 `top/bottom/left/right` 断言不变；减少动态效果下静止画面的 400ms 断言与 B v3 逻辑不变；其它 e2e 用例/测试与产品行为零变化；完整回归命令、CI 与覆盖率不变。
