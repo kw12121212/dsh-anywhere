@@ -26,7 +26,7 @@ sections:
            - 新测试对 x1–x5 必须全红（x1–x4 红在 `signing-gate-narrow` 的整块比对；x5 红在 `signing-gate-resources-flag`；不得因语法/helper/文件缺失错），对照（不改）3 passed → `mutations.log` 写 `x1 NEW_RED`、`x2 NEW_RED`、`x3 NEW_RED`、`x4 NEW_RED`、`x5 NEW_RED`、`CONTROL_GREEN`、`MUTATIONS_ALL_OK`（另附每项失败断言/消息与 diff）。
            - 日志与变异脚本/diff 归档 `~/.local/share/dsh-handoff/fix-android-signing-gate-test-lock/evidence/impl/`（old-blindgap.log、green.log、mutations.log、mutations/…、t1-run/）；`green.log` 用 `npx vitest run scripts/android-signing-gate.test.mts` 生成，含 `3 passed`。
         4. 流程：只暂存 `scripts/android-signing-gate.test.mts` 与 change 目录提交（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_SIGNING_GATE_TEST_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠实现评审）。失败/偏差停手回报。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-signing-gate-test-lock
