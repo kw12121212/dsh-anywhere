@@ -1,12 +1,13 @@
-import { readFileSync, readdirSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 /**
  * fix-android-chat-surface-contrast 源码结构断言 + tokens 对比度实算：
  * MarkdownText 的最后两个未传真实底色的调用点（StreamingBubble、TaskBriefCard）补传 surface，
  * 让 MdCodeBlock 的 codeInk（compositeOver 真实表面）与 MdTable 的 readableAccentOn(primary, surface) 按实际底色算。
- * 结构扫描：dshanywhere/*.kt 里每处 MarkdownText( 调用（除 fun MarkdownText( 定义、注释里的提及）都必须带 surface =。
+ * 结构扫描：dshanywhere/*.kt 里每处 MarkdownText( 调用（除 fun MarkdownText( 定义、注释与字符串里的提及）都必须带 surface =。
  * 只读 Kotlin 源码文本与 testdata/design/tokens.json，不编译、不渲染。
  * 对比度算法与 scripts/android-chat-table-action-contrast.test.mts 相同（sRGB 线性化阈值 0.04045）；
  * Material 配色槽与 tokens 的对应取自 ui/theme/TeamColorScheme.kt（surfaceVariant = bubble、surfaceContainer = card）。
@@ -16,8 +17,17 @@ import { describe, expect, it } from 'vitest'
 const KOT = 'android/app/src/main/kotlin/work/keepwriting/dshanywhere'
 const read = (file: string) => readFileSync(resolve(process.cwd(), file), 'utf8')
 
-/** 去掉块注释与行注释：注释里的提及不算调用。 */
-const stripComments = (src: string): string => src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/.*$/gm, '$1')
+/**
+ * 词法级抹掉注释与字符串字面量：注释换成空格、字符串换成 ""，行数不变。
+ * 必须先匹配字符串再匹配注释——否则 MIME 字符串（星号-斜杠-星号）里的斜杠-星号会被当成块注释开头，
+ * 把后面的代码一路吞到下一个注释结束符（铁匠 R1 M1：BotChatPage.kt 因此 561/1002 行扫不到）。
+ * 字符串整体抹空后，里面的 `MarkdownText(x)` 提及与括号都不再参与调用扫描。
+ */
+const stripComments = (src: string): string =>
+  src.replace(
+    /"""[\s\S]*?"""|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])'|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    (m) => (m[0] === '/' ? ' ' : '""'),
+  )
 
 /** 片段在 text 里恰好出现一次，返回其下标（防别处再放一份同样的片段来凑断言）。 */
 function only(text: string, needle: string): number {
@@ -98,32 +108,79 @@ function inOrder(text: string, parts: string[], what: string): void {
 
 const count = (text: string, needle: string): number => text.split(needle).length - 1
 
+/** 扫一个目录下的 Kotlin 源：返回每处 MarkdownText( 的「文件名 + 折叠空白后的实参表」，fun MarkdownText( 定义单列。 */
+function scanCallers(dir: string): { seen: string[]; missing: string[]; definitions: string[]; files: string[] } {
+  const files = readdirSync(dir).filter((name) => name.endsWith('.kt'))
+  // 词法扫描：抹掉注释与字符串后，每个 MarkdownText( 调用的实参表都必须带 surface =；fun MarkdownText( 定义排除
+  //（形参表里的 `surface: Color = …` 不是调用传参，不能被当成调用放行）。
+  const missing: string[] = []
+  const seen: string[] = []
+  const definitions: string[] = []
+  for (const name of files) {
+    const src = stripComments(readFileSync(resolve(dir, name), 'utf8'))
+    for (const call of everyCall(src, 'MarkdownText(')) {
+      const args = call.args.replace(/\s+/g, ' ')
+      if (call.at >= 4 && src.slice(call.at - 4, call.at) === 'fun ') {
+        definitions.push(`${name}${args}`)
+        continue
+      }
+      seen.push(`${name}${args}`)
+      if (!/(^|[(,\s])surface\s*=/.test(args)) missing.push(`${name}: ${args}`)
+    }
+  }
+  return { seen, missing, definitions, files }
+}
+
 describe('聊天 Markdown 调用点传真实底色', () => {
   it('markdown-surface-callers：所有 MarkdownText( 调用都带 surface =；StreamingBubble / TaskBriefCard 传各自外层 Surface 的颜色', () => {
-    const dir = resolve(process.cwd(), KOT)
-    const files = readdirSync(dir).filter((name) => name.endsWith('.kt'))
-    expect(files.length, 'dshanywhere 目录应有 Kotlin 源文件').toBeGreaterThan(10)
-    // 逐文件词法扫描：去掉注释后，每个 MarkdownText( 调用的实参表都必须带 surface =；fun MarkdownText( 定义排除，
-    // 但定义要恰好被排除 1 处（形参表里的 `surface: Color = …` 不是调用传参，不能被当成调用放行）。
-    const missing: string[] = []
-    const seen: string[] = []
-    const definitions: string[] = []
-    for (const name of files) {
-      const src = stripComments(read(`${KOT}/${name}`))
-      for (const call of everyCall(src, 'MarkdownText(')) {
-        const args = call.args.replace(/\s+/g, ' ')
-        if (call.at >= 4 && src.slice(call.at - 4, call.at) === 'fun ') {
-          definitions.push(`${name}${args}`)
-          continue
-        }
-        seen.push(`${name}${args}`)
-        if (!/(^|[(,\s])surface\s*=/.test(args)) missing.push(`${name}: ${args}`)
-      }
+    // 先对最小样本自检扫描器本身（铁匠 R1 M1：旧扫描器把 CreateDocument("*/*") 里的 /* 当块注释开头，
+    // 吞掉 BotChatPage.kt 561/1002 行，盲区里加漏传照样全绿）。自检必须能在扫描器退化时变红。
+    const tmp = mkdtempSync(join(tmpdir(), 'md-surface-scan-'))
+    const sample = (name: string, body: string) => writeFileSync(join(tmp, name), body)
+    try {
+      // 行数必须保持：注释换空格、字符串换 ""，都不能把后面的代码挪走或吞掉。
+      const lines = 'val a = CreateDocument("*/*") { uri ->\nval b = "https://x.invalid/a//b"\n// MarkdownText(x)\n/* MarkdownText(y) */\nval c = 1\n'
+      const stripped = stripComments(lines)
+      expect(stripped.split('\n'), 'stripComments 应保持行数').toHaveLength(lines.split('\n').length)
+      expect(stripped, '字符串里的 /* 与 // 不得触发注释').toContain('val b = ""')
+      expect(stripped, '字符串应被抹成空串').not.toContain('*/*')
+
+      // 自检 1："*/*" 之后（真实盲区的形态）出现漏传调用，必须被扫到。
+      sample('A.kt', 'val mime = "*/*"\n@Composable\nprivate fun P(t: String) { MarkdownText(t) }\n')
+      expect(scanCallers(tmp).missing, '"*/*" 之后加漏传调用应被扫到').toEqual(['A.kt: (t)'])
+
+      // 自检 2：字符串里的 `//` 之后加漏传调用，必须被扫到。
+      sample('A.kt', 'val url = "https://x.invalid/a//b"\nMarkdownText(u)\n')
+      expect(scanCallers(tmp).missing, '字符串里的 // 之后加漏传调用应被扫到').toEqual(['A.kt: (u)'])
+
+      // 自检 3：raw string 里的提及不算调用，但其后的漏传调用要被扫到。
+      sample('A.kt', 'val raw = """MarkdownText(raw)"""\nMarkdownText(r)\n')
+      expect(scanCallers(tmp).missing, 'raw string 之后加漏传调用应被扫到').toEqual(['A.kt: (r)'])
+
+      // 自检 4：注释与字符串里的提及都不算调用（既不误红、也不凑 seen）。
+      sample('A.kt', '// MarkdownText(x)\n/* MarkdownText(y) */\nval s = "MarkdownText(z)"\nval raw = """MarkdownText(w)"""\nMarkdownText(ok, surface = c)\n')
+      const ok = scanCallers(tmp)
+      expect(ok.missing, '注释 / 字符串里的提及不得被判成漏传').toEqual([])
+      expect(ok.seen, '只应扫到真正的那一处调用').toEqual(['A.kt(ok, surface = c)'])
+
+      // 自检 5：注释里的括号不参与配对。
+      sample('A.kt', '// 不配对的 (\nMarkdownText(\n  text,\n  surface = c,\n)\n')
+      expect(scanCallers(tmp).missing, '注释里的括号不得打乱多行调用的配对').toEqual([])
+    } finally {
+      rmSync(tmp, { recursive: true, force: true })
     }
+
+    // 再扫真实源码。
+    const dir = resolve(process.cwd(), KOT)
+    const { seen, missing, definitions, files } = scanCallers(dir)
+    expect(files.length, 'dshanywhere 目录应有 Kotlin 源文件').toBeGreaterThan(10)
     expect(definitions, 'fun MarkdownText( 定义应恰好 1 处').toHaveLength(1)
     expect(definitions[0], '定义的形参表应带 surface 缺省值').toContain('surface: Color = MaterialTheme.colorScheme.surface')
     expect(seen.length, '应扫到 MarkdownText 的调用点').toBeGreaterThanOrEqual(6)
     expect(missing, '这些 MarkdownText( 调用没有传 surface =').toEqual([])
+    // 防回归：真实 BotChatPage.kt 第 173 / 728 行有 "*/*"（原盲区在其后），StreamingBubble 的调用必须仍被扫到。
+    expect(seen.filter((line) => line.startsWith('BotChatPage.kt(')), 'BotChatPage.kt 应恰扫到 2 处调用（气泡 + 流式气泡，都在 "*/*" 之后）').toHaveLength(2)
+    expect(seen, 'StreamingBubble 的调用应在扫描结果里（在 "*/*" 字符串之后）').toContain('BotChatPage.kt(text, surface = MaterialTheme.colorScheme.surfaceContainer)')
     // 本次补传的两处精确文本。
     const chat = read(`${KOT}/BotChatPage.kt`)
     const streaming = 'internal fun StreamingBubble(text: String) {'
