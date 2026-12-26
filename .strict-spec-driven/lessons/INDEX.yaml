@@ -851,6 +851,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/animator-duration-scale-1-0-bb2469.yaml
+    dom-04ecd5:
+      title: 固定等待、固定拍数或「一段时间没在动」的静止窗口都不能证明异步更新已落地：要等持久状态变化（文本、DOM 条件、与更新前基准帧不同）
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/dom-04ecd5.yaml
+    e2e-98a647:
+      title: e2e 轮询「一段时间内有无变化」时每轮只采样一小段、两轮之间有空隙会漏掉更新：要在页面内连续采样、不留空隙
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-98a647.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

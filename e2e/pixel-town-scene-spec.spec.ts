@@ -166,6 +166,28 @@ async function canvasPixel(page: Page, cssX: number, cssY: number): Promise<{ r:
   )
 }
 
+/** 抓当前画布整帧（Uint32Array 拷贝），作 live 更新前的基准帧。 */
+const grabFrame = (page: Page): Promise<Uint32Array> =>
+  page.evaluate(async () => {
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    const buf = ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0)
+    return Array.from(new Uint32Array(buf)) as unknown as Uint32Array
+  })
+
+/** 当前帧与基准帧不同的像素数：持久性比较，不依赖时间窗（diffAfter 只能看一段时间内在不在动，挡不住「此刻静止、稍后才到」的更新）。尺寸不同按全不同计。 */
+async function diffFrom(page: Page, baseline: Uint32Array): Promise<number> {
+  return page.evaluate(async (snap) => {
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    const cur = new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0))
+    if (cur.length !== snap.length) return cur.length
+    let n = 0
+    for (let i = 0; i < cur.length; i++) if (cur[i] !== snap[i]) n++
+    return n
+  }, baseline)
+}
+
 const isBackground = (p: { r: number; g: number; b: number; a: number } | null): boolean =>
   p === null || (p.a === 255 && Math.abs(p.r - BACKGROUND.r) + Math.abs(p.g - BACKGROUND.g) + Math.abs(p.b - BACKGROUND.b) <= 12)
 
@@ -325,9 +347,20 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     // 有人工作的建筑亮窗：把小甲改成工作中后只有窗行变化——变化区域落在平台组包围盒的窗行（立面行 y=7 的上一行 y=6，门列 9 及其 ±2 列）里
     // 【适配理由：electron-office-idle-stroll 起空闲小人会踱步，广场上的小丙在全景可见；本条验证的是减少动态效果下没有可见动画时不重绘，
     //   让小丙处于工作中（不空闲）即可保住「静止画面」的前提，断言原样保留】
-    fake.setLive(work({ bots: { 'bot-free': {} } }))
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.waitForTimeout(400)
+    // live 更新经 feed 推送异步落地，晚到量不定：先等减少动态效果把场景冻结，再抓基准帧、推 live，
+    // 等「当前帧 ≠ 基准帧」确认更新已落地（持久性比较，不靠时间窗猜），等它静止后才量 400ms
+    await expect
+      .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果应先把场景冻结' })
+      .toBe(0)
+    const liveBaseline = await grabFrame(page)
+    fake.setLive(work({ bots: { 'bot-free': {} } }))
+    await expect
+      .poll(async () => diffFrom(page, liveBaseline), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' })
+      .toBeGreaterThan(0)
+    await expect
+      .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果下画面应在 live 更新落地后静止' })
+      .toBe(0)
     expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)
     // 【适配理由：同上，下发给小甲的工作状态同时带上小丙，免得小丙回到空闲后在下一帧踱步、混进「只有窗行变化」的比对】
     fake.setLive(work({ bots: { 'bot-a': {}, 'bot-free': {} } }))

@@ -36,6 +36,13 @@ async function waitForWindowByUrl(app: ElectronApplication, predicate: (url: str
   throw new Error(`timed out waiting for window; current=${app.windows().map((w) => w.url()).join(', ')}`)
 }
 
+/** 点击会关闭该窗口的按钮：点击动作本身与 window.close() 抢先后 Playwright 会报 Target page closed，窗口确已关即视为点击成功。 */
+async function clickClosing(win: Page, selector: string): Promise<void> {
+  await win.locator(selector).click().catch((e) => {
+    if (!win.isClosed()) throw e
+  })
+}
+
 async function clickMenuItem(app: ElectronApplication, menuLabel: string, itemLabel: string): Promise<void> {
   const clicked = await app.evaluate(
     ({ Menu }, { mLabel, iLabel }) => {
@@ -180,7 +187,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       // 通过设置窗口保存带 token 的地址，建立 persist:dsh 会话
       const settings = await openSettingsViaMenu(app)
       await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
-      await settings.locator('#save').click()
+      await clickClosing(settings, '#save')
       await expect.poll(() => settings.isClosed()).toBe(true)
 
       await expect(pixelPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
@@ -338,7 +345,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
 
       const settings1 = await openSettingsViaMenu(app)
       await settings1.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
-      await settings1.locator('#save').click()
+      await clickClosing(settings1, '#save')
       await expect.poll(() => settings1.isClosed()).toBe(true)
       await expect(pixelPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
 
@@ -436,7 +443,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await mainPage.locator('#change-url').click()
       const settings1 = await waitForWindowByUrl(app, (u) => u.includes('view=settings'))
       await settings1.waitForLoadState('domcontentloaded')
-      await settings1.locator('#cancel').click()
+      await clickClosing(settings1, '#cancel')
       await expect.poll(() => settings1.isClosed()).toBe(true)
 
       // 重启 fake 在原端口上，点击重试恢复（此时无 cookie → 401 重认证页）
@@ -449,7 +456,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       const settings2 = await waitForWindowByUrl(app, (u) => u.includes('view=settings'))
       await settings2.waitForLoadState('domcontentloaded')
       await settings2.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
-      await settings2.locator('#save').click()
+      await clickClosing(settings2, '#save')
       await expect.poll(() => settings2.isClosed()).toBe(true)
       await waitForRemoteHeading(app, 'harness /')
     } finally {

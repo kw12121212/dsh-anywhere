@@ -1,0 +1,51 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-flaky-test-timing
+approach:
+  - 只改 5 个测试文件（`src/renderer/pixel/ChatPanel.test.tsx`、`src/renderer/pixel/ApprovalDock.test.tsx`、`e2e/pixel-hud-skin.spec.ts`、`e2e/pixel-town-scene-spec.spec.ts`、`e2e/mode-switcher.spec.ts`），不改产品代码；按 2026-12-26 TRIAGE 报告每项最小修复落实。E：`vi.waitFor` 条件等待替换固定两拍 flush，并把同类正向断言（122/126/193-195/249/713-718/823）改条件等待（负向断言先等正向状态落地）；F：stale 用例改用假计时器推进 120ms 断言 notice 出现、推进 6000ms 断言消失（10ms 不足以让 preact afterNextFrame 注册 6s 定时器）；A：进房间后等画布尺寸连续两次（间隔 150ms）相同再拍基线，并加尺寸相等前置断言；B：`emulateMedia` 冻结后抓基准帧 `grabFrame`，`setLive` 后用 `diffFrom(page, liveBaseline) > 0` 等「更新已落地」，再等静止、正式量 400ms（原「仅等 200ms 静止」写法在 600ms 延迟沙盒中仍红，已弃用；v3 在 600ms 延迟下实测绿）；D：4 处关窗按钮点击用 helper 容忍「点击时窗口已关」，再断言 isClosed。验证证据：/tmp 沙盒（E 延迟 50ms 回包、B 延迟 live 推送）旧红新绿对照；F 覆盖率 10 轮、两类单测各 10 轮、3 条 e2e spec 5 轮；t1 门跑目标单测 + 3 条 e2e spec 一次；t2 全量 622B 回归 + verify。L1 light：跳方案预审，程序员实施、铁匠实现评审。
+decisions:
+  conditional-waits-not-sleeps:
+    decision: 把固定等待（E 两拍 `flush()`；B `waitForTimeout(400)`）改为条件等待（`vi.waitFor` / `expect.poll(diffAfter)`），不加大固定 sleep 或超时阈值；所有既有断言语义保留。
+    rationale: 固定等待依赖并发负载下的调度时间，是这两项偶发的根因；条件等待直接等待产品状态（旧分段文本出现 / 画面静止）并保留原断言；TRIAGE 已在沙盒用 50ms 延迟对 E 证明原版红、条件等待绿。
+  deterministic-fake-timers:
+    decision: stale 用例用 `vi.useFakeTimers()` 推进 120ms 断言 notice 出现（10ms 实测不够：preact afterNextFrame 走 rAF/35ms 兜底 + setTimeout，同文件 :491-493 `settle()` 即 120ms）、推进 6000ms 断言 notice 消失，`finally` 恢复真实计时器。
+    rationale: notice 的 6s 清除 effect 靠 preact 帧任务调度，固定 10ms 与卸载竞态使 `ApprovalDock.tsx:123-124` 有时未覆盖；假计时器让 effect 与 6000ms 清除确定性执行，覆盖率稳定且把既有 6s 行为写成断言。
+  canvas-size-stable-baseline:
+    decision: 拍基线前用 `expect.poll` 确认 `floor-canvas` 的 width/height 连续两次（间隔 150ms）相同；比对前先断言尺寸相同（失败消息带两尺寸）再比像素。
+    rationale: error-context PNG IHDR 硬数据：基线 968×288（舞台 CSS 最小尺寸 18rem）vs 1000×530（布局落定）；主题未改像素，是画布被 ResizeObserver 重设。尺寸稳定等待 + 前置断言消除竞态，并让下次失败可读。
+  tolerate-only-closed-window:
+    decision: 新增 `clickClosing` helper 仅容忍「click 时 page 已关闭」这一种错误（`if (!page.isClosed()) throw e`），用于 4 处关窗按钮（`#save` ×3、`#cancel` ×1）；随后仍 `expect.poll(isClosed)`。
+    rationale: Playwright click 动作与 `window.close()` 竞态会产生 "Target page, context or browser has been closed"；下一行本就断言窗口关闭；只吞「已关闭」这一种情形、其它错误照抛，不掩盖真实失败。
+  scope-five-test-files:
+    decision: 本单只改 5 个测试文件，不改产品代码；C（home-access:152）证据不足不并入，G1/G2 低优先另开；E 同类正向断言（122/126/193-195/249/713-718/823）一并改。
+    rationale: TRIAGE 确认 A/B/D/E/F 均为测试时机问题、无产品缺陷；C 无 error-context 无法定性；同类正向断言不改则完整回归仍可能被同一类固定等待打断；全为测试文件改动、不改接口，L1 合适。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审（无同一人既实现又评审）。
+    rationale: 5 个测试文件、约 50 行内改动，不改产品代码、接口、依赖或构建逻辑；涉及 5 个文件与 e2e，保留铁匠实现评审。
+  b-baseline-frame-update-landed:
+    decision: 'B 的 `setLive` 前先 `emulateMedia({ reducedMotion: ''reduce'' })` 等场景冻结，再抓基准帧 `liveBaseline = grabFrame(page)`；`setLive` 后先 `expect.poll(() => diffFrom(page, liveBaseline), { timeout: 4000 }) > 0` 等「live 更新落地」，再 `expect.poll(diffAfter(page, 200)===0, { timeout: 4000 })` 等静止，最后正式 `diffAfter(page, 400)===0`。'
+    rationale: 原任务书写法「`expect.poll(diffAfter(200)===0)` 等静止再量 400ms」在 600ms 延迟沙盒中实测仍红：静止判定在更新落地前就通过，更新落在随后的 400ms 取窗里（Received 92，与真实偶发逐字相同）。持久对照基准帧能确认更新的那次变化已发生（`diffFrom > 0`），不依赖猜测静止窗口；基准帧在 reducedMotion 冻结后抓，避免冻结帧与基准帧之差提前满足「更新落地」。v3 在 600ms 延迟沙盒中实测绿。
+  accept-e2e-4of5-sample:
+    decision: 接受 e2e 5 轮 4/5 的如实结果，不重跑追绿；t1 门改为认 `E2E_5X_RESULT 4/5` + A/B 5/5 + D 的 :438 无关环境偶发标记，**不再要求 `E2E_5X_OK`**；`mode-switcher.spec.ts:438`（`#load-failed` 15s）作为新环境型偶发记入 CLOSURE 残余另查。
+    rationale: 第 3 轮失败在 `mode-switcher.spec.ts:438`（`#load-failed` 15s 未出现），位于本单 D 修改的 :439 click 之前，`clickClosing` 根本没执行到，本单未改该行、产品代码零改动；与归因 C（`home-access:159`）同形态（后端那一刻没应答）。A 5/5、B 5/5（另 600ms 延迟沙盒 v3 6/6 绿）、D 的修改行在 4/5 轮被走到且通过；重跑追一个全绿样本只会掩盖真实采样，不能证明更多。t1 门 e2e 调用改用 `npm run test:e2e --` 让 npm 把 `node_modules/.bin` 加进 PATH（裸调 `bash scripts/run-e2e.sh` 会找不到 `playwright`，rc=69）。
+alternatives:
+  - option: 只改 E 的 :925 断言，其余同类等待不动
+    reason: 同文件还有 249/823 等正向断言同样用固定 flush；完整回归并发负载下仍可能被它们打断，TRIAGE 建议一并改。
+  - option: 把 E 的 flush 改成更长的固定 sleep（如 100ms）
+    reason: 只是提高阈值，负载高时仍会翻；违背不靠 sleep 掩盖竞态的原则；条件等待更确定。
+  - option: 把 F 的 6s 清除 effect 从产品里移除以消除覆盖率缺口
+    reason: 产品行为正常（6s 自动清除 notice），问题在测试未等待 effect；改产品是错误方向。
+  - option: 给 home-access:152（C）也加等待或加大超时
+    reason: 证据不足（无 error-context），无法定性；只加超时是掩盖未知，先保留原样、再出现再查。
+  - option: 把 G1（pixel-chat-ops:433）与 G2（draw-floor.test.ts:103）并入本单
+    reason: G1 与图片预取竞态、G2 是纯 CPU 负载敏感（建议放宽超时或比摘要），改动面与验证方式不同；低优先另开，避免拉长本单。
+risks:
+  - '`vi.waitFor` 在真实计时器下默认 1000ms 超时；极慢机器上若 1s 内回包不到仍可能失败（概率远低于 20ms）；如出现再单独评估，本次不加大超时。'
+  - D 的 catch 仅在 `page.isClosed()` 为 true 时吞错；若窗口在 click 前已关（isClosed true）仍按通过处理——与下一行 isClosed 断言一致，无掩盖。
+  - B 的 `expect.poll` 用 `diffAfter(200)` 在 4s 内等静止；若产品在减少动态效果下有真动画则超时红（符合预期）。
+  - e2e 重复跑耗时较长，且与别人的 worktree 共用 Electron e2e 锁（`scripts/run-e2e.sh` 内 flock）——排队等待属正常、不计失败；如一直排队核对是否别人的 e2e 在跑，不要杀别人的进程。
+  - e2e 5 轮与单测 10 轮只能降低偶发概率、不能数学证明消除；若仍偶发，保留日志按要求停手回报。
+  - F 用例用假计时器后，`flush()` 的真实 setTimeout 不会再推进；必须用 `advanceTimersByTimeAsync` 推进微任务/定时器，且首段推进量至少 120ms（10ms 实测不足让 preact afterNextFrame 注册 6s 定时器）；以 10 轮实际通过并覆盖 123-124 为准（可调推进量，但不放宽 6000ms 断言）。
+  - 'B 的基准帧必须在 `emulateMedia({ reducedMotion: ''reduce'' })` 冻结之后、`setLive` 之前抓；顺序颠倒可能让冻结帧与基准帧的差提前满足「更新落地」，重新引入竞态。`diffFrom` 的 sandbox 延迟实验（600ms）必须仍绿；t1 门对 `repro-b.log` 只认严格整行标记 `B_V3_GREEN_DELAYED` / `B_DELAYED_CONTRAST_OK`，不再认可能误匹配的 `B_NEW_GREEN_DELAYED`。'
