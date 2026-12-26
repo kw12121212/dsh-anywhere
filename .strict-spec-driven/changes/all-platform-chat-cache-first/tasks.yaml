@@ -120,7 +120,7 @@ sections:
         test "$(sha256sum android/app/build/outputs/apk/debug/app-debug.apk | awk '{print $1}')" = "$(awk '{print $1}' "$EV/android-apk.sha256")"
     cross-platform-test-matrix:
       text: 两端实现都完成后的同一树目标测试矩阵复核，确认 Android + Electron（ChatPanel、ManageAgentsPanel、e2e；含 PixelShell 透传 online、ManageAgentsPanel 单飞/不重读缓存）集成无回归并归档日志。运行：全部 scripts/android-*.test.mts、android/core JUnit（含 ChatEntryStateTest）、:app assembleDebug、npm run typecheck、ChatPanel.test.tsx 与 ManageAgentsPanel.test.tsx、npm run build、e2e/pixel-offline-first.spec.ts。任一失败先修相关实现/测试再重跑，不跳过不弱化无关断言。将 /tmp/all-platform-chat-cache-first/targeted-*.log 复制到 ~/.local/share/dsh-handoff/all-platform-chat-cache-first/evidence/impl/。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
