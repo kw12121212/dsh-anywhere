@@ -431,13 +431,17 @@ test.describe('electron-office-chat-ops-wiring', () => {
   })
 
   test('⑨ 群聊看图调用 image { sessionId: roomId, attachmentId } 并打开放大灯箱', async () => {
-    // 主进程会对各会话页内的图片做预取（electron-offline-first），image 请求不再只有点击产生的那一次；
-    // 预取可能落在「点击」到「缩略图出现」这段窗口里（排在点击请求之前或之后；本夹具下它的载荷与点击的相同），
-    // 所以只断言点击「查看图片」新增的请求里包含这一份精确载荷，不要求它是唯一或最后一个。
+    // 主进程会对各会话页内的图片做预取（electron-offline-first），image 请求不再只有点击产生的那一次。
+    // 先等预取全部到齐再取基线：调度器（src/main/pixel-sync.ts 的 schedule/known）按目标去重，每个会话只发一次、到齐后不再重发，
+    // 所以窗口内新增的 image 请求只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。
+    // 6 = 本夹具 4 个 bot + 2 个 room 共 6 个会话的图片预取目标；夹具会话数变化时同步改这个数。
+    await expect
+      .poll(() => new Set(s.payloadsOf('image').map((p) => p['sessionId'])).size, { timeout: 20_000 })
+      .toBe(6)
     const imageRequestsBefore = s.payloadsOf('image').length
     await s.page.getByTestId('chat-load-image-btn').first().click()
     await expect(s.page.getByTestId('rich-img-thumb').first()).toBeVisible()
-    expect(s.payloadsOf('image').slice(imageRequestsBefore)).toContainEqual({ sessionId: 'room-1', attachmentId: 'att-1' })
+    expect(s.payloadsOf('image').slice(imageRequestsBefore)).toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])
     await s.page.getByTestId('rich-img-thumb').first().click()
     await expect(s.page.getByTestId('rich-img-lightbox')).toBeVisible()
     await s.page.getByTestId('rich-img-close').click()

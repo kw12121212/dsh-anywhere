@@ -8,12 +8,15 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-27T01:44:40.976Z'
-updated_at: '2026-12-27T01:44:40.976Z'
+updated_at: '2026-12-27T15:54:13.562Z'
 context: 修 e2e/pixel-chat-rich.spec.ts 用例 ⑭（选旧分段）的偶发失败（fix-flaky-test-followups）；当天完整回归两次红在同一条断言
 observation: '断言 expect(fake.apiRequests.filter(r => r.endpoint === "chat").at(-1)?.payload).toEqual({ botId, cursor: { part: 0 } }) 偶发红，Received 是不带 cursor 的 { botId }：选旧分段后主进程预取（src/main/pixel-sync.ts:75，只写缓存）又发了一次同类 chat 请求把它顶掉，而分段文本其实已正确渲染。把「必须是最后一个」当成功条件，等于把产品里合法的后台请求当成失败'
-takeaway: 断言某次操作发出的请求时，不要断言它是请求序列的最后一个或与后台同类请求比先后；在操作前记录请求总数作基线，操作后只看新增的那一段，断言其中包含目标载荷（toContainEqual）；需要「恰好一次」时在新增段内计数
-applies_when: e2e 或集成测试里断言某个请求是最后一个或第一个、或依赖它与后台同类请求的先后顺序，而主进程或页面存在会自动再发同类请求的后台行为（预取、轮询、重连刷新、缓存水合）
+takeaway: 断言某次操作发出的请求时，不要断言它是请求序列的最后一个或与后台同类请求比先后；在操作前记录请求总数作基线，操作后只看新增的那一段。若后台同类请求（预取、轮询、重连刷新等）可能在操作窗口内才发出，先按去重后的目标数等它到齐（如 new Set(payloads.map(key)).size === N，超时即红）再取基线，新增段就能精确 toEqual；只断言「包含」会在后台请求落窗且产品载荷错误时假绿，在未到齐的段内计数会误红
+applies_when: e2e 或集成测试里断言某个请求是最后一个或第一个、或依赖它与后台同类请求的先后顺序，而主进程或页面存在会自动再发同类请求的后台行为（预取、轮询、重连刷新、缓存水合）；或后台同类请求可能落在操作窗口内、需要精确断言新增请求时
 occurrences:
   - origin: fix-flaky-test-followups
     date: '2026-12-27'
     evidence: ~/.local/share/dsh-handoff/fix-pixel-town-bright-window-poll/evidence/impl/t2-attempt1/regression.log（224 过 1 败，:401）；~/.local/share/dsh-handoff/fix-flaky-test-followups/evidence/impl/repeat-chatrich.log（探针 later_refresh：新断言真、旧断言假）；~/.local/share/dsh-handoff/fix-flaky-test-followups/evidence/review/impl-r1-probe/（铁匠把预取推迟到选段之后：旧红新绿）
+  - origin: fix-pixel-chat-ops-image-prefetch
+    date: '2026-12-27'
+    evidence: ~/.local/share/dsh-handoff/fix-pixel-chat-ops-image-prefetch/evidence/impl/repro-prefetch.log（c-new：产品载荷变异 sessionId→bot-1 下旧写法 toContainEqual 被新 spec 的精确 toEqual 拦住；全套/慢 1.5s 绿）；~/.local/share/dsh-handoff/fix-pixel-chat-ops-image-prefetch/evidence/review/impl-review-r1.md（铁匠复验：单筛 ⑨ + 首条 image 应答慢 4.5s，旧版 toContainEqual 2/2 假绿、新版 2/2 红在 toEqual）

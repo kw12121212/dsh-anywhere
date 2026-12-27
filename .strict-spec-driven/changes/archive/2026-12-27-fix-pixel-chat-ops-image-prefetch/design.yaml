@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-chat-ops-image-prefetch
+approach:
+  - '只改 `e2e/pixel-chat-ops.spec.ts` 用例 ⑨：在取基线前 `await expect.poll(() => new Set(s.payloadsOf(''image'').map((p) => p[''sessionId''])).size, { timeout: 20_000 }).toBe(6)` 等 6 个会话的图片预取到齐，再 `imageRequestsBefore = s.payloadsOf(''image'').length`；点击后断言恢复 `toEqual([{ sessionId: ''room-1'', attachmentId: ''att-1'' }])`；注释同步（去掉旧的放宽说明、写明预取到齐与 6 的由来）。验证：`repro-prefetch.log`（原样 10 passed、会话集合 6、等待耗时；所有图片慢 1.5s 绿；预取落窗+载荷变异时新红/旧假绿对照；`PREFETCH_ALL_OK`）、`repeat-chatops-5x.log`（5 轮 `CHATOPS_5X_OK`）、t1 门（build + 整份 spec 一次 + 静态检查）、t2 门（622B + verify 2/2）。L1 light：跳方案预审、铁匠实现评审。'
+decisions:
+  wait-prefetch-before-baseline:
+    decision: 点击前等 6 个会话的图片预取请求到齐再取基线
+    rationale: 预取目标按 `src/main/pixel-sync.ts` 的 schedule/known 去重、到齐后不再重发；等齐后窗口内只剩点击产生的 image 请求，可恢复精确 `toEqual`。铁匠 R1 副本已验证（原样绿、全部图片慢 1.5s 绿、变异红、整份 10 passed），单筛多约 3 秒。
+  restore-exact-equal:
+    decision: '恢复精确 `toEqual([{ sessionId: ''room-1'', attachmentId: ''att-1'' }])`'
+    rationale: '`toContainEqual` 在「预取落窗 + 点击载荷错误」时会假绿（铁匠 R1 实测）；等齐预取后不再需要放宽，精确断言同时堵住误红与假绿。'
+  keep-magic-6-documented:
+    decision: 数字 6（4 bots + 2 rooms 的预取目标）硬编码，但注释写清由来与同步要求
+    rationale: 预取目标数由夹具会话数决定（conversationTargets：4 bots + 2 rooms）；夹具变化时同步改 6，注释已写明（铁匠 NIT 提示的代价）。
+  lane-light:
+    decision: lane=light、L1；无 delta spec / tech / scene
+    rationale: 只改 1 个 e2e spec 的一个用例、不改产品行为与接口；按技能规则纯技术变更不造 delta spec；团队规矩：技术标准由架构师定，本单不写 delta tech。
+alternatives:
+  - option: 保持 toContainEqual 不动、不加等待
+    reason: 「预取落窗 + 点击载荷错误」时假绿的窗口仍在，未关闭残余。
+  - option: 等固定时长（如 waitForTimeout 3000）再取基线
+    reason: 靠猜预取完成时间；负载高或应答慢（1.5 秒）时仍会漏，且更慢。
+  - option: 按 image 请求总数达到 6 条判到齐（不按会话去重）
+    reason: 重复或重试请求也会让总数满 6 而提前放行；按 distinct sessionId 判更准（铁匠建议的读法）。
+  - option: 去掉图片预取（改产品）或改 fake 行为
+    reason: 产品预取是既有设计（electron-offline-first）；测试应适应，不改产品。
+risks:
+  - 6 是夹具会话数（4 bots + 2 rooms）的硬编码：夹具变化不同步会红在 poll 超时；注释写明。
+  - poll 超时 20_000ms：若预取因产品缺陷永不到齐，该用例会等满 20s 后红（之前是点击后才暴露）；这是预期守卫，正常等待应约 3s 内完成（证据记录等待耗时）。
+  - 沙盒变异改产品/fake 文件后必须恢复，不能进提交；延迟开关等只放沙盒副本。
+  - 假绿对照（旧版）本机三种构造均未复现（整套时 6 个预取都在基线前发出；单筛 ⑨ 窗口里只有点击请求），按实测如实记录、不伪造、不作门；改用产品载荷变异（sessionId→bot-1）证明新 spec 红在精确 `toEqual`。e2e 共用 flock 排队正常、不动别人进程；主仓回归起跑前按五项条件实测。
