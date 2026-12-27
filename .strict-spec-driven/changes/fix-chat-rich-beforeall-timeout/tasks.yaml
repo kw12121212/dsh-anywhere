@@ -19,7 +19,7 @@ sections:
            - 不改 13 项断言用例、3 个 standalone 用例（⑭/⑦/⑫）、`RICH_CHAT_PAYLOAD`、`scrollIntoViewAndSettle`、`openPixelChat` 流程与返回值。
         3. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-chat-rich-beforeall-timeout/evidence/impl/`）：`repro-beforeall.log`（上面 a/b/c 全在，严格整行 `BEFOREALL_STEP_TIMINGS`、`BEFOREALL_OLD_SLOW_RED`、`BEFOREALL_NEW_SLOW_GREEN`、`BEFOREALL_ALL_OK`；`BEFOREALL_ORIGINAL_NOT_REPRODUCED` 若未复现也写）；`repeat-chatrich-5x.log`——build 后整份 spec 连跑 5 轮全过（每轮 14 passed）→ 严格整行 `CHATRICH_5X_OK`；t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查 + 标记）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留；空转 Kotlin 守护只结束自己拉起的 PID），不改主仓。
         4. 流程：只暂存 `e2e/pixel-chat-rich.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_CHATRICH_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B + verify 2/2；主仓回归起跑前按既有五条实测，遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档/不合 dev/不清理 worktree**（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-chat-rich-beforeall-timeout
