@@ -297,6 +297,27 @@ async function stopFirstChangeSampler(page: Page): Promise<void> {
   })
 }
 
+/**
+ * 固定场景节拍（lesson testing/e2e-3-340985）：在页面内包装 `window.setTimeout`，只丢弃 delay === 150 的排程，其余原样透传。
+ * 150 = `src/renderer/pixel/animation-clock.ts` 的 `BEAT_MS`——渲染层唯一用 150ms 定时器的地方是动画时钟；它的浏览器环境
+ * （PixelShell.tsx `browserClockEnv`）每次排程都现读 `window.setTimeout`，所以包装对已创建的时钟同样生效。返回 0 而不是排程：
+ * 时钟把「handle !== null」当作有一拍在排队，之后不再续排，场景 tick 就此停住——狗 / 蝴蝶不再每 20 拍换格、空闲小人不再踱步，
+ * 「静止画面」与首次变化采样只由本用例的 live 更新引起。减少动态效果（states-reduced-motion affectsScene=false）本身不阻止这些重绘，
+ * 所以要在测量前固定节拍，而不是加长等待。
+ * 返回前等 400ms：让包装前已排队的最后一拍（≤150ms）落地，不混进后面的静止检查。
+ * 耦合：`BEAT_MS` 若改动，本包装失效——用例里紧跟的 3300ms 静止自检会稳定变红，不会静默变脆。
+ */
+async function freezeSceneBeat(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const realSetTimeout = window.setTimeout.bind(window) as (handler: TimerHandler, timeout?: number, ...args: unknown[]) => number
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 150) return 0
+      return realSetTimeout(handler, timeout, ...args)
+    }) as typeof window.setTimeout
+  })
+  await page.waitForTimeout(400)
+}
+
 interface Cell {
   x: number
   y: number
@@ -421,14 +442,17 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     expect(isBackground(await canvasPixel(page, roadX, roadY)), '两个街区之间的主路应有画面').toBe(false)
     // 全景里街上的小人才画：小丙坐在广场的开放工位上；小甲在平台组工位 (8,2) 上，被屋顶盖住——他在建筑里的活动迹象由亮窗表达。
     // 有人工作的建筑亮窗：把小甲改成工作中后只有窗行变化——变化区域落在平台组包围盒的窗行（立面行 y=7 的上一行 y=6，门列 9 及其 ±2 列）里
-    // 【适配理由：electron-office-idle-stroll 起空闲小人会踱步，广场上的小丙在全景可见；本条验证的是减少动态效果下没有可见动画时不重绘，
-    //   让小丙处于工作中（不空闲）即可保住「静止画面」的前提，断言原样保留】
+    // 【适配理由：场景 tick 每 150ms 加一拍，狗 / 蝴蝶每 20 拍（约 3 秒）换格、空闲小人按段踱步，减少动态效果不阻止这些重绘
+    //   （states-reduced-motion affectsScene=false，属产品设计）。测量前用 freezeSceneBeat 固定场景节拍，让静止与首次变化只由本用例的
+    //   live 更新引起（lesson e2e-3-340985）；夹具照旧让广场上的小丙处于工作中（不空闲）】
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    // live 更新经 feed 推送异步落地，晚到量不定：先等减少动态效果把场景冻结，再抓基准帧、推 live，
-    // 等「当前帧 ≠ 基准帧」确认更新已落地（持久性比较，不靠时间窗猜），等它静止后才量 400ms
+    await freezeSceneBeat(page)
+    // live 更新经 feed 推送异步落地，晚到量不定：先等画面静止（节拍已冻结），再用 3300ms 自检跨过换格周期确认节拍确实停住，
+    // 然后抓基准帧、推 live，等「当前帧 ≠ 基准帧」确认更新已落地（持久性比较，不靠时间窗猜），等它静止后才量 400ms
     await expect
-      .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果应先把场景冻结' })
+      .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '场景节拍冻结后画面应静止' })
       .toBe(0)
+    expect((await diffAfter(page, 3300)).count, '冻结后跨过环境生物换格周期（约 3 秒）画面仍不变').toBe(0)
     const liveBaseline = await grabFrame(page)
     fake.setLive(work({ bots: { 'bot-free': {} } }))
     await expect
@@ -438,7 +462,7 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
       .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果下画面应在 live 更新落地后静止' })
       .toBe(0)
     expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)
-    // 【适配理由：同上，下发给小甲的工作状态同时带上小丙，免得小丙回到空闲后在下一帧踱步、混进「只有窗行变化」的比对】
+    // 【适配理由：live 载荷照旧同时带上小丙（保持与原用例同一份更新）；节拍已冻结，这里不会再有踱步混进「只有窗行变化」的比对】
     await startFirstChangeSampler(page)
     fake.setLive(work({ bots: { 'bot-a': {}, 'bot-free': {} } }))
     await expect
@@ -449,10 +473,11 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     const bottom = m.toWorldY(change.maxY + 1)
     const left = m.toWorldX(change.minX)
     const right = m.toWorldX(change.maxX + 1)
-    expect(top, '变化区域（亮起的窗）在窗行里').toBeGreaterThanOrEqual(6 * 16 - 1)
-    expect(bottom, '变化区域（亮起的窗）在窗行里').toBeLessThanOrEqual(7 * 16 + 1)
-    expect(left, '变化区域在门列及其左侧的窗').toBeGreaterThanOrEqual((9 - 2) * 16 - 1)
-    expect(right, '变化区域在门列及其右侧的窗').toBeLessThanOrEqual((9 + 2 + 1) * 16 + 1)
+    const where = `变化框：minX=${change.minX} maxX=${change.maxX} minY=${change.minY} maxY=${change.maxY}（画布物理像素，共 ${change.count} 像素）`
+    expect(top, `变化区域（亮起的窗）在窗行里；${where}`).toBeGreaterThanOrEqual(6 * 16 - 1)
+    expect(bottom, `变化区域（亮起的窗）在窗行里；${where}`).toBeLessThanOrEqual(7 * 16 + 1)
+    expect(left, `变化区域在门列及其左侧的窗；${where}`).toBeGreaterThanOrEqual((9 - 2) * 16 - 1)
+    expect(right, `变化区域在门列及其右侧的窗；${where}`).toBeLessThanOrEqual((9 + 2 + 1) * 16 + 1)
     await stopFirstChangeSampler(page)
   })
 
