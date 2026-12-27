@@ -42,7 +42,7 @@ sections:
         - 禁止把「缺 unchanged」放宽为通过；禁止放宽为「HTTP 200 即通过」。重试耗尽时 FAIL 并写明尝试次数与最终 revision。
         - 重试循环内自行解析响应（状态码/JSON/ok），不得调用会在非 200 或 ok!=true 时立即 fail(...) 的 parseOk(...)（否则重试期间会多打印 FAIL 行、破坏 ^FAIL 计数）；循环结束后统一输出恰好 1 条 PASS 或 1 条 FAIL。
         完成后提交，并对真实服务跑本任务命令：须 PASS=155（原 155 项，含修复后的两探针与 c047）且 FAIL=0；原始日志留在 /tmp（含目标主机不入库），回报贴 PASS/FAIL 计数、两探针行与退出码。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-dsh-040-dsbot-0415-compat" && umask 077 && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && DSH_SPIKE_TARGET="$("$HOME/.local/bin/dsh-url")" android/gradlew -p android/core runSpike > /tmp/compat-spike-t3.log 2>&1 && test "$(grep -c '^FAIL' /tmp/compat-spike-t3.log)" = 0 && test "$(grep -c '^PASS ' /tmp/compat-spike-t3.log)" = 155 && grep -q '^PASS api-state-since ' /tmp/compat-spike-t3.log && grep -q '^PASS api-state-since-live ' /tmp/compat-spike-t3.log && grep -q '^PASS c047-update-check .*dsh.current=0.4.0-rc.1' /tmp/compat-spike-t3.log
     dsh04-direct-probes:
       text: |-
