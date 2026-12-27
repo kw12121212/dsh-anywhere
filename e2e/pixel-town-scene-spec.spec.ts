@@ -166,18 +166,31 @@ async function canvasPixel(page: Page, cssX: number, cssY: number): Promise<{ r:
   )
 }
 
-/** 抓当前画布整帧（Uint32Array 拷贝），作 live 更新前的基准帧。 */
-const grabFrame = (page: Page): Promise<Uint32Array> =>
-  page.evaluate(async () => {
+type FrameWindow = { __frameBaseline?: Uint32Array }
+
+/**
+ * 在页面内抓当前画布整帧存为基准帧（`window.__frameBaseline`），作 live 更新前的对照；不把整帧传回 Node。
+ * 基准帧留在页面内：整帧约 28 万个数，旧做法（整帧转数组跨进程序列化传回 Node、每次比较再传回页面）单次约 1.2 秒，
+ * 4 秒的 `expect.poll` 只够约 3 轮；现在跨进程只回传差异数，一次几毫秒。
+ */
+async function saveFrameBaseline(page: Page): Promise<void> {
+  await page.evaluate(() => {
     const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
     const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
     const buf = ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0)
-    return Array.from(new Uint32Array(buf)) as unknown as Uint32Array
+    const pixels = new Uint32Array(buf)
+    ;(window as unknown as FrameWindow).__frameBaseline = pixels
   })
+}
 
-/** 当前帧与基准帧不同的像素数：持久性比较，不依赖时间窗（diffAfter 只能看一段时间内在不在动，挡不住「此刻静止、稍后才到」的更新）。尺寸不同按全不同计。 */
-async function diffFrom(page: Page, baseline: Uint32Array): Promise<number> {
-  return page.evaluate(async (snap) => {
+/**
+ * 当前帧与页面内基准帧不同的像素数：持久性比较，不依赖时间窗（diffAfter 只能看一段时间内在不在动，挡不住「此刻静止、稍后才到」的更新）。
+ * 比较语义同旧 `diffFrom`（逐像素比较，尺寸不同按全不同计）；只把差异数回传给 Node。
+ */
+async function diffFromBaseline(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const snap = (window as unknown as FrameWindow).__frameBaseline
+    if (snap === undefined) throw new Error('基准帧不存在：先调用 saveFrameBaseline')
     const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
     const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
     const cur = new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0))
@@ -185,7 +198,14 @@ async function diffFrom(page: Page, baseline: Uint32Array): Promise<number> {
     let n = 0
     for (let i = 0; i < cur.length; i++) if (cur[i] !== snap[i]) n++
     return n
-  }, baseline)
+  })
+}
+
+/** 删除页面内的基准帧；每条用例结束前调用，不跨用例残留。 */
+async function clearFrameBaseline(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    delete (window as unknown as FrameWindow).__frameBaseline
+  })
 }
 
 const isBackground = (p: { r: number; g: number; b: number; a: number } | null): boolean =>
@@ -462,10 +482,11 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
       .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '场景节拍冻结后画面应静止' })
       .toBe(0)
     expect((await diffAfter(page, 3300)).count, '冻结后跨过环境生物换格周期（约 3 秒）画面仍不变').toBe(0)
-    const liveBaseline = await grabFrame(page)
+    // 基准帧留在页面内（saveFrameBaseline），跨进程只回传差异数：轮询一次只要几毫秒，4 秒上限内能轮询更多次
+    await saveFrameBaseline(page)
     fake.setLive(work({ bots: { 'bot-free': {} } }))
     await expect
-      .poll(async () => diffFrom(page, liveBaseline), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' })
+      .poll(async () => diffFromBaseline(page), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' })
       .toBeGreaterThan(0)
     await expect
       .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果下画面应在 live 更新落地后静止' })
@@ -488,6 +509,7 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     expect(left, `变化区域在门列及其左侧的窗；${where}`).toBeGreaterThanOrEqual((9 - 2) * 16 - 1)
     expect(right, `变化区域在门列及其右侧的窗；${where}`).toBeLessThanOrEqual((9 + 2 + 1) * 16 + 1)
     await stopFirstChangeSampler(page)
+    await clearFrameBaseline(page)
   })
 
   test('跨街区委派：小人沿主路逐格走到另一街区的建筑，出门第一格落在主路上、相邻两拍只差一格；到达后可进入建筑并返回小镇全景', async () => {

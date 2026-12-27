@@ -886,6 +886,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/touched-promise-88bf06.yaml
+    e2e-window-page-evaluate-5c6887:
+      title: e2e 要反复与大块基准数据（整帧、长数组等）比较时，把基准留在页面内（window 上的类型化数组）、跨进程只回传判定结果（差异数 / 布尔）；不要每轮把整块数据经 page.evaluate 参数来回序列化——单次可达数秒，会把轮询上限吃光
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-window-page-evaluate-5c6887.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
