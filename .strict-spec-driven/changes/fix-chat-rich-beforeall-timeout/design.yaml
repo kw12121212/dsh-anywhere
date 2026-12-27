@@ -8,13 +8,13 @@ approach:
 decisions:
   explicit-step-timeouts:
     decision: setup 各步显式超时与可定位消息（launch 60s、findWin 30s、loadState 30s、7 处 expect/click/fill 15s）
-    rationale: 原链只有 60s hook 总预算兜底，`findWin` 的 expect.poll 却用默认 5s（过紧）、locator 动作与 loadState 无显式超时（过松且无定位）；显式化后慢步要么在自己的预算内成功、要么报出是哪一步，不再只报通用 hook timeout。
+    rationale: 原链只有 60s hook 总预算兜底：`findWin` 的 expect.poll 用默认 5s（过紧）；旧版 click 实测自带 30s 默认上限会点名；`waitForLoadState` 无显式超时；`electron.launch` 默认上限 180s 超过 60s（原故障已由铁匠 R1 定位到 launch 握手未完成、原因未知）。显式化后慢步在自己的预算内成功或点名报出哪一步（新版原样 14 passed；按钮/输入框/窗口不出现分别在 15/15/30s 点名；旧版 launch 慢 65s 只报 hook timeout，新版会点名 electron.launch 并带日志），不再只报通用 hook timeout。
   hook-budget-120s:
     decision: beforeAll 内 test.setTimeout(120_000)（仅该 hook 预算；config 的 60s 不变）
     rationale: config 的 60s 是给全部用例的通用值；此 hook 要把冷启动+完整设置链做完（历史首轮冷启动>60s、3 个 standalone 用例各 1.2–1.7s）。预算只加给该 hook，且配合各步显式超时与探针证据，不是孤立加超时。
   probe-evidence:
     decision: 先探针后改：记录冷/暖各步耗时 + 65s 慢 setup 对照（旧红/新绿）；原始偶发能复现则记、不能则如实写
-    rationale: 根因未定前，用确定性慢 setup 证明 hook 预算瓶颈与新版有效；原始偶发（1/9）可能无法复现，如实记录不伪造。
+    rationale: 铁匠 R1 经遗留用户目录定位原故障为「electron.launch 握手未完成（原因未知）」；本单做到卡住时能点名、不保证原故障以后会绿。用确定性慢 setup 证明 hook 预算瓶颈与新版有效；原始偶发 3 轮未复现，如实记录不伪造。
   lane-light:
     decision: lane=light、L1；无 delta spec / tech / scene
     rationale: 只改 1 个 e2e spec 的 setup 超时与预算、不改产品行为与接口；按技能规则纯技术变更不造 delta spec；团队规矩：技术标准由架构师定，本单不写 delta tech。
@@ -29,6 +29,6 @@ alternatives:
     reason: 靠猜耗时、变慢且不落定；不采用。
 risks:
   - 数字（60/30/15/120）是工程余量；探针若显示正常某步接近/超过 15s（如冷启动 fill 等），按实测调整并同步门（先报告再 modify）。
-  - 原始偶发（1/9）可能无法复现，CLOSURE 如实写「根因未定/未复现」；以 65s 慢 setup 对照证明预算瓶颈与新版有效。
   - 'test.setTimeout(120_000) 只影响该 hook、不影响 standalone 用例；`timeout: 15_000` 恰 7 处，避免误改 13 项断言。'
   - 探针的 65s 慢 setup 只在 /tmp 副本里插、不能进提交；沙盒副本跑完删；e2e 共用 flock 排队正常、不动别人进程；主仓回归起跑前按五项条件实测。
+  - 原始偶发已由铁匠 R1 定位到 electron.launch 握手未完成（原因未知、握手为何没完成仍未知）；本单做到卡住时点名、不保证原故障以后会绿；CLOSURE 照此写；以 65s 慢 setup 对照与 launch 慢 65s 沙盒证明旧版只报 hook timeout、新版点名 electron.launch。
