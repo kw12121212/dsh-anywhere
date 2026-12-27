@@ -20,7 +20,7 @@ sections:
         3. 再跑该单测文件：旧红新绿 → `probe-late-snapshot.log` 追加 `LATE_SNAPSHOT_NEW_SAVED`、`LATE_SNAPSHOT_ALL_OK`（并把旧红/新绿两次命令与输出都留档）。`SettingsAboutTab.test.tsx` 既有用例须全过。
         4. `npm run build` 后跑 `e2e/pixel-about-update.spec.ts` 3 轮全过 → `repeat-about-3x.log` → 严格整行 `ABOUT_UPDATE_3X_OK`（e2e flock 排队正常、不杀别人进程；e2e 保持零改动）。
         5. 流程：只暂存 `src/renderer/pixel/SettingsAboutTab.tsx`、`src/renderer/pixel/SettingsAboutTab.test.tsx` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（下面 command；EXIT=0 且 `T1_LATE_SNAPSHOT_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B + verify 2/2）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档/不合 dev/不清理 worktree**（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-about-source-late-snapshot
