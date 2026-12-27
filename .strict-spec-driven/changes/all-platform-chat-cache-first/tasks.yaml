@@ -679,7 +679,7 @@ sections:
         3) android-apk.sha256 为最终 debug APK 一行 sha256+文件名并与当前 worktree 的 android/app/build/outputs/apk/debug/app-debug.apk 一致；REPORT.md 写明 R4、AVD/设备、最终 APK sha256、a–k 步骤/时间线/偏差；android-emulator.log 保留完整操作日志；测后只停自己启动的模拟器/mock/代理，IME 恢复。环境不可用或无法取证时停手报架构师/Chief，留日志，不伪造证据。
 
         基线实跑（R4 修订前 HEAD c4306781）：bash 命令退出码 1，首个失败点 test -d "$HOME/Code/dsh-anywhere-diag/evidence-logs/all-platform-chat-cache-first/r4"（R4 新证据目录尚未生成，预期红）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd "$(git rev-parse --show-toplevel)"
