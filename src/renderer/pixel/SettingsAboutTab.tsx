@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import type {
   OfficeAboutInfo,
   OfficeCheckUpdateResult,
@@ -57,6 +57,8 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
   const [info, setInfo] = useState<OfficeAboutInfo | null>(null)
   const homeBound = info?.homeBound === true
   const [sourceInput, setSourceInput] = useState('')
+  /** 用户已输入 / 保存 / 清除更新源后，晚到的挂载快照不得覆盖它（快照只是初始值）；以后新增改 sourceInput 的入口也要置位 */
+  const sourceTouchedRef = useRef(false)
   const [sourceStatus, setSourceStatus] = useState<string | null>(null)
   const [sourceError, setSourceError] = useState<string | null>(null)
 
@@ -124,7 +126,8 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
     void client.officeAboutInfo().then((data) => {
       if (!active) return
       setInfo(data)
-      setSourceInput(data.updateSource ?? '')
+      // 已绑定家里电脑时以快照为准（绑定期间输入本来就不能保存，见规格 old-settings-while-bound）；否则用户已触碰就让路
+      if (data.homeBound === true || !sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')
       // 挂载时读快照：设置页随时可能关掉再开，进行中 / 已校验的状态要从主进程恢复
       const u = data.update
       if (u) {
@@ -152,6 +155,7 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
   }, [api])
 
   const handleSaveSource = async (): Promise<void> => {
+    sourceTouchedRef.current = true
     setSourceError(null)
     setSourceStatus(null)
     const res = await client.officeSetUpdateSource(sourceInput)
@@ -167,6 +171,7 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
   }
 
   const handleClearSource = async (): Promise<void> => {
+    sourceTouchedRef.current = true
     setSourceError(null)
     setSourceStatus(null)
     const res = await client.officeSetUpdateSource('')
@@ -258,7 +263,10 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
           aria-label={t.aboutOfficeSourceLabel}
           data-testid="about-update-source-input"
           readOnly={homeBound}
-          onInput={(e) => setSourceInput((e.target as HTMLInputElement).value)}
+          onInput={(e) => {
+            sourceTouchedRef.current = true
+            setSourceInput((e.target as HTMLInputElement).value)
+          }}
         />
       </label>
       {homeBound && <p data-testid="about-home-bound">{t.aboutOfficeHomeBound}</p>}

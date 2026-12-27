@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { OfficeUpdateProgressEvent } from '../../main/pixel-channels'
+import type { OfficeAboutInfo, OfficeUpdateProgressEvent, OfficeUpdateSourceResult } from '../../main/pixel-channels'
 import { SettingsAboutTab, type OfficeUpdateApi } from './SettingsAboutTab'
 
 const flush = (ms = 25): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
@@ -117,6 +117,87 @@ describe('SettingsAboutTab（关于 DSH Office 与自更新）', () => {
     await flush()
     expect(root.querySelector('[data-testid="about-install-confirm"]')).toBeNull()
     expect(installMock).not.toHaveBeenCalled()
+  })
+
+  it('晚到的挂载快照不覆盖用户已输入的更新源：点保存仍提交该地址并显示已保存', async () => {
+    // 挂载快照晚到：officeAboutInfo 先挂起，等用户已经输入之后才 resolve（负载下 IPC 变慢时的真实时序）
+    let resolveAbout: (v: OfficeAboutInfo) => void = () => {}
+    const lateAbout = new Promise<OfficeAboutInfo>((resolve) => {
+      resolveAbout = resolve
+    })
+    const { api } = makeApi({ officeAboutInfo: () => lateAbout })
+    const root = mount(<SettingsAboutTab lang="zh" api={api} />)
+    const url = 'https://updates.example.test/new'
+    const input = byId(root, 'about-update-source-input') as HTMLInputElement
+    input.value = url
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(input.value).toBe(url)
+
+    // 快照此刻才到，且 updateSource 为 null：它只是初始值，不得盖掉用户已输入的地址
+    const base = makeApi()
+    const defaultInfo = await base.api.officeAboutInfo()
+    resolveAbout({ ...defaultInfo, updateSource: null })
+    await flush()
+    expect(input.value).toBe(url)
+
+    byId(root, 'about-update-source-save').click()
+    await flush()
+    expect(api.officeSetUpdateSource).toHaveBeenCalledTimes(1)
+    expect(api.officeSetUpdateSource).toHaveBeenCalledWith(url)
+    expect(byId(root, 'about-source-status').textContent).toContain('已保存')
+  })
+
+  it('已绑定时晚到的快照仍把手工更新源显示为已存源且只读', async () => {
+    let resolveAbout: (v: OfficeAboutInfo) => void = () => {}
+    const lateAbout = new Promise<OfficeAboutInfo>((resolve) => {
+      resolveAbout = resolve
+    })
+    const { api } = makeApi({ officeAboutInfo: () => lateAbout })
+    const root = mount(<SettingsAboutTab lang="zh" api={api} />)
+    const input = byId(root, 'about-update-source-input') as HTMLInputElement
+    input.value = 'https://updates.example.test/new'
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(input.value).toBe('https://updates.example.test/new')
+
+    // 快照此刻才到，且已绑定家里电脑：绑定期间输入本来就不能保存，应以快照里的已存源为准（old-settings-while-bound）
+    const base = makeApi()
+    const defaultInfo = await base.api.officeAboutInfo()
+    resolveAbout({ ...defaultInfo, homeBound: true, updateSource: 'https://updates.example.test/saved' })
+    await flush()
+    expect(input.value).toBe('https://updates.example.test/saved')
+    expect(input.readOnly).toBe(true)
+  })
+
+  it('清除在途时晚到的快照不把已存源填回输入框，清除完成后显示已清除', async () => {
+    // 快照未到、什么都没输就点清除：清除请求在途时快照才到（带着已存源），不得填回输入框
+    let resolveAbout: (v: OfficeAboutInfo) => void = () => {}
+    let resolveClear: (v: OfficeUpdateSourceResult) => void = () => {}
+    const lateAbout = new Promise<OfficeAboutInfo>((resolve) => {
+      resolveAbout = resolve
+    })
+    const pendingClear = new Promise<OfficeUpdateSourceResult>((resolve) => {
+      resolveClear = resolve
+    })
+    const { api } = makeApi({ officeAboutInfo: () => lateAbout, officeSetUpdateSource: vi.fn(() => pendingClear) })
+    const root = mount(<SettingsAboutTab lang="zh" api={api} />)
+    const input = byId(root, 'about-update-source-input') as HTMLInputElement
+    byId(root, 'about-update-source-clear').click()
+    await flush()
+    expect(api.officeSetUpdateSource).toHaveBeenCalledTimes(1)
+    expect(api.officeSetUpdateSource).toHaveBeenCalledWith('')
+
+    const base = makeApi()
+    const defaultInfo = await base.api.officeAboutInfo()
+    resolveAbout({ ...defaultInfo, updateSource: 'https://updates.example.test/saved' })
+    await flush()
+    expect(input.value).toBe('')
+
+    resolveClear({ ok: true, sourceUrl: null })
+    await flush()
+    expect(input.value).toBe('')
+    expect(byId(root, 'about-source-status').textContent).toContain('已清除')
   })
 
   it('sha256 校验失败显示拒绝提示且不渲染安装按钮', async () => {
