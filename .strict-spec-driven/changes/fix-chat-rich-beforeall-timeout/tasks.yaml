@@ -1,0 +1,127 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-chat-rich-beforeall-timeout
+sections:
+  Implementation:
+    stabilize-beforeall:
+      text: |-
+        修 `e2e/pixel-chat-rich.spec.ts` 的 `beforeAll` 60s 偶发超时（`fix-flaky-test-followups` 首轮第 1 轮：build 后首次启动 + 别人重型任务，`beforeAll hook timeout of 60000ms exceeded`，`openPixelChat` 链内无显式分步超时；根因未定，先探针再稳妥化，不靠单纯加超时）。只改这一个 spec 文件 + change 目录，不改产品代码。L1 light。
+
+        1. **先做探针**（/tmp 沙盒，不改主仓）：
+           a) 在 /tmp 副本给 `openPixelChat` 各步打点（fake.start / electron.launch / findWin(pixel) / waitForLoadState / expect unconfigured / click 设置按钮 / findWin(settings) / fill #settings-url / click #save / expect online / click room-cell / expect pixel-chat）：跑 build 后首次冷启动 1 轮 + 连跑 2 轮暖启动，写 `evidence/impl/repro-beforeall.log` 各步 ms 与严格整行 `BEFOREALL_STEP_TIMINGS`（照实数字）。
+           b) 65s 慢 setup 对照：/tmp 副本在 `openPixelChat` 开头（`fake.start()` 前）插 `await new Promise((r) => setTimeout(r, 65_000))`：旧版（未改 spec 的当前版本）跑一次应红在 `beforeAll hook timeout of 60000ms exceeded` → `BEFOREALL_OLD_SLOW_RED`；新版（下面第 2 步改完后）同一 65s 慢 setup 应绿（14 passed）→ `BEFOREALL_NEW_SLOW_GREEN`。
+           c) 若 a) 能复现原始偶发（hook >60s 或某步异常慢）如实记录；不能复现也如实写 `BEFOREALL_ORIGINAL_NOT_REPRODUCED`；全齐写 `BEFOREALL_ALL_OK`。
+        2. **产品文件修改** `e2e/pixel-chat-rich.spec.ts`：
+           - `openPixelChat` 内 setup 各步显式超时（clock 用毫秒数字，注释写含义）：`electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...env, XDG_CONFIG_HOME: userDataDir }, timeout: 60_000 })`；`findWin` 的 `expect.poll` 加 `{ timeout: 30_000, message: '窗口应在 30 秒内出现' }`；`await targetPage.waitForLoadState('domcontentloaded', { timeout: 30_000 })`；以下 7 处各加 `{ timeout: 15_000 }`：`expect(targetPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'unconfigured', { timeout: 15_000 })`、`targetPage.locator('button').first().click({ timeout: 15_000 })`、`settings.locator('#settings-url').fill(..., { timeout: 15_000 })`、`settings.locator('#save').click({ timeout: 15_000 })`、`expect(targetPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })`、`targetPage.getByTestId('room-cell').first().click({ timeout: 15_000 })`、`expect(targetPage.getByTestId('pixel-chat')).toBeVisible({ timeout: 15_000 })`。
+           - `test.beforeAll(async () => {` 内第一行加 `test.setTimeout(120_000)`（仅该 hook 预算；config 的 60s 不变），注释写明依据（冷启动链 + 探针数字）。
+           - 不改 13 项断言用例、3 个 standalone 用例（⑭/⑦/⑫）、`RICH_CHAT_PAYLOAD`、`scrollIntoViewAndSettle`、`openPixelChat` 流程与返回值。
+        3. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-chat-rich-beforeall-timeout/evidence/impl/`）：`repro-beforeall.log`（上面 a/b/c 全在，严格整行 `BEFOREALL_STEP_TIMINGS`、`BEFOREALL_OLD_SLOW_RED`、`BEFOREALL_NEW_SLOW_GREEN`、`BEFOREALL_ALL_OK`；`BEFOREALL_ORIGINAL_NOT_REPRODUCED` 若未复现也写）；`repeat-chatrich-5x.log`——build 后整份 spec 连跑 5 轮全过（每轮 14 passed）→ 严格整行 `CHATRICH_5X_OK`；t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查 + 标记）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留；空转 Kotlin 守护只结束自己拉起的 PID），不改主仓。
+        4. 流程：只暂存 `e2e/pixel-chat-rich.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_CHATRICH_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B + verify 2/2；主仓回归起跑前按既有五条实测，遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档/不合 dev/不清理 worktree**（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-chat-rich-beforeall-timeout
+        D=/tmp/chat-rich-beforeall-timeout
+        mkdir -p "$D"
+        E=e2e/pixel-chat-rich.spec.ts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-chat-rich-beforeall-timeout/evidence
+        EI="$EV/impl"
+        test -s "$E"
+        grep -qF 'test.setTimeout(120_000)' "$E"
+        grep -qF 'timeout: 60_000' "$E"
+        grep -qF 'timeout: 30_000' "$E"
+        grep -qF '窗口应在 30 秒内出现' "$E"
+        test "$(grep -cF 'timeout: 15_000' "$E")" = 7
+        grep -qF 'name: ' "$E" || true
+        grep -qF 'rich-tools-toggle' "$E"
+        test -s "$EI/repro-beforeall.log"
+        for m in BEFOREALL_STEP_TIMINGS BEFOREALL_OLD_SLOW_RED BEFOREALL_NEW_SLOW_GREEN BEFOREALL_ALL_OK; do grep -qxF "$m" "$EI/repro-beforeall.log"; done
+        test -s "$EI/repeat-chatrich-5x.log"
+        grep -qxF 'CHATRICH_5X_OK' "$EI/repeat-chatrich-5x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/pixel-chat-rich\.spec\.ts|\.strict-spec-driven/changes/fix-chat-rich-beforeall-timeout/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- "$E" > "$D/t1-e2e.log" 2>&1
+        grep -qE '14 passed \([0-9.]+s\)' "$D/t1-e2e.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
+        echo T1_CHATRICH_OK
+  Verification:
+    final-gate:
+      text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-chat-rich-beforeall-timeout` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/pixel-chat-rich.spec.ts` 含 `test.setTimeout(120_000)`、`timeout: 60_000`、`timeout: 30_000`、`窗口应在 30 秒内出现`、`timeout: 15_000` 恰 7 处、`rich-tools-toggle`），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件与 change 目录、非测试文件 0 改动；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2582 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-chat-rich-beforeall-timeout/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。**主仓回归起跑前按既有五条实测**（主仓 cwd 活跃 0；全机无别人 vitest/playwright/e2e/test:coverage/Gradle 客户端；Kotlin/Gradle 守护不忙 ticks 增量 >20 才算忙；e2e 锁 FREE；load1 < 1.0 连续约 60 秒），遇争用保留证据停手回报、最多一次重跑。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。'
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-chat-rich-beforeall-timeout
+        D=/tmp/chat-rich-beforeall-timeout
+        mkdir -p "$D"
+        E=e2e/pixel-chat-rich.spec.ts
+        test -s "$E"
+        grep -qF 'test.setTimeout(120_000)' "$E"
+        grep -qF 'timeout: 60_000' "$E"
+        grep -qF 'timeout: 30_000' "$E"
+        grep -qF '窗口应在 30 秒内出现' "$E"
+        test "$(grep -cF 'timeout: 15_000' "$E")" = 7
+        grep -qF 'rich-tools-toggle' "$E"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/pixel-chat-rich\.spec\.ts|\.strict-spec-driven/changes/fix-chat-rich-beforeall-timeout/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.spec\.ts|\.strict-spec-driven/changes/fix-chat-rich-beforeall-timeout/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-chat-rich-beforeall-timeout > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

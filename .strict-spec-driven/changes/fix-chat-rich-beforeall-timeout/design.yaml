@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-chat-rich-beforeall-timeout
+approach:
+  - 只改 `e2e/pixel-chat-rich.spec.ts`：先沙盒探针（各步耗时冷/暖 + 65s 慢 setup 对照：旧红新绿），再实现——`openPixelChat` 各 setup 等待/动作显式超时与消息（electron.launch 60s、findWin expect.poll 30s + message、waitForLoadState 30s、7 处 expect/click/fill 15s），`test.beforeAll` 内 `test.setTimeout(120_000)`，注释写清数字依据；不改断言与 standalone 用例。验证：`repro-beforeall.log`（耗时、65s 慢 setup 旧红 `BEFOREALL_OLD_SLOW_RED` / 新绿 `BEFOREALL_NEW_SLOW_GREEN`、`BEFOREALL_ALL_OK`）、`repeat-chatrich-5x.log`（5 轮 14 passed `CHATRICH_5X_OK`）、t1 门（build + 该 spec 一次 + 静态检查）、t2 门（622B + verify 2/2）。L1 light：跳方案预审、铁匠实现评审。
+decisions:
+  explicit-step-timeouts:
+    decision: setup 各步显式超时与可定位消息（launch 60s、findWin 30s、loadState 30s、7 处 expect/click/fill 15s）
+    rationale: 原链只有 60s hook 总预算兜底，`findWin` 的 expect.poll 却用默认 5s（过紧）、locator 动作与 loadState 无显式超时（过松且无定位）；显式化后慢步要么在自己的预算内成功、要么报出是哪一步，不再只报通用 hook timeout。
+  hook-budget-120s:
+    decision: beforeAll 内 test.setTimeout(120_000)（仅该 hook 预算；config 的 60s 不变）
+    rationale: config 的 60s 是给全部用例的通用值；此 hook 要把冷启动+完整设置链做完（历史首轮冷启动>60s、3 个 standalone 用例各 1.2–1.7s）。预算只加给该 hook，且配合各步显式超时与探针证据，不是孤立加超时。
+  probe-evidence:
+    decision: 先探针后改：记录冷/暖各步耗时 + 65s 慢 setup 对照（旧红/新绿）；原始偶发能复现则记、不能则如实写
+    rationale: 根因未定前，用确定性慢 setup 证明 hook 预算瓶颈与新版有效；原始偶发（1/9）可能无法复现，如实记录不伪造。
+  lane-light:
+    decision: lane=light、L1；无 delta spec / tech / scene
+    rationale: 只改 1 个 e2e spec 的 setup 超时与预算、不改产品行为与接口；按技能规则纯技术变更不造 delta spec；团队规矩：技术标准由架构师定，本单不写 delta tech。
+alternatives:
+  - option: 只把 beforeAll 超时从 60s 加到 120s（其他不动）
+    reason: 仍是无界等待、失败只报通用 hook timeout，`findWin` 默认 5s 等脆点仍在；不符合「勿靠单纯加超时」。
+  - option: 把 setup 拆成多个 beforeAll hook 各自 60s
+    reason: 每段仍 60s、状态分散；`findWin` 5s 等脆点仍在，问题未根治。
+  - option: 预置 config.json/凭据跳过设置窗口流程
+    reason: 需绕过 token 存储/设置保存链路，影响其它 e2e 对设置流程的覆盖，改动大。
+  - option: 加 sleep/waitForTimeout 预热或等固定时长
+    reason: 靠猜耗时、变慢且不落定；不采用。
+risks:
+  - 数字（60/30/15/120）是工程余量；探针若显示正常某步接近/超过 15s（如冷启动 fill 等），按实测调整并同步门（先报告再 modify）。
+  - 原始偶发（1/9）可能无法复现，CLOSURE 如实写「根因未定/未复现」；以 65s 慢 setup 对照证明预算瓶颈与新版有效。
+  - 'test.setTimeout(120_000) 只影响该 hook、不影响 standalone 用例；`timeout: 15_000` 恰 7 处，避免误改 13 项断言。'
+  - 探针的 65s 慢 setup 只在 /tmp 副本里插、不能进提交；沙盒副本跑完删；e2e 共用 flock 排队正常、不动别人进程；主仓回归起跑前按五项条件实测。
