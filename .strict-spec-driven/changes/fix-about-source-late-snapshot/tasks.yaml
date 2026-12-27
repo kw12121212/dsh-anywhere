@@ -7,20 +7,15 @@ sections:
   Implementation:
     guard-late-snapshot:
       text: |-
-        修 `SettingsAboutTab` 挂载快照晚到覆盖用户输入更新源的竞态（`pixel-about-update.spec.ts:204` 偶发失败的根因；只改 2 个文件，不改 e2e/主进程/接口）。L1 light。
+        【B1 返工】铁匠 R1 需改：1 个阻塞项 B1——已绑定家里电脑（快照带 `homeBound: true`）时，若用户在快照到达前已输入，新守卫让输入框变只读却停在未保存内容上（旧版正确显示已存源）；违反规格 `desktop-home-access.yaml` 的 `old-settings-while-bound`（MUST：绑定期间手工更新源照样显示、只读）。根因成立、其余通过；铁匠已验证改法。只改 `SettingsAboutTab.tsx` 与 `SettingsAboutTab.test.tsx`，不改 e2e/主进程/接口。L1 light。
 
-        1. **先做旧红证据**：在 `src/renderer/pixel/SettingsAboutTab.test.tsx` 新增回归用例，标题固定 `晚到的挂载快照不覆盖用户已输入的更新源：点保存仍提交该地址并显示已保存`。做法：`officeAboutInfo` 返回 deferred promise（resolve 值取 `makeApi()` 默认的 `{...默认, updateSource: null}`），mount 后先向 `about-update-source-input` 输入 `https://updates.example.test/new`（dispatch `new Event('input', { bubbles: true })`）并 `await flush()`，再 resolve deferred 并 `await flush()`；断言输入值仍是该 URL；点 `about-update-source-save`，断言 `officeSetUpdateSource` 收到该 URL、`about-source-status` 含「已保存」。**先只加测试、不改产品代码**，跑 `npx vitest run src/renderer/pixel/SettingsAboutTab.test.tsx`，记录旧代码失败输出（预期：input.value 被重置为空 / 保存调用收到空串 / 状态「更新源已清除」）→ 归档 `~/.local/share/dsh-handoff/fix-about-source-late-snapshot/evidence/impl/probe-late-snapshot.log` 并写严格整行 `LATE_SNAPSHOT_OLD_CLEARED`（旧红若与预期形态不同，停手回报核因，不硬改）。
-        2. **产品修复** `src/renderer/pixel/SettingsAboutTab.tsx`：
-           - `import { useEffect, useRef, useState } from 'preact/hooks'`；
-           - `sourceInput` 状态附近新增 `const sourceTouchedRef = useRef(false)`（注释：用户已输入/保存/清除更新源后，晚到的挂载快照不得覆盖）；
-           - `onInput`：先 `sourceTouchedRef.current = true` 再 `setSourceInput((e.target as HTMLInputElement).value)`；
-           - `handleSaveSource` 与 `handleClearSource` 开头各置 `sourceTouchedRef.current = true`；
-           - 挂载 effect 的 then 中：`setInfo(data)`、`applyUpdate(...)` 不变；`setSourceInput(data.updateSource ?? '')` 改为 `if (!sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')`。
-           此文件里 `sourceTouchedRef.current = true` 恰 3 处（门会数）。
-        3. 再跑该单测文件：旧红新绿 → `probe-late-snapshot.log` 追加 `LATE_SNAPSHOT_NEW_SAVED`、`LATE_SNAPSHOT_ALL_OK`（并把旧红/新绿两次命令与输出都留档）。`SettingsAboutTab.test.tsx` 既有用例须全过。
-        4. `npm run build` 后跑 `e2e/pixel-about-update.spec.ts` 3 轮全过 → `repeat-about-3x.log` → 严格整行 `ABOUT_UPDATE_3X_OK`（e2e flock 排队正常、不杀别人进程；e2e 保持零改动）。
-        5. 流程：只暂存 `src/renderer/pixel/SettingsAboutTab.tsx`、`src/renderer/pixel/SettingsAboutTab.test.tsx` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（下面 command；EXIT=0 且 `T1_LATE_SNAPSHOT_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B + verify 2/2）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档/不合 dev/不清理 worktree**（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: complete
+        1. **先做 B1 旧红证据**：在 `SettingsAboutTab.test.tsx` 新增用例，标题固定 `已绑定时晚到的快照仍把手工更新源显示为已存源且只读`：`officeAboutInfo` 返回 deferred promise，mount 后先向 `about-update-source-input` 输入 `https://updates.example.test/new`（input 事件）并 flush，再 resolve deferred 为 `{...makeApi 默认, homeBound: true, updateSource: 'https://updates.example.test/saved'}` 并 flush；断言输入框 `value === 'https://updates.example.test/saved'` 且 `readOnly === true`。先在当前代码（`fd53a9d8` 的守卫）上跑 `npx vitest run src/renderer/pixel/SettingsAboutTab.test.tsx` 记旧红（预期：value 停在 typed URL）→ 写 `evidence/impl/probe-b1.log` 严格整行 `B1_BOUND_OLD_RED`（形态不符则停手回报）。
+        2. **产品修复** `SettingsAboutTab.tsx`：挂载 effect 的 then 中把 `if (!sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')` 改为 `if (data.homeBound === true || !sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')`（注释写明已绑定家里电脑时以快照为准，见 `old-settings-while-bound`）；其余不动（`sourceTouchedRef.current = true` 仍恰 3 处、`onInput`/保存/清除不变）。
+        3. 再跑该单测文件：全部用例过（既有 8 + ① 未绑定回归 + ② 绑定新用例 = 10 条，除非另有注释）→ `probe-b1.log` 追加 `B1_BOUND_NEW_GREEN`、`B1_ALL_OK`（旧红/新绿输出都留档）。
+        4. **订正 HANDOFF/STATUS**：删掉「改 `expect.soft` 就能看见三个现象」的说法——单测 mock 对空串返回 `https-only`，不会出现「更新源已清除」；旧红只停在第一条断言（输入被重置为空），保存发空串/文案来自 e2e 失败现场。`probe-late-snapshot.log` 与相关叙述按此订正。
+        5. `npm run build` 后重跑 `e2e/pixel-about-update.spec.ts` 3 轮全过 → 更新 `repeat-about-3x.log` → 严格整行 `ABOUT_UPDATE_3X_OK`（e2e 文件仍零改动）。
+        6. 流程：只暂存 `SettingsAboutTab.tsx`、`SettingsAboutTab.test.tsx` 与 change 目录提交（禁 git add -A）→ 原样跑 t1 门（下面 command 已同步新条件与新用例标题；EXIT=0 且 `T1_LATE_SNAPSHOT_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2 门（622B + verify 2/2；pre 基线 vitest 180/2579，本单新增 2 条单测期望 2581、e2e 226、core 154/1570/0）→ 归档证据、更新 HANDOFF/STATUS、回报。不归档/不合 dev/不清理 worktree（等铁匠 R2）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-about-source-late-snapshot
@@ -34,12 +29,18 @@ sections:
         test -s "$T"
         grep -qF 'sourceTouchedRef' "$S"
         test "$(grep -cF 'sourceTouchedRef.current = true' "$S")" = 3
-        grep -qF 'if (!sourceTouchedRef.current) setSourceInput(data.updateSource' "$S"
+        grep -qF 'data.homeBound === true || !sourceTouchedRef.current' "$S"
+        grep -qF 'setSourceInput(data.updateSource' "$S"
         grep -qF '晚到的挂载快照不覆盖用户已输入的更新源' "$T"
+        grep -qF '已绑定时晚到的快照仍把手工更新源显示为已存源且只读' "$T"
         test -s "$EI/probe-late-snapshot.log"
         grep -qxF 'LATE_SNAPSHOT_OLD_CLEARED' "$EI/probe-late-snapshot.log"
         grep -qxF 'LATE_SNAPSHOT_NEW_SAVED' "$EI/probe-late-snapshot.log"
         grep -qxF 'LATE_SNAPSHOT_ALL_OK' "$EI/probe-late-snapshot.log"
+        test -s "$EI/probe-b1.log"
+        grep -qxF 'B1_BOUND_OLD_RED' "$EI/probe-b1.log"
+        grep -qxF 'B1_BOUND_NEW_GREEN' "$EI/probe-b1.log"
+        grep -qxF 'B1_ALL_OK' "$EI/probe-b1.log"
         test -s "$EI/repeat-about-3x.log"
         grep -qxF 'ABOUT_UPDATE_3X_OK' "$EI/repeat-about-3x.log"
         base=$(git merge-base HEAD dev)
@@ -58,8 +59,8 @@ sections:
         echo T1_LATE_SNAPSHOT_OK
   Verification:
     final-gate:
-      text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-about-source-late-snapshot` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`SettingsAboutTab.tsx` 含 `sourceTouchedRef`、`sourceTouchedRef.current = true` 恰 3 处、`if (!sourceTouchedRef.current) setSourceInput(data.updateSource`；测试文件含新增用例标题），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `SettingsAboutTab.tsx`、`SettingsAboutTab.test.tsx` 与 change 目录、非测试文件恰 `SettingsAboutTab.tsx` 一个；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src/main/e2e）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2579 tests，本单 +1 个新单测 → 期望 2580 passed，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-about-source-late-snapshot/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报（偶发失败按既有裁决流程停手回报、不自行重跑）。
-      status: complete
+      text: 最终门（B1 返工后重跑）：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-about-source-late-snapshot` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`SettingsAboutTab.tsx` 含 `sourceTouchedRef`、`sourceTouchedRef.current = true` 恰 3 处、`data.homeBound === true || !sourceTouchedRef.current` 与 `setSourceInput(data.updateSource`；测试文件含两个新用例标题），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `SettingsAboutTab.tsx`、`SettingsAboutTab.test.tsx` 与 change 目录、非测试文件恰 `SettingsAboutTab.tsx` 一个；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src/main/e2e）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2579 tests，本单 +2 个新单测 → 期望 2581 passed，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-about-source-late-snapshot/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报（偶发失败按既有裁决流程停手回报、不自行重跑）。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-about-source-late-snapshot
@@ -71,8 +72,10 @@ sections:
         test -s "$T"
         grep -qF 'sourceTouchedRef' "$S"
         test "$(grep -cF 'sourceTouchedRef.current = true' "$S")" = 3
-        grep -qF 'if (!sourceTouchedRef.current) setSourceInput(data.updateSource' "$S"
+        grep -qF 'data.homeBound === true || !sourceTouchedRef.current' "$S"
+        grep -qF 'setSourceInput(data.updateSource' "$S"
         grep -qF '晚到的挂载快照不覆盖用户已输入的更新源' "$T"
+        grep -qF '已绑定时晚到的快照仍把手工更新源显示为已存源且只读' "$T"
         base=$(git merge-base HEAD dev)
         test -n "$base"
         test "$(git ls-files --others --exclude-standard | wc -l)" = 0

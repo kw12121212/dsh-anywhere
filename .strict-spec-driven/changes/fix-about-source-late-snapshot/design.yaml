@@ -4,17 +4,17 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-about-source-late-snapshot
 approach:
-  - 只改 2 个产品文件：`SettingsAboutTab.tsx` 加 `sourceTouchedRef`（`onInput`、`handleSaveSource`、`handleClearSource` 置 true；`officeAboutInfo().then` 仅在未触碰时初始化 `sourceInput`），`SettingsAboutTab.test.tsx` 加延迟 `officeAboutInfo` 的确定性回归用例（先在旧代码上红：输入被重置、保存发空串、状态「更新源已清除」；再改产品代码绿）。验证：`probe-late-snapshot.log`（旧红/新绿）；`repeat-about-3x.log`（build 后 `e2e/pixel-about-update.spec.ts` 3 轮全绿）；t1 门（该单测文件 + build + 该 e2e 一次 + 静态检查）；t2 门（622B 完整回归 + verify 2/2）。L1 light：跳方案预审、铁匠实现评审。
+  - 只改 2 个产品文件：`SettingsAboutTab.tsx` 加 `sourceTouchedRef`（`onInput`、`handleSaveSource`、`handleClearSource` 置 true；`officeAboutInfo().then` 改为 `if (data.homeBound === true || !sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')`——未绑定且用户未触碰才初始化，已绑定家里电脑时以快照为准，符合 `old-settings-while-bound`），`SettingsAboutTab.test.tsx` 加延迟 `officeAboutInfo` 的确定性回归用例两条（① 旧代码红：输入被重置为空、点保存发该 URL 并显示已保存；② 绑定场景旧红：只读输入框停在输入值而非已存源）。验证：`probe-late-snapshot.log`（旧红/新绿）、`probe-b1.log`（B1 旧红/新绿）、`repeat-about-3x.log`（build 后 `e2e/pixel-about-update.spec.ts` 3 轮全绿）、t1 门（该单测文件 + build + 该 e2e 一次 + 静态检查）、t2 门（622B 完整回归 + verify 2/2）。L1 light：跳方案预审、铁匠实现评审。
 decisions:
   guard-late-snapshot:
-    decision: 记录「用户是否已触碰更新源」并在晚到快照中让路（sourceTouchedRef）
-    rationale: 快照只是初始值，用户输入/保存/清除之后它已过期；用 ref 而非 state，避免额外渲染与闭包旧值问题；在保存/清除处理器开头也置 true，覆盖「handler await 期间快照才返回」的窗口；保留 setInfo(data) 与 applyUpdate(...) 不动。
+    decision: '记录「用户是否已触碰更新源」并在晚到快照中让路（sourceTouchedRef）；快照带 homeBound: true 时始终以快照为准'
+    rationale: 快照只是初始值，用户输入/保存/清除之后它已过期；用 ref 而非 state，避免额外渲染与闭包旧值问题；但已绑定家里电脑时更新源为只读、用户输入本来就不能保存（规格 desktop-home-access.yaml 的 old-settings-while-bound（MUST）：绑定期间手工更新源照样显示、只读、解除绑定后原值恢复使用），所以 `data.homeBound === true` 时无论是否触碰都以快照初始化输入框（铁匠 R1 B1 修正）。
   keep-save-clear:
     decision: 不改保存/清除的请求与文案逻辑，也不改主进程校验与清源接口
     rationale: 清源行为与主进程校验本身正确（空串才清源，见 office-update-ipc.ts:333-343）；问题只在来源值被晚到快照重置，改主进程会破坏清源功能。
   tdd-regression:
-    decision: 回归单测用延迟 officeAboutInfo 的 deferred promise 确定性复现竞态；e2e 不改，另以 build 后 3 轮全绿佐证
-    rationale: 延迟 resolve 让「快照在用户输入之后到达」与机器快慢无关、每次必现旧 bug；e2e 零改动可证明修复在产品侧而非测试侧回避。
+    decision: 回归单测用延迟 officeAboutInfo 的 deferred promise 确定性复现竞态（未绑定 + 绑定场景各一条）；e2e 不改，另以 build 后 3 轮全绿佐证
+    rationale: 延迟 resolve 让「快照在用户输入之后到达」与机器快慢无关、每次必现旧 bug（未绑定场景旧红是输入被重置为空；单测 mock 对空串返回 https-only，不会出现「更新源已清除」文案——该文案与保存发空串来自 e2e 失败现场）；绑定场景旧红是只读输入框停在输入值而非已存源；e2e 零改动可证明修复在产品侧而非测试侧回避。
   lane-light:
     decision: lane=light、L1；无 delta spec / tech / scene
     rationale: 只改 2 个文件的产品竞态修复 + 回归单测、不改接口与行为契约；按技能规则纯技术变更不造 delta spec；团队规矩：技术标准由架构师定，本单不写 delta tech。
@@ -29,6 +29,7 @@ alternatives:
     reason: 破坏清源功能（handleClearSource 依赖上送空串返回 sourceUrl:null，见 SettingsAboutTab.tsx:169-179），方向错误。
 risks:
   - '`sourceTouchedRef` 只在输入/保存/清除置位；以后若新增修改 `sourceInput` 的入口需同步置位（注释写明）。'
-  - 回归单测的「旧红」依赖旧代码中延迟的 `officeAboutInfo` resolve 会覆盖输入；实施须先跑旧红证据再改产品代码，若旧红不是「输入为空/保存发空串/更新源已清除」形态，停手回报核因。
   - '`e2e/pixel-about-update.spec.ts` 3 轮全绿不保证命中原本低概率窗口（命中依赖 IPC 晚到）；它只佐证改动不破坏该 spec，确定性复现靠单测。'
   - node_modules 在 worktree 中需 npm ci；`SettingsAboutTab.test.tsx` 既有用例可能依赖 sourceInput 初始化顺序，改动后须全文件跑过。
+  - 回归单测的「旧红」只应看到输入被重置为空（单测 mock 对空串返回 https-only，不会出现「更新源已清除」；保存发空串/该文案来自 e2e 失败现场）；若旧红形态不符，停手回报核因。
+  - 已绑定家里电脑（homeBound）分支由新增单测锁定：先去守卫或去掉 `data.homeBound === true ||` 条件应红；改后须同过既有 8 条 + 新增 2 条。
