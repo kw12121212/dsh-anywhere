@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-town-bright-window-poll
+approach:
+  - '只改 `e2e/pixel-town-scene-spec.spec.ts`：新增页面内连续采样 helper（`startFirstChangeSampler(page, timeoutMs = 5000)`、`readFirstChange(page)`、`stopFirstChangeSampler(page)`；`page.evaluate` 中循环 `getImageData` 抓帧、前次后帧当下次前帧、帧间只留采样间隔 20–40ms；第一次 `count>0` 时保存 `{count,minX,minY,maxX,maxY}` 并停止；自超时约 5s 防悬空）。亮窗段（:366-376）把 `fake.setLive(work({ bots: { ''bot-a'': {}, ''bot-free'': {} } }))` 放在采样器启动之后，`setLive` 后用 `expect.poll`（≤4s）等第一次变化出现，读取包围盒，执行原有四条窗行/门列断言；删掉旧 `diffAfter(page, 120)` poll 循环；用例结束前 `stopFirstChangeSampler` 清理，不跨用例残留。验证：/tmp 副本给 `setLive` 的 feed 推送加 0/150/200/400/450/600ms 延迟各跑一次「小镇全景」用例全绿；旧版在 150/200ms 延迟下红在亮窗断言（若某档不红如实回报）；正常无延迟 spec 连跑 5 轮全绿；t1 门（build + spec 一次 + 静态检查）与 t2 门（622B 完整回归 + verify 2/2）。L1 light：跳方案预审，程序员实施、铁匠实现评审。'
+decisions:
+  continuous-first-change-sampler:
+    decision: 亮窗检测改为「`setLive` 前启动页面内连续采样器、相邻两帧直接比较、第一次非零差异即记录并停机」，不再依赖 `expect.poll` 里的 `diffAfter(120)` 时间窗。
+    rationale: '`diffAfter(120)` + `expect.poll` 的空隙会漏掉落在两次尝试之间的 live 更新（铁匠实测 150/200/400/450ms 红在 :376）；连续采样前次后帧当下次前帧，无空隙，铁匠探针六档延迟各一轮全绿。不直接套 `grabFrame` 全帧对照：亮窗后还有第二处重绘（world y 130–143、x 80–112），全帧对照会得到 bottom 143 > 113（铁匠实测六档全红），所以必须取「第一次变化」的包围盒。'
+  keep-window-assertions:
+    decision: 只替换采样方式；四条窗行/门列范围断言与 `top/bottom/left/right` 计算原样保留，前半段（减少动态效果冻结 + 400ms 静止）不动。
+    rationale: TRIAGE 与铁匠残余只指向 :376 的检测方式；断言本身是对的，旧版 150/200ms 也红在同一处说明是既有空隙问题；保留断言保证语义不变、不放宽验证。
+  sampler-cleanup:
+    decision: 采样器用页面内完成标志 + 自超时（约 5s），第一次变化后立即停止；`expect.poll` 只等完成标志（≤4s）；用例结束前清理标志与定时器，不跨用例残留。
+    rationale: 避免后台循环在用例结束后继续抓帧影响后续用例/进程；自超时防止产品无变化时永久占 CPU；与旧版 4s 超时口径一致。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 只改 1 个 e2e spec 文件（约 30–40 行内 helper + 替换），不改产品代码/接口/构建；铁匠已给出验证过的思路，L1 定档合适。
+alternatives:
+  - option: 把 `diffAfter(120)` 的窗口拉长或加大 expect.poll 超时
+    reason: 仍可能落在 poll 间隔或窗口外；延迟量未知，加长时间只能减少概率且拖慢测试；连续采样从根上消除空隙。
+  - option: 直接套用 `grabFrame`/`diffFrom` 对基准帧做全帧对照
+    reason: 铁匠实测 0/150/200/400/450/600 六档延迟全红（bottom 143 > 113）：亮窗后还有第二处重绘（world y 130–143、x 80–112），全帧对照会把二次重绘并进包围盒；必须取第一次变化的包围盒。
+  - option: 用更长的固定等待（如 setLive 后 waitForTimeout(1200) 再 diffAfter）
+    reason: 靠猜延迟上限，负载高时仍会翻且测试变慢；违背不放宽/不靠 sleep 掩盖竞态的原则。
+  - option: 把亮窗断言改到房间内或去掉范围断言
+    reason: 改变被测语义/放宽断言；本单只修检测时机，不动产品断言。
+  - option: 把 `pixel-chat-rich:401`、`mode-switcher:438` 等残余一起并入
+    reason: 根因/形态各不相同且 `pixel-chat-rich:401` 根因未钉死；逐项另开更清晰，避免单子拉长。
+risks:
+  - 页面内循环抓帧（getImageData 整幅）在约 5s 自超时内持续消耗 CPU；采样间隔建议 20–40ms，第一次变化后立即停止；若 `setLive` 更新极晚（>4s）会超时红，与旧版 4s 超时一致。
+  - 亮窗后第二处重绘仍会发生：只取第一次变化的包围盒（与旧逻辑「首次 diffAfter 看到的」相同），不要改成累计所有变化，否则 bottom 143 会超出窗行断言（铁匠已验证）。
+  - 采样器若通过 `page.evaluate` 启动，必须确认它在页面内真正持续执行（异步循环不被序列化阻塞），并在用例结束/finally 清理标志与定时器；页面关闭时循环自然终止。
+  - 验证依赖 /tmp 副本给 FakeDsh 的 live 推送加延迟（0–600ms），与铁匠探针同一手法；若某档延迟不稳定，如实记录并停手回报，不伪造。
+  - 该 spec 运行时间可能受负载影响，5 轮连跑与 6 档延迟实验建议在无别人重型构建/测试时跑；共用 e2e flock 排队正常，不杀别人进程。
