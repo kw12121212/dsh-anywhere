@@ -872,7 +872,7 @@ categories:
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-c6f6f9.yaml
     e2e-3-340985:
-      title: 像素场景 e2e 的「静止画面」与「首次变化」类断言会撞上环境生物换格：它约每 3 秒走一步，减少动态效果也不阻止重绘；要避开或固定该节拍，不能只靠等待
+      title: 像素场景 e2e 的「静止画面」与「首次变化」类断言会撞上环境生物换格：它每 20 拍尝试走一步、可能原地不动（不冻结时首次重绘约 5.3 秒），减少动态效果也不阻止重绘；要避开或固定该节拍，不能只靠等待
       status: active
       occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-3-340985.yaml
