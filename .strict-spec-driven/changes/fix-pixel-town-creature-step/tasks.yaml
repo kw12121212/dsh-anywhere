@@ -19,7 +19,7 @@ sections:
            - 沙盒包装失效（`timeout === -1`、不计数）→ 轮询超时红 → `PIN_NOOP_RED`；
            - 全部完成写 `PIN_REWORK_ALL_OK`。
         5. 流程：改实现并提交（只暂存 `e2e/pixel-town-scene-spec.spec.ts` 与 change 目录）→ 原样重跑 t1 门（tasks.yaml 的 command 未改，EXIT=0 且 `T1_CREATURE_STEP_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样重跑 t2 门（622B + verify 2/2，不动门命令）→ 归档证据、同步 HANDOFF/STATUS、回报。不归档/不合 dev/不清理 worktree（等铁匠 R2）。偏差/偶发停手回报；dev 前进先 `git merge dev` 再重跑。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-town-creature-step
