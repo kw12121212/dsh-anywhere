@@ -1,0 +1,114 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-chat-ops-image-req
+sections:
+  Implementation:
+    fix-image-req-assert:
+      text: |-
+        修 `e2e/pixel-chat-ops.spec.ts:436-439`（用例 ⑨ 群聊看图）的既有偶发 G1（`fix-flaky-test-followups` 铁匠 R1 残余；只改这一个 spec 文件 + change 目录，不改产品代码）。L1 light。
+
+        1. 把 :439 的 `expect(s.payloadsOf('image').slice(imageRequestsBefore)).toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])` 改为 `expect(s.payloadsOf('image').slice(imageRequestsBefore)).toContainEqual({ sessionId: 'room-1', attachmentId: 'att-1' })`（保留 :436 的 `imageRequestsBefore = s.payloadsOf('image').length` 切片与 :437-438 点击/等 `rich-img-thumb`）；注释同步：主进程图片预取可能在同一窗口新增其它 image 请求，断言点击产生的载荷存在且精确为 `{ sessionId: 'room-1', attachmentId: 'att-1' }`，不要求它是唯一/最后一个；:440-443 灯箱断言不动。
+        2. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-pixel-chat-ops-image-req/evidence/impl/`）：
+           - `repro-image-ops.log`：逻辑探针（node 或 /tmp 小脚本）——给定新增 image 列表 `[{sessionId:'room-1',attachmentId:'att-1'}, {sessionId:'room-1',attachmentId:'att-2'}]`（以及预取在前、在后两种顺序），新断言（`toContainEqual`）为 true，旧 `.toEqual([{sessionId:'room-1',attachmentId:'att-1'}])` 为 false → 严格整行 `IMAGE_REQ_TOLERATES_PREFETCH`；如能造沙盒实测某轮红/绿更佳，造不出不伪造。
+           - `repeat-chatops.log`：`npm run build` 后 `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts` 连跑 5 轮全过 → 严格整行 `CHATOPS_5X_OK`；某轮失败保留证据停手回报、不伪造。
+           - t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留），不改主仓。
+        3. 流程：只暂存 `e2e/pixel-chat-ops.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_CHATOPS_REQ_OK`）→ apply 标 t1 → 提交 → apply 标 t2 → 提交 → 原样跑 t2（622B + verify 2/2）→ 归档证据、更新 HANDOFF/STATUS、回报。不要归档/合 dev/清理 worktree（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-ops-image-req
+        D=/tmp/pixel-chat-ops-image-req
+        mkdir -p "$D"
+        E=e2e/pixel-chat-ops.spec.ts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-pixel-chat-ops-image-req/evidence
+        EI="$EV/impl"
+        test -s "$E"
+        grep -qF "toContainEqual({ sessionId: 'room-1', attachmentId: 'att-1' })" "$E"
+        test "$(grep -cF "toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])" "$E")" = 0
+        test -s "$EI/repro-image-ops.log"
+        grep -qxF 'IMAGE_REQ_TOLERATES_PREFETCH' "$EI/repro-image-ops.log"
+        test -s "$EI/repeat-chatops.log"
+        grep -qxF 'CHATOPS_5X_OK' "$EI/repeat-chatops.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/pixel-chat-ops\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-chat-ops-image-req/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- "$E" > "$D/t1-e2e.log" 2>&1
+        grep -qE '[0-9]+ passed' "$D/t1-e2e.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
+        echo T1_CHATOPS_REQ_OK
+  Verification:
+    final-gate:
+      text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-pixel-chat-ops-image-req` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/pixel-chat-ops.spec.ts` 含 `toContainEqual({ sessionId: ''room-1'', attachmentId: ''att-1'' })` 且旧精确数组断言 0 处），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件与 change 目录、非测试文件 0 改动；红线路径（config、specs、tech、构建/脚本/产品源码/其它测试/Android/Go）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 180 文件 / 2579 tests、覆盖率 All files、e2e 226 passed、Android core XML 154/1570/0、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-pixel-chat-ops-image-req/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报（偶发失败按既有裁决流程停手回报、不自行重跑）。'
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-ops-image-req
+        D=/tmp/pixel-chat-ops-image-req
+        mkdir -p "$D"
+        E=e2e/pixel-chat-ops.spec.ts
+        test -s "$E"
+        grep -qF "toContainEqual({ sessionId: 'room-1', attachmentId: 'att-1' })" "$E"
+        test "$(grep -cF "toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])" "$E")" = 0
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/pixel-chat-ops\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-chat-ops-image-req/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-chat-ops-image-req/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-pixel-chat-ops-image-req > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
