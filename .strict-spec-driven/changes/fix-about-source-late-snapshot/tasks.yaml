@@ -15,7 +15,7 @@ sections:
         4. **订正 HANDOFF/STATUS**：删掉「改 `expect.soft` 就能看见三个现象」的说法——单测 mock 对空串返回 `https-only`，不会出现「更新源已清除」；旧红只停在第一条断言（输入被重置为空），保存发空串/文案来自 e2e 失败现场。`probe-late-snapshot.log` 与相关叙述按此订正。
         5. `npm run build` 后重跑 `e2e/pixel-about-update.spec.ts` 3 轮全过 → 更新 `repeat-about-3x.log` → 严格整行 `ABOUT_UPDATE_3X_OK`（e2e 文件仍零改动）。
         6. 流程：只暂存 `SettingsAboutTab.tsx`、`SettingsAboutTab.test.tsx` 与 change 目录提交（禁 git add -A）→ 原样跑 t1 门（下面 command 已同步新条件与新用例标题；EXIT=0 且 `T1_LATE_SNAPSHOT_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2 门（622B + verify 2/2；pre 基线 vitest 180/2579，本单新增 2 条单测期望 2581、e2e 226、core 154/1570/0）→ 归档证据、更新 HANDOFF/STATUS、回报。不归档/不合 dev/不清理 worktree（等铁匠 R2）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-about-source-late-snapshot
