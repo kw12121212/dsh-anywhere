@@ -32,7 +32,7 @@ internal class ProbesCompat047(
         sessionMentionsForms()
     }
 
-    /** update-check 读数断言已测基准（DsbotVersions.BASELINE_DS_BOT）；远端漂移到其他版本时本探针 FAIL 即为升级信号。 */
+    /** update-check 读数同时断言两端已测基准（DsbotVersions.BASELINE_DS_BOT 与 BASELINE_DSH）；任一漂移本探针 FAIL 即为升级信号。 */
     private fun versionReadout() {
         val res = try {
             post("update-check", "{}")
@@ -50,10 +50,13 @@ internal class ProbesCompat047(
             fail("c047-update-check", "update-check 不可用：HTTP ${res.status} ok=$ok current=$current")
             return
         }
-        if (current == DsbotVersions.BASELINE_DS_BOT) {
+        if (current == DsbotVersions.BASELINE_DS_BOT && dsh == DsbotVersions.BASELINE_DSH) {
             pass("c047-update-check", "current=$current（与已测基准一致）dsh.current=$dsh")
         } else {
-            fail("c047-update-check", "current=$current ≠ 基准 ${DsbotVersions.BASELINE_DS_BOT}（远端已漂移，需复验兼容性）dsh.current=$dsh")
+            fail(
+                "c047-update-check",
+                "current=${current ?: "<缺>"}（基准 ${DsbotVersions.BASELINE_DS_BOT}）dsh.current=${dsh ?: "<缺>"}（基准 ${DsbotVersions.BASELINE_DSH}）：远端与已测基准不一致，需复验兼容性",
+            )
         }
     }
 

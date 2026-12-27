@@ -398,7 +398,10 @@ fun main() {
     // 退役端点（bot-move-to-background/bot-stop-task/bot-task-send）错误形态、new-part/folder-mkdir/session-mentions 写入前被拒形态 ----
     ProbesCompat047 { endpoint, payload -> post(endpoint, payload) }.run(stateVal)
 
-    // ---- 5aj. 像素办公室只读取证（pixel-specs-and-tech）：未登记端点的错误形态与只读形态、三端现行请求体是否被拒、上传路由可达性 ----
+    // ---- 5aj. DSH 0.4.0-rc.1 直连只读探针（dsh-040-dsbot-0415-compat）：session/prompt、session/attachment、uploadFileBinary、/api/file、/api/__gw-login-check（HEAD）----
+    ProbesDsh04(apiBase, cookieHeader, http).run()
+
+    // ---- 5ak. 像素办公室只读取证（pixel-specs-and-tech）：未登记端点的错误形态与只读形态、三端现行请求体是否被拒、上传路由可达性 ----
     ProbesPixelOffice({ endpoint, payload -> post(endpoint, payload) }, { path, headers, body -> http.request("POST", "$apiBase$path", headers, body) }, cookieHeader).run(stateVal)
 
     // ---- 6. send（可选）+ feed SSE 订阅 ----
