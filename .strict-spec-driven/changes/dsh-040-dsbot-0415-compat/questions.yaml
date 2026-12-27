@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: dsh-040-dsbot-0415-compat
+open: []
+resolved:
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-27 在维护群提出：「dsh, ds-bot 已经全面升级，所以做兼容」；同日本机真实服务已是 DS Bot 0.4.15 + DSH 0.4.0-rc.1，Chief 确认按 dsh-anywhere 适配新版 DSH/DS Bot 推进（先盘点、后修复）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-27 原话：「dsh, ds-bot 已经全面升级，所以做兼容」。本机真实服务已升级为 DS Bot 0.4.15 + DSH 0.4.0-rc.1，而 dsh-anywhere 两端已测基线仍是 DS-Bot 0.4.14 / dsh 0.3.0-rc.1；2026-12-27 对真实服务只读 runSpike 155 项为 PASS=152 / FAIL=3（2 项活跃团队 revision 并发推进导致的状态增量探针假 FAIL + 1 项 c047-update-check 版本漂移），连接真实服务会一直显示版本不一致提示，且 DSH 0.4 客户端直连通道缺乏可复跑探针。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 验收：两端常量同为 DS-Bot 0.4.15 / DSH 0.4.0-rc.1 且一致性测试通过；新增真实脱敏夹具 update-check-0415.json、5 个依赖基线测试更新；真实只读 runSpike 改后 FAIL=0（PASS=160：原 155 项含 state-since 两探针转绿 + 5 个 DSH 0.4 直连探针），c047 同时断言 dsh 基线；完整项目回归（vitest 180 文件 2582+ 条、e2e、Android core、Go 5 项、像素 6 项）全绿；FINDINGS 第 65 节记录复验与 DS Bot 3 个本地 DSH 0.4 补丁交接提醒；规格 version-banner 与技术标准 version-baseline-and-degrade 同步；归档合入 dev（不发版、不合 main、不打 tag）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不接入 DS-Bot 0.4.15 / DSH 0.4 新功能；不放弃旧版、不设最低支持版本硬门槛（旧远端仍「不一致只提示、尽力可用」）；不改协议/preload/缓存/schema/队列结构；不改 e2e/fake-dsh.ts 的 0.4.7 夹具；不改冻结的 docs/pixel-office-design.md；不改「像素办公室只为 DS-Bot 0.4.7 实现」口径；不恢复已退役桌面原生端；不修改 DSH / DS Bot 本体与 ~/Code/ds-bot-src 的 3 个本地补丁、不推动上游化；不发布、不合 main、不打 tag，不碰网关/前门/13083/华为/Redmi/现网/更新目录/用户数据。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按用户原话与 Chief 2026-12-27 范围确认：唯一产品级必须改是把两端（android/core DsbotVersions.kt 与 src/main/dsbot/hello.ts）已测基线升到 DS-Bot 0.4.15 / DSH 0.4.0-rc.1，并同步真实脱敏夹具、相关测试、FINDINGS、delta-spec/delta-tech；验证工具随本 change 修：SpikeMain.kt 的 api-state-since / api-state-since-live 只在 revision 已变化时重试、同 revision 仍缺 unchanged 才 FAIL，并新增 5 个 DSH 0.4 直接端点只读探针（session/prompt、session/attachment、uploadFileBinary、/api/file、/api/__gw-login-check）、c047-update-check 同时断言 DSH 基线。单 L2 full lane change，owner 码农，副脑方案预审 + 铁匠实现评审；从最新 dev 开 worktree/短分支，只合 dev。
+    status: resolved
+    kind: requirement
+    answered_by: human
