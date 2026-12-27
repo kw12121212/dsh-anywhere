@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-about-source-late-snapshot
+approach:
+  - 只改 2 个产品文件：`SettingsAboutTab.tsx` 加 `sourceTouchedRef`（`onInput`、`handleSaveSource`、`handleClearSource` 置 true；`officeAboutInfo().then` 仅在未触碰时初始化 `sourceInput`），`SettingsAboutTab.test.tsx` 加延迟 `officeAboutInfo` 的确定性回归用例（先在旧代码上红：输入被重置、保存发空串、状态「更新源已清除」；再改产品代码绿）。验证：`probe-late-snapshot.log`（旧红/新绿）；`repeat-about-3x.log`（build 后 `e2e/pixel-about-update.spec.ts` 3 轮全绿）；t1 门（该单测文件 + build + 该 e2e 一次 + 静态检查）；t2 门（622B 完整回归 + verify 2/2）。L1 light：跳方案预审、铁匠实现评审。
+decisions:
+  guard-late-snapshot:
+    decision: 记录「用户是否已触碰更新源」并在晚到快照中让路（sourceTouchedRef）
+    rationale: 快照只是初始值，用户输入/保存/清除之后它已过期；用 ref 而非 state，避免额外渲染与闭包旧值问题；在保存/清除处理器开头也置 true，覆盖「handler await 期间快照才返回」的窗口；保留 setInfo(data) 与 applyUpdate(...) 不动。
+  keep-save-clear:
+    decision: 不改保存/清除的请求与文案逻辑，也不改主进程校验与清源接口
+    rationale: 清源行为与主进程校验本身正确（空串才清源，见 office-update-ipc.ts:333-343）；问题只在来源值被晚到快照重置，改主进程会破坏清源功能。
+  tdd-regression:
+    decision: 回归单测用延迟 officeAboutInfo 的 deferred promise 确定性复现竞态；e2e 不改，另以 build 后 3 轮全绿佐证
+    rationale: 延迟 resolve 让「快照在用户输入之后到达」与机器快慢无关、每次必现旧 bug；e2e 零改动可证明修复在产品侧而非测试侧回避。
+  lane-light:
+    decision: lane=light、L1；无 delta spec / tech / scene
+    rationale: 只改 2 个文件的产品竞态修复 + 回归单测、不改接口与行为契约；按技能规则纯技术变更不造 delta spec；团队规矩：技术标准由架构师定，本单不写 delta tech。
+alternatives:
+  - option: 只改 e2e 加等待（例如等版本号出现后再输入更新源）
+    reason: 会让 e2e 不再红，但产品端「晚到快照覆盖用户输入」仍在，真用户快速输入或机器慢时同样中招；不修根因。
+  - option: 在 then 里用「sourceInput 为空才写」判断
+    reason: 用户先输入/保存期间仍可能被空值快照覆盖；输入被 HTTPS 拒绝后清空再受影响等边界更绕；touched 标记语义更明确。
+  - option: 挂载完成前禁用输入框与保存按钮
+    reason: UI 改动更大、影响现有测试与可用性（快照慢或失败时不能输入更新源）；不是必要的界面行为变化。
+  - option: 改主进程 setUpdateSource：空串不清源
+    reason: 破坏清源功能（handleClearSource 依赖上送空串返回 sourceUrl:null，见 SettingsAboutTab.tsx:169-179），方向错误。
+risks:
+  - '`sourceTouchedRef` 只在输入/保存/清除置位；以后若新增修改 `sourceInput` 的入口需同步置位（注释写明）。'
+  - 回归单测的「旧红」依赖旧代码中延迟的 `officeAboutInfo` resolve 会覆盖输入；实施须先跑旧红证据再改产品代码，若旧红不是「输入为空/保存发空串/更新源已清除」形态，停手回报核因。
+  - '`e2e/pixel-about-update.spec.ts` 3 轮全绿不保证命中原本低概率窗口（命中依赖 IPC 晚到）；它只佐证改动不破坏该 spec，确定性复现靠单测。'
+  - node_modules 在 worktree 中需 npm ci；`SettingsAboutTab.test.tsx` 既有用例可能依赖 sourceInput 初始化顺序，改动后须全文件跑过。
