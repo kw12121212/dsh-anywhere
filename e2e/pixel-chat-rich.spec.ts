@@ -396,9 +396,12 @@ test('⑭ 空闲 Bot 发送普通消息走 send（带 images/files 分流）且�
     const partSelect = page.getByTestId('chat-part-select')
     await expect(partSelect.locator('option')).toHaveCount(2)
     await expect(partSelect).toHaveValue('1')
+    const beforeSelect = fake.apiRequests.length
     await partSelect.selectOption('0')
     await expect(page.getByTestId('pixel-chat')).toContainText('part one reply')
-    expect(fake.apiRequests.filter((r) => r.endpoint === 'chat').at(-1)?.payload).toEqual({ botId: 'bot-idle', cursor: { part: 0 } })
+    // 选旧分段发出带 cursor part 0 的 chat 请求并渲染旧段文本；后台刷新可能在其后再发无 cursor 请求，故不要求它是最后一个
+    const newChats = fake.apiRequests.slice(beforeSelect).filter((r) => r.endpoint === 'chat')
+    expect(newChats.map((r) => r.payload)).toContainEqual({ botId: 'bot-idle', cursor: { part: 0 } })
     await page.getByTestId('chat-stats-btn').click()
     await expect.poll(() => fake.apiRequests.some((r) => r.endpoint === 'run-stats')).toBe(true)
     expect(fake.apiRequests.find((r) => r.endpoint === 'run-stats')?.payload?.botId).toBe('bot-idle')

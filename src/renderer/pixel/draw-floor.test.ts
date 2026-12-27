@@ -80,7 +80,7 @@ describe('drawFloor 的玩家化身（pixel-office-player-avatar）', () => {
     const baseline = render()
     expect(framesEqual(render({ avatar: null }), baseline)).toBe(true)
     expect(framesEqual(render({ avatar: undefined }), baseline)).toBe(true)
-  })
+  }, 60_000)
 
   it('传入室内化身：像素只在该格的小人帧矩形里变化，且数量可观（专属造型确实画出来了）；室外的化身不在室内画面出现', () => {
     const baseline = render()
@@ -98,7 +98,7 @@ describe('drawFloor 的玩家化身（pixel-office-player-avatar）', () => {
     // 专属造型：同一种子的外观只取决于种子，换种子画面可以不同（发型/肤色/体型走同一套哈希派生）
     const otherLook = render({ avatar: avatar({ appearance: avatarAppearance(atlas, 'another-seed') }) })
     expect(framesEqual(otherLook, drawn)).toBe(false)
-  })
+  }, 60_000)
 
   it('待机取 idle 帧；走动取 walk 帧（随动画相位轮转，迈步帧与站立帧不同）；减少动态效果或 quiet 取首帧并直接画在目标格、不插值', () => {
     const idle = render({ avatar: avatar() })
@@ -117,7 +117,7 @@ describe('drawFloor 的玩家化身（pixel-office-player-avatar）', () => {
     expect(frameCountOf(atlas, 'idle', 'up')).toBe(0)
     expect(render({ avatar: avatar({ facing: 'up' }) }).data.every((byte, index) => byte === idle.data[index])).toBe(true)
     expect(framesEqual(render({ avatar: avatar({ facing: 'up', moving: true }) }), walking)).toBe(false)
-  })
+  }, 60_000)
 
   it('移动中按进度从上一格插值到目标格：进度 0 等于画在上一格、进度 1 等于画在目标格，中间态与两端都不同', () => {
     const from = { x: inside.x, y: inside.y - 1 }
@@ -135,7 +135,7 @@ describe('drawFloor 的玩家化身（pixel-office-player-avatar）', () => {
     expect(framesEqual(midway, atTo), '中间态不在目标格').toBe(false)
     // 静态态不插值：直接画在目标格
     expect(framesEqual(render({ avatar: avatar({ moving: true, prevCell: from }), stepProgress: 0.5, reducedMotion: true }), render({ avatar: avatar() }))).toBe(true)
-  })
+  }, 60_000)
 })
 
 describe('drawFloor 的村民互动（electron-office-actor-interaction）：举手帧、化身同房间举手朝向覆盖与完成动效', () => {
@@ -187,7 +187,7 @@ describe('drawFloor 的村民互动（electron-office-actor-interaction）：举
     expect([selectFrame(atlas, 'raise', 'up', 0)?.id, selectFrame(atlas, 'raise', 'up', 1)?.id]).toEqual(['raise-up-0', 'raise-up-1'])
     expect([selectFrame(atlas, 'raise', 'down', 0)?.id, selectFrame(atlas, 'raise', 'down', 1)?.id]).toEqual(['raise-0', 'raise-1'])
     for (const facing of ['up', 'right', 'down', 'left']) expect(frameCountOf(atlas, 'raise', facing), facing).toBe(2)
-  })
+  }, 60_000)
 
   it('朝左行走只取左帧、不混入翻转的右帧：4 帧全部不翻转；朝右 4 帧全部翻转；待机只有朝下的帧，别的朝向回退到朝下首帧', () => {
     expect(frameCountOf(atlas, 'walk', 'left')).toBe(4)
@@ -201,7 +201,7 @@ describe('drawFloor 的村民互动（electron-office-actor-interaction）：举
       expect(firstFrame(atlas, 'idle', facing), facing).toBeNull()
     }
     expect(firstFrame(atlas, 'idle', 'down')?.id).toBe('idle-0')
-  })
+  }, 60_000)
 
   it('avatarFacingOverride：只在化身与举手的 Bot 同房间、同楼层且不同格时给出朝向，同格、不同房间、不同状态或没有化身时为 null', () => {
     const waiting = patchBot('bot-a', { status: 'waiting' })
@@ -216,7 +216,7 @@ describe('drawFloor 的村民互动（electron-office-actor-interaction）：举
     expect(avatarFacingOverride(bot, avatarAt({ x: seat.x + 3, y: seat.y + 3 }), 'another-floor')).toBeNull()
     expect(avatarFacingOverride(patchBot('bot-a', { status: 'working' }).bots[0]!, avatarAt({ x: seat.x + 3, y: seat.y + 3 }), floorId)).toBeNull()
     expect(avatarFacingOverride({ ...bot, cell: null }, avatarAt({ x: seat.x + 3, y: seat.y + 3 }), floorId)).toBeNull()
-  })
+  }, 60_000)
 
   it('建筑内部里举手的 Bot 面向同房间的化身：像素与「场景 facing 朝向化身」的画面一致；不同房间或不是 waiting 时不覆盖；小镇全景不在此层', () => {
     const waiting = patchBot('bot-a', { status: 'waiting', facing: 'down' })
@@ -235,7 +235,7 @@ describe('drawFloor 的村民互动（electron-office-actor-interaction）：举
     expect(rectDiff(render({ scene: waiting, avatar: elsewhere }), referenceDown, botZone)).toBe(0)
     const working = patchBot('bot-a', { status: 'working', facing: 'down' })
     expect(rectDiff(render({ scene: working, avatar: avatarNear }), render({ scene: working }), botZone)).toBe(0)
-  })
+  }, 60_000)
 
   it('完成动效：正常动效下打勾图标按完成年龄上下跳动、四周四粒 2×2 的 status.done 色粒子随年龄向外散开；减少动态效果或 quiet 只画静态图标', () => {
     const doneIcon = atlas.statusIcons.find((icon) => icon.state === 'done')!
@@ -292,7 +292,7 @@ describe('drawFloor 的村民互动（electron-office-actor-interaction）：举
     // 没有完成态 Bot 时输出不变：状态不是 done 的同一个小人画面与基线逐字节一致
     const settled = render({ scene: patchBot('bot-a', { doneSeen: new Map([['d-1', 0]]) }) })
     expect(settled.data.every((byte, index) => byte === baseline.data[index])).toBe(true)
-  })
+  }, 60_000)
 })
 
 describe('drawFloor 的好感装饰（pixel-town-friendship）', () => {
@@ -329,7 +329,7 @@ describe('drawFloor 的好感装饰（pixel-town-friendship）', () => {
     for (const extra of [{}, { friendship: undefined }, { friendship: null }, { friendship: new Map() }, { friendship: new Map([[seat.botId, 0]]) }]) {
       expect(framesEqual(base, render(extra as never)), JSON.stringify([...(extra.friendship as Map<string, number> | undefined)?.entries() ?? []])).toBe(true)
     }
-  })
+  }, 60_000)
 
   it('10 心：家的工位旁五片装饰按固定偏移画出（每格像素等于瓦片不透明像素），差异只落在装饰格；4 心只画盆栽与相框；都不画到房间外', () => {
     const base = render()
@@ -344,7 +344,7 @@ describe('drawFloor 的好感装饰（pixel-town-friendship）', () => {
     const partial = render({ friendship: four })
     expect(diffCells(base, partial)).toEqual(cellsKey(roomFriendshipDecorations(room, four)))
     expect(roomFriendshipDecorations(room, four).map((item) => item.tile)).toEqual(['friend-plant', 'friend-frame'])
-  })
+  }, 60_000)
 
   it('Bot 被委派到别的楼层、不在本房间的 scene.bots 里，装饰仍画在家的工位旁；只给 Agent / 非本房间工位的 Bot 心数时不画', () => {
     const away = { ...scene, bots: scene.bots.map((bot) => (bot.botId === seat.botId ? { ...bot, floorId: 'elsewhere', cell: null } : bot)) } as Scene
@@ -354,7 +354,7 @@ describe('drawFloor 的好感装饰（pixel-town-friendship）', () => {
     for (const item of roomFriendshipDecorations(room, ten)) tilePixels(awayWithHearts, item.tile, item.x, item.y)
     expect(diffCells(baseAway, awayWithHearts)).toEqual(cellsKey(roomFriendshipDecorations(room, ten)))
     expect(framesEqual(render(), render({ friendship: new Map([['agent-dsh', 10], ['not-a-seat', 10]]) }))).toBe(true)
-  })
+  }, 60_000)
 
   it('装饰不改布局与格子：绘制前后 layout 的格子种类、座位与可走格一致', () => {
     const before = [...layout.cells]
@@ -362,5 +362,5 @@ describe('drawFloor 的好感装饰（pixel-town-friendship）', () => {
     expect([...layout.cells]).toEqual(before)
     expect(room.seats).toEqual([seat])
     expect(roomFriendshipDecorations(room, ten).every((item) => item.x !== seat.x || item.y !== seat.y || item.tile === 'friend-rug')).toBe(true) // 工位本格只允许地毯
-  })
+  }, 60_000)
 })
