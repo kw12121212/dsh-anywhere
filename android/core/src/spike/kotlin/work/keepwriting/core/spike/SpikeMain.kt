@@ -157,34 +157,113 @@ fun main() {
 
     // ---- 3. state 增量（since / live → unchanged）----
     if (revision != null) {
-        val sinceRes = post("state", "{\"since\":$revision}")
-        dumpJson("03-state-since", sinceRes)
-        val sinceVal = parseOk("api-state-since", sinceRes) as? Json.Value.Object
-        val unchanged = sinceVal?.members?.get("unchanged") as? Json.Value.BoolValue
-        val liveKey2 = (sinceVal?.members?.get("liveKey") as? Json.Value.StringValue)?.value
-        if (unchanged?.value == true) {
-            pass("api-state-since", "unchanged=true，liveKey 字段${if (liveKey2 != null) "存在" else "缺失"}")
-        } else {
-            fail("api-state-since", "unchanged=${unchanged?.value}（期望 true）")
+        // 活跃团队的 revision 会被其它客户端并发推进（lesson since-live-toctou-18fcd3）：
+        // 响应带新 revision 且与请求的不同时，更新 revision/liveKey 后用新 revision 重试（首次之外至多 5 次）；
+        // 仅当响应 revision 与请求相同（或缺失）且仍无 unchanged=true 时 FAIL，不把「缺 unchanged」放宽为通过。
+        // 重试循环内自行解析响应（状态码/JSON/ok），不得调用会在非 200 或 ok!=true 时立即 fail(...) 的
+        // parseOk(...)；循环结束后只输出恰好 1 条 PASS 或 1 条 FAIL。
+        val maxRetries = 5
+        class DeltaRead(
+            val status: Int,
+            val ok: Boolean?,
+            val revision: String?,
+            val unchanged: Boolean?,
+            val liveKey: String?,
+            val keys: Set<String>?,
+            val hasValue: Boolean,
+            val parseError: String?,
+        )
+        fun readDelta(res: SpikeHttp.Response): DeltaRead {
+            if (res.status != 200) return DeltaRead(res.status, null, null, null, null, null, false, null)
+            val root = Json.parse(res.bodyText()) as? Json.Value.Object
+                ?: return DeltaRead(res.status, null, null, null, null, null, false, "响应不是合法 JSON 对象")
+            val ok = (root.members["ok"] as? Json.Value.BoolValue)?.value
+            val value = root.members["value"] as? Json.Value.Object
+                ?: return DeltaRead(res.status, ok, null, null, null, null, false, "返回结构无 value 对象")
+            val rev = (value.members["revision"] as? Json.Value.NumberValue)?.raw
+                ?: (value.members["revision"] as? Json.Value.StringValue)?.value
+            return DeltaRead(
+                status = res.status,
+                ok = ok,
+                revision = rev,
+                unchanged = (value.members["unchanged"] as? Json.Value.BoolValue)?.value,
+                liveKey = (value.members["liveKey"] as? Json.Value.StringValue)?.value,
+                keys = value.members.keys.toSet(),
+                hasValue = true,
+                parseError = null,
+            )
         }
-        if (liveKey2 != null) {
-            val bothRes = post("state", "{\"since\":$revision,\"live\":\"${liveKey2.replace("\"", "\\\"")}\"}")
-            dumpJson("03-state-since-live", bothRes)
-            val bothVal = parseOk("api-state-since-live", bothRes) as? Json.Value.Object
-            val keys = bothVal?.members?.keys?.toSet()
-            if (bothVal?.members?.get("unchanged") is Json.Value.BoolValue &&
-                (bothVal.members["unchanged"] as Json.Value.BoolValue).value &&
-                keys == setOf("revision", "unchanged", "liveKey")
-            ) {
-                pass("api-state-since-live", "since+live 全命中：仅返回 {revision, unchanged, liveKey}，无 live 字段")
-            } else {
-                // since 命中但 live 键过期：返回 unchanged+live 字段集，也是合法增量形态
-                val isUnchanged = (bothVal?.members?.get("unchanged") as? Json.Value.BoolValue)?.value == true
-                if (isUnchanged) {
-                    pass("api-state-since-live", "since+live：unchanged=true 且返回 ${keys?.joinToString(",")}（live 键已翻新，字段集重新下发）")
-                } else {
-                    fail("api-state-since-live", "unchanged 缺失（keys=${keys?.joinToString(",")}）")
+        fun postDelta(body: String, dumpName: String): DeltaRead {
+            val res = post("state", body)
+            dumpJson(dumpName, res)
+            return readDelta(res)
+        }
+        fun deltaFailure(d: DeltaRead, reqRev: String?, attempts: Int): String {
+            val detail = when {
+                d.parseError != null -> d.parseError
+                d.status != 200 -> "HTTP ${d.status}（期望 200）"
+                !d.hasValue -> "返回结构无 value 对象"
+                d.ok != true -> "ok=${d.ok}（期望 true）"
+                else -> "unchanged=${d.unchanged}（期望 true；revision 未变化）"
+            }
+            return "尝试 $attempts 次；请求 revision=$reqRev，响应 revision=${d.revision ?: "<缺>"}；$detail"
+        }
+
+        // api-state-since：用当前已知 revision 发 since；revision 被并发推进则更新后重试
+        var sinceAttempts = 0
+        var sinceReqRev: String? = null
+        var sinceRes: DeltaRead? = null
+        while (true) {
+            sinceAttempts++
+            sinceReqRev = revision
+            val d = postDelta("{\"since\":${revision!!}}", "03-state-since")
+            sinceRes = d
+            if (d.status == 200 && d.ok == true && d.hasValue && d.unchanged == true) break
+            if (d.status == 200 && d.ok == true && d.hasValue && d.revision != null && d.revision != sinceReqRev && sinceAttempts <= maxRetries) {
+                revision = d.revision
+                if (d.liveKey != null) liveKey = d.liveKey
+                continue
+            }
+            break
+        }
+        val sd = sinceRes!!
+        if (sd.status == 200 && sd.ok == true && sd.hasValue && sd.unchanged == true) {
+            // 从 since 响应拿到 liveKey 更新供下一步（api-state-since-live）用；缺失时沿用 state 全量的 liveKey
+            if (sd.liveKey != null) liveKey = sd.liveKey
+            pass("api-state-since", "unchanged=true，liveKey 字段${if (sd.liveKey != null) "存在" else "缺失"}；尝试 $sinceAttempts 次")
+        } else {
+            fail("api-state-since", deltaFailure(sd, sinceReqRev, sinceAttempts))
+        }
+
+        // api-state-since-live：以当前 revision 与 liveKey 发 since+live；revision 被并发推进时同样更新后重试
+        if (liveKey != null) {
+            var liveAttempts = 0
+            var liveReqRev: String? = null
+            var liveRes: DeltaRead? = null
+            while (true) {
+                liveAttempts++
+                liveReqRev = revision
+                val lk = liveKey!!
+                val d = postDelta("{\"since\":${revision!!},\"live\":\"${lk.replace("\"", "\\\"")}\"}", "03-state-since-live")
+                liveRes = d
+                if (d.status == 200 && d.ok == true && d.hasValue && d.unchanged == true) break
+                if (d.status == 200 && d.ok == true && d.hasValue && d.revision != null && d.revision != liveReqRev && liveAttempts <= maxRetries) {
+                    revision = d.revision
+                    if (d.liveKey != null) liveKey = d.liveKey
+                    continue
                 }
+                break
+            }
+            val ld = liveRes!!
+            if (ld.status == 200 && ld.ok == true && ld.hasValue && ld.unchanged == true) {
+                if (ld.liveKey != null) liveKey = ld.liveKey
+                if (ld.keys == setOf("revision", "unchanged", "liveKey")) {
+                    pass("api-state-since-live", "since+live 全命中：仅返回 {revision, unchanged, liveKey}，无 live 字段；尝试 $liveAttempts 次")
+                } else {
+                    pass("api-state-since-live", "since+live：unchanged=true 且返回 ${ld.keys?.joinToString(",")}（live 键已翻新，字段集重新下发）；尝试 $liveAttempts 次")
+                }
+            } else {
+                fail("api-state-since-live", "keys=${ld.keys?.joinToString(",")}；${deltaFailure(ld, liveReqRev, liveAttempts)}")
             }
         }
     }
