@@ -114,30 +114,39 @@ async function openPixelChat(options: {
   }
 
   seedPixelMode(userDataDir)
+  // setup 链各步给出显式超时（毫秒）：探针实测冷启动整链约 1.3s、暖启动 1.2–1.6s（evidence/impl/repro-beforeall.log），
+  // 正常远低于这些数字；显式化只为异常时在 hook 预算内尽早指出卡在哪一步，而不是让整段静默耗尽 60s 后只报 hook timeout。
+  // electron.launch 60s：Electron 进程启动（冷缓存 / 高负载下最慢的一步）。
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`],
-    env: { ...env, XDG_CONFIG_HOME: userDataDir }
+    env: { ...env, XDG_CONFIG_HOME: userDataDir },
+    timeout: 60_000
   })
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined
+    // 窗口出现 30s：expect.poll 默认只有 5s，冷启动 + 负载下不够；超时直接点名「窗口没出来」。
     await expect
-      .poll(() => {
-        found = app.windows().find((p) => match(p.url()))
-        return found !== undefined
-      })
+      .poll(
+        () => {
+          found = app.windows().find((p) => match(p.url()))
+          return found !== undefined
+        },
+        { timeout: 30_000, message: '窗口应在 30 秒内出现' }
+      )
       .toBe(true)
     return found as Page
   }
   const targetPage = await findWin((url) => url === PIXEL_URL)
-  await targetPage.waitForLoadState('domcontentloaded')
-  await expect(targetPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'unconfigured')
-  await targetPage.locator('button').first().click()
+  // 以下各步 15s：页面加载 30s、属性等待 / 点击 / 填写 15s（探针实测单步最长约 0.3s）。
+  await targetPage.waitForLoadState('domcontentloaded', { timeout: 30_000 })
+  await expect(targetPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'unconfigured', { timeout: 15_000 })
+  await targetPage.locator('button').first().click({ timeout: 15_000 })
   const settings = await findWin((url) => url.includes('view=settings'))
-  await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
-  await settings.locator('#save').click()
-  await expect(targetPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'online')
-  await targetPage.getByTestId('room-cell').first().click()
-  await expect(targetPage.getByTestId('pixel-chat')).toBeVisible()
+  await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`, { timeout: 15_000 })
+  await settings.locator('#save').click({ timeout: 15_000 })
+  await expect(targetPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
+  await targetPage.getByTestId('room-cell').first().click({ timeout: 15_000 })
+  await expect(targetPage.getByTestId('pixel-chat')).toBeVisible({ timeout: 15_000 })
 
   return {
     fake,
@@ -168,6 +177,9 @@ test.describe('electron-office-chat-rich-wiring 13 项 UI 交互 e2e（真实协
   let session: SessionHandle
 
   test.beforeAll(async () => {
+    // 仅本 hook 的预算显式放宽到 120s（config 的 60s 不变）：build 后首次冷启动 + 机器高负载时 Electron 首启链偶发超过 60s
+    //（上单首轮 beforeAll hook timeout）；各步已显式超时、正常整链约 1.3s（探针），120s 只是给冷启动链留余量，不是靶标。
+    test.setTimeout(120_000)
     session = await openPixelChat({
       langEnv: 'zh_CN.UTF-8',
       withImageLimits: true,

@@ -896,6 +896,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-3250e0.yaml
+    e2e-beforeall-hook-hook-hook-timeout-9fa7fe:
+      title: e2e beforeAll hook 内未显式限时的步骤共享 hook 预算，失败只报通用 hook timeout
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-beforeall-hook-hook-hook-timeout-9fa7fe.yaml
+    playwright-tmp-userdatadir-tmp-6c1cb4:
+      title: Playwright 超时后遗留的 /tmp userDataDir 是故障现场，清理 /tmp 前先归档
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/playwright-tmp-userdatadir-tmp-6c1cb4.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
