@@ -22,9 +22,9 @@ sections:
            - `repro-prefetch.log`（/tmp 沙盒，严格整行标记）：
              a) 原样：`npm run build` 后整份 `e2e/pixel-chat-ops.spec.ts` 10 passed、取基线前 `payloadsOf('image')` 会话集合为 6（记录等待耗时）→ `PREFETCH_SETTLED`、`PREFETCH_FULL_GREEN`；
              b) 所有图片应答慢 1.5 秒（沙盒 fake 复制件加延迟开关，仅沙盒、不进提交）→ 10 passed → `PREFETCH_SLOW_IMAGE_GREEN`；
-             c) 假绿关闭对照：沙盒把第一条 image 应答延迟 4.5 秒（让预取落进点击窗口）+ 产品点击载荷变异（如 `sessionId: 'bot-1'`，仅沙盒）→ 新 spec 红在精确 `toEqual` → `PREFETCH_FAKE_GREEN_CLOSED`；旧版（`toContainEqual`、无等待）同条件假绿，如实记录（`PREFETCH_OLD_FAKE_GREEN`，若某轮非假绿照实写、不伪造）；全齐写 `PREFETCH_ALL_OK`。
+             c) 假绿关闭：沙盒产品 `ChatPanel.tsx` 载荷变异（点击 `sessionId: 'bot-1'`，仅沙盒、已恢复）→ 新 spec 红在精确 `toEqual`（整套 + 单筛 ⑨ ×3 都红）→ `PREFETCH_FAKE_GREEN_CLOSED`；旧版（`toContainEqual`、无等待）同条件对照照实记录：本机三种构造均未复现假绿（时序探针：整套时 6 个预取在 2311–3342ms 依次发出、⑨ 取基线时 before=6；延迟应答不改变发出时刻；单筛 ⑨ 窗口里只有点击请求），不写 `PREFETCH_OLD_FAKE_GREEN`、不作门；全齐（SETTLED/FULL_GREEN/SLOW_IMAGE_GREEN/FAKE_GREEN_CLOSED 四项）写 `PREFETCH_ALL_OK`。
            - `repeat-chatops-5x.log`：build 后整份 spec 连跑 5 轮全过 → 严格整行 `CHATOPS_5X_OK`。
-           - 沙盒副本放 `e2e/` 或 /tmp 均可，**提交前删掉未跟踪件**；t1 门（下面 command 跑 build + 整份 spec 一次 + 静态检查 + 标记）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留；空转 Kotlin 守护只结束自己拉起的 PID），不改主仓。
+           - 沙盒副本放 `e2e/` 或 /tmp 均可，**提交前删掉未跟踪件**（含 `e2e/zz-sandbox-*`）；t1 门（下面 command 跑 build + 整份 spec 一次 + 静态检查 + 标记）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留；空转 Kotlin 守护只结束自己拉起的 PID），不改主仓。
         5. 流程：只暂存 `e2e/pixel-chat-ops.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_PREFETCH_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B + verify 2/2；主仓回归起跑前按既有五条实测，遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档/不合 dev/不清理 worktree**（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
       status: pending
       command: |-
