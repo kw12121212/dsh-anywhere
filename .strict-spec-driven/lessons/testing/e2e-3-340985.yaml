@@ -8,7 +8,7 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-27T02:35:14.932Z'
-updated_at: '2026-12-27T02:35:14.932Z'
+updated_at: '2026-12-27T06:24:34.925Z'
 context: fix-pixel-town-bright-window-poll 铁匠实现评审：该单把像素小镇 e2e「有人工作时建筑亮窗」一段从有空隙的 expect.poll 轮询改成页面内连续采样（取第一次变化），修掉了轮询空隙漏看；评审进一步查清同一用例里此前被说成「亮窗后第二处重绘」的变化与亮窗无关
 observation: 对照实验里不让窗亮，这处重绘照样出现：画面冻结后约 5.17 秒一次（两轮 5171/5166ms，236 像素，world y 130–143、x 80–112），约 8.3 秒又一次（501 像素，y 98–159）。来源是环境生物按场景节拍换格（stepIntervalTicks 20 × 每拍 150ms ≈ 3 秒一步，与两次间隔吻合）；staticSignature 注释写明减少动态效果下生物换格也会重绘，属产品设计。影响：冻结前人为多等 1850–2300ms（模拟机器变慢）会红在前面那条「静止画面不再变化」（Received 236），0–1820ms 与 2500ms 绿，即正常只有约 1.8 秒余量；新采样器同样会受影响，live 推送延迟 1200ms 时生物先于亮窗换格，报 bottom 143 > 113，900ms 绿。旧写法同样会撞，未发现误绿。变慢与延迟实验每档只跑了一轮
 takeaway: 像素场景 e2e 里凡以画面静止、帧差或「第一次变化在哪」为依据的断言，都要把环境生物的固定节拍当作常驻干扰源：开了减少动态效果不等于画面静止；要让被测变化落在两次换格之间并留足余量，或等一次换格刚结束再开始量，或在测试里固定场景节拍；不要靠加超时或加长等待。排查时先做「不让目标事件发生」的对照，确认画面上的变化是否真由被测事件引起。避开与固定节拍两个方向在原单未验证
@@ -17,3 +17,6 @@ occurrences:
   - origin: fix-pixel-town-bright-window-poll
     date: '2026-12-27'
     evidence: ~/.local/share/dsh-handoff/fix-pixel-town-bright-window-poll/evidence/review/impl-review-r1.md §3；同目录 impl-r1-probe/（neg.spec.ts.txt 不让窗亮的对照；hold-0-1850/1900/2100/2300-1.log 变慢后红、hold-0-1820/2500-1.log 绿；hold-1200-0-1.log 采样器抓到生物、hold-900-0-1.log 绿）
+  - origin: fix-pixel-town-creature-step
+    date: '2026-12-27'
+    evidence: ~/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence/impl/repro-pin/old-live1200.log（旧版 00192af2 + live 延迟 1200ms：bottom 断言 Expected <= 113 / Received 143，与本 lesson 记录的现象相同）；本单验证了「在测试里固定场景节拍」方向：包装 window.setTimeout 丢弃 150ms 排程并用截拍计数自检（提交 b967b831），冻结前多等 2000ms 与 live 延迟 1200ms 均绿（repro-pin.log 的 PIN_NEW_SLOW_GREEN / PIN_NEW_LIVE1200_GREEN，repro-b1.log）；事实细化：生物每 20 拍只是尝试走一步、目标格不合法就原地不动，不冻结时首次重绘约 5.3 秒、之后有 6.2 秒空档（evidence/review/impl-review-r1.md §1）；只处理了 pixel-town-scene-spec「小镇全景」一个用例，其它做静止比对的用例未核查
