@@ -15,7 +15,7 @@ sections:
            - `repeat-chatops.log`：`npm run build` 后 `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts` 连跑 5 轮全过 → 严格整行 `CHATOPS_5X_OK`；某轮失败保留证据停手回报、不伪造。
            - t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留），不改主仓。
         3. 流程：只暂存 `e2e/pixel-chat-ops.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_CHATOPS_REQ_OK`）→ apply 标 t1 → 提交 → apply 标 t2 → 提交 → 原样跑 t2（622B + verify 2/2）→ 归档证据、更新 HANDOFF/STATUS、回报。不要归档/合 dev/清理 worktree（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-ops-image-req
