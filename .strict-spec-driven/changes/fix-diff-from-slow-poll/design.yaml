@@ -4,7 +4,7 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-diff-from-slow-poll
 approach:
-  - '只改 `e2e/pixel-town-scene-spec.spec.ts`：把基准帧留在页面内——`saveFrameBaseline(page)`（`window.__frameBaseline = Uint32Array`，不传回 Node）、`diffFromBaseline(page)`（页面内比较当前帧与基准帧，只返回差异数；尺寸不同按全不同计；基准缺失抛错）、`clearFrameBaseline(page)`（用例结束前删除）；删旧 `grabFrame`/`diffFrom`；调用处替换为 `await saveFrameBaseline(page)` 与 `.poll(async () => diffFromBaseline(page), { timeout: 4000, ... })`；四条窗行断言等不动。验证：/tmp 沙盒耗时探针（旧 ≥500ms `BASELINE_OLD_SLOW` / 新 <100ms `BASELINE_NEW_FAST`）、live 延迟 2500ms（旧 2 轮预期红 `BASELINE_OLD_LIVE2500_RED` / 新 3 轮绿 `BASELINE_NEW_LIVE2500_GREEN`、`BASELINE_ALL_OK`）、build 后整份 spec 5 轮 `TOWN_5X_OK`；t1 门（build + spec 一次 + 静态检查）、t2 门（622B 完整回归 + verify 2/2）。L1 light：跳方案预审、铁匠实现评审。'
+  - '只改 `e2e/pixel-town-scene-spec.spec.ts`：把基准帧留在页面内——`saveFrameBaseline(page)`（`window.__frameBaseline = Uint32Array`，不传回 Node）、`diffFromBaseline(page)`（页面内比较当前帧与基准帧，只返回差异数；尺寸不同按全不同计；基准缺失抛错）、`clearFrameBaseline(page)`（用例结束前删除）；删旧 `grabFrame`/`diffFrom`；调用处替换为 `await saveFrameBaseline(page)` 与 `.poll(async () => diffFromBaseline(page), { timeout: 4000, ... })`；四条窗行断言等不动。验证：/tmp 沙盒耗时探针（旧 ≥500ms `BASELINE_OLD_SLOW` / 新 <100ms `BASELINE_NEW_FAST`）、live 延迟 2500ms（新版 3 轮绿 `BASELINE_NEW_LIVE2500_GREEN`；旧版 2 轮照实记录、红不作门，本机实测 2 轮绿）、`BASELINE_ALL_OK`（依赖 OLD_SLOW + NEW_FAST + NEW_LIVE2500_GREEN）、build 后整份 spec 5 轮 `TOWN_5X_OK`；t1 门（build + spec 一次 + 静态检查）、t2 门（622B 完整回归 + verify 2/2）。L1 light：跳方案预审、铁匠实现评审。'
 decisions:
   page-side-baseline:
     decision: 基准帧存页面内（window.__frameBaseline），跨进程只回传差异数
@@ -30,5 +30,5 @@ alternatives:
 risks:
   - '`window.__frameBaseline` 是 Uint32Array（约 1.1MB），只在本用例页面内存活；加 `clearFrameBaseline` 显式清理。'
   - '`diffFromBaseline` 在基准缺失时抛错（`先调用 saveFrameBaseline`）；调用顺序必须保持 `saveFrameBaseline` 在 `setLive` 之前、`diffFromBaseline` 在之后——与旧代码顺序一致。'
-  - live 延迟 2500ms 的旧版对照可能偶发（铁匠实测旧版 2 轮 2 红、新版 3 轮 2 红，属时序）；若旧版某轮绿如实写、不伪造；新版 3 轮若有不绿如实记录并停手。
   - worktree 无 node_modules 时门里 `npm ci`；e2e 共用 lock 排队正常、不杀别人进程；主仓回归仍需全机安静窗口（既有五条件），起跑前实测。
+  - live 延迟 2500ms 的旧版对照是贴边时序、不必然红（铁匠实测 2 轮 2 红；本机 2 轮全绿：逐轮计时显示第 1 轮 1→1373ms diff=0、第 2 轮抓帧时刻已过 2500ms → diff=92 绿）；因此旧版红不作门、只照实记录；新版 3 轮全绿，若有不绿如实记录并停手。

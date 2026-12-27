@@ -7,7 +7,7 @@ sections:
   Implementation:
     page-side-baseline:
       text: |-
-        修 `e2e/pixel-town-scene-spec.spec.ts` 的 `diffFrom`/`grabFrame` 慢轮询（铁匠 R1/R2 NIT：整帧约 28 万数跨进程来回传，单次约 1.2 秒、4 秒 poll 只够约 3 次；live 延迟 2500ms 新旧版都会红在「live 更新应落地」）。只改这一个 spec 文件 + change 目录，不改产品代码。L1 light。
+        修 `e2e/pixel-town-scene-spec.spec.ts` 的 `diffFrom`/`grabFrame` 慢轮询（铁匠 R1/R2 NIT：整帧约 28 万数跨进程来回传，单次约 1.2 秒、4 秒 poll 只够约 3 次；live 延迟 2500ms 时旧版贴边偶发红在「live 更新应落地」）。只改这一个 spec 文件 + change 目录，不改产品代码。L1 light。
 
         1. 删旧 `grabFrame`（`Array.from(new Uint32Array(...))` 跨进程传整帧，约 :170-176）与 `diffFrom(page, baseline)`（约 :178-190）。新增三个 helper（名称固定，门会 grep）：
            - `saveFrameBaseline(page: Page): Promise<void>`：`page.evaluate` 里抓 canvas 整帧 `ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0)` → `const pixels = new Uint32Array(buf)`，存 `(window as unknown as { __frameBaseline?: Uint32Array }).__frameBaseline = pixels`（不返回任何整帧）；
@@ -17,10 +17,10 @@ sections:
         3. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-diff-from-slow-poll/evidence/impl/`）：
            - `repro-baseline.log`（/tmp 沙盒，严格整行标记；改动前的真实输出用 `git show 234b2af9:e2e/pixel-town-scene-spec.spec.ts`）：
              a) 耗时探针：旧版 `grabFrame`+`diffFrom` 单次实测（≥500ms，log 写实际 ms）→ `BASELINE_OLD_SLOW`；新版 `saveFrameBaseline`+`diffFromBaseline` 单次实测（<100ms，log 写实际 ms）→ `BASELINE_NEW_FAST`；
-             b) live 延迟 2500ms 沙盒（fake-dsh 的 live 推送加 2500ms 延迟，仅沙盒副本不进提交）：旧版 2 轮（预期红在「live 更新应落地」；若某轮绿照实写、不得伪造）→ `BASELINE_OLD_LIVE2500_RED`；新版 3 轮绿 → `BASELINE_NEW_LIVE2500_GREEN`；
-             c) 全齐写 `BASELINE_ALL_OK`。
+             b) live 延迟 2500ms 沙盒（fake-dsh 的 live 推送加 2500ms 延迟，仅沙盒副本不进提交）：新版 3 轮绿 → `BASELINE_NEW_LIVE2500_GREEN`；旧版 2 轮照实记录（本机实测 2 轮全绿；铁匠此前 2 轮 2 红属贴边时序；若红可记 `BASELINE_OLD_LIVE2500_RED`，不作门）；
+             c) `BASELINE_ALL_OK` 只依赖 `BASELINE_OLD_SLOW` + `BASELINE_NEW_FAST` + `BASELINE_NEW_LIVE2500_GREEN` 三者齐（可在 log 追加该行并附旧版 2 轮照实记录说明）。
            - `repeat-town-5x.log`：`npm run build` 后整份 `e2e/pixel-town-scene-spec.spec.ts` 连跑 5 轮全过 → 严格整行 `TOWN_5X_OK`。
-           - t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查 + 标记）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留；空转 Kotlin 守护只结束自己拉起的 PID），不改主仓。
+           - 提交前删掉 worktree 里未跟踪的沙盒 spec 副本 `e2e/zz-sandbox-*.spec.ts`（日志已归档；门要求未跟踪 0）；t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查 + 标记）；跑后核自己的进程，不改主仓。
         4. 流程：只暂存 `e2e/pixel-town-scene-spec.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_DIFFFROM_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B + verify 2/2）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档/不合 dev/不清理 worktree**（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
       status: pending
       command: |-
@@ -41,7 +41,7 @@ sections:
         grep -qF '变化区域（亮起的窗）在窗行里' "$E2"
         grep -qF 'freezeSceneBeat' "$E2"
         test -s "$EI/repro-baseline.log"
-        for m in BASELINE_OLD_SLOW BASELINE_NEW_FAST BASELINE_OLD_LIVE2500_RED BASELINE_NEW_LIVE2500_GREEN BASELINE_ALL_OK; do grep -qxF "$m" "$EI/repro-baseline.log"; done
+        for m in BASELINE_OLD_SLOW BASELINE_NEW_FAST BASELINE_NEW_LIVE2500_GREEN BASELINE_ALL_OK; do grep -qxF "$m" "$EI/repro-baseline.log"; done
         test -s "$EI/repeat-town-5x.log"
         grep -qxF 'TOWN_5X_OK' "$EI/repeat-town-5x.log"
         base=$(git merge-base HEAD dev)
