@@ -1,0 +1,131 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-diff-from-slow-poll
+sections:
+  Implementation:
+    page-side-baseline:
+      text: |-
+        修 `e2e/pixel-town-scene-spec.spec.ts` 的 `diffFrom`/`grabFrame` 慢轮询（铁匠 R1/R2 NIT：整帧约 28 万数跨进程来回传，单次约 1.2 秒、4 秒 poll 只够约 3 次；live 延迟 2500ms 新旧版都会红在「live 更新应落地」）。只改这一个 spec 文件 + change 目录，不改产品代码。L1 light。
+
+        1. 删旧 `grabFrame`（`Array.from(new Uint32Array(...))` 跨进程传整帧，约 :170-176）与 `diffFrom(page, baseline)`（约 :178-190）。新增三个 helper（名称固定，门会 grep）：
+           - `saveFrameBaseline(page: Page): Promise<void>`：`page.evaluate` 里抓 canvas 整帧 `ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0)` → `const pixels = new Uint32Array(buf)`，存 `(window as unknown as { __frameBaseline?: Uint32Array }).__frameBaseline = pixels`（不返回任何整帧）；
+           - `diffFromBaseline(page: Page): Promise<number>`：`page.evaluate` 里读 `window.__frameBaseline`（缺失就 `throw new Error('基准帧不存在：先调用 saveFrameBaseline')`），抓当前帧 `cur = new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0))`；`if (cur.length !== snap.length) return cur.length`；否则 `let n = 0; for (...) if (cur[i] !== snap[i]) n++; return n`；
+           - `clearFrameBaseline(page: Page): Promise<void>`：`page.evaluate` 里 `delete (window as unknown as { __frameBaseline?: Uint32Array }).__frameBaseline`。
+        2. 调用处：`const liveBaseline = await grabFrame(page)` → `await saveFrameBaseline(page)`；`.poll(async () => diffFrom(page, liveBaseline), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' })` → `.poll(async () => diffFromBaseline(page), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' })`（timeout/message 不变）；四条窗行/门列断言之后（`stopFirstChangeSampler(page)` 附近）加 `await clearFrameBaseline(page)`；注释同步（基准帧留页面内、跨进程只回传差异数、比较语义同旧 diffFrom）。全文 `grabFrame` 0 处、`diffFrom(page` 0 处、`Array.from(new Uint32Array` 0 处。
+        3. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-diff-from-slow-poll/evidence/impl/`）：
+           - `repro-baseline.log`（/tmp 沙盒，严格整行标记；改动前的真实输出用 `git show 234b2af9:e2e/pixel-town-scene-spec.spec.ts`）：
+             a) 耗时探针：旧版 `grabFrame`+`diffFrom` 单次实测（≥500ms，log 写实际 ms）→ `BASELINE_OLD_SLOW`；新版 `saveFrameBaseline`+`diffFromBaseline` 单次实测（<100ms，log 写实际 ms）→ `BASELINE_NEW_FAST`；
+             b) live 延迟 2500ms 沙盒（fake-dsh 的 live 推送加 2500ms 延迟，仅沙盒副本不进提交）：旧版 2 轮（预期红在「live 更新应落地」；若某轮绿照实写、不得伪造）→ `BASELINE_OLD_LIVE2500_RED`；新版 3 轮绿 → `BASELINE_NEW_LIVE2500_GREEN`；
+             c) 全齐写 `BASELINE_ALL_OK`。
+           - `repeat-town-5x.log`：`npm run build` 后整份 `e2e/pixel-town-scene-spec.spec.ts` 连跑 5 轮全过 → 严格整行 `TOWN_5X_OK`。
+           - t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查 + 标记）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留；空转 Kotlin 守护只结束自己拉起的 PID），不改主仓。
+        4. 流程：只暂存 `e2e/pixel-town-scene-spec.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_DIFFFROM_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B + verify 2/2）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档/不合 dev/不清理 worktree**（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-diff-from-slow-poll
+        D=/tmp/diff-from-slow-poll
+        mkdir -p "$D"
+        E2=e2e/pixel-town-scene-spec.spec.ts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-diff-from-slow-poll/evidence
+        EI="$EV/impl"
+        test -s "$E2"
+        grep -qF 'saveFrameBaseline' "$E2"
+        grep -qF 'diffFromBaseline' "$E2"
+        grep -qF 'clearFrameBaseline' "$E2"
+        test "$(grep -cF 'grabFrame' "$E2")" = 0
+        test "$(grep -cF 'diffFrom(page' "$E2")" = 0
+        test "$(grep -cF 'Array.from(new Uint32Array' "$E2")" = 0
+        grep -qF '变化区域（亮起的窗）在窗行里' "$E2"
+        grep -qF 'freezeSceneBeat' "$E2"
+        test -s "$EI/repro-baseline.log"
+        for m in BASELINE_OLD_SLOW BASELINE_NEW_FAST BASELINE_OLD_LIVE2500_RED BASELINE_NEW_LIVE2500_GREEN BASELINE_ALL_OK; do grep -qxF "$m" "$EI/repro-baseline.log"; done
+        test -s "$EI/repeat-town-5x.log"
+        grep -qxF 'TOWN_5X_OK' "$EI/repeat-town-5x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/pixel-town-scene-spec\.spec\.ts|\.strict-spec-driven/changes/fix-diff-from-slow-poll/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- "$E2" > "$D/t1-e2e.log" 2>&1
+        grep -qE '2 passed \([0-9.]+s\)' "$D/t1-e2e.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
+        echo T1_DIFFFROM_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-diff-from-slow-poll` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/pixel-town-scene-spec.spec.ts` 含 `saveFrameBaseline`/`diffFromBaseline`/`clearFrameBaseline`，`grabFrame` 与 `diffFrom(page` 与 `Array.from(new Uint32Array` 各 0 处），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件与 change 目录、非测试文件 0 改动；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2582 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-diff-from-slow-poll/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。**主仓回归起跑前按既有五条实测**（主仓 cwd 活跃 0；全机无别人 vitest/playwright/e2e/test:coverage/Gradle 客户端；Kotlin/Gradle 守护不忙 ticks 增量 >20 才算忙；e2e 锁 FREE；load1 < 1.0 连续约 60 秒），遇争用保留证据停手回报、最多一次重跑。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-diff-from-slow-poll
+        D=/tmp/diff-from-slow-poll
+        mkdir -p "$D"
+        E2=e2e/pixel-town-scene-spec.spec.ts
+        test -s "$E2"
+        grep -qF 'saveFrameBaseline' "$E2"
+        grep -qF 'diffFromBaseline' "$E2"
+        grep -qF 'clearFrameBaseline' "$E2"
+        test "$(grep -cF 'grabFrame' "$E2")" = 0
+        test "$(grep -cF 'diffFrom(page' "$E2")" = 0
+        test "$(grep -cF 'Array.from(new Uint32Array' "$E2")" = 0
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/pixel-town-scene-spec\.spec\.ts|\.strict-spec-driven/changes/fix-diff-from-slow-poll/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.spec\.ts|\.strict-spec-driven/changes/fix-diff-from-slow-poll/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-diff-from-slow-poll > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
