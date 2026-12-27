@@ -189,8 +189,9 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     await flush()
 
     ;(document.body.querySelector('[data-testid="chat-new-part"]') as HTMLButtonElement).click()
-    await vi.waitFor(() => expect(called).toContain('new-part'))
-    expect(called).toContain('bot-new-part')
+    // 等最终的 bot-new-part：new-part 失败后回退到 bot-new-part，前者出现时不保证后者已发出
+    await vi.waitFor(() => expect(called).toContain('bot-new-part'))
+    expect(called).toContain('new-part')
     const chatCall = mockCall.mock.calls.find((c) => c[0] === 'chat')
     expect(chatCall?.[1]).toEqual({ botId: 'b1' })
   })

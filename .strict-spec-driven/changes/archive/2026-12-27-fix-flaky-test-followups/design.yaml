@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-flaky-test-followups
+approach:
+  - 只改 4 个测试文件（`e2e/pixel-chat-rich.spec.ts`、`src/renderer/pixel/ManageBotsPanel.test.tsx`、`src/renderer/pixel/draw-floor.test.ts`、`src/renderer/pixel/ChatPanel.test.tsx`），不改产品代码。① chat-rich：选旧分段前记录请求长度，等旧段文本出现后在新增请求中断言含 `{botId:'bot-idle', cursor:{part:0}}` 的 chat 请求存在，不再要求它是最后一个请求（主进程预取 `src/main/pixel-sync.ts:75`，只写缓存，可能在其后再发无 cursor 请求）；② ManageBotsPanel:187：固定 15ms `flush()` 改 `vi.waitFor(folders 已调)`；③ draw-floor：13 个 `it` 单用例超时提到 60s（CPU 重负载全像素比较，并发下整文件 28–53s，默认 15s 偶发超时），断言与 `framesEqual` 不动；④ ChatPanel:192：等 `bot-new-part` 而非 `new-part`。验证：ManageBots 50ms 延迟沙盒旧红新绿；三类单测重复跑（ManageBots/ChatPanel 10 轮、draw-floor 3 轮）；chat-rich 5 轮 + 断言逻辑探针（尾部追加无 cursor 请求时新断言真、旧 .at(-1) 假）；t1 门（单测 + build + pixel-chat-rich spec 一次）与 t2 全量 622B 回归 + verify。L1 light：跳方案预审，程序员实施、铁匠实现评审。
+decisions:
+  chatrich-part-request-not-last:
+    decision: chat-rich 选旧分段断言改为「对比 selectOption('0') 之前记录的请求数，在新增请求中存在 payload 为 {botId:'bot-idle', cursor:{part:0}} 的 chat 请求」，保留 `part one reply` 文本断言；删除 `.at(-1)`。
+    rationale: 产品契约是「选旧分段会发带 cursor {part:0} 的请求并渲染旧段文本」；主进程预取（`src/main/pixel-sync.ts:75`，只写缓存）可能在该请求之后再发不带 cursor 的 chat 请求，使 `.at(-1)` 取到预取请求而误红（今天 4 跑 2 红，Received `{botId:'bot-idle'}`）。断言存在性并限定在本次选择之后新增的请求里，既证明该请求发出，又不受后续预取影响。
+  managebots-waitfor-folders:
+    decision: ManageBotsPanel.test.tsx:186-187 的固定 `await flush()`（15ms）改为 `await vi.waitFor(() => expect(calls.some((c) => c.endpoint === 'folders')).toBe(true))`；其余断言不变。
+    rationale: '`folders` 请求由挂载后的 effect 异步发出，15ms 并发负载下可能不够（Received false 中断言失败）；条件等待直接等产品持久状态（请求已记录），与 lesson `testing/dom-04ecd5` 同类且不靠加长固定 sleep。'
+  draw-floor-timeout-60s:
+    decision: draw-floor.test.ts 全部 13 个 `it` 的单用例超时提高到 60s；不改断言、不改 `framesEqual` 实现。
+    rationale: 该文件做全像素逐字节比较，是 CPU 重负载测试：并发负载下整文件 28–53s（t2 attempt2 实测 53.2s），默认 15s 单用例超时在 :122 偶发超时（G2 同文件残余、今天多次打断）；60s 对观测峰值留余量。断言完全确定，问题只在耗时，不属于放宽语义。
+  chatpanel-wait-bot-new-part:
+    decision: ChatPanel.test.tsx:192 的 waitFor 目标从 `new-part` 改为 `bot-new-part`，保留 `expect(called).toContain('new-part')` 与其余断言。
+    rationale: 铁匠 R1 NIT：`new-part` 在点击当下就满足，waitFor 形同虚设，下一行直接断 `bot-new-part`；等 fallback 的 `bot-new-part` 出现即证明 `new-part` 先已发生，语义等价且真正等到了异步链。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 4 个测试文件、约 40 行内改动，不改产品代码/接口/依赖/构建；但跨 vitest 与 e2e，保留铁匠实现评审。
+alternatives:
+  - option: 把 ManageBotsPanel 的 flush 从 15ms 加大到 100ms
+    reason: 只是提高固定等待阈值，负载高时仍会翻；条件等待 `vi.waitFor` 更确定。
+  - option: 把 draw-floor 的 framesEqual 改成先比摘要/哈希
+    reason: 会改动断言实现并扩大评审面；耗时主要在渲染与全像素比较，提高单用例超时 60s 是对观测峰值（整文件 53s）最小且不改语义的改法（铁匠归因建议的放宽超时）。
+  - option: 把三处修复并入 `fix-pixel-town-bright-window-poll` 本单
+    reason: 本单是亮窗采样、三处是别的测试的既有偶发，混入会扩大范围与评审面且 change 名不符；另立 L1 保持一单一题，该单合入 dev 后亮窗单合并 dev 重跑 t2。
+  - option: 让 chat-rich 等「最后一条 chat 请求连续 stable 一段时间仍是 part-0」
+    reason: 仍是基于时间的猜测，主进程预取随时可能再发；直接在本次新增请求里断言存在性最稳。
+risks:
+  - '`vi.waitFor` 默认超时 1000ms；ManageBotsPanel 的 mock 无延迟，正常远低于 1s；若将来 mock 加延迟需再评估。ChatPanel 的 `bot-new-part` 同理（既有 waitFor 已在用）。'
+  - chat-rich 的新断言用 `fake.apiRequests.slice(beforeSelect)` 限定本次选择之后；若某实现把带 cursor 请求记在数组其它字段/顺序（现有 FakeDsh 是线性追加），断言会漏——按现有 fixture 字段 `endpoint`/`payload` 写，2026-12-26/27 的失败原文已给出 Received 证据。
+  - draw-floor 超时 60s 只覆盖观测峰值（并发下整文件 53s）；极端负载下若整文件远超 60s，单用例仍可能超时——属负重环境问题，后续若再现再评估（不要静默加大到无限）。
+  - 本单只改测试；e2e 5 轮与单测重复轮次只能降低偶发概率、不能证明消除；若仍偶发保留日志停手回报。该单合入 dev 后，亮窗单须 `git merge dev` 再重跑 verify 与 t1/t2 才能收口（避免用旧 dev 结果归档）。
