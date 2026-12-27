@@ -16,10 +16,10 @@ sections:
            注意：页面内异步循环必须真正持续执行（不要 await 整个循环阻塞 evaluate）；`window` 上的自定义属性用类型断言，符合该 spec 现有写法。
         2. 小镇全景用例 :366-376：在 `fake.setLive(work({ bots: { 'bot-a': {}, 'bot-free': {} } }))` **之前** `await startFirstChangeSampler(page)`；随后 `setLive`；`await expect.poll(async () => (await readFirstChange(page)).first !== null, { timeout: 4000, message: '亮窗变化应被连续采样捕捉到' }).toBe(true)`；`const change = (await readFirstChange(page)).first!`；删除旧 `let change = {...}` 与 `await expect.poll(async () => { change = await diffAfter(page, 120); return change.count }, { timeout: 4000 }).toBeGreaterThan(0)`；原四点 `top/bottom/left/right` 计算与四条断言原样保留；之后 `await stopFirstChangeSampler(page)`。`diffAfter(page, 120)` 全文不得再出现（其他 `diffAfter(page, 200/400)` 保留）。
         3. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-pixel-town-bright-window-poll/evidence/impl/`）：
-           - `repro-chain.log`（严格整行标记）：在 `/tmp` 独立副本（可参照上一单方法改 FakeDsh 的 live feed 推送延迟）给 `setLive` 推送分别加 0/150/200/400/450/600ms 延迟，各跑一次「小镇全景」用例（`xvfb-run -a npm run test:e2e -- e2e/pixel-town-scene-spec.spec.ts -g '小镇全景'`）：新版全绿 → 严格整行 `CHAIN_0_GREEN`、`CHAIN_150_GREEN`、`CHAIN_200_GREEN`、`CHAIN_400_GREEN`、`CHAIN_450_GREEN`、`CHAIN_600_GREEN`、`CHAIN_ALL_OK`；旧版（基点 `git show <base>:e2e/pixel-town-scene-spec.spec.ts`）在 150ms/200ms 延迟下红在亮窗断言/timeout → 严格整行 `CHAIN_OLD_150_RED`、`CHAIN_OLD_200_RED`；若某档实测不红，如实记录并停手回报，不伪造。
-           - `repeat-town-5x.log`：正常无延迟下 `npm run build` 后该 spec 连跑 5 轮全绿 → 严格整行 `TOWN_5X_OK`（e2e flock 排队正常，不杀别人进程）。
+           - `repro-chain.log`（**已归档，续跑不重跑**；严格整行标记）：/tmp 副本给 `setLive` 的 feed 推送加延迟实测——新版六档（0/150/200/400/450/600ms）各 1 轮全绿 → `CHAIN_0_GREEN`、`CHAIN_150_GREEN`、`CHAIN_200_GREEN`、`CHAIN_400_GREEN`、`CHAIN_450_GREEN`、`CHAIN_600_GREEN`、`CHAIN_ALL_OK`；旧版（基点 `git show <base>:e2e/pixel-town-scene-spec.spec.ts`）150ms **3/3 全红**（2 轮亮窗轮询超时 Received 0、1 轮 bottom 143）→ `CHAIN_OLD_150_RED`；旧版 200ms **5 轮 2 红 3 绿、属偶发红（非必红）** → `CHAIN_OLD_200_RED` 保留（有 2 轮红原件为证），但必须紧邻注明「偶发：5 轮 2 红 3 绿，非必红」，不得写成必红。**原任务书措辞「旧版 150/200ms 应红」据此订正：150ms 必红、200ms 偶发。**
+           - `repeat-town-5x.log`（**续跑补跑**）：正常无延迟下 `npm run build` 后该 spec 连跑 5 轮全绿 → 严格整行 `TOWN_5X_OK`（e2e flock 排队正常，不杀别人进程）。
            - 跑后核自己的进程（Playwright/Electron/Xvfb 无残留；不杀别人进程）；不改主仓。
-        4. 流程：只暂存 `e2e/pixel-town-scene-spec.spec.ts` 与 change 目录提交（禁 `git add -A`）→ 树干净后原样执行下面 command（EXIT=0 且 `T1_TOWN_POLL_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+        4. 流程：实现已提交（`2c21537e`）；树干净后原样执行下面 command（EXIT=0 且 `T1_TOWN_POLL_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
       status: pending
       command: |-
         set -e
