@@ -126,7 +126,8 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
     void client.officeAboutInfo().then((data) => {
       if (!active) return
       setInfo(data)
-      if (!sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')
+      // 已绑定家里电脑时以快照为准（绑定期间输入本来就不能保存，见规格 old-settings-while-bound）；否则用户已触碰就让路
+      if (data.homeBound === true || !sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')
       // 挂载时读快照：设置页随时可能关掉再开，进行中 / 已校验的状态要从主进程恢复
       const u = data.update
       if (u) {
