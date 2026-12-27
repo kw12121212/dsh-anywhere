@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-chat-ops-image-req
+approach:
+  - '只改 `e2e/pixel-chat-ops.spec.ts` 用例 ⑨：保留点击前 `imageRequestsBefore` 基线切片；点击、等 `rich-img-thumb` 可见后，对 `s.payloadsOf(''image'').slice(imageRequestsBefore)` 用 `toContainEqual({ sessionId: ''room-1'', attachmentId: ''att-1'' })` 断言点击产生的请求存在，不要求它是唯一/最后一个；注释同步；灯箱步骤不动。验证：逻辑探针（预取请求在点击请求前/后追加时新断言 true、旧 `.toEqual` false）；`pixel-chat-ops.spec.ts` 连跑 5 轮全绿；t1 门（build + 该 spec 一次 + 静态检查）；t2 完整 622B 回归 + verify。L1 light：跳方案预审，程序员实施、铁匠实现评审。'
+decisions:
+  baseline-slice-contains:
+    decision: '新增 image 请求断言由 `toEqual([{ sessionId: ''room-1'', attachmentId: ''att-1'' }])` 改为 `toContainEqual({ sessionId: ''room-1'', attachmentId: ''att-1'' })`，保留 `imageRequestsBefore` 基线切片。'
+    rationale: 主进程预取（electron-offline-first）会在同一窗口追加其它 image 请求，精确数组比较会把预取项判红（铁匠 R1 残余 G1）；载荷精确值仍被断言，只是不再要求它是新增请求中唯一/最后一个——与 `fix-flaky-test-followups` 的 chat-rich 修法同一原则（lesson-907d06）。
+  keep-lightbox-flow:
+    decision: 只改该条断言与注释；`rich-img-thumb` 可见等待、点击、灯箱打开/关闭流程与其余断言不动。
+    rationale: 铁匠残余只指向 :439 的精确数组断言；灯箱流程确定无竞态，保持范围最小。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 只改 1 个 e2e spec 的一行断言与注释，不改产品代码/接口/构建；但属 e2e 行为断言修改，保留铁匠实现评审。
+alternatives:
+  - option: 继续断言「恰一条新增请求」但把基线切片挪到点击之后
+    reason: 点击后记录基线可能把点击产生的请求自身排除掉；预取仍可能在点击前后任一时点到达，只有包含断言稳定。
+  - option: 在产品里关闭或延迟主进程图片预取
+    reason: 会改产品行为，预取是 electron-offline-first 的设计；本单只修测试时机。
+  - option: 等两次 image 请求都出现后再按顺序比较数组
+    reason: 顺序由预取与点击的竞态决定，没有稳定契约；直接断言包含点击请求即可。
+risks:
+  - '`toContainEqual` 仍在点击前基线之后切片；若点击产生的 image 请求尚未记录就断言会误红——保留 `rich-img-thumb` 可见等待（渲染依赖该请求返回）来保证它已入列。'
+  - 新断言不再检查是否恰一条新增请求；若点击发出重复/错误请求不会被捕获——但产品契约只要求该请求载荷正确，且同一用例仍断言缩略图与灯箱流程。记录该口径。
+  - 5 轮仅降低偶发概率、不能证明消除；若仍偶发保留证据停手回报。当前 dev 基线 `9d3f21af`（vitest 180/2579、e2e 226、core 154/1570/0）；若 dev 前进先 merge dev 再重跑 t1/t2。
