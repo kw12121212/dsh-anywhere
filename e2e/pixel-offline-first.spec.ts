@@ -390,3 +390,103 @@ test('经典外壳联网恢复仅错误与连接中', async () => {
     rmSync(userDataDir, { recursive: true, force: true })
   }
 })
+
+test('进入对话先本地后同步：缓存首屏、失败重试、切会话竞态与恢复在线自动同步（chat-entry-cache-first）', async () => {
+  test.setTimeout(200_000)
+  const fake = new FakeDsh()
+  await fake.start()
+  const roomPageFor = (roomId: string, texts: string[]): Record<string, unknown> => ({
+    roomId,
+    items: texts.map((text, i) => ({ id: `${roomId}-m-${i}`, kind: 'bot', botId: 'bot-1', text, time: NOW + i })),
+    cursor: null
+  })
+  const twoRooms: Record<string, unknown> = {
+    ...TEAM,
+    rooms: [
+      (TEAM['rooms'] as Record<string, unknown>[])[0],
+      { id: 'room-2', name: 'Second Room', sectionId: 'sec-1', members: ['bot-1'], admin: 'bot-1', mode: 'admin' }
+    ]
+  }
+  fake.setTeam(twoRooms as unknown as Parameters<FakeDsh['setTeam']>[0])
+  fake.setRoomResponse('room-1', roomPageFor('room-1', ['cached alpha']))
+  fake.setRoomResponse('room-2', roomPageFor('room-2', ['second cached']))
+  const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-eof-entry-'))
+  seedPixelMode(userDataDir)
+  const env = buildEnv(userDataDir)
+  let app: ElectronApplication | null = null
+  try {
+    // 首次运行：连上并打开两个房间，离线缓存（页面与团队）落盘
+    app = await launchPixel(userDataDir, env)
+    let page = await connectOnline(app, fake)
+    await page.getByTestId('room-cell').filter({ hasText: 'Offline Room' }).click()
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'cached alpha' })).toHaveCount(1)
+    await page.getByTestId('crumb-overview').click()
+    await page.getByTestId('room-cell').filter({ hasText: 'Second Room' }).click()
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'second cached' })).toHaveCount(1)
+    await app.close()
+    app = null
+
+    // 第二次运行：地址已保存，直接等自动连上；进入有缓存的房间，先显示缓存；刷新被挂起也不显示加载态/空态
+    app = await launchPixel(userDataDir, env)
+    page = await waitForWindow(app, (url) => url === PIXEL_URL)
+    await enterPixel(page)
+    await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 20_000 })
+    const releaseHeld = fake.holdRoomChat('room-1')
+    await page.getByTestId('room-cell').filter({ hasText: 'Offline Room' }).click()
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'cached alpha' })).toHaveCount(1)
+    await expect(page.getByTestId('chat-loading')).toHaveCount(0)
+
+    // 在线刷新失败：保留缓存内容、显示内联同步失败提示与重试（不显示空态）
+    fake.failEndpoint('room-chat', true)
+    releaseHeld()
+    await expect(page.getByTestId('chat-sync-failed')).toBeVisible({ timeout: 20_000 })
+    await expect(page.getByTestId('chat-sync-failed')).toContainText('同步失败，正在显示缓存内容')
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'cached alpha' })).toHaveCount(1)
+    await expect(page.locator('.pixel-chat__empty')).toHaveCount(0)
+
+    // 恢复并点重试：新内容合入、旧内容保留、提示清除
+    fake.failEndpoint('room-chat', false)
+    fake.setRoomResponse('room-1', roomPageFor('room-1', ['cached alpha', 'fresh beta']))
+    await page.getByTestId('chat-sync-retry').click()
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'fresh beta' })).toHaveCount(1, { timeout: 20_000 })
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'cached alpha' })).toHaveCount(1)
+    await expect(page.getByTestId('chat-sync-failed')).toHaveCount(0)
+
+    // 切会话竞态：A（room-1）的刷新被挂起，进入 B（room-2）显示 B 的内容；A 的响应晚到必须被丢弃
+    await page.getByTestId('crumb-overview').click()
+    const releaseLateA = fake.holdRoomChat('room-1')
+    fake.setRoomResponse('room-1', roomPageFor('room-1', ['late room1 sentinel']))
+    await page.getByTestId('room-cell').filter({ hasText: 'Offline Room' }).click()
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'cached alpha' })).toHaveCount(1)
+    await page.getByTestId('crumb-overview').click()
+    fake.setRoomResponse('room-2', roomPageFor('room-2', ['second cached', 'second fresh']))
+    await page.getByTestId('room-cell').filter({ hasText: 'Second Room' }).click()
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'second fresh' })).toHaveCount(1, { timeout: 20_000 })
+    releaseLateA()
+    await new Promise((resolve) => setTimeout(resolve, 800))
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'late room1 sentinel' })).toHaveCount(0)
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'second fresh' })).toHaveCount(1)
+
+    // 离线：沿用既有离线徽标，不显示在线同步失败提示（PixelShell 透传 online=false）；缓存内容仍可读
+    fake.setPaused(true)
+    await expect(page.getByTestId('connection-status')).not.toHaveAttribute('data-status', 'online', { timeout: 30_000 })
+    await page.getByTestId('crumb-overview').click()
+    await page.getByTestId('room-cell').filter({ hasText: 'Second Room' }).click()
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'second fresh' })).toHaveCount(1)
+    await expect(page.getByTestId('chat-sync-failed')).toHaveCount(0)
+
+    // 恢复在线（不点重试）：既有重连 + 刷新自动合入最新内容并清除失败提示
+    fake.setRoomResponse('room-2', roomPageFor('room-2', ['second cached', 'second fresh', 'auto synced']))
+    fake.setPaused(false)
+    await emitResume(app)
+    await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 25_000 })
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'auto synced' })).toHaveCount(1, { timeout: 25_000 })
+    await expect(page.locator('[data-testid="chat-msg-row"]').filter({ hasText: 'second fresh' })).toHaveCount(1)
+    await expect(page.getByTestId('chat-sync-failed')).toHaveCount(0)
+  } finally {
+    fake.setPaused(false)
+    if (app !== null) await app.close().catch(() => {})
+    await fake.stop()
+    rmSync(userDataDir, { recursive: true, force: true })
+  }
+})

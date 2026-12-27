@@ -1620,3 +1620,422 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     expect(enqueue).toHaveBeenCalledTimes(2)
   })
 })
+
+describe('进入对话先本地后同步（chat-entry-cache-first）', () => {
+  const q = (testid: string): HTMLElement | null => document.body.querySelector(`[data-testid="${testid}"]`) as HTMLElement | null
+  const emptyEl = (): HTMLElement | null => document.body.querySelector('.pixel-chat__empty') as HTMLElement | null
+  const propsFor = (targetId: string) => ({
+    lang: 'en' as const,
+    mode: 'chat' as const,
+    targetId,
+    title: `Bot ${targetId}`,
+    readOnly: false,
+    roster: new Map<string, { name: string; color: string | null }>(),
+    online: true
+  })
+
+  it('chat-entry-cache-first：有缓存先显、慢同步期间内容可读并原地合并；无缓存先显示加载态而非空态', async () => {
+    let releaseRefresh: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const offlineReadCache = vi.fn(async () => ({
+      hit: true,
+      value: { sessionId: 'b1', items: [{ id: 'm1', kind: 'bot', botId: 'b1', text: 'cached reply', time: 1 }], cursor: null }
+    }))
+    const call = vi.fn(async () => {
+      await gate
+      return {
+        ok: true,
+        value: {
+          sessionId: 'b1',
+          items: [
+            { id: 'm1', kind: 'bot', botId: 'b1', text: 'fresh reply', time: 1 },
+            { id: 'm2', kind: 'bot', botId: 'b1', text: 'appended', time: 2 }
+          ],
+          cursor: null
+        }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1']))
+    // 缓存先上屏，慢同步期间内容可读；不显示加载占位与空态
+    expect(msgRows()[0]!.text).toContain('cached reply')
+    expect(q('chat-loading')).toBeNull()
+    expect(emptyEl()).toBeNull()
+    releaseRefresh()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
+    expect(msgRows()[0]!.text).toContain('fresh reply')
+    expect(q('chat-loading')).toBeNull()
+
+    // 无缓存进入：先显示明确加载态，不是空白也不先显示空态；首次结果确认无消息后才显示空态
+    render(null, document.body)
+    document.body.innerHTML = ''
+    let releaseEmpty: () => void = () => {}
+    const gate2 = new Promise<void>((resolve) => {
+      releaseEmpty = resolve
+    })
+    const offlineReadCache2 = vi.fn(async () => ({ hit: false }))
+    const call2 = vi.fn(async () => {
+      await gate2
+      return { ok: true, value: { sessionId: 'b2', items: [], cursor: null } }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: call2, offlineReadCache: offlineReadCache2 }
+    render(<ChatPanel {...propsFor('b2')} />, document.body)
+    await flush()
+    expect(q('chat-loading')?.textContent).toContain('Loading')
+    expect(emptyEl()).toBeNull()
+    releaseEmpty()
+    await vi.waitFor(() => expect(emptyEl()).not.toBeNull())
+    expect(q('chat-loading')).toBeNull()
+  })
+
+  it('chat-entry-cache-first：刷新失败保留缓存并显示同步失败提示与重试；重试成功清除且不重读旧缓存；无缓存失败显示可读失败而非空态', async () => {
+    let attempt = 0
+    const offlineReadCache = vi.fn(async () => ({
+      hit: true,
+      value: { sessionId: 'b1', items: [{ id: 'm1', kind: 'bot', botId: 'b1', text: 'cached reply', time: 1 }], cursor: null }
+    }))
+    const call = vi.fn(async () => {
+      attempt += 1
+      if (attempt === 1) return { ok: false, reason: 'network', error: 'offline' }
+      return {
+        ok: true,
+        value: {
+          sessionId: 'b1',
+          items: [
+            { id: 'm1', kind: 'bot', botId: 'b1', text: 'cached reply', time: 1 },
+            { id: 'm2', kind: 'bot', botId: 'b1', text: 'fresh beta', time: 2 }
+          ],
+          cursor: null
+        }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    await vi.waitFor(() => expect(q('chat-sync-failed')).not.toBeNull())
+    // 失败不清空已显示缓存、不显示空态
+    expect(msgRows().map((r) => r.id)).toEqual(['m1'])
+    expect(q('chat-sync-failed')?.textContent).toContain('Sync failed, showing cached content')
+    expect(emptyEl()).toBeNull()
+    const retry = q('chat-sync-retry')
+    expect(retry?.getAttribute('aria-label')).toBe('Retry')
+    ;(retry as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(q('chat-sync-failed')).toBeNull())
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
+    // 已有内容的手动重试直接走网络刷新，不重读旧缓存
+    expect(offlineReadCache).toHaveBeenCalledTimes(1)
+
+    // 无缓存且首次刷新失败：显示可读失败提示 + 重试而非空态，重试成功后清除
+    render(null, document.body)
+    document.body.innerHTML = ''
+    let attempts2 = 0
+    const offlineReadCache2 = vi.fn(async () => ({ hit: false }))
+    const call2 = vi.fn(async () => {
+      attempts2 += 1
+      if (attempts2 === 1) return { ok: false, reason: 'network', error: 'offline' }
+      return {
+        ok: true,
+        value: { sessionId: 'b3', items: [{ id: 'n1', kind: 'bot', botId: 'b3', text: 'recovered', time: 3 }], cursor: null }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: call2, offlineReadCache: offlineReadCache2 }
+    render(<ChatPanel {...propsFor('b3')} />, document.body)
+    await vi.waitFor(() => expect(q('chat-sync-failed')).not.toBeNull())
+    expect(q('chat-sync-failed')?.textContent).toContain('Sync failed, please retry')
+    expect(emptyEl()).toBeNull()
+    ;(q('chat-sync-retry') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['n1']))
+    expect(q('chat-sync-failed')).toBeNull()
+  })
+
+  it('chat-entry-cache-first：切换目标首帧不显示旧会话，旧响应晚到不覆盖当前目标，草稿按目标保持', async () => {
+    let releaseA: () => void = () => {}
+    const gateA = new Promise<void>((resolve) => {
+      releaseA = resolve
+    })
+    const offlineReadCache = vi.fn(async () => ({ hit: false }))
+    const call = vi.fn(async (_endpoint: string, payload: Record<string, unknown>) => {
+      if (payload['botId'] === 'b1') {
+        await gateA
+        return { ok: true, value: { sessionId: 'b1', items: [{ id: 'a1', kind: 'bot', botId: 'b1', text: 'from A', time: 1 }], cursor: null } }
+      }
+      return { ok: true, value: { sessionId: 'b2', items: [{ id: 'b1', kind: 'bot', botId: 'b2', text: 'from B', time: 2 }], cursor: null } }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    await flush()
+    expect(q('chat-loading')).not.toBeNull()
+    // 切到 B：首帧立即隐藏 A 的消息并显示 B 的加载态（即使 A 的响应尚未返回）
+    render(<ChatPanel {...propsFor('b2')} />, document.body)
+    expect(msgRows().map((r) => r.id)).not.toContain('a1')
+    expect(q('chat-loading')).not.toBeNull()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['b1']))
+    expect(msgRows()[0]!.text).toContain('from B')
+    // A 的旧响应晚到：丢弃，不覆盖 B
+    releaseA()
+    await flush(40)
+    expect(msgRows().map((r) => r.id)).toEqual(['b1'])
+    expect(document.body.textContent).not.toContain('from A')
+    // 草稿按目标保持：B 的草稿不串到 A，切回 B 仍在
+    typeDraft('draft for B')
+    await flush()
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    expect((q('chat-input') as HTMLInputElement).value).toBe('')
+    render(<ChatPanel {...propsFor('b2')} />, document.body)
+    expect((q('chat-input') as HTMLInputElement).value).toBe('draft for B')
+  })
+
+  it('chat-entry-cache-first：缓存命中时恢复持久化阅读锚点，刷新合并不重置锚点、不清空已显示内容', async () => {
+    window.localStorage.setItem('dsh-pixel-anchor:local:chat:b1:b1', JSON.stringify({ messageId: 'm0', cursors: [] }))
+    const offlineReadCache = vi.fn(async () => ({
+      hit: true,
+      value: {
+        sessionId: 'b1',
+        items: [
+          { id: 'm0', kind: 'bot', botId: 'b1', text: 'anchor row', time: 1 },
+          { id: 'm1', kind: 'bot', botId: 'b1', text: 'latest', time: 2 }
+        ],
+        cursor: null
+      }
+    }))
+    let releaseRefresh: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const call = vi.fn(async () => {
+      await gate
+      return {
+        ok: true,
+        value: {
+          sessionId: 'b1',
+          items: [
+            { id: 'm0', kind: 'bot', botId: 'b1', text: 'anchor row', time: 1 },
+            { id: 'm1', kind: 'bot', botId: 'b1', text: 'latest', time: 2 },
+            { id: 'm2', kind: 'bot', botId: 'b1', text: 'new', time: 3 }
+          ],
+          cursor: null
+        }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m0', 'm1']))
+    // 缓存上屏即启动锚点恢复（锚点行在当前页，无需等网络刷新）；刷新返回后按 id 合并、不清空
+    releaseRefresh()
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m0', 'm1', 'm2']))
+    expect(q('chat-sync-failed')).toBeNull()
+    expect(q('chat-loading')).toBeNull()
+  })
+
+  it('chat-entry-cache-first-old-part-cache：离线/失败时切到已有缓存的旧分段先读并显示该分段缓存；已加载分段刷新/重试不重读旧缓存', async () => {
+    const cacheReads: Record<string, unknown>[] = []
+    const callPayloads: Record<string, unknown>[] = []
+    const offlineReadCache = vi.fn(async (_endpoint: string, payload: Record<string, unknown>) => {
+      cacheReads.push(payload)
+      if (payload['cursor'] !== undefined) {
+        return {
+          hit: true,
+          value: {
+            sessionId: 's1',
+            items: [{ id: 'old-1', kind: 'bot', botId: 'b1', text: 'old part cached', time: 2 }],
+            cursor: null
+          }
+        }
+      }
+      return {
+        hit: true,
+        value: {
+          sessionId: 's2',
+          items: [{ id: 'new-1', kind: 'bot', botId: 'b1', text: 'latest cached', time: 1 }],
+          cursor: { part: 0, beforeSeq: 9 }
+        }
+      }
+    })
+    const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      callPayloads.push(payload)
+      if (endpoint !== 'chat') return { ok: true, value: {} }
+      return { ok: false, reason: 'network', error: 'offline' }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    const withParts = { ...propsFor('b1'), sessionId: 's2', parts: ['s1', 's2'] }
+    render(<ChatPanel {...withParts} />, document.body)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toContain('new-1'))
+    expect(msgRows()[0]!.text).toContain('latest cached')
+    // 首次只读最新分段缓存
+    expect(cacheReads).toHaveLength(1)
+    expect(cacheReads[0]!['cursor']).toBeUndefined()
+
+    // 切到旧分段：同一会话最新分段已有 items，但旧分段从未加载过 → 仍先读该分段缓存并上屏
+    const sel = q('chat-part-select') as HTMLSelectElement
+    expect(sel).not.toBeNull()
+    sel.value = '0'
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toContain('old-1'))
+    expect(msgRows().find((r) => r.id === 'old-1')?.text).toContain('old part cached')
+    expect(cacheReads.some((p) => JSON.stringify(p['cursor']) === JSON.stringify({ part: 0 }))).toBe(true)
+    await vi.waitFor(() => expect(q('chat-sync-failed')).not.toBeNull())
+    const cacheReadsAfterOldPart = cacheReads.length
+    expect(cacheReadsAfterOldPart).toBe(2)
+
+    // 已加载过的旧分段：手动重试直接走网络，不重读旧缓存
+    const callsBeforeRetry = callPayloads.length
+    ;(q('chat-sync-retry') as HTMLButtonElement).click()
+    await vi.waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeRetry))
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+
+    // 切回最新分段（已加载过）：不重读缓存；feedTick 刷新同样直接走网络
+    sel.value = '1'
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    await vi.waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeRetry + 1))
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+    const callsBeforeFeed = callPayloads.length
+    render(<ChatPanel {...withParts} feedTick={1} />, document.body)
+    await vi.waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeFeed), { timeout: 1500 })
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+  })
+
+  it('chat-entry-cache-first-aba-request-seq：A→B→A 挂起响应时旧请求不得清掉新请求标记或让两个并发，旧结果不覆盖新结果', async () => {
+    interface Pending {
+      botId: string
+      resolve: (value: unknown) => void
+    }
+    const pending: Pending[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      offlineReadCache: vi.fn(async () => ({ hit: false })),
+      call: (endpoint: string, payload: Record<string, unknown>) =>
+        endpoint === 'chat'
+          ? new Promise((resolve) => {
+              pending.push({ botId: String(payload['botId']), resolve })
+            })
+          : Promise.resolve({ ok: true, value: {} })
+    }
+    render(<ChatPanel {...propsFor('b1')} feedTick={0} />, document.body)
+    await flush()
+    render(<ChatPanel {...propsFor('b2')} feedTick={0} />, document.body)
+    await flush()
+    render(<ChatPanel {...propsFor('b1')} feedTick={0} />, document.body)
+    await flush()
+    expect(pending.map((p) => p.botId)).toEqual(['b1', 'b2', 'b1'])
+    // 旧 A 请求（第一个）返回旧内容：目标代际已过期，丢弃；此时新 A 请求仍在途
+    pending[0]!.resolve({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'stale-a', kind: 'bot', botId: 'b1', text: 'stale A', time: 1 }], cursor: null }
+    })
+    await flush(40)
+    expect(msgRows().map((r) => r.id)).not.toContain('stale-a')
+    expect(q('chat-loading')).not.toBeNull()
+    // 旧请求收尾后新 A 请求仍在途：feedTick 只能排队，不得让两个请求并发
+    render(<ChatPanel {...propsFor('b1')} feedTick={1} />, document.body)
+    await flush(380)
+    expect(pending.length).toBe(3)
+    // 旧 B 请求返回同样不得清新 A 的在途标记
+    pending[1]!.resolve({ ok: true, value: { sessionId: 'b2', items: [{ id: 'stale-b', kind: 'bot', botId: 'b2', text: 'stale B', time: 1 }], cursor: null } })
+    await flush(40)
+    expect(pending.length).toBe(3)
+    expect(msgRows().map((r) => r.id)).not.toContain('stale-b')
+    // 新 A 请求返回：旧结果不覆盖新结果，排队的 feedTick 随即补发一次
+    pending[2]!.resolve({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'new-a', kind: 'bot', botId: 'b1', text: 'newer A', time: 2 }], cursor: null }
+    })
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['new-a']))
+    await vi.waitFor(() => expect(pending.length).toBe(4))
+    expect(pending[3]!.botId).toBe('b1')
+    pending[3]!.resolve({
+      ok: true,
+      value: {
+        sessionId: 'b1',
+        items: [
+          { id: 'new-a', kind: 'bot', botId: 'b1', text: 'newest A', time: 3 },
+          { id: 'extra-a', kind: 'bot', botId: 'b1', text: 'merged extra', time: 4 }
+        ],
+        cursor: null
+      }
+    })
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['new-a', 'extra-a']))
+    expect(msgRows().find((r) => r.id === 'new-a')?.text).toContain('newest A')
+    expect(msgRows().find((r) => r.id === 'new-a')?.text).not.toContain('stale A')
+  })
+
+  it('chat-entry-cache-first-host-switch：换源（hostId 变化）清空旧源列表后立即为新源读取并显示，旧源在途响应晚到不落屏', async () => {
+    let cacheCalls = 0
+    const offlineReadCache = vi.fn(async () => {
+      cacheCalls += 1
+      if (cacheCalls === 1) return { hit: false }
+      return {
+        hit: true,
+        value: {
+          sessionId: 'b1',
+          items: [{ id: 'b-cache', kind: 'bot', botId: 'b1', text: 'source B cache', time: 1 }],
+          cursor: null
+        }
+      }
+    })
+    let chatCalls = 0
+    let releaseOldA: (value: unknown) => void = () => {}
+    let releaseNewB: (value: unknown) => void = () => {}
+    const call = vi.fn((endpoint: string, payload: Record<string, unknown>) => {
+      if (endpoint !== 'chat') return Promise.resolve({ ok: true, value: {} })
+      chatCalls += 1
+      if (chatCalls === 1) {
+        return Promise.resolve({
+          ok: true,
+          value: { sessionId: 'b1', items: [{ id: 'a-1', kind: 'bot', botId: 'b1', text: 'source A content', time: 1 }], cursor: null }
+        })
+      }
+      if (chatCalls === 2) {
+        // 源 A 的第二次刷新在途（切源后晚到）
+        return new Promise((resolve) => {
+          releaseOldA = resolve
+        })
+      }
+      // 源 B 的刷新在途：先由 B 的缓存上屏
+      return new Promise((resolve) => {
+        releaseNewB = resolve
+      })
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    // 源 A：先显示在线内容
+    render(<ChatPanel {...propsFor('b1')} hostId="host-a" feedTick={0} />, document.body)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['a-1']))
+    expect(msgRows()[0]!.text).toContain('source A content')
+    expect(cacheCalls).toBe(1)
+    expect(chatCalls).toBe(1)
+    // 源 A 触发一次在途刷新（挂起）
+    render(<ChatPanel {...propsFor('b1')} hostId="host-a" feedTick={1} />, document.body)
+    await vi.waitFor(() => expect(chatCalls).toBe(2), { timeout: 1500 })
+    // 换源到 host-b：旧源列表清空，新源立即读缓存并上屏（不等轮询、不显示空态），并立即发起新源刷新
+    render(<ChatPanel {...propsFor('b1')} hostId="host-b" feedTick={0} />, document.body)
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['b-cache']))
+    expect(msgRows()[0]!.text).toContain('source B cache')
+    expect(msgRows().some((r) => r.text.includes('source A'))).toBe(false)
+    expect(emptyEl()).toBeNull()
+    expect(cacheCalls).toBe(2)
+    expect(chatCalls).toBe(3)
+    // 旧源在途响应晚到：不落屏、不覆盖新源
+    releaseOldA({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'a-late', kind: 'bot', botId: 'b1', text: 'source A late', time: 9 }], cursor: null }
+    })
+    await flush(40)
+    expect(msgRows().map((r) => r.id)).toEqual(['b-cache'])
+    expect(document.body.textContent).not.toContain('source A late')
+    // 新源刷新返回：合入新源内容
+    releaseNewB({
+      ok: true,
+      value: {
+        sessionId: 'b1',
+        items: [
+          { id: 'b-cache', kind: 'bot', botId: 'b1', text: 'source B fresh', time: 2 },
+          { id: 'b-2', kind: 'bot', botId: 'b1', text: 'source B more', time: 3 }
+        ],
+        cursor: null
+      }
+    })
+    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['b-cache', 'b-2']))
+    expect(msgRows()[0]!.text).toContain('source B fresh')
+    expect(document.body.textContent).not.toContain('source A')
+  })
+})

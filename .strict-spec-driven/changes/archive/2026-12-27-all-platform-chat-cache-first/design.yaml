@@ -1,0 +1,96 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: all-platform-chat-cache-first
+approach:
+  - 复用既有每平台离线缓存与通信通道，不新增存储、不迁移 schema、不改协议：Android 继续用 OfflineStore/OfflineCache 的按源页面缓存（页面 128MiB、最近一页置顶、更早分页 LRU、媒体 256MiB）与 ChatCache/ScrollAnchorMemory/ChatReadingAnchor、PhonePrefsStore 草稿；Electron 像素办公室继续用主进程 pixel-offline.sqlite 读缓存与 localStorage 阅读锚点/草稿、既有 offlineReadCache 受控通道。两端分别以 Kotlin/Compose 与 TypeScript/Preact 实现同一行为契约（无法共享运行时），以 delta-spec 与对称测试矩阵统一口径；纯状态判定（进入显示态/加载态/同步失败态）下沉到 android/core 与渲染层可测函数。
+  - 范围注记：Android 侧聊 SideChatPanel（会话内临时侧问，走 sideChatController，无持久化离线缓存）不属本次「进入对话缓存优先」收口；其既有离线/草稿/发送行为不变。
+  - 'Electron 像素办公室 DSH Agent 会话（ManageAgentsPanel）：agentMessages、加载态与同步失败/重试按当前 activeAgent.id 作用域化；切换 Agent 的首帧不显示上一 Agent 的消息/空态，先读 offlineReadCache 缓存并上屏、再经 call(agent-chat) 刷新；PixelShell.tsx 向 ManageAgentsPanel 透传 online?: boolean（默认 true，兼容既有单测与调用），仅 online && syncFailed 显示 data-testid chat-sync-failed 与 chat-sync-retry（加载态 chat-loading），离线仅沿用既有 offline badge/状态条；ManageAgentsPanel 的 2.5s 轮询与重试走单飞 + 请求令牌/代际（当页签卸载/切换或换 Agent 时旧请求不得清掉新请求的在途标记或吞掉已排队刷新），仅当前 Agent 尚无内容时读 offlineReadCache，轮询/重试不重读旧缓存；离开 dsh 页签再返回、或切 Agent 后返回时仍立即发起/补发当前 Agent 刷新，不等下一次 2.5s 轮询；旧 Agent 响应丢弃且不写状态；成功后清除失败状态；不新增 Agent 草稿持久化，不清空输入框内容；无消息空态显示「暂无消息/No messages」，不显示「暂无 DSH Agent」（Agent 列表为空仍用原列表空态）。'
+  - 测试与验收（R3 返工口径）：Android 用 core JUnit + app 单元测试 HydrationAnchorTest（新增旧分段缓存替换、旧分段离线发送入队、群聊离线加载更早、Agent 会话比对、清缓存重绑、锚点 3 页共享预算/耗尽两到达次序等行为用例，原 25 个保留，纳入 :app:testDebugUnitTest 任务门）+ scripts 结构测试（含更新既有把 fromCache 分支 forceReset 锁成错误的断言、Room loadEarlier 守卫形状）；Windows API 36 模拟器（mock 13097 + 测试代理 13100）在 R3 新证据目录重录 a–h 及新增 i 离线切旧分段显示旧段缓存、j 离线停在旧分段发送入队并补发、k 群聊离线加载更早已缓存页；Electron 扩展 ChatPanel 单测（新增 hostId 换源后清空并立即重载）与既有测试/e2e；补变异证据（mutations-r3 ≥5 条 RED_OK）与全绿日志；最后执行 config.yaml 完整回归命令并留 R3 证据。测试不碰 Redmi、不依赖真实网络。
+  - Android 进入对话状态机：ChatController/RoomChatController 把「当前显示内容所属目标」与行/提示/错误/阅读锚点在同一 executor 步内一起提交（目标标记只在行/清空落定后更新）；页面仅在标记等于当前目标时渲染内容，否则显示加载态；切换目标/重进时 loading 期间绝不显示上一目标的 rows/notice/error/滚动位置。openingEmpty 只在当前目标的缓存或首次网络结果落定（或空态/离线空态/失败态决定）后转 false；RoomChatPage 必须把首次加载失败状态传入 ChatEntryState，无缓存失败显示可读失败态与重试，不能显示空态；无消息空态只在成功加载且确无消息时显示。读通道保留 TwoPhaseRead：缓存先上屏，网络刷新随后；缓存回调带打开/目标代际票据（目标切换、分段切换、清缓存、换源均递增/作废），网络结果沿用 ReadFlight 代际与当前目标校验；更早分页/锚点水合保留现有 loadEarlierGen/anchorHydrationGen 并补齐检查。同会话切到旧分段时（openPart/invalidate 置 forceReset），旧分段的缓存回退页（fromCache Ok）在 rows 非空且 forceReset 为真时必须整体替换列表并清除 forceReset（不得因 rows 非空跳过、残留最新分段内容）；随后该旧分段的刷新/更早分页按该分段游标工作。缓存上屏后若当前目标是冷启动且有持久化阅读锚点（内存无锚点时），立即启动锚点恢复：缓存优先阶段的水合只读本地缓存（经注入的 cache-only 读回调/OfflineCache.cached，不发网络、不等慢网），沿用 anchorHydrationGen/hydratingAnchor 锁；缓存阶段与网络阶段共享 3 页总预算（HYDRATE_PAGES，阶段切换与 onFresh 抵达顺序都不重置预算，合计最多读 3 页）；缓存链内未命中且 onFresh 仍在途时保留 pendingAnchor，等 onFresh 落定后按剩余预算继续或回落最新底部；onFresh 已先完成且预算未用尽时转入网络阶段用剩余预算继续水合；预算用尽或无可翻页时两种到达次序都回落最新底部、不提前或额外跳底。清缓存（clearOfflineCaches）同时作废在途首屏/锚点水合/更早分页并复位加载标记；首屏在途且当前无行时清缓存后须对当前目标重新发起既有读取并绑定呈现目标（页面不卡在「加载中」、旧首屏回调不落屏），已显示行按既有口径保持。
+  - 'Android 缓存回退、缓存会话标识与同步失败：缓存回退读结果必须与真实网络成功可区分——给内部读结果加默认 false 的来源标记（DsbotApi.Result.Ok 的 fromCache 布尔字段或专用结果类型），由 OfflineCache.fallback/cached 置真、真实网络 Ok 保持 false；写路径/端点/缓存内容不变。控制器据最近一次刷新结果维护 syncFailed：刷新失败（Failure/BotError）或收到 fromCache == true 且当前目标有可显示行时置真；onFresh 收到 fromCache == true 时不得当作真实成功——不清 syncFailed、不写 currentSessionId/shownSessionId、不标已读、不覆写非空 rows/流式气泡/阅读位置；仅 rows.isEmpty() 或同目标切段后的整体替换（forceReset）时可用它上屏，整体替换后清除 forceReset；真实网络 Ok 才清 syncFailed 并更新 currentSessionId。另存只读缓存会话标识（如 cachedSessionId，源自缓存页 sessionId），仅用于离线入队（文字发送、带附件发送、离线语音队列）、加载更早分页与 DSH Agent 水合/请求的会话比对；随换目标、切分段、清缓存清空；在线发送与已读确认只用网络确认后的 currentSessionId，不得以缓存标识冒充在线会话。离线停在旧分段发送文字：在切回最新分段/调用 invalidate 之前先捕获当前可用会话标识（currentSessionId ?: cachedSessionId）并传给入队，确保离线队列确实写入该条（1 条、本地行显示），不能先清掉 cachedSessionId 导致 send 返回成功却队列 0 条且界面清空草稿；在线发送仍只用网络确认标识。离线打开有缓存的私聊或 DSH Agent 会话后发送可入队、加载更早可前插已缓存页、离线语音可排队、Agent 水合比对可用；离线查看私聊、群聊与 DSH Agent 会话点加载更早时均只读本地缓存（经注入的 cache-only 读回调，不发网络请求、不报「更早记录加载失败（网络）」），未命中按既有离线/加载失败提示；DSH Agent 锚点水合/更早页的会话比对只接受单一当前已知会话标识（currentSessionId ?: cachedSessionId），不得同时接受新旧两个标识让旧会话页插入当前列表。恢复在线沿用既有队列补发与对账。离线继续沿用既有连接状态胶囊/离线空态/自动重连；当 offlineHint == null 且当前目标有行时，聊天页显示不阻塞内容、不进入列表滚动区的内联提示「同步失败，正在显示缓存内容」+可聚焦/可点的「重试」（Android 放输入区上方既有 notice 位）；重试走不清行、不 jump、不丢草稿的刷新路径（openOnExecutor(id, keepStream=true)，不传 jump），成功后清除 syncFailed；离线恢复后由既有重连、15 秒前台兜底轮询与 refreshIfOpen 自动同步。'
+  - Electron 像素办公室 ChatPanel：把 items/outbox/流式提示等展示状态按 sessionKey（mode+targetId+sessionId）作用域化——状态记录所属键，渲染只使用等于当前键的状态；目标切换的首次渲染不再出现上一会话消息、提示或草稿残留。目标切换后加载态保持到该目标缓存读与首次刷新有结果（缓存命中非空即上屏；空/未命中则等首次结果），空态（还没有消息/群聊空态）只在加载结束后显示。是否已加载按「当前会话键+分段」分别记录：当前分段从未加载过时（即使同一会话最新分段已有 items）loadLatest 仍先读 offlineReadCache 并按该分段缓存上屏，离线切到有缓存的旧分段可见；已加载过的当前分段 feedTick 刷新与手动重试直接走网络刷新，不重读旧缓存；分段切换/换会话后清理对应已加载记录。换源（hostId 变化）时重置 effect 清空旧源 items 后，加载 effect 也必须依赖 hostId 并以新源当前目标立即重新读取（缓存或刷新），不得停在空态等待轮询；旧源在途结果按会话键与代际丢弃。保留按消息 id/applyChatRefresh 合并、阅读锚点（首个非空 items 恢复，缓存即可恢复）与草稿；loadLatest 的缓存读与刷新按请求令牌/序号单飞（同目标同分段最多一请求在途，后续触发排队一次），finally 仅当令牌仍是当前在途请求时清除标记并补发排队，A→B→A 后旧请求不得清掉新请求标记、不得并发或让旧结果覆盖新结果；fetchEarlier 同样校验 sessionKey+loadGen+viewPart，过期结果丢弃且不改列表/游标。刷新 !ok 且已有内容时显示面板内「同步失败，正在显示缓存内容」提示+重试（不清空、不跳底），成功/切目标清除；离线由既有 offline badge/状态条表示，不新增占屏离线条。新增中英文案并保留可读名称与键盘可达；加载态/失败提示在 pixel.css 中有与既有像素主题一致的样式，不裸文本。
+  - R4 返工口径（铁匠 R3 复验，唯一必须改）：离线发送在切回最新段/invalidate 前同时捕获可用会话标识与当时 botId；入队时仅当当前 botId 仍一致才使用捕获标识，否则按当前目标自身标识或既有未就绪路径，杜绝跨会话错发（含状态线程延后/切会话与发送并发的用例）；随行建议：fromCache 整体替换且本轮打开带滚动最新意图时补发一次 jumpSignal（与 dev 一致、不重复）。APK 变更后 R4 重录最终 APK 模拟器证据（新目录 r4，a–k、11 键）并重跑完整回归 r4；不扩范围、不改协议/preload/schema/配额/源隔离/首次 state 守卫。
+decisions:
+  reuse-existing-caches:
+    decision: 复用 Android OfflineStore/OfflineCache/阅读锚点/草稿与 Electron 像素离线库/offlineReadCache；不新增缓存层、不改 schema、配额、清理与源隔离。
+    rationale: 需求缺口在进入时的显示顺序、目标作用域、加载/失败提示与过期保护，不是缓存能力；新增第二套缓存/迁移会放大风险并违反既有离线口径。依据 state-persistence 的 cache-clear-scope-and-reclaim 与 user-content-separate-from-cache-store，缓存与用户内容现有边界保持不变。
+  target-scoped-render-state:
+    decision: 两端把展示状态绑定当前目标：Android 控制器在行/清空落定后发布目标标记，UI 仅在目标匹配时渲染该目标状态；Electron ChatPanel 按 sessionKey 作用域化状态并只渲染当前键的 items/提示/草稿。目标不匹配或首次结果未到显示加载态，禁止显示上一会话内容/提示/滚动位置。
+    rationale: 当前共享控制器与始终挂载的 ChatPanel 在切换首帧会暴露上一会话状态；老板要求每次进入对话先显示该对话的离线内容，旧会话内容覆盖当前对话不可接受。
+  pure-logic-in-core:
+    decision: Android 将进入/加载/同步失败显示态判定与目标/代际不变量做成 android/core 纯逻辑并配 JUnit，控制器/页面仅映射状态；Electron 对应判定留在可单测的渲染层纯函数/组件。
+    rationale: android-client 的 pure-logic-in-core 与 :app 无 Compose 单测环境的既成约束：纯判定下沉 core 可获得可回归的行为覆盖，避免条件散在页面导致缺陷无拦截。
+  distinguish-cache-fallback:
+    decision: 缓存回退读结果必须可区分于真实网络成功：由 OfflineCache.fallback/cached 标记 fromCache（给 DsbotApi.Result.Ok 加默认 false 的内部只读布尔或专用结果类型），真实 Ok 不标记；控制器据最近一次刷新结果维护 syncFailed：仅 rows.isNotEmpty() 且 offlineHint == null 时，fromCache Ok 置 syncFailed = true 而非按真实成功清除；onFresh 收到 fromCache == true 时不得当作真实成功——不清 syncFailed、不改 currentSessionId/shownSessionId、不标已读、不覆写非空 rows/流式气泡/阅读位置，仅在 rows.isEmpty() 时才可用它上屏；真实网络 Ok 才清 syncFailed 并更新 currentSessionId；换目标/清缓存清零。写路径、端点与缓存内容不变。缓存页携带的会话标识不写回 currentSessionId，另按 cached-session-id-for-offline-actions 决策保存。
+    rationale: 现有 postBot 在网络失败时用缓存应答冒充 Ok，导致有缓存时在线刷新失败完全静默；评审指出若把 fromCache Ok 当普通成功走刷新还会误清 syncFailed、改 currentSessionId/已读或覆写非空行与流式状态。必须区分来源并限定回退 Ok 只可在空行时上屏，其余仅置 syncFailed，不改离线回退行为；缓存会话标识与在线确认标识的用途拆分见独立决策。
+  inline-sync-notice-and-retry:
+    decision: 同步失败提示为聊天页内联、不占屏、不在列表滚动区内的错误提示+可点/可聚焦「重试」；仅在当前目标有可读缓存且离线状态未覆盖时显示：Android offlineHint == null、Electron ChatPanel online（非离线）、ManageAgentsPanel 仅 PixelShell 透传的 online && syncFailed（默认 online=true）；离线只沿用既有连接状态胶囊/离线徽标；重试走不 jump、不清行、不清草稿的刷新路径，成功后清除。新增文案中英双语、可读名称并保持键盘可达。
+    rationale: 需求明确要求同步失败或离线时保留缓存可读并显示离线/可读错误、可重试；既有离线口径不允许再显示占屏离线条，且 android-client 的 android-transient-notice-overlay 要求瞬态提示不挤压版面。ManageAgentsPanel 无 online 信号会在离线误弹同步失败，必须由 PixelShell 透传（默认 true 兼容既有单测）并以 online && syncFailed 判定。
+  cache-generation-guard:
+    decision: 两阶段缓存回调带目标与打开代际票据（目标切换、分段切换、清缓存、换源均作废），网络刷新沿用 ReadFlight 代际，更早分页/锚点水合沿用 loadEarlierGen/anchorHydrationGen 并补齐检查；过期回调不得改行、游标、缓存、锚点、loading 或 syncFailed。清缓存（clearOfflineCaches）在递增票据之外，还要复位加载/打开中标记（openingEmpty/loading 等）并作废在途锚点水合（anchorHydrationGen++/hydratingAnchor=false）与更早分页（loadEarlierGen++/loadingEarlier=false）；首屏在途且当前无行时清缓存后须对当前目标重新发起既有读取并绑定呈现目标（不卡在加载中、不等重新进入），已显示行按既有口径保持。
+    rationale: 老板要求旧会话/旧请求结果不得覆盖当前对话；现有缓存回调与 Electron fetchEarlier 只做部分校验，快速切换/重开/换分段时可能上屏旧页或污染状态。铁匠实现评审 R1 实测：清缓存只作废首屏读取会卡加载中，水合在途清缓存旧页仍插回；须一并复位加载标记并作废水合/更早分页。R2 复验指出首屏在途清缓存只复位 openingEmpty、contentTarget 仍为空，页面按目标绑定判定仍显示加载中；故须重新发起读取并绑定目标。
+  anchor-restore-on-cache:
+    decision: Android 缓存上屏后立即按持久化锚点恢复，但缓存优先阶段的水合只走本地缓存读（注入的 cache-only 读回调/OfflineCache.cached，不发网络、不等慢网）；缓存阶段与随后网络阶段共享 3 页总预算（HYDRATE_PAGES，阶段切换、onFresh 先到或后到都不重置，合计最多水合 3 页；未注入缓存读回调或未实际发起读取不计预算）。若缓存链内未命中且 onFresh 仍在途（openPending 为 true），保留 pendingAnchor 等 onFresh 落定后按剩余预算继续或回落最新底部；若缓存未命中时 onFresh 已先完成（openPending 为 false）且预算未用尽，转入网络阶段用剩余预算继续水合；预算用尽或无可翻页时两种到达次序都回落最新底部、不得提前跳底。fresh 合并不重置锚点、不触发 jumpSignal；Electron 保持首个非空 items 恢复锚点且在缓存/刷新合并期间不重复恢复、不跳底；重试不改变位置。
+    rationale: 现状 Android 冷启动有缓存时等 onFresh 才 resolvePendingAnchor，慢网下先看到底部再跳；评审指出直接复用 readApi 锚点水合会先发网络，在慢网验收下干等超时，且缓存未命中时提前清 pendingAnchor 会误跳底；缓存优先阶段必须只读缓存并保留 onFresh 收尾权。铁匠实现评审 R2 复验指出：缓存读到 3 页均未命中时，onFresh 先到会直接跳底、后到却会再读网络找回，到达次序不一致；主规格 reading-position-persistence 以 3 页为上限，故明确为缓存与网络共享 3 页总预算，两种次序一致。
+  desktop-scoped-loading-and-single-flight:
+    decision: Electron ChatPanel 目标切换先以 sessionKey 隐藏旧状态并进入加载态；是否已加载按「当前会话键 + 分段」记录与判断，仅当前分段尚无内容且从未加载过时 loadLatest 才读 offlineReadCache；同一会话已有最新分段内容但切到未加载过的旧分段时仍先读该分段缓存并上屏（不能按会话整体 items 跳过）；已加载过的当前分段 feedTick 刷新与手动重试直接走网络刷新、不重读旧缓存；换源（hostId 变化）时重置 effect 清空旧源 items 后，加载 effect 也必须依赖 hostId 并以新源当前目标立即重新读取（缓存或刷新），不得停在空态等待轮询；缓存读与刷新用请求令牌/序号单飞（同目标同分段一在途一排队），只有令牌仍是当前在途请求的 finally 才可清除在途标记并补发排队，A→B→A 后旧请求不得清掉新请求标记、不得并发或让旧结果覆盖新结果；仅键/代际/分段匹配时应用结果；刷新失败且有内容时置 syncFailed 并显示提示+重试，成功/切目标清除；空态只在首次加载结束后显示。
+    rationale: ChatPanel 始终挂载（切页签保持草稿/流式），effect 重置晚一拍，不按 sessionKey 作用域化会在切换首帧显示旧会话并闪空态；单飞+序号避免初始/feed 刷新重复与旧响应覆盖；已有内容后重读缓存会让 feed/重试显示旧页并多一次无谓缓存读。铁匠实现评审 R1 对照 dev 实测：切旧分段不读缓存（本分支跳过）、A→B→A 旧请求清掉新请求标记造成两个并发且旧结果覆盖；必须按分段记录已加载并按请求令牌清理。R2 复验指出 hostId 变化时重置 effect 清空列表但加载 effect 不依赖 hostId，会停在空态等待轮询；须把 hostId 纳入加载依赖并立即重载。
+  test-evidence-matrix:
+    decision: 验收按平台分别取证且互不替代：Android core JUnit + app 单元测试（HydrationAnchorTest 及 R4 新用例，纳入 :app:testDebugUnitTest 任务门）+ scripts 结构测试 + Windows API 36 模拟器 13097/13100 弱网/切会话/离线缓存发送与翻页/首次失败态/旧分段缓存与旧分段发送/群聊离线翻页场景（R4 新目录 r4，a–k 全部重录、11 键、截图与日志）；Electron vitest 单测（含换源 hostId 重载）+ Playwright e2e；两端通过后执行完整回归并留证据；不使用 Redmi、真实生产网络或真实服务。
+    rationale: Chief/老板要求全平台证据；项目既有 :app 无 Compose 单测、设备验收不进 CI，模拟器 + 单测/结构测试是既有等效证据口径（android-client 的 android-build-outside-gate 与 android-visual-evidence）；R1 已把 HydrationAnchorTest 纳入任务门，R3 补旧分段/群聊离线行为用例与模拟器场景；R4 再补状态线程延后执行的切会话发送竞态用例，并在最终 APK 上重录全部模拟器场景（a–k）与完整回归，确保证据哈希与最终树一致。
+  electron-agent-chat-entry:
+    decision: 'Electron 像素办公室 DSH Agent 会话（ManageAgentsPanel）纳入本次 enter-chat 收口：状态按 activeAgent.id 作用域化，首帧隐藏迁移数据并显示加载态，缓存先显后刷新，失败保留缓存+提示+重试，请求按 Agent/代际/令牌过期丢弃；PixelShell.tsx 向 ManageAgentsPanel 透传 online?: boolean（PixelShell 传 online={online}；默认 true，兼容既有单测），仅 online && syncFailed 显示 chat-sync-failed/chat-sync-retry，离线沿用既有 offline badge；loadChat 加单飞 + 请求令牌/代际（离开页签/切 Agent 时旧请求不得清掉新请求的在途标记或吞掉已排队刷新；切回 dsh 页签或切 Agent 返回后仍立即发起/补发刷新，不等下一次 2.5s 轮询），仅当前 Agent 尚无内容时读 offlineReadCache，2.5s 轮询/重试不重读旧缓存且不并发重入；旧 Agent 响应丢弃不写状态；无消息空态文案为「暂无消息/No messages」（Agent 列表为空仍用原列表空态「暂无 DSH Agent」）；沿用既有 offlineReadCache 与 call(agent-chat)，不改主进程与 preload。'
+    rationale: DSH Agent 会话也是用户会「进入的对话」，现有 ManageAgentsPanel 已有缓存先读但切换首帧/加载态/失败提示与竞态守卫缺失，且没有 online 信号、2.5s 轮询无单飞会误报同步失败或在慢网下并发重入/反复重读旧缓存；评审指出这违背离线沿用既有徽标与单飞要求，必须透传 online 并加单飞+缓存仅空读。前轮已补 online 透传/单飞；铁匠实现评审实测：请求在途时切走页签再切回，排队的刷新被旧请求收尾吞掉，要等下一次轮询；空会话误显示 Agent 列表空态文案。统一用请求令牌判定归属并在页签切换后继续刷新。
+  desktop-classic-out-of-scope:
+    decision: 老板答复 a（选 A）：桌面默认经典版（零 preload 的远程 DSH 网页、无本地对话缓存）不纳入本变更；本变更范围=Android 经典界面+像素办公室、桌面像素办公室（含 ChatPanel 与 DSH Agent 会话 ManageAgentsPanel）。经典版若要同样行为另立变更改 DSH web 自身或调整产品默认界面，不在本次偷偷扩面。依据 electron-layout-security 的 dual-mode-classic-pixel-isolation 与 pixel-renderer-preload-separate，不往远程经典页注入桥/缓存脚本。
+    rationale: 老板已明确选定 A；经典版无本地对话缓存且必须保持零 preload 隔离，硬纳入需改 DSH web 或产品默认界面、属另立变更，不能在本 change 假造。
+  cached-session-id-for-offline-actions:
+    decision: 'Android 为缓存页单独保存只读的缓存会话标识（如 cachedSessionId，来源为缓存页 sessionId，由 applyCachedPage 与 fromCache 上屏路径记录），仅用于：离线入队（文字 send、带附件 sendOrAttach/sendOfflineWithMedia、离线语音 canQueueOfflineVoice/snapshotOfflineVoiceTarget/queueOfflineVoice）、加载更早分页（loadEarlier 的入口守卫与 Agent 页 sessionId 比对）、DSH Agent 锚点水合/更早页的会话比对；DSH Agent 比对只接受单一当前已知会话标识（currentSessionId ?: cachedSessionId），不得同时接受新旧两个标识。换目标、切分段、清缓存时清空；离线停在旧分段发送须在切回最新段/调用 invalidate 之前先捕获可用会话标识并传给入队，保证队列确实写入该条；在线发送与已读确认仍只用真实网络 Ok 写入的 currentSessionId。离线查看私聊、群聊与 DSH Agent 会话加载更早时均走 cache-only 读回调（RoomChatController.loadEarlier 同步补上离线缓存回读），不发网络。fromCache 不写 currentSessionId、shownSessionId，不清 syncFailed、不标已读、不覆写非空行/流式/阅读位置（除整体替换旧分段的 forceReset 分支外，见 older-part-cache-replace-and-offline-send 决策）。恢复在线沿用既有队列补发。'
+    rationale: 铁匠实现评审对照 dev 实测为阻塞回归：本 change 为避免缓存冒充真实成功而完全不恢复会话标识，导致离线冷启动/切换后发送提示「会话未就绪」、加载更早不发请求、离线语音与 Agent 锚点水合失效；把缓存会话标识与网络确认标识拆开，既保留 fromCache 不当真实成功的口径，又恢复 dev 既有离线可用性。铁匠 R2 复验又实测：离线停在旧分段发送时 send 先 invalidate 清掉 cachedSessionId，返回成功却队列 0 条并清空草稿；Agent 水合同时接受新旧两个会话标识让旧会话页插入；群聊离线翻页仍走原始网络。以上均在本决策约束内修正。
+  entry-failed-state-and-notice-copy:
+    decision: 无缓存且首次加载失败时显示可读失败状态与重试，不显示空态：RoomChatPage 将控制器记录的首次加载失败（noticeIsLoadError/加载失败）传入 ChatEntryState（不再写死 failed = false），无行且失败时中央显示加载失败提示/既有失败重试入口或离线提示，而不是「群聊还没有消息」；BotChatPage 同样不把失败当空态。DSH Agent 会话无消息空态文案改为「暂无消息/No messages」（不是「暂无 DSH Agent」，后者只用于 Agent 列表为空）。Electron 像素页新增的加载/同步失败提示补 pixel.css 样式（.pixel-chat__sync-failed、.pixel-chat__loading、.pixel-manage-panel__loading、.pixel-manage-panel__sync-failed 等），与既有像素主题/对比度/键盘焦点一致，不遮挡输入框或列表。
+    rationale: 铁匠实现评审指出 RoomChatPage 把 failed 写死为 false 使无缓存首次失败误显空态、ManageAgentsPanel 空会话误复用 Agent 列表文案、ChatPanel 新增提示没有对应 CSS；均属本次新增状态路径，随返工修正。
+  older-part-cache-replace-and-offline-send:
+    decision: '同会话切到旧分段（openPart/invalidate 置 forceReset）时，旧分段的缓存回退页（fromCache Ok）即使当前 rows 是上一分段（最新分段）内容也必须按该分段缓存整体替换列表（rows.isEmpty() || forceReset 分支），并在应用后清除 forceReset；不得因 rows 非空跳过缓存页而继续显示最新分段。切段触发的整体替换若本轮打开带滚动到最新意图（jump 为真），补发一次 jumpSignal（与既有成功路径同口径）；rows 为空的普通缓存首屏仍只按既有 wasEmpty 规则跳一次，不得因本次补发多跳。离线停在旧分段发送文字时，在切回最新段并调用 invalidate 前同时捕获可用会话标识（currentSessionId ?: cachedSessionId）与当时的 botId；入队执行时只有当前 botId 仍等于捕获的 botId 才可使用该会话标识，否则按当前目标自身的会话标识或既有会话未就绪路径处理（B 有内存缓存则按 B 的会话标识入队，B 无缓存则按既有未就绪路径，不得把 A 的会话标识用于 B 的队列行，避免联网补发错发到 A）；捕获的会话标识只用于离线入队，在线发送仍只用网络确认标识。清缓存（clearOfflineCaches）首屏在途且当前无行时，复位加载标记后对当前目标重新发起既有读取并绑定目标（不卡在加载中、不等重新进入）；旧首屏/水合/更早分页回调按代际作废。补行为用例（含状态线程延后执行的切会话发送竞态、旧分段缓存替换的 jump 信号）与结构断言（移除把 fromCache 分支 forceReset = false 锁成错误的断言，改为断言整体替换与清标记、目标守卫与 jump）。'
+    rationale: 铁匠实现评审 R2 实测定：离线切旧分段显示最新段（fromCache 分支只看 rows.isEmpty，且 R2 结构断言禁止 forceReset = false，把错误锁成正确）；离线旧分段发送返回成功却队列 0 条且清空草稿（invalidate 先清 cachedSessionId）；群聊离线加载更早仍走原始网络（dev 既有、违反离线场景与 offline-read-and-media-unchanged「不发出网络请求」）；清缓存只复位 openingEmpty 但页面仍因 contentTarget 为空停在加载中。R3 修复后铁匠 R3 复验实测定：offlineSid 只锁定会话标识未锁定 botId，离线快速从 A 切到 B 且在 open(B) 尚未处理时发送，会把消息记在 B 名下却带 A 的会话标识，恢复后错发到 A；另离线切旧分段未像 dev 那样补发跳最新信号。故 R4 同时锁定目标并要求目标一致才采用捕获标识，并补 jump 信号。
+alternatives:
+  - option: 进入对话先清空显示（loading）再等缓存上屏
+    reason: 会让已有缓存的进入先闪空屏，违背「立即显示本地缓存/离线内容」；只应隐藏不属于当前目标的状态，不应清空目标自身的当前显示。
+  - option: 有缓存时继续用缓存 Ok 顶替网络失败，不另做失败提示，只靠全局离线状态
+    reason: 连接仍在线时（瞬态网络失败/端点失败）界面会静默显示旧内容，用户无法知道未同步且无重试；需求明确要求显示可读错误/离线并可重试。
+  - option: 为两端新建统一缓存/状态服务或给像素页新增 preload/IPC 通道
+    reason: Kotlin/TS 无法共享运行时；新增通道会扩大封闭安全面、需改 preload 键数/生成白名单与 e2e 断言，而现有 offlineReadCache 与缓存已足够，行为收口不需要新通道。
+  - option: 把桌面经典版也纳入：注入 preload/脚本或代理其 API 做本地缓存
+    reason: 破坏零 preload 的远程页隔离（electron-layout-security 的 dual-mode-classic-pixel-isolation / pixel-renderer-preload-separate），且远程页渲染顺序不受控；若老板要求，应改 DSH web 或产品默认界面，另立变更。
+  - option: 在 Android :app 引入 Compose 单测框架或 Robolectric 验证 UI 行为
+    reason: '`:app` 无 Compose 测试环境且设备验收不进 CI；沿用项目既有 core JUnit + scripts 结构测试 + 模拟器验收符合 android-client 的 android-build-outside-gate。'
+  - option: 调整缓存 schema 增加「已同步时间/游标」持久字段判定陈旧
+    reason: 需求不需要新持久状态；额外字段需迁移并可能破坏旧缓存兼容；本轮只以运行期 fromCache/syncFailed 信号与目标/代际校验解决。
+  - option: 把缓存页的 sessionId 直接写回 currentSessionId 以恢复离线发送与加载更早
+    reason: 会让缓存会话被当作网络确认成功：误清 syncFailed、改已读、在线发送可能发往过期会话，正是本轮评审要求避免的口径；应保留独立的缓存会话标识只服务离线入队、更早分页与水合比对。
+  - option: 锚点水合按缓存阶段与网络阶段各自最多 3 页（合计最多 6 页）
+    reason: 主规格 reading-position-persistence 以 3 页为上限；分阶段各自 3 页会突破上限、增加慢网水合耗时，且若只在某一到达次序补读会在 onFresh 先到/后到时结果不一致；应在两阶段间共享 3 页预算。
+risks:
+  - 目标标记与 rows 跨线程写入 Compose state：若不在同一次 executor 提交里落定，页面可能停在中间态或误显示旧行；需结构测试与模拟器 A→B→A/分段切换验证。
+  - 给 DsbotApi.Result.Ok 增加字段或改读结果类型会影响 core 单测与构造点；必须保持默认构造/既有调用兼容并跑 android core 全量测试。
+  - 缓存回退与离线提示可能重复/冲突：仅当非离线且当前目标有行时显示同步失败提示，离线沿用既有胶囊，避免违反不显示占屏离线条或提示漏清。
+  - 清缓存/换源/分段切换与在途缓存/刷新/更早分页交互：旧回调可能写回或覆盖；除代际外还需目标/源票据并在清缓存/换源时作废。
+  - Electron 首帧闪旧会话：仅靠 useEffect 重置不够，必须按 sessionKey 渲染期作用域化；单测要覆盖 targetId/sessionId/mode 变化的首个渲染帧。
+  - 新加载态/失败提示涉及中英文案、可读名称、对比度与键盘操作；需按既有 i18n/无障碍用例验证，不能遮挡输入框或列表。
+  - e2e 慢同步/弱网依赖 fake 延时，可能引入不稳定等待；沿用既有 fake 与条件等待，不写固定 sleep。
+  - Android 运行时按老板/Chief 确认用 Windows 模拟器（API 36）+ mock/代理 + 单测/结构测试验收，不碰 Redmi；模拟器与真机 MIUI/键盘/性能可能有差异，Redmi 真机不纳入本变更验收（仍等升级测试选择 ②/③），不得擅自使用。
+  - ManageAgentsPanel 缺 online 信号/轮询无单飞会在离线误报同步失败或慢网并发重入并反复重读旧缓存；必须由 PixelShell 透传 online（默认 true）且仅 online && syncFailed 显示，loadChat 单飞+请求代际、仅当前 Agent 尚无内容时读缓存，单测覆盖 online=false/true 与慢网单轮。
+  - fromCache Ok 若当真实成功处理会误清 syncFailed、改 currentSessionId/已读或覆写非空行与流式状态；缓存优先阶段锚点水合若走 readApi 会等慢网超时，未命中且 onFresh 在途提前清 pendingAnchor 会误跳底；须按 rows 是否为空/offlineHint 分支、cache-only 水合、保留 pendingAnchor 并单测覆盖。
+  - 缓存上屏立即恢复锚点可能触发最多 3 页水合：缓存优先阶段必须只走本地缓存（经 cache-only 回调/OfflineCache.cached，不走 readApi 网络），未命中且 onFresh 在途时保留 pendingAnchor；需代际/锁守卫、避免重复水合、失败回落底部且不阻塞首屏。
+  - 缓存会话标识与网络确认会话标识混用：若把缓存标识写入 currentSessionId 或用于在线发送/已读确认，会重新把缓存当真实成功；若完全不保留，离线发送/加载更早/离线语音/Agent 水合会回归。两者必须分开并各有单元与结构测试锁定。
+  - Electron 单飞若按 key+分段清理，A→B→A 后旧请求会误清掉新请求的在途标记并造成并发；必须按请求令牌身份清理并测试并发数与旧结果不覆盖；分段已加载若只看会话整体 items 会漏读旧分段缓存。
+  - 清缓存在首屏/水合/更早分页在途时若只作废首屏票据，会卡在加载中或让旧页插回；必须复位加载标记并作废在途水合与更早分页。
+  - 无缓存首次加载失败若仍显示空态、Agent 空会话误显示 Agent 列表文案、新增提示缺样式，会误导用户或违反可读性；需在页面/单测/样式层覆盖。
+  - 旧分段 forceReset 若仍只在 rows.isEmpty() 时应用缓存页，离线切旧分段会继续显示最新分段；R2 的结构断言曾禁止 fromCache 分支出现 forceReset = false，修订时必须同步改为断言整体替换与清标记，否则门禁仍锁错。
+  - 离线停在旧分段发送时若在捕获会话标识前就 invalidate/清 cachedSessionId，会返回成功却队列 0 条并清空草稿；捕获的会话标识只能用于离线入队，在线发送仍只认网络确认标识。
+  - 锚点 3 页预算若在缓存/网络阶段切换或 onFresh 两种到达次序下重置，会出现总页数超限或某一次序提前跳底；预算需跨阶段保持并双次序断言。
+  - DSH Agent 会话比对若同时接受 currentSessionId 与 cachedSessionId，两者不同且游标相同时会把旧会话页插进新会话；必须只比较单一的当前已知会话标识。Electron hostId 变化若未进入加载依赖，换源后会停在空态等待轮询。
+  - 离线发送目标一致性：只锁会话标识不锁 botId 会在快速切会话时把消息记到新目标名下却用旧目标会话标识，恢复在线后错发旧会话；必须以捕获时的 botId 与入队时当前 botId 一致为前提使用捕获标识，并补状态线程延后执行用例；不能为修此问题退回「切会话即丢弃用户已输入消息」的假成功。
+  - 切旧分段缓存整体替换若漏补 jump 信号会停在中部（dev 会跳一次）；补发要只对带切段/滚动意图的整体替换生效，不能给 rows 为空的普通缓存首屏多跳一次；切回最新段同样需要一次。

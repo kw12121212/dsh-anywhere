@@ -138,17 +138,20 @@ describe('阅读锚点水合防重入与代际（fix-android-offline-queue-robus
       expect(src).not.toMatch(/anchorHydrationGen--/)
 
       const body = funBody(src, 'private fun resolvePendingAnchor(')
-      const [guardAt, idAt, startAt, trueAt, cbAt, checkAt, clearAt, recurseAt] = inOrder(
+      // all-platform-chat-cache-first：fetchEarlierForAnchor 增加 cacheOnly 参数（缓存优先阶段只读本地缓存）；
+      // R3：缓存阶段与网络阶段共享 HYDRATE_PAGES 总预算，实际发起一页读取才扣预算（不再按 pagesLeft 参数递归）。
+      const [guardAt, idAt, startAt, trueAt, cbAt, checkAt, clearAt, budgetAt, recurseAt] = inOrder(
         body,
         [
           'if (hydratingAnchor) return',
           `val id = ${idExpr} ?: return`,
           'val gen = ++anchorHydrationGen',
           'hydratingAnchor = true',
-          'fetchEarlierForAnchor(id, gen) { ok ->',
+          'fetchEarlierForAnchor(id, gen, cacheOnly) { ok ->',
           `if (gen != anchorHydrationGen || ${idExpr} != id) return@fetchEarlierForAnchor`,
           'hydratingAnchor = false',
-          'resolvePendingAnchor(pagesLeft - 1)',
+          'anchorHydrationBudget -= 1',
+          'if (ok) resolvePendingAnchor(cacheOnly)',
         ],
         'resolvePendingAnchor',
       )
@@ -162,8 +165,13 @@ describe('阅读锚点水合防重入与代际（fix-android-offline-queue-robus
       expect(clearAt, '回调里要清锁').toBeLessThan(cbAt + callback.length)
       // 判代际 / 会话的那一行之后紧接着清锁，中间不能有别的语句
       expect(callback.slice(checkAt - cbAt, clearAt - cbAt), '回调先判代际 / 会话再清锁').toMatch(/^\S[^\n]*\n\s*$/)
-      expect(callback).toContain('if (ok) resolvePendingAnchor(pagesLeft - 1) else fallbackToBottom()')
+      // 命中回收锚点；缓存优先阶段未命中且 onFresh 在途时保留 pendingAnchor（不提前跳底），其余回落底部
+      expect(callback).toContain('if (ok) resolvePendingAnchor(cacheOnly)')
+      expect(callback).not.toContain('resolvePendingAnchor(work.keepwriting.core.ChatReadingAnchor.HYDRATE_PAGES')
+      expect(callback).toContain('else fallbackToBottom()')
+      expect(callback).toContain('else if (cacheOnly && openPending)')
       expect(clearAt).toBeLessThan(recurseAt)
+      expect(budgetAt).toBeLessThan(recurseAt)
     })
   }
 
@@ -203,24 +211,30 @@ describe('过期水合页不写进列表（fix-android-offline-stale-hydration�
   ]
   for (const { file, idExpr, capture, stale, decode, cursorWrite } of controllers) {
     it(`stale-hydration-page-guard：${file} 读取回调先判代际与 ${idExpr}、再判游标，两句都早于解码与列表 / 游标 / 缓存写入`, () => {
-      const body = funBody(read(file), 'private fun fetchEarlierForAnchor(id: String, gen: Int, onDone: (Boolean) -> Unit)')
-      const readAt = body.indexOf('readApi(')
-      expect(readAt, '要经 readApi 读取').toBeGreaterThanOrEqual(0)
-      // 游标随请求捕获（在发请求之前），回调里才有得比
-      expect(body.slice(0, readAt), '发请求前捕获游标').toContain(capture)
-      // 只看回调块：ChatController 函数开头的捕获行也含「cursor = 」，按整个函数找会误命中
-      const callback = braceBlock(body, readAt)
-      const head = '{ res ->'
-      expect(callback, '读取回调').toContain(head)
+      // all-platform-chat-cache-first：回调抽成 handle 局部函数，供 readApi（网络阶段）与 readCachedEarlier（缓存优先阶段）
+      // 共用同一套过期校验；两句过期检查、早于解码/列表/游标/缓存写入与标签 @handle 的口径不变。
+      const body = funBody(read(file), 'private fun fetchEarlierForAnchor(id: String, gen: Int, cacheOnly: Boolean = false, onDone: (Boolean) -> Unit)')
+      const handleAt = body.indexOf('val handle: (DsbotApi.Result?) -> Unit = handle@{ res ->')
+      expect(handleAt, '要有共享的 handle 读取回调').toBeGreaterThanOrEqual(0)
+      const captureAt = body.indexOf(capture)
+      expect(captureAt, '发请求前捕获游标').toBeGreaterThanOrEqual(0)
+      expect(captureAt, '捕获游标在回调定义之前').toBeLessThan(handleAt)
+      // 回调块：handle@{ res -> … }，按花括号配对切出
+      const callback = braceBlock(body, body.indexOf('{', handleAt))
       const statements = callback
-        .slice(callback.indexOf(head) + head.length)
+        .slice(callback.indexOf('{ res ->') + '{ res ->'.length)
         .split('\n')
         .map((line) => line.trim())
         .filter((line) => line !== '' && !line.startsWith('//'))
-      const genCheck = `if (gen != anchorHydrationGen || ${idExpr} != id) return@readApi onDone(false)`
+      const genCheck = `if (gen != anchorHydrationGen || ${idExpr} != id) return@handle onDone(false)`
+      const staleCheck = stale.replace('return@readApi', 'return@handle')
       expect(statements[0], '回调第一句：代际与会话').toBe(genCheck)
-      expect(statements[1], '回调第二句：游标').toBe(stale)
-      inOrder(callback, [genCheck, stale, 'val page =', decode, 'rows = ', cursorWrite, 'saveToCache()', 'onDone(true)'], '读取回调')
+      expect(statements[1], '回调第二句：游标').toBe(staleCheck)
+      inOrder(callback, [genCheck, staleCheck, 'val page =', decode, 'rows = ', cursorWrite, 'saveToCache()', 'onDone(true)'], '读取回调')
+      // 网络阶段仍经 readApi；缓存优先阶段只走注入的本地缓存读（不发网络）
+      expect(body, '网络水合仍走 readApi').toContain('readApi(')
+      expect(body, '缓存优先阶段走 readCachedEarlier').toContain('val reader = readCachedEarlier')
+      expect(body, '无 cache-only 通道时不发网络水合').toContain('if (reader != null)')
     })
   }
 

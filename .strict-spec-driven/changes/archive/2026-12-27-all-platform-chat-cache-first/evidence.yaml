@@ -1,0 +1,13 @@
+schema: strict-spec-driven/change-evidence/v1
+schema_version: 1
+artifact_type: change_evidence
+schema_file: templates/strict-spec-driven/schemas/change-evidence.yaml
+change: all-platform-chat-cache-first
+project_regression:
+  command: npm ci && npm run typecheck && npm run build && npm run test:coverage && xvfb-run -a npm run test:e2e && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  exit_status: 0
+  started_at: '2026-12-27T00:30:07.673Z'
+  finished_at: '2026-12-27T00:44:04.322Z'
+  log_path: .strict-spec-driven/.runtime/evidence/all-platform-chat-cache-first.log
+  fingerprint:
+    digest: sha256:e58ff8145bd80e0fb7de65c1926c56dd87ed95eb071edf20ac05247d2f686c90

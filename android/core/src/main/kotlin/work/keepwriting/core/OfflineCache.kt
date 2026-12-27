@@ -167,7 +167,7 @@ class OfflineCache(
     fun fallback(origin: String?, endpoint: String, payloadJson: String, result: DsbotApi.Result): DsbotApi.Result {
         if (origin == null || !isCacheable(endpoint) || !isNetworkFailure(result)) return result
         val cached = runCatching { store.getResponse(cacheKey(origin, endpoint, payloadJson)) }.getOrNull() ?: return result
-        return DsbotApi.parseResponse(200, cached) as? DsbotApi.Result.Ok ?: result
+        return (DsbotApi.parseResponse(200, cached) as? DsbotApi.Result.Ok)?.copy(fromCache = true) ?: result
     }
 
     /**
@@ -178,7 +178,7 @@ class OfflineCache(
     fun cached(origin: String?, endpoint: String, payloadJson: String): DsbotApi.Result? {
         if (origin == null || !isCacheable(endpoint)) return null
         val stored = runCatching { store.getResponse(cacheKey(origin, endpoint, payloadJson)) }.getOrNull() ?: return null
-        return DsbotApi.parseResponse(200, stored) as? DsbotApi.Result.Ok
+        return (DsbotApi.parseResponse(200, stored) as? DsbotApi.Result.Ok)?.copy(fromCache = true)
     }
 
     /** 团队列表（state 应答原文）整份保存；没有源或不合法的信封不写。 */

@@ -251,7 +251,8 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
         path: chatController,
         notice: '会话未就绪，稍后再录',
         guard: 'if (agent) return false',
-        snapshotBody: 'if (agent || chatId != botId) return null val sid = currentSessionId ?: return null return OfflineVoiceTarget(keyOf(chatId), chatId, sid, maxKnownSeq())',
+        // R2 返工（all-platform-chat-cache-first）：离线缓存会话标识 cachedSessionId 也可作为离线录音归属
+        snapshotBody: 'if (agent || chatId != botId) return null val sid = currentSessionId ?: cachedSessionId ?: return null return OfflineVoiceTarget(keyOf(chatId), chatId, sid, maxKnownSeq())',
         currentId: 'botId',
         via: 'BOT_SEND',
       },
@@ -323,13 +324,13 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
 
   it('offline-voice-restore-still-queued：松手时已判离线就入队，封装期间恢复在线（hint 被清空）也不拒绝；录音前预检仍看 offlineHint；NativeShell 入队成功后立即请求补发', () => {
     // 1) 两控制器入队不读 offlineHint：它由连接线程在离开 OFFLINE 时清空，再据此拒绝会悄悄丢掉录音
-    for (const [name, path, ready] of [
-      ['ChatController.kt', chatController, 'currentSessionId'],
-      ['RoomChatController.kt', roomChatController, 'roomId'],
+    for (const [name, path, precheck] of [
+      // R2 返工（all-platform-chat-cache-first）：离线缓存会话标识 cachedSessionId 也可用于离线录音预检
+      ['ChatController.kt', chatController, 'fun canQueueOfflineVoice(): Boolean = offlineHint != null && (currentSessionId != null || cachedSessionId != null) && sendQueue?.canAccept(0) == true'],
+      ['RoomChatController.kt', roomChatController, 'fun canQueueOfflineVoice(): Boolean = offlineHint != null && roomId != null && sendQueue?.canAccept(0) == true'],
     ] as const) {
       const code = codeOnly(read(path))
       expect(memberFun(code, 'queueOfflineVoice').body, `${name} 的 queueOfflineVoice 不得读 offlineHint`).not.toContain('offlineHint')
-      const precheck = `fun canQueueOfflineVoice(): Boolean = offlineHint != null && ${ready} != null && sendQueue?.canAccept(0) == true`
       expect(squeeze(code), `${name} 的录音前预检不变`).toContain(precheck)
     }
     // 2) 入队结果回到 executor 后：重画 → 告知结果 → 成功才补发，一条不多一条不少
@@ -382,10 +383,16 @@ describe('安卓离线录音按开始录音时的聊天归属入队（fix-androi
     }
     // 全 app：快照与入队只有两页这两个调用点，入队一律转交 bytes 与 target
     const snaps = callSites('snapshotOfflineVoiceTarget')
-    expect(snaps.map((s) => s.where).sort(), 'snapshotOfflineVoiceTarget( 只在两页各调用一次').toEqual(
+    const mainSnaps = snaps.filter((s) => s.where.includes('/src/main/'))
+    expect(mainSnaps.map((s) => s.where).sort(), 'snapshotOfflineVoiceTarget( 只在两页各调用一次').toEqual(
       ['android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt', 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt'].sort(),
     )
-    expect(snaps.map((s) => s.args).sort(), '两页分别传 botId / roomId').toEqual(['botId', 'roomId'])
+    expect(mainSnaps.map((s) => s.args).sort(), '两页分别传 botId / roomId').toEqual(['botId', 'roomId'])
+    // R2 返工（all-platform-chat-cache-first）：JUnit 单元测试直接调用快照校验缓存会话的离线语音目标（唯一允许的测试调用点）
+    expect(
+      snaps.filter((s) => !s.where.includes('/src/main/')).map((s) => s.where),
+      '生产代码之外只允许 R2 单元测试调用快照',
+    ).toEqual(['android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt'])
     const enqueues = callSites('queueOfflineVoice')
     expect(enqueues.map((s) => s.where).sort(), 'queueOfflineVoice( 只在两页各调用一次').toEqual(
       ['android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt', 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt'].sort(),
