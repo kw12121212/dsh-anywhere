@@ -106,10 +106,10 @@ fun BoxScope.ChatScrollSupport(
     val latestOnSave by rememberUpdatedState(onSave)
     val latestOnNearTop by rememberUpdatedState(onNearTop)
 
-    // 进入页面时已存在的信号值属于上一次进入，不据此恢复
-    val initialRestore = remember(chatId) { restoreSignal }
+    // 进入页面或恢复信号变化时按锚点恢复（all-platform-chat-cache-first）：缓存优先进入时先显示加载态，
+    // ChatScrollSupport 在缓存行上屏后才首次组合，而 restoreSignal 可能已在组合前自增——首次组合时若恢复请求
+    // 就属于本会话（id == chatId）也执行一次，不能把本会话的恢复信号当作「上一次进入」忽略。
     LaunchedEffect(chatId, restoreSignal) {
-        if (restoreSignal == initialRestore) return@LaunchedEffect
         val (id, anchor) = restoreAnchor() ?: return@LaunchedEffect
         if (id != chatId) return@LaunchedEffect
         if (anchor.atBottom || anchor.rowKey == null) {

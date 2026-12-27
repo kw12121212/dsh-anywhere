@@ -1,0 +1,48 @@
+schema: strict-spec-driven/delta-scene/v1
+schema_version: 1
+artifact_type: delta_scene
+schema_file: templates/strict-spec-driven/schemas/delta-scene.yaml
+target_scene: android-offline-viewing
+operations:
+  ADDED:
+    exception_flows:
+      entry-sync-failure:
+        trigger: 进入有本地缓存的对话后，在线刷新失败/返回缓存回退，或连接处于离线
+        steps:
+          keep-cache-and-retry:
+            action: 离线沿用既有连接状态胶囊/离线提示；在线刷新失败时保留已显示缓存可读、不清空不跳底，并显示不阻塞内容、不在列表滚动区的「同步失败，正在显示缓存内容」提示与可点击/可聚焦重试；点重试保留内容、阅读位置与草稿且不跳底；恢复网络或下一次刷新成功后提示清除并合入最新；离线仍按既有自动重连/轮询自动同步
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: offline-first-chat-display
+      stale-response-after-switch:
+        trigger: 切换对话/分段、重进对话、清缓存或换源后，旧缓存回调或网络/更早分页响应晚到
+        steps:
+          discard-stale:
+            action: 旧结果被丢弃：不显示、不写缓存、不改当前目标的列表、游标、阅读位置、加载态或同步失败状态；当前目标按自身缓存/刷新结果显示；清缓存同时作废在途首屏/锚点水合/更早分页并复位加载标记，不卡在加载中、旧页不插回
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: offline-first-chat-display
+      cache-miss-anchor-hydration:
+        trigger: 缓存优先阶段沿本地缓存未找到持久化阅读锚点（onFresh 可能仍在途或已先完成）
+        steps:
+          network-fallback:
+            action: onFresh 仍在途时保留待恢复锚点等其落定；onFresh 已先完成时转入网络阶段继续沿更早分页最多 3 页水合；仍找不到才回落最新底部，不提前跳底
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: offline-first-chat-display
+      clear-cache-in-flight:
+        trigger: 首屏读取、锚点水合或更早分页在途时用户清除离线缓存
+        steps:
+          reset-loading-and-discard:
+            action: 作废在途首屏/水合/更早分页并复位加载标记，不卡在加载中、旧页不插回当前列表；已显示行保持
+            covered_by:
+              - spec_id: android-dsbot
+                requirement_id: offline-first-chat-display
+    main_flow:
+      enter-chat-cache-first:
+        action: 用户每次进入对话（冷启动后进入、切换 Bot 私聊/群聊/DSH Agent 会话、重进已打开的会话）先把当前显示绑定到该对话：有本地缓存立即显示该对话的缓存内容（含已缓存更早分页与媒体）并按持久化阅读锚点恢复（缓存与网络阶段共享 3 页总预算，必要时水合、不等网络）；没有可显示缓存时显示明确加载态而不是空白或「还没有消息」，无缓存且首次加载失败显示可读失败态与重试而不是空态；随后后台自动同步最新内容并原地增量合入，不清空已显示内容与流式气泡、不跳回底部、草稿保持；同会话切到旧分段时旧分段缓存整体替换列表（不残留最新段）并在本轮带滚动最新意图时跳最新一次；离线查看私聊/群聊/DSH Agent 时加载更早已缓存分页只读本地缓存，离线停在旧分段发送入队不丢消息且不假成功（在线发送仍等网络确认的会话标识；入队时目标已切换不得复用旧目标会话标识，避免错发旧会话）；缓存优先阶段锚点水合未命中按剩余预算转网络阶段或回落，两种到达次序一致；DSH Agent 页只接受单一当前已知会话标识；旧会话/旧请求/旧分段/已清缓存或换源后的迟到结果不覆盖当前对话，清缓存同时作废在途首屏/水合/更早分页并复位加载标记，首屏在途无行时重新发起读取并绑定目标
+        covered_by:
+          - spec_id: android-dsbot
+            requirement_id: offline-first-chat-display
+  MODIFIED: {}
+  REMOVED: {}
