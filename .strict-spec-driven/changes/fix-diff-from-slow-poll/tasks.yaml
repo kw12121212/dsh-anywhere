@@ -22,7 +22,7 @@ sections:
            - `repeat-town-5x.log`：`npm run build` 后整份 `e2e/pixel-town-scene-spec.spec.ts` 连跑 5 轮全过 → 严格整行 `TOWN_5X_OK`。
            - 提交前删掉 worktree 里未跟踪的沙盒 spec 副本 `e2e/zz-sandbox-*.spec.ts`（日志已归档；门要求未跟踪 0）；t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查 + 标记）；跑后核自己的进程，不改主仓。
         4. 流程：只暂存 `e2e/pixel-town-scene-spec.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_DIFFFROM_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B + verify 2/2）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档/不合 dev/不清理 worktree**（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-diff-from-slow-poll
