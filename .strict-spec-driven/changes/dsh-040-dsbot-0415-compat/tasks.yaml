@@ -63,7 +63,7 @@ sections:
         - m2：把 android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt 的 `BASELINE_DS_BOT = "0.4.15"` 改成 `"0.4.14"` → 同一条 vitest 命令退出 1；且 `export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.DsbotClientTest' --tests 'work.keepwriting.core.DsbotSystemTest' --tests 'work.keepwriting.core.DsbotFixturesTest' --rerun-tasks` 退出 1、57 tests completed, 2 failed（DsbotClientTest 与 DsbotSystemTest 当前基准 MATCHED 断言红）；复原后两条命令均退出 0、BUILD SUCCESSFUL。
         - m3：把 android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt 的 `BASELINE_DSH = "0.4.0-rc.1"` 改成 `"0.3.0-rc.1"` → 上述 Android 命令退出 1、57 tests completed, 2 failed；vitest 命令也退出 1（consistency 两端 DSH 不一致红）；复原后两条命令均退出 0。
         每项记录：改前/改后行、红命令与退出码、红输出关键行（如 Tests 2 failed / 57 tests completed, 2 failed / consistency 断言名）、复原后绿结果与 porcelain 空。最后跑本任务命令（复原后绿色定向门）必须退出 0。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-dsh-040-dsbot-0415-compat" && npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts scripts/dsbot-baseline-consistency.test.mts && export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test --tests 'work.keepwriting.core.DsbotClientTest' --tests 'work.keepwriting.core.DsbotHelloTest' --tests 'work.keepwriting.core.DsbotFixturesTest' --tests 'work.keepwriting.core.DsbotSystemTest' --rerun-tasks
   Verification:
     complete-regression:
