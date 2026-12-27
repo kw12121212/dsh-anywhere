@@ -1,0 +1,53 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: dsh-040-dsbot-0415-compat
+approach:
+  - 以 2026-12-27 对真实 DS-Bot 0.4.15 + DSH 0.4.0-rc.1 的只读盘点与 runSpike 为据（改前 PASS=152 / FAIL=3：2 项活跃团队 revision 竞态假 FAIL + 1 项 c047 版本漂移），把两端已测基线升到 0.4.15 / 0.4.0-rc.1，同步真实脱敏夹具、依赖测试、FINDINGS、delta-spec 与 delta-tech；同时按 Chief 范围修 SpikeMain 的 state-since 重试、新增 5 个 DSH 0.4 直接端点只读探针、让 c047 同时断言 DSH 基线。
+  - 先在 worktree 提交红基线（fixture + 测试期望，未改生产常量）：npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts 应为 2 failed / 66 passed（当前改前 68 passed），Android DsbotClientTest + DsbotSystemTest + DsbotFixturesTest 应为 57 tests completed, 2 failed（当前 57 tests 全过）；再由码农改常量、修探针、写 FINDINGS；随后定向单测转绿、基线常量变异演练（m1-m3）、真实 runSpike 改后 PASS=160 / FAIL=0（改前 PASS=152 / FAIL=3）、完整项目回归、strict verify，最后按流程归档合入 dev（不发版、不合 main、不动 tag）。
+decisions:
+  two-ends-baseline-bump:
+    decision: 只改现存两端常量 DsbotVersions.kt 与 hello.ts 为 DS-Bot 0.4.15 / dsh 0.4.0-rc.1。
+    rationale: 两端是唯一基线来源（scripts/dsbot-baseline-consistency.test.mts 与 diagfix readRepoBaselines 同此）；同次真实服务实测 DS-Bot 0.4.15 与 DSH 0.4.0-rc.1 同时成立；旧桌面端已退役，不存在其它基线常量。
+  real-fixture-0415:
+    decision: 新增 testdata/dsbot/update-check-0415.json 取自 2026-12-27 真实服务 update-check 的脱敏副本（name 为 <redacted:content 6 chars>、current=0.4.15、latest=null、source=path、phase=idle、installed=null、dsh.current=0.4.0-rc.1、dsh.kind=npm）；保留 0414/0412/047/043/旧夹具。
+    rationale: fixtures-sanitized 要求夹具为真实应答的脱敏副本；改旧夹具的版本号是伪造证据，也看不到 0.4.15 以本地路径安装（source:path、latest:null、phase:idle）的真实形态。
+  state-since-retry-guard:
+    decision: 修改 api-state-since 与 api-state-since-live：每次用当前已知 revision 发请求；响应 unchanged=true 即通过；响应带新 revision 且与请求 revision 不同则更新 revision/liveKey 重试（最多 5 次）；仅当响应 revision 与请求相同或缺失且仍无 unchanged=true 时 FAIL（错误文本带请求与响应 revision）。不得把「缺 unchanged」放宽为通过。 重试循环内自行解析响应（状态码/JSON/ok），不得调用会在非 200 或 ok!=true 时立即 fail(...) 的 parseOk(...)；循环结束后只输出恰好 1 条 PASS 或 1 条 FAIL。
+    rationale: 活跃团队 revision 会被其它客户端推进，TOCTOU 已在 2026-12-27 实测确认（直连复测 state{since} 返回 unchanged=true）；既有教训 since-live-toctou-18fcd3。只在同一 revision 仍缺字段时判红，既防回归又消除假 FAIL，不降低探针牙力。
+  dsh04-direct-probes:
+    decision: 新增 5 个 DSH 0.4 直连只读探针（建议新文件 android/core/src/spike/kotlin/work/keepwriting/core/spike/ProbesDsh04.kt，并在 SpikeMain 以既有 apiBase/cookieHeader/http 调用）：api-dsh040-session-prompt（假会话 sessionId=spike-audit-no-such-session，旧 client-request 信封，HTTP 200 server-response ok:false errCode=session/not-found）、api-dsh040-session-attachment（非法附件→errCode=session/attachment-invalid）、api-dsh040-upload-file-binary（假会话→HTTP 200 ok:false error.code=session/not-found）、api-dsh040-api-file（GET /api/file?path=<不存在的绝对路径>→404）、api-dsh040-gw-login-check（HEAD /api/__gw-login-check 带 cookie 404、不带 cookie 401；dsh-authgw 的登录检查协议是 HEAD，见 tools/dsh-authgw/RUNBOOK.md 与 upstream.go）；c047-update-check 同时断言 dsh.current == DsbotVersions.BASELINE_DSH。
+    rationale: 这些是 dsh-anywhere 生产依赖的 DSH 直连通道与网关登录检查协议（attachment-path、media-reference-file 与 dsh-authgw 协议）；2026-12-27 直连实测确定上述应答形态，把它们落成可复跑探针才能在后续 DSH 升级时直接暴露回归。
+  no-delta-scene:
+    decision: 不写 delta-scene。
+    rationale: 本次只把既有 version-banner 需求的比较基准升到 0.4.15 / 0.4.0-rc.1 并修/加验证工具探针，没有新增角色流程、入口或主流程步骤；变化由 delta-spec 的既有场景 baseline-no-banner / previous-baseline-banner 覆盖（与 0412/0414 先例一致）。
+  delta-spec-tech-scope:
+    decision: delta-spec 只 MODIFIED android-dsbot.version-banner（基准值改 0.4.15 与 0.4.0-rc.1，baseline-no-banner 的 GIVEN 改 0.4.15 + 0.4.0-rc.1，previous-baseline-banner 的上一基准改 0.4.14，其余场景与行为语义不变）；delta-tech 只 MODIFIED dsbot-api.version-baseline-and-degrade（statement 基准改 0.4.15 / 0.4.0-rc.1，rationale 末尾追加 2026-12-27 复验记录，enforcement 保持 method=manual）；baseline-constants-consistency 规则保持不变。
+    rationale: 基线是 MUST 条款与登记值；不新增或删除规则，也不改变提示条行为语义；与 0412/0414 先例一致。
+  dsh04-compat-findings:
+    decision: FINDINGS 新增第 65 节，记录 DSH 0.4.0-rc.1 兼容结论与 DS Bot 0.4.15 依赖 ~/Code/ds-bot-src 分支 fix/dsh-0.4-page-events-shim 的 3 个本地补丁（ad1927f99 sessionController.page→events shim、fe722d2fd tools.registered→getRegistration、738645883 uiSession:sessionStatus inject）的交接提醒：本单不改 DS Bot，重装/升级成纯上游 0.4.15 会失去 DSH 0.4 兼容，运维须保留；是否上游化留作后续单独议题。
+    rationale: Chief 明确要求把该事实写入 FINDINGS/交接提醒供运维以后升级/重装时注意；本单只改 dsh-anywhere，不动 DS Bot 本体。
+  readonly-probe-posture:
+    decision: 真实服务核对一律只读：写入类端点只用不存在会话/非法参数取错误形态；不向真实团队写消息、图片、附件、记忆或日程；spike 目标与 token 只经环境变量 DSH_SPIKE_TARGET="$(dsh-url)" 传入，不回显、不落盘、不进日志；原始 spike 日志含目标主机，不进仓库，只保留脱敏摘要（PASS/FAIL 数、关键行、退出码）。
+    rationale: 项目硬约束与 spike-write-probes-non-mutating；本轮真实接口形态已按此取得。
+  test-gating-and-counts:
+    decision: 真实 runSpike 判据：退出码 0；^FAIL 行数 = 0；^PASS 行数 = 160（原 155 + 5 新探针）；命中 ^PASS api-state-since、^PASS api-state-since-live、^PASS c047-update-check（含 dsh.current=0.4.0-rc.1）、5 个新探针名各一条，version-update-check 含 DS-Bot value.current=0.4.15 与 dsh 0.4.0-rc.1。定向单测判据：npx vitest run src/main/dsbot/hello.test.ts src/main/dsbot/connection.test.ts scripts/dsbot-baseline-consistency.test.mts 全绿（当前 68+4 = 72 条）；Android DsbotClientTest + DsbotSystemTest + DsbotFixturesTest 57 条全过（BUILD SUCCESSFUL）。
+    rationale: 验证命令必须能判真伪、不留歧义；新增探针计入 PASS 总数，才能证明 5 个新探针真的执行了。
+alternatives:
+  - option: 只升两端常量、不修 Spike 探针/不加 DSH 0.4 探针
+    reason: 真实 runSpike 在活跃团队无法达到 FAIL=0（state-since 两探针会假红），且 DSH 0.4 直连兼容结论无法复跑；Chief 已确认范围包含两者。
+  - option: 把 state-since 探针放宽为「无 unchanged 也算通过」
+    reason: 会让真正的增量同步协议回归漏检；必须只在 revision 已变化时用新 revision 重试，同 revision 仍缺字段必须判红。
+  - option: 用 0.4.14 旧夹具改版本号生成 0415 夹具
+    reason: 伪造证据，违反 fixtures-sanitized；也看不到 source:path、latest:null、phase:idle、installed:null 等 0.4.15 真实形态。
+  - option: 把 DS Bot 的 3 个 DSH 0.4 本地补丁一起上游化或回退
+    reason: 超出本单范围且属 DS Bot 本体改动，红线禁止；只记录交接提醒，是否上游化留作后续单独议题。
+  - option: 设最低支持版本或放弃旧版
+    reason: 老板范围未要求；旧版仍按「不一致只提示、尽力可用」处理，设硬门槛会破坏既有用户。
+risks:
+  - 升基线只表示协议兼容与已测，不表示 0.4.15 / DSH 0.4 新功能已接入；版本提示消失后用户不再被提醒该差异。
+  - state-since 重试上限 5 次在极端活跃团队下仍可能连续遇到 revision 变化；重试必须带上限并在 FAIL 文本中带请求/响应 revision 便于区分竞态与真实回归；若实施中觉得上限不足须回报，不得放宽判据。
+  - 真实 runSpike 依赖本机 dsh-web（DSH 0.4.0-rc.1）与 ~/.local/bin/dsh-url（当前为 https tailnet 地址）；不可用时该门为红，按不可用处理并回报，不降级放行；原始日志含目标主机不入库。
+  - 5 个新探针依赖 DSH 0.4 路由与 dsh-authgw 行为（错误码/状态码）；若部署形态变化（如无 dsh-authgw）会红，实施时须先对当前真实服务实跑确认 5 个探针形态再落库。
+  - 完整回归含 e2e（约 10 分钟）、Android core、Go 5 项与像素 6 项；2026-12-27 曾出现 draw-floor.test.ts 15 秒超时（系统负载高，单跑 13/13 通过）；与本 change 无关，如遇先单独复跑确认并保留失败日志，不修改无关测试。

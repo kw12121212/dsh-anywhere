@@ -1,0 +1,39 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: dsh-040-dsbot-0415-compat
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 把两端（android/core 的 DsbotVersions.kt 与 Electron src/main/dsbot/hello.ts）的已测基线从 DS-Bot 0.4.14 / dsh 0.3.0-rc.1 升到 DS-Bot 0.4.15 / dsh 0.4.0-rc.1；新增取自 2026-12-27 真实 DS-Bot 0.4.15 的脱敏夹具 testdata/dsbot/update-check-0415.json（name 脱敏、source:path、latest:null、phase:idle、installed:null、dsh.current=0.4.0-rc.1），保留 0414/0412/047/043/旧夹具；更新 hello.test.ts、connection.test.ts、DsbotClientTest.kt、DsbotSystemTest.kt、DsbotFixturesTest.kt（两个夹具清单）为「0.4.15 与 0.4.0-rc.1 基准一致不提示；上一基准 0.4.14 与更早 0.4.12/0.4.7/0.4.3/0.3.10 提示/不一致」。
+    - 修 android/core/src/spike/kotlin/work/keepwriting/core/spike/SpikeMain.kt 的 api-state-since 与 api-state-since-live 两个增量探针：仅当远端 revision 已变化时用新 revision 重试（最多 5 次），只有同一 revision（或 revision 缺失）仍无 unchanged:true 才判 FAIL，消除活跃团队并发 revision 前进造成的假 FAIL。
+    - android/core/src/spike/FINDINGS.md 新增第 65 节「DS-Bot 0.4.15 与 DSH 0.4.0-rc.1 兼容复验（2026-12-27，dsh-040-dsbot-0415-compat）」：记录改前 runSpike PASS=152/FAIL=3、改后 PASS=160/FAIL=0，DSH 0.4 直连接口兼容结论（session/prompt、session/attachment、uploadFileBinary、/api/file、/api/__gw-login-check、feed、鉴权 cookie 形态不变；session/page 已移除但不被 dsh-anywhere 生产调用），DS Bot 0.4.15 协议与 state 增量为兼容，以及交接提醒：DS Bot 0.4.15 在 DSH 0.4 上依赖 ~/Code/ds-bot-src 分支 fix/dsh-0.4-page-events-shim 的 3 个本地补丁（ad1927f99 sessionController.page→events shim、fe722d2fd tools.registered→getRegistration、738645883 uiSession:sessionStatus inject），本 change 不改 DS Bot，运维重装/升级时须保留，是否上游化留作后续单独议题。
+    - 同步主规格 android-dsbot 的 version-banner（delta-spec MODIFIED：基准改 0.4.15 与 0.4.0-rc.1，scene 上一基准改 0.4.14）与技术标准 dsbot-api 的 version-baseline-and-degrade（delta-tech MODIFIED：基准值改 0.4.15/0.4.0-rc.1、rationale 追加本次复验记录，enforcement 保持 manual）；baseline-constants-consistency 规则不变。
+    - 新增 DSH 0.4.0-rc.1 直连只读探针 5 项：session/prompt（假会话 client-request 信封→HTTP 200 server-response ok:false errCode=session/not-found）、session/attachment（非法附件→session/attachment-invalid）、uploadFileBinary（假会话→HTTP 200 {ok:false,error.code=session/not-found}）、/api/file（不存在绝对路径→404）、/api/__gw-login-check（HEAD，带 cookie 404、不带 cookie 401）；并让 c047-update-check 同时断言 dsh.current 等于 BASELINE_DSH。
+  why:
+    - 老板 2026-12-27 在维护群提出：「dsh, ds-bot 已经全面升级，所以做兼容」；Chief 同日确认按 dsh-anywhere 适配新版 DSH/DS Bot 推进（先盘点、后修复），范围为只升已测基线 + 修验证工具 + 兼容回归，不接入新功能、不放弃旧版、不设最低支持版本门槛。
+    - 2026-12-27 只读实测：真实服务为 DS-Bot 0.4.15 + DSH 0.4.0-rc.1；runSpike 155 项 PASS=152 / FAIL=3（api-state-since、api-state-since-live 因活跃团队 revision 并发推进假 FAIL；c047-update-check 因基线仍是 0.4.14 漂移 FAIL）；直连实测 session/prompt 返回 session/not-found、session/attachment 返回 session/attachment-invalid、uploadFileBinary 返回 session/not-found、/api/file 404、/api/__gw-login-check 带 cookie 404/不带 cookie 401，未发现第二个产品级兼容断点。
+scope:
+  in:
+    - 两端基线常量与注释：android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions.kt（BASELINE_DS_BOT="0.4.15"、BASELINE_DSH="0.4.0-rc.1"，KDoc 复验指引补 0.4.15）与 src/main/dsbot/hello.ts（0.4.15、0.4.0-rc.1，注释指向 FINDINGS 第 65 节）
+    - testdata/dsbot/update-check-0415.json（2026-12-27 真实 0.4.15 update-check 脱敏副本）与 5 个依赖基线测试更新：hello.test.ts、connection.test.ts、DsbotClientTest.kt、DsbotSystemTest.kt、DsbotFixturesTest.kt（两个夹具清单均加入 0415）
+    - SpikeMain.kt 的 api-state-since / api-state-since-live revision 重试修复；ProbesCompat047.kt 的 c047-update-check 同时断言 DSH 基线
+    - 新增 DSH 0.4.0-rc.1 直接端点只读探针 5 项（session/prompt、session/attachment、uploadFileBinary、/api/file、/api/__gw-login-check），独立探针组或等价结构，经既有 apiBase/cookieHeader/http 发起，经 SpikeMain 调用
+    - android/core/src/spike/FINDINGS.md 新增第 65 节（真实 0.4.15 / DSH 0.4.0-rc.1 复验、协议兼容结论、探针结果、DS Bot 3 个本地 DSH 0.4 补丁交接提醒）
+    - 主规格 android-dsbot 的 version-banner delta-spec MODIFIED 与主标准 dsbot-api 的 version-baseline-and-degrade delta-tech MODIFIED
+    - 验证：红基线→绿、真实 runSpike 改后 FAIL=0（PASS=160）、基线常量变异演练（至少 3 条）、完整项目回归、strict verify、归档合入 dev
+  out:
+    - 不接入 DS-Bot 0.4.15 / DSH 0.4 新功能；升基线只表示协议兼容与已测
+    - 不改 version-banner 行为语义（不一致才提示、尽力可用、UNKNOWN 不提示、握手不兼容另按 capability-handshake 提示）；不放弃旧版、不设最低支持版本硬门槛
+    - 不改协议、preload、缓存、schema 或队列结构；不改 e2e/fake-dsh.ts（继续用 0.4.7 夹具）；不改冻结的 docs/pixel-office-design.md 与其 0.4.7/0.2.2-rc.3 历史基线；不改「像素办公室只为 DS-Bot 0.4.7 实现」口径；不恢复已退役的桌面原生端
+    - 不修改 DSH / DS Bot 本体与 ~/Code/ds-bot-src 的 3 个本地 DSH 0.4 补丁；不推动补丁上游化（留作后续单独议题）；不碰网关、前门、13083、华为、Redmi、现网、更新目录与用户数据
+    - 不发布、不合并 main、不打 tag；不改版本号与发版脚本；不修改 scripts/dsbot-baseline-consistency.test.mts 的一致性规则（自动读两端常量，无需改）
+    - 不重测真实图片/附件成功路径与 session/prompt 真实写入（只读纪律：只用假会话错误形态 + 源码核对）；不修改 android/core 的布局/golden 或其它无关测试
+unchanged_behavior:
+  - 远端 DS-Bot 0.4.14/0.4.12/0.4.7/0.4.3/0.3.10 等旧版本仍显示版本不一致提示标记并带远端版本，聊天等功能仍尽力可用；UNKNOWN 不提示；能力握手（CLIENT_API、capabilities 协商）逻辑不变
+  - 两端常量同值且与同一份真实 0.4.15 复验配套；scripts/dsbot-baseline-consistency.test.mts 与 diagfix 读取两端基线的既有方式不变；关于页「App 已测基准」文案随常量自动变为 DS-Bot 0.4.15 / dsh 0.4.0-rc.1，排版与入口不变
+  - 既有 155 个 spike 探针的检查强度不变（仅 state-since 两探针在 revision 变化时允许重试，未放宽为恒真）；e2e 假服务器、043/047/0414 旧夹具与降级兼容行为、config.yaml 回归命令、CI、打包与发版入口逐字不变
+  - 除新增 5 个 DSH 探针与 c047 的 DSH 基线断言外，不增删其它 spike 检查；update-check 其余字段的解码/文案与旧夹具保留不变

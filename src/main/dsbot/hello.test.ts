@@ -63,10 +63,13 @@ describe('shouldReread', () => {
 describe('versionsFrom 与 versionHint（version-baseline-and-degrade）', () => {
   const declared = capabilitiesFrom(fixture('hello.json'))
 
-  it('0.4.14 与 dsh 0.3.0-rc.1 与基准一致不提示；上一基准 0.4.12 与更早的 0.4.7 提示', () => {
-    const remote = versionsFrom(fixture('update-check-0414.json'))
+  it('0.4.15 与 dsh 0.4.0-rc.1 与基准一致不提示；上一基准 0.4.14 与更早的 0.4.12/0.4.7 提示', () => {
+    const remote = versionsFrom(fixture('update-check-0415.json'))
     expect(remote).toEqual({ dsBot: BASELINE_DS_BOT, dsh: BASELINE_DSH })
     expect(versionHint(remote, declared)).toBeNull()
+    const previous0414 = versionsFrom(fixture('update-check-0414.json'))
+    expect(previous0414).toEqual({ dsBot: '0.4.14', dsh: '0.3.0-rc.1' })
+    expect(versionHint(previous0414, declared)).toEqual(previous0414)
     const previous0412 = versionsFrom(fixture('update-check-0412.json'))
     expect(previous0412).toEqual({ dsBot: '0.4.12', dsh: '0.3.0-rc.1' })
     expect(versionHint(previous0412, declared)).toEqual(previous0412)
