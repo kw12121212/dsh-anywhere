@@ -1,0 +1,136 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-town-creature-step
+sections:
+  Implementation:
+    fix-creature-step:
+      text: |-
+        修 `e2e/pixel-town-scene-spec.spec.ts` 的既有偶发（`fix-pixel-town-bright-window-poll` 铁匠 R1 残余 + lesson `testing/e2e-3-340985`：环境生物每 20 拍（约 3 秒）换格一步、减少动态效果也不阻止重绘，会让「静止画面不再变化」与首次变化采样器撞上换格；只改这一个 spec 文件 + change 目录，不改产品代码）。L1 light。
+
+        1. 新增 helper `freezeSceneBeat(page: Page): Promise<void>`（名称固定，门会 grep）：
+           - 用 `page.evaluate` 包装 `window.setTimeout`：`const realSetTimeout = window.setTimeout.bind(window)`；当 `timeout === 150` 时直接 `return 0`（不排程），其它 delay 原样 `realSetTimeout(handler, timeout, ...args)`；注释写明 150 = `src/renderer/pixel/animation-clock.ts` 的 `BEAT_MS`（渲染层唯一用 150ms 定时器的动画时钟）与 lesson `testing/e2e-3-340985`；
+           - 完成后再 `await page.waitForTimeout(400)` 让已排队的最后一拍（≤150ms）落地，避免它落进后面的静止检查。
+        2. 「小镇全景」用例：在 `await page.emulateMedia({ reducedMotion: 'reduce' })` 之后、第一条静止检查之前调用 `await freezeSceneBeat(page)`；把原 `expect.poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果应先把场景冻结' }).toBe(0)` 的 message 改为 `'场景节拍冻结后画面应静止'`（断言保留），并在其后新增 `expect((await diffAfter(page, 3300)).count, '冻结后跨过环境生物换格周期（约 3 秒）画面仍不变').toBe(0)`；其后 `grabFrame` 基线、`fake.setLive(work({ bots: { 'bot-free': {} } }))`、`diffFrom` 落地、`diffAfter(200)` 静止、`diffAfter(400)`「减少动态效果下静止画面不再变化」、`startFirstChangeSampler`/setLive bot-a/`readFirstChange`、四条范围断言原样保留（不改阈值与 top/bottom/left/right 计算；第二个用例不动）。
+        3. NIT（上单 NIT，本单一并落地）：四条范围断言的失败消息带变化框——断言前定义
+           `const where = \`变化框：minX=${change.minX} maxX=${change.maxX} minY=${change.minY} maxY=${change.maxY}（画布物理像素，共 ${change.count} 像素）\``
+           四条 message 改为：`\`变化区域（亮起的窗）在窗行里；${where}\``（top、bottom 两条）、`\`变化区域在门列及其左侧的窗；${where}\``、`\`变化区域在门列及其右侧的窗；${where}\``；断言表达式与阈值不变。
+        4. 注释同步：删掉/改准确「减少动态效果下没有可见动画时不重绘」等旧表述——场景 tick 每 150ms 加一、狗/蝴蝶每 20 拍换格、空闲小人按段踱步，减少动态效果不阻止（states-reduced-motion affectsScene=false）；测量前截住动画时钟固定场景节拍，静止与首次变化只由本用例 live 更新引起（lesson e2e-3-340985）。`emulateMedia({ reducedMotion: 'reduce' })` 保留。
+        5. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence/impl/`）：
+           - `repro-pin.log`（/tmp 副本沙盒，严格整行标记）：
+             a) **新版 + 慢机模拟**：新版 spec 在 `freezeSceneBeat(page)` 调用前插 `await page.waitForTimeout(2000)` 跑 `-g '小镇全景'` → 绿 → 严格整行 `PIN_NEW_SLOW_GREEN`；
+             b) **新版 + live 延迟 1200ms**：/tmp 副本给 `e2e/fake-dsh.ts` 的 live 推送加环境变量控制的延迟（参考上单 `FTOWN_LIVE_DELAY_MS`，仅沙盒副本、不进提交）→ 绿 → `PIN_NEW_LIVE1200_GREEN`；
+             c) **旧版对照**（基点 `git show 00192af2:e2e/pixel-town-scene-spec.spec.ts`）：同样两条件各 1 轮；若红记 `PIN_OLD_SLOW_RED` / `PIN_OLD_LIVE1200_RED`，若某轮绿照实写、不得伪造（不纳入 t1 门）；
+             d) 全部完成写 `PIN_ALL_OK`。
+           - `repeat-town-5x.log`：`npm run build` 后整份 `e2e/pixel-town-scene-spec.spec.ts`（两个用例）连跑 5 轮全过 → 严格整行 `TOWN_5X_OK`。
+           - t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留），不改主仓。
+        6. 流程：只暂存 `e2e/pixel-town-scene-spec.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_CREATURE_STEP_OK`）→ apply 标 t1 → 提交 → apply 标 t2 → 提交 → 原样跑 t2 → 归档证据、更新 HANDOFF/STATUS、回报。不要归档/合 dev/清理 worktree（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-town-creature-step
+        D=/tmp/pixel-town-creature-step
+        mkdir -p "$D"
+        E2=e2e/pixel-town-scene-spec.spec.ts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence
+        EI="$EV/impl"
+        test -s "$E2"
+        grep -qF 'freezeSceneBeat' "$E2"
+        grep -qF 'timeout === 150' "$E2"
+        grep -qF 'diffAfter(page, 3300)' "$E2"
+        grep -qF '变化框：minX=' "$E2"
+        test "$(grep -cF '；${where}' "$E2")" = 4
+        grep -qF 'startFirstChangeSampler' "$E2"
+        grep -qF 'readFirstChange' "$E2"
+        grep -qF '变化区域（亮起的窗）在窗行里' "$E2"
+        test -s "$EI/repro-pin.log"
+        grep -qxF 'PIN_NEW_SLOW_GREEN' "$EI/repro-pin.log"
+        grep -qxF 'PIN_NEW_LIVE1200_GREEN' "$EI/repro-pin.log"
+        grep -qxF 'PIN_ALL_OK' "$EI/repro-pin.log"
+        test -s "$EI/repeat-town-5x.log"
+        grep -qxF 'TOWN_5X_OK' "$EI/repeat-town-5x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/pixel-town-scene-spec\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-town-creature-step/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- "$E2" > "$D/t1-e2e.log" 2>&1
+        grep -qE '2 passed \([0-9.]+s\)' "$D/t1-e2e.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
+        echo T1_CREATURE_STEP_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-pixel-town-creature-step` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/pixel-town-scene-spec.spec.ts` 含 `freezeSceneBeat`、`timeout === 150`、`diffAfter(page, 3300)`、`变化框：minX=`，`；${where}` 4 处），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件与 change 目录、非测试文件 0 改动；红线路径（config、specs、tech、构建/脚本/产品源码/其它 e2e helper）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以合并后的最新 dev 基线为准（当前 dev 00192af2 基线 180 文件 / 2579 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报（偶发失败按既有裁决流程停手回报、不自行重跑）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-town-creature-step
+        D=/tmp/pixel-town-creature-step
+        mkdir -p "$D"
+        E2=e2e/pixel-town-scene-spec.spec.ts
+        test -s "$E2"
+        grep -qF 'freezeSceneBeat' "$E2"
+        grep -qF 'timeout === 150' "$E2"
+        grep -qF 'diffAfter(page, 3300)' "$E2"
+        grep -qF '变化框：minX=' "$E2"
+        test "$(grep -cF '；${where}' "$E2")" = 4
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/pixel-town-scene-spec\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-town-creature-step/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-town-creature-step/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-pixel-town-creature-step > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

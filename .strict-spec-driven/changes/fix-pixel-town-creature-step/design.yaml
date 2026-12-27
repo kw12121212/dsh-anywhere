@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-town-creature-step
+approach:
+  - '只改 `e2e/pixel-town-scene-spec.spec.ts`：新增 `freezeSceneBeat(page)` helper（`page.evaluate` 包装 `window.setTimeout`：`timeout === 150` 直接 `return 0`、其余透传；返回后 `waitForTimeout(400)` 等最后一拍落地），在「小镇全景」用例 `emulateMedia({ reducedMotion: ''reduce'' })` 之后调用，把动画时钟截停、场景 tick 不再推进（狗/蝴蝶每 20 拍换格、空闲小人按段踱步都随之停住）；随后原 live 落地/静止/首次变化采样流程与四条窗行/门列断言保留，新增 `diffAfter(page, 3300)` 自检节拍停住（> 20 拍 × 150ms），四条范围断言消息附变化框。验证：/tmp 副本做新版慢机模拟（冻结前多等 2000ms）与 live 延迟 1200ms 两轮绿证据、旧版同条件对照（如实记录）；整份 spec 5 轮全绿；t1/t2 门。L1 light：跳方案预审、铁匠实现评审。'
+decisions:
+  pin-scene-beat:
+    decision: 用页面内截住 150ms 定时器固定场景节拍，而不是跳过生物区域或等待换格间隙
+    rationale: 动画时钟 `createAnimationClock` 是渲染层唯一用 150ms 定时器的地方（`BEAT_MS = 150`；`browserClockEnv` 每次排程动态读 `window.setTimeout`）；tick 停住后狗/蝴蝶不再换格、空闲小人不再踱步，「静止画面」与首次变化采样器天然确定，无需复制场景规格的地形/半径判定，也避免保守生物框盖住广场与建筑窗行、缩小断言覆盖。与既有 `installPixelDaylightClock` 的页面时钟注入同一手法。
+  static-window-self-check:
+    decision: 用一条 3300ms 的静止 window 自检节拍确已停住（3300ms > 20 拍 × 150ms）
+    rationale: 若 `freezeSceneBeat` 失效（例如 `BEAT_MS` 变化或 setTimeout 包装未生效），3.3s 窗口内必然含一次环境生物换格跳变，测试稳定变红而不是偶发；代价是该用例单次多约 3.3 秒。
+  change-box-messages:
+    decision: 四条范围断言的失败消息附变化框（minX/maxX/minY/maxY、像素数），断言表达式与阈值不变
+    rationale: 落地上单（`fix-pixel-town-bright-window-poll`）铁匠 R1 的 NIT：采样器抓错对象时失败消息看不出变化框；不改断言语义。
+  lane-light:
+    decision: lane=light、L1；无 delta spec / tech / scene
+    rationale: 纯测试稳定性修复（只改 1 个 e2e spec）、不改产品行为与接口；按技能规则纯技术变更不造 delta spec；团队规矩：技术标准由架构师定，本单不写 delta tech。
+alternatives:
+  - option: 跳过生物区域（像 pixel-daylight.spec.ts 的 skip 框那样按生物活动范围遮掉）
+    reason: 狗半径 6 的保守框覆盖广场与小丙活动区、蝴蝶框贴近客服组；采样器或静止检查遮掉这些区域会缩小断言覆盖，且复制场景规格的地形/半径/树与路灯格判定易与产品漂移。
+  - option: 等一次换格结束后再开始量（避开换格间隙）
+    reason: 整段测量约 1.0–1.5s，机器变慢或 live 延迟 1200ms 时会超过约 3 秒的换格周期再次撞上，不是确定性的。
+  - option: 加超时或加长等待（例如把 400ms 静止检查放宽、把 poll 超时加大）
+    reason: 违背 lesson e2e-3-340985 与「不放宽断言、不靠 sleep 掩盖竞态」的原则；延迟量未知，加长只能减少概率且拖慢测试。
+  - option: 改产品：减少动态效果下不推进场景 tick
+    reason: 场景规格 `states-reduced-motion` 明确 `affectsScene=false`，`staticSignature` 注释写明生物换格也重绘属产品设计，不是缺陷。
+risks:
+  - '`setTimeout` 包装依赖 `delay===150` 字面值：若 `animation-clock.ts` 的 `BEAT_MS` 以后改动，包装会失效；届时新增的 3300ms 静止自检会稳定变红（不会静默变脆），注释注明来源与这一耦合。'
+  - 包装会影响页面上所有 150ms 定时器：当前渲染层除动画时钟外没有 150ms 定时器（已 grep 核对；只有 20/200/400/1500/4000 等）；若以后新增，需要重新评估。
+  - 包装只在当前页面生命周期内有效（每个用例新起应用、页面关闭即消失）；冻结后 tick 不推进属测试期行为，只影响本用例。
+  - 该用例单次变长约 3.3 秒；若 Electron 页面里 `window.setTimeout` 不可写或动画时钟走别的定时器，固定节拍不生效——须以「冻结后 3.5s 无变化」探针与新版慢机/延迟两轮绿证据为准，不生效如实回报、停手。
