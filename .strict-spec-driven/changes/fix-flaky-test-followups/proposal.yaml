@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-flaky-test-followups
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`e2e/pixel-chat-rich.spec.ts:399-401`：不再断言「最后一个 chat 请求」是 `{botId:''bot-idle'', cursor:{part:0}}`；改为在 `partSelect.selectOption(''0'')` 前记录 `fake.apiRequests.length`，等 `part one reply` 出现后，在本次新增请求中断言存在至少一条 `chat` 请求 payload 恰为 `{ botId: ''bot-idle'', cursor: { part: 0 } }`（`toContainEqual`），仍验证选旧分段会发带 cursor part 0 的请求并渲染旧段文本，但不再被其后任意无 cursor 的后台刷新请求顶掉。'
+    - '`src/renderer/pixel/ManageBotsPanel.test.tsx:186-187`：把固定 `await flush()` 后立刻断言 `folders` 调用已发出，改为 `await vi.waitFor(() => expect(calls.some((c) => c.endpoint === ''folders'')).toBe(true))`；其余断言（tab-folders 为 null、无 folder-pick）不变。'
+    - '`src/renderer/pixel/draw-floor.test.ts`：给该文件全部 13 个 `it` 提高单用例超时到 60s（用 vitest 5 支持且 typecheck 通过的写法，例如每个 `it(name, fn, 60_000)`；不改任何断言与 `framesEqual` 语义）。该文件是全像素逐字节比较的 CPU 重负载测试：并发负载下整文件 28–53s，默认 15s 单用例超时在 :122 偶发超时；60s 为观测峰值的余量。'
+    - '`src/renderer/pixel/ChatPanel.test.tsx:192`（上单铁匠 NIT）：把 `await vi.waitFor(() => expect(called).toContain(''new-part''))` 改为等 `bot-new-part`（fallback 请求出现即说明 `new-part` 已先发生）；保留 `expect(called).toContain(''new-part'')` 与 :193-195 其余断言。'
+  why:
+    - 2026-12-27 `fix-pixel-town-bright-window-poll` 的 t2 两次 attempt 都被与本单零交集的既有偶发打断：attempt1 红在 `e2e/pixel-chat-rich.spec.ts:401`（Received `{botId:'bot-idle'}` 无 cursor；上一单主仓回归 attempt1 也同一处），attempt2 红在 vitest `ManageBotsPanel.test.tsx:187`（folders 未发出）与 `draw-floor.test.ts:122`（15s 超时，整文件 53s）。今天完整回归该三处已多次打断（pixel-chat-rich 4 跑 2 红、draw-floor 同文件 G2 反复出现、ManageBotsPanel 新发），已阻塞后续收口与主仓回归。另 `ChatPanel.test.tsx:192` 是上单铁匠 R1 NIT（等 `new-part` 点击当下即满足，1ms 延迟时旧版绿/新版红）。本单把三处阻塞点 + 该同类 NIT 一并修掉（只改测试），让完整回归稳定。
+scope:
+  in:
+    - 'e2e/pixel-chat-rich.spec.ts：:399-401 改为「`selectOption(''0'')` 前记录 `fake.apiRequests.length`；等 `part one reply` 出现后，对本次新增的 `chat` 请求列表断言 `expect(newReqs.map((r) => r.payload)).toContainEqual({ botId: ''bot-idle'', cursor: { part: 0 } })`」（可保留一条 `expect(newReqs.some(...))`）；删除 `.at(-1)` 的「最后一条」断言；注释同步为「选旧分段发出带 cursor part 0 的请求并渲染旧段文本（不要求它是最后一个请求，后台刷新可能再发无 cursor 请求）」。'
+    - src/renderer/pixel/ManageBotsPanel.test.tsx：:186-187 改为 `await vi.waitFor(() => expect(calls.some((c) => c.endpoint === 'folders')).toBe(true))`；保留 :188-189 断言。
+    - src/renderer/pixel/draw-floor.test.ts：为文件内全部 13 个 `it` 加 60s 超时（第三参数 60_000 或经 typecheck 的等价文件级写法），不改任何断言、不改 `framesEqual` 实现。
+    - src/renderer/pixel/ChatPanel.test.tsx：:192 改为等 `bot-new-part`，保留 `new-part` 断言与其余断言。
+    - 验证与证据（`~/.local/share/dsh-handoff/fix-flaky-test-followups/evidence/impl/`）：`repro-managebots.log`（/tmp 沙盒给 `folders` 回包加 50ms 延迟：旧版测试红在 :187、新版绿；严格整行 `MB_OLD_RED_WITH_DELAY`、`MB_NEW_GREEN_WITH_DELAY`）；`repeat-vitest.log`（ManageBotsPanel.test.tsx 连跑 10 轮全过 `MANAGEBOTS_10_OK`；ChatPanel.test.tsx 连跑 10 轮全过 `CHATPANEL_10_OK`；draw-floor.test.ts 连跑 3 轮全过并记各轮耗时 `DRAWFLOOR_3X_OK`）；`repeat-chatrich.log`（`e2e/pixel-chat-rich.spec.ts` 连跑 5 轮全过 `CHATRICH_5X_OK`；另做断言逻辑探针：在 part-0 请求后再追加无 cursor 的 chat 请求时新断言仍真、旧 `.at(-1)` 断言为假，严格整行 `PART_REQ_TOLERATES_LATER_REFRESH`）；t1 门（三类单测各跑一次 + build + pixel-chat-rich spec 一次 + 静态检查）与 t2 门（622B 完整回归 + verify 2/2）。
+  out:
+    - 不改产品代码（`src/renderer/pixel/ManageBotsPanel.tsx`、`ChatPanel.tsx`、`draw-floor.ts` 等 `src/**` 非测试文件、产品行为与接口零改动）；不改这 4 个测试文件之外的测试；不删/不 skip/不放宽断言语义（chat-rich 仍断言选旧分段发 cursor part 0 请求并渲染旧段文本；ManageBotsPanel 仍断言 folders 已调且 tab-folders 隐藏、不调 folder-pick；draw-floor 断言一条不动；ChatPanel 保留 new-part/bot-new-part/chat payload 断言）；不靠加大固定 sleep 掩盖竞态（ManageBots 用 waitFor）；不新增 delta spec/tech；不改 Android/Go/构建/CI/完整回归命令/覆盖率；不做模拟器或真机；不碰别人 worktree（含 `all-platform-chat-cache-first` 与 `fix-pixel-town-bright-window-poll`）与别人进程。
+unchanged_behavior:
+  - 产品行为零变化；四个测试文件对产品行为的断言语义不变（仅改等待方式/超时与 chat-rich 的请求定位方式）；其它测试、完整回归命令、CI 与覆盖率门槛不变；`fix-pixel-town-bright-window-poll` 的代码与证据不受本单影响。
