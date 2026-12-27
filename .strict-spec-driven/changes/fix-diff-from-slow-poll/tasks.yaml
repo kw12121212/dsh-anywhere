@@ -58,7 +58,7 @@ sections:
   Verification:
     final-gate:
       text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-diff-from-slow-poll` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/pixel-town-scene-spec.spec.ts` 含 `saveFrameBaseline`/`diffFromBaseline`/`clearFrameBaseline`，`grabFrame` 与 `diffFrom(page` 与 `Array.from(new Uint32Array` 各 0 处），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件与 change 目录、非测试文件 0 改动；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2582 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-diff-from-slow-poll/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。**主仓回归起跑前按既有五条实测**（主仓 cwd 活跃 0；全机无别人 vitest/playwright/e2e/test:coverage/Gradle 客户端；Kotlin/Gradle 守护不忙 ticks 增量 >20 才算忙；e2e 锁 FREE；load1 < 1.0 连续约 60 秒），遇争用保留证据停手回报、最多一次重跑。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-diff-from-slow-poll
