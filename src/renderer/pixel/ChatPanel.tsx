@@ -73,6 +73,34 @@ interface ChatAnchor {
   readonly cursors: readonly unknown[]
 }
 
+const EMPTY_ITEMS: readonly ChatItem[] = []
+const EMPTY_META: ReadonlyMap<string, RichItemMeta> = new Map()
+const EMPTY_IMAGES: ReadonlyMap<string, string> = new Map()
+const EMPTY_BTW: readonly BtwCard[] = []
+const EMPTY_OUTBOX: readonly OutboxEntry[] = []
+
+/**
+ * 按会话键作用域的渲染状态（all-platform-chat-cache-first）：键变化时首帧立即回到初始值，不显示上一会话的状态；
+ * 旧键渲染闭包里的异步回调写入会被丢弃（keyRef 已指向新键），不会覆盖当前目标。
+ */
+function useKeyedState<T>(
+  boundKey: string,
+  keyRef: { current: string },
+  initial: T
+): [T, (next: T | ((prev: T) => T)) => void] {
+  const [record, setRecord] = useState<{ key: string; value: T }>({ key: boundKey, value: initial })
+  const value = record.key === boundKey ? record.value : initial
+  const set = (next: T | ((prev: T) => T)): void => {
+    if (keyRef.current !== boundKey) return
+    setRecord((cur) => {
+      const prev = cur.key === boundKey ? cur.value : initial
+      const value = typeof next === 'function' ? (next as (p: T) => T)(prev) : next
+      return { key: boundKey, value }
+    })
+  }
+  return [value, set]
+}
+
 // 最靠近视口顶部的消息行 id（滚动时记录阅读位置）。
 function topMessageId(list: HTMLElement): string | null {
   const top = list.getBoundingClientRect().top
@@ -227,6 +255,9 @@ export function ChatPanel({
   // 当前会话 id 在渲染期同步派生：分段切换的本地覆盖与会话键绑定，键一变即自动失效，
   // 避免切会话时靠 effect 重置 state 而让同轮提交的拉取 effect 读到旧 sessionId 发出错误请求。
   const sessionKey = `${mode}:${targetId}:${sessionId ?? ''}`
+  // 会话键 ref：目标级状态与异步回调校验用，必须在状态定义前就同步到本次渲染的键
+  const sessionKeyRef = useRef(sessionKey)
+  sessionKeyRef.current = sessionKey
   const [partOverride, setPartOverride] = useState<{ key: string; sid: string } | null>(null)
   const activeSessionId =
     partOverride !== null && partOverride.key === sessionKey ? partOverride.sid : (sessionId ?? targetId)
@@ -242,20 +273,26 @@ export function ChatPanel({
     setViewPartState(part === null ? null : { key: sessionKey, part })
   }
   const earlierParts = useMemo(() => parts.filter((p) => p !== activeSessionId && p !== sessionId), [parts, activeSessionId, sessionId])
-  const [downloadStatus, setDownloadStatus] = useState<string | null>(null)
-  const [errorBanner, setErrorBanner] = useState<string | null>(null)
+  const [downloadStatus, setDownloadStatus] = useKeyedState<string | null>(sessionKey, sessionKeyRef, null)
+  const [errorBanner, setErrorBanner] = useKeyedState<string | null>(sessionKey, sessionKeyRef, null)
   const [stagedImages, setStagedImages] = useState<readonly string[]>([])
   const [stagedFiles, setStagedFiles] = useState<readonly string[]>([])
   // 离线选的附件（electron-offline-first）：不上传，转 base64 暂存，随离线入队提交；恢复在线后发送前再上传取附件 id
   const [pendingAttachments, setPendingAttachments] = useState<readonly PixelOfflineNewAttachment[]>([])
-  const [items, setItems] = useState<readonly ChatItem[]>([])
-  const [richMeta, setRichMeta] = useState<ReadonlyMap<string, RichItemMeta>>(new Map())
-  const [loadedImages, setLoadedImages] = useState<ReadonlyMap<string, string>>(new Map())
-  const [btwCards, setBtwCards] = useState<readonly BtwCard[]>([])
-  const [cursor, setCursor] = useState<unknown | null>(null)
+  const [items, setItems] = useKeyedState<readonly ChatItem[]>(sessionKey, sessionKeyRef, EMPTY_ITEMS)
+  const itemsRef = useRef<readonly ChatItem[]>(items)
+  itemsRef.current = items
+  // 首屏（缓存查询与首次刷新）是否未落定 / 是否已落定过 / 最近一次刷新是否失败（只在线且有内容时显示内联提示）
+  const [loading, setLoading] = useKeyedState<boolean>(sessionKey, sessionKeyRef, true)
+  const [loadedOnce, setLoadedOnce] = useKeyedState<boolean>(sessionKey, sessionKeyRef, false)
+  const [syncFailed, setSyncFailed] = useKeyedState<boolean>(sessionKey, sessionKeyRef, false)
+  const [richMeta, setRichMeta] = useKeyedState<ReadonlyMap<string, RichItemMeta>>(sessionKey, sessionKeyRef, EMPTY_META)
+  const [loadedImages, setLoadedImages] = useKeyedState<ReadonlyMap<string, string>>(sessionKey, sessionKeyRef, EMPTY_IMAGES)
+  const [btwCards, setBtwCards] = useKeyedState<readonly BtwCard[]>(sessionKey, sessionKeyRef, EMPTY_BTW)
+  const [cursor, setCursor] = useKeyedState<unknown | null>(sessionKey, sessionKeyRef, null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const errorForReason = (reason?: string): string => (reason && s.reasonLabels[reason]) || s.unknownError
-  const [outbox, setOutbox] = useState<readonly OutboxEntry[]>([])
+  const [outbox, setOutbox] = useKeyedState<readonly OutboxEntry[]>(sessionKey, sessionKeyRef, EMPTY_OUTBOX)
   // 输入框草稿（pixel-office-chat-draft）：按 host + mode + targetId 隔离，进入会话即从 localStorage 装载；状态按会话键绑定，
   // 同一组件切换会话时不串稿（键不匹配时直接读该会话的草稿）。每次输入变化立即写入，不依赖连接状态
   const draftKey = chatDraftKey(hostId, mode, targetId)
@@ -274,10 +311,10 @@ export function ChatPanel({
   const attachmentsAtSendRef = useRef<Map<string, boolean>>(new Map())
   // 实现评审 R1（B2）：离线入队在途的会话键——离线发送要等 offlineEnqueue 返回才清输入，等待期间按会话防重入（连点 / 连按回车只入队一条）
   const enqueueingRef = useRef<Set<string>>(new Set())
-  const [atBottom, setAtBottom] = useState(true)
+  const [atBottom, setAtBottom] = useKeyedState<boolean>(sessionKey, sessionKeyRef, true)
   const atBottomRef = useRef(true)
   atBottomRef.current = atBottom
-  const [newBadge, setNewBadge] = useState(0)
+  const [newBadge, setNewBadge] = useKeyedState<number>(sessionKey, sessionKeyRef, 0)
   const [drawer, setDrawer] = useState<Drawer>('none')
   const [stats, setStats] = useState<RunStatsSummary | null>(null)
   const [exchanges, setExchanges] = useState<readonly ExchangeRecord[]>([])
@@ -286,9 +323,7 @@ export function ChatPanel({
   const prevLenRef = useRef(0)
   // 本会话已加载过的更早页游标与锚点恢复标记（electron-offline-first）
   const earlierCursorsRef = useRef<unknown[]>([])
-  const anchorRestoredRef = useRef(false)
-  const sessionKeyRef = useRef(sessionKey)
-  sessionKeyRef.current = sessionKey
+  const anchorRestoredRef = useRef('')
   const loadGenRef = useRef(0)
   const feedInFlightRef = useRef(false)
   const feedPendingTailRef = useRef(false)
@@ -296,6 +331,9 @@ export function ChatPanel({
   const feedThrottleTimerRef = useRef<number | null>(null)
   const onlineRef = useRef(online)
   onlineRef.current = online
+  // 换源（hostId）身份：重置后加载 effect 与在途请求校验都按它区分，旧源晚到结果不落屏
+  const hostRef = useRef(hostId)
+  hostRef.current = hostId
 
   useEffect(() => {
     loadGenRef.current += 1
@@ -314,8 +352,11 @@ export function ChatPanel({
     viewPartRef.current = null
     prevLenRef.current = 0
     earlierCursorsRef.current = []
-    anchorRestoredRef.current = false
-  }, [targetId, sessionId, mode])
+    anchorRestoredRef.current = ''
+    // 已加载过分段记录随切会话/重进/换源失效（R2：当前分段是否已加载按分段键判断，不看会话整体 items）
+    loadedSegmentsRef.current = new Set()
+    loadQueuedRef.current = null
+  }, [targetId, sessionId, mode, hostId])
 
   // 页面上屏：rich 元数据、btw 卡、tip、游标与消息列表（chat 按消息 id 原地合并，room 走 applyRoomRefresh）；
   // 缓存页与在线刷新页都经它，不清空已显示内容与进行中回复
@@ -352,14 +393,27 @@ export function ChatPanel({
       setOutbox((cur) => reconcileOutbox(cur, next, mode))
       return next
     })
+    setLoading(false)
+    setLoadedOnce(true)
   }
 
-  const loadLatest = async (useTip: boolean): Promise<void> => {
+  // 读取单飞（all-platform-chat-cache-first）：同目标至多一个请求在途，期间后续触发合并成排队重跑一次；
+  // 当前分段从未加载过时（即使同一会话其他分段已有 items）仍先读本地缓存并上屏，已加载的当前分段 feedTick 刷新与手动重试不重读旧缓存。
+  // 同目标单飞：在途请求带递增请求令牌，收尾只清仍属于本请求的标记（A→B→A 旧请求不得清新请求标记/造并发/覆盖新结果）；
+  // 目标/分段切换时旧请求仍在途也立即为新目标发请求，旧结果按代际与分段丢弃
+  const loadTokenRef = useRef(0)
+  const loadInFlightRef = useRef<{ token: number; host: string | undefined; key: string; viewPart: number | null } | null>(null)
+  const loadQueuedRef = useRef<{ useTip: boolean; host: string | undefined; key: string; viewPart: number | null } | null>(null)
+  // 已加载过的分段（sessionKey + viewPart 键记录；切会话/重进/换源后在重置 effect 里失效）
+  const loadedSegmentsRef = useRef<Set<string>>(new Set())
+  const segmentKeyOf = (key: string, part: number | null): string => `${key}#${part === null ? 'latest' : `part:${part}`}`
+  const runLoadLatest = async (useTip: boolean): Promise<void> => {
     const call = window.dshPixel?.call
     if (!call) return
     const capturedKey = sessionKeyRef.current
     const capturedGen = loadGenRef.current
     const capturedViewPart = viewPartRef.current
+    const capturedHost = hostRef.current
     const endpoint = mode === 'room' ? 'room-chat' : 'chat'
     const payload: Record<string, unknown> =
       mode === 'room'
@@ -371,28 +425,79 @@ export function ChatPanel({
           ? { botId: targetId }
           : { botId: targetId, cursor: { part: capturedViewPart } }
     const stale = (): boolean =>
-      sessionKeyRef.current !== capturedKey || loadGenRef.current !== capturedGen || viewPartRef.current !== capturedViewPart
-    // 两阶段读（electron-offline-first 本地优先）：先取本地缓存页上屏，再照常刷新并按消息 id 原地合并
+      sessionKeyRef.current !== capturedKey ||
+      loadGenRef.current !== capturedGen ||
+      viewPartRef.current !== capturedViewPart ||
+      hostRef.current !== capturedHost
+    const segKey = segmentKeyOf(capturedKey, capturedViewPart)
+    const segLoaded = loadedSegmentsRef.current.has(segKey)
+    const hadItemsAtStart = itemsRef.current.length > 0
+    if (!hadItemsAtStart) setLoading(true)
+    // 两阶段读（electron-offline-first 本地优先）：当前分段从未加载过时先取该分段本地缓存页上屏，再照常刷新并按消息 id 原地合并
     const readCache = window.dshPixel?.offlineReadCache
-    if (readCache) {
+    if (readCache && !segLoaded) {
       try {
         const hit = await readCache(endpoint, payload)
-        if (hit.hit && !stale()) applyRichPage(decodeChatPage(hit.value), hit.value)
+        if (stale()) return
+        if (hit.hit) {
+          const cached = decodeChatPage(hit.value)
+          if (cached.items.length > 0) applyRichPage(cached, hit.value)
+        }
       } catch {
         // 缓存读取异常不影响刷新
       }
     }
+    if (stale()) return
     const res = await call(endpoint, payload)
-    // 失败 / 离线：保留已显示的 items 与进行中回复（不清空），恢复后按 id 合并续接
-    if (!res.ok) return
     // 过时响应守卫：会话已切换或已切到其他分段时丢弃晚归结果
     if (stale()) return
+    // 失败 / 离线：保留已显示的 items 与进行中回复（不清空），恢复后按 id 合并续接；
+    // 有内容或无缓存都置同步失败（在线时显示内联「同步失败，正在显示缓存内容」/可读失败 + 重试，离线沿用既有离线徽标）
+    if (!res.ok) {
+      loadedSegmentsRef.current.add(segKey)
+      setLoading(false)
+      setLoadedOnce(true)
+      setSyncFailed(true)
+      return
+    }
+    loadedSegmentsRef.current.add(segKey)
+    setSyncFailed(false)
+    setLoading(false)
+    setLoadedOnce(true)
     applyRichPage(decodeChatPage(res.value), res.value)
+  }
+
+  const loadLatest = (useTip: boolean): Promise<void> => {
+    const key = sessionKeyRef.current
+    const part = viewPartRef.current
+    const host = hostRef.current
+    const current = loadInFlightRef.current
+    if (current !== null && current.host === host && current.key === key && current.viewPart === part) {
+      loadQueuedRef.current = { useTip, host, key, viewPart: part }
+      return Promise.resolve()
+    }
+    const token = ++loadTokenRef.current
+    loadInFlightRef.current = { token, host, key, viewPart: part }
+    return runLoadLatest(useTip).finally(() => {
+      const cur = loadInFlightRef.current
+      // 只清仍属于本请求的在途标记：A→B→A 后旧请求完成不得清掉新请求的标记或替它消费排队
+      if (cur === null || cur.token !== token) return
+      loadInFlightRef.current = null
+      const queued = loadQueuedRef.current
+      loadQueuedRef.current = null
+      if (queued && queued.host === hostRef.current && queued.key === sessionKeyRef.current && queued.viewPart === viewPartRef.current) {
+        void loadLatest(queued.useTip)
+      }
+    })
   }
 
   // 取一页更早的消息（electron-offline-first）：先读本地缓存，未命中再请求；过时响应丢弃
   const fetchEarlier = async (atCursor: unknown): Promise<boolean> => {
     const capturedKey = sessionKeyRef.current
+    const capturedGen = loadGenRef.current
+    const capturedViewPart = viewPartRef.current
+    const staleEarlier = (): boolean =>
+      sessionKeyRef.current !== capturedKey || loadGenRef.current !== capturedGen || viewPartRef.current !== capturedViewPart
     const endpoint = mode === 'room' ? 'room-chat' : 'chat'
     const payload: Record<string, unknown> = mode === 'room' ? { roomId: targetId, cursor: atCursor } : { botId: targetId, cursor: atCursor }
     let page: ChatPage | null = null
@@ -400,19 +505,21 @@ export function ChatPanel({
     if (readCache) {
       try {
         const hit = await readCache(endpoint, payload)
+        if (staleEarlier()) return false
         if (hit.hit) page = decodeChatPage(hit.value)
       } catch {
         // 缓存读取异常时退回请求
       }
     }
+    if (staleEarlier()) return false
     if (page === null) {
       const call = window.dshPixel?.call
       if (!call) return false
       const res = await call(endpoint, payload)
-      if (!res.ok) return false
+      if (staleEarlier() || !res.ok) return false
       page = decodeChatPage(res.value)
     }
-    if (sessionKeyRef.current !== capturedKey) return false
+    if (staleEarlier()) return false
     const loaded = page
     setCursor(loaded.cursor)
     setItems((prev) => mergeEarlierPage(prev, loaded.items))
@@ -474,15 +581,15 @@ export function ChatPanel({
 
   useEffect(() => {
     void loadLatest(false)
-  }, [activeSessionId, mode, viewPart])
+  }, [activeSessionId, mode, viewPart, hostId])
 
   // 阅读锚点恢复：首屏（缓存或刷新）上屏后执行一次，不把阅读位置强行跳到底部（除非回落分支）
   useEffect(() => {
-    if (anchorRestoredRef.current || items.length === 0) return
-    anchorRestoredRef.current = true
+    if (items.length === 0 || anchorRestoredRef.current === sessionKey) return
+    anchorRestoredRef.current = sessionKey
     void restoreAnchor()
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items])
+  }, [items, sessionKey])
 
   // 响应主进程 feed 推送递增的 feedTick：仅在在线且查看最新分段时单飞+尾合并+300ms 节流刷新
   useEffect(() => {
@@ -1017,7 +1124,17 @@ export function ChatPanel({
         </div>
       )}
 
+      {online && syncFailed && (
+        <div class="pixel-chat__sync-failed" role="status" data-testid="chat-sync-failed">
+          <span>{items.length > 0 ? s.syncFailed : s.syncFailedNoCache}</span>
+          <button type="button" data-testid="chat-sync-retry" aria-label={s.syncRetry} onClick={() => void loadLatest(false)}>
+            {s.syncRetry}
+          </button>
+        </div>
+      )}
+
       <div
+        key={sessionKey}
         ref={listRef}
         class="pixel-chat__list"
         data-testid="chat-list"
@@ -1041,7 +1158,14 @@ export function ChatPanel({
           )}
         </div>
 
-        {items.length === 0 && outbox.length === 0 && <p class="pixel-chat__empty">{s.empty}</p>}
+        {loading && items.length === 0 && outbox.length === 0 && (
+          <p class="pixel-chat__loading" data-testid="chat-loading">
+            {s.loading}
+          </p>
+        )}
+        {!loading && loadedOnce && items.length === 0 && outbox.length === 0 && !syncFailed && (
+          <p class="pixel-chat__empty">{s.empty}</p>
+        )}
 
         {items.map((item) => {
           if (item.kind === 'event' || item.kind === 'system') {

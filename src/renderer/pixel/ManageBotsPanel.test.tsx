@@ -184,7 +184,8 @@ describe('ManageBotsPanel', () => {
     })
     const root = mount(<ManageBotsPanel lang="zh" team={TEAM} capabilities={[]} readOnly={false} onClose={() => {}} call={call} />)
     await flush()
-    expect(calls.some((c) => c.endpoint === 'folders')).toBe(true)
+    // folders 在挂载后的 effect 里发起，固定 sleep 到点时可能还没发出：等它出现
+    await vi.waitFor(() => expect(calls.some((c) => c.endpoint === 'folders')).toBe(true))
     expect(root.querySelector('[data-testid="tab-folders"]')).toBeNull()
     expect(calls.some((c) => c.endpoint === 'folder-pick')).toBe(false)
 

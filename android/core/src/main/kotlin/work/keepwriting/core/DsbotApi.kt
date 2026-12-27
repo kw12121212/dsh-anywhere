@@ -12,8 +12,12 @@ object DsbotApi {
     enum class Reason { BAD_INPUT, REFUSED, STALE, NOT_FOUND, READ_ONLY, FEATURE_OFF, SERVER_ERROR, NETWORK, AUTH_EXPIRED, FORBIDDEN_HOST }
 
     sealed interface Result {
-        /** ok:true 的 value 原始节点（可能是任何 JSON 形态，由调用方按端点解码）。 */
-        data class Ok(val value: Json.Value) : Result
+        /**
+         * ok:true 的 value 原始节点（可能是任何 JSON 形态，由调用方按端点解码）。
+         * [fromCache] 为 true 表示这是网络失败后由离线缓存回退/本地缓存读出的结果（all-platform-chat-cache-first）：
+         * 与真实网络成功区分，控制器不得把它当作真实成功清同步失败/改会话/覆写已有内容；真实网络 Ok 保持 false。
+         */
+        data class Ok(val value: Json.Value, val fromCache: Boolean = false) : Result
         /** ok:false 的 bot 前缀错误（bot/invalid 等）。 */
         data class BotError(val code: String, val message: String) : Result
         /** 非 200 或非 JSON 等 HTTP/协议层失败。 */

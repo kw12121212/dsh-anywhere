@@ -195,10 +195,26 @@ fun BotChatPage(
         }
     }
 
-    val rows = controller.rows
-    val streamingText = controller.streamingText
+    // 目标级呈现（all-platform-chat-cache-first）：只在当前呈现目标等于本页目标时渲染内容/流式/本地行；
+    // 目标切换首帧（contentTarget 还是上一目标或 null）绝不先显示上一会话的消息、提示或空态。
+    val targetBound = controller.contentTarget == botId
+    val rows = if (targetBound) controller.rows else emptyList()
+    val outbox = if (targetBound) controller.outbox else emptyList()
+    val streamingText = if (targetBound) controller.streamingText else null
     val botExists = remember(state, botId) { work.keepwriting.core.ChatRecovery.botExists(state, botId) }
     val sessionMissing = remember(state, botId, agentMode) { !agentMode && work.keepwriting.core.ChatRecovery.isSessionMissing(state, botId) }
+    // 进入对话的显示阶段交给 core 纯逻辑（all-platform-chat-cache-first）：目标未绑定/首屏未落定显示加载态，
+    // 有内容优先显示内容，空态只在加载完成且确认无内容时出现；页面只做映射。
+    val entryPhase = work.keepwriting.core.ChatEntryState.phase(
+        work.keepwriting.core.ChatEntryState.Input(
+            targetBound = targetBound,
+            loading = controller.openingEmpty,
+            offline = controller.offlineHint != null,
+            hasRows = rows.isNotEmpty(),
+            failed = controller.loadErrorCode != null || sessionMissing,
+            offlineEmpty = controller.offlineEmptyText != null,
+        ),
+    )
     val canRecover = remember(botExists, agentMode, sessionMissing, controller.loadErrorCode, controller.loadErrorMessage, rows.size) {
         work.keepwriting.core.ChatRecovery.shouldOfferSessionRecovery(
             botExists = botExists,
@@ -221,7 +237,7 @@ fun BotChatPage(
     }
     val workEntry = remember(state, botId) { work.keepwriting.core.ChatBars.botWork(state, botId) }
     val botLook = remember(entry, botId) { entry?.look ?: AvatarShapes.lookOf(botId, null, entry?.color) }
-    val showActivity = controller.working || controller.busy
+    val showActivity = targetBound && (controller.working || controller.busy)
     val livePhrase = if (controller.working && workEntry != null) {
         work.keepwriting.core.WorkPhrase.phrase(workEntry) +
             (if (workEntry.members["roomId"] is work.keepwriting.core.Json.Value.StringValue) tr("（群聊中）", " (in a group)") else "")
@@ -260,18 +276,20 @@ fun BotChatPage(
                     )
                 }
             }
-            // 离线查看中首屏读取在途：即使有来自 state 的工作状态等活动条，也先显示中央提示（列表此时是空的）
-            val offlineOpening = controller.offlineHint != null && controller.openingEmpty
+            // 进入对话的加载态（all-platform-chat-cache-first）：目标未绑定或当前目标首屏（缓存查询/首次刷新）未落定且没有内容时
+            // 显示明确加载态，不先给空态；离线查看沿用既有「正在查找本地缓存」提示
+            val entryLoading = work.keepwriting.core.ChatEntryState.isEntryLoading(entryPhase)
+            val offlineOpening = controller.offlineHint != null && entryLoading
             Box(modifier = Modifier.weight(1f)) {
-                if (rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && (!showActivity || offlineOpening)) {
+                if (rows.isEmpty() && outbox.isEmpty() && streamingText == null && (!showActivity || offlineOpening)) {
                     // 离线查看中且本地没有这个聊天的缓存：显示离线提示，而不是加载失败的恢复卡或「还没有消息」（offline-viewing）
-                    val offlineEmpty = controller.offlineEmptyText
+                    val offlineEmpty = if (targetBound) controller.offlineEmptyText else null
                     if (offlineEmpty != null && controller.offlineHint != null && controller.loadErrorCode == "network") {
                         work.keepwriting.dshanywhere.ui.components.StatusPanel(
                             title = offlineEmpty,
                             modifier = Modifier.align(Alignment.Center),
                         )
-                    } else if (controller.loadErrorCode != null || sessionMissing) {
+                    } else if (targetBound && (controller.loadErrorCode != null || sessionMissing)) {
                         SessionRecoveryCard(
                             sessionMissing = sessionMissing,
                             loadErrorCode = controller.loadErrorCode,
@@ -287,6 +305,11 @@ fun BotChatPage(
                             title = tr("离线，正在查找本地缓存…", "Offline, looking for cached content…"),
                             modifier = Modifier.align(Alignment.Center),
                         )
+                    } else if (entryLoading) {
+                        work.keepwriting.dshanywhere.ui.components.StatusPanel(
+                            title = tr("加载中…", "Loading…"),
+                            modifier = Modifier.align(Alignment.Center),
+                        )
                     } else {
                         work.keepwriting.dshanywhere.ui.components.StatusPanel(
                             title = tr("还没有消息，发送第一条开始对话", "No messages yet. Send the first one to start."),
@@ -297,7 +320,7 @@ fun BotChatPage(
                     val bottomPrefixCount = 1 +
                         (if (showActivity) 1 else 0) +
                         (if (streamingText != null) 1 else 0) +
-                        controller.outbox.size
+                        outbox.size
                     LazyColumn(
                         state = listState,
                         reverseLayout = true,
@@ -324,7 +347,7 @@ fun BotChatPage(
                             }
                         }
                         outboxItems(
-                            entries = controller.outbox,
+                            entries = outbox,
                             onRetry = { controller.retryOutbox(it) },
                             onDelete = { controller.deleteOutbox(it) },
                             reversed = true,
@@ -457,7 +480,7 @@ fun BotChatPage(
                     )
                 }
             }
-            controller.notice?.let {
+            (if (targetBound) controller.notice else null)?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.labelMedium,
@@ -466,12 +489,16 @@ fun BotChatPage(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
                 )
             }
+            // 在线刷新失败/缓存回退后仍显示缓存内容：内联提示 + 重试（离线由既有的离线提示覆盖，不显示本条）
+            if (targetBound && controller.offlineHint == null && rows.isNotEmpty() && controller.syncFailed) {
+                SyncFailedNotice(onRetry = { controller.retrySync() })
+            }
             AttachmentPreviewStrip(
                 attachments = controller.attachments,
                 onRemove = { controller.removeAttachment(it) },
                 onRetry = { controller.retryAttachment(it) },
             )
-            if (sessionMissing && (rows.isNotEmpty() || controller.outbox.isNotEmpty())) {
+            if (sessionMissing && (rows.isNotEmpty() || outbox.isNotEmpty())) {
                 SessionRecoveryCard(
                     sessionMissing = true,
                     loadErrorCode = controller.loadErrorCode,

@@ -31,6 +31,8 @@ export interface ManageAgentsPanelProps {
   team: PixelTeamPayload | null
   capabilities?: readonly string[]
   readOnly: boolean
+  /** 连接是否在线（all-platform-chat-cache-first）：仅 online && syncFailed 时显示同步失败提示与重试；默认 true 兼容既有单测。 */
+  online?: boolean
   initialTab?: ManageAgentsTab
   pollIntervalMs?: number
   onClose(): void
@@ -52,6 +54,7 @@ export function ManageAgentsPanel({
   team,
   capabilities = [],
   readOnly,
+  online = true,
   initialTab = 'dsh',
   pollIntervalMs = 2500,
   onClose,
@@ -101,37 +104,123 @@ export function ManageAgentsPanel({
     () => agents.find((a) => a.id === selectedAgentId) ?? agents[0] ?? null,
     [agents, selectedAgentId]
   )
-  const [agentMessages, setAgentMessages] = useState<{ id: string; text: string }[]>([])
+  const activeAgentId = activeAgent?.id ?? ''
+  const activeAgentIdRef = useRef(activeAgentId)
+  activeAgentIdRef.current = activeAgentId
+  interface AgentChatState {
+    agentId: string
+    messages: { id: string; text: string }[]
+    loading: boolean
+    loadedOnce: boolean
+    syncFailed: boolean
+  }
+  const freshAgentChat = (agentId: string): AgentChatState => ({
+    agentId,
+    messages: [],
+    loading: agentId !== '',
+    loadedOnce: false,
+    syncFailed: false
+  })
+  // 按当前 activeAgent.id 作用域的会话状态（all-platform-chat-cache-first）：切 Agent 首帧不显示上一 Agent 消息/空态
+  const [agentChat, setAgentChat] = useState<AgentChatState>(() => freshAgentChat(activeAgentId))
+  const currentAgentChat = agentChat.agentId === activeAgentId ? agentChat : freshAgentChat(activeAgentId)
+  const agentChatRef = useRef(currentAgentChat)
+  agentChatRef.current = currentAgentChat
+  const agentMessages = currentAgentChat.messages
+  const agentLoading = activeAgentId !== '' && currentAgentChat.loading && agentMessages.length === 0
+  const agentSyncFailed = currentAgentChat.syncFailed
+  const updateAgentChat = (agentId: string, fn: (prev: AgentChatState) => AgentChatState): void => {
+    if (activeAgentIdRef.current !== agentId) return
+    setAgentChat((prev) => fn(prev.agentId === agentId ? prev : freshAgentChat(agentId)))
+  }
+  const parseAgentItems = (value: unknown): { id: string; text: string }[] => {
+    const items = (value as { items?: { id?: string; text?: string }[] } | null)?.items
+    return Array.isArray(items) ? items.map((it, idx) => ({ id: it.id ?? String(idx), text: it.text ?? '' })) : []
+  }
+  const agentChatGenRef = useRef(0)
+  // 请求令牌/代际归属（R2）：agent-chat 单飞按「Agent → 请求令牌」记录，收尾只清仍属于本请求的标记；
+  // 离开/返回页签或切 Agent 时旧请求的在途标记不得吞掉新请求或丢已排队的刷新。
+  const agentReqTokenRef = useRef(0)
+  const agentInFlightRef = useRef<Map<string, number>>(new Map())
+  const agentQueuedRef = useRef<Set<string>>(new Set())
+  const loadAgentChatRef = useRef<(() => void) | null>(null)
   const [agentDraft, setAgentDraft] = useState('')
   const [renameDraft, setRenameDraft] = useState('')
 
-  // DSH Agent 会话页上屏（electron-offline-first）：缓存页与在线刷新页都经它
-  const applyAgentChat = (value: unknown): void => {
-    const items = (value as { items?: { id?: string; text?: string }[] } | null)?.items
-    if (Array.isArray(items)) {
-      setAgentMessages(items.map((it, idx) => ({ id: it.id ?? String(idx), text: it.text ?? '' })))
-    }
-  }
-
-  // DSH Agent 兜底轮询重读 agent-chat（DSH Agent 会话不推 feed stream/message）
+  // DSH Agent 兜底轮询重读 agent-chat（DSH Agent 会话不推 feed stream/message）：
+  // 单飞 + 请求代际（切 Agent/离开即作废旧响应）；仅当前 Agent 尚无内容时先读本地缓存；轮询/重试不重读旧缓存
   useEffect(() => {
-    if (tab !== 'dsh' || !supportsDshAgents || !activeAgent) return
+    if (tab !== 'dsh' || !supportsDshAgents || !activeAgent) {
+      loadAgentChatRef.current = null
+      return
+    }
+    const agentId = activeAgent.id
     let alive = true
+    const gen = ++agentChatGenRef.current
+    const isCurrent = (): boolean =>
+      alive && mountedRef.current && agentChatGenRef.current === gen && activeAgentIdRef.current === agentId
     const loadChat = async (): Promise<void> => {
-      // 本地优先：先显示本地缓存的会话页，再刷新；离线失败不清空缓存显示，也不把缓存当在线成功
-      const readCache = window.dshPixel?.offlineReadCache
-      if (readCache) {
-        try {
-          const hit = await readCache('agent-chat', { agentId: activeAgent.id })
-          if (alive && mountedRef.current && hit.hit) applyAgentChat(hit.value)
-        } catch {
-          // 缓存读取异常不影响刷新
+      if (!isCurrent()) return
+      if (agentInFlightRef.current.has(agentId)) {
+        // 同 Agent 至多一请求在途；期间的触发排队一次，由在途请求收尾时用当前活动页签的加载函数补发
+        agentQueuedRef.current.add(agentId)
+        return
+      }
+      const token = ++agentReqTokenRef.current
+      agentQueuedRef.current.delete(agentId)
+      agentInFlightRef.current.set(agentId, token)
+      try {
+        const current = agentChatRef.current.agentId === agentId ? agentChatRef.current : freshAgentChat(agentId)
+        // 本地优先：仅当前 Agent 尚无内容时才先读缓存上屏，再刷新；轮询/重试不重读旧缓存。
+        // 失败不清空缓存显示，也不把缓存当在线成功（置 syncFailed，仅 online 时显示提示与重试）
+        if (current.messages.length === 0) {
+          updateAgentChat(agentId, (prev) => ({ ...prev, loading: true }))
+          const readCache = window.dshPixel?.offlineReadCache
+          if (readCache) {
+            try {
+              const hit = await readCache('agent-chat', { agentId })
+              if (!isCurrent()) return
+              if (hit.hit) {
+                const cached = parseAgentItems(hit.value)
+                if (cached.length > 0) {
+                  updateAgentChat(agentId, (prev) => ({ ...prev, messages: cached, loading: false, loadedOnce: true }))
+                }
+              }
+            } catch {
+              // 缓存读取异常不影响刷新
+            }
+          }
+        }
+        if (!isCurrent()) return
+        const res = await call('agent-chat', { agentId })
+        if (!isCurrent()) return
+        if (!res.ok) {
+          updateAgentChat(agentId, (prev) => ({ ...prev, loading: false, loadedOnce: true, syncFailed: true }))
+          return
+        }
+        const fresh = parseAgentItems(res.value)
+        updateAgentChat(agentId, (prev) => ({
+          ...prev,
+          messages: fresh,
+          loading: false,
+          loadedOnce: true,
+          syncFailed: false
+        }))
+      } finally {
+        if (agentInFlightRef.current.get(agentId) === token) {
+          agentInFlightRef.current.delete(agentId)
+          const queued = agentQueuedRef.current.delete(agentId)
+          // 在途请求结束后若仍有排队的刷新且当前页签/Agent 需要它，立即用当前加载函数补发（不等下一次轮询）
+          if (queued && mountedRef.current && activeAgentIdRef.current === agentId) {
+            loadAgentChatRef.current?.()
+          }
         }
       }
-      const res = await call('agent-chat', { agentId: activeAgent.id })
-      if (!alive || !mountedRef.current || !res.ok) return
-      applyAgentChat(res.value)
     }
+    const retry = (): void => {
+      void loadChat()
+    }
+    loadAgentChatRef.current = retry
     void loadChat()
     const timer = setInterval(() => {
       void loadChat()
@@ -139,6 +228,7 @@ export function ManageAgentsPanel({
     return () => {
       alive = false
       clearInterval(timer)
+      if (loadAgentChatRef.current === retry) loadAgentChatRef.current = null
     }
   }, [tab, supportsDshAgents, activeAgent?.id, pollIntervalMs, call])
 
@@ -458,11 +548,34 @@ export function ManageAgentsPanel({
                           {m.dshAgentRename}
                         </button>
                       </div>
+                      {agentLoading && (
+                        <p class="pixel-manage-panel__loading" data-testid="chat-loading">
+                          {m.loading}
+                        </p>
+                      )}
+                      {online && agentSyncFailed && (
+                        <div class="pixel-manage-panel__sync-failed" role="status" data-testid="chat-sync-failed">
+                          <span>{agentMessages.length > 0 ? m.syncFailed : m.syncFailedNoCache}</span>
+                          <button
+                            type="button"
+                            data-testid="chat-sync-retry"
+                            aria-label={m.syncRetry}
+                            onClick={() => loadAgentChatRef.current?.()}
+                          >
+                            {m.syncRetry}
+                          </button>
+                        </div>
+                      )}
                       <ul data-testid="dsh-agent-messages">
                         {agentMessages.map((msg) => (
                           <li key={msg.id}>{msg.text}</li>
                         ))}
                       </ul>
+                      {activeAgentId !== '' && currentAgentChat.loadedOnce && !currentAgentChat.loading && !currentAgentChat.syncFailed && agentMessages.length === 0 && (
+                        <p class="pixel-manage-panel__empty" data-testid="dsh-agent-empty">
+                          {m.dshAgentChatEmpty}
+                        </p>
+                      )}
                       <div class="pixel-manage-panel__composer">
                         <input
                           value={agentDraft}
