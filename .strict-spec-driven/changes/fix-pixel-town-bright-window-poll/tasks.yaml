@@ -20,7 +20,7 @@ sections:
            - `repeat-town-5x.log`（**续跑补跑**）：正常无延迟下 `npm run build` 后该 spec 连跑 5 轮全绿 → 严格整行 `TOWN_5X_OK`（e2e flock 排队正常，不杀别人进程）。
            - 跑后核自己的进程（Playwright/Electron/Xvfb 无残留；不杀别人进程）；不改主仓。
         4. 流程：实现已提交（`2c21537e`）；树干净后原样执行下面 command（EXIT=0 且 `T1_TOWN_POLL_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态；不要归档/合推/清理 worktree（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-town-bright-window-poll
