@@ -861,6 +861,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-98a647.yaml
+    lesson-907d06:
+      title: 断言某次操作发出的请求时不要用最后一个或顺序位：先记请求总数基线，再断言新增请求里包含目标载荷
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-907d06.yaml
+    lesson-c6f6f9:
+      title: 给既有偶发设计加延迟的复现实验前，先核夹具的记录时机与副作用的触发时机，延迟要加在断言真正依赖的那一步
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-c6f6f9.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
