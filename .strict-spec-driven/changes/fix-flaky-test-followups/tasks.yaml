@@ -19,7 +19,7 @@ sections:
            - `repeat-chatrich.log`（已归档 + 裁决重跑）：`npm run build` 后 `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-rich.spec.ts` 连跑 5 轮；首轮 4/5 如实保留（第 1 轮 `beforeAll` hook 60s 超时：Electron 首次启动未就绪、该 describe 另 10 条 did not run；本单用例 ⑭ 5/5 ✓、后 4 轮各 14 passed）。**架构师裁决：允许原样重跑一次 5 轮**（不改代码/测试/命令；选 load 低、锁空时跑），5/5 全绿后写严格整行 `CHATRICH_5X_OK`（保留首轮失败记录）；再失败停手回报、不伪造。断言逻辑探针已归档：`PART_REQ_TOLERATES_LATER_REFRESH`（严格整行 1）。
            - t1 门（下面 command 跑三类单测 + build + pixel-chat-rich spec 一次 + 静态检查）；跑后核自己的进程（Vitest/Playwright/Electron/Xvfb 无残留），不改主仓。
         6. 流程：只暂存 4 个测试文件与 change 目录提交（禁 `git add -A`）→ 树干净后原样执行下面 command（EXIT=0 且 `T1_FLAKE_FOLLOWUPS_OK`）→ apply 标 t1 complete 并提交 → apply 标 t2 并提交 → 原样跑 t2（622B + verify 2/2）→ 归档证据、更新 HANDOFF/STATUS、回报。不要归档/合 dev/清理 worktree（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-flaky-test-followups
