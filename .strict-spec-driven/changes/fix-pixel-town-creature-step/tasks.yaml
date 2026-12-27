@@ -7,26 +7,19 @@ sections:
   Implementation:
     fix-creature-step:
       text: |-
-        修 `e2e/pixel-town-scene-spec.spec.ts` 的既有偶发（`fix-pixel-town-bright-window-poll` 铁匠 R1 残余 + lesson `testing/e2e-3-340985`：环境生物每 20 拍（约 3 秒）换格一步、减少动态效果也不阻止重绘，会让「静止画面不再变化」与首次变化采样器撞上换格；只改这一个 spec 文件 + change 目录，不改产品代码）。L1 light。
+        【B1 返工】铁匠实现评审 R1 需改：1 个阻塞项 B1——`diffAfter(page, 3300)` 自检在正常节奏下没有承诺的效力（生物每 20 拍只是尝试走一步、目标格不合法就原地不动；不冻结时首次重绘约在 5.3 秒、之后有 6.2 秒空档；实测包装失效 2/2 绿、BEAT_MS 改 200/250 都绿），不能当守卫。改法（铁匠已给并验证，`evidence/review/impl-r1-probe/suggest.diff`）：
 
-        1. 新增 helper `freezeSceneBeat(page: Page): Promise<void>`（名称固定，门会 grep）：
-           - 用 `page.evaluate` 包装 `window.setTimeout`：`const realSetTimeout = window.setTimeout.bind(window)`；当 `timeout === 150` 时直接 `return 0`（不排程），其它 delay 原样 `realSetTimeout(handler, timeout, ...args)`；注释写明 150 = `src/renderer/pixel/animation-clock.ts` 的 `BEAT_MS`（渲染层唯一用 150ms 定时器的动画时钟）与 lesson `testing/e2e-3-340985`；
-           - 完成后再 `await page.waitForTimeout(400)` 让已排队的最后一拍（≤150ms）落地，避免它落进后面的静止检查。
-        2. 「小镇全景」用例：在 `await page.emulateMedia({ reducedMotion: 'reduce' })` 之后、第一条静止检查之前调用 `await freezeSceneBeat(page)`；把原 `expect.poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果应先把场景冻结' }).toBe(0)` 的 message 改为 `'场景节拍冻结后画面应静止'`（断言保留），并在其后新增 `expect((await diffAfter(page, 3300)).count, '冻结后跨过环境生物换格周期（约 3 秒）画面仍不变').toBe(0)`；其后 `grabFrame` 基线、`fake.setLive(work({ bots: { 'bot-free': {} } }))`、`diffFrom` 落地、`diffAfter(200)` 静止、`diffAfter(400)`「减少动态效果下静止画面不再变化」、`startFirstChangeSampler`/setLive bot-a/`readFirstChange`、四条范围断言原样保留（不改阈值与 top/bottom/left/right 计算；第二个用例不动）。
-        3. NIT（上单 NIT，本单一并落地）：四条范围断言的失败消息带变化框——断言前定义
-           `const where = \`变化框：minX=${change.minX} maxX=${change.maxX} minY=${change.minY} maxY=${change.maxY}（画布物理像素，共 ${change.count} 像素）\``
-           四条 message 改为：`\`变化区域（亮起的窗）在窗行里；${where}\``（top、bottom 两条）、`\`变化区域在门列及其左侧的窗；${where}\``、`\`变化区域在门列及其右侧的窗；${where}\``；断言表达式与阈值不变。
-        4. 注释同步：删掉/改准确「减少动态效果下没有可见动画时不重绘」等旧表述——场景 tick 每 150ms 加一、狗/蝴蝶每 20 拍换格、空闲小人按段踱步，减少动态效果不阻止（states-reduced-motion affectsScene=false）；测量前截住动画时钟固定场景节拍，静止与首次变化只由本用例 live 更新引起（lesson e2e-3-340985）。`emulateMedia({ reducedMotion: 'reduce' })` 保留。
-        5. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence/impl/`）：
-           - `repro-pin.log`（/tmp 副本沙盒，严格整行标记）：
-             a) **新版 + 慢机模拟**：新版 spec 在 `freezeSceneBeat(page)` 调用前插 `await page.waitForTimeout(2000)` 跑 `-g '小镇全景'` → 绿 → 严格整行 `PIN_NEW_SLOW_GREEN`；
-             b) **新版 + live 延迟 1200ms**：/tmp 副本给 `e2e/fake-dsh.ts` 的 live 推送加环境变量控制的延迟（参考上单 `FTOWN_LIVE_DELAY_MS`，仅沙盒副本、不进提交）→ 绿 → `PIN_NEW_LIVE1200_GREEN`；
-             c) **旧版对照**（基点 `git show 00192af2:e2e/pixel-town-scene-spec.spec.ts`）：同样两条件各 1 轮；若红记 `PIN_OLD_SLOW_RED` / `PIN_OLD_LIVE1200_RED`，若某轮绿照实写、不得伪造（不纳入 t1 门）；
-             d) 全部完成写 `PIN_ALL_OK`。
-           - `repeat-town-5x.log`：`npm run build` 后整份 `e2e/pixel-town-scene-spec.spec.ts`（两个用例）连跑 5 轮全过 → 严格整行 `TOWN_5X_OK`。
-           - t1 门（下面 command 跑 build + 该 spec 一次 + 静态检查）；跑后核自己的进程（Playwright/Electron/Xvfb 无残留），不改主仓。
-        6. 流程：只暂存 `e2e/pixel-town-scene-spec.spec.ts` 与 change 目录提交（禁 git add -A）→ 原样跑 t1（EXIT=0 且 `T1_CREATURE_STEP_OK`）→ apply 标 t1 → 提交 → apply 标 t2 → 提交 → 原样跑 t2 → 归档证据、更新 HANDOFF/STATUS、回报。不要归档/合 dev/清理 worktree（等铁匠评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: complete
+        1. `freezeSceneBeat(page)` 包装里给截到的 150ms 排程计数：`const probe = window as unknown as { __droppedBeats?: number }`；`if (timeout === 150) { probe.__droppedBeats = (probe.__droppedBeats ?? 0) + 1; return 0 }`；包装后加 `await expect.poll(() => page.evaluate(() => (window as unknown as { __droppedBeats?: number }).__droppedBeats ?? 0), { timeout: 4000, message: '应截到动画时钟的下一拍（没截到说明 BEAT_MS 或时钟接线变了）' }).toBeGreaterThanOrEqual(1)`，再 `await page.waitForTimeout(400)`（保留）。计数 ≥1 说明时钟已拿到返回值 0、不再续排，与相位无关。
+        2. 保留 `diffAfter(page, 3300)` 那行作辅助静止检查（门 grep 它）；其余实现（四条窗行断言、变化框 `${where}` 4 处、采样器、live 落地、静止 200/400ms、`emulateMedia`）不变。
+        3. 注释订正：删掉「`BEAT_MS` 若改动……3300ms 静止自检会稳定变红」这类不成立的承诺；写明真正的守卫是 `__droppedBeats` 计数轮询，3300ms 只是辅助（换格相位/首次重绘约 5.3 秒，不能当守卫）；保留 lesson `testing/e2e-3-340985` 与更新后的换格事实（每 20 拍尝试一步、可能原地不动）。
+        4. 证据（归档 `~/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence/impl/`，`repro-pin.log` 追加或新 `repro-b1.log`，严格整行标记）：
+           - 改后正常构建：目标用例 2 轮绿 → `PIN_REWORK_NORMAL_2X_GREEN`；
+           - 改后沙盒慢机（`freezeSceneBeat` 前插 `waitForTimeout(2000)`）1 轮绿 → `PIN_REWORK_SLOW_GREEN`；改后沙盒 live 推送延迟 1200ms 1 轮绿 → `PIN_REWORK_LIVE1200_GREEN`；
+           - 沙盒产品 `BEAT_MS` 改 200（spec 原样）→ 红且失败消息含「应截到动画时钟的下一拍」 → `PIN_BEAT_200_RED`；
+           - 沙盒包装失效（`timeout === -1`、不计数）→ 轮询超时红 → `PIN_NOOP_RED`；
+           - 全部完成写 `PIN_REWORK_ALL_OK`。
+        5. 流程：改实现并提交（只暂存 `e2e/pixel-town-scene-spec.spec.ts` 与 change 目录）→ 原样重跑 t1 门（tasks.yaml 的 command 未改，EXIT=0 且 `T1_CREATURE_STEP_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样重跑 t2 门（622B + verify 2/2，不动门命令）→ 归档证据、同步 HANDOFF/STATUS、回报。不归档/不合 dev/不清理 worktree（等铁匠 R2）。偏差/偶发停手回报；dev 前进先 `git merge dev` 再重跑。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-town-creature-step
@@ -64,7 +57,7 @@ sections:
   Verification:
     final-gate:
       text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-pixel-town-creature-step` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/pixel-town-scene-spec.spec.ts` 含 `freezeSceneBeat`、`timeout === 150`、`diffAfter(page, 3300)`、`变化框：minX=`，`；${where}` 4 处），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件与 change 目录、非测试文件 0 改动；红线路径（config、specs、tech、构建/脚本/产品源码/其它 e2e helper）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以合并后的最新 dev 基线为准（当前 dev 00192af2 基线 180 文件 / 2579 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报（偶发失败按既有裁决流程停手回报、不自行重跑）。
-      status: complete
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-town-creature-step
