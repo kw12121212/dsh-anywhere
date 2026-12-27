@@ -301,20 +301,29 @@ async function stopFirstChangeSampler(page: Page): Promise<void> {
  * 固定场景节拍（lesson testing/e2e-3-340985）：在页面内包装 `window.setTimeout`，只丢弃 delay === 150 的排程，其余原样透传。
  * 150 = `src/renderer/pixel/animation-clock.ts` 的 `BEAT_MS`——渲染层唯一用 150ms 定时器的地方是动画时钟；它的浏览器环境
  * （PixelShell.tsx `browserClockEnv`）每次排程都现读 `window.setTimeout`，所以包装对已创建的时钟同样生效。返回 0 而不是排程：
- * 时钟把「handle !== null」当作有一拍在排队，之后不再续排，场景 tick 就此停住——狗 / 蝴蝶不再每 20 拍换格、空闲小人不再踱步，
+ * 时钟把「handle !== null」当作有一拍在排队，之后不再续排，场景 tick 就此停住——狗 / 蝴蝶不再每 20 拍尝试走一步、空闲小人不再踱步，
  * 「静止画面」与首次变化采样只由本用例的 live 更新引起。减少动态效果（states-reduced-motion affectsScene=false）本身不阻止这些重绘，
  * 所以要在测量前固定节拍，而不是加长等待。
+ * 自检：每截到一个 150ms 排程就给 `window.__droppedBeats` 加一，包装后轮询到计数 ≥ 1 才继续——它证明时钟确实排过下一拍并拿到了返回值 0，
+ * 与换格相位无关；`BEAT_MS` 改了、或时钟改用别的定时器时，这里会超时变红并点名原因，不会静默变脆。
+ * 用例里 3300ms 的静止检查只是辅助，不能当守卫：生物每 20 拍只是尝试走一步，目标格不合法就原地不动，不冻结时首次重绘约在 5.3 秒。
  * 返回前等 400ms：让包装前已排队的最后一拍（≤150ms）落地，不混进后面的静止检查。
- * 耦合：`BEAT_MS` 若改动，本包装失效——用例里紧跟的 3300ms 静止自检会稳定变红，不会静默变脆。
  */
 async function freezeSceneBeat(page: Page): Promise<void> {
   await page.evaluate(() => {
     const realSetTimeout = window.setTimeout.bind(window) as (handler: TimerHandler, timeout?: number, ...args: unknown[]) => number
+    const probe = window as unknown as { __droppedBeats?: number }
     window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
-      if (timeout === 150) return 0
+      if (timeout === 150) {
+        probe.__droppedBeats = (probe.__droppedBeats ?? 0) + 1
+        return 0
+      }
       return realSetTimeout(handler, timeout, ...args)
     }) as typeof window.setTimeout
   })
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __droppedBeats?: number }).__droppedBeats ?? 0), { timeout: 4000, message: '应截到动画时钟的下一拍（没截到说明 BEAT_MS 或时钟接线变了）' })
+    .toBeGreaterThanOrEqual(1)
   await page.waitForTimeout(400)
 }
 
@@ -447,8 +456,8 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     //   live 更新引起（lesson e2e-3-340985）；夹具照旧让广场上的小丙处于工作中（不空闲）】
     await page.emulateMedia({ reducedMotion: 'reduce' })
     await freezeSceneBeat(page)
-    // live 更新经 feed 推送异步落地，晚到量不定：先等画面静止（节拍已冻结），再用 3300ms 自检跨过换格周期确认节拍确实停住，
-    // 然后抓基准帧、推 live，等「当前帧 ≠ 基准帧」确认更新已落地（持久性比较，不靠时间窗猜），等它静止后才量 400ms
+    // live 更新经 feed 推送异步落地，晚到量不定：先等画面静止（节拍已冻结），再做 3300ms 的辅助静止检查（跨过 20 拍 ≈ 3 秒的换格周期；
+    // 真正的守卫是 freezeSceneBeat 里的截拍计数轮询），然后抓基准帧、推 live，等「当前帧 ≠ 基准帧」确认更新已落地（持久性比较，不靠时间窗猜），等它静止后才量 400ms
     await expect
       .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '场景节拍冻结后画面应静止' })
       .toBe(0)
