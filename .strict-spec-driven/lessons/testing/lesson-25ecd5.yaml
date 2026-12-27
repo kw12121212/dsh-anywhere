@@ -8,7 +8,7 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-18T05:31:40.493Z'
-updated_at: '2026-12-18T05:31:40.493Z'
+updated_at: '2026-12-27T11:17:41.293Z'
 context: electron-office-player-avatar 里渲染层外壳挂载时经异步 IPC 读取本机玩家化身位置，并据此恢复位置与导航取景
 observation: 单测替身的读取同步返回，化身用例全绿；真实应用首次读取是异步的，返回前组件已按空团队布局的广场中心重校验并保存，违反「恢复前不保存广场中心」，直到 e2e 持久化用例才暴露
 takeaway: 凡是挂载时异步读取持久化状态再恢复界面的组件，用例要让替身返回未决 Promise，并断言读取挂起期间不重校验、不保存、不响应输入
@@ -17,3 +17,6 @@ occurrences:
   - origin: electron-office-player-avatar
     date: '2026-12-18'
     evidence: e2e/pixel-player-avatar.spec.ts 持久化用例暴露；修复提交 eb43201：PixelShell.tsx 加 avatarRestoringRef，PixelShell.test.tsx 补读取挂起用例
+  - origin: fix-about-source-late-snapshot
+    date: '2026-12-27'
+    evidence: ~/.local/share/dsh-handoff/fix-about-source-late-snapshot：SettingsAboutTab.tsx 挂载时经异步 IPC officeAboutInfo 读取更新源并在 then 里 setSourceInput 恢复输入框；既有 7 条单测的替身即时返回、全绿，而真实应用里快照晚于用户输入到达时把输入重置为空（e2e pixel-about-update.spec.ts:204 偶发：期待「已保存」收到「更新源已清除」，主仓回归 attempt1；铁匠 R1 真 Electron 延迟 40ms 复现）。修复提交 2e64342e + 6215df12：sourceTouchedRef 守卫（已绑定时以快照为准），SettingsAboutTab.test.tsx 补 3 条未决 Promise 用例（未绑定 / 绑定 / 清除在途），旧红新绿见 evidence/impl/probe-late-snapshot.log 与 probe-b1.log
