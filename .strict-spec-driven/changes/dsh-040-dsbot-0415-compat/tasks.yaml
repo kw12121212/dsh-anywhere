@@ -81,5 +81,5 @@ sections:
         ③ git status --porcelain 为空（本任务前把所有改动与证据提交）。
         ④ 非空守卫：diff 清单必须非空（命令里的 test -s /tmp/compat-scope.txt），避免空 diff 让越界计数 0 假绿。
         贴越界检查输出、文件清单计数与退出码。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-dsh-040-dsbot-0415-compat" && umask 077 && git diff --name-only "$(git merge-base HEAD dev)" > /tmp/compat-scope.txt && test -s /tmp/compat-scope.txt && test "$(grep -vcE '^(\.strict-spec-driven/changes/dsh-040-dsbot-0415-compat/|android/core/src/main/kotlin/work/keepwriting/core/DsbotVersions\.kt$|android/core/src/spike/FINDINGS\.md$|android/core/src/spike/kotlin/work/keepwriting/core/spike/[A-Za-z0-9]+\.kt$|android/core/src/test/kotlin/work/keepwriting/core/Dsbot(Client|Fixtures|System)Test\.kt$|src/main/dsbot/(hello\.ts|hello\.test\.ts|connection\.test\.ts)$|testdata/dsbot/update-check-0415\.json$)' /tmp/compat-scope.txt)" = 0 && test "$(grep -cE '^(docs/pixel-office-design\.md|e2e/fake-dsh\.ts|package\.json|electron-builder\.yml|scripts/dsbot-baseline-consistency\.test\.mts|tools/|android/app/)' /tmp/compat-scope.txt)" = 0 && test -z "$(git status --porcelain)" && echo SCOPE_OK && wc -l < /tmp/compat-scope.txt
