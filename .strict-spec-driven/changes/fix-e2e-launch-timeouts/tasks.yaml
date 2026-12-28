@@ -20,7 +20,7 @@ sections:
         3. **改后验证与证据**（`~/.local/share/dsh-handoff/fix-e2e-launch-timeouts/evidence/impl/repro-launch-timeout.log`，严格整行标记，原件不覆盖；原始输出归档 `repro/`）：`LAUNCH_CALLS_BASELINE`（旧代码：41 调用/38 文件、仅 pixel-chat-rich 1 处显式 60_000、其余 40 无显式）；结构测试 `Tests 3 passed (3)` → `LAUNCH_GREEN`；变异（临时改 spec→跑结构测试→复原并 `git diff --quiet` 核净；原始输出归档）：(a) 删 `e2e/pixel-sound-engine.spec.ts` 的 `timeout: 30_000` → 红；(b) pixel-chat-rich 的 `45_000` 改回 `60_000` → 红；(c) 任一处 `30_000` 改 `60_000` → 红；(d) 注释改回旧句 `冷缓存 / 高负载下最慢的一步` → 红 → `LAUNCH_MUTATIONS`；3 轮全过 → `LAUNCH_3X_OK`（`repeat-launch-3x.log`）；`LAUNCH_E2E_SAMPLE`（t1 里实跑抽样两 spec 的结果，写真实 passed 数/0 failed）；`LAUNCH_ALL_OK`。t1 门内会再跑一遍结构测试与抽样 e2e。
         4. **t1 门**（原样跑）：静态（上面的 41/38/39/2 括号配平检查、注释新句+旧句不在、`test.setTimeout(120_000)` 1、`15_000`×7、`30_000`×2、证据标记、范围仅 `e2e/*.spec.ts` 38 文件 + 新结构测试 + change 目录、树净）+ `npm run typecheck` + `npx vitest run "$T"`（3 passed）+ `npm run build` + `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-rich.spec.ts e2e/smoke.spec.ts`（0 failed、passed ≥18）→ `T1_LAUNCH_OK`。
         5. **流程**：提交实现（38 spec + 新结构测试；显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_LAUNCH_OK`）→ `strict-spec-cli apply fix-e2e-launch-timeouts` 标 `launch-timeouts` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；期望 vitest **182 文件 / 2590 tests**（2587+3）、e2e 226 passed、core 154/1570/0、Go 5、像素过；EXIT=0 且 `T2_FINAL_OK`）→ 归档证据、写 HANDOFF/STATUS 实施态、回报。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 02:50；04:15 停开发，请尽快出结果。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-launch-timeouts
