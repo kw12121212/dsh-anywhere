@@ -944,7 +944,7 @@ categories:
     0-9a4b3e:
       title: 等窗 / 探测脚本必须查子进程返回码，并先带正样本自检——先证明它能看见一个已知存在的进程和锁，再信它报的 0
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/0-9a4b3e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
