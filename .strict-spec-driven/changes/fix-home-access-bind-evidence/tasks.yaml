@@ -65,7 +65,7 @@ sections:
         - catch 消息改为 `绑定后没有等到指纹或新的错误提示（上限 30 秒）。原始错误：<err 消息>\n区块当前文字：<innerText>\n网关日志末尾：<tail>`（带上原始错误、不再自称 30 秒）；`block.innerText({ timeout: 5_000 })` 与 `gatewayLog()` 都兜底为 `(未取到：…)` 不抛错。
         - 返回前校验指纹格式 `/^[0-9A-F]{4}( [0-9A-F]{4}){3}$/`，不符抛 `指纹格式不对：<JSON.stringify(shown)>`；合格返回 `shown`。
         - 普通错误分支仍抛 `绑定未拿到指纹，页面显示错误提示：<newError>`；`staleError`/`allTextContents()`/`5_000`/两条错误文案/`timeout: 30_000` 计数（19）/两处调用与其它断言不变。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-home-access-bind-evidence
