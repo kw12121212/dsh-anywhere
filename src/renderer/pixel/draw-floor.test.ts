@@ -52,7 +52,11 @@ const outside = { x: layout.openArea.x + 1, y: layout.openArea.y + 1 }
 const avatar = (extra: Partial<AvatarDrawState> = {}): AvatarDrawState => ({ cell: inside, prevCell: null, facing: 'down', moving: false, roomId: room.roomId, appearance, ...extra })
 const render = (extra: Partial<Parameters<typeof drawFloor>[0]> = {}): PixelBuffer => drawFloor({ scene, floorId, atlas, view: floorView, background: BACKGROUND, ...extra })
 const bytes = (buffer: PixelBuffer): Uint8Array => new Uint8Array(buffer.data)
-const framesEqual = (a: PixelBuffer, b: PixelBuffer): boolean => bytes(a).length === bytes(b).length && bytes(a).every((byte, index) => byte === bytes(b)[index])
+const framesEqual = (a: PixelBuffer, b: PixelBuffer): boolean => {
+  const x = bytes(a)
+  const y = bytes(b)
+  return x.length === y.length && x.every((byte, index) => byte === y[index])
+}
 
 /** 两幅画面的差异像素数，以及差异是否都落在某个格上小人帧的矩形里（32×48，脚底对齐格底边）。 */
 function diff(a: PixelBuffer, b: PixelBuffer, cell: { x: number; y: number } = inside): { changed: number; insideFrame: boolean } {
