@@ -1,0 +1,155 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-load-earlier-list-gen
+sections:
+  Implementation:
+    rows-gen-guard:
+      text: |-
+        修 Android「加载更早」的「同游标整页替换拦不住」（`fix-android-load-earlier-stale-guard` CLOSURE §6：同游标替换列表拦不住 / 切走旧错误丢弃（设计）/ 新切换入口次序锁）：加 `rowsGen` 整页替换代际并在 `loadEarlier()` 回调守卫；结构测试同步更新并加锁；#2 按设计不改。L1 light。
+
+        1. **先改测试看旧红**（TDD；Kotlin 未改）：更新 `scripts/android-load-earlier-stale-guard.test.mts`：
+           - 顶部加 `const ROWS_GEN_DECL = '@Volatile private var rowsGen = 0'`；
+           - `chat-load-earlier-stale-guard`：加 `expect(count(src, ROWS_GEN_DECL), '整页替换代际须 volatile').toBe(1)`；`before` 的 `inOrder` 列表在 `'val gen = loadEarlierGen'` 后插入 `'val rowsGenAt = rowsGen'`；`guard` 串改为 `'if (gen != loadEarlierGen || rowsGen != rowsGenAt || botId != target || viewPart != part) return@handle'`；
+           - `room-load-earlier-stale-guard`：同款（`ROWS_GEN_DECL`、`rowsGenAt`、guard 串 `'if (gen != loadEarlierGen || rowsGen != rowsGenAt || roomId != id) return@handle'`）；
+           - `chat-load-earlier-reset-points`：`switched` 的 `inOrder` 改为 `['botId = id', 'loadEarlierGen++', 'loadingEarlier = false']`（先改目标→作废代际→复位在途）；`room-load-earlier-reset-on-switch`：`inOrder` 改为 `['roomId = id', 'loadEarlierGen++', 'loadingEarlier = false', 'val hit = cache[k]']`（解构相应多一项）；
+           - 新增第 5 个 `it('rows-gen-replacement-guard：整页替换/合并改写递增 rowsGen，旧页在同游标但列表被改写后丢弃（fix-android-load-earlier-list-gen）', ...)`：两文件 `count(ROWS_GEN_DECL)===1`；Chat `count('rowsGen++')===2` 且 `funBody(chat,'private fun reconcile(')`、`funBody(chat,'private fun replaceAll(')` 各含 `rowsGen++`；Room `count('rowsGen++')===2` 且 `reconcile`、`replaceRows` 函数体各含 `rowsGen++`；两文件 `funBody(..., 'fun loadEarlier() {')` 里 `inOrder(['val gen = loadEarlierGen','val rowsGenAt = rowsGen'])`。
+           - 只改测试（Kotlin 旧代码）跑 `npx vitest run scripts/android-load-earlier-stale-guard.test.mts` → 记录实际结果（旧红：rowsGen 未声明/守卫不符等）→ 写 `repro-rows-gen.log` 的 `ROWS_GEN_OLD_RED`（记真实 failed 数与断言摘要）。旧红形态不符（例如 0 failed）就停手回报。
+        2. **改产品 Kotlin**（只这 2 文件；其余不动）：
+           - `ChatController.kt`：在 `@Volatile private var loadEarlierGen = 0` 旁加 `@Volatile private var rowsGen = 0`（注释说明整页替换代际，executor 递增/UI 读取，别在注释里出现 `@Volatile private var rowsGen = 0` 原串以免计数 >1）；`private fun reconcile(...)` 首句 `rowsGen++`；`private fun replaceAll(...)` 首句 `rowsGen++`；`fun loadEarlier()` 在 `val gen = loadEarlierGen` 后加 `val rowsGenAt = rowsGen`；回调首句守卫改为 `if (gen != loadEarlierGen || rowsGen != rowsGenAt || botId != target || viewPart != part) return@handle`（注释补「同游标但列表被整页替换/合并改写也丢弃」）。
+           - `RoomChatController.kt`：同款——`@Volatile private var rowsGen = 0`；`reconcile`、`replaceRows` 首句 `rowsGen++`；`loadEarlier()` 捕获 `val rowsGenAt = rowsGen`；守卫 `if (gen != loadEarlierGen || rowsGen != rowsGenAt || roomId != id) return@handle`。
+           - **不在** `appendItem`/实时升级（`rows = cur`）/`loadEarlier` 自身前插递增；不改 `loadEarlier()` 置位次序（仍先 `loadingEarlier = true` 再 `val gen`）、不改 `loadEarlierGen++`（Chat 3 / Room 2）与 `loadingEarlier = false`（Chat 7 / Room 5）的计数与位置。
+        3. **改后验证与变异**（写 `~/.local/share/dsh-handoff/fix-android-load-earlier-list-gen/evidence/impl/repro-rows-gen.log`，严格整行标记；原始输出归档不覆盖）：
+           - `npx vitest run scripts/android-load-earlier-stale-guard.test.mts` → `Tests 5 passed (5)` → `ROWS_GEN_GREEN`；连跑 3 轮全过 → `ROWS_GEN_3X_OK`（`repeat-rows-gen-3x.log`）；
+           - 变异（临时改 Kotlin→跑→复原并 `git diff --quiet` 核净；原始输出归档 `repro/mut-*-vitest.log`）：(a) Chat 守卫去掉 `rowsGen != rowsGenAt || ` → 红；(b) Chat `reconcile` 去掉 `rowsGen++` → 红；(c) Room `replaceRows` 去掉 `rowsGen++` → 红；(d) Room 守卫去掉 `rowsGen != rowsGenAt || ` → 红；结果逐条写进 `ROWS_GEN_MUTATIONS`；
+           - gradle 编译+单测：`test -d android/app/libs || mkdir -p android/app/libs`；`test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar`；`env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest` → `BUILD SUCCESSFUL` 且 `> Task :app:testDebugUnitTest` 出现 → 日志归档 `gradle-compile.log`，写 `ROWS_GEN_GRADLE`；若 gradle 失败：保留日志停手回报，不硬凑。
+           - 标记齐后 `ROWS_GEN_ALL_OK`。
+        4. 流程：删沙盒/临时件；确认 worktree 只 3 个文件改动（2 Kotlin + 1 测试）、树净未跟踪 0 → 提交实现（显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_ROWS_GEN_OK`）→ `strict-spec-cli apply fix-android-load-earlier-list-gen`（按技能）标 `rows-gen-guard` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；EXIT=0 且 `T2_FINAL_OK`；期望 vitest **180 文件 / 2585 tests**、结构测试文件 5 tests、e2e 226、core 154/1570/0）→ 归档证据、写 HANDOFF/STATUS 实施态、回报（提交链、门结果、真实起止时间与数字、证据路径、偏差）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 22:40；之后按 backlog：滚动锚点归因 → e2e 41 处 launch 显式超时 → 全部完成后发版 v1.26.0（发版前报 Chief/老板确认版本号）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-list-gen
+        D=/tmp/android-load-earlier-list-gen
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-android-load-earlier-list-gen/evidence/impl
+        T=scripts/android-load-earlier-stale-guard.test.mts
+        C=android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        R=android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        test -s "$T"
+        grep -qF 'ROWS_GEN_DECL' "$T"
+        grep -qF 'rows-gen-replacement-guard' "$T"
+        grep -qF '@Volatile private var rowsGen = 0' "$C"
+        grep -qF '@Volatile private var rowsGen = 0' "$R"
+        grep -qF 'val rowsGenAt = rowsGen' "$C"
+        grep -qF 'val rowsGenAt = rowsGen' "$R"
+        grep -qF 'gen != loadEarlierGen || rowsGen != rowsGenAt || botId != target || viewPart != part' "$C"
+        grep -qF 'gen != loadEarlierGen || rowsGen != rowsGenAt || roomId != id' "$R"
+        test "$(grep -cF 'rowsGen++' "$C")" = 2
+        test "$(grep -cF 'rowsGen++' "$R")" = 2
+        test "$(grep -cF 'loadEarlierGen++' "$C")" = 3
+        test "$(grep -cF 'loadEarlierGen++' "$R")" = 2
+        test -s "$EI/repro-rows-gen.log"
+        for m in ROWS_GEN_OLD_RED ROWS_GEN_MUTATIONS ROWS_GEN_GREEN ROWS_GEN_GRADLE ROWS_GEN_ALL_OK; do grep -qxF "$m" "$EI/repro-rows-gen.log"; done
+        test -s "$EI/repeat-rows-gen-3x.log"
+        grep -qxF 'ROWS_GEN_3X_OK' "$EI/repeat-rows-gen-3x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(ChatController|RoomChatController)\.kt|scripts/android-load-earlier-stale-guard\.test\.mts|\.strict-spec-driven/changes/fix-android-load-earlier-list-gen/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npx vitest run "$T" > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Tests[[:space:]]+5 passed \(5\)' "$D/t1-vitest.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest > "$D/t1-gradle.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-gradle.log"
+        grep -qE '> Task :app:testDebugUnitTest' "$D/t1-gradle.log"
+        echo T1_ROWS_GEN_OK
+  Verification:
+    final-gate:
+      text: 验证门：静态口径（两控制器 rowsGen 声明/捕获/守卫、rowsGen++ 各 2、loadEarlierGen++ 3/2、结构测试 5 条）+ 622B 完整回归（worktree：vitest 180/2585、结构测试文件 5 tests、e2e 226、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归在 `/home/wx766/Code/dsh-anywhere` 按修后口径五项条件实测。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-list-gen
+        D=/tmp/android-load-earlier-list-gen
+        mkdir -p "$D"
+        T=scripts/android-load-earlier-stale-guard.test.mts
+        C=android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt
+        R=android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt
+        grep -qF 'ROWS_GEN_DECL' "$T"
+        grep -qF 'rows-gen-replacement-guard' "$T"
+        grep -qF '@Volatile private var rowsGen = 0' "$C"
+        grep -qF '@Volatile private var rowsGen = 0' "$R"
+        grep -qF 'val rowsGenAt = rowsGen' "$C"
+        grep -qF 'val rowsGenAt = rowsGen' "$R"
+        grep -qF 'gen != loadEarlierGen || rowsGen != rowsGenAt || botId != target || viewPart != part' "$C"
+        grep -qF 'gen != loadEarlierGen || rowsGen != rowsGenAt || roomId != id' "$R"
+        test "$(grep -cF 'rowsGen++' "$C")" = 2
+        test "$(grep -cF 'rowsGen++' "$R")" = 2
+        test "$(grep -cF 'loadEarlierGen++' "$C")" = 3
+        test "$(grep -cF 'loadEarlierGen++' "$R")" = 2
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(ChatController|RoomChatController)\.kt|scripts/android-load-earlier-stale-guard\.test\.mts|\.strict-spec-driven/changes/fix-android-load-earlier-list-gen/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '^(\.strict-spec-driven/changes/fix-android-load-earlier-list-gen/.*|scripts/android-load-earlier-stale-guard\.test\.mts)$' | sed '/^$/d' | wc -l)" = 2
+        printf '%s\n' "$changed" | grep -qxF 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt'
+        printf '%s\n' "$changed" | grep -qxF 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatController.kt'
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- e2e src tools docs android/core android/app/src/test package.json package-lock.json vitest.config.mts playwright.config.ts .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github android/app/build.gradle.kts | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2585 passed \(2585\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-load-earlier-stale-guard\.test\.mts \([0-9]+ tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-load-earlier-list-gen > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-load-earlier-list-gen
+approach:
+  - 新增 @Volatile 的整页替换代际 `rowsGen`：在 `reconcile`、`replaceAll`（Chat）/`replaceRows`（Room）开头递增；`loadEarlier()` 在 `val gen = loadEarlierGen` 后捕获 `val rowsGenAt = rowsGen`，回调首句守卫加 `rowsGen != rowsGenAt`，使「同游标但列表被整页替换/合并改写」的旧页也被丢弃；结构测试同步更新守卫串并加 rowsGen 锁与切换次序锁（先改目标 → loadEarlierGen++ → 复位 loadingEarlier）；先改测试看旧红、再改产品、再变异验证 + gradle 编译/单测。
+decisions:
+  rows-gen-guard:
+    decision: 用整页替换代际 `rowsGen`（`@Volatile`）：`reconcile`、`replaceAll`/`replaceRows` 开头 `rowsGen++`；`loadEarlier()` 捕获 `rowsGenAt`，回调守卫加 `rowsGen != rowsGenAt`。
+    rationale: 残余是「同游标、列表被整页替换/合并改写」时游标守卫抓不到；`rowsGen` 精确标记「列表被整页改写」，比 rows 引用身份更窄（实时追加不触发），可在结构测试里锁定；`@Volatile` 因 UI 线程捕获、executor 线程递增。
+  exclude-append-paths:
+    decision: 不在 `appendItem` / 实时升级（`rows = cur`）/ `loadEarlier` 自身前插处递增 `rowsGen`。
+    rationale: 实时消息追加不算「整页替换」；若递增会在忙聊时误丢已取的更早页（用户点加载更早常无效）。`loadEarlier` 自身前插发生在守卫之后，无需再递增。
+  keep-design-error-drop:
+    decision: 「切走旧错误丢弃」按设计不改；结构测试补「先改目标 → `loadEarlierGen++` → 复位 `loadingEarlier`」次序锁（#3）。
+    rationale: '#2 是前序评审定的设计行为；#3 是规则要求、现实现已满足，用测试防回归。'
+  lane-light:
+    decision: lane light，无 delta spec / tech / scene；t1 门含 gradle `:app:compileDebugKotlin :app:testDebugUnitTest`（只改 Kotlin 逻辑，不需要 assembleDebug）。
+    rationale: 只改内部代际守卫与结构测试、不改用户可观察行为契约与接口；编译+单测足以验证 Kotlin 可编可过，节省时间。
+alternatives:
+  - option: 比较 `rows` 引用身份（`rows !== rowsAt`）代替 rowsGen。
+    reason: 实时消息追加/升级也会换列表，忙聊时点「加载更早」会被误丢；不如显式整页替换代际精确，也难在结构测试里锁定。
+  - option: rowGen 也在实时追加/升级时递增。
+    reason: 同上，会误丢；改的范围更大、风险更高。
+  - option: 不修该项（只在 CLOSURE 记为残余）。
+    reason: 同游标整页替换后旧页仍插入属可观察的消息重复/错序；backlog 已排到就修掉。
+  - option: 把 `loadEarlier()` 的捕获与回调重排/抽出公共 helper。
+    reason: 超出残余范围，会牵动既有结构测试的次序锁与线程交错语义；最小改动即可。
+risks:
+  - '`rowsGen` 在 UI 线程捕获、executor 线程递增，必须 `@Volatile`（结构测试锁声明）；漏了会出现可见性竞态。'
+  - 若同会话刷新频繁触发 `reconcile`，在途「加载更早」可能被丢弃（需再点一次）；仅 `merge.changed` 才 reconcile，预期罕见；若压测显示误丢频繁再议。
+  - 结构测试是字面锁：改注释/顺序需同步更新测试；无真机/模拟器验证，仅结构测试 + 编译 + 评审压测覆盖。
