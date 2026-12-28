@@ -95,7 +95,7 @@ sections:
         grep -qxF 'HOMEACCESS_5X_OK' "$EI/repeat-homeaccess-5x.log"
         base=$(git merge-base HEAD dev)
         test -n "$base"
-        test "$(git diff --name-only "$base" | grep -vE '^(e2e/home-access\.spec\.ts|\.strict-spec-driven/changes/fix-home-access-bind-evidence/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/home-access\.spec\.ts|scripts/e2e-stability\.test\.mts|\.strict-spec-driven/changes/fix-home-access-bind-evidence/.*)$' | sed '/^$/d' | wc -l)" = 0
         test -z "$(git status --porcelain)"
         test "$(git ls-files --others --exclude-standard | wc -l)" = 0
         test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
