@@ -87,7 +87,7 @@ async function launchPixel(): Promise<Session> {
   env['XDG_CONFIG_HOME'] = userDataDir
   env['LANG'] = 'zh_CN.UTF-8'
   env['LC_ALL'] = 'zh_CN.UTF-8'
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
   const close = async (): Promise<void> => {
     try {
       await app.close()

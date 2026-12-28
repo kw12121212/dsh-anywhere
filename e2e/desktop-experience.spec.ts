@@ -54,7 +54,7 @@ async function launch(): Promise<Page> {
     }
   }
   env['XDG_CONFIG_HOME'] = userDataDir
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
   app = launched
   // macOS 会把 /var/folders 规范化成 /private/var/folders，两侧都按真实路径比较。
   expect(realpathSync(await launched.evaluate(({ app }) => app.getPath('userData')))).toBe(realpathSync(userDataDir))

@@ -120,7 +120,7 @@ async function findPage(match: (url: string) => boolean): Promise<Page> {
 }
 
 async function launch(): Promise<void> {
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: launchEnv() })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: launchEnv(), timeout: 30_000 })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
 }

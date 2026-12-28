@@ -128,7 +128,7 @@ async function findPage(match: (url: string) => boolean): Promise<Page> {
 /** 到达在线：经设置页保存带 token 的地址，由主进程换取会话；页面时钟冻结到春季白天。小甲在平台组里工作（亮窗），小丙坐在广场。 */
 async function onlineTown(): Promise<Page> {
   fake.setTeam(TOWN_TEAM as unknown as Parameters<FakeDsh['setTeam']>[0])
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir } })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir }, timeout: 30_000 })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
   const page = await findPage((url) => url === PIXEL_URL)

@@ -90,7 +90,7 @@ async function findPage(match: (url: string) => boolean): Promise<Page> {
 /** 到达在线：经设置页保存带 token 的地址，由主进程换取会话；返回像素办公室页面。 */
 async function shellOnline(team: unknown): Promise<Page> {
   fake.setTeam(team as Parameters<FakeDsh['setTeam']>[0])
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir } })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir }, timeout: 30_000 })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
   const page = await findPage((url) => url === PIXEL_URL)

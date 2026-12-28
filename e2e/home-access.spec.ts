@@ -146,7 +146,8 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== 'ELECTRON_RENDERER_URL')) as Record<string, string>
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`, `--dsh-test-home=${override}`],
-      env: { ...env, XDG_CONFIG_HOME: join(userData, 'xdg'), LANG: 'zh_CN.UTF-8', LC_ALL: 'zh_CN.UTF-8' }
+      env: { ...env, XDG_CONFIG_HOME: join(userData, 'xdg'), LANG: 'zh_CN.UTF-8', LC_ALL: 'zh_CN.UTF-8' },
+      timeout: 30_000
     })
     running.push(app)
     const output: string[] = []

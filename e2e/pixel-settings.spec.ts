@@ -128,7 +128,8 @@ async function openSettingsSession(options: { readOnly?: boolean; withRecoveryAn
   env['XDG_CONFIG_HOME'] = userDataDir
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`],
-    env
+    env,
+    timeout: 30_000
   })
   const mainStd: string[] = []
   const proc = app.process()

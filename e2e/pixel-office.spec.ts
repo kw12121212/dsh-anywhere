@@ -48,7 +48,7 @@ function launchEnv(): Record<string, string> {
 }
 
 async function launch(extra: string[]): Promise<ElectronApplication> {
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`, ...extra], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir } })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`, ...extra], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir }, timeout: 30_000 })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app }) => app.getPath('userData')))).toBe(realpathSync(userDataDir))
   return launched

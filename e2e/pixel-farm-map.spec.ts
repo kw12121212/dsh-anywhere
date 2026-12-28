@@ -183,7 +183,7 @@ async function findPage(match: (url: string) => boolean): Promise<Page> {
 /** 到达在线并停在小镇全景；像素时钟冻结在春季白天。 */
 async function townOnline(team: Record<string, unknown>, lang: 'zh' | 'en' = 'zh'): Promise<Page> {
   fake.setTeam(team as unknown as Parameters<FakeDsh['setTeam']>[0])
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: launchEnv(lang) })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: launchEnv(lang), timeout: 30_000 })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
   const page = await findPage((url) => url === PIXEL_URL)

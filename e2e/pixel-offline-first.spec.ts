@@ -83,7 +83,7 @@ async function waitForWindow(app: ElectronApplication, match: (url: string) => b
 }
 
 const launchPixel = (userDataDir: string, env: Record<string, string>): Promise<ElectronApplication> =>
-  electron.launch({ args: ['.', OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env })
+  electron.launch({ args: ['.', OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
 
 // 像素页首屏有一个进入按钮（启用声音 / 进入办公室），夹具与既有 spec 一致先点掉。
 async function enterPixel(page: Page): Promise<void> {
@@ -337,7 +337,7 @@ test('经典外壳联网恢复仅错误与连接中', async () => {
   await fake.start()
   const userDataDir = mkdtempSync(join(tmpdir(), 'dsh-eof-classic-'))
   writeFileSync(join(userDataDir, 'ui-mode.json'), JSON.stringify({ mode: 'classic' }))
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: buildEnv(userDataDir) })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: buildEnv(userDataDir), timeout: 30_000 })
   try {
     const main = await waitForWindow(app, (url) => url === CLASSIC_URL)
     await main.waitForLoadState('domcontentloaded')

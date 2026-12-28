@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-launch-timeouts
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '给 `e2e/` 全部 41 处 `electron.launch(` 调用（38 个 spec 文件）加显式 `timeout`：`e2e/pixel-chat-rich.spec.ts` 的 2 处为 `timeout: 45_000`（既有 `60_000` 改 45_000 + 其不带 timeout 的 launch 也加 45_000），其余 39 处为 `timeout: 30_000`；`pixel-chat-rich` 的 launch 注释从「冷缓存 / 高负载下最慢的一步」改为「electron.launch 45s：Electron 进程启动与握手」（不写冷启动最慢）。新增结构测试 `scripts/e2e-launch-timeout.test.mts`（3 个 `it`）锁：41 处调用全部显式 timeout（39×30_000 + 2×45_000、无 60_000）；pixel-chat-rich 注释与既有超时不误伤；所有 launch timeout 在 10s–59s（< playwright 用例 60s 预算）。不改任何用例逻辑/断言/launch 参数、不改 `playwright.config.ts`。'
+  why:
+    - '`fix-chat-rich-beforeall-timeout` CLOSURE §11 残留：e2e 41 处 `electron.launch` 只有 `pixel-chat-rich` 1 处设了显式超时（60s；铁匠 R1 计数）。`electron.launch` 默认 180s（Playwright 1.64.1，铁匠 R1 §2），launch 卡住时只会等用例 60s 总预算报通用 `Test timeout of 60000ms exceeded`、不点名卡在 launch；同类握手阻塞（已定位到 `electron.launch` 握手未完成、原因未知）在别处再现仍无定位。NIT：`pixel-chat-rich` launch 60s = standalone 用例 60s 总预算，⑦/⑫ 里 launch 卡住不点名（改 45s 即可两处都点名）；注释「冷启动」措辞不准（原故障 Electron 0.2s 就起来了、是握手没完成）。HANDOFF_2026-12-28_1800 §2 backlog 最后一项「e2e 41 处 `electron.launch` 显式超时」。'
+scope:
+  in:
+    - '38 个 spec 文件 41 处 `electron.launch(` 调用加显式超时：`e2e/pixel-chat-rich.spec.ts` 2 处 `timeout: 45_000`（原 :123 的 60_000 改 45_000；:376 的 launch 加 45_000）；其余 37 个文件共 39 处 `timeout: 30_000`（加在各调用对象内；`args`/`env` 原样；多行调用照现有缩进加 timeout 项）。不改任何用例逻辑/断言/其它超时（`home-access` 180s、15_000/30_000 expect 等原样）。'
+    - '`e2e/pixel-chat-rich.spec.ts` 注释：把 `// electron.launch 60s：Electron 进程启动（冷缓存 / 高负载下最慢的一步）。` 改为 `// electron.launch 45s：Electron 进程启动与握手（原故障是握手未完成而非进程起得慢；小于 standalone 用例 60s 总预算，卡住时点名）。`；`test.setTimeout(120_000)` 仍 1 处、`timeout: 30_000` 窗口等待与 7 处 `timeout: 15_000` 原样。'
+    - '新结构测试 `scripts/e2e-launch-timeout.test.mts`（3 个 `it`）：① 全 `e2e/` 的 `electron.launch(` 调用恰 41 处、分布 38 文件；按括号配平取每个调用文本：pixel-chat-rich 两处含 `timeout: 45_000` 不含 30_000/60_000，其余 39 处含 `timeout: 30_000` 不含 60_000（无缺 timeout 的调用）；② pixel-chat-rich 文件含 `electron.launch 45s：Electron 进程启动与握手`、不含 `冷缓存 / 高负载下最慢的一步`；`test.setTimeout(120_000)` 恰 1、`timeout: 15_000` 恰 7；③ `playwright.config.ts` 仍有 `timeout: 60_000,`；每个 launch timeout 数值在 10_000–59_999 之间（低于用例总预算）。'
+    - 证据（`~/.local/share/dsh-handoff/fix-e2e-launch-timeouts/evidence/impl/`）：`repro-launch-timeout.log`（严格整行标记）——`LAUNCH_CALLS_BASELINE`（旧代码：41 调用/38 文件、仅 pixel-chat-rich 1 处显式 60_000、其余 40 无显式）；`LAUNCH_OLD_RED`（先加结构测试在旧 spec 上红）；`LAUNCH_MUTATIONS`（变异：删一处 30_000→红；pixel-chat-rich 45_000→60_000→红；某处 30_000→60_000→红；注释改回旧「冷缓存 / 高负载下最慢的一步」→红；原始输出归档）；`LAUNCH_GREEN`（结构测试 3 passed）；`LAUNCH_E2E_SAMPLE`（t1 里实跑 pixel-chat-rich + smoke，记录真实 passed 数、0 failed）；`LAUNCH_3X_OK`（`repeat-launch-3x.log`）；`LAUNCH_ALL_OK`。t1（静态计数/结构测试/typecheck/build/两 spec e2e 抽样）与 t2（622B 全量回归 + verify 2/2）门。
+  out:
+    - '不改 `playwright.config.ts`（`timeout: 60_000` 保持）、`vitest.config.mts`、`scripts/run-e2e.sh`、`scripts/e2e-stability.test.mts` 与其它既有 scripts 测试、`src`、`tools`、`docs`、`android`、`package.json`；不新增共享 helper/常量模块；不改任何 `electron.launch` 的 `args`/`env`/user-data-dir 与用例逻辑/断言；不改其它超时数值；不碰真机/跨仓。'
+unchanged_behavior:
+  - 全部 e2e 用例的行为与断言、`electron.launch` 的 args/env 原样、`playwright.config.ts` 的用例 60s 预算与 `retries`、`scripts/run-e2e.sh` 的串行锁、`pixel-chat-rich` 的 beforeAll 120s 与分步超时（30s 窗口/15_000 ×7）、其它文件的既有超时数值。
