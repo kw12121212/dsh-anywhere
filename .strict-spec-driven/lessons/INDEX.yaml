@@ -1277,6 +1277,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/umask-077-dsh-access-umask-a67055.yaml
+    tasks-yaml-bash-n-535b89:
+      title: tasks 门命令落盘后必须从 YAML 取回再 bash -n 并实跑：块标量里的反斜杠转义是字面量，不取回查不出
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/tasks-yaml-bash-n-535b89.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
