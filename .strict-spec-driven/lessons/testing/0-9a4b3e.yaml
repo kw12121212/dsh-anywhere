@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: 0-9a4b3e
+  title: 等窗 / 探测脚本必须查子进程返回码，并先带正样本自检——先证明它能看见一个已知存在的进程和锁，再信它报的 0
+category: testing
+status: active
+created_at: '2026-12-28T05:15:53.938Z'
+updated_at: '2026-12-28T05:15:53.938Z'
+context: fix-draw-floor-frames-equal 的 wait-window.py 用 ps -eo pid,ppid,etimes,ticks,args 采集进程算五项全局条件（主仓 cwd 活跃 0、全机无别人测试、守护不忙、e2e 锁 FREE、load1）。本机 ps 不认 ticks 字段。
+observation: ps 报 "unknown user-defined format specifier" 退出码 1、stdout 为空，脚本没查返回码 → procs() 恒 0 行，主仓 cwd / 别人测试 / 守护忙闲永远 0（真有 2 个守护时也报 0；起一个名字带 vitest 的诱饵进程也报 0）；锁查的是 /tmp/*e2e*lock*，真锁在 $XDG_RUNTIME_DIR/dsh-anywhere-electron-e2e.lock，所以 FREE 也恒真。旁证：采样写 daemons=0，同一刻另一条 ps -eo args 再核写 daemons=2。真正量到的只有 load1 和起跑瞬间两项。不阻塞是因为争用只会假红不会假绿、且 t2 实际全过——但「五项实测」的说法是失实的。
+takeaway: subprocess.run 后查 returncode（非 0 即停）；采集函数先用正样本自检：起跑前确认它能数到自己的父进程 / 一个已知守护，锁探测先对一个已知存在的文件读到 BUSY。读 CPU ticks 用 /proc/<pid>/stat 第 14+15 字段而不是 ps 的自造列；锁路径从持锁脚本（scripts/run-e2e.sh）里取。
+applies_when: 写任何「环境是否安静 / 是否有人在跑」的探测或等窗脚本，或把它的 0 当成「没有」写进回报。
+occurrences:
+  - origin: fix-draw-floor-frames-equal
+    date: '2026-12-28'
+    evidence: ~/.local/share/dsh-handoff/fix-draw-floor-frames-equal/evidence/review/impl-review-r1.md §3 E1 + impl-r1-probe/window-vacuous.log；~/.local/share/dsh-handoff/fix-draw-floor-frames-equal/evidence/impl/scripts/wait-window.py:32；~/.local/share/dsh-handoff/fix-draw-floor-frames-equal/evidence/impl/gate-t2/attempt1/t2-attempt1-window.log（daemons=0）vs t2-attempt1-wrapper.log（daemons=2）
