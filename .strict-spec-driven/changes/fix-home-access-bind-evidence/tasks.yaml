@@ -94,7 +94,7 @@ sections:
         npm run typecheck > "$D/t1-typecheck.log" 2>&1
         npm run build > "$D/t1-build.log" 2>&1
         xvfb-run -a npm run test:e2e -- "$E" > "$D/t1-e2e.log" 2>&1
-        grep -qE '8 passed \([0-9.]+s\)' "$D/t1-e2e.log"
+        grep -qE '8 passed \([0-9.]+(ms|s|m)\)' "$D/t1-e2e.log"
         if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
         echo T1_HOMEACCESS_OK
   Verification:
