@@ -4,7 +4,7 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-android-anchor-persist-on-scroll
 approach:
-  - 在 `ChatScrollSupport` 加滚动期防抖保存（`snapshotFlow` 观察 `away` + 最靠底可见行 Long key + `firstVisibleItemScrollOffset` → `distinctUntilChanged()` → `collectLatest { delay(400); latestOnSave(...) }`，离底存行/偏移、贴底存 atBottom），保留 `onDispose` 即时保存；不动控制器/存储层。用 JVM 测试固化「mock 形状无 time 仍按 seq 恢复」与「saveScrollAnchor 落盘稳定键/贴底」，用结构测试锁防抖保存要素/常量/两页面共用。
+  - 滚动期 400ms 防抖保存（`snapshotFlow` 观察 `away` + 最靠底可见行 Long key + 偏移 → `distinctUntilChanged` → `collectLatest { delay(400); ... }`）并加 `wasAway` 守卫：仅离底过才记录离底位置，只有 `wasAway` 为真时才写贴底（首帧/未离底/恢复未完成不覆写待恢复锚点）；首可见项非消息行时偏移按 0 与 onDispose 对齐；保留 `onDispose` 即时保存；不动控制器/存储层。归因订正：验收失败还受验收构建缺少 `6060e206` 影响，本单只补「停在聊天页内被杀」缺口。
 decisions:
   scroll-debounce-save:
     decision: 滚动期 400ms 防抖保存（同一 `latestOnSave`）；保留 `onDispose` 即时保存。
@@ -18,6 +18,12 @@ decisions:
   lane-light:
     decision: lane light，无 delta spec / tech / scene；t1 含 gradle `:app:compileDebugKotlin :app:testDebugUnitTest`。
     rationale: 只改一个 Android UI 文件 + 测试与结构测试，不改接口/契约；编译+单测验证 Kotlin。
+  wasaway-guard:
+    decision: '`wasAway` 守卫：`LaunchedEffect` 内 `var wasAway = false`；离底保存置 true；贴底分支改 `else if (wasAway)`（写贴底后置 false）；并让首可见项非消息行时 offset 取 0。'
+    rationale: 铁匠 R1 沙盒实测 B1：首帧在底部 400ms 后会把待恢复锚点覆写成贴底（水合慢/离线失败/期间来新消息等场景被杀后丢锚点）；`.drop(1)` 不够（恢复完成前出现新变化仍会写）。`wasAway` 只允许真正离底过的会话写贴底，并顺带对齐 onDispose 的 fallback offset。
+  attribution-correction:
+    decision: 归因订正：验收 `e79bf288` 缺 `6060e206`（冷启动按源保留锚点等）；本单只补「停在聊天页内 force-stop 未落盘」缺口，不宣布验收项通过。
+    rationale: 铁匠 R1 用验收构建 store 代码重放：存 `s34` 启动清理后读回 `null`（HEAD 读回 `s34`）；验收失败不能全归到 onDispose 保存缺口；如实写 CLOSURE 并建议发版前模拟器 force-stop 复测。
 alternatives:
   - option: 只在 Activity onStop/生命周期保存。
     reason: force-stop/进程被杀可能跳过 onStop；在滚动期防抖落盘才能覆盖。

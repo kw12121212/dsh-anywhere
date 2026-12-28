@@ -7,39 +7,17 @@ sections:
   Implementation:
     anchor-persist:
       text: |-
-        归因并修 Android 滚动锚点持久化（backlog「滚动锚点持久化归因」，L1 light）：`ChatScrollSupport.kt` 加滚动期 400ms 防抖保存（保留 onDispose 立即保存）；`HydrationAnchorTest.kt` 加 2 条 JVM `@Test`；新结构测试 `scripts/android-anchor-persist-on-scroll.test.mts`（3 条）。
+        【R1 返工 · 铁匠 B1 + D1 归因订正】给 `ChatScrollSupport.kt` 滚动期防抖保存加 `wasAway` 守卫（首帧/未离底过不写贴底，防覆写待恢复锚点）；首可见项非消息行时 offset 按 0 对齐 onDispose；结构测试补锁 `else if (wasAway)` + 无 `else latestOnSave(true`；证据增 `ANCHOR_WASAWAY_MUTATION`（把 `else if (wasAway)` 改回无条件 `else latestOnSave(true, null, 0)` → 红）；归因表述按 D1 更新（验收构建 `e79bf288` 缺 `6060e206`，本单只补「停在聊天页内被杀」缺口）。t1 期望 vitest 3 passed、gradle `:app` 37 tests。
 
-        1. **先归因取证**（写 `~/.local/share/dsh-handoff/fix-android-anchor-persist-on-scroll/evidence/impl/repro-anchor-persist.log`，严格整行标记；原始输出归档不覆盖）：
-           - `ANCHOR_SAVE_ONLY_ON_DISPOSE`：核对 `ChatScrollSupport.kt` 现有 `latestOnSave` 调用只在 `DisposableEffect(chatId)` 的 `onDispose` 内（贴行号/计数；`ReadingAnchorStore.save` 只经 `saveScrollAnchor` 调用），滚动期无保存调用；force-stop 无 onDispose → 最新位置不落盘。
-           - `ANCHOR_TIME_HYPOTHESIS_REFUTED`：在**旧产品**上先加 JVM 测试 `cachedMockShapeWithoutTimeRestoresAnchorBySeq` 并跑 gradle（见步骤 3 的测试写法；mock 形状 `seq` 21..40、无 `time`、锚点 `s21`）→ 应绿（缓存首屏恢复 `restoreSignal==1`）；证明「mock 缺 time 导致稳定键不一致」不成立（`stableRowKeyOf` 优先 `s<seq>`）。
-        2. **先加结构测试看旧红**：新建 `scripts/android-anchor-persist-on-scroll.test.mts`（3 个 `it`，标题自定但 `it(` 恰 3 处）：① 锁 `ChatScrollSupport.kt` 有滚动期防抖保存（见步骤 4 代码要素：`snapshotFlow {` 块含 `away`/`key`/`firstVisibleItemScrollOffset`、`.distinctUntilChanged()`、`collectLatest`、`delay(ANCHOR_PERSIST_DEBOUNCE_MS)`、离底 `latestOnSave(false, key, offset)`、否则 `latestOnSave(true, null, 0)`）且 `DisposableEffect(chatId)` 的 `onDispose` 保存仍在；② `private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L` 恰 1 处且全文 `ANCHOR_PERSIST_DEBOUNCE_MS` 恰 2 处（常量 + delay 调用）；③ `BotChatPage.kt` 与 `RoomChatPage.kt` 都调用 `ChatScrollSupport(`。只加测试（产品未改）跑 `npx vitest run scripts/android-anchor-persist-on-scroll.test.mts` → 旧红（记实际 failed 数）→ `ANCHOR_OLD_RED`。
-        3. **JVM 测试**（`android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt` 加 2 条 `@Test`，名称固定）：
-           - `@Test fun cachedMockShapeWithoutTimeRestoresAnchorBySeq()`：mock chat-cache 形状（`{"kind":"user"/"bot","text":"m21".."m40","seq":21..40}` 无 `time`、cursor `{"part":0,"beforeSeq":21}`），store 预置锚点 `s21`，`TwoPhaseRead` 缓存首屏（onCached 返回该页）后断言 `restoreSignal == 1` 且 `restoreAnchor` 指向该行（复用现有 helper 风格）。
-           - `@Test fun saveScrollAnchorPersistsStableSeqKeyAndBottom()`：控制器载入一页后找到 `m7` 的 `rows` 行 key；`saveScrollAnchor(false, rowKey, 12)` → 读 `readingAnchors.load(null,"bot","A")` 得 `rowKey == "s7"`、`offsetPx == 12`、`atBottom == false`；再 `saveScrollAnchor(true, null, 0)` → `atBottom == true`、`rowKey == null`（需保留 store 引用；可给现有 `chat()` 加可选参数或本测试自建 store/controller）。
-        4. **改产品** `android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt`：
-           - 加 imports：`kotlinx.coroutines.delay`、`kotlinx.coroutines.flow.collectLatest`、`kotlinx.coroutines.flow.distinctUntilChanged`；
-           - 加 `private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L`（放在 `NEAR_TOP_ITEMS` 附近；注释说明滚动期防抖保存用）；
-           - 在 `ChatScrollSupport` 内加（注释说明 force-stop 无 onDispose）：
-             ```kotlin
-             LaunchedEffect(chatId, listState) {
-                 snapshotFlow {
-                     val info = listState.layoutInfo
-                     val firstIdx = listState.firstVisibleItemIndex
-                     val firstInfo = info.visibleItemsInfo.firstOrNull { it.index == firstIdx }
-                     val key = (firstInfo?.key as? Long) ?: info.visibleItemsInfo.firstOrNull { it.key is Long }?.key as? Long
-                     Triple(away, key, listState.firstVisibleItemScrollOffset)
-                 }
-                     .distinctUntilChanged()
-                     .collectLatest { (awayNow, key, offset) ->
-                         delay(ANCHOR_PERSIST_DEBOUNCE_MS)
-                         if (awayNow && key != null) latestOnSave(false, key, offset) else latestOnSave(true, null, 0)
-                     }
-             }
-             ```
-           - 保留 `DisposableEffect(chatId)` onDispose 现有保存、恢复 `LaunchedEffect(chatId, restoreSignal)`、`syncJumpUi`/distance 等逻辑不动；不改控制器/存储层/其它文件。
-        5. **改后验证与变异**（写 `repro-anchor-persist.log`）：3 个结构测试 `Tests 3 passed (3)` → `ANCHOR_GREEN`；变异（临时改 `ChatScrollSupport.kt`→跑结构测试→复原并 `git diff --quiet` 核净；原始输出归档 `repro/mut-*.log`）：(a) 删滚动期保存块 → 红；(b) 去 `delay(ANCHOR_PERSIST_DEBOUNCE_MS)` 行 → 红；(c) 删 onDispose 保存 → 红 → `ANCHOR_MUTATIONS`；gradle（`test -d android/app/libs || mkdir -p android/app/libs`；`test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar`；`env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest`）→ `BUILD SUCCESSFUL`、`:app` 单测 **37 tests / 0 failures**（XML `android/app/build/test-results/testDebugUnitTest/TEST-*.xml`）→ `ANCHOR_GRADLE`；3 轮 `Tests 3 passed (3)` → `ANCHOR_3X_OK`（`repeat-anchor-3x.log`）；`ANCHOR_ALL_OK`。
-        6. 流程：删沙盒/临时件；确认工作树只 3 文件改动（`ChatScrollSupport.kt`、`HydrationAnchorTest.kt`、新 `scripts/android-anchor-persist-on-scroll.test.mts`）→ 提交实现（显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_ANCHOR_OK`）→ `strict-spec-cli apply` 标 `anchor-persist` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；期望 vitest **180 文件 / 2587 tests**（2584+3）、e2e 226、core 154/1570/0、Go 5、像素过；EXIT=0 且 `T2_FINAL_OK`）→ 归档证据、写 HANDOFF/STATUS 实施态、回报（提交链、门结果、真实时间与数字、证据路径、偏差）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 01:20；之后按 backlog：e2e 41 处 launch 显式超时 → 全部完成后报确认发 v1.26.0。
-      status: complete
+        1. **改产品** `ChatScrollSupport.kt` 的 `LaunchedEffect(chatId, listState)` 防抖块：
+           - 顶部 `var wasAway = false`；
+           - `snapshotFlow` 里加 `val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0` 并 `Triple(away, key, offset)`；
+           - `collectLatest { (awayNow, key, offset) -> delay(ANCHOR_PERSIST_DEBOUNCE_MS); if (awayNow && key != null) { latestOnSave(false, key, offset); wasAway = true } else if (wasAway) { latestOnSave(true, null, 0); wasAway = false } }`——**不得**保留无条件 `else latestOnSave(true, null, 0)`；注释写明首帧/未离底不落盘、避免恢复/水合未完成时覆写锚点。
+           - 其余（`ANCHOR_PERSIST_DEBOUNCE_MS = 400L` 恰 1 处/引用恰 2 处、imports、onDispose 保存保留、不动控制器/存储层）不变。
+        2. **改结构测试** `scripts/android-anchor-persist-on-scroll.test.mts`（仍 3 个 `it`）：① 锁防抖块含 `var wasAway = false`、`if (awayNow && key != null)`、`latestOnSave(false, key, offset)`、`wasAway = true`、`else if (wasAway)`、`latestOnSave(true, null, 0)`、`wasAway = false`，且全文**无** `else latestOnSave(true`；并锁 `val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0`；② 常量/引用计数；③ 两页面共用。先在改产品前跑 → 旧红（记 failed 数）。
+        3. **证据** `repro-anchor-persist.log`（严格整行标记；原件不覆盖）：保留既有标记；`ANCHOR_MUTATIONS` 增补第 4 条并在新标记 `ANCHOR_WASAWAY_MUTATION` 下记实跑结果（临时把 `else if (wasAway)` 改回 `else latestOnSave(true, null, 0)` → 结构测试红；复原后 sha 一致 + `git diff --quiet` 0；原始输出归档）；改后 `ANCHOR_GREEN`（3 passed）、3 轮 `ANCHOR_3X_OK`、`ANCHOR_ALL_OK`；gradle `ANCHOR_GRADLE` 仍 37 tests/0 failures（JVM 测试不变）。
+        4. **提交流程**：提交返工（只改 `ChatScrollSupport.kt` + `scripts/android-anchor-persist-on-scroll.test.mts`；显式路径禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_ANCHOR_OK`）→ apply 标 `anchor-persist` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（EXIT=0 且 `T2_FINAL_OK`；期望 vitest **181 文件 / 2587 tests**、结构测试 3 tests、e2e 226、core 154/1570/0）→ 归档证据 `gate-t1/attempt2`、`gate-t2/attempt2`、repro → 更新 HANDOFF/STATUS 返工态（归因按 D1、wasAway、提交链、门数字；`SHA256SUMS` 实施态重算）→ 回报。**不归档/不合 dev/不清理 worktree**（等铁匠 R2）。现在 01:35。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-persist-on-scroll
@@ -56,6 +34,12 @@ sections:
         grep -qF 'collectLatest' "$S"
         grep -qF 'delay(ANCHOR_PERSIST_DEBOUNCE_MS)' "$S"
         grep -qF 'latestOnSave(false, key, offset)' "$S"
+        grep -qF 'var wasAway = false' "$S"
+        grep -qF 'else if (wasAway)' "$S"
+        grep -qF 'wasAway = true' "$S"
+        grep -qF 'wasAway = false' "$S"
+        grep -qF 'val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0' "$S"
+        if grep -qF 'else latestOnSave(true' "$S"; then echo 'unconditional bottom save'; exit 1; fi
         grep -qF 'latestOnSave(false, firstKey' "$S"
         grep -qF 'DisposableEffect(chatId)' "$S"
         grep -qF 'fun cachedMockShapeWithoutTimeRestoresAnchorBySeq' "$U"
@@ -67,7 +51,7 @@ sections:
         assert len(re.findall(r\"it\\(\", s)) >= 3, 'need its'
         "
         test -s "$EI/repro-anchor-persist.log"
-        for m in ANCHOR_SAVE_ONLY_ON_DISPOSE ANCHOR_TIME_HYPOTHESIS_REFUTED ANCHOR_OLD_RED ANCHOR_MUTATIONS ANCHOR_GRADLE ANCHOR_GREEN ANCHOR_ALL_OK; do grep -qxF "$m" "$EI/repro-anchor-persist.log"; done
+        for m in ANCHOR_SAVE_ONLY_ON_DISPOSE ANCHOR_TIME_HYPOTHESIS_REFUTED ANCHOR_OLD_RED ANCHOR_MUTATIONS ANCHOR_WASAWAY_MUTATION ANCHOR_GRADLE ANCHOR_GREEN ANCHOR_ALL_OK; do grep -qxF "$m" "$EI/repro-anchor-persist.log"; done
         test -s "$EI/repeat-anchor-3x.log"
         grep -qxF 'ANCHOR_3X_OK' "$EI/repeat-anchor-3x.log"
         base=$(git merge-base HEAD dev)
@@ -101,8 +85,8 @@ sections:
         echo T1_ANCHOR_OK
   Verification:
     final-gate:
-      text: 验证门：静态口径（`ChatScrollSupport.kt` 防抖保存/常量/onDispose 仍在；`HydrationAnchorTest.kt` 2 新 @Test 共 37；新结构测试 3 its；证据标记与 3 轮）+ 622B 完整回归（worktree：vitest **180/2587**、结构测试文件 3 tests、e2e 226、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
-      status: complete
+      text: 验证门（R1 返工后）：静态口径（含 wasAway/offset/无无条件贴底；`HydrationAnchorTest` 37 @Test；结构测试 3 its；证据含 ANCHOR_WASAWAY_MUTATION）+ 622B 完整回归（vitest **181 文件 / 2587 tests**、结构测试 3 tests、e2e 226、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-persist-on-scroll
@@ -117,6 +101,12 @@ sections:
         grep -qF 'collectLatest' "$S"
         grep -qF 'delay(ANCHOR_PERSIST_DEBOUNCE_MS)' "$S"
         grep -qF 'latestOnSave(false, key, offset)' "$S"
+        grep -qF 'var wasAway = false' "$S"
+        grep -qF 'else if (wasAway)' "$S"
+        grep -qF 'wasAway = true' "$S"
+        grep -qF 'wasAway = false' "$S"
+        grep -qF 'val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0' "$S"
+        if grep -qF 'else latestOnSave(true' "$S"; then echo 'unconditional bottom save'; exit 1; fi
         grep -qF 'latestOnSave(false, firstKey' "$S"
         grep -qF 'DisposableEffect(chatId)' "$S"
         grep -qF 'fun cachedMockShapeWithoutTimeRestoresAnchorBySeq' "$U"
@@ -147,6 +137,7 @@ sections:
         bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
         echo T2_REGRESSION_EXIT=0
         grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Test Files[[:space:]]+181 passed \(181\)' "$D/regression.log"
         grep -qE 'Tests[[:space:]]+2587 passed \(2587\)' "$D/regression.log"
         grep -qE '^All files' "$D/regression.log"
         grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
