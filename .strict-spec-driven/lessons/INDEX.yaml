@@ -944,12 +944,12 @@ categories:
     0-9a4b3e:
       title: 等窗 / 探测脚本必须查子进程返回码，并先带正样本自检——先证明它能看见一个已知存在的进程和锁，再信它报的 0
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/testing/0-9a4b3e.yaml
     lesson-c8d501:
       title: 放宽测试里的等待预算前，先查产品有没有兜底轮询：预算必须短于兜底周期，否则「立即刷新」坏了会被兜底救回、用例层面测不出来
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/lesson-c8d501.yaml
     timeout-950e1c:
       title: 测「离默认超时还剩多少余量」要把默认与显式预算按调用点分开再下结论：把显式 timeout 的长等待算到默认头上，会得出假的「快假红」

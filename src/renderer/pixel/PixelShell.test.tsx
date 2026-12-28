@@ -590,7 +590,8 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     await waitFor(() => expect(host.querySelector('[data-testid="open-offline"]')).not.toBeNull())
     ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
     await flush()
-    await waitFor(() => expect(offlineQueueUsage).toHaveBeenCalledTimes(1))
+    // 预算 1000ms 须早于产品 1500ms 兜底轮询，否则「立即读取」坏掉时会被兜底救回
+    await waitFor(() => expect(offlineQueueUsage).toHaveBeenCalledTimes(1), { timeout: 1_000 })
     // 打开面板即显示当前源的条数 / 上限与附件字节 / 上限
     expect(offlineQueueUsage).toHaveBeenCalledTimes(1)
     const usage = host.querySelector('[data-testid="offline-queue-usage"]')?.textContent ?? ''
@@ -647,7 +648,8 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     await waitFor(() => expect(host.querySelector('[data-testid="open-offline"]')).not.toBeNull())
     ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
     await flush()
-    await waitFor(() => expect(host.querySelector('[data-testid="offline-queue-row"]')?.getAttribute('data-status')).toBe('failed'))
+    // 预算 1000ms 须早于产品 1500ms 兜底轮询，否则「立即读取」坏掉时会被兜底救回
+    await waitFor(() => expect(host.querySelector('[data-testid="offline-queue-row"]')?.getAttribute('data-status')).toBe('failed'), { timeout: 1_000 })
     const row = host.querySelector('[data-testid="offline-queue-row"]')
     expect(row?.getAttribute('data-status')).toBe('failed')
     expect(host.querySelector('[data-testid="offline-queue-item"]')?.textContent).toBe('bad note · 未发出')
@@ -700,7 +702,8 @@ describe('Shell > 离线提示、离线面板与管控门控（electron-office-c
     await waitFor(() => expect(host.querySelector('[data-testid="open-offline"]')).not.toBeNull())
     ;(host.querySelector('[data-testid="open-offline"]') as HTMLButtonElement).click()
     await flush()
-    await waitFor(() => expect([...host.querySelectorAll<HTMLElement>('[data-testid="offline-queue-row"]')].map((r) => r.getAttribute('data-status'))).toEqual(['sending', 'queued']))
+    // 预算 1000ms 须早于产品 1500ms 兜底轮询，否则「立即读取」坏掉时会被兜底救回
+    await waitFor(() => expect([...host.querySelectorAll<HTMLElement>('[data-testid="offline-queue-row"]')].map((r) => r.getAttribute('data-status'))).toEqual(['sending', 'queued']), { timeout: 1_000 })
     const rows = [...host.querySelectorAll<HTMLElement>('[data-testid="offline-queue-row"]')]
     expect(rows.map((r) => r.getAttribute('data-status'))).toEqual(['sending', 'queued'])
     expect(rows[0]!.querySelector('[data-testid="offline-queue-actions"] button')).toBeNull()

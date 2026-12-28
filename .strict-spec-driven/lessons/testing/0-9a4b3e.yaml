@@ -8,10 +8,10 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-28T05:15:53.938Z'
-updated_at: '2026-12-28T05:22:43.518Z'
+updated_at: '2026-12-28T12:38:14.169Z'
 context: fix-draw-floor-frames-equal 的 wait-window.py 用 ps -eo pid,ppid,etimes,ticks,args 采集进程算五项全局条件（主仓 cwd 活跃 0、全机无别人测试、守护不忙、e2e 锁 FREE、load1）。本机 ps 不认 ticks 字段。
 observation: ps 报 "unknown user-defined format specifier" 退出码 1、stdout 为空，脚本没查返回码 → procs() 恒 0 行，主仓 cwd / 别人测试 / 守护忙闲永远 0（真有 2 个守护时也报 0；起一个名字带 vitest 的诱饵进程也报 0）；锁查的是 /tmp/*e2e*lock*，真锁在 $XDG_RUNTIME_DIR/dsh-anywhere-electron-e2e.lock，所以 FREE 也恒真。旁证：采样写 daemons=0，同一刻另一条 ps -eo args 再核写 daemons=2。真正量到的只有 load1 和起跑瞬间两项。不阻塞是因为争用只会假红不会假绿、且 t2 实际全过——但「五项实测」的说法是失实的。
-takeaway: subprocess.run 后查 returncode（非 0 即停）；采集函数先用正样本自检：起跑前确认它能数到自己的父进程 / 一个已知守护，锁探测先对一个已知存在的文件读到 BUSY。读 CPU ticks 用 /proc/<pid>/stat 第 14+15 字段而不是 ps 的自造列；锁路径从持锁脚本（scripts/run-e2e.sh）里取。Node 24 的 node 进程 comm 是 MainThread（只有老 node 二进制是 node）；按 comm 筛 node 会漏掉 vitest/playwright/electron 进程——用 args 匹配，或把 MainThread 计入 comm 集合，并用真 node 诱饵（comm=MainThread）验证看得见。
+takeaway: subprocess.run 后查 returncode（非 0 即停）；采集函数先用正样本自检：起跑前确认它能数到自己的父进程 / 一个已知守护，锁探测先对一个已知存在的文件读到 BUSY。读 CPU ticks 用 /proc/<pid>/stat 第 14+15 字段而不是 ps 的自造列；锁路径从持锁脚本（scripts/run-e2e.sh）里取。Node 24 的 node 进程 comm 是 MainThread（只有老 node 二进制是 node）；按 comm 筛 node 会漏掉 vitest/playwright/electron 进程——用 args 匹配，或把 MainThread 计入 comm 集合，并用真 node 诱饵（comm=MainThread）验证看得见。 自检 / 等窗脚本若先提取函数再 source，提取失败必须硬退出：`python3 extract.py || exit`、`source f.sh || exit`、再 `type` 核 5 个函数都在——bash 对 source 不存在的文件不中止，空函数会让 5 项全成假值（本单 run1 五项假 NO，是自检脚本自己没拦住提取失败）。
 applies_when: 写任何「环境是否安静 / 是否有人在跑」的探测或等窗脚本，或把它的 0 当成「没有」写进回报。
 occurrences:
   - origin: fix-draw-floor-frames-equal
@@ -20,3 +20,6 @@ occurrences:
   - origin: fix-draw-floor-frames-equal
     date: '2026-12-28'
     evidence: ~/.local/share/dsh-handoff/fix-draw-floor-frames-equal/evidence/impl/selfcheck-probe-run2.log + run3.log：主仓 cwd 内 args 含 vitest 的真 node 诱饵（comm=MainThread），按 comm=node 筛的旧口径 global_test_procs=0（盲），加 MainThread 后 =1，清后回 0；锁 flock BUSY/FREE、守护 ticks 可读同次验真。架构师 13:23 裁决采纳。
+  - origin: fix-waitfor-fallback-timeouts
+    date: '2026-12-28'
+    evidence: ~/.local/share/dsh-handoff/fix-waitfor-fallback-timeouts/evidence/impl/scripts/selfcheck-probe-run1-VOID-extract-failed.log（函数全空、CHECK1–5 空值）；~/.local/share/dsh-handoff/fix-waitfor-fallback-timeouts/evidence/impl/scripts/selfcheck-probe.sh（加硬门后 run3 SELFCHECK_ALL_OK ticks=OK）；~/.local/share/dsh-handoff/fix-waitfor-fallback-timeouts/evidence/review/impl-review-r1.md §6 lesson 2

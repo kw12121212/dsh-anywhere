@@ -1412,7 +1412,8 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     render(null, document.body)
     render(<ChatPanel {...roomProps} targetId="r2" online={true} />, document.body)
     await flush()
-    await waitFor(() => expect(offlineRemoveQueueItem).toHaveBeenCalledWith(enqueued[0]!.localId))
+    // 预算 1000ms 须早于产品 1500ms 兜底轮询，否则「立即读取」坏掉时会被兜底救回
+    await waitFor(() => expect(offlineRemoveQueueItem).toHaveBeenCalledWith(enqueued[0]!.localId), { timeout: 1_000 })
     expect(readChatDraft(keyOf('r1'))).toEqual({ text: 'queued note', requestId: enqueued[0]!.requestId })
     expect(queuedDraftKeyOf(undefined, enqueued[0]!.localId as string)).toBeNull()
     expect(inputValue()).toBe('typing in r2')

@@ -1,0 +1,178 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-waitfor-fallback-timeouts
+sections:
+  Implementation:
+    fallback-timeouts:
+      text: |-
+        修 `vi.waitFor` 5s 预算的检出力回退（铁匠 R1 订正 2 的后续小单）：把 4 处「立即读取/立即回收」等待改回 1_000ms 预算（早于产品 1500ms 兜底轮询），其它 127 处保持 helper 默认 5_000。L1 light。
+
+        1. **改前基线**（/tmp 沙盒/临时副本；不改主仓；跑完删）：两文件 `npx vitest run src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ChatPanel.test.tsx` → `Tests 252 passed (252)`（dev `7d38ce65`；架构师已实测 63.69s）；4 处等待现状无 `{ timeout: ... }`（走 helper 默认 5s）→ 记入 `repro-timeout.log` → `WAITFOR_DETECT_BASELINE`。
+        2. **改 4 处**（只这 2 个测试文件 + change 目录；产品零改动、helper 不动、断言/用例不动）：
+           - `src/renderer/pixel/PixelShell.test.tsx`：`:593`（`offlineQueueUsage` 调一次）、`:650`（`offline-queue-row` data-status=failed）、`:703`（`offline-queue-row` data-status sending/queued）三个 `await waitFor(...)` 在回调后加 `, { timeout: 1_000 }`，并在每个调用上一行加注释（固定文案，门会 grep）：`// 预算 1000ms 须早于产品 1500ms 兜底轮询，否则「立即读取」坏掉时会被兜底救回`
+           - `src/renderer/pixel/ChatPanel.test.tsx`：`:1415`（`offlineRemoveQueueItem ... localId`）一处同样处理（注释同文案）。
+           - 其余 127 处等待、helper 定义（`WAIT_FOR_TIMEOUT_MS = 5_000`）、`timeout: 4000`×2 / `timeout: 1500`×2 原样；改后 `git diff` 应恰 4 个调用行改动（-4/+4）与 4 行注释（+4）。
+        3. **变异验证（关键证据；在 /tmp 沙盒或临时副本做，绝不留在 worktree）**：复用铁匠 R1 的变异（`~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/review/impl-r1-probe/` 的 `mutate.py` 思路）：
+           - shell 变异：删 `src/renderer/pixel/PixelShell.tsx:1925` 的 `    void tick()`（离线面板打开即读队列）→ 跑 `PixelShell.test.tsx`：新（本单改后）应 `Tests 4 failed`（旧 5s 是 `1 failed`）；不弄坏应全过；
+           - chat 变异：删 `src/renderer/pixel/ChatPanel.tsx:689` 的 `    void tick()`（挂载即读离线队列）→ 跑 `ChatPanel.test.tsx`：新应 `Tests 4 failed`（旧 5s 是 `3 failed`）；不弄坏全过；
+           - 旧数字可与铁匠 R1 报告（`impl-review-r1.md` §3、`impl-r1-probe/mutations.txt`：shell 1/4、chat 3/4）对照并引用，新数字必须本单实跑；全部写进 `repro-timeout.log` → `WAITFOR_DETECT_SHELL` / `WAITFOR_DETECT_CHAT`（照实数字；原样重跑不覆盖原件）。
+        4. **改后验证与证据**：两文件 `npx vitest run` → `Tests 252 passed (252)` → `WAITFOR_FILES_GREEN`；连跑 3 轮 `252 passed` → `WAITFOR_3X_OK`（`repeat-timeout-3x.log`）；标记齐后 `WAITFOR_ALL_OK`。全部写入 `~/.local/share/dsh-handoff/fix-waitfor-fallback-timeouts/evidence/impl/repro-timeout.log`（严格整行标记）。
+        5. 流程：删沙盒/临时件；确认 worktree `git diff` 只有 2 个 test 文件 4 处 + 4 注释、树干净、未跟踪 0 → 提交实现（显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_FALLBACK_TIMEOUTS_OK`）→ `strict-spec-cli apply fix-waitfor-fallback-timeouts`（按技能）标 `fallback-timeouts` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；EXIT=0 且 `T2_FINAL_OK`）→ 归档证据、更新 HANDOFF/STATUS、回报（提交链、门结果、真实起止时间与数字、证据路径、偏差）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 19:33；之后按 backlog：快照未到就点保存会清已存源 → loadEarlier §6 → 滚动锚点归因 → e2e 41 处 launch 显式超时 → 全部完成后发版 v1.26.0（发版前报 Chief/老板确认版本号）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-waitfor-fallback-timeouts
+        D=/tmp/waitfor-fallback-timeouts
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-waitfor-fallback-timeouts/evidence/impl
+        files="src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/main.test.tsx src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/ManageBotsPanel.test.tsx"
+        for F in $files; do
+          test -s "$F"
+          grep -qF 'const WAIT_FOR_TIMEOUT_MS = 5_000' "$F"
+          grep -qF 'function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {' "$F"
+          grep -qF 'return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })' "$F"
+          test "$(grep -cF 'vi.waitFor(' "$F")" = 1
+          n=$(grep -cF 'await vi.waitFor(' "$F" || true)
+          test "$n" = 0
+        done
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ChatPanel.test.tsx)" = 88
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/main.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/PixelShell.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ManageAgentsPanel.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ManageBotsPanel.test.tsx)" = 1
+        test "$(grep -cF 'timeout: 4000' src/renderer/pixel/ChatPanel.test.tsx)" = 2
+        test "$(grep -cF 'timeout: 1500' src/renderer/pixel/ChatPanel.test.tsx)" = 2
+        test "$(grep -cF 'timeout: 1_000' src/renderer/pixel/PixelShell.test.tsx)" = 3
+        test "$(grep -cF 'timeout: 1_000' src/renderer/pixel/ChatPanel.test.tsx)" = 1
+        for F in src/renderer/pixel/main.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/ManageBotsPanel.test.tsx; do n=$(grep -cF 'timeout: 1_000' "$F" || true); test "$n" = 0; done
+        test "$(grep -cF '预算 1000ms 须早于产品 1500ms 兜底轮询' src/renderer/pixel/PixelShell.test.tsx)" = 3
+        test "$(grep -cF '预算 1000ms 须早于产品 1500ms 兜底轮询' src/renderer/pixel/ChatPanel.test.tsx)" = 1
+        python3 - <<'PY'
+        a = open('src/renderer/pixel/PixelShell.test.tsx').read()
+        b = open('src/renderer/pixel/ChatPanel.test.tsx').read()
+        new_shell = [
+        """await waitFor(() => expect(offlineQueueUsage).toHaveBeenCalledTimes(1), { timeout: 1_000 })""",
+        """await waitFor(() => expect(host.querySelector('[data-testid="offline-queue-row"]')?.getAttribute('data-status')).toBe('failed'), { timeout: 1_000 })""",
+        """await waitFor(() => expect([...host.querySelectorAll<HTMLElement>('[data-testid="offline-queue-row"]')].map((r) => r.getAttribute('data-status'))).toEqual(['sending', 'queued']), { timeout: 1_000 })""",
+        ]
+        new_chat = """await waitFor(() => expect(offlineRemoveQueueItem).toHaveBeenCalledWith(enqueued[0]!.localId), { timeout: 1_000 })"""
+        for line in new_shell:
+            assert a.count(line) == 1, line
+        assert b.count(new_chat) == 1, new_chat
+        old = [
+        """await waitFor(() => expect(offlineQueueUsage).toHaveBeenCalledTimes(1))""",
+        """await waitFor(() => expect(host.querySelector('[data-testid="offline-queue-row"]')?.getAttribute('data-status')).toBe('failed'))""",
+        """await waitFor(() => expect([...host.querySelectorAll<HTMLElement>('[data-testid="offline-queue-row"]')].map((r) => r.getAttribute('data-status'))).toEqual(['sending', 'queued']))""",
+        """await waitFor(() => expect(offlineRemoveQueueItem).toHaveBeenCalledWith(enqueued[0]!.localId))""",
+        ]
+        for line in old:
+            assert (a + b).count(line) == 0, line
+        print('ANCHORS_OK')
+        PY
+        test -s "$EI/repro-timeout.log"
+        for m in WAITFOR_DETECT_BASELINE WAITFOR_DETECT_SHELL WAITFOR_DETECT_CHAT WAITFOR_FILES_GREEN WAITFOR_ALL_OK; do grep -qxF "$m" "$EI/repro-timeout.log"; done
+        test -s "$EI/repeat-timeout-3x.log"
+        grep -qxF 'WAITFOR_3X_OK' "$EI/repeat-timeout-3x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(src/renderer/pixel/(ChatPanel|PixelShell)\.test\.tsx|\.strict-spec-driven/changes/fix-waitfor-fallback-timeouts/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test "$(git diff "$base" -- src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ChatPanel.test.tsx | grep -c '^+[^+]')" = 8
+        test "$(git diff "$base" -- src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ChatPanel.test.tsx | grep -c '^-[^-]')" = 4
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npx vitest run src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ChatPanel.test.tsx > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Tests[[:space:]]+252 passed \(252\)' "$D/t1-vitest.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
+        echo T1_FALLBACK_TIMEOUTS_OK
+  Verification:
+    final-gate:
+      text: '验证门：静态口径（5 文件 helper、131 处计数、4 处 `{ timeout: 1_000 }` + 注释、既有 4000/1500、锚点、diff +8/-4、仅 2 文件 + change 目录）+ 622B 完整回归（worktree，180/2582、e2e 226、core 154/1570/0、Go 5、像素）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归在 `/home/wx766/Code/dsh-anywhere` 按修后口径五项条件实测。'
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-waitfor-fallback-timeouts
+        D=/tmp/waitfor-fallback-timeouts
+        mkdir -p "$D"
+        files="src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/main.test.tsx src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/ManageBotsPanel.test.tsx"
+        for F in $files; do
+          test -s "$F"
+          grep -qF 'const WAIT_FOR_TIMEOUT_MS = 5_000' "$F"
+          grep -qF 'function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {' "$F"
+          grep -qF 'return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })' "$F"
+          test "$(grep -cF 'vi.waitFor(' "$F")" = 1
+          n=$(grep -cF 'await vi.waitFor(' "$F" || true)
+          test "$n" = 0
+        done
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ChatPanel.test.tsx)" = 88
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/main.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/PixelShell.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ManageAgentsPanel.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ManageBotsPanel.test.tsx)" = 1
+        test "$(grep -cF 'timeout: 4000' src/renderer/pixel/ChatPanel.test.tsx)" = 2
+        test "$(grep -cF 'timeout: 1500' src/renderer/pixel/ChatPanel.test.tsx)" = 2
+        test "$(grep -cF 'timeout: 1_000' src/renderer/pixel/PixelShell.test.tsx)" = 3
+        test "$(grep -cF 'timeout: 1_000' src/renderer/pixel/ChatPanel.test.tsx)" = 1
+        for F in src/renderer/pixel/main.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/ManageBotsPanel.test.tsx; do n=$(grep -cF 'timeout: 1_000' "$F" || true); test "$n" = 0; done
+        test "$(grep -cF '预算 1000ms 须早于产品 1500ms 兜底轮询' src/renderer/pixel/PixelShell.test.tsx)" = 3
+        test "$(grep -cF '预算 1000ms 须早于产品 1500ms 兜底轮询' src/renderer/pixel/ChatPanel.test.tsx)" = 1
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/renderer/pixel/(ChatPanel|PixelShell)\.test\.tsx|\.strict-spec-driven/changes/fix-waitfor-fallback-timeouts/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.test\.tsx?|\.strict-spec-driven/changes/fix-waitfor-fallback-timeouts/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src | grep -vE '^src/renderer/pixel/(ChatPanel|PixelShell)\.test\.tsx$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-waitfor-fallback-timeouts > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
