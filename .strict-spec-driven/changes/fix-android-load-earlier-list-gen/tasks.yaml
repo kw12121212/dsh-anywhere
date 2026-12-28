@@ -26,7 +26,7 @@ sections:
            - gradle 编译+单测：`test -d android/app/libs || mkdir -p android/app/libs`；`test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar`；`env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest` → `BUILD SUCCESSFUL` 且 `> Task :app:testDebugUnitTest` 出现 → 日志归档 `gradle-compile.log`，写 `ROWS_GEN_GRADLE`；若 gradle 失败：保留日志停手回报，不硬凑。
            - 标记齐后 `ROWS_GEN_ALL_OK`。
         4. 流程：删沙盒/临时件；确认 worktree 只 3 个文件改动（2 Kotlin + 1 测试）、树净未跟踪 0 → 提交实现（显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_ROWS_GEN_OK`）→ `strict-spec-cli apply fix-android-load-earlier-list-gen`（按技能）标 `rows-gen-guard` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；EXIT=0 且 `T2_FINAL_OK`；期望 vitest **180 文件 / 2585 tests**、结构测试文件 5 tests、e2e 226、core 154/1570/0）→ 归档证据、写 HANDOFF/STATUS 实施态、回报（提交链、门结果、真实起止时间与数字、证据路径、偏差）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 22:40；之后按 backlog：滚动锚点归因 → e2e 41 处 launch 显式超时 → 全部完成后发版 v1.26.0（发版前报 Chief/老板确认版本号）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-list-gen
