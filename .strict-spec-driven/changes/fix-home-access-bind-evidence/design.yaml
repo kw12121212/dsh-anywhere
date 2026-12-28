@@ -4,7 +4,7 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-home-access-bind-evidence
 approach:
-  - '在 `e2e/home-access.spec.ts` 的 `test.describe` 内新增 `bindAndReadFingerprint(block: Locator): Promise<string>`：点击前若区块已有 `.error` 可见则记下其文案为 `staleError`；`await block.locator(''#home-bind'').click()` 后用 `expect.poll(..., { timeout: 30_000 }).not.toBe(''waiting'')` 轮询 `#home-fingerprint` 可见 / 新 `.error` 可见（文案不等于 `staleError`）→ 指纹可见时返回 `textContent()`；新错误可见时 `throw new Error(''绑定未拿到指纹，页面显示错误提示：…'')`；30 秒两者都没出现时 `throw new Error(''绑定后 30 秒内既没有指纹也没有新的错误提示。区块当前文字：…\n网关日志末尾：…'')`（`block.innerText({ timeout: 5_000 })` + `gatewayLog().slice(-8)`，都不抛错）。`bind()` 辅助与用例 1 两处改为调用该 helper；其它断言与用例不动。先做取证探针（成功/错误分支/超时分支/原始偶发/5 轮）验证 helper 各分支可达。'
+  - '在 `e2e/home-access.spec.ts` 的 `test.describe` 内新增 `bindAndReadFingerprint(block: Locator): Promise<string>`：`errorText()` 用 `allTextContents()` 一次取回 `.error` 文案（不等元素）；点击前记 `staleError`（点击后文案消失即清）；`await block.locator(''#home-bind'').click()` 后用 `expect.poll(..., { timeout: 30_000 }).not.toBe(''waiting'')` 轮询 `#home-fingerprint` 可见 / 新 `.error` 可见（文案不等于 `staleError`）→ 指纹可见时取 `shown` 并校验 `/^[0-9A-F]{4}( [0-9A-F]{4}){3}$/`（不符抛 `指纹格式不对：…`）后返回 `shown`；新错误可见时 `throw new Error(''绑定未拿到指纹，页面显示错误提示：…'')`；30 秒内两者都没出现（或被 catch 捕获）则 `throw new Error(''绑定后没有等到指纹或新的错误提示（上限 30 秒）。原始错误：…\n区块当前文字：…\n网关日志末尾：…'')`（`block.innerText({ timeout: 5_000 })` 与 `gatewayLog().slice(-8)` 各自兜底为 `(未取到：…)`，不盖掉诊断）。`bind()` 辅助与用例 1 两处调用该 helper；其它断言与用例不动。守卫 `e2e-home-access-bind-waits` 先剥注释行再检查 helper 片段/顺序（含指纹格式断言 `return shown` 先于错误抛出）。先做取证探针（成功/错误分支/超时分支/原始偶发/5 轮）验证 helper 各分支可达（R1 的 B1 竞态改法由铁匠沙盒验证：慢 0–300ms 重绑 70 次全过）。'
 decisions:
   test-only-evidence-assertion:
     decision: 只改测试：新增 `bindAndReadFingerprint` 把关「指纹或错误提示二选一」显式化 + 失败时带现场，不改产品代码。
@@ -21,6 +21,9 @@ decisions:
   guard-test-updated:
     decision: 把 `scripts/e2e-stability.test.mts` 的 `e2e-home-access-bind-waits` 守卫改为认新写法（`bind()` 的 `const shown = await bindAndReadFingerprint(block)` + helper 体检查），并把该文件纳入本单范围。
     rationale: 该守卫按整行字面匹配 `bind()` 里 `#home-fingerprint` 行，本单把读指纹移进 helper 后确定性打红 t2（attempt1 vitest 3 failed 之一，另两条是既有残余）；语义未退——helper 先等指纹可见（或新错误）再返回，`onboard.log` 等待与 `act(answer)` 顺序未动；守卫必须随实现更新，不能放宽门或删守卫凑绿。
+  alltextcontents-no-race:
+    decision: '`bindAndReadFingerprint` 取 `.error` 文案用 `allTextContents()` 一次取回；catch 带原始错误；旧提示消失即清 `staleError`；返回前断言指纹格式；`gatewayLog()` 兜底；守卫先剥注释行并加指纹格式检查。'
+    rationale: 铁匠 R1 B1：重绑时旧 `.error` 在 `isVisible()` 与 `textContent()` 两步之间被产品整块重画（`home.ts` `replaceChildren`）撤掉，`textContent()` 干等 30 秒 → 假红（0–300ms 慢应答 51 次里 1 次，30052ms；两步之间加 40ms 2 次里 1 次）；改后同条件重绑 70 次全过。旧写法无此问题，必须改。catch 吞原错误会让消息失实（途中杀 App 79ms 报「30 秒」）。NIT：helper 返回空串/把错误当指纹曾绕过旧守卫，指纹格式断言与注释剥离补上。
 alternatives:
   - option: 改产品：绑定失败时把家里侧原始错误立即推给页面/加日志（如 runtime 存完整错误、界面显示）。
     reason: 没有证据表明产品出错（唯一一次失败页面未知，之后多次通过）；TRIAGE 与 Chief 口径先不改产品；先靠证据断言定位再决定。
@@ -34,7 +37,7 @@ alternatives:
     reason: 会丢掉对「bind() 等终端指纹再作答」的既有保护，且掩盖本单破坏守卫的事实；团队规矩不允许在门/测试上凑绿。
 risks:
   - '`staleError` 区分假设新错误文案与旧错误完全相同时会等满 30 秒（随后超时分支会带出区块文字，仍失败且可见文案）；正常流程不触发。'
-  - 失败消息会带网关日志末尾 8 条（JSON，仅 msg/code 字段，不含凭据/绑定码）与区块文字；归档证据前仍需确认无秘密。
   - 原始偶发未复现时本单只做到「失败自带现场」，根因仍未定——CLOSURE 如实写，不写「根治」类措辞。
   - 用例 1 若真停在等待态（最长 5 分钟等待确认），helper 30 秒超时后会失败（比原 30 秒超时多出诊断但仍失败）——保持原 30 秒判定，不改变语义。
-  - '新守卫对 helper 体做片段/顺序检查（`#home-fingerprint`、`.poll(`、`timeout: 30_000`、`return ''fingerprint''`、指纹返回先于错误抛出）；若 helper 未来改坏到不含这些片段，守卫仍会红；若 Key 点遗漏需后续补。'
+  - 失败消息会带网关日志末尾 8 条（JSON 含 msg/code 及 time/level/window/mode/label/source/result/fingerprint 等字段，均非凭据；注册码/配对码/密钥按网关约定不写日志，铁匠 R1 核实）与区块文字（绑定码输入框值不进 `innerText`）；归档证据前仍需确认无秘密。`gatewayLog()` 读文件/JSON.parse 可能抛错，已 try/catch 兜底不盖掉诊断。
+  - '新守卫先剥注释行再检查 helper 体片段/顺序（`#home-fingerprint`、`.poll(`、`timeout: 30_000`、`return ''fingerprint''`、指纹格式正则、`return shown` 先于错误抛出）；若 helper 未来改坏到不含这些关键点，守卫会红；若遗漏关键点需后续补。'

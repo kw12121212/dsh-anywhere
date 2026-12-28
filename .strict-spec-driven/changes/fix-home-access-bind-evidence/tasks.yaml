@@ -59,7 +59,13 @@ sections:
            e) 整套 spec 5 轮全绿 → `HOMEACCESS_5X_OK`（写 `~/.local/share/dsh-handoff/fix-home-access-bind-evidence/evidence/impl/repeat-homeaccess-5x.log`）；
            a–d 写进 `~/.local/share/dsh-handoff/fix-home-access-bind-evidence/evidence/impl/repro-bind.log`（严格整行标记）；四项必需标记（`HOMEACCESS_FULL_GREEN` / `HOMEACCESS_ERROR_SHOWN` / `HOMEACCESS_TIMEOUT_DIAG` / `HOMEACCESS_ORIGINAL_NOT_REPRODUCED`）齐后写 `HOMEACCESS_ALL_OK`。所有标记如实写，未发生不写。
         3. 流程：删沙盒副本与 /tmp 未跟踪件；确认工作树只有 `e2e/home-access.spec.ts` 与 change 目录改动、`git diff -- src` 为空、树干净、未跟踪 0 → 提交实现（只暂存这两个路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_HOMEACCESS_OK`）→ `strict-spec-cli apply fix-home-access-bind-evidence` 标 `bind-evidence-assertion` complete 提交 → apply 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；主仓回归起跑前按五项全局条件实测，遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档、不合 dev、不清理 worktree**（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: complete
+
+        【R1 返工 · 铁匠 B1】按 `evidence/review/impl-r1-probe/suggest.diff` 修订 `bindAndReadFingerprint`：
+        - `.error` 文案改为 `errorText()` 用 `allTextContents()` 一次取回（不要 `isVisible()` + `textContent()` 两步——重绑时旧提示在两步之间被产品整块重画撤掉，`textContent()` 会干等 30 秒假红）；轮询里遇到 `text === null` 就把 `staleError` 清掉；新错误文案记入 `newError`。
+        - catch 消息改为 `绑定后没有等到指纹或新的错误提示（上限 30 秒）。原始错误：<err 消息>\n区块当前文字：<innerText>\n网关日志末尾：<tail>`（带上原始错误、不再自称 30 秒）；`block.innerText({ timeout: 5_000 })` 与 `gatewayLog()` 都兜底为 `(未取到：…)` 不抛错。
+        - 返回前校验指纹格式 `/^[0-9A-F]{4}( [0-9A-F]{4}){3}$/`，不符抛 `指纹格式不对：<JSON.stringify(shown)>`；合格返回 `shown`。
+        - 普通错误分支仍抛 `绑定未拿到指纹，页面显示错误提示：<newError>`；`staleError`/`allTextContents()`/`5_000`/两条错误文案/`timeout: 30_000` 计数（19）/两处调用与其它断言不变。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-home-access-bind-evidence
@@ -75,9 +81,11 @@ sections:
         test "$(grep -cF "block.locator('#home-bind').click()" "$E")" = 2
         test "$(grep -cF 'timeout: 30_000' "$E")" = 19
         grep -qF 'staleError' "$E"
+        grep -qF 'allTextContents()' "$E"
         grep -qF '5_000' "$E"
         grep -qF '绑定未拿到指纹，页面显示错误提示：' "$E"
-        grep -qF '绑定后 30 秒内既没有指纹也没有新的错误提示' "$E"
+        grep -qF '绑定后没有等到指纹或新的错误提示（上限 30 秒）。原始错误：' "$E"
+        grep -qF '指纹格式不对' "$E"
         grep -qF 'ElectronApplication, Locator, Page' "$E"
         grep -qF '系统没有可用的密钥保管服务' "$E"
         grep -qF '#home-fingerprint' "$E"
@@ -117,22 +125,37 @@ sections:
             expect(answers.map((i) => lines[i]), 'bind() 只作答一次').toEqual(['act(answer)'])
             expect(answers[0], '作答必须在等待之后').toBeGreaterThan(wait)
 
-            // 指纹取自 helper：它必须等 #home-fingerprint 可见（有界轮询），指纹可见时先返回指纹，错误提示只作失败分支。
+            // 指纹取自 helper：等 #home-fingerprint 可见（有界轮询），返回前校验指纹格式，错误提示只作失败分支；检查前先去掉注释行。
             const helper = /^  async function bindAndReadFingerprint\(block: Locator\): Promise<string> \{\n([\s\S]*?)^  \}$/m.exec(spec)?.[1]
             expect(helper, 'e2e/home-access.spec.ts 里找不到 bindAndReadFingerprint(block)').toBeDefined()
-            for (const fragment of ["'#home-fingerprint'", '.poll(', 'timeout: 30_000', "return 'fingerprint'", 'return (await fingerprint.textContent())']) {
-              expect(helper, `bindAndReadFingerprint 必须包含：${fragment}`).toContain(fragment)
+            const helperLines = helper!
+              .split('\n')
+              .map((line) => line.trim())
+              .filter((line) => !line.startsWith('//'))
+            const helperBody = helperLines.join('\n')
+            for (const fragment of [
+              "'#home-fingerprint'",
+              '.poll(',
+              'timeout: 30_000',
+              "return 'fingerprint'",
+              '/^[0-9A-F]{4}( [0-9A-F]{4}){3}$/.test(shown)',
+              '指纹格式不对'
+            ]) {
+              expect(helperBody, `bindAndReadFingerprint 必须包含：${fragment}`).toContain(fragment)
             }
-            const helperLines = helper!.split('\n').map((line) => line.trim())
-            const fpReturn = helperLines.findIndex((line) => line.includes('return (await fingerprint.textContent())'))
+            const shownLine = helperLines.findIndex((line) => line === "const shown = (await fingerprint.textContent()) ?? ''")
+            const formatCheck = helperLines.findIndex((line) => line.includes('/^[0-9A-F]{4}( [0-9A-F]{4}){3}$/.test(shown)'))
+            const fpReturn = helperLines.findIndex((line) => line === 'return shown')
             const errorThrow = helperLines.findIndex((line) => line.includes('绑定未拿到指纹'))
-            expect(fpReturn, 'bindAndReadFingerprint 必须在指纹可见时返回指纹').toBeGreaterThan(-1)
+            expect(shownLine, 'bindAndReadFingerprint 必须读取指纹文本').toBeGreaterThan(-1)
+            expect(formatCheck, 'bindAndReadFingerprint 返回前必须校验指纹格式').toBeGreaterThan(shownLine)
+            expect(fpReturn, 'bindAndReadFingerprint 必须在指纹可见时返回指纹').toBeGreaterThan(formatCheck)
             expect(errorThrow, 'bindAndReadFingerprint 必须在错误提示先出现时带文案失败').toBeGreaterThan(fpReturn)
           })
         ```
         2. 验证：`npx vitest run scripts/e2e-stability.test.mts` 通过（`Test Files  1 passed (1)`、`Tests  8 passed (8)`），其它 7 个 it 未动（diff 核对）。
         3. 提交守卫改动（只暂存 `scripts/e2e-stability.test.mts`，禁 `git add -A`）→ 原样跑本任务 command（EXIT=0 且 `T_GUARD_OK`）→ `strict-spec-cli apply fix-home-access-bind-evidence` 标 `guard-test-update` complete 并提交 → 原样跑修订后的 t2 门（五项条件实测；`pixel-offline` 512MiB 15s、`ChatPanel` loadEarlier 若再现按裁决停手回报、最多一次重跑）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。
-      status: complete
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-home-access-bind-evidence
@@ -147,6 +170,10 @@ sections:
         grep -qF 'timeout: 30_000' "$G"
         grep -qF '#home-fingerprint' "$G"
         grep -qF '绑定未拿到指纹' "$G"
+        grep -qF '指纹格式不对' "$G"
+        grep -qF 'return shown' "$G"
+        grep -qF "const shown = (await fingerprint.textContent()) ?? ''" "$G"
+        grep -qF '^[0-9A-F]{4}( [0-9A-F]{4}){3}$' "$G"
         base=$(git merge-base HEAD dev)
         test -n "$base"
         test -z "$(git status --porcelain)"
@@ -159,8 +186,8 @@ sections:
         echo T_GUARD_OK
   Verification:
     final-gate:
-      text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-home-access-bind-evidence` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/home-access.spec.ts` 含 `bindAndReadFingerprint` 签名、2 处调用、旧 `textContent()` 0 处、`#home-bind` 点击 2 处、`timeout: 30_000` 恰 19 处、`staleError`、`5_000`、两条错误文案、`Locator` import、用例 6 断言在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件、`scripts/e2e-stability.test.mts` 与 change 目录、非测试文件 0 改动；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2582 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 3/completeTasks 3）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-home-access-bind-evidence/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。**主仓回归起跑前按既有五条实测**（主仓 cwd 活跃 0；全机无别人 vitest/playwright/e2e/test:coverage/Gradle 客户端；Kotlin/Gradle 守护不忙 ticks 增量 >20 才算忙；e2e 锁 FREE；load1 < 1.0 连续约 60 秒），遇争用保留证据停手回报、最多一次重跑。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。'
-      status: complete
+      text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-home-access-bind-evidence` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/home-access.spec.ts` 含 `bindAndReadFingerprint` 签名、2 处调用、旧 `textContent()` 0 处、`#home-bind` 点击 2 处、`timeout: 30_000` 恰 19 处、`staleError`、`allTextContents()`、`指纹格式不对`、`5_000`、两条错误文案、`Locator` import、用例 6 断言在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件、`scripts/e2e-stability.test.mts` 与 change 目录、非测试文件 0 改动；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2582 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 3/completeTasks 3）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-home-access-bind-evidence/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。**主仓回归起跑前按既有五条实测**（主仓 cwd 活跃 0；全机无别人 vitest/playwright/e2e/test:coverage/Gradle 客户端；Kotlin/Gradle 守护不忙 ticks 增量 >20 才算忙；e2e 锁 FREE；load1 < 1.0 连续约 60 秒），遇争用保留证据停手回报、最多一次重跑。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。'
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-home-access-bind-evidence
