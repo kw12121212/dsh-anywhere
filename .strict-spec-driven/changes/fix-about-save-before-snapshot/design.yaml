@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-about-save-before-snapshot
+approach:
+  - 在 `SettingsAboutTab.tsx` 的 `handleSaveSource` 开头加一行守卫：`if (info === null && !sourceTouchedRef.current) return`（快照未到且用户未输入时不提交），保留 `handleClearSource` 与输入框在快照未到时的可用性；新增 2 条 deferred 单测锁定「未输入不提交」「已输入照常提交且晚到快照不覆盖」与「快照到达后填上已存源」；先加测试看旧红、再改产品、再做变异验证。
+decisions:
+  guard-save-untouched:
+    decision: 守卫放在 `handleSaveSource` 开头（`if (info === null && !sourceTouchedRef.current) return`），在 `sourceTouchedRef.current = true` 之前；不改按钮/输入框 DOM 状态。
+    rationale: 快照未到、未触碰时 `sourceInput` 是空串，提交会清掉已存源；用户已输入（touched）或快照已到（info 非空）时保存行为不变。不改按钮状态延续上一单「挂载完成前不禁用输入框与保存」的取舍，且保留「输入后立即保存」可用（上一单既有测试语义）。
+  keep-clear:
+    decision: 不改 `handleClearSource`；快照未到时的显式清除仍提交空串。
+    rationale: 既有测试「清除在途时晚到的快照不把已存源填回输入框」锁定该行为；清除是显式意图，不是误触；本单只堵「保存把空串当清源」。
+  deferred-tests:
+    decision: 新增 2 条回归单测（deferred `officeAboutInfo`）；NIT「未绑定输入框填已存源」并入 T-A 断言；NIT「保存处置位」保留原置位并由 T-B 覆盖保存竞态、不造不可达用例。
+    rationale: deferred promise 让快照晚到与机器快慢无关、每次必现；保存处置位在 UI 上无法与 `onInput` 置位分离（输入必先置位），只有去掉 `handleSaveSource` 置位才会 12 条仍绿——如实记残余，不硬造不可达测试。
+  lane-light:
+    decision: lane light，无 delta spec / tech / scene。
+    rationale: 只堵一个 UI 竞态（保存把空串当清源），不改规格要求、接口或产品契约；无 actor 流程变更。
+alternatives:
+  - option: 快照未到时禁用保存/清除按钮。
+    reason: 清除在快照未到时已有测试锁定且是显式意图；禁保存影响「输入后立即保存」与快照慢/失败时的可用性；上一单已否决「挂载前禁用」。只挡误清源提交即可。
+  - option: '`handleSaveSource` 里 `sourceInput === ''''` 就不提交。'
+    reason: 快照到达后用户删空输入再点保存的语义会改变（原本由主进程判空串=清源，清除按钮是正规路径）；且空串只有在未触碰+快照未到窗口才是误触。按 `info === null && !touched` 判更准。
+  - option: 改主进程 `setUpdateSource`：空串不清源。
+    reason: '`handleClearSource` 依赖上送空串清源（上一单已否决，方向错）。'
+  - option: 挂载完成前禁用输入框与保存。
+    reason: 延续上一单已否决备选：影响快照慢/失败时输入更新源的可用性；本单无需扩大 UI 行为变化。
+risks:
+  - 守卫只挡「快照未到且未触碰」窗口；`officeAboutInfo` 失败/永不 resolve 时保存会一直不提交（直到用户输入置位）。原先此时保存会误清源，不提交更安全；要保存可先输入值。
+  - NIT「保存处置位」无法用 UI 单独观察（`onInput` 已先置位，去掉保存处置位 12 条仍绿）；保留该行作防御，并如实记残余。
+  - 新测试依赖 deferred promise 的微任务时序（`flush(25ms)` 足够，沿用现有测试写法）；若旧红不是 `officeSetUpdateSource` 未被调用失败（而是别的形态），须停手核因。

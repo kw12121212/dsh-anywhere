@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-about-save-before-snapshot
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 只改 2 个文件（`src/renderer/pixel/SettingsAboutTab.tsx` 与 `SettingsAboutTab.test.tsx`）：在 `handleSaveSource` 开头加守卫 `if (info === null && !sourceTouchedRef.current) return`（挂载快照未到、用户也没输入过时，输入框只是空串，点保存会把空串发给主进程清掉已存更新源——不提交）；不改 `handleClearSource`、不改主进程、不改 i18n、不改 e2e。新增 2 条单测：① 快照未到、未输入时点保存不提交空串，快照到达后未绑定未操作时输入框填上已存源且保存可用（覆盖 R2 NIT「未绑定输入框填已存源无用例」）；② 快照未到、已输入时保存仍提交该地址，晚到快照不覆盖（保存竞态）。
+  why:
+    - '`fix-about-source-late-snapshot`（归档/合并后 12-27）的铁匠 R1 §8 / R2 §6 登记的既有问题（读代码判断、未实测）：关于页挂载快照经异步 IPC 读回，快照未到且用户什么都没输时点「保存」，`sourceInput` 是空串，`officeSetUpdateSource('''')` 会让主进程清掉已存的更新源（`office-update-ipc.ts` 的 `setUpdateSource` 空串=清源）。R1 建议「另开小单，例如未触碰且快照未到时不提交」；R2 NIT 两条（未绑定输入框填已存源无用例；保存处置位无用例）可并入。本单即此小单。'
+scope:
+  in:
+    - '`SettingsAboutTab.tsx`：`handleSaveSource` 开头加守卫 `if (info === null && !sourceTouchedRef.current) return`（加一行注释说明：快照未到且未输入时点保存会把空串发给主进程清掉已存更新源，等待快照到达或用户输入后再保存）；该守卫在 `sourceTouchedRef.current = true` 之前。其余不改：`handleClearSource` 仍允许快照未到时显式清除（既有测试锁定）；输入框仍可在快照到达前输入（输入即置 touched，保存照常提交）。'
+    - '`SettingsAboutTab.test.tsx` 新增 2 条单测（延迟 `officeAboutInfo` 的 deferred promise 确定性复现）：① 快照未到、未输入时点保存不调用 `officeSetUpdateSource`；快照到达（未绑定、带已存源）后输入框填上已存源、保存仍可用（点保存提交已存源）；② 快照未到、已输入 URL 时点保存仍以该 URL 提交；随后晚到快照不覆盖已输入值。既有 10 条断言/内容不放宽（共 12 条）。'
+    - 证据（`~/.local/share/dsh-handoff/fix-about-save-before-snapshot/evidence/impl/`）：`repro-save-guard.log`（严格整行标记）——旧产品（dev `625edd8b`）上只加新测试的旧红（T-A 红：断言 `officeSetUpdateSource` 未被调用失败，记实际调用参数空串）；变异（去守卫→T-A 红；守卫去掉 `!sourceTouchedRef.current`→T-B 红；去 `handleSaveSource` 的置位→12 条仍过，如实记 NIT）；改后全文件 `12 passed (12)`；`repeat-save-guard-3x.log` 3 轮全过。t1（静态 + typecheck + 单文件 vitest）与 t2（622B 完整回归 + verify 2/2）门。
+  out:
+    - 不改主进程/接口/校验（`office-update-ipc.ts`、`office-update-service.ts` 等）；不改 i18n 文案、不改 e2e/`pixel-about-update.spec.ts`；不改 `handleClearSource` 行为与清除请求；不改输入框可输入/只读逻辑与既有置位点数量（`sourceTouchedRef.current = true` 仍 3 处）；不改 `vitest.config.mts` 与其它测试文件。
+unchanged_behavior:
+  - 既有 10 条 `SettingsAboutTab.test.tsx` 用例的断言与行为（含：晚到快照不覆盖用户已输入、已绑定时快照为准且只读、清除在途时晚到快照不填回、清除→已清除、HTTPS 拒绝、英文无未本地化中文等）；清除按钮在快照未到时仍可显式清源；输入框在快照未到时仍可输入；主进程的 HTTPS/凭证/绑定校验与空串清源语义；`sourceTouchedRef` 三处置位（输入/保存/清除）。
