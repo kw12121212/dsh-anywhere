@@ -102,7 +102,7 @@ sections:
   Verification:
     final-gate:
       text: 验证门：静态口径（`ChatScrollSupport.kt` 防抖保存/常量/onDispose 仍在；`HydrationAnchorTest.kt` 2 新 @Test 共 37；新结构测试 3 its；证据标记与 3 轮）+ 622B 完整回归（worktree：vitest **180/2587**、结构测试文件 3 tests、e2e 226、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-persist-on-scroll
