@@ -17,7 +17,7 @@ sections:
         2. **改结构测试** `scripts/android-anchor-persist-on-scroll.test.mts`（仍 3 个 `it`）：① 锁防抖块含 `var wasAway = false`、`if (awayNow && key != null)`、`latestOnSave(false, key, offset)`、`wasAway = true`、`else if (wasAway)`、`latestOnSave(true, null, 0)`、`wasAway = false`，且全文**无** `else latestOnSave(true`；并锁 `val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0`；② 常量/引用计数；③ 两页面共用。先在改产品前跑 → 旧红（记 failed 数）。
         3. **证据** `repro-anchor-persist.log`（严格整行标记；原件不覆盖）：保留既有标记；`ANCHOR_MUTATIONS` 增补第 4 条并在新标记 `ANCHOR_WASAWAY_MUTATION` 下记实跑结果（临时把 `else if (wasAway)` 改回 `else latestOnSave(true, null, 0)` → 结构测试红；复原后 sha 一致 + `git diff --quiet` 0；原始输出归档）；改后 `ANCHOR_GREEN`（3 passed）、3 轮 `ANCHOR_3X_OK`、`ANCHOR_ALL_OK`；gradle `ANCHOR_GRADLE` 仍 37 tests/0 failures（JVM 测试不变）。
         4. **提交流程**：提交返工（只改 `ChatScrollSupport.kt` + `scripts/android-anchor-persist-on-scroll.test.mts`；显式路径禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_ANCHOR_OK`）→ apply 标 `anchor-persist` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（EXIT=0 且 `T2_FINAL_OK`；期望 vitest **181 文件 / 2587 tests**、结构测试 3 tests、e2e 226、core 154/1570/0）→ 归档证据 `gate-t1/attempt2`、`gate-t2/attempt2`、repro → 更新 HANDOFF/STATUS 返工态（归因按 D1、wasAway、提交链、门数字；`SHA256SUMS` 实施态重算）→ 回报。**不归档/不合 dev/不清理 worktree**（等铁匠 R2）。现在 01:35。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-persist-on-scroll
