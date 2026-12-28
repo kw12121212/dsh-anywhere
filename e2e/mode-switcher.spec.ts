@@ -43,6 +43,65 @@ async function clickClosing(win: Page, selector: string): Promise<void> {
   })
 }
 
+// 【mode-switcher:438 取证】用例 5 的 `#load-failed` 15 秒未出现的偶发（只在 fix-flaky-test-timing 第 3 轮出现过一次，根因未定）：
+// 失败时附上现场诊断（可见 section、window.dsh.getState()、窗口列表、页面 URL），用来区分「主进程卡住」「getState 晚到覆盖推送」等假设。
+// 只在失败路径调用，每项 5 秒超时保护、不抛错；不改断言与超时值。
+async function loadFailedDiagnostics(page: Page, app: ElectronApplication): Promise<string> {
+  const guard = async (label: string, fn: () => Promise<unknown>): Promise<string> => {
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('5 秒超时')), 5_000)
+    })
+    try {
+      const value = await Promise.race([fn(), timeout])
+      return `${label}: ${typeof value === 'string' ? value : JSON.stringify(value)}`
+    } catch (err) {
+      return `${label}: (未取到：${err instanceof Error ? err.message : String(err)})`
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+  const lines: string[] = []
+  lines.push(await guard('页面 URL', async () => page.url()))
+  lines.push(
+    await guard('可见 section id', () =>
+      page.evaluate(() => {
+        const ids = Array.from(document.querySelectorAll('section'))
+          .filter((s) => !s.hidden)
+          .map((s) => s.id)
+        return ids.length > 0 ? ids : ['(无)']
+      })
+    )
+  )
+  lines.push(
+    await guard('window.dsh.getState()', () =>
+      page.evaluate(async () => {
+        // preload 的 getState 是 ipcRenderer.invoke 的返回（Promise），必须 await 再序列化，否则只会得到 {}
+        const dsh = (window as unknown as { dsh?: { getState?: () => Promise<unknown> } }).dsh
+        if (!dsh || typeof dsh.getState !== 'function') return '(无 window.dsh.getState)'
+        return JSON.stringify(await dsh.getState())
+      })
+    )
+  )
+  lines.push(
+    await guard('app.windows() URL', async () =>
+      app.windows().map((w) => (w.isClosed() ? '(closed)' : w.url()))
+    )
+  )
+  return lines.join('\n')
+}
+
+async function expectLoadFailedVisible(page: Page, app: ElectronApplication): Promise<void> {
+  try {
+    await expect(page.locator('#load-failed')).toBeVisible({ timeout: 15_000 })
+  } catch (err) {
+    const diag = await loadFailedDiagnostics(page, app)
+    throw new Error(
+      `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}\n--- 现场诊断 ---\n${diag}`
+    )
+  }
+}
+
 async function clickMenuItem(app: ElectronApplication, menuLabel: string, itemLabel: string): Promise<void> {
   const clicked = await app.evaluate(
     ({ Menu }, { mLabel, iLabel }) => {
@@ -435,7 +494,8 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await mainPage.waitForLoadState('domcontentloaded')
 
       // 不可达错误页显示干净地址与 reasons.ts 的「连接被拒绝」文案
-      await expect(mainPage.locator('#load-failed')).toBeVisible({ timeout: 15_000 })
+      // （经 expectLoadFailedVisible：mode-switcher:438 的 15 秒未出现偶发取证，失败时附现场诊断）
+      await expectLoadFailedVisible(mainPage, app)
       await expect(mainPage.locator('#failed-url')).toHaveText(deadUrl)
       await expect(mainPage.locator('#failed-reason')).toContainText('连接被拒绝')
 
