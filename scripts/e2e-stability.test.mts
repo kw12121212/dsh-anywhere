@@ -160,13 +160,25 @@ describe('e2e 稳定性（fix-e2e-stability-offline-clear）', () => {
     expect(body, 'e2e/home-access.spec.ts 里找不到 bind()').toBeDefined()
     // 按整行匹配，注释掉的语句不算。
     const lines = body!.split('\n').map((line) => line.trim())
-    const shown = lines.findIndex((line) => line.startsWith('const shown = await ') && line.includes("'#home-fingerprint'"))
+    const shown = lines.findIndex((line) => line === 'const shown = await bindAndReadFingerprint(block)')
     const wait = lines.findIndex((line) => /^await expect\.poll\(.*'onboard\.log'.*\{ timeout: [\d_]+ \}\)\.toContain\(shown!?\)$/.test(line))
     const answers = lines.flatMap((line, i) => (/^act\(/.test(line) ? [i] : []))
-    expect(shown, 'bind() 必须先取得桌面显示的指纹').toBeGreaterThan(-1)
+    expect(shown, 'bind() 必须先经 bindAndReadFingerprint(block) 取得桌面显示的指纹').toBeGreaterThan(-1)
     expect(wait, 'bind() 必须有界等待 onboard.log 出现桌面显示的指纹').toBeGreaterThan(shown)
     expect(answers.map((i) => lines[i]), 'bind() 只作答一次').toEqual(['act(answer)'])
     expect(answers[0], '作答必须在等待之后').toBeGreaterThan(wait)
+
+    // 指纹取自 helper：它必须等 #home-fingerprint 可见（有界轮询），指纹可见时先返回指纹，错误提示只作失败分支。
+    const helper = /^  async function bindAndReadFingerprint\(block: Locator\): Promise<string> \{\n([\s\S]*?)^  \}$/m.exec(spec)?.[1]
+    expect(helper, 'e2e/home-access.spec.ts 里找不到 bindAndReadFingerprint(block)').toBeDefined()
+    for (const fragment of ["'#home-fingerprint'", '.poll(', 'timeout: 30_000', "return 'fingerprint'", 'return (await fingerprint.textContent())']) {
+      expect(helper, `bindAndReadFingerprint 必须包含：${fragment}`).toContain(fragment)
+    }
+    const helperLines = helper!.split('\n').map((line) => line.trim())
+    const fpReturn = helperLines.findIndex((line) => line.includes('return (await fingerprint.textContent())'))
+    const errorThrow = helperLines.findIndex((line) => line.includes('绑定未拿到指纹'))
+    expect(fpReturn, 'bindAndReadFingerprint 必须在指纹可见时返回指纹').toBeGreaterThan(-1)
+    expect(errorThrow, 'bindAndReadFingerprint 必须在错误提示先出现时带文案失败').toBeGreaterThan(fpReturn)
   })
 
   // pixel-player-avatar「对话 ③」：进建筑有 250ms 镜头过渡，过渡中读白板热区换算坐标再点击会落错格，avatar-prompt 不出现
