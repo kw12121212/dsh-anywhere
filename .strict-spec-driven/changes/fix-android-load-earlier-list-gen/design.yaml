@@ -15,6 +15,9 @@ decisions:
   test-only-scope:
     decision: 新方案只改 `scripts/android-load-earlier-stale-guard.test.mts`，不改产品、不跑 gradle。
     rationale: 撤销 `rowsGen` 后产品与 dev 相同，行为无变化；结构测试的次序锁即可覆盖 backlog 项（#5），无须再编译 Android app。
+  lane-light:
+    decision: lane light，无 delta spec / tech / scene。
+    rationale: 只改一份结构测试、无产品语义/接口/行为变化。
 alternatives:
   - option: 方案 B：保留 `rowsGen`，把判断挪到 `loadingEarlier = false` 之后与游标守卫并列，并给 Chat、Room 各补一条行为单测（需放开不回 `android/app/src/test`）。
     reason: 前提未证实（5000 轮 0 例）、会给活跃聊天误丢正确页（约 79%），且引入产品行为变化与更大范围；铁匠推荐 A，不采纳 B。
