@@ -1,0 +1,151 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-vi-waitfor-budget
+sections:
+  Implementation:
+    waitfor-budget:
+      text: |-
+        修 `vi.waitFor` 默认 1s 上限（backlog 第 1 项；`fix-flaky-test-timing` CLOSURE §5 残余）：给 5 个渲染层单测文件的等待统一显式 5 秒预算（本地 helper；产品零改动、不改 `testTimeout`、不改断言）。L1 light。
+
+        1. **先做现状测量与行为验证**（/tmp 沙盒/临时副本；不改主仓；跑完删）：
+           a) 测量：把 5 个测试文件的副本改成给等待加计时包装（记录每次耗时），跑一次 5 文件（`npx vitest run` 5 路径）→ 记录最长等待与分布（照实数字；原样重跑不覆盖原件）→ `WAITFOR_MEASURED`；
+           b) 沙盒小测试（如 `src/renderer/pixel/zz-sandbox-waitfor.test.ts`，跑完删）验证 helper 行为：条件永假时新 `waitFor` 约 5 秒失败（记实际耗时）→ `WAITFOR_DEFAULT_5S`；传 `{ timeout: 150 }` 时约 150ms 失败 → `WAITFOR_OVERRIDE`；条件立即成立时立即返回（记耗时 <50ms）；
+           c) 基线 5 文件 `276 passed`（改前）。
+        2. **修改 5 个测试文件**（只这 5 个 + change 目录；`src/` 其余零改动）：
+           - 文件与计数：`src/renderer/pixel/ChatPanel.test.tsx`（88 处）、`src/renderer/pixel/main.test.tsx`（14）、`src/renderer/pixel/PixelShell.test.tsx`（14）、`src/renderer/pixel/ManageAgentsPanel.test.tsx`（14）、`src/renderer/pixel/ManageBotsPanel.test.tsx`（1）。
+           - 每个文件在 import 之后加（签名与文案固定，门会 grep；注释写清「vi.waitFor 默认 1 秒、测试预算 15 秒」；**注释里不要出现带左括号的 `vi.waitFor(` 字样**，门按每文件 `vi.waitFor(` 恰 1 处=helper 内）：
+             ```ts
+             const WAIT_FOR_TIMEOUT_MS = 5_000
+             // vi.waitFor 默认只等 1 秒（本套测试单用例预算 15 秒）：统一显式 5 秒预算，慢机器/高负载下不因默认值假红；调用处传的 options 可覆盖。
+             function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {
+               return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })
+             }
+             ```
+             （options **必须在 spread 之后**，这样调用处的 `{ timeout: 4000 }`/`{ timeout: 1500 }` 覆盖默认。）
+           - 把该文件所有 `await vi.waitFor(` 改为 `await waitFor(`（计数 88/14/14/14/1；`await vi.waitFor(` 0 处；`vi.waitFor(` 恰 1 处）；ChatPanel 的 `timeout: 4000`×2、`timeout: 1500`×2 原样保留；断言/用例/`flush` 等其它 helper 不动。
+        3. **改后验证与证据**：5 文件一次全过 `276 passed` → `WAITFOR_FILES_GREEN`；5 文件连跑 3 轮全 276 passed → `WAITFOR_3X_OK`（`repeat-waitfor-3x.log`）；a–d 必需标记齐写 `WAITFOR_ALL_OK`；全部写进 `~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/impl/repro-waitfor.log`（严格整行标记）。
+        4. 流程：删沙盒/临时件；确认工作树只有这 5 个测试文件与 change 目录改动、树干净、未跟踪 0 → 提交实现（只暂存这 5 文件与 change 目录，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_WAITFOR_OK`）→ `strict-spec-cli apply fix-vi-waitfor-budget` 标 `waitfor-budget` complete 提交 → apply 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；主仓回归起跑前按五项全局条件实测，注意 Node 24 的 `MainThread` 修后口径；遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档、不合 dev、不清理 worktree**（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-vi-waitfor-budget
+        D=/tmp/vi-waitfor-budget
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/impl
+        files="src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/main.test.tsx src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/ManageBotsPanel.test.tsx"
+        for F in $files; do
+          test -s "$F"
+          grep -qF 'const WAIT_FOR_TIMEOUT_MS = 5_000' "$F"
+          grep -qF 'function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {' "$F"
+          grep -qF 'return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })' "$F"
+          test "$(grep -cF 'vi.waitFor(' "$F")" = 1
+          n=$(grep -cF 'await vi.waitFor(' "$F" || true)
+          test "$n" = 0
+        done
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ChatPanel.test.tsx)" = 88
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/main.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/PixelShell.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ManageAgentsPanel.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ManageBotsPanel.test.tsx)" = 1
+        test "$(grep -cF 'timeout: 4000' src/renderer/pixel/ChatPanel.test.tsx)" = 2
+        test "$(grep -cF 'timeout: 1500' src/renderer/pixel/ChatPanel.test.tsx)" = 2
+        test -s "$EI/repro-waitfor.log"
+        for m in WAITFOR_MEASURED WAITFOR_DEFAULT_5S WAITFOR_OVERRIDE WAITFOR_FILES_GREEN WAITFOR_ALL_OK; do grep -qxF "$m" "$EI/repro-waitfor.log"; done
+        test -s "$EI/repeat-waitfor-3x.log"
+        grep -qxF 'WAITFOR_3X_OK' "$EI/repeat-waitfor-3x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(src/renderer/pixel/(ChatPanel|main|PixelShell|ManageAgentsPanel|ManageBotsPanel)\.test\.tsx|\.strict-spec-driven/changes/fix-vi-waitfor-budget/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npx vitest run $files > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Tests[[:space:]]+276 passed \(276\)' "$D/t1-vitest.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
+        echo T1_WAITFOR_OK
+  Verification:
+    final-gate:
+      text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-vi-waitfor-budget` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（5 个测试文件各含 helper 签名/`WAIT_FOR_TIMEOUT_MS = 5_000`/`...options` 展开行、每文件 `vi.waitFor(` 恰 1 处、`await vi.waitFor(` 0 处、`await waitFor(` 计数 88/14/14/14/1、ChatPanel `timeout: 4000`×2 与 `timeout: 1500`×2 在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改这 5 个 test 文件与 change 目录、非测试文件 0 改动；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src 除这 5 个 test 文件外）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2582 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。**主仓回归起跑前按既有五条实测**（主仓 cwd 活跃 0；全机无别人 vitest/playwright/e2e/test:coverage/Gradle 客户端（注意 Node 24 的 `comm=MainThread` 口径）；Kotlin/Gradle 守护不忙 3 秒 ticks 增量 >20 才算忙；e2e 锁 FREE；load1 < 1.0 连续约 60 秒），遇争用保留证据停手回报、最多一次重跑。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。'
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-vi-waitfor-budget
+        D=/tmp/vi-waitfor-budget
+        mkdir -p "$D"
+        files="src/renderer/pixel/ChatPanel.test.tsx src/renderer/pixel/main.test.tsx src/renderer/pixel/PixelShell.test.tsx src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/ManageBotsPanel.test.tsx"
+        for F in $files; do
+          test -s "$F"
+          grep -qF 'const WAIT_FOR_TIMEOUT_MS = 5_000' "$F"
+          grep -qF 'function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {' "$F"
+          grep -qF 'return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })' "$F"
+          test "$(grep -cF 'vi.waitFor(' "$F")" = 1
+          n=$(grep -cF 'await vi.waitFor(' "$F" || true)
+          test "$n" = 0
+        done
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ChatPanel.test.tsx)" = 88
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/main.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/PixelShell.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ManageAgentsPanel.test.tsx)" = 14
+        test "$(grep -cF 'await waitFor(' src/renderer/pixel/ManageBotsPanel.test.tsx)" = 1
+        test "$(grep -cF 'timeout: 4000' src/renderer/pixel/ChatPanel.test.tsx)" = 2
+        test "$(grep -cF 'timeout: 1500' src/renderer/pixel/ChatPanel.test.tsx)" = 2
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/renderer/pixel/(ChatPanel|main|PixelShell|ManageAgentsPanel|ManageBotsPanel)\.test\.tsx|\.strict-spec-driven/changes/fix-vi-waitfor-budget/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.test\.tsx?|\.strict-spec-driven/changes/fix-vi-waitfor-budget/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src | grep -vE '^src/renderer/pixel/(ChatPanel|main|PixelShell|ManageAgentsPanel|ManageBotsPanel)\.test\.tsx$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-vi-waitfor-budget > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

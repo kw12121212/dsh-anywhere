@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-vi-waitfor-budget
+approach:
+  - '在 5 个渲染层单测文件顶部各加一个 3 行的本地 `waitFor` helper（显式 `WAIT_FOR_TIMEOUT_MS = 5_000`，`vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })`，调用方的 options 覆盖默认），把 131 处 `await vi.waitFor(` 机械替换为 `await waitFor(`；保留 4 处显式 timeout。先做现状测量与 helper 行为验证（沙盒：计时包装测最长等待、永假条件 5s 失败、{ timeout: 150 } 覆盖 150ms 失败、立即成立立即返回），再改文件、跑 5 文件一次与 3 轮、t1/t2。'
+decisions:
+  local-waitfor-helper:
+    decision: 每文件本地 helper 给 `vi.waitFor` 显式 5 秒预算（默认 1s 换成 5s），调用处显式 timeout 保留并覆盖。
+    rationale: 'Vitest `vi.waitFor` 默认 1s，与项目 `testTimeout: 15_000` 不匹配（95 文件并发 + 覆盖率下曾放宽）；131 处里 127 处依赖隐式 1s。显式预算 + options 覆盖让每个等待的预算可见、可调，单点（helper）即可改；不属于「加大超时凑绿」（当前 276 tests 全过无红），是消除隐式默认。'
+  no-shared-module:
+    decision: 不新建共享模块（如 `src/renderer/pixel/test-wait.ts`），每文件 3 行 helper 重复。
+    rationale: 非测试文件会进 `coverage.include` 且被像素入口可达性扫描当不可达模块（须改扫描白名单），扩大范围；5 份 3 行 helper 更省且不碰产品/扫描口径。
+  keep-config-assertions:
+    decision: 不改 `vitest.config.mts` 的 `testTimeout`，不改断言/用例，只改等待写法。
+    rationale: '`vi.waitFor` 的默认上限独立于 `testTimeout`，调全局超时既不治 1s 默认又影响 180 个文件；断言/用例不动保证最小改动、结果等价。'
+  lane-light:
+    decision: lane light，无 delta spec / tech / scene（纯测试等待写法，无用户可观察行为变化，无 actor 流程）。
+    rationale: 只改测试等待的预算写法，不改产品语义、接口或标准；无主规格或场景需要变更（技能要求：无 actor 流程时记录不适用理由）。
+alternatives:
+  - option: 改 `vitest.config.mts` 的 `testTimeout` 到 30s / 60s。
+    reason: 治不到根因：`vi.waitFor` 的 1s 默认不随 `testTimeout` 变；且全局放大影响全部 180 文件、掩盖其它超时，属于加大超时凑绿。
+  - option: '只给若干可疑用例逐处加 `{ timeout: 5000 }`。'
+    reason: 覆盖不全：其余 127 处仍靠隐式 1s；风格不一致；以后新增 `vi.waitFor` 又回到 1s 默认。
+  - option: 新建共享 helper 模块（如 `src/renderer/pixel/test-wait.ts`）给 5 文件共用。
+    reason: 非测试文件进覆盖率 include 且会被像素入口可达性扫描判为不可达（需改白名单）；扩大范围。
+  - option: '131 处逐处写 `vi.waitFor(cb, { timeout: 5_000 })`。'
+    reason: 131 处重复字面量；将来改预算要改 131 处；易漏改。
+risks:
+  - 'helper 里 options 位置写反（`{ ...options, timeout: WAIT_FOR_TIMEOUT_MS }`）会让 4 处显式 4000/1500 覆盖失效；必须 `{ timeout: WAIT_FOR_TIMEOUT_MS, ...options }`，门检查 4 处显式 timeout 仍在且单测验证覆盖（`WAITFOR_OVERRIDE`）。'
+  - 5s 默认让真正卡死的等待晚 4 秒报错（每用例仍 ≤ testTimeout 15s）；仍会红、不假绿，可接受。
+  - 5 个文件 131 处机械替换可能漏改/错改：门按每文件 `await vi.waitFor(`=0、`vi.waitFor(`=1（仅 helper 内）、`await waitFor(` 计数 88/14/14/14/1 与显式 timeout 计数检查；typecheck 兜类型。
