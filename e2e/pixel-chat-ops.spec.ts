@@ -173,7 +173,7 @@ async function openOpsSession(options: { langEnv?: string; readOnly?: boolean; t
 
   env.XDG_CONFIG_HOME = userDataDir
   seedPixelMode(userDataDir)
-  const app = await electron.launch({ args: ['.', OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env })
+  const app = await electron.launch({ args: ['.', OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
   const mainStd: string[] = []
   const proc = app.process()
   proc.stdout?.on('data', (d) => mainStd.push(String(d)))

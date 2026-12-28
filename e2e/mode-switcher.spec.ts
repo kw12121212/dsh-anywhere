@@ -19,7 +19,8 @@ function cleanEnv(xdgDir: string): Record<string, string> {
 async function launchApp(userDataDir: string, xdgDir: string, extraArgs: string[] = []): Promise<ElectronApplication> {
   return electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, ...extraArgs],
-    env: cleanEnv(xdgDir)
+    env: cleanEnv(xdgDir),
+    timeout: 30_000
   })
 }
 

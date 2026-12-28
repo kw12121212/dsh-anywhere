@@ -75,7 +75,7 @@ async function openManageSession(
   }
 
   env.XDG_CONFIG_HOME = userDataDir
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined
     await expect.poll(() => ((found = app.windows().find((p) => match(p.url()))), found !== undefined)).toBe(true)

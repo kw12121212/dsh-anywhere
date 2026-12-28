@@ -88,7 +88,7 @@ async function openToolsSession(
   }
 
   env.XDG_CONFIG_HOME = userDataDir
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
   const mainStd: string[] = []
   const proc = app.process()
   proc.stdout?.on('data', (d) => mainStd.push(String(d)))

@@ -18,7 +18,7 @@ test.beforeAll(async () => {
     }
   }
   env['XDG_CONFIG_HOME'] = xdgDir
-  app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
+  app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
 })
 
 test.afterAll(async () => {
@@ -141,7 +141,7 @@ test('首启旧配置只读导入：仅导入合法 harnessURL，不复制 Cooki
     if (value !== undefined && key !== 'ELECTRON_RENDERER_URL') env[key] = value
   }
   env['XDG_CONFIG_HOME'] = freshXdg
-  const legacyApp = await electron.launch({ args: ['.', `--user-data-dir=${freshUserData}`], env })
+  const legacyApp = await electron.launch({ args: ['.', `--user-data-dir=${freshUserData}`], env, timeout: 30_000 })
   try {
     const page = await legacyApp.firstWindow()
     await page.waitForLoadState('domcontentloaded')
