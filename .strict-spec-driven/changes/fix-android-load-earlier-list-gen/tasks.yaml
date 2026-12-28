@@ -19,7 +19,7 @@ sections:
            - 复原后 `git diff base -- android` 空且 `git diff base --stat` 只有测试文件 + change 目录 → `ORDER_LOCK_PRODUCT_UNCHANGED`；
            - `npx vitest run "$T"` → `Tests 4 passed (4)` → `ORDER_LOCK_GREEN`；连跑 3 轮全 4 passed → `repeat-order-lock-3x.log` 写 `ORDER_LOCK_3X_OK`；标记齐 → `ORDER_LOCK_ALL_OK`。
         4. 提交实现（只 `scripts/android-load-earlier-stale-guard.test.mts` 一个业务文件 + 显式路径；禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_ORDER_LOCK_OK`）→ `strict-spec-cli apply` 标回 `rows-gen-guard` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B + verify 2/2；期望 vitest 180/2584、e2e 226、core 154/1570/0；EXIT=0 且 `T2_FINAL_OK`）→ 归档证据、更新 HANDOFF/STATUS 返工态、回报（提交链、门结果、真实时间与数字、证据路径、偏差）。**不归档/不合 dev/不清理 worktree**（等铁匠 R2）。现在 22:55。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-list-gen
