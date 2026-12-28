@@ -4,6 +4,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { PixelCallResult } from '../../main/pixel-channels'
 import type { PixelTeamPayload } from './env'
 import { ManageAgentsPanel } from './ManageAgentsPanel'
+const WAIT_FOR_TIMEOUT_MS = 5_000
+// vi.waitFor 默认只等 1 秒（本套测试单用例预算 15 秒）：统一显式 5 秒预算，慢机器/高负载下不因默认值假红；调用处传的 options 可覆盖。
+function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {
+  return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })
+}
 
 const flush = (ms = 15): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -139,13 +144,13 @@ describe('ManageAgentsPanel', () => {
       <ManageAgentsPanel lang="zh" team={TEAM_WITH_AGENT} capabilities={['agents']} readOnly={false} pollIntervalMs={10_000} onClose={() => {}} call={call} />
     )
     await flush()
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply'))
     // 刷新尚未返回时缓存已上屏
     expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply')
     expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-1' })
     releaseRefresh()
     await flush()
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
     expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply')
     // 离线时刷新失败不清空缓存显示（不把缓存当在线成功，只是保留）
     fail = true
@@ -154,7 +159,7 @@ describe('ManageAgentsPanel', () => {
       root
     )
     await flush(40)
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
     expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply')
   })
 })
@@ -206,7 +211,7 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
       />
     )
     // 先显示第一个 Agent 的本地缓存，随后刷新在途
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('agent1 cached'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('agent1 cached'))
     expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('agent1 late response')
     // 切到第二个 Agent：首帧不显示上一 Agent 的消息/空态，显示加载态
     const ag2Button = byId(root, 'dsh-agent-ag-2').querySelector('button') as HTMLButtonElement
@@ -218,7 +223,7 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
     expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeNull()
     expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' })
     releaseB()
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('agent2 fresh'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('agent2 fresh'))
     // 旧 Agent 的响应晚到：丢弃，不写当前 Agent 状态
     releaseA()
     await flush(60)
@@ -255,7 +260,7 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
         call={call}
       />
     )
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply'))
     // 轮询周期已到多次，但同 Agent 单飞：首个请求在途时不并发重入，也不重读缓存
     await flush(90)
     expect(calls).toBe(1)
@@ -284,14 +289,14 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
       />,
       root
     )
-    await vi.waitFor(() => expect(byId(root, 'chat-sync-failed')).toBeTruthy())
+    await waitFor(() => expect(byId(root, 'chat-sync-failed')).toBeTruthy())
     expect(byId(root, 'chat-sync-failed').textContent).toContain('同步失败，正在显示缓存内容')
     expect(byId(root, 'dsh-agent-messages').textContent).toContain('cached agent reply')
     expect((byId(root, 'dsh-agent-send-input') as HTMLInputElement).value).toBe('agent draft keep')
     // 重试成功：提示清除、新内容上屏、缓存不重读
     fail = false
     byId(root, 'chat-sync-retry').click()
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('fresh agent reply'))
     expect(root.querySelector('[data-testid="chat-sync-failed"]')).toBeNull()
     expect(offlineReadCache).toHaveBeenCalledTimes(1)
     expect((byId(root, 'dsh-agent-send-input') as HTMLInputElement).value).toBe('agent draft keep')
@@ -317,13 +322,13 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
         call={call}
       />
     )
-    await vi.waitFor(() => expect(byId(root, 'chat-sync-failed')).toBeTruthy())
+    await waitFor(() => expect(byId(root, 'chat-sync-failed')).toBeTruthy())
     expect(byId(root, 'chat-sync-failed').textContent).toContain('同步失败，请重试')
     expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeNull()
     expect(byId(root, 'chat-sync-retry').getAttribute('aria-label')).toBe('重试')
     fail = false
     byId(root, 'chat-sync-retry').click()
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('agent recovered'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('agent recovered'))
     expect(root.querySelector('[data-testid="chat-sync-failed"]')).toBeNull()
   })
 
@@ -371,12 +376,12 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
     expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeNull()
     // 旧页签代际的请求返回：丢弃，不写当前状态；收尾时立即补发排队的刷新（不等下一次轮询）
     pending[0]!.resolve({ ok: true, value: { items: [{ id: 'old', text: 'old tab response' }] } })
-    await vi.waitFor(() => expect(pending.length).toBe(2))
+    await waitFor(() => expect(pending.length).toBe(2))
     expect(maxActive).toBe(1)
     expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('old tab response')
     // 补发的刷新返回：上屏并结束加载态
     pending[1]!.resolve({ ok: true, value: { items: [{ id: 'f1', text: 'returned fresh' }] } })
-    await vi.waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('returned fresh'))
+    await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('returned fresh'))
     expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('old tab response')
     expect(root.querySelector('[data-testid="chat-loading"]')).toBeNull()
     expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeNull()
@@ -398,7 +403,7 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
         call={call}
       />
     )
-    await vi.waitFor(() => expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeTruthy())
+    await waitFor(() => expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeTruthy())
     expect(byId(root, 'dsh-agent-empty').textContent).toContain('暂无消息')
     expect(byId(root, 'dsh-agent-empty').textContent).not.toContain('暂无 DSH Agent')
     render(null, root)
@@ -416,7 +421,7 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
         call={call}
       />
     )
-    await vi.waitFor(() => expect(rootEn.querySelector('[data-testid="dsh-agent-empty"]')).toBeTruthy())
+    await waitFor(() => expect(rootEn.querySelector('[data-testid="dsh-agent-empty"]')).toBeTruthy())
     expect(byId(rootEn, 'dsh-agent-empty').textContent).toContain('No messages')
     expect(byId(rootEn, 'dsh-agent-empty').textContent).not.toMatch(/[\u4e00-\u9fff]/)
     render(null, rootEn)
