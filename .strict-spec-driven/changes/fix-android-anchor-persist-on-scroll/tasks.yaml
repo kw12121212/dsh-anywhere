@@ -86,7 +86,7 @@ sections:
   Verification:
     final-gate:
       text: 验证门（R1 返工后）：静态口径（含 wasAway/offset/无无条件贴底；`HydrationAnchorTest` 37 @Test；结构测试 3 its；证据含 ANCHOR_WASAWAY_MUTATION）+ 622B 完整回归（vitest **181 文件 / 2587 tests**、结构测试 3 tests、e2e 226、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-persist-on-scroll
