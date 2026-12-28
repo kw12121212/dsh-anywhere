@@ -47,7 +47,7 @@ sections:
         test "$(grep -cF 'sourceTouchedRef.current = true' "$F")" = 3
         grep -qF '快照未到、未输入时点保存不提交空串' "$T"
         grep -qF '快照未到、已输入时保存仍提交该地址' "$T"
-        test "$(grep -cF \"it('快照未到、\" \"$T\" || true)" = 2
+        test "$(grep -cF "it('快照未到、" "$T" || true)" = 2
         test -s "$EI/repro-save-guard.log"
         for m in SAVE_GUARD_OLD_RED SAVE_GUARD_MUTATIONS SAVE_GUARD_GREEN SAVE_GUARD_ALL_OK; do grep -qxF "$m" "$EI/repro-save-guard.log"; done
         test -s "$EI/repeat-save-guard-3x.log"
@@ -79,7 +79,7 @@ sections:
         test "$(grep -cF 'sourceTouchedRef.current = true' "$F")" = 3
         grep -qF '快照未到、未输入时点保存不提交空串' "$T"
         grep -qF '快照未到、已输入时保存仍提交该地址' "$T"
-        test "$(grep -cF \"it('快照未到、\" \"$T\" || true)" = 2
+        test "$(grep -cF "it('快照未到、" "$T" || true)" = 2
         base=$(git merge-base HEAD dev)
         test -n "$base"
         test "$(git ls-files --others --exclude-standard | wc -l)" = 0
