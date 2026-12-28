@@ -155,6 +155,8 @@ export function SettingsAboutTab({ lang, api }: SettingsAboutTabProps): preact.J
   }, [api])
 
   const handleSaveSource = async (): Promise<void> => {
+    // 挂载快照未到、用户也没输入过：输入框还是空串，点保存会把空串发给主进程、清掉已存的更新源；此时不提交，等快照到达或用户输入后再保存
+    if (info === null && !sourceTouchedRef.current) return
     sourceTouchedRef.current = true
     setSourceError(null)
     setSourceStatus(null)

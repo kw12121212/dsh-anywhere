@@ -377,6 +377,68 @@ describe('SettingsAboutTab（关于 DSH Office 与自更新）', () => {
     await flush()
     expect(q(host2, 'about-update-error')?.textContent).toContain('检查更新失败')
   })
+
+  it('快照未到、未输入时点保存不提交空串；快照到达后未绑定未操作时填上已存源且保存仍可用', async () => {
+    // 快照未到、用户什么都没输：输入框只是空串，点保存不得把空串发给主进程（主进程把空串当清源）
+    let resolveAbout: (v: OfficeAboutInfo) => void = () => {}
+    const lateAbout = new Promise<OfficeAboutInfo>((resolve) => {
+      resolveAbout = resolve
+    })
+    const { api } = makeApi({ officeAboutInfo: () => lateAbout })
+    const root = mount(<SettingsAboutTab lang="zh" api={api} />)
+    const input = byId(root, 'about-update-source-input') as HTMLInputElement
+    expect(input.value).toBe('')
+
+    byId(root, 'about-update-source-save').click()
+    await flush()
+    expect(api.officeSetUpdateSource).not.toHaveBeenCalled()
+
+    // 快照到达：未绑定、用户未操作 → 输入框填上已存源（快照只是初始值，此刻没人跟它抢）
+    const base = makeApi()
+    const defaultInfo = await base.api.officeAboutInfo()
+    resolveAbout({ ...defaultInfo, updateSource: 'https://updates.example.test/saved' })
+    await flush()
+    expect(input.value).toBe('https://updates.example.test/saved')
+    expect(input.readOnly).toBe(false)
+
+    // 之后再点保存：按钮可用，照常提交已存源并显示已保存
+    expect((byId(root, 'about-update-source-save') as HTMLButtonElement).disabled).toBe(false)
+    byId(root, 'about-update-source-save').click()
+    await flush()
+    expect(api.officeSetUpdateSource).toHaveBeenCalledTimes(1)
+    expect(api.officeSetUpdateSource).toHaveBeenCalledWith('https://updates.example.test/saved')
+    expect(byId(root, 'about-source-status').textContent).toContain('已保存')
+  })
+
+  it('快照未到、已输入时保存仍提交该地址，晚到快照不覆盖', async () => {
+    // 快照未到但用户已经输入：保存照常提交该地址，不被「快照未到」的守卫挡住
+    let resolveAbout: (v: OfficeAboutInfo) => void = () => {}
+    const lateAbout = new Promise<OfficeAboutInfo>((resolve) => {
+      resolveAbout = resolve
+    })
+    const { api } = makeApi({ officeAboutInfo: () => lateAbout })
+    const root = mount(<SettingsAboutTab lang="zh" api={api} />)
+    const url = 'https://updates.example.test/new'
+    const input = byId(root, 'about-update-source-input') as HTMLInputElement
+    input.value = url
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    await flush()
+    expect(input.value).toBe(url)
+
+    // 快照到达之前点保存：以该地址提交一次并显示已保存
+    byId(root, 'about-update-source-save').click()
+    await flush()
+    expect(api.officeSetUpdateSource).toHaveBeenCalledTimes(1)
+    expect(api.officeSetUpdateSource).toHaveBeenCalledWith(url)
+    expect(byId(root, 'about-source-status').textContent).toContain('已保存')
+
+    // 晚到的快照（updateSource 为 null）不覆盖用户已输入的地址
+    const base = makeApi()
+    const defaultInfo = await base.api.officeAboutInfo()
+    resolveAbout({ ...defaultInfo, updateSource: null })
+    await flush()
+    expect(input.value).toBe(url)
+  })
 })
 
 describe('绑定了家里电脑时的更新源（desktop-home-access）', () => {
