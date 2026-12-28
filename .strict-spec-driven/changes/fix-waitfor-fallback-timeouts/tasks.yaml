@@ -20,7 +20,7 @@ sections:
            - 旧数字可与铁匠 R1 报告（`impl-review-r1.md` §3、`impl-r1-probe/mutations.txt`：shell 1/4、chat 3/4）对照并引用，新数字必须本单实跑；全部写进 `repro-timeout.log` → `WAITFOR_DETECT_SHELL` / `WAITFOR_DETECT_CHAT`（照实数字；原样重跑不覆盖原件）。
         4. **改后验证与证据**：两文件 `npx vitest run` → `Tests 252 passed (252)` → `WAITFOR_FILES_GREEN`；连跑 3 轮 `252 passed` → `WAITFOR_3X_OK`（`repeat-timeout-3x.log`）；标记齐后 `WAITFOR_ALL_OK`。全部写入 `~/.local/share/dsh-handoff/fix-waitfor-fallback-timeouts/evidence/impl/repro-timeout.log`（严格整行标记）。
         5. 流程：删沙盒/临时件；确认 worktree `git diff` 只有 2 个 test 文件 4 处 + 4 注释、树干净、未跟踪 0 → 提交实现（显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_FALLBACK_TIMEOUTS_OK`）→ `strict-spec-cli apply fix-waitfor-fallback-timeouts`（按技能）标 `fallback-timeouts` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；EXIT=0 且 `T2_FINAL_OK`）→ 归档证据、更新 HANDOFF/STATUS、回报（提交链、门结果、真实起止时间与数字、证据路径、偏差）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 19:33；之后按 backlog：快照未到就点保存会清已存源 → loadEarlier §6 → 滚动锚点归因 → e2e 41 处 launch 显式超时 → 全部完成后发版 v1.26.0（发版前报 Chief/老板确认版本号）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-waitfor-fallback-timeouts
