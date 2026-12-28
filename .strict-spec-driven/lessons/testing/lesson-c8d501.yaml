@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-c8d501
+  title: 放宽测试里的等待预算前，先查产品有没有兜底轮询：预算必须短于兜底周期，否则「立即刷新」坏了会被兜底救回、用例层面测不出来
+category: testing
+status: active
+created_at: '2026-12-28T11:03:20.257Z'
+updated_at: '2026-12-28T11:03:20.257Z'
+context: fix-vi-waitfor-budget 把 5 个渲染层单测文件里 131 处 vi.waitFor 的隐式默认 1s 换成显式 5s 预算（本地 waitFor helper）。产品（PixelShell / ChatPanel）有 1.5s 级的兜底轮询。
+observation: 铁匠实现评审沙盒变异（把「立即那次调用」删掉，新旧测试对照）：离线面板打开即读队列（PixelShell.tsx:1925）旧 4 红 → 新 1 红；聊天面板挂载即读离线队列旧 4 红 → 新 3 红；800ms 补刷 1→1；Agent 会话立即加载 5→5。漏放的 4 条等待点在 PixelShell.test.tsx:593/:650/:703 与 ChatPanel.test.tsx:1415——5s 内等到了 1.5s 的兜底那次才通过。整套仍会红、无整体假绿，所以不阻塞；但 PixelShell 那条只剩 1 个用例在守。design 风险项原文「仍会红、不假绿」在用例层面不成立，已补例外。
+takeaway: 放宽任何 waitFor / 轮询等待的预算前，先 grep 产品里同一数据的兜底刷新周期（定时器、轮询、重连补拉）。等待预算要短于兜底周期，否则等待会掩盖「立即路径」坏掉；若必须放宽，给依赖「立即」语义的那几处显式写小于兜底周期的 timeout，并注明「要早于兜底」。评审时用变异（删掉立即调用）对照放宽前后的红数，不只看整套红绿。
+applies_when: 给测试等待 / 轮询 / 超时预算放宽（1s → 5s、加 testTimeout、换 waitFor 默认）时；或产品有定时兜底刷新而测试在等「立即」发生的更新。
+occurrences:
+  - origin: fix-vi-waitfor-budget
+    date: '2026-12-28'
+    evidence: ~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/review/impl-review-r1.md §3（变异表）+ impl-r1-probe/mutations.txt 与 mut-*.log；design.yaml risks 第 3 条（补例外，提交 c866968d）；PixelShell.test.tsx:593/:650/:703、ChatPanel.test.tsx:1415

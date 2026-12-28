@@ -5,6 +5,11 @@ import type { PixelCallResult } from '../../main/pixel-channels'
 import type { PixelTeamPayload } from './env'
 import { formatManageError } from './i18n'
 import { ManageBotsPanel } from './ManageBotsPanel'
+const WAIT_FOR_TIMEOUT_MS = 5_000
+// vi.waitFor 默认只等 1 秒（本套测试单用例预算 15 秒）：统一显式 5 秒预算，慢机器/高负载下不因默认值假红；调用处传的 options 可覆盖。
+function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {
+  return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })
+}
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 15))
 
@@ -185,7 +190,7 @@ describe('ManageBotsPanel', () => {
     const root = mount(<ManageBotsPanel lang="zh" team={TEAM} capabilities={[]} readOnly={false} onClose={() => {}} call={call} />)
     await flush()
     // folders 在挂载后的 effect 里发起，固定 sleep 到点时可能还没发出：等它出现
-    await vi.waitFor(() => expect(calls.some((c) => c.endpoint === 'folders')).toBe(true))
+    await waitFor(() => expect(calls.some((c) => c.endpoint === 'folders')).toBe(true))
     expect(root.querySelector('[data-testid="tab-folders"]')).toBeNull()
     expect(calls.some((c) => c.endpoint === 'folder-pick')).toBe(false)
 

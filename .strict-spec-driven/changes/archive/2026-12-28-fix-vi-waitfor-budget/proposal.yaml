@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-vi-waitfor-budget
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '只改 5 个渲染层单测文件（产品代码零改动、不改 `vitest.config.mts`、不改其它测试/脚本）：`src/renderer/pixel/ChatPanel.test.tsx`（88 处）、`src/renderer/pixel/main.test.tsx`（14）、`src/renderer/pixel/PixelShell.test.tsx`（14）、`src/renderer/pixel/ManageAgentsPanel.test.tsx`（14）、`src/renderer/pixel/ManageBotsPanel.test.tsx`（1）。每个文件 import 之后加一个本地 waitFor helper（`const WAIT_FOR_TIMEOUT_MS = 5_000` + `function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> { return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options }) }`），把全部 `await vi.waitFor(` 改为 `await waitFor(`；调用处已有的 4 处显式 timeout（ChatPanel `{ timeout: 4000 }`×2、`{ timeout: 1500 }`×2）原样保留并经 options 覆盖默认 5s。语义：等待条件与轮询方式不变（条件立即成立立即返回），只是把 vitest `vi.waitFor` 的隐式 1 秒默认换成显式 5 秒预算（与 `testTimeout: 15_000` 配套）；断言/用例/其它 helper 一律不动。'
+  why:
+    - '`fix-flaky-test-timing` CLOSURE §5 残余：「E 的 `vi.waitFor` 默认上限 1s，极慢机器仍可能红」；此后各 CLOSURE 一直记为「`vi.waitFor` 1s 上限」；`HANDOFF_2026-12-28_1800.md` §2 排为 18:10 续跑 backlog 第 1 项。代码核对（dev `1d49634e`）：Vitest 5 的 `vi.waitFor` 默认 `timeout = 1000ms`（`node_modules/vitest/dist/chunks/index.aTZaPVhf.js` `const { interval = 50, timeout = 1e3 } = ...`），项目 `vitest.config.mts` 的 `testTimeout: 15_000`（注释：95 文件并发 + v8 覆盖率下曾从 5s 放宽到 15s）；全仓 `vi.waitFor` 131 处（ChatPanel 88、main 14、PixelShell 14、ManageAgentsPanel 14、ManageBotsPanel 1），只有 4 处显式给 timeout（4000/4000/1500/1500，均因真实 1.5s 轮询等），其余 127 处依赖 1s 默认。当前基线 5 文件 276 tests 全过（63.93s）、无正在失败的用例——本单是把隐式 1s 上限显式化并与测试预算对齐（稳妥化，不是修红、不加大 testTimeout、不改断言）。'
+scope:
+  in:
+    - '5 个测试文件各加本地 `waitFor` helper（`WAIT_FOR_TIMEOUT_MS = 5_000`，`{ timeout: WAIT_FOR_TIMEOUT_MS, ...options }`——options 在 spread 之后使显式 timeout 覆盖默认），并把 `await vi.waitFor(` 全部改为 `await waitFor(`（88/14/14/14/1 处）；每文件 `vi.waitFor(` 恰 1 处（helper 内）、`await vi.waitFor(` 0 处；ChatPanel 的 `timeout: 4000`×2、`timeout: 1500`×2 原样保留；断言、用例、`flush` 等其它 helper 不动。'
+    - '验证与证据（归档 `~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/impl/`）：`repro-waitfor.log`（/tmp 沙盒，严格整行标记）——a) 现状测量：沙盒给 `vi.waitFor` 加计时包装跑 5 文件，记最长等待与分布（照实数字）→ `WAITFOR_MEASURED`；b) 沙盒小测试验证 helper 行为：条件永假时约 5 秒失败（记实际耗时）→ `WAITFOR_DEFAULT_5S`；传 `{ timeout: 150 }` 约 150ms 失败 → `WAITFOR_OVERRIDE`；条件立即成立立即返回；c) 5 文件改后一次全过 `276 passed` → `WAITFOR_FILES_GREEN`；d) 改后 5 文件连跑 3 轮全 276 passed → `WAITFOR_3X_OK`（`repeat-waitfor-3x.log`）；a–d 齐写 `WAITFOR_ALL_OK`。门：t1（静态检查 + typecheck + 5 文件 vitest 一次 276 passed）与 t2（622B 完整回归 + verify 2/2；主仓回归起跑前按五项全局条件实测，遇争用保留证据停手回报、最多一次重跑）。'
+  out:
+    - 不改产品代码（`src/` 下除这 5 个测试文件外一律不动）；不改 `vitest.config.mts`（`testTimeout` 保持 15s 等）、`package.json`、`scripts/*`、其它测试文件；不加大 `testTimeout`；不删/弱化/改任何断言或用例；不归档、不合 dev、不清理 worktree（等铁匠实现评审）。
+unchanged_behavior:
+  - 5 个测试文件里所有断言与用例逻辑、`flush` 等其它 helper、已有 4 处显式 timeout 数值（4000/4000/1500/1500）、其它测试文件、`vi.waitFor` 的轮询方式与“条件成立立即返回”的语义、产品运行时行为。

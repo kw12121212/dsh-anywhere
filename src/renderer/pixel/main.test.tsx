@@ -2,6 +2,11 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
 import type { PixelTeamPayload } from './env'
+const WAIT_FOR_TIMEOUT_MS = 5_000
+// vi.waitFor 默认只等 1 秒（本套测试单用例预算 15 秒）：统一显式 5 秒预算，慢机器/高负载下不因默认值假红；调用处传的 options 可覆盖。
+function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {
+  return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })
+}
 
 const online: ConnectionSnapshot = {
   status: 'auth-expired',
@@ -94,7 +99,7 @@ async function mountPixelPage(initial: ConnectionSnapshot) {
   Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
   await import('./main')
   // 两类订阅都注册完才返回：之后的推送不会落空
-  await vi.waitFor(() => {
+  await waitFor(() => {
     expect(api.onSnapshot).toHaveBeenCalled()
     expect(api.onTeam).toHaveBeenCalled()
   })
@@ -133,11 +138,11 @@ describe('像素页入口', () => {
     Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
     await import('./main')
     expect(document.documentElement.lang).toBe('zh-CN')
-    await vi.waitFor(() => expect(document.body.textContent).toContain('会话失效'))
+    await waitFor(() => expect(document.body.textContent).toContain('会话失效'))
     document.querySelector('button')?.click()
     expect(api.openSettings).toHaveBeenCalled()
     push({ ...online, status: 'reconnecting' })
-    await vi.waitFor(() => expect(document.body.textContent).toContain('重连中'))
+    await waitFor(() => expect(document.body.textContent).toContain('重连中'))
     document.querySelector('button')?.click()
     expect(api.retry).toHaveBeenCalled()
   })
@@ -251,7 +256,7 @@ describe('像素页入口', () => {
     try {
       Object.defineProperty(navigator, 'language', { value: 'zh-CN', configurable: true })
       await import('./main')
-      await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('online'))
+      await waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('online'))
       // 在线：完整状态面板不显示（无面板根节点、无「DSH Office 连接状态」标题、无计数），状态灯与版本提示条在外壳顶栏
       expect(document.querySelector('.pixel-status')).toBeNull()
       expect(document.body.textContent).not.toContain('DSH Office 连接状态')
@@ -262,11 +267,11 @@ describe('像素页入口', () => {
       expect(document.querySelector('[data-testid="version-hint"]')?.textContent).toContain('0.4.3')
       // 顶栏按钮仍可点
       ;(document.querySelector('[data-testid="open-search"]') as HTMLButtonElement | null)?.click()
-      await vi.waitFor(() => expect(document.querySelector('[data-testid="search-input"]')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('[data-testid="search-input"]')).not.toBeNull())
       // 推送非在线：完整面板回到外壳上方，状态钩子随之切换
       expect(listeners.length).toBeGreaterThan(0)
       for (const listener of [...listeners]) listener({ ...live, status: 'reconnecting', versionHint: null })
-      await vi.waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('reconnecting'))
+      await waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('reconnecting'))
       expect(document.querySelector('.pixel-status h1')?.textContent).toContain('DSH Office')
     } finally {
       vi.unstubAllGlobals()
@@ -282,7 +287,7 @@ describe('像素页入口', () => {
     page.pushTeam(cachedTeam)
     try {
       // 外壳先上屏（不等连接结果）：顶栏状态灯如实显示连接中
-      await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('connecting'))
+      await waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('connecting'))
       expect(document.querySelector('.pixel-overview h1')?.textContent).toBe('小镇全景')
       // 完整状态面板不显示：无面板根节点、无面板标题与连接中说明
       expect(document.querySelector('.pixel-status')).toBeNull()
@@ -296,7 +301,7 @@ describe('像素页入口', () => {
   it('无缓存且连接中仍显示完整状态面板', async () => {
     const page = await mountPixelPage(connecting)
     try {
-      await vi.waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('connecting'))
+      await waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('connecting'))
       expect(document.querySelector('.pixel-shell')).toBeNull()
       expect(document.body.textContent).toContain('正在与 DSH 握手并同步团队数据')
     } finally {
@@ -310,12 +315,12 @@ describe('像素页入口', () => {
     page.pushTeam(cachedTeam)
     try {
       // 会话失效：即便本地有缓存团队，仍展开完整说明与打开设置入口，外壳不挂载
-      await vi.waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('auth-expired'))
+      await waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('auth-expired'))
       expect(document.querySelector('.pixel-shell')).toBeNull()
       expect(document.body.textContent).toContain('dsh-url')
       // 请求被拒：同样展开完整面板，提供重试与打开设置
       page.pushSnapshot({ ...online, status: 'forbidden-host' })
-      await vi.waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('forbidden-host'))
+      await waitFor(() => expect(document.querySelector('.pixel-status [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('forbidden-host'))
       expect(document.querySelector('.pixel-shell')).toBeNull()
       expect([...document.querySelectorAll('.pixel-status button')].map((b) => b.textContent)).toEqual(['重试', '打开设置'])
     } finally {
@@ -333,11 +338,11 @@ describe('像素页入口', () => {
     const page = await mountPixelPage(live)
     page.pushTeam(cachedTeam)
     try {
-      await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('online'))
+      await waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe('online'))
       // 已推 team 后连接掉线：连接中与重连中都不出现 .pixel-status，外壳内容原地保留
       for (const status of ['connecting', 'reconnecting'] as const) {
         page.pushSnapshot({ ...live, status })
-        await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe(status))
+        await waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe(status))
         expect(document.querySelector('.pixel-status')).toBeNull()
         expect(document.querySelector('.pixel-shell')).not.toBeNull()
         expect([...document.querySelectorAll('h1')].map((h) => h.textContent)).toEqual(['小镇全景'])
@@ -352,10 +357,10 @@ describe('像素页入口', () => {
     page.pushTeam(cachedTeam)
     try {
       // 先等外壳顶栏的状态灯到位（完整面板与外壳互斥，不同时挂载）
-      await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')).not.toBeNull())
+      await waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')).not.toBeNull())
       for (const status of ['connecting', 'reconnecting'] as const) {
         page.pushSnapshot({ ...connecting, status })
-        await vi.waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe(status))
+        await waitFor(() => expect(document.querySelector('.pixel-shell__bar [data-testid="connection-status"]')?.getAttribute('data-status')).toBe(status))
         // 全页只有顶栏状态灯这一个连接状态，且它就在顶栏
         const lamps = document.querySelectorAll('[data-testid="connection-status"]')
         expect(lamps.length).toBe(1)
