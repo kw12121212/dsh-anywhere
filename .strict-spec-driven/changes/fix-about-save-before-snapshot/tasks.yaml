@@ -33,7 +33,7 @@ sections:
            - 连跑 3 轮全 `12 passed` → `SAVE_GUARD_3X_OK`（`~/.local/share/dsh-handoff/fix-about-save-before-snapshot/evidence/impl/repeat-save-guard-3x.log`）；
            - 标记齐后 `SAVE_GUARD_ALL_OK`。
         4. 流程：删沙盒/临时件；确认工作树只有 `SettingsAboutTab.tsx`（1 处守卫 + 注释）与 `SettingsAboutTab.test.tsx`（+2 用例）改动、树净未跟踪 0 → 提交实现（显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_ABOUT_SAVE_OK`）→ `strict-spec-cli apply fix-about-save-before-snapshot`（按技能）标 `save-guard` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；EXIT=0 且 `T2_FINAL_OK`）→ 归档证据、更新 HANDOFF/STATUS、回报（提交链、门结果、真实起止时间与数字、证据路径、偏差）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 21:15；之后按 backlog：loadEarlier §6 → 滚动锚点归因 → e2e 41 处 launch 显式超时 → 全部完成后发版 v1.26.0（发版前报 Chief/老板确认版本号）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-about-save-before-snapshot
