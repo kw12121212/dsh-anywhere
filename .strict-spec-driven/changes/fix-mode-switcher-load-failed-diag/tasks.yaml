@@ -22,7 +22,7 @@ sections:
            - 用例 5 的 `await expect(mainPage.locator('#load-failed')).toBeVisible({ timeout: 15_000 })` 一行改为 `await expectLoadFailedVisible(mainPage, app)`；该旧写法在文件里 0 处；`#failed-url`、`#failed-reason`、`#reauth`、`#retry`、设置窗口/重认证恢复流程与用例 1–4、`clickClosing`、`waitForWindowByUrl`、`waitForRemoteHeading`、`launchApp`、`openSettingsViaMenu`、`getRemoteViewInfo`、所有超时值（`timeout: 15_000` 仍恰 5 处）不动；加注释写明为 `mode-switcher:438`（`#load-failed` 15 秒未出现的偶发）取证而设。
         3. 验证与证据（归档 `~/.local/share/dsh-handoff/fix-mode-switcher-load-failed-diag/evidence/impl/`）：`repro-438.log`（上面 a–e，严格整行标记）+ `repeat-modeswitch-5x.log`（`MODESWITCH_5X_OK`）。
         4. 流程：删沙盒副本与 /tmp 未跟踪件 → 确认工作树只有 `e2e/mode-switcher.spec.ts` 与 change 目录改动、树干净、未跟踪 0 → 提交实现（只暂存这两个路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_MS438_OK`）→ `strict-spec-cli apply fix-mode-switcher-load-failed-diag` 标本任务 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；主仓回归起跑前按五项全局条件实测，遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档、不合 dev、不清理 worktree**（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-mode-switcher-load-failed-diag
