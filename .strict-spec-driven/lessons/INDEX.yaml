@@ -354,7 +354,7 @@ categories:
     executor-6b2b2f:
       title: 界面线程直接发起、由 executor 作废的在途标记要先置位再捕获代际，否则过期回调不复位会卡死
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/coding/executor-6b2b2f.yaml
     android-edge-to-edge-ime-lift-single-layer-92c82a:
       title: android-edge-to-edge-ime-lift-single-layer
@@ -956,6 +956,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/timeout-950e1c.yaml
+    lesson-bb9f33:
+      title: 评审残余在动产品代码前，先用真实控制器复现；复现不出就不修
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-bb9f33.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1280,7 +1285,7 @@ categories:
     tasks-yaml-bash-n-535b89:
       title: tasks 门命令落盘后必须从 YAML 取回再 bash -n 并实跑：块标量里的反斜杠转义是字面量，不取回查不出
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/tooling/tasks-yaml-bash-n-535b89.yaml
   ui:
     compose-key-compose-7f09bd:

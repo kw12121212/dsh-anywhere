@@ -8,12 +8,15 @@ lesson:
 category: tooling
 status: active
 created_at: '2026-12-28T13:47:33.839Z'
-updated_at: '2026-12-28T13:47:33.839Z'
+updated_at: '2026-12-28T15:48:54.046Z'
 context: '架构师用 strict-spec-cli generate … tasks --command 给 t1/t2 写含 grep 模式的门命令；模式含单引号（it(''快照未到、），于是用双引号包裹并按「字符串要转义」的直觉写成 \" '
 observation: tasks.yaml 的 |- 块里原样落盘 test "$(grep -cF \"it('快照未到、\" \"$T\" || true)" = 2（t1/t2 两处同款）。YAML 块标量不处理转义、反斜杠是字面量；bash 在 $() 内把 \" 当转义引号（字面 "），it( 的 ( 成裸括号 → 实施者从 YAML 逐字提取跑 t1 直接 syntax error near unexpected token ( （EXIT=2，一条检查都没跑到）。去掉 4 个反斜杠后 bash -n rc=0、t1 全过。
-takeaway: ① 写进 tasks 的 command 要检查的是从生成后的 YAML 里取回来的命令（按 command 字段逐字提取落盘再执行），不是生成脚本里的字符串；② YAML |- 块标量里反斜杠是字面量，不要在块里写 \" 之类的转义——要双引号就直接写 "；③ bash -n 只查语法，模式写错、恒真恒假它查不出，还要把取回的命令实跑一遍（至少跑到第一条断言），确认红/绿落在预期那一行；含 git grep 的门在提交后跑。
+takeaway: ① 写进 tasks 的 command 要检查的是从生成后的 YAML 里取回来的命令（按 command 字段逐字提取落盘再执行），不是生成脚本里的字符串；② YAML |- 块标量里反斜杠是字面量，不要在块里写 \" 之类的转义——要双引号就直接写 "；③ bash -n 只查语法，模式写错、恒真恒假它查不出，还要把取回的命令实跑一遍（至少跑到第一条断言），确认红/绿落在预期那一行；含 git grep 的门在提交后跑。④ 计数类断言不要用子串 grep -cF（会命中 split('\n') 这类顺带子串），按行首锚定（如 grep -cE "^[[:space:]]+it\('"），落盘后对目标文件实跑求值再进门；test 失败无输出时用 bash -x 追踪看停在哪一行。
 applies_when: 用 strict-spec-cli generate 或手写 tasks.yaml 的 command 字段，且命令含引号、括号、反斜杠、$() 等需要转义或嵌套的字符时
 occurrences:
   - origin: fix-about-save-before-snapshot
     date: '2026-12-28'
     evidence: tasks.yaml 第 50/82 行（t1/t2）；t1 attempt1 EXIT=2 原件 ~/.local/share/dsh-handoff/fix-about-save-before-snapshot/evidence/impl/gate-t1/attempt1/（t1-cmd.sh 第 13 行 = tasks.yaml 第 50 行）；修复提交 b2eb523d（只改两行引号）
+  - origin: fix-android-load-earlier-list-gen
+    date: '2026-12-28'
+    evidence: tasks.yaml t1/t2 第 16 行 test "$(grep -cF "it'(" "$T" || true)" = 4：子串计行命中结构测试第 65 行 block.split('\n') 里的 it('，dev 原版就得 5；bash -n rc=0，t1 attempt2 EXIT=1 且输出 0 字节，bash -x 追踪停在 + test 5 = 4；架构师改 grep -cE "^[[:space:]]+it\('"（提交 0262de76）。原件 evidence/impl/gate-t1/attempt2/、probe-not-gate/。
