@@ -21,7 +21,7 @@ sections:
            其余不动：`bytes` helper、`diff()`、所有断言、13 个 `60_000` 超时仍恰 13 处、其它 13 个用例内容；全文 `bytes(b)[index]` 0 处；`git diff` 只有这一处改动。
         3. **改后实测**：`npx vitest run src/renderer/pixel/draw-floor.test.ts --reporter=verbose` 总时长与各用例耗时（应显著下降、ms 级）→ 写 `DRAW_FLOOR_NEW_FAST`（照实）；整份连跑 3 轮全 `13 passed` → 写 `DRAW_FLOOR_3X_OK`（`repeat-drawfloor-3x.log`）；a–c 必需标记齐后写 `DRAW_FLOOR_ALL_OK`。全部写进 `~/.local/share/dsh-handoff/fix-draw-floor-frames-equal/evidence/impl/repro-cost.log`（严格整行标记；原样重跑不覆盖原件）。
         4. 流程：删沙盒/临时件；确认工作树只有 `src/renderer/pixel/draw-floor.test.ts` 与 change 目录改动、树干净、未跟踪 0 → 提交实现（只暂存这两个路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_DRAW_FLOOR_OK`）→ `strict-spec-cli apply fix-draw-floor-frames-equal` 标 `frames-equal-linear` complete 提交 → apply 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；主仓回归起跑前按五项全局条件实测，遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档、不合 dev、不清理 worktree**（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-draw-floor-frames-equal
