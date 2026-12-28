@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-2417c6
+  title: 给旧验收失败归因前，先查验收构建之后有没有相关修复
+category: testing
+status: active
+created_at: '2026-12-28T18:01:17.424Z'
+updated_at: '2026-12-28T18:01:17.424Z'
+context: fix-android-anchor-persist-on-scroll：架构师按 HEAD 源码只读归因验收 android-acceptance-2026-12-26 §2「force-stop 重开后阅读位置贴底」——读到滚动锚点只在 onDispose 保存、force-stop 不执行 onDispose，据此把原因写成「最新位置从未落盘」并开单；提案、设计与实施态 HANDOFF 都按这个归因写。
+observation: 铁匠 R1 核出验收构建 e79bf288（12-26 10:00）不含次日的 6060e206（12-27 00:47「冷启动按源保留阅读锚点并在缓存首屏首次组合时恢复位置」：修启动时 purgeOtherOrigins 与保存键对不上导致当前源锚点每次冷启动被清、首次组合时已自增的 restoreSignal 被当旧信号忽略）。用验收构建的 store 原码重放：存 s34 → 启动清理 → 读回 null，HEAD 读回 s34。验收第 1 轮在 force-stop 之前做过 Back 再重进，onDispose 已执行；验收报告自己写着「不是没存，而是重启后没在首屏行里命中」。「从未落盘」解释不了验收失败，它只是另一个真实缺口（停在聊天页内被杀时最新位置没落盘）。归因订正后返工，验收项仍未宣布通过。
+takeaway: 给早于当前 HEAD 的验收或用户反馈失败写根因归因（提案 why、设计、CLOSURE）前，先钉住那次验收构建的提交：git log <验收构建>..HEAD -- <相关文件> 与 git merge-base --is-ancestor <疑似修复> <验收构建> 查这之后有没有相关修复，再用 git show <验收构建>:<文件> 的旧代码重放。按 HEAD 源码读出一个看似能解释现象的原因时尤其要查：它可能只是并存的另一个缺口，直接根因已在验收之后修掉；归因错了，方案范围与 CLOSURE 口径会跟着错。相邻教训：HEAD 已不含该缺陷时先核对用户跑的是哪个构建见 bundle-id-859fd0；验证前先证实装的是新构建见 lesson-dfac5b。
+applies_when: 给早于当前 HEAD 的验收、复测或用户反馈的失败写根因归因时，尤其是按 HEAD 源码读出了一个能解释现象的原因、而验收构建的提交没有被记录或核对时
+occurrences:
+  - origin: fix-android-anchor-persist-on-scroll
+    date: '2026-12-28'
+    evidence: evidence/review/impl-review-r1.md §二 D1；收口实核：git merge-base --is-ancestor e79bf288 6060e206 成立，6060e206 提交时间 2026-12-27 00:47:20 +0800（ChatScrollSupport.kt / ReadingAnchorStore.kt / HydrationAnchorTest.kt，+44/−6），e79bf288 为 2026-12-26 10:00:14 +0800；验收报告 android-acceptance-2026-12-26/FINAL-ACCEPTANCE-REPORT.md 第 40、45 行；重放原件 impl-r1-probe/；证据根 ~/.local/share/dsh-handoff/fix-android-anchor-persist-on-scroll/
