@@ -10,7 +10,7 @@ import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { _electron as electron, expect, test } from '@playwright/test'
-import type { ElectronApplication, Page } from '@playwright/test'
+import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { seedPixelMode } from './pixel-mode'
 
 const usable =
@@ -37,6 +37,37 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
       .map((l) => JSON.parse(l) as { msg: string; code?: string })
   const reports = (): number => Number(act('reports'))
   const count = (msg: string): number => gatewayLog().filter((l) => l.msg === msg).length
+
+  // home-access:152 偶发取证：点绑定后等「指纹或错误提示」先出现，不再直接 textContent 干等 30 秒。
+  async function bindAndReadFingerprint(block: Locator): Promise<string> {
+    const error = block.locator('.error').first()
+    const staleError = (await error.isVisible()) ? ((await error.textContent()) ?? '').trim() : null
+    await block.locator('#home-bind').click()
+    const fingerprint = block.locator('#home-fingerprint')
+    try {
+      await expect
+        .poll(
+          async () => {
+            if (await fingerprint.isVisible()) return 'fingerprint'
+            if (await error.isVisible()) {
+              const text = ((await error.textContent()) ?? '').trim()
+              if (text !== staleError) return `error:${text}`
+            }
+            return 'waiting'
+          },
+          { timeout: 30_000 }
+        )
+        .not.toBe('waiting')
+    } catch {
+      const text = await block.innerText({ timeout: 5_000 }).catch((e: unknown) => `(未取到：${String(e)})`)
+      const tail = gatewayLog().slice(-8).map((l) => JSON.stringify(l)).join('\n')
+      throw new Error(
+        `绑定后 30 秒内既没有指纹也没有新的错误提示。区块当前文字：${JSON.stringify(text)}\n网关日志末尾：\n${tail || '(空)'}`
+      )
+    }
+    if (await fingerprint.isVisible()) return (await fingerprint.textContent()) ?? ''
+    throw new Error(`绑定未拿到指纹，页面显示错误提示：${((await error.textContent()) ?? '').trim()}`)
+  }
 
   // gate 在 App 与隔离环境之间转发，可以随时切断，模拟离家与回家。
   async function gate(kind: 'lan' | 'relay', port: number): Promise<number> {
@@ -135,8 +166,7 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     expect(code).toMatch(/^dsh1;.*enroll=/)
     const block = page.locator('.home-block:visible')
     await block.getByLabel('绑定码').fill(code)
-    await block.locator('#home-bind').click()
-    const shown = await block.locator('#home-fingerprint').textContent()
+    const shown = await bindAndReadFingerprint(block)
     // 家里终端显示指纹之前的输入会被网关丢弃，等它显示同一串指纹再作答
     await expect.poll(() => readFileSync(join(lab, 'onboard.log'), 'latin1'), { timeout: 30_000 }).toContain(shown!)
     act(answer)
@@ -157,8 +187,7 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     const code = act('onboard')
     const block = page.locator('#unconfigured .home-block')
     await block.getByLabel('绑定码').fill(code)
-    await block.locator('#home-bind').click()
-    const shown = await block.locator('#home-fingerprint').textContent()
+    const shown = await bindAndReadFingerprint(block)
     // 家里终端显示同一串指纹，核对后才按 y
     await expect.poll(() => readFileSync(join(lab, 'onboard.log'), 'latin1')).toContain(shown!)
     act('approve')
