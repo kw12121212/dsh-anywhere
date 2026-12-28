@@ -921,6 +921,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/log-412392.yaml
+    e2e-spec-scripts-test-mts-t2-30ecaf:
+      title: 改 e2e spec 的字面写法前先搜 scripts/*.test.mts 有没有按源码字面守卫它的测试：换掉写法会确定性打红守卫，而范围门若不放行守卫文件会卡在 t2
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-spec-scripts-test-mts-t2-30ecaf.yaml
+    helper-textcontent-alltextcontents-4030ed:
+      title: 断言 helper 的轮询里不要做「可见性 + 读取」两步等待：页面整块重画会把元素在两步之间撤掉，第二步 textContent() 干等到上限 → 假红；用 allTextContents() 一次取回、空即视为没有
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/helper-textcontent-alltextcontents-4030ed.yaml
+    helper-catch-a75ce4:
+      title: 包装断言的 helper 在 catch 里重抛时带上原始错误并把现场采集各自兜底；配套的源码守卫要先剥注释行再查片段与顺序——否则诊断盖掉真因、守卫被注释或空返回绕过
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/helper-catch-a75ce4.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
