@@ -1,0 +1,198 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-e2e-launch-timeouts
+sections:
+  Implementation:
+    launch-timeouts:
+      text: |-
+        给 e2e 全部 41 处 `electron.launch(` 加显式超时（backlog 最后一项；顺手 pixel-chat-rich NIT）：`e2e/pixel-chat-rich.spec.ts` 两处 `timeout: 45_000`，其余 37 文件 39 处 `timeout: 30_000`；pixel-chat-rich launch 注释改为「进程启动与握手」；新结构测试 `scripts/e2e-launch-timeout.test.mts`（3 个 `it`）。L1 light。
+
+        1. **先加结构测试看旧红**：新建 `scripts/e2e-launch-timeout.test.mts`（3 个 `it`，标题自定）：
+           ① 用括号配平解析 `e2e/**/*.ts` 里全部 `electron.launch(` 调用：恰 **41 处 / 38 文件**；`e2e/pixel-chat-rich.spec.ts` 两处调用文本含 `timeout: 45_000`（不含 30_000/60_000）；其余 39 处含 `timeout: 30_000`（不含 60_000）；无缺 timeout 的调用；
+           ② `e2e/pixel-chat-rich.spec.ts` 含 `// electron.launch 45s：Electron 进程启动与握手`、不含 `冷缓存 / 高负载下最慢的一步`；`test.setTimeout(120_000)` 恰 1 处、`timeout: 15_000` 恰 7 处、`timeout: 30_000` 恰 1 处（窗口等待）；
+           ③ `playwright.config.ts` 仍有 `timeout: 60_000,`；每个 launch 的 timeout 数值在 10_000–59_999 之间。
+           只加测试（spec 未改）跑 `npx vitest run scripts/e2e-launch-timeout.test.mts` → 旧红（记 failed 数）→ `LAUNCH_OLD_RED`。
+        2. **改 38 个 spec**（只加 `timeout` 字段，不改 args/env/user-data-dir、不改用例逻辑/断言/其它超时）：
+           - `e2e/pixel-chat-rich.spec.ts`：`:123` 的 `timeout: 60_000` 改 `timeout: 45_000`；`:376` 的 `electron.launch({ args…, env: … })` 加 `timeout: 45_000`；注释 `// electron.launch 60s：Electron 进程启动（冷缓存 / 高负载下最慢的一步）。` 改为 `// electron.launch 45s：Electron 进程启动与握手（原故障是握手未完成而非进程起得慢；小于 standalone 用例 60s 总预算，卡住时点名）。`；`test.setTimeout(120_000)`、`timeout: 30_000`（窗口等待）、7 处 `timeout: 15_000` 原样。
+           - 其余 37 个含 `electron.launch(` 的 `e2e/*.spec.ts`（共 39 处调用）：每个调用对象内加 `timeout: 30_000`（多行调用按现有缩进加一项；`env`/`args` 原样）。用括号配平脚本核对每个调用命中，别只靠肉眼。
+        3. **改后验证与证据**（`~/.local/share/dsh-handoff/fix-e2e-launch-timeouts/evidence/impl/repro-launch-timeout.log`，严格整行标记，原件不覆盖；原始输出归档 `repro/`）：`LAUNCH_CALLS_BASELINE`（旧代码：41 调用/38 文件、仅 pixel-chat-rich 1 处显式 60_000、其余 40 无显式）；结构测试 `Tests 3 passed (3)` → `LAUNCH_GREEN`；变异（临时改 spec→跑结构测试→复原并 `git diff --quiet` 核净；原始输出归档）：(a) 删 `e2e/pixel-sound-engine.spec.ts` 的 `timeout: 30_000` → 红；(b) pixel-chat-rich 的 `45_000` 改回 `60_000` → 红；(c) 任一处 `30_000` 改 `60_000` → 红；(d) 注释改回旧句 `冷缓存 / 高负载下最慢的一步` → 红 → `LAUNCH_MUTATIONS`；3 轮全过 → `LAUNCH_3X_OK`（`repeat-launch-3x.log`）；`LAUNCH_E2E_SAMPLE`（t1 里实跑抽样两 spec 的结果，写真实 passed 数/0 failed）；`LAUNCH_ALL_OK`。t1 门内会再跑一遍结构测试与抽样 e2e。
+        4. **t1 门**（原样跑）：静态（上面的 41/38/39/2 括号配平检查、注释新句+旧句不在、`test.setTimeout(120_000)` 1、`15_000`×7、`30_000`×1、证据标记、范围仅 `e2e/*.spec.ts` 38 文件 + 新结构测试 + change 目录、树净）+ `npm run typecheck` + `npx vitest run "$T"`（3 passed）+ `npm run build` + `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-rich.spec.ts e2e/smoke.spec.ts`（0 failed、passed ≥18）→ `T1_LAUNCH_OK`。
+        5. **流程**：提交实现（38 spec + 新结构测试；显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_LAUNCH_OK`）→ `strict-spec-cli apply fix-e2e-launch-timeouts` 标 `launch-timeouts` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；期望 vitest **182 文件 / 2590 tests**（2587+3）、e2e 226 passed、core 154/1570/0、Go 5、像素过；EXIT=0 且 `T2_FINAL_OK`）→ 归档证据、写 HANDOFF/STATUS 实施态、回报。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 02:50；04:15 停开发，请尽快出结果。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-launch-timeouts
+        D=/tmp/e2e-launch-timeouts
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-e2e-launch-timeouts/evidence/impl
+        T=scripts/e2e-launch-timeout.test.mts
+        test -s "$T"
+        python3 -c "
+        import glob, re
+        def calls(text):
+            out = []
+            for m in re.finditer(r'electron\.launch\(', text):
+                i = m.end() - 1; d = 0
+                for j in range(i, len(text)):
+                    c = text[j]
+                    if c == '(': d += 1
+                    elif c == ')':
+                        d -= 1
+                        if d == 0:
+                            out.append(text[i:j+1]); break
+            return out
+        files = sorted(glob.glob('e2e/**/*.ts', recursive=True))
+        calls_n = 0; fw = 0; ok30 = 0; ok45 = 0; bad = []
+        for f in files:
+            cs = calls(open(f).read())
+            if cs: fw += 1
+            for c in cs:
+                calls_n += 1
+                if f.endswith('pixel-chat-rich.spec.ts'):
+                    if 'timeout: 45_000' in c and 'timeout: 30_000' not in c and 'timeout: 60_000' not in c: ok45 += 1
+                    else: bad.append((f, '45'))
+                else:
+                    if 'timeout: 30_000' in c and 'timeout: 60_000' not in c: ok30 += 1
+                    else: bad.append((f, '30'))
+        print('LAUNCH_CALLS', calls_n, 'FILES', fw, 'OK30', ok30, 'OK45', ok45, 'BAD', len(bad))
+        assert calls_n == 41 and fw == 38 and ok30 == 39 and ok45 == 2 and not bad, bad[:3]
+        "
+        grep -qF 'electron.launch 45s：Electron 进程启动与握手' e2e/pixel-chat-rich.spec.ts
+        if grep -qF '冷缓存 / 高负载下最慢的一步' e2e/pixel-chat-rich.spec.ts; then echo 'old comment remains'; exit 1; fi
+        grep -qF 'test.setTimeout(120_000)' e2e/pixel-chat-rich.spec.ts
+        test "$(grep -cF 'timeout: 15_000' e2e/pixel-chat-rich.spec.ts)" = 7
+        test "$(grep -cF 'timeout: 30_000' e2e/pixel-chat-rich.spec.ts)" = 1
+        test -s "$EI/repro-launch-timeout.log"
+        for m in LAUNCH_CALLS_BASELINE LAUNCH_OLD_RED LAUNCH_MUTATIONS LAUNCH_GREEN LAUNCH_E2E_SAMPLE LAUNCH_ALL_OK; do grep -qxF "$m" "$EI/repro-launch-timeout.log"; done
+        test -s "$EI/repeat-launch-3x.log"
+        grep -qxF 'LAUNCH_3X_OK' "$EI/repeat-launch-3x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/[a-z0-9-]+\.spec\.ts|scripts/e2e-launch-timeout\.test\.mts|\.strict-spec-driven/changes/fix-e2e-launch-timeouts/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- e2e | wc -l)" = 38
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npx vitest run "$T" > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Tests[[:space:]]+3 passed \(3\)' "$D/t1-vitest.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- e2e/pixel-chat-rich.spec.ts e2e/smoke.spec.ts > "$D/t1-e2e.log" 2>&1
+        if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
+        grep -qE '[0-9]+ passed \(' "$D/t1-e2e.log"
+        python3 -c "
+        import re
+        s = open('$D/t1-e2e.log').read()
+        m = re.search(r'(\d+) passed \(', s)
+        n = int(m.group(1)) if m else 0
+        print('E2E_SAMPLE_PASSED', n)
+        assert n >= 18, n
+        "
+        echo T1_LAUNCH_OK
+  Verification:
+    final-gate:
+      text: 验证门：静态（41/38/39/2 括号配平检查、注释新句在旧句不在、`test.setTimeout(120_000)` 1 / `15_000`×7 / `30_000`×1；e2e 改动恰 38 文件；非测试零；红线零）+ 622B 完整回归（worktree：vitest **182 文件 / 2590 tests**、结构测试文件 3 tests、e2e 226 passed、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-launch-timeouts
+        D=/tmp/e2e-launch-timeouts
+        mkdir -p "$D"
+        T=scripts/e2e-launch-timeout.test.mts
+        python3 -c "
+        import glob, re
+        def calls(text):
+            out = []
+            for m in re.finditer(r'electron\.launch\(', text):
+                i = m.end() - 1; d = 0
+                for j in range(i, len(text)):
+                    c = text[j]
+                    if c == '(': d += 1
+                    elif c == ')':
+                        d -= 1
+                        if d == 0:
+                            out.append(text[i:j+1]); break
+            return out
+        files = sorted(glob.glob('e2e/**/*.ts', recursive=True))
+        calls_n = 0; fw = 0; ok30 = 0; ok45 = 0; bad = []
+        for f in files:
+            cs = calls(open(f).read())
+            if cs: fw += 1
+            for c in cs:
+                calls_n += 1
+                if f.endswith('pixel-chat-rich.spec.ts'):
+                    if 'timeout: 45_000' in c and 'timeout: 30_000' not in c and 'timeout: 60_000' not in c: ok45 += 1
+                    else: bad.append((f, '45'))
+                else:
+                    if 'timeout: 30_000' in c and 'timeout: 60_000' not in c: ok30 += 1
+                    else: bad.append((f, '30'))
+        print('LAUNCH_CALLS', calls_n, 'FILES', fw, 'OK30', ok30, 'OK45', ok45, 'BAD', len(bad))
+        assert calls_n == 41 and fw == 38 and ok30 == 39 and ok45 == 2 and not bad, bad[:3]
+        "
+        grep -qF 'electron.launch 45s：Electron 进程启动与握手' e2e/pixel-chat-rich.spec.ts
+        if grep -qF '冷缓存 / 高负载下最慢的一步' e2e/pixel-chat-rich.spec.ts; then echo 'old comment remains'; exit 1; fi
+        grep -qF 'test.setTimeout(120_000)' e2e/pixel-chat-rich.spec.ts
+        test "$(grep -cF 'timeout: 15_000' e2e/pixel-chat-rich.spec.ts)" = 7
+        test "$(grep -cF 'timeout: 30_000' e2e/pixel-chat-rich.spec.ts)" = 1
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/[a-z0-9-]+\.spec\.ts|scripts/e2e-launch-timeout\.test\.mts|\.strict-spec-driven/changes/fix-e2e-launch-timeouts/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/[a-z0-9-]+\.spec\.ts|scripts/e2e-launch-timeout\.test\.mts|\.strict-spec-driven/changes/fix-e2e-launch-timeouts/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- src tools docs android package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh scripts/e2e-stability.test.mts .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github | sed '/^$/d' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- e2e | wc -l)" = 38
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+182 passed \(182\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2590 passed \(2590\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/e2e-launch-timeout\.test\.mts \([0-9]+ tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-e2e-launch-timeouts > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
