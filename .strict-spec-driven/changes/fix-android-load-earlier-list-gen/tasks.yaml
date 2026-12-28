@@ -57,7 +57,7 @@ sections:
   Verification:
     final-gate:
       text: 验证门（R1 返工后）：静态口径（`rowsGen` 0 处、两 controller 与 dev 一致、两处次序锁串在、`it(` 恰 4 条、`loadEarlierGen++` 3/2、`loadingEarlier = false` 7/5）+ 622B 完整回归（worktree：vitest 180/2584、结构测试文件 4 tests、e2e 226、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-list-gen
