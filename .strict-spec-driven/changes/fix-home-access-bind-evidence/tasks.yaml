@@ -97,9 +97,69 @@ sections:
         grep -qE '8 passed \([0-9.]+(ms|s|m)\)' "$D/t1-e2e.log"
         if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
         echo T1_HOMEACCESS_OK
+    guard-test-update:
+      text: |-
+        t2 attempt1（10:10:10–10:13:10，EXIT=1）的根因之一：`scripts/e2e-stability.test.mts:166` 的 `e2e-home-access-bind-waits` 守卫（另一变更 `fix-e2e-stability-offline-clear` 加的）按整行字面匹配 `bind()` 里 `const shown = await …'#home-fingerprint'`；本单把读指纹移进 `bindAndReadFingerprint` 后字面匹配不到（`expected -1 to be greater than -1`）。语义未退（helper 先等指纹可见或新错误再返回，`onboard.log` 等待与 `act(answer)` 顺序未动）。本任务更新守卫并把它纳入本单范围（只改 `scripts/e2e-stability.test.mts` 里的这个 it，其余 7 个 it 不动）。
+
+        1. **修改 `scripts/e2e-stability.test.mts`**：把 `it('e2e-home-access-bind-waits：home-access 的 bind() 等家里终端显示同一指纹后才作答', () => { … })`（约 :157-170）整段替换为：
+        ```ts
+          it('e2e-home-access-bind-waits：home-access 的 bind() 等家里终端显示同一指纹后才作答', () => {
+            const spec = repoFile('e2e', 'home-access.spec.ts')
+            const body = /^  async function bind\(.*\n([\s\S]*?)^  \}$/m.exec(spec)?.[1]
+            expect(body, 'e2e/home-access.spec.ts 里找不到 bind()').toBeDefined()
+            // 按整行匹配，注释掉的语句不算。
+            const lines = body!.split('\n').map((line) => line.trim())
+            const shown = lines.findIndex((line) => line === 'const shown = await bindAndReadFingerprint(block)')
+            const wait = lines.findIndex((line) => /^await expect\.poll\(.*'onboard\.log'.*\{ timeout: [\d_]+ \}\)\.toContain\(shown!?\)$/.test(line))
+            const answers = lines.flatMap((line, i) => (/^act\(/.test(line) ? [i] : []))
+            expect(shown, 'bind() 必须先经 bindAndReadFingerprint(block) 取得桌面显示的指纹').toBeGreaterThan(-1)
+            expect(wait, 'bind() 必须有界等待 onboard.log 出现桌面显示的指纹').toBeGreaterThan(shown)
+            expect(answers.map((i) => lines[i]), 'bind() 只作答一次').toEqual(['act(answer)'])
+            expect(answers[0], '作答必须在等待之后').toBeGreaterThan(wait)
+
+            // 指纹取自 helper：它必须等 #home-fingerprint 可见（有界轮询），指纹可见时先返回指纹，错误提示只作失败分支。
+            const helper = /^  async function bindAndReadFingerprint\(block: Locator\): Promise<string> \{\n([\s\S]*?)^  \}$/m.exec(spec)?.[1]
+            expect(helper, 'e2e/home-access.spec.ts 里找不到 bindAndReadFingerprint(block)').toBeDefined()
+            for (const fragment of ["'#home-fingerprint'", '.poll(', 'timeout: 30_000', "return 'fingerprint'", 'return (await fingerprint.textContent())']) {
+              expect(helper, `bindAndReadFingerprint 必须包含：${fragment}`).toContain(fragment)
+            }
+            const helperLines = helper!.split('\n').map((line) => line.trim())
+            const fpReturn = helperLines.findIndex((line) => line.includes('return (await fingerprint.textContent())'))
+            const errorThrow = helperLines.findIndex((line) => line.includes('绑定未拿到指纹'))
+            expect(fpReturn, 'bindAndReadFingerprint 必须在指纹可见时返回指纹').toBeGreaterThan(-1)
+            expect(errorThrow, 'bindAndReadFingerprint 必须在错误提示先出现时带文案失败').toBeGreaterThan(fpReturn)
+          })
+        ```
+        2. 验证：`npx vitest run scripts/e2e-stability.test.mts` 通过（`Test Files  1 passed (1)`、`Tests  8 passed (8)`），其它 7 个 it 未动（diff 核对）。
+        3. 提交守卫改动（只暂存 `scripts/e2e-stability.test.mts`，禁 `git add -A`）→ 原样跑本任务 command（EXIT=0 且 `T_GUARD_OK`）→ `strict-spec-cli apply fix-home-access-bind-evidence` 标 `guard-test-update` complete 并提交 → 原样跑修订后的 t2 门（五项条件实测；`pixel-offline` 512MiB 15s、`ChatPanel` loadEarlier 若再现按裁决停手回报、最多一次重跑）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-home-access-bind-evidence
+        D=/tmp/home-access-bind-evidence
+        mkdir -p "$D"
+        G=scripts/e2e-stability.test.mts
+        test -s "$G"
+        grep -qF 'e2e-home-access-bind-waits' "$G"
+        grep -qF 'bindAndReadFingerprint' "$G"
+        grep -qF 'const shown = await bindAndReadFingerprint(block)' "$G"
+        grep -qF "return 'fingerprint'" "$G"
+        grep -qF 'timeout: 30_000' "$G"
+        grep -qF '#home-fingerprint' "$G"
+        grep -qF '绑定未拿到指纹' "$G"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/home-access\.spec\.ts|scripts/e2e-stability\.test\.mts|\.strict-spec-driven/changes/fix-home-access-bind-evidence/.*)$' | sed '/^$/d' | wc -l)" = 0
+        npx vitest run scripts/e2e-stability.test.mts > "$D/guard-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/guard-vitest.log"
+        grep -qE 'Tests[[:space:]]+8 passed \(8\)' "$D/guard-vitest.log"
+        if grep -qE '[0-9]+ failed' "$D/guard-vitest.log"; then echo 'guard failed'; exit 1; fi
+        echo T_GUARD_OK
   Verification:
     final-gate:
-      text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-home-access-bind-evidence` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/home-access.spec.ts` 含 `bindAndReadFingerprint` 签名、2 处调用、旧 `textContent()` 0 处、`#home-bind` 点击 2 处、`timeout: 30_000` 恰 19 处、`staleError`、`5_000`、两条错误文案、`Locator` import、用例 6 断言在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件与 change 目录、非测试文件 0 改动；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2582 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-home-access-bind-evidence/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。**主仓回归起跑前按既有五条实测**（主仓 cwd 活跃 0；全机无别人 vitest/playwright/e2e/test:coverage/Gradle 客户端；Kotlin/Gradle 守护不忙 ticks 增量 >20 才算忙；e2e 锁 FREE；load1 < 1.0 连续约 60 秒），遇争用保留证据停手回报、最多一次重跑。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。'
+      text: '最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-home-access-bind-evidence` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`e2e/home-access.spec.ts` 含 `bindAndReadFingerprint` 签名、2 处调用、旧 `textContent()` 0 处、`#home-bind` 点击 2 处、`timeout: 30_000` 恰 19 处、`staleError`、`5_000`、两条错误文案、`Locator` import、用例 6 断言在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改该 spec 文件、`scripts/e2e-stability.test.mts` 与 change 目录、非测试文件 0 改动；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2582 tests，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 3/completeTasks 3）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-home-access-bind-evidence/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。**主仓回归起跑前按既有五条实测**（主仓 cwd 活跃 0；全机无别人 vitest/playwright/e2e/test:coverage/Gradle 客户端；Kotlin/Gradle 守护不忙 ticks 增量 >20 才算忙；e2e 锁 FREE；load1 < 1.0 连续约 60 秒），遇争用保留证据停手回报、最多一次重跑。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报。'
       status: complete
       command: |-
         set -e
@@ -114,6 +174,7 @@ sections:
         test "$n" = 0
         test "$(grep -cF "block.locator('#home-bind').click()" "$E")" = 2
         test "$(grep -cF 'timeout: 30_000' "$E")" = 19
+        grep -qF 'bindAndReadFingerprint' scripts/e2e-stability.test.mts
         base=$(git merge-base HEAD dev)
         test -n "$base"
         test "$(git ls-files --others --exclude-standard | wc -l)" = 0
@@ -121,9 +182,9 @@ sections:
         echo T2_CLEAN_TREE_OK
         changed=$(git diff --name-only "$base")
         test -n "$changed"
-        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/home-access\.spec\.ts|\.strict-spec-driven/changes/fix-home-access-bind-evidence/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/home-access\.spec\.ts|scripts/e2e-stability\.test\.mts|\.strict-spec-driven/changes/fix-home-access-bind-evidence/.*)$' | sed '/^$/d' | wc -l)" = 0
         echo T2_SCOPE_OK
-        test "$(printf '%s\n' "$changed" | grep -vE '(\.spec\.ts|\.strict-spec-driven/changes/fix-home-access-bind-evidence/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.spec\.ts|scripts/e2e-stability\.test\.mts|\.strict-spec-driven/changes/fix-home-access-bind-evidence/.*)$' | sed '/^$/d' | wc -l)" = 0
         echo T2_NON_TEST_ZERO
         test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src | wc -l)" = 0
         echo T2_REDLINE_ZERO
@@ -167,7 +228,7 @@ sections:
         python3 -c "
         import json
         d = json.load(open('$D/verify-t2.json'))
-        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        assert d.get('valid') is True and d.get('totalTasks') == 3 and d.get('completeTasks') == 3 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
         print('T2_VERIFY_OK')
         "
         echo T2_FINAL_OK
