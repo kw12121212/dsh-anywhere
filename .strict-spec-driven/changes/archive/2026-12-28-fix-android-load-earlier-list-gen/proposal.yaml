@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-load-earlier-list-gen
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '按铁匠 R1（方案 A）改：撤掉产品改动——`ChatController.kt`、`RoomChatController.kt` 恢复 dev `f8d0dd91` 原样（无 `rowsGen`）；只改 `scripts/android-load-earlier-stale-guard.test.mts` 两处次序锁：`chat-load-earlier-reset-points` 与 `room-load-earlier-reset-on-switch` 的 `inOrder` 首位加目标赋值（`botId = id` / `roomId = id`；Room 解构加一项并断言目标赋值在 `loadEarlierGen++` 前），锁「先改目标 → `loadEarlierGen++` → 复位 `loadingEarlier`」（§6 #5）。结构测试恢复 4 条用例（删第 5 个 `it`、恢复原守卫串与 `before` 列表）。§6 #2「同游标替换列表拦不住」改记前提不成立、不修；§6 #3 按设计不改。'
+  why:
+    - '原方案假设「同游标整页替换后旧页会插错」（`fix-android-load-earlier-stale-guard` §6 #2）。铁匠 R1 实测：① **B1 阻塞**——`rowsGen` 判断放在 `loadingEarlier = false` 之前，点「加载更早」后在途来新消息/刷新（`reconcile` 递增 `rowsGen`）会 return 而不复位，按钮永久「加载中」（真实控制器实测 Chat/Room 均卡死，改前 dev 0 例；随机 5000 轮 HEAD 卡死 4836）；② **D1 前提未证实**——模拟服务端随机交错 Chat/Room 各 5000 轮，改前代码「有洞或重复」0 例；加 rowsGen 后旧页成功插入 782→164（约 79% 正确页被误丢）。按铁匠推荐方案 A：撤 `rowsGen`、只留 #5 次序锁；#2 记前提不成立。'
+scope:
+  in:
+    - '`scripts/android-load-earlier-stale-guard.test.mts`：只在两个 reset 用例加次序锁——Chat `inOrder(switched, [''botId = id'', ''loadEarlierGen++'', ''loadingEarlier = false''], …)`；Room `inOrder(switched, [''roomId = id'', ''loadEarlierGen++'', ''loadingEarlier = false'', ''val hit = cache[k]''], …)` 并把解构改为 `[idAt, genAt, flagAt, hitAt]`、断言 `genAt > idAt`；其余断言与原 4 条用例不动；不加 `rowsGen`、不加第 5 个 `it`。'
+    - 证据（`~/.local/share/dsh-handoff/fix-android-load-earlier-list-gen/evidence/impl/`）：`repro-order-lock.log`（严格整行标记）——变异验证（临时改 Kotlin→跑→复原并 `git diff --quiet` 核净；原始输出归档）：(a) Chat 把 `loadEarlierGen++` 放到 `botId = id` 前 → 红；(b) Room 把 `loadEarlierGen++` 放到 `roomId = id` 前 → 红；(c) Chat 把 `loadingEarlier = false` 放到 `loadEarlierGen++` 前 → 红 → `ORDER_LOCK_MUTATIONS`；复原后 `ORDER_LOCK_PRODUCT_UNCHANGED`（两 Kotlin 与 dev 逐字节相同、`git diff base -- android` 空）；改后 `Tests 4 passed (4)` → `ORDER_LOCK_GREEN`；3 轮全过 → `ORDER_LOCK_3X_OK`（`repeat-order-lock-3x.log`）；`ORDER_LOCK_ALL_OK`。t1（静态 + typecheck + 文件 4 passed）与 t2（622B 完整回归 + verify 2/2；vitest 180/2584）门。
+  out:
+    - 不改任何产品 Kotlin（`ChatController.kt`/`RoomChatController.kt` 与 dev 逐字节相同，`git diff base -- android` 0；不引入 `rowsGen`）；不改 `loadEarlierGen++`（3/2）与 `loadingEarlier = false`（7/5）的数量与位置；不改 `android/app/src/test`、其它 scripts 测试、`src`、`e2e`、`tools`、`docs`、`android/core`、`package.json`、`vitest.config.mts`；不处理「切走旧错误丢弃」（按设计）；不碰真机/模拟器；不跑 gradle（无 Kotlin 改动）。
+unchanged_behavior:
+  - '`loadEarlier()` 正常前插语义：同会话、同游标且列表未被整页改写时仍正常前插并更新游标/缓存；实时消息追加（`appendItem`/升级）与 `loadEarlier` 并发时旧页仍可前插（不被 rowsGen 误丢）；换聊天/换分段/清缓存/`invalidate` 既有作废与复位行为；结构测试既有 4 条的其余断言；产品协议与缓存格式。'
+  - 两控制器行为与 dev 完全一致；结构测试原有 4 条其余断言与计数；`loadEarlier()` 现有次序、协议、缓存与 UI 行为；`fix-android-load-earlier-stale-guard` 原有守卫覆盖面。

@@ -1,0 +1,31 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-load-earlier-list-gen
+approach:
+  - '按铁匠 R1 方案 A：撤掉 `rowsGen`（两控制器恢复 dev 原样），只保留结构测试的两处次序锁（先改目标 → `loadEarlierGen++` → 复位 `loadingEarlier`）；§6 #2 记前提不成立不修、#3 按设计不改；无产品行为变化，t1 不含 gradle。'
+decisions:
+  premise-not-established:
+    decision: '不修 §6 #2：撤掉 `rowsGen`，两控制器恢复 dev 原样；CLOSURE 记「前提不成立」（铁匠 5000 轮随机交错 0 例；`rowsGen` 会误丢约 79% 正确页且 B1 卡死）。'
+    rationale: 铁匠 R1 实测：改前代码在随机交错下无洞/无重复；加 `rowsGen` 后正确页成功插入 782→164，且（B1）`rowsGen` 过期 return 在 `loadingEarlier = false` 之前导致按钮卡死——属本单引入回归。前提不成立时应撤改动而不是保留。
+  order-lock-only:
+    decision: '「切走旧错误丢弃」按设计不改；只保留 #5 次序锁（Chat/Room 两个 reset 用例的 inOrder 首项加目标赋值）。'
+    rationale: '#3 是前序评审定的设计行为；#5 是规则要求、现实现已满足，用测试防回归，改动仅测试文件。'
+  test-only-scope:
+    decision: 新方案只改 `scripts/android-load-earlier-stale-guard.test.mts`，不改产品、不跑 gradle。
+    rationale: 撤销 `rowsGen` 后产品与 dev 相同，行为无变化；结构测试的次序锁即可覆盖 backlog 项（#5），无须再编译 Android app。
+  lane-light:
+    decision: lane light，无 delta spec / tech / scene。
+    rationale: 只改一份结构测试、无产品语义/接口/行为变化。
+alternatives:
+  - option: 方案 B：保留 `rowsGen`，把判断挪到 `loadingEarlier = false` 之后与游标守卫并列，并给 Chat、Room 各补一条行为单测（需放开不回 `android/app/src/test`）。
+    reason: 前提未证实（5000 轮 0 例）、会给活跃聊天误丢正确页（约 79%），且引入产品行为变化与更大范围；铁匠推荐 A，不采纳 B。
+  - option: 保留 `rowsGen` 只把守卫挪到复位之后（不做行为单测）。
+    reason: 仍会误丢约 79% 正确页，且没有前提依据；不采纳。
+  - option: 整单撤销：不改测试也不加次序锁，直接归档/取消。
+    reason: '#5 次序锁有价值（防后续切换入口重排），backlog 项需闭环；保留只改测试的最小改动。'
+risks:
+  - 两条次序锁是字面锁：改注释/顺序须同步更新测试；只防重排、不验证运行时行为（本单无产品改动，风险低）。
+  - '#2 前提未被证伪（未覆盖真实线程交错、服务端删消息、群增量页、Agent 聊天）；若将来有真实反例再开小单。'
+  - 撤销 `rowsGen` 后与 dev 相同（产品零改动），t1 不跑 gradle；t2 仍跑 622B 完整回归（含 android/core 与结构测试）。

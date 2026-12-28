@@ -145,7 +145,8 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
   it('chat-load-earlier-reset-points：切聊天分支、invalidate(id) 与 clearOfflineCaches 三处都重置；loadEarlierGen++ 全文件恰 3 处、loadingEarlier = false 恰 7 处', () => {
     const src = read('ChatController.kt')
     const switched = uniqueBlock(src, 'if (botId != id) {', 'Chat 切聊天分支')
-    inOrder(switched, ['loadEarlierGen++', 'loadingEarlier = false'], 'Chat 切聊天分支')
+    // 切换入口次序锁（fix-android-load-earlier-list-gen，stale-guard CLOSURE §6 #5）：先改目标 → 作废代际 → 复位在途标记
+    inOrder(switched, ['botId = id', 'loadEarlierGen++', 'loadingEarlier = false'], 'Chat 切聊天分支（先改目标→作废代际→复位在途）')
     expect(funBody(src, 'private fun openOnExecutor('), '切聊天分支须在 openOnExecutor 内').toContain('if (botId != id) {')
     const invalidated = funBody(src, 'private fun invalidate(id: String) {')
     inOrder(invalidated, ['loadEarlierGen++', 'loadingEarlier = false'], 'invalidate(id)')
@@ -192,8 +193,10 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
   it('room-load-earlier-reset-on-switch：切群块在读缓存前重置、clearOfflineCaches 也重置；loadEarlierGen++ 恰 2 处、loadingEarlier = false 恰 5 处', () => {
     const src = read('RoomChatController.kt')
     const switched = uniqueBlock(src, 'if (roomId != id) {', 'Room 切群块')
-    const [genAt, flagAt, hitAt] = inOrder(switched, ['loadEarlierGen++', 'loadingEarlier = false', 'val hit = cache[k]'], 'Room 切群块')
-    expect(genAt, '重置须在切群块内').toBeGreaterThan(0)
+    // 切换入口次序锁（fix-android-load-earlier-list-gen，stale-guard CLOSURE §6 #5）：先改目标 → 作废代际 → 复位在途标记 → 再读缓存
+    const [idAt, genAt, flagAt, hitAt] = inOrder(switched, ['roomId = id', 'loadEarlierGen++', 'loadingEarlier = false', 'val hit = cache[k]'], 'Room 切群块（先改目标→作废代际→复位在途）')
+    expect(idAt, '须先改目标再作废代际').toBeGreaterThan(0)
+    expect(genAt).toBeGreaterThan(idAt)
     expect(flagAt).toBeLessThan(hitAt)
     expect(funBody(src, 'private fun openOnExecutor('), '切群块须在 openOnExecutor 内').toContain('if (roomId != id) {')
     // R2 返工（all-platform-chat-cache-first）：清缓存也要作废在途更早分页并复位在途标记
