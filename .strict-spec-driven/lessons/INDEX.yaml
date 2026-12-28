@@ -371,6 +371,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/modifier-offset-animatecontentsize-offset-animat-0f2921.yaml
+    drop-1-b8ae99:
+      title: 防抖自动保存界面状态时，首帧和恢复未完成时的默认值不能落盘，.drop(1) 不够
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/drop-1-b8ae99.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -961,6 +966,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-bb9f33.yaml
+    lesson-2417c6:
+      title: 给旧验收失败归因前，先查验收构建之后有没有相关修复
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-2417c6.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
