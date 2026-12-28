@@ -906,6 +906,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/playwright-tmp-userdatadir-tmp-6c1cb4.yaml
+    expect-throw-console-error-teardown-app-close-105c62:
+      title: 包装 expect 的失败诊断要在 throw 前先 console.error：teardown（如 app.close）挂死时，抛出的诊断会随用例超时一起丢失
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/expect-throw-console-error-teardown-app-close-105c62.yaml
+    unconfigured-94c12c:
+      title: 给未复现的偶发加失败诊断时，先用可构造的故障（如非法配置 → unconfigured）走通诊断分支并逐项核对输出
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/unconfigured-94c12c.yaml
+    log-412392:
+      title: 取证脚本重跑前先把上一轮原件另存：阶段开头清空 log 与固定文件名会让首轮（尤其是暴露缺陷的那轮）被覆盖
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/log-412392.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
