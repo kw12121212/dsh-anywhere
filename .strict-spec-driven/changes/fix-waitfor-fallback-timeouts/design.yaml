@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-waitfor-fallback-timeouts
+approach:
+  - 只把这 4 处等待（铁匠 R1 变异漏放点）的预算改回 1_000ms（小于产品 1500ms 兜底轮询），另 127 处保持 helper 默认 5s；helper 定义、既有显式 timeout、断言、产品均不动；用产品变异对照旧(dev 7d38ce65)/新失败数证明检出力恢复（shell 旧 1 红→新 4 红、chat 旧 3 红→新 4 红）。
+decisions:
+  restore-four-1s:
+    decision: '4 处加 `{ timeout: 1_000 }` 并加注释「预算 1000ms 须早于产品 1500ms 兜底轮询」，只改这 2 个 test 文件。'
+    rationale: 铁匠 R1 实测这 4 处是 5s 预算下「立即刷新」坏掉时被 1500ms 兜底救回、检出力下降的点；1_000 < 1_500 恢复原 1s 检出（旧变异 4 红），且与原默认一致、未复现假红。
+  keep-helper-default:
+    decision: helper 与 5_000 默认不动；127 处等待维持 5s。
+    rationale: 只需恢复这 4 处；整批回退会撤销上一单 127 处预防性预算；helper 单点定义不动保持 131 处调用结构。
+  verify-by-mutation:
+    decision: 用产品变异（删 PixelShell.tsx:1925 / ChatPanel.tsx:689 的 `void tick()`）在沙盒对照旧/新失败数，写进 `repro-timeout.log`。
+    rationale: 铁匠 R1 用同法证明检出力下降；同法证明本单恢复（旧 1/3 红 → 新 4/4 红），且不弄坏时两文件仍全过。
+  lane-light:
+    decision: lane light，无 delta spec / tech / scene。
+    rationale: 只调整 4 处测试等待预算，无产品语义、接口或用户可观察行为变化，无 actor 流程需要变更（技能要求：无 actor 流程时记录不适用理由）。
+alternatives:
+  - option: 整体把 5 个文件的 helper 改回 1s（撤销上一单 5s 预算）。
+    reason: 会撤销 127 处预防性预算，回到「极慢机器默认 1s」的状态；本单只需恢复 4 处检出。
+  - option: 把这 4 处改成极短预算（如 150ms）。
+    reason: 过紧，慢机器/高负载下假红风险大；铁匠建议 1_000（小于 1500ms 兜底且与原默认一致）。
+  - option: 改产品去掉/延后兜底轮询。
+    reason: 改产品行为，超出范围；兜底轮询是产品特性（离线队列/草稿恢复依赖它）。
+  - option: 新增共享 helper/常量提供 timeout 参数。
+    reason: '无必要：helper 已支持 options 覆盖，4 处直接传 `{ timeout: 1_000 }` 即可，不新增模块/常量。'
+risks:
+  - 这 4 处在极慢机器上 1s 超时的风险回到上一单之前的状态（原先一直默认 1s、未复现假红）；以恢复「立即读取」检出为先，若出现假红证据再议。
+  - 变异只覆盖铁匠 R1 的两类（shell 立即读、chat 挂载即读），不证明其它调用点无同类削弱（与 R1 同）。

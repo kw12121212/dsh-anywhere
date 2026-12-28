@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-waitfor-fallback-timeouts
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '只改 2 个渲染层单测文件的 4 处等待（产品代码零改动、helper 定义不动、断言不动）：`src/renderer/pixel/PixelShell.test.tsx` 3 处（:593 offlineQueueUsage、:650 offline-queue-row failed、:703 offline-queue-row sending/queued）、`src/renderer/pixel/ChatPanel.test.tsx` 1 处（:1415 offlineRemoveQueueItem localId）的 `await waitFor(...)` 加 `, { timeout: 1_000 }` 并在每处上一行加注释（`// 预算 1000ms 须早于产品 1500ms 兜底轮询，否则「立即读取」坏掉时会被兜底救回`）；其余 127 处等待保持 helper 默认 5_000。'
+  why:
+    - '上一单 `fix-vi-waitfor-budget`（归档 `25122d32`、合并 `7d38ce65`）把 5 个渲染层单测的 `vi.waitFor` 统一 5s 预算；铁匠实现评审 R1（`~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/review/impl-review-r1.md` §3）实测产品有 1.5s 级兜底轮询：把「立即刷新」弄坏后，5s 预算下用例可能等兜底才通过——离线面板打开即读队列旧 4 红→新 1 红、聊天面板挂载即读离线队列旧 4 红→新 3 红；漏放的 4 条等待点即上述 4 处。R1 建议后续小单：这 4 处写 `{ timeout: 1_000 }`（小于 1500ms 兜底），注明「要早于兜底轮询」。本单即此后续小单。'
+scope:
+  in:
+    - '4 处等待加 `{ timeout: 1_000 }` 与注释：PixelShell.test.tsx 3 处、ChatPanel.test.tsx 1 处；其余 127 处等待（main/PixelShell/ChatPanel/ManageAgentsPanel/ManageBotsPanel 共 131 处中除去 4 处）保持 helper 默认 5_000；helper 定义、ChatPanel 4 处既有显式 timeout（4000×2、1500×2）原样。'
+    - 证据（`~/.local/share/dsh-handoff/fix-waitfor-fallback-timeouts/evidence/impl/`）：`repro-timeout.log`（严格整行标记）——改前两文件 `252 passed (252)` 与 4 处现状（`WAITFOR_DETECT_BASELINE`）；沙盒产品变异对照旧(dev 7d38ce65)/新（本单）：删 PixelShell.tsx:1925 / ChatPanel.tsx:689 的 `    void tick()` 立即读取后，shell 旧 `1 failed`→新 `4 failed`（`WAITFOR_DETECT_SHELL`）、chat 旧 `3 failed`→新 `4 failed`（`WAITFOR_DETECT_CHAT`）、不弄坏全过；改后两文件 `Tests 252 passed (252)`（`WAITFOR_FILES_GREEN`）；连跑 3 轮（`WAITFOR_3X_OK`，`repeat-timeout-3x.log`）；齐后 `WAITFOR_ALL_OK`。t1（静态口径 + typecheck + 两文件 vitest）与 t2（622B 完整回归 + verify 2/2）门。
+  out:
+    - 不改产品代码（`src/renderer/pixel/PixelShell.tsx`、`ChatPanel.tsx` 等）；不改 helper 定义（`WAIT_FOR_TIMEOUT_MS = 5_000` / 5 个文件的等待包装）；不改其它 127 处等待；不改断言/用例；不改 `vitest.config.mts`、`package.json`、`scripts/*`、其它测试文件；不新建共享模块或常量。
+unchanged_behavior:
+  - 5 个渲染层单测的 helper 与 131 处 `await waitFor(` 计数（88/14/14/14/1）；ChatPanel 4 处既有显式 timeout（4000×2、1500×2）；全部断言与用例逻辑；产品行为与 `vi.waitFor` 轮询语义；其它测试文件。
