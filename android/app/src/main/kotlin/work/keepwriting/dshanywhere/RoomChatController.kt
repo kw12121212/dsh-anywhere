@@ -157,6 +157,8 @@ class RoomChatController(
         private set
     /** 「加载更早」代际：UI 线程在 loadEarlier() 里读取，executor 线程在换群时递增，所以是 volatile；在途旧页的回调据此丢弃（fix-android-load-earlier-stale-guard）。 */
     @Volatile private var loadEarlierGen = 0
+    /** 整页替换代际：UI 线程在 loadEarlier() 里读取，executor 线程在 reconcile / replaceRows 整页替换或合并改写列表时递增，所以是 volatile；同游标但列表已被改写的在途旧页据此丢弃（fix-android-load-earlier-list-gen）。 */
+    @Volatile private var rowsGen = 0
     var running by mutableStateOf<List<String>>(emptyList())
         private set
     /** 停止请求在途的成员（fix-room-stop-entries）：成员活动行上的停止键在请求期间禁用，回调后清除。 */
@@ -232,6 +234,7 @@ class RoomChatController(
     }
 
     private fun reconcile(fresh: List<ChatRender.Item>) {
+        rowsGen++ // 合并改写列表：游标不变时游标守卫拦不住，同游标的在途旧页也作废
         val old = rows
         val match = work.keepwriting.core.RowIdentity.match(old.map { it.item }, fresh)
         rows = fresh.mapIndexed { j, item -> if (match[j] >= 0) old[match[j]] else Row(nextRowKey++, item) }
@@ -670,6 +673,7 @@ class RoomChatController(
     }
 
     private fun replaceRows(items: List<ChatRender.Item>) {
+        rowsGen++ // 整页替换列表：游标不变时游标守卫拦不住，同游标的在途旧页也作废
         rows = items.map { Row(nextRowKey++, it) }
     }
 
@@ -686,12 +690,13 @@ class RoomChatController(
         // 反过来写的话，与 executor 切会话交错时旧请求会过期返回而不复位，新会话的「加载更早」就一直卡在加载中
         loadingEarlier = true
         val gen = loadEarlierGen
+        val rowsGenAt = rowsGen // 发请求时的整页替换代际：应答到达前列表已被整页替换 / 合并改写（哪怕游标没变）则丢弃这一页
         val id = roomId ?: run { loadingEarlier = false; return }
         val cur = cursor ?: run { loadingEarlier = false; return }
         val endpoint = "room-chat"
         val payload = RoomChat.roomChatRequest(id, Json.encode(cur))
         val handle: (DsbotApi.Result) -> Unit = handle@{ res ->
-            if (gen != loadEarlierGen || roomId != id) return@handle // 过期应答：换群后到达的旧页整体丢弃，不碰任何状态
+            if (gen != loadEarlierGen || rowsGen != rowsGenAt || roomId != id) return@handle // 过期应答：换群后到达、或同游标但列表已被整页替换 / 合并改写的旧页整体丢弃，不碰任何状态
             loadingEarlier = false
             if (cursor != cur) return@handle // 同一群内首页刷新或水合改写：捕获的游标不再是当前游标
             when (res) {

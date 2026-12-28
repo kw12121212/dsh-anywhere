@@ -13,6 +13,8 @@ const read = (file: string) => readFileSync(resolve(process.cwd(), KOTLIN, file)
 
 /** 代际声明：UI 线程读取、executor 线程递增，必须 volatile。 */
 const GEN_DECL = '@Volatile private var loadEarlierGen = 0'
+/** 整页替换代际：UI 线程在 loadEarlier() 里读取，executor 线程在整页替换 / 合并改写列表时递增，同样必须 volatile（fix-android-load-earlier-list-gen）。 */
+const ROWS_GEN_DECL = '@Volatile private var rowsGen = 0'
 
 /** 从签名处起到配对的右花括号（这几段源码的字符串 / 注释里没有不配对的花括号）。 */
 function funBody(src: string, signature: string): string {
@@ -109,6 +111,7 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
   it('chat-load-earlier-stale-guard：先置位、后捕获 gen、再捕获其余；回调前三句依次为代际/会话/视图守卫、复位 loadingEarlier、游标守卫，且都早于任何写入', () => {
     const src = read('ChatController.kt')
     expect(count(src, GEN_DECL), '代际须 volatile：UI 线程读取、executor 线程递增').toBe(1)
+    expect(count(src, ROWS_GEN_DECL), '整页替换代际须 volatile').toBe(1)
     const fun = funBody(src, 'fun loadEarlier() {')
     // R2 返工（all-platform-chat-cache-first）：离线时经 cache-only 读回调，回调体收敛到共用的 handle lambda
     const callHead = 'val handle: (DsbotApi.Result) -> Unit = handle@{ res ->'
@@ -122,6 +125,7 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
         'if (loadingEarlier || earlierCursor == null || botId == null) return',
         'loadingEarlier = true',
         'val gen = loadEarlierGen',
+        'val rowsGenAt = rowsGen',
         'val sid = currentSessionId ?: cachedSessionId ?: run { loadingEarlier = false; return }',
         'val cursor = earlierCursor ?: run { loadingEarlier = false; return }',
         'val target = botId ?: run { loadingEarlier = false; return }',
@@ -132,7 +136,7 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     expect(count(fun, 'loadingEarlier = true'), '每次请求只置位一次').toBe(1)
 
     const cb = apiCallback(fun, callHead, 'Chat loadEarlier')
-    const guard = 'if (gen != loadEarlierGen || botId != target || viewPart != part) return@handle'
+    const guard = 'if (gen != loadEarlierGen || rowsGen != rowsGenAt || botId != target || viewPart != part) return@handle'
     const cursorGuard = 'if (earlierCursor != cursor) return@handle'
     expect(statements(cb).slice(0, 3), '回调去注释/空行后的前三条语句').toEqual([guard, 'loadingEarlier = false', cursorGuard])
     inOrder(
@@ -145,7 +149,8 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
   it('chat-load-earlier-reset-points：切聊天分支、invalidate(id) 与 clearOfflineCaches 三处都重置；loadEarlierGen++ 全文件恰 3 处、loadingEarlier = false 恰 7 处', () => {
     const src = read('ChatController.kt')
     const switched = uniqueBlock(src, 'if (botId != id) {', 'Chat 切聊天分支')
-    inOrder(switched, ['loadEarlierGen++', 'loadingEarlier = false'], 'Chat 切聊天分支')
+    // 切换入口次序锁（fix-android-load-earlier-stale-guard CLOSURE §6 #5）：先改目标 → 作废代际 → 复位在途标记
+    inOrder(switched, ['botId = id', 'loadEarlierGen++', 'loadingEarlier = false'], 'Chat 切聊天分支')
     expect(funBody(src, 'private fun openOnExecutor('), '切聊天分支须在 openOnExecutor 内').toContain('if (botId != id) {')
     const invalidated = funBody(src, 'private fun invalidate(id: String) {')
     inOrder(invalidated, ['loadEarlierGen++', 'loadingEarlier = false'], 'invalidate(id)')
@@ -159,6 +164,7 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
   it('room-load-earlier-stale-guard：先置位、后捕获 gen、再捕获其余；回调前三句依次为代际/群守卫、复位 loadingEarlier、游标守卫，且都早于任何写入', () => {
     const src = read('RoomChatController.kt')
     expect(count(src, GEN_DECL), '代际须 volatile：UI 线程读取、executor 线程递增').toBe(1)
+    expect(count(src, ROWS_GEN_DECL), '整页替换代际须 volatile').toBe(1)
     const fun = funBody(src, 'fun loadEarlier() {')
     // R3 返工（all-platform-chat-cache-first）：离线经 cache-only 读回调，回调体收敛到共用的 handle lambda
     const callHead = 'val handle: (DsbotApi.Result) -> Unit = handle@{ res ->'
@@ -171,6 +177,7 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
         'if (loadingEarlier || roomId == null || cursor == null) return',
         'loadingEarlier = true',
         'val gen = loadEarlierGen',
+        'val rowsGenAt = rowsGen',
         'val id = roomId ?: run { loadingEarlier = false; return }',
         'val cur = cursor ?: run { loadingEarlier = false; return }',
       ],
@@ -179,7 +186,7 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     expect(count(fun, 'loadingEarlier = true'), '每次请求只置位一次').toBe(1)
 
     const cb = apiCallback(fun, callHead, 'Room loadEarlier')
-    const guard = 'if (gen != loadEarlierGen || roomId != id) return@handle'
+    const guard = 'if (gen != loadEarlierGen || rowsGen != rowsGenAt || roomId != id) return@handle'
     const cursorGuard = 'if (cursor != cur) return@handle'
     expect(statements(cb).slice(0, 3), '回调去注释/空行后的前三条语句').toEqual([guard, 'loadingEarlier = false', cursorGuard])
     inOrder(
@@ -192,7 +199,8 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
   it('room-load-earlier-reset-on-switch：切群块在读缓存前重置、clearOfflineCaches 也重置；loadEarlierGen++ 恰 2 处、loadingEarlier = false 恰 5 处', () => {
     const src = read('RoomChatController.kt')
     const switched = uniqueBlock(src, 'if (roomId != id) {', 'Room 切群块')
-    const [genAt, flagAt, hitAt] = inOrder(switched, ['loadEarlierGen++', 'loadingEarlier = false', 'val hit = cache[k]'], 'Room 切群块')
+    // 切换入口次序锁（fix-android-load-earlier-stale-guard CLOSURE §6 #5）：先改目标 → 作废代际 → 复位在途标记 → 再读缓存
+    const [, genAt, flagAt, hitAt] = inOrder(switched, ['roomId = id', 'loadEarlierGen++', 'loadingEarlier = false', 'val hit = cache[k]'], 'Room 切群块')
     expect(genAt, '重置须在切群块内').toBeGreaterThan(0)
     expect(flagAt).toBeLessThan(hitAt)
     expect(funBody(src, 'private fun openOnExecutor('), '切群块须在 openOnExecutor 内').toContain('if (roomId != id) {')
@@ -201,5 +209,23 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     inOrder(cleared, ['loadEarlierGen++', 'loadingEarlier = false'], 'clearOfflineCaches()')
     expect(count(src, 'loadEarlierGen++'), 'Room 的重置点恰 2 处（切群块 + clearOfflineCaches）').toBe(2)
     expect(count(src, 'loadingEarlier = false'), 'Room 的 loadingEarlier 复位恰 5 处（两处重置点 + 回调 + 两处捕获到 null 的复位），未命中分支的重复已删').toBe(5)
+  })
+
+  it('rows-gen-replacement-guard：整页替换/合并改写递增 rowsGen，旧页在同游标但列表被改写后丢弃（fix-android-load-earlier-list-gen）', () => {
+    const chat = read('ChatController.kt')
+    const room = read('RoomChatController.kt')
+    for (const [what, src] of [['Chat', chat], ['Room', room]] as const) {
+      expect(count(src, ROWS_GEN_DECL), `${what}：整页替换代际声明恰 1 处`).toBe(1)
+      expect(count(src, 'rowsGen++'), `${what}：rowsGen++ 恰 2 处（整页替换 + 合并改写），不得在 appendItem / 实时升级 / loadEarlier 自身递增`).toBe(2)
+      inOrder(funBody(src, 'fun loadEarlier() {'), ['val gen = loadEarlierGen', 'val rowsGenAt = rowsGen'], `${what} loadEarlier：先捕获请求代际、再捕获整页替换代际`)
+    }
+    // 整页替换 / 合并改写的入口：函数体第一条语句就是 rowsGen++（任何改写列表的路径都先作废在途旧页）
+    for (const [what, src, sigs] of [['Chat', chat, ['private fun reconcile(', 'private fun replaceAll(']], ['Room', room, ['private fun reconcile(', 'private fun replaceRows(']]] as const) {
+      for (const sig of sigs) {
+        const body = funBody(src, sig)
+        expect(body, `${what} ${sig} 函数体须递增 rowsGen`).toContain('rowsGen++')
+        expect(statements(body)[1], `${what} ${sig} 函数体第一条语句须是 rowsGen++`).toBe('rowsGen++')
+      }
+    }
   })
 })

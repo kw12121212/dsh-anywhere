@@ -204,6 +204,8 @@ class ChatController(
         private set
     /** 「加载更早」代际：UI 线程在 loadEarlier() 里读取，executor 线程在换聊天 / 换分段 / 作废时递增，所以是 volatile；在途旧页的回调据此丢弃（fix-android-load-earlier-stale-guard）。 */
     @Volatile private var loadEarlierGen = 0
+    /** 整页替换代际：UI 线程在 loadEarlier() 里读取，executor 线程在 reconcile / replaceAll 整页替换或合并改写列表时递增，所以是 volatile；同游标但列表已被改写的在途旧页据此丢弃（fix-android-load-earlier-list-gen）。 */
+    @Volatile private var rowsGen = 0
     /** 首页加载/分段切换完成后自增：UI 据此滚动到底（与网页端重进在底部一致）。 */
     var jumpSignal by mutableIntStateOf(0)
         private set
@@ -241,6 +243,7 @@ class ChatController(
 
     /** 新首页与当前列表按内容复用行 key（未变消息不重组、不跳动；单次原子替换不可变列表）。 */
     private fun reconcile(fresh: List<ChatRender.Item>) {
+        rowsGen++ // 合并改写列表：游标不变时游标守卫拦不住，同游标的在途旧页也作废
         val old = rows
         val match = work.keepwriting.core.RowIdentity.match(old.map { it.item }, fresh)
         rows = fresh.mapIndexed { j, item -> if (match[j] >= 0) old[match[j]] else Row(nextRowKey++, item) }
@@ -333,6 +336,7 @@ class ChatController(
     private val liveInFlight = mutableListOf<ChatRender.Item>()
 
     private fun replaceAll(items: List<ChatRender.Item>) {
+        rowsGen++ // 整页替换列表：游标不变时游标守卫拦不住，同游标的在途旧页也作废
         rows = items.map { Row(nextRowKey++, it) }
     }
 
@@ -772,6 +776,7 @@ class ChatController(
         // 反过来写的话，与 executor 切会话交错时旧请求会过期返回而不复位，新会话的「加载更早」就一直卡在加载中
         loadingEarlier = true
         val gen = loadEarlierGen
+        val rowsGenAt = rowsGen // 发请求时的整页替换代际：应答到达前列表已被整页替换 / 合并改写（哪怕游标没变）则丢弃这一页
         val sid = currentSessionId ?: cachedSessionId ?: run { loadingEarlier = false; return }
         val cursor = earlierCursor ?: run { loadingEarlier = false; return }
         val target = botId ?: run { loadingEarlier = false; return }
@@ -784,7 +789,7 @@ class ChatController(
             "chat" to work.keepwriting.core.BotParts.chatRequest(target, cursor)
         }
         val handle: (DsbotApi.Result) -> Unit = handle@{ res ->
-            if (gen != loadEarlierGen || botId != target || viewPart != part) return@handle // 过期应答：换聊天 / 换分段 / 作废后到达的旧页整体丢弃，不碰任何状态
+            if (gen != loadEarlierGen || rowsGen != rowsGenAt || botId != target || viewPart != part) return@handle // 过期应答：换聊天 / 换分段 / 作废后到达、或同游标但列表已被整页替换 / 合并改写的旧页整体丢弃，不碰任何状态
             loadingEarlier = false
             if (earlierCursor != cursor) return@handle // 同一会话内列表已被刷新或水合改写：捕获的游标不再是当前游标
             when (res) {
