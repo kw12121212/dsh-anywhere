@@ -59,7 +59,7 @@ sections:
            e) 整套 spec 5 轮全绿 → `HOMEACCESS_5X_OK`（写 `~/.local/share/dsh-handoff/fix-home-access-bind-evidence/evidence/impl/repeat-homeaccess-5x.log`）；
            a–d 写进 `~/.local/share/dsh-handoff/fix-home-access-bind-evidence/evidence/impl/repro-bind.log`（严格整行标记）；四项必需标记（`HOMEACCESS_FULL_GREEN` / `HOMEACCESS_ERROR_SHOWN` / `HOMEACCESS_TIMEOUT_DIAG` / `HOMEACCESS_ORIGINAL_NOT_REPRODUCED`）齐后写 `HOMEACCESS_ALL_OK`。所有标记如实写，未发生不写。
         3. 流程：删沙盒副本与 /tmp 未跟踪件；确认工作树只有 `e2e/home-access.spec.ts` 与 change 目录改动、`git diff -- src` 为空、树干净、未跟踪 0 → 提交实现（只暂存这两个路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_HOMEACCESS_OK`）→ `strict-spec-cli apply fix-home-access-bind-evidence` 标 `bind-evidence-assertion` complete 提交 → apply 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；主仓回归起跑前按五项全局条件实测，遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档、不合 dev、不清理 worktree**（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-home-access-bind-evidence
