@@ -52,6 +52,46 @@ class HydrationAnchorTest {
         assertEquals(1, c.restoreSignal)
     }
 
+    @Test fun cachedMockShapeWithoutTimeRestoresAnchorBySeq() {
+        // fix-android-anchor-persist-on-scroll：验收 mock chat-cache 的形状——条目带 seq、没有 time（stableRowKeyOf 优先 s<seq>），
+        // 否证「mock 缺 time 导致稳定键不一致」：缓存首屏上屏仍按 s21 恢复一次
+        fun mockCached(range: IntRange, beforeSeq: Int): DsbotApi.Result {
+            val items = range.joinToString(",") { "{\"kind\":\"user\",\"text\":\"m$it\",\"seq\":$it}" }
+            return DsbotApi.Result.Ok(Json.parse("{\"sessionId\":\"s\",\"items\":[$items],\"cursor\":{\"part\":0,\"beforeSeq\":$beforeSeq}}")!!)
+        }
+        val store = store("bot", "A", "s21")
+        var cachedCb: ((DsbotApi.Result) -> Unit)? = null
+        val c = ChatController(api = { _, _, _ -> }, execute = { it.run() }, readApi = { _, p, cb -> apis.add(Req(p, cb)) },
+            readCachedFirst = work.keepwriting.dshanywhere.TwoPhaseRead { _, _, _, onCached, _ -> cachedCb = onCached },
+            readingAnchors = store)
+        c.open("A")
+        cachedCb!!.invoke(mockCached(21..40, 21))
+        assertEquals(1, c.restoreSignal)
+        assertEquals("A", c.restoreAnchor?.first)
+        assertFalse(c.restoreAnchor!!.second.atBottom)
+        val row21 = c.rows.first { (it.item as? ChatRender.Item.Message)?.markdown == "m21" }
+        assertEquals(row21.key, c.restoreAnchor!!.second.rowKey)
+    }
+
+    @Test fun saveScrollAnchorPersistsStableSeqKeyAndBottom() {
+        // fix-android-anchor-persist-on-scroll：滚动期防抖与 onDispose 都经 saveScrollAnchor 落盘——离底存稳定键（s<seq>）与偏移、贴底只存 atBottom
+        val store = ReadingAnchorStore(Files.createTempDirectory("p5").toFile())
+        val c = ChatController(api = { _, _, _ -> }, execute = { it.run() }, readApi = { _, p, cb -> reads.add(Req(p, cb)) }, readingAnchors = store)
+        c.open("A")
+        reads.removeFirst().cb(page(5..10, 5))
+        assertEquals("m5 m6 m7 m8 m9 m10", c.s())
+        val row7 = c.rows.first { (it.item as? ChatRender.Item.Message)?.markdown == "m7" }
+        c.saveScrollAnchor(false, row7.key, 12)
+        val away = store.load(null, "bot", "A")!!
+        assertEquals("s7", away.rowKey)
+        assertEquals(12, away.offsetPx)
+        assertFalse(away.atBottom)
+        c.saveScrollAnchor(true, null, 0)
+        val bottom = store.load(null, "bot", "A")!!
+        assertTrue(bottom.atBottom)
+        assertNull(bottom.rowKey)
+    }
+
     @Test fun purgeKeepsSameOriginAuthority() {
         val dir = Files.createTempDirectory("p5-purge").toFile()
         val s = ReadingAnchorStore(dir)
