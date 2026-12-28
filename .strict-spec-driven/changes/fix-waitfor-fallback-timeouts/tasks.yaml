@@ -91,7 +91,7 @@ sections:
   Verification:
     final-gate:
       text: '验证门：静态口径（5 文件 helper、131 处计数、4 处 `{ timeout: 1_000 }` + 注释、既有 4000/1500、锚点、diff +8/-4、仅 2 文件 + change 目录）+ 622B 完整回归（worktree，180/2582、e2e 226、core 154/1570/0、Go 5、像素）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归在 `/home/wx766/Code/dsh-anywhere` 按修后口径五项条件实测。'
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-waitfor-fallback-timeouts
