@@ -1,0 +1,183 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-anchor-persist-on-scroll
+sections:
+  Implementation:
+    anchor-persist:
+      text: |-
+        归因并修 Android 滚动锚点持久化（backlog「滚动锚点持久化归因」，L1 light）：`ChatScrollSupport.kt` 加滚动期 400ms 防抖保存（保留 onDispose 立即保存）；`HydrationAnchorTest.kt` 加 2 条 JVM `@Test`；新结构测试 `scripts/android-anchor-persist-on-scroll.test.mts`（3 条）。
+
+        1. **先归因取证**（写 `~/.local/share/dsh-handoff/fix-android-anchor-persist-on-scroll/evidence/impl/repro-anchor-persist.log`，严格整行标记；原始输出归档不覆盖）：
+           - `ANCHOR_SAVE_ONLY_ON_DISPOSE`：核对 `ChatScrollSupport.kt` 现有 `latestOnSave` 调用只在 `DisposableEffect(chatId)` 的 `onDispose` 内（贴行号/计数；`ReadingAnchorStore.save` 只经 `saveScrollAnchor` 调用），滚动期无保存调用；force-stop 无 onDispose → 最新位置不落盘。
+           - `ANCHOR_TIME_HYPOTHESIS_REFUTED`：在**旧产品**上先加 JVM 测试 `cachedMockShapeWithoutTimeRestoresAnchorBySeq` 并跑 gradle（见步骤 3 的测试写法；mock 形状 `seq` 21..40、无 `time`、锚点 `s21`）→ 应绿（缓存首屏恢复 `restoreSignal==1`）；证明「mock 缺 time 导致稳定键不一致」不成立（`stableRowKeyOf` 优先 `s<seq>`）。
+        2. **先加结构测试看旧红**：新建 `scripts/android-anchor-persist-on-scroll.test.mts`（3 个 `it`，标题自定但 `it(` 恰 3 处）：① 锁 `ChatScrollSupport.kt` 有滚动期防抖保存（见步骤 4 代码要素：`snapshotFlow {` 块含 `away`/`key`/`firstVisibleItemScrollOffset`、`.distinctUntilChanged()`、`collectLatest`、`delay(ANCHOR_PERSIST_DEBOUNCE_MS)`、离底 `latestOnSave(false, key, offset)`、否则 `latestOnSave(true, null, 0)`）且 `DisposableEffect(chatId)` 的 `onDispose` 保存仍在；② `private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L` 恰 1 处且全文 `ANCHOR_PERSIST_DEBOUNCE_MS` 恰 2 处（常量 + delay 调用）；③ `BotChatPage.kt` 与 `RoomChatPage.kt` 都调用 `ChatScrollSupport(`。只加测试（产品未改）跑 `npx vitest run scripts/android-anchor-persist-on-scroll.test.mts` → 旧红（记实际 failed 数）→ `ANCHOR_OLD_RED`。
+        3. **JVM 测试**（`android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt` 加 2 条 `@Test`，名称固定）：
+           - `@Test fun cachedMockShapeWithoutTimeRestoresAnchorBySeq()`：mock chat-cache 形状（`{"kind":"user"/"bot","text":"m21".."m40","seq":21..40}` 无 `time`、cursor `{"part":0,"beforeSeq":21}`），store 预置锚点 `s21`，`TwoPhaseRead` 缓存首屏（onCached 返回该页）后断言 `restoreSignal == 1` 且 `restoreAnchor` 指向该行（复用现有 helper 风格）。
+           - `@Test fun saveScrollAnchorPersistsStableSeqKeyAndBottom()`：控制器载入一页后找到 `m7` 的 `rows` 行 key；`saveScrollAnchor(false, rowKey, 12)` → 读 `readingAnchors.load(null,"bot","A")` 得 `rowKey == "s7"`、`offsetPx == 12`、`atBottom == false`；再 `saveScrollAnchor(true, null, 0)` → `atBottom == true`、`rowKey == null`（需保留 store 引用；可给现有 `chat()` 加可选参数或本测试自建 store/controller）。
+        4. **改产品** `android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt`：
+           - 加 imports：`kotlinx.coroutines.delay`、`kotlinx.coroutines.flow.collectLatest`、`kotlinx.coroutines.flow.distinctUntilChanged`；
+           - 加 `private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L`（放在 `NEAR_TOP_ITEMS` 附近；注释说明滚动期防抖保存用）；
+           - 在 `ChatScrollSupport` 内加（注释说明 force-stop 无 onDispose）：
+             ```kotlin
+             LaunchedEffect(chatId, listState) {
+                 snapshotFlow {
+                     val info = listState.layoutInfo
+                     val firstIdx = listState.firstVisibleItemIndex
+                     val firstInfo = info.visibleItemsInfo.firstOrNull { it.index == firstIdx }
+                     val key = (firstInfo?.key as? Long) ?: info.visibleItemsInfo.firstOrNull { it.key is Long }?.key as? Long
+                     Triple(away, key, listState.firstVisibleItemScrollOffset)
+                 }
+                     .distinctUntilChanged()
+                     .collectLatest { (awayNow, key, offset) ->
+                         delay(ANCHOR_PERSIST_DEBOUNCE_MS)
+                         if (awayNow && key != null) latestOnSave(false, key, offset) else latestOnSave(true, null, 0)
+                     }
+             }
+             ```
+           - 保留 `DisposableEffect(chatId)` onDispose 现有保存、恢复 `LaunchedEffect(chatId, restoreSignal)`、`syncJumpUi`/distance 等逻辑不动；不改控制器/存储层/其它文件。
+        5. **改后验证与变异**（写 `repro-anchor-persist.log`）：3 个结构测试 `Tests 3 passed (3)` → `ANCHOR_GREEN`；变异（临时改 `ChatScrollSupport.kt`→跑结构测试→复原并 `git diff --quiet` 核净；原始输出归档 `repro/mut-*.log`）：(a) 删滚动期保存块 → 红；(b) 去 `delay(ANCHOR_PERSIST_DEBOUNCE_MS)` 行 → 红；(c) 删 onDispose 保存 → 红 → `ANCHOR_MUTATIONS`；gradle（`test -d android/app/libs || mkdir -p android/app/libs`；`test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar`；`env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest`）→ `BUILD SUCCESSFUL`、`:app` 单测 **37 tests / 0 failures**（XML `android/app/build/test-results/testDebugUnitTest/TEST-*.xml`）→ `ANCHOR_GRADLE`；3 轮 `Tests 3 passed (3)` → `ANCHOR_3X_OK`（`repeat-anchor-3x.log`）；`ANCHOR_ALL_OK`。
+        6. 流程：删沙盒/临时件；确认工作树只 3 文件改动（`ChatScrollSupport.kt`、`HydrationAnchorTest.kt`、新 `scripts/android-anchor-persist-on-scroll.test.mts`）→ 提交实现（显式路径，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_ANCHOR_OK`）→ `strict-spec-cli apply` 标 `anchor-persist` complete 提交 → 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；期望 vitest **180 文件 / 2587 tests**（2584+3）、e2e 226、core 154/1570/0、Go 5、像素过；EXIT=0 且 `T2_FINAL_OK`）→ 归档证据、写 HANDOFF/STATUS 实施态、回报（提交链、门结果、真实时间与数字、证据路径、偏差）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。现在 01:20；之后按 backlog：e2e 41 处 launch 显式超时 → 全部完成后报确认发 v1.26.0。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-persist-on-scroll
+        D=/tmp/android-anchor-persist
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-android-anchor-persist-on-scroll/evidence/impl
+        S=android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt
+        U=android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt
+        T=scripts/android-anchor-persist-on-scroll.test.mts
+        test -s "$T"
+        grep -qF 'private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L' "$S"
+        test "$(grep -cF 'ANCHOR_PERSIST_DEBOUNCE_MS' "$S")" = 2
+        grep -qF 'distinctUntilChanged()' "$S"
+        grep -qF 'collectLatest' "$S"
+        grep -qF 'delay(ANCHOR_PERSIST_DEBOUNCE_MS)' "$S"
+        grep -qF 'latestOnSave(false, key, offset)' "$S"
+        grep -qF 'latestOnSave(false, firstKey' "$S"
+        grep -qF 'DisposableEffect(chatId)' "$S"
+        grep -qF 'fun cachedMockShapeWithoutTimeRestoresAnchorBySeq' "$U"
+        grep -qF 'fun saveScrollAnchorPersistsStableSeqKeyAndBottom' "$U"
+        test "$(grep -c '@Test' "$U")" = 37
+        python3 -c "
+        import re
+        s=open('$T').read()
+        assert len(re.findall(r\"it\\(\", s)) >= 3, 'need its'
+        "
+        test -s "$EI/repro-anchor-persist.log"
+        for m in ANCHOR_SAVE_ONLY_ON_DISPOSE ANCHOR_TIME_HYPOTHESIS_REFUTED ANCHOR_OLD_RED ANCHOR_MUTATIONS ANCHOR_GRADLE ANCHOR_GREEN ANCHOR_ALL_OK; do grep -qxF "$m" "$EI/repro-anchor-persist.log"; done
+        test -s "$EI/repeat-anchor-3x.log"
+        grep -qxF 'ANCHOR_3X_OK' "$EI/repeat-anchor-3x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport\.kt|android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest\.kt|scripts/android-anchor-persist-on-scroll\.test\.mts|\.strict-spec-driven/changes/fix-android-anchor-persist-on-scroll/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npx vitest run "$T" > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Tests[[:space:]]+3 passed \(3\)' "$D/t1-vitest.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest > "$D/t1-gradle.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-gradle.log"
+        grep -qE '> Task :app:testDebugUnitTest' "$D/t1-gradle.log"
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/app/build/test-results/testDebugUnitTest/TEST-*.xml')
+        assert files, 'no app unit xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('APP_UNIT_XML', len(files), tests, failures)
+        assert tests >= 37 and failures == 0, (tests, failures)
+        " | tee "$D/app-unit-xml.txt"
+        grep -q 'APP_UNIT_XML' "$D/app-unit-xml.txt"
+        echo T1_ANCHOR_OK
+  Verification:
+    final-gate:
+      text: 验证门：静态口径（`ChatScrollSupport.kt` 防抖保存/常量/onDispose 仍在；`HydrationAnchorTest.kt` 2 新 @Test 共 37；新结构测试 3 its；证据标记与 3 轮）+ 622B 完整回归（worktree：vitest **180/2587**、结构测试文件 3 tests、e2e 226、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-persist-on-scroll
+        D=/tmp/android-anchor-persist
+        mkdir -p "$D"
+        S=android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt
+        U=android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt
+        T=scripts/android-anchor-persist-on-scroll.test.mts
+        grep -qF 'private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L' "$S"
+        test "$(grep -cF 'ANCHOR_PERSIST_DEBOUNCE_MS' "$S")" = 2
+        grep -qF 'distinctUntilChanged()' "$S"
+        grep -qF 'collectLatest' "$S"
+        grep -qF 'delay(ANCHOR_PERSIST_DEBOUNCE_MS)' "$S"
+        grep -qF 'latestOnSave(false, key, offset)' "$S"
+        grep -qF 'latestOnSave(false, firstKey' "$S"
+        grep -qF 'DisposableEffect(chatId)' "$S"
+        grep -qF 'fun cachedMockShapeWithoutTimeRestoresAnchorBySeq' "$U"
+        grep -qF 'fun saveScrollAnchorPersistsStableSeqKeyAndBottom' "$U"
+        test "$(grep -c '@Test' "$U")" = 37
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport\.kt|android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest\.kt|scripts/android-anchor-persist-on-scroll\.test\.mts|\.strict-spec-driven/changes/fix-android-anchor-persist-on-scroll/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '^(\.strict-spec-driven/changes/fix-android-anchor-persist-on-scroll/.*|scripts/android-anchor-persist-on-scroll\.test\.mts|android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest\.kt)$' | sed '/^$/d' | wc -l)" = 1
+        printf '%s\n' "$changed" | grep -qxF 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt'
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- src e2e tools docs android/core package.json package-lock.json vitest.config.mts playwright.config.ts .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github android/app/build.gradle.kts | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2587 passed \(2587\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-anchor-persist-on-scroll\.test\.mts \([0-9]+ tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-anchor-persist-on-scroll > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
