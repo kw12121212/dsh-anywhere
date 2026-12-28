@@ -29,5 +29,5 @@ alternatives:
     reason: 131 处重复字面量；将来改预算要改 131 处；易漏改。
 risks:
   - 'helper 里 options 位置写反（`{ ...options, timeout: WAIT_FOR_TIMEOUT_MS }`）会让 4 处显式 4000/1500 覆盖失效；必须 `{ timeout: WAIT_FOR_TIMEOUT_MS, ...options }`，门检查 4 处显式 timeout 仍在且单测验证覆盖（`WAITFOR_OVERRIDE`）。'
-  - 5s 默认让真正卡死的等待晚 4 秒报错（每用例仍 ≤ testTimeout 15s）；仍会红、不假绿，可接受。
   - 5 个文件 131 处机械替换可能漏改/错改：门按每文件 `await vi.waitFor(`=0、`vi.waitFor(`=1（仅 helper 内）、`await waitFor(` 计数 88/14/14/14/1 与显式 timeout 计数检查；typecheck 兜类型。
+  - '5s 默认让真正卡死的等待晚 4 秒报错（每用例仍 ≤ testTimeout 15s）；整套仍会红、无整体假绿。例外（实现评审 R1 订正）：产品有 1.5s 级兜底轮询，「立即刷新」坏了时 4 处等待（PixelShell.test.tsx:593/:650/:703、ChatPanel.test.tsx:1415）可能等到兜底那次才通过，用例层面检出力下降（旧 4 红 → 新 1 红 / 3 红）；后续小单把这 4 处写成 { timeout: 1_000 }（早于兜底）。'
