@@ -72,7 +72,7 @@ sections:
   Verification:
     final-gate:
       text: 验证门：静态口径（两控制器 rowsGen 声明/捕获/守卫、rowsGen++ 各 2、loadEarlierGen++ 3/2、结构测试 5 条）+ 622B 完整回归（worktree：vitest 180/2585、结构测试文件 5 tests、e2e 226、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归在 `/home/wx766/Code/dsh-anywhere` 按修后口径五项条件实测。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-load-earlier-list-gen
