@@ -36,7 +36,7 @@ sections:
         grep -qF "'botId = id', 'loadEarlierGen++', 'loadingEarlier = false'" "$T"
         grep -qF "'roomId = id', 'loadEarlierGen++', 'loadingEarlier = false'" "$T"
         test "$(grep -cF 'rowsGen' "$T" || true)" = 0
-        test "$(grep -cF "it('" "$T" || true)" = 4
+        test "$(grep -cE "^[[:space:]]+it\('" "$T")" = 4
         test "$(grep -c 'loadEarlierGen++' "$C")" = 3
         test "$(grep -c 'loadEarlierGen++' "$R")" = 2
         test "$(grep -c 'loadingEarlier = false' "$C")" = 7
@@ -69,7 +69,7 @@ sections:
         grep -qF "'botId = id', 'loadEarlierGen++', 'loadingEarlier = false'" "$T"
         grep -qF "'roomId = id', 'loadEarlierGen++', 'loadingEarlier = false'" "$T"
         test "$(grep -cF 'rowsGen' "$T" || true)" = 0
-        test "$(grep -cF "it('" "$T" || true)" = 4
+        test "$(grep -cE "^[[:space:]]+it\('" "$T")" = 4
         test "$(grep -c 'loadEarlierGen++' "$C")" = 3
         test "$(grep -c 'loadEarlierGen++' "$R")" = 2
         test "$(grep -c 'loadingEarlier = false' "$C")" = 7
