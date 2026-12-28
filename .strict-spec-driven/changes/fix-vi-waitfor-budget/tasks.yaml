@@ -27,7 +27,7 @@ sections:
            - 把该文件所有 `await vi.waitFor(` 改为 `await waitFor(`（计数 88/14/14/14/1；`await vi.waitFor(` 0 处；`vi.waitFor(` 恰 1 处）；ChatPanel 的 `timeout: 4000`×2、`timeout: 1500`×2 原样保留；断言/用例/`flush` 等其它 helper 不动。
         3. **改后验证与证据**：5 文件一次全过 `276 passed` → `WAITFOR_FILES_GREEN`；5 文件连跑 3 轮全 276 passed → `WAITFOR_3X_OK`（`repeat-waitfor-3x.log`）；a–d 必需标记齐写 `WAITFOR_ALL_OK`；全部写进 `~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/impl/repro-waitfor.log`（严格整行标记）。
         4. 流程：删沙盒/临时件；确认工作树只有这 5 个测试文件与 change 目录改动、树干净、未跟踪 0 → 提交实现（只暂存这 5 文件与 change 目录，禁 `git add -A`）→ 原样跑 t1（EXIT=0 且 `T1_WAITFOR_OK`）→ `strict-spec-cli apply fix-vi-waitfor-budget` 标 `waitfor-budget` complete 提交 → apply 标 `final-gate` complete 提交 → 原样跑 t2（622B 完整回归 + verify 2/2；主仓回归起跑前按五项全局条件实测，注意 Node 24 的 `MainThread` 修后口径；遇争用保留证据停手回报、最多一次重跑）→ 归档证据、更新 HANDOFF/STATUS、回报。**不归档、不合 dev、不清理 worktree**（等铁匠实现评审）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-vi-waitfor-budget
