@@ -95,7 +95,7 @@ sections:
   Verification:
     final-gate:
       text: 验证门：静态（41/38/39/2 括号配平检查、注释新句在旧句不在、`test.setTimeout(120_000)` 1 / `15_000`×7 / `30_000`×2；e2e 改动恰 38 文件；非测试零；红线零）+ 622B 完整回归（worktree：vitest **182 文件 / 2590 tests**、结构测试文件 3 tests、e2e 226 passed、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-launch-timeouts
