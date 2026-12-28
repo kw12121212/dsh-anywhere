@@ -1,0 +1,34 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-mode-switcher-load-failed-diag
+approach:
+  - '在 `e2e/mode-switcher.spec.ts` 新增两个 helper：`expectLoadFailedVisible(page, app)` 原样包住 `expect(page.locator(''#load-failed'')).toBeVisible({ timeout: 15_000 })`，只在 catch 时调 `loadFailedDiagnostics(page, app)` 并把原错误消息与诊断一起抛出；`loadFailedDiagnostics(page, app)` 用 `Promise.race` 给每项加 5 秒保护，取 `page.url()`、可见 `<section>` 的 id 列表（`!element.hidden`）、`window.dsh?.getState()` 的返回值、`app.windows()` 的 URL 列表（关闭的窗口写 `(closed)`），任何一项失败/超时只写 `(未取到：原因)` 不抛错。用例 5 只把原 `#load-failed` 一行换成 `await expectLoadFailedVisible(mainPage, app)`。先做取证探针（诊断有效性对照 + 单筛 15 轮 + 整套 5 轮），不命中就不改产品；命中则停手回报由架构师裁决。'
+decisions:
+  diag-on-failure-only:
+    decision: 诊断只在 `#load-failed` 15 秒未出现（断言失败）时收集，成功路径零额外等待。
+    rationale: 失败取证是目的；成功路径保持原速与语义；5 秒超时保护避免主进程卡住时诊断二次挂死；符合团队「先取证、不猜测性修复」的经验（e2e 修复先探针后修）。
+  no-product-change-yet:
+    decision: 本单不改产品代码（`main.ts` / `navigator.ts` / `probe.ts` / `classic-shell.ts` / `index.ts`）。
+    rationale: H1/H2/H3 都未被证实（唯一一次失败无页面快照，此后未复现）；产品代码改动需证据支撑，无证据的猜测性修复会扩大风险面；命中假设再另开单/modify 修并加 vitest。
+  keep-15s-timeout:
+    decision: 保留 `#load-failed` 的 15 秒上限，不加大。
+    rationale: 架构师与 Chief 明确要求不得靠加大超时把测试凑绿；15 秒本已宽裕，加大只会掩盖根因且无法证明有效。
+  lane-light:
+    decision: lane light，无 delta spec、无 delta tech、无 delta scene（纯技术性测试改动，无用户可观察行为变化，无 actor 流程）。
+    rationale: 只改测试文件加失败诊断，不改产品语义/接口/标准；无主规格或场景需要变更（技能要求：无 actor 流程时记录不适用理由）。
+alternatives:
+  - option: 直接改渲染端：`onState` 收到推送后忽略晚到的 `getState` 初值（或 main 在 `did-finish-load` 时补推 `lastLocalState`，仿像素侧 `1a0adc78`），并补 vitest。
+    reason: H2 未证实，属猜测性产品改动；也无法解释 H1（主进程卡住时补推同样到不了）；会把范围扩大成产品代码 + 单测，违背「先取证后修」。
+  - option: 把 `:438` 的 15 秒改成 30 秒。
+    reason: 明确禁止靠加大超时凑绿，且掩盖根因。
+  - option: '只用 `expect.poll(..., { message: ''…'' })` 加静态消息，不做 try/catch 收集动态现场。'
+    reason: 静态消息拿不到当时可见 section、`getState()` 与窗口列表，无法区分 H1/H2/H3。
+  - option: 在 `launchApp` 里为所有 Electron 捕获 stderr 并在失败时输出。
+    reason: 影响全部 5 个用例与公共 launch 路径，超出本单范围；stderr 留待复现后再处理（记入残余）。
+risks:
+  - 若失败时主进程卡住，5 秒诊断保护会截断，诊断只显示「未取到」——仍比没有强，但可能拿不到 `getState()`；需结合窗口列表与可见 section 判断。
+  - 诊断消息较长且含页面/窗口 URL；`config.json` 不含 token、`getState()` 返回 `LocalState` 无凭据，但归档证据前仍需确认不含秘密。
+  - 单筛 15 轮在安静机器上大概率不复现；届时只落可观测性、根因仍未定——CLOSURE 必须如实写明，不得写「根治」类措辞。
+  - 若之后再现且诊断显示 H2，需要另开单修渲染端并加 vitest；本单不预做。
