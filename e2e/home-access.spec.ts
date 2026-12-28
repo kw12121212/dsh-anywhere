@@ -40,8 +40,10 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
 
   // home-access:152 偶发取证：点绑定后等「指纹或错误提示」先出现，不再直接 textContent 干等 30 秒。
   async function bindAndReadFingerprint(block: Locator): Promise<string> {
-    const error = block.locator('.error').first()
-    const staleError = (await error.isVisible()) ? ((await error.textContent()) ?? '').trim() : null
+    // 一次取回、不等元素：点击后区块会整块重画，分成 isVisible + textContent 两步时旧提示可能在中间被撤掉，textContent 会干等到 30 秒
+    const errorText = async (): Promise<string | null> => (await block.locator('.error').allTextContents())[0]?.trim() ?? null
+    let staleError = await errorText()
+    let newError = ''
     await block.locator('#home-bind').click()
     const fingerprint = block.locator('#home-fingerprint')
     try {
@@ -49,24 +51,35 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
         .poll(
           async () => {
             if (await fingerprint.isVisible()) return 'fingerprint'
-            if (await error.isVisible()) {
-              const text = ((await error.textContent()) ?? '').trim()
-              if (text !== staleError) return `error:${text}`
-            }
+            const text = await errorText()
+            if (text === null) staleError = null
+            else if (text !== staleError) return `error:${(newError = text)}`
             return 'waiting'
           },
           { timeout: 30_000 }
         )
         .not.toBe('waiting')
-    } catch {
+    } catch (err) {
       const text = await block.innerText({ timeout: 5_000 }).catch((e: unknown) => `(未取到：${String(e)})`)
-      const tail = gatewayLog().slice(-8).map((l) => JSON.stringify(l)).join('\n')
+      let tail = ''
+      try {
+        tail = gatewayLog()
+          .slice(-8)
+          .map((l) => JSON.stringify(l))
+          .join('\n')
+      } catch (e) {
+        tail = `(未取到：${String(e)})`
+      }
       throw new Error(
-        `绑定后 30 秒内既没有指纹也没有新的错误提示。区块当前文字：${JSON.stringify(text)}\n网关日志末尾：\n${tail || '(空)'}`
+        `绑定后没有等到指纹或新的错误提示（上限 30 秒）。原始错误：${err instanceof Error ? err.message : String(err)}\n区块当前文字：${JSON.stringify(text)}\n网关日志末尾：\n${tail || '(空)'}`
       )
     }
-    if (await fingerprint.isVisible()) return (await fingerprint.textContent()) ?? ''
-    throw new Error(`绑定未拿到指纹，页面显示错误提示：${((await error.textContent()) ?? '').trim()}`)
+    if (newError === '') {
+      const shown = (await fingerprint.textContent()) ?? ''
+      if (!/^[0-9A-F]{4}( [0-9A-F]{4}){3}$/.test(shown)) throw new Error(`指纹格式不对：${JSON.stringify(shown)}`)
+      return shown
+    }
+    throw new Error(`绑定未拿到指纹，页面显示错误提示：${newError}`)
   }
 
   // gate 在 App 与隔离环境之间转发，可以随时切断，模拟离家与回家。
