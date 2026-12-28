@@ -155,7 +155,7 @@ sections:
         ```
         2. 验证：`npx vitest run scripts/e2e-stability.test.mts` 通过（`Test Files  1 passed (1)`、`Tests  8 passed (8)`），其它 7 个 it 未动（diff 核对）。
         3. 提交守卫改动（只暂存 `scripts/e2e-stability.test.mts`，禁 `git add -A`）→ 原样跑本任务 command（EXIT=0 且 `T_GUARD_OK`）→ `strict-spec-cli apply fix-home-access-bind-evidence` 标 `guard-test-update` complete 并提交 → 原样跑修订后的 t2 门（五项条件实测；`pixel-offline` 512MiB 15s、`ChatPanel` loadEarlier 若再现按裁决停手回报、最多一次重跑）。**不归档/不合 dev/不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-home-access-bind-evidence
