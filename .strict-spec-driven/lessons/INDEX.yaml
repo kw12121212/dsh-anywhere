@@ -936,6 +936,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/helper-catch-a75ce4.yaml
+    every-typed-array-new-n-o-n-099ea3:
+      title: 测试辅助不要在 every / 循环回调里重复转换或复制整块缓冲：typed array 之间 new 一次是真复制，n 个元素各复制一次就是 O(n²)；用例慢先看辅助函数，再谈加超时
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/every-typed-array-new-n-o-n-099ea3.yaml
+    0-9a4b3e:
+      title: 等窗 / 探测脚本必须查子进程返回码，并先带正样本自检——先证明它能看见一个已知存在的进程和锁，再信它报的 0
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/0-9a4b3e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
