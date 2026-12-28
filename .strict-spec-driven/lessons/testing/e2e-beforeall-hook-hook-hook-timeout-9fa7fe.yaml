@@ -8,12 +8,15 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-27T18:26:28.392Z'
-updated_at: '2026-12-27T18:26:28.392Z'
+updated_at: '2026-12-28T19:02:54.125Z'
 context: pixel-chat-rich e2e 的 beforeAll 经 openPixelChat 拉起 Electron 并走完设置流程（launch → 等窗口 → domcontentloaded → 设置 URL → 保存 → 进群 → 面板可见）。原始偶发是 build 后首轮 hook 超时 60s，报错只有 "beforeAll" hook timeout of 60000ms exceeded，看不出卡在哪一步。
 observation: 链路里只有 electron.launch 没有显式超时，Playwright 给它的默认上限 180s 超过 hook 的 60s；locator click / fill 默认 30s、expect 默认 5s 都会在预算内点名，所以 60s 能被耗光而不点名的只剩 launch 这一步。遗留的原故障 userDataDir 显示 Electron 约 0.2 秒就起来、DevToolsActivePort 已写、之后没有任何窗口数据——launch 握手未完成（原因未知）。各步加显式超时后，沙盒让 launch 慢 65 秒：新版仍红但点名 electron.launch 并带日志；按钮 / 输入框 / 窗口不出现分别在 15 / 15 / 30 秒点名；延迟插在 launch 之前只证明 hook 的 120 秒预算生效。
-takeaway: hook 里的 setup 链给每一步显式超时与 message（launch、等窗口、页面操作各按实测数量级取值）并给 hook 本身 test.setTimeout 显式预算，失败时在预算内点名卡在哪一步；这做到的是「卡住时能点名」，不等于原故障以后会绿，根因要另找证据。launch 的超时不要等于用例总预算（standalone 用例 60 秒下 launch 卡住仍不点名），取更小的值并同步门里的静态检查。e2e 里其余 40 处 electron.launch 调用同样没有显式超时，同类卡死仍只报通用超时。
+takeaway: hook 里的 setup 链给每一步显式超时与 message（launch、等窗口、页面操作各按实测数量级取值）并给 hook 本身 test.setTimeout 显式预算，失败时在预算内点名卡在哪一步；这做到的是「卡住时能点名」，不等于原故障以后会绿，根因要另找证据。launch 的超时不要等于用例总预算（standalone 用例 60 秒下 launch 卡住仍不点名），取更小的值并同步门里的静态检查。fix-e2e-launch-timeouts 已把 e2e 其余 40 处 electron.launch 全部补上显式超时（39×30s、pixel-chat-rich 2×45s，结构测试锁定）；子步骤的显式超时要小于外层剩余预算——等于预算、或 launch 前已耗掉过半预算时仍只报通用超时，别写「所有 launch 卡住都会点名」（铁匠 R1 按 1:10 缩放实测）。
 applies_when: 写或修 Playwright 的 beforeAll / setup hook，里面拉起 Electron（electron.launch）、等窗口、走多步设置流程，而 hook 偶发超时只报通用 hook timeout 时；或给 launch 选超时值时。
 occurrences:
   - origin: fix-chat-rich-beforeall-timeout
     date: '2026-12-28'
     evidence: ~/.local/share/dsh-handoff/fix-chat-rich-beforeall-timeout/evidence/impl/repro-beforeall.log（BEFOREALL_STEP_TIMINGS 各步 1.3–1.6s；OLD_SLOW_RED / NEW_SLOW_GREEN）；evidence/review/impl-review-r1.md 沙盒表（launch 慢 65s：旧版只报 hook timeout，新版点名 electron.launch；按钮 / 输入框 / 窗口 15 / 15 / 30s 点名）；grep -c electron.launch e2e/ = 41 处调用仅 1 处显式超时。
+  - origin: fix-e2e-launch-timeouts
+    date: '2026-12-29'
+    evidence: '~/.local/share/dsh-handoff/fix-e2e-launch-timeouts/evidence/review/impl-review-r1.md §二（不握手假程序 1:10 缩放：改前只报 Test timeout；改后 electron.launch: Timeout … exceeded 带 pid/行号；等于用例预算时仍不点名）；evidence/impl/repro-launch-timeout.log（41 处 39×30_000 + 2×45_000；变异 a–d）；t2 回归 e2e 226 passed'
