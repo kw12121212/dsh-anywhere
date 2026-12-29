@@ -92,7 +92,7 @@ sections:
         test -n "$changed"
         test "$(printf '%s\n' "$changed" | grep -vE '^(src/main/home/routes\.test\.ts|\.strict-spec-driven/changes/fix-routes-wallclock-timing/.*)$' | sed '/^$/d' | wc -l)" = 0
         echo T2_SCOPE_OK
-        test "$(git diff --name-only "$base" -- src/main/home/routes.ts playwright.config.ts vitest.config.mts e2e src tools docs android package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        test "$(git diff --name-only "$base" -- src/main/home/routes.ts playwright.config.ts vitest.config.mts e2e ':(exclude)src/main/home/routes.test.ts' src tools docs android package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
         echo T2_REDLINE_ZERO
         python3 -c "
         import sys, yaml, hashlib
