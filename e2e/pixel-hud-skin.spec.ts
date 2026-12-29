@@ -476,8 +476,7 @@ test.describe('像素外壳皮肤', () => {
             ...[...el.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label') ?? '')
           ].join('\n'),
           undefined,
-          { timeout: 15_000 }
-        )
+          { timeout: 15_000 })
         expect(chrome).not.toMatch(CJK)
         expect(chrome).toContain('Needs you')
         const lamp = bar.locator('[data-testid="connection-status"]')
