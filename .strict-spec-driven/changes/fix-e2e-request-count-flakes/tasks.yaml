@@ -144,11 +144,9 @@ sections:
         else:
             rp = '/home/wx766/.local/share/dsh-handoff/fix-e2e-request-count-flakes/evidence/impl/chatpanel-residual.md'
             assert os.path.exists(rp) and os.path.getsize(rp) > 200
-        for m in ('RCF_BASELINE', 'RCF_OLD_RED', 'RCF_NEW_GREEN', 'RCF_MUTATIONS', 'RCF_TARGETED', 'RCF_REPEAT', 'RCF_ALL_OK'):
-            lines = open(LOG).read().splitlines()
-            assert m in lines, m
         print('RCF_STATIC_OK')
         PY
+        for m in RCF_BASELINE RCF_OLD_RED RCF_NEW_GREEN RCF_MUTATIONS RCF_TARGETED RCF_REPEAT RCF_ALL_OK; do grep -qx "$m" "$LOG"; done
         base=$(git merge-base HEAD dev)
         test -n "$base"
         test "$(git ls-files --others --exclude-standard | wc -l)" = 0
