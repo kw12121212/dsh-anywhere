@@ -983,8 +983,8 @@ categories:
       path: .strict-spec-driven/lessons/testing/electron-e2e-test-use-actiontimeout-locator-eval-a07c5d.yaml
     expect-ms-tobelessthan-75-deadline-79fd7c:
       title: 单测里用墙钟上界断言时序（如 expect(ms).toBeLessThan(75) 证明「立即」）在负载下假红：改成大错峰加 deadline 加结果断言，让该红时确定红、不依赖机器快慢
-      status: active
-      occurrences: 1
+      status: promoted
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/expect-ms-tobelessthan-75-deadline-79fd7c.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
