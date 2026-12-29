@@ -24,7 +24,7 @@ sections:
            **不动**任何步骤/矩阵/触发器/打包命令/证书/上传路径；`if:` 行必须带双引号（YAML 里内联 `: ` 需引号；不加引号 YAML 解析失败，已在 /tmp 验证）。
         3. **验证与证据**（`~/.local/share/dsh-handoff/fix-release-duplicate-macos-package/evidence/impl/repro-duplicate-package.log`，严格整行标记，原始输出归档 `repro/`）：`DUP_PACKAGE_BASELINE`（改前：`npx vitest run scripts/workflows.test.mts` 38 passed；`actionlint .github/workflows/package.yml .github/workflows/release.yml` rc=0；`grep -c "merge: dev → main" .github/workflows/package.yml` = 0）；旧红 → `DUP_PACKAGE_OLD_RED`；改后绿（40 passed）→ `DUP_PACKAGE_GREEN`；变异（改后临时改 workflow → 跑 `npx vitest run scripts/workflows.test.mts` → 复原并 `git diff --quiet` 核净，各原始输出归档）：(a) 删 `if:` 行 → 红；(b) 删条件里 `github.ref == 'refs/heads/main' && ` → 红；(c) 条件前缀 `'merge: dev → main'` 改成 `'merge: main'` → 红；(d) 在 `package.yml` 加 `concurrency:` 块 → 红 → `DUP_PACKAGE_MUTATIONS`；3 轮结构测试全过 → `DUP_PACKAGE_3X_OK`（`repeat-package-3x.log`）；`actionlint` 改后 rc=0；`DUP_PACKAGE_ALL_OK`。
         4. **t1 门**（原样跑，见 command）：静态（条件行恰 1、job 级、触发器保留、无 concurrency、`workflows.test.mts` `it(`=40、证据标记、范围仅 `package.yml` + `workflows.test.mts` + change 目录、树净）+ `actionlint` + `npm run typecheck` + `npx vitest run scripts/workflows.test.mts`（40 passed）+ `npm run build` → `T1_PACKAGE_DEDUP_OK`。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-release-duplicate-macos-package
