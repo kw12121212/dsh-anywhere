@@ -96,3 +96,15 @@ rules:
     enforcement:
       method: review
       detail: 评审核对新增或改动的 src/renderer/pixel/*.test.tsx：await wait(N) 之后紧跟进度型 expect（>=、>、元素到位）应有条件轮询兜底；纯负向（断言不变/不重绘）与铺垫等待除外。
+  vitest-timing-assertions-by-shape:
+    strength: SHOULD
+    statement: vitest 单测断言「某事件之后不该发生另一事件」或「间隔内只发生当前一件」这类时序形态时，不得依赖夹具默认的小定时器间隔（几十到几百毫秒的错峰、独占期）或墙钟上界（Date.now 差值 expect(ms).toBeLessThan(N)）：负载或慢握手会让定时器先于握手完成而假红。按用例要证明的形态设 timings——不该发生下一条的时段把间隔放大到远大于 deadline（如 60s）并用约 10s 的 deadline 让错误路径确定超时；需要间隔发生的时段保留小间隔；独占期与其耗时下界断言同步放大；同文件多条用例共用同一 timings 时收成一个常量。验证须用延迟探针（在夹具连接前加代理延迟）做旧红新绿对照，并按用例单点改回原 timings 做变异证该红会红；不得以加 waitForTimeout、固定睡眠或加大超时代替。
+    rationale: routes.test.ts 连续两单共 5 条时序用例在负载或握手慢 100–400ms 时假红（80/120ms 错峰先于握手完成而多拨下一条；公网 untrusted 判定晚于 tail 连上；墙钟上界空载 11ms、负载下超 75ms）。按形态设 timings 后握手慢 0/100/400ms 均 8/8，铁匠加测 800/1000ms 本 4 条仍绿，6 种产品退化新旧两版红的用例集合相同（未丢覆盖）；独占期与下界同步放大不算放宽（独占减半时 2509 < 4900 仍红）。
+    enforcement:
+      method: review
+      detail: 评审核三点：① 目标用例的 timings 取值与它要证明的形态匹配（不该拨下一条 → 大间隔 + 约 10s deadline；独占期与耗时下界同步）；② 证据里有慢握手延迟探针的旧红、新绿，以及按用例单点改回原 timings 的变异（连同步放大的断言一起改回）；③ 用例未新增 waitForTimeout、固定睡眠或加大超时。
+    examples:
+      good:
+        - 'connector(net, false, [], { staggerMs: [60_000, 60_000], stickyGraceMs: 5_000, deadlineMs: 10_000 })，耗时下界断言随独占期同步放大到 4_900'
+      bad:
+        - 沿用夹具 FAST（错峰 80/120ms、独占 300ms、deadline 1200ms）却断言不拨下一条；或 expect(ms).toBeLessThan(75) 证明「立即」

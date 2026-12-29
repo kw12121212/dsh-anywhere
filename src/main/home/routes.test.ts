@@ -63,6 +63,8 @@ const failure = (c: HomeConnector): Promise<RouteError> =>
     () => Promise.reject(new Error('不该连上')),
     (e: RouteError) => e
   )
+// 慢握手（高负载）下 FAST 的 80/120ms 错峰会先于握手完成而多拨一条：断言「不该拨下一条」的时段用大错峰 + 10s deadline（握手在 deadline 内完成即可），断言本身不变。
+const NO_NEXT = { staggerMs: [60_000, 60_000], stickyGraceMs: 300, deadlineMs: 10_000 }
 
 describe('选路（home-route-selection）', () => {
   let home: FakeHome
@@ -73,10 +75,11 @@ describe('选路（home-route-selection）', () => {
   it('在家只用局域网；离家按间隔换到中转', async () => {
     home = await start()
     const atHome = network({ lan: home, relay: home, tail: home })
-    ;(await open(connector(atHome))).destroy()
+    ;(await open(connector(atHome, false, [], NO_NEXT))).destroy()
     expect(atHome.dials).toEqual([LAN])
     const away = network({ lan: SILENT, relay: home, tail: home })
-    const c = connector(away)
+    // 局域网静默：80ms 后按间隔试中转（>=75 下界保留）；中转握手慢也不该再拨下一条
+    const c = connector(away, false, [], { staggerMs: [80, 60_000], stickyGraceMs: 300, deadlineMs: 10_000 })
     ;(await open(c)).destroy()
     expect(away.dials).toEqual([LAN, RELAY])
     expect(away.at.get(RELAY)! - away.at.get(LAN)!).toBeGreaterThanOrEqual(75)
@@ -102,7 +105,8 @@ describe('选路（home-route-selection）', () => {
     home = await start()
     const net = network({ lan: REFUSED, relay: home, tail: home })
     const statuses: string[] = []
-    const c = connector(net, false, statuses)
+    // 独占 grace 5s：中转变慢时要等 5s 才放开局域网（下界断言同步为 5_000 − 100）
+    const c = connector(net, false, statuses, { staggerMs: [60_000, 60_000], stickyGraceMs: 5_000, deadlineMs: 10_000 })
     ;(await open(c)).destroy()
     net.dials.length = 0
     net.peers.lan = home
@@ -112,7 +116,7 @@ describe('选路（home-route-selection）', () => {
     net.dials.length = 0
     const [socket, ms] = await timed(() => open(c))
     socket.destroy()
-    expect(ms).toBeGreaterThanOrEqual(290)
+    expect(ms).toBeGreaterThanOrEqual(4_900)
     expect(net.dials).toEqual([RELAY, LAN])
     net.peers.relay = home
     c.networkChanged()
@@ -137,11 +141,11 @@ describe('选路（home-route-selection）', () => {
   it('局域网证书不对是不在家；公网路线证书不对就停止换路，且不发送内容', async () => {
     home = await start()
     const stranger = await start(serverLeaf(publicCA))
-    const c = connector(network({ lan: stranger, relay: home }))
+    const c = connector(network({ lan: stranger, relay: home }), false, [], NO_NEXT)
     ;(await open(c)).destroy()
     expect(c.status(HOST, 13080).route).toBe('relay')
     const net = network({ lan: REFUSED, relay: stranger, tail: home })
-    const d = connector(net)
+    const d = connector(net, false, [], NO_NEXT)
     const e = await failure(d)
     expect(e.untrusted).toBe('relay')
     expect(net.dials).not.toContain(HOST)
@@ -187,11 +191,11 @@ describe('选路（home-route-selection）', () => {
     try {
       home = await start()
       const stranger = await start(serverLeaf(publicCA))
-      const c = connector(network({ lan: stranger, relay: home }))
+      const c = connector(network({ lan: stranger, relay: home }), false, [], NO_NEXT)
       ;(await open(c)).destroy()
       expect(c.status(HOST, 13080).route).toBe('relay')
       const net = network({ lan: REFUSED, relay: stranger, tail: home })
-      const d = connector(net)
+      const d = connector(net, false, [], NO_NEXT)
       const e = await failure(d)
       expect(e.untrusted).toBe('relay')
       expect(net.dials).not.toContain(HOST)

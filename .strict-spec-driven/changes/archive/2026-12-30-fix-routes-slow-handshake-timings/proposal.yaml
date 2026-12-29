@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-routes-slow-handshake-timings
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '修 `src/main/home/routes.test.ts` 里 4 条既有「慢握手假红」用例（铁匠 R1 认定、非上一单引入）：用 `connector` 已有的可选 `timings: RouteTimings` 参数，把「不该拨下一条」的时段错峰放大（60s）、需要错峰发生的时段保留小间隔，deadline 放宽到 10s：「在家只用局域网」atHome 用大错峰、away 用 `{ staggerMs: [80, 60_000], stickyGraceMs: 300, deadlineMs: 10_000 }`；「记住路线」用 `{ staggerMs: [60_000, 60_000], stickyGraceMs: 5_000, deadlineMs: 10_000 }` 并把独占下界断言同步改为 `expect(ms).toBeGreaterThanOrEqual(4_900)`（5_000 − 100 余量，仍是下界）；「局域网证书不对…」与「NODE_TLS_REJECT_UNAUTHORIZED=0…」用 `{ staggerMs: [60_000, 60_000], stickyGraceMs: 300, deadlineMs: 10_000 }`。其余断言原样、`it` 仍 8、`routes.ts` 零改动。'
+    - 证据（`~/.local/share/dsh-handoff/fix-routes-slow-handshake-timings/evidence/impl/`）：`repro-slow-handshake.log`（严格整行标记 `SLOWH_BASELINE` / `SLOWH_OLD_RED` / `SLOWH_NEW_GREEN` / `SLOWH_MUTATIONS` / `SLOWH_ALL_OK`）、原件 `repro/`。
+  why:
+    - '`fix-routes-wallclock-timing` 铁匠 R1 ⑥：`src/main/home/routes.test.ts` 还有 4 条用 FAST（错峰 80/120ms、独占 300ms、deadline 1200ms）又断言「没拨下一条」/「独占内只拨当前路」的用例，握手一慢就假红（新旧代码皆有、非上一单引入）：探针（testkit 延迟握手）慢 100ms 红「在家只用局域网…」「记住路线…」；慢 400ms 再红「局域网证书不对…」「NODE_TLS_REJECT_UNAUTHORIZED=0…」，共 4 条。这些是后续全量回归的潜在隐患（本单与前一单已连续为 routes 的计时/墙钟问题返工）。方向照铁匠：不该拨下一条的时段用大错峰、需要错峰发生的时段保留小间隔；`connector` 的 `timings` 参数上一单已加好。'
+scope:
+  in:
+    - '`src/main/home/routes.test.ts`（只此一文件）：加计时常量（如 `{ staggerMs: [60_000, 60_000], stickyGraceMs: 300, deadlineMs: 10_000 }`、`{ staggerMs: [80, 60_000], stickyGraceMs: 300, deadlineMs: 10_000 }`、`{ staggerMs: [60_000, 60_000], stickyGraceMs: 5_000, deadlineMs: 10_000 }`）并传给对应 `connector(..., timings)`；「在家只用局域网」atHome 用大错峰、away 用 `[80, 60_000]`（`at[RELAY]-at[LAN] >= 75` 与断言原样）；「记住路线」用 5_000 独占并把 `toBeGreaterThanOrEqual(290)` 改 `toBeGreaterThanOrEqual(4_900)`；「局域网证书不对…」「NODE_TLS_REJECT_UNAUTHORIZED=0…」两处 `connector` 用大错峰。其余断言（`toEqual([LAN])`、`toEqual([LAN, RELAY])`、`toEqual([RELAY])`、`toEqual([RELAY, LAN])`、`not.toContain(HOST)`、`e.untrusted`、`statuses` 列表等）原样。'
+    - 先复现/对照：复用/改写上一单铁匠探针（`~/.local/share/dsh-handoff/fix-routes-wallclock-timing/evidence/review/impl-r1-probe/probe.py`，testkit 延迟握手 100ms / 400ms，基线与旧测试取自 dev `d7274b39`），证明旧测试 100ms 红 2 条、400ms 红 4 条；改后同一探针 100ms / 400ms 均 8/8 绿；再做单点变异（把 4 条用例各自 timings 改回 FAST）在慢握手探针下对应用例红、复原后绿。
+  out:
+    - 不改产品代码（`src/main/home/routes.ts` 与其它 `src/` 文件零改动）；不改其它测试/配置（`playwright.config.ts`、`vitest.config.mts` 等）；不放宽/不删断言（独占下界 290→4900 是按 grace 5_000 同步的下界，非放宽）；不靠加大超时凑绿；不改门命令/622B；不碰其它 worktree。
+    - 不发版、不碰现网/真机/模拟器；不新增依赖。
+unchanged_behavior:
+  - 选路行为、`routes.ts` 与 `ROUTE_TIMINGS` 不变；`routes.test.ts` 测试数仍 8；不在本单的 4 条用例（「提前失败立即试下一条…」「网络变化之前开始的连接…」「信任表…」「不认识的目标不拨号」）与 `timed`/其它 helper 不动。
+  - '`scripts/` 与其它测试继续通过；`config.yaml` 完整回归命令（622B）sha256 仍 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`；全量回归期望 vitest **183 文件 / 2594 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项。'
