@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-offline-test-timeout
+approach:
+  - 只改 `src/main/pixel-offline.test.ts`：给「队列200条与附件512MiB上限」这条重 I/O 用例加显式 60_000ms 预算（Vitest `it(name, { timeout }, fn)`）与注释；用例体/断言/产品代码/`vitest.config.mts` 都不动。先用临时副本在 `pixel-offline.ts` 的 `enqueueSend` 事务后注入约 80ms 同步延迟做确定性对照：旧测试 15s 超时红、新测试 60s 绿（约 16s）；复原后正常跑 `pixel-offline.test.ts` 20/20；t2 跑 622B 全量回归 + verify 2/2。
+decisions:
+  per-test-timeout-budget:
+    decision: '只给这条重 I/O 用例加显式 `{ timeout: 60_000 }`（默认 15_000 保持不动），不改断言、不改产品代码'
+    rationale: 该用例做 200 次逐条事务落盘的 enqueueSend + 小附件写入，断言的是上限逻辑不是耗时；正常 0.9–4.8s、争用下实测 22.4s 超默认 15s。60s ≈ 2.7× 观测最慢值，足以覆盖 I/O/CPU 争用，且断言/产品行为不受影响。
+  comment-and-probe:
+    decision: 用例上方注释说明耗时来源与 512MiB 只是默认上限（不写 512MiB 数据）；确定性对照用临时副本注入 80ms 同步延迟（不入库）
+    rationale: 避免后人误以为本用例在写 512MiB 或把 60s 当作性能门槛；探针证明旧红新绿且不触碰产品文件。
+alternatives:
+  - option: 改产品代码把 sqlite 改成 WAL/降低同步，或把 200 次 enqueueSend 合并成一个事务
+    reason: 改变产品持久性/行为，不属测试侧收口；本单只调测试预算。
+  - option: 减少 200 条或换小配额跳过边界验证
+    reason: 会削弱「200 条上限」边界的断言强度。
+  - option: 把 `vitest.config.mts` 的全局 testTimeout 调大
+    reason: 影响全部 2594 条测试、掩盖真正卡住的用例；只给这一条重 I/O 用例显式预算更精准。
+  - option: 加 retries 重试
+    reason: 掩盖问题且重跑仍慢；不是加预算而是重复消耗时间。
+risks:
+  - 60s 预算只覆盖到观测最慢值（22.4s）的约 2.7 倍；若机器停顿超过 60s 仍会超时（极罕见，逻辑断言本身不慢）。
+  - 显式超时不会掩盖断言失败：逻辑回归仍由断言正常报错；只影响超时阈值。
+  - 探针需临时改 `pixel-offline.ts` 的副本而非 worktree；最终 diff 必须不含产品文件（门有范围检查）。
+  - 本单 t2 全量回归仍可能撞上其它未知偶发（如 ChatPanel 时序）；遇争用留证等窗、失败停手回报，最多一次重跑须架构师裁决。

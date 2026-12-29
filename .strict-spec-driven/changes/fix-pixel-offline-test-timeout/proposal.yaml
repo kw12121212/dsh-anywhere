@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-offline-test-timeout
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '给 `src/main/pixel-offline.test.ts` 的「队列200条与附件512MiB上限」用例加显式超时预算：`it(''队列200条与附件512MiB上限'', { timeout: 60_000 }, () => { ... })`（Vitest `it(name, { timeout }, fn)`；仅此一处显式超时），并在用例上方加注释说明原因（200 条逐条 sqlite 事务落盘 + 小附件写入；正常约 0.9–4.8s，机器争用下曾实测 22429ms 超 15s 默认上限；本用例断言上限逻辑、不测耗时；名字里的 512MiB 是默认上限断言、不写 512MiB 数据）。用例体与断言一字不动；不改产品代码、不改 `vitest.config.mts`（默认 15_000 原样）、不加 retries。'
+    - 证据（`~/.local/share/dsh-handoff/fix-pixel-offline-test-timeout/evidence/impl/`）：`repro-pixel-offline-timeout.log`（严格整行标记 `PIXOFF_BASELINE` / `PIXOFF_OLD_RED` / `PIXOFF_NEW_GREEN` / `PIXOFF_ALL_OK`）、原件 `repro/`。
+  why:
+    - 残项（Chief 18:10 顺序 ③）：`src/main/pixel-offline.test.ts:206`「队列200条与附件512MiB上限」在 2026-12-27 20:19 主仓回归 attempt2 里 `Test timed out in 15000ms`（实跑 22429ms；当时 load 3.94、另一会话 vitest 覆盖率并行；同用例正常跑 0.9–4.8s，见 `~/.local/share/dsh-handoff/fix-about-source-late-snapshot/CLOSURE.md`）。该用例做 200 次 `enqueueSend`（每次一个 sqlite 事务落盘）+ 若干小附件写入，断言的是队列/附件上限逻辑而非耗时，15s 默认预算在机器争用下过紧，之后任何全量回归都可能在这里挂。
+scope:
+  in:
+    - '`src/main/pixel-offline.test.ts`：`it(''队列200条与附件512MiB上限'', { timeout: 60_000 }, () => { ... })`（只此一处显式超时；用例体与断言一字不动）；用例上方注释写清：200 条逐条 sqlite 事务落盘、正常约 0.9–4.8s、争用下曾 22429ms 超默认 15s、本用例不测耗时、名字里的 512MiB 只是默认上限断言（不写 512MiB 数据）。'
+    - 先复现/对照：临时副本（不入库）在 `src/main/pixel-offline.ts` 的 `enqueueSend` 事务提交后加约 80ms 同步延迟（模拟慢 fsync/争用，如 `Atomics.wait`），用 `npx vitest run src/main/pixel-offline.test.ts -t "队列200条与附件512MiB上限"`：旧测试（默认 15s）应 `Test timed out in 15000ms` 红；同一延迟下新测试（60_000）绿（约 16s）；记录原件；复原临时副本（产品文件零改动）。
+  out:
+    - '不改产品代码（`src/main/pixel-offline.ts` 等 `src/` 非测试文件零改动）；不改其它测试/配置（`vitest.config.mts` 的 `testTimeout: 15_000` 原样）；不放宽/不删断言；不加 retries/固定睡眠；不改门命令/622B；不碰其它 worktree。'
+    - 不发版、不碰现网/真机/模拟器；不新增依赖。
+unchanged_behavior:
+  - 产品行为、存储格式与上限不变；该用例断言强度不变（200 条边界、512MiB 默认上限、1000 配额验证、非法附件拒绝等原样）；`pixel-offline.test.ts` 测试数仍 20；其它用例无显式 timeout。
+  - '`scripts/`、`src/main/home` 等其它测试继续通过；`config.yaml` 完整回归命令（622B）sha256 仍 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`；全量回归期望 vitest **183 文件 / 2594 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项。'
