@@ -423,6 +423,9 @@ test.describe('像素办公室主窗口入口', () => {
 
   test('markRead 负向断言：未知与非法 id 被拒、不触发 DS-Bot 请求且不崩', async () => {
     const page = await shellOnline()
+    // 取基线前先等后台预取落定（pixel-sync 按团队数据预取各会话首页，在线后仍会陆续到达）：等的是落定，不是放宽——
+    // 落定之后窗口内仍须零新增，下方断言不变。
+    await fake.waitForApiQuiet()
     const before = fake.apiRequests.length
     const outcomes = await page.evaluate(async () => {
       const api = (window as unknown as { dshPixel: { markRead: (id: unknown) => Promise<void> } }).dshPixel
@@ -444,6 +447,8 @@ test.describe('像素办公室主窗口入口', () => {
 
   test('未读跨重启保持：进入房间标记已读后同 userData 重启仍保持已读', async () => {
     const page = await shellOnline()
+    // 同上：取基线前先等后台预取落定；进入房间后新增请求仍只允许 room-chat / chat（断言不变）。
+    await fake.waitForApiQuiet()
     const before = fake.apiRequests.length
     // 进入「平台组」（room-1）触发 markRead
     await page.getByTestId('room-cell').first().click()
