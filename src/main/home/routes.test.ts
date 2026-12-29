@@ -3,7 +3,7 @@ import { connect } from 'node:net'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { sendOver } from './http'
 import { HomeConnector, ROUTE_TIMINGS, RouteError } from './routes'
-import type { HomeTrust, Route } from './routes'
+import type { HomeTrust, Route, RouteTimings } from './routes'
 import { FAST, FakeHome, HOST, LAN, REFUSED, RELAY, SILENT, backupCA, deviceCA, deviceCertificate, homeCA, publicCA, serverLeaf } from './testkit'
 import { generateKeyPairSync } from 'node:crypto'
 
@@ -44,12 +44,12 @@ function network(peers: { lan?: Peer; relay?: Peer; tail?: Peer }): { dials: str
   }
 }
 
-function connector(net: ReturnType<typeof network>, system = false, statuses: string[] = []): HomeConnector {
+function connector(net: ReturnType<typeof network>, system = false, statuses: string[] = [], timings: RouteTimings = FAST): HomeConnector {
   return new HomeConnector(
     (host, port) => (host === HOST && port === 13080 ? { routes: [lan, relay, tail], systemTrustOnTailscale: system } : null),
     trust,
     (host) => net.dial(host),
-    FAST,
+    timings,
     (_port, s) => statuses.push(`${s.phase}:${s.route ?? '-'}`)
   )
 }
@@ -85,12 +85,16 @@ describe('选路（home-route-selection）', () => {
 
   it('提前失败立即试下一条；全部失败时逐条说明，且不含地址', async () => {
     home = await start()
-    const [, ms] = await timed(() => open(connector(network({ relay: home }))))
-    expect(ms).toBeLessThan(75)
-    const c = connector(network({ lan: SILENT }))
-    const e = await failure(c)
+    // 大错峰 + deadline：正确实现局域网快速失败后立即试下一条（毫秒级）；若实现改成等错峰，60s 错峰会撞上 10s deadline 而失败。不依赖墙钟上界。
+    const net = network({ relay: home })
+    const c = connector(net, false, [], { staggerMs: [60_000, 60_000], stickyGraceMs: 60_000, deadlineMs: 10_000 })
+    ;(await open(c)).destroy()
+    expect(net.dials).toEqual([LAN, RELAY])
+    expect(c.status(HOST, 13080)).toEqual({ phase: 'connected', route: 'relay' })
+    const d = connector(network({ lan: SILENT }))
+    const e = await failure(d)
     expect(e.failures).toEqual({ lan: 'timeout', relay: 'refused', tailscale: 'refused' })
-    expect(c.status(HOST, 13080).phase).toBe('offline')
+    expect(d.status(HOST, 13080).phase).toBe('offline')
     for (const secret of [LAN, RELAY, HOST]) expect(String(e)).not.toContain(secret)
   })
 
