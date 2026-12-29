@@ -104,7 +104,7 @@ sections:
   Verification:
     final-gate:
       text: '验证门：静态（两 spec 标记：`test.use({ actionTimeout: 15_000 })`、`bounded`、`isBoundedTimeout`、close/afterEach 包装与 `kill(''SIGKILL'')`、English 用例的 15s 标记；`it(`=2；改动仅 2 spec + 新结构测试 + change 目录；红线零：`playwright.config.ts`/`vitest.config.mts`/`e2e/fake-dsh.ts`/`e2e/pixel-daylight-clock.ts`/`e2e/pixel-mode.ts`/其它 e2e spec/`src`/`tools`/`config.yaml`/`specs`/`tech` + `npm run typecheck` + `npm run build`）+ 622B 完整回归（worktree：vitest **183 文件 / 2594 tests**、`scripts/e2e-online-hang-diag.test.mts (2 tests)`、e2e 226 passed、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。'
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-online-hang-diag
