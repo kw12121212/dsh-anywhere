@@ -42,7 +42,7 @@ sections:
            - `afterEach` 改为：`let closeTimeout: Error | undefined; try { await bounded('afterEach：app.close()', 15_000, async () => { await app?.close() }) } catch (error) { if (isBoundedTimeout(error)) { closeTimeout = error; app?.process().kill('SIGKILL') } /* 非超时错误照旧忽略 */ } app = null; await fake.stop(); rmSync(userDataDir, { recursive: true, force: true }); if (closeTimeout !== undefined) throw closeTimeout`（先清完再抛带名错误）。
            - English 用例：`const chrome = await bounded('English：读取页面可见文案', 15_000, () => page.evaluate(() => [...]))`（回调原文不变，只包一层 bounded）。
         4. **验证与证据**（`~/.local/share/dsh-handoff/fix-e2e-online-hang-diag/evidence/impl/repro-online-hang-diag.log`，严格整行标记，原始输出归档 `repro/`）：`DIAG_BASELINE`（改前：新结构测试旧红；两 spec 无 `actionTimeout: 15_000`）；旧红 → `DIAG_OLD_RED`；改后绿（新结构测试 2 passed）→ `DIAG_GREEN`；变异（改 spec 后临时改→跑新结构测试→复原并 `git diff --quiet` 核净，原始输出归档）：(a) 删 hud-skin 的 `test.use({ actionTimeout: 15_000 })` → 红；(b) 删 town-map afterEach 的 `bounded('afterEach：app.close()'` 包装（改回 `await app?.close()`）→ 红；(c) hud-skin English ⑤ 的 `bar.innerText({ timeout: 15_000 })` 改回 `bar.innerText()` → 红；(d) 删 town-map 的 `kill('SIGKILL')` → 红 → `DIAG_MUTATIONS`；3 轮新结构测试全过 → `DIAG_3X_OK`（`repeat-diag-3x.log`）；`DIAG_E2E_SAMPLE`（t1 里实跑两 English 用例，记真实 passed 数/0 failed）；`DIAG_ALL_OK`。
-        5. **t1 门**（原样跑，见 command）：静态（两 spec 标记、`it(`=2、范围仅 2 spec + 新结构测试 + change 目录、红线零（`playwright.config.ts`、`vitest.config.mts`、`e2e/fake-dsh.ts` 等）、树净、证据标记）+ `npm run typecheck` + `npx vitest run scripts/e2e-online-hang-diag.test.mts`（2 passed）+ `npm run build` + `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts:435 e2e/pixel-town-map.spec.ts:527`（2 passed、0 failed）→ `T1_DIAG_OK`。
+        5. **t1 门**（原样跑，见 command）：静态（两 spec 标记、`it(`=2、范围仅 2 spec + 新结构测试 + change 目录、红线零（`playwright.config.ts`、`vitest.config.mts`、`e2e/fake-dsh.ts` 等）、树净、证据标记）+ `npm run typecheck` + `npx vitest run scripts/e2e-online-hang-diag.test.mts`（2 passed）+ `npm run build` + `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts e2e/pixel-town-map.spec.ts --grep "English ⑤|English："（标题过滤，不依赖行号；改前/改后行号会因插入 helper 漂移）`（2 passed、0 failed）→ `T1_DIAG_OK`。
       status: pending
       command: |-
         set -e
@@ -97,7 +97,7 @@ sections:
         grep -qE 'Tests[[:space:]]+2 passed \(2\)' "$D/t1-diag.log"
         if grep -qE '[0-9]+ failed' "$D/t1-diag.log"; then echo 'diag test failed'; exit 1; fi
         npm run build > "$D/t1-build.log" 2>&1
-        xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts:435 e2e/pixel-town-map.spec.ts:527 > "$D/t1-e2e.log" 2>&1
+        xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts e2e/pixel-town-map.spec.ts --grep "English ⑤|English：" > "$D/t1-e2e.log" 2>&1
         grep -qE '2 passed \([0-9.]+(ms|s|m)\)' "$D/t1-e2e.log"
         if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
         echo T1_DIAG_OK
