@@ -21,7 +21,7 @@ sections:
         5. **t1 门**：原样跑 `stabilize-slow-handshake-tests` 命令（静态范围/断言 + `routes.test.ts` 8/8 + `src/main/home` 6 文件 159/159）→ `SLOWH_T1_OK`；日志 `repro-slow-handshake.log` 5 个整行标记各 1；偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）。
         6. **状态与 t2**：`strict-spec-cli apply fix-routes-slow-handshake-timings` 标 `stabilize-slow-handshake-tests` complete → 再 `apply` 标 `final-gate` complete → 按规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑再核，门不改）后原样跑 t2（期望 vitest **183 文件 / 2594 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`。失败停手留证回报；最多一次重跑须架构师裁决。
         7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。现在 01:48，04:15 停开发；来不及停在干净树写断点交接。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-routes-slow-handshake-timings
@@ -74,7 +74,7 @@ sections:
         全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `src/main/home/routes.test.ts` 与本 change 目录；红线（`src/main/home/routes.ts`、`playwright.config.ts`、`vitest.config.mts`、`e2e/`、`src/`（除 routes.test.ts）、`tools`、`docs`、`android`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。期望：vitest **183 passed (183) / 2594 passed (2594)**、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
 
         t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-routes-slow-handshake-timings
