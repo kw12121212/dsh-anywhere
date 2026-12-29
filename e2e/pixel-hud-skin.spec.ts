@@ -13,10 +13,6 @@ import { seedPixelMode } from './pixel-mode'
 // 在线会话经设置窗口保存带 token 的地址换取（不直接写含 token 的 config.json）；证据图仅在 DSH_HUD_EVIDENCE_AFTER 设置时落盘。
 test.setTimeout(120_000)
 
-// 诊断向（fix-e2e-online-hang-diag）：Playwright action 默认 0=无超时，卡住只会等到上面的 Test timeout、报通用错误；
-// 这里统一给 action 15 秒上限，超时报错自带 action / locator 名。只改善点名、不保证偶发不再现（English ⑤ 曾偶发挂住）。
-test.use({ actionTimeout: 15_000 })
-
 const PIXEL_URL = 'app://local/pixel.html'
 const CJK = /[\u4e00-\u9fff]/
 type Lang = 'zh' | 'en'
@@ -81,13 +77,16 @@ async function launchPixel(lang: Lang, options: LaunchOptions = {}): Promise<Ses
   env['LANG'] = LANG_ENV[lang]
   env['LC_ALL'] = LANG_ENV[lang]
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
+  // 诊断向（fix-e2e-online-hang-diag，R1 订正）：Playwright test.use 的 actionTimeout 对 Electron 页面不生效（action 内置默认 30s）；
+  // launch 之后给这个 context 设默认超时 15 秒，卡住的 action 会带 action / locator 名点名。只改善点名、不保证偶发不再现。
+  app.context().setDefaultTimeout(15_000)
   const close = async (): Promise<void> => {
     try {
       await bounded('session.close：app.close()', 15_000, () => app.close())
     } catch (error) {
       // 应用可能已在测试中退出：非超时错误照旧忽略；超时则先结束应用进程再抛带名错误（诊断向）。
       if (isBoundedTimeout(error)) {
-        app.process().kill('SIGKILL')
+        app.process()?.kill('SIGKILL')
         throw error
       }
     } finally {
@@ -470,13 +469,11 @@ test.describe('像素外壳皮肤', () => {
       try {
         const bar = page.locator('.pixel-shell__bar')
         expect(await bar.innerText({ timeout: 15_000 })).not.toMatch(CJK)
-        const chrome = await bar.evaluate((el) =>
+        const chrome = await bounded('English ⑤：读取顶栏可读名称', 15_000, () => bar.evaluate((el) =>
           [
             ...[...el.querySelectorAll('button')].flatMap((b) => [b.getAttribute('aria-label') ?? '', b.getAttribute('title') ?? '']),
             ...[...el.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label') ?? '')
-          ].join('\n'),
-          undefined,
-          { timeout: 15_000 })
+          ].join('\n')))
         expect(chrome).not.toMatch(CJK)
         expect(chrome).toContain('Needs you')
         const lamp = bar.locator('[data-testid="connection-status"]')

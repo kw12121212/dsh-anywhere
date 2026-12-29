@@ -7,10 +7,6 @@ import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import { installPixelDaylightClock } from './pixel-daylight-clock'
 import { seedPixelMode } from './pixel-mode'
 
-// 诊断向（fix-e2e-online-hang-diag）：Playwright action 默认 0=无超时，卡住只会等到 playwright.config.ts 的 Test timeout、报通用错误；
-// 这里统一给 action 15 秒上限，超时报错自带 action / locator 名。只改善点名、不保证偶发不再现（English 用例曾偶发挂住）。
-test.use({ actionTimeout: 15_000 })
-
 // 小镇全景（pixel-town-map，规格 pixel-office-overview-display / pixel-office-three-level-navigation 的两级导航改写）：
 // 小镇取代楼层视图——全景画布常驻；DOM 街区与建筑列表、建筑招牌与街区跳转；有人工作亮窗、等待处理的建筑上方画「!」；
 // 不显示进度与叠层；列表与建筑热区都能进建筑内部，面包屑「小镇 › 建筑名」回小镇全景；单街区超过 12 栋时列表全列、不分页。
@@ -138,7 +134,7 @@ test.afterEach(async () => {
   } catch (error) {
     if (isBoundedTimeout(error)) {
       closeTimeout = error
-      app?.process().kill('SIGKILL')
+      app?.process()?.kill('SIGKILL')
     }
   }
   app = null
@@ -174,7 +170,10 @@ async function shellOnline(team: unknown, lang: 'zh' | 'en' = 'zh'): Promise<Pag
   fake.setTeam(team as Parameters<FakeDsh['setTeam']>[0])
   const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(lang), XDG_CONFIG_HOME: userDataDir }, timeout: 30_000 })
   app = launched
-  expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
+  // 诊断向（fix-e2e-online-hang-diag，R1 订正）：Playwright test.use 的 actionTimeout 对 Electron 页面不生效（action 内置默认 30s）；
+  // launch 之后给这个 context 设默认超时 15 秒，卡住的 action 会带 action / locator 名点名。只改善点名、不保证偶发不再现。
+  launched.context().setDefaultTimeout(15_000)
+  expect(realpathSync(await bounded('shellOnline：读取 userData 路径', 15_000, () => launched.evaluate(({ app: a }) => a.getPath('userData'))))).toBe(realpathSync(userDataDir))
   const page = await findPage((url) => url === PIXEL_URL)
   // 昼夜与四季（electron-office-daylight）：全景按本机时钟取档，像素断言前把页面时钟冻结到春季白天并 reload
   await installPixelDaylightClock(page)
