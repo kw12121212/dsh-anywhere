@@ -1,0 +1,196 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-e2e-online-hang-diag
+sections:
+  Implementation:
+    diag-timeouts:
+      text: |-
+        给两条英文 locale 在线会话 e2e 的无超时 await 加**诊断向带名超时**（只改善点名、不保证偶发不再现；不改断言/通过条件/产品代码）。L1 light。
+
+        1. **先加结构测试看旧红**：新建 `scripts/e2e-online-hang-diag.test.mts`（2 个 `it`，标题自定；`it(` 恰 2 处）：
+           - ① 两 spec（`e2e/pixel-hud-skin.spec.ts`、`e2e/pixel-town-map.spec.ts`）均含 `test.use({ actionTimeout: 15_000 })`、`async function bounded`（函数体含 `e2e 步骤超时` 文案）、`function isBoundedTimeout`；hud-skin 的 `close` 段含 `bounded('session.close：app.close()'` 与 `kill('SIGKILL')`；town-map 的 `afterEach` 段含 `bounded('afterEach：app.close()'` 与 `kill('SIGKILL')`；hud-skin English ⑤ 用例含 `bar.innerText({ timeout: 15_000 })` 与带 `{ timeout: 15_000 }` 的 `bar.evaluate(` 调用；town-map English 用例含 `bounded('English`（包 `page.evaluate`）。
+           - ② 负向：两 spec 不含 `actionTimeout: 0`、不含 `retries:`；hud-skin `test.setTimeout(` 恰 1 处且为 `test.setTimeout(120_000)`（原样）；town-map 不含 `test.setTimeout(`；`playwright.config.ts` 仍含 `timeout: 60_000,` 与 `retries: process.env.CI ? 2 : 0,`。
+           未改 spec 时跑 `npx vitest run scripts/e2e-online-hang-diag.test.mts` → 旧红（记 failed 数）→ `DIAG_OLD_RED`。
+        2. **改 `e2e/pixel-hud-skin.spec.ts`**：
+           - 顶部（`test.setTimeout(120_000)` 之后）加 `test.use({ actionTimeout: 15_000 })` 与注释（诊断向：Playwright action 默认 0 无超时；15s 上限只在卡住时触发、报错自带 action/locator 名；只改善点名、不保证偶发不再现）；**不改** `test.setTimeout(120_000)`。
+           - 加 helper（`onlineSession` 前）：
+             ```ts
+             async function bounded<T>(label: string, ms: number, run: () => Promise<T>): Promise<T> {
+               let timer: NodeJS.Timeout | undefined
+               const timeout = new Promise<never>((_, reject) => {
+                 timer = setTimeout(() => reject(new Error(`e2e 步骤超时 ${ms}ms：${label}`)), ms)
+               })
+               const runPromise = run()
+               void runPromise.catch(() => {})
+               try {
+                 return await Promise.race([runPromise, timeout])
+               } finally {
+                 if (timer !== undefined) clearTimeout(timer)
+               }
+             }
+
+             function isBoundedTimeout(error: unknown): error is Error {
+               return error instanceof Error && error.message.startsWith('e2e 步骤超时')
+             }
+             ```
+           - `launchPixel` 的 `close` 改为：`try { await bounded('session.close：app.close()', 15_000, () => app.close()) } catch (error) { if (isBoundedTimeout(error)) { app.process().kill('SIGKILL'); throw error } /* 应用可能已在测试中退出，非超时错误照旧忽略 */ } finally { rmSync(userDataDir, { recursive: true, force: true }) }`（`rmSync` 放 finally 保证总执行）。
+           - English ⑤ 用例：`await bar.innerText({ timeout: 15_000 })`；`bar.evaluate((el) => [...], undefined, { timeout: 15_000 })`（在现有回调后补 `, undefined, { timeout: 15_000 }`）。其它 await 不改（action 已由 actionTimeout 15s 覆盖）。
+        3. **改 `e2e/pixel-town-map.spec.ts`**：
+           - 顶部（imports 之后）加 `test.use({ actionTimeout: 15_000 })` + 同款注释；加同款 `bounded` / `isBoundedTimeout` helper。
+           - `afterEach` 改为：`let closeTimeout: Error | undefined; try { await bounded('afterEach：app.close()', 15_000, async () => { await app?.close() }) } catch (error) { if (isBoundedTimeout(error)) { closeTimeout = error; app?.process().kill('SIGKILL') } /* 非超时错误照旧忽略 */ } app = null; await fake.stop(); rmSync(userDataDir, { recursive: true, force: true }); if (closeTimeout !== undefined) throw closeTimeout`（先清完再抛带名错误）。
+           - English 用例：`const chrome = await bounded('English：读取页面可见文案', 15_000, () => page.evaluate(() => [...]))`（回调原文不变，只包一层 bounded）。
+        4. **验证与证据**（`~/.local/share/dsh-handoff/fix-e2e-online-hang-diag/evidence/impl/repro-online-hang-diag.log`，严格整行标记，原始输出归档 `repro/`）：`DIAG_BASELINE`（改前：新结构测试旧红；两 spec 无 `actionTimeout: 15_000`）；旧红 → `DIAG_OLD_RED`；改后绿（新结构测试 2 passed）→ `DIAG_GREEN`；变异（改 spec 后临时改→跑新结构测试→复原并 `git diff --quiet` 核净，原始输出归档）：(a) 删 hud-skin 的 `test.use({ actionTimeout: 15_000 })` → 红；(b) 删 town-map afterEach 的 `bounded('afterEach：app.close()'` 包装（改回 `await app?.close()`）→ 红；(c) hud-skin English ⑤ 的 `bar.innerText({ timeout: 15_000 })` 改回 `bar.innerText()` → 红；(d) 删 town-map 的 `kill('SIGKILL')` → 红 → `DIAG_MUTATIONS`；3 轮新结构测试全过 → `DIAG_3X_OK`（`repeat-diag-3x.log`）；`DIAG_E2E_SAMPLE`（t1 里实跑两 English 用例，记真实 passed 数/0 failed）；`DIAG_ALL_OK`。
+        5. **t1 门**（原样跑，见 command）：静态（两 spec 标记、`it(`=2、范围仅 2 spec + 新结构测试 + change 目录、红线零（`playwright.config.ts`、`vitest.config.mts`、`e2e/fake-dsh.ts` 等）、树净、证据标记）+ `npm run typecheck` + `npx vitest run scripts/e2e-online-hang-diag.test.mts`（2 passed）+ `npm run build` + `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts:435 e2e/pixel-town-map.spec.ts:527`（2 passed、0 failed）→ `T1_DIAG_OK`。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-online-hang-diag
+        D=/tmp/e2e-online-hang-diag
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-e2e-online-hang-diag/evidence/impl
+        H=e2e/pixel-hud-skin.spec.ts
+        T=e2e/pixel-town-map.spec.ts
+        G=scripts/e2e-online-hang-diag.test.mts
+        test -s "$H"
+        test -s "$T"
+        test -s "$G"
+        test "$(grep -cE "^  it\('" "$G")" = 2
+        python3 - <<'PY'
+        import re
+        h = open('e2e/pixel-hud-skin.spec.ts').read()
+        t = open('e2e/pixel-town-map.spec.ts').read()
+        for name, s in (('hud', h), ('town', t)):
+            assert 'test.use({ actionTimeout: 15_000 })' in s, name
+            assert 'async function bounded' in s, name
+            assert 'e2e 步骤超时' in s, name
+            assert 'function isBoundedTimeout' in s, name
+            assert 'actionTimeout: 0' not in s, name
+            assert 'retries:' not in s, name
+        assert "bounded('session.close：app.close()'" in h
+        assert "kill('SIGKILL')" in h
+        assert 'bar.innerText({ timeout: 15_000 })' in h
+        assert re.search(r'bar\.evaluate\([^;]*\{ timeout: 15_000 \}\)', h, re.S), 'bar.evaluate timeout'
+        assert h.count('test.setTimeout(') == 1 and 'test.setTimeout(120_000)' in h
+        assert "bounded('afterEach：app.close()'" in t
+        assert "kill('SIGKILL')" in t
+        assert "bounded('English" in t
+        assert 'test.setTimeout(' not in t
+        print('DIAG_STATIC_OK')
+        PY
+        test -s "$EI/repro-online-hang-diag.log"
+        for m in DIAG_BASELINE DIAG_OLD_RED DIAG_MUTATIONS DIAG_GREEN DIAG_E2E_SAMPLE DIAG_ALL_OK; do grep -qxF "$m" "$EI/repro-online-hang-diag.log"; done
+        test -s "$EI/repeat-diag-3x.log"
+        grep -qxF 'DIAG_3X_OK' "$EI/repeat-diag-3x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(e2e/pixel-hud-skin\.spec\.ts|e2e/pixel-town-map\.spec\.ts|scripts/e2e-online-hang-diag\.test\.mts|\.strict-spec-driven/changes/fix-e2e-online-hang-diag/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test "$(git diff --name-only "$base" | grep -vE '^\.strict-spec-driven/changes/fix-e2e-online-hang-diag/.*$' | sed '/^$/d' | wc -l)" = 3
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        grep -qF 'timeout: 60_000,' playwright.config.ts
+        grep -qF 'retries: process.env.CI ? 2 : 0,' playwright.config.ts
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npx vitest run "$G" > "$D/t1-diag.log" 2>&1
+        grep -qE 'Tests[[:space:]]+2 passed \(2\)' "$D/t1-diag.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-diag.log"; then echo 'diag test failed'; exit 1; fi
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts:435 e2e/pixel-town-map.spec.ts:527 > "$D/t1-e2e.log" 2>&1
+        grep -qE '2 passed \([0-9.]+(ms|s|m)\)' "$D/t1-e2e.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
+        echo T1_DIAG_OK
+  Verification:
+    final-gate:
+      text: '验证门：静态（两 spec 标记：`test.use({ actionTimeout: 15_000 })`、`bounded`、`isBoundedTimeout`、close/afterEach 包装与 `kill(''SIGKILL'')`、English 用例的 15s 标记；`it(`=2；改动仅 2 spec + 新结构测试 + change 目录；红线零：`playwright.config.ts`/`vitest.config.mts`/`e2e/fake-dsh.ts`/`e2e/pixel-daylight-clock.ts`/`e2e/pixel-mode.ts`/其它 e2e spec/`src`/`tools`/`config.yaml`/`specs`/`tech` + `npm run typecheck` + `npm run build`）+ 622B 完整回归（worktree：vitest **183 文件 / 2594 tests**、`scripts/e2e-online-hang-diag.test.mts (2 tests)`、e2e 226 passed、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。'
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-online-hang-diag
+        D=/tmp/e2e-online-hang-diag
+        mkdir -p "$D"
+        G=scripts/e2e-online-hang-diag.test.mts
+        test "$(grep -cE "^  it\('" "$G")" = 2
+        python3 - <<'PY'
+        import re
+        h = open('e2e/pixel-hud-skin.spec.ts').read()
+        t = open('e2e/pixel-town-map.spec.ts').read()
+        for name, s in (('hud', h), ('town', t)):
+            assert 'test.use({ actionTimeout: 15_000 })' in s, name
+            assert 'async function bounded' in s, name
+            assert 'e2e 步骤超时' in s, name
+            assert 'function isBoundedTimeout' in s, name
+            assert 'actionTimeout: 0' not in s, name
+            assert 'retries:' not in s, name
+        assert "bounded('session.close：app.close()'" in h
+        assert "kill('SIGKILL')" in h
+        assert 'bar.innerText({ timeout: 15_000 })' in h
+        assert re.search(r'bar\.evaluate\([^;]*\{ timeout: 15_000 \}\)', h, re.S), 'bar.evaluate timeout'
+        assert h.count('test.setTimeout(') == 1 and 'test.setTimeout(120_000)' in h
+        assert "bounded('afterEach：app.close()'" in t
+        assert "kill('SIGKILL')" in t
+        assert "bounded('English" in t
+        assert 'test.setTimeout(' not in t
+        grep = open('playwright.config.ts').read()
+        assert 'timeout: 60_000,' in grep and 'retries: process.env.CI ? 2 : 0,' in grep
+        print('DIAG_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/pixel-hud-skin\.spec\.ts|e2e/pixel-town-map\.spec\.ts|scripts/e2e-online-hang-diag\.test\.mts|\.strict-spec-driven/changes/fix-e2e-online-hang-diag/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '^\.strict-spec-driven/changes/fix-e2e-online-hang-diag/.*$' | sed '/^$/d' | wc -l)" = 3
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- playwright.config.ts vitest.config.mts e2e/fake-dsh.ts e2e/pixel-daylight-clock.ts e2e/pixel-mode.ts e2e/smoke.spec.ts src tools docs android package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+183 passed \(183\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2594 passed \(2594\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/e2e-online-hang-diag\.test\.mts \(2 tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-e2e-online-hang-diag > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

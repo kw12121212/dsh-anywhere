@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-online-hang-diag
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '给两条英文 locale 在线会话 e2e（`e2e/pixel-hud-skin.spec.ts` 的 English ⑤、`e2e/pixel-town-map.spec.ts` 的 English）及其 helper 的无自带超时 await 加**诊断向带名超时**：两文件 `test.use({ actionTimeout: 15_000 })`（Playwright action 默认 0=无超时；15s 只在卡住时触发、报错自带 action/locator 名）；加本地 `bounded`/`isBoundedTimeout` 小 helper（15 秒，超时报 `e2e 步骤超时 ${ms}ms：${label}`）；hud-skin `launchPixel.close` 与 town-map `afterEach` 的 `app.close()` 用 `bounded` 包 15 秒、超时 `app.process().kill(''SIGKILL'')` 后抛带名错误；hud-skin English ⑤ 的 `bar.innerText` / `bar.evaluate` 显式 `{ timeout: 15_000 }`；town-map English 的 `page.evaluate` 用 `bounded` 包 15 秒。新增结构测试 `scripts/e2e-online-hang-diag.test.mts`（2 个 `it`）锁这些标记与负向。**只改善点名、不保证偶发不再现**；不改断言/意图/通过条件/产品代码。'
+    - 证据（`~/.local/share/dsh-handoff/fix-e2e-online-hang-diag/evidence/impl/`）：`repro-online-hang-diag.log`（严格整行标记 `DIAG_BASELINE` / `DIAG_OLD_RED` / `DIAG_GREEN` / `DIAG_MUTATIONS` / `DIAG_E2E_SAMPLE` / `DIAG_ALL_OK`）、`repeat-diag-3x.log`（`DIAG_3X_OK`），原始输出归档 `repro/`。
+  why:
+    - '英文 locale 在线会话等待型 e2e 偶发挂住 2 次（`e2e/pixel-hud-skin.spec.ts:435` 120s：文件顶部 `test.setTimeout(120_000)`；`e2e/pixel-town-map.spec.ts:527` 60s：默认 `timeout: 60_000`；两次都只报 `Test timeout of …ms exceeded`、无步骤/无页面快照，前后相邻测试均正常）。2026-12-29 18:11–18:31 又跑 600 轮、加上午 8+40 轮共 **696 次执行 0 复现**，根因未定位。两测试及 helper 有一批 Playwright 默认无超时的 await：action 默认 `actionTimeout: 0`（click/fill/innerText 等）、`page.evaluate` 无 timeout、`app.close()` 无 timeout、`bar.evaluate` 可带 timeout 但未带——任一等待条件不满足都只挂到 Test timeout、不点名。给它们加 15 秒带名超时，下次偶发时能报出卡在哪一步（与 `fix-chat-rich-beforeall-timeout` / `fix-e2e-launch-timeouts` 同一思路：卡住时点名）。'
+scope:
+  in:
+    - '`e2e/pixel-hud-skin.spec.ts`：`test.use({ actionTimeout: 15_000 })`（`test.setTimeout(120_000)` 原样保留）；加 `bounded<T>(label, ms, run)`（15 秒、`Error(''e2e 步骤超时 ${ms}ms：${label}'')`、`void runPromise.catch(() => {})` 防 unhandled）+ `isBoundedTimeout`；`launchPixel` 的 `close` 用 `bounded(''session.close：app.close()'', 15_000, () => app.close())`，超时 `app.process().kill(''SIGKILL'')` 后重抛、其它错误照旧忽略、`rmSync` 放 finally；English ⑤ 的 `bar.innerText({ timeout: 15_000 })` 与 `bar.evaluate((el) => [...], undefined, { timeout: 15_000 })`。'
+    - '`e2e/pixel-town-map.spec.ts`：`test.use({ actionTimeout: 15_000 })`；同款 `bounded` / `isBoundedTimeout`；`afterEach` 的 `app?.close()` 用 `bounded(''afterEach：app.close()'', 15_000, async () => { await app?.close() })`，超时 kill + 记录，先完成 `app = null` / `fake.stop()` / `rmSync` 再重抛带名错误，非超时错误照旧忽略；English 的 `page.evaluate` 用 `bounded(''English：读取页面可见文案'', 15_000, () => page.evaluate(...))` 包住（回调语义不变）。'
+    - '新结构测试 `scripts/e2e-online-hang-diag.test.mts`（2 个 `it`）：① 两 spec 含 `test.use({ actionTimeout: 15_000 })`、`async function bounded`（含 `e2e 步骤超时`）、`isBoundedTimeout`；hud-skin `close` 段含 `bounded(''session.close：app.close()''` 与 `kill(''SIGKILL'')`；town-map `afterEach` 含 `bounded(''afterEach：app.close()''` 与 `kill(''SIGKILL'')`；hud-skin English ⑤ 含 `bar.innerText({ timeout: 15_000 })` 与带 `{ timeout: 15_000 }` 的 `bar.evaluate`；town-map English 含 `bounded(''English`；② 负向：两 spec 不含 `actionTimeout: 0`、不含 `retries:`；hud-skin `test.setTimeout(` 恰 1 处 `test.setTimeout(120_000)`；town-map 不含 `test.setTimeout(`；`playwright.config.ts` 仍 `timeout: 60_000,` 与 `retries: process.env.CI ? 2 : 0,`。'
+  out:
+    - '不改产品代码（`src/`、`tools/`、`android/`、`home/` 等）；不改测试断言/意图/通过条件；不改 `playwright.config.ts`（`timeout: 60_000`、`retries`、`workers: 1` 原样）与 `vitest.config.mts`；不改 hud-skin 的 `test.setTimeout(120_000)`；不改其它 spec / `e2e/fake-dsh.ts` / `e2e/pixel-daylight-clock.ts` / `e2e/pixel-mode.ts`；不改 `config.yaml` 回归命令或其它 scripts 测试；不新增依赖；不碰真机/模拟器/现网；不发版。'
+unchanged_behavior:
+  - 两 spec 的所有用例断言、步骤顺序、等待条件与通过条件不变；正常路径行为不变（actionTimeout 15s 只在 action 卡超过 15s 时触发——原来会等到 60s/120s 的 Test timeout；`bounded` 15s 只在被包调用卡住时触发；`app.close` 正常关闭不受影响）。
+  - '`scripts/workflows.test.mts` 等既有测试继续通过；`config.yaml` 完整回归命令 sha256 仍为 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`；全量 vitest 期望 **183 文件 / 2594 tests**（原 182/2592 + 新结构测试 2）、e2e 226 passed、core 154/1570/0、Go 5。'
