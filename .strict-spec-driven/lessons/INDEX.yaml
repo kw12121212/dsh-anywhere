@@ -839,7 +839,7 @@ categories:
     lesson-b4c0a1:
       title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/lesson-b4c0a1.yaml
     compose-color-lerp-oklab-srgb-0ec2d3:
       title: 用脚本镜像平台图形库的颜色计算前先验证等价：Compose 的 Color.lerp 走 Oklab，不是 sRGB 逐通道插值
@@ -1297,6 +1297,11 @@ categories:
       status: active
       occurrences: 2
       path: .strict-spec-driven/lessons/tooling/tasks-yaml-bash-n-535b89.yaml
+    main-push-package-tag-push-release-macos-runner-048c15:
+      title: 发版时 main push 的 Package 与 tag push 的 Release 对同一提交各排一份打包：macOS 托管 runner 容量紧张时互抢排队被取消；reusable workflow 的 github 上下文取调用方，去重按 github.ref 判断
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/main-push-package-tag-push-release-macos-runner-048c15.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
