@@ -1,0 +1,145 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-chat-surface-contrast
+sections:
+  Implementation:
+    surface-pass-implementation:
+      text: |-
+        修聊天 Markdown 最后两处未传真实 surface 的调用点并落 delta tech（L1 light；change 的 `tech/android-client.yaml` 已由架构师经 CLI 写好，归档时合入 `android-client`）。只改 2 个 Kotlin 文件 + 1 个新测试 + change 目录：
+        - android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt
+        - android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotTaskDetailPage.kt
+        - scripts/android-chat-surface-callers.test.mts（新增）
+
+        1. `BotChatPage.kt` 的 `StreamingBubble`：`MarkdownText(text)` 改为 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)`（该函数外层 `Surface` 的 `color` 正是 `MaterialTheme.colorScheme.surfaceContainer`，不改它）；改后 BotChatPage.kt 里 `MarkdownText(text)` 恰 0 处、新调用恰 1 处。
+        2. `BotTaskDetailPage.kt` 的 `TaskBriefCard`：`MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)` 改为 `MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)`（该卡片外层 `Surface` 的 `color` 正是 `surfaceVariant`，不改它）；新调用恰 1 处。
+        3. 新增 `scripts/android-chat-surface-callers.test.mts`，两个 `it`（名称固定）：
+           - `markdown-surface-callers`：扫描 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/*.kt` 所有 `MarkdownText(` 调用（排除 `fun MarkdownText(` 定义与注释/字符串里的提及），逐处断言实参含 `surface =`（CollapsibleMessage.kt 的多行调用也在内）；断言 StreamingBubble 内恰有 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)` 且没有 `MarkdownText(text)`；断言 TaskBriefCard 内恰有 `MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)`；断言这两个函数体内外层 Surface 的 `color = MaterialTheme.colorScheme.surfaceContainer` / `surfaceVariant` 对应存在。
+           - `markdown-surface-contrast-tokens`：读 `testdata/design/tokens.json` 10 个内置主题明暗实算（公式同 `scripts/android-chat-table-action-contrast.test.mts`：sRGB 线性化 0.04045、contrast、镜像 `readableAccentOn`；**只断言结果 ≥4.5 与档数/数值范围，不断言步数**——Compose lerp 是 Oklab，见 lesson `compose-color-lerp-oklab-srgb-0ec2d3`）：
+             a) 任务说明卡实际底色=`bubble`：**旧路径口径**——用缺省 `surface`（`bg` token）算出的 `readableAccentOn(accent, bg)` 结果压在 `bubble` 上，恰 5/10 档 <4.5，其中 deepseek 深色约 4.12（±0.05）；
+             b) 流式气泡实际底色=`card`：同一**旧路径口径**结果压在 `card` 上，恰 1/10 档 <4.5，即 deepseek 深色约 4.49（±0.05）；（注意：不要用「accent 直接压 bubble/card」的字面口径当 b，那会是 5/10；a、b 统一按「缺省 surface 算出的可读强调色压真实底色」衡量漏传 surface 的后果）
+             c) `readableAccentOn(accent, 实际表面)` 对 10 档全部 ≥4.5；d) 纯黑/纯白中较优者（`pixelAccentInk`）对实际表面全部 ≥4.5；e) 公式自检（白/黑 21、#767676/白≈4.54）。
+        4. 红/绿/变异：先写测试，未改 2 个源码文件前跑 `npx vitest run scripts/android-chat-surface-callers.test.mts` → 至少 `markdown-surface-callers` 失败，留 `/tmp/surf-tmp/red.log` 并写 `RED_BASELINE_OK`；改完源码全绿留 `green.log`。变异（/tmp 独立副本逐个改，期望红并留 `mutations.log` + diff，最后写 `MUTATIONS_ALL_OK`）：a) StreamingBubble 删 `, surface = ...`；b) StreamingBubble 改成 `surface = MaterialTheme.colorScheme.surface`；c) TaskBriefCard 删 `, surface = ...`；d) TaskBriefCard 改成 `surface = MaterialTheme.colorScheme.surface`；另留对照（不改）绿。证据归档 `~/.local/share/dsh-handoff/fix-android-chat-surface-contrast/evidence/impl/`（red/green/mutations 日志、mut-diffs、git show --stat、IMPLEMENTER_HANDOFF.md、STATUS.md）。
+        5. 流程：`git add` 显式路径提交 change 目录（proposal/design/tasks/delta-tech）与 3 个文件（禁 `git add -A`）；树干净后原样执行下面 command（EXIT=0 且 `T1_CHAT_SURFACE_OK`）→ 通过后 apply 标 t1 complete 并提交 tasks 状态。失败停手回报。
+        6. 不要归档、不合推 dev、不清理 worktree（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-chat-surface-contrast
+        D=/tmp/surf-tmp
+        mkdir -p "$D"
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        S=$K/BotChatPage.kt
+        P=$K/BotTaskDetailPage.kt
+        T=scripts/android-chat-surface-callers.test.mts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-android-chat-surface-contrast/evidence/impl
+        test -s "$S"
+        test -s "$P"
+        test -s "$T"
+        test -f .strict-spec-driven/changes/fix-android-chat-surface-contrast/tech/android-client.yaml
+        grep -qF 'MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)' "$S"
+        test "$(grep -cF 'MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)' "$S")" = 1
+        test "$(grep -cF 'MarkdownText(text)' "$S")" = 0
+        test "$(grep -cF 'MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)' "$P")" = 1
+        grep -qF 'markdown-surface-callers' "$T"
+        grep -qF 'markdown-surface-contrast-tokens' "$T"
+        test -s "$EV/red.log"
+        grep -qF 'RED_BASELINE_OK' "$EV/red.log"
+        test -s "$EV/green.log"
+        test -s "$EV/mutations.log"
+        grep -qF 'MUTATIONS_ALL_OK' "$EV/mutations.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(BotChatPage|BotTaskDetailPage)\.kt|scripts/android-chat-surface-callers\.test\.mts|\.strict-spec-driven/changes/fix-android-chat-surface-contrast/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$T" --reporter=verbose > "$D/t1-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-tests.log"
+        grep -qE 'Tests[[:space:]]+2 passed \(2\)' "$D/t1-tests.log"
+        grep -qF 'markdown-surface-callers' "$D/t1-tests.log"
+        grep -qF 'markdown-surface-contrast-tokens' "$D/t1-tests.log"
+        if grep -qE 'Tests[[:space:]]+[0-9]+ failed' "$D/t1-tests.log"; then echo 'tests failed'; exit 1; fi
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:assembleDebug :app:testDebugUnitTest > "$D/t1-build.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-build.log"
+        echo T1_CHAT_SURFACE_OK
+  Verification:
+    final-gate:
+      text: 最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-chat-surface-contrast` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（BotChatPage.kt 含 `MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)` 恰 1 处且 `MarkdownText(text)` 0 处；BotTaskDetailPage.kt 含带 `surface = MaterialTheme.colorScheme.surfaceVariant` 的 TaskBriefCard 调用恰 1 处；测试文件与 delta-tech 文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 BotChatPage.kt / BotTaskDetailPage.kt / scripts/android-chat-surface-callers.test.mts / change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-chat-surface-callers.test.mts (N test(s))`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-android-chat-surface-contrast` 通过（totalTasks 2/completeTasks 2、diagnostics 空）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-chat-surface-contrast/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-chat-surface-contrast
+        D=/tmp/surf-tmp
+        mkdir -p "$D"
+        K=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        S=$K/BotChatPage.kt
+        P=$K/BotTaskDetailPage.kt
+        T=scripts/android-chat-surface-callers.test.mts
+        test -s "$S"
+        test -s "$P"
+        test -s "$T"
+        test -f .strict-spec-driven/changes/fix-android-chat-surface-contrast/tech/android-client.yaml
+        grep -qF 'MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)' "$S"
+        test "$(grep -cF 'MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)' "$S")" = 1
+        test "$(grep -cF 'MarkdownText(text)' "$S")" = 0
+        test "$(grep -cF 'MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)' "$P")" = 1
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/(BotChatPage|BotTaskDetailPage)\.kt|scripts/android-chat-surface-callers\.test\.mts|\.strict-spec-driven/changes/fix-android-chat-surface-contrast/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src/test android/core e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-chat-surface-callers\.test\.mts \([0-9]+ tests?\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-chat-surface-contrast > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

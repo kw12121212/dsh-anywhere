@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
@@ -42,6 +43,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.PointerEventType
@@ -64,6 +66,7 @@ import work.keepwriting.core.MarkdownParse.InlineKind
 import work.keepwriting.core.MarkdownParse.InlinePart
 import work.keepwriting.core.MarkdownParse.MdBlock
 import work.keepwriting.dshanywhere.ui.theme.AppColors
+import work.keepwriting.dshanywhere.ui.theme.readableAccentOn
 import kotlin.time.TimeSource
 
 /**
@@ -93,8 +96,13 @@ fun MarkdownText(
     onCopyBlock: ((String) -> Unit)? = null,
     /** 链接打开回调：[chooser] 为 false 走默认应用，true 时由上层弹「选择打开方式」。 */
     onOpenLink: ((url: String, chooser: Boolean) -> Unit)? = null,
-    /** 列表标记与代码块标题的弱化色：缺省取主题 inkMuted；压在用户气泡底上时由气泡改传气泡内容色以保证对比度。 */
+    /** 列表标记的弱化色：缺省取主题 inkMuted；压在用户气泡底上时由气泡改传气泡内容色以保证对比度。 */
     muted: Color = AppColors().inkMuted,
+    /**
+     * 代码块所在的父表面色：代码块底色是半透明叠层，要先与它合成出实际底色，才能为标题 / 复制按钮选出可读的黑或白。
+     * 缺省取 surface；压在气泡底上时由气泡改传气泡所在表面。
+     */
+    surface: Color = MaterialTheme.colorScheme.surface,
 ) {
     val blocks = rememberBlocks(markdown)
     Column {
@@ -132,8 +140,8 @@ fun MarkdownText(
                 is MdBlock.Task -> ListItemRow(marker = if (block.checked) "☑" else "☐", muted = muted) {
                     InlineText(block.parts, onOpenLink)
                 }
-                is MdBlock.Code -> MdCodeBlock(block.code, onCopyBlock, muted = muted)
-                is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock)
+                is MdBlock.Code -> MdCodeBlock(block.code, onCopyBlock, muted = muted, surface = surface)
+                is MdBlock.Table -> MdTable(block, onOpenLink, onCopyBlock, surface = surface)
                 is MdBlock.Paragraph -> InlineText(block.parts, onOpenLink)
                 is MdBlock.Image -> MdImage(block)
             }
@@ -155,8 +163,11 @@ private fun ListItemRow(marker: String, muted: Color, content: @Composable () ->
 }
 
 @Composable
-private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?, muted: Color) {
+private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?, muted: Color, surface: Color) {
     val colors = AppColors()
+    // 标题与复制按钮：按代码块底色压在父表面后的实际底色取纯黑 / 纯白里对比度更高者，任意主题 / 明暗都 ≥ 4.5
+    // （强调色在十档里 8 档 < 4.5，mono 两档与气泡同色只剩 1.00）。
+    val codeInk = pixelAccentInk(colors.codeBg.compositeOver(surface))
     Surface(
         color = colors.codeBg,
         shape = RoundedCornerShape(10.dp),
@@ -175,12 +186,12 @@ private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?, muted: C
                     Text(
                         tr("代码", "Code"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = muted,
+                        color = codeInk,
                     )
                     Text(
                         tr("复制", "Copy"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = codeInk,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { onCopyBlock(code) }
@@ -209,8 +220,12 @@ private fun MdCodeBlock(code: String, onCopyBlock: ((String) -> Unit)?, muted: C
 }
 
 @Composable
-private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?) {
+private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit)?, onCopy: ((String) -> Unit)?, surface: Color) {
     val colors = AppColors()
+    // 「复制表格」「展开」压在气泡表面上，强调色在十档里 8 档 < 4.5（mono 两档与气泡同色只剩 1.00）：按所在表面换成可读的强调色。
+    val actionInk = readableAccentOn(MaterialTheme.colorScheme.primary, surface)
+    // 展开弹窗铺满整屏，底色是 surface 而不是气泡底。
+    val dialogInk = readableAccentOn(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.surface)
     val widths = remember(table) { columnWidths(table) }
     var expanded by remember { mutableStateOf(false) }
     Surface(
@@ -236,7 +251,7 @@ private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit
                     Text(
                         tr("复制表格", "Copy table"),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = actionInk,
                         modifier = Modifier
                             .clip(RoundedCornerShape(6.dp))
                             .clickable { onCopy(work.keepwriting.core.MarkdownParse.tsv(table)) }
@@ -246,7 +261,7 @@ private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit
                 Text(
                     tr("展开", "Expand"),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = actionInk,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
                         .clickable { expanded = true }
@@ -260,8 +275,8 @@ private fun MdTable(table: MdBlock.Table, onOpenLink: ((String, Boolean) -> Unit
             Surface(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize().systemBarsPadding()) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                        if (onCopy != null) TextButton(onClick = { onCopy(work.keepwriting.core.MarkdownParse.tsv(table)) }) { Text(tr("复制表格", "Copy table")) }
-                        TextButton(onClick = { expanded = false }) { Text(tr("关闭", "Close")) }
+                        if (onCopy != null) TextButton(onClick = { onCopy(work.keepwriting.core.MarkdownParse.tsv(table)) }, colors = ButtonDefaults.textButtonColors(contentColor = dialogInk)) { Text(tr("复制表格", "Copy table")) }
+                        TextButton(onClick = { expanded = false }, colors = ButtonDefaults.textButtonColors(contentColor = dialogInk)) { Text(tr("关闭", "Close")) }
                     }
                     Box(modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).horizontalScroll(rememberScrollState()).padding(12.dp)) {
                         TableGrid(table, widths, onOpenLink)

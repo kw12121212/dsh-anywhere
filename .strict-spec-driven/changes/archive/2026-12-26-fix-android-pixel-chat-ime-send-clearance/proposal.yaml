@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-pixel-chat-ime-send-clearance
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 新增 scripts/android-pixel-chat-ime-send-clearance.test.mts 结构测试锁定两处竖屏 Column 的「consume + 键盘可见时 12dp 抬升」、键盘不可见时不加、无 imePadding()、宽屏不动；最小适配两处既有断言——scripts/android-pixel-chat-ime-and-layout.test.mts 的 pixel-room-ime-consume 与 scripts/android-pixel-private-chat-collapse.test.mts 的 private-chat-ime-padding（两者原锁旧 Column 单行原文）。
+    - 模拟器（Windows 侧 API 36 竖屏只读实例 + 既有 mock）修前/修后实测私聊与群聊：键盘弹起时发送/添加按钮节点下缘 ≤ 键盘顶 − 4px，输入框、标题、消息可见，发送功能正常；键盘收起时发送键中心 y 与修前一致。
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt：竖屏私聊 PixelBotChatOverlay 与群聊 PixelRoomView 两处外层 Column 保留 .consumeWindowInsets(WindowInsets.ime)，并在键盘可见（WindowInsets.ime.getBottom(LocalDensity.current) > 0）时追加 Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP)（12dp）相对窗口上抬；私聊 overlay 用 imeBottomPx > 0，房间视图用 imeBottomPx > 0 && !suppressDialog（私聊叠在房间上时房间层不再抬，防 32px 空带）；键盘收起时不加（布局与现版一致）；宽屏/横屏分支不动。
+  why:
+    - |-
+      fix-android-pixel-chat-ime-and-layout 闭环后残余 N4：API 36 竖屏像素聊天键盘弹起时发送键中心已在键盘上方（y≈1484 < 键盘顶 1517），但按钮高 105、下缘约 1536 > 1517 约 19px，输入卡底边被键盘压住一点（私聊与群聊同构）。机制：清单未声明 windowSoftInputMode，API 35+ 强制 edge-to-edge 下系统按「焦点输入框底（2260）− 键盘顶（1517）= 743px」整窗固定平移、之后不重算；同排发送/附件按钮底比输入框底低约 19–29px，于是按钮下缘落到键盘下。外层直接 imePadding 会叠在系统平移上造成整块再上移约 790px（V1 已实测否决），清单 adjustResize（方案 A）老板 12-23 决定暂缓。
+      老板 12-25 已定「发送键下缘约 19px、自己消息列表标记低对比、经典界面强调色 4.33/4.49 各开小单修」；此项为像素聊天 IME 布局残留，影响发送键下缘可点性。
+scope:
+  in:
+    - android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt：仅两处竖屏外层 Column（PixelBotChatOverlay、PixelRoomView）加键盘可见时的 12dp 底部抬升（常量 PIXEL_CHAT_IME_LIFT_DP），注释更新。
+    - 模拟器实测证据（修前/修后截图、uiautomator 坐标、键盘帧；私聊 + 群聊；键盘开/关）放入 handoff 目录；本 change 目录 strict 制品。
+    - scripts/android-pixel-chat-ime-send-clearance.test.mts（新增结构回归）；最小适配 scripts/android-pixel-chat-ime-and-layout.test.mts 的 pixel-room-ime-consume 与 scripts/android-pixel-private-chat-collapse.test.mts 的 private-chat-ime-padding（只改锁 Column 原文那一条，其余断言不动）。
+  out:
+    - 不改 AndroidManifest / MainActivity / 全局 adjustResize（方案 A 仍暂缓）；不改宽屏/横屏分支、0.42 屏高/收起逻辑、ChatComposer 内部布局与 48dp 触控尺寸；不改经典聊天页与其它页面；不改 Android core、Electron、Go、协议/队列/缓存；不改规格/技术标准/场景（不新增 delta-spec/delta-tech/delta-scene）。
+    - 不重做已通过的 OVT/VDR/群聊 OVT 模拟器验收；不做真机、剩余模拟器清单（chat-draft T8/R2/R3 等）与 Windows 真机弱网验收（另项）。
+unchanged_behavior:
+  - 系统整窗平移行为保持现状（顶栏在键盘弹出期间仍被推出屏顶），不引入 imePadding() 造成二次上移；AndroidManifest/MainActivity 不变。
+  - 键盘收起时两处竖屏布局与现版一致（抬升只在 IME 可见时生效）；宽屏/横屏分支、0.42 屏高对话框、收起把手与记忆、私聊/群聊标题与消息区、待处理卡限高与交互、发送/草稿/附件/语音逻辑不变。
+  - 既有 scripts/android-pixel-chat-ime-and-layout.test.mts 与 scripts/android-pixel-private-chat-collapse.test.mts 的其余断言与完整回归其它项不变（仅这两条锁旧 Column 原文的断言按新行为最小适配）。
+  - 私聊叠在房间上（suppressDialog=true）时只有私聊层抬 12dp、房间层不抬（避免双层抬升的 32px 空带，M1）；纯私聊/群聊竖屏仍只抬一次；键盘收起时两处竖屏布局与现版逐像素一致。

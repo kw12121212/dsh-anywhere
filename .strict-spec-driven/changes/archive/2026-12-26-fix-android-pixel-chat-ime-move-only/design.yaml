@@ -1,0 +1,37 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-pixel-chat-ime-move-only
+approach:
+  - 只改私聊竖屏层 `PixelBotChatOverlay`：外层 Column 去掉 padding 抬升，保持 `fillMaxSize().consumeWindowInsets(WindowInsets.ime)`，因此场景 Box(`weight(1f)`) 高度回到键盘弹起前基线、`PixelCamera.fitScale` 不再跨整数档；把 12dp 抬升改到贴底 `dialog(` 的 Modifier，位置在 `.fillMaxWidth()` 之后、`.then(if (reducedMotion) Modifier else Modifier.animateContentSize(tween(PIXEL_CAMERA_TRANSITION_MS.toInt())))` 之前：`.then(if (imeBottomPx > 0) Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP) else Modifier)`。offset 在 animateContentSize 之外，裁剪框随对话框一起上移，正常动效开启时顶边完整不被裁；对话框视觉位置与旧方案一致（上移 32px、底边停在键盘上方；向下多覆盖场景 32px，无空带）。房间视图（群聊）padding 抬升与 `!suppressDialog` 条件不动；宽屏分支不动。同步更新常量/分支注释与 3 个既有形状测试（私聊抬升字符串改 offset 形状、房间保持 padding、折叠测试里 `liftAt` 与 `PIXEL_CHAT_IME_LIFT_DP` 计数落到 portraitBranch/dialog 上），新增 `scripts/android-pixel-chat-ime-move-only.test.mts` 锁结构与反面（私聊 Column 不得再出现 padding 抬升，offset 必须早于 animateContentSize）。模拟器实测：before=dev `ef47a057` APK、after=本单 APK，`animator_duration_scale=1` 与 `=0` 各一遍：像素块量私聊键盘关/开缩放档（6/5 vs 6/6）、截图上量键盘弹起时对话框标题上方面板高度与顶边描边（顶边完整）、uiautomator 量发送键下缘相对键盘顶间隙（修前 +13px、修后 +12px，仍 >0）、M1 band 扫描 rows=0；证据写 `evidence/emulator/` 的 SCALE-BEFORE/AFTER、CLEARANCE-AFTER、TOP-EDGE-BEFORE/AFTER、VERIFICATION.md。L1 light：跳方案预审，程序员实施、铁匠实现评审。
+decisions:
+  move-dialog-not-column:
+    decision: 键盘抬升从私聊外层 Column 的 padding(bottom) 改为仅加在 dialog( 的 Modifier 链上：.fillMaxWidth() 之后、animateContentSize 之前的条件 Modifier.offset(y = -PIXEL_CHAT_IME_LIFT_DP)（条件 imeBottomPx > 0）；外层 Column 只 fillMaxSize().consumeWindowInsets(WindowInsets.ime)；房间层 padding 不动。
+    rationale: padding 会缩小 Column 内容高度、连带场景 Box 少 32px，跨过整数缩放档（6→5）；改只对 dialog 做 offset，场景 Box 高度回到基线、缩放不掉档，对话框底边仍上移 12dp 保持发送键间隙；dialog 绘制在场景之上，底部多覆盖 32px 不留空带；只改私聊层避免动群聊（R2 实测群聊开合都 5 档）。
+  tests-adapt:
+    decision: 最小适配 3 个既有形状测试：android-pixel-chat-ime-send-clearance 的 LIFT_PRIVATE 改 offset 形状并补「私聊无 padding 抬升」断言；android-pixel-chat-ime-and-layout 私聊形状计数改 offset；android-pixel-private-chat-collapse 的 liftAt 改 offset、计数改在 portraitBranch；新增 android-pixel-chat-ime-move-only.test.mts 独立锁结构与反面，并锁 offset 在 .fillMaxWidth() 之后、animateContentSize 之前。
+    rationale: 既有测试按字符串/函数体锁形状，改实现必须同步改断言，否则 622B 回归会红；保持房间层 padding 断言不动可防误伤群聊。新测试补反面断言（Column 不得出现 padding 抬升、offset 只在 dialog 修饰符且条件为键盘可见、场景 Box weight(1f) 保留、offset 必须在 animateContentSize 之前）；新增变异「offset 挪回 animateContentSize 之后 → 红」防止 R1 M1 回归。
+  emulator-evidence:
+    decision: 模拟器实测：before=dev ef47a057 构建 APK、after=本单 APK；animator_duration_scale=1 与 0 各测一遍并记录设置；像素块量私聊键盘关/开场景档位；截图上量键盘弹起时对话框标题上方面板高度（约 47px）与顶边描边（顶边完整）；uiautomator/dumpsys 量发送键下缘相对键盘顶间隙（修前 +13px、修后 +12px）；M1 空带扫描 band_rows=0；证据写 evidence/r2/emulator/。
+    rationale: 结构测试只能锁代码形状，缩放档位、顶边裁剪与键盘间隙必须模拟器看真实像素；铁匠 R1 发现原证据只覆盖默认动画关闭的 AVD，漏掉 animateContentSize 裁剪，故动画开/关都要测；before/after 同环境同 mock 对比可把差异归因于本改动。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 改 1 个 Kotlin 文件（约 +4/−4）与 4 个测试文件（3 个最小适配 + 1 新增），不动接口/令牌/主题/算法。
+  offset-before-animate-content-size:
+    decision: 条件 offset 放在 .then(if (reducedMotion) Modifier else Modifier.animateContentSize(...)) 之前（紧跟 .fillMaxWidth() 之后），不得放在 animateContentSize 之后。
+    rationale: 铁匠 R1 M1 实测：系统动画开启（animator_duration_scale=1）时 animateContentSize 自带 clipToBounds，offset 放在它里面会让对话框画面先上移、裁剪框不动，标题上方约 30px 被裁、顶边描边丢失（标题上方面板高度从 47px 变 19px）；挪到 animateContentSize 之前后裁剪框随对话框一起移动，实测恢复 47px 且场景仍为 6/6。
+alternatives:
+  - option: 把整个私聊 Column 用 offset 上移 12dp（而不是只移动 dialog）
+    reason: 场景也会被整体上移、顶部 32px 移出视口（可能被状态栏/顶栏裁切），画面内容变化更大；只移动 dialog 已达成不改尺寸且对话框位置一致；弃用。
+  - option: 改 `PixelCamera.fitScale` 用四舍五入或按虚拟高度取档，避免 32px 差跨档
+    reason: 会破坏整数像素画「完整容纳目标」的取景契约并影响所有房间/小镇画面，风险远大于本问题；弃用。
+  - option: 同时把房间视图的 padding 抬升也改为只移动 dialog
+    reason: R2 实测群聊键盘开合本就同档（都 5），无此问题；改它要额外同步 M1/空带/多组测试且扩大风险面，超出本项范围；留作后续如需统一；弃用。
+  - option: 保持 padding 不改、接受 6→5 跳档
+    reason: 这是本单要修的既有残余；老板/backlog 已要求只移动不改尺寸的写法；弃用。
+risks:
+  - 对话框上移后底部 32px 覆盖在场景 Box 之上（layer 在 Box 之后），是否遮住场景内容属预期；不透明对话框自身覆盖，无空带；若将来 dialog 背景透明或有圆角外露，需复核。
+  - '`Modifier.offset(y = -12dp)` 会随布局位置移动 pointer input/hit area；点击坐标与 uiautomator bounds 应以实测为准（模拟器验证发送/附件按钮仍可点）。'
+  - 既有 3 个测试按字符串锁形状，需同步适配；新测试与旧测试都绑定精确文本，等价重写会红。场景缩放档位由截图像素块量取，量测方法需固定；若像素块尺寸难自动量，用同尺寸多帧与原放大图交叉核对。
+  - 只验 API 36 竖屏 1080×2400（模拟器，动画开/关都测）；横屏/宽屏分支未改但未实测；其它屏幕尺寸下场景档位是否原本就跨档未全量枚举；真机/其它输入法/键盘动画中间帧未测。

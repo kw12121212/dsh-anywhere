@@ -90,7 +90,7 @@ async function findPage(match: (url: string) => boolean): Promise<Page> {
 /** 到达在线：经设置页保存带 token 的地址，由主进程换取会话；返回像素办公室页面。 */
 async function shellOnline(team: unknown): Promise<Page> {
   fake.setTeam(team as Parameters<FakeDsh['setTeam']>[0])
-  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir } })
+  const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir }, timeout: 30_000 })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
   const page = await findPage((url) => url === PIXEL_URL)
@@ -166,6 +166,48 @@ async function canvasPixel(page: Page, cssX: number, cssY: number): Promise<{ r:
   )
 }
 
+type FrameWindow = { __frameBaseline?: Uint32Array }
+
+/**
+ * 在页面内抓当前画布整帧存为基准帧（`window.__frameBaseline`），作 live 更新前的对照；不把整帧传回 Node。
+ * 基准帧留在页面内：整帧约 28 万个数，旧做法（整帧转数组跨进程序列化传回 Node、每次比较再传回页面）单次约 1.2 秒，
+ * 4 秒的 `expect.poll` 只够约 3 轮；现在跨进程只回传差异数，一次几毫秒。
+ */
+async function saveFrameBaseline(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    const buf = ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0)
+    const pixels = new Uint32Array(buf)
+    ;(window as unknown as FrameWindow).__frameBaseline = pixels
+  })
+}
+
+/**
+ * 当前帧与页面内基准帧不同的像素数：持久性比较，不依赖时间窗（diffAfter 只能看一段时间内在不在动，挡不住「此刻静止、稍后才到」的更新）。
+ * 比较语义同旧 `diffFrom`（逐像素比较，尺寸不同按全不同计）；只把差异数回传给 Node。
+ */
+async function diffFromBaseline(page: Page): Promise<number> {
+  return page.evaluate(() => {
+    const snap = (window as unknown as FrameWindow).__frameBaseline
+    if (snap === undefined) throw new Error('基准帧不存在：先调用 saveFrameBaseline')
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    const cur = new Uint32Array(ctx.getImageData(0, 0, canvas.width, canvas.height).data.buffer.slice(0))
+    if (cur.length !== snap.length) return cur.length
+    let n = 0
+    for (let i = 0; i < cur.length; i++) if (cur[i] !== snap[i]) n++
+    return n
+  })
+}
+
+/** 删除页面内的基准帧；每条用例结束前调用，不跨用例残留。 */
+async function clearFrameBaseline(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    delete (window as unknown as FrameWindow).__frameBaseline
+  })
+}
+
 const isBackground = (p: { r: number; g: number; b: number; a: number } | null): boolean =>
   p === null || (p.a === 255 && Math.abs(p.r - BACKGROUND.r) + Math.abs(p.g - BACKGROUND.g) + Math.abs(p.b - BACKGROUND.b) <= 12)
 
@@ -197,6 +239,112 @@ async function diffAfter(page: Page, waitMs: number): Promise<{ count: number; m
     }
     return { count, minX, minY, maxX, maxY }
   }, waitMs)
+}
+
+/** 连续采样的状态：页面内异步循环把第一次变化记进 first 后置 done 并停止；到超时仍无变化则 first 为 null。 */
+type FirstChangeProbe = {
+  stop: boolean
+  done: boolean
+  first: { count: number; minX: number; minY: number; maxX: number; maxY: number } | null
+}
+
+/**
+ * 在页面内启动连续采样：前一次的后帧直接作下一次的前帧、两次之间不留空隙，捕捉画布的**第一次**变化并停止。
+ * `diffAfter` 只能看「一段固定时间内」有无变化，`expect.poll` 两次之间又有空隙，晚到的更新落在空隙里就永远看不到（fix-flaky-test-timing 残余）。
+ * 循环本身在页面里持续执行，本函数不等它跑完。
+ */
+async function startFirstChangeSampler(page: Page, timeoutMs = 5000): Promise<void> {
+  await page.evaluate((limit) => {
+    const canvas = document.querySelector('[data-testid="town-canvas"], [data-testid="floor-canvas"]') as HTMLCanvasElement
+    const ctx = canvas.getContext('2d', { willReadFrequently: true }) as CanvasRenderingContext2D
+    const w = canvas.width
+    const h = canvas.height
+    const grab = (): Uint32Array => new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer.slice(0))
+    const state: FirstChangeProbe = { stop: false, done: false, first: null }
+    ;(window as unknown as { __firstChangeProbe: FirstChangeProbe }).__firstChangeProbe = state
+    const startedAt = performance.now()
+    let prev = grab()
+    const tick = (): void => {
+      if (state.stop) return
+      const cur = grab()
+      let count = 0
+      let minX = w
+      let minY = h
+      let maxX = -1
+      let maxY = -1
+      for (let y = 0; y < h; y += 1) {
+        const row = y * w
+        for (let x = 0; x < w; x += 1) {
+          if (prev[row + x] !== cur[row + x]) {
+            count += 1
+            if (x < minX) minX = x
+            if (x > maxX) maxX = x
+            if (y < minY) minY = y
+            if (y > maxY) maxY = y
+          }
+        }
+      }
+      if (count > 0) {
+        state.first = { count, minX, minY, maxX, maxY }
+        state.done = true
+        return
+      }
+      prev = cur
+      if (performance.now() - startedAt >= limit) {
+        state.done = true
+        return
+      }
+      setTimeout(tick, 20)
+    }
+    setTimeout(tick, 20)
+  }, timeoutMs)
+}
+
+/** 读连续采样的结果：done 为 true 时 first 是第一次变化（或超时时的 null）。 */
+async function readFirstChange(page: Page): Promise<{ done: boolean; first: FirstChangeProbe['first'] }> {
+  return page.evaluate(() => {
+    const state = (window as unknown as { __firstChangeProbe: FirstChangeProbe }).__firstChangeProbe
+    return state ? { done: state.done, first: state.first } : { done: false, first: null }
+  })
+}
+
+/** 停止并清理连续采样，不跨用例残留。 */
+async function stopFirstChangeSampler(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const w = window as unknown as { __firstChangeProbe?: FirstChangeProbe }
+    if (w.__firstChangeProbe) w.__firstChangeProbe.stop = true
+    delete w.__firstChangeProbe
+  })
+}
+
+/**
+ * 固定场景节拍（lesson testing/e2e-3-340985）：在页面内包装 `window.setTimeout`，只丢弃 delay === 150 的排程，其余原样透传。
+ * 150 = `src/renderer/pixel/animation-clock.ts` 的 `BEAT_MS`——渲染层唯一用 150ms 定时器的地方是动画时钟；它的浏览器环境
+ * （PixelShell.tsx `browserClockEnv`）每次排程都现读 `window.setTimeout`，所以包装对已创建的时钟同样生效。返回 0 而不是排程：
+ * 时钟把「handle !== null」当作有一拍在排队，之后不再续排，场景 tick 就此停住——狗 / 蝴蝶不再每 20 拍尝试走一步、空闲小人不再踱步，
+ * 「静止画面」与首次变化采样只由本用例的 live 更新引起。减少动态效果（states-reduced-motion affectsScene=false）本身不阻止这些重绘，
+ * 所以要在测量前固定节拍，而不是加长等待。
+ * 自检：每截到一个 150ms 排程就给 `window.__droppedBeats` 加一，包装后轮询到计数 ≥ 1 才继续——它证明时钟确实排过下一拍并拿到了返回值 0，
+ * 与换格相位无关；`BEAT_MS` 改了、或时钟改用别的定时器时，这里会超时变红并点名原因，不会静默变脆。
+ * 用例里 3300ms 的静止检查只是辅助，不能当守卫：生物每 20 拍只是尝试走一步，目标格不合法就原地不动，不冻结时首次重绘约在 5.3 秒。
+ * 返回前等 400ms：让包装前已排队的最后一拍（≤150ms）落地，不混进后面的静止检查。
+ */
+async function freezeSceneBeat(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const realSetTimeout = window.setTimeout.bind(window) as (handler: TimerHandler, timeout?: number, ...args: unknown[]) => number
+    const probe = window as unknown as { __droppedBeats?: number }
+    window.setTimeout = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
+      if (timeout === 150) {
+        probe.__droppedBeats = (probe.__droppedBeats ?? 0) + 1
+        return 0
+      }
+      return realSetTimeout(handler, timeout, ...args)
+    }) as typeof window.setTimeout
+  })
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { __droppedBeats?: number }).__droppedBeats ?? 0), { timeout: 4000, message: '应截到动画时钟的下一拍（没截到说明 BEAT_MS 或时钟接线变了）' })
+    .toBeGreaterThanOrEqual(1)
+  await page.waitForTimeout(400)
 }
 
 interface Cell {
@@ -323,32 +471,45 @@ test.describe('像素小镇场景规格（pixel-town-scene-spec）', () => {
     expect(isBackground(await canvasPixel(page, roadX, roadY)), '两个街区之间的主路应有画面').toBe(false)
     // 全景里街上的小人才画：小丙坐在广场的开放工位上；小甲在平台组工位 (8,2) 上，被屋顶盖住——他在建筑里的活动迹象由亮窗表达。
     // 有人工作的建筑亮窗：把小甲改成工作中后只有窗行变化——变化区域落在平台组包围盒的窗行（立面行 y=7 的上一行 y=6，门列 9 及其 ±2 列）里
-    // 【适配理由：electron-office-idle-stroll 起空闲小人会踱步，广场上的小丙在全景可见；本条验证的是减少动态效果下没有可见动画时不重绘，
-    //   让小丙处于工作中（不空闲）即可保住「静止画面」的前提，断言原样保留】
-    fake.setLive(work({ bots: { 'bot-free': {} } }))
+    // 【适配理由：场景 tick 每 150ms 加一拍，狗 / 蝴蝶每 20 拍（约 3 秒）换格、空闲小人按段踱步，减少动态效果不阻止这些重绘
+    //   （states-reduced-motion affectsScene=false，属产品设计）。测量前用 freezeSceneBeat 固定场景节拍，让静止与首次变化只由本用例的
+    //   live 更新引起（lesson e2e-3-340985）；夹具照旧让广场上的小丙处于工作中（不空闲）】
     await page.emulateMedia({ reducedMotion: 'reduce' })
-    await page.waitForTimeout(400)
-    expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)
-    // 【适配理由：同上，下发给小甲的工作状态同时带上小丙，免得小丙回到空闲后在下一帧踱步、混进「只有窗行变化」的比对】
-    fake.setLive(work({ bots: { 'bot-a': {}, 'bot-free': {} } }))
-    let change = { count: 0, minX: 0, minY: 0, maxX: 0, maxY: 0 }
+    await freezeSceneBeat(page)
+    // live 更新经 feed 推送异步落地，晚到量不定：先等画面静止（节拍已冻结），再做 3300ms 的辅助静止检查（跨过 20 拍 ≈ 3 秒的换格周期；
+    // 真正的守卫是 freezeSceneBeat 里的截拍计数轮询），然后抓基准帧、推 live，等「当前帧 ≠ 基准帧」确认更新已落地（持久性比较，不靠时间窗猜），等它静止后才量 400ms
     await expect
-      .poll(
-        async () => {
-          change = await diffAfter(page, 120)
-          return change.count
-        },
-        { timeout: 4000 }
-      )
+      .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '场景节拍冻结后画面应静止' })
+      .toBe(0)
+    expect((await diffAfter(page, 3300)).count, '冻结后跨过环境生物换格周期（约 3 秒）画面仍不变').toBe(0)
+    // 基准帧留在页面内（saveFrameBaseline），跨进程只回传差异数：轮询一次只要几毫秒，4 秒上限内能轮询更多次
+    await saveFrameBaseline(page)
+    fake.setLive(work({ bots: { 'bot-free': {} } }))
+    await expect
+      .poll(async () => diffFromBaseline(page), { timeout: 4000, message: 'live 更新应落地（当前帧与更新前基准帧不同）' })
       .toBeGreaterThan(0)
+    await expect
+      .poll(async () => (await diffAfter(page, 200)).count, { timeout: 4000, message: '减少动态效果下画面应在 live 更新落地后静止' })
+      .toBe(0)
+    expect((await diffAfter(page, 400)).count, '减少动态效果下静止画面不再变化').toBe(0)
+    // 【适配理由：live 载荷照旧同时带上小丙（保持与原用例同一份更新）；节拍已冻结，这里不会再有踱步混进「只有窗行变化」的比对】
+    await startFirstChangeSampler(page)
+    fake.setLive(work({ bots: { 'bot-a': {}, 'bot-free': {} } }))
+    await expect
+      .poll(async () => (await readFirstChange(page)).first !== null, { timeout: 4000, message: '亮窗变化应被连续采样捕捉到' })
+      .toBe(true)
+    const change = (await readFirstChange(page)).first!
     const top = m.toWorldY(change.minY)
     const bottom = m.toWorldY(change.maxY + 1)
     const left = m.toWorldX(change.minX)
     const right = m.toWorldX(change.maxX + 1)
-    expect(top, '变化区域（亮起的窗）在窗行里').toBeGreaterThanOrEqual(6 * 16 - 1)
-    expect(bottom, '变化区域（亮起的窗）在窗行里').toBeLessThanOrEqual(7 * 16 + 1)
-    expect(left, '变化区域在门列及其左侧的窗').toBeGreaterThanOrEqual((9 - 2) * 16 - 1)
-    expect(right, '变化区域在门列及其右侧的窗').toBeLessThanOrEqual((9 + 2 + 1) * 16 + 1)
+    const where = `变化框：minX=${change.minX} maxX=${change.maxX} minY=${change.minY} maxY=${change.maxY}（画布物理像素，共 ${change.count} 像素）`
+    expect(top, `变化区域（亮起的窗）在窗行里；${where}`).toBeGreaterThanOrEqual(6 * 16 - 1)
+    expect(bottom, `变化区域（亮起的窗）在窗行里；${where}`).toBeLessThanOrEqual(7 * 16 + 1)
+    expect(left, `变化区域在门列及其左侧的窗；${where}`).toBeGreaterThanOrEqual((9 - 2) * 16 - 1)
+    expect(right, `变化区域在门列及其右侧的窗；${where}`).toBeLessThanOrEqual((9 + 2 + 1) * 16 + 1)
+    await stopFirstChangeSampler(page)
+    await clearFrameBaseline(page)
   })
 
   test('跨街区委派：小人沿主路逐格走到另一街区的建筑，出门第一格落在主路上、相邻两拍只差一格；到达后可进入建筑并返回小镇全景', async () => {

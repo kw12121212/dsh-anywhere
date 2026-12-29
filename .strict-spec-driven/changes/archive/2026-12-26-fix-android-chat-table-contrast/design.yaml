@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-chat-table-contrast
+approach:
+  - 在 `ui/theme/Theme.kt` 新增可读强调色工具：`contrastOn(a, b)` 用 Compose `Color.luminance()` 算 WCAG 对比度；`readableAccentOn(accent, surface)` 在 `contrastOn(accent, surface) >= 4.5f` 时原样返回 accent，否则取 `pixelAccentInk(surface)`（纯黑/纯白中对比更高者，对任意底色 ≥4.58）作 target，按 `for (step in 1..20)` 以 `lerp(accent, target, step / 20f)` 找首个 ≥4.5 的候选，兜底返回 target——保留强调色身份、确定性可复现（测试在 TS 侧镜像同一算法）。`MarkdownText` 把已有 `surface` 传给 `MdTable`；`MdTable` 用 `actionInk = readableAccentOn(primary, surface)` 给「复制表格」「展开」两个动作 Text 着色，`dialogInk = readableAccentOn(primary, colorScheme.surface)` 给展开弹窗两个 TextButton 的 contentColor。不改 targets/tokens/PixelTheme，不碰上一单 codeInk/markdownMuted/surface 映射，不写 delta tech（留后续）。新增 `scripts/android-chat-table-action-contrast.test.mts`：结构断言（helper 文本/调用/无 primary 文字色/弹窗 contentColor/表面透传）+ tokens 实算（10 主题明暗 × user/card/bubble/bg：helper 结果 ≥4.5；旧 accent 对 user 8/10 <4.5、mono 1.00；已达标原样返回）。红/绿/变异、t1、t2、CLOSURE。L1 light：跳方案预审，程序员实施、铁匠实现评审。
+decisions:
+  readable-accent:
+    decision: '`readableAccentOn` 在对比度 ≥4.5 时返回原 accent，否则向 `pixelAccentInk(surface)` 分 20 步 `lerp` 取首个 ≥4.5 候选，兜底 target；阈值 `4.5f`、步数 `1..20` 固定。'
+    rationale: 保留强调色身份（不达标才混合，已达标原样）；向纯黑/纯白中对比更高者单调混合保证最终一定达标（target 对任意底色约 ≥4.58），20 步确定性便于测试镜像；纯黑白会失去强调色含义，全局改 primary 又牵动全部主题，故取折中。
+  table-surface:
+    decision: '`MarkdownText` 把 `surface` 透传给 `MdTable`；动作行用 `readableAccentOn(primary, surface)`，展开弹窗按钮用 `readableAccentOn(primary, colorScheme.surface)`（弹窗 Surface 默认 surface 底）。'
+    rationale: 动作行在气泡表面（user=primaryContainer、bot=surfaceContainer、flat=surface），必须拿实际 surface 才准确；弹窗是全屏 Surface 默认 surface 底，用 surface 计算；两类按钮都是「强调色当文字」的用户可见点。
+  tests:
+    decision: 新增 `scripts/android-chat-table-action-contrast.test.mts` 锁 helper 算法文本与调用，并以 tokens 实算 10 主题明暗 × 四个表面；红/绿/变异（改回 primary、错用 surface、去阈值判断、20→5、弹窗不传 contentColor、MdTable 不传 surface）。
+    rationale: JS 侧无法调用 Kotlin，只能镜像算法 + 结构锁形状；tokens 用 10 个内置主题，自定义主题靠算法保证但不在实算范围。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审。
+    rationale: 改 2 个 Kotlin 文件（Theme.kt 约 +20、MarkdownText.kt 约 +8/−5）与 1 个新测试文件，不动接口/令牌/主题配色。
+alternatives:
+  - option: 直接改主题 primary 使 accent 对 user/card/bg 都 ≥4.5
+    reason: 牵动所有主题与 78 处 primary 用法、填充按钮观感，且 paper/moonlight 浅色需大幅变暗，属主题级设计与老板拍板；弃用，记残余。
+  - option: 表格动作按钮改用纯黑/纯白（codeInk 或 pixelAccentInk(surface)）而不用强调色
+    reason: 可读但丢掉了「动作按钮=强调色」的视觉含义，与其它链接/按钮不一致；可读强调色在达标时仍是原 accent；弃用。
+  - option: 表格动作按钮改用 onSurfaceVariant（灰）或 onSurface（正文色）
+    reason: 同样失去动作强调色；且不能表达「可点动作」与正文的区别；弃用。
+risks:
+  - 20 步离散混合可能比精确阈值略深/略浅（仍 ≥4.5 且最接近的达标步）；自定义强调色/主题不在 tokens 实算范围，但算法对任意颜色成立。
+  - 展开弹窗的真实底色按 `MaterialTheme.colorScheme.surface` 计算；若某处弹窗 Surface 改色未同步，需重新传对应表面（当前代码固定默认 Surface）。
+  - 结构测试绑定函数名、步数 20、阈值 4.5f 与调用文本；等价改写会红。tokens 测试镜像同一算法，改算法需同步两处。
+  - 其它约 78 处「强调色当文字」（TextButton/链接/发送者名等）仍可能 <4.5，本单只修 Markdown 表格动作；delta tech 规则提炼本单未做，记下一窗口。

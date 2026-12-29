@@ -1023,3 +1023,13 @@ defaultBotModel 经 resolveModel 解析、本地 Agent 拒绝「A local agent ca
 - **夹具**：脱敏夹具 `testdata/dsbot/update-check-0414.json`（取自本轮真实 0.4.14 dump，name 已脱敏、无凭据）；0.4.12 旧夹具 `update-check-0412.json` 与 0.4.7 更早夹具 `update-check-047.json` 保留。
 - **基线切换**：`DsbotVersions.BASELINE_DS_BOT / BASELINE_DSH` 与 `src/main/dsbot/hello.ts` 两端常量同升至 0.4.14 / 0.3.0-rc.1（一致性由 `scripts/dsbot-baseline-consistency.test.mts` 锁定）；探针 `ProbesCompat047.versionReadout` 已读取 `DsbotVersions.BASELINE_DS_BOT`，不改探针。
 - **边界**：升基线只表示协议兼容与已测，不表示 0.4.13/0.4.14 的新功能已接入；「像素办公室只为 DS-Bot 0.4.7 实现」的口径不变（见 pixel-office-exceptions）。本次未重新实测只读宿主下的 READS 白名单与二进制上传路由，沿用既有登记。
+
+## 65. DS-Bot 0.4.15 与 DSH 0.4.0-rc.1 兼容复验（2026-12-27，dsh-040-dsbot-0415-compat）
+
+**实测（本机 WSL 真实服务 DS-Bot 0.4.15 + DSH 0.4.0-rc.1；`runSpike` 只读复验：改前 155 项 `PASS=152 / FAIL=3`——`api-state-since`、`api-state-since-live` 因活跃团队 revision 并发推进假 FAIL，`c047-update-check` 版本漂移 `current=0.4.15 ≠ 基准 0.4.14`；修 state-since 重试、升两端基线并新增 5 个 DSH 直连探针后 `PASS=160 / FAIL=0`。目标地址与 token 只经环境变量传入，未写入仓库与日志）：**
+
+- **协议兼容（DS-Bot 0.4.15）**：hello `api=1`、`apiMin=1`、`apiMax=1`、`plugin=0.4.15`、`capabilities` 36 项无端点删除；`update-check` 为 `current=0.4.15`、`latest=null`、`source=path`、`phase=idle`、`installed=null`、`dsh.current=0.4.0-rc.1`、`dsh.kind=npm`，`name` 已脱敏；state 增键为增量，客户端不读 `closedViews`（上游已迁 `closedCards`）。
+- **DSH 0.4.0-rc.1 直连实测**：`session/prompt`（旧 client-request 信封与假会话 → HTTP 200 `server-response`、`ok:false`、`errCode=session/not-found`）、`session/attachment`（非法附件 → `errCode=session/attachment-invalid`）、`uploadFileBinary`（假会话 → HTTP 200 `{ok:false}`、`error.code=session/not-found`）、`/api/file` 不存在路径 → 404、`/api/__gw-login-check` 带 cookie 404 / 不带 cookie 401、`/api/bot/feed` 仍 `text/event-stream`、`GET /?token=` 303 + `dsh-auth-*` cookie、无 cookie 的 `POST /api/bot` → 401；`session/page` 在 DSH 0.4 已移除，但 dsh-anywhere 生产不调用（DS Bot 宿主用本地 shim 兜住），不影响客户端；`/api/bot/upload` 仍 502（客户端继续 fallback `stage-image`/`stage-file`）。
+- **夹具与基线**：新增 `testdata/dsbot/update-check-0415.json`（2026-12-27 真实应答脱敏副本），保留 0414/0412/047/043/旧夹具；两端常量（`android/core/.../DsbotVersions.kt` 与 `src/main/dsbot/hello.ts`）同升至 0.4.15 / 0.4.0-rc.1，一致性由 `scripts/dsbot-baseline-consistency.test.mts` 锁定；探针 `c047-update-check` 改为同时断言 DS-Bot 与 dsh 两端基线。
+- **交接提醒**：DS Bot 0.4.15 在 DSH 0.4 上依赖 `~/Code/ds-bot-src` 分支 `fix/dsh-0.4-page-events-shim` 的 3 个本地补丁（`ad1927f99` sessionController.page→events shim、`fe722d2fd` tools.registered→getRegistration、`738645883` uiSession:sessionStatus inject）；本 change 不改 DS Bot，运维重装/升级成纯上游 0.4.15 会失去 DSH 0.4 兼容，须保留这 3 个补丁；是否推动上游化留作后续单独议题。
+- **边界**：升基线只表示协议兼容与已测，不表示接入 0.4.15 / DSH 0.4 新功能；不放弃旧版、不设最低支持版本门槛；「像素办公室只为 DS-Bot 0.4.7 实现」口径不变。

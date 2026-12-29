@@ -31,7 +31,7 @@ async function launchForSettings(initialConfig?: string, existingUserDataDir?: s
   env['LANG'] = 'zh_CN.UTF-8'
   env['LC_ALL'] = 'zh_CN.UTF-8'
 
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
 

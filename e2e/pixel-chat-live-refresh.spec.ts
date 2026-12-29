@@ -149,7 +149,8 @@ test('打开 ChatPanel 后收到 feed revision 推送，无需离开再重进聊
 
   const launched = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`],
-    env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir }
+    env: { ...launchEnv(), XDG_CONFIG_HOME: userDataDir },
+    timeout: 30_000
   })
   app = launched
   expect(realpathSync(await launched.evaluate(({ app }) => app.getPath('userData')))).toBe(realpathSync(userDataDir))

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-bb9f33
+  title: 评审残余在动产品代码前，先用真实控制器复现；复现不出就不修
+category: testing
+status: active
+created_at: '2026-12-28T15:48:53.626Z'
+updated_at: '2026-12-28T15:48:53.626Z'
+context: fix-android-load-earlier-list-gen 按上一单 CLOSURE §6 的残余（读源码推断「同游标整页替换后在途旧页仍会插入」）直接给 Android 两个聊天控制器加 rowsGen 整页替换代际守卫，结构测试旧红与四条变异、两道门全绿后交实现评审
+observation: 铁匠用真实控制器接模拟服务端随机交错：改前代码 Chat、Room 各 5000 轮「有洞或重复」0 例，残余没有复现；加上的守卫把过期判断放在复位 loadingEarlier 之前 return，点「加载更早」后同会话刷新即卡死（HEAD 随机 5000 轮卡死 4836，改前 0），还把约 79% 本来正确的旧页丢掉（成功插入 782→164）。第一轮旧红（3 failed）与四条变异都「符合预期」——它们只验证字面，并把错误次序锁成了期望值。
+takeaway: 残余转成修复单时，先用真实控制器（或等价的行为对拍）在旧代码上复现，并先写出能在旧代码上失败的行为用例；字面断言的旧红不算复现。复现不出就不改产品代码，只把能确定的规则（如切换入口次序）用结构测试锁住，残余改记「未找到反例，不修」并列出未覆盖的情形。
+applies_when: 把评审报告或 CLOSURE 里的残余（尤其靠读源码推断的线程交错、时序类）转成修复单，准备改产品代码或加守卫时
+occurrences:
+  - origin: fix-android-load-earlier-list-gen
+    date: '2026-12-28'
+    evidence: evidence/review/impl-review-r1.md（B1 卡死、D1 各 5000 轮 0 反例、误丢约 79%）与 impl-review-r2.md；返工提交 48814c2f 撤回产品改动、只留两处次序锁（scripts/android-load-earlier-stale-guard.test.mts +6/−3）；证据根 ~/.local/share/dsh-handoff/fix-android-load-earlier-list-gen/

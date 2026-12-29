@@ -8,7 +8,7 @@ lesson:
 category: ui
 status: active
 created_at: '2026-12-24T16:17:14.420Z'
-updated_at: '2026-12-24T16:17:14.420Z'
+updated_at: '2026-12-26T04:35:23.340Z'
 context: fix-android-pixel-hud-theme-follow 把像素 HUD 的固定色板换成团队主题槽位，方案按旧色名逐个映射（ink→onSurface 等）。
 observation: 逐名映射漏了两种配对。日历选中态的底是 primaryContainer（用户气泡色），文字却映射成 onSurface，默认主题对比度 1.09 / 1.00，预审 R1 才发现。强调色底上的文字继承 core inkOnAccent（#141414 与白二选一），默认浅色只有 4.33、fei 浅 4.49，低于 HUD 规格的 4.5；R1 没算这一项就写了「其余断言都能过」，R2 才更正，用完两轮预审，由 Chief 裁决后实施。
 takeaway: 改配色槽位时先列出每处文字与它实际底色的配对，含选中、警示、强调色底和半透明合成，再对全部内置主题两档逐对实算；底色用 xContainer 时文字配 onXContainer。沿用别处的取色函数前，先核它的口径能否满足本界面的规格阈值（像素界面用黑白取优，经典用 core 口径）。预审里写「断言都能过」之前，方案列的每条断言都要真算一遍。
@@ -17,3 +17,6 @@ occurrences:
   - origin: fix-android-pixel-hud-theme-follow
     date: '2026-12-24'
     evidence: 预审 R1 的 B1、R2 的 B2（handoff 的 evidence/review/proposal-review-r1.md、r2.md）；修订 4cf1f3a0、3ead0063；实现 c31b3508；回归测试 scripts/android-pixel-hud-theme-follow.test.mts
+  - origin: fix-android-chat-markdown-contrast（实现 31a5777b，2026-12-26）
+    date: '2026-12-26'
+    evidence: 实现评审 R1 事实订正 1（evidence/review/impl-review-r1.md）：提案与 scripts/android-chat-markdown-contrast.test.mts 把「bot 气泡」的旧弱化色对比度按 tokens 的 bubble 槽算成 3.26–3.77；气泡 Surface 实际取 surfaceContainer = card 槽，真实旧值 3.38–3.90、新值 5.98–7.34；bubble 槽对应的是任务说明卡（本单未改）。

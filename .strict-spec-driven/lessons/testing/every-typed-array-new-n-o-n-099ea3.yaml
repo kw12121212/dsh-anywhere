@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: every-typed-array-new-n-o-n-099ea3
+  title: 测试辅助不要在 every / 循环回调里重复转换或复制整块缓冲：typed array 之间 new 一次是真复制，n 个元素各复制一次就是 O(n²)；用例慢先看辅助函数，再谈加超时
+category: testing
+status: active
+created_at: '2026-12-28T05:15:53.707Z'
+updated_at: '2026-12-28T05:15:53.707Z'
+context: fix-draw-floor-frames-equal 处理 draw-floor.test.ts 的 60s 上限残余：framesEqual 写成 bytes(a).length === bytes(b).length && bytes(a).every((byte, index) => byte === bytes(b)[index])，其中 bytes = (b) => new Uint8Array(b.data)。
+observation: PixelBuffer.data 是 Uint8ClampedArray，new Uint8Array(clampedArray) 不共享内存、真复制 80KB；every 回调里每个字节调一次 bytes(b)，两图相同时一次比较复制 81920 次（单次 877–1360ms），文件 24 处调用、整份 22–25s，全量回归负载下 28.6–58.4s 顶到单用例 60s 上限。改成各转一次后单次 0.6–0.9ms、整份 305–522ms；随机对拍 3003 对三方布尔全等、4 种写坏变异全红。首版微基准把 data 当 ArrayBuffer（new Uint8Array(arrayBuffer) 只建视图不复制）量到 1.74ms，与真实差两个量级——先核类型再信微基准。
+takeaway: 在 every / map / for 回调里引用「转换 / 复制整块缓冲」的函数前，把它提到回调外做一次；写微基准先核输入的真实类型（TypedArray 之间构造是复制，ArrayBuffer 上构造是视图）。用例慢先 grep 辅助函数里的重复转换，不加大超时。
+applies_when: 测试或工具里有逐元素比较大数组 / 像素缓冲 / 帧数据的 helper；或写性能微基准验证某个 helper 的耗时。
+occurrences:
+  - origin: fix-draw-floor-frames-equal
+    date: '2026-12-28'
+    evidence: ~/.local/share/dsh-handoff/fix-draw-floor-frames-equal/evidence/impl/repro-cost.log DRAW_FLOOR_OLD_SLOW / DRAW_FLOOR_EQUIV / DRAW_FLOOR_NEW_FAST；~/.local/share/dsh-handoff/fix-draw-floor-frames-equal/evidence/review/impl-review-r1.md §1（随机对拍 3003 对、单次 877–1360ms → 0.6–0.9ms、变异 4 种全红）+ impl-r1-probe/；src/renderer/pixel/blit.ts:17-21

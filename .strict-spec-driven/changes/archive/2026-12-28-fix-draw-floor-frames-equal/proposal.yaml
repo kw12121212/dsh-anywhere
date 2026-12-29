@@ -1,0 +1,30 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-draw-floor-frames-equal
+  status: proposed
+  lane: light
+summary:
+  what:
+    - |-
+      只改 `src/renderer/pixel/draw-floor.test.ts`（产品代码零改动、不改其它测试）：把测试辅助 `framesEqual`（`:55`）里 `bytes(a).length === bytes(b).length && bytes(a).every((byte, index) => byte === bytes(b)[index])` 的写法改为把两边的 `bytes()` 转换各做一次、再逐字节比较（O(n)）：
+      ```ts
+      const framesEqual = (a: PixelBuffer, b: PixelBuffer): boolean => {
+        const x = bytes(a)
+        const y = bytes(b)
+        return x.length === y.length && x.every((byte, index) => byte === y[index])
+      }
+      ```
+      语义不变（同长度 + 逐字节相等，布尔结果与旧实现一致）；`bytes` helper、所有断言、`diff()`、13 个 `it` 的 `60_000` 超时、产品行为一律不动。
+  why:
+    - '`fix-flaky-test-followups` 曾把 `draw-floor.test.ts` 的 13 个 `it` 超时加到 `60_000`（此前在高负载下 `Test timed out in 15000ms`），残余「单用例上限 60s，极端负载仍可能超时」记在 `HANDOFF_2026-12-27_1400.md` §2 与各 CLOSURE；12-28 08:00 续跑 backlog 排为 `draw-floor` 60s（Chief 12-28 派单）。架构师只读实测根因：`framesEqual` 的 `bytes(b)[index]` 在 `every` 回调里每次都 `new Uint8Array(buffer.data)`（80KB 缓冲复制约 8 万次，O(n²)）；实跑 `npx vitest run src/renderer/pixel/draw-floor.test.ts --reporter=verbose` 总时长 **24.88s**（tests 99%），慢用例 3020 / 1983 / 5757 / 5827 / 5981ms，其它 1–13ms；Node 微基准旧写法单次 **910ms** vs 新写法 **0ms**。正确修法是把转换提出来（快 3 个数量级），不是再加超时；改后期望总时长降到 1 秒级、各用例 ms 级，60s 上限不再是风险（不改超时）。'
+scope:
+  in:
+    - '`src/renderer/pixel/draw-floor.test.ts`：`framesEqual`（:55 一行）改为把 `bytes(a)`/`bytes(b)` 各转换一次（见 what 代码）；全文 `bytes(b)[index]` 0 处；其余不改（`bytes` helper、`diff`、13 个 it 的 `60_000` 仍恰 13 处、全部断言/用例）。'
+    - 验证与证据（归档 `~/.local/share/dsh-handoff/fix-draw-floor-frames-equal/evidence/impl/`）：`repro-cost.log`（/tmp 沙盒/只读实测，严格整行标记）——a) 改前 `npx vitest run src/renderer/pixel/draw-floor.test.ts --reporter=verbose` 总时长与各用例耗时（照实数字）+ Node 微基准旧写法单次耗时 → `DRAW_FLOOR_OLD_SLOW`；b) 语义对拍（同长度相同 / 同长度不同 / 长度不同三组：旧实现 vs 新实现布尔一致，Node 脚本）→ `DRAW_FLOOR_EQUIV`（写实际）→ 新写法微基准单次耗时（同脚本写实际）；c) 改后原样整份重跑：总时长与各用例耗时显著下降（ms 级）→ `DRAW_FLOOR_NEW_FAST`（写实际）；d) 改后整份连跑 3 轮全 `13 passed` → `DRAW_FLOOR_3X_OK`（写 `repeat-drawfloor-3x.log`）；a–c 必需标记齐后写 `DRAW_FLOOR_ALL_OK`。门：t1（静态检查 + typecheck + vitest 整份一次 13 passed）与 t2（622B 完整回归 + verify 2/2；起跑前按五项全局条件实测、遇争用保留证据停手回报、最多一次重跑）。
+  out:
+    - 不改产品代码：`src/` 下除 `src/renderer/pixel/draw-floor.test.ts` 外一律不动（`drawFloor`/`blit`/`atlas`/`scene` 等）；不改 `vitest.config.mts`、`package.json`、`scripts/*`、其它测试文件；不加大 13 个 it 的 `60_000` 超时；不归档、不合 dev、不清理 worktree（等铁匠实现评审）。
+unchanged_behavior:
+  - '`draw-floor.test.ts` 的所有断言与基线/差异逻辑、`diff()`、13 个 it 的 `60_000` 超时、`drawFloor` 的产品行为与输出（本单只改测试辅助的比较写法，结果逐字节等价）。'

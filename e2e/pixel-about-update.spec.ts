@@ -90,7 +90,8 @@ async function launchOffice(
   opts.beforeLaunch?.(userDataDir)
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, '--dsh-test-update-http'],
-    env
+    env,
+    timeout: 30_000
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

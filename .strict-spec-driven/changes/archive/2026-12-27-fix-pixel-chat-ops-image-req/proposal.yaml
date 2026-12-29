@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-chat-ops-image-req
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`e2e/pixel-chat-ops.spec.ts:436-439`（用例 ⑨ 群聊看图）：不再断言点击「查看图片」后新增的 `image` 请求恰为 `[{ sessionId: ''room-1'', attachmentId: ''att-1'' }]`（`.toEqual`）；保留点击前 `imageRequestsBefore = s.payloadsOf(''image'').length` 的基线切片与点击/等 `rich-img-thumb` 可见，改为断言 `s.payloadsOf(''image'').slice(imageRequestsBefore)` 存在 `{ sessionId: ''room-1'', attachmentId: ''att-1'' }`（`toContainEqual`）；注释同步说明主进程图片预取可能在同一窗口新增其它 image 请求，不要求点击请求是唯一/最后一个；:440-443 灯箱流程与断言不动。'
+  why:
+    - '`fix-flaky-test-followups` 收口时铁匠 R1 指出的既有残余 G1：`pixel-chat-ops.spec.ts:433` 的断言对「新增 image 请求」做精确单元素数组比较，主进程会对各会话页内图片做预取（electron-offline-first），若预取请求落在点击前后同一窗口，`.slice(imageRequestsBefore)` 会多出预取项把 `.toEqual` 判红；与刚修掉的 `pixel-chat-rich:401` 同源（主进程预取 + 顺序位/精确数组断言），修法复用「基线切片 + 包含断言」（lesson-907d06）。'
+scope:
+  in:
+    - 'e2e/pixel-chat-ops.spec.ts：把 :439 的 `toEqual([{ sessionId: ''room-1'', attachmentId: ''att-1'' }])` 改为 `toContainEqual({ sessionId: ''room-1'', attachmentId: ''att-1'' })`（保留 `slice(imageRequestsBefore)` 基线切片与 :437-438 点击/等 `rich-img-thumb`）；注释同步；不放宽载荷精确值（仍断言 sessionId room-1、attachmentId att-1）；:440-443 灯箱断言不动。'
+    - 验证与证据（`~/.local/share/dsh-handoff/fix-pixel-chat-ops-image-req/evidence/impl/`）：`repro-image-ops.log`（逻辑探针：新增 image 列表在点击请求之外追加预取项、预取在前/在后两种顺序下，新 `toContainEqual` 断言为 true、旧 `.toEqual([{sessionId:'room-1',attachmentId:'att-1'}])` 为 false → 严格整行 `IMAGE_REQ_TOLERATES_PREFETCH`）；`repeat-chatops.log`（`npm run build` 后 `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts` 连跑 5 轮全过 → 严格整行 `CHATOPS_5X_OK`）；t1 门（build + 该 spec 一次 + 静态检查）与 t2 门（622B 完整回归 + verify 2/2）。
+  out:
+    - 不改产品代码与主进程图片预取逻辑；不改该 spec 其它用例与其它测试；不放 width/载荷精确值（仍断言 sessionId room-1、attachmentId att-1）；不并入其它残余（环境生物换格、`pixel-chat-rich` `beforeAll` 超时、`mode-switcher:438`、C `home-access:152`、draw-floor 60s 上限、选旧分段产品观察）；不新增 delta spec/tech；不改 Android/Go/构建/CI/完整回归命令/覆盖率；不做模拟器或真机；不碰别人 worktree 与进程。
+unchanged_behavior:
+  - '用例 ⑨ 仍验证点击「查看图片」会发出 image 请求且载荷精确为 `{ sessionId: ''room-1'', attachmentId: ''att-1'' }`、缩略图出现、点击打开灯箱并关闭；图片预取行为与产品零变化；其它 e2e 用例/测试、完整回归命令、CI 与覆盖率不变。'

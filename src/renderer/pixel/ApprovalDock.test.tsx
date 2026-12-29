@@ -196,12 +196,21 @@ describe('ApprovalDock > DSH 原生提问（userQuestions[].questions[]）', () 
 
   it('远端回 bot/stale 只提示已变化且不重试', async () => {
     const calls = mockPixel((endpoint) => (endpoint === 'resume-work' ? { ok: false, reason: 'refused', error: 'refused', stale: true } : undefined))
-    mount()
-    ;(q('control-resume-work-pw-1') as HTMLButtonElement).click()
-    await flush()
-    expect(q('approval-notice').textContent).toBe('This item changed; state refreshed')
-    expect(maybe('approval-error')).toBeNull()
-    expect(calls).toHaveLength(1)
+    // 「已变化」提示只停留片刻：用假计时器确定性驱动 6s 清除，不与真实 10ms flush 抢先后
+    vi.useFakeTimers()
+    try {
+      mount()
+      ;(q('control-resume-work-pw-1') as HTMLButtonElement).click()
+      // preact effect 经 afterNextFrame（rAF 或 35ms 兜底 + setTimeout）才刷新：与下方焦点组的 settle() 同款节拍，推进 120ms 让 [notice] effect 确定注册 6s 清除计时器
+      await vi.advanceTimersByTimeAsync(120)
+      expect(q('approval-notice').textContent).toBe('This item changed; state refreshed')
+      expect(maybe('approval-error')).toBeNull()
+      expect(calls).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(6000)
+      expect(maybe('approval-notice')).toBeNull()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 })
 

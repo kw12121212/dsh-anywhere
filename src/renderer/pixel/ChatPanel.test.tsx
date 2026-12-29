@@ -3,6 +3,11 @@ import { render } from 'preact'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChatPanel } from './ChatPanel'
 import { chatDraftKey, queuedDraftKeyOf, readChatDraft, rememberQueuedDraftKey, writeChatDraft } from './chat-drafts'
+const WAIT_FOR_TIMEOUT_MS = 5_000
+// vi.waitFor 默认只等 1 秒（本套测试单用例预算 15 秒）：统一显式 5 秒预算，慢机器/高负载下不因默认值假红；调用处传的 options 可覆盖。
+function waitFor<T>(callback: () => T | Promise<T>, options?: { timeout?: number; interval?: number }): Promise<T> {
+  return vi.waitFor(callback, { timeout: WAIT_FOR_TIMEOUT_MS, ...options })
+}
 
 const flush = (ms = 10): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -76,7 +81,7 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     // mock 的失败回得快：flush 期间已走完失败分支，输入框随即被退回的草稿回填（「发送受理即清空」由专门用例覆盖）
 
     // 纯文字发送失败（pixel-office-chat-draft）：不留「未发送」行，文字退回输入框成为草稿；再次点发送才发出一次
-    await vi.waitFor(() => expect(input.value).toBe('hello room'))
+    await waitFor(() => expect(input.value).toBe('hello room'))
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
     const sendCalls1 = calls.filter((c) => c.endpoint === 'send')
@@ -119,12 +124,10 @@ describe('ChatPanel（electron-office-chat-core）', () => {
 
     expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).disabled).toBe(true)
     ;(document.body.querySelector('[data-testid="chat-stats-btn"]') as HTMLButtonElement).click()
-    await flush()
-    expect(document.body.querySelector('[data-testid="chat-stats-drawer"]')?.textContent).toContain('2 / 4')
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-stats-drawer"]')?.textContent).toContain('2 / 4'))
 
     ;(document.body.querySelector('[data-testid="chat-exchange-btn"]') as HTMLButtonElement).click()
-    await flush()
-    expect(document.body.querySelector('[data-testid="chat-exchange-drawer"]')?.textContent).toContain('A → B')
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-exchange-drawer"]')?.textContent).toContain('A → B'))
   })
 
   it('English 模式按 reason 显示英文错误（不泄露主进程中文哨兵）且大文件超 256 块报错不保存', async () => {
@@ -191,9 +194,9 @@ describe('ChatPanel（electron-office-chat-core）', () => {
     await flush()
 
     ;(document.body.querySelector('[data-testid="chat-new-part"]') as HTMLButtonElement).click()
-    await flush()
+    // 等最终的 bot-new-part：new-part 失败后回退到 bot-new-part，前者出现时不保证后者已发出
+    await waitFor(() => expect(called).toContain('bot-new-part'))
     expect(called).toContain('new-part')
-    expect(called).toContain('bot-new-part')
     const chatCall = mockCall.mock.calls.find((c) => c[0] === 'chat')
     expect(chatCall?.[1]).toEqual({ botId: 'b1' })
   })
@@ -246,7 +249,7 @@ describe('ChatPanel（electron-office-chat-core）', () => {
 
     select.value = '0'
     select.dispatchEvent(new Event('change'))
-    await flush()
+    await waitFor(() => expect(document.body.textContent).toContain('from part one'))
     expect(calls.filter((c) => c.endpoint === 'chat').at(-1)?.payload).toEqual({ botId: 'b1', cursor: { part: 0 } })
     expect(document.body.textContent).toContain('from part one')
 
@@ -324,7 +327,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     await type('flaky note')
     expect(sent).toHaveLength(1)
     // 纯文字失败退回输入框草稿：不留未发送行
-    await vi.waitFor(() => expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('flaky note'))
+    await waitFor(() => expect((document.body.querySelector('[data-testid="chat-input"]') as HTMLInputElement).value).toBe('flaky note'))
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
     fail = false
     render(<ChatPanel {...props} online={false} />, document.body)
@@ -421,14 +424,14 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     selectFile(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }))
     await flush()
     // 离线附件转 base64 是异步的：等它进待发送栏再打字、发送（否则 pending 为空、行不带附件名，对账后会被当纯文字回收）
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('a.png'))
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('a.png'))
     typeDraft('retry me')
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
     ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
     expect(offlineEnqueue).toHaveBeenCalledTimes(1)
-    await vi.waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png'))
+    await waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png'))
     const item = enqueued[0]!
     // 恢复在线：主进程补发被拒 → 对账成 failed；带附件的行保留为未发送（不回收成草稿）
     // 真实 offlineListQueue 的行带 attachments 元数据：回收逻辑靠它判定「带附件的行不回收」
@@ -443,7 +446,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     ]
     render(<ChatPanel {...props} online={true} />, document.body)
     // 对账靠 1.5 秒一次的 offlineListQueue 轮询，等它至少跑一轮
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull(), { timeout: 4000 })
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull(), { timeout: 4000 })
     expect(offlineRemoveQueueItem, '带附件的 failed 行不得被当纯文字回收').not.toHaveBeenCalled()
     // 再次离线：此时点重试
     render(<ChatPanel {...props} online={false} />, document.body)
@@ -459,11 +462,11 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     const { offlineEnqueue, offlineRetryQueueItem, item } = await setupOfflineFailedWithAttachment()
     expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
     ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
-    await vi.waitFor(() => expect(offlineRetryQueueItem).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(offlineRetryQueueItem).toHaveBeenCalledTimes(1))
     expect(offlineRetryQueueItem).toHaveBeenCalledWith(item.localId)
     // 没有再走 offlineEnqueue（普通 INSERT 下重复 localId 会主键冲突 → 「离线入队失败」）
     expect(offlineEnqueue).toHaveBeenCalledTimes(1)
-    await vi.waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
+    await waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
     expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
@@ -476,10 +479,10 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     const first = await setupOfflineFailedWithAttachment({ offlineRetryQueueItem: async () => false })
     first.offlineListQueue.mockResolvedValueOnce([])
     ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
-    await vi.waitFor(() => expect(first.offlineEnqueue).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(first.offlineEnqueue).toHaveBeenCalledTimes(2))
     expect(first.offlineRetryQueueItem).toHaveBeenCalledTimes(1)
     // 回退路径成功入队：行保留在列表里（不再是 failed，也没有报错横幅）
-    await vi.waitFor(() => expect(rowText('retry me')).not.toContain('Not sent'))
+    await waitFor(() => expect(rowText('retry me')).not.toContain('Not sent'))
     expect(rowText('retry me')).not.toBe('')
     expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
 
@@ -492,7 +495,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     })
     second.offlineListQueue.mockResolvedValueOnce([])
     ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
-    await vi.waitFor(() => expect(second.offlineEnqueue).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(second.offlineEnqueue).toHaveBeenCalledTimes(2))
     expect(second.offlineRetryQueueItem).toHaveBeenCalledTimes(1)
     expect(rowText('retry me')).not.toBe('')
     expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
@@ -508,9 +511,9 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     })
     ;(window as { dshPixel?: unknown }).dshPixel = { ...window.dshPixel, call }
     render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} imageLimits={IMAGE_LIMITS} online={true} />, document.body)
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull(), { timeout: 4000 })
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull(), { timeout: 4000 })
     ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
-    await vi.waitFor(() => expect(sent).toHaveLength(1))
+    await waitFor(() => expect(sent).toHaveLength(1))
     expect(sent[0]!.requestId).toBe(item.requestId)
     expect(offlineRetryQueueItem).not.toHaveBeenCalled()
   })
@@ -520,10 +523,10 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
   /** 点聊天行「重试」后的 B2 断言：没有再入队、行回到 queued 且附件名保留、无横幅。每条用例各用新实例（同一 it 里二次 render 会复用实例、留着上一条的行）。 */
   const expectRetryReusesQueuedRow = async (setup: Awaited<ReturnType<typeof setupOfflineFailedWithAttachment>>): Promise<void> => {
     ;(document.body.querySelector('[data-testid="chat-retry-btn"]') as HTMLButtonElement).click()
-    await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(1))
     expect(setup.offlineRetryQueueItem).toHaveBeenCalledWith(setup.item.localId)
     // 改前：false 即回退 → 再 offlineEnqueue → 主键冲突 → 行被移除、横幅「离线入队失败」
-    await vi.waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
+    await waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
     expect(setup.offlineEnqueue).toHaveBeenCalledTimes(1)
     expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
@@ -558,10 +561,10 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
   /** 回退入队后的断言：offlineEnqueue 以同一 localId 再入队一次且成功、聊天行保留为排队、无横幅。 */
   const expectRetryFallsBackToEnqueue = async (setup: RetrySetup): Promise<void> => {
     clickRetry()
-    await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(1))
-    await vi.waitFor(() => expect(setup.offlineEnqueue).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(setup.offlineEnqueue).toHaveBeenCalledTimes(2))
     expect(setup.offlineEnqueue).toHaveBeenLastCalledWith(expect.objectContaining({ localId: setup.item.localId }))
-    await vi.waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
+    await waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="chat-error-banner"]')).toBeNull()
   }
@@ -570,11 +573,11 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     let attempts = 0
     const setup = await setupOfflineFailedWithAttachment({ offlineRetryQueueItem: async () => (attempts += 1) > 1, rejectDuplicateLocalId: true })
     clickRetry()
-    await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
     expect(setup.offlineRetryQueueItem).toHaveBeenNthCalledWith(1, setup.item.localId)
     expect(setup.offlineRetryQueueItem).toHaveBeenNthCalledWith(2, setup.item.localId)
     // 改前：false 且队列行不是 queued / sending → 回退入队 → 主键冲突 → 行被移除、横幅「离线入队失败」
-    await vi.waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
+    await waitFor(() => expect(rowText('retry me')).toContain('Queued offline'))
     expect(setup.offlineEnqueue).toHaveBeenCalledTimes(1)
     expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
@@ -584,9 +587,9 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
   it('二次队列重试仍失败保留未发送行：offlineRetryQueueItem 始终 false、队列行 failed → 调 2 次、offlineEnqueue 不再被调、聊天行仍在且显示 Not sent、重试按钮仍在、附件名保留、无横幅', async () => {
     const setup = await setupOfflineFailedWithAttachment({ offlineRetryQueueItem: async () => false, rejectDuplicateLocalId: true })
     clickRetry()
-    await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
     // 改前：回退入队撞主键 → 行被移除并误报失败
-    await vi.waitFor(() => expect(rowText('retry me')).toContain('Not sent'))
+    await waitFor(() => expect(rowText('retry me')).toContain('Not sent'))
     expect(setup.offlineEnqueue).toHaveBeenCalledTimes(1)
     expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
@@ -612,8 +615,8 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
         rejectDuplicateLocalId: true
       })
       clickRetry()
-      await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
-      await vi.waitFor(() => expect(rowText('retry me')).toContain('Not sent'))
+      await waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(rowText('retry me')).toContain('Not sent'))
       expect(setup.offlineEnqueue).toHaveBeenCalledTimes(1)
       expect(document.body.querySelector('[data-testid="chat-outbox-attachments"]')?.textContent).toBe('a.png')
       expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull()
@@ -646,8 +649,8 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
       })
       observer.observe(document.body, { childList: true, subtree: true, characterData: true })
       clickRetry()
-      await vi.waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
-      await vi.waitFor(() => expect(rowText('retry me'), status).toContain('Queued offline'))
+      await waitFor(() => expect(setup.offlineRetryQueueItem).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(rowText('retry me'), status).toContain('Queued offline'))
       await flush()
       observer.disconnect()
       expect(sawNotSent, status).toBe(false)
@@ -712,6 +715,8 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     // 离线选图：不调用 stage-image / stage-file，转 base64 进入待发送栏并计入暂存数
     selectFile(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }))
     await flush()
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件'))
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('a.png'))
     expect(call.mock.calls.map((c) => c[0])).not.toContain('stage-image')
     expect(call.mock.calls.map((c) => c[0])).not.toContain('stage-file')
     expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件')
@@ -719,15 +724,15 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     // 取消选择（无文件）不产生任何暂存
     selectFile(null)
     await flush()
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件'))
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件'))
     expect(document.body.querySelector('[data-testid="chat-staged-status"]')?.textContent).toContain('1 个附件')
     // 发送：文字与附件一起进本地队列（附件为 base64，不经远端），不调用 send
     typeDraft('offline with pic')
     await flush()
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
     ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
-    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(1))
     expect(offlineEnqueue).toHaveBeenCalledTimes(1)
     expect(enqueued[0]).toMatchObject({ targetId: 'r1', mode: 'room', text: 'offline with pic' })
     expect(typeof enqueued[0]!.requestId).toBe('string')
@@ -767,10 +772,10 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     await flush()
     typeDraft('keep me')
     await flush()
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-send-btn"]')).not.toBeNull())
     ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
-    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(1))
     // 队列满：不新增排队行，输入文本与待发送附件栏保留，横幅提示可重试；不算真实发送失败
     expect(offlineEnqueue).toHaveBeenCalledTimes(1)
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
@@ -782,7 +787,7 @@ describe('ChatPanel 离线发送队列（electron-office-chat-ops-wiring）', ()
     reason = 'error'
     ;(document.body.querySelector('[data-testid="chat-send-btn"]') as HTMLButtonElement).click()
     await flush()
-    await vi.waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(offlineEnqueue).toHaveBeenCalledTimes(2))
     expect(offlineEnqueue).toHaveBeenCalledTimes(2)
     expect(document.body.querySelector('[data-testid="chat-error-banner"]')?.textContent).toContain('离线入队失败')
     expect(document.body.querySelector('[data-testid="chat-pending-attachments"]')?.textContent).toContain('notes.bin')
@@ -820,8 +825,7 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
 
     replyArrived = true
     render(<ChatPanel lang="zh" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
-    await flush()
-    expect(document.body.textContent).toContain('live bot reply')
+    await waitFor(() => expect(document.body.textContent).toContain('live bot reply'))
   })
 
   it('群聊收到 feedTick 递增时携带 tip 增量拉取新消息', async () => {
@@ -859,11 +863,11 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
 
     render(<ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={true} feedTick={0} />, document.body)
     // 条件等待：全量并发下固定 10ms 可能等不到首屏（t8b）
-    await vi.waitFor(() => expect(document.body.textContent).toContain('first'))
+    await waitFor(() => expect(document.body.textContent).toContain('first'))
     expect(document.body.textContent).toContain('first')
 
     render(<ChatPanel lang="zh" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
-    await vi.waitFor(() => expect(document.body.textContent).toContain('room live msg'))
+    await waitFor(() => expect(document.body.textContent).toContain('room live msg'))
     expect(calls.at(-1)).toEqual({ roomId: 'r1', after: { seq: 1 } })
     expect(document.body.textContent).toContain('room live msg')
   })
@@ -921,8 +925,7 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
     const select = document.body.querySelector('[data-testid="chat-part-select"]') as HTMLSelectElement
     select.value = '0'
     select.dispatchEvent(new Event('change'))
-    await flush()
-    await flush()
+    await waitFor(() => expect(document.body.textContent).toContain('old-part-text'))
     const afterOldPart = chatCalls
     expect(document.body.textContent).toContain('old-part-text')
 
@@ -970,7 +973,7 @@ describe('ChatPanel feed 实时刷新（electron-chat-live-refresh）', () => {
   
       render(<ChatPanel lang="en" mode="chat" targetId="b1" sessionId="s1" title="Bot 1" readOnly={false} roster={roster} online={true} feedTick={1} />, document.body)
       await vi.advanceTimersByTimeAsync(120)
-      await vi.waitFor(() => expect(document.body.textContent).toContain('1 new'))
+      await waitFor(() => expect(document.body.textContent).toContain('1 new'))
     } finally {
       vi.useRealTimers()
     }
@@ -1008,22 +1011,22 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     render(<ChatPanel lang="en" mode="room" targetId="r1" title="Room 1" readOnly={false} roster={new Map()} onSendFailure={onSendFailure} />, document.body)
     await flush()
     await typeAndSend('hello')
-    await vi.waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(1))
     expect(calls.filter((c) => c === 'send')).toHaveLength(1)
     // 纯文字失败退回输入框草稿：不出未发送 / 重试入口
-    await vi.waitFor(() => expect((q('chat-input') as HTMLInputElement).value).toBe('hello'))
+    await waitFor(() => expect((q('chat-input') as HTMLInputElement).value).toBe('hello'))
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
     // 再次点发送仍失败：再通知一次（与首发走同一条分发路径）
     ;(q('chat-send-btn') as HTMLButtonElement).click()
     await flush()
-    await vi.waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(2))
     expect(calls.filter((c) => c === 'send')).toHaveLength(2)
     // 再次发送成功：不通知，输入框清空、没有未发送行
     fail = false
     ;(q('chat-send-btn') as HTMLButtonElement).click()
     await flush()
-    await vi.waitFor(() => expect(calls.filter((c) => c === 'send')).toHaveLength(3))
+    await waitFor(() => expect(calls.filter((c) => c === 'send')).toHaveLength(3))
     expect(onSendFailure).toHaveBeenCalledTimes(2)
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
     expect((q('chat-input') as HTMLInputElement).value).toBe('')
@@ -1065,9 +1068,9 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} onSendFailure={onSendFailure} />, document.body)
     await flush()
     await typeAndSend('no channel')
-    await vi.waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(onSendFailure).toHaveBeenCalledTimes(2))
     // 纯文字没有通道：同样退回输入框草稿，不留未发送行
-    await vi.waitFor(() => expect((q('chat-input') as HTMLInputElement).value).toBe('no channel'))
+    await waitFor(() => expect((q('chat-input') as HTMLInputElement).value).toBe('no channel'))
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
   })
 
@@ -1099,7 +1102,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={true} />, document.body)
     await flush()
-    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1']))
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1']))
     // 刷新尚未返回时缓存页已上屏；先读缓存再请求，载荷与刷新一致
     expect(msgRows().map((r) => r.id)).toEqual(['m1'])
     expect(msgRows()[0]!.text).toContain('cached reply')
@@ -1107,7 +1110,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     expect(offlineReadCache).toHaveBeenCalledWith('chat', { botId: 'b1' })
     releaseRefresh()
     await flush()
-    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
     // 刷新按消息 id 原地合并：m1 原位更新、m2 追加，不清空已显示内容
     expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
     expect(msgRows()[0]!.text).toContain('fresh reply')
@@ -1147,21 +1150,21 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     const props = { lang: 'en' as const, mode: 'chat' as const, targetId: 'b1', title: 'Bot 1', readOnly: false, roster: new Map() }
     render(<ChatPanel {...props} online={true} />, document.body)
     await flush()
-    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
     expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
     expect(msgRows()[1]!.text).toContain('streaming par')
     // 断线：已显示内容与进行中的回复保留，不清空
     online = false
     render(<ChatPanel {...props} online={false} />, document.body)
     await flush()
-    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
     expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
     expect(msgRows()[1]!.text).toContain('streaming par')
     // 恢复在线后 feed 推送触发刷新：按消息 id 合并续接，不重复不丢失
     online = true
     render(<ChatPanel {...props} online={true} feedTick={1} />, document.body)
     await flush()
-    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2', 'm3']))
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2', 'm3']))
     expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2', 'm3'])
     expect(msgRows()[1]!.text).toContain('streaming partial and complete')
     expect(msgRows().filter((r) => r.id === 'm2')).toHaveLength(1)
@@ -1185,7 +1188,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} />, document.body)
     await flush(40)
-    await vi.waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['mid', 'n1']))
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['mid', 'n1']))
     // 首页缓存上屏 → 从最近的游标 c2 水合一页即找到锚点并停止，不再试 c3
     expect(msgRows().map((r) => r.id)).toEqual(['mid', 'n1'])
     expect(readKeys).toEqual(['chat:{"botId":"b1"}', 'chat:{"botId":"b1","cursor":"c2"}'])
@@ -1211,7 +1214,7 @@ describe('ChatPanel 发送失败通知（electron-office-sound-engine）', () =>
     ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
     render(<ChatPanel lang="en" mode="chat" targetId="b1" title="Bot 1" readOnly={false} roster={new Map()} online={false} />, document.body)
     await flush(60)
-    await vi.waitFor(() => expect(readKeys.filter((k) => k.includes('cursor'))).toEqual(['chat:{"botId":"b1","cursor":"c1"}', 'chat:{"botId":"b1","cursor":"c2"}', 'chat:{"botId":"b1","cursor":"c3"}']))
+    await waitFor(() => expect(readKeys.filter((k) => k.includes('cursor'))).toEqual(['chat:{"botId":"b1","cursor":"c1"}', 'chat:{"botId":"b1","cursor":"c2"}', 'chat:{"botId":"b1","cursor":"c3"}']))
     const earlierReads = readKeys.filter((k) => k.includes('cursor'))
     expect(earlierReads).toEqual(['chat:{"botId":"b1","cursor":"c1"}', 'chat:{"botId":"b1","cursor":"c2"}', 'chat:{"botId":"b1","cursor":"c3"}'])
     // loadLatest 自身的 1 次刷新 + 水合 3 页各 1 次（缓存未命中且离线）
@@ -1319,7 +1322,7 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     await clickSend()
     expect(sent).toHaveLength(1)
     // 不出现未发送行与重试入口，文字退回输入框并成为草稿（带原 requestId 供未编辑重发复用）；失败音照旧
-    await vi.waitFor(() => expect(inputValue()).toBe('keep me'))
+    await waitFor(() => expect(inputValue()).toBe('keep me'))
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).toBeNull()
     expect(readChatDraft(keyOf('r1'))).toEqual({ text: 'keep me', requestId: sent[0]!.requestId as string })
@@ -1353,7 +1356,7 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     await type('keep me')
     await clickSend()
     // 先让在线失败把带 requestId 的草稿退回来
-    await vi.waitFor(() => expect(readChatDraft(keyOf('r1')).requestId).toBe(sent[0]!.requestId as string))
+    await waitFor(() => expect(readChatDraft(keyOf('r1')).requestId).toBe(sent[0]!.requestId as string))
     // 离线：入队被拒 → 输入、草稿、原 requestId 都保留，不新增排队行
     render(<ChatPanel {...props} online={false} />, document.body)
     await flush()
@@ -1409,7 +1412,8 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     render(null, document.body)
     render(<ChatPanel {...roomProps} targetId="r2" online={true} />, document.body)
     await flush()
-    await vi.waitFor(() => expect(offlineRemoveQueueItem).toHaveBeenCalledWith(enqueued[0]!.localId))
+    // 预算 1000ms 须早于产品 1500ms 兜底轮询，否则「立即读取」坏掉时会被兜底救回
+    await waitFor(() => expect(offlineRemoveQueueItem).toHaveBeenCalledWith(enqueued[0]!.localId), { timeout: 1_000 })
     expect(readChatDraft(keyOf('r1'))).toEqual({ text: 'queued note', requestId: enqueued[0]!.requestId })
     expect(queuedDraftKeyOf(undefined, enqueued[0]!.localId as string)).toBeNull()
     expect(inputValue()).toBe('typing in r2')
@@ -1430,7 +1434,7 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     await flush()
     await type('steer me')
     await clickSend()
-    await vi.waitFor(() => expect(inputValue()).toBe('steer me'))
+    await waitFor(() => expect(inputValue()).toBe('steer me'))
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')).toBeNull()
     expect(document.body.querySelector('[data-testid="chat-error-banner"]')).not.toBeNull()
     expect(onSendFailure).toHaveBeenCalledTimes(1)
@@ -1446,10 +1450,10 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     render(<ChatPanel {...roomProps} targetId="r1" imageLimits={IMAGE_LIMITS} />, document.body)
     await flush()
     selectFile(new File([new Uint8Array([1, 2, 3])], 'a.png', { type: 'image/png' }))
-    await vi.waitFor(() => expect(call.mock.calls.map((c) => c[0])).toContain('stage-image'))
+    await waitFor(() => expect(call.mock.calls.map((c) => c[0])).toContain('stage-image'))
     await type('with pic')
     await clickSend()
-    await vi.waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull())
+    await waitFor(() => expect(document.body.querySelector('[data-testid="chat-retry-btn"]')).not.toBeNull())
     expect(document.body.querySelector('[data-testid="chat-outbox-row"]')?.textContent).toContain('Not sent')
     expect(inputValue()).toBe('')
     expect(readChatDraft(keyOf('r1'))).toEqual({ text: '' })
@@ -1472,7 +1476,7 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     await type('reuse me')
     await clickSend()
     expect(sent).toHaveLength(1)
-    await vi.waitFor(() => expect(inputValue()).toBe('reuse me'))
+    await waitFor(() => expect(inputValue()).toBe('reuse me'))
     // 未编辑：再次发送复用原 requestId，且只发送一次
     fail = false
     await clickSend()
@@ -1485,7 +1489,7 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     await clickSend()
     expect(sent).toHaveLength(3)
     expect(sent[2]!.requestId).not.toBe(sent[0]!.requestId)
-    await vi.waitFor(() => expect(inputValue()).toBe('reuse me edited'))
+    await waitFor(() => expect(inputValue()).toBe('reuse me edited'))
     // 待复用 requestId 只在输入与存下的草稿一致时才用：存储里的文字已经是另一段（比如别处改过）就按新消息生成
     writeChatDraft(keyOf('r1'), { text: 'something else', requestId: 'r-manual' })
     await clickSend()
@@ -1621,5 +1625,424 @@ describe('ChatPanel 输入框草稿（pixel-office-chat-draft）', () => {
     expect(q('chat-error-banner').textContent).toContain('Could not queue the message offline')
     await clickSend()
     expect(enqueue).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('进入对话先本地后同步（chat-entry-cache-first）', () => {
+  const q = (testid: string): HTMLElement | null => document.body.querySelector(`[data-testid="${testid}"]`) as HTMLElement | null
+  const emptyEl = (): HTMLElement | null => document.body.querySelector('.pixel-chat__empty') as HTMLElement | null
+  const propsFor = (targetId: string) => ({
+    lang: 'en' as const,
+    mode: 'chat' as const,
+    targetId,
+    title: `Bot ${targetId}`,
+    readOnly: false,
+    roster: new Map<string, { name: string; color: string | null }>(),
+    online: true
+  })
+
+  it('chat-entry-cache-first：有缓存先显、慢同步期间内容可读并原地合并；无缓存先显示加载态而非空态', async () => {
+    let releaseRefresh: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const offlineReadCache = vi.fn(async () => ({
+      hit: true,
+      value: { sessionId: 'b1', items: [{ id: 'm1', kind: 'bot', botId: 'b1', text: 'cached reply', time: 1 }], cursor: null }
+    }))
+    const call = vi.fn(async () => {
+      await gate
+      return {
+        ok: true,
+        value: {
+          sessionId: 'b1',
+          items: [
+            { id: 'm1', kind: 'bot', botId: 'b1', text: 'fresh reply', time: 1 },
+            { id: 'm2', kind: 'bot', botId: 'b1', text: 'appended', time: 2 }
+          ],
+          cursor: null
+        }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1']))
+    // 缓存先上屏，慢同步期间内容可读；不显示加载占位与空态
+    expect(msgRows()[0]!.text).toContain('cached reply')
+    expect(q('chat-loading')).toBeNull()
+    expect(emptyEl()).toBeNull()
+    releaseRefresh()
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2']))
+    expect(msgRows()[0]!.text).toContain('fresh reply')
+    expect(q('chat-loading')).toBeNull()
+
+    // 无缓存进入：先显示明确加载态，不是空白也不先显示空态；首次结果确认无消息后才显示空态
+    render(null, document.body)
+    document.body.innerHTML = ''
+    let releaseEmpty: () => void = () => {}
+    const gate2 = new Promise<void>((resolve) => {
+      releaseEmpty = resolve
+    })
+    const offlineReadCache2 = vi.fn(async () => ({ hit: false }))
+    const call2 = vi.fn(async () => {
+      await gate2
+      return { ok: true, value: { sessionId: 'b2', items: [], cursor: null } }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: call2, offlineReadCache: offlineReadCache2 }
+    render(<ChatPanel {...propsFor('b2')} />, document.body)
+    await flush()
+    expect(q('chat-loading')?.textContent).toContain('Loading')
+    expect(emptyEl()).toBeNull()
+    releaseEmpty()
+    await waitFor(() => expect(emptyEl()).not.toBeNull())
+    expect(q('chat-loading')).toBeNull()
+  })
+
+  it('chat-entry-cache-first：刷新失败保留缓存并显示同步失败提示与重试；重试成功清除且不重读旧缓存；无缓存失败显示可读失败而非空态', async () => {
+    let attempt = 0
+    const offlineReadCache = vi.fn(async () => ({
+      hit: true,
+      value: { sessionId: 'b1', items: [{ id: 'm1', kind: 'bot', botId: 'b1', text: 'cached reply', time: 1 }], cursor: null }
+    }))
+    const call = vi.fn(async () => {
+      attempt += 1
+      if (attempt === 1) return { ok: false, reason: 'network', error: 'offline' }
+      return {
+        ok: true,
+        value: {
+          sessionId: 'b1',
+          items: [
+            { id: 'm1', kind: 'bot', botId: 'b1', text: 'cached reply', time: 1 },
+            { id: 'm2', kind: 'bot', botId: 'b1', text: 'fresh beta', time: 2 }
+          ],
+          cursor: null
+        }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    await waitFor(() => expect(q('chat-sync-failed')).not.toBeNull())
+    // 失败不清空已显示缓存、不显示空态
+    expect(msgRows().map((r) => r.id)).toEqual(['m1'])
+    expect(q('chat-sync-failed')?.textContent).toContain('Sync failed, showing cached content')
+    expect(emptyEl()).toBeNull()
+    const retry = q('chat-sync-retry')
+    expect(retry?.getAttribute('aria-label')).toBe('Retry')
+    ;(retry as HTMLButtonElement).click()
+    await waitFor(() => expect(q('chat-sync-failed')).toBeNull())
+    expect(msgRows().map((r) => r.id)).toEqual(['m1', 'm2'])
+    // 已有内容的手动重试直接走网络刷新，不重读旧缓存
+    expect(offlineReadCache).toHaveBeenCalledTimes(1)
+
+    // 无缓存且首次刷新失败：显示可读失败提示 + 重试而非空态，重试成功后清除
+    render(null, document.body)
+    document.body.innerHTML = ''
+    let attempts2 = 0
+    const offlineReadCache2 = vi.fn(async () => ({ hit: false }))
+    const call2 = vi.fn(async () => {
+      attempts2 += 1
+      if (attempts2 === 1) return { ok: false, reason: 'network', error: 'offline' }
+      return {
+        ok: true,
+        value: { sessionId: 'b3', items: [{ id: 'n1', kind: 'bot', botId: 'b3', text: 'recovered', time: 3 }], cursor: null }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call: call2, offlineReadCache: offlineReadCache2 }
+    render(<ChatPanel {...propsFor('b3')} />, document.body)
+    await waitFor(() => expect(q('chat-sync-failed')).not.toBeNull())
+    expect(q('chat-sync-failed')?.textContent).toContain('Sync failed, please retry')
+    expect(emptyEl()).toBeNull()
+    ;(q('chat-sync-retry') as HTMLButtonElement).click()
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['n1']))
+    expect(q('chat-sync-failed')).toBeNull()
+  })
+
+  it('chat-entry-cache-first：切换目标首帧不显示旧会话，旧响应晚到不覆盖当前目标，草稿按目标保持', async () => {
+    let releaseA: () => void = () => {}
+    const gateA = new Promise<void>((resolve) => {
+      releaseA = resolve
+    })
+    const offlineReadCache = vi.fn(async () => ({ hit: false }))
+    const call = vi.fn(async (_endpoint: string, payload: Record<string, unknown>) => {
+      if (payload['botId'] === 'b1') {
+        await gateA
+        return { ok: true, value: { sessionId: 'b1', items: [{ id: 'a1', kind: 'bot', botId: 'b1', text: 'from A', time: 1 }], cursor: null } }
+      }
+      return { ok: true, value: { sessionId: 'b2', items: [{ id: 'b1', kind: 'bot', botId: 'b2', text: 'from B', time: 2 }], cursor: null } }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    await flush()
+    expect(q('chat-loading')).not.toBeNull()
+    // 切到 B：首帧立即隐藏 A 的消息并显示 B 的加载态（即使 A 的响应尚未返回）
+    render(<ChatPanel {...propsFor('b2')} />, document.body)
+    expect(msgRows().map((r) => r.id)).not.toContain('a1')
+    expect(q('chat-loading')).not.toBeNull()
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['b1']))
+    expect(msgRows()[0]!.text).toContain('from B')
+    // A 的旧响应晚到：丢弃，不覆盖 B
+    releaseA()
+    await flush(40)
+    expect(msgRows().map((r) => r.id)).toEqual(['b1'])
+    expect(document.body.textContent).not.toContain('from A')
+    // 草稿按目标保持：B 的草稿不串到 A，切回 B 仍在
+    typeDraft('draft for B')
+    await flush()
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    expect((q('chat-input') as HTMLInputElement).value).toBe('')
+    render(<ChatPanel {...propsFor('b2')} />, document.body)
+    expect((q('chat-input') as HTMLInputElement).value).toBe('draft for B')
+  })
+
+  it('chat-entry-cache-first：缓存命中时恢复持久化阅读锚点，刷新合并不重置锚点、不清空已显示内容', async () => {
+    window.localStorage.setItem('dsh-pixel-anchor:local:chat:b1:b1', JSON.stringify({ messageId: 'm0', cursors: [] }))
+    const offlineReadCache = vi.fn(async () => ({
+      hit: true,
+      value: {
+        sessionId: 'b1',
+        items: [
+          { id: 'm0', kind: 'bot', botId: 'b1', text: 'anchor row', time: 1 },
+          { id: 'm1', kind: 'bot', botId: 'b1', text: 'latest', time: 2 }
+        ],
+        cursor: null
+      }
+    }))
+    let releaseRefresh: () => void = () => {}
+    const gate = new Promise<void>((resolve) => {
+      releaseRefresh = resolve
+    })
+    const call = vi.fn(async () => {
+      await gate
+      return {
+        ok: true,
+        value: {
+          sessionId: 'b1',
+          items: [
+            { id: 'm0', kind: 'bot', botId: 'b1', text: 'anchor row', time: 1 },
+            { id: 'm1', kind: 'bot', botId: 'b1', text: 'latest', time: 2 },
+            { id: 'm2', kind: 'bot', botId: 'b1', text: 'new', time: 3 }
+          ],
+          cursor: null
+        }
+      }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    render(<ChatPanel {...propsFor('b1')} />, document.body)
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m0', 'm1']))
+    // 缓存上屏即启动锚点恢复（锚点行在当前页，无需等网络刷新）；刷新返回后按 id 合并、不清空
+    releaseRefresh()
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['m0', 'm1', 'm2']))
+    expect(q('chat-sync-failed')).toBeNull()
+    expect(q('chat-loading')).toBeNull()
+  })
+
+  it('chat-entry-cache-first-old-part-cache：离线/失败时切到已有缓存的旧分段先读并显示该分段缓存；已加载分段刷新/重试不重读旧缓存', async () => {
+    const cacheReads: Record<string, unknown>[] = []
+    const callPayloads: Record<string, unknown>[] = []
+    const offlineReadCache = vi.fn(async (_endpoint: string, payload: Record<string, unknown>) => {
+      cacheReads.push(payload)
+      if (payload['cursor'] !== undefined) {
+        return {
+          hit: true,
+          value: {
+            sessionId: 's1',
+            items: [{ id: 'old-1', kind: 'bot', botId: 'b1', text: 'old part cached', time: 2 }],
+            cursor: null
+          }
+        }
+      }
+      return {
+        hit: true,
+        value: {
+          sessionId: 's2',
+          items: [{ id: 'new-1', kind: 'bot', botId: 'b1', text: 'latest cached', time: 1 }],
+          cursor: { part: 0, beforeSeq: 9 }
+        }
+      }
+    })
+    const call = vi.fn(async (endpoint: string, payload: Record<string, unknown>) => {
+      callPayloads.push(payload)
+      if (endpoint !== 'chat') return { ok: true, value: {} }
+      return { ok: false, reason: 'network', error: 'offline' }
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    const withParts = { ...propsFor('b1'), sessionId: 's2', parts: ['s1', 's2'] }
+    render(<ChatPanel {...withParts} />, document.body)
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toContain('new-1'))
+    expect(msgRows()[0]!.text).toContain('latest cached')
+    // 首次只读最新分段缓存
+    expect(cacheReads).toHaveLength(1)
+    expect(cacheReads[0]!['cursor']).toBeUndefined()
+
+    // 切到旧分段：同一会话最新分段已有 items，但旧分段从未加载过 → 仍先读该分段缓存并上屏
+    const sel = q('chat-part-select') as HTMLSelectElement
+    expect(sel).not.toBeNull()
+    sel.value = '0'
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toContain('old-1'))
+    expect(msgRows().find((r) => r.id === 'old-1')?.text).toContain('old part cached')
+    expect(cacheReads.some((p) => JSON.stringify(p['cursor']) === JSON.stringify({ part: 0 }))).toBe(true)
+    await waitFor(() => expect(q('chat-sync-failed')).not.toBeNull())
+    const cacheReadsAfterOldPart = cacheReads.length
+    expect(cacheReadsAfterOldPart).toBe(2)
+
+    // 已加载过的旧分段：手动重试直接走网络，不重读旧缓存
+    const callsBeforeRetry = callPayloads.length
+    ;(q('chat-sync-retry') as HTMLButtonElement).click()
+    await waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeRetry))
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+
+    // 切回最新分段（已加载过）：不重读缓存；feedTick 刷新同样直接走网络
+    sel.value = '1'
+    sel.dispatchEvent(new Event('change', { bubbles: true }))
+    await waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeRetry + 1))
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+    const callsBeforeFeed = callPayloads.length
+    render(<ChatPanel {...withParts} feedTick={1} />, document.body)
+    await waitFor(() => expect(callPayloads.length).toBeGreaterThan(callsBeforeFeed), { timeout: 1500 })
+    expect(cacheReads.length).toBe(cacheReadsAfterOldPart)
+  })
+
+  it('chat-entry-cache-first-aba-request-seq：A→B→A 挂起响应时旧请求不得清掉新请求标记或让两个并发，旧结果不覆盖新结果', async () => {
+    interface Pending {
+      botId: string
+      resolve: (value: unknown) => void
+    }
+    const pending: Pending[] = []
+    ;(window as { dshPixel?: unknown }).dshPixel = {
+      offlineReadCache: vi.fn(async () => ({ hit: false })),
+      call: (endpoint: string, payload: Record<string, unknown>) =>
+        endpoint === 'chat'
+          ? new Promise((resolve) => {
+              pending.push({ botId: String(payload['botId']), resolve })
+            })
+          : Promise.resolve({ ok: true, value: {} })
+    }
+    render(<ChatPanel {...propsFor('b1')} feedTick={0} />, document.body)
+    await flush()
+    render(<ChatPanel {...propsFor('b2')} feedTick={0} />, document.body)
+    await flush()
+    render(<ChatPanel {...propsFor('b1')} feedTick={0} />, document.body)
+    await flush()
+    expect(pending.map((p) => p.botId)).toEqual(['b1', 'b2', 'b1'])
+    // 旧 A 请求（第一个）返回旧内容：目标代际已过期，丢弃；此时新 A 请求仍在途
+    pending[0]!.resolve({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'stale-a', kind: 'bot', botId: 'b1', text: 'stale A', time: 1 }], cursor: null }
+    })
+    await flush(40)
+    expect(msgRows().map((r) => r.id)).not.toContain('stale-a')
+    expect(q('chat-loading')).not.toBeNull()
+    // 旧请求收尾后新 A 请求仍在途：feedTick 只能排队，不得让两个请求并发
+    render(<ChatPanel {...propsFor('b1')} feedTick={1} />, document.body)
+    await flush(380)
+    expect(pending.length).toBe(3)
+    // 旧 B 请求返回同样不得清新 A 的在途标记
+    pending[1]!.resolve({ ok: true, value: { sessionId: 'b2', items: [{ id: 'stale-b', kind: 'bot', botId: 'b2', text: 'stale B', time: 1 }], cursor: null } })
+    await flush(40)
+    expect(pending.length).toBe(3)
+    expect(msgRows().map((r) => r.id)).not.toContain('stale-b')
+    // 新 A 请求返回：旧结果不覆盖新结果，排队的 feedTick 随即补发一次
+    pending[2]!.resolve({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'new-a', kind: 'bot', botId: 'b1', text: 'newer A', time: 2 }], cursor: null }
+    })
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['new-a']))
+    await waitFor(() => expect(pending.length).toBe(4))
+    expect(pending[3]!.botId).toBe('b1')
+    pending[3]!.resolve({
+      ok: true,
+      value: {
+        sessionId: 'b1',
+        items: [
+          { id: 'new-a', kind: 'bot', botId: 'b1', text: 'newest A', time: 3 },
+          { id: 'extra-a', kind: 'bot', botId: 'b1', text: 'merged extra', time: 4 }
+        ],
+        cursor: null
+      }
+    })
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['new-a', 'extra-a']))
+    expect(msgRows().find((r) => r.id === 'new-a')?.text).toContain('newest A')
+    expect(msgRows().find((r) => r.id === 'new-a')?.text).not.toContain('stale A')
+  })
+
+  it('chat-entry-cache-first-host-switch：换源（hostId 变化）清空旧源列表后立即为新源读取并显示，旧源在途响应晚到不落屏', async () => {
+    let cacheCalls = 0
+    const offlineReadCache = vi.fn(async () => {
+      cacheCalls += 1
+      if (cacheCalls === 1) return { hit: false }
+      return {
+        hit: true,
+        value: {
+          sessionId: 'b1',
+          items: [{ id: 'b-cache', kind: 'bot', botId: 'b1', text: 'source B cache', time: 1 }],
+          cursor: null
+        }
+      }
+    })
+    let chatCalls = 0
+    let releaseOldA: (value: unknown) => void = () => {}
+    let releaseNewB: (value: unknown) => void = () => {}
+    const call = vi.fn((endpoint: string, payload: Record<string, unknown>) => {
+      if (endpoint !== 'chat') return Promise.resolve({ ok: true, value: {} })
+      chatCalls += 1
+      if (chatCalls === 1) {
+        return Promise.resolve({
+          ok: true,
+          value: { sessionId: 'b1', items: [{ id: 'a-1', kind: 'bot', botId: 'b1', text: 'source A content', time: 1 }], cursor: null }
+        })
+      }
+      if (chatCalls === 2) {
+        // 源 A 的第二次刷新在途（切源后晚到）
+        return new Promise((resolve) => {
+          releaseOldA = resolve
+        })
+      }
+      // 源 B 的刷新在途：先由 B 的缓存上屏
+      return new Promise((resolve) => {
+        releaseNewB = resolve
+      })
+    })
+    ;(window as { dshPixel?: unknown }).dshPixel = { call, offlineReadCache }
+    // 源 A：先显示在线内容
+    render(<ChatPanel {...propsFor('b1')} hostId="host-a" feedTick={0} />, document.body)
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['a-1']))
+    expect(msgRows()[0]!.text).toContain('source A content')
+    expect(cacheCalls).toBe(1)
+    expect(chatCalls).toBe(1)
+    // 源 A 触发一次在途刷新（挂起）
+    render(<ChatPanel {...propsFor('b1')} hostId="host-a" feedTick={1} />, document.body)
+    await waitFor(() => expect(chatCalls).toBe(2), { timeout: 1500 })
+    // 换源到 host-b：旧源列表清空，新源立即读缓存并上屏（不等轮询、不显示空态），并立即发起新源刷新
+    render(<ChatPanel {...propsFor('b1')} hostId="host-b" feedTick={0} />, document.body)
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['b-cache']))
+    expect(msgRows()[0]!.text).toContain('source B cache')
+    expect(msgRows().some((r) => r.text.includes('source A'))).toBe(false)
+    expect(emptyEl()).toBeNull()
+    expect(cacheCalls).toBe(2)
+    expect(chatCalls).toBe(3)
+    // 旧源在途响应晚到：不落屏、不覆盖新源
+    releaseOldA({
+      ok: true,
+      value: { sessionId: 'b1', items: [{ id: 'a-late', kind: 'bot', botId: 'b1', text: 'source A late', time: 9 }], cursor: null }
+    })
+    await flush(40)
+    expect(msgRows().map((r) => r.id)).toEqual(['b-cache'])
+    expect(document.body.textContent).not.toContain('source A late')
+    // 新源刷新返回：合入新源内容
+    releaseNewB({
+      ok: true,
+      value: {
+        sessionId: 'b1',
+        items: [
+          { id: 'b-cache', kind: 'bot', botId: 'b1', text: 'source B fresh', time: 2 },
+          { id: 'b-2', kind: 'bot', botId: 'b1', text: 'source B more', time: 3 }
+        ],
+        cursor: null
+      }
+    })
+    await waitFor(() => expect(msgRows().map((r) => r.id)).toEqual(['b-cache', 'b-2']))
+    expect(msgRows()[0]!.text).toContain('source B fresh')
+    expect(document.body.textContent).not.toContain('source A')
   })
 })

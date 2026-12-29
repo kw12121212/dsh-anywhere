@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: modifier-offset-animatecontentsize-offset-animat-0f2921
+  title: 用 Modifier.offset 平移带 animateContentSize 的节点时，offset 必须排在 animateContentSize 之前
+category: coding
+status: active
+created_at: '2026-12-26T13:47:49.690Z'
+updated_at: '2026-12-26T13:47:49.690Z'
+context: fix-android-pixel-chat-ime-move-only：键盘弹起时把私聊对话框向上平移 12dp，对话框修饰符链是 fillMaxWidth → animateContentSize → height，第一版把条件 offset 加在链尾。
+observation: offset 排在 animateContentSize 与 height 之后时，系统动画开启下对话框画面上移 31.5px（12dp @420dpi），而 animateContentSize 自带 clipToBounds，裁剪框没跟着动：顶边约 30px 连同描边被裁掉（标题上方面板 47px → 19px）。动画关闭时不加 animateContentSize，问题不出现；源码计数与当时的结构测试也都通过。
+takeaway: 修饰符链有顺序：animateContentSize 这类自带裁剪的过渡修饰符会把它之后的修饰符画进裁剪框。要让节点整体平移，offset 要排在它之前（紧跟尺寸 / 对齐修饰符），裁剪框才会随内容一起移动；定高等修饰符的位置不变。结构测试要锁这个先后，并配一个「挪回去就红」的变异。
+applies_when: 在 Compose 修饰符链里同时使用 offset（或其它平移）与 animateContentSize 等带裁剪的过渡修饰符，并靠读源码的结构测试锁定链的形状时。
+occurrences:
+  - origin: fix-android-pixel-chat-ime-move-only
+    date: '2026-12-26'
+    evidence: 修法提交 c72e07b2（offset 挪到 .fillMaxWidth() 之后、animateContentSize 之前）；scripts/android-pixel-chat-ime-move-only.test.mts 锁顺序，变异 e 挪回去只红该测试的顺序断言；铁匠 R2 报告 ~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-move-only/evidence/review/impl-review-r2.md

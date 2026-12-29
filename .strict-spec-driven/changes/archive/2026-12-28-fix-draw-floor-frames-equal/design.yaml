@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-draw-floor-frames-equal
+approach:
+  - 把 `src/renderer/pixel/draw-floor.test.ts` 的 `framesEqual` 改成先把 `bytes(a)`、`bytes(b)` 各转一次存入局部变量，再比较长度并逐字节 `every`（把 O(n²) 的重复复制变成 O(n) 的一次复制 + 一次线性比较）。不改任何断言与超时；先做改前实测（总时长/各用例耗时/微基准）、新旧语义对拍、改后实测与 3 轮连跑作为证据。
+decisions:
+  frames-equal-linear:
+    decision: 只改测试辅助 `framesEqual` 的写法（`bytes()` 各转一次），不改产品代码、不改断言与超时。
+    rationale: 只读实测证明慢在测试辅助的 O(n²) 重复复制（旧单次 910ms、新 0ms；整份 24.88s → 预期 1s 级），非 `drawFloor` 慢（同文件快用例 1–13ms）；测试内一行修复即可，产品零风险。
+  keep-timeouts:
+    decision: 13 个 it 的 `60_000` 超时保持原样、不加大。
+    rationale: 架构师与 Chief 口径「不得靠加大超时凑绿」；修掉 O(n²) 后正常耗时 ms 级，60s 上限不再是极端负载风险。
+  keep-bytes-helper:
+    decision: '`bytes` helper 保留，`framesEqual` 返回布尔语义与旧实现一致（长度比较 + 逐字节相等）。'
+    rationale: 最小改动、最清楚；对拍三组（同内容/同长度不同/长度不同）证明等价；不引入新的比较库/断言形态。
+  lane-light:
+    decision: lane light，无 delta spec / tech / scene（纯测试辅助性能写法，无用户可观察行为变化，无 actor 流程）。
+    rationale: 只改测试等待/比较方式的性能写法，不改产品语义、接口或标准；无主规格或场景需要变更（技能要求：无 actor 流程时记录不适用理由）。
+alternatives:
+  - option: 把 13 个 it 的 60_000 超时加到 120_000 / 300_000。
+    reason: 明确禁止靠加大超时凑绿，且不解决 O(n²) 根源（极端负载仍能超）。
+  - option: 优化产品 `drawFloor` / `blitRect` / `atlas` 读取。
+    reason: 没有证据产品慢（同文件不调用 `framesEqual` 的用例 1–13ms）；改产品风险大、超出本单范围。
+  - option: 用 WeakMap 按 PixelBuffer 缓存 `bytes()` 结果。
+    reason: 不必要：局部变量各转一次最简；WeakMap 增加复杂度与缓存生命周期问题。
+  - option: 删掉 `framesEqual` 改用 `expect(a.data).toEqual(b.data)`。
+    reason: 改断言形态与报错信息（大数组 deep equal 更慢更吵），偏离本单最小改动目标。
+risks:
+  - '`framesEqual` 改写若漏了长度比较或比较方向写错会改语义；用三组对拍 + 原有 13 个用例全过 + 静态门（`x.every(...)` 与 `bytes(b)[index]` 0 处）防。'
+  - '`DRAW_FLOOR_NEW_FAST` 的绝对耗时受机器负载影响；需在安静环境实测并照实写实际值（不设定死阈值），对拍只证明语义。'
+  - 其它测试文件是否存在同类 `bytes(b)[index]` 模式——全仓 grep（src/scripts/e2e）只有本文件一处；若后续发现记残余、不在本单扩范围。

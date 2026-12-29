@@ -1,0 +1,273 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-pixel-chat-ime-send-clearance
+sections:
+  Implementation:
+    ime-send-lift:
+      text: |-
+        修 Android 像素聊天「发送键下缘被键盘压住约 19px」（L1，fix-android-pixel-chat-ime-and-layout 残余 N4）。只改 3 个文件 + change 目录：`android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt`、新增 `scripts/android-pixel-chat-ime-send-clearance.test.mts`、最小适配 `scripts/android-pixel-chat-ime-and-layout.test.mts`；不改 AndroidManifest/MainActivity/其它文件/规格/标准。
+
+        背景根因（V1 已实证，直接照用）：清单未声明 windowSoftInputMode，API 35+ 强制 edge-to-edge 下系统弹键盘时按「焦点输入框底（2260）− 键盘顶（1517）= 743px」整窗固定平移、之后不重算；ChatComposerCard 的 Row 里输入框 Box 有 11dp 上下内边距，同排发送/添加按钮（40dp 节点 / 48dp 触控区）底对齐到 Row 底，所以按钮底比焦点输入框底低约 19–29px，按钮下缘被键盘压住。外层加全量 `imePadding()` 会叠加系统平移（E1 实测整块再上移约 790px，标题被推出屏）——不要用。
+
+        1. `PixelOfficeScreen.kt`：
+           - 在文件私有常量区（靠近 `ROOM_DIALOG_COMPACT_HEIGHT_FRACTION` 等）加：
+             `private val PIXEL_CHAT_IME_LIFT_DP = 12.dp`
+             并写明注释：键盘弹起时系统平移只把焦点输入框底对齐键盘顶，同排发送/附件按钮底比输入框底低约 19–29px，键盘可见时抬 12dp（31.5px）补齐（fix-android-pixel-chat-ime-send-clearance）。
+           - `PixelBotChatOverlay` 竖屏 `else` 分支：把
+             `Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {`
+             改成先读 `val imeBottomPx = WindowInsets.ime.getBottom(LocalDensity.current)`（在 Column 前，注意当前作用域是父级 insets、未被 consume），再
+             `Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime).then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)) {`
+             保留 `consumeWindowInsets(WindowInsets.ime)`（子树聊天页自带 imePadding 不再在定高框里二次挤压）；键盘收起时 imeBottomPx=0、不加 padding，布局与现版一致。
+           - `PixelRoomView` 竖屏 `else` 分支：同样处理（变量名也用 `imeBottomPx`，表达式逐字相同）。宽屏 `if (wide)` 分支两处都不动。
+           - 同步更新两处 KDoc/行内注释：原文「只 consumeWindowInsets、不自己 padding」改为实情（保留 consume、不加 imePadding；键盘可见时只补 12dp 抬升，系统整窗平移仍保留）。
+        2. 新增 `scripts/android-pixel-chat-ime-send-clearance.test.mts`（至少 1 个 `it`，旧源码上必红）：
+           - 读 `PixelOfficeScreen.kt`：含 `private val PIXEL_CHAT_IME_LIFT_DP = 12.dp`；`WindowInsets.ime.getBottom(LocalDensity.current)` 恰 2 处；`consumeWindowInsets(WindowInsets.ime)` 恰 2 处；`if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier` 恰 2 处；文件不含 `imePadding()`；并断言上述两处分别在 `PixelBotChatOverlay` 与 `PixelRoomView` 的函数体内（按函数名切片各恰 1 处），宽屏 `if (wide)` 分支不含 `PIXEL_CHAT_IME_LIFT_DP`（可按函数内 `if (wide)` 块切片检查，或等价）。
+           - 结构测试用 `scripts/android-pixel-chat-ime-and-layout.test.mts` 同款读取方式，红基线/绿/变异日志存 `/tmp/pixel-ime-send-lift/`。
+        3. 最小适配 `scripts/android-pixel-chat-ime-and-layout.test.mts` 的 `pixel-room-ime-consume` 用例：旧断言锁 `Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime))` 且「不加 imePadding」，现在修饰符变了——改为断言两处竖屏 Column 保留 `consumeWindowInsets(WindowInsets.ime)`、仍不含 `imePadding`、加条件 12dp 抬升；宽屏分支断言与其它用例不动，其余 4 条断言不动。
+        4. 模拟器实测（Windows 侧 API 36 只读实例，**真机 427076ea 一律不碰**；mock 用 `node scripts/mock-dsh-server.mjs --port 13097 --manage --v043 --outbox`，token 合成值 `emu-token-1`，App 地址 `http://10.0.2.2:13097/?token=emu-token-1`）：
+           - 先构建未改源码的 debug APK（`export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk; android/gradlew -p android :app:assembleDebug`，缺 AAR 时从主仓 `/home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar` 复制到 `android/app/libs/`）作为修前包；安装、连 mock、进像素办公室：私聊（房间→点成员开私聊）与群聊（进房间对话框）各测键盘开/关。
+           - 证据目录 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-send-clearance/evidence/emulator/{before,after}/`，每个场景 4 个文件：
+             `private-ui.xml`（键盘弹起、焦点在 composer 时的 `uiautomator dump` 原始 XML）、`private-ime.txt`（一行 `mInputShown=true frame=[0,1517][1080,2400]`，取自 `dumpsys window` 的 IME 帧）、`private-closed-ui.xml`（键盘收起时 UI XML）、`private-closed-ime.txt`（`mInputShown=false`）；群聊同理 `group-ui.xml`、`group-ime.txt`、`group-closed-ui.xml`、`group-closed-ime.txt`。
+           - 修后包：改完代码后重新 `:app:assembleDebug`，把该 APK 的 `sha256sum` 存 `evidence/emulator/apk-sha256.txt`（一行两列或纯哈希均可，门取第一列）。
+           - 另写 `evidence/emulator/MEASUREMENT.md`：设备、键盘帧、修前/修后发送与添加附件节点 bounds（中心/尺寸/下缘）、输入框与标题可见性、键盘收起时发送键中心 y、修前/修后各一张截图（`before/`、`after/` 下 png），并写明「发送键下缘 ≤ 键盘顶 − 4px、键盘关 y 与修前一致」结论。
+           - 红必须在真机上取到：修前 `发送`/`添加附件` 节点下缘 > 键盘顶（约 19px）；改后 ≤ 键盘顶 − 4。若修后仍越界，停手回报架构师（走 modify 调抬升量或换方案），不要自行改别处。
+        5. 流程（门过才 apply）：只暂存 3 个文件与本 change 目录提交（`git add` 显式路径，禁用 `git add -A`；本 change 的 proposal/design/tasks 已由架构师写好，可先作为一个「提案」提交；tasks 状态按惯例单独提交）；树干净后原样执行下面 command（EXIT=0 且 `T1_PIXEL_IME_OK`）→ 通过后 `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标 t1 complete 并提交 tasks 状态。失败停手回报，不绕过。
+        6. 证据归档：把 t1 日志、测试红/绿/变异日志、门日志、`git show --stat` 复制到 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-send-clearance/evidence/impl/`，写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`；模拟器测完关闭 emulator 与 mock（只 kill 自己的 PID），清理 `/tmp` 里自己的临时文件（保留门需要的证据目录）。**不要归档、不要合推 dev、不要清理 worktree**（等铁匠实现评审与架构师安排）。
+
+        （2026-12-26 铁匠 R1 返工后重跑）范围含 `scripts/android-pixel-private-chat-collapse.test.mts`；条件形式改为：私聊 overlay `if (imeBottomPx > 0)`、房间视图 `if (imeBottomPx > 0 && !suppressDialog)`（M1：私聊叠在房间上时房间层不再抬，避免 32px 空带）。测试（3 个结构测试文件）与模拟器证据必须按返工后源码重取：重建 debug APK、重测私聊/群聊键盘开/关、更新 `evidence/emulator/after.apk` 与 `apk-sha256.txt`，并在 `MEASUREMENT.md` 增加 `M1_NO_BAND_OK` 行（说明从房间打开私聊、键盘弹起时无空带的实测依据与截图 `after/private-keyboard.png`），同时订正私聊键盘帧来源的说明（修前/修后均按同一推算/直读规则如实写）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-send-clearance
+        D=/tmp/pixel-ime-send-lift
+        mkdir -p "$D"
+        S=android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        NT=scripts/android-pixel-chat-ime-send-clearance.test.mts
+        OT=scripts/android-pixel-chat-ime-and-layout.test.mts
+        CT=scripts/android-pixel-private-chat-collapse.test.mts
+        EV=/home/wx766/.local/share/dsh-handoff/fix-android-pixel-chat-ime-send-clearance/evidence/emulator
+        test -s "$S"
+        test -s "$NT"
+        test -s "$OT"
+        test -s "$CT"
+        grep -qF 'private val PIXEL_CHAT_IME_LIFT_DP = 12.dp' "$S"
+        test "$(grep -cF 'WindowInsets.ime.getBottom(LocalDensity.current)' "$S")" = 2
+        test "$(grep -cF 'if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier' "$S")" = 1
+        test "$(grep -cF 'if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier' "$S")" = 1
+        test "$(grep -cF 'consumeWindowInsets(WindowInsets.ime)' "$S")" = 2
+        if grep -qF 'imePadding(' "$S"; then echo 'imePadding must not be used in PixelOfficeScreen.kt'; exit 1; fi
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen\.kt|scripts/android-pixel-chat-ime-and-layout\.test\.mts|scripts/android-pixel-private-chat-collapse\.test\.mts|scripts/android-pixel-chat-ime-send-clearance\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-send-clearance/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$NT" "$OT" "$CT" > "$D/t1-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+3 passed \(3\)' "$D/t1-tests.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/t1-tests.log"
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        env JAVA_HOME=/home/wx766/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=/home/wx766/Android/Sdk ANDROID_SDK_ROOT=/home/wx766/Android/Sdk android/gradlew -p android :app:assembleDebug > "$D/t1-build.log" 2>&1
+        grep -qF 'BUILD SUCCESSFUL' "$D/t1-build.log"
+        APK=android/app/build/outputs/apk/debug/app-debug.apk
+        test -s "$APK"
+        APK_SHA=$(sha256sum "$APK" | awk '{print $1}')
+        test -s "$EV/apk-sha256.txt"
+        test "$(awk '{print $1}' "$EV/apk-sha256.txt")" = "$APK_SHA"
+        test -s "$EV/MEASUREMENT.md"
+        grep -qF 'M1_NO_BAND_OK' "$EV/MEASUREMENT.md"
+        test -s "$EV/after/private-keyboard.png"
+        python3 - "$EV" <<'PY'
+        import sys, re, pathlib
+        import xml.etree.ElementTree as ET
+        ev = pathlib.Path(sys.argv[1])
+        def bounds_of(xml_path, desc):
+            root = ET.parse(xml_path).getroot()
+            for n in root.iter('node'):
+                if n.attrib.get('content-desc', '') == desc:
+                    m = re.match(r'\[(\d+),(\d+)\]\[(\d+),(\d+)\]', n.attrib.get('bounds', ''))
+                    assert m, ('bad bounds', desc, n.attrib.get('bounds'))
+                    return tuple(map(int, m.groups()))
+            raise AssertionError(f'no node content-desc={desc!r} in {xml_path}')
+        def ime_top(txt_path, expect_open):
+            s = pathlib.Path(txt_path).read_text()
+            assert ('mInputShown=true' in s) if expect_open else ('mInputShown=false' in s), (txt_path, s[:200])
+            m = re.search(r'frame=\[(\d+),(\d+)\]\[(\d+),(\d+)\]', s)
+            assert m, (txt_path, s[:200])
+            return int(m.group(2))
+        for scene in ('private', 'group'):
+            for kind in ('before', 'after'):
+                for name in (f'{scene}-ui.xml', f'{scene}-ime.txt', f'{scene}-closed-ui.xml', f'{scene}-closed-ime.txt'):
+                    assert (ev / kind / name).is_file(), ev / kind / name
+                ime_top(ev / kind / f'{scene}-closed-ime.txt', False)
+            ib = ime_top(ev / 'before' / f'{scene}-ime.txt', True)
+            ia = ime_top(ev / 'after' / f'{scene}-ime.txt', True)
+            for desc in ('发送', '添加附件'):
+                bb = bounds_of(ev / 'before' / f'{scene}-ui.xml', desc)[3]
+                ab = bounds_of(ev / 'after' / f'{scene}-ui.xml', desc)[3]
+                assert bb > ib, f'{scene}/{desc}: before bottom {bb} should exceed ime top {ib}'
+                assert ab <= ia - 4, f'{scene}/{desc}: after bottom {ab} should be <= ime top {ia} - 4'
+                print(f'{scene}/{desc}: before bottom={bb} ime_top={ib}; after bottom={ab} ime_top={ia}')
+            cb = bounds_of(ev / 'before' / f'{scene}-closed-ui.xml', '发送')
+            ca = bounds_of(ev / 'after' / f'{scene}-closed-ui.xml', '发送')
+            ccy_b = (cb[1] + cb[3]) // 2
+            ccy_a = (ca[1] + ca[3]) // 2
+            assert ccy_b == ccy_a, f'{scene}: closed-keyboard send center y changed {ccy_b} -> {ccy_a}'
+            print(f'{scene}: closed send center y before={ccy_b} after={ccy_a} unchanged')
+        print('EVIDENCE_IME_CLEARANCE_OK')
+        PY
+        echo T1_PIXEL_IME_OK
+    adapt-collapse-test:
+      text: |-
+        范围补充（架构师 /strict-spec-modify，2026-12-26）：t2 attempt1 发现 scripts/android-pixel-private-chat-collapse.test.mts 的 private-chat-ime-padding（约 :294）也锁旧的单行 `Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {`，与新 Column 形状冲突；本任务只做最小适配，不动产品代码与其它断言：
+        1. 只改 `scripts/android-pixel-private-chat-collapse.test.mts`：把该 expect 改成断言竖屏外层 Column 保留 `consumeWindowInsets(WindowInsets.ime)` 并加条件 12dp 抬升（与 PixelOfficeScreen.kt 实际形状一致：先读 `imeBottomPx`，再 `Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime).then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)) {`）；可同时断言该分支含 `PIXEL_CHAT_IME_LIFT_DP`；原注释「外层只 consumeWindowInsets…」补一句键盘可见时只补 12dp 抬升（系统平移仍保留）。保留同用例其余四条断言：`.height(if (collapsed) ROOM_DIALOG_HANDLE_DP.dp else ...)`、`count(overlay, 'consumeWindowInsets(WindowInsets.ime)')` 为 1、`not.toContain('.imePadding()')`、宽屏分支不含 `consumeWindowInsets(`。不要改该文件其它用例，不要改产品代码/其它测试。
+        2. 先在当前源码上跑该文件取红（旧断言与新 Column 不符）存 `/tmp/pixel-ime-send-lift/collapse-red.log`，改后与另外两个测试一起全绿存 `collapse-green.log`（`npx vitest run scripts/android-pixel-private-chat-collapse.test.mts scripts/android-pixel-chat-ime-and-layout.test.mts scripts/android-pixel-chat-ime-send-clearance.test.mts` 应 3 文件全过）。
+        3. 只暂存 `scripts/android-pixel-private-chat-collapse.test.mts` 提交（`git add` 显式路径，禁用 `git add -A`）；树干净后执行下面 command（EXIT=0 且 `T_COLLAPSE_ADAPT_OK`）→ 通过后 `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标本任务 complete 并提交 tasks 状态。不重跑 t1（其证据仍属产品实现 f9ef5fd6，模拟器证据已绑定 after APK 哈希）；产品源码不再改动。
+        4. 然后原样重跑 t2 门：从 tasks.yaml 的 final-gate 任务重新取出 command（白名单已加入本文件）执行，期望 T2_FINAL_OK；若 `src/renderer/pixel/ChatPanel.test.tsx` 时序用例再现失败，停手回报架构师（非本单、不改 src/）；通过后归档 t2 证据到 `evidence/impl/`，更新 HANDOFF/STATUS。不要归档/合推/清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-send-clearance
+        D=/tmp/pixel-ime-send-lift
+        mkdir -p "$D"
+        C=scripts/android-pixel-private-chat-collapse.test.mts
+        OT=scripts/android-pixel-chat-ime-and-layout.test.mts
+        NT=scripts/android-pixel-chat-ime-send-clearance.test.mts
+        test -s "$C"
+        test -s "$OT"
+        test -s "$NT"
+        grep -qF 'consumeWindowInsets(WindowInsets.ime)' "$C"
+        if grep -qF 'Column(modifier = Modifier.fillMaxSize().consumeWindowInsets(WindowInsets.ime)) {' "$C"; then echo 'stale old assertion remains'; exit 1; fi
+        grep -qF 'PIXEL_CHAT_IME_LIFT_DP' "$C"
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen\.kt|scripts/android-pixel-chat-ime-and-layout\.test\.mts|scripts/android-pixel-private-chat-collapse\.test\.mts|scripts/android-pixel-chat-ime-send-clearance\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-send-clearance/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$C" "$OT" "$NT" > "$D/collapse-adapt-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+3 passed \(3\)' "$D/collapse-adapt-tests.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/collapse-adapt-tests.log"
+        echo T_COLLAPSE_ADAPT_OK
+    fix-private-room-double-lift:
+      text: |-
+        修铁匠实现评审 R1 阻塞 M1（只改产品 1 处 + 必要测试断言/注释，不改别处）：
+        1. `PixelOfficeScreen.kt` 的 `PixelRoomView` 竖屏外层 Column（约 :1441）把抬升条件改为 `if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier`；私聊 `PixelBotChatOverlay` 保持 `if (imeBottomPx > 0)`。原因：从房间打开私聊时房间视图作为私聊背景仍在组合里且 `suppressDialog=true`，两层各读原始 IME 高度各抬 12dp，场景与对话框之间露出 32px 空带（仅私聊从房间打开时出现）。同时更新两处注释与 KDoc：去掉「子树看到的键盘高度为 0」这类不成立的说法（`WindowInsets.ime.getBottom` 读原始值，不受外层 consume 影响；consume 只是不让子树的 imePadding 修饰符再垫），并在房间竖屏注释写明 `!suppressDialog` 防双重抬升。
+        2. 更新断言/注释（三个既有测试只改锁旧形状的断言与错误注释，其余不动）：
+           - `scripts/android-pixel-chat-ime-send-clearance.test.mts`：拆成两种形状——私聊 `LIFT_PRIVATE = '.then(if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)'` 恰 1 处、房间 `LIFT_ROOM = '.then(if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier)'` 恰 1 处；按函数切片分别断言（PixelBotChatOverlay 用 LIFT_PRIVATE、PixelRoomView 用 LIFT_ROOM 且函数体含 `!suppressDialog`）；修正「读取必须在 consume 之前否则恒为 0」的 NIT 注释。
+           - `scripts/android-pixel-chat-ime-and-layout.test.mts` 的 `pixel-room-ime-consume`：群聊那处条件改为含 `&& !suppressDialog` 的原文；计数从「两处同一原文=2」改为两种形状各 1；修正用例标题/说明。
+           - `scripts/android-pixel-private-chat-collapse.test.mts` 的 `private-chat-ime-padding`：私聊断言不变（LIFT_PRIVATE）；只修正「consume 之后子树读到的键盘高度为 0」的错误注释。
+        3. 红/绿/变异：改代码前先在当前源码（3853a633 状态）上跑 3 个结构测试取红（旧断言与新条件不符；至少两条红）存 `/tmp/pixel-ime-send-lift/m1-red.log`；改完三文件全绿存 `m1-green.log`（16/16 或更多）；至少两项变异（/tmp 副本）：a) 房间条件去掉 `&& !suppressDialog` → 测试应红；b) 私聊条件也加 `&& !suppressDialog` 或删抬升 → 测试应红；日志 `m1-mutations.log`。
+        4. 模拟器重测（Windows 侧 API 36 只读实例，真机 427076ea 不碰；mock/地址同前）：
+           - 重建 debug APK（`android/gradlew -p android :app:assembleDebug`），把新 APK 覆盖 `evidence/emulator/after.apk`，`apk-sha256.txt` 同步；**重测私聊（从房间打开）与群聊**的键盘开/关 4 组文件（`after/{private,group}-{ui.xml,ime.txt,closed-ui.xml,closed-ime.txt}` 覆盖为返工后数据，before 不动）。
+           - 验收 M1：从房间点成员打开私聊、键盘弹起后，场景与私聊对话框之间无空带（32px 的页面底色条）；截 `after/private-keyboard.png` 并做像素扫描/肉眼核对（可沿用读图方式，例如在 x=60 与 x=1020 两列确认 y=500 附近没有连续 32px 的页面底色带），在 `MEASUREMENT.md` 增加一行 `M1_NO_BAND_OK` 与说明、截图名与数字；同时订正 MEASUREMENT 中「修后私聊键盘帧直接读到」的事实错误（如实写修前/修后私聊均为推算或实际读到，按本轮实测记录）。更新「数字」表（返工后发送/添加下缘与键盘顶的差；键盘关 y 仍 2226）。
+        5. 流程：只暂存 `PixelOfficeScreen.kt` + 三个测试文件提交（`git add` 显式路径，禁 `git add -A`）；另把架构师本次 modify 写好的 change YAML（proposal/design/tasks）单独提交（如「范围补充：M1 私聊双抬修复与门同步」）；树干净后原样执行本任务 command（EXIT=0 且 `T_DOUBLE_LIFT_OK`）→ `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标本任务 complete 并提交 tasks 状态。之后原样重跑 t1 门（tasks 里 `ime-send-lift` 的 command 已按返工更新，期望 T1_PIXEL_IME_OK）和 t2 门（`final-gate` 的 command 已更新：source 计数、verify 4/4、markers 含 collapse；期望 T2_FINAL_OK；ChatPanel 若再现按口径停手回报）。不要归档/合推/清理 worktree。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-send-clearance
+        D=/tmp/pixel-ime-send-lift
+        S=android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        NT=scripts/android-pixel-chat-ime-send-clearance.test.mts
+        OT=scripts/android-pixel-chat-ime-and-layout.test.mts
+        CT=scripts/android-pixel-private-chat-collapse.test.mts
+        test -s "$S"
+        test -s "$NT"
+        test -s "$OT"
+        test -s "$CT"
+        test "$(grep -cF 'if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier' "$S")" = 1
+        test "$(grep -cF 'if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier' "$S")" = 1
+        grep -qF '!suppressDialog' "$NT"
+        grep -qF '!suppressDialog' "$OT"
+        if grep -qF '子树读到的键盘高度为 0' "$CT"; then echo 'stale comment remains in collapse test'; exit 1; fi
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen\.kt|scripts/android-pixel-chat-ime-and-layout\.test\.mts|scripts/android-pixel-private-chat-collapse\.test\.mts|scripts/android-pixel-chat-ime-send-clearance\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-send-clearance/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run "$NT" "$OT" "$CT" > "$D/m1-tests.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+3 passed \(3\)' "$D/m1-tests.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/m1-tests.log"
+        echo T_DOUBLE_LIFT_OK
+  Verification:
+    final-gate:
+      text: |-
+        最终门：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-android-pixel-chat-ime-send-clearance` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（PixelOfficeScreen.kt 含 PIXEL_CHAT_IME_LIFT_DP = 12.dp、两处 getBottom/条件抬升、无 imePadding；新测试文件存在），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `PixelOfficeScreen.kt`、三个 scripts 测试（新增 send-clearance 与最小适配的 ime-and-layout、private-chat-collapse）、change 目录；红线路径 0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 行含 `scripts/android-pixel-chat-ime-send-clearance.test.mts (N test(s))` 与 `scripts/android-pixel-chat-ime-and-layout.test.mts (N test(s))`、覆盖率 All files、e2e 通过、Android core XML 零失败、Go 5 包、像素 6 项；最后 `strict-spec-cli verify fix-android-pixel-chat-ime-send-clearance` 通过。
+        通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-send-clearance/evidence/impl/`，更新 HANDOFF/STATUS（含 t2 数字）；不要归档/合推/清理 worktree（等铁匠实现评审由架构师安排）。若 dev 前进：先 `git merge dev`（冲突停手回报），合并后重跑 t1/t2；失败保留日志停手回报。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-pixel-chat-ime-send-clearance
+        D=/tmp/pixel-ime-send-lift
+        mkdir -p "$D"
+        S=android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen.kt
+        NT=scripts/android-pixel-chat-ime-send-clearance.test.mts
+        OT=scripts/android-pixel-chat-ime-and-layout.test.mts
+        test -s "$S"
+        test -s "$NT"
+        test -s "$OT"
+        grep -qF 'private val PIXEL_CHAT_IME_LIFT_DP = 12.dp' "$S"
+        test "$(grep -cF 'WindowInsets.ime.getBottom(LocalDensity.current)' "$S")" = 2
+        test "$(grep -cF 'if (imeBottomPx > 0) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier' "$S")" = 1
+        test "$(grep -cF 'if (imeBottomPx > 0 && !suppressDialog) Modifier.padding(bottom = PIXEL_CHAT_IME_LIFT_DP) else Modifier' "$S")" = 1
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/PixelOfficeScreen\.kt|scripts/android-pixel-chat-ime-and-layout\.test\.mts|scripts/android-pixel-private-chat-collapse\.test\.mts|scripts/android-pixel-chat-ime-send-clearance\.test\.mts|\.strict-spec-driven/changes/fix-android-pixel-chat-ime-send-clearance/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- android/app/src/test android/core e2e tools docs package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml src | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/android-pixel-chat-ime-send-clearance\.test\.mts \([0-9]+ tests?\)' "$D/regression.log"
+        grep -qE 'scripts/android-pixel-chat-ime-and-layout\.test\.mts \([0-9]+ tests?\)' "$D/regression.log"
+        grep -qE 'scripts/android-pixel-private-chat-collapse\.test\.mts \([0-9]+ tests?\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-pixel-chat-ime-send-clearance > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 4 and d.get('completeTasks') == 4 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

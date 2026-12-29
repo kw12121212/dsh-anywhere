@@ -715,7 +715,7 @@ private fun TaskBriefCard(
                 color = MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.size(4.dp))
-            MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink)
+            MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)
         }
     }
 }

@@ -38,6 +38,9 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import work.keepwriting.core.JumpButton
 import work.keepwriting.core.ReverseScrollDistance
@@ -106,10 +109,10 @@ fun BoxScope.ChatScrollSupport(
     val latestOnSave by rememberUpdatedState(onSave)
     val latestOnNearTop by rememberUpdatedState(onNearTop)
 
-    // 进入页面时已存在的信号值属于上一次进入，不据此恢复
-    val initialRestore = remember(chatId) { restoreSignal }
+    // 进入页面或恢复信号变化时按锚点恢复（all-platform-chat-cache-first）：缓存优先进入时先显示加载态，
+    // ChatScrollSupport 在缓存行上屏后才首次组合，而 restoreSignal 可能已在组合前自增——首次组合时若恢复请求
+    // 就属于本会话（id == chatId）也执行一次，不能把本会话的恢复信号当作「上一次进入」忽略。
     LaunchedEffect(chatId, restoreSignal) {
-        if (restoreSignal == initialRestore) return@LaunchedEffect
         val (id, anchor) = restoreAnchor() ?: return@LaunchedEffect
         if (id != chatId) return@LaunchedEffect
         if (anchor.atBottom || anchor.rowKey == null) {
@@ -149,6 +152,35 @@ fun BoxScope.ChatScrollSupport(
                 }
             }
         }
+    }
+
+    // 滚动期防抖保存（fix-android-anchor-persist-on-scroll）：force-stop / 进程被杀不会执行 onDispose，只在离开页面时保存会让
+    // 最新阅读位置从未落盘、重启后贴底。停止滚动约 400ms 后按「是否贴底 / 最靠底可见行 key + 偏移」保存，
+    // 值未变不重发（distinctUntilChanged），与 onDispose 的保存口径一致；onDispose 即时保存仍保留。
+    // wasAway 守卫（R1 B1）：首帧与从未离底时不落盘——此时持久化锚点的恢复 / 水合可能尚未完成，无条件写贴底会把待恢复的
+    // 锚点覆写成贴底；只有离底保存过、再回到底部时才存贴底。
+    LaunchedEffect(chatId, listState) {
+        var wasAway = false
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val firstIdx = listState.firstVisibleItemIndex
+            val firstInfo = info.visibleItemsInfo.firstOrNull { it.index == firstIdx }
+            val key = (firstInfo?.key as? Long) ?: info.visibleItemsInfo.firstOrNull { it.key is Long }?.key as? Long
+            // 首可见项不是消息行（如底部锚点 / 时间分隔）时偏移按 0，与 onDispose 的口径一致
+            val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0
+            Triple(away, key, offset)
+        }
+            .distinctUntilChanged()
+            .collectLatest { (awayNow, key, offset) ->
+                delay(ANCHOR_PERSIST_DEBOUNCE_MS)
+                if (awayNow && key != null) {
+                    latestOnSave(false, key, offset)
+                    wasAway = true
+                } else if (wasAway) {
+                    latestOnSave(true, null, 0)
+                    wasAway = false
+                }
+            }
     }
 
     // 精确离底距离监听：无估算漂移，上翻超过 32dp 立即解除贴底
@@ -285,5 +317,9 @@ fun BoxScope.ChatScrollSupport(
         }
     }
 }
+
+/** 滚动停止后多久把阅读锚点落盘（滚动期防抖保存，fix-android-anchor-persist-on-scroll）。 */
+private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L
+
 /** 列表顶端之后还剩多少项没进入视口算「接近顶部」（提前预取更早一页的触发范围，约一屏）。 */
 private const val NEAR_TOP_ITEMS = 6

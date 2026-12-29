@@ -167,8 +167,24 @@ fun RoomChatPage(
         }
     }
 
-    val rows = controller.rows
-    val streamingText = controller.streamingText
+    // 目标级呈现（all-platform-chat-cache-first）：只在当前呈现目标等于本页目标时渲染内容/流式/本地行；
+    // 目标切换首帧（contentTarget 还是上一目标或 null）绝不先显示上一群聊的消息、提示或空态。
+    val targetBound = controller.contentTarget == roomId
+    val rows = if (targetBound) controller.rows else emptyList()
+    val outbox = if (targetBound) controller.outbox else emptyList()
+    val streamingText = if (targetBound) controller.streamingText else null
+    // 进入群聊的显示阶段交给 core 纯逻辑（all-platform-chat-cache-first）：目标未绑定/首屏未落定显示加载态，
+    // 有内容优先显示内容，空态只在加载完成且确认无内容时出现；页面只做映射。
+    val entryPhase = work.keepwriting.core.ChatEntryState.phase(
+        work.keepwriting.core.ChatEntryState.Input(
+            targetBound = targetBound,
+            loading = controller.openingEmpty,
+            offline = controller.offlineHint != null,
+            hasRows = rows.isNotEmpty(),
+            failed = controller.loadErrorCode != null,
+            offlineEmpty = controller.offlineEmptyText != null,
+        ),
+    )
     val roomRaw = remember(state, roomId) {
         (state?.members?.get("rooms") as? work.keepwriting.core.Json.Value.Array)?.items
             ?.firstOrNull { ((it as? work.keepwriting.core.Json.Value.Object)?.members?.get("id") as? work.keepwriting.core.Json.Value.StringValue)?.value == roomId }
@@ -214,7 +230,7 @@ fun RoomChatPage(
     }
     // 停止入口只给正在本群工作的成员（成员工作条与流式提示）；只有委派记录的成员未必在跑，不给停止
     val workingMembers = remember(roomWork, controller.running) { roomWork.map { it.first }.toSet() + controller.running }
-    val showLiveActivity = activeLines.isNotEmpty() || controller.busy
+    val showLiveActivity = targetBound && (activeLines.isNotEmpty() || controller.busy)
 
     Box(modifier = Modifier.fillMaxSize()) {
         background?.let { ChatBackgroundLayer(it, pictureOf) }
@@ -278,25 +294,36 @@ fun RoomChatPage(
                 }
             }
             // 空列表且没有来自 state 的运行状态、目标进度等活动时才显示中央状态面板
-            val emptyWithoutActivity = rows.isEmpty() && controller.outbox.isEmpty() && streamingText == null && !showLiveActivity
+            // 进入群聊的加载态（all-platform-chat-cache-first）：目标未绑定或首屏未落定且无内容时显示加载中，不先给空态
+            val entryLoading = work.keepwriting.core.ChatEntryState.isEntryLoading(entryPhase)
+            val emptyWithoutActivity = rows.isEmpty() && outbox.isEmpty() && streamingText == null && !showLiveActivity
             Box(modifier = Modifier.weight(1f)) {
                 if (emptyWithoutActivity) {
                     // 离线查看中且本地没有这个群的缓存：显示离线提示而不是「群聊还没有消息」；首屏读取在途时先说明在找缓存
-                    val offlineEmpty = controller.offlineEmptyText
+                    val offlineEmpty = if (targetBound) controller.offlineEmptyText else null
+                    val failed = targetBound && controller.loadErrorCode != null
                     work.keepwriting.dshanywhere.ui.components.StatusPanel(
                         title = when {
                             offlineEmpty != null && controller.offlineHint != null -> offlineEmpty
-                            controller.offlineHint != null && controller.openingEmpty ->
+                            controller.offlineHint != null && entryLoading ->
                                 tr("离线，正在查找本地缓存…", "Offline, looking for cached content…")
+                            entryLoading -> tr("加载中…", "Loading…")
+                            failed -> if (controller.loadErrorCode == "network")
+                                tr("加载群聊失败（网络）", "Could not load group chat (network)")
+                            else tr("加载群聊失败", "Could not load group chat")
                             else -> tr("群聊还没有消息", "No messages in this group yet")
                         },
+                        actions = if (failed) listOf(
+                            work.keepwriting.dshanywhere.ui.components.StatusAction(tr("重试", "Retry"), { controller.retryOpen() }),
+                        ) else emptyList(),
+                        error = failed,
                         modifier = Modifier.align(Alignment.Center),
                     )
                 } else {
                     val bottomPrefixCount = 1 +
                         (if (showLiveActivity) 1 else 0) +
                         (if (streamingText != null) 1 else 0) +
-                        controller.outbox.size
+                        outbox.size
                     LazyColumn(
                         state = listState,
                         reverseLayout = true,
@@ -341,7 +368,7 @@ fun RoomChatPage(
                             }
                         }
                         outboxItems(
-                            entries = controller.outbox,
+                            entries = outbox,
                             onRetry = { controller.retryOutbox(it) },
                             onDelete = { controller.deleteOutbox(it) },
                             reversed = true,
@@ -514,7 +541,7 @@ fun RoomChatPage(
             }
             // 离线查看中本地没有这个群的缓存、但列表区仍显示着来自上次 state 的目标进度与运行状态：离线提示显示在这里
             // （空列表时已在列表区中央显示，不重复）
-            val offlineEmptyNotice = controller.offlineEmptyText
+            val offlineEmptyNotice = if (targetBound) controller.offlineEmptyText else null
             if (offlineEmptyNotice != null && controller.offlineHint != null && !emptyWithoutActivity) {
                 Text(
                     offlineEmptyNotice,
@@ -524,7 +551,7 @@ fun RoomChatPage(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
                 )
             }
-            controller.notice?.let {
+            (if (targetBound) controller.notice else null)?.let {
                 Text(
                     it,
                     style = MaterialTheme.typography.labelMedium,
@@ -532,6 +559,10 @@ fun RoomChatPage(
                     maxLines = 2,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 3.dp),
                 )
+            }
+            // 在线刷新失败/缓存回退后仍显示缓存内容：内联提示 + 重试（离线由既有的离线提示覆盖，不显示本条）
+            if (targetBound && controller.offlineHint == null && rows.isNotEmpty() && controller.syncFailed) {
+                SyncFailedNotice(onRetry = { controller.retrySync() })
             }
             AttachmentPreviewStrip(
                 attachments = controller.attachments,
@@ -733,7 +764,13 @@ private fun RoomMessageBubble(
 ) {
     val flat = LocalTeamPrefs.current.flat
     val colors = AppColors()
-    val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else colors.inkMuted
+    val markdownMuted = if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant
+    // 代码块底色是半透明叠层：按气泡实际所在表面合成后，才选得出可读的代码块标题 / 复制色。
+    val markdownSurface = when {
+        flat -> MaterialTheme.colorScheme.surface
+        fromUser -> MaterialTheme.colorScheme.primaryContainer
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
     val collapseEval = remember(markdown) { MessageCollapse.evaluate(markdown) }
     val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
     val topPad = if (chained) 2.dp else 7.dp
@@ -844,9 +881,10 @@ private fun RoomMessageBubble(
                             MaterialTheme.colorScheme.primary
                         },
                         muted = markdownMuted,
+                        surface = markdownSurface,
                     )
                 } else {
-                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = markdownMuted)
+                    MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = markdownMuted, surface = markdownSurface)
                 }
                 if (onReadFull != null) {
                     TextButton(onClick = onReadFull) { Text(tr("阅读全文", "Read full text")) }

@@ -146,7 +146,7 @@ async function launchPixel(options: { lang?: 'zh' | 'en'; userDataDir?: string }
   const locale = options.lang === 'en' ? 'en_US.UTF-8' : 'zh_CN.UTF-8'
   env['LANG'] = locale
   env['LC_ALL'] = locale
-  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env })
+  const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
   const quit = async (): Promise<void> => {
     try {
       await app.close()

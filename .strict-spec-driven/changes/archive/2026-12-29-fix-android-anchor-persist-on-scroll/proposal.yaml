@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-anchor-persist-on-scroll
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 按铁匠 R1（B1 阻塞 + D1 归因订正）返工：`ChatScrollSupport.kt` 的滚动期 400ms 防抖保存加 `wasAway` 守卫——`LaunchedEffect(chatId, listState)` 内 `var wasAway = false`；`if (awayNow && key != null) { latestOnSave(false, key, offset); wasAway = true } else if (wasAway) { latestOnSave(true, null, 0); wasAway = false }`（首帧/未离底过不写贴底，避免在持久化锚点恢复/水合未完成时把待恢复锚点覆写成贴底）；并顺手对齐首可见项非消息行时的偏移（`val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0`）。结构测试补锁 `else if (wasAway)` 与「改回无条件写贴底应红」的变异；更新归因表述。其余（常量、imports、保留 onDispose 保存、JVM 测试、不改控制器）不变。
+  why:
+    - 归因订正（铁匠 R1 D1）：`android-acceptance-2026-12-26/FINAL-ACCEPTANCE-REPORT.md` §2 的 force-stop 持久化不符发生在验收构建 `e79bf288`，它**不含**次日的 `6060e206`（冷启动按源保留锚点、缓存首屏首次组合忽略恢复信号两处修复）——铁匠用验收构建的 store 代码重放：存 `s34`，启动清理后读回 `null`；现 HEAD 读回 `s34`。所以那次验收失败不能全部归到本单修的缺口上（原「保存只在 onDispose」的归因不足以解释它；「mock 缺 `time`」的否证仍成立）。但代码上仍有一个真实缺口，且铁匠沙盒实测确认：**停在聊天页内 force-stop / 进程被杀**时 onDispose 不执行，滚动后的最新位置从未落盘；本单补此缺口（滚动期防抖保存 + `wasAway` 守卫防首帧覆写待恢复锚点）。验收项本身不在本单宣布通过（发版前建议模拟器 force-stop 复测一次，顺带验 `6060e206`）。
+scope:
+  in:
+    - '`ChatScrollSupport.kt`：`private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L`（全文 `ANCHOR_PERSIST_DEBOUNCE_MS` 恰 2 处）；`LaunchedEffect(chatId, listState)` 内 `var wasAway = false` + `snapshotFlow { val info = listState.layoutInfo; val firstIdx = listState.firstVisibleItemIndex; val firstInfo = info.visibleItemsInfo.firstOrNull { it.index == firstIdx }; val key = (firstInfo?.key as? Long) ?: info.visibleItemsInfo.firstOrNull { it.key is Long }?.key as? Long; val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0; Triple(away, key, offset) }.distinctUntilChanged().collectLatest { (awayNow, key, offset) -> delay(ANCHOR_PERSIST_DEBOUNCE_MS); if (awayNow && key != null) { latestOnSave(false, key, offset); wasAway = true } else if (wasAway) { latestOnSave(true, null, 0); wasAway = false } }`；保留 `DisposableEffect(chatId)` onDispose 现有保存与恢复逻辑、其它不动。'
+    - '`HydrationAnchorTest.kt` 2 条新 `@Test`（`cachedMockShapeWithoutTimeRestoresAnchorBySeq`、`saveScrollAnchorPersistsStableSeqKeyAndBottom`）不变（共 37 @Test）。新结构测试 `scripts/android-anchor-persist-on-scroll.test.mts`（3 个 `it`）更新：① 锁防抖块含 `var wasAway = false`、`if (awayNow && key != null)` 里 `latestOnSave(false, key, offset)` + `wasAway = true`、`else if (wasAway)` 里 `latestOnSave(true, null, 0)` + `wasAway = false`，且**无** `else latestOnSave(true` 无条件写贴底；② 常量恰 1 处且引用恰 2 处；③ 两页面共用 ChatScrollSupport。'
+    - 证据 `repro-anchor-persist.log`（严格整行标记，原件不覆盖）：保留 `ANCHOR_SAVE_ONLY_ON_DISPOSE`、`ANCHOR_TIME_HYPOTHESIS_REFUTED`、`ANCHOR_OLD_RED`、`ANCHOR_GRADLE`、`ANCHOR_GREEN`、`ANCHOR_3X_OK`、`ANCHOR_ALL_OK`；`ANCHOR_MUTATIONS` 增补第 4 条 (d)「把 `else if (wasAway)` 改回无条件 `else latestOnSave(true, null, 0)` → 结构测试红」；新增 `ANCHOR_WASAWAY_MUTATION`（记录 (d) 的实际 failed 数/断言与复原 sha 一致）。t1（静态含 wasAway/offset/无无条件贴底 + typecheck + vitest 3 passed + gradle `:app:compileDebugKotlin :app:testDebugUnitTest` 37/0）与 t2（622B；vitest **181 文件 / 2587 tests**）门。
+  out:
+    - 不改控制器/存储层（`saveScrollAnchor`、`resolvePendingAnchor`、`ReadingAnchorStore`、core `ChatReadingAnchor`）；不改 onDispose 保存、恢复 LaunchedEffect、其它 UI 行为；不改其它 Kotlin、`src`、`e2e`、`tools`、`docs`、`android/core`、`package.json`、`vitest.config.mts`；不碰真机/模拟器；不加大超时；不在本单做验收复测。
+unchanged_behavior:
+  - 内存锚点离开/重进恢复、`onDispose` 正常离开即时保存、水合/回落/贴底默认、`read-anchors.json` 格式与源隔离、控制器保存稳定键语义（`s<seq>` 优先）、JVM 既有 35 条与新增 2 条；未离底前不覆盖已有持久化锚点（wasAway）。

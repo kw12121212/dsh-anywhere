@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: 1-fbc13d
+  title: 「让机制停住」的测试手法（劫持定时器、冻结节拍、屏蔽刷新）要用机制处的正信号自检生效：给被截掉的那一次计数并等它 ≥1，不能用「一段时间内没变化」当守卫，还要用关掉机制的变异验证会红
+category: testing
+status: active
+created_at: '2026-12-27T06:24:34.728Z'
+updated_at: '2026-12-27T06:24:34.728Z'
+context: 修 dsh-anywhere 像素小镇 e2e 的环境生物换格偶发（fix-pixel-town-creature-step）：「小镇全景」用例在测量前包装 window.setTimeout，把 150ms（动画时钟的 BEAT_MS）排程丢弃，让场景 tick 停住；首版在用例里加了一条 diffAfter(page, 3300) 静止自检，design 决策与代码注释都写「包装失效时它会稳定变红，不会静默变脆」。
+observation: 铁匠实现评审在 /tmp 沙盒里让包装失效（timeout === -1）后 2 轮全绿，把产品 BEAT_MS 改成 200、250（spec 原样）也各 1 轮绿：不冻结时的首次重绘约在 5.3 秒，3300ms 窗口落在它之前；生物每 20 拍只是「尝试」走一步，目标格不合法就原地不动，8.4 到 14.6 秒之间还有 6.2 秒空档（连续采样 40 秒的重绘时刻 5325 / 5483 / 8402 / 14568 / 17660ms）。只有再在冻结前多等 2000ms 才红，属相位偶发。也就是用例悄悄退回了修复前的偶发状态，而自检照不出来。改成在包装里给截到的 150ms 排程计数（window.__droppedBeats）、expect.poll 等计数 ≥1 才继续后：正常构建绿；BEAT_MS 改 200、250、包装失效、计数恒 0 四种变异都红，失败消息直接点名「应截到动画时钟的下一拍」。
+takeaway: 「让某个机制停住或不再发生」的测试手法，不能拿「一段时间内没出现那件事」当它生效的守卫：周期性事件可能只是恰好没发生（尝试失败、相位不对、首次出现比窗口晚），窗口绿说明不了任何事。要在机制处取正信号——给被截掉或被屏蔽的那一次排程或请求计数，等计数 ≥1，证明机制确实接上并拿到了返回值，与相位无关；写完必须做「关掉机制」和「改掉它依赖的常量或接线」两种变异，确认自检会红且失败消息点名原因。相邻教训：抑制性规则的单测要选会让那件事发生的样本并用去掉规则的变异验证（lesson-06748f）；源码结构断言锁守卫条件要整行锁定并做关掉守卫的变异（lesson-b4c0a1）；等异步更新落地要等持久状态变化而不是静止窗口（dom-04ecd5）；本例被抑制的来源见 e2e-3-340985。
+applies_when: 为测试写「让某机制停住或不再发生」的手法及其自检（包装或劫持定时器、冻结动画节拍、屏蔽后台刷新 / 预取 / 推送、断开某个自动行为），或评审时看到用「一段时间内画面或状态无变化」来证明该机制已生效——尤其是被抑制的事件周期性出现且可能空转（到了周期只是尝试、条件不满足就不发生）时
+occurrences:
+  - origin: fix-pixel-town-creature-step（铁匠实现评审 R1 阻塞项 B1，返工后 R2 通过）
+    date: '2026-12-27'
+    evidence: ~/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence/review/impl-review-r1.md §1（包装失效 noop-1 / noop-2 绿、BEAT_MS 改 200 / 250 绿、失效再多等 2000ms 才红；40 秒重绘时刻）与 impl-r1-probe/；返工后 evidence/impl/repro-b1.log（PIN_BEAT_200_RED、PIN_NOOP_RED、PIN_REWORK_ALL_OK）；evidence/review/impl-review-r2.md（计数恒 0、BEAT_MS 改 250 复验红；正常 2 轮绿）

@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-launch-timeouts
+approach:
+  - 机械给 41 处 `electron.launch(` 加显式 timeout（直写字面量：pixel-chat-rich 两处 45_000，其余 39 处 30_000），更新 pixel-chat-rich 的 launch 注释；新结构测试用括号配平解析每个调用、锁计数与超时值/注释/预算（<60s、≥10s）；t1 跑 typecheck + 结构测试 + build +（pixel-chat-rich、smoke）两条 spec 抽样；t2 跑 622B 全量回归。
+decisions:
+  literal-timeouts:
+    decision: '普通 spec 的 39 处 launch 用字面量 `timeout: 30_000`；pixel-chat-rich 两处用 `timeout: 45_000`；不新建共享常量/helper。'
+    rationale: 普通用例总预算 60s：30s 让 launch 卡住时在 30s 点名（留 30s 给后续步骤），正常启动 1–3s 有 10 倍以上余量；pixel-chat-rich 的 beforeAll 预算 120s、standalone 用例 60s，45s 能两处都点名（铁匠 R1 建议）。38 个文件各自独立调用，新增共享模块要改 38 处 import、收益低；字面量可直接 grep。
+  new-structure-test:
+    decision: 新结构测试单列 `scripts/e2e-launch-timeout.test.mts`，不改 `scripts/e2e-stability.test.mts`。
+    rationale: 本项是 launch 超时口径守卫、与 e2e-stability 的稳定性断言分属不同关注点；独立文件便于锁「41 处/括号配平/数值区间」，也不动既有守卫。
+  chat-rich-comment:
+    decision: 更新 pixel-chat-rich 注释：去掉「冷缓存 / 高负载下最慢的一步」，写「进程启动与握手」。
+    rationale: 前序铁匠 R1 已定位原故障为握手未完成（Electron 0.2s 就起来），不是进程冷启动慢；注释与事实对齐。
+  lane-light:
+    decision: lane light，无 delta spec / tech / scene；t1 抽样跑 pixel-chat-rich + smoke 两条 spec。
+    rationale: 只改测试超时参数与一份结构测试、不改产品/接口/用例逻辑；抽样两条 spec 验证 launch 参数改动可用，全量回归在 t2。
+alternatives:
+  - option: 在 `e2e/pixel-mode.ts` 加导出常量 `ELECTRON_LAUNCH_TIMEOUT_MS` 并让 38 个文件 import。
+    reason: 要改 38 个文件的 import（不少文件本不 import 该模块），churn 大且结构测试还要验证 import 关系；字面量更直接。
+  - option: '所有 41 处统一 `timeout: 30_000`（含 pixel-chat-rich）。'
+    reason: pixel-chat-rich 的 beforeAll 预算 120s、失败时要「在 hook 预算内尽早点名」；45s 对齐铁匠 R1 建议（`60s→45s`），普通 spec 用 30s；两档都低于 60s 用例预算。
+  - option: '改 `playwright.config.ts` 的 `timeout: 60_000` 或给 launch 默认值加全局配置。'
+    reason: Playwright 无「全局 electron.launch 默认超时」配置；改用例总预算会牵动全部 e2e 与 `e2e-stability` 守卫（断言 60_000），超范围。
+  - option: 只给 `pixel-chat-rich` 改 45s，其它 40 处不动。
+    reason: 不解决「别处 launch 卡住不点名」的残留（backlog 主项）；41 处全给显式超时才算闭环。
+risks:
+  - 极端慢机器上 launch 若超过 30s 会被新超时提前判失败（原来能等到 60s 用例预算）；正常启动 1–3s、余量 10 倍以上，实测若出现再调值。
+  - 38 个文件机械改动可能漏/错加（缩进、多行调用位置）；用括号配平解析的结构测试 + typecheck + 抽样 e2e + t2 全量回归兜底。
+  - 结构测试是字面解析（括号配平）；若以后新增 `electron.launch` 调用不带 timeout，测试会红并提示补齐（预期守卫行为）。

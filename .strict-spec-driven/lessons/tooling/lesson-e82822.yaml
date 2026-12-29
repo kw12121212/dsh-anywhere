@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-e82822
+  title: 跨群同源清单派单前查重
+category: tooling
+status: active
+created_at: '2026-12-26T00:16:53.052Z'
+updated_at: '2026-12-26T00:16:53.052Z'
+context: 2026-12-26 08:00：同一份 HANDOFF_2026-12-26_0450.md 交接单在「dsh-anywhere 开发」群与「维护dsh-anywhere」群同时被派单，B「首份 state 前点重试」被两个 Chief 会话/两个群重复立项，两个 Bot 在两个 worktree 并行改同一 Kotlin 文件与同一测试文件。
+observation: 本群建了 fix/android-retry-before-first-state（提案 cfe6b505，程序员已改 NativeShell.kt 与 android-connection-state-guards.test.mts，+47/−12）；维护群同时建了 fix/android-first-state-reconnect-guard（fix/android-first-state-reconnect，码农已改同样两文件，+83/−9）；两个 worktree 都在 /home/wx766/Code/.worktrees/ 下，08:16 巡检才发现，白费约 15 分钟实现与一轮构建/模拟器环境准备。
+takeaway: 派实施前先 git worktree list 与 git branch --list 查重（含同名功能的不同 change 名/分支名）；同一份交接清单在多群共享时，先由 Chief 明确每一项归哪个群，或派单前在两个群交叉声明所有权；发现重复立即停一边并留证作废。
+applies_when: 从共享 HANDOFF/清单跨群派开发或验收任务前，或准备新建 worktree/分支实施一项修复时
+occurrences:
+  - origin: fix-android-retry-before-first-state（作废）+ fix-android-first-state-reconnect-guard（保留）
+    date: '2026-12-26'
+    evidence: git worktree list 08:17 显示 dsh-anywhere-fix-android-first-state-reconnect 与 dsh-anywhere-fix-android-retry-before-first-state 两个 worktree；作废记录 ~/.local/share/dsh-handoff/fix-android-retry-before-first-state/VOID.md

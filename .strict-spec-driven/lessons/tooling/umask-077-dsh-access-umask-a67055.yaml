@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: umask-077-dsh-access-umask-a67055
+  title: 完整回归命令外层不要设 umask 077：dsh-access 夹具权限断言依赖默认 umask
+category: tooling
+status: active
+created_at: '2026-12-27T13:05:07.038Z'
+updated_at: '2026-12-27T13:05:07.038Z'
+context: dsh-anywhere 完整项目回归命令里含 (cd tools/dsh-access && go test ./...)；该模块的 TestStepRollbackRequiresVerifiableSave 会校验部署/回滚替身文件权限恢复（期望 0750/0755 等默认 umask 产物）。
+observation: dsh-040-dsbot-0415-compat t6 首次完整回归：实施者为了日志 0600 在外层 shell 先执行了 umask 077 再跑 config 原样回归命令，导致 dsh-access 的 rollback_upgrade_test.go:201 报「原程序的权限没有恢复：700」（其余 vitest 180/2582、e2e 226、Android core、Go 前 4 项均通过）；不设 umask（默认 022）原样重跑退出 0 全绿；失败日志保留在 handoff evidence/regression-failed-1-umask.log。
+takeaway: 完整回归命令必须在外层默认 umask 下执行；只想让日志文件 0600 时，先单独创建/重定向日志文件再 chmod 600，或回归结束后 chmod，绝不对整条回归命令外层设 umask 077。
+applies_when: 跑 dsh-anywhere 完整项目回归（含 tools/dsh-access 测试）或在包裹该回归命令的脚本里设置 umask/文件权限时
+occurrences:
+  - origin: dsh-040-dsbot-0415-compat（2026-12-27，t6 第一次完整回归）
+    date: '2026-12-27'
+    evidence: '证据：~/.local/share/dsh-handoff/dsh-040-dsbot-0415-compat/evidence/regression-failed-1-umask.log（go test dsh-access FAIL: TestStepRollbackRequiresVerifiableSave/gateway rollback_upgrade_test.go:201 原程序的权限没有恢复：700）与 regression.log（默认 umask 重跑退出 0）；change 内 evidence/verification/regression-summary.md 重试记录'

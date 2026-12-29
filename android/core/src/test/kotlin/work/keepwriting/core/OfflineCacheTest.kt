@@ -170,7 +170,10 @@ class OfflineCacheTest {
     fun successfulReadIsRecordedAndReplayedOnNetworkFailure() {
         val store = MemoryStore()
         val result = read(cache(store))
-        assertEquals(DsbotApi.parseResponse(200, okBody), result)
+        // all-platform-chat-cache-first：回退结果带 fromCache 标记（与真实网络成功区分），值与写入应答一致
+        assertTrue(result is DsbotApi.Result.Ok)
+        assertTrue((result as DsbotApi.Result.Ok).fromCache)
+        assertEquals((DsbotApi.parseResponse(200, okBody) as DsbotApi.Result.Ok).value, result.value)
         val stored = store.responses.values.single()
         assertEquals("http://h:13090", stored.first)
         assertEquals("chat", stored.second)
@@ -342,7 +345,8 @@ class OfflineCacheTest {
         // 命中：返回解析出的成功结果，与当时写入的应答一致；重复读取结果相同
         val hit = cache.cached(origin, "chat", payload)
         assertTrue(hit is DsbotApi.Result.Ok)
-        assertEquals((DsbotApi.parseResponse(200, okBody) as DsbotApi.Result.Ok).value, (hit as DsbotApi.Result.Ok).value)
+        assertTrue((hit as DsbotApi.Result.Ok).fromCache, "本地缓存读出的结果必须标记 fromCache")
+        assertEquals((DsbotApi.parseResponse(200, okBody) as DsbotApi.Result.Ok).value, hit.value)
         assertEquals(hit, cache.cached(origin, "chat", payload))
         // 存进去的应答坏了：null，不抛
         store.responses[cache.cacheKey(origin, "chat", """{"botId":"bad"}""")] = Triple(origin, "chat", "not-json")
@@ -455,7 +459,11 @@ class OfflineCacheTest {
         val body = """{"ok":true,"value":{"mime":"image/png","data":"aGk="}}"""
         val payload = """{"sessionId":"s1","attachmentId":"a1","preview":true}"""
         cache.recordResponse("http://h:13090", "image", payload, DsbotApi.parseResponse(200, body), body)
-        assertEquals(DsbotApi.parseResponse(200, body), cache.fallback("http://h:13090", "image", payload, networkFailure))
+        // all-platform-chat-cache-first：缓存回退的结果必须带 fromCache 标记，与真实网络成功区分
+        val replayed = cache.fallback("http://h:13090", "image", payload, networkFailure)
+        assertTrue(replayed is DsbotApi.Result.Ok)
+        assertTrue((replayed as DsbotApi.Result.Ok).fromCache, "缓存回退结果必须标记 fromCache")
+        assertEquals((DsbotApi.parseResponse(200, body) as DsbotApi.Result.Ok).value, replayed.value)
         // 没保存过的读取在离线时仍是原来的失败（界面照旧显示加载失败，不改下游提示）
         assertSame(
             networkFailure,

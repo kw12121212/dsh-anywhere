@@ -1339,6 +1339,44 @@ button {
   color: var(--px-danger);
 }
 
+/* 首屏加载态与同步失败内联提示（all-platform-chat-cache-first R2）：不占屏、不遮挡输入框与列表；
+   虚线/实线边框加文字双重区分，重试按钮沿用主题与可见焦点。 */
+.pixel-chat__loading {
+  margin: 0.4rem 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px dashed var(--px-border);
+  background-color: var(--px-card);
+  color: var(--px-muted);
+}
+
+.pixel-chat__sync-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin: 0.4rem 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--px-warn);
+  background-color: var(--px-card);
+  color: var(--px-text);
+}
+
+.pixel-chat__sync-failed button,
+.pixel-manage-panel__sync-failed button {
+  font: inherit;
+  border: 1px solid var(--px-border);
+  background-color: var(--px-card);
+  color: var(--px-text);
+  cursor: pointer;
+}
+
+.pixel-chat__sync-failed button:focus-visible,
+.pixel-manage-panel__sync-failed button:focus-visible {
+  outline: 2px solid var(--px-info);
+  outline-offset: 1px;
+}
+
 /* 链接色只许落在 bg、card 或 link-container 底上：面板与聊天（bubble/card 表面）里的链接套 link-container 底色。 */
 a {
   color: var(--px-link);
@@ -1503,6 +1541,28 @@ a {
 
 .pixel-manage-panel__readonly {
   color: var(--px-warn);
+}
+
+.pixel-manage-panel__loading {
+  margin: 0.3rem 0;
+  color: var(--px-muted);
+}
+
+.pixel-manage-panel__sync-failed {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.4rem;
+  margin: 0.3rem 0;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid var(--px-warn);
+  background-color: var(--px-card);
+  color: var(--px-text);
+}
+
+.pixel-manage-panel__empty {
+  color: var(--px-muted);
 }
 
 .pixel-manage-panel__avatars {

@@ -1,0 +1,135 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-about-source-late-snapshot
+sections:
+  Implementation:
+    guard-late-snapshot:
+      text: |-
+        【B1 返工】铁匠 R1 需改：1 个阻塞项 B1——已绑定家里电脑（快照带 `homeBound: true`）时，若用户在快照到达前已输入，新守卫让输入框变只读却停在未保存内容上（旧版正确显示已存源）；违反规格 `desktop-home-access.yaml` 的 `old-settings-while-bound`（MUST：绑定期间手工更新源照样显示、只读）。根因成立、其余通过；铁匠已验证改法。只改 `SettingsAboutTab.tsx` 与 `SettingsAboutTab.test.tsx`，不改 e2e/主进程/接口。L1 light。
+
+        1. **先做 B1 旧红证据**：在 `SettingsAboutTab.test.tsx` 新增用例，标题固定 `已绑定时晚到的快照仍把手工更新源显示为已存源且只读`：`officeAboutInfo` 返回 deferred promise，mount 后先向 `about-update-source-input` 输入 `https://updates.example.test/new`（input 事件）并 flush，再 resolve deferred 为 `{...makeApi 默认, homeBound: true, updateSource: 'https://updates.example.test/saved'}` 并 flush；断言输入框 `value === 'https://updates.example.test/saved'` 且 `readOnly === true`。先在当前代码（`fd53a9d8` 的守卫）上跑 `npx vitest run src/renderer/pixel/SettingsAboutTab.test.tsx` 记旧红（预期：value 停在 typed URL）→ 写 `evidence/impl/probe-b1.log` 严格整行 `B1_BOUND_OLD_RED`（形态不符则停手回报）。
+        2. **产品修复** `SettingsAboutTab.tsx`：挂载 effect 的 then 中把 `if (!sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')` 改为 `if (data.homeBound === true || !sourceTouchedRef.current) setSourceInput(data.updateSource ?? '')`（注释写明已绑定家里电脑时以快照为准，见 `old-settings-while-bound`）；其余不动（`sourceTouchedRef.current = true` 仍恰 3 处、`onInput`/保存/清除不变）。
+        3. 再跑该单测文件：全部用例过（既有 8 + ① 未绑定回归 + ② 绑定新用例 = 10 条，除非另有注释）→ `probe-b1.log` 追加 `B1_BOUND_NEW_GREEN`、`B1_ALL_OK`（旧红/新绿输出都留档）。
+        4. **订正 HANDOFF/STATUS**：删掉「改 `expect.soft` 就能看见三个现象」的说法——单测 mock 对空串返回 `https-only`，不会出现「更新源已清除」；旧红只停在第一条断言（输入被重置为空），保存发空串/文案来自 e2e 失败现场。`probe-late-snapshot.log` 与相关叙述按此订正。
+        5. `npm run build` 后重跑 `e2e/pixel-about-update.spec.ts` 3 轮全过 → 更新 `repeat-about-3x.log` → 严格整行 `ABOUT_UPDATE_3X_OK`（e2e 文件仍零改动）。
+        6. 流程：只暂存 `SettingsAboutTab.tsx`、`SettingsAboutTab.test.tsx` 与 change 目录提交（禁 git add -A）→ 原样跑 t1 门（下面 command 已同步新条件与新用例标题；EXIT=0 且 `T1_LATE_SNAPSHOT_OK`）→ apply 标 t1 complete 提交 → apply 标 t2 complete 提交 → 原样跑 t2 门（622B + verify 2/2；pre 基线 vitest 180/2579，本单新增 2 条单测期望 2581、e2e 226、core 154/1570/0）→ 归档证据、更新 HANDOFF/STATUS、回报。不归档/不合 dev/不清理 worktree（等铁匠 R2）。失败/偏差停手回报；dev 前进先 `git merge dev` 再重跑 t1/t2。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-about-source-late-snapshot
+        D=/tmp/about-source-late-snapshot
+        mkdir -p "$D"
+        S=src/renderer/pixel/SettingsAboutTab.tsx
+        T=src/renderer/pixel/SettingsAboutTab.test.tsx
+        EV=/home/wx766/.local/share/dsh-handoff/fix-about-source-late-snapshot/evidence
+        EI="$EV/impl"
+        test -s "$S"
+        test -s "$T"
+        grep -qF 'sourceTouchedRef' "$S"
+        test "$(grep -cF 'sourceTouchedRef.current = true' "$S")" = 3
+        grep -qF 'data.homeBound === true || !sourceTouchedRef.current' "$S"
+        grep -qF 'setSourceInput(data.updateSource' "$S"
+        grep -qF '晚到的挂载快照不覆盖用户已输入的更新源' "$T"
+        grep -qF '已绑定时晚到的快照仍把手工更新源显示为已存源且只读' "$T"
+        test -s "$EI/probe-late-snapshot.log"
+        grep -qxF 'LATE_SNAPSHOT_OLD_CLEARED' "$EI/probe-late-snapshot.log"
+        grep -qxF 'LATE_SNAPSHOT_NEW_SAVED' "$EI/probe-late-snapshot.log"
+        grep -qxF 'LATE_SNAPSHOT_ALL_OK' "$EI/probe-late-snapshot.log"
+        test -s "$EI/probe-b1.log"
+        grep -qxF 'B1_BOUND_OLD_RED' "$EI/probe-b1.log"
+        grep -qxF 'B1_BOUND_NEW_GREEN' "$EI/probe-b1.log"
+        grep -qxF 'B1_ALL_OK' "$EI/probe-b1.log"
+        test -s "$EI/repeat-about-3x.log"
+        grep -qxF 'ABOUT_UPDATE_3X_OK' "$EI/repeat-about-3x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(src/renderer/pixel/SettingsAboutTab\.tsx|src/renderer/pixel/SettingsAboutTab\.test\.tsx|\.strict-spec-driven/changes/fix-about-source-late-snapshot/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npx vitest run src/renderer/pixel/SettingsAboutTab.test.tsx > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed' "$D/t1-vitest.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
+        npm run build > "$D/t1-build.log" 2>&1
+        xvfb-run -a npm run test:e2e -- e2e/pixel-about-update.spec.ts > "$D/t1-e2e.log" 2>&1
+        grep -qE '2 passed \([0-9.]+s\)' "$D/t1-e2e.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-e2e.log"; then echo 'e2e failed'; exit 1; fi
+        echo T1_LATE_SNAPSHOT_OK
+  Verification:
+    final-gate:
+      text: 最终门（B1 返工后重跑）：确认 t1 complete、树干净且本阶段改动已提交后，执行 `strict-spec-cli apply fix-about-source-late-snapshot` 标 t2 complete 并提交 tasks 状态，然后原样执行下面 command。command 开头有 <1s 护栏（`SettingsAboutTab.tsx` 含 `sourceTouchedRef`、`sourceTouchedRef.current = true` 恰 3 处、`data.homeBound === true || !sourceTouchedRef.current` 与 `setSourceInput(data.updateSource`；测试文件含两个新用例标题），随后校验树干净、未跟踪 0、相对 `git merge-base HEAD dev` 仅改 `SettingsAboutTab.tsx`、`SettingsAboutTab.test.tsx` 与 change 目录、非测试文件恰 `SettingsAboutTab.tsx` 一个；红线路径（package/lock/vitest/playwright/脚本/config/specs/tech/workflows/android/tools/src/main/e2e）0 diff；622 字节完整回归命令按 config.yaml 原样取得（sha256 205db76f…）并整段执行，EXIT=0 且标记齐：vitest 以最新 dev 基线为准（当前 180 文件 / 2579 tests，本单 +2 个新单测 → 期望 2581 passed，门按下限与 0 failed 判）、覆盖率 All files、e2e 226 passed（下限与 0 failed 判）、Android core XML 154/1570/0（下限 153/1564 与 0 失败判）、Go 5 包、像素 4 项+两扫描；最后 verify 通过（totalTasks 2/completeTasks 2）。通过后把回归原件与数字复制到 `~/.local/share/dsh-handoff/fix-about-source-late-snapshot/evidence/impl/`，更新 HANDOFF/STATUS；不要归档/合推/清理 worktree。若 dev 前进先 `git merge dev` 再重跑 t1/t2；失败保留日志停手回报（偶发失败按既有裁决流程停手回报、不自行重跑）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-about-source-late-snapshot
+        D=/tmp/about-source-late-snapshot
+        mkdir -p "$D"
+        S=src/renderer/pixel/SettingsAboutTab.tsx
+        T=src/renderer/pixel/SettingsAboutTab.test.tsx
+        test -s "$S"
+        test -s "$T"
+        grep -qF 'sourceTouchedRef' "$S"
+        test "$(grep -cF 'sourceTouchedRef.current = true' "$S")" = 3
+        grep -qF 'data.homeBound === true || !sourceTouchedRef.current' "$S"
+        grep -qF 'setSourceInput(data.updateSource' "$S"
+        grep -qF '晚到的挂载快照不覆盖用户已输入的更新源' "$T"
+        grep -qF '已绑定时晚到的快照仍把手工更新源显示为已存源且只读' "$T"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/renderer/pixel/SettingsAboutTab\.tsx|src/renderer/pixel/SettingsAboutTab\.test\.tsx|\.strict-spec-driven/changes/fix-about-source-late-snapshot/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '(\.test\.(ts|tsx)|\.strict-spec-driven/changes/fix-about-source-late-snapshot/.*)$' | sed '/^$/d' | sort | paste -sd, -)" = 'src/renderer/pixel/SettingsAboutTab.tsx'
+        echo T2_PROD_FILES_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech .github/workflows android tools src/main e2e | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-about-source-late-snapshot > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

@@ -35,9 +35,10 @@ internal fun CollapsibleMessageBody(
     collapse: MessageCollapse.Result = remember(markdown) { MessageCollapse.evaluate(markdown) },
     buttonColor: Color = MaterialTheme.colorScheme.primary,
     muted: Color = AppColors().inkMuted,
+    surface: Color = MaterialTheme.colorScheme.surface,
 ) {
     if (!collapse.collapsible) {
-        MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = muted)
+        MarkdownText(markdown, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, muted = muted, surface = surface)
         return
     }
     Column {
@@ -46,6 +47,7 @@ internal fun CollapsibleMessageBody(
             onCopyBlock = onCopyBlock,
             onOpenLink = onOpenLink,
             muted = muted,
+            surface = surface,
         )
         val label = if (expanded) {
             tr("收起 ▴", "Collapse ▴")

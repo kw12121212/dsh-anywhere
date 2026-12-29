@@ -58,6 +58,13 @@ export class FakeDsh {
   private forcedApiStatus: number | null = null
   // 网络不通开关（setPaused）：为真时入站连接直接断开，端口仍监听、会话保留。
   private paused = false
+  // 按端点的业务失败（ok:false 信封、HTTP 仍 200）：验证在线刷新失败提示与重试而连接不断开（all-platform-chat-cache-first）。
+  private failingEndpoints = new Set<string>()
+  // 应答闸门（all-platform-chat-cache-first e2e）：按端点 / 房间 / Bot 挂起应答直到 release，验证慢同步与切会话竞态。
+  private endpointGates = new Map<string, Promise<void>>()
+  // 按目标的聊天应答：验证两个会话各自的缓存/刷新与旧响应过期丢弃。
+  private roomResponses = new Map<string, Record<string, unknown>>()
+  private botChatResponses = new Map<string, Record<string, unknown>>()
   private chatResponse: Record<string, unknown> = { items: [], cursor: null }
   // 私聊 chat 带 cursor 翻页时的应答（null 表示沿用首屏应答）；0.4.7 的 cursor 是 {part, beforeSeq} 对象
   private chatEarlierResponse: Record<string, unknown> | null = null
@@ -169,6 +176,49 @@ export class FakeDsh {
 
   setChatPartResponse(part: number, payload: Record<string, unknown>): void {
     this.chatPartResponses.set(part, payload)
+  }
+
+  /** 让指定端点固定返回 ok:false 业务失败（HTTP 仍 200、连接不断开）。fail=false 恢复正常。 */
+  failEndpoint(endpoint: string, fail: boolean): void {
+    if (fail) this.failingEndpoints.add(endpoint)
+    else this.failingEndpoints.delete(endpoint)
+  }
+
+  /** 挂起指定端点的应答，直到返回的 release 被调用；释放后该闸门移除。 */
+  holdEndpoint(endpoint: string): () => void {
+    return this.holdGate(endpoint)
+  }
+
+  /** 仅挂起指定房间的 room-chat 应答（其他房间正常应答）。 */
+  holdRoomChat(roomId: string): () => void {
+    return this.holdGate(`room-chat:${roomId}`)
+  }
+
+  /** 仅挂起指定 Bot 的 chat 应答。 */
+  holdBotChat(botId: string): () => void {
+    return this.holdGate(`chat:${botId}`)
+  }
+
+  private holdGate(key: string): () => void {
+    let release: () => void = () => {}
+    const promise = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    this.endpointGates.set(key, promise)
+    return () => {
+      if (this.endpointGates.get(key) === promise) this.endpointGates.delete(key)
+      release()
+    }
+  }
+
+  /** 指定房间的 room-chat 应答（未设置时沿用 setChatResponse）。 */
+  setRoomResponse(roomId: string, payload: Record<string, unknown>): void {
+    this.roomResponses.set(roomId, payload)
+  }
+
+  /** 指定 Bot 的 chat 应答（未设置时沿用 setChatResponse）。 */
+  setBotChatResponse(botId: string, payload: Record<string, unknown>): void {
+    this.botChatResponses.set(botId, payload)
   }
 
   // apiStatus 让后续 /api/bot 与 feed 请求直接返回该 HTTP 状态（null 恢复正常）。
@@ -370,12 +420,29 @@ export class FakeDsh {
         res.end('forbidden')
         return
       }
-      res.writeHead(200, { 'Content-Type': 'application/json' })
-      res.end(JSON.stringify(this.answer(record.endpoint, envelope.payload)))
+      const respond = (): void => {
+        if (res.writableEnded) return
+        res.writeHead(200, { 'Content-Type': 'application/json' })
+        res.end(JSON.stringify(this.answer(record.endpoint, envelope.payload)))
+      }
+      const p = envelope.payload ?? {}
+      const specific =
+        record.endpoint === 'room-chat'
+          ? `room-chat:${String(p['roomId'] ?? '')}`
+          : record.endpoint === 'chat'
+            ? `chat:${String(p['botId'] ?? '')}`
+            : null
+      const gate =
+        (specific !== null ? this.endpointGates.get(specific) : undefined) ?? this.endpointGates.get(record.endpoint ?? '')
+      if (gate !== undefined) void gate.then(respond)
+      else respond()
     })
   }
 
   private answer(endpoint: string | null, payload: Record<string, unknown> | undefined): unknown {
+    if (endpoint !== null && this.failingEndpoints.has(endpoint)) {
+      return { ok: false, error: { code: 'bot/unavailable', message: 'forced endpoint failure', details: {} } }
+    }
     if (endpoint === 'hello') {
       const hello = fixture('hello.json') as { value: Record<string, unknown> }
       const caps = this.customCapabilities ?? hello.value['capabilities']
@@ -411,9 +478,16 @@ export class FakeDsh {
       if (cursor !== undefined && cursor !== null && this.chatEarlierResponse !== null) {
         return { ok: true, value: this.chatEarlierResponse }
       }
+      if (this.botChatResponses.has(botId)) {
+        return { ok: true, value: this.botChatResponses.get(botId) }
+      }
       return { ok: true, value: this.chatResponse }
     }
     if (endpoint === 'room-chat') {
+      const roomId = (payload as { roomId?: unknown } | undefined)?.roomId
+      if (typeof roomId === 'string' && this.roomResponses.has(roomId)) {
+        return { ok: true, value: this.roomResponses.get(roomId) }
+      }
       return { ok: true, value: this.chatResponse }
     }
     if (endpoint === 'image') {

@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-release-duplicate-macos-package
+approach:
+  - '只改两处：`.github/workflows/package.yml` 的 `package` job 加 job 级 `if`，按「直接 push main 且 `head_commit.message` 以 `merge: dev → main` 开头」跳过；`scripts/workflows.test.mts` 加 2 条结构测试锁条件、job 级位置、触发器保留与负向，并断言前缀与 `scripts/release.mts` 对齐。t1 跑 actionlint + typecheck + `npx vitest run scripts/workflows.test.mts`（40 passed）+ build；t2 跑 622B 完整回归（期望 vitest 182 文件 / 2592 tests）+ verify 2/2。'
+decisions:
+  job-level-if:
+    decision: '在 `package.yml` 的 `package` job 上（`timeout-minutes: 60` 后、`strategy:` 前）加 `if: "${{ !(github.event_name == ''push'' && github.ref == ''refs/heads/main'' && startsWith(github.event.head_commit.message, ''merge: dev → main'')) }}"`（带 4 行说明注释），不改任何触发器、矩阵与步骤。'
+    rationale: '最小侵入且遵守 `ci-regression/ci-packaging-only`（`push: branches: [main]` 触发器必须保留）与 `ci-regression/ci-workflow-lint`（actionlint 校验通过）；GitHub 文档：reusable workflow 的 `github` 上下文取调用方、事件载荷同调用方——tag push 的 Release 调用时 ref 是 `refs/tags/v*`、`workflow_dispatch` 的 event_name 不同，都不会被跳过。'
+  merge-prefix-coupling:
+    decision: '跳过条件用 `startsWith(github.event.head_commit.message, ''merge: dev → main'')`，与 `scripts/release.mts` 的 `mergeMessage(version)`（`merge: dev → main，发布 ${version}`）前缀一致；结构测试断言两边对齐。'
+    rationale: 提交信息前缀是 release.mts 发布合并的唯一既有标记；断言对齐防止以后改消息格式静默让跳过失效（失效只回到重复打包、不损坏发布）。
+  no-spec-change:
+    decision: 不写 delta spec / delta tech：`ci-regression/ci-packaging-only` 的「package.yml 仅由 main 分支 push 触发（workflow_dispatch 手动与 workflow_call 复用入口除外）」只约束触发器，未变化；本单只改 job 执行条件（light lane）。
+    rationale: 现有技术标准仍成立（触发器保留），无需改 spec；硬改未变化的规则反而是漂移。
+  no-scene:
+    decision: 纯 CI/工作流技术改动，无用户可见角色流程，不写 delta-scene。
+    rationale: 场景路由只适用于有可观察行为流的需求；本单是工作流去重。
+alternatives:
+  - option: '删除 `package.yml` 的 `push: branches: [main]` 触发器，只留 `workflow_call` 与 `workflow_dispatch`。'
+    reason: 违反 `ci-regression/ci-packaging-only`（与 `scripts/workflows.test.mts` 锁），也改变既有 main push 打包行为。
+  - option: '用 `concurrency` + `cancel-in-progress: true` 让重复 run 互相取消。'
+    reason: 可能把 Release 需要的打包 run 取消掉或取消普通 main 打包，不确定保住哪一份；取消还会留下失败记录/半成品（结构测试负向锁住）。
+  - option: 改 `release.yml` 不 `workflow_call` package.yml，改为复用 main push 的 Package artifact。
+    reason: Release 需能从 tag 独立重跑，跨 run 复用 artifact 复杂且依赖另一工作流成功；改 `release.yml` 面更大。
+  - option: 在 package.yml 里用 `github.event_name == 'workflow_call'` 判断是否被复用。
+    reason: 不可行：GitHub 文档 reusable workflow 的 `github` 上下文取调用方，`workflow_call` 的 `github.event_name` 是调用方事件（tag push → 'push'），不是 'workflow_call'。
+risks:
+  - '跳过依赖发布合并提交信息前缀 `merge: dev → main`；若将来改 `release.mts` 的 mergeMessage 格式而不同步，条件失效 → 回到重复打包（不会损坏 Release）。结构测试断言两边对齐，改格式会打红提醒。'
+  - '若有人直接向 main push 一条以 `merge: dev → main` 开头的非发版提交，会被跳过打包（低风险；该前缀即发版合并约定）。'
+  - GitHub 对 reusable workflow `github` 上下文的实际行为若与文档不符（ref 取被调方而非调用方），条件为 false → Release 打包照跑，不会误跳过，只是重复打包仍在。
+  - 本单不解决 GitHub 托管 macOS runner 容量受限本身；只去掉重复打包降低冲突概率，若不巧仍被取消，仍按发版口径回滚不重试。
+  - 改动 `.github/workflows/package.yml` 必须过 actionlint（`ci-regression/ci-workflow-lint` MUST）；t1 门已含 actionlint rc=0。

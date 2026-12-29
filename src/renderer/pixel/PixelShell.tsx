@@ -3638,6 +3638,7 @@ export function Shell({ lang: propLang, platform, team, online, snapshot, atlas,
           team={team}
           capabilities={helloCaps}
           readOnly={readOnly}
+          online={online}
           onClose={() => setPanel('none')}
         />
       )}

@@ -19,7 +19,8 @@ function cleanEnv(xdgDir: string): Record<string, string> {
 async function launchApp(userDataDir: string, xdgDir: string, extraArgs: string[] = []): Promise<ElectronApplication> {
   return electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, ...extraArgs],
-    env: cleanEnv(xdgDir)
+    env: cleanEnv(xdgDir),
+    timeout: 30_000
   })
 }
 
@@ -34,6 +35,72 @@ async function waitForWindowByUrl(app: ElectronApplication, predicate: (url: str
     await new Promise((r) => setTimeout(r, 100))
   }
   throw new Error(`timed out waiting for window; current=${app.windows().map((w) => w.url()).join(', ')}`)
+}
+
+/** 点击会关闭该窗口的按钮：点击动作本身与 window.close() 抢先后 Playwright 会报 Target page closed，窗口确已关即视为点击成功。 */
+async function clickClosing(win: Page, selector: string): Promise<void> {
+  await win.locator(selector).click().catch((e) => {
+    if (!win.isClosed()) throw e
+  })
+}
+
+// 【mode-switcher:438 取证】用例 5 的 `#load-failed` 15 秒未出现的偶发（只在 fix-flaky-test-timing 第 3 轮出现过一次，根因未定）：
+// 失败时附上现场诊断（可见 section、window.dsh.getState()、窗口列表、页面 URL），用来区分「主进程卡住」「getState 晚到覆盖推送」等假设。
+// 只在失败路径调用，每项 5 秒超时保护、不抛错；不改断言与超时值。
+async function loadFailedDiagnostics(page: Page, app: ElectronApplication): Promise<string> {
+  const guard = async (label: string, fn: () => Promise<unknown>): Promise<string> => {
+    let timer: NodeJS.Timeout | undefined
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error('5 秒超时')), 5_000)
+    })
+    try {
+      const value = await Promise.race([fn(), timeout])
+      return `${label}: ${typeof value === 'string' ? value : JSON.stringify(value)}`
+    } catch (err) {
+      return `${label}: (未取到：${err instanceof Error ? err.message : String(err)})`
+    } finally {
+      if (timer) clearTimeout(timer)
+    }
+  }
+  const lines: string[] = []
+  lines.push(await guard('页面 URL', async () => page.url()))
+  lines.push(
+    await guard('可见 section id', () =>
+      page.evaluate(() => {
+        const ids = Array.from(document.querySelectorAll('section'))
+          .filter((s) => !s.hidden)
+          .map((s) => s.id)
+        return ids.length > 0 ? ids : ['(无)']
+      })
+    )
+  )
+  lines.push(
+    await guard('window.dsh.getState()', () =>
+      page.evaluate(async () => {
+        // preload 的 getState 是 ipcRenderer.invoke 的返回（Promise），必须 await 再序列化，否则只会得到 {}
+        const dsh = (window as unknown as { dsh?: { getState?: () => Promise<unknown> } }).dsh
+        if (!dsh || typeof dsh.getState !== 'function') return '(无 window.dsh.getState)'
+        return JSON.stringify(await dsh.getState())
+      })
+    )
+  )
+  lines.push(
+    await guard('app.windows() URL', async () =>
+      app.windows().map((w) => (w.isClosed() ? '(closed)' : w.url()))
+    )
+  )
+  return lines.join('\n')
+}
+
+async function expectLoadFailedVisible(page: Page, app: ElectronApplication): Promise<void> {
+  try {
+    await expect(page.locator('#load-failed')).toBeVisible({ timeout: 15_000 })
+  } catch (err) {
+    const diag = await loadFailedDiagnostics(page, app)
+    throw new Error(
+      `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}\n--- 现场诊断 ---\n${diag}`
+    )
+  }
 }
 
 async function clickMenuItem(app: ElectronApplication, menuLabel: string, itemLabel: string): Promise<void> {
@@ -180,7 +247,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       // 通过设置窗口保存带 token 的地址，建立 persist:dsh 会话
       const settings = await openSettingsViaMenu(app)
       await settings.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
-      await settings.locator('#save').click()
+      await clickClosing(settings, '#save')
       await expect.poll(() => settings.isClosed()).toBe(true)
 
       await expect(pixelPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
@@ -338,7 +405,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
 
       const settings1 = await openSettingsViaMenu(app)
       await settings1.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
-      await settings1.locator('#save').click()
+      await clickClosing(settings1, '#save')
       await expect.poll(() => settings1.isClosed()).toBe(true)
       await expect(pixelPage.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
 
@@ -428,7 +495,8 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await mainPage.waitForLoadState('domcontentloaded')
 
       // 不可达错误页显示干净地址与 reasons.ts 的「连接被拒绝」文案
-      await expect(mainPage.locator('#load-failed')).toBeVisible({ timeout: 15_000 })
+      // （经 expectLoadFailedVisible：mode-switcher:438 的 15 秒未出现偶发取证，失败时附现场诊断）
+      await expectLoadFailedVisible(mainPage, app)
       await expect(mainPage.locator('#failed-url')).toHaveText(deadUrl)
       await expect(mainPage.locator('#failed-reason')).toContainText('连接被拒绝')
 
@@ -436,7 +504,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await mainPage.locator('#change-url').click()
       const settings1 = await waitForWindowByUrl(app, (u) => u.includes('view=settings'))
       await settings1.waitForLoadState('domcontentloaded')
-      await settings1.locator('#cancel').click()
+      await clickClosing(settings1, '#cancel')
       await expect.poll(() => settings1.isClosed()).toBe(true)
 
       // 重启 fake 在原端口上，点击重试恢复（此时无 cookie → 401 重认证页）
@@ -449,7 +517,7 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       const settings2 = await waitForWindowByUrl(app, (u) => u.includes('view=settings'))
       await settings2.waitForLoadState('domcontentloaded')
       await settings2.locator('#settings-url').fill(`${fake.baseURL}?token=${VALID_TOKEN}`)
-      await settings2.locator('#save').click()
+      await clickClosing(settings2, '#save')
       await expect.poll(() => settings2.isClosed()).toBe(true)
       await waitForRemoteHeading(app, 'harness /')
     } finally {

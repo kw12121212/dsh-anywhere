@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-chat-markdown-contrast
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '修聊天 Markdown 气泡的三处对比度（经典界面，像素聊天复用同一气泡组件）：① `MarkdownText` 新增 `surface: Color = MaterialTheme.colorScheme.surface` 形参并经 `CollapsibleMessageBody` 透传；`MdCodeBlock` 以 `val codeInk = pixelAccentInk(colors.codeBg.compositeOver(surface))` 取实际代码块底上的纯黑/纯白可读色，代码块标题（「代码/Code」）与「复制/Copy」按钮改用它（复制按钮不再用 `MaterialTheme.colorScheme.primary`），任意主题/明暗下均 ≥4.5（修掉 mono 两档复制按钮 1.00、moonlight 深色标题 3.98 等十档 8 档 <4.5）；② `MessageBubble`（BotChatPage.kt）与 `RoomMessageBubble`（RoomChatPage.kt）的 `markdownMuted` 对 `fromUser && !flat` 仍用 `onPrimaryContainer`，其余（bot/flat）改用 `MaterialTheme.colorScheme.onSurfaceVariant`（0.7）取代 `colors.inkMuted`（浅 0.52/深 0.56），浅色五档 bot 气泡列表标记由 3.26–3.77 提到 ≥5.5；两处气泡按 `flat -> surface`、`fromUser -> primaryContainer`、否则 `surfaceContainer` 计算 `markdownSurface` 并传给 `MarkdownText`/`CollapsibleMessageBody`（`surface = surface`）。新增 `scripts/android-chat-markdown-contrast.test.mts`：源码结构断言（新形参、codeInk 计算与两处文字用 codeInk、复制按钮不再用 primary、气泡 muted 选择与 surface 透传、Collapsible 两处 MarkdownText 透传）+ tokens 对比度实算（10 个内置主题明暗：新 codeInk 对实际 codeBg 合成色 ≥4.5、旧 userText 对 moonlight 深 codeBg 3.98 <4.5、旧 accent 对 user codeBg 十档 8 档 <4.5 含 mono 1.00、新 onSurfaceVariant 0.7 对 bubble/card ≥4.5、旧 inkMuted 浅色五档 <4.5）。红/绿/变异、t1（vitest + :app:assembleDebug + :app:testDebugUnitTest）、t2（622B 完整回归 + verify 2/2）。'
+  why:
+    - 12-25 两单对比度收口后的残余（12-26 08:00 清单列为优先小单）：自己消息代码块「复制」按钮沿用 `MaterialTheme.colorScheme.primary`——十档里 8 档 <4.5，mono 明暗两档 1.00，几乎不可见；moonlight 深色代码块标题用 userText 压 codeBg 只有 3.98；bot 气泡（及 flat）列表标记用 `colors.inkMuted` 在五个浅色主题只有 3.26–3.77。三处均在同一套气泡/Markdown 组件（MarkdownText.kt、CollapsibleMessage.kt、BotChatPage.kt、RoomChatPage.kt），改动面小、可用 tokens 实算与结构测试钉住，不触及主题主配色与令牌。
+scope:
+  in:
+    - 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText.kt：`MarkdownText` 加 `surface: Color = MaterialTheme.colorScheme.surface` 并传给 `MdCodeBlock`；`MdCodeBlock` 加 `surface: Color` 形参，`val codeInk = pixelAccentInk(colors.codeBg.compositeOver(surface))`，标题与复制按钮 `color = codeInk`（复制按钮不再用 primary）。'
+    - 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt、RoomChatPage.kt、CollapsibleMessage.kt：两个气泡的 `markdownMuted` 改 `if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant`；新增 `markdownSurface`（flat -> surface，fromUser -> primaryContainer，否则 surfaceContainer）并在 MarkdownText/CollapsibleMessageBody 调用处传 `surface = markdownSurface`；`CollapsibleMessageBody` 加 `surface: Color = MaterialTheme.colorScheme.surface` 并透传给其内两处 MarkdownText。'
+    - scripts/android-chat-markdown-contrast.test.mts：源码结构断言 + tokens 对比度实算（10 主题明暗的新/旧数值）；t1/t2 门、红/绿/变异、CLOSURE。
+    - scripts/android-own-message-markdown-contrast.test.mts：同步最小适配——MUTED_VAL 改为新表达式 `if (fromUser && !flat) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurfaceVariant`，MdCodeBlock 标题断言由 `color = muted` 改为 `color = codeInk`（其余断言与 tokens 实算保持）。
+  out:
+    - 不改经典界面全局「强调色当文字」（TextButton/链接/发送者名等 93 处 `colorScheme.primary` 与主题 primary 取值；改 primary 会牵动所有主题配色与填充按钮，属主题级设计、需老板拍板，记残余另评估）；不改 `MdTable` 的复制表格/展开按钮 primary；不改 tokens/颜色令牌、PixelTheme、teamColorScheme；不改其它 UI/行为；不处理场景缩放 6→5 档、loadEarlier 残余、B 签名门 NIT、两条 e2e 偶发。
+unchanged_behavior:
+  - 自己消息气泡列表标记/代码块标题的既有对比度（10 档 ≥4.5）保持；bot 气泡正文与代码块正文颜色（Surface/ContentColor 的 onSurface）不变；flat 布局、像素主题 0.7 弱化口径、全部主题配色与令牌不变。
+  - 不传 `surface` 的既有调用（StreamingBubble、BotTaskDetailPage）走默认 `MaterialTheme.colorScheme.surface`，行为仍为可读（codeInk 由默认 surface 与 codeBg 合成算出）；`MdCodeBlock`/`MdTable` 的结构与交互、复制回调、链接语义色不变。

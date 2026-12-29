@@ -148,7 +148,7 @@ categories:
     lesson-4cb769:
       title: 延后投递的操作快照目标归属时，对账用的顺序值必须一起快照，不能留到投递时取当前聊天的值
       status: promoted
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/architecture/lesson-4cb769.yaml
   coding:
     post-ec9ab1:
@@ -354,8 +354,28 @@ categories:
     executor-6b2b2f:
       title: 界面线程直接发起、由 executor 作废的在途标记要先置位再捕获代际，否则过期回调不复位会卡死
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/coding/executor-6b2b2f.yaml
+    android-edge-to-edge-ime-lift-single-layer-92c82a:
+      title: android-edge-to-edge-ime-lift-single-layer
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/android-edge-to-edge-ime-lift-single-layer-92c82a.yaml
+    state-feed-online-484e24:
+      title: 连接 state 就绪判定不能绑定 feed 代际，要用只在离开 ONLINE 时失效的标志
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/state-feed-online-484e24.yaml
+    modifier-offset-animatecontentsize-offset-animat-0f2921:
+      title: 用 Modifier.offset 平移带 animateContentSize 的节点时，offset 必须排在 animateContentSize 之前
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/modifier-offset-animatecontentsize-offset-animat-0f2921.yaml
+    drop-1-b8ae99:
+      title: 防抖自动保存界面状态时，首帧和恢复未完成时的默认值不能落盘，.drop(1) 不够
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/drop-1-b8ae99.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -644,7 +664,7 @@ categories:
     since-live-toctou-18fcd3:
       title: 活跃宿主上的 since+live 增量探针存在 TOCTOU 竞态
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/since-live-toctou-18fcd3.yaml
     must-given-2ff983:
       title: 写「不重绘」类 MUST 的组件用例时，GIVEN 要同时覆盖「未显示区域有状态推进」（走动、计时态），不能只覆盖「未显示区域有多帧动画」
@@ -729,7 +749,7 @@ categories:
     lesson-25ecd5:
       title: 异步读取本机持久化状态的组件要测「读取尚未返回」的窗口：同步替身会让单测全绿
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/lesson-25ecd5.yaml
     lesson-9b8f29:
       title: 方案预审写明的已知限制要逐条映射到测试设计：别用画面上看不出差别的载体写像素断言
@@ -819,8 +839,138 @@ categories:
     lesson-b4c0a1:
       title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/lesson-b4c0a1.yaml
+    compose-color-lerp-oklab-srgb-0ec2d3:
+      title: 用脚本镜像平台图形库的颜色计算前先验证等价：Compose 的 Color.lerp 走 Oklab，不是 sRGB 逐通道插值
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/compose-color-lerp-oklab-srgb-0ec2d3.yaml
+    lesson-a7d152:
+      title: 源码文本的词法扫描必须先匹配字符串字面量再匹配注释，并配可失败的最小样本自检
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-a7d152.yaml
+    animator-duration-scale-1-0-bb2469:
+      title: 动画相关的布局改动，模拟器验收必须在 animator_duration_scale=1 与 0 两种设置下各实测一遍，并在证据里写明该设置
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/animator-duration-scale-1-0-bb2469.yaml
+    dom-04ecd5:
+      title: 固定等待、固定拍数或「一段时间没在动」的静止窗口都不能证明异步更新已落地：要等持久状态变化（文本、DOM 条件、与更新前基准帧不同）
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/dom-04ecd5.yaml
+    e2e-98a647:
+      title: e2e 轮询「一段时间内有无变化」时每轮只采样一小段、两轮之间有空隙会漏掉更新：要在页面内连续采样、不留空隙
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-98a647.yaml
+    lesson-907d06:
+      title: 断言某次操作发出的请求时不要用最后一个或顺序位：先记请求总数基线，再断言新增请求里包含目标载荷
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/lesson-907d06.yaml
+    lesson-c6f6f9:
+      title: 给既有偶发设计加延迟的复现实验前，先核夹具的记录时机与副作用的触发时机，延迟要加在断言真正依赖的那一步
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-c6f6f9.yaml
+    e2e-3-340985:
+      title: 像素场景 e2e 的「静止画面」与「首次变化」类断言会撞上环境生物换格：它每 20 拍尝试走一步、可能原地不动（不冻结时首次重绘约 5.3 秒），减少动态效果也不阻止重绘；要避开或固定该节拍，不能只靠等待
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/e2e-3-340985.yaml
+    1-fbc13d:
+      title: 「让机制停住」的测试手法（劫持定时器、冻结节拍、屏蔽刷新）要用机制处的正信号自检生效：给被截掉的那一次计数并等它 ≥1，不能用「一段时间内没变化」当守卫，还要用关掉机制的变异验证会红
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/1-fbc13d.yaml
+    touched-promise-88bf06:
+      title: 挂载时异步读取初始值并写进受控输入框的组件，晚到的初始值要给用户已输入的值让路（touched 守卫）；只读 / 已绑定等用户输入本就不能保存的状态例外、以初始值为准；用未决 Promise 替身先红后绿，并用关掉守卫的变异验证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/touched-promise-88bf06.yaml
+    e2e-window-page-evaluate-5c6887:
+      title: e2e 要反复与大块基准数据（整帧、长数组等）比较时，把基准留在页面内（window 上的类型化数组）、跨进程只回传判定结果（差异数 / 布尔）；不要每轮把整块数据经 page.evaluate 参数来回序列化——单次可达数秒，会把轮询上限吃光
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-window-page-evaluate-5c6887.yaml
+    e2e-3250e0:
+      title: e2e 时序窗口类残余的对照实验要枚举「运行范围 × 时序扰动」的组合，漏组合会把可复现误判成不可复现
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-3250e0.yaml
+    e2e-beforeall-hook-hook-hook-timeout-9fa7fe:
+      title: e2e beforeAll hook 内未显式限时的步骤共享 hook 预算，失败只报通用 hook timeout
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/e2e-beforeall-hook-hook-hook-timeout-9fa7fe.yaml
+    playwright-tmp-userdatadir-tmp-6c1cb4:
+      title: Playwright 超时后遗留的 /tmp userDataDir 是故障现场，清理 /tmp 前先归档
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/playwright-tmp-userdatadir-tmp-6c1cb4.yaml
+    expect-throw-console-error-teardown-app-close-105c62:
+      title: 包装 expect 的失败诊断要在 throw 前先 console.error：teardown（如 app.close）挂死时，抛出的诊断会随用例超时一起丢失
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/expect-throw-console-error-teardown-app-close-105c62.yaml
+    unconfigured-94c12c:
+      title: 给未复现的偶发加失败诊断时，先用可构造的故障（如非法配置 → unconfigured）走通诊断分支并逐项核对输出
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/unconfigured-94c12c.yaml
+    log-412392:
+      title: 取证脚本重跑前先把上一轮原件另存：阶段开头清空 log 与固定文件名会让首轮（尤其是暴露缺陷的那轮）被覆盖
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/log-412392.yaml
+    e2e-spec-scripts-test-mts-t2-30ecaf:
+      title: 改 e2e spec 的字面写法前先搜 scripts/*.test.mts 有没有按源码字面守卫它的测试：换掉写法会确定性打红守卫，而范围门若不放行守卫文件会卡在 t2
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-spec-scripts-test-mts-t2-30ecaf.yaml
+    helper-textcontent-alltextcontents-4030ed:
+      title: 断言 helper 的轮询里不要做「可见性 + 读取」两步等待：页面整块重画会把元素在两步之间撤掉，第二步 textContent() 干等到上限 → 假红；用 allTextContents() 一次取回、空即视为没有
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/helper-textcontent-alltextcontents-4030ed.yaml
+    helper-catch-a75ce4:
+      title: 包装断言的 helper 在 catch 里重抛时带上原始错误并把现场采集各自兜底；配套的源码守卫要先剥注释行再查片段与顺序——否则诊断盖掉真因、守卫被注释或空返回绕过
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/helper-catch-a75ce4.yaml
+    every-typed-array-new-n-o-n-099ea3:
+      title: 测试辅助不要在 every / 循环回调里重复转换或复制整块缓冲：typed array 之间 new 一次是真复制，n 个元素各复制一次就是 O(n²)；用例慢先看辅助函数，再谈加超时
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/every-typed-array-new-n-o-n-099ea3.yaml
+    0-9a4b3e:
+      title: 等窗 / 探测脚本必须查子进程返回码，并先带正样本自检——先证明它能看见一个已知存在的进程和锁，再信它报的 0
+      status: active
+      occurrences: 3
+      path: .strict-spec-driven/lessons/testing/0-9a4b3e.yaml
+    lesson-c8d501:
+      title: 放宽测试里的等待预算前，先查产品有没有兜底轮询：预算必须短于兜底周期，否则「立即刷新」坏了会被兜底救回、用例层面测不出来
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/lesson-c8d501.yaml
+    timeout-950e1c:
+      title: 测「离默认超时还剩多少余量」要把默认与显式预算按调用点分开再下结论：把显式 timeout 的长等待算到默认头上，会得出假的「快假红」
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/timeout-950e1c.yaml
+    lesson-bb9f33:
+      title: 评审残余在动产品代码前，先用真实控制器复现；复现不出就不修
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-bb9f33.yaml
+    lesson-2417c6:
+      title: 给旧验收失败归因前，先查验收构建之后有没有相关修复
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-2417c6.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1127,6 +1277,31 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/gradle-xml-115c6b.yaml
+    lesson-e82822:
+      title: 跨群同源清单派单前查重
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/lesson-e82822.yaml
+    kotlin-427c14:
+      title: 完整回归前先结束自己构建留下的空转 Kotlin 编译守护进程，负载型超时先查环境
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/tooling/kotlin-427c14.yaml
+    umask-077-dsh-access-umask-a67055:
+      title: 完整回归命令外层不要设 umask 077：dsh-access 夹具权限断言依赖默认 umask
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/umask-077-dsh-access-umask-a67055.yaml
+    tasks-yaml-bash-n-535b89:
+      title: tasks 门命令落盘后必须从 YAML 取回再 bash -n 并实跑：块标量里的反斜杠转义是字面量，不取回查不出
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/tooling/tasks-yaml-bash-n-535b89.yaml
+    main-push-package-tag-push-release-macos-runner-048c15:
+      title: 发版时 main push 的 Package 与 tag push 的 Release 对同一提交各排一份打包：macOS 托管 runner 容量紧张时互抢排队被取消；reusable workflow 的 github 上下文取调用方，去重按 github.ref 判断
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/main-push-package-tag-push-release-macos-runner-048c15.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
@@ -1206,7 +1381,7 @@ categories:
     lesson-547858:
       title: 换配色槽位要按「文字色 × 实际底色」成对核对比度，选中态与强调色底最容易漏
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/ui/lesson-547858.yaml
     border-hover-css-computed-fbce32:
       title: 内联 border 简写会盖过 :hover 的边框变色：要悬停变化的属性写进 CSS 类，并用真实指针断言 computed 值

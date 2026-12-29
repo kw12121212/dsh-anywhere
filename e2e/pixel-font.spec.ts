@@ -80,7 +80,8 @@ async function openOnline(fake: FakeDsh, lang: Lang, dpr: number): Promise<Sessi
   seedPixelMode(userDataDir)
   const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, `--force-device-scale-factor=${dpr}`, '--disable-lcd-text'],
-    env
+    env,
+    timeout: 30_000
   })
   const close = async (): Promise<void> => {
     try {

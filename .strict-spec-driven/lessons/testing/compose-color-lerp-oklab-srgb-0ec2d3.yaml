@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: compose-color-lerp-oklab-srgb-0ec2d3
+  title: 用脚本镜像平台图形库的颜色计算前先验证等价：Compose 的 Color.lerp 走 Oklab，不是 sRGB 逐通道插值
+category: testing
+status: active
+created_at: '2026-12-26T05:29:03.143Z'
+updated_at: '2026-12-26T05:29:03.143Z'
+context: fix-android-chat-table-contrast 给 readableAccentOn（强调色朝纯黑 / 纯白逐级 lerp，取首个对比度 ≥ 4.5 的中间色）写 tokens 实算测试：用 TypeScript 镜像 Kotlin 实现并据此断言各主题的对比度与步数，design 写明「镜像同一算法」。
+observation: '测试把 Color.lerp 写成 sRGB 逐通道线性插值；实现评审直接调用编译产物算出 Compose 的 lerp 实际在 Oklab 里插值（红→黑取一半是 #630000，逐通道应为 #800000），40 档里 13 档步数不同。产品代码每一步都拿真实 lerp 的结果再算对比度，所以 40 档仍全部达标（真实最低 4.501，镜像写的是 4.51）；但测试里的最低值与步数不是真机数值，交接与 design 的「同一算法」说法不成立。'
+takeaway: 在测试里用另一种语言镜像平台 UI 框架（Compose、Skia、浏览器 CSS）的颜色计算时，不要按名字想当然写成 sRGB 逐通道算术：先用编译产物或现成实现对拍几组已知颜色，确认色彩空间与舍入口径一致，再把「与实现同式」写进注释与设计；对不上就把测试标成近似，数值断言只保证方向与阈值，并靠平台侧的行为验证兜底。
+applies_when: 在单测或 tokens 实算里用脚本语言重写平台 UI 框架的颜色函数（lerp、混色、合成、色彩空间转换、亮度）并据此写数值断言时
+occurrences:
+  - origin: fix-android-chat-table-contrast（实现评审 R1 NIT 1，2026-12-26）
+    date: '2026-12-26'
+    evidence: 'evidence/review/impl-review-r1.md 的 NIT 1 与事实错误；impl-r1-probe/P.java、calc.txt（红→黑取一半 = #630000）；scripts/android-chat-table-action-contrast.test.mts 的 lerp 镜像'

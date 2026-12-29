@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: playwright-tmp-userdatadir-tmp-6c1cb4
+  title: Playwright 超时后遗留的 /tmp userDataDir 是故障现场，清理 /tmp 前先归档
+category: testing
+status: active
+created_at: '2026-12-27T18:26:28.605Z'
+updated_at: '2026-12-27T18:26:28.605Z'
+context: pixel-chat-rich e2e 的 beforeAll hook 超时后 Playwright 结束 worker，openPixelChat 的清理没被执行，mkdtempSync(join(tmpdir(), "dsh-office-chat-rich-e2e-")) 建的目录留在 /tmp。
+observation: 2026-12-27 08:46 那轮超时的目录在 /tmp 留了一天多；12-28 铁匠做实现评审时只读它：Electron 约 0.2 秒起来（DevToolsActivePort、Crashpad/client_id、GPU 缓存 08:46:18 已写）、Local State 08:46:28 更新、之后没有任何窗口数据，与「Electron 已起、launch 握手没完成」的对照目录一致——原始偶发由此定位到 electron.launch 握手未完成，而探针按原路径复跑 3 轮都没能复现。
+takeaway: e2e 出现 hook timeout 或进程被结束后，先看 /tmp 有没有留下的测试 userDataDir（按 mkdtemp 前缀找），它是比复跑更直接的证据；清理 /tmp（自己做或请别人做）之前先 cp -a 归档到证据树并出清单与校验（逐条目比对文件 sha256、链接目标、目录）。排查卡在哪一步时先核各步默认上限：预算能被耗光而不点名的只有默认上限更大的那几步。
+applies_when: e2e 出现 hook timeout 或 worker 被结束后排查根因，或准备清理 /tmp 里的 dsh-*-e2e-* 测试目录时。
+occurrences:
+  - origin: fix-chat-rich-beforeall-timeout
+    date: '2026-12-28'
+    evidence: ~/.local/share/dsh-handoff/fix-chat-rich-beforeall-timeout/evidence/impl/original-failure-ssogfj/（cp -a，14 条目：7 文件 / 3 链接 / 4 目录）与 original-failure-ssogfj.MANIFEST.txt（源 vs 归档逐项相同）；evidence/review/impl-review-r1.md。

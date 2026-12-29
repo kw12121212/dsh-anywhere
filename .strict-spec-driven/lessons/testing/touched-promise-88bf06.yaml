@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: touched-promise-88bf06
+  title: 挂载时异步读取初始值并写进受控输入框的组件，晚到的初始值要给用户已输入的值让路（touched 守卫）；只读 / 已绑定等用户输入本就不能保存的状态例外、以初始值为准；用未决 Promise 替身先红后绿，并用关掉守卫的变异验证
+category: testing
+status: active
+created_at: '2026-12-27T11:17:41.083Z'
+updated_at: '2026-12-27T11:17:41.083Z'
+context: 修 dsh-anywhere 像素设置「关于 DSH Office」页的更新源输入框（fix-about-source-late-snapshot）：SettingsAboutTab 挂载时经异步 IPC（officeAboutInfo）读取已存更新源，并在 then 回调里 setSourceInput 恢复输入框
+observation: 'e2e pixel-about-update.spec.ts:204 偶发红：fill(url) 后点保存，状态是「更新源已清除」而不是「已保存」。根因是挂载快照晚于用户输入到达（负载下 IPC 变慢；铁匠在真 Electron 里只把应答延迟 40ms 就复现同一文案），then 里无条件 setSourceInput(data.updateSource ?? "") 把刚输入的值重置为空，保存于是发出空串、主进程清源。既有 7 条单测的 officeAboutInfo 替身即时返回，这个窗口从未被测到。首版守卫「用户触碰后快照让路」又引入退化：已绑定家里电脑（homeBound: true，输入框只读、保存 / 清除禁用）且快照到达前用户已输入时，只读框停在未保存内容上、不显示已存源，违反规格 old-settings-while-bound（MUST）——铁匠 R1 阻塞 B1；订正为 data.homeBound === true || !touched。'
+takeaway: '挂载时异步读取初始值再写进受控输入框（或任何用户可编辑状态）的组件，晚到的初始值不得覆盖用户已经输入 / 保存 / 清除过的值：用 ref 记 touched（输入、保存、清除都置位），初始值只在未触碰时写入。但「让路」要有例外：用户输入本就不能保存的状态（只读、已绑定、被策略锁定）下初始值才是真相，必须以快照为准，否则会出现「只读框停在未保存内容上」的新退化——加守卫时逐个核对这些状态并各写一条用例。验证：替身返回未决 Promise、先输入再 resolve（旧代码必红）；绑定态单独一条（先输入再 resolve homeBound: true，断言显示已存源且只读）；保存 / 清除在途时快照才到也各置位并测；用关掉守卫、去掉某一处置位的变异确认对应用例会红。相邻教训：要测「读取尚未返回」窗口见 lesson-25ecd5；守卫要用关掉规则的变异验证见 lesson-06748f、lesson-b4c0a1。'
+applies_when: 渲染层组件挂载时经异步 IPC 或网络读取初始值并写进用户可编辑的受控输入（或其它用户可改状态），尤其是写入发生在一个 then / await 回调里——写守卫、评审这类组件，或排查「输入被清空 / 保存发出空值 / 只读框显示未保存内容」类偶发时；以及给这类组件加「初始值让路」规则时，需要核对只读 / 绑定等用户输入不能保存的状态
+occurrences:
+  - origin: fix-about-source-late-snapshot（铁匠实现评审 R1 阻塞项 B1，返工后 R2 通过）
+    date: '2026-12-27'
+    evidence: ~/.local/share/dsh-handoff/fix-about-source-late-snapshot/evidence/impl/probe-late-snapshot.log（旧红：输入被重置为空；新绿）、probe-b1.log（绑定态旧红：value 停在 typed URL；NIT 清除在途变异红；新绿 10 passed）；~/.local/share/dsh-handoff/fix-about-source-late-snapshot/evidence/review/impl-review-r1.md §1–§2（真 Electron 快照延迟 40ms 复现旧文案，新版 0 / 40 / 80 / 800ms 全绿）与 impl-r1-probe/；~/.local/share/dsh-handoff/fix-about-source-late-snapshot/evidence/review/impl-review-r2.md §1（四种变异各红）与 impl-r2-probe/v-mutations.log

@@ -6,8 +6,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.luminance
 import work.keepwriting.core.DesignTokens
 import work.keepwriting.core.TeamPrefs
+import work.keepwriting.dshanywhere.pixelAccentInk
 
 /**
  * ui/theme 是 app 视觉基准的唯一出处（android-theme-system；tech 规则 app-color-literals-in-theme）：
@@ -172,4 +175,27 @@ fun AppTheme(
             content()
         }
     }
+}
+
+/** WCAG 对比度（两侧相对亮度取高 / 低后按 (L+0.05)/(L+0.05) 求比），与测试里的实算同口径。 */
+internal fun contrastOn(a: Color, b: Color): Float {
+    val la = a.luminance()
+    val lb = b.luminance()
+    val hi = maxOf(la, lb)
+    val lo = minOf(la, lb)
+    return (hi + 0.05f) / (lo + 0.05f)
+}
+
+/**
+ * 压在 [surface] 上仍可读的强调色：强调色本身已 ≥ 4.5 就原样返回；否则朝该表面上更可读的纯黑 / 纯白
+ * （[pixelAccentInk]）分 20 步逐级靠近，取首个 ≥ 4.5 的中间色，尽量保住强调色观感；兜底纯黑 / 白。
+ */
+internal fun readableAccentOn(accent: Color, surface: Color): Color {
+    if (contrastOn(accent, surface) >= 4.5f) return accent
+    val target = pixelAccentInk(surface)
+    for (step in 1..20) {
+        val candidate = lerp(accent, target, step / 20f)
+        if (contrastOn(candidate, surface) >= 4.5f) return candidate
+    }
+    return target
 }

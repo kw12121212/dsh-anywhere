@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-town-creature-step
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '只改 `e2e/pixel-town-scene-spec.spec.ts`（不改产品代码、不改其它测试）：新增 `freezeSceneBeat(page)` helper——`page.evaluate` 里包装 `window.setTimeout`，只丢弃 delay===150 的排程（其余原样透传）、把截到的次数记在 `window.__droppedBeats`，再用 `expect.poll` 等计数 ≥1（确实截到动画时钟的下一拍，否则报「应截到动画时钟的下一拍（没截到说明 BEAT_MS 或时钟接线变了）」），并等 400ms 让已排队的最后一拍落地；「小镇全景」用例在 `emulateMedia({ reducedMotion: ''reduce'' })` 之后调用它固定场景节拍，再做静止断言与亮窗首次变化采样：原「减少动态效果应先把场景冻结」的 200ms 检查改为固定节拍后的静止检查，另保留一条 `diffAfter(page, 3300)` 辅助静止检查；原 live 落地、静止 200/400ms、四条 `top/bottom/left/right` 窗行/门列断言语义与阈值不变；四条范围断言的失败消息带上变化框（`minX/maxX/minY/maxY` 画布物理像素与像素数，落地上单 NIT）。目标：消除环境生物（狗/蝴蝶）每 20 拍尝试走一步（目标格不合法则原地不动）对「静止画面不再变化」与首次变化采样器的干扰（机器变慢或 live 延迟 1200ms 时误红）。'
+  why:
+    - '`fix-pixel-town-bright-window-poll` 铁匠实现评审 R1 的残余（`~/.local/share/dsh-handoff/fix-pixel-town-bright-window-poll/evidence/review/impl-review-r1.md` §3、CLOSURE §6）：环境生物（狗/蝴蝶）每 20 拍（20 × 150ms ≈ 3 秒）按哈希方向尝试走一步（目标格不合法则原地不动），`states-reduced-motion` 的 `affectsScene=false`、减少动态效果也不阻止重绘（`staticSignature` 注释写明属产品设计）；首次重绘约在 5.3 秒、之后还有数秒空档，机器变慢（冻结前人为多等 1850–2300ms）会红在「静止画面不再变化」（Received 236），live 延迟 1200ms 时新采样器先抓到生物换格误红（bottom 143 > 113，900ms 绿）。既有 lesson `testing/e2e-3-340985` 要求「避开或固定该节拍，不要靠加超时或加长等待」。本单一固定场景节拍。'
+scope:
+  in:
+    - 'e2e/pixel-town-scene-spec.spec.ts（单文件）：新增 `freezeSceneBeat(page)`——`page.evaluate` 包装 `window.setTimeout`，`timeout === 150` 时 `window.__droppedBeats` 计数加一后直接 `return 0` 不排程、其余 delay 原样透传；返回前用 `expect.poll` 等 `__droppedBeats >= 1`（超时消息：应截到动画时钟的下一拍（没截到说明 BEAT_MS 或时钟接线变了）），再 `await page.waitForTimeout(400)` 等最后一拍落地；「小镇全景」用例 `emulateMedia({ reducedMotion: ''reduce'' })` 后调用它；首条静止检查 message 改为 `''场景节拍冻结后画面应静止''`，并保留 `diffAfter(page, 3300)` 作辅助静止检查；原 live 落地、静止 200/400ms、采样器与四条 top/bottom/left/right 断言保留；四条范围断言消息附变化框（`变化框：minX=… maxX=… minY=… maxY=…（画布物理像素，共 … 像素）`）；注释同步（lesson e2e-3-340985、固定节拍原因、计数自检才是真正的守卫、3300ms 只是辅助；删掉「3300ms 自检稳定变红」「减少动态效果下没有可见动画时不重绘」等不准确表述）。'
+    - 验证与证据（归档 `~/.local/share/dsh-handoff/fix-pixel-town-creature-step/evidence/impl/`）：`repro-pin.log`（/tmp 副本沙盒，严格整行标记）——新版 spec 慢机模拟（`freezeSceneBeat` 前插 `waitForTimeout(2000)`）绿 → `PIN_NEW_SLOW_GREEN`；新版 + live 推送延迟 1200ms 绿 → `PIN_NEW_LIVE1200_GREEN`；旧版（基点 `00192af2`）同条件对照（`PIN_OLD_LIVE1200_RED`；旧版多等 2000ms 那轮绿照实写 `PIN_OLD_SLOW_GREEN`）；`PIN_ALL_OK`。B1 返工追加（同一日志或 `repro-b1.log`）：改后正常构建 2 轮绿 → `PIN_REWORK_NORMAL_2X_GREEN`；慢机 2000ms 与 live 延迟 1200ms 各 1 轮绿 → `PIN_REWORK_SLOW_GREEN`、`PIN_REWORK_LIVE1200_GREEN`；沙盒产品 `BEAT_MS` 改 200 → 红且消息点名「应截到动画时钟的下一拍」 → `PIN_BEAT_200_RED`；沙盒包装失效（`timeout === -1`、不计数）→ 轮询超时红 → `PIN_NOOP_RED`；`PIN_REWORK_ALL_OK`。`repeat-town-5x.log`——build 后整份 spec 连跑 5 轮全绿 → `TOWN_5X_OK`；返工后重跑 t1 门（build + 整份 spec + 静态检查）与 t2 门（622B 完整回归 + verify 2/2）。
+  out:
+    - 不改产品代码（`src/**` 0 diff），不改 `animation-clock.ts` / `PixelShell.tsx` / `scene-spec.json` / `fake-dsh.ts`，不改其它 e2e spec 与 helper；不改四条窗行/门列断言阈值与 top/bottom/left/right 计算；不改第二个用例（跨街区委派）；不把环境生物换格当产品缺陷修（产品设计）；不靠加超时/加长等待掩盖；不并入 `pixel-chat-ops` 假绿残余、`pixel-about-update:204`、`pixel-chat-rich beforeAll`、`mode-switcher:438`、C、draw-floor 60s、vi.waitFor 1s 等其它残余；不新增 delta spec/tech；不改 Android/Go/构建/CI/完整回归命令/覆盖率；不做模拟器/真机；不碰别人 worktree `candidate-1.25.0`。
+unchanged_behavior:
+  - '产品行为零变化；其它 e2e 用例与测试、完整回归命令、CI、覆盖率不变；四条范围断言与建筑列表/键盘进入建筑/灯箱等断言不变；第二个用例（跨街区委派）原样；`emulateMedia({ reducedMotion: ''reduce'' })` 保留。'

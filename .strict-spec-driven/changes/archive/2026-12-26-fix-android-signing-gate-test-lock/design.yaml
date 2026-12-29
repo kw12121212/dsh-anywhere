@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-signing-gate-test-lock
+approach:
+  - '只改 `scripts/android-signing-gate.test.mts`（测试文件）：① 在 `signing-gate-narrow` 中保留既有片段/`THROW_GUARD`/`inOrder` 断言，并增加整块精确比对：用既有 `braceBlock(src, only(src, GATE_CALL))` 取 `gradle.taskGraph.whenReady { ... }` 整块，`squash = (s: string) => s.replace(/\s+/g, '''')`，断言 `squash(gate)` 等于 `EXPECTED_GATE_SQUASHED`（当前正确源码去空白后的固定文本常量，含 signingWanted any 块、抛错 if 与 GradleException 提示串）；任何块内代码增删改（含铁匠 R1 的 4 种插入条件）都会红。② 新增 `it(''signing-gate-resources-flag：unitTests.isIncludeAndroidResources 未开启'')`：对 `read()` 的全文件文本断言不出现 `isIncludeAndroidResources = true` 或 `includeAndroidResources = true`（允许空白差；失败消息写明开启后 `:app:testDebugUnitTest` 依赖 `packageDebugUnitTestForUnitTest`、无 keystore 会被签名门拦下，先复核签名门任务范围）。全文恰 3 个 `it`（narrow、comment、resources-flag），不用 `it.each`。L1 light：跳方案预审，程序员实施，铁匠实现评审。'
+decisions:
+  whole-block-squash-lock:
+    decision: '`signing-gate-narrow` 增加整块比对：`squash(braceBlock(src, only(src, GATE_CALL)))` 必须等于固定常量 `EXPECTED_GATE_SQUASHED`；既有片段/`THROW_GUARD`/`inOrder` 断言保留。'
+    rationale: 铁匠 R1 实测 4 种插入条件变异对旧片段断言全绿；整块去空白比对覆盖任意子句增删改（x1–x4），又不绑定排版空白；保留旧断言给出更具体的失败定位。期望串直接取自当前正确 `build.gradle.kts`，本单不改该文件。
+  resources-flag-guard:
+    decision: 新增 `signing-gate-resources-flag` 断言 `read()` 中不出现 `isIncludeAndroidResources = true` / `includeAndroidResources = true`（允许空白差），失败消息提示先复核签名门任务范围。
+    rationale: NIT 2 已实测开启后无 keystore 时 `:app:testDebugUnitTest` 会被签名门拦下（rc=1 带提示），违背 `android-uniform-signing` 的「编译与单元测试不需要签名」；本单不改变签名门行为，只用测试把「开启前必须复核」变成显式失败，x5 变异可证明守卫会红。
+  mutation-red-baseline:
+    decision: 以变异演练代替基点红：旧测试（基点 `scripts/android-signing-gate.test.mts`）对 x1–x4 必须全绿（盲区复现）；新测试对 x1–x5 全红、对照绿；证据 `old-blindgap.log` / `mutations.log`。
+    rationale: 本单只改测试且当前源码正确，新旧测试对原源码都应绿，基点红没有意义；必须用旧绿/新红对照 + x5 证明新断言有牙（符合 lesson-b4c0a1 的变异自证口径）。
+  lane-l1:
+    decision: lane=light、L1；跳方案预审，程序员实施、铁匠实现评审（无同一人既实现又评审）。
+    rationale: 只改 1 个测试文件（3 个 `it`），不改生产代码、接口或构建逻辑；L1 定档合适。
+alternatives:
+  - option: 把无 keystore 的 `--dry-run` 行为门加入完整回归
+    reason: 需要 Gradle/JDK 与 Android 工程资源，完整回归当前只跑 core `:test` 与 vitest；会改变 CI/回归结构与耗时，超出 NIT 范围；留待需要时另立变更。
+  - option: 改 `build.gradle.kts` 让签名门排除 `packageDebugUnitTestForUnitTest` 等单测资源任务
+    reason: 会改变签名门的判定面与 MUST 验证口径，且 `isIncludeAndroidResources` 当前未开启；本单只加开启守卫，不改门行为。
+  - option: 继续追加片段/黑名单断言而非整块比对
+    reason: 插入条件的方式无穷，逐条补片段是打地鼠；整块去空白比对比追加片段更完整（铁匠 R1 建议）。
+risks:
+  - 整块比对固定了当前 `whenReady` 块文本：以后合法修改签名门（改条件、提示或块内加注释）测试会红，须在同一变更里同步更新 `EXPECTED_GATE_SQUASHED`；这是加固的预期成本。
+  - flag 断言按全文正则扫描，若未来在某处注释里写出 `isIncludeAndroidResources = true` 字面串也会误红；实现时如担心可先剥注释再断言，或失败消息说明。
+  - 签名门行为门（无 keystore 的 dry-run）仍不在完整回归；本单只加固结构测试，未改变这一点。
+  - 未改任何产品/构建代码，不需模拟器或真机；只改测试文件。

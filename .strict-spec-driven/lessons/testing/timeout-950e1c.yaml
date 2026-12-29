@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: timeout-950e1c
+  title: 测「离默认超时还剩多少余量」要把默认与显式预算按调用点分开再下结论：把显式 timeout 的长等待算到默认头上，会得出假的「快假红」
+category: testing
+status: active
+created_at: '2026-12-28T11:03:20.469Z'
+updated_at: '2026-12-28T11:03:20.469Z'
+context: fix-vi-waitfor-budget 改前给 220 次 vi.waitFor 等待计时（计时包装副本），量到最长 805ms、≥500ms 15 次，就写成「离默认 1s 只余约 200ms、极慢机器会假红」。131 处里 127 处靠隐式默认 1s，4 处显式写了 4000 / 1500。
+observation: '铁匠按调用行重测同一批等待（impl-r1-probe/measure-by-callsite.txt）：约 800ms 的 15 次全部落在 ChatPanel.test.tsx:449，那里改前就显式 { timeout: 4000 }，等的是产品恢复在线后固定的 800ms 补刷（ChatPanel.tsx:652）——与默认 1s 无关。真正靠默认 1s 的等待最长只有 67ms（main.test.ts:102），真实余量 900ms 以上。原测量只统计了等待耗时分布，没按「该调用点用哪个预算」分组，所以归因错了；本单性质因此是预防性统一预算，没有「1s 会假红」实证、未曾复现假红。'
+takeaway: 给等待耗时下结论前，按调用点把等待分成「默认预算」与「显式预算」两组，分别算余量（预算 − 最长耗时）；只有默认那组的余量才说明默认值够不够。显式 timeout 的长等待要单独解释（通常在等产品某个固定周期）。测量脚本输出里带上调用行号与当次预算，别只给聚合直方图。
+applies_when: 测量测试等待 / 轮询耗时来论证「要不要放宽超时」或「离超时多近」时；测量对象里混有隐式默认与显式 timeout。
+occurrences:
+  - origin: fix-vi-waitfor-budget
+    date: '2026-12-28'
+    evidence: ~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/review/impl-review-r1.md §2 + impl-r1-probe/measure-by-callsite.txt；~/.local/share/dsh-handoff/fix-vi-waitfor-budget/evidence/impl/repro-waitfor.log（原件 + 末尾订正段）；ChatPanel.test.tsx:449、ChatPanel.tsx:652、main.test.ts:102

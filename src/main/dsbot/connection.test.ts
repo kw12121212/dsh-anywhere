@@ -32,7 +32,7 @@ class FakeRemote {
 
   constructor() {
     this.answer('hello', fixture('hello.json'))
-    this.answer('update-check', fixture('update-check-0414.json'))
+    this.answer('update-check', fixture('update-check-0415.json'))
     this.answer('state', { ok: true, value: { revision: 10, liveKey: 'b:1', bots: [1, 2], rooms: [1], sections: [], agents: [] } })
   }
 

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: android-edge-to-edge-ime-lift-single-layer-92c82a
+  title: android-edge-to-edge-ime-lift-single-layer
+category: coding
+status: active
+created_at: '2026-12-25T19:16:02.271Z'
+updated_at: '2026-12-25T19:16:02.271Z'
+context: 在 dsh-anywhere Android Compose 竖屏聊天页（API 35+ 强制 edge-to-edge、清单未声明 windowSoftInputMode）处理键盘弹起时同排发送 / 附件按钮下缘被键盘压住约 19px 的修复，并随后修复私聊叠在房间视图上时的双层抬升。
+observation: 系统弹键盘时按「焦点输入框底 − 键盘顶」整窗固定平移、之后不重算，同排按钮底比输入框底低约 19–29px 被压住。外层加全量 imePadding() 会叠在系统平移上把整块再推高约 790px（标题被推出屏）。改成 IME 可见时只补 12dp 差值后，私聊叠在房间视图上时两层各读 WindowInsets.ime.getBottom()——它读的是原始 insets 值、不因外层 consumeWindowInsets 变 0——各抬一次，场景与对话框之间露出 32px 空带（铁匠 R1 M1）。
+takeaway: edge-to-edge 下不要叠全量 imePadding，只在 IME 可见时补差值；WindowInsets.ime.getBottom 不受 consumeWindowInsets 影响，consume 只是不让子树的 imePadding 修饰符再垫；有叠加层（背景 + 叠加对话框）时只能有一层抬升，下层要按「是否被叠加」的条件（如 suppressDialog）跳过。像素级效果只有模拟器能验（截图按列做行程扫描判空带），结构测试锁两种条件形状各归各的函数。
+applies_when: Android Compose 在 API 35+ edge-to-edge 窗口里处理 IME insets（imePadding / consumeWindowInsets / WindowInsets.ime.getBottom），且同一窗口里有叠加层或多层同时响应键盘高度时。
+occurrences:
+  - origin: fix-android-pixel-chat-ime-send-clearance
+    date: '2026-12-26'
+    evidence: ~/.local/share/dsh-handoff/fix-android-pixel-chat-ime-send-clearance/evidence/emulator/MEASUREMENT.md（M1_NO_BAND_OK：旧修后三列 32 行空带 → 0 行）；evidence/review/impl-review-r1.md（M1 双抬）

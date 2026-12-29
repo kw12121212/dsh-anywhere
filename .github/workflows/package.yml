@@ -14,6 +14,11 @@ jobs:
     name: Package (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
+    # 发版合并 push main 时跳过：同一提交的 tag push 由 Release 工作流经 workflow_call 再跑一份本文件，
+    # 不跳过会同时排两份三平台打包（macOS arm64 托管 runner 容量紧张时互抢机器，v1.26.0 发版三次因此失败）。
+    # reusable workflow 的 github 上下文取调用方：tag push（ref=refs/tags/v*）与 workflow_dispatch（event_name 不同）照跑；
+    # 普通 main push（非 release.mts 的发布合并提交）照跑。
+    if: "${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'merge: dev → main')) }}"
     strategy:
       fail-fast: false
       matrix:

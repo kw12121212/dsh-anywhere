@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: e2e-window-page-evaluate-5c6887
+  title: e2e 要反复与大块基准数据（整帧、长数组等）比较时，把基准留在页面内（window 上的类型化数组）、跨进程只回传判定结果（差异数 / 布尔）；不要每轮把整块数据经 page.evaluate 参数来回序列化——单次可达数秒，会把轮询上限吃光
+category: testing
+status: active
+created_at: '2026-12-27T14:33:49.053Z'
+updated_at: '2026-12-27T14:33:49.053Z'
+context: 修 dsh-anywhere 像素小镇 e2e（e2e/pixel-town-scene-spec.spec.ts）里等 live 更新落地的 expect.poll：旧实现 grabFrame 用 Array.from(new Uint32Array(...)) 把整帧约 28 万个数跨进程序列化传回 Node 作基准，diffFrom(page, baseline) 每轮又把基准帧作为 evaluate 参数传回页面逐像素比较（fix-diff-from-slow-poll）
+observation: expect.poll 上限 4000ms，旧实现单次「抓帧 + 比较」实测 2304ms（预演 2852ms），其中 diffFrom 一步逐轮计时 1.24–1.37s；4 秒内实际只够约 2 轮。铁匠此前给 live 推送加 2500ms 延迟时旧版 2 轮 2 红；本机复现时旧版 2+2 轮全绿——第 1 轮 1→1373ms diff=0，第 2 轮 1475→2711ms、evaluate 内抓帧时刻已过 2500ms 读到 diff=92：2500ms 正好落在第 2 轮采样窗内，结果贴边翻转。改为页面内 saveFrameBaseline（存 window.__frameBaseline）/ diffFromBaseline（页面内比较、只回传差异数）后单次 15ms，同档 3 轮全绿、整份 spec 每轮省约 4 秒；铁匠用 3200ms 档得到不贴边的对照（旧红新绿）。
+takeaway: e2e 轮询里要反复与一块大基准（整帧像素、长数组、大对象）比较时，把基准存进页面（window 属性，类型化数组），比较也在页面内做完，跨进程只回传判定结果（差异数、布尔）；不要用 page.evaluate 的参数 / 返回值搬运整块数据——序列化往返单次可达数秒，会吃掉 expect.poll 的上限、让时序贴边的结果随负载翻转。配套：① 基准缺失要在页面内抛错点名原因；② 用例结束前显式 delete；③ 评估「变快」的副作用——看一次更新是否分多笔重绘（连续采样确认只有一笔）、CPU 限速下仍绿；④ 做旧红新绿对照时，延迟档要选在旧版必然红的区间并逐轮计时证明，贴边档（旧版有时绿）不能当门，照实记录即可。相邻教训：等什么见 dom-04ecd5（等与基准帧不同的持久状态变化）、轮询空隙见 e2e-98a647、延迟加在哪一步见 lesson-c6f6f9。
+applies_when: 写或评审 Playwright / Electron e2e 里用 expect.poll 轮询、且每轮要与整帧、长数组等大块基准比较的断言；或排查「轮询超时但更新其实已到」「同一延迟档旧版有时红有时绿」类贴边时序时；以及给这类断言设计旧红新绿的延迟对照实验时
+occurrences:
+  - origin: fix-diff-from-slow-poll（L1 light；铁匠实现评审 R1 通过）
+    date: '2026-12-27'
+    evidence: ~/.local/share/dsh-handoff/fix-diff-from-slow-poll/evidence/impl/repro-baseline.log（旧版单次 2304ms → BASELINE_OLD_SLOW；新版 15ms → BASELINE_NEW_FAST；live 2500ms 新版 3 轮绿、旧版 2 轮绿照实记录）与 repro-baseline-analysis.txt（逐轮计时：第 2 轮 1475→2711ms 抓帧已过 2500ms）、sandbox-logs/timing-old-{1,2}.log、repeat-town-5x.log（5 轮 15.2–16.0s，改前约 19.7s）；~/.local/share/dsh-handoff/fix-diff-from-slow-poll/evidence/review/impl-review-r1.md §2（变异：恒 0 / 不推 live 红在「live 更新应落地」、不存基准帧红并点名、CPU 限速 6 倍绿、3200ms 旧红新绿）与 impl-r1-probe/
