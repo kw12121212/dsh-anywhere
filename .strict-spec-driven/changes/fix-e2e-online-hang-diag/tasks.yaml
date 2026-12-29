@@ -91,7 +91,7 @@ sections:
   Verification:
     final-gate:
       text: '验证门：静态（两 spec 无 `test.use({ actionTimeout` / `actionTimeout: 15_000` / `actionTimeout: 0`、各恰 1 处 `setDefaultTimeout(15_000)` 且在 `electron.launch(` 之后、`bounded`/`isBoundedTimeout`、close/afterEach 包装与 `app.process()?.kill(''SIGKILL'')` / `app?.process()?.kill(''SIGKILL'')`、`bounded(''English ⑤：读取顶栏可读名称''`、`bounded(''English：读取页面可见文案''`、`bounded(''shellOnline：读取 userData 路径''`、`bar.innerText({ timeout: 15_000 })` 且无 `bar.evaluate(... { timeout: 15_000 })`；`it(`=2；改动仅 2 spec + 新结构测试 + change 目录；红线零：`playwright.config.ts`/`vitest.config.mts`/`e2e/fake-dsh.ts`/`e2e/pixel-daylight-clock.ts`/`e2e/pixel-mode.ts`/其它 e2e spec/`src`/`tools`/`config.yaml`/`specs`/`tech`）+ 622B 完整回归（worktree：vitest **183 文件 / 2594 tests**、`scripts/e2e-online-hang-diag.test.mts (2 tests)`、e2e 226 passed、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。'
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-online-hang-diag
