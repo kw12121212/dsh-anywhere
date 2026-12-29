@@ -7,43 +7,23 @@ sections:
   Implementation:
     diag-timeouts:
       text: |-
-        给两条英文 locale 在线会话 e2e 的无超时 await 加**诊断向带名超时**（只改善点名、不保证偶发不再现；不改断言/通过条件/产品代码）。L1 light。
+        【R1 返工 · 铁匠 B1/B2】英文 locale 在线会话 e2e 的诊断向带名超时——按 R1 订正改法：**删掉无效的 `test.use({ actionTimeout: 15_000 })`**（对 Electron 页面不生效，action 实际内置默认 30s），改为 `electron.launch` 之后 `app.context().setDefaultTimeout(15_000)`；`bar.evaluate` 与 `shellOnline` 的 `launched.evaluate` 也用 `bounded` 包（`locator.evaluate` 的 `{ timeout }` 只等元素、不管求值，R1 B2）；`app.process()?.kill` 防空（R1 NIT 2）。仍只改善点名、不保证偶发不再现；不改断言/通过条件/产品代码。
 
-        1. **先加结构测试看旧红**：新建 `scripts/e2e-online-hang-diag.test.mts`（2 个 `it`，标题自定；`it(` 恰 2 处）：
-           - ① 两 spec（`e2e/pixel-hud-skin.spec.ts`、`e2e/pixel-town-map.spec.ts`）均含 `test.use({ actionTimeout: 15_000 })`、`async function bounded`（函数体含 `e2e 步骤超时` 文案）、`function isBoundedTimeout`；hud-skin 的 `close` 段含 `bounded('session.close：app.close()'` 与 `kill('SIGKILL')`；town-map 的 `afterEach` 段含 `bounded('afterEach：app.close()'` 与 `kill('SIGKILL')`；hud-skin English ⑤ 用例含 `bar.innerText({ timeout: 15_000 })` 与带 `{ timeout: 15_000 }` 的 `bar.evaluate(` 调用；town-map English 用例含 `bounded('English`（包 `page.evaluate`）。
-           - ② 负向：两 spec 不含 `actionTimeout: 0`、不含 `retries:`；hud-skin `test.setTimeout(` 恰 1 处且为 `test.setTimeout(120_000)`（原样）；town-map 不含 `test.setTimeout(`；`playwright.config.ts` 仍含 `timeout: 60_000,` 与 `retries: process.env.CI ? 2 : 0,`。
-           未改 spec 时跑 `npx vitest run scripts/e2e-online-hang-diag.test.mts` → 旧红（记 failed 数）→ `DIAG_OLD_RED`。
-        2. **改 `e2e/pixel-hud-skin.spec.ts`**：
-           - 顶部（`test.setTimeout(120_000)` 之后）加 `test.use({ actionTimeout: 15_000 })` 与注释（诊断向：Playwright action 默认 0 无超时；15s 上限只在卡住时触发、报错自带 action/locator 名；只改善点名、不保证偶发不再现）；**不改** `test.setTimeout(120_000)`。
-           - 加 helper（`onlineSession` 前）：
-             ```ts
-             async function bounded<T>(label: string, ms: number, run: () => Promise<T>): Promise<T> {
-               let timer: NodeJS.Timeout | undefined
-               const timeout = new Promise<never>((_, reject) => {
-                 timer = setTimeout(() => reject(new Error(`e2e 步骤超时 ${ms}ms：${label}`)), ms)
-               })
-               const runPromise = run()
-               void runPromise.catch(() => {})
-               try {
-                 return await Promise.race([runPromise, timeout])
-               } finally {
-                 if (timer !== undefined) clearTimeout(timer)
-               }
-             }
-
-             function isBoundedTimeout(error: unknown): error is Error {
-               return error instanceof Error && error.message.startsWith('e2e 步骤超时')
-             }
-             ```
-           - `launchPixel` 的 `close` 改为：`try { await bounded('session.close：app.close()', 15_000, () => app.close()) } catch (error) { if (isBoundedTimeout(error)) { app.process().kill('SIGKILL'); throw error } /* 应用可能已在测试中退出，非超时错误照旧忽略 */ } finally { rmSync(userDataDir, { recursive: true, force: true }) }`（`rmSync` 放 finally 保证总执行）。
-           - English ⑤ 用例：`await bar.innerText({ timeout: 15_000 })`；`bar.evaluate((el) => [...], undefined, { timeout: 15_000 })`（在现有回调后补 `, undefined, { timeout: 15_000 }`）。其它 await 不改（action 已由 actionTimeout 15s 覆盖）。
-        3. **改 `e2e/pixel-town-map.spec.ts`**：
-           - 顶部（imports 之后）加 `test.use({ actionTimeout: 15_000 })` + 同款注释；加同款 `bounded` / `isBoundedTimeout` helper。
-           - `afterEach` 改为：`let closeTimeout: Error | undefined; try { await bounded('afterEach：app.close()', 15_000, async () => { await app?.close() }) } catch (error) { if (isBoundedTimeout(error)) { closeTimeout = error; app?.process().kill('SIGKILL') } /* 非超时错误照旧忽略 */ } app = null; await fake.stop(); rmSync(userDataDir, { recursive: true, force: true }); if (closeTimeout !== undefined) throw closeTimeout`（先清完再抛带名错误）。
-           - English 用例：`const chrome = await bounded('English：读取页面可见文案', 15_000, () => page.evaluate(() => [...]))`（回调原文不变，只包一层 bounded）。
-        4. **验证与证据**（`~/.local/share/dsh-handoff/fix-e2e-online-hang-diag/evidence/impl/repro-online-hang-diag.log`，严格整行标记，原始输出归档 `repro/`）：`DIAG_BASELINE`（改前：新结构测试旧红；两 spec 无 `actionTimeout: 15_000`）；旧红 → `DIAG_OLD_RED`；改后绿（新结构测试 2 passed）→ `DIAG_GREEN`；变异（改 spec 后临时改→跑新结构测试→复原并 `git diff --quiet` 核净，原始输出归档）：(a) 删 hud-skin 的 `test.use({ actionTimeout: 15_000 })` → 红；(b) 删 town-map afterEach 的 `bounded('afterEach：app.close()'` 包装（改回 `await app?.close()`）→ 红；(c) hud-skin English ⑤ 的 `bar.innerText({ timeout: 15_000 })` 改回 `bar.innerText()` → 红；(d) 删 town-map 的 `kill('SIGKILL')` → 红 → `DIAG_MUTATIONS`；3 轮新结构测试全过 → `DIAG_3X_OK`（`repeat-diag-3x.log`）；`DIAG_E2E_SAMPLE`（t1 里实跑两 English 用例，记真实 passed 数/0 failed）；`DIAG_ALL_OK`。
-        5. **t1 门**（原样跑，见 command）：静态（两 spec 标记、`it(`=2、范围仅 2 spec + 新结构测试 + change 目录、红线零（`playwright.config.ts`、`vitest.config.mts`、`e2e/fake-dsh.ts` 等）、树净、证据标记）+ `npm run typecheck` + `npx vitest run scripts/e2e-online-hang-diag.test.mts`（2 passed）+ `npm run build` + `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts e2e/pixel-town-map.spec.ts --grep "English ⑤|English："（标题过滤，不依赖行号；改前/改后行号会因插入 helper 漂移）`（2 passed、0 failed）→ `T1_DIAG_OK`。
-      status: complete
+        1. 当前 worktree HEAD 为 R1 前实现（`40f56145`，含两处 `test.use({ actionTimeout: 15_000 })` 与 `bar.evaluate(..., undefined, { timeout: 15_000 })`）；返工在其上修改 2 spec + 结构测试。**旧证据保留**：把现有 `evidence/impl/repro-online-hang-diag.log` 与 `repeat-diag-3x.log` 复制进 `evidence/impl/repro/superseded-40f56145/`，返工证据**新写** `repro-online-hang-diag.log` 与 `repeat-diag-3x.log`（不复用旧标记）。先改结构测试 `scripts/e2e-online-hang-diag.test.mts`（仍 2 个 `it`，断言换成下述新机制）→ 在旧 spec 上跑 → 旧红；再改 spec → 绿。
+        2. 改 `e2e/pixel-hud-skin.spec.ts`：
+           - **删除** `test.use({ actionTimeout: 15_000 })` 与其两行注释（`test.setTimeout(120_000)` 原样保留）。
+           - `launchPixel`：`const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })` 之后立即加注释 + `app.context().setDefaultTimeout(15_000)`；注释写：Playwright `test.use` 的 `actionTimeout` 对 Electron 页面不生效、action 内置默认 30s；`app.context().setDefaultTimeout(15_000)` 才生效；只改善点名、不保证偶发不再现。
+           - English ⑤：`bar.innerText({ timeout: 15_000 })` 保留；`bar.evaluate(...)` **去掉** `, undefined, { timeout: 15_000 }`，改用 `bounded` 包：`const chrome = await bounded('English ⑤：读取顶栏可读名称', 15_000, () => bar.evaluate((el) => [...].join('\n')))`（回调原样）。
+           - `close` 的 `app.process().kill('SIGKILL')` 改 `app.process()?.kill('SIGKILL')`。
+        3. 改 `e2e/pixel-town-map.spec.ts`：
+           - **删除** `test.use({ actionTimeout: 15_000 })` 与其两行注释。
+           - `shellOnline`：`const launched = await electron.launch(...)`、`app = launched` 之后加 `launched.context().setDefaultTimeout(15_000)`（同款注释）；`realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))` 改为 `realpathSync(await bounded('shellOnline：读取 userData 路径', 15_000, () => launched.evaluate(({ app: a }) => a.getPath('userData'))))`（回调原样）。
+           - `afterEach` 的 `app?.process().kill('SIGKILL')` 改 `app?.process()?.kill('SIGKILL')`。
+           - English 的 `page.evaluate` 已由 `bounded('English：读取页面可见文案', 15_000, ...)` 包住，保持不变。
+        4. 验证与证据（`evidence/impl/repro-online-hang-diag.log` 新写，严格整行标记，原始输出 `repro/rework/`）：`DIAG_BASELINE`（返工前：新结构测试旧红，记 failed 数）；`DIAG_OLD_RED`；`DIAG_GREEN`（新结构测试 2 passed）；`DIAG_MUTATIONS`：4 条变异各红且复原（a 删 hud 的 `app.context().setDefaultTimeout(15_000)`；b 删 town-map `afterEach` 的 bounded 包装改回 `await app?.close()`；c hud English ⑤ 改回 `bar.evaluate` 带 `{ timeout: 15_000 }`（不包 bounded）；d 删 town 的 `kill('SIGKILL')`）；**`DIAG_LIVE_PROBE`（行为证据，临时改 spec 后复原并 `git diff --quiet` 核净，原始输出与耗时归档 `repro/rework/`）**：① 往 hud-skin English ⑤ 插 `await page.locator('#definitely-no-such-button').click()` → 跑 `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts --grep "English ⑤"` 失败、耗时约 15 秒（15±3s）且错误含 `Timeout 15000ms exceeded`（不是 30s/120s）；② 插 `await bounded('English ⑤：探针', 2_000, () => page.evaluate(() => new Promise(() => {})))` → 同法跑失败、耗时约 2 秒且错误含 `e2e 步骤超时 2000ms：English ⑤：探针`；`DIAG_3X_OK`（`repeat-diag-3x.log`，3 轮结构测试全过）；`DIAG_E2E_SAMPLE`（实跑两 English 用例 `2 passed` 0 failed）；`DIAG_ALL_OK`。
+        5. **HANDOFF/偏差同步订正**：把 R1 前写错的「Playwright action 默认 0=无超时 / `test.use({ actionTimeout })` 生效」订正为「Electron 页面 action 内置默认 30s、`test.use({ actionTimeout })` 不生效；用 `app.context().setDefaultTimeout(15_000)`」；记 R1 返工与 modify 提交。
+        6. **t1 门**（原样跑，见 command）：静态（两 spec 无 `test.use({ actionTimeout` / `actionTimeout: 15_000` / `actionTimeout: 0`、各恰 1 处 `setDefaultTimeout(15_000)` 且在 `electron.launch(` 之后、bounded/isBoundedTimeout、close/afterEach 包装与 `app.process()?.kill('SIGKILL')` / `app?.process()?.kill('SIGKILL')`、`bounded('English ⑤：读取顶栏可读名称'`、`bounded('English：读取页面可见文案'`、`bounded('shellOnline：读取 userData 路径'`、`bar.innerText({ timeout: 15_000 })` 且无 `bar.evaluate(... { timeout: 15_000 })`、`it(`=2、范围仅 2 spec + 新结构测试 + change 目录、红线零、树净、证据标记含 `DIAG_LIVE_PROBE`）+ `npm run typecheck` + `npx vitest run scripts/e2e-online-hang-diag.test.mts`（2 passed）+ `npm run build` + `xvfb-run -a npm run test:e2e -- e2e/pixel-hud-skin.spec.ts e2e/pixel-town-map.spec.ts --grep "English ⑤|English："`（2 passed、0 failed）→ `T1_DIAG_OK`。
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-online-hang-diag
@@ -56,31 +36,38 @@ sections:
         test -s "$H"
         test -s "$T"
         test -s "$G"
-        test "$(grep -cE "^  it\('" "$G")" = 2
+        test "$(grep -cE "^  it\\('" "$G")" = 2
         python3 - <<'PY'
         import re
         h = open('e2e/pixel-hud-skin.spec.ts').read()
         t = open('e2e/pixel-town-map.spec.ts').read()
         for name, s in (('hud', h), ('town', t)):
-            assert 'test.use({ actionTimeout: 15_000 })' in s, name
+            assert 'test.use({ actionTimeout' not in s, name
+            assert 'actionTimeout: 15_000' not in s, name
+            assert 'actionTimeout: 0' not in s, name
+            assert s.count('setDefaultTimeout(15_000)') == 1, name
+            assert s.index('setDefaultTimeout(15_000)') > s.index('electron.launch('), name
             assert 'async function bounded' in s, name
             assert 'e2e 步骤超时' in s, name
             assert 'function isBoundedTimeout' in s, name
-            assert 'actionTimeout: 0' not in s, name
+            assert 'void runPromise.catch(() => {})' in s, name
+            assert 'clearTimeout(timer)' in s, name
             assert 'retries:' not in s, name
         assert "bounded('session.close：app.close()'" in h
-        assert "kill('SIGKILL')" in h
+        assert "app.process()?.kill('SIGKILL')" in h
         assert 'bar.innerText({ timeout: 15_000 })' in h
-        assert re.search(r'bar\.evaluate\([^;]*\{ timeout: 15_000 \}\)', h, re.S), 'bar.evaluate timeout'
+        assert "bounded('English ⑤：读取顶栏可读名称', 15_000, () => bar.evaluate(" in h
+        assert not re.search(r'bar\.evaluate\([^;]*\{ timeout: 15_000 \}', h, re.S)
         assert h.count('test.setTimeout(') == 1 and 'test.setTimeout(120_000)' in h
         assert "bounded('afterEach：app.close()'" in t
-        assert "kill('SIGKILL')" in t
-        assert "bounded('English" in t
+        assert "app?.process()?.kill('SIGKILL')" in t
+        assert "bounded('English：读取页面可见文案', 15_000, () => page.evaluate(" in t
+        assert "bounded('shellOnline：读取 userData 路径', 15_000, () => launched.evaluate(" in t
         assert 'test.setTimeout(' not in t
         print('DIAG_STATIC_OK')
         PY
         test -s "$EI/repro-online-hang-diag.log"
-        for m in DIAG_BASELINE DIAG_OLD_RED DIAG_MUTATIONS DIAG_GREEN DIAG_E2E_SAMPLE DIAG_ALL_OK; do grep -qxF "$m" "$EI/repro-online-hang-diag.log"; done
+        for m in DIAG_BASELINE DIAG_OLD_RED DIAG_MUTATIONS DIAG_LIVE_PROBE DIAG_GREEN DIAG_E2E_SAMPLE DIAG_ALL_OK; do grep -qxF "$m" "$EI/repro-online-hang-diag.log"; done
         test -s "$EI/repeat-diag-3x.log"
         grep -qxF 'DIAG_3X_OK' "$EI/repeat-diag-3x.log"
         base=$(git merge-base HEAD dev)
@@ -103,38 +90,45 @@ sections:
         echo T1_DIAG_OK
   Verification:
     final-gate:
-      text: '验证门：静态（两 spec 标记：`test.use({ actionTimeout: 15_000 })`、`bounded`、`isBoundedTimeout`、close/afterEach 包装与 `kill(''SIGKILL'')`、English 用例的 15s 标记；`it(`=2；改动仅 2 spec + 新结构测试 + change 目录；红线零：`playwright.config.ts`/`vitest.config.mts`/`e2e/fake-dsh.ts`/`e2e/pixel-daylight-clock.ts`/`e2e/pixel-mode.ts`/其它 e2e spec/`src`/`tools`/`config.yaml`/`specs`/`tech` + `npm run typecheck` + `npm run build`）+ 622B 完整回归（worktree：vitest **183 文件 / 2594 tests**、`scripts/e2e-online-hang-diag.test.mts (2 tests)`、e2e 226 passed、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。'
-      status: complete
+      text: '验证门：静态（两 spec 无 `test.use({ actionTimeout` / `actionTimeout: 15_000` / `actionTimeout: 0`、各恰 1 处 `setDefaultTimeout(15_000)` 且在 `electron.launch(` 之后、`bounded`/`isBoundedTimeout`、close/afterEach 包装与 `app.process()?.kill(''SIGKILL'')` / `app?.process()?.kill(''SIGKILL'')`、`bounded(''English ⑤：读取顶栏可读名称''`、`bounded(''English：读取页面可见文案''`、`bounded(''shellOnline：读取 userData 路径''`、`bar.innerText({ timeout: 15_000 })` 且无 `bar.evaluate(... { timeout: 15_000 })`；`it(`=2；改动仅 2 spec + 新结构测试 + change 目录；红线零：`playwright.config.ts`/`vitest.config.mts`/`e2e/fake-dsh.ts`/`e2e/pixel-daylight-clock.ts`/`e2e/pixel-mode.ts`/其它 e2e spec/`src`/`tools`/`config.yaml`/`specs`/`tech`）+ 622B 完整回归（worktree：vitest **183 文件 / 2594 tests**、`scripts/e2e-online-hang-diag.test.mts (2 tests)`、e2e 226 passed、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。'
+      status: pending
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-online-hang-diag
         D=/tmp/e2e-online-hang-diag
         mkdir -p "$D"
         G=scripts/e2e-online-hang-diag.test.mts
-        test "$(grep -cE "^  it\('" "$G")" = 2
+        test "$(grep -cE "^  it\\('" "$G")" = 2
         python3 - <<'PY'
         import re
         h = open('e2e/pixel-hud-skin.spec.ts').read()
         t = open('e2e/pixel-town-map.spec.ts').read()
         for name, s in (('hud', h), ('town', t)):
-            assert 'test.use({ actionTimeout: 15_000 })' in s, name
+            assert 'test.use({ actionTimeout' not in s, name
+            assert 'actionTimeout: 15_000' not in s, name
+            assert 'actionTimeout: 0' not in s, name
+            assert s.count('setDefaultTimeout(15_000)') == 1, name
+            assert s.index('setDefaultTimeout(15_000)') > s.index('electron.launch('), name
             assert 'async function bounded' in s, name
             assert 'e2e 步骤超时' in s, name
             assert 'function isBoundedTimeout' in s, name
-            assert 'actionTimeout: 0' not in s, name
+            assert 'void runPromise.catch(() => {})' in s, name
+            assert 'clearTimeout(timer)' in s, name
             assert 'retries:' not in s, name
         assert "bounded('session.close：app.close()'" in h
-        assert "kill('SIGKILL')" in h
+        assert "app.process()?.kill('SIGKILL')" in h
         assert 'bar.innerText({ timeout: 15_000 })' in h
-        assert re.search(r'bar\.evaluate\([^;]*\{ timeout: 15_000 \}\)', h, re.S), 'bar.evaluate timeout'
+        assert "bounded('English ⑤：读取顶栏可读名称', 15_000, () => bar.evaluate(" in h
+        assert not re.search(r'bar\.evaluate\([^;]*\{ timeout: 15_000 \}', h, re.S)
         assert h.count('test.setTimeout(') == 1 and 'test.setTimeout(120_000)' in h
         assert "bounded('afterEach：app.close()'" in t
-        assert "kill('SIGKILL')" in t
-        assert "bounded('English" in t
+        assert "app?.process()?.kill('SIGKILL')" in t
+        assert "bounded('English：读取页面可见文案', 15_000, () => page.evaluate(" in t
+        assert "bounded('shellOnline：读取 userData 路径', 15_000, () => launched.evaluate(" in t
         assert 'test.setTimeout(' not in t
-        grep = open('playwright.config.ts').read()
-        assert 'timeout: 60_000,' in grep and 'retries: process.env.CI ? 2 : 0,' in grep
         print('DIAG_STATIC_OK')
+        cfg = open('playwright.config.ts').read()
+        assert 'timeout: 60_000,' in cfg and 'retries: process.env.CI ? 2 : 0,' in cfg
         PY
         base=$(git merge-base HEAD dev)
         test -n "$base"
