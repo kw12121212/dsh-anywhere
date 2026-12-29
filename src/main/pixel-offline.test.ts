@@ -203,7 +203,10 @@ describe('PixelOfflineStore（electron-office-offline → offline-first 存储�
     store.close()
   })
 
-  it('队列200条与附件512MiB上限', () => {
+  // 本用例做 200 次逐条 sqlite 事务落盘的 enqueueSend，再加几份小附件写入：空载约 0.9–4.8s，机器争用下曾实测 22429ms
+  // （2026-12-27 主仓回归 Test timed out in 15000ms，超过默认 15s）。它断言的是队列 / 附件的上限逻辑，不测耗时；名字里的 512MiB
+  // 只是默认上限的断言值，并不写 512MiB 数据。所以只给这一条显式 60s 预算；默认 testTimeout 与其余用例不动。
+  it('队列200条与附件512MiB上限', { timeout: 60_000 }, () => {
     const store = openOfflineStore(tempDb())
     const usage = store.queueUsage(ORIGIN)
     expect(usage.maxCount).toBe(200)

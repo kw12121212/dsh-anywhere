@@ -108,3 +108,15 @@ rules:
         - 'connector(net, false, [], { staggerMs: [60_000, 60_000], stickyGraceMs: 5_000, deadlineMs: 10_000 })，耗时下界断言随独占期同步放大到 4_900'
       bad:
         - 沿用夹具 FAST（错峰 80/120ms、独占 300ms、deadline 1200ms）却断言不拨下一条；或 expect(ms).toBeLessThan(75) 证明「立即」
+  heavy-io-test-explicit-budget:
+    strength: SHOULD
+    statement: vitest 单测里断言上限、分支等逻辑而不断言耗时、但正常耗时就达秒级的重 I/O 用例（如上百次逐条 sqlite 事务落盘），不得依赖测试框架的默认墙钟预算：按该用例在争用下的历史最慢耗时给按用例的显式 timeout（约为历史最慢值的 2 倍），并在用例上方注释写明耗时来源、历史最慢观测值与「断言的是逻辑不测耗时」。放宽前先排除测试辅助自身的低效（循环里重复转换或复制整块数据，见 lesson every-typed-array-new-n-o-n-099ea3）；放宽后用产品变异证明逻辑回归仍以断言报红而不是超时。只给这一条用例加预算：同文件其它用例按实测最慢耗时逐条判断是否需要，不批量放宽、不改全局 testTimeout、不加 retries。
+    rationale: pixel-offline.test.ts「队列200条与附件512MiB上限」做约 200 次逐条事务提交，单跑约 0.9s、完整回归里常见 4–7s；默认 15s 预算下它在争用中两次假红（2026-12-27 主仓回归 22429ms、fix-home-access-bind-evidence t2 attempt1 31875ms），每次作废一轮完整回归，而用例本身不测耗时。给显式 60s（约为 31875ms 的 1.9 倍）后，铁匠 6 种产品退化变异（去掉上限、边界比较符改写、默认值改 201）仍全部以断言报红，其中叠加每次提交慢 80ms 的一种跑到 17048ms 报的仍是断言；同文件第二慢用例历史最慢 2741ms，未并入。
+    enforcement:
+      method: review
+      detail: 评审核四点：① 目标用例确实不断言耗时（没有 Date.now 差值、toBeLessThan(毫秒) 类断言），慢在固有 I/O 而不是测试辅助的低效；② 显式 timeout 只加在目标用例上，取值写明依据（历史最慢观测值与倍数），注释含耗时来源；③ 证据里有产品变异在新预算下仍以断言报红（含一种叠加慢 I/O 的），以及同步延迟探针的旧红新绿；④ 未改全局 testTimeout、未加 retries / waitForTimeout，同文件其它用例附最慢耗时说明为何不并入。
+    examples:
+      good:
+        - 'it(用例名, { timeout: 60_000 }, fn)：只给这一条用例显式预算，上方注释写明约 200 次逐条事务落盘、历史最慢 31875ms、断言上限逻辑不测耗时'
+      bad:
+        - 把 vitest.config.mts 的 testTimeout 从 15_000 改成 60_000；或给用例加 retries 让争用下的超时靠重跑变绿；或同文件所有用例统一加 60s
