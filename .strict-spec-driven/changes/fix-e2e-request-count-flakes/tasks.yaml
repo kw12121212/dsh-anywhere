@@ -98,7 +98,7 @@ sections:
         全量回归门（原样跑，门命令不改）：`git merge-base HEAD dev` 相对 dev 的范围仅允许 `e2e/fake-dsh.ts`、`e2e/pixel-office.spec.ts`、`e2e/pixel-chat-ops.spec.ts`、`e2e/setup-settings.spec.ts`、`src/renderer/pixel/ChatPanel.test.tsx`（可改可不改）与本 change 目录；红线文件零改动（`playwright.config.ts`、`vitest.config.mts`、`e2e/pixel-hud-skin.spec.ts`、`e2e/pixel-town-map.spec.ts`、`src/main`、`src/preload`、`src/renderer/pixel/ChatPanel.tsx`、`docs`、`android`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`.strict-spec-driven/specs`、`.strict-spec-driven/tech`）；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。期望：vitest **182 passed (182) / 2592 passed (2592)**、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**（XML 计数 ≥153/≥1564/0）、Go 5 个 `ok`、像素 6 项校验过、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
 
         t2 起跑前按团队规矩等窗（五项全局条件：本 worktree/主仓 cwd 活跃进程 0、全机无他人测试/构建进程（含 go test / `*.test` 测试二进制 / 高 CPU postgres）、Kotlin/Gradle 守护 3s ticks 不忙、e2e 锁 FREE、load1<1.0，连续 5 采样 15s ≈60s + 起跑前再核）；遇外部争用留证等待、不硬跑；回归失败停手、保留全部原件（等窗/途中快照/日志）、如实记偏差并回报；最多一次重跑须架构师裁决。t2 通过后：归档证据、写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`、定稿两遍、`SHA256SUMS` → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-request-count-flakes
