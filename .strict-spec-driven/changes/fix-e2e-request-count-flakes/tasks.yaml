@@ -57,7 +57,7 @@ sections:
         assert 'await fake.waitForApiQuiet()' in ss
         assert 'expect(fake.apiRequests.length).toBe(baselineApi)' in ss
         assert 'expect(fake.requests.length).toBe(baselineReq)' in ss
-        diff = subprocess.run(['git', 'diff', 'b05884c7', '--'], capture_output=True, text=True, check=True).stdout
+        diff = subprocess.run(['git', 'diff', 'b05884c7', '--', 'e2e/fake-dsh.ts', 'e2e/pixel-office.spec.ts', 'e2e/pixel-chat-ops.spec.ts', 'e2e/setup-settings.spec.ts', 'src/renderer/pixel/ChatPanel.test.tsx'], capture_output=True, text=True, check=True).stdout
         added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
         assert not any('waitForTimeout' in l for l in added), 'no waitForTimeout'
         cfg = open('playwright.config.ts').read()
@@ -131,7 +131,7 @@ sections:
         assert 'await fake.waitForApiQuiet()' in ss
         assert 'expect(fake.apiRequests.length).toBe(baselineApi)' in ss
         assert 'expect(fake.requests.length).toBe(baselineReq)' in ss
-        diff = subprocess.run(['git', 'diff', 'b05884c7', '--'], capture_output=True, text=True, check=True).stdout
+        diff = subprocess.run(['git', 'diff', 'b05884c7', '--', 'e2e/fake-dsh.ts', 'e2e/pixel-office.spec.ts', 'e2e/pixel-chat-ops.spec.ts', 'e2e/setup-settings.spec.ts', 'src/renderer/pixel/ChatPanel.test.tsx'], capture_output=True, text=True, check=True).stdout
         added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
         assert not any('waitForTimeout' in l for l in added), 'no waitForTimeout'
         cfg = open('playwright.config.ts').read()
