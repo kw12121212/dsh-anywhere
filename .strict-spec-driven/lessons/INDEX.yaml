@@ -981,6 +981,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/electron-e2e-test-use-actiontimeout-locator-eval-a07c5d.yaml
+    expect-ms-tobelessthan-75-deadline-79fd7c:
+      title: 单测里用墙钟上界断言时序（如 expect(ms).toBeLessThan(75) 证明「立即」）在负载下假红：改成大错峰加 deadline 加结果断言，让该红时确定红、不依赖机器快慢
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/expect-ms-tobelessthan-75-deadline-79fd7c.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1312,6 +1317,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/main-push-package-tag-push-release-macos-runner-048c15.yaml
+    git-diff-name-only-base-paths-change-exclude-984f66:
+      title: 范围与红线门的 git diff --name-only base -- paths：不限定路径会扫到 change 目录自身文本，限定到目录会把允许文件算进去——范围门列允许文件、红线门用 :(exclude) 排除允许文件，并在提交实现后的树上实跑一次
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/git-diff-name-only-base-paths-change-exclude-984f66.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
