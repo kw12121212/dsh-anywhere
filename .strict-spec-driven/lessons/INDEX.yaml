@@ -976,6 +976,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-7a1104.yaml
+    electron-e2e-test-use-actiontimeout-locator-eval-a07c5d:
+      title: Electron e2e 页面操作的上限：test.use actionTimeout 不生效、locator.evaluate 的 timeout 不管求值——用 context setDefaultTimeout + 自带 bounded 包 evaluate/close，并用真卡住的探针逐处验证点名
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/electron-e2e-test-use-actiontimeout-locator-eval-a07c5d.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
