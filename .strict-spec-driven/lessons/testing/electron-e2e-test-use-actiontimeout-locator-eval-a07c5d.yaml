@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: electron-e2e-test-use-actiontimeout-locator-eval-a07c5d
+  title: Electron e2e 页面操作的上限：test.use actionTimeout 不生效、locator.evaluate 的 timeout 不管求值——用 context setDefaultTimeout + 自带 bounded 包 evaluate/close，并用真卡住的探针逐处验证点名
+category: testing
+status: active
+created_at: '2026-12-29T16:26:56.779Z'
+updated_at: '2026-12-29T16:26:56.779Z'
+context: Electron 像素办公室两条 English 在线会话 e2e（pixel-hud-skin English ⑤、pixel-town-map English）及 helper 里的 page.evaluate / locator.evaluate / app.close() 没有自带超时，偶发卡住时只报通用 Test timeout（120s / 60s）
+observation: '首轮用 test.use({ actionTimeout: 15_000 }) 和 bar.evaluate(fn, undefined, { timeout: 15_000 })：前者对 Electron 页面不生效（action 内置默认 30s），后者只管等元素、不管回调求值——铁匠 R1 判 2 个阻塞项、首轮证据作废。返工改为 electron.launch 后 app.context().setDefaultTimeout(15_000) + 本地 bounded(label, ms, fn) 包 evaluate / close，在沙盒对 7 个卡点逐一真卡（等不到的 click、evaluate 回调不返回、主进程 SIGSTOP 下 app.close）才确认每处都按预期失败并点名。'
+takeaway: 给 Electron e2e 的页面操作加上限：用 context.setDefaultTimeout(ms)（注意它同时把 reload / waitForFunction 也收到 ms），给 evaluate / close 这类不归 actionTimeout 管的调用包自带 bounded(label, ms, fn) 并在超时报「步骤名 + ms」；close 超时先 ?.kill('SIGKILL') 再抛、清理放 finally。超时类改动必须用真卡住的探针逐处验证能点名，不能只看绿；结构测试的文本匹配仍可能被骗（整行注释掉也绿），复现后再收紧。这做到的是「卡住时能点名」，不等于偶发不再现，根因要另找证。
+applies_when: 写或修 Electron（electron.launch）e2e 里 page.evaluate / locator.evaluate / app.close() 等不带 actionTimeout 的 await，或想让卡住时报出步骤名而非通用 Test timeout 时；或想用 test.use actionTimeout / locator.evaluate 的 timeout 选项给 Electron 页面操作加上限时
+occurrences:
+  - origin: fix-e2e-online-hang-diag
+    date: '2026-12-29'
+    evidence: evidence/review/impl-review-r1.md（B1/B2 阻塞）；evidence/impl/repro/rework/probe.out（PROBE_CLICK elapsed=15002 Timeout 15000ms exceeded；PROBE_BOUNDED elapsed=2001）；evidence/review/impl-review-r2.md（7 卡点真卡全点名；结构测试变异 7 条 6 红）；t2 attempt4 T2_FINAL_OK @9912961b（~/.local/share/dsh-handoff/fix-e2e-online-hang-diag/）
