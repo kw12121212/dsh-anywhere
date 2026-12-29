@@ -1,0 +1,208 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-e2e-request-count-flakes
+sections:
+  Implementation:
+    stabilize-flaky-tests:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply` 技能）。工作树 `/home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-request-count-flakes`，分支 `fix/e2e-request-count-flakes`，基点 dev `b05884c7`。
+
+        步骤：
+        1. **基线快照**：记录 `git rev-parse HEAD`、4 个目标文件与 `FakeDsh` 的相关行；确认当前树只含本 single worktree 改动。写证据目录 `~/.local/share/dsh-handoff/fix-e2e-request-count-flakes/evidence/impl/`（原件放 `repro/`）。
+        2. **复现（先于修改）**：针对两个 e2e 计数用例做确定性复现/对照——在临时探针或临时测试改动（不提交）里让一个后台预取请求落在断言窗口内（可考虑 `FakeDsh` 的 `holdGate`/`holdBotChat`/`holdRoomChat` 延迟一次预取，或触发团队推送 `pushFeed`/`setLive` 起一波预取），证明**旧代码**红（`apiRequests.length`/`toEqual` 因多 1 条请求失败），记录原始输出与失败行到 `repro/` 与 `repro-flaky-tests.log`（严格整行标记 `RCF_OLD_RED`）。ChatPanel 用例：查清 5s `waitFor` 超时是预算还是真等待条件（读 `ChatPanel.tsx` 的 `setViewPart`→`useEffect(loadLatest)`→mock 立即 resolve 的链路；可尝试 CPU 争用下复现或给出可验证机制）。
+        3. **改法**（严格按 design）：
+           - `e2e/fake-dsh.ts` 加 `async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000)`（轮询 `apiRequests.length + requests.length`，连续 quietMs 不变返回，超时抛带值错误）；不改 FakeDsh 既有行为。
+           - `e2e/pixel-office.spec.ts` 的「markRead 负向断言」和「未读跨重启保持」在 `const before = fake.apiRequests.length` 前加 `await fake.waitForApiQuiet()`，注释写清等后台预取落定；断言原样。
+           - `e2e/pixel-chat-ops.spec.ts` ⑨ 在 `const imageRequestsBefore = ...` 前加 `await s.fake.waitForApiQuiet()`；保留原 6 会话 poll；新增 image 断言改为 `s.payloadsOf('image').slice(imageRequestsBefore).filter((p) => p['sessionId'] === 'room-1')` 后仍 `toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])`。
+           - `e2e/setup-settings.spec.ts`「保存失败时…」在 `const baselineApi = fake.apiRequests.length` 前加 `await fake.waitForApiQuiet()`；两条零新增断言原样。
+           - `src/renderer/pixel/ChatPanel.test.tsx` 分段选择用例：若确认是预算问题且可确定性等待，把 `await waitFor(() => expect(document.body.textContent).toContain('from part one'))` 换成确定性等待（如 `await flush()` 后直接断言；`from part one` 断言与 `chat` 载荷断言保留、不加超时）；给变异证据（断开分段切换/`setViewPart` 后测试必红）与 ≥20 次连续通过；**查不清/无法证明则不改该文件**，把分析、失败原件、为何不改写成 `chatpanel-residual.md`。
+           - 禁用 `git add -A`；只暂存本单文件；不碰产品源码（`ChatPanel.tsx`、`src/main/pixel-sync.ts` 等）与其它 spec / `playwright.config.ts` / `vitest.config.mts`；不改门命令/622B。
+        4. **对照与变异**：改后在同一探针下重跑应为绿（标记 `RCF_NEW_GREEN`）；变异：去掉 `waitForApiQuiet` 调用（或临时撤销该行）应红；ChatPanel 若改：断开切换应红；全部字节复原后重跑绿；记录 `RCF_MUTATIONS`、`repro/` 原件。
+        5. **目标验证与重复**：原样跑本任务门命令（t1）；证据日志 `repro-flaky-tests.log` 要有整行标记 `RCF_BASELINE` / `RCF_OLD_RED` / `RCF_NEW_GREEN` / `RCF_MUTATIONS` / `RCF_TARGETED` / `RCF_REPEAT` / `RCF_ALL_OK`（`RCF_REPEAT`：ChatPanel 用例 ≥20 次连续通过；e2e 目标用例至少 3 轮绿，日志贴真输出）；`repro/` 归档原件；写 `deviations.md` 如实记偏差。t1 门 EXIT=0（末行 `RCF_T1_OK`）。
+        6. **提交与状态**：提案提交已有（若未提交由架构师建；实施提交只暂存本单文件）→ 运行 t1 原样通过 → `strict-spec-cli apply fix-e2e-request-count-flakes` 标 `stabilize-flaky-tests` complete → 再 `apply` 标 `final-gate` complete（t2 内 verify 期望 2/2）→ 原样跑 t2（见 `final-gate`；t2 前按团队规矩等窗：主仓/本 worktree 活跃 0、全机无他人测试/构建进程（含 go test / 测试二进制 / 高 CPU postgres）、守护不忙、e2e 锁 FREE、load1<1.0 连续 5 采样 ≈60s + 起跑再核；用你既有 `run-t2.sh`/`run-gate.sh` 包装，门命令不改；遇争用留证等待不硬跑）。
+        7. **回报**：t2 通过后归档证据、写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`、定稿两遍、`SHA256SUMS` 全过 → 回报（提交链、t1/t2 真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。若 t1 或 t2 失败：停手、保留全部原件、如实记偏差并回报；t2 最多一次重跑须架构师裁决。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-request-count-flakes
+        D=/tmp/e2e-request-count-flakes
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-e2e-request-count-flakes/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-flaky-tests.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'b05884c7', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+            'e2e/fake-dsh.ts', 'e2e/pixel-office.spec.ts', 'e2e/pixel-chat-ops.spec.ts', 'e2e/setup-settings.spec.ts',
+            'src/renderer/pixel/ChatPanel.test.tsx',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-e2e-request-count-flakes/')]
+        assert not extra, extra
+        prod = [f for f in changed if f.startswith('src/') and f != 'src/renderer/pixel/ChatPanel.test.tsx']
+        assert not prod, prod
+        fake = open('e2e/fake-dsh.ts').read()
+        assert 'async waitForApiQuiet(' in fake
+        po = open('e2e/pixel-office.spec.ts').read()
+        assert po.count('await fake.waitForApiQuiet()') >= 2, po.count('await fake.waitForApiQuiet()')
+        assert po.count('expect(fake.apiRequests.length).toBe(before)') == 2, po.count('expect(fake.apiRequests.length).toBe(before)')
+        assert "expect(added.every((r) => r.endpoint === 'room-chat' || r.endpoint === 'chat')).toBe(true)" in po
+        cop = open('e2e/pixel-chat-ops.spec.ts').read()
+        assert 'await s.fake.waitForApiQuiet()' in cop
+        assert ".filter((p) => p['sessionId'] === 'room-1')" in cop
+        assert "toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])" in cop
+        ss = open('e2e/setup-settings.spec.ts').read()
+        assert 'await fake.waitForApiQuiet()' in ss
+        assert 'expect(fake.apiRequests.length).toBe(baselineApi)' in ss
+        assert 'expect(fake.requests.length).toBe(baselineReq)' in ss
+        diff = subprocess.run(['git', 'diff', 'b05884c7', '--'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added), 'no waitForTimeout'
+        cfg = open('playwright.config.ts').read()
+        assert 'timeout: 60_000,' in cfg and 'retries: process.env.CI ? 2 : 0,' in cfg
+        cp = open('src/renderer/pixel/ChatPanel.test.tsx').read()
+        if 'src/renderer/pixel/ChatPanel.test.tsx' in changed:
+            assert "await waitFor(() => expect(document.body.textContent).toContain('from part one'))" not in cp
+            assert 'await flush()' in cp
+            assert "expect(document.body.textContent).toContain('from part one')" in cp
+        else:
+            import os
+            rp = '/home/wx766/.local/share/dsh-handoff/fix-e2e-request-count-flakes/evidence/impl/chatpanel-residual.md'
+            assert os.path.exists(rp) and os.path.getsize(rp) > 200, 'ChatPanel unchanged: need chatpanel-residual.md'
+        print('RCF_STATIC_OK')
+        PY
+        npm run typecheck > "$D/typecheck.log" 2>&1
+        echo RCF_TYPECHECK_OK
+        npx vitest run scripts/e2e-stability.test.mts > "$D/e2e-stability.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/e2e-stability.log"
+        echo RCF_STABILITY_OK
+        npx vitest run src/renderer/pixel/ChatPanel.test.tsx > "$D/chatpanel.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/chatpanel.log"
+        echo RCF_CHATPANEL_OK
+        xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts --grep "markRead 负向断言|未读跨重启保持" > "$D/e2e-office.log" 2>&1
+        grep -qE '2 passed' "$D/e2e-office.log"
+        echo RCF_E2E_OFFICE_OK
+        xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts --grep "⑨ 群聊看图" > "$D/e2e-chatops.log" 2>&1
+        grep -qE '1 passed' "$D/e2e-chatops.log"
+        echo RCF_E2E_CHATOPS_OK
+        xvfb-run -a npm run test:e2e -- e2e/setup-settings.spec.ts --grep "保存失败时" > "$D/e2e-settings.log" 2>&1
+        grep -qE '1 passed' "$D/e2e-settings.log"
+        echo RCF_E2E_SETTINGS_OK
+        for m in RCF_BASELINE RCF_OLD_RED RCF_NEW_GREEN RCF_MUTATIONS RCF_TARGETED RCF_REPEAT RCF_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo RCF_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（原样跑，门命令不改）：`git merge-base HEAD dev` 相对 dev 的范围仅允许 `e2e/fake-dsh.ts`、`e2e/pixel-office.spec.ts`、`e2e/pixel-chat-ops.spec.ts`、`e2e/setup-settings.spec.ts`、`src/renderer/pixel/ChatPanel.test.tsx`（可改可不改）与本 change 目录；红线文件零改动（`playwright.config.ts`、`vitest.config.mts`、`e2e/pixel-hud-skin.spec.ts`、`e2e/pixel-town-map.spec.ts`、`src/main`、`src/preload`、`src/renderer/pixel/ChatPanel.tsx`、`docs`、`android`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`.strict-spec-driven/specs`、`.strict-spec-driven/tech`）；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。期望：vitest **182 passed (182) / 2592 passed (2592)**、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**（XML 计数 ≥153/≥1564/0）、Go 5 个 `ok`、像素 6 项校验过、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件：本 worktree/主仓 cwd 活跃进程 0、全机无他人测试/构建进程（含 go test / `*.test` 测试二进制 / 高 CPU postgres）、Kotlin/Gradle 守护 3s ticks 不忙、e2e 锁 FREE、load1<1.0，连续 5 采样 15s ≈60s + 起跑前再核）；遇外部争用留证等待、不硬跑；回归失败停手、保留全部原件（等窗/途中快照/日志）、如实记偏差并回报；最多一次重跑须架构师裁决。t2 通过后：归档证据、写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`、定稿两遍、`SHA256SUMS` → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-request-count-flakes
+        D=/tmp/e2e-request-count-flakes
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-e2e-request-count-flakes/evidence/impl
+        LOG="$EI/repro-flaky-tests.log"
+        python3 - <<'PY'
+        import subprocess, os
+        changed = subprocess.run(['git', 'diff', '--name-only', 'b05884c7', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+            'e2e/fake-dsh.ts', 'e2e/pixel-office.spec.ts', 'e2e/pixel-chat-ops.spec.ts', 'e2e/setup-settings.spec.ts',
+            'src/renderer/pixel/ChatPanel.test.tsx',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-e2e-request-count-flakes/')]
+        assert not extra, extra
+        prod = [f for f in changed if f.startswith('src/') and f != 'src/renderer/pixel/ChatPanel.test.tsx']
+        assert not prod, prod
+        fake = open('e2e/fake-dsh.ts').read()
+        assert 'async waitForApiQuiet(' in fake
+        po = open('e2e/pixel-office.spec.ts').read()
+        assert po.count('await fake.waitForApiQuiet()') >= 2
+        assert po.count('expect(fake.apiRequests.length).toBe(before)') == 2
+        assert "expect(added.every((r) => r.endpoint === 'room-chat' || r.endpoint === 'chat')).toBe(true)" in po
+        cop = open('e2e/pixel-chat-ops.spec.ts').read()
+        assert 'await s.fake.waitForApiQuiet()' in cop
+        assert ".filter((p) => p['sessionId'] === 'room-1')" in cop
+        assert "toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])" in cop
+        ss = open('e2e/setup-settings.spec.ts').read()
+        assert 'await fake.waitForApiQuiet()' in ss
+        assert 'expect(fake.apiRequests.length).toBe(baselineApi)' in ss
+        assert 'expect(fake.requests.length).toBe(baselineReq)' in ss
+        diff = subprocess.run(['git', 'diff', 'b05884c7', '--'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added), 'no waitForTimeout'
+        cfg = open('playwright.config.ts').read()
+        assert 'timeout: 60_000,' in cfg and 'retries: process.env.CI ? 2 : 0,' in cfg
+        cp = open('src/renderer/pixel/ChatPanel.test.tsx').read()
+        if 'src/renderer/pixel/ChatPanel.test.tsx' in changed:
+            assert "await waitFor(() => expect(document.body.textContent).toContain('from part one'))" not in cp
+            assert 'await flush()' in cp
+            assert "expect(document.body.textContent).toContain('from part one')" in cp
+        else:
+            rp = '/home/wx766/.local/share/dsh-handoff/fix-e2e-request-count-flakes/evidence/impl/chatpanel-residual.md'
+            assert os.path.exists(rp) and os.path.getsize(rp) > 200
+        for m in ('RCF_BASELINE', 'RCF_OLD_RED', 'RCF_NEW_GREEN', 'RCF_MUTATIONS', 'RCF_TARGETED', 'RCF_REPEAT', 'RCF_ALL_OK'):
+            lines = open(LOG).read().splitlines()
+            assert m in lines, m
+        print('RCF_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/fake-dsh\.ts|e2e/pixel-office\.spec\.ts|e2e/pixel-chat-ops\.spec\.ts|e2e/setup-settings\.spec\.ts|src/renderer/pixel/ChatPanel\.test\.tsx|\.strict-spec-driven/changes/fix-e2e-request-count-flakes/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- playwright.config.ts vitest.config.mts e2e/pixel-hud-skin.spec.ts e2e/pixel-town-map.spec.ts src/main src/preload src/renderer/pixel/ChatPanel.tsx docs android package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+182 passed \(182\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2592 passed \(2592\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE '226 passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE '2 skipped' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-e2e-request-count-flakes > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

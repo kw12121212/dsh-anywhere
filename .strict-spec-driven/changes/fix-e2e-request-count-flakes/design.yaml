@@ -1,0 +1,33 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-request-count-flakes
+approach:
+  - 只改测试侧：给 `FakeDsh` 加 `waitForApiQuiet`（等 `apiRequests + requests` 总数连续 1.5s 不变，总超时 30s 抛错），在四个取全局计数基线的用例（pixel-office markRead 负向、未读跨重启；pixel-chat-ops ⑨；setup-settings 保存失败）取基线前调用；⑨ 的断言再按 `sessionId === 'room-1'` 过滤，保持精确 `toEqual`。先复现：在临时探针/副本里让后台预取请求落在断言窗口内（例如用 FakeDsh 的 endpoint gate 延迟一个预取请求，或复现旧代码在后台波次中的失败），记录旧红；再改、记录新绿与变异（去掉 `waitForApiQuiet` 调用即红）；跑目标用例、结构测试、typecheck 与多轮重复。ChatPanel 5s waitFor 先查清机制，确认后把该处真实计时等待换成确定性等待并给变异+重复证据，否则不改只记残余。t1 目标门通过后交铁匠实现评审，再 622B 全量回归 + verify 2/2。
+decisions:
+  api-quiet-baseline:
+    decision: 取全局计数基线前等后台请求静默：`waitForApiQuiet` 连续 1500ms 无新增（`apiRequests.length + requests.length`），超时 30s 抛错；既有断言原样
+    rationale: 预取由 `pushTeam` 的 `schedule` 触发（`pixel-sync.ts` 调度相邻 ≥200ms，成功后 `known.delete` 使后续推送/重试再发），任何取全局 `apiRequests.length` 基线的用例都可能在窗口内被后台请求污染；等静默是 Chief 指定方向之一且不改断言强度。1.5s ≈ 7.5× 调度间隔，比瞬时采样稳。
+  room1-scoped-image:
+    decision: 'pixel-chat-ops ⑨ 的新增 image 断言按 `sessionId === ''room-1''` 过滤后再精确 `toEqual([{ sessionId: ''room-1'', attachmentId: ''att-1'' }])`'
+    rationale: 断言只关心被测群聊（room-1）的看图请求；后台预取可能为其它会话（如 bot-2）发同端点请求。过滤掉非被测会话仍保持精确载荷与「恰一条」强度（若点击未发请求仍红）。
+  chatpanel-deterministic-await:
+    decision: ChatPanel 分段选择用例若查清是 5s 真实计时预算问题（mock 路径全微任务），把该处 `waitFor` 换成确定性等待（`flush` 后直接断言），否则不改记残余
+    rationale: '`vi.waitFor` 在 CPU 争用下按墙钟判超时（本用例 5092ms 超时），而 mock 立即返回、条件本身由微任务满足；按 Chief 要求先查清，能稳定就稳定、查不清不改。'
+alternatives:
+  - option: 把断言放宽成 `toContainEqual`/`toBeGreaterThanOrEqual` 或加 `retries` 掩盖
+    reason: 会降低断言强度、掩盖点击或零新增回归，Chief 明确不放宽/不删断言、不靠重试。
+  - option: 改产品代码：让 `pixel-sync` 预取不写全局计数或暴露 idle 信号/测试开关
+    reason: 本单是测试侧稳定化，Chief 明确不改产品代码；预取行为本身是产品设计，不应为测试让步。
+  - option: 把 ChatPanel 的 5s waitFor 调大为 15s/20s
+    reason: 属加大超时凑绿；争用下 15s 仍可能超时且掩盖真实等待问题。
+  - option: 用固定的 `waitForTimeout` 睡眠等预取
+    reason: 固定睡眠不能证明落定且更脆；改为观察请求计数静默更贴近实际。
+risks:
+  - '`waitForApiQuiet` 以「计数连续不变」判落定：若后台请求间隔被极重负载拉到 >1.5s，可能误判静默后仍有请求落进窗口（残存偶发风险）；用 1.5s 静默 + 总超时抛错，Closure 记录此局限。'
+  - ⑨ 按 `room-1` 过滤后，若点击路径中间被同会话后台预取（同 payload）代替，可能假绿——靠 `waitForApiQuiet` 先落定 + 缩略图可见/灯箱为 `data:image`（预取只写离线缓存不回传页面）共同兜；Closure 写清。
+  - '`ChatPanel.test.tsx` 若改用 `flush` 后直接断言，若未来组件加载引入真实异步/定时器，测试会红（不是假绿）；改时用变异验证断言有牙。'
+  - 改 `e2e/fake-dsh.ts` 加方法影响共享夹具；新方法默认不被其它用例调用，不改既有行为；须跑 `scripts/e2e-stability.test.mts` 与目标用例。
+  - '`setup-settings` 与「未读跨重启」两处为同类加固（未观察到实际失败），改后须实跑验证通过；若实跑暴露既有其它问题，停手留证回报。'
+  - 本单 t2 全量回归仍可能撞上其它未知偶发用例：遇争用按规矩留证等窗，失败停手回报，最多一次重跑须架构师裁决。
