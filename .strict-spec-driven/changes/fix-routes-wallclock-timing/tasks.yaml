@@ -1,0 +1,141 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-routes-wallclock-timing
+sections:
+  Implementation:
+    stabilize-routes-test:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-routes-wallclock-timing`，分支 `fix/routes-wallclock-timing`，基点 dev `bac41d4c`（= origin/dev；main `affa71b3`）。
+
+        步骤：
+        1. **基线**：确认树净；读 `src/main/home/routes.test.ts` 第 86–95 行（`timed`/`<75ms`）与 `routes.ts` 的 `open()` 错峰/提前失败逻辑；证据目录 `~/.local/share/dsh-handoff/fix-routes-wallclock-timing/evidence/impl/`（原件 `repro/`）。
+        2. **先对照/复现**：在临时副本/探针里把 `network({ relay: home })` 的 LAN 拒绝晚 100ms 触发（模拟负载延迟），旧 `<75ms` 断言必红（记录 `ROUTES_OLD_RED`）；同一延迟下新写法仍绿（`ROUTES_NEW_GREEN`）；原件与失败行入 `repro/`。
+        3. **改法**（只改 `src/main/home/routes.test.ts`）：`import type { HomeTrust, Route, RouteTimings } from './routes'`；`connector` 加第 4 参 `timings: RouteTimings = FAST` 并传给 `HomeConnector`；该用例 `const net = network({ relay: home })`、`const c = connector(net, false, [], { staggerMs: [60_000, 60_000], stickyGraceMs: 60_000, deadlineMs: 10_000 })`、`(await open(c)).destroy()`、`expect(net.dials).toEqual([LAN, RELAY])`、`expect(c.status(HOST, 13080)).toEqual({ phase: 'connected', route: 'relay' })`；删掉 `const [, ms] = await timed(...)` 与 `expect(ms).toBeLessThan(75)`；用例后半全部失败断言原样保留；`timed` helper 保留（另一用例仍用）。
+        4. **变异与复原**：临时改 `src/main/home/routes.ts`（例如快速失败后不再立即 `startNext()` 而是等错峰），新用例应在 deadline（~10s）失败/超时 → 记录 `ROUTES_MUTATION`；完全复原 `routes.ts`（`git diff` 确认零改动）后再跑绿。
+        5. **t1 门**：原样跑 `stabilize-routes-test` 的命令（静态范围/断言 + `routes.test.ts` 8/8 + `src/main/home` 6 文件 159/159）→ `ROUTE_T1_OK`；证据日志 `repro-routes-wallclock.log` 要有整行 `ROUTES_BASELINE` / `ROUTES_OLD_RED` / `ROUTES_NEW_GREEN` / `ROUTES_MUTATION` / `ROUTES_ALL_OK`；偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）。
+        6. **状态与 t2**：`strict-spec-cli apply fix-routes-wallclock-timing` 标 `stabilize-routes-test` complete → 再 `apply` 标 `final-gate` complete → 按规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑再核，沿用你的等窗包装；门命令不改）后原样跑 t2（622B 全量回归：期望 vitest **183 文件 / 2594 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`。t2 失败停手留证回报；最多一次重跑须架构师裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。现在 00:52，04:15 停开发；来不及停在干净树写断点交接。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-routes-wallclock-timing
+        D=/tmp/routes-wallclock-timing
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-routes-wallclock-timing/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-routes-wallclock.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'bac41d4c', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/main/home/routes.test.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-routes-wallclock-timing/')]
+        assert not extra, extra
+        rt = open('src/main/home/routes.test.ts').read()
+        assert 'expect(ms).toBeLessThan(75)' not in rt
+        assert 'staggerMs: [60_000, 60_000]' in rt
+        assert 'expect(net.dials).toEqual([LAN, RELAY])' in rt
+        assert 'timings: RouteTimings = FAST' in rt
+        assert 'RouteTimings' in rt
+        assert rt.count("\n  it('") == 8, rt.count("\n  it('")
+        diff = subprocess.run(['git', 'diff', 'bac41d4c', '--', 'src/main/home/routes.test.ts'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added)
+        print('ROUTES_STATIC_OK')
+        PY
+        npx vitest run src/main/home/routes.test.ts > "$D/routes.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/routes.log"
+        grep -qE 'Tests[[:space:]]+8 passed \(8\)' "$D/routes.log"
+        npx vitest run src/main/home > "$D/home.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+6 passed \(6\)' "$D/home.log"
+        grep -qE 'Tests[[:space:]]+159 passed \(159\)' "$D/home.log"
+        for m in ROUTES_BASELINE ROUTES_OLD_RED ROUTES_NEW_GREEN ROUTES_MUTATION ROUTES_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo ROUTE_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `src/main/home/routes.test.ts` 与本 change 目录；红线（`src/main/home/routes.ts`、`playwright.config.ts`、`vitest.config.mts`、`e2e/`、`src/`（其它）、`tools`、`docs`、`android`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。期望：vitest **183 passed (183) / 2594 passed (2594)**、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**（XML 计数 ≥153/≥1564/0）、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件：本 worktree/主仓 cwd 活跃进程 0、全机无他人测试/构建进程（含 go test / `*.test` 测试二进制 / 高 CPU postgres）、Kotlin/Gradle 守护 3s ticks 不忙、e2e 锁 FREE、load1<1.0，连续 5 采样 15s ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`、定稿两遍、`SHA256SUMS` → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-routes-wallclock-timing
+        D=/tmp/routes-wallclock-timing
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-routes-wallclock-timing/evidence/impl
+        LOG="$EI/repro-routes-wallclock.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'bac41d4c', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/main/home/routes.test.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-routes-wallclock-timing/')]
+        assert not extra, extra
+        rt = open('src/main/home/routes.test.ts').read()
+        assert 'expect(ms).toBeLessThan(75)' not in rt
+        assert 'staggerMs: [60_000, 60_000]' in rt
+        assert 'expect(net.dials).toEqual([LAN, RELAY])' in rt
+        assert 'timings: RouteTimings = FAST' in rt
+        assert rt.count("\n  it('") == 8
+        for m in ('ROUTES_BASELINE', 'ROUTES_OLD_RED', 'ROUTES_NEW_GREEN', 'ROUTES_MUTATION', 'ROUTES_ALL_OK'):
+            lines = open('/home/wx766/.local/share/dsh-handoff/fix-routes-wallclock-timing/evidence/impl/repro-routes-wallclock.log').read().splitlines()
+            assert m in lines, m
+        print('ROUTES_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/main/home/routes\.test\.ts|\.strict-spec-driven/changes/fix-routes-wallclock-timing/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src/main/home/routes.ts playwright.config.ts vitest.config.mts e2e src tools docs android package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+183 passed \(183\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2594 passed \(2594\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '226 passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE '2 skipped' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-routes-wallclock-timing > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
