@@ -1,0 +1,23 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-release-duplicate-macos-package
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '在 `.github/workflows/package.yml` 的 `package` job 上加一行 job 级 `if`：当直接 `push` 到 `main` 且 head commit 是 `release.mts` 的发布合并提交（`head_commit.message` 以 `merge: dev → main` 开头）时跳过打包；同一提交的 tag push 已由 Release 工作流经 `workflow_call` 再跑一份 package.yml，不再同时排两份三平台/macOS 打包。`push: branches: [main]` 触发器保留，`workflow_call`（tag push 的 Release；reusable workflow 的 `github` 上下文取调用方，ref=refs/tags/v*）与 `workflow_dispatch` 照跑，普通 main push（非发布合并提交）照跑。`scripts/workflows.test.mts` 加 2 条结构测试锁条件、job 级位置、触发器保留与负向（不得改用 concurrency/取消或改触发器分支）。证据（`~/.local/share/dsh-handoff/fix-release-duplicate-macos-package/evidence/impl/`）：`repro-duplicate-package.log`（严格整行标记 `DUP_PACKAGE_BASELINE` / `DUP_PACKAGE_OLD_RED` / `DUP_PACKAGE_GREEN` / `DUP_PACKAGE_MUTATIONS` / `DUP_PACKAGE_ALL_OK`）、`repeat-package-3x.log`（`DUP_PACKAGE_3X_OK`）、actionlint rc=0。'
+  why:
+    - v1.26.0 发版三次在 `[7/11] await-release` 失败（Release run `52370501851` / `52417675009` / `52422291298`；macOS job 排队约 15 分钟被 GitHub cancelled，注释 `The job was not acquired by Runner of type hosted even after multiple attempts` + `Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times.`，已确认不是我们 YAML 超时）。每次发版 `merge dev → main` 的 main push 起一份 standalone Package 工作流（run `52370524600` / `52417710449` / `52422287469`；另回滚 main 的 push 起 `52419991486`、`52424474663` 等旧版本打包），同时 tag push 起 Release 工作流并 `workflow_call` 再跑一份 package.yml → 同一提交同时排两份 macOS arm64 打包 job 互抢 runner（attempt2 的 Package run `52417710449` 8m29s 成功而 Release 的 macOS 在 15 分钟窗口失败；attempt1/3 两份都失败）。从源头去掉重复打包，降低容量受限时的相互抢占。
+scope:
+  in:
+    - '`.github/workflows/package.yml`：`jobs.package` 在 `timeout-minutes: 60` 之后、`strategy:` 之前加 4 行注释与一行条件 `if: "${{ !(github.event_name == ''push'' && github.ref == ''refs/heads/main'' && startsWith(github.event.head_commit.message, ''merge: dev → main'')) }}"`（整行带双引号——YAML 内联 `: ` 需引号，已在 /tmp 副本验证 actionlint rc=0）；`push` → `branches: [main]`、`workflow_dispatch:`、`workflow_call:` 三个触发器与全部打包矩阵/步骤/命令/证书/上传/产物原样。'
+    - '`scripts/workflows.test.mts`：新增 2 个 `it`（`it(` 从 38 变 40）：① 触发器保留；`package` job 段内、`strategy:` 之前恰一处上述条件行；条件含 `github.event_name == ''push''`、`github.ref == ''refs/heads/main''`、`startsWith(github.event.head_commit.message, ''merge: dev → main'')` 且不含 `workflow_call` / `workflow_dispatch` 字样；`scripts/release.mts` 仍含 `merge: dev → main`；② 负向：不含 `concurrency:` / `cancel-in-progress` / `branches: [main, dev]`，条件不在 `steps:` 内。'
+    - '证据（`~/.local/share/dsh-handoff/fix-release-duplicate-macos-package/evidence/impl/`）：`repro-duplicate-package.log`（严格整行标记）——`DUP_PACKAGE_BASELINE`（改前：`scripts/workflows.test.mts` 38 passed、actionlint rc=0、package.yml 无上述条件）、`DUP_PACKAGE_OLD_RED`（先加测试改前跑 → 旧红）、`DUP_PACKAGE_GREEN`（改后 40 passed）、`DUP_PACKAGE_MUTATIONS`（(a) 删 `if:` 行→红；(b) 条件去掉 `github.ref == ''refs/heads/main'' && `→红；(c) 条件前缀改成 `''merge: main''`→红；(d) 加 `concurrency:` 块→红；每次复原并 `git diff --quiet` 核净，原始输出归档 `repro/`）、`DUP_PACKAGE_ALL_OK`；`repeat-package-3x.log` → `DUP_PACKAGE_3X_OK`（3 轮全过）；actionlint 改后 rc=0 输出入 `repro/`。'
+  out:
+    - '不改 `release.yml`、`artifact-cleanup.yml`、打包矩阵（ubuntu/windows/macos-latest）、`dist:*` 命令、根证书准备/内嵌核对、upload 路径与 release 发布逻辑；不删 `push: branches: [main]` 触发器；不改 `scripts/release.mts` 的 mergeMessage 与发版步骤；不改 `package.json`/`package-lock.json`/`src`/`tools`/`docs`/`android`/`e2e`/`vitest.config.mts`/`playwright.config.ts`/其它 scripts 测试；不新增回归或其它工作流；不改 `tech/ci-regression.yaml`（`ci-packaging-only` 只锁触发器，触发器保留未变）；不碰真机/跨仓；实施只在 worktree（不动 main/dev）。'
+unchanged_behavior:
+  - '`package.yml` 三个触发入口不变：push main、workflow_dispatch、workflow_call；Release（tag push）照常经 `workflow_call` 打包三平台并发布；`workflow_dispatch` 与普通 main push（非 `merge: dev → main` 开头提交）照常打包；三平台矩阵、`npm run dist:*` 打包命令、根证书准备与最终安装包内嵌核对、上传路径与五类产物名、`release.yml` 发布逻辑与 tag 校验全部不变。'
+  - '`scripts/workflows.test.mts` 原 38 条测试必须继续全部通过；`config.yaml` 完整回归命令 sha256 仍为 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`（622 字节）。'

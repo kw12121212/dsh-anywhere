@@ -1,0 +1,150 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-release-duplicate-macos-package
+sections:
+  Implementation:
+    package-dedup:
+      text: |-
+        修「发版合并 push main 时 Package 与 tag push 的 Release 各排一份 macOS 打包」：`package.yml` 加 job 级 `if` 跳过发布合并 main push 的打包 + `scripts/workflows.test.mts` 加 2 条结构测试（38→40）。L1 light。
+
+        1. **先加结构测试看旧红**：在 `scripts/workflows.test.mts` 末尾加 `describe` + 2 个 `it`（标题自定，`it(` 从 38 变 40）：
+           - ① 正：`package.yml` 仍含 `push:` 下 `branches: [main]`、`workflow_dispatch:`、`workflow_call:`；`package.yml` 全文恰一处条件串 `if: "${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'merge: dev → main')) }}"`；该串在 `\n  package:\n` 之后、`\n    strategy:` 之前（job 级）；条件含 `github.event_name == 'push'`、`github.ref == 'refs/heads/main'`、`startsWith(github.event.head_commit.message, 'merge: dev → main')` 且不含 `workflow_call` / `workflow_dispatch` 字样；`scripts/release.mts` 仍含 `merge: dev → main`（前缀对齐）。
+           - ② 负：`package.yml` 不含 `concurrency:`、`cancel-in-progress`、`branches: [main, dev]`；`steps:` 段不含 `if: ${{`。
+           只加测试、未改 workflow 时跑 `npx vitest run scripts/workflows.test.mts` → 旧红（记 failed 数）→ `DUP_PACKAGE_OLD_RED`。
+        2. **改 `.github/workflows/package.yml`**：在 `jobs.package` 的 `timeout-minutes: 60` 之后、`strategy:` 之前插入 4 行说明注释 + 条件行（原文）：
+           ```
+               # 发版合并 push main 时跳过：同一提交的 tag push 由 Release 工作流经 workflow_call 再跑一份本文件，
+               # 不跳过会同时排两份三平台打包（macOS arm64 托管 runner 容量紧张时互抢机器，v1.26.0 发版三次因此失败）。
+               # reusable workflow 的 github 上下文取调用方：tag push（ref=refs/tags/v*）与 workflow_dispatch（event_name 不同）照跑；
+               # 普通 main push（非 release.mts 的发布合并提交）照跑。
+               if: "${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'merge: dev → main')) }}"
+           ```
+           **不动**任何步骤/矩阵/触发器/打包命令/证书/上传路径；`if:` 行必须带双引号（YAML 里内联 `: ` 需引号；不加引号 YAML 解析失败，已在 /tmp 验证）。
+        3. **验证与证据**（`~/.local/share/dsh-handoff/fix-release-duplicate-macos-package/evidence/impl/repro-duplicate-package.log`，严格整行标记，原始输出归档 `repro/`）：`DUP_PACKAGE_BASELINE`（改前：`npx vitest run scripts/workflows.test.mts` 38 passed；`actionlint .github/workflows/package.yml .github/workflows/release.yml` rc=0；`grep -c "merge: dev → main" .github/workflows/package.yml` = 0）；旧红 → `DUP_PACKAGE_OLD_RED`；改后绿（40 passed）→ `DUP_PACKAGE_GREEN`；变异（改后临时改 workflow → 跑 `npx vitest run scripts/workflows.test.mts` → 复原并 `git diff --quiet` 核净，各原始输出归档）：(a) 删 `if:` 行 → 红；(b) 删条件里 `github.ref == 'refs/heads/main' && ` → 红；(c) 条件前缀 `'merge: dev → main'` 改成 `'merge: main'` → 红；(d) 在 `package.yml` 加 `concurrency:` 块 → 红 → `DUP_PACKAGE_MUTATIONS`；3 轮结构测试全过 → `DUP_PACKAGE_3X_OK`（`repeat-package-3x.log`）；`actionlint` 改后 rc=0；`DUP_PACKAGE_ALL_OK`。
+        4. **t1 门**（原样跑，见 command）：静态（条件行恰 1、job 级、触发器保留、无 concurrency、`workflows.test.mts` `it(`=40、证据标记、范围仅 `package.yml` + `workflows.test.mts` + change 目录、树净）+ `actionlint` + `npm run typecheck` + `npx vitest run scripts/workflows.test.mts`（40 passed）+ `npm run build` → `T1_PACKAGE_DEDUP_OK`。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-release-duplicate-macos-package
+        D=/tmp/release-duplicate-macos-package
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-release-duplicate-macos-package/evidence/impl
+        W=.github/workflows/package.yml
+        T=scripts/workflows.test.mts
+        test -s "$W"
+        test -s "$T"
+        python3 - <<'PY'
+        s = open('.github/workflows/package.yml').read()
+        for frag in ['push:\n    branches: [main]\n', 'workflow_dispatch:', 'workflow_call:']:
+            assert frag in s, frag
+        cond = "if: \"${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'merge: dev → main')) }}\""
+        assert s.count(cond) == 1, s.count(cond)
+        job = s.split('\n  package:\n')[1]
+        assert cond in job.split('\n    strategy:')[0], 'if not in package job before strategy'
+        assert 'concurrency:' not in s and 'cancel-in-progress' not in s and 'branches: [main, dev]' not in s
+        print('PKG_IF_OK')
+        PY
+        test "$(grep -cE "^  it\('" "$T")" = 40
+        grep -qF 'merge: dev → main' scripts/release.mts
+        test -s "$EI/repro-duplicate-package.log"
+        for m in DUP_PACKAGE_BASELINE DUP_PACKAGE_OLD_RED DUP_PACKAGE_MUTATIONS DUP_PACKAGE_GREEN DUP_PACKAGE_ALL_OK; do grep -qxF "$m" "$EI/repro-duplicate-package.log"; done
+        test -s "$EI/repeat-package-3x.log"
+        grep -qxF 'DUP_PACKAGE_3X_OK' "$EI/repeat-package-3x.log"
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git diff --name-only "$base" | grep -vE '^(\.github/workflows/package\.yml|scripts/workflows\.test\.mts|\.strict-spec-driven/changes/fix-release-duplicate-macos-package/.*)$' | sed '/^$/d' | wc -l)" = 0
+        test "$(git diff --name-only "$base" | grep -vE '^\.strict-spec-driven/changes/fix-release-duplicate-macos-package/.*$' | sed '/^$/d' | wc -l)" = 2
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        actionlint .github/workflows/package.yml .github/workflows/release.yml > "$D/t1-actionlint.log" 2>&1
+        test -d node_modules || npm ci > "$D/npm-ci.log" 2>&1
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npx vitest run "$T" > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Tests[[:space:]]+40 passed \(40\)' "$D/t1-vitest.log"
+        if grep -qE '[0-9]+ failed' "$D/t1-vitest.log"; then echo 'vitest failed'; exit 1; fi
+        npm run build > "$D/t1-build.log" 2>&1
+        echo T1_PACKAGE_DEDUP_OK
+  Verification:
+    final-gate:
+      text: 验证门：静态（条件行恰 1 在 package job 内、触发器保留、无 concurrency、`workflows.test.mts` `it(`=40、改动文件仅 `.github/workflows/package.yml` + `scripts/workflows.test.mts` + change 目录、红线零：`release.yml`/`artifact-cleanup.yml`/`release.mts`/`src`/`tools`/`docs`/`android`/`e2e`/`config.yaml`/`specs`/`tech` 零改动）+ `actionlint` rc=0 + 622B 完整回归（worktree：vitest **182 文件 / 2592 tests**、`scripts/workflows.test.mts (40 tests)`、e2e 226 passed、core 154/1570/0、Go 5、像素过）+ verify 2/2 → `T2_FINAL_OK`。随后（收口）主仓回归按修后口径五项条件实测。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-release-duplicate-macos-package
+        D=/tmp/release-duplicate-macos-package
+        mkdir -p "$D"
+        W=.github/workflows/package.yml
+        T=scripts/workflows.test.mts
+        python3 - <<'PY'
+        s = open('.github/workflows/package.yml').read()
+        for frag in ['push:\n    branches: [main]\n', 'workflow_dispatch:', 'workflow_call:']:
+            assert frag in s, frag
+        cond = "if: \"${{ !(github.event_name == 'push' && github.ref == 'refs/heads/main' && startsWith(github.event.head_commit.message, 'merge: dev → main')) }}\""
+        assert s.count(cond) == 1, s.count(cond)
+        job = s.split('\n  package:\n')[1]
+        assert cond in job.split('\n    strategy:')[0]
+        assert 'concurrency:' not in s and 'cancel-in-progress' not in s and 'branches: [main, dev]' not in s
+        PY
+        test "$(grep -cE "^  it\('" "$T")" = 40
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(\.github/workflows/package\.yml|scripts/workflows\.test\.mts|\.strict-spec-driven/changes/fix-release-duplicate-macos-package/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(printf '%s\n' "$changed" | grep -vE '^\.strict-spec-driven/changes/fix-release-duplicate-macos-package/.*$' | sed '/^$/d' | wc -l)" = 2
+        echo T2_NON_TEST_ZERO
+        test "$(git diff --name-only "$base" -- .github/workflows/release.yml .github/workflows/artifact-cleanup.yml scripts/release.mts src tools docs android e2e package.json package-lock.json vitest.config.mts playwright.config.ts scripts/run-e2e.sh scripts/e2e-stability.test.mts .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        actionlint .github/workflows/package.yml .github/workflows/release.yml > "$D/t2-actionlint.log" 2>&1
+        echo T2_ACTIONLINT_OK
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+182 passed \(182\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2592 passed \(2592\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '[0-9]+ passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE 'scripts/workflows\.test\.mts \(40 tests\)' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-release-duplicate-macos-package > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

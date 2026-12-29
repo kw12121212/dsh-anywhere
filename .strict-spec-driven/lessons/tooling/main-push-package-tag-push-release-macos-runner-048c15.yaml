@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: main-push-package-tag-push-release-macos-runner-048c15
+  title: 发版时 main push 的 Package 与 tag push 的 Release 对同一提交各排一份打包：macOS 托管 runner 容量紧张时互抢排队被取消；reusable workflow 的 github 上下文取调用方，去重按 github.ref 判断
+category: tooling
+status: active
+created_at: '2026-12-29T02:06:06.650Z'
+updated_at: '2026-12-29T02:06:06.650Z'
+context: 'dsh-anywhere 发版（scripts/release.mts）先推 main（提交信息「merge: dev → main，发布 <版本>」）再推 v* tag：package.yml 由 push main 触发跑一份三平台打包，release.yml 由 v* tag 触发并经 workflow_call 复用同一份 package.yml 再跑一份。v1.26.0 发版三次都在 [7/11] await-release 失败（Release run 52370501851 / 52417675009 / 52422291298，macOS job 排队约 15 分钟被 cancelled，注释 The job was not acquired by Runner of type hosted even after multiple attempts 与 Due to capacity constraints, jobs targeting macOS arm64 runners may experience longer queue times）。fix-release-duplicate-macos-package 给 package job 加 job 级 if 跳过发布合并 push main。'
+observation: 两次打包的运行标题相同（都是发布合并提交信息），只能靠 ref 区分（refs/heads/main 与 refs/tags/v*）。备选方案「用 github.event_name == 'workflow_call' 判断是否被复用」不可行：GitHub 文档写明被调工作流的 github 上下文、事件载荷与 GITHUB_REF 都取调用方，workflow_call 时 event_name 仍是调用方的 push。铁匠用 GitHub 官方表达式引擎对条件原文求值 9/9 符合（发布合并 push main 跳过；tag push 经 workflow_call、workflow_dispatch、普通 main push、head_commit 为空都照跑）。去重不保证发版成功：第二次发版里独立 Package 的 macOS 00:41:07Z 已跑完，Release 的 macOS 又等了 6 分 33 秒仍在 00:47:40Z 被取消——runner 容量不足本身没解决。回滚 main 的 push（提交消息同前缀）也会被跳过；线上真实跳过记录要到下次发版才取得到。
+takeaway: 同一提交被多个触发入口排重复打包时，在复用方（package.yml）的 job 上加 job 级 if，按 github.event_name 加 github.ref（再用 head_commit.message 前缀与 release.mts 的合并消息对齐）跳过，并用结构测试锁定条件整行与前缀对齐；不要用 event_name == 'workflow_call' 判断（上下文取调用方），不要用 concurrency 加 cancel-in-progress（不确定保住哪一份，还会留失败记录）。去重只降低相互抢占、不解决托管 macOS runner 容量：续跑发版前仍按发版口径准备失败回滚；发版期间独立 Package 显示 skipped 属正常，需要时用 workflow_dispatch 补跑。
+applies_when: 改 package.yml / release.yml 的触发、复用或跳过条件；发版在 await-release 等 Release 工作流失败且 macOS job 显示排队后被 cancelled；或要给被 workflow_call 复用的工作流写按事件区分的条件时
+occurrences:
+  - origin: fix-release-duplicate-macos-package
+    date: '2026-12-29'
+    evidence: ~/.local/share/dsh-handoff/fix-release-duplicate-macos-package/evidence/review/impl-review-r1.md（§1 条件语义 9/9 与官方文档口径、§5 残余 R1–R4）与 impl-r1-probe/eval-condition.log、runs.log；proposal.yaml why（三次 Release run 与 standalone Package run id）；design.yaml alternatives（event_name == workflow_call 不可行、concurrency 被否）；evidence/impl/repro-duplicate-package.log DUP_PACKAGE_MUTATIONS（删 if 行 / 删 github.ref 子句 / 改前缀 / 加 concurrency 四种变异全红）
