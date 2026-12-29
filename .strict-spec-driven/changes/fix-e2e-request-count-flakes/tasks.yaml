@@ -23,7 +23,7 @@ sections:
         5. **目标验证与重复**：原样跑本任务门命令（t1）；证据日志 `repro-flaky-tests.log` 要有整行标记 `RCF_BASELINE` / `RCF_OLD_RED` / `RCF_NEW_GREEN` / `RCF_MUTATIONS` / `RCF_TARGETED` / `RCF_REPEAT` / `RCF_ALL_OK`（`RCF_REPEAT`：ChatPanel 用例 ≥20 次连续通过；e2e 目标用例至少 3 轮绿，日志贴真输出）；`repro/` 归档原件；写 `deviations.md` 如实记偏差。t1 门 EXIT=0（末行 `RCF_T1_OK`）。
         6. **提交与状态**：提案提交已有（若未提交由架构师建；实施提交只暂存本单文件）→ 运行 t1 原样通过 → `strict-spec-cli apply fix-e2e-request-count-flakes` 标 `stabilize-flaky-tests` complete → 再 `apply` 标 `final-gate` complete（t2 内 verify 期望 2/2）→ 原样跑 t2（见 `final-gate`；t2 前按团队规矩等窗：主仓/本 worktree 活跃 0、全机无他人测试/构建进程（含 go test / 测试二进制 / 高 CPU postgres）、守护不忙、e2e 锁 FREE、load1<1.0 连续 5 采样 ≈60s + 起跑再核；用你既有 `run-t2.sh`/`run-gate.sh` 包装，门命令不改；遇争用留证等待不硬跑）。
         7. **回报**：t2 通过后归档证据、写 `IMPLEMENTER_HANDOFF.md`/`STATUS.md`、定稿两遍、`SHA256SUMS` 全过 → 回报（提交链、t1/t2 真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。若 t1 或 t2 失败：停手、保留全部原件、如实记偏差并回报；t2 最多一次重跑须架构师裁决。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-request-count-flakes
