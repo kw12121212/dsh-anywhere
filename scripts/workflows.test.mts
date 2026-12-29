@@ -495,3 +495,40 @@ describe('README.md', () => {
     }
   })
 })
+
+describe('发版合并 push main 跳过重复打包（fix-release-duplicate-macos-package）', () => {
+  // 条件串必须与 .github/workflows/package.yml 里整行一致（带双引号）；用单引号字符串拼接，避免 ${{ 被当成模板插值。
+  const RELEASE_MERGE_PREFIX = 'merge: dev → main'
+  const SKIP_CONDITION =
+    'if: "${{ !(github.event_name == \'push\' && github.ref == \'refs/heads/main\' && ' +
+    `startsWith(github.event.head_commit.message, '${RELEASE_MERGE_PREFIX}')) }}"`
+
+  it('package.yml 保留三个触发入口，且 package job 的 strategy 之前恰有一行跳过发布合并 push 的 job 级 if，前缀与 release.mts 对齐', () => {
+    const pkg = repoFile('.github', 'workflows', 'package.yml')
+    for (const fragment of ['push:\n    branches: [main]\n', 'workflow_dispatch:', 'workflow_call:']) {
+      expect(pkg).toContain(fragment)
+    }
+    expect(pkg.split(SKIP_CONDITION).length - 1).toBe(1)
+    const packageJob = pkg.split('\n  package:\n')[1]
+    expect(packageJob, '找不到 jobs.package').toBeDefined()
+    const beforeStrategy = packageJob.split('\n    strategy:')[0]
+    expect(beforeStrategy).toContain(SKIP_CONDITION)
+    expect(pkg.indexOf(SKIP_CONDITION)).toBeGreaterThan(pkg.indexOf('\n  package:\n'))
+    for (const fragment of ["github.event_name == 'push'", "github.ref == 'refs/heads/main'", `startsWith(github.event.head_commit.message, '${RELEASE_MERGE_PREFIX}')`]) {
+      expect(SKIP_CONDITION).toContain(fragment)
+    }
+    expect(SKIP_CONDITION).not.toContain('workflow_call')
+    expect(SKIP_CONDITION).not.toContain('workflow_dispatch')
+    expect(repoFile('scripts', 'release.mts')).toContain(RELEASE_MERGE_PREFIX)
+  })
+
+  it('不去重成别的方式：不加 concurrency / cancel-in-progress、不改触发器分支，条件不落进 steps 段', () => {
+    const pkg = repoFile('.github', 'workflows', 'package.yml')
+    expect(pkg).not.toContain('concurrency:')
+    expect(pkg).not.toContain('cancel-in-progress')
+    expect(pkg).not.toContain('branches: [main, dev]')
+    const steps = pkg.split('\n    steps:')[1]
+    expect(steps, '找不到 steps 段').toBeDefined()
+    expect(steps).not.toContain('if: ${{')
+  })
+})
