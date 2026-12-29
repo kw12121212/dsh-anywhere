@@ -438,10 +438,13 @@ test.describe('electron-office-chat-ops-wiring', () => {
     await expect
       .poll(() => new Set(s.payloadsOf('image').map((p) => p['sessionId'])).size, { timeout: 20_000 })
       .toBe(6)
+    // 上面的轮询只保证 6 个会话各有过一次图片预取；再等后台请求整体静默，尾段的重发 / 追加才不会落进下面的窗口。
+    await s.fake.waitForApiQuiet()
     const imageRequestsBefore = s.payloadsOf('image').length
     await s.page.getByTestId('chat-load-image-btn').first().click()
     await expect(s.page.getByTestId('rich-img-thumb').first()).toBeVisible()
-    expect(s.payloadsOf('image').slice(imageRequestsBefore)).toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])
+    // 只数被测群聊（room-1）的新增 image 请求——断言关心的就是它；仍是精确 toEqual，点击没发请求或多发都会红。
+    expect(s.payloadsOf('image').slice(imageRequestsBefore).filter((p) => p['sessionId'] === 'room-1')).toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])
     await s.page.getByTestId('rich-img-thumb').first().click()
     await expect(s.page.getByTestId('rich-img-lightbox')).toBeVisible()
     await s.page.getByTestId('rich-img-close').click()

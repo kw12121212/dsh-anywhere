@@ -250,6 +250,32 @@ export class FakeDsh {
     return this.feeds.size
   }
 
+  /**
+   * 等后台请求静默后再返回：轮询 `apiRequests.length + requests.length`，连续 quietMs 不变即认为已落定；
+   * 超过 timeoutMs 仍不静默则抛出带当前计数的错误（不静默放行）。
+   * 用途：以全局请求计数为基线的断言，取基线前先等主进程后台预取落定（src/main/pixel-sync.ts 会按团队数据预取各会话首页、
+   * 页完成后追加页内图片，相邻两次启动间隔 ≥200ms，团队推送 / 重试会再发）。只观察计数，不改变任何请求的处理与记录。
+   */
+  async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void> {
+    const count = (): number => this.apiRequests.length + this.requests.length
+    const startedAt = Date.now()
+    let last = count()
+    let quietSince = Date.now()
+    for (;;) {
+      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(100, quietMs)))
+      const now = count()
+      if (now !== last) {
+        last = now
+        quietSince = Date.now()
+        continue
+      }
+      if (Date.now() - quietSince >= quietMs) return
+      if (Date.now() - startedAt >= timeoutMs) {
+        throw new Error(`waitForApiQuiet: 后台请求在 ${timeoutMs}ms 内未静默（apiRequests=${this.apiRequests.length} requests=${this.requests.length}）`)
+      }
+    }
+  }
+
   async stop(): Promise<void> {
     for (const res of this.feeds) {
       res.destroy()
