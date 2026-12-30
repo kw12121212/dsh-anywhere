@@ -12,7 +12,7 @@ sections:
         2) `cli_test.go` 更新常量断言：`loopbackDirectListen == "127.0.0.1:13085"`，原 13081/13080 不变。
         3) 新建 `tools/dsh-authgw/loopback_direct_test.go`（复用 rig 与现有工具；测试文件注释必须含 `// [req:access-gateway#real-source-address]` 与 `// [req:access-gateway#device-certificate-required]`），测试方法名必须含：`TestLoopbackDirectListensOnlyOnLoopbackAndServesDsh`、`TestLoopbackDirectRequiresDeviceCertAndTotp`、`TestLoopbackDirectUsesConnectionSourceAndSameLimits`、`TestLoopbackDirectBindFailureKeepsOtherEntries`。覆盖：常量与 ready 实际监听主机为 127.0.0.1；传入非回环 `cfg.direct`（如 `0.0.0.0:0`）时 `runGateway` 不绑定外部地址（且其它入口照常启动）；13085 不发送 PROXY 头可握手并服务 dsh；13081 无 PROXY 头仍断开、13080 行为不变；13085 无有效设备证书或无效/缺失 TOTP 按与 13080 相同口径拒绝（有效证书+TOTP 后可登录，会话/审计同口径）；来源按连接本身 127.0.0.1 记审计并参与来源限流、不参与授权；13085 被占用/监听失败时其他入口仍服务。
         4) `(cd tools/dsh-authgw && go test ./...)` 全部通过；既有断言不改。提交只暂存本 change 文件后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
         set -e
