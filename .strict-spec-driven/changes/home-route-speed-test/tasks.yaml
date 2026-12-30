@@ -1,0 +1,238 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: home-route-speed-test
+sections:
+  Implementation:
+    electron-probe-core:
+      text: |-
+        按 design 实现 Electron 主进程连接路线测速的探针与状态（不改渲染器 UI、不改像素 preload、不改 Android、不改网关）：
+        1) `src/main/home/types.ts` 增加共享类型：`SpeedTestPhase`（idle|running|done|cancelled）、`SpeedTestFailure`（timeout|refused|dns|untrusted|other）、`SpeedTestSuccess`（route、ok:true、connectMs、ttfbMs、requests、bytesPerResponse、bytesPerSec）、`SpeedTestFailureResult`（route、ok:false、reason）、`SpeedTestRouteResult`、`SpeedTestState`（phase、results、fastest、fastestTtfb、cooldownMs）。results 成功在前按 bytesPerSec 降序（同值按路线顺序）、失败在后按路线顺序；fastest 为平均速度第一，fastestTtfb 为 ttfbMs 中位数最小的成功路线（并列按路线顺序取第一）；结果绝不含主机名、地址、端口、证书、Cookie 或会话。
+        2) 新建 `src/main/home/speed-test.ts`：常量 `SPEED_TEST_PAGE_PATH = '/__gw/login?next=/'`、`SPEED_TEST_K = 12`、`SPEED_TEST_PER_ROUTE_TIMEOUT_MS = 10_000`、`SPEED_TEST_TOTAL_TIMEOUT_MS = 30_000`、`SPEED_TEST_COOLDOWN_MS = 30_000`、`SPEED_TEST_MAX_BODY_BYTES = 65536`；类 `SpeedTestRunner`（可注入路线提供者、dial、HomeTrust、clock/计时器等便于单测）。行为严格按 design：路线按 LAN、RELAY、TAILSCALE 顺序串行；每条路线各起一次性独立连接：`dial(route.host, route.port)` 后 `secureToHome(raw, 规范主机名, trust, 'home')`，Tailscale 同样只用家里根证书（含备用根）+设备证书，绝不使用 `'system'` 信任；不调用或修改当前 HomeConnector 的连接/status/remembered/preference，不触发重连；连接完成后在同一连接上顺序发 12 次 `GET /__gw/login?next=/`（Host 为规范主机名加非 443 端口、`Connection: keep-alive`，不带 Cookie/Origin/Referer；读完一次响应再发下一次）；响应必须 200、Content-Type 含 text/html、正文含固定页标记 `<form method="post" action="/__gw/login">` 与 `id="code" name="code"`、每个响应正文不超过 64 KiB 且 12 次字节数一致，否则记 other 失败；connectMs 从拨号开始到 TLS 握手与证书核对完成；每次从发出请求到首字节到达的耗时取中位数 ttfbMs；bytesPerSec = 12 次正文总字节 ÷ 从第一次请求发出到第 12 次正文读完的总耗时；失败分类沿用 `classifyRouteError`（untrusted 仅在 TLS/证书错误时出现，HTTP/页面/连接中断等为 other）；单路线从拨号起 10 秒、整轮 30 秒，超时记 timeout 且保留已完成路线；单飞（运行中 start 返回 false）；取消立即销毁当前连接与计时器、停止后续请求/路线，状态为 cancelled 且 results 为空；结束/取消后 30 秒内不可启动（cooldownMs 为剩余毫秒）；只在用户点击时运行；状态只存内存，不写文件/日志/诊断/console，也不进入崩溃报告；直接发送探测结果不含地址类字段。
+        3) 集成 HomeAccess 与 HomeRuntime：`src/main/home/access.ts` 暴露 dsh 测速路线/端口（从发现内容的 dsh 路线与端口取，没有发现内容时用配置的 lan/relay/tailscale 与约定 13080，不主动刷新发现；不能改 `HomeConnector` 语义）、`startSpeedTest()`、`cancelSpeedTest()`、`speedTest()`；要求 `registered` 为真才能启动，否则返回 false；`unbind`、换地址、重新绑定、关闭时取消并清空。`src/main/home/runtime.ts` 持有唯一状态并暴露 start/cancel/state（供 main IPC 与后续视图用），状态变化只通过既有 onView 通知，不改路线/偏好/连接；HomeView 字段与 IPC 由任务 2 接线，本任务不改 view-state。`src/main/home/directory.ts` 可按需增加只读 dsh 路线/端口访问方法，不能改现有 target 行为。
+        4) 先写会打红旧行为的单测 `src/main/home/speed-test.test.ts`（标题须如下可 grep，集成行为可补在 access.test.ts / runtime.test.ts）：`speed test measures each configured route on an independent trusted connection`、`speed test ranks by average speed and marks the lowest median ttfb`、`speed test excludes failed routes with reasons`、`speed test enforces single flight and thirty second cooldown`、`speed test cancels active connection without results`、`speed test does not change route preference or current route status`、`speed test requires home trust and device certificate on every route`、`speed test results stay in memory and clear on unbind`。用本地真实 TLS 测试服务或注入假连接/假时钟验证：每条路线独立建连、家里根+设备证书与无系统信任、无 Cookie、12 次顺序请求、TTFB 中位数与平均速度、排序与标记、失败原因、超时、取消关连接、单飞/冷却、不改偏好/当前路线/状态、结果仅内存、解绑清空。先 `test -d node_modules || npm ci`，再 `npx vitest run src/main/home` 全过。提交仅本任务涉及文件。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
+        set -e
+        grep -q 'SPEED_TEST_PAGE_PATH' src/main/home/speed-test.ts
+        grep -q '/__gw/login?next=/' src/main/home/speed-test.ts
+        grep -q 'SPEED_TEST_K = 12' src/main/home/speed-test.ts
+        grep -q 'SPEED_TEST_PER_ROUTE_TIMEOUT_MS = 10_000' src/main/home/speed-test.ts
+        grep -q 'SPEED_TEST_TOTAL_TIMEOUT_MS = 30_000' src/main/home/speed-test.ts
+        grep -q 'SPEED_TEST_COOLDOWN_MS = 30_000' src/main/home/speed-test.ts
+        grep -q 'class SpeedTestRunner' src/main/home/speed-test.ts
+        grep -q 'startSpeedTest' src/main/home/access.ts
+        grep -q 'cancelSpeedTest' src/main/home/runtime.ts
+        for t in 'speed test measures each configured route on an independent trusted connection' 'speed test ranks by average speed and marks the lowest median ttfb' 'speed test excludes failed routes with reasons' 'speed test enforces single flight and thirty second cooldown' 'speed test cancels active connection without results' 'speed test does not change route preference or current route status' 'speed test requires home trust and device certificate on every route' 'speed test results stay in memory and clear on unbind'
+        do
+          grep -rq "$t" src/main/home
+        done
+        test -d node_modules || npm ci > /tmp/home-route-speed-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home
+        echo SPEED_TEST_CORE_OK
+    electron-ipc-preload:
+      text: |-
+        按 design 接 Electron 主进程 IPC/经典 preload/像素 IPC 与 preload（不改 UI 组件，下一任务做）：
+        1) `src/main/view-state.ts`：HomeView 增加 `speedTest: SpeedTestState`（从 home/types 导入）；`IPC_CHANNELS` 增加 `homeSpeedTestStart` 与 `homeSpeedTestCancel`（通道名建议 `home:speed-test-start`、`home:speed-test-cancel`）。
+        2) `src/main/ipc.ts` 与 `src/main/index.ts`：HomeDeps 增加开始/取消测速并接到 HomeRuntime；处理器经既有 sender 校验。`src/preload/index.ts` 在 `window.dsh` 增加 `startHomeSpeedTest(): Promise<boolean>` 与 `cancelHomeSpeedTest(): Promise<void>`；`src/renderer/src/env.d.ts` 同步类型声明；名称必须可 grep。
+        3) `src/main/pixel-channels.ts` 增加 `homeSpeedTest: 'pixel:home-speed-test'` 及对应类型/导出；`src/main/pixel-ipc.ts` 的 deps 增加 `homeSpeedTest?(action: 'start' | 'cancel' | 'status'): SpeedTestState`，`ipc.handle` 处理器先做既有 sender 校验，再只接受三个动作（用固定哨兵拒绝其他值），返回 SpeedTestState（不含主机名/地址/证书/Cookie）；`src/main/index.ts` 的像素 deps 接到 HomeRuntime 的 start/cancel/state。
+        4) `src/preload/pixel.ts` 增加 `homeSpeedTest(action: 'start' | 'cancel' | 'status'): Promise<SpeedTestState>` 调用 `PIXEL_CHANNELS.homeSpeedTest`，并将封闭清单注释改为 32 键（更新 `pixelApi` 类型/注释）；`src/renderer/pixel/env.d.ts` 的 `dshPixel` 类型补 `homeSpeedTest` 并把计数注释改为 32 键。不得暴露通用 invoke，不新增 DS-Bot 端点或白名单.
+        5) 补测试：`src/main/pixel-ipc.test.ts` 新增标题 `pixel home speed test action is validated and returns state without addresses`（验证 start/cancel/status 三个动作正常、非法 action 与不可信 sender 被固定哨兵拒绝、不触发 DS-Bot 请求、返回对象不含地址/主机名/证书/Cookie）；`src/main/ipc.test.ts` 新增标题 `classic home speed test ipc starts and cancels without addresses`（验证经典 preload 对应 IPC 的启动/取消与返回值）。既有无头/像素 IPC 测试保持通过。提交涉及文件。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
+        set -e
+        grep -q 'speedTest' src/main/view-state.ts
+        grep -q 'homeSpeedTestStart' src/main/view-state.ts
+        grep -q 'homeSpeedTestCancel' src/main/view-state.ts
+        grep -q 'startHomeSpeedTest' src/preload/index.ts
+        grep -q 'cancelHomeSpeedTest' src/preload/index.ts
+        grep -q 'startHomeSpeedTest' src/renderer/src/env.d.ts
+        grep -q 'homeSpeedTest' src/main/pixel-channels.ts
+        grep -q 'homeSpeedTest' src/main/pixel-ipc.ts
+        grep -q 'homeSpeedTest' src/preload/pixel.ts
+        grep -q '32 键' src/preload/pixel.ts
+        grep -q '32 键' src/renderer/pixel/env.d.ts
+        if grep -q '31 键' src/preload/pixel.ts; then echo old-count-preload; exit 1; fi
+        if grep -q '31 键' src/renderer/pixel/env.d.ts; then echo old-count-env; exit 1; fi
+        grep -rq 'pixel home speed test action is validated and returns state without addresses' src/main
+        grep -rq 'classic home speed test ipc starts and cancels without addresses' src/main
+        test -d node_modules || npm ci > /tmp/home-route-speed-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/pixel-ipc.test.ts src/main/ipc.test.ts
+        echo SPEED_TEST_IPC_OK
+    electron-ui:
+      text: |-
+        按 design 改 Electron 渲染层经典与像素 UI（主进程/IPC 上一任务；若发现 IPC 缺口按 design 最小补齐并说明）：
+        1) 经典（`src/renderer/src/home.ts`）：已绑定且已登记（view.routeSelectable 为真）时，在连接路线区下方增加测速区：`id="home-speed-test"`；空闲时按钮 `id="home-speed-test-start"` 文案「测速」，点击调用 `window.dsh.startHomeSpeedTest()`；运行中显示「正在测速…」并给 `id="home-speed-test-cancel"` 文案「取消测速」调用 `window.dsh.cancelHomeSpeedTest()`；冷却/未登记时禁用并给出剩余秒数或「先绑定并登记设备证书后才能测速」提示；完成显示 `id="home-speed-test-results"` 列表：成功路线按主进程返回的顺序显示路线名（局域网/公网中转/Tailscale）、建连毫秒、首字节毫秒、速度（把 bytesPerSec 格式化为合适单位）与标记（平均速度第一/首字节最快），失败路线显示路线名与原因（连接超时/拒绝连接/找不到地址/证书不受信任，不是你家的电脑/连接失败），提示「测速只做参考，不会改变当前路线或已保存的偏好」。不得改变现有路线选择、立即重连、焦点保持和 render 模式；不写任何日志。
+        2) 像素（`src/renderer/pixel/SettingsPrefsTab.tsx`）：在连接路线区内增加测速区块（data-testid：`home-speed-test`、`home-speed-test-start`、`home-speed-test-cancel`、`home-speed-test-results`）；用 `window.dshPixel?.homeSpeedTest?.('start'|'cancel'|'status')`，与既有 2 秒刷新共用一个定时器刷新状态（不新开重复 interval）；空闲/运行/取消/冷却/完成/已取消状态清晰；成功路线显示路线名、建连 ms、首字节 ms、速度与首字节最快/第一标记，失败路线显示原因；未登记（homeRoute.routeSelectable 非真）禁用并提示先绑定登记；测试中禁用开始；不硬编码任何中文（全部文案走 `SETTINGS_STRINGS` 中英成对新增键，i18n.ts 类型与 zh/en 同时补齐）；可读语义（role/aria 或 aria-live 等按现有风格）与键盘可达。不得改 dshPixel 其他接口、不触发 DS-Bot 调用。
+        3) 补测试：`src/renderer/src/home.test.ts` 新增标题 `classic home speed test starts, cancels and renders ranked results`；`src/renderer/pixel/HomeRouteSettings.test.tsx` 新增标题 `pixel settings home speed test starts, cancels and renders ranked results`（模拟 homeSpeedTest 返回不同状态，覆盖按钮、禁用、结果排序/标记/失败原因、i18n 中英文案键完整，且无硬编码中文检查）。
+        4) 运行 `node scripts/pixel-i18n-scan.mts`、`npm run typecheck`、`npx vitest run src/renderer/src/home.test.ts src/renderer/pixel` 全过；提交涉及文件。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
+        set -e
+        grep -q 'home-speed-test-start' src/renderer/src/home.ts
+        grep -q 'home-speed-test-cancel' src/renderer/src/home.ts
+        grep -q 'home-speed-test-results' src/renderer/src/home.ts
+        grep -q 'startHomeSpeedTest' src/renderer/src/home.ts
+        grep -q 'homeSpeedTest' src/renderer/pixel/SettingsPrefsTab.tsx
+        grep -q 'home-speed-test-start' src/renderer/pixel/SettingsPrefsTab.tsx
+        grep -q 'homeSpeedTest' src/renderer/pixel/i18n.ts
+        if grep -nE '测速|取消测速|正在测速|首字节最快|建连' src/renderer/pixel/SettingsPrefsTab.tsx | grep -vE '^[0-9]+:[[:space:]]*//' | grep -q .
+        then
+          echo 'pixel UI has hardcoded Chinese'
+          exit 1
+        fi
+        grep -q 'classic home speed test starts, cancels and renders ranked results' src/renderer/src/home.test.ts
+        grep -q 'pixel settings home speed test starts, cancels and renders ranked results' src/renderer/pixel/HomeRouteSettings.test.tsx
+        test -d node_modules || npm ci > /tmp/home-route-speed-npm-ci.log 2>&1
+        node scripts/pixel-i18n-scan.mts
+        npm run typecheck
+        npx vitest run src/renderer/src/home.test.ts src/renderer/pixel
+        echo SPEED_TEST_UI_OK
+    android-core-speed-test:
+      text: |-
+        按 design 实现 Android core 的连接路线测速（不改 Android app UI、不改 Electron）：
+        1) `android/core/src/main/kotlin/work/keepwriting/core/HomeSpeedTest.kt`（新建）：常量 `SPEED_TEST_K = 12`、`SPEED_TEST_PAGE_PATH = "/__gw/login?next=/"`、`SPEED_TEST_PER_ROUTE_TIMEOUT_MS = 10_000`、`SPEED_TEST_TOTAL_TIMEOUT_MS = 30_000`、`SPEED_TEST_COOLDOWN_MS = 30_000`；数据类表示 state（phase: IDLE/RUNNING/DONE/CANCELLED、results、fastest、fastestTtfb、cooldownMs；成功项含 route、connectMs、ttfbMs、requests、bytesPerResponse、bytesPerSec；失败项含 route、reason（TIMEOUT/REFUSED/DNS/UNTRUSTED/OTHER））；类 `HomeSpeedTest`（可注入路线、规范主机名、dsh 端口、TlsTrust、按路线的拨号函数、时钟等便于测试）。路线顺序 LAN、RELAY、TAILSCALE 串行；每条独立连接：按路线地址拨号后以 `TlsTrust.home` 建立 TLS（不得在 HomeSpeedTest.kt 直接调用 SSLSocketFactory.createSocket/SSLContext/startHandshake；把逐路线拨号+home TLS 的连接入口放进 Connector.kt 并复用 `layerTls`，它是 tls-only-in-connector 允许的两文件之一）；Tailscale 同样不用系统信任，必须出示设备证书；连接后在同一连接上顺序 12 次 GET `/__gw/login?next=/`（Host 带规范主机名与 dsh 端口、keep-alive；不发 Cookie），响应 200、Content-Type text/html、含固定页标记（`<form method="post" action="/__gw/login">` 与 `id="code" name="code"`）、每次正文不超过 64 KiB 且 12 次字节数一致，否则 other 失败；connectMs、ttfb 中位数、bytesPerSec 口径与 design 完全一致；单路线 10 秒/整轮 30 秒超时；单飞、取消立即关 socket 并丢弃部分结果、30 秒冷却、结果仅内存不写文件/日志/诊断、不解不改任何路由偏好或当前状态。
+        2) 改 `Discovery.kt`（HomeDirectory 暴露只读 dsh 路线与端口，逻辑同 target，不主动刷新发现，不改选路）、`HomeAccess.kt`（增加 `registered`、`startSpeedTest()`、`cancelSpeedTest()`、`speedTestState()` 与可选 `onSpeedTest` 回调参数；仅 bound 且 registered 才可启动；用自身 trust 与 dialDirect/dialTailnet 构造 HomeSpeedTest，不经过 active.directory.connector.open，不改 connector status/preference；解绑、重新绑定、换地址时取消清空）、`Connector.kt`（增加仅核心使用的逐路线拨号+home TLS 辅助；保持 TLS 只在本文件与 TlsTrust.kt 建立）。
+        3) 补 core 测试（`android/core/src/test/kotlin/work/keepwriting/core/HomeSpeedTestTest.kt` 必须包含下列测试名；可在 HomeAccessTest 补集成用例）：`fun speedTestMeasuresAndRanksConfiguredRoutes(`、`fun speedTestUsesHomeTrustAndDeviceCertOnEveryRoute(`、`fun speedTestExcludesFailedRoutesWithReasons(`、`fun speedTestSingleFlightCancelAndCooldown(`、`fun speedTestDoesNotChangePreferenceOrCurrentRouteAndClearsOnUnbind(`。测试可用真实本地 TLS 服务/假连接与假时钟，覆盖 12 次请求、TTFB 中位数、平均速度、排序与 TTFB 最快标记、失败原因、超时、取消关连接、单飞/冷却、只用 TlsTrust.home+设备证书（Tailscale 不用系统信任）、无 Cookie、不改 preference/当前路线、仅内存、解绑清空。运行 `env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain` 全过（含既有 ConnectorTest 的 tls-only-in-connector 扫描）。提交涉及文件。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
+        set -e
+        CORE=android/core/src/main/kotlin/work/keepwriting/core
+        CT=android/core/src/test/kotlin/work/keepwriting/core
+        grep -q 'SPEED_TEST_K = 12' "$CORE/HomeSpeedTest.kt"
+        grep -q '/__gw/login?next=/' "$CORE/HomeSpeedTest.kt"
+        grep -q 'class HomeSpeedTest' "$CORE/HomeSpeedTest.kt"
+        grep -q 'TlsTrust' "$CORE/HomeSpeedTest.kt"
+        grep -q 'fun startSpeedTest(' "$CORE/HomeAccess.kt"
+        grep -q 'fun cancelSpeedTest(' "$CORE/HomeAccess.kt"
+        grep -q 'fun speedTestState(' "$CORE/HomeAccess.kt"
+        grep -q 'registered' "$CORE/HomeAccess.kt"
+        grep -q 'onSpeedTest' "$CORE/HomeAccess.kt"
+        grep -q 'HomeSpeedTest' "$CORE/Connector.kt"
+        for t in speedTestMeasuresAndRanksConfiguredRoutes speedTestUsesHomeTrustAndDeviceCertOnEveryRoute speedTestExcludesFailedRoutesWithReasons speedTestSingleFlightCancelAndCooldown speedTestDoesNotChangePreferenceOrCurrentRouteAndClearsOnUnbind
+        do
+          grep -rq "fun $t(" "$CT"
+        done
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain
+        echo ANDROID_SPEED_TEST_CORE_OK
+    android-ui-speed-test:
+      text: |-
+        按 design 改 Android app 的测速 UI 与状态接线（core 在上一任务；不改 core 逻辑，若发现 core 缺口回报架构师或按 design 最小回补）：
+        1) `android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt`：增加可观察 `homeSpeedTest` 状态（从 `home.speedTestState()` 初始化）、`homeRegistered`（来自 `home.registered`，在 homeChanged 等更新）；给 HomeAccess 构造接线 `onSpeedTest` 回调以在后台测量状态变化时更新状态（如经主线程 post 或沿用现有 onRoute 的做法并保证安全）；增加 `startHomeSpeedTest()`（调用 home.startSpeedTest() 并更新状态）与 `cancelHomeSpeedTest()`；`homeChanged()` / 解绑后清空并刷新状态。
+        2) `android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeCard.kt`：在设置页家里电脑卡片的连接路线区下方增加测速区：未绑定或 `homeRegistered` 不为真时显示禁用/提示「先绑定并登记设备证书后才能测速」；已登记时提供按钮「测速」（运行中变「取消测速」并调用 cancel）、「正在测速…」状态、提示「测速只做参考，不会改变当前路线或已保存的偏好」、30 秒冷却剩余秒数提示与禁用；完成后按主进程/核心返回顺序显示成功路线：路线名（局域网/公网中转/Tailscale）、建连毫秒、首字节毫秒、速度与「首字节最快」/平均速度第一标记；失败路线显示路线名与原因（连接超时/拒绝连接/找不到地址/证书不受信任，不是你家的电脑/连接失败）；已取消显示已取消并清空结果；全部中文经 tr() 给出对应英文；可读语义（TalkBack）与点击热区按现有组件风格（可复用 SettingsRow/TextButton/OutlinedButton 等），不新增裸 Row+HorizontalDivider 设置行；不改变现有路线选择/解除绑定等行为。
+        3) 新增 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/HomeSpeedTestUiTest.kt`，至少含测试 `fun homeSpeedTestTextAndState(`，断言文案（测速/取消测速/正在测速/提示/禁用/原因/首字节最快/速度格式）与状态辅助函数；补 AppGraph 相关状态若可单测。运行 `env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain` 与带 `ANDROID_HOME`/`ANDROID_SDK_ROOT` 的 `android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest --console=plain`（缺 `android/app/libs/tstunnel.aar` 时从 `$HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar` 复制到当前 worktree 同路径，步骤同既有任务），全部通过后提交涉及文件。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
+        set -e
+        APP=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        ATEST=android/app/src/test/kotlin/work/keepwriting/dshanywhere
+        grep -q 'homeSpeedTest' "$APP/AppGraph.kt"
+        grep -q 'startHomeSpeedTest' "$APP/AppGraph.kt"
+        grep -q 'cancelHomeSpeedTest' "$APP/AppGraph.kt"
+        grep -q 'homeRegistered' "$APP/AppGraph.kt"
+        grep -q 'homeSpeedTest' "$APP/HomeCard.kt"
+        grep -q 'homeRegistered' "$APP/HomeCard.kt"
+        for s in '测速' '取消测速' '正在测速' '测速只做参考' '先绑定并登记设备证书后才能测速' '首字节最快'
+        do
+          grep -q "$s" "$APP/HomeCard.kt"
+        done
+        grep -q 'fun homeSpeedTestTextAndState(' "$ATEST/HomeSpeedTestUiTest.kt"
+        if [ ! -f android/app/libs/tstunnel.aar ]; then mkdir -p android/app/libs; cp "$HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar" android/app/libs/tstunnel.aar; fi
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" ANDROID_HOME="$HOME/Android/Sdk" ANDROID_SDK_ROOT="$HOME/Android/Sdk" android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest --console=plain
+        echo ANDROID_SPEED_TEST_UI_OK
+  Testing:
+    pixel-preload-e2e-sync:
+      text: |-
+        像素 preload 封闭清单与 4 个 e2e 精确断言同步并跑定向 e2e：
+        1) 更新 `e2e/pixel-office.spec.ts`、`e2e/pixel-about-update.spec.ts`、`e2e/mode-switcher.spec.ts`、`e2e/pixel-town-ledger.spec.ts` 中像素 preload 封闭清单的排序后精确数组与注释：在 `getSnapshot` 之后、`markHarvested` 之前加入 `homeSpeedTest`（共 32 键）；把各处 31 键/31 个正式接口/`pixelKeys: 31`/`expect(pixelKeys).toBe(31)` 及注释更新为 32，保留原有全部其他键与负向断言（无 window.dsh、无通用 invoke、无 cookie/token 等），不放宽任何断言、不跳 spec。
+        2) 若这些 e2e 之外还有因 homeSpeedTest 导致的测试固定断言（如 `src/main/pixel-ipc.test.ts` 已由任务 2 覆盖），一并修正但不扩大范围。
+        3) 运行 `npm run typecheck`、`npm run build`，再只跑这 4 个 spec 的定向 e2e：`xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-about-update.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-town-ledger.spec.ts`，日志写 `$HOME/.local/share/dsh-handoff/home-route-speed-test/evidence/targeted-e2e.log`（0700 目录/0600 文件），必须出现 passed 且没有 failed；不跑完整 e2e（留 1.28.0 发版前）。提交涉及文件。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
+        set -e
+        for f in e2e/pixel-office.spec.ts e2e/pixel-about-update.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-town-ledger.spec.ts
+        do
+          grep -q 'homeSpeedTest' "$f"
+        done
+        grep -q '32 个正式接口' e2e/pixel-office.spec.ts
+        grep -q '精确 32 个正式接口' e2e/pixel-about-update.spec.ts
+        grep -q 'pixelKeys: 32' e2e/mode-switcher.spec.ts
+        grep -q 'expect(pixelKeys).toBe(32)' e2e/pixel-town-ledger.spec.ts
+        if grep -q '31 个正式接口' e2e/pixel-office.spec.ts; then echo old-pixel-office; exit 1; fi
+        if grep -q '精确 31 个正式接口' e2e/pixel-about-update.spec.ts; then echo old-pixel-about; exit 1; fi
+        if grep -q 'pixelKeys: 31' e2e/mode-switcher.spec.ts; then echo old-mode-switcher; exit 1; fi
+        if grep -q 'expect(pixelKeys).toBe(31)' e2e/pixel-town-ledger.spec.ts; then echo old-town-ledger; exit 1; fi
+        test -d node_modules || npm ci > /tmp/home-route-speed-npm-ci.log 2>&1
+        npm run typecheck
+        npm run build
+        E=$HOME/.local/share/dsh-handoff/home-route-speed-test/evidence
+        umask 077
+        mkdir -p "$E"
+        chmod 700 "$E" 2>/dev/null || true
+        set -o pipefail
+        xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-about-update.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-town-ledger.spec.ts 2>&1 | tee "$E/targeted-e2e.log"
+        chmod 600 "$E/targeted-e2e.log"
+        grep -qE '[0-9]+ passed' "$E/targeted-e2e.log"
+        if grep -qE '[0-9]+ failed' "$E/targeted-e2e.log"; then echo e2e-failures; exit 1; fi
+        echo PIXEL_E2E_OK
+    mutation-drill:
+      text: |-
+        变异演练（在已提交绿的 worktree 上逐项做；每项先确认源码真被改到再跑；红后复原并重跑绿、`git status --porcelain` 为空；禁止提交变异）。把改前/改后行、红命令退出码、关键失败行写入 `$HOME/.local/share/dsh-handoff/home-route-speed-test/evidence/mutation-drill.log`（0600）并写标记：
+        - M1：Electron 探针改用系统信任或在 Tailscale 上不带设备证书（或使用 system 模式）→ `speed test requires home trust and device certificate on every route` 必须失败 → M1_RED_OK；复原后绿。
+        - M2：Electron 探针触碰路线偏好/当前选路状态，或在固定页请求中携带 Cookie → `speed test does not change route preference or current route status` 或对应无 Cookie 测试必须失败 → M2_RED_OK；复原后绿。
+        - M3：Electron 测量/排序破坏（如 TTFB 取平均、平均速度不计全部 12 次、失败路线参与排序或 TTFB 最快标记错）→ 对应排序/失败测试必须失败 → M3_RED_OK；复原后绿。
+        - M4：Electron 单飞/30 秒冷却/取消破坏（允许并发、取消不关连接、取消后保留结果、冷却失效）→ 对应测试必须失败 → M4_RED_OK；复原后绿。
+        - M5：Android 探针改用系统信任或在 Tailscale 上不带设备证书，或触碰偏好/当前路线 → 对应 Android test（`speedTestUsesHomeTrustAndDeviceCertOnEveryRoute` 或 `speedTestDoesNotChangePreferenceOrCurrentRouteAndClearsOnUnbind`）必须失败 → M5_RED_OK；复原后绿。
+        - M6：Android 单飞/冷却/取消破坏或超时/失败路线参与排序 → 对应 Android 测试（`speedTestSingleFlightCancelAndCooldown` 或排序/失败测试）必须失败 → M6_RED_OK；复原后绿。
+        - M7：像素 IPC 对未知 action 不再拒绝，或返回状态偷偷带上主机名/地址字段 → `pixel home speed test action is validated and returns state without addresses` 必须失败 → M7_RED_OK；复原后绿。
+        全部复原后跑 `npm run typecheck`、`npx vitest run src/main/home src/main/pixel-ipc.test.ts`、`env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain` 全绿、`git status --porcelain` 为空，写 `MUTATION_RESTORED_CLEAN`。本任务命令校验标记、恢复与测试。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
+        set -e
+        E=$HOME/.local/share/dsh-handoff/home-route-speed-test/evidence
+        test -s "$E/mutation-drill.log"
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK MUTATION_RESTORED_CLEAN
+        do
+          grep -q "$m" "$E/mutation-drill.log"
+        done
+        test -d node_modules || npm ci > /tmp/home-route-speed-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home src/main/pixel-ipc.test.ts
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain
+        test -z "$(git status --porcelain)"
+        echo SPEED_MUTATION_GREEN_OK
+  Verification:
+    per-change-regression:
+      text: 按 tech/ci-regression 的 `per-change-no-full-e2e`（2026-12-30 新口径）：普通变更不跑完整 e2e（留到 1.28.0 发版前）；本单改了 4 个 e2e spec 的封闭清单精确断言，已由 Testing 的 pixel-preload-e2e-sync 运行这 4 个 spec 的定向 e2e；本任务只跑 per-change 590B 回归（不含完整 e2e，完整 e2e 留发版前）。命令首段的 `cd` 到 worktree 之后，590B 原文 = config.yaml 的 `review_evidence.project_regression.command` 去掉 `xvfb-run -a npm run test:e2e && ` 段（sha256 b151f0513cd0164a）；必须退出 0。贴关键数字：vitest 文件/测试与 % Lines（覆盖率门槛 80）、Android core 文件/tests/失败数、Go 5 项 ok、像素 6 项、BUILD SUCCESSFUL、整条退出码；本单新增测试可能使数字高于当前基线（以实际为准），必须全绿。若失败停手定位并回报；不改 config.yaml、不删 e2e 段。脱敏摘要写 change 的 evidence/verification/regression-summary.md（提交）；原始日志写 `$HOME/.local/share/dsh-handoff/home-route-speed-test/evidence/regression.log`（0600，不提交、不含敏感信息）。
+      status: pending
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+    scope-and-clean-gate:
+      text: |-
+        范围与干净树门：
+        ① 相对 `git merge-base HEAD dev` 的变更文件必须非空，且只能落在：变更目录 `.strict-spec-driven/changes/home-route-speed-test/`；`src/main/home/speed-test.ts`、`src/main/home/speed-test.test.ts`、`src/main/home/types.ts`、`src/main/home/access.ts`、`src/main/home/access.test.ts`、`src/main/home/runtime.ts`、`src/main/home/runtime.test.ts`、`src/main/home/directory.ts`；`src/main/view-state.ts`、`src/main/ipc.ts`、`src/main/ipc.test.ts`、`src/main/pixel-channels.ts`、`src/main/pixel-ipc.ts`、`src/main/pixel-ipc.test.ts`、`src/main/index.ts`；`src/preload/index.ts`、`src/preload/pixel.ts`；`src/renderer/src/home.ts`、`src/renderer/src/home.test.ts`、`src/renderer/src/env.d.ts`；`src/renderer/pixel/SettingsPrefsTab.tsx`、`src/renderer/pixel/i18n.ts`、`src/renderer/pixel/env.d.ts`、`src/renderer/pixel/HomeRouteSettings.test.tsx`；`android/core/src/main/kotlin/work/keepwriting/core/HomeSpeedTest.kt`、`Connector.kt`、`Discovery.kt`、`HomeAccess.kt`；`android/core/src/test/kotlin/work/keepwriting/core/HomeSpeedTestTest.kt`、`HomeAccessTest.kt`；`android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt`、`HomeCard.kt`；`android/app/src/test/kotlin/work/keepwriting/dshanywhere/HomeSpeedTestUiTest.kt`；`e2e/pixel-office.spec.ts`、`e2e/pixel-about-update.spec.ts`、`e2e/mode-switcher.spec.ts`、`e2e/pixel-town-ledger.spec.ts`。越界必须为空；若确需其它文件停下报架构师（/strict-spec-modify）。
+        ② 禁改（不得出现在 diff）：`tools/`（含 gateway/diagserve 等）、`docs/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`.strict-spec-driven/specs/`、`.strict-spec-driven/tech/`、`.strict-spec-driven/scenes/`、`.strict-spec-driven/lessons/`、`.strict-spec-driven/roadmap/`、`src/main/dsbot/`、`src/renderer/src/` 其他文件、`android/app/` 其他文件、`e2e/` 其他文件、`main`/`tag`/更新通道。任何 `main`/`tag`/发布动作都不在本任务。
+        ③ `git status --porcelain` 为空。跑前提交所有改动与证据。
+        ④ 跑完本任务命令并用 `strict-spec-cli apply home-route-speed-test scope-and-clean-gate` 标记后，再跑 `strict-spec-cli verify home-route-speed-test`，确认 valid:true、9/9 complete、0 pending、0 open；贴原样 JSON 与文件清单/退出码。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
+        set -e
+        umask 077
+        git diff --name-only "$(git merge-base HEAD dev)" > /tmp/home-route-speed-test-scope.txt
+        test -s /tmp/home-route-speed-test-scope.txt
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/home-route-speed-test/|src/main/home/(speed-test|speed-test\.test|types|access|access\.test|runtime|runtime\.test|directory)\.ts$|src/main/(view-state|ipc|ipc\.test|pixel-channels|pixel-ipc|pixel-ipc\.test|index)\.ts$|src/preload/(index|pixel)\.ts$|src/renderer/src/(home|home\.test|env\.d)\.ts$|src/renderer/pixel/(SettingsPrefsTab\.tsx|i18n\.ts|env\.d\.ts|HomeRouteSettings\.test\.tsx)$|android/core/src/main/kotlin/work/keepwriting/core/(HomeSpeedTest|Connector|Discovery|HomeAccess)\.kt$|android/core/src/test/kotlin/work/keepwriting/core/(HomeSpeedTestTest|HomeAccessTest)\.kt$|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(AppGraph|HomeCard)\.kt$|android/app/src/test/kotlin/work/keepwriting/dshanywhere/HomeSpeedTestUiTest\.kt$|e2e/(pixel-office|pixel-about-update|mode-switcher|pixel-town-ledger)\.spec\.ts$)' /tmp/home-route-speed-test-scope.txt)" = 0
+        test "$(grep -cE '^(tools/|docs/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/|roadmap/)|src/main/dsbot/|src/renderer/src/(main|settings)\.ts$|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(HomeBinding|SettingsScreen)\.kt$)' /tmp/home-route-speed-test-scope.txt)" = 0
+        test -z "$(git status --porcelain)"
+        echo SCOPE_OK
+        wc -l < /tmp/home-route-speed-test-scope.txt

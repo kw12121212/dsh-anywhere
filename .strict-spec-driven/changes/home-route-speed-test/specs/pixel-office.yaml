@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED: {}
+  MODIFIED:
+    pixel-office-background-sync:
+      strength: MUST
+      statement: Electron 像素版在应用进程存活期间，窗口最小化、失焦或隐藏时不暂停同步：主进程继续维持连接、按计划限流预取全部会话首页并补发当前源离线队列（不依赖像素页面可见或聚焦）；主进程复用既有每 3 秒的 net.isOnline 轮询与 powerMonitor 事件作为统一网络/电源观察者（不重复定时器）：网络由离线恢复在线或系统唤醒（resume）时立即重连、刷新 state 并触发预取与队列补发；系统挂起（suspend）时暂停网络请求，恢复后重连；应用关闭主窗口即退出且不新增托盘/后台常驻、不发系统通知；像素页 preload 封闭清单为精确 32 键：既有的 28 键（含本地离线库与队列的受控通道 offlineReadCache、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue 与扩展附件列表的 offlineEnqueue）受控扩展 4 个本机家庭连接相关接口（getHomeRoute、setHomeRoute、retryHome、homeSpeedTest；getHomeRoute 无参返回 {route, preference, routeProblem, routeSelectable}，其中 route 仅为当前路线状态文案，不含凭据、家里主机名与地址；setHomeRoute 只接受 auto|lan|relay|tailscale；retryHome 无参；homeSpeedTest 只接受 start|cancel|status 三个动作，返回连接路线测速状态与数值结果，仅含路线名、毫秒、字节、字节每秒、失败原因、排序标记与冷却毫秒，不含主机名、地址、证书、Cookie 或会话；四者均经主进程校验发送方与参数，不触发 DS-Bot 请求）；不新增通用 invoke、不触发任何 DS-Bot 请求，dshPixel.call 仍严格按生成白名单校验、远程请求体不变、不向远端载荷加入本地标记；既有安全隔离不变。
+      scenarios:
+        no-preload-surface-change:
+          - GIVEN: 像素页在离线优先与后台同步生效后加载
+          - WHEN: 检查像素 preload 暴露面与远程请求
+          - THEN: preload 恰为登记后的封闭 32 键（原 28 键 + getHomeRoute、setHomeRoute、retryHome 三个本机家庭连接路线偏好接口 + homeSpeedTest 连接路线测速接口），不含通用 invoke；getHomeRoute 无参数返回 {route, preference, routeProblem, routeSelectable}（route 仅为当前路线状态文案，不含凭据、家里主机名与地址），setHomeRoute 只接受 auto|lan|relay|tailscale，retryHome 无参数，homeSpeedTest 只接受 start|cancel|status 且主进程校验发送方与参数、返回状态不含主机名、地址、证书、Cookie 或会话，四者不触发任何 DS-Bot 请求；本地缓存首读经 offlineReadCache，dshPixel.call 请求体与远程协议不变、无本地标记
+        minimized-keeps-syncing:
+          - GIVEN: 像素版在线、当前源有全部会话与待补发队列
+          - WHEN: 窗口最小化/失焦/隐藏一段时间
+          - THEN: 主进程继续按计划预取全部会话首页并补发队列；不因窗口不可见而暂停
+        network-online-immediate:
+          - GIVEN: 应用曾因断网处于离线或连接中断
+          - WHEN: 主进程检测到网络由离线恢复在线
+          - THEN: 立即重连并刷新 state、触发预取与队列补发，不等既有退避定时
+        wake-resume-immediate:
+          - GIVEN: 应用进程存活且系统进入挂起或长时间休眠
+          - WHEN: 系统唤醒（powerMonitor resume）
+          - THEN: 立即重连、刷新 state 并补发队列；挂起期间不发起网络请求
+        local-offline-channels-controlled:
+          - GIVEN: 像素页调用新增的本地离线通道
+          - WHEN: 传入非法参数、超限附件或来自不可信来源
+          - THEN: 以固定哨兵拒绝，不触发任何远端请求，不向 dshPixel.call 白名单挖洞，也不写日志或诊断
+        home-speed-test-channel-controlled:
+          - GIVEN: 像素页调用连接路线测速接口
+          - WHEN: 传入 start、cancel、status 以外的 action 或来自不可信发送方
+          - THEN: 主进程以固定哨兵拒绝，不触发 DS-Bot 请求，不改变连接或偏好，也不返回主机名、地址、证书、Cookie 或会话
+  REMOVED: {}

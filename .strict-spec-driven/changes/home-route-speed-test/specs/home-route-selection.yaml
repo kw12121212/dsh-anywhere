@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: home-route-selection
+operations:
+  ADDED:
+    route-speed-test:
+      strength: MUST
+      statement: '绑定并登记设备证书后，用户可在设置页手动触发只读的连接路线测速：对当前已配置的 dsh 的局域网、公网中转、Tailscale 每条路线各建立一次性独立受信连接，复用网关固定页 GET /__gw/login?next=/ 作为探针，不新增网关端点、不修改网关；每条连接按 dsh 路线规则核对家里根证书（含备用根）与规范主机名并出示设备证书（Tailscale 同样不使用系统信任），不携带 Cookie 或会话，不改变当前连接、已选或保存的路线偏好、粘住路线、选路状态或网络状态，不触发重连。测速按路线顺序进行：记录从开始拨号到 TLS 握手与证书核对完成的建连耗时（connectMs）；在同一条连接上顺序完成 12 次 GET（读完上一次响应再发下一次，Host 用规范主机名与 dsh 端口、Connection: keep-alive、不带 Cookie），响应必须为 200、text/html、匹配固定登录页标记、正文不超过 64 KiB 且各次字节数一致，否则该路线失败；记录每次从发出请求到首字节到达耗时的中位数（ttfbMs）；平均速度（bytesPerSec）为 12 次正文总字节 ÷ 从第一次请求发出到第 12 次正文读完的总耗时。成功路线按平均速度降序排在前（同值按路线顺序），标出平均速度第一与 TTFB 中位数最小时的路线（并列按路线顺序取第一）；失败路线不参与排序并列出原因（timeout、refused、dns、untrusted、other）。单路线最多 10 秒、整轮最多 30 秒；同一时刻只允许一轮，运行中不能再次启动；用户取消时立即关闭当前连接并停止后续请求与路线，不保留部分结果；每轮结束以后 30 秒内不能再次启动；未绑定或没有设备证书时不可启动并禁用并提示；结果只保存在内存，不写文件、日志、诊断或崩溃报告，不返回主机名、地址、端口、证书、Cookie 或会话；解除绑定、重新绑定、更换地址或应用退出时取消并清空。'
+      scenarios:
+        speed-test-probe-and-trust:
+          - GIVEN: 已绑定并登记设备证书，且已配置局域网、公网中转、Tailscale 多条路线
+          - WHEN: 用户在设置页点击测速
+          - THEN: 每条已配置路线各建立一次性独立受信连接，按 dsh 规则核对家里根与规范主机名并出示设备证书（Tailscale 不用系统信任），不带 Cookie 或会话，只请求固定登录页，不改当前连接、路线偏好或选路状态，不新增网关端点
+        speed-test-ranking-and-failures:
+          - GIVEN: 测速按路线顺序完成，其中部分路线可达、部分失败
+          - WHEN: 测速结束
+          - THEN: 成功路线显示 connectMs、ttfbMs 中位数、requests、bytesPerResponse、bytesPerSec 并按 bytesPerSec 降序排列，标出平均速度第一与 TTFB 中位数最快路线；失败路线不参与排序并显示 reason；整轮单路线 10 秒与整轮 30 秒上限生效
+        speed-test-control-and-isolation:
+          - GIVEN: 已绑定并登记设备证书
+          - WHEN: 用户运行中再次启动、取消测速，或在 30 秒冷却内再次启动，或未绑定无设备证书时尝试启动
+          - THEN: 运行中拒绝再次启动；取消立即关闭连接并丢弃部分结果；结束时起 30 秒内不可启动；未绑定或无设备证书时不可启动；结果只存内存，解绑、重新绑定、换地址或退出时清空
+  MODIFIED: {}
+  REMOVED: {}

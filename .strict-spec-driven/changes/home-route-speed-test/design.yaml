@@ -1,0 +1,62 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: home-route-speed-test
+approach:
+  - 探针核心（Electron + Android 各实现一套等价逻辑）：从当前绑定的规范主机名与发现内容的 dsh 路线/端口（没有发现内容时用配置的 lan/relay/tailscale 地址与约定端口 13080，不主动刷新发现）取得待测路线；每条路线各起一次性独立连接，先按该路线拨号，再用与 dsh 相同的受信 TLS 规则（Electron 走 secureToHome 的 home 模式；Android 用 TlsTrust.home，TLS 只在 Connector.kt/TlsTrust.kt）核对家里根证书（含备用根）与规范主机名并出示设备证书；Tailscale 同样不用系统信任。探测只读，不经过当前 HomeConnector.open，不改变其状态/偏好/粘住、不触发重连、不读不写 Cookie 或会话。
+  - '测量与排序：路线按 LAN、RELAY、TAILSCALE 顺序串行测量，避免并发抢带宽。每条从拨号开始计到 TLS 握手与证书核对完成为 connectMs；在同一条连接上顺序发 K=12 次 GET /__gw/login?next=/（Host 用规范主机名与 dsh 端口，Connection: keep-alive，不带 Cookie/Origin/Referer，读完上一次响应再发下一次）；每次响应必须 200、Content-Type 为 text/html、正文含固定页面标记 <form method="post" action="/__gw/login"> 与 id="code" name="code"、正文不超过 64 KiB 且各次字节数一致，否则按 other 失败；ttfbMs 为 12 次从发出请求到首字节到达耗时的中位数；bytesPerSec = 12 次正文总字节 ÷ 从第一次请求发出到第 12 次正文读完的总耗时。成功路线按 bytesPerSec 降序、同值按路线顺序排在前，失败路线按路线顺序列后并带原因（timeout/refused/dns/untrusted/other，连接类沿用既有分类，HTTP/页面异常为 other）；fastest 为成功排序第一，fastestTtfb 为成功路线中 ttfbMs 最小者（并列按路线顺序取第一）。'
+  - 运行约束与状态：单路线从拨号起最多 10 秒（含 12 次请求）、整轮从启动起最多 30 秒，超时记 timeout 并保留已完成路线；同刻只允许一轮（运行中启动返回 false）；用户取消立即销毁当前连接、停止后续请求与路线，不保留部分结果；每轮结束（完成/取消/失败）后 30 秒内不可再启动；结果只在内存，不写文件/日志/诊断/崩溃报告；解绑、重新绑定、换地址、退出时取消并清空；未绑定或无设备证书时禁止启动。共享状态字段（TS：types.ts 的 SpeedTestState；Android 对应 data class）含 phase（idle/running/done/cancelled）、results（带 route/ok/connectMs/ttfbMs/requests/bytesPerResponse/bytesPerSec 或 route/ok/reason）、fastest、fastestTtfb、cooldownMs，均不含主机名/地址/证书/Cookie。
+  - Electron 集成：HomeAccess 持有/驱动 SpeedTestRunner（注入其 trust、dial、路线与时钟），对外暴露 start/cancel/state 与可测路线；HomeRuntime 持有唯一状态并推 HomeView.speedTest，状态变化只调用既有 onView（不触达路线状态、偏好文件或连接）；main/ipc.ts 与 index.ts 增加经典开始/取消通道；pixel-channels/pixel-ipc 增加 homeSpeedTest(action) 通道，deps.homeSpeedTest 由 runtime 提供，action 仅接受 start|cancel|status（非法值以固定哨兵拒绝），并沿用 sender 校验；preload/index.ts 暴露 startHomeSpeedTest/cancelHomeSpeedTest，preload/pixel.ts 暴露 homeSpeedTest 并保持封闭清单 32 键；返回给渲染层的状态仅含路线名/数值/原因/标记/冷却毫秒。
+  - Android 集成：core 新增 HomeSpeedTest（同常量与状态），HomeDirectory 暴露 dsh 路线/端口（与 target 同规则），HomeAccess 增加 registered、startSpeedTest/cancelSpeedTest/speedTestState 与可选 onSpeedTest 回调并在解绑/重新绑定/换地址时取消清空；Connector.kt 提供按路线拨号再做 home 信任层的连接入口，确保 TLS 只在 Connector.kt/TlsTrust.kt。AppGraph 增加 homeSpeedTest 可观察状态与 start/cancel 方法并接到 home；HomeCard.kt 在设置页家里电脑卡片连接路线区增加测速行/按钮、运行/取消、结果列表（建连、首字节、速度、首字节最快标记、失败原因与原因文案、冷却提示）；全部文案经 tr() 中英成对，语义/TalkBack 可读；未绑定或无证书禁用并提示。
+  - UI 细节与无障碍：Android 与 Electron 像素入口文案为「测速」「取消测速」「正在测速…」；提示「测速只做参考，不会改变当前路线或已保存的偏好」；禁用文案「先绑定并登记设备证书后才能测速」；结果每行显示路线名（局域网/公网中转/Tailscale）、建连毫秒、首字节毫秒、速度（由 bytesPerSec 格式化）；标记首字节最快与平均速度第一；失败路线显示原因；冷却期显示剩余秒数并禁用开始。经典 home.ts 使用中文界面与既有 render/replaceChildren 模式、输入焦点不被抢；像素使用 SETTINGS_STRINGS 中英成对键并把所有可见文案与读屏文案放在 i18n，不在 TSX 写中文；与既有 2 秒设置刷新轮询共用刷新（不新增定时器堆叠）。
+  - 安全与边界：本 change 只改客户端；不新增端点、不改网关、不改证书/准入/前门；测速是主进程（Electron）或 core（Android）的受控本地只读能力，独立连接是技术标准 home-traffic-through-local-door「主进程小请求只能经 HomeConnector」的明确受控例外（仍只用家里根+设备证书核对、无 Cookie/会话、固定页、不改状态、不写盘）；Tailscale 不采用系统信任；像素 preload 只新增 homeSpeedTest 一个受控接口，无通用 invoke、不返回地址类信息，不触发 DS-Bot 请求。
+  - 规格、测试与 e2e：按 proposal 的 delta-spec/delta-tech 更新主规格与技术标准；单元测试覆盖测量、排序、失败、超时、取消、单飞、冷却、只读隔离、信任与 Cookie、像素 IPC 参数、UI 文案与禁用态、Android 等价行为；4 个 e2e 精确数组 31→32 并只跑定向 e2e；变异演练 M1–M7；per-change 回归（590B 命令去掉完整 e2e）与范围门。
+decisions:
+  probe-fixed-gateway-page:
+    decision: 测速探针只复用网关自己的固定页面 GET /__gw/login?next=/，不新增端点、不改网关、不改准入；响应必须是 200 text/html 且匹配固定页面标记。
+    rationale: 现有固定页不需要会话、不转发给 dsh、无登录审计，能代表该路线的真实往返；新增测速端点会扩大网关改动、部署与攻击面，老板已认可不改网关。
+  independent-per-route-trusted-connection:
+    decision: 每条已配置 dsh 路线各起一次性独立连接，按 dsh 的家里根（含备用根）+设备证书与规范主机名校验；Tailscale 也不用系统信任；不带 Cookie/会话，不经过当前 HomeConnector 的连接、状态、偏好与粘住，不触发重连。
+    rationale: 探针必须测真实路线且不能扰动当前连接与选路；当前 HomeConnector 的 open 会修改状态/记住路线，不能复用；系统信任只给发现/更新/诊断的 Tailscale 例外，不能带入 dsh 测速，否则等于降级信任。
+  measurement-window-and-ranking:
+    decision: 路线串行，每条 12 次顺序 GET，同连接 keep-alive；connectMs 拨号到 TLS 核对完成；ttfbMs 取 12 次首字节耗时中位数；bytesPerSec = 12 次正文总字节 ÷ 第一次请求发出到第 12 次正文读完的总耗时；成功按 bytesPerSec 降序、标平均速度第一与 TTFB 中位数最小路线，失败不排序并带原因；单路线 10 秒、整轮 30 秒。
+    rationale: 固定次数与固定页面使各路线可比且总时延有界；中位数减少抖动影响；顺序测量避免三条路线互抢带宽；同时给出平均速度与首字节最快，避免把速度与首字节混为一个结论。
+  single-flight-cooldown-cancel-memory-only:
+    decision: 同一时刻只跑一轮；30 秒冷却；取消立即销毁连接并丢弃部分结果；只点时运行；结果仅在内存且解绑/重绑/换地址/退出清空；未绑定或无设备证书禁止启动；返回结构不含主机名/地址/证书/Cookie。
+    rationale: 防止连点刷测速与资源滥用；取消是用户可用的立即退出路径；测速数据含本机网络性能，不应留盘或进日志/诊断；返回渲染层的字段最小化，避免泄漏家里地址等。
+  ui-on-three-surfaces:
+    decision: Android 设置家里电脑卡片、Electron 经典家里区块、Electron 像素设置「偏好与关于」连接路线区均加入测速按钮、运行/取消状态、排序结果、TTFB 最快标记、失败原因与提示；未绑定或无设备证书禁用；Android 用 tr()、像素用 SETTINGS_STRINGS 中英成对，经典沿用中文。
+    rationale: 三端已有连接路线 UI，放在同一区最自然；无障碍与中英成对是既有 UI 口径；按钮只读操作，不影响其它设置项。
+  pixel-home-speed-test-interface:
+    decision: 像素 preload 新增恰好 1 个接口 homeSpeedTest(action)，只接受 start|cancel|status；主进程校验 sender/action 并返回仅含路线名/数值/原因/标记/冷却毫秒的状态；无通用 invoke、无 DS-Bot 请求；封闭清单 31→32，同步 electron-layout-security 两规则（pixel-renderer-preload-separate、dsbot-requests-main-process-only）、pixel-office 规格和 4 个 e2e 精确断言。
+    rationale: 像素页没有通用 invoke；用户需要在像素设置页触发与读结果；用一个窄接口比扩展 getHomeRoute 更清晰，也不改变其既有返回形状；返回字段最小化防泄漏。
+  no-gateway-or-trust-change:
+    decision: 不改网关守护进程/监听/证书/准入/远程登记，不改系统信任；Electron 主进程测速是 home-traffic-through-local-door 的窄例外；Android 的 TLS 创建仍只在 Connector.kt/TlsTrust.kt。
+    rationale: 遵守 1.28.0 红线与用户批准（测速不新增端点、不改网关）；把例外写进技术标准避免绕过连接/信任规则的漏洞。
+  ui-tests-and-e2e-scope:
+    decision: 新增的单元/组件测试覆盖主进程核心、IPC、UI、Android core/UI；4 个 e2e 文件只改精确键数/注释并跑定向 e2e；完整 e2e 留 1.28.0 发版前一次；变异演练 M1–M7。
+    rationale: 符合老板 2026-12-30 的普通变更测试口径：typecheck+单测/结构测试，只有改到 e2e 文件时跑所改 spec 定向 e2e；完整 e2e 发版前统一跑。
+alternatives:
+  - option: 新增一个网关测速专用端点（返回固定大块内容），客户端只请求它
+    reason: 需要改网关守护进程、重新部署并新增认证/限流/审计面，而现有固定登录页已足够做 v1 三条路线对比；老板明确认可不新增端点。
+  - option: 用发现、更新或诊断端点做探针
+    reason: Tailscale 上它们允许系统信任、不出示设备证书，会削弱测量代表性；这些端点还携带业务语义/缓存/更新与诊断副作用，且返回体小，不适合固定下载测速。
+  - option: 直接复用当前 HomeConnector 的连接或 open() 来测速
+    reason: 会改变当前路线状态、粘住路线、通知 UI，甚至影响当前连接；固定 LAN 偏好时更会与固定选路冲突。测速必须独立且只读。
+  - option: 三条路线并发测速
+    reason: 会互相争抢带宽与连接资源，测出的速度不再能比较；也会让取消与超时行为更复杂。按路线串行更公平。
+  - option: 只按 TTFB 排序或只测一次请求
+    reason: 单次抖动大、TTFB 与持续下载速度是不同维度；12 次中位数加固定页重复下载总耗时更稳定，也能同时标出两个维度。
+  - option: 测速结果落盘保存历史
+    reason: 老板只批准内存结果；历史记录会扩大隐私/存储面且不在本版需求内。
+risks:
+  - 测速代码若误经 HomeConnector.open 或修改偏好/当前状态，会干扰在用连接；需要独立连接实现与专门的隔离测试、变异演练锁死。
+  - 固定登录页内容、长度或结构以后若改变，测速会全部判为 other 失败；页面标记与校验应写清楚，变更网关页面时同步更新测速测试/规格；不因此私自改网关。
+  - 12 次同一连接依赖网关 keep-alive 行为；若连接提前关闭或返回 chunked/异常响应，该路线应干净失败（other/timeout），不得把不完整响应当作测速结果。
+  - 测速值受设备负载、Wi-Fi、中转带宽及时间波动影响，只代表当下；UI 不应暗示可永久代替路线稳定性，30 秒冷却降低频繁点击。
+  - 像素 preload 31→32 与 4 个 e2e 精确数组是本 change 最容易漏改的跨文件同步点；任何未同步会导致 typecheck/e2e 失败或安全暴露面漂移，需在任务门与评审中核对。
+  - Electron 与 Android 两端常量和排序/失败/超时语义容易不一致；两端共享同一规格条目并用各自单测覆盖相同行为，评审对照差异。
+  - Android TLS 若在 Connector.kt/TlsTrust.kt 之外创建会违反 android-client 的 tls-only-in-connector；需复用/扩展连接入口并用现有 ConnectorTest 结构断言兜底。
+  - 主进程测速使用独立连接是对 home-traffic-through-local-door 的例外；若例外写得太宽可能被拿来绕过连接/信任规则，必须限定固定页、家里根+设备证书、无 Cookie、只读、仅测速且不改状态。
+  - 取消、解绑或换地址发生在测速过程中时若不彻底清理，可能遗留 socket 或旧结果；测试要覆盖这些生命周期点。
