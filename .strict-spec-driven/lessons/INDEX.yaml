@@ -376,6 +376,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/drop-1-b8ae99.yaml
+    tostring-stringdecoder-db3104:
+      title: 收子进程 / 主进程流式输出别逐块 toString：跨块的多字节字符会乱码，用 StringDecoder
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/tostring-stringdecoder-db3104.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -924,7 +929,7 @@ categories:
     unconfigured-94c12c:
       title: 给未复现的偶发加失败诊断时，先用可构造的故障（如非法配置 → unconfigured）走通诊断分支并逐项核对输出
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/unconfigured-94c12c.yaml
     log-412392:
       title: 取证脚本重跑前先把上一轮原件另存：阶段开头清空 log 与固定文件名会让首轮（尤其是暴露缺陷的那轮）被覆盖
