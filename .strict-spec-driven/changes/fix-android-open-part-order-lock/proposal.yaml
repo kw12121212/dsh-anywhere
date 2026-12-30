@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-open-part-order-lock
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '在 `scripts/android-load-earlier-stale-guard.test.mts` 新增一条 `it`（`chat-open-part-order`）：读 `ChatController.kt` 的 `fun openPart(partIndex: Int, total: Int) {` 函数体，用既有 `inOrder` 锁「`val id = botId ?: return@Runnable` → `viewPart = if (partIndex >= total - 1) null else partIndex` → `invalidate(id)` → `openOnExecutor(id,`」的先后，并断言函数体内 `viewPart =` 与 `invalidate(id)` 各恰 1 处；文件头注释补一句本条锁；其余 4 条既有用例、产品代码、其它测试都不动。'
+    - 证据（`~/.local/share/dsh-handoff/fix-android-open-part-order-lock/evidence/impl/`）：`repro-segorder.log`（严格整行标记 `SEGORDER_BASELINE` / `SEGORDER_MUTATION` / `SEGORDER_ALL_OK`）、原件 `repro/`。
+  why:
+    - '`fix-android-load-earlier-list-gen` 铁匠 R2 NIT 1：该单 §6 #5 的「切换入口次序锁」只锁了一半——换目标已锁（`ChatController.kt` 切聊天分支 `botId = id` → `loadEarlierGen++` → `loadingEarlier = false`；`RoomChatController.kt` 切群块同），**换分段未锁**——把 `openPart` 的 `invalidate(id)` 挪到 `viewPart = …` 赋值前，现有 4 条守卫测试仍 4 passed；现三处次序都对、无现存 bug，属回归防护小项（残项「换分段次序锁」）。'
+scope:
+  in:
+    - '`scripts/android-load-earlier-stale-guard.test.mts`：新增第 5 条 `it(''chat-open-part-order：换分段先改 viewPart、再 invalidate(id)、再 openOnExecutor（换分段次序锁）'', ...)`——`read(''ChatController.kt'')`、`funBody(src, ''fun openPart(partIndex: Int, total: Int) {'')`、`inOrder(body, [''val id = botId ?: return@Runnable'', ''viewPart = if (partIndex >= total - 1) null else partIndex'', ''invalidate(id)'', ''openOnExecutor(id,''], ''openPart（先改 viewPart→作废代际→openOnExecutor）'')`，并断言 `count(body, ''viewPart ='') === 1`、`count(body, ''invalidate(id)'') === 1`；文件头注释补一句本锁。'
+    - 变异验证（先做）：临时把 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt` 的 `openPart` 里 `invalidate(id)` 挪到 `viewPart = …` 之前 → 新测试红（旧 4 条仍过）→ 复原产品文件（`git diff --quiet` 确认零改动）→ 5/5 绿。
+  out:
+    - 不改产品代码（`android/` 零改动）；不改其它测试/配置/门命令（622B 原样）；不改既有 4 条 `it` 的断言；不加 `waitForTimeout`/固定睡眠；不碰其它 worktree。
+    - 不发版、不碰现网/真机/模拟器；不新增依赖。
+unchanged_behavior:
+  - 产品行为与 `ChatController.kt` 零改动；既有 4 条守卫测试断言不变；本文件 `it` 数 4→5（全量 vitest 期望 2594→2595）；`funBody`/`uniqueBlock`/`inOrder`/`count` 等既有 helper 不改。
+  - '`config.yaml` 完整回归命令（622B）sha256 仍 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`；全量回归期望 vitest **183 文件 / 2595 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项。'

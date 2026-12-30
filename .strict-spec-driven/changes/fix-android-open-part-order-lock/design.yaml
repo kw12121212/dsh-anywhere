@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-open-part-order-lock
+approach:
+  - 只改 `scripts/android-load-earlier-stale-guard.test.mts`：加一条 `chat-open-part-order` 结构断言，锁 `ChatController.openPart` 的 `viewPart = …` → `invalidate(id)` → `openOnExecutor(id,` 先后与各恰 1 处；先用临时变异（把 `invalidate(id)` 挪前）证明新测试红且旧 4 条仍过，复原后 5/5；t1 跑该测试文件 5/5；t2 跑 622B 全量回归（vitest 183/2595）+ verify 2/2。
+decisions:
+  order-lock-test:
+    decision: 在既有结构守卫测试文件里新增一条 `it` 锁 `openPart` 次序（`viewPart` 赋值先于 `invalidate(id)`，各恰 1 处）
+    rationale: '沿用上一单 §6 #5 的 `inOrder` 写法与前缀顺序锁口径；换目标已锁、换分段未锁是 R2 NIT 1 明指的残余；test-only、不碰产品、不削弱既有断言。'
+  mutation-proof:
+    decision: 用临时变异（把 `invalidate(id)` 挪到 `viewPart` 赋值前）证明新测试能红、旧 4 条仍过，复原产品文件
+    rationale: 证明新锁有牙且只多抓这一种退化；产品文件复原后 `git diff` 必须为空。
+alternatives:
+  - option: 给 `openPart` 添加行为级测试验证次序语义
+    reason: R2 已确认现三处次序都对、无现存 bug；次序问题在源码结构层面才可判，行为测试难以稳定触发；沿用既有结构断言口径。
+  - option: 改产品代码把 `openPart` 的 `invalidate(id)` 提前（声称顺序无关）
+    reason: R2 要求锁现状次序作为约定（先改目标/分段再作废代际）；不改产品行为。
+  - option: 不新增 it、直接并入既有 `chat-load-earlier-reset-points`
+    reason: 独立 it 失败信息更清楚（锁定项可单独定位）；代价是全量 vitest 测试数 2594→2595，门数字同步即可。
+risks:
+  - 新增第 5 条 it 使全量 vitest 测试数 2594→2595，所有引用旧数字的门/文档需同步（本单 t2 门与后续交接已按 2595）。
+  - 结构断言只读源码文本：`openPart` 函数若改写（如抽 helper/重命名）需同步更新本锁；与既有守卫测试同口径。
+  - 变异在 worktree 临时改 `ChatController.kt` 后必须完全复原，最终 `git diff` 不得含 `android/`；门有范围/红线检查。
+  - 本单 t2 全量回归仍可能撞上其它未知偶发（如 ChatPanel 时序）；遇争用留证等窗、失败停手回报，最多一次重跑须架构师裁决。
