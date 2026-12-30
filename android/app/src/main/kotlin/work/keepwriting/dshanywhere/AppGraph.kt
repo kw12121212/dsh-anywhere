@@ -10,6 +10,7 @@ import work.keepwriting.core.DialProbe
 import work.keepwriting.core.DirectConnector
 import work.keepwriting.core.HarnessConfig
 import work.keepwriting.core.HomeAccess
+import work.keepwriting.core.RouteFailureInfo
 import work.keepwriting.core.RoutePreference
 import work.keepwriting.core.RouteStatus
 import work.keepwriting.core.SetupCheck
@@ -54,6 +55,7 @@ class AppGraph private constructor(context: Context) {
             tailnetReady = tunnel::awaitReady,
             // 通知来自测速线程；到主线程再读一次，先后到达的通知就不会互相盖掉
             onSpeedTest = { android.os.Handler(android.os.Looper.getMainLooper()).post { refreshHomeSpeedTest() } },
+            onRouteFailure = { _, _, info -> recordRouteFailure(info) },
         )
     }
 
@@ -291,6 +293,10 @@ class AppGraph private constructor(context: Context) {
     }
 
     private fun refreshHomeSpeedTest() { homeSpeedTest = home.speedTestState() }
+
+    /** 在发起连接的线程上：只读本机状态并交给诊断的工作线程，不做文件或网络操作。 */
+    private fun recordRouteFailure(info: RouteFailureInfo) =
+        diagnostics.recordRouteFailure(info, routeFailureFacts(connectivityManager, tunnel.state.name))
 
     /** 正在解除绑定（要联网告知家里，最长十几秒）。 */
     var homeUnbinding by mutableStateOf(false)
