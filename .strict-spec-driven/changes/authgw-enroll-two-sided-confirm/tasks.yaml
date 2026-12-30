@@ -123,7 +123,7 @@ sections:
         - android/app/src/test/kotlin/work/keepwriting/dshanywhere/HomeBindingMessageTest.kt 新增 `fun notConfirmedMessage()`：断言 bindMessage(EnrollException(NOT_CONFIRMED)) 含「没有确认成功」且不含「等待中断」；可另断言不存在把 NOT_CONFIRMED 映射到 Unconfirmed 的路径（代码/小工具函数）。
         - 现有远程测试桩需支持 /enroll 返回 pending:true 及 /enroll/ack、/enroll/receipt 响应；本地测试保持绿。
         5) 构建/测试环境：JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem，ANDROID_HOME=$HOME/Android/Sdk；app 模块若缺 android/app/libs/tstunnel.aar，从 $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar 复制临时使用（未跟踪文件不提交）。只提交允许范围内的改动，不提交 libs 复制物。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm"
         set -e
