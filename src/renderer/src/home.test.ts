@@ -1,5 +1,7 @@
 // @vitest-environment happy-dom
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { speedText } from '../../main/home/types'
+import type { SpeedTestState } from '../../main/home/types'
 import type { HomeView, SaveResult } from '../../main/view-state'
 import { addressText, startHomeBlock } from './home'
 
@@ -13,10 +15,12 @@ const unbindHome = vi.fn(async () => {})
 let routeResult: SaveResult
 const setHomeRoute = vi.fn(async (_preference: string) => routeResult)
 const retryHome = vi.fn(async () => {})
+const startHomeSpeedTest = vi.fn(async () => true)
+const cancelHomeSpeedTest = vi.fn(async () => {})
 const seen: (string | null)[] = []
 
 async function show(view: Partial<HomeView> = {}): Promise<void> {
-  Object.assign(window, { dsh: { getHome: async () => ({ ...base, ...view }), onHome: (l: typeof push) => (push = l), bindHome, cancelBindHome, unbindHome, setHomeRoute, retryHome } })
+  Object.assign(window, { dsh: { getHome: async () => ({ ...base, ...view }), onHome: (l: typeof push) => (push = l), bindHome, cancelBindHome, unbindHome, setHomeRoute, retryHome, startHomeSpeedTest, cancelHomeSpeedTest } })
   await startHomeBlock(root, (v) => seen.push(v.host))
 }
 const $ = <T extends HTMLElement>(selector: string): T | null => root.querySelector<T>(selector)
@@ -206,6 +210,91 @@ describe('「家里电脑」区块（desktop-home-access）', () => {
       select().focus()
       push({ ...ready, route: '局域网' })
       expect(document.activeElement).toBe(select())
+    })
+  })
+
+  // [req:desktop-home-access#route-visible]（classic-speed-test、desktop-speed-test-unbound）
+  describe('连接路线测速', () => {
+    const ready: HomeView = { ...base, host: 'home.test', route: '公网中转', routePreference: 'relay', routeSelectable: true }
+    const idle = base.speedTest
+    const DONE: SpeedTestState = {
+      phase: 'done',
+      results: [
+        { route: 'relay', ok: true, connectMs: 40, ttfbMs: 21, requests: 12, bytesPerResponse: 900, bytesPerSec: 45_000 },
+        { route: 'tailscale', ok: true, connectMs: 55, ttfbMs: 18, requests: 12, bytesPerResponse: 900, bytesPerSec: 30_500 },
+        { route: 'lan', ok: false, reason: 'untrusted' }
+      ],
+      fastest: 'relay',
+      fastestTtfb: 'tailscale',
+      cooldownMs: 29_200
+    }
+    const startButton = (): HTMLButtonElement | null => $<HTMLButtonElement>('#home-speed-test-start')
+    const area = (): string => $('#home-speed-test')!.textContent!
+    afterEach(() => vi.useRealTimers())
+
+    it('classic home speed test starts, cancels and renders ranked results', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
+      await show(ready)
+      expect([startButton()!.textContent, startButton()!.disabled, $('#home-speed-test-cancel'), $('#home-speed-test-results')]).toEqual(['测速', false, null, null])
+      expect(area()).toContain('测速只做参考，不会改变当前路线或已保存的偏好')
+      startButton()!.focus()
+      startButton()!.click()
+      expect(startHomeSpeedTest).toHaveBeenCalledOnce()
+
+      push({ ...ready, speedTest: { ...idle, phase: 'running' } })
+      expect([startButton(), $('#home-speed-test-cancel')!.textContent]).toEqual([null, '取消测速'])
+      expect(area()).toContain('正在测速…')
+      $('#home-speed-test-cancel')!.click()
+      expect(cancelHomeSpeedTest).toHaveBeenCalledOnce()
+      push({ ...ready, speedTest: { ...idle, phase: 'cancelled', cooldownMs: 30_000 } })
+      expect([startButton()!.disabled, $('#home-speed-test-results')]).toEqual([true, null])
+      expect(area()).toContain('已取消测速')
+
+      // 顺序照主进程给的，不另排
+      push({ ...ready, speedTest: DONE })
+      expect([...$('#home-speed-test-results')!.children].map((li) => li.textContent)).toEqual([
+        '公网中转：建连 40 毫秒，首字节 21 毫秒，速度 45.0 KB/s（平均速度第一）',
+        'Tailscale：建连 55 毫秒，首字节 18 毫秒，速度 30.5 KB/s（首字节最快）',
+        '局域网：证书不受信任，不是你家的电脑'
+      ])
+      // 倒计时只供显示，走完了也要等主进程通知才能再点
+      const cooldown = (): string => $('#home-speed-test-cooldown')!.textContent!
+      expect([startButton()!.disabled, cooldown()]).toEqual([true, '30 秒后可以再次测速'])
+      vi.advanceTimersByTime(10_000)
+      expect(cooldown()).toBe('20 秒后可以再次测速')
+      vi.advanceTimersByTime(60_000)
+      expect([startButton()!.disabled, cooldown()]).toEqual([true, '1 秒后可以再次测速'])
+      push({ ...ready, speedTest: { ...DONE, cooldownMs: 0 } })
+      expect([startButton()!.disabled, $('#home-speed-test-cooldown'), $('#home-speed-test-results')!.children.length]).toEqual([false, null, 3])
+      expect(vi.getTimerCount()).toBe(0)
+
+      // 没有动过路线
+      expect([setHomeRoute.mock.calls.length, retryHome.mock.calls.length, $('#home-route')!.textContent]).toEqual([0, 0, '当前路线：公网中转'])
+    })
+
+    it('未绑定、没有登记或正在解除时不能测', async () => {
+      await show()
+      for (const view of [base, { ...base, host: 'home.test' }]) {
+        push(view)
+        expect([startButton()!.disabled, $('#home-speed-test-disabled')!.textContent]).toEqual([true, '先绑定并登记设备证书后才能测速'])
+      }
+      push({ ...ready, unbinding: true })
+      expect(startButton()!.disabled).toBe(true)
+      startButton()!.click()
+      expect(startHomeSpeedTest).not.toHaveBeenCalled()
+    })
+
+    it('显示刷新时，取消按钮与路线选择不丢焦点', async () => {
+      await show({ ...ready, speedTest: { ...idle, phase: 'running' } })
+      for (const id of ['#home-speed-test-cancel', '#home-route-pref']) {
+        $(id)!.focus()
+        push({ ...ready, route: '局域网', speedTest: { ...idle, phase: 'running' } })
+        expect(document.activeElement).toBe($(id))
+      }
+    })
+
+    it('速度的写法', () => {
+      expect([0, 999, 1000, 45_678, 1_000_000, 12_345_678].map(speedText)).toEqual(['0 B/s', '999 B/s', '1.0 KB/s', '45.7 KB/s', '1.0 MB/s', '12.3 MB/s'])
     })
   })
 

@@ -1,4 +1,4 @@
-// 主进程与渲染页共用的类型，不依赖 Node。
+// 主进程与渲染页共用的类型与写法，不依赖 Node。
 
 export type RouteKind = 'lan' | 'relay' | 'tailscale'
 
@@ -88,4 +88,10 @@ export interface SpeedTestState {
   fastestTtfb: RouteKind | null
   // 还要多久才能再次开始，读取时计算。
   cooldownMs: number
+}
+
+// speedText 是平均速度的写法，各界面一致。
+export function speedText(bytesPerSec: number): string {
+  if (bytesPerSec < 1000) return `${bytesPerSec} B/s`
+  return bytesPerSec < 1_000_000 ? `${(bytesPerSec / 1000).toFixed(1)} KB/s` : `${(bytesPerSec / 1_000_000).toFixed(1)} MB/s`
 }
