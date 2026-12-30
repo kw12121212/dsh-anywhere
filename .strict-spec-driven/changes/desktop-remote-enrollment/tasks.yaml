@@ -51,7 +51,7 @@ sections:
         4) src/main/home/runtime.ts 与 src/main/view-state.ts：HomeView.step 的 waiting 增加可选 pairing `{ code, host, label }`（仅内存）；runtime.bind 传入 pairing 回调并 show waiting（含 pairing）；配对码进入 pending/保存/成功/失败/取消时清空；失败原因经 messages 显示（not-confirmed/pair-rejected/bad-reply 等）；成功只在 ack 成功且发签收后转 idle/onSwitched。不把配对码写入日志/文件/诊断/error。
         5) src/renderer/src/home.ts：等待且有 pairing 时显示 6 位配对码（格式化为如 123 456 的 6 位分组数字）、登记目标（主机名与终端标签）和操作说明（把 6 位配对码交家里终端/运维并在终端录入；不要发群；核对指纹后按 y；成功后保持页面直到完成/取消）；表单与远程等待文案写明远程需系统 Tailscale 已连接；离开等待或失败/成功/取消后不再显示配对码；沿用现有取消按钮；移除 remote-code 相关提示依赖（messages 已改）。
         6) 测试（vitest）：src/main/home/access.test.ts 或新测试至少标题含 `remote ack failure restores previous binding`、`remote binding succeeds only after ack`、`remote binding without previous clears new identity on failure`、`remote ack is not visible to credential before commit`；renderer home.test.ts 至少标题含 `remote binding shows pairing code and clears it`（显示格式化配对码/目标/清理、失败原因、原有绑定不变）；access/流程测试至少标题含 `remote receipt is sent before discover and login`（断言 receipt 在 discover/login 之前发出）。`npm run typecheck`、`npx vitest run src/main/home src/renderer/src/home.test.ts` 全绿。提交流程/回滚/UI 改动。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
         set -e
