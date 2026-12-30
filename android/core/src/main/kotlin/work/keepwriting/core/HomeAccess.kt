@@ -13,6 +13,7 @@ import kotlin.io.path.readText
  * [dir] 存放一行配置、发现缓存、设备登记、会话与路线偏好，必须在系统备份之外。[trust] 为 null 表示安装包没有内置
  * 家里根证书，绑定功能不可用。[onRoute] 收到 dsh 当前路线的变化，可能在任一连接线程上。
  * [onSpeedTest] 收到测速状态的变化，可能在任一线程上；解除绑定、重新绑定或换地址而清空时不通知。
+ * [onRouteFailure] 收到 dsh 路线的失败，见 [HomeConnector]；发现、更新与诊断服务的不通知：诊断上报自己也走这些路线。
  * [tailnetReady] 限时等内嵌 Tailscale 就绪并返回是否可用，只在远程登记前调用。
  * 除 [connector]、[cookieFor]、[handles]、[setRoutePreference]、[startSpeedTest]、[cancelSpeedTest]、[speedTestState] 与各属性外都会联网或等待用户，在后台线程调用。
  */
@@ -27,6 +28,7 @@ class HomeAccess(
     private val clock: () -> Long = System::currentTimeMillis,
     private val sleep: (Long) -> Unit = Thread::sleep,
     private val onSpeedTest: (SpeedTestState) -> Unit = {},
+    private val onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> },
 ) {
     class BindException(val reason: Reason) : Exception("不能绑定：$reason") {
         enum class Reason {
@@ -355,7 +357,12 @@ class HomeAccess(
     private fun open(config: ServiceConfig): Active? {
         val trust = trust ?: return null
         lateinit var opened: Active
-        val directory = HomeDirectory(config, dir, trust, dialDirect, dialTailnet, onStatus = { _, port, status -> if (port == port(opened)) onRoute(status) }, clock = clock)
+        val directory = HomeDirectory(
+            config, dir, trust, dialDirect, dialTailnet,
+            onRouteFailure = { host, port, info -> if (port == port(opened)) onRouteFailure(host, port, info) },
+            onStatus = { _, port, status -> if (port == port(opened)) onRoute(status) },
+            clock = clock,
+        )
         directory.connector.setPreference(preference)
         val session = GatewaySession(identity, dir, directory.connector, { directory.cached()?.discovery?.dsh?.url ?: "https://${config.host}:${HomeDirectory.DSH_PORT}" }, clock, sleep)
         opened = Active(config, directory, session)

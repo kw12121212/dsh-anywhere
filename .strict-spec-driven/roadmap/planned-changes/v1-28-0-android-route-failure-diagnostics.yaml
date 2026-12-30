@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: android-route-failure-diagnostics
   milestone: v1-28-0
-status: planned
+status: complete
 summary: Android 路线失败诊断增强：记录每条失败路线的阶段（DNS/TCP/TLS/证书/超时）、异常类型链与脱敏错误信息、耗时、路线与偏好模式、网络类型、系统 VPN 与内置 Tailscale 状态，经现有诊断上报渠道送出（diagserve issue/breadcrumbs）；不含地址或凭据；用于先在老板手机取得固定公网中转失败的详细异常，再决定修复。
 details: |-
   1) 目的与范围：先诊断、不猜修。Android 端（core + app）增强路线选择失败时的诊断信息，沿用现有诊断上报自动开启与队列，无需用户额外操作；Electron 同类增强不在本项（如需要另估约 0.5–1 人日，另立决策）；不改选路行为、偏好、重试、超时或连接结果。

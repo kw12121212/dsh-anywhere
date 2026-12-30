@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: diagnostics
+operations:
+  ADDED:
+    route-failure-diagnostics-whitelist:
+      strength: MUST
+      statement: dsh 服务端口（默认 13080）的路线选择失败的诊断报告只能包含白名单字段：路线（lan/relay/tailscale）、偏好模式（自动或固定）、失败分类（timeout/refused/dns/untrusted/other/unavailable）、阶段（dns/tcp/tls/certificate/timeout/unavailable/other）、异常简单类名链（≤8 层）、经脱敏的异常消息（合并异常链非空消息，DiagText.sanitize 后再遮罩 Cookie:/Set-Cookie:、会话 Cookie、PEM 块、请求主机与路线主机含端口、IPv4/IPv6 含 [ipv6]:port）、每次尝试耗时（毫秒，夹到 >=0）、网络类型（wifi/cellular/ethernet/other/none）、系统 VPN 是否存在的布尔值与内置 Tailscale 状态名；不得包含任何地址、主机名、IP、端口、URL、凭据、Cookie、设备证书、私钥、聊天内容或登记码。报告经既有诊断上报队列与端点开关发送，诊断未配置且未绑定家里时零行为；仅对计入 dsh 路线 failures 的失败上报（被取消或竞速落败的尝试不上报；发现/更新/诊断端口的失败不上报且不占去重槽）；按（路线、阶段、失败分类、异常首类、网络类型）去重并设每会话上限 16，并发下仍成立；不得阻塞、抛异常或改变选路行为与连接结果；message 用不含变化数字与地址的稳定短标题，明细放经过脱敏截断的 breadcrumbs。
+      rationale: 固定公网中转失败的定位需要阶段、异常类型、耗时与网络上下文；但异常原文和上下文常含地址、主机名或凭据，而诊断报告会离开设备进入常驻诊断服务，必须只输出白名单字段与脱敏文本；重试风暴与竞速落败尝试会造成刷屏与误导，发现/更新/诊断端口与 dsh 共用同一 HomeConnector，若一并上报会与诊断发送自身互相触发并抢先去重槽，因此只上报计入 dsh 路线 failures 的失败并按分类去重限条。
+      enforcement:
+        method: test
+        detail: 单元测试覆盖阶段分类与优先级（UNAVAILABLE/证书/DNS/超时/TLS/TCP/OTHER）、异常链与耗时、脱敏（主机/路线主机/IPv4/IPv6/Cookie/Set-Cookie/PEM/URL/token）、去重与上限、并发安全、未配置零行为、取消不上报、只上报 dsh 端口（18791 不触发不占槽）；评审逐项核对报告字段与 breadcrumbs 不含地址或凭据。
+  MODIFIED: {}
+  REMOVED: {}

@@ -22,6 +22,9 @@ import work.keepwriting.core.DiagReport
 import work.keepwriting.core.DiagText
 import work.keepwriting.core.HttpSocket
 import work.keepwriting.core.ProbeFailure
+import work.keepwriting.core.RouteFailureDiagnostics
+import work.keepwriting.core.RouteFailureFacts
+import work.keepwriting.core.RouteFailureInfo
 import work.keepwriting.core.TunnelStateMachine
 import work.keepwriting.core.diagTimestamp
 import java.io.File
@@ -49,6 +52,7 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
     private val endpointConfig = DiagEndpointConfig(File(appContext.filesDir, "config").toPath())
     private val queue = DiagQueue(File(appContext.filesDir, "diagnostics-queue").toPath())
     private val dedup = DiagErrorDedup()
+    private val routeFailureDiagnostics = RouteFailureDiagnostics(enabled = { endpoint != null })
     private val worker = HandlerThread("dsh-diag").apply { start() }
     private val handler = Handler(worker.looper)
     @Volatile
@@ -88,6 +92,7 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
     fun setHome(url: String?) {
         if (url == homeUrl) return
         homeUrl = url
+        routeFailureDiagnostics.reset()
         if (endpoint == null) {
             handler.post { if (endpoint == null) queue.clear() }
         } else if (buildInfo.versionName != "?") {
@@ -113,6 +118,7 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
     fun clearEndpoint() {
         endpointConfig.clear()
         configured = null
+        routeFailureDiagnostics.reset()
         if (endpoint == null) queue.clear()
     }
 
@@ -159,9 +165,18 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
         handler.post { enqueue(DiagKinds.ERROR, message, stackTrace = "", threadName = threadName) }
     }
 
+    /** dsh 的一条路线没连上（route-failure-diagnostics）：同会话同类一次、总数有上限，换地址或清除端点后重新计。可在任意线程调用。 */
+    fun recordRouteFailure(info: RouteFailureInfo, facts: RouteFailureFacts) {
+        val report = routeFailureDiagnostics.accept(info, facts) ?: return
+        handler.post { enqueue(DiagKinds.ERROR, report.message, stackTrace = "", breadcrumbs = report.breadcrumbs) }
+    }
+
     // ---- 内部：构造、入队与发送 ----
 
-    private fun enqueue(kind: String, message: String, stackTrace: String, threadName: String = Thread.currentThread().name) {
+    private fun enqueue(
+        kind: String, message: String, stackTrace: String,
+        threadName: String = Thread.currentThread().name, breadcrumbs: List<String> = emptyList(),
+    ) {
         queue.add(
             DiagReport(
                 id = UUID.randomUUID().toString(),
@@ -174,6 +189,7 @@ class DiagnosticsManager private constructor(private val appContext: Context) {
                 thread = threadName,
                 message = DiagText.truncateBytes(DiagText.sanitize(message), DiagLimits.MAX_MESSAGE_BYTES),
                 stackTrace = DiagText.truncateBytes(DiagText.sanitize(stackTrace), DiagLimits.MAX_STACK_BYTES),
+                breadcrumbs = breadcrumbs,
             )
         )
         triggerSend()

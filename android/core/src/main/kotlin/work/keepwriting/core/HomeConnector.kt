@@ -62,6 +62,9 @@ data class RouteStatus(
  * [target] 决定某个主机:端口能走哪些路线，返回 null 表示不归这里管。[dialDirect] 用于局域网与公网中转，
  * [dialTailnet] 用于 Tailscale；第三个参数是建连超时毫秒数。[onStatus] 按状态变化的先后逐个调用，
  * 调用时不持锁，可能在任一连接线程上，不应抛异常。
+ *
+ * [onRouteFailure] 收到每条路线的失败（只含计入 [RouteException.failures] 的，被取消或落败的不算），供诊断用，
+ * 内容已脱敏。在发起连接的线程上调用，必须立即返回；它抛异常不影响选路。
  */
 class HomeConnector(
     private val target: (host: String, port: Int) -> HomeTarget?,
@@ -70,6 +73,7 @@ class HomeConnector(
     private val dialTailnet: (String, Int, Int) -> Socket,
     private val timings: RouteTimings = RouteTimings(),
     private val threads: Executor = THREADS,
+    private val onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> },
     private val onStatus: (host: String, port: Int, RouteStatus) -> Unit = { _, _, _ -> },
 ) : Connector {
     private val lock = Any()
@@ -164,6 +168,7 @@ class HomeConnector(
         if (fixed != null && routes.isEmpty()) {
             val failures = mapOf(fixed to RouteFailure.UNAVAILABLE)
             update(key, startedIn, RouteStatus(RouteStatus.Phase.OFFLINE, fixed, preference, failures))
+            reportFailure(key.first, port) { RouteFailureInfo(fixed, preference, RouteFailure.UNAVAILABLE, RouteFailureStage.UNAVAILABLE, emptyList(), "", 0) }
             throw RouteException(failures)
         }
         val chosen = routes.firstOrNull { it.kind == sticky }
@@ -171,7 +176,7 @@ class HomeConnector(
         val gaps = if (chosen != null) listOf(timings.stickyGraceMs) + timings.staggerMs else timings.staggerMs
         if (chosen == null) update(key, startedIn, RouteStatus(RouteStatus.Phase.SWITCHING, preference = preference))
         try {
-            val (route, socket) = Race(key.first, port, t.systemTrustOnTailscale, fixed != null).run(order, gaps) {
+            val (route, socket) = Race(key.first, port, t.systemTrustOnTailscale, preference).run(order, gaps) {
                 update(key, startedIn, RouteStatus(RouteStatus.Phase.SWITCHING, chosen?.kind, preference))
             }
             socket.soTimeout = readTimeoutMs
@@ -183,8 +188,13 @@ class HomeConnector(
         }
     }
 
+    private fun reportFailure(host: String, port: Int, info: () -> RouteFailureInfo) {
+        try { onRouteFailure(host, port, info()) } catch (_: Exception) {}
+    }
+
     /** 一次选路。除 [Attempt.run] 外都在调用方线程执行。 */
-    private inner class Race(private val host: String, private val port: Int, private val systemTrustOnTailscale: Boolean, private val fixed: Boolean) {
+    private inner class Race(private val host: String, private val port: Int, private val systemTrustOnTailscale: Boolean, private val preference: RoutePreference) {
+        private val fixed = preference.kind != null
         private val results = LinkedBlockingQueue<Attempt>()
         private val startedAt = System.nanoTime()
 
@@ -193,12 +203,18 @@ class HomeConnector(
             private var cancelled = false
             var socket: Socket? = null
             var error: Exception? = null
+            private val begunAt = System.nanoTime()
+
+            /** 拨通的时刻，null 表示还在拨号。整轮超时时由调用方线程读取，只读一次，阶段与耗时才一致。 */
+            @Volatile private var dialedAt: Long? = null
+            private var endedAt = 0L
 
             override fun run() {
                 if (synchronized(this) { cancelled }) return
                 try {
                     val tailscale = route.kind == RouteKind.TAILSCALE
                     val s = (if (tailscale) dialTailnet else dialDirect)(route.host, route.port, remainingMs().toInt())
+                    dialedAt = System.nanoTime()
                     synchronized(this) { raw = s; if (cancelled) throw IOException("已放弃") }
                     s.soTimeout = remainingMs().toInt()
                     s.tcpNoDelay = true
@@ -206,9 +222,26 @@ class HomeConnector(
                     synchronized(this) { if (cancelled) throw IOException("已放弃") else socket = tls }
                 } catch (e: Exception) {
                     error = e
+                    endedAt = System.nanoTime()
                     synchronized(this) { try { raw?.close() } catch (_: Exception) {} }
                 }
                 results.put(this)
+            }
+
+            /** 这次失败的诊断内容；[error] 为 null 表示整轮超时时它还没有结果。 */
+            fun describe(failure: RouteFailure, error: Exception?): RouteFailureInfo {
+                val end = if (error != null) endedAt else System.nanoTime()
+                val dialed = dialedAt
+                val phase = if (dialed == null) RoutePhase.DIAL else RoutePhase.TLS
+                val causes = error?.let(RouteFailureText::causes).orEmpty()
+                val stage = RouteFailureText.stage(failure, causes, phase)
+                fun ms(from: Long, to: Long) = ((to - from) / 1_000_000).coerceAtLeast(0)
+                return RouteFailureInfo(
+                    route.kind, preference, failure, stage, causes.map(RouteFailureText::typeName),
+                    if (stage == RouteFailureStage.TIMEOUT) "timeout: ${phase.name.lowercase()}"
+                    else RouteFailureText.sanitizeMessage(RouteFailureText.rawMessage(causes), host, route.host),
+                    ms(begunAt, end), ms(begunAt, dialed ?: end), if (dialed == null) 0 else ms(dialed, end),
+                )
             }
 
             /** 关闭底层套接字，让正在进行的握手立刻结束；还没拨通的，拨通后自行关闭。 */
@@ -242,12 +275,14 @@ class HomeConnector(
                     if (done == null) {
                         if (elapsedMs() < timings.deadlineMs) continue
                         running.forEach { failures[it.route.kind] = RouteFailure.TIMEOUT }
+                        running.forEach { a -> reportFailure(host, port) { a.describe(RouteFailure.TIMEOUT, null) } }
                         throw RouteException(failures, untrusted)
                     }
                     if (!running.remove(done)) continue // 已经放弃的路线
                     done.socket?.let { return done.route to it }
                     val failure = classify(done.error!!)
                     failures[done.route.kind] = failure
+                    reportFailure(host, port) { done.describe(failure, done.error) }
                     nextAt = 0 // 提前失败：立即启动下一条
                     // 自动选路时，局域网上证书不对是「不在家」；公网路线或用户固定的路线上则是有人冒充，只再等已经开始的局域网尝试。
                     if (failure == RouteFailure.UNTRUSTED && (fixed || done.route.kind != RouteKind.LAN)) {
@@ -268,7 +303,7 @@ class HomeConnector(
         private val THREADS: ExecutorService = Executors.newCachedThreadPool { r -> Thread(r, "home-route").apply { isDaemon = true } }
 
         internal fun classify(e: Throwable): RouteFailure {
-            val chain = generateSequence(e) { it.cause.takeIf { c -> c !== it } }.take(8).toList()
+            val chain = RouteFailureText.causes(e)
             return when {
                 chain.any { it is CertificateException || it is CertPathValidatorException || it is CertPathBuilderException || it is SSLPeerUnverifiedException } -> RouteFailure.UNTRUSTED
                 chain.any { it is SocketTimeoutException } -> RouteFailure.TIMEOUT
