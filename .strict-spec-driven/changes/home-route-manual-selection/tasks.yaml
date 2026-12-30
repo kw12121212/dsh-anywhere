@@ -148,7 +148,7 @@ sections:
         3) e2e/mode-switcher.spec.ts：pixelKeys 断言 28→31。
         4) e2e/pixel-town-ledger.spec.ts：`expect(pixelKeys).toBe(28)` → 31，同步注释（preload 恰 31 键）。
         5) 运行 typecheck/build 与这 4 个 spec 的定向 e2e：`xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-about-update.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-town-ledger.spec.ts`；必须全过（日志有 passed、无 failed），原始输出写 `$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence/targeted-e2e.log`（0600）。若失败先判断是否本 change 引起（新增路线设置区/接口/注释）；属本 change 的最小修好再重跑，不得改弱断言或跳过 spec；若属既有行为冲突或环境问题，停下报告架构师。只暂存这 4 个 e2e 文件提交。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
         set -e
