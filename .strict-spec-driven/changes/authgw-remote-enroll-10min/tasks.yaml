@@ -66,5 +66,5 @@ sections:
         ③ `git status --porcelain` 为空。跑前提交所有改动与证据。
         ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记本条后，再跑 `strict-spec-cli verify authgw-remote-enroll-10min`，确认 valid:true、6/6 complete、0 pending、0 open（供副脑实现评审）；贴原样 JSON。
         贴越界输出、文件清单与退出码。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min" && umask 077 && git diff --name-only "$(git merge-base HEAD dev)" > /tmp/authgw10-scope.txt && test -s /tmp/authgw10-scope.txt && test "$(grep -vcE '^(\.strict-spec-driven/changes/authgw-remote-enroll-10min/|tools/dsh-authgw/|docs/public-access-runbook\.md$)' /tmp/authgw10-scope.txt)" = 0 && test "$(grep -cE '^(src/|e2e/|android/|scripts/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/))' /tmp/authgw10-scope.txt)" = 0 && test -z "$(git status --porcelain)" && echo SCOPE_OK && wc -l < /tmp/authgw10-scope.txt
