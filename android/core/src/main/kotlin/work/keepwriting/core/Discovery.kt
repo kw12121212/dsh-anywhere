@@ -64,6 +64,7 @@ class HomeDirectory(
     dialDirect: (String, Int, Int) -> Socket,
     dialTailnet: (String, Int, Int) -> Socket,
     timings: RouteTimings = RouteTimings(),
+    onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> },
     onStatus: (host: String, port: Int, RouteStatus) -> Unit = { _, _, _ -> },
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
@@ -74,7 +75,7 @@ class HomeDirectory(
     @Volatile
     private var cache: Cached? = loadCache()
 
-    val connector = HomeConnector(::target, trust, dialDirect, dialTailnet, timings, onStatus = onStatus)
+    val connector = HomeConnector(::target, trust, dialDirect, dialTailnet, timings, onRouteFailure = onRouteFailure, onStatus = onStatus)
 
     /** 手头的发现内容，不联网。 */
     fun cached(): DiscoveryResult? = cache?.let {
