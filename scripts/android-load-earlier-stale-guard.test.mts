@@ -7,6 +7,7 @@ import { describe, expect, it } from 'vitest'
  * 只读 Kotlin 源码文本（不编译）；按 design 锁定「先置位、后捕获代际、再捕获其余」「回调前三句守卫及其先后」与「重置点恰好两处 / 一处」，而不是只数关键字。
  * 线程交错本身（实现评审 R1 的 M1）源码文本看不到，这里锁的是防卡死的次序：置位在途标记必须早于捕获代际。
  * 换分段次序锁（fix-android-open-part-order-lock）：ChatController.openPart 先改 viewPart → 作废代际 invalidate(id) → openOnExecutor；只锁次序与各恰 1 处（现三处次序都对、无现存 bug，属回归防护）。
+ * 铁匠 R1 扩范围：同条 it 并锁 send() 的回最新段块（`if (!agent && viewPart != null)`，此前无守卫；离线带附件的回最新段已由 android-offline-queue-robustness 锁住）；两处都先经 statements() 去注释再 inOrder/count。
  * 写法沿用 scripts/android-offline-queue-robustness.test.mts 的 read / funBody / braceBlock / inOrder（本文件自带一份，不改既有测试）。
  */
 const KOTLIN = 'android/app/src/main/kotlin/work/keepwriting/dshanywhere'
@@ -209,11 +210,18 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
 
   it('chat-open-part-order：换分段先改 viewPart、再 invalidate(id)、再 openOnExecutor（换分段次序锁）', () => {
     const src = read('ChatController.kt')
-    const body = funBody(src, 'fun openPart(partIndex: Int, total: Int) {')
+    // 先经 statements() 去注释再匹配：整行注释掉的语句不会假绿、注释里提到片段也不会误红（铁匠 R1 NIT 1）
+    const body = statements(funBody(src, 'fun openPart(partIndex: Int, total: Int) {')).join('\n')
     // 换分段次序锁（fix-android-open-part-order-lock）：与切聊天 / 切群入口同口径——先改目标（视图分段）→ 作废代际 → 再打开。
     // 锁的是现状约定（现次序正确、无现存 bug），不主张另一种次序一定出错；线程交错本身源码文本看不到。
     inOrder(body, ['val id = botId ?: return@Runnable', 'viewPart = if (partIndex >= total - 1) null else partIndex', 'invalidate(id)', 'openOnExecutor(id,'], 'openPart（先改 viewPart→作废代际→openOnExecutor）')
     expect(count(body, 'viewPart ='), 'openPart 里 viewPart 赋值恰 1 处（换分段只在这里改目标分段）').toBe(1)
     expect(count(body, 'invalidate(id)'), 'openPart 里 invalidate(id) 恰 1 处（换分段只作废一次代际）').toBe(1)
+    // 旧分段视图里发送时的「回到最新段」是同一种换分段（铁匠 R1 ⑤ 并入）；离线带附件的回最新段已由 android-offline-queue-robustness 锁住，这里不重复
+    const sendFun = funBody(src, 'fun send(text: String, mode: String? = null, requestId: String? = null): Boolean {')
+    const back = statements(uniqueBlock(sendFun, 'if (!agent && viewPart != null) {', 'send() 回最新段块')).join('\n')
+    inOrder(back, ['val id = botId ?: return@Runnable', 'viewPart = null', 'invalidate(id)', 'openOnExecutor(id, jump = true)'], 'send() 回最新段（先改 viewPart→作废代际→openOnExecutor）')
+    expect(count(back, 'viewPart = null'), 'send() 回最新段 viewPart 赋值恰 1 处').toBe(1)
+    expect(count(back, 'invalidate(id)'), 'send() 回最新段 invalidate(id) 恰 1 处').toBe(1)
   })
 })
