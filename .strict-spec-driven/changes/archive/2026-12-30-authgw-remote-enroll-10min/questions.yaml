@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: authgw-remote-enroll-10min
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-30 在维护群要求远程登记窗口「至少10分钟」（原话「5分钟窗口应该是不够的，至少10分钟」）。当前 tools/dsh-authgw/enroll.go 的 enrollWindow 固定 5 分钟、本地与远程登记共用；老板手机不在家、要经 13083 远程一次性登记并完成配对码与指纹核对，5 分钟不够，绑定与 80-front-door 同窗切换前需要 10 分钟窗口。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 远程一次性登记（dsh-authgw onboard --remote）窗口上限从 5 分钟提高到 10 分钟并在运行中的网关生效；本地登记窗口仍最长 5 分钟、enroll 电脑端等待仍 5 分钟（不变）；配对码最多 3 次、13083 映射在退出/拒绝/超时/中断时撤销、128 位一次性注册码、ECDSA 持有证明与终端人工确认均不变；帮助/提示文案与 docs/public-access-runbook.md 远程两处同步为 10 分钟；测试锁定本地 5 分钟/远程 10 分钟、远程不被本地 5 分钟截断、超时与 13083 撤销、配对码 3 次仍作废。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-30 在维护群回复「5分钟窗口应该是不够的，至少10分钟」；老板手机不在家，需要走 13083 远程一次性登记并与 80-front-door 在同一窗口完成，须先解决窗口上限。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改本地登记窗口（保持 5 分钟）与 enroll 电脑端等待（5 分钟）；不引入 CLI --window 之类的可调参数；不改配对码 6 位/3 次上限、128 位一次性注册码、ECDSA 持有证明、终端人工确认、PROXY v2 与来源只审计、13083 映射生命周期；不改网关其他登录/代理/证书/设备管理行为；不在本 change 升级或重启现网网关、不碰 13080/18791/dsh-web/Tailscale/frp/防火墙/云安全组；不改 DSH/DS Bot 本体；不发布、不合 main、不打 tag。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按老板要求与 Chief 2026-12-30 指示做最小可行方案：远程登记专用窗口常量 remoteEnrollWindow = 10 * time.Minute，本地登记保持 enrollWindow = 5 * time.Minute；enroller.run 按 o.remote 选窗口；同步 dsh-authgw 帮助/提示、docs/public-access-runbook.md 远程两处、delta-spec access-gateway/home-only-enrollment 与测试；窗口由运行中的 dsh-authgw serve 进程（control.go 的 enroll 分支 → enr.run）执行，所以生效需要换程序并重启 dsh-authgw.service（走 20-gateway.sh upgrade，另行报 Chief/老板批准，不在本 change 直接执行）；铁匠实现、架构师出方案并审核、副脑独立预审与评审；单 L2 full lane change，只合 dev。
+    status: resolved
+    kind: requirement
+    answered_by: human

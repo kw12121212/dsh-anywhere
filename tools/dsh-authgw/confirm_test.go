@@ -86,7 +86,10 @@ func TestEnrollResultFollowsIssuance(t *testing.T) {
 			t.Run(tc.name+map[bool]string{false: "/本机", true: "/远程"}[remote], func(t *testing.T) {
 				hook := issueHook(t)
 				r := newRig(t)
-				if tc.expire {
+				if tc.expire && remote {
+					remoteEnrollWindow = window
+					defer func() { remoteEnrollWindow = 10 * time.Minute }()
+				} else if tc.expire {
 					enrollWindow = window
 					defer func() { enrollWindow = 5 * time.Minute }()
 				}

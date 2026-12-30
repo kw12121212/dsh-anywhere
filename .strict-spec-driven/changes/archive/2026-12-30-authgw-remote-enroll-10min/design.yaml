@@ -1,0 +1,55 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: authgw-remote-enroll-10min
+approach:
+  - 在 tools/dsh-authgw/enroll.go 引入远程专用窗口常量 remoteEnrollWindow = 10 * time.Minute（本地登记与 enroll 电脑端保持 enrollWindow = 5 * time.Minute），enroller.run 依据 o.remote 选择窗口传给 context.WithTimeout；main.go 的 onboard 用法与 ready 提示文案区分本地 5 分钟/远程 10 分钟。不改控制协议、不改 ready 事件结构。
+  - 文档/规格：docs/public-access-runbook.md 远程两处改 10 分钟；delta-spec 的 home-only-enrollment statement 与 remote-command-exits 场景改 10 分钟；归档时合并主规格。不写 delta-scene（bind-new-device 是本地家里登记，5 分钟不变）与 delta-tech。
+  - 生效路径与部署边界：窗口由运行中的 dsh-authgw serve 进程（control.go enroll 分支 → enr.run）执行，只换 CLI 不生效，需换程序并重启 dsh-authgw.service；本 change 只交源码/测试/文档/build 校验与 sha256，生产升级由运维在 Chief/老板批准后走 ~/dsh-access-rollout/steps/20-gateway.sh upgrade <sha>（只重启 dsh-authgw，不重启 dsh-web，自动存旧版），回退 upgrade-rollback；不打开 13083 窗口。
+  - 同步测试：现有缩短窗口的远程用例改设 remoteEnrollWindow 并复原默认值，本地用例仍设 enrollWindow；新增默认值断言（5 分钟/10 分钟）、选择逻辑行为测试、远程超时与 13083 撤销、配对码 3 次、本地 5 分钟，并用 Go 单测断言 onboard ready 输出文案（远程「10 分钟内有效」、本地「5 分钟内有效」）；m1–m3 变异证明测试与文案门有牙（本 change 新增的生产符号在改动前不存在，无法写可编译的红测试，故红基线以变异代替）。
+decisions:
+  remote-only-10min:
+    decision: 远程登记窗口 remoteEnrollWindow = 10 * time.Minute；本地登记（enrollWindow = 5 * time.Minute）与 enroll 电脑端等待保持 5 分钟。
+    rationale: 老板只要求远程登记至少 10 分钟；远程要走 13083 与配对码/指纹交接，10 分钟是实际需求；本地登记在家现场、无此需要，保持 5 分钟可避免不必要放宽局域网登记口暴露时间；改动面最小。
+  no-cli-window-flag:
+    decision: 不新增 --window 之类的窗口参数；窗口固定为常量（仅测试可改短）。
+    rationale: 把窗口做成 CLI 参数会让操作者随手放大安全窗口；而且窗口在运行中的网关进程执行，参数还需经控制协议传递，改动更大；固定常量符合最小攻击面原则。
+  window-enforced-in-gateway:
+    decision: 窗口选择与超时仍在网关 serve 进程的 enroller.run 里执行（按 o.remote 选常量）；onboard CLI 只展示静态文案。
+    rationale: 实测/源码：control.go:140 enroll 分支调用 c.en.run，enroll.go:89 用 context.WithTimeout；onboard 命令自身不控制窗口。升级后同一二进制同时提供 CLI 与 serve，文案与行为一致；混合版本最多文案不准（真实超时仍由网关旧/新值决定），升级后马上核 -h 与 onboard 输出即可。
+  tests-migrate-shared-var:
+    decision: 现有测试里为远程路径设置短窗口的地方（onboard_remote_test.go:241、confirm_test.go 的 remote 分支、pairing_test.go:151、remote_test.go:267）改设 remoteEnrollWindow 并 defer 复原 10 分钟；本地仍设 enrollWindow 并复原 5 分钟。新增默认值/选择/超时/撤销/配对码测试。
+    rationale: 不改这些测试会让远程用例以 5 分钟默认值运行而卡住或误判；按模式分别设窗口也能验证远程与本地互不串用；复原到默认常量防止测试间污染。
+  red-baseline-via-mutations:
+    decision: 不单独造编译不过的红基线；以 go test 绿 + m1–m3 变异证明牙口：m1 远程窗口常量改回 5 分钟使默认值断言红；m2 远程改用本地窗口使行为测试红；m3 远程 ready 文案改回 5 分钟同时使 ready 文案单测断言红与文本 grep 红。
+    rationale: 新窗口常量在改动前不存在，先写引用它的测试只能得到编译错误，不是有意义的红。变异演练（m1 默认值断言红；m2 行为测试红；m3 Go 单测与 grep 双红）由测试失败直接证明。
+  no-delta-scene-tech:
+    decision: 不写 delta-scene、不写 delta-tech。
+    rationale: 场景 bind-new-device 是家里局域网登记（5 分钟不变）；远程登记没有单独场景且行为只在窗口数值上变化；access-gateway-security 技术标准不含窗口时长，也没有新增可复用工程约定。
+  deploy-out-of-scope:
+    decision: 本 change 不改现网：不升级 ~/.local/bin/dsh-authgw、不重启 dsh-authgw.service、不打开 13083；交付构建命令与 sha256，升级由运维在 Chief/老板批准后走 20-gateway.sh upgrade <sha>（回退 upgrade-rollback）。
+    rationale: 生产变更须另行批准；20-gateway upgrade 只重启 dsh-authgw.service（不重启 dsh-web，不踢 Bot，automatic 保存旧版），且依赖当前已做 20 步的前置；把升级隔离出 change 可让代码/评审先行。
+  test-gating:
+    decision: 门禁：tools/dsh-authgw 的 gofmt -l 为空 + go vet ./... + go test -count=1 ./...（全部包内测试）；per-change 回归 = config.yaml 完整回归命令（622B，sha 205db76f…）去掉 xvfb-run -a npm run test:e2e && 段（590B，sha b151f051…），按 tech/ci-regression per-change-no-full-e2e 不跑完整 e2e（留发版前）；期望 vitest 183 文件/2595 条、Android core 154 文件/1570 tests、Go 5 项 ok、像素 6 项、BUILD SUCCESSFUL。
+    rationale: 普通变更按 2026-12-30 新口径不跑完整 e2e；per-change 门包含全部单元与静态验收；精确数字由架构师在改动前用同一命令实跑核对。
+  evidence-redaction:
+    decision: 证据与日志 0600、目录 0700；证据不含 token、设备私钥、6 位配对码、一次性注册码与手机号；go test 日志与覆盖率不写入库（放仓外 handoff）。
+    rationale: 注册码与配对码属敏感内容；项目约定凭据不落盘不回显；证据只留命令、退出码、脱敏输出与路径。
+alternatives:
+  - option: 把全局 enrollWindow 直接改成 10 分钟（本地+远程）
+    reason: 会同时放宽本地登记口（LAN 13082）与 enroll 电脑端等待，超出老板只对远程窗口的需求；拒绝。
+  - option: 新增 --window 参数或在控制协议里传窗口
+    reason: 操作者可能放大窗口、扩大安全面；窗口在网关执行还需改控制协议与旧版兼容；拒绝。
+  - option: 只替换 ~/.local/bin/dsh-authgw CLI 二进制而不重启网关
+    reason: enroll 超时由运行中的网关 serve 进程执行（control.go enroll → enr.run）；只换 CLI 即使 CLI 文本变成 10 分钟，真实窗口仍是旧网关的 5 分钟，属于假修；拒绝。
+  - option: 把配对码次数或登记码有效性等其它安全边界一并改松以补偿窗口变长
+    reason: 未获授权且放大风险；保持 3 次、128 位、一次性、持有证明、人工确认全部不变。
+risks:
+  - 生效需重启 dsh-authgw.service（生产动作，另须批准）：20-gateway upgrade 会重启网关（约秒级），经网关的入口短暂闪断；dsh-web/ Bot 会话不重启；当前 tailnet 13080 直连 dsh-web 的旧入口不受影响；若升级失败用 upgrade-rollback（不改 state/设备）。
+  - 混合版本期间文案可能不一致：新 CLI + 旧网关会显示 10 分钟但旧网关仍 5 分钟（反之亦然）；必须二进制与 serve 同时替换并重启后，用 dsh-authgw -h 与一次真实远程登记的窗口行为核对（不一定要真等到 10 分钟）。
+  - 测试用时间窗口可能 flaky：用短窗口（毫秒级）+ 宽松上界断言，且 defer 复原默认常量（5 分钟/10 分钟）避免污染其它测试；不用 >=5 分钟的真实等待。
+  - 远程登记窗口 5→10 分钟意味着 13083 映射在 tailnet 上存在更久；现有防护（128 位一次性注册码、ECDSA 持有证明、配对码最多 3 次、终端人工 y、退出即撤销映射）均不放宽；请副脑在预审确认该取舍。
+  - 本地仍 5 分钟是刻意的；如果老板希望本地也 10 分钟，需另行确认后再改一个常量与文案。
+  - tools 需要 Go 1.27.5（go.mod）；构建/测试用仓库现有工具链，不引入新依赖；证据 0600 且不含敏感码。
+  - 既有 1.26.0（及更早）手机端在提交 /enroll 后的单次读取上限是 330 秒（5 分 30 秒，DeviceEnrollment.kt WAIT_MS），不会随网关窗口变成 10 分钟：网关 10 分钟窗口从开窗算起、到终端输入 y 为止（多出的时间留给手机提交之前的交接）；手机提交之后仍须在 5 分钟内完成配对码录入与指纹确认，且不能超出该 10 分钟窗口，否则手机端会主动断开并报 INTERRUPTED。runbook 已写明该边界；客户端等待上限与文案（「超过 5 分钟没有确认」）放宽留待后续客户端版本随新版 APK 发布。
