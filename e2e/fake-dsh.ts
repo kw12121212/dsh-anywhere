@@ -4,6 +4,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 
 // 与 dsh web 会话失效时返回的正文一致。
 export const EXPIRED_TEXT = 'dsh web authentication required; reopen the URL printed by dsh web.\n'
@@ -427,10 +428,12 @@ export class FakeDsh {
       return
     }
     let body = ''
+    const bodyDecoder = new StringDecoder('utf8')
     req.on('data', (chunk: Buffer) => {
-      body += chunk.toString('utf8')
+      body += bodyDecoder.write(chunk)
     })
     req.on('end', () => {
+      body += bodyDecoder.end()
       let envelope: { endpoint?: unknown; payload?: Record<string, unknown> } = {}
       try {
         envelope = JSON.parse(body) as typeof envelope

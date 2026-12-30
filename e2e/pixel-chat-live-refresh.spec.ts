@@ -2,6 +2,7 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { seedPixelMode } from './pixel-mode'
@@ -89,10 +90,12 @@ test('打开 ChatPanel 后收到 feed revision 推送，无需离开再重进聊
     }
     if (url === '/api/bot' && req.method === 'POST') {
       let body = ''
+      const bodyDecoder = new StringDecoder('utf8')
       req.on('data', (c) => {
-        body += String(c)
+        body += bodyDecoder.write(c)
       })
       req.on('end', () => {
+        body += bodyDecoder.end()
         const parsed = JSON.parse(body || '{}') as { endpoint?: string; payload?: Record<string, unknown> }
         const ep = parsed.endpoint ?? ''
         res.writeHead(200, { 'Content-Type': 'application/json' })
