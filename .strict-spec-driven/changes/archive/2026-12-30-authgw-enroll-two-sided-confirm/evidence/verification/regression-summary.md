@@ -18,3 +18,9 @@
 Android app 单元测试不在这条命令里，由 `android-two-sided-confirm` 任务单独执行：2 个文件、38 条、0 失败。
 
 未跑完整 e2e：按 `ci-regression` 的 `per-change-no-full-e2e`，留到发版前。
+
+## 归档前重跑
+
+- 被测提交：`653f509743b2282f0fc8dda0d39a7cf715fa60fd`（基点仍是最新 dev `831b3276`，没有前移）
+- 同一条命令，退出码：**0**；原始日志：仓外 `evidence/regression-archive.log`（0600，不入库）
+- vitest 183 个文件、2595 条，行覆盖 89.9%；Android core 154 个文件、1575 条、0 失败，BUILD SUCCESSFUL in 1m 30s；Go 5 项 ok（源码未变，均为 cached）；像素 6 项通过
