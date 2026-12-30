@@ -1,5 +1,8 @@
 // 绑定家里电脑之后的全部能力（desktop-home-access），界面与主进程只和它打交道：绑定、连接前检查、按问题分类、解除绑定。
 // 没有绑定时一切照旧。不依赖 Electron，系统能力都由参数传入。
+import { readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { writeFileAtomic } from '../config'
 import { GatewayError, sendOver } from './http'
 import { GatewaySession } from './gateway'
 import type { SessionJar } from './gateway'
@@ -8,8 +11,8 @@ import type { Registration, Staged, Vault } from './identity'
 import { HomeDirectory } from './directory'
 import { EnrollError, startEnrollment } from './enroll'
 import type { Activation, Enrollment } from './enroll'
-import { RouteError } from './routes'
-import type { Dial, HomeTrust, RouteFailure, RouteKind, RouteStatus, RouteTimings } from './routes'
+import { RouteError, isRoutePreference } from './routes'
+import type { Dial, HomeTrust, RouteFailure, RouteKind, RoutePreference, RouteStatus, RouteTimings } from './routes'
 import { ServiceConfigStore, parseServiceConfig } from './service-config'
 import type { ServiceConfig } from './service-config'
 import type { BindReason, HomeProblem, HomeProblemKind, Pairing } from './types'
@@ -49,6 +52,7 @@ interface Active {
   jar: SessionJar
 }
 
+const PREFERENCE_FILE = 'route-preference'
 const HOLD: ReadonlySet<HomeProblemKind> = new Set(['code-rejected', 'throttled'])
 
 export class HomeAccess {
@@ -57,6 +61,8 @@ export class HomeAccess {
   private readonly trust: HomeTrust
   private readonly clock: () => number
   private readonly sleep: (ms: number) => Promise<void>
+  private readonly preferenceFile: string
+  private preference: RoutePreference = 'auto'
   private active: Active | null = null
   // 保存绑定、连接前检查与解除绑定依次进行：不会在解除之后又写入刚登录的会话。
   private flow: Promise<unknown> = Promise.resolve()
@@ -66,6 +72,7 @@ export class HomeAccess {
   constructor(private readonly deps: HomeAccessDeps) {
     this.store = new ServiceConfigStore(deps.dir)
     this.identity = new DeviceIdentity(deps.dir, deps.vault)
+    this.preferenceFile = join(deps.dir, PREFERENCE_FILE)
     this.trust = { roots: deps.roots, device: () => this.identity.credential(), ...(deps.systemRoots === undefined ? {} : { systemRoots: deps.systemRoots }) }
     this.clock = deps.clock ?? Date.now
     this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
@@ -76,6 +83,7 @@ export class HomeAccess {
     const config = this.available ? this.store.load() : null
     if (config === null) return
     await this.identity.load()
+    this.preference = this.loadPreference()
     this.active = this.open(config)
   }
 
@@ -109,7 +117,26 @@ export class HomeAccess {
 
   get route(): RouteStatus {
     const a = this.active
-    return a === null ? { phase: 'idle', route: null } : a.directory.connector.status(a.config.host, a.directory.dshPort)
+    return a === null ? { phase: 'idle', route: null, preference: 'auto', failures: {} } : a.directory.connector.status(a.config.host, a.directory.dshPort)
+  }
+
+  // registered 表示已绑定，且本机有家里签发的设备证书。
+  get registered(): boolean {
+    const host = this.active?.config.host
+    return host !== undefined && this.identity.registered(host) !== null
+  }
+
+  // routePreference 是用户选的路线偏好；没有选过、文件缺失或内容不认识时为 auto。
+  get routePreference(): RoutePreference {
+    return this.preference
+  }
+
+  // setRoutePreference 保存路线偏好，对下一次连接生效，不断开已有的连接。没有绑定或存不下时抛错，原来的偏好照旧生效。
+  setRoutePreference(preference: RoutePreference): void {
+    if (this.active === null) throw new Error('没有绑定')
+    writeFileAtomic(this.preferenceFile, preference)
+    this.preference = preference
+    this.active.directory.connector.setPreference(preference)
   }
 
   // connector 供本机转发口使用；没有绑定时什么都不认。
@@ -185,11 +212,13 @@ export class HomeAccess {
       const a = this.active
       const confirmed = (await a?.session.logout()) ?? true
       this.active = null
+      this.preference = 'auto'
       this.held = null
       await detach().catch(() => {})
       await a?.jar.clear()
       this.identity.forget()
       this.store.clear()
+      rmSync(this.preferenceFile, { force: true })
       HomeDirectory.clear(this.deps.dir)
       GatewaySession.clear(this.deps.dir)
       return confirmed
@@ -303,10 +332,20 @@ export class HomeAccess {
     }
     if (error instanceof RouteError) {
       if (error.untrusted !== null) return problem('impostor', { route: error.untrusted })
-      const reasons = Object.values(error.failures)
+      // 固定的路线不存在时没有拨号，不属于任何一种网络失败；具体说明见 route 的 failures
+      const reasons = Object.values(error.failures).filter((r) => r !== 'unavailable')
       return { kind: 'unreachable', reason: reasons.find((r) => r === 'timeout') ?? reasons.find((r) => r !== 'untrusted') ?? 'other' }
     }
     return { kind: 'unreachable', reason: 'other' }
+  }
+
+  private loadPreference(): RoutePreference {
+    try {
+      const saved = readFileSync(this.preferenceFile, 'utf8')
+      return isRoutePreference(saved) ? saved : 'auto'
+    } catch {
+      return 'auto'
+    }
   }
 
   private open(config: ServiceConfig): Active {
@@ -321,6 +360,7 @@ export class HomeAccess {
       },
       this.deps.timings
     )
+    directory.connector.setPreference(this.preference)
     const jar = this.deps.jar(config.host)
     const session = new GatewaySession(
       this.identity,

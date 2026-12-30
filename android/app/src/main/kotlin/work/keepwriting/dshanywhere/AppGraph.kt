@@ -10,6 +10,7 @@ import work.keepwriting.core.DialProbe
 import work.keepwriting.core.DirectConnector
 import work.keepwriting.core.HarnessConfig
 import work.keepwriting.core.HomeAccess
+import work.keepwriting.core.RoutePreference
 import work.keepwriting.core.RouteStatus
 import work.keepwriting.core.SetupCheck
 import work.keepwriting.core.TailnetRouting
@@ -53,6 +54,10 @@ class AppGraph private constructor(context: Context) {
             tailnetReady = tunnel::awaitReady,
         )
     }
+
+    /** 用户选的路线偏好（可观察）；以 [home] 为准，由 [setHomeRoutePreference] 与 [homeChanged] 更新。 */
+    var homeRoutePreference by mutableStateOf(home.routePreference())
+        private set
 
     /** 手头的发现内容（可观察），供设置页显示来源与时间。 */
     var homeDiscovery by mutableStateOf(home.discovery())
@@ -131,6 +136,13 @@ class AppGraph private constructor(context: Context) {
      */
     @Volatile
     var offlineCacheCleared: (() -> Unit)? = null
+
+    /**
+     * 在役连接注册的「立即重连」（manual-route-choice）：重新选路并真正重建连接。
+     * 设置页不持有连接（叠在外壳上），经此槽位找到当前连接；主线程调用。
+     */
+    @Volatile
+    var homeReconnect: (() -> Unit)? = null
 
     /** 离线缓存占用（字节，offline-cache-manage）：库文件（含 -wal / -shm）的大小合计；写线程读取后回调。 */
     fun offlineCacheUsageBytes(onRead: (Long) -> Unit) {
@@ -242,8 +254,16 @@ class AppGraph private constructor(context: Context) {
     fun homeChanged() {
         homeBound = home.bound
         homeRoute = home.route()
+        homeRoutePreference = home.routePreference()
         homeDiscovery = home.discovery()
         requestReload()
+    }
+
+    /** 保存路线偏好（主线程），对下一次连接生效，不断开当前连接。没有存下时返回 false，原来的偏好照旧。 */
+    fun setHomeRoutePreference(preference: RoutePreference): Boolean {
+        val saved = runCatching { home.setRoutePreference(preference) }.isSuccess
+        homeRoutePreference = home.routePreference()
+        return saved
     }
 
     /** 正在解除绑定（要联网告知家里，最长十几秒）。 */

@@ -1,5 +1,5 @@
 // 绑定与绑定后问题的说明：讲清楚原因和怎么办，不含任何输入原文。主进程与渲染页共用，不依赖 Node。
-import type { BindReason, EnrollReason, HomeProblem, HomeProblemKind, RouteKind, RouteStatus } from './types'
+import type { BindReason, EnrollReason, HomeProblem, HomeProblemKind, RouteKind, RouteReason, RouteStatus } from './types'
 
 type Lang = 'zh' | 'en'
 
@@ -32,20 +32,52 @@ const ROUTE: Record<Lang, Record<RouteKind, string>> = {
   en: { lan: 'LAN', relay: 'relay', tailscale: 'Tailscale' }
 }
 
-export function routeText(s: RouteStatus): string {
-  switch (s.phase) {
-    case 'connected':
-      return s.route === null ? '未连接' : ROUTE.zh[s.route]
-    case 'switching':
-      return '正在切换'
-    case 'offline':
-      return '连不上家里'
-    case 'untrusted':
-      return '已停止：对方不是你家的电脑'
-    default:
-      return '未连接'
+const PHASE: Record<Lang, Record<RouteStatus['phase'], string>> = {
+  zh: { idle: '未连接', connected: '未连接', switching: '正在切换', offline: '连不上家里', untrusted: '已停止：对方不是你家的电脑' },
+  en: { idle: 'Not connected', connected: 'Not connected', switching: 'Switching', offline: 'Home unreachable', untrusted: 'Stopped: not your home computer' }
+}
+
+const FAILURE: Record<Lang, Record<RouteReason, string>> = {
+  zh: {
+    timeout: '连接超时',
+    refused: '拒绝连接',
+    dns: '找不到地址',
+    untrusted: '证书不受信任，不是你家的电脑',
+    other: '连接失败',
+    unavailable: '家里没有提供这条路线'
+  },
+  en: {
+    timeout: 'timed out',
+    refused: 'refused the connection',
+    dns: 'address not found',
+    untrusted: 'certificate not trusted, not your home computer',
+    other: 'connection failed',
+    unavailable: 'your home does not offer this route'
   }
 }
+
+export function routeText(s: Pick<RouteStatus, 'phase' | 'route'>): string {
+  return s.phase === 'connected' && s.route !== null ? ROUTE.zh[s.route] : PHASE.zh[s.phase]
+}
+
+// routeProblemText 说明最近一次没连上时每条路线的原因；没有失败时为 null。
+export function routeProblemText(s: Pick<RouteStatus, 'failures'>): string | null {
+  const reasons = Object.entries(s.failures).map(([kind, why]) => `${ROUTE.zh[kind as RouteKind]}：${FAILURE.zh[why]}`)
+  return reasons.length === 0 ? null : reasons.join('；')
+}
+
+// routeTextIn 把上面两个函数给出的说明换成界面语言。主进程不知道像素页选了哪种语言，这些说明又只由固定的几句组成。
+export function routeTextIn(text: string, lang: Lang): string {
+  if (lang === 'zh') return text
+  return [ROUTE, PHASE, FAILURE]
+    .flatMap((t) => Object.entries(t.zh).map(([key, zh]) => [zh, (t.en as Record<string, string>)[key]!] as const))
+    .reduce((out, [zh, en]) => out.replaceAll(zh, en), text)
+    .replaceAll('：', ': ')
+    .replaceAll('；', '; ')
+}
+
+export const ROUTE_NOT_SELECTABLE = '先绑定并登记设备证书后才能选择连接路线'
+export const ROUTE_NOT_SAVED = '没有保存：本机存储出错，请再试一次。'
 
 export interface ProblemText {
   title: string

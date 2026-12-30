@@ -9,6 +9,7 @@ import work.keepwriting.core.DeviceEnrollment
 import work.keepwriting.core.EnrollException
 import work.keepwriting.core.HomeAccess
 import work.keepwriting.core.HomeAccess.Why
+import work.keepwriting.core.RouteFailure
 import work.keepwriting.core.RouteKind
 import work.keepwriting.core.RouteStatus
 import work.keepwriting.core.ServiceConfig
@@ -200,4 +201,17 @@ internal fun routeText(status: RouteStatus): String = when (status.phase) {
     RouteStatus.Phase.IDLE -> tr("未连接", "Not connected")
     RouteStatus.Phase.OFFLINE -> tr("连不上家里", "Home unreachable")
     RouteStatus.Phase.UNTRUSTED -> tr("已停止：对方不是你家的电脑", "Stopped: not your home computer")
+}
+
+/** 没有连上时逐条路线的原因（「路线名：原因」）；其余状态为空。 */
+internal fun routeFailureTexts(status: RouteStatus): List<String> =
+    status.failures.map { (kind, why) -> tr("${routeName(kind)}：${failureText(why)}", "${routeName(kind)}: ${failureText(why)}") }
+
+private fun failureText(why: RouteFailure): String = when (why) {
+    RouteFailure.TIMEOUT -> tr("连接超时", "timed out")
+    RouteFailure.REFUSED -> tr("拒绝连接", "refused the connection")
+    RouteFailure.DNS -> tr("找不到地址", "address not found")
+    RouteFailure.UNTRUSTED -> tr("证书不受信任，不是你家的电脑", "certificate not trusted, not your home computer")
+    RouteFailure.UNAVAILABLE -> tr("家里没有提供这条路线", "your home does not offer this route")
+    RouteFailure.OTHER -> tr("连接失败", "connection failed")
 }

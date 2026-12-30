@@ -247,6 +247,155 @@ class HomeConnectorTest {
         assertEquals(0, net.dialed(tail.host))
     }
 
+    // ---- 用户固定路线（manual-route-choice）----
+
+    private fun everyone(peer: () -> Any) = TestNetwork().on(lan = peer(), relay = peer(), tail = peer())
+    private fun RouteKind.asPreference() = RoutePreference.entries.single { it.kind == this }
+
+    // [req:home-route-selection#manual-route-choice]（fixed-lan-only、fixed-route-failure）
+    @Test
+    fun fixedRouteNeverFallsBackToOtherRoutes() {
+        val good = home()
+        val timings = RouteTimings(staggerMs = listOf(100, 100), stickyGraceMs = 200, deadlineMs = 1_500)
+        for (route in listOf(lan, relay, tail)) {
+            val fixed = route.kind.asPreference()
+            val net = everyone { good }
+            val c = connector(net, timings = timings).apply { setPreference(fixed) }
+            repeat(2) { c.connect() }
+            assertEquals(List(2) { route.host }, net.dials.map { it.first }, "$fixed 可用时只拨自己")
+            assertEquals(RouteStatus(RouteStatus.Phase.CONNECTED, route.kind, fixed), c.now())
+
+            for ((bad, reason) in mapOf(REFUSE to RouteFailure.REFUSED, HANG to RouteFailure.TIMEOUT)) {
+                net.behaviour = { if (it == route.host) bad else good }
+                net.dials.clear()
+                val e = assertFailsWith<RouteException>("$fixed $bad") { c.connect() }
+                assertEquals(mapOf(route.kind to reason), e.failures)
+                assertNull(e.untrusted)
+                assertEquals(listOf(route.host), net.dials.map { it.first }, "$fixed $bad 时不得改走其他路线")
+                assertEquals(RouteStatus(RouteStatus.Phase.OFFLINE, route.kind, fixed, mapOf(route.kind to reason)), c.now())
+            }
+            // 恢复后仍走这一条，失败原因随之清除
+            net.behaviour = { good }
+            c.connect()
+            assertEquals(RouteStatus(RouteStatus.Phase.CONNECTED, route.kind, fixed), c.now())
+        }
+    }
+
+    // [req:home-route-selection#manual-route-choice]（fixed-missing-route）
+    @Test
+    fun fixedRouteUnavailableFailsWithoutDialing() {
+        val good = home()
+        val all = listOf(lan, relay, tail)
+        for (route in all) {
+            val fixed = route.kind.asPreference()
+            val net = everyone { good }
+            val c = connector(net, routes = all - route).apply { setPreference(fixed) }
+            val e = assertFailsWith<RouteException> { c.connect() }
+            assertEquals(mapOf(route.kind to RouteFailure.UNAVAILABLE), e.failures)
+            assertEquals(0, net.dials.size, "没有这条路线就不拨号")
+            assertEquals(RouteStatus(RouteStatus.Phase.OFFLINE, route.kind, fixed, e.failures), c.now())
+            assertEquals(ProbeFailure.Reason.OTHER, ProbeFailure.classify(e))
+        }
+    }
+
+    // [req:home-route-selection#manual-route-choice]（fixed-untrusted）
+    @Test
+    fun fixedUntrustedRouteStopsWithoutFallback() {
+        val good = home()
+        for (route in listOf(lan, relay, tail)) for (leaf in listOf(TestPki.publicLeaf, TestPki.wrongHostLeaf)) {
+            val fixed = route.kind.asPreference()
+            val impostor = home(leaf)
+            val net = TestNetwork().apply { behaviour = { if (it == route.host) impostor else good } }
+            val c = connector(net).apply { setPreference(fixed) }
+            val e = assertFailsWith<RouteException> { c.connect() }
+            assertEquals(route.kind, e.untrusted)
+            assertEquals(ProbeFailure.Reason.TLS, ProbeFailure.classify(e))
+            assertEquals(listOf(route.host), net.dials.map { it.first }, "$fixed 证书不对时不得换路")
+            assertEquals(0, impostor.requests.size)
+            assertEquals(RouteStatus(RouteStatus.Phase.UNTRUSTED, route.kind, fixed, mapOf(route.kind to RouteFailure.UNTRUSTED)), c.now())
+        }
+    }
+
+    // [req:home-route-selection#manual-route-choice]（network-change-fixed）
+    @Test
+    fun networkChangeKeepsFixedRoutePreference() {
+        val net = everyone { home() }
+        val c = connector(net).apply { setPreference(RoutePreference.RELAY) }
+        c.connect()
+        repeat(2) {
+            c.networkChanged()
+            assertEquals(RouteStatus(RouteStatus.Phase.SWITCHING, preference = RoutePreference.RELAY), c.now())
+            c.connect()
+        }
+        assertEquals(List(3) { relay.host }, net.dials.map { it.first })
+        net.on(lan = home(), relay = REFUSE, tail = home())
+        c.networkChanged()
+        assertFailsWith<RouteException> { c.connect() }
+        assertEquals(0, net.dialed(lan.host) + net.dialed(tail.host))
+    }
+
+    // [req:home-route-selection#manual-route-choice]（preference-change）
+    @Test
+    fun preferenceChangeInvalidatesOlderSelection() {
+        val pool = Executors.newSingleThreadExecutor()
+        // 自动选路还在途时固定到 Tailscale
+        val net = TestNetwork().on(lan = REFUSE, relay = home(delayMs = 800), tail = home())
+        val c = connector(net, routes = listOf(lan, relay, tail), timings = RouteTimings(staggerMs = listOf(100, 60_000)))
+        val old = pool.submit { c.connect() }
+        while (net.dialed(relay.host) == 0) Thread.sleep(5)
+        c.setPreference(RoutePreference.TAILSCALE)
+        old.get(5, TimeUnit.SECONDS)
+        assertEquals(RouteStatus(RouteStatus.Phase.SWITCHING, preference = RoutePreference.TAILSCALE), c.now(), "旧结果不得改写新选择")
+        c.connect()
+        val current = RouteStatus(RouteStatus.Phase.CONNECTED, RouteKind.TAILSCALE, RoutePreference.TAILSCALE)
+        assertEquals(current, c.now())
+
+        // 反过来：固定路线还在途时切回自动，它的失败也不得改写
+        c.setPreference(RoutePreference.RELAY)
+        val waiting = net.dialed(relay.host)
+        net.on(lan = home(), relay = home(TestPki.publicLeaf, delayMs = 800), tail = home())
+        val fixed = pool.submit { assertFailsWith<RouteException> { c.connect() } }
+        while (net.dialed(relay.host) == waiting) Thread.sleep(5)
+        c.setPreference(RoutePreference.AUTO)
+        c.connect()
+        fixed.get(5, TimeUnit.SECONDS)
+        assertEquals(RouteStatus(RouteStatus.Phase.CONNECTED, RouteKind.LAN), c.now())
+        pool.shutdown()
+    }
+
+    // [req:home-route-selection#manual-route-choice] 保存偏好不断开已有连接，也不假装已经换了路线
+    @Test
+    fun savingPreferenceKeepsTheCurrentConnection() {
+        val net = everyone { home() }
+        val c = connector(net)
+        val live = c.connect()
+        c.setPreference(RoutePreference.TAILSCALE)
+        assertEquals(RouteStatus(RouteStatus.Phase.CONNECTED, RouteKind.LAN, RoutePreference.TAILSCALE), c.now(), "现有连接仍走局域网")
+        live.soTimeout = 200
+        assertFailsWith<java.net.SocketTimeoutException>("连接没有被关闭") { live.getInputStream().read() }
+        assertEquals(listOf(lan.host), net.dials.map { it.first }, "保存偏好本身不拨号")
+        c.connect()
+        assertEquals(RouteKind.TAILSCALE, c.now().route)
+        // 切回自动后从局域网重新比起，不沿用刚才固定的那条
+        c.setPreference(RoutePreference.AUTO)
+        c.connect()
+        assertEquals(listOf(lan.host, tail.host, lan.host), net.dials.map { it.first })
+        val notices = seen.size
+        c.setPreference(RoutePreference.AUTO)
+        assertEquals(notices, seen.size, "没有变化就不通知")
+    }
+
+    // [req:home-route-selection#staggered-routes] [req:home-route-selection#sticky-route] 自动选路全部失败时保留每条路线的原因
+    @Test
+    fun autoFailureKeepsEachReason() {
+        val c = connector(TestNetwork().on(lan = home(TestPki.publicLeaf), relay = REFUSE, tail = REFUSE))
+        assertFailsWith<RouteException> { c.connect() }
+        val reasons = mapOf(RouteKind.LAN to RouteFailure.UNTRUSTED, RouteKind.RELAY to RouteFailure.REFUSED, RouteKind.TAILSCALE to RouteFailure.REFUSED)
+        assertEquals(RouteStatus(RouteStatus.Phase.OFFLINE, failures = reasons), c.now())
+        c.networkChanged()
+        assertEquals(RouteStatus(RouteStatus.Phase.SWITCHING), c.now())
+    }
+
     /** 服务 × 路线 × 对方证书 的信任矩阵，同时检查设备证书只交给家里。 */
     @Test
     fun trustMatrix() {

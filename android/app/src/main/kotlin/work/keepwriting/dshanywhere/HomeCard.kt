@@ -5,10 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -16,15 +19,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import work.keepwriting.core.DiscoveryResult
+import work.keepwriting.core.RoutePreference
 import work.keepwriting.dshanywhere.ui.components.SectionCard
 import work.keepwriting.dshanywhere.ui.components.SettingsRow
 import java.text.DateFormat
 import java.util.Date
 
-/** 设置页的「家里电脑」（phone-home-access）：绑定状态、当前路线、地址获取时间、重新绑定与解除绑定。 */
+/** 设置页的「家里电脑」（phone-home-access）：绑定状态、当前路线与路线偏好、地址获取时间、重新绑定与解除绑定。 */
 @Composable
 internal fun HomeCard(graph: AppGraph, onBind: () -> Unit) {
     var confirming by remember { mutableStateOf(false) }
@@ -47,9 +53,11 @@ internal fun HomeCard(graph: AppGraph, onBind: () -> Unit) {
                         tr("这个安装包没有内置家里的根证书，不能绑定", "This build has no home root certificate, so it cannot bind")
                     },
                 )
+                SettingsRow(title = tr("连接路线", "Connection route"), hint = homeRouteUnboundText(), enabled = false)
             } else {
                 SettingsRow(title = config.host, hint = tr("已绑定", "Bound"))
-                SettingsRow(title = tr("当前路线", "Current route"), value = routeText(graph.homeRoute))
+                SettingsRow(title = tr("当前路线", "Current route"), value = routeText(graph.homeRoute), hint = routeFailureTexts(graph.homeRoute).joinToString("\n").ifEmpty { null })
+                HomeRouteRows(graph, enabled = !unbinding)
                 val found = graph.homeDiscovery
                 SettingsRow(
                     title = tr("家里地址", "Home addresses"),
@@ -98,5 +106,83 @@ internal fun HomeCard(graph: AppGraph, onBind: () -> Unit) {
         )
     }
 }
+
+/** 路线偏好（manual-route-choice）：选择只保存，对下一次连接生效；要马上使用就点「立即重连」。 */
+@Composable
+private fun HomeRouteRows(graph: AppGraph, enabled: Boolean) {
+    var choosing by remember { mutableStateOf(false) }
+    var saveFailed by remember { mutableStateOf(false) }
+    val preference = graph.homeRoutePreference
+    val choose = { chosen: RoutePreference -> saveFailed = !graph.setHomeRoutePreference(chosen) }
+    SettingsRow(
+        title = tr("连接路线", "Connection route"),
+        value = preferenceName(preference),
+        hint = if (saveFailed) tr("没有保存：手机存储出错，请再试一次", "Not saved: phone storage failed. Try again")
+        else tr("更改后下次连接生效，点「立即重连」马上使用", "Changes apply on the next connection. Tap Reconnect now to use them right away"),
+        enabled = enabled,
+        onClick = { choosing = true },
+    )
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.End,
+    ) {
+        if (offersAutoRoute(preference)) TextButton(onClick = { choose(RoutePreference.AUTO) }, enabled = enabled) { Text(tr("切回自动", "Back to automatic")) }
+        TextButton(onClick = { reconnectHome(graph) }, enabled = enabled) { Text(tr("立即重连", "Reconnect now")) }
+    }
+    if (choosing) {
+        AlertDialog(
+            onDismissRequest = { choosing = false },
+            title = { Text(tr("连接路线", "Connection route")) },
+            text = {
+                Column {
+                    Text(
+                        tr("选定一条路线后只走这一条，连不上也不会换到别的路线", "Once you pick a route, only that one is used, even if it cannot connect"),
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Column(modifier = Modifier.fillMaxWidth().selectableGroup()) {
+                        for ((value, label) in homeRouteChoices()) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth().selectable(
+                                    selected = value == preference,
+                                    role = Role.RadioButton,
+                                    onClick = {
+                                        choosing = false
+                                        choose(value)
+                                    },
+                                ).padding(vertical = 14.dp),
+                            ) {
+                                RadioButton(selected = value == preference, onClick = null)
+                                Text(label, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.padding(start = 16.dp))
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { choosing = false }) { Text(tr("取消", "Cancel")) } },
+        )
+    }
+}
+
+/** 可选的路线偏好与名称，按显示顺序。 */
+internal fun homeRouteChoices(): List<Pair<RoutePreference, String>> = listOf(
+    RoutePreference.AUTO to tr("自动（推荐）", "Automatic (recommended)"),
+    RoutePreference.LAN to tr("局域网", "LAN"),
+    RoutePreference.RELAY to tr("公网中转", "Relay"),
+    RoutePreference.TAILSCALE to "Tailscale",
+)
+
+internal fun preferenceName(preference: RoutePreference): String = homeRouteChoices().first { it.first == preference }.second
+
+/** 连接详情里的「已选路线」。 */
+internal fun preferenceNote(preference: RoutePreference): String =
+    tr("已选路线：${preferenceName(preference)}", "Chosen route: ${preferenceName(preference)}")
+
+internal fun offersAutoRoute(preference: RoutePreference): Boolean = preference != RoutePreference.AUTO
+
+internal fun homeRouteUnboundText(): String = tr("绑定后才能选择连接路线", "Bind first to choose a connection route")
+
+/** 只清选路状态不会重建在役连接，所以交给持有连接的外壳。 */
+internal fun reconnectHome(graph: AppGraph) { graph.homeReconnect?.invoke() }
 
 private fun timeText(found: DiscoveryResult): String = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(found.fetchedAtMs))

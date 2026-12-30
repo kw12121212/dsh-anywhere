@@ -44,6 +44,7 @@ import work.keepwriting.core.FeedSync
 import work.keepwriting.core.HomeAccess
 import work.keepwriting.core.MessageIndex
 import work.keepwriting.core.ProbeFailure
+import work.keepwriting.core.RoutePreference
 import work.keepwriting.core.TunnelStateMachine
 import java.util.concurrent.Executors
 import java.util.concurrent.Future
@@ -142,6 +143,8 @@ fun NativeShell(graph: AppGraph, onOpenSettings: () -> Unit, onNeedSetup: () -> 
             versionBanner = connection.versionBanner,
             versionBannerDismissed = connection.versionBannerDismissed,
             route = if (connection.atHome) routeText(graph.homeRoute) else null,
+            routeNotes = listOf(preferenceNote(graph.homeRoutePreference)) + routeFailureTexts(graph.homeRoute),
+            onAutoRoute = if (offersAutoRoute(graph.homeRoutePreference)) ({ graph.setHomeRoutePreference(RoutePreference.AUTO) }) else null,
             problem = connection.homeProblem?.let { p ->
                 val (label, run) = homeProblemAction(p, connection, onOpenSettings)
                 Triple(homeProblemText(p).toList().joinToString(tr("。", ". ")), label) { showConnectionDetails = false; run() }
@@ -1131,6 +1134,12 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
     /** 设置页「清除附件与语音队列」清完（写线程回调）：回 executor 刷新页面看到的队列与排队徽标（offline-media-outbox）。 */
     private val offlineMediaQueueClearedHook = { executor.execute { onSendQueueChanged() } }
 
+    /** 设置页「立即重连」：先忘掉当前路线再重建连接，才会按现在的路线偏好重新选（manual-route-choice）。 */
+    private val homeReconnectHook = {
+        graph.home.networkChanged()
+        retry()
+    }
+
     /** 使用中得知家里的会话失效或手机被吊销（请求线程）：重新检查一次，同一波请求只排一次（phone-home-access）。 */
     private val homeRecheckPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private val homeRejectedHook = {
@@ -1155,6 +1164,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
             // 无界面同步不注册：不覆盖在役前台连接的收尾钩子，也不收网络回调
             graph.offlineCacheCleared = offlineCacheClearedHook
             graph.offlineMediaQueueCleared = offlineMediaQueueClearedHook
+            graph.homeReconnect = homeReconnectHook
             graph.nativeSession.onHomeRejected = homeRejectedHook
             registerNetworkCallback()
         }
@@ -2091,6 +2101,7 @@ class NativeShellConnection(private val graph: AppGraph, private val headless: B
         }
         if (graph.offlineCacheCleared === offlineCacheClearedHook) graph.offlineCacheCleared = null
         if (graph.offlineMediaQueueCleared === offlineMediaQueueClearedHook) graph.offlineMediaQueueCleared = null
+        if (graph.homeReconnect === homeReconnectHook) graph.homeReconnect = null
         if (graph.nativeSession.onHomeRejected === homeRejectedHook) graph.nativeSession.onHomeRejected = null
         // 无界面同步从不打开侧问面板：不为收尾去初始化它
         if (!headless) sideChatController.dispose()

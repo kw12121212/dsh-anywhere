@@ -19,6 +19,9 @@ import javax.net.ssl.SSLPeerUnverifiedException
 
 enum class RouteKind { LAN, RELAY, TAILSCALE }
 
+/** 用户选的路线偏好（manual-route-choice）。[kind] 为 null 表示自动选路，否则只走这一条。 */
+enum class RoutePreference(val kind: RouteKind?) { AUTO(null), LAN(RouteKind.LAN), RELAY(RouteKind.RELAY), TAILSCALE(RouteKind.TAILSCALE) }
+
 data class Route(val kind: RouteKind, val host: String, val port: Int)
 
 /** 一个目标可走的路线（按优先顺序）。[systemTrustOnTailscale] 只对发现、更新、诊断为真。 */
@@ -31,20 +34,30 @@ class RouteTimings(
     val deadlineMs: Long = 12_000,
 )
 
-enum class RouteFailure { TIMEOUT, REFUSED, DNS, UNTRUSTED, OTHER }
+/** [UNAVAILABLE] 表示用户固定的路线在这个目标上没有地址，没有拨号。 */
+enum class RouteFailure { TIMEOUT, REFUSED, DNS, UNTRUSTED, OTHER, UNAVAILABLE }
 
-/** 没有一条路线可用。[untrusted] 非空表示这条公网路线上有人冒充家里。信息里不含任何地址。 */
+/** 没有一条路线可用。[untrusted] 非空表示这条公网路线或用户固定的路线上有人冒充家里。信息里不含任何地址。 */
 class RouteException(val failures: Map<RouteKind, RouteFailure>, val untrusted: RouteKind? = null) :
     IOException(if (untrusted != null) "路线 $untrusted 的证书不受信任" else "没有可用路线 $failures")
 
-/** [route] 是当前记住的路线；切换途中仍保留原来那条，直到选出新的。 */
-data class RouteStatus(val phase: Phase, val route: RouteKind? = null) {
+/**
+ * [route] 是当前的路线；切换途中仍保留原来那条，直到选出新的。固定路线失败时是用户选的那条。
+ * [failures] 是最近一次没连上时各条路线的原因，只在 OFFLINE 与 UNTRUSTED 时有。
+ */
+data class RouteStatus(
+    val phase: Phase,
+    val route: RouteKind? = null,
+    val preference: RoutePreference = RoutePreference.AUTO,
+    val failures: Map<RouteKind, RouteFailure> = emptyMap(),
+) {
     enum class Phase { IDLE, SWITCHING, CONNECTED, OFFLINE, UNTRUSTED }
 }
 
 /**
  * 在三条路线间选路（home-route-selection）：错开启动，先完成 TLS 身份核对的胜出，之后一直用它，
- * 直到它失败或收到 [networkChanged]。拿到连接之后的事（包括 401、403）与选路无关。
+ * 直到它失败或收到 [networkChanged]。用户用 [setPreference] 固定了路线时只走那一条，失败也不换路（manual-route-choice）。
+ * 拿到连接之后的事（包括 401、403）与选路无关。
  *
  * [target] 决定某个主机:端口能走哪些路线，返回 null 表示不归这里管。[dialDirect] 用于局域网与公网中转，
  * [dialTailnet] 用于 Tailscale；第三个参数是建连超时毫秒数。[onStatus] 按状态变化的先后逐个调用，
@@ -61,20 +74,47 @@ class HomeConnector(
 ) : Connector {
     private val lock = Any()
     private var generation = 0
+    private var preference = RoutePreference.AUTO
+
+    /** 之后的连接先单独使用的路线，见 [RouteTimings.stickyGraceMs]。 */
+    private val remembered = mutableMapOf<Pair<String, Int>, RouteKind>()
     private val statuses = mutableMapOf<Pair<String, Int>, RouteStatus>()
     private val notices = ArrayDeque<Pair<Pair<String, Int>, RouteStatus>>()
     private var notifying = false
 
     fun status(host: String, port: Int): RouteStatus =
-        synchronized(lock) { statuses[host.lowercase() to port] } ?: RouteStatus(RouteStatus.Phase.IDLE)
+        synchronized(lock) { statuses[host.lowercase() to port] ?: RouteStatus(RouteStatus.Phase.IDLE, preference = preference) }
 
-    /** 网络变化或回到前台时调用：忘掉已选路线，下一次连接重新从局域网比起。 */
+    /** 网络变化或回到前台时调用：忘掉已选路线，下一次连接重新从局域网比起；用户固定的路线不变。 */
     fun networkChanged() {
         synchronized(lock) {
-            generation++
-            statuses.keys.toList().forEach { record(it, RouteStatus(RouteStatus.Phase.SWITCHING)) }
+            restart()
+            statuses.keys.toList().forEach { record(it, RouteStatus(RouteStatus.Phase.SWITCHING, preference = preference)) }
         }
         notifyInOrder()
+    }
+
+    /**
+     * 换路线偏好，对下一次连接生效；之前开始的连接不得改写之后的选择。已经建立的连接不断开，
+     * 所以已连上时仍显示它走的路线。
+     */
+    fun setPreference(preference: RoutePreference) {
+        synchronized(lock) {
+            if (this.preference == preference) return
+            this.preference = preference
+            restart()
+            statuses.toMap().forEach { (key, old) ->
+                val connected = old.phase == RouteStatus.Phase.CONNECTED
+                record(key, if (connected) old.copy(preference = preference) else RouteStatus(RouteStatus.Phase.SWITCHING, preference = preference))
+            }
+        }
+        notifyInOrder()
+    }
+
+    /** 持锁调用：在途的选路作废，之后重新选。 */
+    private fun restart() {
+        generation++
+        remembered.clear()
     }
 
     /** 持锁调用：状态与待通知的顺序一起定下来。 */
@@ -102,7 +142,13 @@ class HomeConnector(
     /** 通知之前开始的连接（[startedIn] 较旧）不得改写通知之后的选择。 */
     private fun update(key: Pair<String, Int>, startedIn: Int, status: RouteStatus) {
         synchronized(lock) {
-            if (generation != startedIn || statuses[key] == status) return
+            if (generation != startedIn) return
+            when (status.phase) {
+                RouteStatus.Phase.CONNECTED -> remembered[key] = status.route!!
+                RouteStatus.Phase.OFFLINE, RouteStatus.Phase.UNTRUSTED -> remembered.remove(key)
+                else -> Unit
+            }
+            if (statuses[key] == status) return
             record(key, status)
         }
         notifyInOrder()
@@ -112,26 +158,33 @@ class HomeConnector(
         val key = host.lowercase() to port
         val t = if (secure) target(key.first, port) else null
         if (t == null || t.routes.isEmpty()) throw RouteException(emptyMap())
-        val (startedIn, sticky) = synchronized(lock) { generation to statuses[key]?.route }
-        val chosen = t.routes.firstOrNull { it.kind == sticky }
-        val order = listOfNotNull(chosen) + t.routes.filter { it != chosen }
+        val (startedIn, sticky, preference) = synchronized(lock) { Triple(generation, remembered[key], preference) }
+        val fixed = preference.kind
+        val routes = if (fixed == null) t.routes else t.routes.filter { it.kind == fixed }
+        if (fixed != null && routes.isEmpty()) {
+            val failures = mapOf(fixed to RouteFailure.UNAVAILABLE)
+            update(key, startedIn, RouteStatus(RouteStatus.Phase.OFFLINE, fixed, preference, failures))
+            throw RouteException(failures)
+        }
+        val chosen = routes.firstOrNull { it.kind == sticky }
+        val order = listOfNotNull(chosen) + routes.filter { it != chosen }
         val gaps = if (chosen != null) listOf(timings.stickyGraceMs) + timings.staggerMs else timings.staggerMs
-        if (chosen == null) update(key, startedIn, RouteStatus(RouteStatus.Phase.SWITCHING))
+        if (chosen == null) update(key, startedIn, RouteStatus(RouteStatus.Phase.SWITCHING, preference = preference))
         try {
-            val (route, socket) = Race(key.first, port, t.systemTrustOnTailscale).run(order, gaps) {
-                update(key, startedIn, RouteStatus(RouteStatus.Phase.SWITCHING, chosen?.kind))
+            val (route, socket) = Race(key.first, port, t.systemTrustOnTailscale, fixed != null).run(order, gaps) {
+                update(key, startedIn, RouteStatus(RouteStatus.Phase.SWITCHING, chosen?.kind, preference))
             }
             socket.soTimeout = readTimeoutMs
-            update(key, startedIn, RouteStatus(RouteStatus.Phase.CONNECTED, route.kind))
+            update(key, startedIn, RouteStatus(RouteStatus.Phase.CONNECTED, route.kind, preference))
             return socket
         } catch (e: RouteException) {
-            update(key, startedIn, RouteStatus(if (e.untrusted != null) RouteStatus.Phase.UNTRUSTED else RouteStatus.Phase.OFFLINE))
+            update(key, startedIn, RouteStatus(if (e.untrusted != null) RouteStatus.Phase.UNTRUSTED else RouteStatus.Phase.OFFLINE, fixed, preference, e.failures))
             throw e
         }
     }
 
     /** 一次选路。除 [Attempt.run] 外都在调用方线程执行。 */
-    private inner class Race(private val host: String, private val port: Int, private val systemTrustOnTailscale: Boolean) {
+    private inner class Race(private val host: String, private val port: Int, private val systemTrustOnTailscale: Boolean, private val fixed: Boolean) {
         private val results = LinkedBlockingQueue<Attempt>()
         private val startedAt = System.nanoTime()
 
@@ -196,8 +249,8 @@ class HomeConnector(
                     val failure = classify(done.error!!)
                     failures[done.route.kind] = failure
                     nextAt = 0 // 提前失败：立即启动下一条
-                    // 局域网上证书不对是「不在家」；公网路线上则是有人冒充，只再等已经开始的局域网尝试。
-                    if (failure == RouteFailure.UNTRUSTED && done.route.kind != RouteKind.LAN) {
+                    // 自动选路时，局域网上证书不对是「不在家」；公网路线或用户固定的路线上则是有人冒充，只再等已经开始的局域网尝试。
+                    if (failure == RouteFailure.UNTRUSTED && (fixed || done.route.kind != RouteKind.LAN)) {
                         untrusted = done.route.kind
                         running.removeAll { a -> (a.route.kind != RouteKind.LAN).also { if (it) a.cancel() } }
                     }

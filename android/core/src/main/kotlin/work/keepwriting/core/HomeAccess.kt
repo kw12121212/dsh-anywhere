@@ -4,15 +4,16 @@ import java.net.Socket
 import java.net.URI
 import java.nio.file.Path
 import kotlin.io.path.deleteIfExists
+import kotlin.io.path.readText
 
 /**
  * 绑定家里电脑之后的全部能力（phone-home-access），界面只和它打交道：绑定、连接前检查、
  * 按主机名分流、识别使用中的失效、解除绑定。没有绑定时一切照旧。
  *
- * [dir] 存放一行配置、发现缓存、设备登记与会话，必须在系统备份之外。[trust] 为 null 表示安装包没有内置
+ * [dir] 存放一行配置、发现缓存、设备登记、会话与路线偏好，必须在系统备份之外。[trust] 为 null 表示安装包没有内置
  * 家里根证书，绑定功能不可用。[onRoute] 收到 dsh 当前路线的变化，可能在任一连接线程上。
  * [tailnetReady] 限时等内嵌 Tailscale 就绪并返回是否可用，只在远程登记前调用。
- * 除 [connector]、[cookieFor]、[handles] 与各属性外都会联网或等待用户，在后台线程调用。
+ * 除 [connector]、[cookieFor]、[handles]、[setRoutePreference] 与各属性外都会联网或等待用户，在后台线程调用。
  */
 class HomeAccess(
     private val dir: Path,
@@ -60,6 +61,13 @@ class HomeAccess(
     /** 用户已经拒绝或没有通过的那次确认；不为 null 时不再自动询问。 */
     private var declined: CheckIn.Confirm? = null
 
+    /** 换偏好与更换 [active] 互斥。不用 [flow]：它可能正在联网或等用户，换路线不能跟着等。 */
+    private val routing = Any()
+    private val preferenceFile = dir.resolve(PREFERENCE_FILE)
+
+    @Volatile
+    private var preference = loadPreference()
+
     @Volatile
     private var active: Active? = (store.load() as? ServiceConfigStore.Load.Ok)?.let { open(it.config) }
 
@@ -76,6 +84,25 @@ class HomeAccess(
     fun discovery(): DiscoveryResult? = active?.directory?.cached()
 
     fun route(): RouteStatus = active?.let { it.directory.connector.status(it.config.host, port(it)) } ?: RouteStatus(RouteStatus.Phase.IDLE)
+
+    /** 用户选的路线偏好；没有选过、文件缺失或内容不认识时为自动。 */
+    fun routePreference(): RoutePreference = preference
+
+    /**
+     * 保存路线偏好，对下一次连接生效，不断开已有的连接。没有绑定时抛 [IllegalStateException]；
+     * 存不下时抛 [java.io.IOException]，原来的偏好照旧生效。
+     */
+    fun setRoutePreference(preference: RoutePreference) = synchronized(routing) {
+        val a = checkNotNull(active) { "没有绑定" }
+        writeAtomically(preferenceFile, preference.name.lowercase(), ownerOnly = true)
+        this.preference = preference
+        a.directory.connector.setPreference(preference)
+    }
+
+    private fun loadPreference(): RoutePreference {
+        val saved = runCatching { preferenceFile.readText() }.getOrNull()
+        return RoutePreference.entries.firstOrNull { it.name.lowercase() == saved } ?: RoutePreference.AUTO
+    }
 
     fun networkChanged() { active?.directory?.connector?.networkChanged() }
 
@@ -148,7 +175,7 @@ class HomeAccess(
             synchronized(lock) { grant = null }
             try {
                 declined = null
-                val a = open(scanned.config)!!.also { active = it }
+                val a = synchronized(routing) { open(scanned.config)!!.also { active = it } }
                 runCatching { a.directory.discover(force = true) }
                 runCatching { a.session.login(g) }
             } finally {
@@ -178,7 +205,7 @@ class HomeAccess(
         val next = ServiceConfig.parse(text).config
         if (next.host != active?.config?.host) throw BindException(BindException.Reason.OTHER_HOME)
         store.save(next.line)
-        active = open(next)
+        synchronized(routing) { active = open(next) }
     }
 
     // ---- 使用 ----
@@ -282,8 +309,12 @@ class HomeAccess(
     /** 清除本机的一切绑定内容；返回家里是否确认了退出。家里电脑上仍要吊销这台手机。 */
     fun unbind(): Boolean = synchronized(flow) {
         val confirmed = active?.session?.logout() ?: true
-        active = null
+        synchronized(routing) {
+            active = null
+            preference = RoutePreference.AUTO
+        }
         declined = null
+        preferenceFile.deleteIfExists()
         identity.forget()
         store.clear()
         dir.resolve(HomeDirectory.CACHE_FILE).deleteIfExists()
@@ -294,6 +325,7 @@ class HomeAccess(
         val trust = trust ?: return null
         lateinit var opened: Active
         val directory = HomeDirectory(config, dir, trust, dialDirect, dialTailnet, onStatus = { _, port, status -> if (port == port(opened)) onRoute(status) }, clock = clock)
+        directory.connector.setPreference(preference)
         val session = GatewaySession(identity, dir, directory.connector, { directory.cached()?.discovery?.dsh?.url ?: "https://${config.host}:${HomeDirectory.DSH_PORT}" }, clock, sleep)
         opened = Active(config, directory, session)
         return opened
@@ -303,4 +335,8 @@ class HomeAccess(
     private fun port(a: Active) = found(a)?.dsh?.port ?: HomeDirectory.DSH_PORT
 
     override fun toString() = "HomeAccess(bound=$bound)"
+
+    private companion object {
+        const val PREFERENCE_FILE = "route-preference"
+    }
 }

@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: home-route-manual-selection
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-30 在维护群提出：「我的要求是允许我自行选择连接路线。」当前 App/桌面端只有自动选路：LAN、公网中转、Tailscale 错开启动竞速，先完成 TLS 身份核对的路线胜出并粘住；手机在外通常总是被 Tailscale 抢到，界面只能看当前路线，不能手动固定到某一条，也不能避免失败时自动换到别的路线。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: Android（设置页家里电脑卡片）与 Electron 桌面端（经典家里区块、像素设置面板；桌面端登记设备证书后可用）都能在 Auto、LAN、公网中转、Tailscale 中选；默认 Auto、行为不变；手动固定后只走该路线，不因 Tailscale 可达或该路线失败而自动改走其他路线；失败时界面明确显示「路线名 + 原因」并可一键切回 Auto 或其他路线；选择跨重启持久保存（非法/旧值回 Auto，解绑清除）；保存后对下一次连接生效且旧偏好在途结果不能覆盖新选择，设置页提供「立即重连」按钮但不强制断开当前连接；未绑定/未登记时禁用并提示；所有路线仍须家里根与设备证书校验，不降级为系统信任。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-30 提出「我的要求是允许我自行选择连接路线」；Chief 当天按老板要求裁决三点（固定路线失败不自动回退/不偷偷换路；保存后下一次连接生效+递代隔离+设置页「立即重连」按钮、不强制断开当前连接；入口放设置页，未绑定/未登记禁用提示），批准按 strict L2 full 立项。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改网关/证书/设备名单/准入（不解决 Mac 桌面端登记、浏览器设备证书、SSH 隧道、旧 13080 入口、80/90/95、frp、Redmi）；不改公网接入 302/41 等其它协议；不降低任何路线 TLS 校验或引入系统信任 fallback；不改变 Auto 既有错开启动/粘住/3 秒重试/网络变化重置语义；不因保存偏好强制断开当前连接；不改 main/tag/更新通道；只在「维护dsh-anywhere」群收口。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按 Chief 代老板裁决的三点实现：①固定路线只拨该路线，失败明确显示路线+原因并提供一键切回 Auto/其他，绝不自动回退；②保存偏好对下一次连接生效，递增连接代次使旧偏好在途结果不能覆盖新选择，不强制断开当前连接，设置页提供「立即重连」按钮；③入口在 Android 家里电脑卡片、Electron 经典家里区块、像素设置面板；未绑定/未登记禁用并提示。默认 Auto；固定模式仍做家里根+设备证书校验；按公网接入口径由铁匠实现、副脑方案预审与实现复核、架构师出方案并验收；单 change、只合 dev。桌面端路线 UI 先交付并测试，待 Mac 完成设备证书登记后才能真机使用。
+    status: resolved
+    kind: requirement
+    answered_by: human

@@ -1,3 +1,4 @@
+import type { RoutePreference } from '../../main/home/types'
 import type { HomeView, LocalState, SaveResult, UiMode } from '../../main/view-state'
 
 // preload 经 contextBridge 暴露的本地页面 API（主窗口与设置窗口共用）。
@@ -21,6 +22,8 @@ declare global {
       bindHome(raw: string): Promise<SaveResult>
       cancelBindHome(): Promise<void>
       unbindHome(): Promise<void>
+      setHomeRoute(preference: RoutePreference): Promise<SaveResult>
+      retryHome(): Promise<void>
     }
   }
 }
