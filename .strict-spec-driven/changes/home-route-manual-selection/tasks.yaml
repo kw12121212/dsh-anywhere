@@ -74,7 +74,7 @@ sections:
         3) src/main/home/runtime.ts / src/main/view-state.ts / src/main/ipc.ts / src/main/index.ts / src/main/pixel-channels.ts / src/main/pixel-ipc.ts / src/preload/index.ts / src/preload/pixel.ts：
         - HomeView 增加 `routePreference: RoutePreference`、`routeProblem: string | null`（失败时含路线名+原因文本）与 `routeSelectable: boolean`（`config !== null && identity.registered(config.host) !== null`）；runtime.view 提供之，并在状态/偏好变化时推送 HomeView。
         - HomeRuntime 增加 `setRoutePreference(pref)`：只调用 `access.setRoutePreference(pref)` 并刷新视图，**不调用 dropConnections()、不强制断开当前连接**；增加 `retryNow()`：调用 `access.networkChanged()`、`dropConnections()` 与 `deps.onSwitched()`，触发一次真实重连。IPC_CHANNELS 增加 `homeSetRoute: 'home:set-route'` 与 `homeRetry: 'home:retry'`，main 注册处理器分别调用 HomeRuntime 的 setRoutePreference 与 retryNow；preload 暴露 `setHomeRoute(preference)`、`retryHome()`。
-        - 像素通道：PIXEL_CHANNELS 增加 `homeRouteGet: 'pixel:home-route-get'`、`homeRouteSet: 'pixel:home-route-set'`、`homeRetry: 'pixel:home-retry'`；pixel-ipc.ts 注册处理器，沿用 isTrustedSender(event, deps.allowedOrigins) 与白名单参数校验（get 返回 { preference, routeProblem, routeSelectable }；set 只接受 'auto'|'lan'|'relay'|'tailscale'，非法值以固定哨兵拒绝，不另存第二份偏好）；preload/pixel.ts 暴露 getHomeRoute/setHomeRoute/retryHome。
+        - 像素通道：PIXEL_CHANNELS 增加 `homeRouteGet: 'pixel:home-route-get'`、`homeRouteSet: 'pixel:home-route-set'`、`homeRetry: 'pixel:home-retry'`；pixel-ipc.ts 注册处理器，沿用 isTrustedSender(event, deps.allowedOrigins) 与白名单参数校验（get 返回 { preference, routeProblem, routeSelectable }；set 只接受 'auto'|'lan'|'relay'|'tailscale'，非法值以固定哨兵拒绝，不另存第二份偏好）；preload/pixel.ts 暴露 getHomeRoute/setHomeRoute/retryHome。同步更新 `src/preload/pixel.ts` 与 `src/renderer/pixel/env.d.ts` 中封闭清单注释：当前键数写 31 键（可保留 28 键沿革），不改变既有接口语义。
         4) 测试（vitest）：src/main/home/routes.test.ts 增加固定路线不换路、未配置不拨号、固定 LAN 的 UNTRUSTED 不换路、networkChanged 保持固定、偏好切换递代隔离、preference 保存不清/不断连接（至少测试标题含 `fixed route never falls back`、`fixed route unavailable fails without dialing`、`fixed route untrusted on lan stops without fallback`、`preference change invalidates older selection`）；access/runtime 测试覆盖持久化跨重启、非法值回 auto、解绑清除、HomeView 的 routePreference/routeProblem/routeSelectable（未登记为 false）、setRoutePreference 不触发 dropConnections/onSwitched、retryNow 触发 networkChanged+dropConnections+onSwitched（至少标题含 `saved route preference does not drop connections`、`retry now triggers reconnection`、`route selectable requires registered device`）。`npm run typecheck` 与 `npx vitest run src/main/home` 全绿。提交主进程改动。
       status: pending
       command: |-
@@ -96,6 +96,10 @@ sections:
         grep -q "homeRouteGet" src/main/pixel-channels.ts
         grep -q "homeRouteSet" src/main/pixel-ipc.ts
         grep -q "setHomeRoute" src/preload/pixel.ts
+        grep -q "getHomeRoute" src/preload/pixel.ts
+        grep -q "retryHome" src/preload/pixel.ts
+        grep -q "31 键" src/preload/pixel.ts
+        grep -q "31 键" src/renderer/pixel/env.d.ts
         grep -rq "fixed route never falls back" src/main/home
         grep -rq "fixed route unavailable fails without dialing" src/main/home
         grep -rq "fixed route untrusted on lan stops without fallback" src/main/home
@@ -136,6 +140,44 @@ sections:
         npx vitest run src/renderer/src/home.test.ts src/renderer/pixel
         echo RENDER_OK
   Testing:
+    pixel-preload-closed-list-sync:
+      text: |-
+        像素 preload 封闭清单与 4 个 e2e 精确断言同步（delta-tech electron-layout-security 的 pixel-renderer-preload-separate、delta-spec pixel-office 的 pixel-office-background-sync 均已写 31 键）：仅改封闭清单断言与相关注释/最小选择器适配，不改弱安全断言、不跳 spec。
+        1) e2e/pixel-office.spec.ts：排序后的精确数组补入 'getHomeRoute'、'retryHome'、'setHomeRoute' 共 31 键（排序：call, fetchFile, getAvatarState, getHarvested, getHomeRoute, getSnapshot, markHarvested, markRead, officeAboutInfo, officeCheckUpdate, officeDownloadUpdate, officeInstallUpdate, officeSetUpdateSource, offlineClearAttachmentQueue, offlineClearCache, offlineEnqueue, offlineListQueue, offlineQueueUsage, offlineReadCache, offlineRemoveQueueItem, offlineRetryQueueItem, offlineSearch, onNotices, onOfficeUpdateProgress, onSnapshot, onTeam, openSettings, retry, retryHome, saveAvatarState, setHomeRoute）；注释 28→31 并说明新增 3 个本机连接路线接口。
+        2) e2e/pixel-about-update.spec.ts：同样补 3 键成 31 个（同一排序），注释「精确 28 个正式接口」→「精确 31 个正式接口」，保留原适配理由说明并补 home-route-manual-selection 说明。
+        3) e2e/mode-switcher.spec.ts：pixelKeys 断言 28→31。
+        4) e2e/pixel-town-ledger.spec.ts：`expect(pixelKeys).toBe(28)` → 31，同步注释（preload 恰 31 键）。
+        5) 运行 typecheck/build 与这 4 个 spec 的定向 e2e：`xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-about-update.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-town-ledger.spec.ts`；必须全过（日志有 passed、无 failed），原始输出写 `$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence/targeted-e2e.log`（0600）。若失败先判断是否本 change 引起（新增路线设置区/接口/注释）；属本 change 的最小修好再重跑，不得改弱断言或跳过 spec；若属既有行为冲突或环境问题，停下报告架构师。只暂存这 4 个 e2e 文件提交。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
+        set -e
+        grep -q "getHomeRoute" e2e/pixel-office.spec.ts
+        grep -q "setHomeRoute" e2e/pixel-office.spec.ts
+        grep -q "retryHome" e2e/pixel-office.spec.ts
+        if grep -q "28 个正式接口" e2e/pixel-office.spec.ts; then echo "old count remains in pixel-office"; exit 1; fi
+        grep -q "31 个正式接口" e2e/pixel-office.spec.ts
+        grep -q "getHomeRoute" e2e/pixel-about-update.spec.ts
+        grep -q "setHomeRoute" e2e/pixel-about-update.spec.ts
+        grep -q "retryHome" e2e/pixel-about-update.spec.ts
+        if grep -q "精确 28 个正式接口" e2e/pixel-about-update.spec.ts; then echo "old count remains in pixel-about-update"; exit 1; fi
+        grep -q "精确 31 个正式接口" e2e/pixel-about-update.spec.ts
+        if grep -q "pixelKeys: 28" e2e/mode-switcher.spec.ts; then echo "old count remains in mode-switcher"; exit 1; fi
+        grep -q "pixelKeys: 31" e2e/mode-switcher.spec.ts
+        if grep -q "expect(pixelKeys).toBe(28)" e2e/pixel-town-ledger.spec.ts; then echo "old count remains in pixel-town-ledger"; exit 1; fi
+        grep -q "expect(pixelKeys).toBe(31)" e2e/pixel-town-ledger.spec.ts
+        test -d node_modules || npm ci > /tmp/home-route-npm-ci.log 2>&1
+        npm run typecheck
+        npm run build
+        E=$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence
+        mkdir -p "$E"
+        chmod 700 "$E" 2>/dev/null || true
+        set -o pipefail
+        xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-about-update.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-town-ledger.spec.ts 2>&1 | tee "$E/targeted-e2e.log"
+        chmod 600 "$E/targeted-e2e.log"
+        grep -qE "[0-9]+ passed" "$E/targeted-e2e.log"
+        if grep -qE "[0-9]+ failed" "$E/targeted-e2e.log"; then echo "e2e failures"; exit 1; fi
+        echo TARGETED_E2E_OK
     mutation-drill:
       text: |-
         变异演练（在已提交绿的 worktree 上逐项做；先确认源码真的被改到再跑；红后复原并重跑须绿、git status --porcelain 为空；禁止提交变异）。每项把改前行/改后行、红命令与退出码、关键失败行/用例名写入 `$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence/mutation-drill.log`（0600），并写标记：
@@ -162,16 +204,16 @@ sections:
         echo MUTATION_GREEN_OK
   Verification:
     per-change-regression:
-      text: 按 tech/ci-regression 的 `per-change-no-full-e2e`（2026-12-30 新口径）：普通变更不跑完整 e2e（留发版前）；本单未改 e2e spec、不跑定向 e2e。在 worktree 原样执行 per-change 回归 = config.yaml 的 review_evidence.project_regression.command（622B）去掉 `xvfb-run -a npm run test:e2e && ` 段（590B 命令见本任务）；必须退出 0。贴关键数字：vitest 文件/测试数与 % Lines（门槛 80）、Android core 文件/tests/失败数、Go 5 项 ok、像素 6 项、BUILD SUCCESSFUL、整条退出码；因本单新增测试，数字可与基线不同（基线 vitest 183 文件/2595 条、Android core 1575 条），必须全绿。若失败停手定位并回报；不修改 config.yaml 完整回归命令、不删 e2e 段。脱敏摘要写 change 的 evidence/verification/regression-summary.md（提交），原始日志写仓外 `$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence/regression.log`（0600，不提交、不含敏感码）。
+      text: 按 tech/ci-regression 的 `per-change-no-full-e2e`（2026-12-30 新口径）：普通变更不跑完整 e2e（留发版前）；本单改了 4 个 e2e spec 的封闭清单精确断言，已由 Testing 的 pixel-preload-closed-list-sync 运行这 4 个 spec 的定向 e2e；本任务仍只跑 per-change 590B 回归（不含完整 e2e，完整 e2e 留发版前）。在 worktree 原样执行 per-change 回归 = config.yaml 的 review_evidence.project_regression.command（622B）去掉 `xvfb-run -a npm run test:e2e && ` 段（590B 命令见本任务）；必须退出 0。贴关键数字：vitest 文件/测试数与 % Lines（门槛 80）、Android core 文件/tests/失败数、Go 5 项 ok、像素 6 项、BUILD SUCCESSFUL、整条退出码；因本单新增测试，数字可与基线不同（基线 vitest 183 文件/2595 条、Android core 1575 条），必须全绿。若失败停手定位并回报；不修改 config.yaml 完整回归命令、不删 e2e 段。脱敏摘要写 change 的 evidence/verification/regression-summary.md（提交），原始日志写仓外 `$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence/regression.log`（0600，不提交、不含敏感码）。
       status: pending
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
     scope-and-clean-gate:
       text: |-
         范围与干净树门：
-        ① 相对 `git merge-base HEAD dev` 的变更文件（git diff --name-only）必须非空，且只能落在：变更目录 `.strict-spec-driven/changes/home-route-manual-selection/`；`android/core/src/main/kotlin/work/keepwriting/core/`、`android/core/src/test/kotlin/work/keepwriting/core/`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/`；`src/main/home/`、`src/main/view-state.ts`、`src/main/ipc.ts`、`src/main/index.ts`、`src/main/pixel-channels.ts`、`src/main/pixel-ipc.ts`、`src/main/office-update-ipc.ts`、`src/main/ipc.test.ts`、`src/main/pixel-channels.test.ts`、`src/main/pixel-ipc.test.ts`（主进程新增通道的单测）、`src/preload/index.ts`、`src/preload/pixel.ts`；`src/renderer/src/home.ts`、`src/renderer/src/home.test.ts`、`src/renderer/src/env.d.ts`；`src/renderer/pixel/Settings*.tsx`、`src/renderer/pixel/settings*.ts`、`src/renderer/pixel/i18n.ts`、`src/renderer/pixel/env.d.ts`、`src/renderer/pixel/HomeRoute*.test.tsx`、`src/renderer/pixel/Settings*.test.tsx`。越界必须为空；若确需其它文件，停下向架构师报告（走 /strict-spec-modify），不自行扩范围。
-        ② 禁改（不得出现在 diff）：`tools/`、`docs/`、`e2e/`、`scripts/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs/`、`tech/`、`scenes/`、`lessons/`、`src/main/home/enroll.ts`、`src/main/home/identity.ts`、`main`/tag/更新通道。不得改 `src/main/home/enroll.ts`（远程登记另行 change）。
+        ① 相对 `git merge-base HEAD dev` 的变更文件（git diff --name-only）必须非空，且只能落在：变更目录 `.strict-spec-driven/changes/home-route-manual-selection/`；`android/core/src/main/kotlin/work/keepwriting/core/`、`android/core/src/test/kotlin/work/keepwriting/core/`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/`；`src/main/home/`、`src/main/view-state.ts`、`src/main/ipc.ts`、`src/main/index.ts`、`src/main/pixel-channels.ts`、`src/main/pixel-ipc.ts`、`src/main/office-update-ipc.ts`、`src/main/ipc.test.ts`、`src/main/pixel-channels.test.ts`、`src/main/pixel-ipc.test.ts`；`src/preload/index.ts`、`src/preload/pixel.ts`；`src/renderer/src/home.ts`、`src/renderer/src/home.test.ts`、`src/renderer/src/env.d.ts`；`src/renderer/pixel/Settings*.tsx`、`src/renderer/pixel/settings*.ts`、`src/renderer/pixel/i18n.ts`、`src/renderer/pixel/env.d.ts`、`src/renderer/pixel/HomeRoute*.test.tsx`、`src/renderer/pixel/Settings*.test.tsx`；以及**仅限** `e2e/pixel-office.spec.ts`、`e2e/pixel-about-update.spec.ts`、`e2e/mode-switcher.spec.ts`、`e2e/pixel-town-ledger.spec.ts`（只允许改封闭清单精确数组/计数断言与相关注释，或因本 change 界面变化所需的最小选择器/文案适配；不得改弱安全断言、不得跳过任何 spec、不得改其它 e2e 文件）。越界必须为空；若确需其它文件，停下向架构师报告（走 /strict-spec-modify），不自行扩范围。
+        ② 禁改（不得出现在 diff）：`tools/`、`docs/`、`scripts/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs/`、`tech/`、`scenes/`、`lessons/`、`src/main/home/enroll.ts`、`src/main/home/identity.ts`、`main`/tag/更新通道；除上述 4 个 e2e 文件之外的任何 `e2e/` 文件不得改动。不得改 `src/main/home/enroll.ts`（远程登记另行 change）。
         ③ `git status --porcelain` 为空（android/app/libs/tstunnel.aar 若临时复制不得出现为未跟踪；node_modules 等被忽略物不算）。跑前提交所有改动与证据（不提交 libs 复制物）。
-        ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记本条后，再跑 `strict-spec-cli verify home-route-manual-selection`，确认 valid:true、7/7 complete、0 pending、0 open；贴原样 JSON。贴越界输出、文件清单与退出码。
+        ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记本条后，再跑 `strict-spec-cli verify home-route-manual-selection`，确认 valid:true、8/8 complete、0 pending、0 open；贴原样 JSON。贴越界输出、文件清单与退出码。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
@@ -179,8 +221,9 @@ sections:
         umask 077
         git diff --name-only "$(git merge-base HEAD dev)" > /tmp/home-route-manual-selection-scope.txt
         test -s /tmp/home-route-manual-selection-scope.txt
-        test "$(grep -vcE '^(\.strict-spec-driven/changes/home-route-manual-selection/|android/core/src/main/kotlin/work/keepwriting/core/|android/core/src/test/kotlin/work/keepwriting/core/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|android/app/src/test/kotlin/work/keepwriting/dshanywhere/|src/main/home/|src/main/view-state\.ts$|src/main/ipc\.ts$|src/main/index\.ts$|src/main/pixel-channels\.ts$|src/main/pixel-ipc\.ts$|src/main/office-update-ipc\.ts$|src/main/(ipc|pixel-channels|pixel-ipc)\.test\.ts$|src/preload/(index|pixel)\.ts$|src/renderer/src/(home\.ts|home\.test\.ts|env\.d\.ts)$|src/renderer/pixel/(Settings[^/]*\.tsx|settings[^/]*\.ts|i18n\.ts|env\.d\.ts|HomeRoute[^/]*\.test\.tsx|Settings[^/]*\.test\.tsx)$)' /tmp/home-route-manual-selection-scope.txt)" = 0
-        test "$(grep -cE '^(tools/|docs/|e2e/|scripts/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/)|src/main/home/(enroll|identity)\.ts$)' /tmp/home-route-manual-selection-scope.txt)" = 0
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/home-route-manual-selection/|android/core/src/main/kotlin/work/keepwriting/core/|android/core/src/test/kotlin/work/keepwriting/core/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|android/app/src/test/kotlin/work/keepwriting/dshanywhere/|src/main/home/|src/main/view-state\.ts$|src/main/ipc\.ts$|src/main/index\.ts$|src/main/pixel-channels\.ts$|src/main/pixel-ipc\.ts$|src/main/office-update-ipc\.ts$|src/main/(ipc|pixel-channels|pixel-ipc)\.test\.ts$|src/preload/(index|pixel)\.ts$|src/renderer/src/(home\.ts|home\.test\.ts|env\.d\.ts)$|src/renderer/pixel/(Settings[^/]*\.tsx|settings[^/]*\.ts|i18n\.ts|env\.d\.ts|HomeRoute[^/]*\.test\.tsx|Settings[^/]*\.test\.tsx)$|e2e/(pixel-office|pixel-about-update|mode-switcher|pixel-town-ledger)\.spec\.ts$)' /tmp/home-route-manual-selection-scope.txt)" = 0
+        test "$(grep -cE '^(tools/|docs/|scripts/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/)|src/main/home/(enroll|identity)\.ts$)' /tmp/home-route-manual-selection-scope.txt)" = 0
+        test "$(grep -cE '^e2e/' /tmp/home-route-manual-selection-scope.txt)" = "$(grep -cE '^e2e/(pixel-office|pixel-about-update|mode-switcher|pixel-town-ledger)\.spec\.ts$' /tmp/home-route-manual-selection-scope.txt)"
         test -z "$(git status --porcelain)"
         echo SCOPE_OK
         wc -l < /tmp/home-route-manual-selection-scope.txt
