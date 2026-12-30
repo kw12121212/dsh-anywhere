@@ -51,7 +51,7 @@ sections:
         - m3：把 `main.go` 远程 ready 文案「（10 分钟内有效」改回「（5 分钟内有效」→ `go test -count=1 ./...` 必须退出非 0（ready 文案单测断言失败），且 t1 的文案 grep 命令也必须退出非 0；复原后经 go test 与 grep 都通过；
         - 可选 m4：把 `pairAttempts = 3` 改成 2 → 配对码错满次数用例失败（证明未放宽），复原。
         每项贴改前行/改后行、红命令退出码与关键失败行、复原后绿结果；最后 `restored_clean=true` 并重跑本任务命令。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min/tools/dsh-authgw" && test -z "$(gofmt -l .)" && go test -count=1 ./...
   Verification:
     per-change-regression:
