@@ -90,7 +90,7 @@ sections:
   Verification:
     per-change-regression:
       text: 合并前 per-change 回归（590B，按老板口径不含完整 e2e；命令与同工程既有 per-change 回归一致，仅 worktree 路径不同）。原样执行下面命令并确认退出码 0；在 `~/.local/share/dsh-handoff/android-route-failure-diagnostics/evidence/regression.log`（0600）保留真实日志，写脱敏摘要到 change 内（如 `evidence/verification/regression-summary.md`），记录各阶段关键数字（vitest 文件/用例、行覆盖率、Android core 用例数、Go 5 项、像素 6 项）。若某步失败先停下定位并回报，不跳过。提交后 `strict-spec-cli apply android-route-failure-diagnostics` 标记。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
     scope-and-clean-gate:
       text: |-
