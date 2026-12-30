@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-secret-scan-join
+approach:
+  - 三处密钥哨兵扫描的 5 个 `join('\n')` 改为 `join('')`（按原样拼接），断言与变量不变；Node 探针证明跨块哨兵旧漏查新能查；t1 定向 e2e 三个 spec（`pixel-chat-ops`、`pixel-manage-tools`、`pixel-settings`）；t2 per-change 590B 回归（无完整 e2e）。
+decisions:
+  join-empty-for-secret-scan:
+    decision: 密钥哨兵扫描的日志拼接用 `join('')`（`mainStd` / `consoleLogs` 按原样拼接，不在块间插换行），只改这三处 5 个 join；其它诊断/展示用 `join('\n')` 不动
+    rationale: 密钥跨日志块时 `join('\n')` 会插入换行隔断完整串、`not.toContain` 通过即漏查（假绿）；`join('')` 让跨块密钥也能被查出。
+  console-logs-also-empty:
+    decision: '`consoleLogs` 的 join 也统一改 `join('''')`（manage-tools / chat-ops / settings）'
+    rationale: 与 mainStd 一并统一口径；`consoleLogs` 是整条消息但 `join('')` 对完整消息包含判断等价，不带来副作用。
+alternatives:
+  - option: 只改 `mainStd` 的 join、`consoleLogs` 保持 `join('\n')`
+    reason: 口径不统一容易被下次再动时改回去；`consoleLogs` 改 `join('')` 对现有断言等价。
+  - option: 把三处扫描改成 `join('\n')` 后同时查替换过换行的版本
+    reason: 复杂且仍可能漏（如块边界恰好在换行处）；直接 `join('')` 按原样拼接即可。
+  - option: 顺带改 HTTP 收包逐块解码（另外三处）
+    reason: 另一项残余（铁匠 R1 另列），与本单密钥扫描独立，另立小单。
+risks:
+  - 改 3 个 e2e spec：t1 定向跑这 3 个 spec（同一把 e2e 锁；期望全过、0 failed；约 2–3 分钟）。
+  - '`join('''')` 对完整日志（无跨块密钥）的 `not.toContain` 判断与旧写法相同；不影响其它断言。'
+  - '`consoleLogs` 是 `page.on(''console'')` 的整条消息、不是流式块；改 `join('''')` 不改变包含判断。'
+  - t2 per-change 590B 回归可能撞外部争用或既有 vitest 偶发（`ChatPanel.test.tsx:252` 等）；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
