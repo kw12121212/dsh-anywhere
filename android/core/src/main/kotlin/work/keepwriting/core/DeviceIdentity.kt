@@ -11,6 +11,7 @@ import javax.net.ssl.SSLEngine
 import javax.net.ssl.X509ExtendedKeyManager
 import javax.net.ssl.X509KeyManager
 import kotlin.io.path.deleteIfExists
+import kotlin.io.path.exists
 import kotlin.io.path.readText
 
 /** 设备私钥的存放处；App 里是系统 Keystore，私钥不能导出。 */
@@ -88,20 +89,41 @@ class DeviceIdentity(private val dir: Path, internal val keys: DeviceKeys, inter
         old?.let { keys.delete(it.record.alias) }
     }
 
+    /** 已经写进文件、还没有生效的登记；[previous] 是原来的文件内容。 */
+    internal class Staged internal constructor(internal val record: DeviceRecord, internal val keyManager: X509KeyManager, internal val previous: String?)
+
     /** 存盘成功才生效；换了密钥时删除旧的。 */
     @Synchronized
-    internal fun replace(record: DeviceRecord) {
+    internal fun replace(record: DeviceRecord) = commit(stage(record))
+
+    /** 只写文件：内存里仍是原有登记，它的私钥与会话都留着，可以 [rollback]。 */
+    @Synchronized
+    internal fun stage(record: DeviceRecord): Staged {
         val private = checkNotNull(keys.find(record.alias)) { "设备私钥不存在" }
-        val old = current?.record
+        val previous = if (file.exists()) file.readText() else null
         val fields = mapOf(
             "host" to record.host, "deviceId" to record.deviceId, "alias" to record.alias,
             "iv" to encode(record.sealed.iv), "secret" to encode(record.sealed.data),
         ).mapValues { Json.Value.StringValue(it.value) }
         val chain = Json.Value.Array(record.chain.map { Json.Value.StringValue(encode(it.encoded)) })
         writeAtomically(file, Json.encode(Json.Value.Object(fields + ("chain" to chain))) + "\n")
-        current = Current(record, SingleKeyManager(record, private))
+        return Staged(record, SingleKeyManager(record, private), previous)
+    }
+
+    /** 让 [staged] 生效，并清除原有登记的会话与私钥。抛异常时新登记已经生效，只是没有清理干净。 */
+    @Synchronized
+    internal fun commit(staged: Staged) {
+        val record = staged.record
+        val old = current?.record
+        current = Current(record, staged.keyManager)
         if (old?.deviceId != record.deviceId) dropSession()
         if (old != null && old.alias != record.alias) keys.delete(old.alias)
+    }
+
+    /** 撤回 [staged]：文件恢复原样。新私钥由调用方删除。 */
+    @Synchronized
+    internal fun rollback(staged: Staged) {
+        if (staged.previous == null) file.deleteIfExists() else writeAtomically(file, staged.previous)
     }
 
     /** [GatewaySession] 按设备编号识别会话，旧会话已经不会再用；这里只是不把它留在文件里。 */

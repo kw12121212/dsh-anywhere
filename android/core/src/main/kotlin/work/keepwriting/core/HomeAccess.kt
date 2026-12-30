@@ -86,7 +86,7 @@ class HomeAccess(
         val scanned = ServiceConfig.parse(text)
         val trust = trust ?: throw BindException(BindException.Reason.NO_ROOTS)
         if (scanned.enrollToken == null) throw BindException(BindException.Reason.NO_CODE)
-        return Binding(scanned, DeviceEnrollment(scanned, identity, trust, dialDirect, dialTailnet, tailnetReady))
+        return Binding(scanned, DeviceEnrollment(scanned, identity, trust, dialDirect, dialTailnet, tailnetReady, sleep))
     }
 
     /**
@@ -111,21 +111,39 @@ class HomeAccess(
             }
         }
 
-        /** 请用户确认一次，保存并登录。返回后绑定即生效；登录没成功时，下次连接再请用户确认。抛异常时原有绑定不变。 */
+        /**
+         * 请用户确认一次，保存并登录。返回后绑定即生效；登录没成功时，下次连接再请用户确认。抛异常时原有绑定不变。
+         * 远程登记保存后还要得到家里的激活确认；没有得到时抛 [EnrollException] NOT_CONFIRMED，这次登记随之作废，不能再试。
+         */
         fun finish() = synchronized(flow) {
             val g = synchronized(lock) { checkNotNull(grant) { "家里还没有同意，或已经放弃" } }
             val old = store.load()
-            try {
-                enrollment.finish(g) {
-                    synchronized(lock) { check(!abandoned) { "已经放弃" }; saving = true }
-                    store.save(scanned.config.line)
-                }
+            val restoreConfig = { runCatching { if (old is ServiceConfigStore.Load.Ok) store.save(old.config.line) else store.clear() } }
+            val beforeSave: () -> Unit = {
+                synchronized(lock) { check(!abandoned) { "已经放弃" }; saving = true }
+                store.save(scanned.config.line)
+            }
+            val staged = try {
+                if (remote) enrollment.stage(g, beforeSave) else { enrollment.finish(g, beforeSave); null }
             } catch (e: Exception) {
                 if (synchronized(lock) { saving }) {
-                    runCatching { if (old is ServiceConfigStore.Load.Ok) store.save(old.config.line) else store.clear() }
+                    restoreConfig()
                     synchronized(lock) { saving = false }
                 }
                 throw e
+            }
+            if (staged != null) {
+                try {
+                    enrollment.ack(g)
+                } catch (_: Exception) {
+                    runCatching { identity.rollback(staged) }
+                    restoreConfig()
+                    synchronized(lock) { grant = null; saving = false }
+                    discard(g)
+                    throw EnrollException(EnrollException.Reason.NOT_CONFIRMED)
+                }
+                runCatching { identity.commit(staged) } // 家里已经激活：旧密钥或旧会话没清理掉，不影响使用
+                runCatching { enrollment.receipt(g) } // 先于发现与登录：家里等到签收才算完成
             }
             synchronized(lock) { grant = null }
             try {
