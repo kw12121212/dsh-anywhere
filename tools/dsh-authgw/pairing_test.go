@@ -148,8 +148,8 @@ func TestRemotePairingWrongThreeTimesCloses(t *testing.T) {
 	<-result
 	// 等配对码时窗口到时：作废，手机收到同一个原因
 	r = newRig(t)
-	enrollWindow = 500 * time.Millisecond
-	defer func() { enrollWindow = 5 * time.Minute }()
+	remoteEnrollWindow = 500 * time.Millisecond
+	defer func() { remoteEnrollWindow = 10 * time.Minute }()
 	d = newRemoteDevice(r)
 	_, token, result = r.remoteWindowRaw(t.Context(), func(string, controlEvent) string { time.Sleep(time.Second); return "" })
 	if s, body, err := d.submit(token); err != nil || s != 403 || errorCode(body) != "pair_failed" {

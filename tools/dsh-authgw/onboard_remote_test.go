@@ -238,8 +238,8 @@ func TestOnboardRemoteAddsAndRemovesMapping(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, f := newRig(t), newFakeTailnet(t, otherMappings)
 			if tc.window > 0 {
-				enrollWindow = tc.window
-				defer func() { enrollWindow = 5 * time.Minute }()
+				remoteEnrollWindow = tc.window
+				defer func() { remoteEnrollWindow = 10 * time.Minute }()
 			}
 			o := r.onboardRemote(true)
 			if _, changes, calls := f.snapshot(); !slices.Equal(changes, []string{cmdMap}) || calls[0] != cmdStatus {

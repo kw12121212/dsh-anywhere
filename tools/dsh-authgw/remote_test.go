@@ -264,8 +264,8 @@ func TestRemoteEnrollOneTokenAndWindow(t *testing.T) {
 		t.Error("命令中断后远程登记口仍开着")
 	}
 	// 到时间后关口，正在等确认的设备也得不到证书
-	enrollWindow = 500 * time.Millisecond
-	defer func() { enrollWindow = 5 * time.Minute }()
+	remoteEnrollWindow = 500 * time.Millisecond
+	defer func() { remoteEnrollWindow = 10 * time.Minute }()
 	_, token, result = r.remoteWindow(t.Context(), func(controlEvent) string { time.Sleep(time.Second); return "y" })
 	if s, _, _ := d.submit(token); s == 200 {
 		t.Error("超时后设备仍拿到了证书")
