@@ -1,0 +1,169 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: home-route-manual-selection
+sections:
+  Implementation:
+    android-core-route-preference:
+      text: |-
+        按 design 改 Android core 的路线偏好与固定路线选路（不改 app UI、不改 Electron）：
+        1) android/core/src/main/kotlin/work/keepwriting/core/HomeConnector.kt：
+        - 新增 `enum class RoutePreference { AUTO, LAN, RELAY, TAILSCALE }`；`RouteFailure` 增加 `UNAVAILABLE`；`RouteStatus` 增加 `preference: RoutePreference = RoutePreference.AUTO` 与 `failures: Map<RouteKind, RouteFailure> = emptyMap()`（保留原 phase/route 与默认值，既有调用不破）。
+        - `HomeConnector` 增加偏好状态与 `fun setPreference(preference: RoutePreference)`（锁内更新、递增 generation、把当前各 key 状态重置为 SWITCHING/合适状态并按顺序通知；不改已建立连接）。`open()` 读当前偏好：AUTO 完全走既有 staggered Race/sticky/3 秒重试/networkChanged 重置逻辑；固定路线只构造该路线的单元素 order，不启动其他路线；目标 routes 中没有该路线时立即以 `RouteFailure.UNAVAILABLE` 失败且不拨号（状态 phase=OFFLINE、route=选定路线、failures 含该路线）；所选路线失败按 TIMEOUT/REFUSED/DNS/UNTRUSTED/OTHER 写入 failures 并停止，不尝试其他路线；UNTRUSTED 仍置 phase=UNTRUSTED 且 untrusted=该路线；networkChanged 固定偏好下只递增代次/重置状态、不改变偏好也不切换到其他路线。所有路线的 TLS 校验（家里根/设备证书；既有 systemTrustOnTailscale 例外表）保持不变，不引入 system trust fallback。
+        2) android/core/src/main/kotlin/work/keepwriting/core/HomeAccess.kt（及 Discovery/HomeDirectory 如需）：
+        - 偏好持久化在绑定数据目录的 `route-preference` 文件（单值 auto|lan|relay|tailscale，写 0600；缺失/损坏/非法→auto）；`fun routePreference(): RoutePreference` 与 `fun setRoutePreference(preference: RoutePreference)`；设置时写文件并把偏好应用到当前 HomeDirectory/HomeConnector（旧偏好在途结果不得覆盖新选择）；`open()` 新建 Active 时应用已保存偏好；`unbind()` 删除该文件并回到 auto；写入失败时不把状态当作已保存（抛/返回明确错误由实现定，测试覆盖）。
+        - 保持 HomeAccess.judge/CheckIn 行为对 UNAVAILABLE/TIMEOUT 等可解释（按路线原因可由 UI 读取 RouteStatus.failures 与 route）；不修改 GatewaySession/登录流程。
+        3) 交给下一任务做 UI。本任务同时补齐 core 测试（可放 HomeConnectorTest.kt/HomeAccessTest.kt 或新文件），至少含这些函数名（命令逐名 grep）：
+        - `routePreferenceDefaultsToAutoAndPersists`
+        - `fixedRouteNeverFallsBackToOtherRoutes`
+        - `fixedRouteUnavailableFailsWithoutDialing`
+        - `fixedUntrustedRouteStopsWithoutFallback`
+        - `networkChangeKeepsFixedRoutePreference`
+        - `preferenceChangeInvalidatesOlderSelection`
+        覆盖 AUTO 既有行为回归、三条固定路线只拨自己、未配置不拨号、证书不受信任不换路、networkChanged、持久化/非法回退、解绑清除、切换递代隔离。提交 core 改动。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
+        set -e
+        CORE=android/core/src/main/kotlin/work/keepwriting/core
+        CT=android/core/src/test/kotlin/work/keepwriting/core
+        grep -q 'enum class RoutePreference' "$CORE/HomeConnector.kt"
+        grep -q 'UNAVAILABLE' "$CORE/HomeConnector.kt"
+        grep -q 'fun setPreference(' "$CORE/HomeConnector.kt"
+        grep -q 'failures' "$CORE/HomeConnector.kt"
+        grep -q 'fun routePreference(' "$CORE/HomeAccess.kt"
+        grep -q 'fun setRoutePreference(' "$CORE/HomeAccess.kt"
+        grep -q 'route-preference' "$CORE/HomeAccess.kt"
+        for t in routePreferenceDefaultsToAutoAndPersists fixedRouteNeverFallsBackToOtherRoutes fixedRouteUnavailableFailsWithoutDialing fixedUntrustedRouteStopsWithoutFallback networkChangeKeepsFixedRoutePreference preferenceChangeInvalidatesOlderSelection; do
+          grep -rq "fun $t(" "$CT"
+        done
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain
+        echo CORE_OK
+    android-app-route-selector:
+      text: |-
+        按 design 改 Android App 的路线选择 UI（经典/像素同一设置页；不改 core 生产逻辑，若发现 core 缺口回上一任务修）：
+        1) android/app/src/main/kotlin/work/keepwriting/dshanywhere/AppGraph.kt：增加可观察 `homeRoutePreference`（初始从 graph.home.routePreference() 读取，homeChanged 时同步）与 `setHomeRoutePreference(preference)`（调用 home.setRoutePreference，成功后更新状态；失败保持原值并让 UI 可提示）。
+        2) HomeCard.kt：设置页「家里电脑」卡片增加「连接路线」入口/行（已绑定时可点；未绑定不显示可操作选择并提示「绑定后才能选择连接路线」）。弹窗/选择区提供四项：「自动（推荐）」「局域网」「公网中转」「Tailscale」；显示当前路线、已选偏好与按路线区分的失败原因（来自 RouteStatus.failures/route，含 UNAVAILABLE、UNTRUSTED、TIMEOUT、REFUSED、DNS 等）；提供「立即重连」按钮（接到现有重连入口，不新增绕路；不得强制断言当前连接已断开）与失败/偏好非自动时的「切回自动」快捷按钮。
+        3) HomeBinding.kt 的 routeText/文案与 ConnectionDetailsDialog.kt：显示当前路线、已选偏好与「路线名：原因」的失败说明；未绑定保持现状。
+        4) 测试：android/app/src/test/kotlin/work/keepwriting/dshanywhere/ 新增 `HomeRoutePreferenceUiTest.kt`，至少 `fun homeRouteChoicesAndFailureText()`，断言四个选项文案、当前路线/失败按路线显示、未绑定提示与立即重连/切回自动入口文案逻辑（纯函数/字符串即可，必要时抽小函数）。编译并跑 core + app 单测。提交 app 改动。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
+        set -e
+        APP=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        ATEST=android/app/src/test/kotlin/work/keepwriting/dshanywhere
+        grep -q 'homeRoutePreference' "$APP/AppGraph.kt"
+        grep -q 'setHomeRoutePreference' "$APP/AppGraph.kt"
+        grep -q '连接路线' "$APP/HomeCard.kt"
+        for s in '自动（推荐）' '局域网' '公网中转' 'Tailscale' '立即重连' '切回自动' '绑定后才能选择连接路线'; do grep -q "$s" "$APP/HomeCard.kt"; done
+        grep -q 'fun homeRouteChoicesAndFailureText()' "$ATEST/HomeRoutePreferenceUiTest.kt"
+        if [ ! -f android/app/libs/tstunnel.aar ]; then mkdir -p android/app/libs; cp "$HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar" android/app/libs/tstunnel.aar; fi
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" ANDROID_HOME="$HOME/Android/Sdk" ANDROID_SDK_ROOT="$HOME/Android/Sdk" android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest --console=plain
+        echo APP_UI_OK
+    electron-core-route-preference:
+      text: |-
+        按 design 改 Electron 主进程与 preload 的路线偏好/固定路线/IPC（不改渲染器 UI，下一任务做 UI）：
+        1) src/main/home/routes.ts：`export type RoutePreference = 'auto'|'lan'|'relay'|'tailscale'`；`RouteFailure` 增加 `'unavailable'`；`RouteStatus` 增加 `preference: RoutePreference` 与 `failures: Partial<Record<RouteKind, RouteFailure>>`；`HomeConnector` 增加 `setPreference(pref)`（更新偏好、generation 递增、更新状态并通过 onStatus 通知；不关闭已连接 socket）。`open()` 按当前偏好：auto 保持既有 race/sticky/networkChanged 语义完全不变；固定只走该路线、未配置时立即以 unavailable 失败且不拨号、失败只记录该路线原因并停止不 fallback、untrusted 仍按既有规则停止并报告该路线；networkChanged 不改变固定偏好；证书信任表不变（无系统信任 fallback）。
+        2) src/main/home/access.ts：`routePreference` getter 与 `setRoutePreference(pref)`；保存在家里数据目录 `route-preference` 文件（0600，单值 auto|lan|relay|tailscale；缺失/非法→auto；unbind 清除；写失败不改变已保存/生效偏好并返回/抛出明确错误）；加载/绑定/新 Active 时应用到 connector；`setRoutePreference` 不受理应中断的旧选路结果覆盖；提供 `retryNow()`（调用现有连接/重连入口触发一次新连接，不改变已建连接策略）。如无现成重连入口，最小实现复用 networkChanged + 既有重连触发，不能新增网络请求语义。
+        3) src/main/home/runtime.ts / src/main/view-state.ts / src/main/ipc.ts / src/main/index.ts / src/preload/index.ts：
+        - HomeView 增加 `routePreference: RoutePreference` 与 `routeProblem: string | null`（失败时含路线名+原因文本，从 RouteStatus/routeText/失败表得到）；runtime.view 提供之，并在状态/偏好变化时推送 HomeView。
+        - IPC_CHANNELS 增加 `homeSetRoute: 'home:set-route'` 与 `homeRetry: 'home:retry'`；main 注册处理器调用 HomeAccess；preload 暴露 `setHomeRoute(preference)`、`retryHome()`（类型同步到 renderer env.d.ts 如需）。
+        4) 测试（vitest）：src/main/home/routes.test.ts 增加固定路线不换路、未配置不拨号、固定 untrusted 不换路、networkChanged 保持固定、偏好切换递代隔离（至少测试标题含 `fixed route never falls back`、`fixed route unavailable fails without dialing`、`preference change invalidates older selection`）；access/runtime 测试覆盖持久化跨重启、非法值回 auto、解绑清除、HomeView 的 routePreference/routeProblem。`npm run typecheck` 与 `npx vitest run src/main/home` 全绿。提交主进程改动。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
+        set -e
+        grep -q "export type RoutePreference" src/main/home/routes.ts
+        grep -q "setPreference(" src/main/home/routes.ts
+        grep -q "unavailable" src/main/home/routes.ts
+        grep -q "setRoutePreference" src/main/home/access.ts
+        grep -q "route-preference" src/main/home/access.ts
+        grep -q "routePreference" src/main/view-state.ts
+        grep -q "routeProblem" src/main/view-state.ts
+        grep -q "homeSetRoute" src/main/view-state.ts
+        grep -q "homeRetry" src/main/view-state.ts
+        grep -q "setHomeRoute" src/preload/index.ts
+        grep -q "retryHome" src/preload/index.ts
+        grep -rq "fixed route never falls back" src/main/home
+        grep -rq "fixed route unavailable fails without dialing" src/main/home
+        grep -rq "preference change invalidates older selection" src/main/home
+        test -d node_modules || npm ci > /tmp/home-route-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home
+        echo MAIN_OK
+    electron-ui-route-selector:
+      text: |-
+        按 design 改 Electron 渲染层 UI（经典家里区块 + 像素设置面板）并补 UI 测试（主进程/核心在上一任务；若需补 IPC 缺口按 design 最小改动并说明）：
+        1) 经典（src/renderer/src/home.ts）：绑定且已登记（view.host !== null）时显示「连接路线」选择（`select id="home-route-pref"`，选项 auto/lan/relay/tailscale 对应「自动（推荐）」「局域网」「公网中转」「Tailscale」）；显示当前路线、已选偏好与 view.routeProblem（失败按路线原因）；提供「立即重连」按钮（调用新 preload 方法 retryHome）与失败或偏好非自动时的「切回自动」快捷按钮（调用 setHomeRoute('auto')）；未绑定/未登记（host===null 或 unavailable）时禁用并提示「先绑定并登记设备证书后才能选择连接路线」。空/旧状态不显示成功。
+        2) 像素（src/renderer/pixel/SettingsPrefsTab.tsx 或合适现有设置页签；新增像素 IPC 通道/pixel-ipc/preload/pixel.ts 如需）：新增「连接路线」区，与经典相同四选项、当前路线/偏好/失败原因/立即重连/切回自动/未绑定禁用提示；通过像素 IPC 读写主进程唯一偏好（主进程新增对应处理，复用 HomeAccess，不另存一份），状态变化后刷新；i18n 中英文文案同步（若像素以 i18n 表提供）。
+        3) 测试：
+        - src/renderer/src/home.test.ts 增补：选择路线调用 setHomeRoute、四个选项与文案、失败原因/切回自动/立即重连展示、未绑定禁用提示。
+        - 像素测试：在 src/renderer/pixel 下新增或扩展现有设置页组件测试（如 SettingsPrefsTab.test.tsx / 新 HomeRouteSettings.test.tsx），覆盖「连接路线」区的渲染、选择、失败原因与按钮行为（mock IPC）。
+        - 运行 `npm run typecheck`、`npx vitest run src/renderer/src/home.test.ts src/renderer/pixel`；全绿。提交渲染层改动。
+        若需要新增/改动像素通道或主进程 handler，一并提交并说明。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
+        set -e
+        grep -q 'home-route-pref' src/renderer/src/home.ts
+        for s in '连接路线' '自动（推荐）' '局域网' '公网中转' 'Tailscale' '立即重连' '切回自动' '先绑定并登记设备证书后才能选择连接路线'; do grep -q "$s" src/renderer/src/home.ts; done
+        grep -q 'setHomeRoute' src/renderer/src/home.ts
+        grep -q 'retryHome' src/renderer/src/home.ts
+        grep -rq '连接路线' src/renderer/pixel/SettingsPrefsTab.tsx src/renderer/pixel/SettingsAboutTab.tsx
+        grep -rq 'homeRoute' src/renderer/pixel src/main/pixel-channels.ts src/preload/pixel.ts
+        grep -rq '连接路线' src/renderer/pixel --include='*.test.ts' --include='*.test.tsx'
+        test -d node_modules || npm ci > /tmp/home-route-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/renderer/src/home.test.ts src/renderer/pixel
+        echo RENDER_OK
+  Testing:
+    mutation-drill:
+      text: |-
+        变异演练（在已提交绿的 worktree 上逐项做；先确认源码真的被改到再跑；红后复原并重跑须绿、git status --porcelain 为空；禁止提交变异）。每项把改前行/改后行、红命令与退出码、关键失败行/用例名写入 `$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence/mutation-drill.log`（0600），并写标记：
+        - M1：Android HomeConnector 固定路线失败后回到 Auto/尝试其他路线 → `android/gradlew -p android/core test` 中 fixedRouteNeverFallsBackToOtherRoutes 必须失败 → M1_RED_OK；复原后绿。
+        - M2：Electron routes.ts 固定路线失败后继续启动其他路线 → `npx vitest run src/main/home/routes.test.ts` 中 `fixed route never falls back` 必须失败 → M2_RED_OK；复原后绿。
+        - M3：Android HomeAccess 不写/不读 route-preference（设置后不持久化）→ routePreferenceDefaultsToAutoAndPersists 必须失败 → M3_RED_OK；复原后绿。
+        - M4：Electron setRoutePreference 不递增 generation/不重置状态 → `preference change invalidates older selection` 测试必须失败 → M4_RED_OK；复原后绿。
+        - M5：Android 固定偏好下 networkChanged 重置回 Auto/走其他路线 → networkChangeKeepsFixedRoutePreference 必须失败 → M5_RED_OK；复原后绿。
+        全部复原后跑 Android core+app 测试、`npm run typecheck`、`npx vitest run src/main/home src/renderer/src/home.test.ts src/renderer/pixel` 绿，`git status --porcelain` 为空，写 `MUTATION_RESTORED_CLEAN`。本任务命令校验标记、源码恢复与测试绿。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
+        set -e
+        E=$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence
+        test -s "$E/mutation-drill.log"
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK MUTATION_RESTORED_CLEAN; do grep -q "$m" "$E/mutation-drill.log"; done
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain
+        if [ ! -f android/app/libs/tstunnel.aar ]; then mkdir -p android/app/libs; cp "$HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar" android/app/libs/tstunnel.aar; fi
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" ANDROID_HOME="$HOME/Android/Sdk" ANDROID_SDK_ROOT="$HOME/Android/Sdk" android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest --console=plain
+        test -d node_modules || npm ci > /tmp/home-route-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home src/renderer/src/home.test.ts src/renderer/pixel
+        test -z "$(git status --porcelain)"
+        echo MUTATION_GREEN_OK
+  Verification:
+    per-change-regression:
+      text: 按 tech/ci-regression 的 `per-change-no-full-e2e`（2026-12-30 新口径）：普通变更不跑完整 e2e（留发版前）；本单未改 e2e spec、不跑定向 e2e。在 worktree 原样执行 per-change 回归 = config.yaml 的 review_evidence.project_regression.command（622B）去掉 `xvfb-run -a npm run test:e2e && ` 段（590B 命令见本任务）；必须退出 0。贴关键数字：vitest 文件/测试数与 % Lines（门槛 80）、Android core 文件/tests/失败数、Go 5 项 ok、像素 6 项、BUILD SUCCESSFUL、整条退出码；因本单新增测试，数字可与基线不同（基线 vitest 183 文件/2595 条、Android core 1575 条），必须全绿。若失败停手定位并回报；不修改 config.yaml 完整回归命令、不删 e2e 段。脱敏摘要写 change 的 evidence/verification/regression-summary.md（提交），原始日志写仓外 `$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence/regression.log`（0600，不提交、不含敏感码）。
+      status: pending
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+    scope-and-clean-gate:
+      text: |-
+        范围与干净树门：
+        ① 相对 `git merge-base HEAD dev` 的变更文件（git diff --name-only）必须非空，且只能落在：变更目录 `.strict-spec-driven/changes/home-route-manual-selection/`；`android/core/src/main/kotlin/work/keepwriting/core/`、`android/core/src/test/kotlin/work/keepwriting/core/`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/`；`src/main/home/`、`src/main/view-state.ts`、`src/main/ipc.ts`、`src/main/index.ts`、`src/main/pixel-channels.ts`、`src/main/pixel-ipc.ts`、`src/main/office-update-ipc.ts`、`src/preload/index.ts`、`src/preload/pixel.ts`；`src/renderer/src/home.ts`、`src/renderer/src/home.test.ts`、`src/renderer/src/env.d.ts`；`src/renderer/pixel/Settings*.tsx`、`src/renderer/pixel/settings*.ts`、`src/renderer/pixel/i18n.ts`、`src/renderer/pixel/env.d.ts`、`src/renderer/pixel/HomeRoute*.test.tsx`。越界必须为空；若确需其它文件，停下向架构师报告（走 /strict-spec-modify），不自行扩范围。
+        ② 禁改（不得出现在 diff）：`tools/`、`docs/`、`e2e/`、`scripts/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs/`、`tech/`、`scenes/`、`lessons/`、`src/main/home/enroll.ts`、`src/main/home/identity.ts`、`main`/tag/更新通道。不得改 `src/main/home/enroll.ts`（远程登记另行 change）。
+        ③ `git status --porcelain` 为空（android/app/libs/tstunnel.aar 若临时复制不得出现为未跟踪；node_modules 等被忽略物不算）。跑前提交所有改动与证据（不提交 libs 复制物）。
+        ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记本条后，再跑 `strict-spec-cli verify home-route-manual-selection`，确认 valid:true、7/7 complete、0 pending、0 open；贴原样 JSON。贴越界输出、文件清单与退出码。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
+        set -e
+        umask 077
+        git diff --name-only "$(git merge-base HEAD dev)" > /tmp/home-route-manual-selection-scope.txt
+        test -s /tmp/home-route-manual-selection-scope.txt
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/home-route-manual-selection/|android/core/src/main/kotlin/work/keepwriting/core/|android/core/src/test/kotlin/work/keepwriting/core/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/|android/app/src/test/kotlin/work/keepwriting/dshanywhere/|src/main/home/|src/main/view-state\.ts$|src/main/ipc\.ts$|src/main/index\.ts$|src/main/pixel-channels\.ts$|src/main/pixel-ipc\.ts$|src/main/office-update-ipc\.ts$|src/preload/(index|pixel)\.ts$|src/renderer/src/(home\.ts|home\.test\.ts|env\.d\.ts)$|src/renderer/pixel/(Settings[^/]*\.tsx|settings[^/]*\.ts|i18n\.ts|env\.d\.ts|HomeRoute[^/]*\.test\.tsx)$)' /tmp/home-route-manual-selection-scope.txt)" = 0
+        test "$(grep -cE '^(tools/|docs/|e2e/|scripts/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/)|src/main/home/(enroll|identity)\.ts$)' /tmp/home-route-manual-selection-scope.txt)" = 0
+        test -z "$(git status --porcelain)"
+        echo SCOPE_OK
+        wc -l < /tmp/home-route-manual-selection-scope.txt

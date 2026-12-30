@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: home-route-manual-selection
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 路线偏好与固定路线：home-route-selection 增加手动路线偏好（默认 Auto；可选 LAN、公网中转、Tailscale）。Auto 沿用现有错开启动、先通过 TLS 核对者胜出、粘住、3 秒失败再试、网络变化重置的语义不变。固定路线只尝试选定路线，不启动其他路线；该路线未配置/不可用立即报「这条路线不可用」而不拨号；超时、拒绝、DNS、证书不受信任都只报该路线原因并停止，绝不自动改走其他路线；networkChanged 不改变固定选择。
+    - 状态与错误：RouteStatus 增加偏好与各路线失败原因（区分 LAN/公网中转/Tailscale），UI 可显示当前路线、已选偏好、失败原因（Impostor/超时/不可达/未配置等按路线区分）；固定路线失败时提供一键切回 Auto 或其他路线；Auto 全部失败时仍展示各路线原因。
+    - 持久化与生效：Android 与 Electron 都把路线偏好保存在家里数据目录（route-preference 文件，0600；默认 auto；缺失/非法→auto；解绑清除），跨重启保留。保存偏好后对下一次连接立即生效，并递增连接代次使旧偏好在途选择结果不能覆盖新选择；不强制断开当前已建立连接；设置页提供「立即重连」按钮，点击触发一次重连（走既有连接/重连入口）。
+    - Android UI（设置页家里电脑卡片，经典/像素同一设置页）：新增「连接路线」行与选择弹窗，选项文案「自动（推荐）」「局域网」「公网中转」「Tailscale」；显示当前路线/已选偏好/失败原因；失败处提供切回自动或重选；设置页提供「立即重连」；未绑定禁用并提示。
+    - Electron UI：经典首次设置/设置窗口的家里区块增加同样四项选择、当前路线/偏好/失败原因显示、「立即重连」与失败处快捷切回；像素设置面板增加「连接路线」区（通过像素 IPC 读写主进程唯一状态）并提供相同能力；未绑定/未登记（无设备证书）时禁用并提示先完成绑定登记。主进程扩展 HomeAccess/HomeConnector/HomeView/IPC 支持偏好读写、状态与错误、立即重连。
+    - 规格与安全：delta-spec 更新 home-route-selection（新增 manual-route-choice，调整 staggered-routes/sticky-route 为自动偏好的语义）、phone-home-access 的 route-visible、desktop-home-access 的 route-visible；所有路线仍只信内置家里根/设备证书（dsh 不让步系统信任），手动选择不绕过校验；无网关/证书/准入/80/90/95 改动；无 delta-tech（在既有标准内实现）；design 记录不写 delta-scene 的理由。
+    - 测试：Android core（固定路线不换路/未配置不拨号/证书不受信任停止/网络变化不改固定/preference 持久化与非法回退/解绑清除/切换偏好递代隔离/Auto 回归）；Android app UI 文案与选择；Electron 主进程 routes/access/runtime/IPC 同矩阵；经典与像素 UI 交互；变异演练；per-change 回归（590B，不含完整 e2e）。
+  why:
+    - 老板 2026-12-30 明确要求「我的要求是允许我自行选择连接路线。」当前 home-route-selection 只定义自动选路：staggered-routes 按 LAN/公网中转/Tailscale 错开约 0/0.8/2 秒启动、先通过 TLS 者胜出并粘住；sticky-route 只记胜出路线，网络变化/回前台会重置。用户无法按自己的网络环境锁定某条路线，也不能阻止失败时自动换路。
+    - 源码核对：Android android/core/.../HomeConnector.kt（RouteKind/RouteStatus/Race/sticky/networkChanged）经 Discovery.kt→HomeDirectory→HomeAccess 构建；UI 仅 HomeCard.kt 显示「当前路线」、ConnectionDetailsDialog.kt 显示路线文本，无偏好存储与选择入口。Electron src/main/home/routes.ts 的 HomeConnector 同一逻辑；src/renderer/src/home.ts 只显示 route，HomeView（view-state.ts）无偏好/失败原因；像素设置面板无家里路线区。
+    - Chief 2026-12-30 按老板要求裁决三点并批准 strict L2 full：固定失败不自动回退；保存后下一次连接生效+递代隔离+不强制断开当前连接+设置页「立即重连」；入口在设置页，未绑定/未登记禁用提示。该功能不改变网关准入或证书信任，不解决 Mac 登记/浏览器证书（另行处理）。
+scope:
+  in:
+    - Android core：HomeConnector.kt 新增 RoutePreference 与偏好/固定路线/失败原因逻辑；HomeAccess.kt 持久化 route-preference 并读写偏好、通知状态；Discovery/HomeDirectory 适配；core 测试。
+    - Android app：AppGraph.kt（偏好状态与 setter）、HomeCard.kt（连接路线入口/选项/失败原因/快捷切回/立即重连/未绑定禁用）、HomeBinding.kt 或 ConnectionDetailsDialog.kt 路线与错误文案；app 测试与编译。
+    - Electron 主进程：src/main/home/routes.ts、access.ts、directory.ts 如需、runtime.ts（偏好持久化、HomeView、立即重连）、view-state.ts、ipc.ts、index.ts、preload/index.ts、preload/pixel.ts、pixel-channels.ts/office-update-ipc.ts 如需；主进程 vitest。
+    - Electron 渲染：src/renderer/src/home.ts（经典家里区块选择/错误/快捷切回/立即重连）及测试；src/renderer/pixel/SettingsPrefsTab.tsx（或合适现有设置页签）新增连接路线区与文案/测试；i18n 文案。
+    - delta-spec：home-route-selection（ADD manual-route-choice；MODIFIED staggered-routes、sticky-route）、phone-home-access（MODIFIED route-visible）、desktop-home-access（MODIFIED route-visible）。
+    - 验证：Android core/app 测试、Electron typecheck/build/vitest、变异演练、per-change 回归（590B，不含完整 e2e，依据 tech/ci-regression per-change-no-full-e2e）、范围/干净树门。
+  out:
+    - 不改网关/证书/设备名单/准入；不解决 Mac 桌面端登记、浏览器设备证书/网页登录、SSH 隧道或旧 13080 入口；不执行 80/90/95、不动 frp/ACL/SSH/防火墙/Redmi。
+    - 不改 Auto 既有行为（错开启动、胜出粘住、3 秒重试、网络变化重置）；不增加失败自动回退或自动换路；不因保存偏好强制断开当前连接。
+    - 不降低任何路线的 TLS 校验（dsh 仍只信家里根+设备证书，不使用系统信任 fallback）；不改 discovery/update/diagnostics 的既有信任表。
+    - 不改 DSH/DS Bot 本体；不发布、不合 main、不打 tag、不动更新通道；不新增完整 e2e。
+unchanged_behavior:
+  - Auto 偏好（默认）下现有选路行为、状态显示、错误语义与所有既有 route 测试保持；LAN 证书不对继续换其他路线，公网中转/Tailscale 证书不对继续停止报安全错误并保持不换路规则。
+  - 所有路线（含手动选定）仍须通过家里根与设备证书核对规范主机名；未绑定/未登记时无法选择路线；绑定、登录、会话、更新/诊断与网关代理流程不变。
+  - 既有存储/会话/证书文件不变，仅新增/清除 route-preference；未改动网关与部署，现网行为不受影响。

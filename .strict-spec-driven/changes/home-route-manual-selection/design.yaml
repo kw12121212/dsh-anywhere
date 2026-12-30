@@ -1,0 +1,59 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: home-route-manual-selection
+approach:
+  - 路线偏好模型：core/主进程新增 RoutePreference（auto/lan/relay/tailscale，默认 auto），存于家里数据目录的 route-preference 文件（0600，单值；读取时缺失/损坏/非法回 auto；解除绑定删除）。HomeAccess 暴露读取与 setRoutePreference；HomeConnector 接收/保存偏好。变更偏好时递增 generation 并重置当次状态（不强制断开已建立连接），使旧偏好的在途选路结果不能覆盖新选择；「立即重连」按钮走现有重连入口触发一次新的连接尝试。
+  - 选路语义（Android HomeConnector 与 Electron HomeConnector 对称实现）：读取偏好为 auto 时完全走现有 staggered Race + sticky + 网络变化重置逻辑，不改动；固定路线时只构造该路线的单元素 order，不启动其他路线；若目标路由列表中没有该路线，直接以 RouteFailure.UNAVAILABLE（Android）/ unavailable（TS）失败且不拨号；若有则只拨该路线并按现有 TLS 校验（家里根+设备证书），失败原因（TIMEOUT/REFUSED/DNS/UNTRUSTED/OTHER）仅记录该路线并停止，不 fallback；UNTRUSTED 仍置 phase UNTRUSTED 并标该路线；networkChanged 只重置连接状态/代次，不改变固定偏好。
+  - 状态与错误：RouteStatus 增加 preference 与 failures（路线→原因）；固定失败时 route 记录选定路线、phase=OFFLINE/UNTRUSTED、failures 含该路线原因；Auto 全部失败时 failures 含各路线原因。routeText/UI 把路线名与原因逐条显示（区分证书不受信任/超时/拒绝/DNS/未配置）；固定失败视图与设置页提供快捷「切回自动」和「重试/立即重连」。
+  - Android UI：设置页 HomeCard「家里电脑」增加「连接路线」行与弹窗，四选项「自动（推荐）」「局域网」「公网中转」「Tailscale」，展示已选偏好/当前路线/失败原因与「立即重连」「切回自动」；未绑定时不显示可选操作并提示需绑定。AppGraph 增加 homeRoutePreference 状态与 set century（调用 HomeAccess，写入后更新 UI）；routeText 处理 failures 与 UNAVAILABLE。
+  - Electron 主进程/UI：HomeAccess 增加 routePreference/setRoutePreference/重连入口与 route-preference 持久化；runtime 的 HomeView 增加 routePreference、routeProblem（失败原因文本）；IPC 增加读写与重连（经典 preload + 像素 channels/preload）；经典 src/renderer/src/home.ts 加 <select id="home-route-pref"> 与错误/快捷按钮；像素设置面板（SettingsPrefsTab 内）新增「连接路线」区并调用像素 IPC 读写；未绑定或 unavailable（无设备证书/未登记）时禁用并提示先绑定登记。
+  - 规格与安全：delta-spec 修改 home-route-selection、phone-home-access、desktop-home-access；所有路线证书校验不变，不引入系统信任 fallback；不改网关/证书/准入/80/90/95/frp/Redmi；单 change、只合 dev；不写 delta-scene（build 时决定理由：use-app-home-and-away 场景描述默认自动选路的主流程，手动偏好是用户的显式覆盖设置，由新增 manual-route-choice 规格与 route-visible 场景覆盖；不改变场景主流程）；无 delta-tech。
+  - 测试与验收：Android core/app 与 Electron 主进程/渲染分别覆盖 Auto 回归、固定三路线只走自己、未配置不拨号、失败不换路、证书不受信任按路线显示、网络变化不改固定、偏好持久化/非法回退/解绑清除、偏好切换递代隔离、UI 选择/错误/快捷切回/立即重连/未绑定禁用；变异演练证明有牙；per-change 回归（590B）全绿。
+decisions:
+  route-preference-model:
+    decision: RoutePreference = auto|lan|relay|tailscale，默认 auto；存家里数据目录 route-preference（0600），非法/缺失回 auto，解除绑定清除。
+    rationale: 偏好属于这台设备的绑定配置，跨重启必须保留；与一行配置/设备密钥同一家目录、0600，不写日志/界面敏感内容；非法值回退 auto 保证升级/旧文件不破坏连接。
+  fixed-no-fallback:
+    decision: 手动固定路线时只尝试该路线：不启动其他路线、失败不自动切回 auto/其他；未配置路线立即 UNAVAILABLE 且不拨号；证书不受信任即停止并标该路线。
+    rationale: 老板要求自行选择路线、不能偷偷换路；Auto 默认仍保持原有健壮性；固定是用户明确选择，换路属于违背意图，失败应由 UI 说清原因并让用户手动切回。
+  preference-change-generation:
+    decision: setRoutePreference 递增 HomeConnector generation 并重置状态，旧代次在途结果不能覆盖新选择；保存后对下一次连接生效，不强制断开当前连接；设置页提供「立即重连」按钮走现有重连入口。
+    rationale: Chief 裁决第 2 点；不强制断流避免丢当前会话，但必须保证 UI 与路由选择一致；「立即重连」给用户主动应用偏好的入口。
+  status-with-reasons:
+    decision: RouteStatus 增加 preference 与 failures（路线→原因），区分 UNAVAILABLE/TIMEOUT/REFUSED/DNS/UNTRUSTED/OTHER；UI 按路线名+原因显示。
+    rationale: 满足「失败明确原因、Impostor/不可达/超时按路线区分」；保留既有 phase 与 route 字段兼容既有测试/界面。
+  ui-surfaces:
+    decision: Android 设置页家里电脑卡片（经典/像素共用设置页）；Electron 经典首次设置+设置窗口家里区块；Electron 像素设置面板新增连接路线区；未绑定/未登记禁用并提示。
+    rationale: 统一入口均在设置页；Electron 像素设置需通过像素 IPC 复用主进程唯一状态；桌面未登记时无法连接，禁用可避免误导用户以为改路线能接入。
+  trust-unchanged:
+    decision: 所有路线（含手动）仍只信内置家里根并把设备证书用于 mTLS；discovery/update/diagnostics 的土壤信任表按原规格不变；未选定路线不拨号。
+    rationale: 安全边界不得因手动选路降低；dsh 不得用系统信任 fallback；固定只限制候选，不改变校验规则。
+  no-gateway:
+    decision: 不改 tools/dsh-authgw、网关、证书、设备名单或准入；不改 80/90/95/frp/Redmi/main/tag/更新通道。
+    rationale: 本功能纯客户端选路与 UI；桌面端登记与浏览器证书问题另行处理，不能用选路绕过准入。
+  no-delta-scene-tech:
+    decision: 不写 delta-scene 与 delta-tech。
+    rationale: use-app-home-and-away 等场景描述默认自动选路与家庭使用主流程；手动偏好是设置覆盖，由新增 manual-route-choice 与 route-visible 场景表达；实现遵循既有技术标准，不新增通用工程规则。
+  test-gating:
+    decision: Android core/app gradle 测试 + Electron vitest/typecheck/build + 变异演练 + per-change 590B（per-change-no-full-e2e）+ 范围/干净树门。
+    rationale: 按 2026-12-30 新测试口径普通变更不跑完整 e2e；覆盖两端核心逻辑与 UI 文案/状态；变异演练证明固定不换路/持久化/递代隔离有牙。
+alternatives:
+  - option: 失败后自动回退 Auto 或尝试其他路线
+    reason: 违背老板「不能偷偷改走其他路线」与 Chief 裁决第 1 点；会让用户以为固定在 LAN 却悄悄走 Tailscale；拒绝。
+  - option: 保存偏好时强制断开当前连接并重连
+    reason: 可能中断正在进行的消息/会话；Chief 裁决明确不强制断开；改由「立即重连」按钮由用户主动触发。
+  - option: 只在 Android 做，桌面端以后再说
+    reason: 老板与 Chief 明确 Android 和桌面端都能选；两端核心逻辑同源，同一 change 实现并测试，桌面端 UI 在登记后即可用。
+  - option: 把设备证书/准入与选路一起改
+    reason: 会扩大改动面并把两个问题耦合；Mac 登记与浏览器证书另行处理；本 change 只做客户端选路。
+  - option: 新增通用路由抽象/技术标准
+    reason: 现有 HomeConnector 已经是两端共享语义的新增偏好字段即可满足；不新增标准，避免无谓抽象。
+risks:
+  - 固定路线选择后用户当前连接仍在旧路线直到下次重连：设置页同时显示「当前连接路线」与「已选偏好」，不同时提示点「立即重连」；不强制断开避免丢消息，用户若期望立刻切换需按按钮。
+  - 桌面端未登记设备证书时无法实际连接，路线选择 UI 只能禁用并提示；本 change 的桌面端真机验收要等 Mac 登记后进行（届时另行安排），当前以 vitest/typecheck/build 与桌面端已有测试覆盖逻辑。
+  - 两端实现需对称（Android/Electron 的路由与状态语义、文案），偏差会造成平台行为不同；测试矩阵需两端一致，副脑实现评审核对。
+  - RouteStatus 扩展字段会影响既有测试/序列化（如状态比较、onRoute 回调）；必须保持默认值兼容现有 Auto 行为测试，并更新失败文案测试。
+  - 偏好文件读写失败/非法值：读失败按 auto；写失败要保证当前连接不受影响并在 UI 提示保存失败，不把偏好误当已保存（具体错误文本由实现定，测试覆盖写入失败路径）。
+  - 未做真机/真实网络多路线组合验收（Android 手机可测 Tailscale 与不可达 LAN/Relay；桌面端等登记）；按规则不做完整 e2e，风险留到发版前完整回归与真机验收。

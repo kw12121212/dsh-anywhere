@@ -1,0 +1,25 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: desktop-home-access
+operations:
+  ADDED: {}
+  MODIFIED:
+    route-visible:
+      strength: MUST
+      statement: 绑定后，经典设置窗口与首次设置、像素设置面板显示家里主机名、当前路线或正在切换、已选路线偏好（自动/局域网/公网中转/Tailscale）、按路线区分的失败原因（证书不受信任、超时、拒绝、不可用等）、地址获取时间以及是否在用旧地址；提供「连接路线」选择（自动推荐/局域网/公网中转/Tailscale）、失败时一键切回自动或其他路线与「立即重连」按钮。未绑定或未完成设备证书登记时禁用路线选择并提示先完成绑定/登记（选路不能绕过准入）。自动偏好下网络恢复或系统唤醒后重新从局域网选起；手动固定路线时只走该路线，失败也不换路；偏好跨重启保存在家里数据中，保存后对下一次连接生效且不强制断开当前连接，旧偏好在途结果不能覆盖新选择。
+      scenarios:
+        classic-route-selector:
+          - GIVEN: 桌面端已绑定并登记设备证书
+          - WHEN: 打开经典设置窗口家里区块
+          - THEN: 显示当前路线、已选偏好、失败原因与连接路线四项选择；选择固定路线后可点立即重连或切回自动
+        pixel-route-selector:
+          - GIVEN: 桌面端已绑定并登记设备证书并以像素外壳打开设置
+          - WHEN: 打开设置面板的连接路线区
+          - THEN: 与经典一致地读取/保存路线偏好并显示当前路线、失败原因、立即重连与切回自动；状态与主进程唯一偏好一致
+        desktop-unbound:
+          - GIVEN: 桌面端未绑定或设备证书未登记
+          - WHEN: 查看路线选择入口
+          - THEN: 禁用路线选择并提示先完成绑定/登记，不能通过选路绕过网关准入
+  REMOVED: {}
