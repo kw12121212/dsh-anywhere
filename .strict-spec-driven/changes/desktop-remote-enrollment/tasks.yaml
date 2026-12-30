@@ -130,7 +130,7 @@ sections:
         ② 禁改（不得出现在 diff）：`android/`、`e2e/`、`scripts/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs/`、`tech/`、`scenes/`、`lessons/`、`src/main/home/routes.ts`、`src/renderer/pixel/`、其它 `tools/dsh-authgw/` 文件（只允许 RUNBOOK.md）、`main`/tag/更新通道。
         ③ `git status --porcelain` 为空。跑前提交所有改动与证据。
         ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记后，再跑 `strict-spec-cli verify desktop-remote-enrollment`，确认 valid:true、6/6 complete、0 pending、0 open；贴原样 JSON 与越界输出/文件清单/退出码。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
         set -e
