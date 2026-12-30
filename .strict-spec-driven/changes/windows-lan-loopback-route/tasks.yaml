@@ -92,7 +92,7 @@ sections:
         - M7 桌面端回退使用系统信任或不带设备证书 → 对应测试红
         - M8 桌面端多次回退/预算后不回退/改固定偏好或路由 → 对应测试红
         （另确认新增的「主尝试同步抛错回退」用例通过；变异可用 /tmp 副本，注意还原；Go 改动后 `go test ./...` 与 Electron `npm run typecheck`、`npx vitest run src/main/home` 全绿。）提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
         set -e
