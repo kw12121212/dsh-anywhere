@@ -7,7 +7,7 @@ operations:
   ADDED:
     route-failure-diagnostics:
       strength: MUST
-      statement: Android 端在路线选择失败（进入 RouteStatus.failures 的失败、整轮超时的在途路线与路线不可用）时，仅当诊断上报已配置或已绑定家里电脑时，经现有诊断上报渠道产生 kind=error 报告：message 为不含变化数字与地址的稳定短标题（含路线与阶段），breadcrumbs 逐行记录路线、偏好模式、失败分类、阶段（dns、tcp、tls、certificate、timeout、unavailable、other）、异常简单类名链、脱敏后的错误信息、每次尝试耗时（毫秒）、网络类型（wifi、cellular、ethernet、other、none）、系统 VPN 是否存在与内置 Tailscale 状态名；不得包含任何地址、主机名、IP、端口、URL、凭据、Cookie、设备证书、私钥、聊天内容或登记码；被取消或竞速落败的尝试不上报；同一会话按（路线、阶段、失败分类、异常首类、网络类型）至多上报一次且路线失败报告总数不超过 16；不改变选路行为、顺序、偏好、重试、超时或连接结果，不改网关、diagserve 协议或部署、不新增界面或导出；诊断未配置且未绑定家里时零行为。
+      statement: Android 端在 dsh 服务的路线选择失败（dsh 端口进入 RouteStatus.failures 的失败、整轮超时的在途路线与路线不可用）时，仅当诊断上报已配置或已绑定家里电脑时，经现有诊断上报渠道产生 kind=error 报告：message 为不含变化数字与地址的稳定短标题（含路线与阶段），breadcrumbs 逐行记录路线、偏好模式、失败分类、阶段（dns、tcp、tls、certificate、timeout、unavailable、other）、异常简单类名链、脱敏后的错误信息、每次尝试耗时（毫秒）、网络类型（wifi、cellular、ethernet、other、none）、系统 VPN 是否存在与内置 Tailscale 状态名；不得包含任何地址、主机名、IP、端口、URL、凭据、Cookie、设备证书、私钥、聊天内容或登记码；被取消或竞速落败的尝试不上报；发现、更新、诊断服务端口的路线失败不上报、不占去重槽；同一会话按（路线、阶段、失败分类、异常首类、网络类型）至多上报一次且路线失败报告总数不超过 16（并发调用下上限仍成立）；不改变选路行为、顺序、偏好、重试、超时或连接结果，不改网关、diagserve 协议或部署、不新增界面或导出；诊断未配置且未绑定家里时零行为。
       scenarios:
         route-failure-captured:
           - GIVEN: 已绑定家里并开启诊断上报
@@ -25,5 +25,13 @@ operations:
           - GIVEN: 诊断未配置且未绑定家里
           - WHEN: 路线选择失败
           - THEN: 不生成、不落盘、不发送任何路线失败报告，连接与选路行为不变
+        route-failure-only-dsh-service:
+          - GIVEN: 绑定家里并开启诊断上报，对发现、更新或诊断端口（默认 18791）的路线选择失败发生
+          - WHEN: 该端口路线失败
+          - THEN: 不产生路线失败诊断报告、不占用 dsh 路线的去重槽；随后 dsh 端口（默认 13080）的同类失败仍按规则上报一次
+        route-failure-concurrent-safe:
+          - GIVEN: 多条连接并发失败，同时进入路线失败诊断门控
+          - WHEN: 并发调用门控并多次失败
+          - THEN: 不抛异常、同一分类至多上报一次且路线失败报告总数不超过 16
   MODIFIED: {}
   REMOVED: {}

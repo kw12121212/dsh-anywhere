@@ -13,6 +13,7 @@ summary:
     - AppGraph 将回调接入 DiagnosticsManager 与网络/隧道上下文；DiagnosticsManager 新增 recordRouteFailure，message 用稳定可聚合短标题，详情逐行写入现有 DiagReport 的 breadcrumbs，沿用现有诊断队列、端点开关、脱敏与批量发送。
     - 报告内容只含白名单字段与脱敏文本：不出现任何地址、主机名、IP、端口、URL、凭据、Cookie、设备证书、私钥、聊天内容或异常原文中的敏感片段；同一会话按（路线、阶段、失败分类、异常首类、网络类型）去重并设会话上限 16 条，被取消/竞速落败的尝试不上报。
     - 不新增网关端点、不改 diagserve 协议或部署、不改证书/准入、不新增 App 页面或导出；诊断端点未配置且未绑定家里时零行为（不生成、不落盘、不发送）。
+    - 只上报 dsh 服务端口（dsh 默认 13080）的路线失败：HomeAccess 沿用 onStatus 的端口过滤把 onRouteFailure 限定到 dsh 端口；发现、更新、诊断端口（默认 18791）的路线失败不触发回调、不占去重槽或会话计数，避免诊断上报自身递归与 18791 失败吞掉 dsh 失败。
   why:
     - 2026-12-30 老板手机固定「公网中转」快速失败（连接失败），自动模式可经 Tailscale 使用；现有 RouteFailure 只保留分类（OTHER），原始异常被丢弃，无法判断失败在 DNS、TCP、TLS 握手还是证书校验，也无法区分对端关闭、网络路径中断或证书问题。
     - 老板明确要求先增加诊断增强、获得详细问题后再修，不猜修；1.28.0 milestone 已把 android-route-failure-diagnostics 立为优先项，排在固定公网中转修复之前。

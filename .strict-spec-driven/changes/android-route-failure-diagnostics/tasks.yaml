@@ -10,15 +10,15 @@ sections:
         在 Android core 实现路线失败诊断的采集与格式化（不改选路行为）：
         1) 新建 `android/core/src/main/kotlin/work/keepwriting/core/RouteFailureDiagnostics.kt`：
         - `enum class RouteFailureStage { DNS, TCP, TLS, CERTIFICATE, TIMEOUT, UNAVAILABLE, OTHER }`（输出小写名）。
-        - `data class RouteFailureInfo(route: RouteKind, preference: RoutePreference, failure: RouteFailure, stage: RouteFailureStage, exceptionTypes: List<String>, message: String, elapsedMs: Long, dialMs: Long = 0, tlsMs: Long = 0)`。
-        - `data class RouteFailureFacts(networkType: String, systemVpn: Boolean, tailnet: String)`。
-        - `data class RouteFailureReport(message: String, breadcrumbs: List<String>)`。
-        - `object RouteFailureText`：稳定短标题（路线 + 阶段，不含耗时/数字/地址/异常原文）；breadcrumbs 逐行白名单（route、mode（auto/fixed）、preference、failure、stage、exception_chain、error、elapsed_ms、dial_ms、tls_ms、network、system_vpn、tailnet，均经 DiagText.breadcrumb 脱敏截断）；异常消息脱敏：先 DiagText.sanitize，再把请求主机与路线主机替换为 `<host>`、IPv4/IPv6（含端口）遮罩为 `<addr>`；阶段推导按尝试所处阶段与异常链（UnknownHostException→DNS；证书类 CertificateException/CertPathValidatorException/CertPathBuilderException/SSLPeerUnverifiedException→CERTIFICATE；拨号阶段非 DNS→TCP；握手阶段其他 SSL/IO→TLS；超时→TIMEOUT；不可用→UNAVAILABLE；其余→OTHER）；异常链只取简单类名、最多 8 层。
-        - `class RouteFailureDiagnostics(enabled: () -> Boolean = { true }, cap: Int = 16)`：`accept(info, facts): RouteFailureReport?` — 未启用直接返回 null（不消耗去重/计数）；同一会话按（路线、阶段、失败分类、异常首类、网络类型）去重；会话计数达到上限 16 后返回 null；`reset()` 清空。
-        2) `HomeConnector.kt`：`Attempt` 记录开始时刻（System.nanoTime）、阶段与 dialMs/tlsMs；`HomeConnector` 构造参数在 `onStatus` 之前增加 `onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> }`（保持 `onStatus` 仍是最后参数、既有尾随 lambda 绑定不变、其余参数默认值不变）；仅在失败进入 failures 时回调：单个路线失败分类后（被取消/竞速落败的尝试已 continue 跳过，不上报）、整轮超时为每个在途路线记 timeout 时、以及固定路线不可用（UNAVAILABLE，无拨号）时；回调必须 try/catch 保护、不得阻塞、不得改变 failures、异常、状态、选路顺序、偏好或缺省行为。
-        3) `Discovery.kt` 的 `HomeDirectory` 构造参数增加可选 `onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> }` 并透传给 `HomeConnector`；`HomeAccess` 构造参数增加同名可选参数默认空并传给 `HomeDirectory`（在 open 时保留）；其余调用点不破。
-        4) 新增/扩展 core 测试：新建 `android/core/src/test/kotlin/work/keepwriting/core/RouteFailureDiagnosticsTest.kt`，测试方法必须含这些名字：`routeFailureRecordsTlsStageAndExceptionChain`、`routeFailureRecordsCertificateStage`、`routeFailureRecordsDnsStage`、`routeFailureRecordsTcpStage`、`routeFailureRecordsTimeoutWithCurrentPhase`、`routeFailureSkipsCancelledLosers`、`routeFailureRecordsFixedAndAutoMode`、`routeFailureMasksAddressesAndCredentials`、`routeFailureDiagnosticsDisabledDoesNothing`、`routeFailureReportStableTitleBreadcrumbsCapAndDedup`；用现有 TestPki/假网络/假时钟构造 TLS 失败、证书失败、DNS 失败、TCP 拒绝、静默超时、竞速取消等场景（可在 HomeConnectorTest.kt 增补连接场景、在新文件测格式化与门控）。
-        5) 既有 core 测试全部通过；不得改既有选路断言。提交只暂存本 change 文件，然后 `strict-spec-cli apply android-route-failure-diagnostics core-route-failure-diagnostics` 标记。
+        - `data class RouteFailureInfo(route: RouteKind, preference: RoutePreference, failure: RouteFailure, stage: RouteFailureStage, exceptionTypes: List<String>, message: String, elapsedMs: Long, dialMs: Long = 0, tlsMs: Long = 0)`（message 已脱敏；毫秒夹到 >=0）。
+        - `data class RouteFailureFacts(networkType: String, systemVpn: Boolean, tailnet: String)`、`data class RouteFailureReport(message: String, breadcrumbs: List<String>)`。
+        - `object RouteFailureText`：稳定短标题（路线+阶段，不含耗时/数字/地址/异常原文）；`sanitizeMessage(raw, requestHost, routeHost)`（先 DiagText.sanitize，再显式遮罩 Cookie:/Set-Cookie: 头、__Host-dsh_gw_session= 等会话 Cookie、PEM 块（BEGIN/END 整段）、requestHost/routeHost（含端口）、IPv4（含端口）、[ipv6]:port 与裸 IPv6）；异常链取简单类名最多 8 层，并把各层非空 message 以 ` | ` 合并后脱敏；breadcrumbs 逐行白名单（route、mode、preference、failure、stage、exception_chain、error、elapsed_ms、dial_ms、tls_ms、network、system_vpn、tailnet，均经 DiagText.breadcrumb 截断）。
+        - 阶段判定优先级：UNAVAILABLE → 异常链含证书类（CertificateException/CertPathValidatorException/CertPathBuilderException/SSLPeerUnverifiedException）→ CERTIFICATE → UnknownHostException → DNS → SocketTimeoutException 或整轮超时 → TIMEOUT（error 写 timeout: dial 或 timeout: tls，毫秒夹到 >=0）→ 握手阶段或 SSLException → TLS → 拨号阶段 → TCP → OTHER。
+        - `class RouteFailureDiagnostics(enabled: () -> Boolean = { true }, cap: Int = 16)`：`accept(info, facts): RouteFailureReport?`（synchronized：未启用返回 null 且不消耗去重/计数；按（路线、阶段、失败分类、异常首类、网络类型）去重；计数达 16 返回 null）；`reset()` 也同步清空。
+        2) `HomeConnector.kt`：`Attempt` 记录开始时刻（System.nanoTime）、阶段与 dialMs/tlsMs，phase 与时间戳用 @Volatile（或等价锁）保证整轮超时分支跨线程读取安全；构造参数在 `onStatus` 之前增加 `onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> }`（保持 onStatus 最后、既有尾随 lambda 不变）；仅在失败进入 failures 时回调：单个失败分类后（被取消/竞速落败的已 continue 跳过）、整轮超时为每个在途路线记 timeout 时、固定路线不可用（UNAVAILABLE）时；回调前用 RouteFailureText 先把异常消息脱敏（传入请求 host 与 route.host）并构造 RouteFailureInfo；回调 try/catch 保护、不得阻塞、不得改变 failures/异常/状态/顺序/偏好。
+        3) `Discovery.kt` 的 `HomeDirectory` 构造参数增加 `onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> }`，放在 `onStatus` 与 `clock` 之前并透传给 `HomeConnector`（保持 clock 仍是最后参数，HomeDirectoryTest 的尾随 lambda 绑定不变）；`HomeAccess` 构造参数在 `onSpeedTest` 之后增加同名可选参数默认空；`HomeAccess.open()` 传给 HomeDirectory 的 onRouteFailure 用与 onStatus 相同的端口过滤 `if (port == port(opened))` 限定仅 dsh 端口失败，发现/更新/诊断端口不触发、不占去重槽。
+        4) core 测试：新建 `android/core/src/test/kotlin/work/keepwriting/core/RouteFailureDiagnosticsTest.kt`，测试方法必须含：`routeFailureRecordsTlsStageAndExceptionChain`、`routeFailureRecordsCertificateStage`、`routeFailureRecordsDnsStage`、`routeFailureRecordsTcpStage`、`routeFailureRecordsTimeoutWithCurrentPhase`、`routeFailureSkipsCancelledLosers`、`routeFailureRecordsFixedAndAutoMode`、`routeFailureMasksAddressesAndCredentials`、`routeFailureDiagnosticsDisabledDoesNothing`、`routeFailureReportStableTitleBreadcrumbsCapAndDedup`、`routeFailureReportsOnlyDshPort`、`routeFailureDiagnosticsIsThreadSafe`。覆盖：阶段优先级与 TIMEOUT 位置、异常链与耗时、超时上报、取消/落败不上报、固定与自动、主机/IPv4/IPv6/URL/token/Cookie/Set-Cookie/PEM 脱敏、稳定标题、去重上限、并发安全、未配置零行为、发现/更新/诊断端口（18791）失败不触发也不占 dsh 去重槽（可在 HomeConnectorTest 增补连接场景）。
+        5) 既有 core 测试全部通过；不改既有选路断言。提交后 `strict-spec-cli apply android-route-failure-diagnostics` 标记。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics"
@@ -31,7 +31,7 @@ sections:
         grep -q 'onRouteFailure' "$CORE/HomeConnector.kt"
         grep -q 'onRouteFailure' "$CORE/Discovery.kt"
         grep -q 'onRouteFailure' "$CORE/HomeAccess.kt"
-        for t in routeFailureRecordsTlsStageAndExceptionChain routeFailureRecordsCertificateStage routeFailureRecordsDnsStage routeFailureRecordsTcpStage routeFailureRecordsTimeoutWithCurrentPhase routeFailureSkipsCancelledLosers routeFailureRecordsFixedAndAutoMode routeFailureMasksAddressesAndCredentials routeFailureDiagnosticsDisabledDoesNothing routeFailureReportStableTitleBreadcrumbsCapAndDedup
+        for t in routeFailureRecordsTlsStageAndExceptionChain routeFailureRecordsCertificateStage routeFailureRecordsDnsStage routeFailureRecordsTcpStage routeFailureRecordsTimeoutWithCurrentPhase routeFailureSkipsCancelledLosers routeFailureRecordsFixedAndAutoMode routeFailureMasksAddressesAndCredentials routeFailureDiagnosticsDisabledDoesNothing routeFailureReportStableTitleBreadcrumbsCapAndDedup routeFailureReportsOnlyDshPort routeFailureDiagnosticsIsThreadSafe
         do
           grep -rq "fun $t(" "$CT"
         done
@@ -40,11 +40,11 @@ sections:
     app-route-failure-diagnostics:
       text: |-
         Android app 接线路线失败诊断（不改 UI、不改 Electron/网关/diagserve）：
-        1) 新建 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/RouteFailureContext.kt`：纯函数 `routeFailureFacts(connected: Boolean, wifi: Boolean, cellular: Boolean, ethernet: Boolean, vpn: Boolean, tailnet: String): RouteFailureFacts`（无网络→networkType=none；wifi/cellular/ethernet 依序优先；都无→other；systemVpn=vpn；tailnet 原样透传）与 `routeFailureFacts(cm: ConnectivityManager?, tailnet: String): RouteFailureFacts`（activeNetwork 的 NetworkCapabilities 读 TRANSPORT_WIFI/CELLULAR/ETHERNET/VPN，异常安全返回 none；不记录任何地址）。
-        2) `DiagnosticsManager.kt`：新增 `private val routeFailureDiagnostics = RouteFailureDiagnostics(enabled = { endpoint != null })`；新增 `fun recordRouteFailure(info: RouteFailureInfo, facts: RouteFailureFacts)`：先 `val report = routeFailureDiagnostics.accept(info, facts) ?: return`，再 `handler.post { enqueue(DiagKinds.ERROR, report.message, stackTrace = "", breadcrumbs = report.breadcrumbs) }`；`enqueue` 增加可选 `breadcrumbs: List<String> = emptyList()` 参数并写入 `DiagReport.breadcrumbs`（既有调用语义不变；零行为由 accept 的 enabled 保证；不新增文件、日志或界面）。
-        3) `AppGraph.kt`：构造 HomeAccess 时传 `onRouteFailure = { _, _, info -> recordRouteFailure(info) }`，并在类内加私有方法 `private fun recordRouteFailure(info: RouteFailureInfo)`（避免属性初始化顺序问题）：`DiagnosticsManager.get(appContext).recordRouteFailure(info, routeFailureFacts(connectivityManager, tunnel.state.name))`；不得在回调线程做 I/O（recordRouteFailure 只在 worker 线程入队）。
+        1) 新建 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/RouteFailureContext.kt`：纯函数 `routeFailureFacts(connected: Boolean, wifi: Boolean, cellular: Boolean, ethernet: Boolean, vpn: Boolean, tailnet: String): RouteFailureFacts`（无网络→networkType=none；wifi/cellular/ethernet 优先；都无→other；systemVpn=vpn；tailnet 原样）与 `routeFailureFacts(cm: ConnectivityManager?, tailnet: String): RouteFailureFacts`（activeNetwork 的 NetworkCapabilities 读 TRANSPORT_WIFI/CELLULAR/ETHERNET/VPN，异常安全返回 none；不记录任何地址）。
+        2) `DiagnosticsManager.kt`：新增 `private val routeFailureDiagnostics = RouteFailureDiagnostics(enabled = { endpoint != null })`；`fun recordRouteFailure(info: RouteFailureInfo, facts: RouteFailureFacts)`：`val report = routeFailureDiagnostics.accept(info, facts) ?: return`，然后 `handler.post { enqueue(DiagKinds.ERROR, report.message, stackTrace = "", breadcrumbs = report.breadcrumbs) }`；`enqueue` 增加可选 `breadcrumbs: List<String> = emptyList()` 写入 DiagReport.breadcrumbs（既有调用语义不变）；`setHome(url)` 变化时与 `clearEndpoint()` 时调用 `routeFailureDiagnostics.reset()`（重绑/重开诊断后可重新采集）；零行为由 enabled 保证；不新增文件、日志或界面。
+        3) `AppGraph.kt`：构造 HomeAccess 时传 `onRouteFailure = { _, _, info -> recordRouteFailure(info) }`，并加私有方法 `private fun recordRouteFailure(info: RouteFailureInfo)` 直接调用已持有的 `diagnostics.recordRouteFailure(info, routeFailureFacts(connectivityManager, tunnel.state.name))`（属性初始化后才会被回调，避免声明顺序问题；不得在回调线程做 I/O）。
         4) 新建 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/RouteFailureContextTest.kt`，含测试方法 `routeFailureFactsMapsNetworkAndVpn`，覆盖 connected=false→none、wifi/cellular/ethernet 优先序、other、vpn 布尔与 tailnet 透传。
-        5) 跑 core 与 app 单测；若缺 `android/app/libs/tstunnel.aar` 按命令从主仓复制（不入 git）。提交只暂存本 change 文件，然后 `strict-spec-cli apply android-route-failure-diagnostics app-route-failure-diagnostics` 标记。
+        5) 跑 core 与 app 单测；缺 `android/app/libs/tstunnel.aar` 按命令从主仓复制（不入 git）。提交后 `strict-spec-cli apply android-route-failure-diagnostics` 标记。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics"
@@ -53,6 +53,7 @@ sections:
         ATEST=android/app/src/test/kotlin/work/keepwriting/dshanywhere
         grep -q 'recordRouteFailure' "$APP/DiagnosticsManager.kt"
         grep -q 'RouteFailureDiagnostics' "$APP/DiagnosticsManager.kt"
+        grep -q 'routeFailureDiagnostics.reset' "$APP/DiagnosticsManager.kt"
         grep -q 'onRouteFailure' "$APP/AppGraph.kt"
         grep -q 'routeFailureFacts' "$APP/RouteFailureContext.kt"
         grep -q 'breadcrumbs' "$APP/DiagnosticsManager.kt"
@@ -64,15 +65,15 @@ sections:
   Testing:
     mutation-drill:
       text: |-
-        变异演练（证明新增判据会被测试抓到）：把日志写到 `~/.local/share/dsh-handoff/android-route-failure-diagnostics/evidence/mutation-drill.log`（目录 0700、文件 0600），每项先确认对应测试变红（FAILED）再恢复，最后源码恢复到干净状态、测试全绿；日志必须含 M1_RED_OK…M7_RED_OK、MUTATION_RESTORED_CLEAN、ANDROID_ROUTE_DIAG_MUTATION_GREEN_OK：
-        - M1 去掉异常消息/地址脱敏（或把主机替换去掉）→ routeFailureMasksAddressesAndCredentials 必红
+        变异演练（证明新增判据会被测试抓到）：把日志写到 `~/.local/share/dsh-handoff/android-route-failure-diagnostics/evidence/mutation-drill.log`（目录 0700、文件 0600），每项先确认对应测试变红（FAILED）再恢复，最后源码干净、测试全绿；日志必须含 M1_RED_OK…M7_RED_OK、MUTATION_RESTORED_CLEAN、ANDROID_ROUTE_DIAG_MUTATION_GREEN_OK：
+        - M1 去掉异常消息/地址脱敏（或去掉 Cookie/Set-Cookie/PEM 遮罩）→ routeFailureMasksAddressesAndCredentials 必红
         - M2 把证书阶段并入 tls（或把 UnknownHost 记 TCP）→ 阶段测试必红
         - M3 让被取消/竞速落败的尝试也上报 → routeFailureSkipsCancelledLosers 必红
-        - M4 去掉去重或取消 16 条上限 → routeFailureReportStableTitleBreadcrumbsCapAndDedup 必红
+        - M4 去掉去重、取消 16 条上限或去掉 accept 的同步 → 去重/上限/并发测试必红
         - M5 让 enabled 永远为 true（未配置也上报）→ routeFailureDiagnosticsDisabledDoesNothing 必红
-        - M6 整轮超时不记上报或 timeout 阶段记错 → routeFailureRecordsTimeoutWithCurrentPhase 必红
+        - M6 整轮超时不记上报或把超时判成 TCP/TLS → routeFailureRecordsTimeoutWithCurrentPhase 必红
         - M7 稳定标题混入 elapsedMs 数字 → 稳定标题测试必红
-        每次变异后还原（可用 /tmp 副本或改后恢复），最后 `git status --porcelain` 为空且 core/app 测试全绿；提交只暂存本 change 文件（含证据路径记录），然后 `strict-spec-cli apply android-route-failure-diagnostics mutation-drill` 标记。
+        另核对只上报 dsh 端口（18791 失败不触发不占槽）测试存在且通过。每次变异后还原，最后 `git status --porcelain` 为空且 core/app 测试全绿；提交后 `strict-spec-cli apply android-route-failure-diagnostics` 标记。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics"
@@ -88,15 +89,16 @@ sections:
         echo ANDROID_ROUTE_DIAG_MUTATION_GREEN_OK
   Verification:
     per-change-regression:
-      text: 合并前 per-change 回归（590B，按老板口径不含完整 e2e；命令与同工程既有 per-change 回归一致，仅 worktree 路径不同）。原样执行下面命令并确认退出码 0；在 `~/.local/share/dsh-handoff/android-route-failure-diagnostics/evidence/regression.log`（0600）保留真实日志，写脱敏摘要到 change 内（如 `evidence/verification/regression-summary.md`），记录各阶段关键数字（vitest 文件/用例、行覆盖率、Android core 用例数、Go 5 项、像素 6 项）。若某步失败先停下定位并回报，不跳过。提交后 `strict-spec-cli apply android-route-failure-diagnostics per-change-regression` 标记。
+      text: 合并前 per-change 回归（590B，按老板口径不含完整 e2e；命令与同工程既有 per-change 回归一致，仅 worktree 路径不同）。原样执行下面命令并确认退出码 0；在 `~/.local/share/dsh-handoff/android-route-failure-diagnostics/evidence/regression.log`（0600）保留真实日志，写脱敏摘要到 change 内（如 `evidence/verification/regression-summary.md`），记录各阶段关键数字（vitest 文件/用例、行覆盖率、Android core 用例数、Go 5 项、像素 6 项）。若某步失败先停下定位并回报，不跳过。提交后 `strict-spec-cli apply android-route-failure-diagnostics` 标记。
       status: pending
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
     scope-and-clean-gate:
       text: |-
         范围与干净树门（提交全部改动后跑）：
-        - 以 `git merge-base HEAD dev` 为基线，列出所有 changed files；必须全部落在本 change 白名单：`.strict-spec-driven/changes/android-route-failure-diagnostics/`、`android/core/src/main/kotlin/work/keepwriting/core/{RouteFailureDiagnostics,HomeConnector,Discovery,HomeAccess}.kt`、`android/core/src/test/kotlin/work/keepwriting/core/{RouteFailureDiagnosticsTest,HomeConnectorTest,DeviceTestKit}.kt`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/{AppGraph,DiagnosticsManager,RouteFailureContext}.kt`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/RouteFailureContextTest.kt`。
+        - 以 `git merge-base HEAD dev` 为基线列出 changed files；必须全部落在白名单：`.strict-spec-driven/changes/android-route-failure-diagnostics/`、`android/core/src/main/kotlin/work/keepwriting/core/{RouteFailureDiagnostics,HomeConnector,Discovery,HomeAccess}.kt`、`android/core/src/test/kotlin/work/keepwriting/core/{RouteFailureDiagnosticsTest,HomeConnectorTest,DeviceTestKit,HomeDirectoryTest,HomeAccessTest}.kt`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/{AppGraph,DiagnosticsManager,RouteFailureContext}.kt`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/RouteFailureContextTest.kt`。
         - 禁止任何 `tools/`、`docs/`、`package(-lock).json`、主规格/技术标准/场景/教训/roadmap、`src/`、`e2e/`、Android 其它生产文件/Manifest/Gradle、`main`/tag/更新通道改动。
-        - `git status --porcelain` 必须为空。跑 `strict-spec-cli verify android-route-failure-diagnostics` 贴原样 JSON（要求 valid:true、5/5 complete、0 pending、0 open）并贴文件清单与退出码。完成后 `strict-spec-cli apply android-route-failure-diagnostics scope-and-clean-gate` 标记。
+        - `git status --porcelain` 必须为空。
+        - 先跑本任务命令确认 `SCOPE_OK`，再执行 `strict-spec-cli apply android-route-failure-diagnostics` 标记，最后跑 `strict-spec-cli verify android-route-failure-diagnostics`，贴原样 JSON（要求 valid:true、5/5 complete、0 pending、0 open）、文件清单与退出码。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics"
@@ -104,7 +106,7 @@ sections:
         umask 077
         git diff --name-only "$(git merge-base HEAD dev)" > /tmp/android-route-failure-diagnostics-scope.txt
         test -s /tmp/android-route-failure-diagnostics-scope.txt
-        test "$(grep -vcE '^(\.strict-spec-driven/changes/android-route-failure-diagnostics/|android/core/src/main/kotlin/work/keepwriting/core/(RouteFailureDiagnostics|HomeConnector|Discovery|HomeAccess)\.kt$|android/core/src/test/kotlin/work/keepwriting/core/(RouteFailureDiagnosticsTest|HomeConnectorTest|DeviceTestKit)\.kt$|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(AppGraph|DiagnosticsManager|RouteFailureContext)\.kt$|android/app/src/test/kotlin/work/keepwriting/dshanywhere/RouteFailureContextTest\.kt$)' /tmp/android-route-failure-diagnostics-scope.txt)" = 0
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/android-route-failure-diagnostics/|android/core/src/main/kotlin/work/keepwriting/core/(RouteFailureDiagnostics|HomeConnector|Discovery|HomeAccess)\.kt$|android/core/src/test/kotlin/work/keepwriting/core/(RouteFailureDiagnosticsTest|HomeConnectorTest|DeviceTestKit|HomeDirectoryTest|HomeAccessTest)\.kt$|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(AppGraph|DiagnosticsManager|RouteFailureContext)\.kt$|android/app/src/test/kotlin/work/keepwriting/dshanywhere/RouteFailureContextTest\.kt$)' /tmp/android-route-failure-diagnostics-scope.txt)" = 0
         test "$(grep -cE '^(tools/|docs/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/|roadmap/)|src/|e2e/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(HomeCard|HomeBinding|SettingsScreen)\.kt$|android/app/src/main/AndroidManifest\.xml$|android/app/build\.gradle\.kts$)' /tmp/android-route-failure-diagnostics-scope.txt)" = 0
         test -z "$(git status --porcelain)"
         echo SCOPE_OK
