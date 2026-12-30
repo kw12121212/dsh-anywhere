@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: authgw-enroll-two-sided-confirm
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-30 在「维护dsh-anywhere」群按 5 分钟版远程登记老板手机（boss-huawei）时，终端输入 y 后立即显示「登记完成，设备 ID：171f2bd5b6ca2a75」并退出、撤 13083；手机同时显示「等待中断：超过 5 分钟没有确认，或电脑上的命令已退出」。实际全程约 70 秒，不是 5 分钟超时：审计 enroll_enrolled 14:11:40.451207 → enroll_closed .451469（0.26 ms），tailscaled 14:11:40.483945 提交 serve-config、.486 撤 13083 监听（写完响应后约 35 ms）；手机走 DERP 中继没读完响应，也没有完成最后的指纹确认与保存。老板原话：「双端都要确定绑定完全成功后才能退出，刚才明显是没有确认，命令行就退出了。」当前流程终端 y 即签发、报完成并退出，不等手机确认送达，属流程/协议设计缺陷（没有最终回执）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 远程登记只有在手机确认保存成功并收到网关回执、网关激活设备，且手机收到激活成功并回签收后，终端才显示「登记完成」、退出并撤 13083；手机也只在收到网关的激活成功后才显示绑定成功。任一环节失败（手机未确认、命令中断、超时、网络断开、激活后未签收）不得出现「终端成功、手机等待中断」或相反的不一致：未回执则丢弃待确认设备且不写设备名单，已激活但未签收则撤销该设备；手机未得到确认则恢复原绑定（配置、登记与密钥）并明确报失败，不把命令退出误报成含糊的「等待中断」。本地登记（含电脑端）不变。测试覆盖 y 后未确认不完成/不关窗、回执前断开清理、命令早退清理、回执重试幂等、签收缺失撤销、审计顺序可证。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 2026-12-30 老板手机远程登记出现「终端成功、手机等待中断」；Chief 要求立即按老板「双端都要确定绑定完全成功后才能退出」落实为硬验收，先修根因再重试；10 分钟窗口变更另行独立完成，不作为根因修复。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改本地局域网 13082 登记流程与电脑端 src/main/home 登记客户端；不改配对码 6 位/3 次上限、128 位一次性注册码、ECDSA 持有证明、终端人工确认、PROXY v2 与来源只审计、远程 10 分钟窗口与 13083 映射生命周期；不改网关登录/代理/证书/设备管理等其它行为；不在本 change 部署/升级/重启服务、不开 13083、不重试登记、不做 80、不碰 13080/18791/Tailscale/ACL/frp/防火墙/dsh-web/Redmi/老板手机；不改 DSH/DS Bot 本体；不发布、不合 main、不打 tag；不新增 e2e。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按老板硬要求与 Chief 指示做最小可行修复，仅远程登记（enrollhost）走两段确认：y 后网关暂存 pending 设备（不写设备名单）并回手机证书与动态码；手机指纹确认并本地保存成功后发签名回执 ack；网关验回执后激活设备（写入设备名单）并回激活成功；手机收到激活成功才显示成功并发签收 receipt；网关收到签收才允许终端显示登记完成、退出并撤 13083。依赖先合入的 authgw-remote-enroll-10min（远程窗口 10 分钟）。铁匠实现、副脑独立预审与评审、架构师出方案并审核；单 L2 full change，只合 dev；实现完成后先交副脑评审，部署另行报批。
+    status: resolved
+    kind: requirement
+    answered_by: human

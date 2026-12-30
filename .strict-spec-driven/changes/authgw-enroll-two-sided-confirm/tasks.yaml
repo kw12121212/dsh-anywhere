@@ -1,0 +1,218 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: authgw-enroll-two-sided-confirm
+sections:
+  Implementation:
+    red-repro-two-sided-confirm:
+      text: |-
+        开工前提：worktree 必须已基于含 `authgw-remote-enroll-10min` 的最新 dev（`tools/dsh-authgw/enroll.go` 里已有 `remoteEnrollWindow = 10 * time.Minute` 与按 o.remote 选窗口；本分支基线若还没有，先停手报架构师，等 10 分钟变更归档合入 dev 后把本分支 rebase 到最新 dev 再开工，不自行复制那笔改动）。
+        先写**能编译的红复现测试**，不改任何生产代码：
+        在 tools/dsh-authgw/ 新建 two_sided_test.go（package main），复用现有夹具（newRig、r.remoteWindow/remoteWindowRaw、r.remote、remoteDevice 的 HTTP 发送模式、proxyHeaderBytes、openStore、r.enrollEvents、r.enrollClosed 等），用 map[string]string + 原始 JSON 发请求，**不得引用任何尚未存在的新 Go 类型/常量/函数**（必须对当前旧代码可编译，红在行为断言而不是编译错误）。
+        至少覆盖两条关键断言（测试函数名以 TestRemoteTwoSided 开头）：
+        - 终端 y 后手机收到 200 的 `/enroll` 响应时，尚未回执：网关尚未写设备/设备名单没有该设备、controlCall 还没完成、13083 登记口还没关（旧代码这里会过 0.26ms 就完成并关窗，测试应红在断言）；
+        - 向 `/enroll/ack` 发送签名回执（新协议的 ack 消息）且网关未实现该端点时，期望 200 激活成功但实际 404/连不上（旧代码红）。
+        把红复现结果写到 `$HOME/.local/share/dsh-handoff/authgw-enroll-two-sided-confirm/evidence/red-repro.log`（目录 0700、文件 0600），并提交 two_sided_test.go（只暂存该文件）。本任务命令即用来证明「红得有原因」：go test 必须非 0、日志出现 `--- FAIL: TestRemoteTwoSided`、且不是 build failed / no tests to run。红复现后立刻继续下一任务，不改生产；后续把它转为绿并保留为回归。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm/tools/dsh-authgw"
+        set -e
+        grep -q 'remoteEnrollWindow' enroll.go
+        test -z "$(gofmt -l .)"
+        test -f two_sided_test.go
+        E=$HOME/.local/share/dsh-handoff/authgw-enroll-two-sided-confirm/evidence
+        mkdir -p "$E"
+        chmod 700 "$E"
+        if go test -count=1 -run 'TestRemoteTwoSided' . > "$E/red-repro.log" 2>&1; then
+          echo "红复现没有失败"
+          exit 1
+        fi
+        grep -q -- '--- FAIL: TestRemoteTwoSided' "$E/red-repro.log"
+        if grep -q 'build failed' "$E/red-repro.log"; then echo "编译就失败，不是行为红"; exit 1; fi
+        if grep -q 'no tests to run' "$E/red-repro.log"; then echo "没有跑到测试"; exit 1; fi
+        chmod 600 "$E/red-repro.log"
+        echo RED_REPRO_OK
+    gateway-two-sided-protocol:
+      text: |-
+        按 design 改 tools/dsh-authgw 生产代码（仅此任务改生产；不动 Android、文档）：
+        1) enroll.go（远程两段确认，只对 o.remote）：
+        - 常量：新增 `enrollFinalizeTimeout = 2 * time.Minute`（测试可改短）；保留 remoteEnrollWindow 10 分钟。
+        - 能力握手：remoteEnrollRequest 增加 `Confirm string \`json:"confirm,omitempty"\``；远程预检与登记请求必须 `req.Confirm == "ack-v1"`，否则在消耗 token 之前返回 426（JSON `ok:false, code:"client_update_required"`），记 `enroll_client_old`（或等价）审计，不请求终端确认、不签发、不动 used。
+        - y 之后：不再 addDevice、不再 h.finish(id,nil)。生成 device_id、TOTP、证书后只放入 handler 的内存 pending（含 label/ssh/spki/secret/cert、状态 pending→activated→done，互斥锁保护），响应 enrollResponse 增加 `Pending bool \`json:"pending,omitempty"\`` 并置 true；审计 `enroll_pending`（device_id/source/fingerprint）。设备任何持久状态（state.json/devices.json/ssh-allow）都不得在 ack 前写入。
+        - 新端点 POST /enroll/ack 与 /enroll/receipt（同一 remote handler / TLS / PROXY v2 与窗口内；请求体 `{token,spki,proof,device_id}`，proof 为 ECDSA 对该端点的域分隔消息的签名：ack 用 "dsh-enroll-ack-v1\x00"+token+"\x00"+device_id+"\x00"+spki，receipt 用 "dsh-enroll-receipt-v1\x00"+token+"\x00"+device_id+"\x00"+spki；校验 token==h.token、pending.device_id、pending 公钥==spki 与签名）。ack：pending 态→store.addDevice（激活）→ 审计 `enroll_ack`（result accepted；重复回执记 retry）与 `enroll_activated` → 回 `{ok:true, activated:true, device_id}`；已激活状态重复 ack 必须幂等返回同一成功且不重复 addDevice/不重复 enroll_activated；窗口已关/已回滚/无 pending 回 410 `{"ok":false,"code":"closed"}`。坏签名/错 device_id/错 spki 回 403/400 且不改变状态（审计 `enroll_ack` result rejected，不含签名内容）。receipt：仅 activated 状态有效，审计 `enroll_receipt`，回 `{ok:true}`，并保证只触发一次 `h.finish(id,nil)`（重复 receipt 幂等成功、不再次 finish）；pending 状态收 receipt 拒绝（409/410）。
+        - 最终确认时限与清理：y 被接受后，ack/receipt 等待用独立的 `enrollFinalizeTimeout`（从 y 接受起算，不沿用远程窗口剩余时间；CLI 控制连接取消/ctx 取消仍立即中止）。时限到或 ctx 取消：pending 未 ack → 丢弃（不写设备，审计 `enroll_rolled_back` reason=no_ack/cancelled，返回 errEnrollNotConfirmed）；已激活未 receipt → 调 store.revoke(id) 撤销（并断开该设备 0 连接/会话，审计 `enroll_rolled_back` 带 reason=no_receipt/cancelled 与 device_id/revoked 结果，返回 errEnrollNoReceipt）。用 once/CAS 防止与 receipt 并发重复 finish。新增错误变量 `errEnrollNotConfirmed`（如「手机没有确认保存，登记未生效；请重新运行登记命令」）与 `errEnrollNoReceipt`（如「手机没有完成最终签收，登记已撤销；请重新运行登记命令」）。
+        - 本地（!o.remote）流程完全不变：不校验 confirm、不加 pending、y 后照旧 addDevice + 响应（不带 pending）+ h.finish；/enroll/ack 与 /enroll/receipt 在本地窗口不存在（404）。13083 映射生命周期不变（h.finish 推给 enroller.run 的 done 仅在签收后触发，run 返回时才关闭 srv；现有 defer/映射逻辑保持）。
+        2) control.go / main.go：控制口 enroll 分支不变（仍等 en.run 返回并回「登记完成，设备 ID：」；失败时 error 经既有 controlCall 返回）。按需更新 main.go 的 onboard 用法/提示（说明远程要等手机确认并签收后才显示登记完成；失败按 errEnrollNotConfirmed/errEnrollNoReceipt 输出由 c.fail 完成）；不改控制协议字段。
+        3) 不改 pairing.go 的 3 次上限、tailnet.go 的映射命令、Android、文档。实现后跑通红复现测试，只提交本任务改动。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm/tools/dsh-authgw"
+        set -e
+        test -z "$(gofmt -l .)"
+        go build ./...
+        grep -q 'remoteEnrollWindow' enroll.go
+        grep -q 'enrollFinalizeTimeout' enroll.go
+        grep -q 'ack-v1' enroll.go
+        grep -q 'client_update_required' enroll.go
+        grep -q '/enroll/ack' enroll.go
+        grep -q '/enroll/receipt' enroll.go
+        grep -q 'dsh-enroll-ack-v1' enroll.go
+        grep -q 'dsh-enroll-receipt-v1' enroll.go
+        grep -q 'errEnrollNotConfirmed' enroll.go
+        grep -q 'errEnrollNoReceipt' enroll.go
+        grep -q '"enroll_pending"' enroll.go
+        grep -q '"enroll_ack"' enroll.go
+        grep -q '"enroll_activated"' enroll.go
+        grep -q '"enroll_receipt"' enroll.go
+        grep -q '"enroll_rolled_back"' enroll.go
+        test -f two_sided_test.go
+        grep -q 'func TestRemoteTwoSided' two_sided_test.go
+        go test -count=1 -run 'TestRemoteTwoSided' .
+    gateway-two-sided-tests:
+      text: |-
+        补齐并迁移 tools/dsh-authgw 测试（不改生产行为；若发现实现缺，按 design 修并说明）：
+        1) 新增/完成 two_sided_test.go，至少包含这些测试函数（名字固定，便于门禁）：
+        - TestRemoteTwoSidedPendingUntilAck：y 后响应含 pending=true 与证书/密钥；ack 前设备不在 store/data.Devices、devices.json、ssh-allow 中，controlCall 未返回，13083/登记口未关；本次 token 与设备号已生成。
+        - TestRemoteTwoSidedAckActivatesAndCliWaitsReceipt：有效 ack 200 {activated:true} 后设备进入设备名单且可登录；controlCall 仍未返回、登记口未关、无 enroll_receipt；发 receipt 200 后 controlCall 才返回「登记完成，设备 ID：<id>」且随后登记口关闭。
+        - TestRemoteTwoSidedBadAckRejected：错 proof / 错 device_id / 错 spki / 无 pending 的 ack 均不激活、不改设备名单；已关闭后 ack 返回 410 code=closed。
+        - TestRemoteTwoSidedAckRetryIsIdempotent：同一 ack 连发两次均 200 activated，只写一台设备、只出现一次 enroll_activated；receipt 连发两次不重复完成/不重复事件。
+        - TestRemoteTwoSidedCancelBeforeAckLeavesNoDevice：y 后未 ack 时取消 control ctx → run 返回错误（errEnrollNotConfirmed 等价），无设备、登记口关、审计 enroll_pending → enroll_rolled_back → enroll_closed，CLI 非成功。
+        - TestRemoteTwoSidedNoAckTimesOut：把 enrollFinalizeTimeout 调短（defer 复原），y 后不发 ack → 时限到清理、无设备、错误、审计 rolled_back，登记口关闭（测试几秒内）。
+        - TestRemoteTwoSidedMissingReceiptRevokesDevice：有效 ack 后不发 receipt，把 enrollFinalizeTimeout 调短 → 时限到后该设备被撤销（device list 状态 revoked/不可登录）、controlCall 返回失败错误、审计 enroll_activated → enroll_rolled_back → enroll_closed。
+        - TestRemoteTwoSidedOldClientRefusedBeforeTokenUse：远程预检/登记请求不带 confirm=ack-v1 → 426 client_update_required；不消耗 token（随后带 confirm 的请求仍能预检/登记）、不请求终端确认、不签发；本地登记不要求 confirm（现有本地测试保持绿）。
+        - TestRemoteTwoSidedAuditOrder：完整成功与失败路径的 enroll_* 事件顺序分别含 open/preflight/attempt/pair_prompt/pair_verified/confirm/pending/ack/activated/receipt/closed 与 …/confirm/pending/(ack/activated)/rolled_back/closed；无敏感值。
+        2) 迁移现有远程用例走新协议（保持其原有断言价值）：
+        - remote_test.go、pairing_test.go、onboard_remote_test.go、confirm_test.go（remote 分支/远程中断用例）、enroll_window_test.go（远程相关）里的远程请求须带 confirm=ack-v1；期待完成的用例在拿到 pending 后按顺序发 ack、receipt，再等 controlCall/CLI 完成；期待超时/取消/断开的用例保持原有断言（不产生可用设备）。
+        - 本地登记/电脑端 enroll 相关用例不动；onboard 远程映射用例（13083 撤销等）在成功路径需完成 ack+receipt 后才算成功。
+        - 所有改包级变量（window/finalize timeout）的用例 defer 复原默认值，相互不污染；总测试时长几秒。
+        提交测试改动。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm/tools/dsh-authgw"
+        set -e
+        test -z "$(gofmt -l .)"
+        go vet ./...
+        for t in TestRemoteTwoSidedPendingUntilAck TestRemoteTwoSidedAckActivatesAndCliWaitsReceipt TestRemoteTwoSidedBadAckRejected TestRemoteTwoSidedAckRetryIsIdempotent TestRemoteTwoSidedCancelBeforeAckLeavesNoDevice TestRemoteTwoSidedNoAckTimesOut TestRemoteTwoSidedMissingReceiptRevokesDevice TestRemoteTwoSidedOldClientRefusedBeforeTokenUse TestRemoteTwoSidedAuditOrder; do
+          grep -rq "func $t(" .
+        done
+        grep -q 'func TestRemoteTwoSided' two_sided_test.go
+        go test -count=1 ./...
+    android-two-sided-confirm:
+      text: |-
+        改 Android 远程登记客户端与 App（只改允许文件；本地 13082 流程不变）：
+        1) android/core/src/main/kotlin/work/keepwriting/core/DeviceEnrollment.kt：
+        - 仅远程（scanned.enrollHost != null）在 /enroll/preflight 与 /enroll 的请求体加 `"confirm" to "ack-v1"`；远程响应必须含 `"pending": true` 且字段合法才接受，否则抛 EnrollException(BAD_REPLY)（旧网关没有 pending 时不得保存）。
+        - 新增方法 `fun ack(grant: Grant)` 与 `fun receipt(grant: Grant)`：用 grant.key.private 签名域分隔消息（ack: "dsh-enroll-ack-v1\u0000"+token+"\u0000"+deviceId+"\u0000"+spki；receipt: "dsh-enroll-receipt-v1\u0000"+token+"\u0000"+deviceId+"\u0000"+spki，消息字节为 UTF-8 串后接 DER 公钥字节，与 Go 端一致）；POST `{token, spki(base64), proof(base64), device_id}` 到 `/enroll/ack` 与 `/enroll/receipt`（走同一 post()/TLS/内嵌隧道与 13083；连接/读取超时各自有界，如 20 秒；ack 对连接中断/超时有限重试（如最多 3 次、短退避，测试可缩短），窗口关闭/HTTP 410 code=closed 或拒绝不重试）。
+        - EnrollException.Reason 新增 `NOT_CONFIRMED`（含义：手机没能得到家里的激活确认，绑定未完成；旧绑定保持不变）。ack 的 410/closed、拒绝或重试耗尽均映射为 NOT_CONFIRMED（不得映射成 INTERRUPTED/等待中断）；receipt 失败由调用方忽略（不回滚）。
+        - 不改本地（无 enrollHost）流程：不声明能力、不发 ack/receipt。
+        2) android/core/src/main/kotlin/work/keepwriting/core/HomeAccess.kt + DeviceIdentity.kt：
+        - Binding.finish() 的远程分支：先保留旧设备记录与旧密钥（DeviceIdentity 提供保留旧密钥的两阶段替换/提交/回滚，例如 replace 支持 keepOld 或在 ack 成功能前不删旧 alias），seal + beforeSave + store.save + 新记录写入成功后再调用 enrollment.ack(g)；ack 失败（异常/NOT_CONFIRMED）时恢复原有配置（store 旧值或 clear）、原有设备记录与旧密钥，删除新密钥，使旧绑定仍完全可用，然后抛 EnrollException(NOT_CONFIRMED)（不得把新半成品留在本机）；ack 成功才删除旧密钥、进入 active/discover/login，并调用 enrollment.receipt(g)（尽力而为，失败忽略，不影响成功结论）。
+        - 本地 finish() 路径保持现状（不 ack/receipt、失败语义不变）。
+        - 不改 GatewaySession/会话登录的其他行为。
+        3) android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeBinding.kt（必要时 HomeBindScreen.kt）：
+        - bindMessage 为 NOT_CONFIRMED 增加明确文案（含「没有确认成功」：绑定没有完成，家里没有确认成功，已恢复原来的绑定；请重新运行登记命令；英文对应译句），并让 HomeBinding 对该原因进入 Step.Failed（不是 Unconfirmed/误报等待中断）；Step.Done 仍只在 b.finish() 成功返回（ack 成功）后出现；Step.Confirming 期间不显示成功。
+        4) 测试（android/core/src/test/kotlin/work/keepwriting/core/）：
+        - DeviceEnrollmentTest.kt 新增 `fun remoteEnrollmentUsesTwoSidedProtocol()`（断言远程 preflight/enroll 请求体带 confirm=ack-v1、响应无 pending 时拒绝、ack/receipt 的 proof 签名可用公钥验证且域分隔正确、ack 410/closed 映射 NOT_CONFIRMED、本地不发 confirm/ack/receipt）与 `fun remoteAckRetriesTransientThenSucceeds()`（可选但要求 ack 重试行为被覆盖）。
+        - HomeAccessTest.kt 新增 `fun remoteConfirmFailureRestoresPreviousBinding()`（已有旧绑定时 ack 失败：旧配置/旧设备记录/旧密钥仍可用，新密钥被删，抛 NOT_CONFIRMED，新配置不生效）与 `fun remoteConfirmSuccessCommitsNewBinding()`（只有 ack 成功后才替换并进入成功，随后发 receipt；本地路径不调 ack/receipt）。
+        - 现有远程测试桩需支持 /enroll 返回 pending:true 及 /enroll/ack、/enroll/receipt 响应；本地测试保持绿。
+        5) 构建/测试环境：JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem，ANDROID_HOME=$HOME/Android/Sdk；app 模块若缺 android/app/libs/tstunnel.aar，从 $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar 复制临时使用（未跟踪文件不提交）。只提交允许范围内的改动，不提交 libs 复制物。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm"
+        set -e
+        CORE=android/core/src/main/kotlin/work/keepwriting/core
+        CTEST=android/core/src/test/kotlin/work/keepwriting/core
+        APP=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        grep -q 'ack-v1' "$CORE/DeviceEnrollment.kt"
+        grep -q '/enroll/ack' "$CORE/DeviceEnrollment.kt"
+        grep -q '/enroll/receipt' "$CORE/DeviceEnrollment.kt"
+        grep -q 'NOT_CONFIRMED' "$CORE/DeviceEnrollment.kt"
+        grep -q 'fun ack(' "$CORE/DeviceEnrollment.kt"
+        grep -q 'fun receipt(' "$CORE/DeviceEnrollment.kt"
+        grep -q 'dsh-enroll-ack-v1' "$CORE/DeviceEnrollment.kt"
+        grep -q 'dsh-enroll-receipt-v1' "$CORE/DeviceEnrollment.kt"
+        grep -q 'NOT_CONFIRMED' "$CORE/HomeAccess.kt"
+        grep -q 'receipt' "$CORE/HomeAccess.kt"
+        grep -q 'NOT_CONFIRMED' "$APP/HomeBinding.kt"
+        grep -q '没有确认成功' "$APP/HomeBinding.kt"
+        grep -q 'fun remoteEnrollmentUsesTwoSidedProtocol()' "$CTEST/DeviceEnrollmentTest.kt"
+        grep -q 'fun remoteAckRetriesTransientThenSucceeds()' "$CTEST/DeviceEnrollmentTest.kt"
+        grep -q 'fun remoteConfirmFailureRestoresPreviousBinding()' "$CTEST/HomeAccessTest.kt"
+        grep -q 'fun remoteConfirmSuccessCommitsNewBinding()' "$CTEST/HomeAccessTest.kt"
+        if [ ! -f android/app/libs/tstunnel.aar ]; then
+          mkdir -p android/app/libs
+          cp "$HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar" android/app/libs/tstunnel.aar
+        fi
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" ANDROID_HOME="$HOME/Android/Sdk" ANDROID_SDK_ROOT="$HOME/Android/Sdk" android/gradlew -p android :app:compileDebugKotlin :app:testDebugUnitTest --console=plain
+    two-sided-docs:
+      text: |-
+        同步文档与用法文案（只改 docs/public-access-runbook.md、tools/dsh-authgw/RUNBOOK.md，以及 main.go 的 onboard 用法文案若未在上一步完成）：
+        1) docs/public-access-runbook.md 远程登记节：
+        - 步骤 7/8 后补明：终端输入 y 后不是立刻完成；手机须确认指纹/锁屏并把凭据保存成功→向家里回执→收到家里激活成功才显示「绑定成功」并回签收→终端收到签收后才显示「登记完成，设备 ID」并退出、撤 13083；期间不要关闭终端或断开手机。
+        - 结果表更新：原来的「终端显示登记完成，手机却没有成功」行删除（新协议不应出现）；新增/改写为：手机未确认保存/终端被中断/超过最终确认时限（约 2 分钟）→ 不产生设备，终端明确报失败并撤映射，手机报「没有确认成功」且不保存；手机已确认保存但终端未收到签收→ 该设备被撤销，终端报失败并撤 13083，手机下次连接会发现需重新绑定；旧版 App → 预检/登记被拒（版本过旧），不消耗登记码，需装新版 App 再试；终端显示登记完成只有手机已确认保存、收到激活成功并签收之后。
+        - 必须出现「签收」「确认并保存」「没有确认成功」「旧版 App」这些词；检查收尾核对命令/审计事件里 `enroll_` 列表更新（可加 pending/ack/activated/receipt/rolled_back）。
+        2) tools/dsh-authgw/RUNBOOK.md 的远程登记节与错误表同步：必须出现「签收」「没有确认成功」，并把「终端完成但手机没收到/等待中断」的旧排查改为新失败原因（未确认→无设备；未签收→设备撤销；旧 App→更新 App）。
+        3) tools/dsh-authgw/main.go 的 onboardUsage 若有「最长 10 分钟」说明，补一句「远程登记须等手机确认保存并签收后才会显示登记完成；手机未确认则报错退出、不签发设备」（必须含「确认并签收」）。
+        4) 不写注册码/配对码示例；不改 docs 中本地登记 5 分钟与远程 10 分钟、手机端 330 秒边界等既有说明。提交文档改动。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm"
+        set -e
+        grep -q '签收' docs/public-access-runbook.md
+        grep -q '确认并保存' docs/public-access-runbook.md
+        grep -q '没有确认成功' docs/public-access-runbook.md
+        grep -q '旧版 App' docs/public-access-runbook.md
+        if grep -q '终端显示登记完成，手机却没有成功' docs/public-access-runbook.md; then echo '旧失败行仍在'; exit 1; fi
+        grep -q '签收' tools/dsh-authgw/RUNBOOK.md
+        grep -q '没有确认成功' tools/dsh-authgw/RUNBOOK.md
+        grep -q '确认并签收' tools/dsh-authgw/main.go
+        echo DOCS_OK
+  Testing:
+    mutation-drill:
+      text: |-
+        变异演练（在已提交绿的 worktree 上逐项做；每项先确认源码真的被改到（grep 确认变异存在）再跑；红后复原（git checkout -- <文件> 或精确恢复）并重跑须绿、git status --porcelain 为空；禁止提交变异）。每项把改前行/改后行、红命令与退出码、关键失败行/用例名写进 `$HOME/.local/share/dsh-handoff/authgw-enroll-two-sided-confirm/evidence/mutation-drill.log`（0600），并写入对应标记：
+        - M1：远程 y 后直接把设备 addDevice 并 h.finish（旧行为：不等 ack）→ `cd tools/dsh-authgw && go test -count=1 -run 'TestRemoteTwoSided' .` 必须非 0（pending/不激活/CLI 不完成类断言失败）→ 记 M1_RED_OK；复原后绿。
+        - M2：有效 ack 激活后立即 h.finish（不等 receipt）→ 涉及 receipt/签收完成的测试必须非 0 → M2_RED_OK；复原后绿。
+        - M3：去掉激活后未签收的 store.revoke（到期保留设备）→ TestRemoteTwoSidedMissingReceiptRevokesDevice 必须非 0 → M3_RED_OK；复原后绿。
+        - M4：去掉/放宽 confirm==ack-v1 检查（旧客户端不被拒）→ TestRemoteTwoSidedOldClientRefusedBeforeTokenUse 必须非 0 → M4_RED_OK；复原后绿。
+        - M5：Android 的 ack 失败回滚去掉（不恢复旧记录/旧配置/不删新密钥）→ `android/gradlew -p android/core test` 中 HomeAccessTest.remoteConfirmFailureRestoresPreviousBinding 必须失败 → M5_RED_OK；复原后绿（如实现用可单独开关的变异点，改成直接删回滚分支）。
+        全部复原后跑 `gofmt -l` 为空、`go test -count=1 ./...` 绿、`android/gradlew -p android/core test` 绿，并写 `MUTATION_RESTORED_CLEAN`。本任务命令只做最终复原校验与标记检查。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm"
+        set -e
+        E=$HOME/.local/share/dsh-handoff/authgw-enroll-two-sided-confirm/evidence
+        test -s "$E/mutation-drill.log"
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK MUTATION_RESTORED_CLEAN; do grep -q "$m" "$E/mutation-drill.log"; done
+        test -z "$(cd tools/dsh-authgw && gofmt -l .)"
+        (cd tools/dsh-authgw && go test -count=1 ./...)
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain
+        test -z "$(git status --porcelain)"
+        echo MUTATION_GREEN_OK
+  Verification:
+    per-change-regression:
+      text: 按 tech/ci-regression 的 `per-change-no-full-e2e`（2026-12-30 新口径）：普通变更不跑完整 e2e（完整 e2e 留发版前），本单未改 e2e spec、不跑定向 e2e。在 worktree 原样执行 per-change 回归 = config.yaml 的 review_evidence.project_regression.command（622B）去掉 `xvfb-run -a npm run test:e2e && ` 段（本任务记录的命令，590B）；其中的 Android core 与 tools/dsh-authgw go test 会顺带跑本 change 新测试。必须退出 0。贴关键数字：vitest Test Files/Tests 与 % Lines（门槛 80）、Android core 文件/tests/失败数（新测试后应 ≥1570 条、0 失败，实际以运行结果为准）、Go 5 项 ok（含 dsh-authgw）、像素 6 项、BUILD SUCCESSFUL、整条退出码。把脱敏摘要写到 change 的 evidence/verification/regression-summary.md（提交）；原始日志写仓外 `$HOME/.local/share/dsh-handoff/authgw-enroll-two-sided-confirm/evidence/regression.log`（0600，不提交、不含敏感码）。若失败停手定位并回报；不修改 config.yaml 完整回归命令、不删 e2e 段。
+      status: pending
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+    scope-and-clean-gate:
+      text: |-
+        范围与干净树门：
+        ① 相对 `git merge-base HEAD dev` 的变更文件（git diff --name-only）必须非空，且只能落在：`.strict-spec-driven/changes/authgw-enroll-two-sided-confirm/` 下文件、`tools/dsh-authgw/` 下文件、`docs/public-access-runbook.md`、`android/core/src/main/kotlin/work/keepwriting/core/` 下文件、`android/core/src/test/kotlin/work/keepwriting/core/` 下文件、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeBinding.kt`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeBindScreen.kt`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/` 下文件；越界必须为空。
+        ② 禁改（不得出现在 diff）：`src/`、`e2e/`、`scripts/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`.strict-spec-driven/specs/`、`.strict-spec-driven/tech/`、`.strict-spec-driven/scenes/`、`.strict-spec-driven/lessons/`、`tools/dsh-access/`、`tools/dsh-relay/`、`tools/diagfix/`、`tools/diagserve/`。
+        ③ `git status --porcelain` 为空（android/app/libs/tstunnel.aar 若被复制进来必须保持 ignored/不出现；若出现未跟踪则删除或恢复；其他任何未提交改动都要提交或清除）。跑前提交所有改动与证据（不提交 libs 临时复制物）。
+        ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记本条后，再跑 `strict-spec-cli verify authgw-enroll-two-sided-confirm`，确认 valid:true、8/8 complete、0 pending、0 open（供副脑实现评审）；贴原样 JSON。
+        贴越界输出、文件清单与退出码。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm"
+        set -e
+        umask 077
+        git diff --name-only "$(git merge-base HEAD dev)" > /tmp/authgw-twosided-scope.txt
+        test -s /tmp/authgw-twosided-scope.txt
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/authgw-enroll-two-sided-confirm/|tools/dsh-authgw/|docs/public-access-runbook\.md$|android/core/src/main/kotlin/work/keepwriting/core/|android/core/src/test/kotlin/work/keepwriting/core/|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(HomeBinding|HomeBindScreen)\.kt$|android/app/src/test/kotlin/work/keepwriting/dshanywhere/)' /tmp/authgw-twosided-scope.txt)" = 0
+        test "$(grep -cE '^(src/|e2e/|scripts/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/)|tools/(dsh-access|dsh-relay|diagfix|diagserve)/)' /tmp/authgw-twosided-scope.txt)" = 0
+        test -z "$(git status --porcelain)"
+        echo SCOPE_OK
+        wc -l < /tmp/authgw-twosided-scope.txt
