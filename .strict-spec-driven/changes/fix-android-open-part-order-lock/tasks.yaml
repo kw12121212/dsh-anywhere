@@ -9,14 +9,28 @@ sections:
       text: |-
         实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-android-open-part-order-lock`，分支 `fix/android-open-part-order-lock`，基点 dev `2ac20b57`（= origin/dev；main `affa71b3`）。
 
+        背景：铁匠 R1 通过（0 阻塞 2 NIT），建议把 `send()` 回最新段同序写法（~991，未锁）并入本单；~2096 那段已有 `scripts/android-offline-queue-robustness.test.mts:105` 守卫（换序会红，不用再加）；并改用 `statements()` 去注释（NIT 1：注释行会漏抓/误红）。
+
         步骤：
-        1. **基线**：确认树净；读 `scripts/android-load-earlier-stale-guard.test.mts`（既有 `funBody`/`inOrder`/`count` helper 与 4 条 it）与 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatController.kt` 的 `openPart`；证据目录 `~/.local/share/dsh-handoff/fix-android-open-part-order-lock/evidence/impl/`（原件 `repro/`）。
-        2. **先变异证明有牙**：临时把 `ChatController.kt` 的 `openPart` 里 `invalidate(id)` 挪到 `viewPart = …` 之前（只此一处临时改动，不入最终 diff）→ 跑 `npx vitest run scripts/android-load-earlier-stale-guard.test.mts` 应在新测试红（旧 4 条仍过；若尚未加新测试，可先记录旧 4 条仍过的事实）→ **复原** `ChatController.kt`（`git diff --quiet 2ac20b57 -- android/` 确认零改动）；记录 `SEGORDER_MUTATION` 原件。
-        3. **改法**：在 `scripts/android-load-earlier-stale-guard.test.mts` 新增第 5 条 `it('chat-open-part-order：换分段先改 viewPart、再 invalidate(id)、再 openOnExecutor（换分段次序锁）', ...)`：`const src = read('ChatController.kt')`、`const body = funBody(src, 'fun openPart(partIndex: Int, total: Int) {')`、`inOrder(body, ['val id = botId ?: return@Runnable', 'viewPart = if (partIndex >= total - 1) null else partIndex', 'invalidate(id)', 'openOnExecutor(id,'], 'openPart（先改 viewPart→作废代际→openOnExecutor）')`、`expect(count(body, 'viewPart ='), ...).toBe(1)`、`expect(count(body, 'invalidate(id)'), ...).toBe(1)`；文件头注释补一句本锁；既有 4 条 it 与 helper 不动；产品代码零改动。
-        4. **改后复跑**：正常 `npx vitest run scripts/android-load-earlier-stale-guard.test.mts` 应 5/5（`SEGORDER_BASELINE` / `SEGORDER_ALL_OK`）；再次确认 `git diff` 不含 `android/`。
-        5. **t1 门**：原样跑 `stabilize-open-part-order-lock` 命令 → `SEGORDER_T1_OK`；日志 `repro-segorder.log` 3 个整行标记各 1；偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）。
-        6. **t2 门**：`strict-spec-cli apply fix-android-open-part-order-lock` 标 `stabilize-open-part-order-lock` complete → 再 `apply` 标 `final-gate` complete → 按规矩等窗（五项 ×5 + 起跑再核）后原样跑 `final-gate`（622B 全量回归：期望 vitest **183 文件 / 2595 tests**、e2e **226 passed (2 skipped)**、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败停手留证回报；最多一次重跑须架构师裁决。
-        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。现在 08:15，**14:00 停开发（宽松）、18:10 准点续跑**；来不及停在干净树写断点交接。
+        1. 基线：确认树净（HEAD `c6194e82` 含第 5 条 it 初版）；读 `scripts/android-load-earlier-stale-guard.test.mts` 第 5 条 it 与 `ChatController.kt` 的 `openPart`、`send()` 回最新段块（`if (!agent && viewPart != null) {` 约 987–993 行）；证据目录 `~/.local/share/dsh-handoff/fix-android-open-part-order-lock/evidence/impl/`（原件 `repro/`）。
+        2. 改法（只改 `scripts/android-load-earlier-stale-guard.test.mts` 的第 5 条 it）：
+           - `const body = statements(funBody(src, 'fun openPart(partIndex: Int, total: Int) {')).join('\n')`（用 `statements()` 去注释；后面的 inOrder/count 都用去注释后的 body，沿用已有断言文本）。
+           - 追加 send() 回最新段锁：
+             ```
+             const sendFun = funBody(src, 'fun send(text: String, mode: String? = null, requestId: String? = null): Boolean {')
+             const back = statements(uniqueBlock(sendFun, 'if (!agent && viewPart != null) {', 'send() 回最新段块')).join('\n')
+             inOrder(back, ['val id = botId ?: return@Runnable', 'viewPart = null', 'invalidate(id)', 'openOnExecutor(id, jump = true)'], 'send() 回最新段（先改 viewPart→作废代际→openOnExecutor）')
+             expect(count(back, 'viewPart = null'), 'send() 回最新段 viewPart 赋值恰 1 处').toBe(1)
+             expect(count(back, 'invalidate(id)'), 'send() 回最新段 invalidate(id) 恰 1 处').toBe(1)
+             ```
+           - 文件头注释补一句（含 send() 回最新段与 `statements()` 去注释）；既有 4 条 it 与 helper 不动；`android/` 与 `scripts/android-offline-queue-robustness.test.mts` 不动；`it` 仍 5。
+        3. 变异/对照（沙盒副本，产品文件不动；可参考 `evidence/review/impl-r1-probe/suggest.py` 思路）：
+           - 验证 NIT 1：`openPart` 的 `invalidate(id)` 整行注释掉 → 新测试应红（去注释后不再假绿）；复原。
+           - `send()` 回最新段块换序（`invalidate(id)` 挪前或 `viewPart = null` 挪后）→ 新测试应只红 `chat-open-part-order`；复原。
+           - 原有 openPart 4 种变异与旧 4 条无牙事实保留；更新 `repro-segorder.log`（`SEGORDER_BASELINE` / `SEGORDER_MUTATION` / `SEGORDER_ALL_OK` 各 1；原件入 `repro/`）；偏差写入 `evidence/impl/scripts/deviations.md`。
+        4. t1 门：提交（只暂存本单文件）后原样跑 `stabilize-open-part-order-lock` 命令（静态 + 守卫测试 5/5）→ `SEGORDER_T1_OK`。
+        5. t2 门：两任务仍 complete（modify 未重开），直接按规矩等窗（五项 ×5 + 起跑再核）后原样跑 `final-gate`（期望 vitest 183/2595、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项、verify 2/2；本 worktree 已编译过 Android core，预计比上次快）→ `T2_FINAL_OK`；失败停手留证回报；最多一次重跑须架构师裁决。
+        6. 通过后：归档证据、HANDOFF/STATUS 更新（补「两处回最新段同序写法里 2095–2098 已有守卫，987–993 本单锁上」；R1 结论与 NIT、send() 并入、`statements()` 去注释）、定稿两遍、SHA256SUMS → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠复评增量）。现在 09:00 前后，14:00 停开发（宽松）。
       status: complete
       command: |-
         set -e
@@ -39,6 +53,14 @@ sections:
         assert "'viewPart = if (partIndex >= total - 1) null else partIndex'" in t
         assert "'invalidate(id)'," in t
         assert "'openOnExecutor(id,'" in t
+        assert "statements(funBody(src, 'fun openPart(partIndex: Int, total: Int) {" in t
+        assert "const sendFun = funBody(src, 'fun send(text: String, mode: String? = null, requestId: String? = null): Boolean {')" in t
+        assert "statements(uniqueBlock(sendFun, 'if (!agent && viewPart != null) {', 'send() 回最新段块')" in t
+        assert "'viewPart = null'" in t
+        assert "'openOnExecutor(id, jump = true)'" in t
+        assert "count(back, 'viewPart = null')" in t
+        assert "count(back, 'invalidate(id)')" in t
+        assert "send() 回最新段" in t
         assert "fun openPart(partIndex: Int, total: Int) {" in t
         diff = subprocess.run(['git', 'diff', '2ac20b57', '--', 'scripts/android-load-earlier-stale-guard.test.mts'], capture_output=True, text=True, check=True).stdout
         added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
@@ -53,9 +75,9 @@ sections:
   Verification:
     final-gate:
       text: |-
-        全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `scripts/android-load-earlier-stale-guard.test.mts` 与本 change 目录；红线（`android/`、`src/`、`e2e/`、`tools/`、`docs/`、`playwright.config.ts`、`vitest.config.mts`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。期望：vitest **183 passed (183) / 2595 passed (2595)**（本单 +1 条 it）、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+        全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `scripts/android-load-earlier-stale-guard.test.mts` 与本 change 目录；红线（`android/`、`src/`、`e2e/`、`tools/`、`docs/`、`playwright.config.ts`、`vitest.config.mts`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。本单第 5 条 it 同时锁 `openPart` 与 `send()` 回最新段（均用 `statements()` 去注释；`it` 仍 5）。期望：vitest **183 passed (183) / 2595 passed (2595)**、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
 
-        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠复评增量）。
       status: complete
       command: |-
         set -e
@@ -76,6 +98,14 @@ sections:
         assert "'viewPart = if (partIndex >= total - 1) null else partIndex'" in t
         assert "'invalidate(id)'," in t
         assert "'openOnExecutor(id,'" in t
+        assert "statements(funBody(src, 'fun openPart(partIndex: Int, total: Int) {" in t
+        assert "const sendFun = funBody(src, 'fun send(text: String, mode: String? = null, requestId: String? = null): Boolean {')" in t
+        assert "statements(uniqueBlock(sendFun, 'if (!agent && viewPart != null) {', 'send() 回最新段块')" in t
+        assert "'viewPart = null'" in t
+        assert "'openOnExecutor(id, jump = true)'" in t
+        assert "count(back, 'viewPart = null')" in t
+        assert "count(back, 'invalidate(id)')" in t
+        assert "send() 回最新段" in t
         lines = open('/home/wx766/.local/share/dsh-handoff/fix-android-open-part-order-lock/evidence/impl/repro-segorder.log').read().splitlines()
         for m in ('SEGORDER_BASELINE', 'SEGORDER_MUTATION', 'SEGORDER_ALL_OK'):
             assert m in lines, m
