@@ -1,0 +1,35 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: windows-lan-loopback-route
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 网关 dsh-authgw 新增仅绑定 tcp4 127.0.0.1:13085 的同机直连受信入口：复用与 13080/13081 相同的服务端证书、设备 CA 客户端证书校验、规范主机名/Host/路径判定、TOTP 登录与会话、审计与限流口径；不解析也不要求 PROXY protocol v2 头，来源取连接本身 127.0.0.1；不新增 tailnet 或中转映射，仅回环可达；该入口监听失败只记录错误并继续，不影响 13080/13081 等既有入口。
+    - Electron 桌面端 dsh 的局域网路线：主局域网尝试最多 5 秒（有界预算）；在完成受信 TLS 核对前出现连接类失败（超时/拒绝/DNS/其他，绝不含证书不受信任）或 5 秒内无结果时，取消主尝试并在同一条局域网路线内一次性回退拨 127.0.0.1:13085，仍用同一规范主机名核对家里根（含备用根）并出示设备证书；证书不受信任时不回退，TLS 核对通过后不回退；回退失败按既有 RouteFailure 分类报告；只在 dsh 目标启用（发现、更新、诊断不启用）；固定局域网不换路，自动的错开、粘住、竞速与其他路线不变；成功时当前路线仍显示局域网。
+    - 同步规格与技术标准：access-gateway 的 real-source-address、access-gateway-security 的 gateway-loopback-requires-proxy-header、home-route-selection 新增 same-machine-lan-loopback、electron-layout-security 新增 same-machine-lan-loopback-bounded；更新 tools/dsh-authgw/RUNBOOK.md 与 docs/public-access-runbook.md 的入口/部署/审计说明。
+    - 部署口径：本 change 只改代码与文档并合入 dev，不部署不重启；1.28.0 发布后按老板已批准的 Q1 更新 GAMEPC 的 dsh-authgw 并低峰重启网关守护进程一次；新桌面端随 1.28.0 发布，旧客户端与旧网关组合不受影响（新桌面端连旧网关只是回退失败、按原 LAN 失败报告）。
+  why:
+    - 老板 2026-12-30 已拍板 windows-lan-approach 选方案 1：网关为本机提供回环受信入口 + 桌面端 LAN 路线受信回环回退；并拍板 windows-lan-scope：只覆盖 dsh 的 13080 局域网路线，不扩发现/更新/诊断；Q1 已批准发布后更新 dsh-authgw 并重启网关一次。
+    - 不改 WSL/Windows 网络、不重开旧 13080、不降低设备证书/TOTP 与家里根校验；用仅本机可达的受信入口解决同机不通问题。
+    - Windows 宿主与 WSL mirrored 网关同机时，Windows 宿主访问不到 WSL 绑定在局域网地址的 13080（连接超时），但能访问 WSL 回环 127.0.0.1 的服务；桌面端固定「局域网」路线因此不可用（本机登记 bug 已修，日常 LAN 路线仍不可达）。
+scope:
+  in:
+    - dsh-authgw：main.go 新增 loopbackDirectListen=127.0.0.1:13085、serveConfig.direct、runGateway 新监听（newEdgeListener(ln,false) + 同一 tlsConfig/srv）；监听失败记录错误并继续（非致命）；更新 cli_test 常量断言并新增 loopback_direct_test.go 测试。
+    - Electron：src/main/home/routes.ts 的 HomeTarget 增加仅 dsh 的 LAN 回退标记并实现有界主尝试+一次性回环回退；directory.ts 只在 dsh 目标置位；新增 src/main/home/lan-loopback.test.ts 覆盖回退、untrusted 不回退、TLS 核对后不回退、家里根+设备证书+规范主机名、只 dsh、固定 LAN 不换路、5 秒预算与一次性。
+    - 规格与技术标准：delta-spec 修改 access-gateway 的 real-source-address（保留原场景并新增回环直连来源/设备证书场景），在 home-route-selection 新增 same-machine-lan-loopback（5 场景）；delta-tech 修改 access-gateway-security 的 gateway-loopback-requires-proxy-header，在 electron-layout-security 新增 same-machine-lan-loopback-bounded。
+    - 文档：tools/dsh-authgw/RUNBOOK.md 与 docs/public-access-runbook.md 更新 127.0.0.1:13085 入口、仅回环、无 PROXY、需证书+TOTP、审计来源 127.0.0.1、部署需更新并重启一次网关与回退点说明。
+    - 测试与验收：Go 单测覆盖回环直连监听仅 127.0.0.1、13081 仍强制 PROXY、设备证书/TOTP 同口径、来源审计 127.0.0.1、监听失败不拖垮其他入口；Electron 单测/本地 TLS 覆盖 5 秒预算、回退一次、untrusted 不回退、TLS 核对后不回退、只 dsh、家里根+设备证书+规范主机名、固定 LAN 不换路、自动语义不变、回退失败分类；M1–M7 变异、590B per-change 回归、范围/干净树门。
+  out:
+    - 不改 13080 前门/证书/准入/监听集合、不改 13081 的 PROXY v2 要求、不改 127.0.0.1:13080 的 dsh-web、13082/13083/13084 与既有端口；不新增 tailnet/中转/对外映射；不改 WSL/Windows 网络或系统配置。
+    - 不改 Android 端；不覆盖发现、更新、诊断目标的 LAN 回退；不做其它路线/平台扩展；本 change 不部署、不重启网关、不发布、不动 main/tag/更新通道。
+unchanged_behavior:
+  - 既有 13080 局域网/tailnet 入口与 dsh-web、13081 的 PROXY v2 强制要求、13082/13083/13084、证书/准入/TOTP/会话/审计/限流口径、Windows 本机登记回退（13082）不变。
+  - 桌面端固定局域网失败仍不换路、Auto 的错开（0/0.8/2 秒）/粘住（3 秒）/12 秒时限/其他路线失败分类与路由偏好存储不变；Android 端选路与连接不变；发现、更新、诊断目标不走回环入口。
+  - 既有 13080/13081 监听与 13082 登记口行为不变；新网关对旧客户端透明；新桌面端连旧网关时回退失败按原 LAN 失败语义报告。
+roadmap:
+  milestone: v1-28-0
+  planned_change: windows-lan-loopback-route

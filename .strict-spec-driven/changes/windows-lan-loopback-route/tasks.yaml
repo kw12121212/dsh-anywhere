@@ -1,0 +1,123 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: windows-lan-loopback-route
+sections:
+  Implementation:
+    gateway-loopback-direct:
+      text: |-
+        在 dsh-authgw 新增仅同机回环的 dsh 直连受信入口（不改 13080/13081/13082/13083/13084 行为，不改 dsh-web/证书/准入）：
+        1) `tools/dsh-authgw/main.go`：新增常量 `loopbackDirectListen = "127.0.0.1:13085"`；`serveConfig` 增加 `direct string`；`cli.serve` 传入 `direct: loopbackDirectListen`（不对 CLI 暴露新参数）。`runGateway` 在既有 13081 `loop` 监听（`serve(loop, true)`，PROXY v2 保持原样）之外，另 `net.Listen("tcp4", cfg.direct)`（cfg.direct 为空时跳过；测试可设 `127.0.0.1:0`）；成功时 `serve(ln, false)`——`newEdgeListener(ln, false)`（不读 PROXY v2，来源取连接本身 127.0.0.1）+ 同一 `g.tlsConfig(cert)` + 同一 `srv` 处理器（设备 CA 校验/TOTP 会话/审计限流同口径）；监听失败只 `log.Warn("loopback_direct_unavailable", ...)` 并继续，不返回错误、不影响 13080/13081。`running` 结构增加 `direct string`（实际监听地址）并在 ready 回调填入。`proxyproto.go` 无需改（requireProxy=false 语义已满足不解析头）。
+        2) `cli_test.go` 更新常量断言：`loopbackDirectListen == "127.0.0.1:13085"`，原 `loopbackListen == "127.0.0.1:13081"`、`upstreamAddr == "127.0.0.1:13080"` 不变。
+        3) 新建 `tools/dsh-authgw/loopback_direct_test.go`（复用 rig 与现有测试工具），测试方法名必须含：`TestLoopbackDirectListensOnlyOnLoopbackAndServesDsh`、`TestLoopbackDirectRequiresDeviceCertAndTotp`、`TestLoopbackDirectUsesConnectionSourceAndSameLimits`、`TestLoopbackDirectBindFailureKeepsOtherEntries`。覆盖：13085 仅绑定 127.0.0.1 且不发送 PROXY 头即可握手、能服务 dsh；13081 无 PROXY 头仍断开、13080 行为不变；13085 无有效设备证书或无效/缺失 TOTP 按与 13080 相同口径拒绝（有效证书+TOTP 后可登录，会话/审计同口径）；来源按连接本身 127.0.0.1 记录审计并参与来源限流，来源不参与授权；13085 端口被占用/监听失败注入时 runGateway 仍启动并服务其他入口。
+        4) `(cd tools/dsh-authgw && go test ./...)` 全部通过；不改既有断言/既有入口语义。提交只暂存本 change 文件后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
+        set -e
+        G=tools/dsh-authgw
+        grep -q 'loopbackDirectListen' "$G/main.go"
+        grep -q '127.0.0.1:13085' "$G/main.go"
+        grep -q 'loopbackDirectListen' "$G/cli_test.go"
+        test -f "$G/loopback_direct_test.go"
+        for t in TestLoopbackDirectListensOnlyOnLoopbackAndServesDsh TestLoopbackDirectRequiresDeviceCertAndTotp TestLoopbackDirectUsesConnectionSourceAndSameLimits TestLoopbackDirectBindFailureKeepsOtherEntries
+        do
+          grep -rq "func $t(" "$G"
+        done
+        (cd "$G" && go test ./...)
+        echo GATEWAY_LOOPBACK_OK
+    desktop-lan-loopback:
+      text: |-
+        Electron 桌面端只给 dsh 的 LAN 路线加同机回退（不改 Android/发现/更新/诊断/偏好/Auto 语义）：
+        1) `src/main/home/routes.ts`：`HomeTarget` 增加布尔成员（如 `lanLoopback: boolean`）；新增常量 `LAN_LOOPBACK_HOST = "127.0.0.1"`、`LAN_LOOPBACK_PORT = 13085`、`LAN_MAIN_BUDGET_MS = 5_000`；`RouteTimings` 增加可选/可注入 `lanMainBudgetMs`（默认 5_000，`ROUTE_TIMINGS` 带默认、测试可注入短预算）；`race` 仅当 `route.kind === "lan" && target.lanLoopback` 时启用有界回退逻辑：主尝试 `dial(route.host, route.port)` + `secureToHome(raw, host, trust, "home")`，起 5 秒预算定时器；主尝试在 `ready` 之前 reject 且 `classifyRouteError(error) !== "untrusted"` 时取消并立即回退一次 `LAN_LOOPBACK_HOST:LAN_LOOPBACK_PORT`（仍 `secureToHome(raw, host, trust, "home")`：同一 host/SNI、家里根+设备证书、无系统信任）；主尝试到预算仍无结果则取消主尝试并启动该回退；回退只一次；回退成功→LAN 路线成功（route.kind/偏好/UI 显示均不变）；回退 reject→按既有 `classifyRouteError` 记 LAN 失败（untrusted 按既有规则：自动时 LAN untrusted 不停止其他路线、固定时停止）；`ready` 之后不再触发回退；其他路线、Auto 错开/粘住、固定偏好与 12 秒 deadline 语义不变；非 dsh 目标/非 LAN 路线完全走原逻辑。
+        2) `src/main/home/directory.ts`：`target()` 的 dsh 分支（`d !== null && port === d.dsh.port` 与 `d === null && port === DSH_PORT`）返回 `lanLoopback: true`；发现/更新/诊断及 config.port 目标返回 `lanLoopback: false`；`systemTrustOnTailscale` 原值不变。
+        3) 新建 `src/main/home/lan-loopback.test.ts`（复用 routes.test.ts/access.test.ts 的本地假 TLS/假 dial 工具），vitest 测试标题必须含：
+        - `lan route falls back to loopback when primary fails before trusted tls`
+        - `lan route does not fall back on untrusted primary certificate`
+        - `lan route does not fall back after trusted tls is verified`
+        - `lan route fallback uses home roots device certificate and canonical host`
+        - `lan route falls back only for dsh targets`
+        - `fixed lan route stays lan when fallback fails`
+        - `lan route falls back once after primary budget and stays within deadline`
+        - `auto route keeps racing when lan falls back`
+        覆盖上述行为并断言回退目标恰为 127.0.0.1:13085、同一 host/SNI、家里根+设备证书、机器/系统信任不可用时不回退成功、固定 LAN 偏好和失败原因不变、唯一回退与 12 秒时限、Auto 竞速/粘住不变。
+        4) `test -d node_modules || npm ci`；`npm run typecheck`；`npx vitest run src/main/home` 全过。提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
+        set -e
+        H=src/main/home
+        grep -q '13085' "$H/routes.ts"
+        grep -q 'lanLoopback' "$H/routes.ts"
+        grep -q 'lanLoopback' "$H/directory.ts"
+        for t in "lan route falls back to loopback when primary fails before trusted tls" "lan route does not fall back on untrusted primary certificate" "lan route does not fall back after trusted tls is verified" "lan route fallback uses home roots device certificate and canonical host" "lan route falls back only for dsh targets" "fixed lan route stays lan when fallback fails" "lan route falls back once after primary budget and stays within deadline" "auto route keeps racing when lan falls back"
+        do
+          grep -rqF "$t" "$H"
+        done
+        test -d node_modules || npm ci > /tmp/wlan-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home
+        echo DESKTOP_LAN_LOOPBACK_OK
+    docs-runbook-13085:
+      text: |-
+        更新部署/运行文档（只改说明，不写地址/凭据，不改其它既有入口口径）：
+        - `tools/dsh-authgw/RUNBOOK.md` 与 `docs/public-access-runbook.md` 增加 127.0.0.1:13085 同机直连受信入口说明：仅绑定 tcp4 127.0.0.1、不解析/不要求 PROXY v2、仍要求有效设备证书与 TOTP、TLS/主机名/路径/审计/限流与 13080/13081 同口径、来源记录为 127.0.0.1、本机其他进程可连但无证书/TOTP 不能通过、来源只用于审计不参与授权；说明该入口监听失败只记日志且不影响 13080/13081；部署需更新 dsh-authgw 并重启网关守护进程一次（1.28.0 发布后按 Q1 批准执行），旧二进制回退会关闭 13085、新桌面端 LAN 回退失败但其它路线不变；说明桌面端仅 dsh 的 LAN 路线在受信 TLS 核对前连接类失败/5 秒无结果时回退 127.0.0.1:13085 一次，发现/更新/诊断与 Android 不走该入口。
+        提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
+        set -e
+        grep -q '127.0.0.1:13085' tools/dsh-authgw/RUNBOOK.md
+        grep -q '127.0.0.1:13085' docs/public-access-runbook.md
+        grep -q '13085' tools/dsh-authgw/RUNBOOK.md
+        grep -q '13085' docs/public-access-runbook.md
+        echo WLAN_DOCS_OK
+  Testing:
+    mutation-drill:
+      text: |-
+        变异演练（证明新增判据会被测试抓到）：日志写 `~/.local/share/dsh-handoff/windows-lan-loopback-route/evidence/mutation-drill.log`（目录 0700、文件 0600），每项先确认对应测试 FAILED 再恢复，最后源码干净且全部测试绿；日志必须含 M1_RED_OK…M8_RED_OK、MUTATION_RESTORED_CLEAN、WLAN_MUTATION_GREEN_OK：
+        - M1 13085 绑定改到 0.0.0.0/非回环 → Go 监听测试红
+        - M2 13085 使用 requireProxy=true（要求 PROXY 头）→ Go 无 PROXY 测试红
+        - M3 13085 跳过设备证书或 TOTP 校验 → Go 证书/TOTP 测试红
+        - M4 13085 监听失败改为致命（返回错误）→ Go 绑定失败测试红
+        - M5 桌面端 primary untrusted 时仍回退 → Electron untrusted 不回退测试红
+        - M6 桌面端对非 dsh 目标/非 LAN 路线启用回退 → 对应测试红
+        - M7 桌面端回退使用系统信任或不带设备证书 → 对应测试红
+        - M8 桌面端多次回退/预算后不回退/改固定偏好或路由 → 对应测试红
+        （变异可用 /tmp 副本，注意还原；Go 改动后 `go test ./...` 与 Electron `npm run typecheck`、`npx vitest run src/main/home` 全绿。）提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
+        set -e
+        E=$HOME/.local/share/dsh-handoff/windows-lan-loopback-route/evidence
+        test -s "$E/mutation-drill.log"
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK M8_RED_OK MUTATION_RESTORED_CLEAN
+        do
+          grep -q "$m" "$E/mutation-drill.log"
+        done
+        (cd tools/dsh-authgw && go test ./...)
+        test -d node_modules || npm ci > /tmp/wlan-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home
+        test -z "$(git status --porcelain)"
+        echo WLAN_MUTATION_GREEN_OK
+  Verification:
+    per-change-regression:
+      text: 合并前 per-change 回归（590B，按老板口径不含完整 e2e；命令与同工程既有 per-change 回归一致，仅 worktree 路径不同）。原样执行并确认退出码 0；真实日志落 `~/.local/share/dsh-handoff/windows-lan-loopback-route/evidence/regression.log`（0600），脱敏摘要写 change 内 `evidence/verification/regression-summary.md`（vitest 文件/用例、行覆盖、Android core 用例数、Go 5 项、像素 6 项）。提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
+      status: pending
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+    scope-and-clean-gate:
+      text: 范围与干净树门（提交全部改动后跑）：以 `git merge-base HEAD dev` 为基线列出 changed files，必须全部落在白名单：`.strict-spec-driven/changes/windows-lan-loopback-route/`、`tools/dsh-authgw/{main.go,RUNBOOK.md,cli_test.go,rig_test.go,loopback_direct_test.go}`、`docs/public-access-runbook.md`、`src/main/home/{routes,directory,types}.ts`、`src/main/home/{lan-loopback,routes}.test.ts`；禁止 `android/`、`e2e/`、`package*.json`、主规格/技术标准/场景/教训/roadmap、`tools/{diagfix,diagserve,dsh-relay,dsh-access}/`、`src/{preload,renderer}/` 等其它文件；`git status --porcelain` 为空。先跑本命令确认 `SCOPE_OK`，再 `strict-spec-cli apply windows-lan-loopback-route`，最后 `strict-spec-cli verify windows-lan-loopback-route` 贴原样 JSON（要求 valid:true、6/6 complete、0 pending、0 open）、文件清单与退出码。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
+        set -e
+        umask 077
+        git diff --name-only "$(git merge-base HEAD dev)" > /tmp/windows-lan-loopback-route-scope.txt
+        test -s /tmp/windows-lan-loopback-route-scope.txt
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/windows-lan-loopback-route/|tools/dsh-authgw/(main\.go|RUNBOOK\.md|cli_test\.go|rig_test\.go|loopback_direct_test\.go)$|docs/public-access-runbook\.md$|src/main/home/(routes|directory|types)\.ts$|src/main/home/(lan-loopback|routes)\.test\.ts$)' /tmp/windows-lan-loopback-route-scope.txt)" = 0
+        test "$(grep -cE '^(android/|e2e/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/|roadmap/)|tools/(diagfix|diagserve|dsh-relay|dsh-access)/|src/(preload|renderer)/)' /tmp/windows-lan-loopback-route-scope.txt)" = 0
+        test -z "$(git status --porcelain)"
+        echo SCOPE_OK
+        wc -l < /tmp/windows-lan-loopback-route-scope.txt

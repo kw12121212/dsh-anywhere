@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: windows-lan-loopback-route
+open: []
+resolved:
+  - id: requirement-problem
+    question: Windows 同机局域网路线的问题是什么，为什么需要这个修复？
+    context: Windows 宿主与 WSL mirrored 网关同机时，桌面端访问 WSL 绑定在局域网地址上的 13080 连接超时，但能访问 WSL 回环 127.0.0.1；固定「局域网」路线因此不可用。
+    answer: 老板 2026-12-30 报告并确认：Windows 同一台机器上桌面端连不到 WSL 的局域网 13080，而 127.0.0.1 可达；本机登记问题已另修，日常 LAN 路线问题由本 change 处理。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 修复后同机 Windows 的局域网路线应怎样工作？
+    context: 用网关同机回环受信入口让桌面端 LAN 路线可用，同时保持 mTLS/TOTP 与其它入口不变。
+    answer: 桌面端 dsh 的 LAN 路线主尝试最多 5 秒，受信 TLS 核对前连接类失败（非 untrusted）或无结果时，在同一 LAN 路线内回退 127.0.0.1:13085 一次；仍以同一规范主机名、家里根与设备证书核对，成功时路线显示仍为局域网；网关新增仅绑定 127.0.0.1:13085 的受信入口（不要求 PROXY v2，来源取连接本身 127.0.0.1，与 13080/13081 同 TLS/设备证书/TOTP/审计限流口径），监听失败不拖垮 13080/13081。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 这个修复为何现在做？
+    context: 1.28.0 已批准包含同机 Windows LAN 回环修复，且需要更新网关并重启。
+    answer: 老板 2026-12-30 对 windows-lan-approach 选方案 1、对 windows-lan-scope 选「只修 dsh 的 13080 局域网路线」，并已在 Q1 批准 1.28.0 发布后更新 GAMEPC dsh-authgw 与 Windows 桌面端、低峰重启网关一次；本 change 只做代码合 dev。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些事情明确不做？
+    context: 避免扩大范围或降低安全。
+    answer: 不改 WSL/Windows 网络；不改 13080 前门/证书/准入/监听、13081 PROXY 入口、13082/13083/13084、13080 dsh-web；不改 Android；不对发现/更新/诊断启用回退；不新增 tailnet/中转/对外映射；不部署不重启不发布；untrusted 不回退、TLS 核对通过后不回退、不用系统信任。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 「同机回环回退」如何界定？
+    context: 需要明确入口、端口与安全边界。
+    answer: 网关新增仅 127.0.0.1:13085 的同机直连受信入口，不解析 PROXY v2 头、来源取连接本身 127.0.0.1，复用同一 TLS/设备证书/TOTP/审计限流；桌面端仅 dsh 的 LAN 路线在受信 TLS 核对前连接类失败（非 untrusted）或主尝试 5 秒无结果时回退一次；回退仍是 LAN 路线（不改变偏好/显示/自动竞速顺序），回退失败按既有 RouteFailure 报告；发现/更新/诊断与 Android 不启用。
+    status: resolved
+    kind: requirement
+    answered_by: human
