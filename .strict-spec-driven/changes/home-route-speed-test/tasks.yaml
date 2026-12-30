@@ -156,7 +156,7 @@ sections:
         1) `e2e/pixel-office.spec.ts` 与 `e2e/pixel-about-update.spec.ts` 有排序后的精确键名数组：在 `getSnapshot` 之后、`markHarvested` 之前加入 `homeSpeedTest`（共 32 键），并把这两个文件对应的计数/注释更新为 32；`e2e/mode-switcher.spec.ts` 只断言精确键数（`pixelKeys: 31`→`32`）与注释，`e2e/pixel-town-ledger.spec.ts` 只断言精确键数（`expect(pixelKeys).toBe(31)`→`32`）与注释，这两个文件不要求出现 `homeSpeedTest` 键名；四个文件都保留原有全部其他键与负向断言（无 window.dsh、无通用 invoke、无 cookie/token 等），不放宽任何断言、不跳 spec。
         2) 若这些 e2e 之外还有因 homeSpeedTest 导致的测试固定断言（如 `src/main/pixel-ipc.test.ts` 由任务 2 覆盖），一并修正但不扩大范围。
         3) 运行 `npm run typecheck`、`npm run build`，再只跑这 4 个 spec 的定向 e2e：`xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-about-update.spec.ts e2e/mode-switcher.spec.ts e2e/pixel-town-ledger.spec.ts`，日志写 `$HOME/.local/share/dsh-handoff/home-route-speed-test/evidence/targeted-e2e.log`（0700 目录/0600 文件），必须出现 passed 且没有 failed；不跑完整 e2e（留 1.28.0 发版前）。提交涉及文件。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
         set -e
