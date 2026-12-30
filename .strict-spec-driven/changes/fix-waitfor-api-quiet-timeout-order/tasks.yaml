@@ -36,7 +36,7 @@ sections:
         5. **t1 门**：`strict-spec-cli apply fix-waitfor-api-quiet-timeout-order` 标 `stabilize-waitfor-quiet` complete → 原样跑 t1（静态断言 → `npm run typecheck` → `scripts/e2e-stability.test.mts` 8 passed → 4 标记）→ `WQ_T1_OK`。
         6. **t2 门**：等窗（五项 ×5 采样 + 起跑再核）→ 原样跑 `final-gate`（622B 全量回归：期望 vitest **183/2595**、e2e **226 passed (2 skipped)**、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败停手留证回报；最多一次重跑须我裁决。
         7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-waitfor-api-quiet-timeout-order
