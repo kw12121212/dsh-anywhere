@@ -203,6 +203,8 @@ describe('绑定后', () => {
       }
       await r.bind(REMOTE_CODE)
       await codeShown(r)
+      // 配对码先于登记请求显示；请求到了家里，answer 才接得上
+      await expect.poll(() => home.lines()).toContain('POST /enroll')
       answer()
       await settled(r)
       expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage(reason) })
