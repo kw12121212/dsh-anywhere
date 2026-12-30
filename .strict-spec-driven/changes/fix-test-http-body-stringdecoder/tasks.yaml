@@ -18,9 +18,9 @@ sections:
            - `e2e/fake-dsh.ts`：顶加 `import { StringDecoder } from 'node:string_decoder'`；`let body = ''` 后加 `const bodyDecoder = new StringDecoder('utf8')`；`req.on('data')` 内 `body += chunk.toString('utf8')` → `body += bodyDecoder.write(chunk)`；`req.on('end')` 首行加 `body += bodyDecoder.end()`。
            - `e2e/pixel-chat-live-refresh.spec.ts`：顶加 import；`let body = ''` 后加 `const bodyDecoder = new StringDecoder('utf8')`；`req.on('data')` 内 `body += String(c)` → `body += bodyDecoder.write(c)`；`req.on('end')` 首行加 `body += bodyDecoder.end()`。
            - `src/main/home/door.test.ts`：顶加 import；`let body = ''` 后加 `const bodyDecoder = new StringDecoder('utf8')`；`r.on('data', (d: Buffer) => (body += d.toString()))` → `(d: Buffer) => (body += bodyDecoder.write(d))`；`r.on('end', () => resolve({ status: r.statusCode!, body }))` → `resolve({ status: r.statusCode!, body: body + bodyDecoder.end() })`。
-           - 其余一字不动：`door.test.ts` 13 个 it、`pixel-chat-live-refresh` 1 个 test 不变；`scripts/mock-dsh-server.mjs` 不动；产品代码（除该测试文件）不动；不新增 `waitForTimeout`/retries。
+           - 其余一字不动：`door.test.ts` 11 个 it、`pixel-chat-live-refresh` 1 个 test 不变；`scripts/mock-dsh-server.mjs` 不动；产品代码（除该测试文件）不动；不新增 `waitForTimeout`/retries。
         4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
-        5. **t1 门**：`strict-spec-cli apply fix-test-http-body-stringdecoder` 标 `stabilize-test-http-body-stringdecoder` complete → 原样跑 t1（静态 → typecheck → vitest `src/main/home/door.test.ts` 13 passed → 定向 e2e 两 spec（`pixel-chat-live-refresh` + `pixel-chat-ops`，同一把锁）→ 3 标记）→ `HB_T1_OK`。
+        5. **t1 门**：`strict-spec-cli apply fix-test-http-body-stringdecoder` 标 `stabilize-test-http-body-stringdecoder` complete → 原样跑 t1（静态 → typecheck → vitest `src/main/home/door.test.ts` 11 passed → 定向 e2e 两 spec（`pixel-chat-live-refresh` + `pixel-chat-ops`，同一把锁）→ 3 标记）→ `HB_T1_OK`。
         6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
         7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
       status: complete
@@ -55,7 +55,7 @@ sections:
         assert '(body += d.toString())' not in dr
         assert 'body += bodyDecoder.write(d)' in dr
         assert 'body + bodyDecoder.end()' in dr
-        assert dr.count("it('") == 13
+        assert dr.count("\n  it('") == 11
         diff = subprocess.run(['git', 'diff', '809f3406', '--', 'e2e/fake-dsh.ts', 'e2e/pixel-chat-live-refresh.spec.ts', 'src/main/home/door.test.ts'], capture_output=True, text=True, check=True).stdout
         added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
         assert not any('waitForTimeout' in l for l in added)
@@ -63,7 +63,7 @@ sections:
         PY
         npm run typecheck
         npx vitest run src/main/home/door.test.ts > "$D/door-vitest.log" 2>&1
-        grep -qE '13 passed' "$D/door-vitest.log"
+        grep -qE '11 passed' "$D/door-vitest.log"
         xvfb-run -a npm run test:e2e -- e2e/pixel-chat-live-refresh.spec.ts e2e/pixel-chat-ops.spec.ts > "$D/targeted-e2e.log" 2>&1
         python3 - <<'PY'
         import re
@@ -101,7 +101,7 @@ sections:
         lr = open('e2e/pixel-chat-live-refresh.spec.ts').read()
         assert lr.count("import { StringDecoder } from 'node:string_decoder'") == 1 and 'body += String(c)' not in lr and 'body += bodyDecoder.write(c)' in lr and 'body += bodyDecoder.end()' in lr and lr.count("test('") == 1
         dr = open('src/main/home/door.test.ts').read()
-        assert dr.count("import { StringDecoder } from 'node:string_decoder'") == 1 and '(body += d.toString())' not in dr and 'body += bodyDecoder.write(d)' in dr and 'body + bodyDecoder.end()' in dr and dr.count("it('") == 13
+        assert dr.count("import { StringDecoder } from 'node:string_decoder'") == 1 and '(body += d.toString())' not in dr and 'body += bodyDecoder.write(d)' in dr and 'body + bodyDecoder.end()' in dr and dr.count("\n  it('") == 11
         lines = open('/home/wx766/.local/share/dsh-handoff/fix-test-http-body-stringdecoder/evidence/impl/repro-http-body-stringdecoder.log').read().splitlines()
         for m in ('HB_OLD_GARBLED', 'HB_NEW_CLEAN', 'HB_ALL_OK'):
             assert m in lines, m
