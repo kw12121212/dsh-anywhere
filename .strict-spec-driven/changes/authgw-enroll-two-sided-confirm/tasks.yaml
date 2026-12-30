@@ -167,7 +167,7 @@ sections:
         2) tools/dsh-authgw/RUNBOOK.md 的远程登记节与错误表同步：必须出现「签收」「没有确认成功」，并把「终端完成但手机没收到/等待中断」的旧排查改为新失败原因（未确认→无设备；未签收→设备撤销；旧 App→更新 App）。
         3) tools/dsh-authgw/main.go 的 onboardUsage 若有「最长 10 分钟」说明，补一句「远程登记须等手机确认并签收后才会显示登记完成；手机未确认则报错退出、不签发设备」（必须原样含「确认并签收」）。
         4) 不写注册码/配对码示例；不改 docs 中本地登记 5 分钟与远程 10 分钟、手机端 330 秒边界等既有说明。提交文档改动。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm"
         set -e
