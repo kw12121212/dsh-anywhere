@@ -9,6 +9,7 @@ import type { Server } from 'node:net'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { seedPixelMode } from './pixel-mode'
@@ -151,8 +152,10 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     })
     running.push(app)
     const output: string[] = []
-    app.process().stdout?.on('data', (d: Buffer) => output.push(d.toString()))
-    app.process().stderr?.on('data', (d: Buffer) => output.push(d.toString()))
+    const stdoutDecoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
+    const stderrDecoder = new StringDecoder('utf8')
+    app.process().stdout?.on('data', (d: Buffer) => output.push(stdoutDecoder.write(d)))
+    app.process().stderr?.on('data', (d: Buffer) => output.push(stderrDecoder.write(d)))
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
     return { app, page, output }

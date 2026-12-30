@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
@@ -24,8 +25,9 @@ async function launchApp(userDataDir: string, xdgDir: string, extraArgs: string[
     env: cleanEnv(xdgDir),
     timeout: 30_000
   })
+  const decoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
   app.process().stderr?.on('data', (chunk: Buffer) => {
-    mainStderr.set(app, ((mainStderr.get(app) ?? '') + chunk.toString()).slice(-4000))
+    mainStderr.set(app, ((mainStderr.get(app) ?? '') + decoder.write(chunk)).slice(-4000))
   })
   return app
 }
