@@ -51,6 +51,9 @@ decisions:
   receipt-before-discover-login:
     decision: ack 成功后先切换 active 并立即发送 receipt（2–3 次短重试，失败忽略），然后才 discover(force=true) 与 session.login(g)。
     rationale: 切前门前 13080 仍是旧入口，discover 会探测超时，session.login 还可能等下一个 30 秒 TOTP 时间步，两者串行可达数十秒甚至超过 2 分钟最终确认时限，导致网关误撤刚激活设备；先签收再连接，既保住设备也保住命令行成功。
+  gateway-stop-waits-enroll-cleanup:
+    decision: 网关正常停止时，runGateway 取消控制 ctx 并在最多 settleTimeout（10 秒）内等待进行中的登记收尾（en.waitIdle）：已回执但未签收的设备被回滚撤销并写盘，重启后为已吊销；未回执的待确认设备直接丢弃。
+    rationale: 若进程正常退出不等登记收尾，已激活未签收的设备会留在名单里成为孤儿（手机可能从未收到激活成功）；停服务时主动收尾是两段确认清理的一部分。SIGKILL/断电无法保证，只能靠 device list 核对，RUNBOOK 已写明；实现由 main.go runGateway 的 cancel+waitIdle 与 TestRemoteTwoSidedGatewayStopRevokesUnreceipted 覆盖。
 alternatives:
   - option: 只把窗口改成 10 分钟或在 y 后加固定等待/延迟再关映射
     reason: 延迟不是确认：无法证明手机收到并保存成功；网络慢时仍会截断，网络快时白白拖延；10 分钟窗口已由单独 change 处理，不作为根因修复。
@@ -72,3 +75,4 @@ risks:
   - 新增 /enroll/ack 与 /enroll/receipt 仍经 13083 + PROXY v2 + TLS，安全边界只增不减：仍限同一窗口、同一 token/设备公钥、域分隔签名；攻击者拿到 token 但没有设备私钥无法回执；审计不记录敏感值。需副脑预审确认签名消息与状态机无绕过。
   - 实现依赖 10 分钟变更先合入 dev；若两 change 同时实施会有 enroll.go 与 delta-spec 文本冲突，必须在 10 分钟归档后以最新 dev 为基点。
   - 证据/日志 0600、目录 0700；不得含注册码、配对码、承诺、密钥、证书；测试 sample 使用夹具 token（如全 a），不出现真实登记码。
+  - 网关在激活与签收之间被 kill -9 或断电无法撤销：设备会留在名单中，需用 device list 核对并吊销（RUNBOOK 已写明）；正常停止已由 waitIdle 收尾覆盖。手机 App 在保存后、激活前被系统杀掉，旧绑定不会自动恢复，需要重新绑定。未做真机与真实 tailnet 验证，真机验证在部署后的重试中进行。
