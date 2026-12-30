@@ -30,6 +30,7 @@ scope:
     - 不持久化测速结果，不写文件/日志/诊断/崩溃报告，不上传；不返回主机名、地址、端口、证书、Cookie 或会话；不新增 DS-Bot 请求或通用 invoke。
     - 不改 Android 以外客户端、不改发现/更新/诊断服务、不改 WSL/Windows 网络配置、不做浏览器设备证书或 LAN 回环修复（属同 milestone 其它 change）；不发布、不动 main/tag/更新通道。
     - 不跑完整 e2e（仅改 4 个 spec 的定向 e2e），完整 e2e 留 1.28.0 发版前一次。
+    - 不改 docs/ 或 RUNBOOK 文档（本 change 只做代码、规格与测试；roadmap planned change 中提到的 runbook 说明留待后续文档整理，不在本单范围）。
 unchanged_behavior:
   - 当前路线显示、路线偏好读写、手动/自动选路及失败语义、粘住与网络变化行为保持不变；测速不改变这些状态也不触发任何 HomeConnector 状态通知。
   - dsh 三条路线的信任规则不变：只信任家里根证书（含备用根）并出示设备证书；Tailscale 不享受系统信任例外；测速同样遵守，不放宽、不降级、不把系统信任带入探测。
