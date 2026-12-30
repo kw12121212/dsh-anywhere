@@ -407,6 +407,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/delta-21d5c0.yaml
+    lesson-f747b3:
+      title: 机制描述里的「只入队一次 / 只发一次 / 不再重发」要连同去重集合的移除路径与再次触发来源一起核对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/lesson-f747b3.yaml
   operations:
     wsl-mirrored-58d931:
       title: WSL mirrored 模式下连接未监听的本机端口会挂起而不是立即拒绝
@@ -974,7 +979,7 @@ categories:
     e2e-7a1104:
       title: 以全局请求计数为基线的 e2e 零新增断言会被后台预取污染：取基线前先等后台请求静默，不放宽断言
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-7a1104.yaml
     electron-e2e-test-use-actiontimeout-locator-eval-a07c5d:
       title: Electron e2e 页面操作的上限：test.use actionTimeout 不生效、locator.evaluate 的 timeout 不管求值——用 context setDefaultTimeout + 自带 bounded 包 evaluate/close，并用真卡住的探针逐处验证点名
