@@ -59,9 +59,11 @@ func TestRemotePairingPreflightDoesNotConsumeToken(t *testing.T) {
 	if len(asked) != 0 || len(r.run.gw.st.list()) != 0 {
 		t.Error("预检不应打扰终端或签发")
 	}
-	if s, body, err := d.submit(token); err != nil || s != 200 {
+	s, body, err := d.submit(token)
+	if err != nil || s != 200 {
 		t.Fatalf("预检后仍应能登记: %d %s %v", s, body, err)
 	}
+	d.settle(token, body)
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
@@ -103,9 +105,11 @@ func TestRemotePairingRequiredAndBadCommit(t *testing.T) {
 	if names, _ := r.enrollEvents(); strings.Contains(strings.Join(names, " "), "pair_prompt") || len(asked) != 0 || len(r.run.gw.st.list()) != 0 {
 		t.Error("不合格的承诺不应打扰终端或签发")
 	}
-	if s, body, err := d.submit(token); err != nil || s != 200 {
+	s, body, err := d.submit(token)
+	if err != nil || s != 200 {
 		t.Errorf("注册码不应被用掉: %d %s %v", s, body, err)
 	}
+	d.settle(token, body)
 	<-result
 }
 
@@ -182,8 +186,12 @@ func TestRemotePairingCorrectThenConfirm(t *testing.T) {
 		return "y"
 	})
 	s, body, err := d.submit(token)
-	if err != nil || s != 200 || <-result != nil {
+	if err != nil || s != 200 {
 		t.Fatalf("登记失败: %d %s %v", s, body, err)
+	}
+	d.settle(token, body)
+	if err := <-result; err != nil {
+		t.Fatal(err)
 	}
 	if len(order) != 3 {
 		t.Fatalf("应有两次配对码与一次确认，实际 %d 个事件", len(order))
@@ -225,8 +233,15 @@ func TestRemotePairingAnySourceSameChecks(t *testing.T) {
 				t.Errorf("%s 缺%s: %d %s %v", source, name, s, body, err)
 			}
 		}
-		if s, body, err := d.send(header, "POST", "/enroll", d.request(token)); err != nil || s != 200 {
+		s, body, err := d.send(header, "POST", "/enroll", d.request(token))
+		if err != nil || s != 200 {
 			t.Errorf("%s 各项齐全时应受理: %d %s %v", source, s, body, err)
+		}
+		id := deviceIDOf(body)
+		for _, step := range [][2]string{{"/enroll/ack", ackDomain}, {"/enroll/receipt", receiptDomain}} {
+			if s, body, err := d.send(header, "POST", step[0], d.confirmation(step[1], token, id)); err != nil || s != 200 {
+				t.Errorf("%s 的 %s 应受理: %d %s %v", source, step[0], s, body, err)
+			}
 		}
 		<-result
 		_, events := r.enrollEvents()
@@ -254,11 +269,15 @@ func TestRemotePairingAuditHasNoSecrets(t *testing.T) {
 	d.preflight(token)
 	d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll", d.requestWith(token, pairCode))
 	_, body, err := d.submit(token)
-	if err != nil || <-result != nil {
-		t.Fatal("登记没有成功")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.settle(token, body)
+	if err := <-result; err != nil {
+		t.Fatal(err)
 	}
 	names, events := r.enrollEvents()
-	if got := strings.Join(names, " "); got != "enroll_open enroll_preflight enroll_attempt enroll_attempt enroll_pair_prompt enroll_pair_rejected enroll_pair_prompt enroll_pair_verified enroll_confirm enroll_enrolled enroll_closed" {
+	if got := strings.Join(names, " "); got != "enroll_open enroll_preflight enroll_attempt enroll_attempt enroll_pair_prompt enroll_pair_rejected enroll_pair_prompt enroll_pair_verified enroll_confirm enroll_pending enroll_ack enroll_activated enroll_receipt enroll_closed" {
 		t.Fatalf("事件顺序: %s", got)
 	}
 	if events[5]["attempt"] != 1.0 || events[7]["attempt"] != 2.0 || events[7]["fingerprint"] != shortFingerprint(fingerprint(d.spki)) || events[7]["mode"] != "remote" {
@@ -279,8 +298,7 @@ func TestOnboardRemotePairingFlow(t *testing.T) {
 	o := r.onboardRemote(true)
 	d := newRemoteDevice(r)
 	_, _, token, _ := parseCode(o.code)
-	status := make(chan int, 1)
-	go func() { s, _, _ := d.submit(token); status <- s }()
+	status := d.submitAsync(r.remote, token)
 	o.waitFor(t, "请输入老板私聊发来的手机屏幕配对码（第 1/3 次）")
 	// 格式不对只在本地重新提示，不算一次
 	bad := []string{"", "12345", "1234567", "12 345", "１２３４５６", "abcdef", "y"}
