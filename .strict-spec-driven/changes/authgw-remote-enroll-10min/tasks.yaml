@@ -30,7 +30,7 @@ sections:
         - 配对码 3 次上限：保留「配对码错满次数」用例并通过（未放宽）；
         - 每个改全局变量的测试都 defer 复原（5 分钟/10 分钟），避免污染其它测试；测试总时长控制在几秒内。
         提交测试改动。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min/tools/dsh-authgw" && test -z "$(gofmt -l .)" && grep -q 'remoteEnrollWindow' onboard_remote_test.go && grep -q 'remoteEnrollWindow' confirm_test.go && grep -q 'remoteEnrollWindow' pairing_test.go && grep -q 'remoteEnrollWindow' remote_test.go && go vet ./... && go test -count=1 ./...
     runbook-window-texts:
       text: |-
