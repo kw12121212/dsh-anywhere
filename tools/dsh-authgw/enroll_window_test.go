@@ -7,10 +7,13 @@ import (
 	"time"
 )
 
+// 在任何测试运行之前取下源码里的默认值：别的测试改短窗口后会写回固定时长，之后再读就验不出默认值被改。
+var defaultEnrollWindow, defaultRemoteEnrollWindow = enrollWindow, remoteEnrollWindow
+
 // [req:access-gateway#home-only-enrollment]
 func TestEnrollWindowDefaults(t *testing.T) {
-	if enrollWindow != 5*time.Minute || remoteEnrollWindow != 10*time.Minute {
-		t.Errorf("默认窗口应为局域网 5 分钟、远程 10 分钟: %v %v", enrollWindow, remoteEnrollWindow)
+	if defaultEnrollWindow != 5*time.Minute || defaultRemoteEnrollWindow != 10*time.Minute {
+		t.Errorf("默认窗口应为局域网 5 分钟、远程 10 分钟: %v %v", defaultEnrollWindow, defaultRemoteEnrollWindow)
 	}
 	if !strings.Contains(onboardUsage, "局域网登记最长 5 分钟，远程登记最长 10 分钟") {
 		t.Error("帮助没有分别写明两种登记的最长时间")
