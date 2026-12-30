@@ -21,4 +21,4 @@ scope:
     - 不处理其它残余（`ChatPanel.test.tsx:252`、`waitForApiQuiet` 两处注释 NIT、`pixel-chat-ops:472`、`android/core` BindException 等）；不发版、不动维护群 1.27.0 线/现网/网关/前门/13083/90/95/frp。
 unchanged_behavior:
   - 日志收集数组与断言不变；`test(` 数 5 / 8 / 10 / 8 / 8 不变；`e2e-stability.test.mts` 等既有测试不受影响；对完整 UTF-8 块文本与旧写法相同。
-  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单改了 e2e spec，t1 定向跑所改 5 个 spec（不跑完整 226）；全量 vitest 期望 183 文件 / 2595 tests、core 154/1570/0、Go 5、像素 6 项、verify 2/2。
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单改了 e2e spec，t1 定向跑所改 5 个 spec（不跑完整 226）；全量 vitest 期望 186 文件 / 2665 tests、core 154/1584/0（按本单基点 `0f55dc28`；旧基点 `085cd70f` 的 183/2595 已过期）、Go 5、像素 6 项、verify 2/2。

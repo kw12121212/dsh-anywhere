@@ -86,9 +86,9 @@ sections:
   Verification:
     final-gate:
       text: |-
-        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许五个 e2e spec（`e2e/mode-switcher.spec.ts`、`e2e/home-access.spec.ts`、`e2e/pixel-chat-ops.spec.ts`、`e2e/pixel-manage-tools.spec.ts`、`e2e/pixel-settings.spec.ts`）与本 change 目录；红线（`src/`、`tools/`、`docs/`、`android/`、`playwright.config.ts`、`vitest.config.mts`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；改 e2e spec 的定向 e2e 已在 t1 跑五个 spec）。期望：vitest **183 passed (183) / 2595 passed (2595)**、core **154 文件 / 1570 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许五个 e2e spec（`e2e/mode-switcher.spec.ts`、`e2e/home-access.spec.ts`、`e2e/pixel-chat-ops.spec.ts`、`e2e/pixel-manage-tools.spec.ts`、`e2e/pixel-settings.spec.ts`）与本 change 目录；红线（`src/`、`tools/`、`docs/`、`android/`、`playwright.config.ts`、`vitest.config.mts`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；改 e2e spec 的定向 e2e 已在 t1 跑五个 spec）。期望：vitest **186 passed (186) / 2665 passed (2665)**、core **154 文件 / 1584 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
 
-        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。 期望值按本单基点 `0f55dc28`（vitest 186/2665、core 154/1584/0）；旧基点 `085cd70f` 的 183/2595 已因 1.27.0 前单新增测试而过期。
       status: complete
       command: |-
         set -e
@@ -144,8 +144,8 @@ sections:
         rm -rf android/core/build/test-results/test
         bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
         echo T2_REGRESSION_EXIT=0
-        grep -qE 'Test Files[[:space:]]+183 passed \(183\)' "$D/regression.log"
-        grep -qE 'Tests[[:space:]]+2595 passed \(2595\)' "$D/regression.log"
+        grep -qE 'Test Files[[:space:]]+186 passed \(186\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2665 passed \(2665\)' "$D/regression.log"
         grep -qE '^All files' "$D/regression.log"
         for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
         grep -qxF '像素令牌校验通过' "$D/regression.log"
@@ -166,7 +166,7 @@ sections:
             tests += int(r.attrib.get('tests', 0))
             failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
         print('ANDROID_CORE_XML', len(files), tests, failures)
-        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        assert len(files) >= 154 and tests >= 1584 and failures == 0
         " | tee "$D/android-core-xml.txt"
         grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
         strict-spec-cli verify fix-e2e-stream-stringdecoder > "$D/verify-t2.json"
