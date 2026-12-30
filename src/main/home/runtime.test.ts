@@ -10,7 +10,8 @@ import { bindMessage, problemText, routeText } from './messages'
 import type { PartitionSession } from './partition'
 import { HomeRuntime } from './runtime'
 import { TEST_HOME_ARG, testHomeOverrides } from './test-overrides'
-import { CODE, Computer, FAST, FakeHome, HOST, LINE, RELAY, homeCA, publicCA, refusal } from './testkit'
+import { CODE, Computer, FAST, FakeHome, HOST, LABEL, LINE, RELAY, REMOTE_CODE, homeCA, publicCA, refusal } from './testkit'
+import type { HomeView } from '../view-state'
 
 class Partition implements PartitionSession {
   verify: Parameters<PartitionSession['setCertificateVerifyProc']>[0] = null
@@ -47,12 +48,14 @@ let pc: Computer
 let parts: Partition[]
 let switched: number
 let running: HomeRuntime[]
+let steps: HomeView['step'][]
 beforeEach(async () => {
   home = await FakeHome.start()
   pc = new Computer(home)
   parts = [new Partition(), new Partition(), new Partition()]
   switched = 0
   running = []
+  steps = []
 })
 afterEach(() => {
   running.forEach((r) => r.close())
@@ -75,7 +78,7 @@ async function runtime(roots = [homeCA.cert]): Promise<HomeRuntime> {
     sleep: async (ms) => void (pc.now += ms),
     timings: FAST,
     partitions: parts,
-    onView: () => {},
+    onView: () => void steps.push(r.view().step),
     onSwitched: () => (switched += 1)
   })
   running.push(r)
@@ -158,6 +161,76 @@ describe('绑定后', () => {
     await settled(r)
     expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage('declined') })
     expect([switched, r.bound]).toEqual([0, false])
+  })
+
+  // [req:desktop-home-access#bind-by-paste]
+  describe('远程登记的配对码只在等家里作答期间显示', () => {
+    const pairings = (): (object | null)[] => steps.map((s) => (s.kind === 'waiting' ? (s.pairing ?? null) : null))
+    const codeShown = (r: HomeRuntime): Promise<string> =>
+      expect.poll(() => (r.view().step as { pairing?: { code: string } }).pairing?.code ?? '').toMatch(/^\d{6}$/).then(() => (r.view().step as { pairing: { code: string } }).pairing.code)
+
+    it('remote pairing code is cleared before saving, on success', async () => {
+      const r = await runtime()
+      let during: HomeView['step'] | null = null
+      home.ackReply = (ok) => {
+        during = r.view().step
+        r.cancelBind() // 开始保存之后不再受理
+        home.pending = null
+        return { status: 200, body: JSON.stringify(ok) }
+      }
+      expect(await r.bind(REMOTE_CODE)).toEqual({ ok: true })
+      await settled(r)
+      const shown = steps.find((s) => s.kind === 'waiting' && s.pairing !== undefined)
+      expect(shown).toEqual({
+        kind: 'waiting',
+        fingerprint: expect.stringMatching(/^[0-9A-F ]{19}$/) as string,
+        pairing: { code: expect.stringMatching(/^\d{6}$/) as string, host: HOST, label: LABEL }
+      })
+      expect(during).toEqual({ kind: 'waiting', fingerprint: null })
+      expect([r.view().step, r.bound, switched]).toEqual([{ kind: 'idle' }, true, 1])
+      expect(pairings().at(-1)).toBeNull()
+    })
+
+    it.each([
+      ['配对码被拒', 'pair_failed', 'pair-rejected'],
+      ['家里没有同意', 'declined', 'declined']
+    ] as const)('失败时清除，说明里不含配对码：%s', async (_name, code, reason) => {
+      const r = await runtime()
+      let answer = (): void => {}
+      home.enrollReply = async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return refusal(403, code)
+      }
+      await r.bind(REMOTE_CODE)
+      await codeShown(r)
+      answer()
+      await settled(r)
+      expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage(reason) })
+      expect([switched, r.bound, readdirSync(pc.dir)]).toEqual([0, false, []])
+    })
+
+    it('取消时清除；没有激活时说明没有确认成功', async () => {
+      const r = await runtime()
+      home.enrollReply = () => new Promise(() => {})
+      await r.bind(REMOTE_CODE)
+      const code = await codeShown(r)
+      r.cancelBind()
+      expect(r.view().step).toEqual({ kind: 'idle' })
+      home.enrollReply = null
+      home.ackReply = () => refusal(410, 'closed')
+      await r.bind(REMOTE_CODE)
+      await settled(r)
+      expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage('not-confirmed') })
+      expect([switched, r.bound, JSON.stringify(r.view()).includes(code)]).toEqual([0, false, false])
+    })
+
+    it('连不上时提示检查系统 Tailscale', async () => {
+      const r = await runtime()
+      pc.reachable = () => false
+      await r.bind(REMOTE_CODE)
+      await settled(r)
+      expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage('unreachable', true) })
+    })
   })
 
   it('不能用的文字与缺少条件时给出可读原因', async () => {

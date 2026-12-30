@@ -1,0 +1,145 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: desktop-remote-enrollment
+sections:
+  Implementation:
+    main-remote-enroll-protocol:
+      text: |-
+        按 design 改桌面端主进程登记协议（只做协议与类型/文案，不改绑定流程/UI，下一任务做）：
+        1) src/main/home/enroll.ts：
+        - 读取 config.enrollHost：本地码（无 enrollHost）完全沿用现有 LAN 13082 /enroll 流程（不声明 confirm、不生成配对码、不发 ack/receipt）。
+        - 远程码：经 `dial(enrollHost.host, enrollHost.port)`（应取 enrollhost 的 13083；系统网络/Tailscale 需已连通，不可达映射 unreachable）先 POST `/enroll/preflight`，body 带 `token/spki/proof` 与 `confirm:"ack-v1"`；非 200 按现有 REFUSALS/错误映射（bad_token/token_used/declined 等），失败不保存任何密钥；校验返回 label 可用（同现有规则）；在内存生成 6 位含前导零安全随机配对码，回调 onPairing({code, host: config.host, label})（新回调参数；不落盘/日志）；计算与 Android/Go 一致的承诺（域分隔 SHA-256：`dsh-enroll-pair-v1\0<token>\0<code>`）；POST `/enroll` 带 `token/spki/proof/confirm:"ack-v1"/pair:<commit>`；响应 200 必须含 `pending:true`、合法 `device_id`（16 位十六进制）、`cert_chain`（本机公钥、两张家证书）、`totp`（SHA1/6/30，secret 可解码），否则 bad-reply 并丢弃新密钥；校验通过返回临时 Grant（含 token、deviceId、key、chain、secret、spki）。
+        - 远程 Enrollment 增加 `confirm(): Promise<void>` 与 `receipt(): Promise<void>`：confirm 用新设备私钥按 `dsh-enroll-ack-v1\x00+token+\x00+deviceId+\x00` 的 UTF-8 字节后接 spki DER 原始字节做 `sign('sha256', raw)`（等价 Go sha256.Sum256+VerifyASN1），POST `/enroll/ack` 带 `{token, spki(base64), proof(base64), device_id}`，必须 HTTP 200 且 `activated === true` 且 `device_id === grant.deviceId`，否则抛 `EnrollError('not-confirmed')`；网络错误有限重试（2–3 次短退避，总时长有界），closed/403 等不重试。receipt 用 `dsh-enroll-receipt-v1` 域签名 POST `/enroll/receipt`，有限重试后忽略失败。签名原文/摘要与手机端一致（增加固定向量测试，断言与 Go/Android 同组 token/device_id/spki 的 SHA-256 hex 一致）。
+        - 服务端错误码映射：`pair_failed`→EnrollError('pair-rejected')；`closed`/ack 失败→'not-confirmed'；其它按现有 bad-code/declined/interrupted/unreachable/bad-reply。
+        2) src/main/home/types.ts：EnrollReason 增加 `'pair-rejected' | 'not-confirmed'`；BindReason 仍保留 `'remote-code'`（access.ts:135 与 access.test.ts 仍引用，t2 才删除；本任务不删）。src/main/home/messages.ts：更新 BIND 表：新增 pair-rejected（配对码不正确或已作废，请重新运行登记命令）、not-confirmed（没有确认成功：登记未完成，原来的绑定不变，请重新运行登记命令）；bindMessage(reason, remote?) 增加可选 second 参数区分远程 `unreachable` 文案（确认电脑联网、系统 Tailscale 已连接、家里远程登记命令仍在运行）；保留 remote-code 文案到 t2。
+        3) 测试（vitest，src/main/home/ 下，文件名可沿用/新增）：至少包含这些测试标题（命令 grep 子串）：
+        - `remote enrollment uses preflight, pair code, pending and ack`
+        - `remote ack failure maps to not-confirmed`
+        - `remote response without pending is rejected`
+        - `remote enroll signature vector matches mobile`
+        并断言远程请求带 confirm=ack-v1、配对码承诺正确、ack/receipt 请求路径与签名、本地码不发 confirm/pair/ack。提交主进程协议/类型/文案与测试。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
+        set -e
+        grep -q 'enrollHost' src/main/home/enroll.ts
+        grep -q 'ack-v1' src/main/home/enroll.ts
+        grep -q 'pending' src/main/home/enroll.ts
+        grep -q "dsh-enroll-ack-v1" src/main/home/enroll.ts
+        grep -q "dsh-enroll-receipt-v1" src/main/home/enroll.ts
+        grep -q "/enroll/ack" src/main/home/enroll.ts
+        grep -q "/enroll/receipt" src/main/home/enroll.ts
+        grep -q "pair-rejected" src/main/home/types.ts
+        grep -q "not-confirmed" src/main/home/types.ts
+        grep -q "系统 Tailscale" src/main/home/messages.ts
+        grep -rq "remote enrollment uses preflight, pair code, pending and ack" src/main/home
+        grep -rq "remote ack failure maps to not-confirmed" src/main/home
+        grep -rq "remote response without pending is rejected" src/main/home
+        grep -rq "remote enroll signature vector matches mobile" src/main/home
+        test -d node_modules || npm ci > /tmp/desktop-remote-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home
+        echo REMOTE_PROTOCOL_OK
+    main-remote-enroll-flow-ui:
+      text: |-
+        按 design 改桌面端绑定流程、两阶段回滚与首页 UI（主进程 access/identity/runtime/view-state + 渲染 home）：
+        1) src/main/home/identity.ts：为远程两阶段保存实现 stage/commit/rollback：stage(next) 只原子写新 device.json（密文封好的新登记），内存 current/sealed 仍指向旧登记（并发 credential()/registered() 仍看到旧登记）；commit(next) 在 ack 成功后切换内存 current/sealed 并返回新登记；rollback(snapshot) 恢复旧 device.json 内容（无旧记录则删除文件），secret.fill(0)，保持旧登记可用；不破坏现有本地流程。
+        2) src/main/home/access.ts：删除 `if (enrollHost !== null) throw new BindError('remote-code')`；bind() 对远程码创建远程 Enrollment（传 config 与 enrollHost）；本地码保持原路径。远程 Binding 的保存顺序：收到合法 pending 后快照旧 store 配置与旧 device.json 原文（旧会话/分区不动）→ stage 新登记与 store.save；保存成功后置 saving=true（此后 abandon() 返回 false）并调用 enrollment.confirm()；若保存失败或 confirm 失败/被拒/关闭/不匹配，rollback 旧 device.json、恢复旧配置（无旧绑定则清空）、secret.fill(0)、复位 saving，不清理/不破坏旧会话/分区，删除新密钥，抛 EnrollError('not-confirmed') 或 BindError；confirm 成功（activated:true 且 device_id 匹配）后 commit，再调用 enrollment.receipt()（尽力而为，忽略失败）并在 discover/login 之前发出，再设 active/onBound/discover/login（discover/login 失败不撤销已成功绑定，与现有行为一致）。本地码不调用 confirm/receipt。
+        3) src/main/home/types.ts 与 src/main/home/messages.ts：删除 BindReason `'remote-code'` 及 BIND 文案；迁移 src/main/home/access.test.ts 中「远程登记码在联网之前就拒绝」等 remote-code 断言到新行为（远程码可进入流程、失败按原因说明）。
+        4) src/main/home/runtime.ts 与 src/main/view-state.ts：HomeView.step 的 waiting 增加可选 pairing `{ code, host, label }`（仅内存）；runtime.bind 传入 pairing 回调并 show waiting（含 pairing）；配对码进入 pending/保存/成功/失败/取消时清空；失败原因经 messages 显示（not-confirmed/pair-rejected/bad-reply 等）；成功只在 ack 成功且发签收后转 idle/onSwitched。不把配对码写入日志/文件/诊断/error。
+        5) src/renderer/src/home.ts：等待且有 pairing 时显示 6 位配对码（格式化为如 123 456 的 6 位分组数字）、登记目标（主机名与终端标签）和操作说明（把 6 位配对码交家里终端/运维并在终端录入；不要发群；核对指纹后按 y；成功后保持页面直到完成/取消）；表单与远程等待文案写明远程需系统 Tailscale 已连接；离开等待或失败/成功/取消后不再显示配对码；沿用现有取消按钮；移除 remote-code 相关提示依赖（messages 已改）。
+        6) 测试（vitest）：src/main/home/access.test.ts 或新测试至少标题含 `remote ack failure restores previous binding`、`remote binding succeeds only after ack`、`remote binding without previous clears new identity on failure`、`remote ack is not visible to credential before commit`；renderer home.test.ts 至少标题含 `remote binding shows pairing code and clears it`（显示格式化配对码/目标/清理、失败原因、原有绑定不变）；access/流程测试至少标题含 `remote receipt is sent before discover and login`（断言 receipt 在 discover/login 之前发出）。`npm run typecheck`、`npx vitest run src/main/home src/renderer/src/home.test.ts` 全绿。提交流程/回滚/UI 改动。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
+        set -e
+        for f in access.ts types.ts messages.ts; do
+          if grep -q "remote-code" "src/main/home/$f"; then echo "remote-code remains in $f"; exit 1; fi
+        done
+        grep -q "not-confirmed" src/main/home/access.ts
+        grep -q "pairing" src/main/view-state.ts
+        grep -q "pairing" src/main/home/runtime.ts
+        grep -q "stage" src/main/home/identity.ts
+        grep -q "commit" src/main/home/identity.ts
+        grep -q "rollback" src/main/home/identity.ts
+        grep -q "配对码" src/renderer/src/home.ts
+        grep -q "不要发群" src/renderer/src/home.ts
+        grep -q "系统 Tailscale" src/renderer/src/home.ts
+        grep -rq "remote ack failure restores previous binding" src/main/home
+        grep -rq "remote binding succeeds only after ack" src/main/home
+        grep -rq "remote binding without previous clears new identity on failure" src/main/home
+        grep -rq "remote ack is not visible to credential before commit" src/main/home
+        grep -rq "remote binding shows pairing code and clears it" src/renderer/src/home.test.ts
+        grep -rq "remote receipt is sent before discover and login" src/main/home
+        test -d node_modules || npm ci > /tmp/desktop-remote-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home src/renderer/src/home.test.ts
+        echo REMOTE_FLOW_OK
+    docs-desktop-remote:
+      text: |-
+        文档同步（只改 docs/public-access-runbook.md、tools/dsh-authgw/RUNBOOK.md）：
+        1) docs/public-access-runbook.md 远程一次性登记节：把「只支持手机」改为支持手机 App 与桌面端（Windows/macOS/Linux 同一桌面端）；写明桌面端要求：安装包含家里根证书、系统网络/系统 Tailscale 已连接到同 tailnet 能解析家里主机名、系统钥匙串可用；桌面端步骤：粘贴带 enrollhost 的合一码→电脑屏幕显示 6 位配对码/登记目标/指纹→把配对码交家里终端录入→终端核对指纹并按 y→电脑在等待激活与签收后显示登记完成；配对码不要发群/截图；说明手机与桌面端提交后单次读取上限均为 330 秒（5 分 30 秒），10 分钟窗口到终端输入 y 为止；旧网关注入无 pending 会明确失败；不改本地 13082 登记步骤。
+        2) tools/dsh-authgw/RUNBOOK.md 远程一次性登记节：补一句远程登记既支持手机 App 也支持新版桌面端（电脑显示配对码与指纹、桌面端也走两段确认/签收），其余只提及手机的表述按需改为「手机或电脑」；不改网关命令/协议/审计说明。
+        3) 必须出现：docs 中「桌面端」「系统 Tailscale」「配对码」「签收」「330 秒」，且不再出现「只支持手机」；tools RUNBOOK 中出现「桌面端」。提交文档改动。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
+        set -e
+        grep -q '桌面端' docs/public-access-runbook.md
+        grep -q '系统 Tailscale' docs/public-access-runbook.md
+        grep -q '配对码' docs/public-access-runbook.md
+        grep -q '签收' docs/public-access-runbook.md
+        grep -q '330 秒' docs/public-access-runbook.md
+        if grep -q '只支持手机' docs/public-access-runbook.md; then echo 'old only-phone wording remains'; exit 1; fi
+        grep -q '桌面端' tools/dsh-authgw/RUNBOOK.md
+        echo DOCS_OK
+  Testing:
+    mutation-drill:
+      text: |-
+        变异演练（在已提交绿的 worktree 上逐项做；先确认源码真被改到再跑；红后复原并重跑须绿、git status --porcelain 为空；禁止提交变异）。把改前/改后行、红命令退出码、关键失败行写进 `$HOME/.local/share/dsh-handoff/desktop-remote-enrollment/evidence/mutation-drill.log`（0600）并写标记：
+        - M1：远程 /enroll 请求去掉 confirm 或对响应缺少 pending 仍接受 → remote enrollment/signature/without pending 类测试必须失败 → M1_RED_OK；复原后绿。
+        - M2：远程保存后跳过 ack 直接当作成功（或忽略 ack 失败）→ remote binding succeeds only after ack / ack failure 测试必须失败 → M2_RED_OK；复原后绿。
+        - M3：ack 失败时不恢复旧登记/配置（只删新）→ remote ack failure restores previous binding 必须失败 → M3_RED_OK；复原后绿。
+        - M4：配对码在失败/成功/取消后仍留在界面/状态 → shows pairing code and clears it 测试必须失败 → M4_RED_OK；复原后绿。
+        - M5：恢复 access.ts 的 remote-code 拒绝（远程码不进入协议）→ remote binding/remote enrollment 测试必须失败 → M5_RED_OK；复原后绿。
+        - M6：把 receipt() 移到 discover/login 之后（或跳过发签收）→ `remote receipt is sent before discover and login` 测试必须失败 → M6_RED_OK；复原后绿。
+        全部复原后 `npm run typecheck`、`npx vitest run src/main/home src/renderer/src/home.test.ts` 全绿、`git status --porcelain` 为空，写 `MUTATION_RESTORED_CLEAN`。本任务命令校验标记、恢复与测试。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
+        set -e
+        E=$HOME/.local/share/dsh-handoff/desktop-remote-enrollment/evidence
+        test -s "$E/mutation-drill.log"
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK MUTATION_RESTORED_CLEAN; do grep -q "$m" "$E/mutation-drill.log"; done
+        test -d node_modules || npm ci > /tmp/desktop-remote-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home src/renderer/src/home.test.ts
+        test -z "$(git status --porcelain)"
+        echo DESKTOP_MUTATION_GREEN_OK
+  Verification:
+    per-change-regression:
+      text: 按 tech/ci-regression 的 `per-change-no-full-e2e`（2026-12-30 新口径）：普通变更不跑完整 e2e（留发版前）；本单不改 e2e spec。在 worktree 原样执行 per-change 回归 = config.yaml 的 review_evidence.project_regression.command（622B）去掉 `xvfb-run -a npm run test:e2e && ` 段（590B 命令见本任务）；必须退出 0。贴关键数字：vitest 文件/测试与 % Lines（门槛 80）、Android core 文件/tests/失败数、Go 5 项 ok、像素 6 项、BUILD SUCCESSFUL、整条退出码；本单新增 vitest 测试可能使数字高于基线（vitest 183 文件/2595 条、Android core 1575 条），必须全绿。若失败停手定位并回报；不改 config.yaml 完整回归命令、不删 e2e 段。脱敏摘要写 change 的 evidence/verification/regression-summary.md（提交）；原始日志写仓外 `$HOME/.local/share/dsh-handoff/desktop-remote-enrollment/evidence/regression.log`（0600，不提交）。
+      status: complete
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+    scope-and-clean-gate:
+      text: |-
+        范围与干净树门：
+        ① 相对 `git merge-base HEAD dev` 的变更文件必须非空，且只能落在：`.strict-spec-driven/changes/desktop-remote-enrollment/` 下；`src/main/home/` 下；`src/main/view-state.ts`；`src/renderer/src/home.ts`、`src/renderer/src/home.test.ts`；`docs/public-access-runbook.md`；`tools/dsh-authgw/RUNBOOK.md`。越界必须为空；若确需其它文件停下报架构师走 /strict-spec-modify。
+        ② 禁改（不得出现在 diff）：`android/`、`e2e/`、`scripts/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs/`、`tech/`、`scenes/`、`lessons/`、`src/main/home/routes.ts`、`src/renderer/pixel/`、其它 `tools/dsh-authgw/` 文件（只允许 RUNBOOK.md）、`main`/tag/更新通道。
+        ③ `git status --porcelain` 为空。跑前提交所有改动与证据。
+        ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记后，再跑 `strict-spec-cli verify desktop-remote-enrollment`，确认 valid:true、6/6 complete、0 pending、0 open；贴原样 JSON 与越界输出/文件清单/退出码。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
+        set -e
+        umask 077
+        git diff --name-only "$(git merge-base HEAD dev)" > /tmp/desktop-remote-enrollment-scope.txt
+        test -s /tmp/desktop-remote-enrollment-scope.txt
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/desktop-remote-enrollment/|src/main/home/|src/main/view-state\.ts$|src/renderer/src/home\.ts$|src/renderer/src/home\.test\.ts$|docs/public-access-runbook\.md$|tools/dsh-authgw/RUNBOOK\.md$)' /tmp/desktop-remote-enrollment-scope.txt)" = 0
+        test "$(grep -cE '^(android/|e2e/|scripts/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/)|src/main/home/routes\.ts$|src/renderer/pixel/)' /tmp/desktop-remote-enrollment-scope.txt)" = 0
+        test "$(grep -cE '^tools/dsh-authgw/' /tmp/desktop-remote-enrollment-scope.txt)" = "$(grep -cE '^tools/dsh-authgw/RUNBOOK\.md$' /tmp/desktop-remote-enrollment-scope.txt)"
+        test -z "$(git status --porcelain)"
+        echo SCOPE_OK
+        wc -l < /tmp/desktop-remote-enrollment-scope.txt

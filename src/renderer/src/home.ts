@@ -18,6 +18,9 @@ function button(id: string, label: string, onClick: () => void, secondary = fals
   return node
 }
 
+// pairingText 把 6 位配对码分成两组，便于念和核对。
+export const pairingText = (code: string): string => code.replace(/^(\d{3})(\d{3})$/, '$1 $2')
+
 export function addressText(view: Pick<HomeView, 'fetchedAt' | 'stale'>): string {
   if (view.fetchedAt === null) return '家里地址：还没有取得，正在使用绑定时的地址'
   const at = new Date(view.fetchedAt).toLocaleString('zh-CN')
@@ -59,6 +62,7 @@ export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView)
     submit.disabled = input.value.trim() === ''
     return [
       text('让这台电脑连着家里的网络，在家里电脑上运行 dsh-authgw onboard --label 名称 --text，然后粘贴它显示的一行文字。'),
+      text('不在家时：先让这台电脑的系统 Tailscale 已连接，请家里运行远程登记命令（加 --remote），再粘贴它显示的一行文字。'),
       input,
       make('div', { className: 'actions' }, submit, view.host !== null && button('home-back', '返回', () => ((entering = false), (error = ''), render()), true)),
       text('密钥由系统的密码服务加密保存。登录到期后会自动重新登录，不再单独确认，请给系统账号设置密码并开启锁屏。', 'home-hint')
@@ -68,6 +72,18 @@ export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView)
   const content = (): Child[] => {
     const failed = error !== '' ? error : view.step.kind === 'failed' ? view.step.message : ''
     const alert = failed !== '' && text(failed, 'error')
+    if (view.step.kind === 'waiting' && view.step.pairing !== undefined) {
+      const { code, host, label } = view.step.pairing
+      return [
+        text(`登记目标：${host}，设备名：${label}。目标不对，或不是你自己发起的，请取消。`),
+        text('把这 6 位配对码私下交给家里操作终端的人录入，不要发群，也不要截图：'),
+        make('code', { id: 'home-pairing', className: 'home-fingerprint' }, pairingText(code)),
+        text('录入后家里终端会显示指纹，与这串完全一致再按 y：'),
+        make('code', { id: 'home-fingerprint', className: 'home-fingerprint' }, view.step.fingerprint ?? ''),
+        text('等待家里确认，最长 5 分 30 秒，且不超过家里的 10 分钟窗口。请保持系统 Tailscale 已连接，不要关闭应用，完成后会自动进入使用。', 'home-hint'),
+        button('home-cancel', '取消', () => void window.dsh.cancelBindHome(), true)
+      ]
+    }
     if (view.step.kind === 'waiting') {
       return [
         ...(view.step.fingerprint === null
