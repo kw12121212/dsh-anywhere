@@ -24,6 +24,6 @@ milestones:
     path: roadmap/milestones/pixel-town-leisure.yaml
     status: proposed
   v1-28-0:
-    title: dsh-anywhere 1.28.0：Windows 本机登记与同机 LAN 回环修复、连接路线测速、网页版访问（浏览器设备证书接入）
+    title: dsh-anywhere 1.28.0：Windows 本机登记与同机 LAN 回环修复、连接路线测速与路线失败诊断增强、网页版访问（浏览器设备证书接入）
     path: roadmap/milestones/v1-28-0.yaml
     status: proposed

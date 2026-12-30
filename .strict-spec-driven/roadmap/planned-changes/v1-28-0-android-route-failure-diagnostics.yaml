@@ -1,0 +1,20 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: android-route-failure-diagnostics
+  milestone: v1-28-0
+status: planned
+summary: Android 路线失败诊断增强：记录每条失败路线的阶段（DNS/TCP/TLS/证书/超时）、异常类型链与脱敏错误信息、耗时、路线与偏好模式、网络类型、系统 VPN 与内置 Tailscale 状态，经现有诊断上报渠道送出（diagserve issue/breadcrumbs）；不含地址或凭据；用于先在老板手机取得固定公网中转失败的详细异常，再决定修复。
+details: |-
+  1) 目的与范围：先诊断、不猜修。Android 端（core + app）增强路线选择失败时的诊断信息，沿用现有诊断上报自动开启与队列，无需用户额外操作；Electron 同类增强不在本项（如需要另估约 0.5–1 人日，另立决策）；不改选路行为、偏好、重试、超时或连接结果。
+  2) 记录内容：路线（lan/relay/tailscale）、当前偏好与模式（auto 或固定路线）、失败分类（timeout/refused/dns/untrusted/other/unavailable）、阶段（dns、tcp、tls、certificate、timeout、unavailable、other）、异常类型链（简单类名，最多若干层）、脱敏后的异常消息（不得含地址、主机名、IP、端口、URL、凭据、Cookie、证书、密钥；请求主机与路线主机替换为占位符并遮罩 IPv4/IPv6）、每次尝试耗时毫秒（单调时钟；可含拨号与握手分段）、网络类型（wifi/cellular/ethernet/other/none，来自 ConnectivityManager activeNetwork 的 NetworkCapabilities）、系统 VPN 是否存在（TRANSPORT_VPN）、内置 Tailscale 隧道状态（NOT_CONFIGURED/CONNECTING/CONNECTED/NEEDS_KEY/FAILED；不记录端点地址；本 App 内嵌 tstunnel 为进程内 SOCKS5 回环，无 VpnService 与 exit node，故不采 exit node 字段）。
+  3) 触发与隔离：仅在路线被判定为失败并计入 failures（含整轮超时对在途路线记超时）时产生；被取消或竞速落败而关闭的尝试不上报；不改现有选路行为、顺序、偏好、状态、粘住、重试或超时；诊断回调不得阻塞、不得抛异常影响连接线程（回调内只做内存级捕获，落盘与发送仍走原有 worker 队列）；诊断端点未配置且未绑定家里时零行为（不生成、不落盘、不发送），遵循 diagnostics-reporting。
+  4) 上报形式与去重：复用现有诊断上报渠道与 diagserve 协议（不新增端点、不改 diagserve、不改网关、不改证书、不新增 App 界面）；kind=error，message 用稳定可聚合的短标题（含路线与阶段，不含变化数字与地址），详情逐行放 breadcrumbs（每行经 DiagText.breadcrumb 脱敏截断）：route、mode、preference、failure、stage、exception_chain、error、elapsed_ms、dial_ms、tls_ms、network、system_vpn、tailnet；同一会话内按（路线、阶段、失败分类、异常首类、网络类型）去重，每会话路线失败报告总数设上限（建议 16），避免重试风暴刷屏；不写本地日志或新文件，报告仍只进既有诊断队列与家里诊断服务；结果在 GAMEPC 用既有 diagserve list/show --json 查看（issue 标题为稳定短标题，事件 breadcrumbs 为细节），不做 App 页内导出。
+  5) 实现建议：core 的 HomeConnector 在记录 failures 处产出结构化 RouteFailureInfo（阶段、异常链、耗时、路线、偏好），由 Attempt 跟踪阶段（拨号前→DNS/TCP，layerTls 前→TLS，证书类异常→CERTIFICATE）与单调时钟（System.nanoTime）；整轮超时的在途尝试按当前阶段记超时；UNAVAILABLE 无拨号也按不可用阶段记录；HomeDirectory/HomeAccess 透传可选回调（默认空，保持既有调用方与行为不变）；core 提供纯函数生成稳定 message 与脱敏 breadcrumbs（core 单测）；AppGraph 接 DiagnosticsManager 与网络上下文（ConnectivityManager + TunnelManager.state），DiagnosticsManager 新增 recordRouteFailure 并沿用 DiagReport.breadcrumbs 编解码与 DiagErrorDedup，新测试覆盖映射、脱敏、去重、上限与未配置零行为。
+  6) 测试与验收：core 单测覆盖各阶段分类（DNS/TCP/TLS/证书/超时/不可用）、阶段与异常类型链、耗时测量、超时上报、被取消/落败尝试不上报、固定与自动偏好记录、地址与凭据脱敏（请求主机/路线主机/IPv4/IPv6/URL/token/cookie 不出现）、未配置诊断零行为、去重键与会话上限、既有选路行为不回归；Android app 单测覆盖网络上下文映射（wifi/cellular/ethernet/none 与 TRANSPORT_VPN）与 DiagnosticsManager 的 message/breadcrumbs/去重/上限/未配置零行为；跑 android/gradlew -p android/core test 与 app 单元测试、per-change 回归（排除完整 e2e）退出 0；不要求真机。
+  7) 成本与顺序：预计实现加测试约 1–1.5 人日（另加方案预审、实现评审与 590B 回归）；L2 full；必须排在固定公网中转修复之前完成，并在老板手机装上带该增强的构建后复现一次取得真实异常；具体 relay 修复方案待诊断结果后另立 change。
+  8) 红线：不改网关、证书、准入、13080/13081/13083/13084、diagserve 协议与部署；不发布、不动 main/tag/更新通道；不要求老板关闭内置 Tailscale 或改手机网络/VPN/清数据；不记录真实地址、设备证书、私钥、Cookie、Token 或聊天内容；证据 0600/0700。
+depends_on:
+  - home-route-speed-test

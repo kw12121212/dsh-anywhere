@@ -4,9 +4,9 @@ artifact_type: roadmap_milestone
 schema_file: ../schemas/roadmap-milestone.yaml
 milestone:
   v1-28-0:
-    title: dsh-anywhere 1.28.0：Windows 本机登记与同机 LAN 回环修复、连接路线测速、网页版访问（浏览器设备证书接入）
+    title: dsh-anywhere 1.28.0：Windows 本机登记与同机 LAN 回环修复、连接路线测速与路线失败诊断增强、网页版访问（浏览器设备证书接入）
 order: 4800
-goal: 发布 dsh-anywhere 1.28.0：修复 Windows 同机 WSL 本机登记不可达与同机 Windows LAN 路线不可达两个 bug，新增连接路线测速，并实现网页版访问（浏览器设备证书接入，让 Mac 浏览器实际打开并使用家里 DSH 页面）；四项在 dev 完成并按 strict 流程审查后，完成 1.28.0 全量回归、四类包核验与最终审查，经老板批准后发布，并在获批后更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端（其中同机 LAN 回环入口需重启网关守护进程一次）让修复生效。
+goal: 发布 dsh-anywhere 1.28.0：修复 Windows 同机 WSL 本机登记不可达与同机 Windows LAN 路线不可达两个 bug，新增连接路线测速与 Android 路线失败诊断增强（先在老板手机取得固定公网中转失败的详细异常），并实现网页版访问（浏览器设备证书接入，让 Mac 浏览器实际打开并使用家里 DSH 页面）；各项在 dev 完成并按 strict 流程审查后，完成 1.28.0 全量回归、四类包核验与最终审查，经老板批准后发布，并在获批后更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端（其中同机 LAN 回环入口需重启网关守护进程一次）让修复生效。
 scope:
   in:
     - 已归档的 fix-windows-local-enrollment-unreachable：onboard 本地窗口回环中继加桌面端 TLS 核对前回退，代码已在 dev（2c7f8131）；1.28.0 包含该修复，发布后获批更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端并在真机验收。
@@ -15,15 +15,15 @@ scope:
     - 经批准后的生产收尾：更新 GAMEPC 的 dsh-authgw（onboard 行为）与 Windows 桌面端并完成老板真机本机登记验收；网关守护进程无需为本修复重启；记录部署校验和与回退点。
     - 同机 Windows LAN 回环入口修复（windows-lan-loopback-route）：网关在仅本机回环可达的地址新增与 13080 同等的受设备证书保护的 dsh 入口（仍强制家里根服务端核对、设备 CA 客户端证书与 TOTP、同样 TLS 校验，避开 127.0.0.1:13080 的 dsh-web 与 127.0.0.1:13081 的 PROXY 入口），桌面端 LAN 路线仅在受信 TLS 核对前出现连接类失败且非 untrusted 时回退本机入口一次；需更新 dsh-authgw 并在获批后重启网关守护进程，不改 13080、前门、证书、准入、dsh-web。
     - 网页版访问（browser-device-certificate）：让 Mac 浏览器（至少 Safari 与 Chrome）通过受支持的设备证书流程真正打开、登录并使用现有家里 DSH 页面，包括 Keychain 或 Secure Enclave 私钥、系统信任、TLS 客户端证书选择、TOTP 登录与页面实际可用验收，不等同于只装证书；复用现有 13083 远程登记，拟不改网关（如需改网关须先获批）；具体平台、系统信任范围、访问路径、到期处理与“网页版访问”含义等待老板拍板。
+    - android-route-failure-diagnostics（路线失败诊断增强，1.28.0 优先项）：Android 端在路线选择失败时记录每条失败路线的阶段（DNS、TCP、TLS 握手、证书校验、整轮超时等）、异常类型链与脱敏后的错误信息、每次尝试耗时、路线与偏好模式（自动或固定）、当时的网络类型、系统 VPN 与内置 Tailscale 状态；经现有诊断上报渠道送往家里诊断服务（只展示在 diagserve 的 issue 与事件，不新增端点、不改 diagserve 协议或部署、不新增界面暴露面）；绝不记录任何地址、主机名、凭据、Cookie、证书或密钥；诊断端点未配置且未绑定家里时零行为；同一会话按分类去重并限制条数；先完成诊断增强合 dev，再在老板手机复现取得真实异常，确认根因后才决定固定公网中转修复方案（本轮不猜修）。
   out:
-    - 不扩展 1.28.0 三项之外的其它功能；Windows 同机日常 LAN 路线不可达不在本版修复（另案）；不改动 1.27.0 或 pixel-town 里程碑。
-    - 不改网关守护进程代码、监听集合（13080、13081、13084）、证书、设备名单、准入与前门；不改 13083 远程登记协议或映射；浏览器证书方案若必须改网关，须先单列方案报 Chief 与老板批准，不得自行改动。
     - 不切前门、不重开旧 13080、不擅开 SSH 隧道、不动 90、95、frp、ACL、SSH、防火墙、华为、Redmi；不发布未经批准的任何版本。
     - 不擅自发布或动 main 与 tag；发布仅在老板批准后按固定入口执行；发布前不动更新通道 latest.json。
     - 浏览器首版不做 Firefox、Windows/Linux 浏览器或公网中转浏览器路径（除非老板拍板扩大范围）；不降低家里根、设备证书、TOTP 或规范主机名校验。
-    - 不重复立项已归档的 fix-windows-local-enrollment-unreachable；不在 milestone 尚未获老板拍板前为 home-route-speed-test 或 browser-device-certificate 立项或实施。
     - 网页版访问按浏览器打开现有家里 DSH 页面理解并纳入 browser-device-certificate；不另建独立的新网页 UI（除非老板经 intake web-access-meaning 确认另有含义并要求，超出本里程碑默认范围）。
     - 发现、更新、诊断的同机 LAN 目标回环入口不在默认范围（是否扩大由 intake windows-lan-scope 拍板；如纳入需另评估 diagserve 等改动）。
+    - 不扩展 1.28.0 五项之外的其它功能；不猜修固定公网中转（待路线失败诊断增强在老板手机取到真实异常后再按根因另立 change）；不改动 1.27.0 或 pixel-town 里程碑。
+    - 除 windows-lan-loopback-route 已批准的仅 127.0.0.1 受信回环入口外，不改网关监听集合、证书、设备名单、准入与前门；不改 13083 远程登记协议或映射；不改 diagserve 的接口协议或部署；诊断增强只做 Android（不做 Electron 同类增强、App 界面或导出）；浏览器证书方案若必须改网关，须先单列方案报 Chief 与老板批准；不要求老板关闭内置 Tailscale 或改动手机系统 VPN、网络设置、重装或清数据。
 done_criteria:
   - 已归档的 fix-windows-local-enrollment-unreachable 在 dev（归档提交 26530b39，合并 2c7f8131）；1.28.0 发布并在获批部署中更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端后，老板在 GAMEPC 真实 Windows 加 WSL 同机环境完成一次本机登记（新码不贴群），网关准入、证书与监听集合不变。
   - home-route-speed-test 通过方案预审、实施评审、归档合入 dev：仅在用户点击时对每条已配置路线用独立受信连接探测 GET /__gw/login?next=/（家里根加设备证书、不带 Cookie 或会话、无系统信任、不新增端点、不改网关），显示建连、TTFB 中位数与平均速度，按平均速度排序并标出 TTFB 最快路线，失败路线列原因；不修改当前连接、路线偏好或保存的偏好，结果不落盘、不进日志或诊断；单飞、可取消、超时与 30 秒最小间隔生效，未绑定或无设备证书时禁用；Android 设置家里电脑卡片、Electron 经典家里区块、Electron 像素设置连接路线区均有测速入口与结果；像素 preload 封闭清单 31→32 且 4 个 e2e 精确断言与定向 e2e 同步；相关单测与 per-change 回归退出 0。
@@ -32,6 +32,7 @@ done_criteria:
   - 发布后的 GAMEPC 更新与真机验收（如老板批准）：dsh-authgw 与 Windows 桌面端更新成功，老板完成本机登记，网关设备名单与审计正常且无边界放宽；若未获批，本项如实记录待批准，不静默跳过。
   - windows-lan-loopback-route 通过方案预审、实现评审并归档合入 dev：网关新增仅绑定 127.0.0.1 的受信回环入口（服务端证书按家里根核对、客户端设备证书按设备 CA 校验、TOTP 与审计/限流同口径；不占用 127.0.0.1:13080 的 dsh-web 与 13081 的 PROXY 入口；13080 前门与外部监听不变），桌面端 LAN 路线只在受信 TLS 核对前连接类失败且非 untrusted 时回退一次并仍走家里根与设备证书校验，固定 LAN 失败仍不换路、Auto 既有行为保持；Windows 真机在获批部署后验证 Windows 宿主经 127.0.0.1 入口经证书校验连上家里；相关单测、变异与 per-change 回归通过。
   - browser-device-certificate（网页版访问）按老板对平台、信任范围、访问路径、到期处理、网关改动与网页版含义的拍板完成 change 预审、实现评审与归档合入 dev：macOS Safari 与 Chrome 能用系统 Keychain 中的独立浏览器设备证书加 TOTP 真正打开、登录并使用家里 DSH 页面（页面、会话与交互正常，不只是证书安装成功或 Keychain 有身份），私钥不出 Keychain 或 Secure Enclave、不出现在日志与仓库；系统信任按拍板配置；到期、重新登记与吊销流程明确并有真机验收证据；若需改网关另行获批。
+  - android-route-failure-diagnostics 通过方案预审、实现评审并归档合入 dev：Android 路线选择失败时经现有诊断渠道上报路线与偏好模式、失败分类、阶段（DNS/TCP/TLS/证书/超时）、异常类型链与脱敏错误信息、尝试耗时、网络类型、系统 VPN 与内置 Tailscale 状态（不含任何地址、主机名、凭据、Cookie、证书或密钥）；诊断端点未配置且未绑定家里时零行为；同一会话去重并设上限；不改变选路行为；在老板手机装上带该增强的构建后复现固定公网中转失败，能取得带阶段与异常类型的详细诊断记录并回报 Chief；相关单测与 per-change 回归退出 0。
 intake_questions:
   - id: win-fix-deploy
     question: 1.28.0 发布后是否批准更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端，并重启网关守护进程一次（让同机 Windows 本机登记与 LAN 回环入口都生效）？
@@ -89,6 +90,7 @@ dependencies:
   - home-route-speed-test 与 browser-device-certificate 待本 milestone 获老板拍板后再各自立项；browser-device-certificate 依赖老板对平台、信任范围、访问路径、到期处理与网关改动的拍板。
   - browser-device-certificate 的 macOS Keychain helper 依赖 macOS 打包与签名构建链，验收需在 Mac 真机进行；完整 e2e 在实际发布准备前一次补跑。
   - windows-lan-loopback-route 的网关回环入口需要更新并重启 GAMEPC 的 dsh-authgw 守护进程，部署需在 1.28.0 发布后经批准并安排维护窗口；fix-windows-local-enrollment-unreachable 的 onboard 修复可与它共用同一新二进制。
+  - android-route-failure-diagnostics 先于固定公网中转修复；该修复未立项，待在老板手机取得诊断异常后按根因另立 change 并排期。
 risks:
   - 部署 Windows 修复需更新 GAMEPC 的 dsh-authgw 二进制与 Windows 桌面端（虽不需重启网关守护进程）；需批准、核对校验和并保留回退点，否则修复不生效。
   - 浏览器设备证书涉及 macOS Keychain 或 Secure Enclave 与系统信任：真实浏览器（Safari、Chrome）行为无法只在 Linux 自动验证，必须在 Mac 真机验收；信任 LAN CA 根会扩大本机信任面，只信任叶证书则换发证书时需重设信任。
@@ -100,6 +102,7 @@ risks:
   - 桌面端 LAN 回退若在 untrusted 或 TLS 核对后触发、或未复用同一家里根与设备证书，就会降级安全；需变异演练与专门单测锁定。固定 LAN 回退仍只走同一 LAN 路线，不变更偏好。
   - 网页版访问真实可用性取决于 macOS 浏览器（Safari 与 Chrome）对系统 Keychain 客户端证书、系统信任与 mTLS 的处理；只装证书不等于网页可用，需在 Mac 真机逐浏览器验证并处理提示、选择证书与信任设置。
   - 发现、更新、诊断的同机 LAN 目标不在默认回环方案内；固定 LAN 模式下这些目标可能仍失败（dsh 主连接可用），是否纳入由 windows-lan-scope 拍板。
+  - 路线失败诊断若把原始异常消息或上下文里的地址、主机名、凭据带入报告，会造成隐私与地址泄露风险；必须只输出阶段、异常类名与脱敏后的白名单字段并在测试与评审中锁死；同时须避免重试风暴刷屏（按分类去重并设会话上限），以及避免诊断回调阻塞或抛异常影响连接线程。
 status: proposed
 notes:
   - 2026-12-30：fix-windows-local-enrollment-unreachable 已按 strict 流程两轮方案预审加实现评审通过并归档合入 dev（2c7f8131），不重复立项；1.28.0 自然包含，发布后部署待批准。
@@ -110,4 +113,5 @@ notes:
   - 2026-12-30：老板对同机 Windows LAN 路线问题拍板选方案 1（网关为本机提供回环受信入口加桌面端 LAN 路线受信回环回退）；纳入 1.28.0，需改网关守护进程并重启一次才生效，发布后部署待批准。
   - 2026-12-30：老板强调 1.28.0 也要加上网页版访问；按 browser-device-certificate 承载，范围包括浏览器实际打开并使用现有家里 DSH 页面（含系统信任、Keychain、客户端证书选择与 TOTP 登录）；若“网页版访问”另指独立新网页 UI，需老板经 web-access-meaning 确认。
   - 2026-12-30：老板回复「接受建议」：1.28.0 milestone 及 9 项问题全部按推荐 A 拍板——发版后获批更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端并低峰重启网关一次；LAN 回环只修 dsh 的 13080 路线；测速 v1 口径、网页版访问=现有 DSH 页面、浏览器仅 macOS Safari/Chrome+经典设置入口、只信任当前服务端叶证书、仅 Tailscale 路径、到期手动重登记、浏览器方案不改网关均获批准。
-details: 范围与执行顺序：1) fix-windows-local-enrollment-unreachable 已归档合入 dev（2c7f8131），不重复立项；2) 本 milestone 经老板拍板后按单 change 串行：先 home-route-speed-test（L2 full，约 2–2.5 人日实现加测试），再 windows-lan-loopback-route（L2 full，约 1–1.5 人日；网关新增回环受信入口并需重启 dsh-authgw，桌面端 LAN 路线受信前失败回退），再 browser-device-certificate（网页版访问，L2 full，约 4–6 人日；按老板对平台、系统信任、访问路径、到期处理、网关改动与网页版含义的拍板后设计）；每项都按方案预审（副脑）、铁匠实施、实现评审、归档并 --no-ff 合 dev 推送 dev。3) 四项全在 dev 后按 1.28.0 发版准备：版本号 1.28.0 单一来源、完整回归含完整 e2e 一次、四类包构建与双根、签名、版本、版本码核验、铁匠自审（注明非独立）加架构师独立核对加副脑复核，候选与审查结论报 Chief 与老板批准后按固定入口 npm run release -- 1.28.0 --yes 发布；4) 发布后按 R-1 重验正式产物、Release 资产、latest.json 与更新目录；5) 经批准的部署更新 GAMEPC 的 dsh-authgw（含 onboard 与回环入口）与 Windows 桌面端，并在获批窗口重启网关守护进程使回环入口生效（重启会短暂中断现有连接；回退点与校验和留档），做本机登记与同机 LAN 真机验收；6) 其余红线：不改 13080 前门、证书、准入、dsh-web；不切前门、不开 13083（除远程登记临时窗口）、不动 90/95/frp/ACL/SSH/防火墙/华为/Redmi、不重开旧 13080、不擅开 SSH 隧道、发布前不动 main、tag、更新通道。
+  - 2026-12-30：老板要求先做路线失败诊断增强以取得固定公网中转失败的详细异常再修复；Tailscale 连接假设经只读排查（内置 tstunnel 为进程内 SOCKS5 回环、无 VpnService 与 exit node，公网中转走系统直连）不成立；诊断增强立项为 android-route-failure-diagnostics，1.28.0 顺序：home-route-speed-test（已归档合入 dev b8791513）→ android-route-failure-diagnostics → windows-lan-loopback-route → browser-device-certificate；固定公网中转修复未立项，待诊断根因后按 strict 流程另立。
+details: 范围与执行顺序：1) fix-windows-local-enrollment-unreachable 已归档合入 dev（2c7f8131），不重复立项；2) 按单 change 串行：home-route-speed-test 已归档合入 dev（b8791513），随后做 android-route-failure-diagnostics（L2 full，约 1–1.5 人日实现加测试；Android 路线失败诊断增强，先拿到老板手机固定公网中转失败的详细异常），然后 windows-lan-loopback-route（L2 full，约 1–1.5 人日；网关新增回环受信入口并需重启 dsh-authgw，桌面端 LAN 路线受信前失败回退），再 browser-device-certificate（网页版访问，L2 full，约 4–6 人日；按老板拍板设计）；固定公网中转的修复待诊断结果显示根因后另立 change（未立项前不猜修）；每项都按方案预审（副脑）、铁匠实施、实现评审、归档并 --no-ff 合 dev 推送 dev。3) 全部在 dev 后按 1.28.0 发版准备：版本号 1.28.0 单一来源、完整回归含完整 e2e 一次、四类包构建与双根、签名、版本、版本码核验、铁匠自审（注明非独立）加架构师独立核对加副脑复核，候选与审查结论报 Chief 与老板批准后按固定入口 npm run release -- 1.28.0 --yes 发布；4) 发布后按 R-1 重验正式产物、Release 资产、latest.json 与更新目录；5) 经批准的部署更新 GAMEPC 的 dsh-authgw（含 onboard 与回环入口）与 Windows 桌面端，并在获批窗口重启网关守护进程使回环入口生效（重启会短暂中断现有连接；回退点与校验和留档），做本机登记与同机 LAN 真机验收；6) 其余红线：不改 13080 前门、证书、准入、dsh-web；不切前门、不开 13083（除远程登记临时窗口）、不动 90/95/frp/ACL/SSH/防火墙/华为/Redmi、不重开旧 13080、不擅开 SSH 隧道、发布前不动 main、tag、更新通道。
