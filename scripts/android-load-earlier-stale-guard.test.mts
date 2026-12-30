@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest'
  * fix-android-load-earlier-stale-guard 源码结构断言：ChatController / RoomChatController 的 loadEarlier() 过期应答守卫。
  * 只读 Kotlin 源码文本（不编译）；按 design 锁定「先置位、后捕获代际、再捕获其余」「回调前三句守卫及其先后」与「重置点恰好两处 / 一处」，而不是只数关键字。
  * 线程交错本身（实现评审 R1 的 M1）源码文本看不到，这里锁的是防卡死的次序：置位在途标记必须早于捕获代际。
+ * 换分段次序锁（fix-android-open-part-order-lock）：ChatController.openPart 先改 viewPart → 作废代际 invalidate(id) → openOnExecutor；只锁次序与各恰 1 处（现三处次序都对、无现存 bug，属回归防护）。
  * 写法沿用 scripts/android-offline-queue-robustness.test.mts 的 read / funBody / braceBlock / inOrder（本文件自带一份，不改既有测试）。
  */
 const KOTLIN = 'android/app/src/main/kotlin/work/keepwriting/dshanywhere'
@@ -204,5 +205,15 @@ describe('loadEarlier 过期应答守卫（fix-android-load-earlier-stale-guard�
     inOrder(cleared, ['loadEarlierGen++', 'loadingEarlier = false'], 'clearOfflineCaches()')
     expect(count(src, 'loadEarlierGen++'), 'Room 的重置点恰 2 处（切群块 + clearOfflineCaches）').toBe(2)
     expect(count(src, 'loadingEarlier = false'), 'Room 的 loadingEarlier 复位恰 5 处（两处重置点 + 回调 + 两处捕获到 null 的复位），未命中分支的重复已删').toBe(5)
+  })
+
+  it('chat-open-part-order：换分段先改 viewPart、再 invalidate(id)、再 openOnExecutor（换分段次序锁）', () => {
+    const src = read('ChatController.kt')
+    const body = funBody(src, 'fun openPart(partIndex: Int, total: Int) {')
+    // 换分段次序锁（fix-android-open-part-order-lock）：与切聊天 / 切群入口同口径——先改目标（视图分段）→ 作废代际 → 再打开。
+    // 锁的是现状约定（现次序正确、无现存 bug），不主张另一种次序一定出错；线程交错本身源码文本看不到。
+    inOrder(body, ['val id = botId ?: return@Runnable', 'viewPart = if (partIndex >= total - 1) null else partIndex', 'invalidate(id)', 'openOnExecutor(id,'], 'openPart（先改 viewPart→作废代际→openOnExecutor）')
+    expect(count(body, 'viewPart ='), 'openPart 里 viewPart 赋值恰 1 处（换分段只在这里改目标分段）').toBe(1)
+    expect(count(body, 'invalidate(id)'), 'openPart 里 invalidate(id) 恰 1 处（换分段只作废一次代际）').toBe(1)
   })
 })
