@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-comment-nits
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 按铁匠 R1 的两条注释 NIT 订正两处措辞：`e2e/fake-dsh.ts` 的 `waitForApiQuiet` JSDoc「进程停顿超过 quietMs 也可能提前返回（只可能误红，不假绿）。」改为「进程停顿超过 quietMs 也可能提前返回（静默并未真正成立；提前返回是否会误红或漏判取决于具体断言，不能假定只误红）。」；`e2e/pixel-chat-ops.spec.ts` ⑨ 上方「所以窗口内新增的 image 请求只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。」改为「等预取全部到齐、waitForApiQuiet() 静默之后，窗口内新增的 image 请求才只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。」；其它一字不动。
+    - 证据（`~/.local/share/dsh-handoff/fix-e2e-comment-nits/evidence/impl/`）：`repro-comment-nits.log`（严格整行标记 `CN_OLD_OVERCLAIM` / `CN_NEW_TEXT` / `CN_ALL_OK`）、原件 `repro/`。
+  why:
+    - '`fix-waitfor-api-quiet-timeout-order` 铁匠 R1 的两条注释 NIT（不返工、下次动到这两个文件时顺手改）：①「只可能误红，不假绿」说过头——⑨ 点击载荷与 `room-1` 预取相同，若点击漏发又恰好混进一条预取，断言会绿（按断言推得、未实跑出假绿）；② ⑨ 下一行「所以……只剩点击那一份」接不上——上一行说会重新预取，真正的保证来自后面的 `waitForApiQuiet()`，建议改成「等静默后」。本单只把两处注释写准确，不动断言与逻辑。'
+scope:
+  in:
+    - '`e2e/fake-dsh.ts` 第 260 行：`   * 进程停顿超过 quietMs 也可能提前返回（只可能误红，不假绿）。` → `   * 进程停顿超过 quietMs 也可能提前返回（静默并未真正成立；提前返回是否会误红或漏判取决于具体断言，不能假定只误红）。`；`e2e/pixel-chat-ops.spec.ts` 第 439 行：`    // 所以窗口内新增的 image 请求只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。` → `    // 等预取全部到齐、waitForApiQuiet() 静默之后，窗口内新增的 image 请求才只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。`'
+    - 先做对照（沙盒副本）：旧版两文件含「只可能误红，不假绿」「所以窗口内新增的 image 请求只剩点击产生的那一份」（`CN_OLD_OVERCLAIM`）；新版两串 0 次、含新文本各恰 1 次（`CN_NEW_TEXT`）；3 个整行标记各 1（含 `CN_ALL_OK`）、原件 `repro/`。
+  out:
+    - 不改产品代码（`src/`、`android/`、`tools/`、`docs/` 零改动）；不改任何逻辑、断言、步骤、用例数（`pixel-chat-ops` `test(` 仍 10）与其它注释；不新增依赖；不新增 `waitForTimeout`/retries。
+    - 不处理其它残余（`ChatPanel.test.tsx:252`、`pixel-chat-ops:472`、`mock-dsh-server.mjs` 两处 HTTP 收包、stdout/stderr 混放流、`android/core` BindException 等）；不发版、不动维护群 1.27.0 线/现网/网关/前门/13083/90/95/frp。
+unchanged_behavior:
+  - '`e2e/fake-dsh.ts` 的代码与行为不变（只改 JSDoc 一行）；`e2e/pixel-chat-ops.spec.ts` 的断言/步骤/用例数（10）不变；`e2e-stability.test.mts` 等既有测试不受影响。'
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单改了 `e2e/pixel-chat-ops.spec.ts`，t1 定向跑该 spec（不跑完整 226）；t2 期望按基点 `1b205963` 实况：vitest 189 文件 / 2710 tests、core 156/1603/0、Go 5、像素 6 项、verify 2/2。
