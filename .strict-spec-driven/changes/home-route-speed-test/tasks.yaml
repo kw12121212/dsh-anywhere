@@ -71,7 +71,7 @@ sections:
         2) 像素（`src/renderer/pixel/SettingsPrefsTab.tsx`）：在连接路线区内增加测速区块（data-testid：`home-speed-test`、`home-speed-test-start`、`home-speed-test-cancel`、`home-speed-test-results`）；用 `window.dshPixel?.homeSpeedTest?.('start'|'cancel'|'status')`，与既有 2 秒刷新共用一个定时器刷新状态（不新开重复 interval）；空闲/运行/取消/冷却/完成/已取消状态清晰；成功路线显示路线名、建连 ms、首字节 ms、速度与首字节最快/第一标记，失败路线显示原因；未登记（homeRoute.routeSelectable 非真）禁用并提示先绑定登记；测试中禁用开始；不硬编码任何中文（全部文案走 `SETTINGS_STRINGS` 中英成对新增键，i18n.ts 类型与 zh/en 同时补齐）；可读语义（role/aria 或 aria-live 等按现有风格）与键盘可达。不得改 dshPixel 其他接口、不触发 DS-Bot 调用。
         3) 补测试：`src/renderer/src/home.test.ts` 新增标题 `classic home speed test starts, cancels and renders ranked results`；`src/renderer/pixel/HomeRouteSettings.test.tsx` 新增标题 `pixel settings home speed test starts, cancels and renders ranked results`（模拟 homeSpeedTest 返回不同状态，覆盖按钮、禁用、结果排序/标记/失败原因、i18n 中英文案键完整，且无硬编码中文检查）。
         4) 运行 `node scripts/pixel-i18n-scan.mts`、`npm run typecheck`、`npx vitest run src/renderer/src/home.test.ts src/renderer/pixel` 全过；提交涉及文件。 【预审修订】经典 UI 的冷却禁用态必须由 HomeView 推送驱动，核心冷却到期会再次推送 cooldownMs=0 恢复按钮；像素 UI 用同一 2 秒刷新轮询调用 status 并动态显示剩余毫秒，可做轻量本地倒计时显示但不替代核心状态。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
         set -e
