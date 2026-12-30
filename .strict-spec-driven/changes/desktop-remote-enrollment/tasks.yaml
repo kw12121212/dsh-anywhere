@@ -83,7 +83,7 @@ sections:
         1) docs/public-access-runbook.md 远程一次性登记节：把「只支持手机」改为支持手机 App 与桌面端（Windows/macOS/Linux 同一桌面端）；写明桌面端要求：安装包含家里根证书、系统网络/系统 Tailscale 已连接到同 tailnet 能解析家里主机名、系统钥匙串可用；桌面端步骤：粘贴带 enrollhost 的合一码→电脑屏幕显示 6 位配对码/登记目标/指纹→把配对码交家里终端录入→终端核对指纹并按 y→电脑在等待激活与签收后显示登记完成；配对码不要发群/截图；说明手机与桌面端提交后单次读取上限均为 330 秒（5 分 30 秒），10 分钟窗口到终端输入 y 为止；旧网关注入无 pending 会明确失败；不改本地 13082 登记步骤。
         2) tools/dsh-authgw/RUNBOOK.md 远程一次性登记节：补一句远程登记既支持手机 App 也支持新版桌面端（电脑显示配对码与指纹、桌面端也走两段确认/签收），其余只提及手机的表述按需改为「手机或电脑」；不改网关命令/协议/审计说明。
         3) 必须出现：docs 中「桌面端」「系统 Tailscale」「配对码」「签收」「330 秒」，且不再出现「只支持手机」；tools RUNBOOK 中出现「桌面端」。提交文档改动。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
         set -e
