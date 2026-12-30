@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-waitfor-api-quiet-timeout-order
+approach:
+  - 只改两处测试侧文本：`e2e/fake-dsh.ts` 的 `waitForApiQuiet` 去掉 `continue`、让超时检查在计数变化时也执行（先判断静默达到→返回，再判断 timeoutMs→抛错，保持原「安静优先」次序），JSDoc 补重试退避边界一句；`e2e/pixel-chat-ops.spec.ts` ⑨ 上方注释一行按 `pixel-sync` 机制改写。沙盒探针用 `FakeDsh` 实例（不 start，只推 `apiRequests`）对比旧/新方法。
+decisions:
+  timeout-check-after-quiet:
+    decision: '`waitForApiQuiet`：计数有变时更新 `last`/`quietSince` 后不 `continue`，继续走同轮的「quiet 达到→返回 / timeout 达到→抛错」两个判断'
+    rationale: 保持原语义（安静优先返回），并让计数持续变化时也能在 `timeoutMs` 附近抛带当前计数的错误；默认参数与错误文本不变。
+  probe-by-fake-instance:
+    decision: 探针直接 `new FakeDsh()` 不 `start()`，往公开的 `apiRequests` 数组推条目模拟计数变化，直接调 `waitForApiQuiet(100, 300)`
+    rationale: 只测方法本身，不启 HTTP 服务、不碰 worktree 文件。
+  comments-only-in-chat-ops:
+    decision: ⑨ 注释按 `src/main/pixel-sync.ts` 的 `schedule/known` 去重与退避重试机制改写（同一目标只入队一次；失败会按退避重试、最多 maxAttempts 次，会重发），断言与步骤不动
+    rationale: NIT ②③ 只涉及注释与机制描述；断言正确性不在本单。
+alternatives:
+  - option: 把超时检查挪到 count 之前（每轮 await 后立即判断 timeoutMs）
+    reason: 会让静默恰好到边界时先抛错，改变「安静优先」语义，现有正常路径在 timeout 边缘行为会变。
+  - option: 改动 `src/main/pixel-sync.ts` 或主动探测实现静默
+    reason: 产品改动、与三个 NIT 的测试侧性质不符；静默启发式作为残余只记录。
+  - option: 顺带做 `ChatPanel.test.tsx:252` 或 `mode-switcher` 主进程 stderr
+    reason: 机制未定位 / 另一项残余，各自另立单评估，不并入本单。
+risks:
+  - 改的是 e2e 公共 helper（4 处调用），需 t2 全量 e2e 回归证明 226 passed 不受影响。
+  - 探针依赖 `FakeDsh` 可在不 `start()` 时实例化与 `apiRequests` 可写；若 vitest 下导入 `fake-dsh.ts` 遇 `__dirname` 等问题，可在沙盒把 `waitForApiQuiet` 方法原文抽出按原样执行（必须旧/新两版原文），并在 HANDOFF 记明。
+  - 注释措辞须与 `pixel-sync.ts` 一致（`defaultBackoff` 第 2 次 2 秒、`maxAttempts`、`schedule` 的 `known` 去重），评审可核。
+  - t2 全量回归仍可能撞既有偶发（`ChatPanel.test.tsx:252` 等）；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
