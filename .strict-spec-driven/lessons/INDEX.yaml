@@ -1011,6 +1011,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/join-166f8a.yaml
+    lesson-0e0dc0:
+      title: 变异演练不要写成无限循环；超时必须结束整个进程组，并确认没有残留子进程
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-0e0dc0.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
