@@ -215,7 +215,7 @@ sections:
         ② 禁改（不得出现在 diff）：`tools/`、`docs/`、`scripts/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs/`、`tech/`、`scenes/`、`lessons/`、`src/main/home/enroll.ts`、`src/main/home/identity.ts`、`main`/tag/更新通道；除上述 4 个 e2e 文件之外的任何 `e2e/` 文件不得改动。不得改 `src/main/home/enroll.ts`（远程登记另行 change）。
         ③ `git status --porcelain` 为空（android/app/libs/tstunnel.aar 若临时复制不得出现为未跟踪；node_modules 等被忽略物不算）。跑前提交所有改动与证据（不提交 libs 复制物）。
         ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记本条后，再跑 `strict-spec-cli verify home-route-manual-selection`，确认 valid:true、8/8 complete、0 pending、0 open；贴原样 JSON。贴越界输出、文件清单与退出码。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
         set -e
