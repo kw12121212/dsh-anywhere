@@ -132,3 +132,15 @@ rules:
         - 'const body = statements(funBody(src, ''fun openPart(partIndex: Int, total: Int) {'')).join(''\n'')；inOrder(body, [...]) 与 count(body, ''invalidate(id)'') === 1 都在去注释后的 body 上做'
       bad:
         - const body = funBody(src, '...')；inOrder(body, [...]) 与 count(body, 'invalidate(id)') === 1 直接在原文上匹配——把 invalidate(id) 整行注释掉仍绿、只加一行提到它的注释反而红
+  e2e-failure-diag-console-before-throw:
+    strength: SHOULD
+    statement: e2e 里给断言或等待包一层失败诊断 helper（catch 里采集现场再 throw）时，throw 前必须先把同一份失败原因与现场诊断 console.error 落到输出，再 throw 同一文本：用例 finally / afterEach 里的清理（app.close、browser.close 等）可能挂到用例超时，抛出的错误会随超时一起丢失，报告只剩 Test timeout。console.error 与 throw 须共用一个 const message，不得手写两份文本。只承诺诊断在超时前落到输出，不承诺用例不再挂、不承诺其它步骤的报错不丢，CLOSURE 须写明边界。
+    rationale: 'fix-mode-switcher-load-failed-diag 给 mode-switcher 用例 5 的 #load-failed 等待包 expectLoadFailedVisible（catch 里采集四项现场再 throw），铁匠 R1 沙盒注入主进程永久卡死：finally 的 app.close() 挂到 60 秒用例超时，报告只剩 Test timeout of 60000ms exceeded，诊断整段丢失；在 throw 前加 console.error 后诊断照常输出（当时记为 NIT 1 与 lesson）。fix-mode-switcher-diag-console 落地这一行：实施者在沙盒副本注入同故障做两变体对照（旧 121s 只报 Test timeout 无诊断；新 122s 在超时前输出失败原因 + 四项诊断；无注入旧新皆 5 passed），铁匠 R1 独立复现三种场景（旧卡死无诊断 / 新卡死约 25 秒输出诊断再超时 / 新代码只是没出现不卡死 15.6 秒失败 throw 照常进报告）。残余：只保住这一处诊断，硬卡时用例仍挂到超时、/tmp 留临时目录；主进程 stderr 未收集。'
+    enforcement:
+      method: review
+      detail: 评审核三点：① catch 里 console.error(message) 在 throw new Error(message) 之前，二者共用同一个 const message（不得两份文本）；② 对照证据含「teardown 挂死」场景——旧代码只报 Test timeout 无诊断、新代码诊断在超时前输出；③ CLOSURE 写「主进程卡死时，失败原因与诊断会在超时前落到输出」，不写「用例不再挂」或「诊断不再丢」。
+    examples:
+      good:
+        - 'const message = `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}\n--- 现场诊断 ---\n${diag}`；console.error(message)；throw new Error(message)'
+      bad:
+        - catch (err) { const diag = await loadFailedDiagnostics(page, app); throw new Error(`…\n--- 现场诊断 ---\n${diag}`) }——finally 的 app.close() 挂死时，报告只剩 Test timeout of 60000ms exceeded，诊断整段丢失
