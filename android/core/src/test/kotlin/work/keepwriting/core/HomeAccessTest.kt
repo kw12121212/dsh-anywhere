@@ -136,6 +136,131 @@ class HomeAccessTest {
         assertFalse(home.bind(code).remote)
     }
 
+    /** 内嵌 Tailscale 就绪的手机；远程登记口也由假网关扮演。 */
+    private fun remotePhone(): HomeAccess {
+        val identity = DeviceIdentity(dir, keys, vault)
+        return HomeAccess(
+            dir, identity, TlsTrust(listOf(TestPki.homeRoot), identity::keyManager, TestPki.systemFactory), ::dial, ::dial,
+            onRoute = { routes += it }, tailnetReady = { true }, clock = { now }, sleep = { now += it },
+        )
+    }
+
+    private val movedLine = line.replace("relay=$relay", "relay=203.0.113.99")
+    private val remoteCode = "$movedLine;enroll=${gateway.token};enrollhost=${TestPki.HOST}:13083"
+    private fun snapshot() = dir.toFile().walk().filter { it.isFile }.associate { it.name to it.readText() }
+    private fun count(path: String) = gateway.paths().count { it == "POST $path" }
+
+    /** 这次绑定手里的登记；放弃或失败后密钥应已清除。 */
+    private fun HomeAccess.Binding.held() = javaClass.getDeclaredField("grant").run { isAccessible = true; get(this@held) as DeviceEnrollment.Grant? }
+
+    // [req:phone-home-access#bind-by-scan]（remote-confirm-failure-keeps-old）[req:device-sign-in#phone-enrollment]（remote-ack-failed-rolls-back）
+    @Test
+    fun remoteConfirmFailureRestoresPreviousBinding() {
+        val home = remotePhone().bound()
+        val before = snapshot()
+        val old = keys.issued.keys.toSet()
+        assertTrue(GatewaySession.FILE_NAME in before && DeviceIdentity.FILE_NAME in before)
+        gateway.deviceId = "bbbbbbbbbbbbbbbb"
+        for ((name, reply) in mapOf<String, (String) -> String>(
+            "已经关闭" to { TestHome.response(410, """{"ok":false,"code":"closed","error":"x"}""") },
+            "一直没有答复" to { "" },
+            "没有说已激活" to { TestHome.ok("""{"ok":true}""") },
+        )) {
+            val b = home.bind(remoteCode)
+            b.request {}
+            val grant = assertNotNull(b.held())
+            var during = emptyMap<String, String>()
+            var keysDuring = emptySet<String>()
+            var gaveUp: Boolean? = null
+            gateway.ackReply = {
+                during = snapshot()
+                keysDuring = keys.issued.keys.toSet()
+                gaveUp = b.abandon()
+                reply(it)
+            }
+            val prompts = vault.prompts.get()
+            assertEquals(EnrollException.Reason.NOT_CONFIRMED, assertFailsWith<EnrollException>(name) { b.finish() }.reason, name)
+            assertTrue("bbbbbbbbbbbbbbbb" in during.getValue(DeviceIdentity.FILE_NAME), "$name：保存之后才回执")
+            assertEquals(before[GatewaySession.FILE_NAME], during[GatewaySession.FILE_NAME], "$name：激活之前不动旧会话")
+            assertTrue(keysDuring.containsAll(old), "$name：激活之前不删旧密钥")
+            assertEquals(false, gaveUp, "$name：已经开始保存，不再受理放弃")
+
+            assertEquals(before, snapshot(), name)
+            assertEquals(old, keys.issued.keys.toSet(), "$name：只留下旧密钥")
+            assertEquals(line, home.config?.line, name)
+            assertNull(grant.secret, "$name：内存里的密钥应清除")
+            assertNull(b.held(), name)
+            assertFailsWith<IllegalStateException>("$name：这次登记已经作废") { b.finish() }
+            assertIs<HomeAccess.CheckIn.Ready>(home.checkIn(foreground = true), name)
+            assertIs<HomeAccess.CheckIn.Ready>(remotePhone().checkIn(foreground = true), "$name：重启后仍可用")
+            assertEquals(prompts + 1, vault.prompts.get(), "$name：旧会话仍有效，不用再确认身份")
+        }
+        assertEquals(0, count("/enroll/receipt"), "没有激活就不签收")
+    }
+
+    // [req:device-sign-in#phone-enrollment]（remote-ack-failed-rolls-back）
+    @Test
+    fun remoteConfirmFailureWithoutPreviousBindingClearsLocal() {
+        val home = remotePhone()
+        val b = home.bind(remoteCode)
+        b.request {}
+        gateway.ackReply = { TestHome.response(410, """{"ok":false,"code":"closed","error":"x"}""") }
+        assertEquals(EnrollException.Reason.NOT_CONFIRMED, assertFailsWith<EnrollException> { b.finish() }.reason)
+        assertFalse(home.bound)
+        assertEquals(emptyMap(), snapshot())
+        assertEquals(0, keys.issued.size)
+        assertFalse(remotePhone().bound)
+        // 重新登记可以成功
+        gateway.ackReply = null
+        home.bound(remoteCode)
+        assertIs<HomeAccess.CheckIn.Ready>(home.checkIn(foreground = true))
+    }
+
+    // [req:phone-home-access#bind-by-scan]（remote-bind-by-code）[req:device-sign-in#phone-enrollment]（remote-confirm-saved-then-success）
+    @Test
+    fun remoteConfirmSuccessCommitsNewBinding() {
+        val home = remotePhone().bound()
+        assertEquals(listOf(0, 0), listOf(count("/enroll/ack"), count("/enroll/receipt")), "本机登记没有这两步")
+        val old = keys.issued.keys.single()
+        val oldSession = snapshot().getValue(GatewaySession.FILE_NAME)
+        gateway.deviceId = "bbbbbbbbbbbbbbbb"
+        val b = home.bind(remoteCode)
+        b.request {}
+        vault.outcomes += VaultException.Reason.CANCELLED
+        assertFailsWith<VaultException> { b.finish() }
+        assertEquals(0, count("/enroll/ack"), "用户没有确认就不回执，可以再确认一次")
+
+        var lineAtAck: String? = null
+        var keysAtReceipt = emptySet<String>()
+        var receiptsAtDiscovery = -1
+        gateway.ackReply = { lineAtAck = home.config?.line; it }
+        gateway.receiptReply = { keysAtReceipt = keys.issued.keys.toSet(); it }
+        gateway.discovery = { if (receiptsAtDiscovery < 0) receiptsAtDiscovery = count("/enroll/receipt"); "" } // 发现失败
+        gateway.loginReply = TestHome.response(401, """{"ok":false,"code":"invalid_code","error":"x"}""") // 登录也失败
+        val from = gateway.paths().size
+        b.finish()
+        assertEquals(line, lineAtAck, "激活之前仍用原有绑定")
+        assertEquals(setOf(keys.created.last()), keysAtReceipt, "激活之后才删旧密钥，然后签收")
+        assertEquals(1, receiptsAtDiscovery, "签收先于发现与登录")
+        assertEquals(listOf("POST /enroll/ack", "POST /enroll/receipt"), gateway.paths().drop(from).take(2))
+        assertTrue("POST /__gw/api/login" in gateway.paths().drop(from))
+        assertTrue(old !in keys.issued.keys)
+        assertEquals(movedLine, home.config?.line)
+        assertTrue(oldSession !in files(), "旧会话应清除")
+        assertEquals("bbbbbbbbbbbbbbbb", DeviceIdentity(dir, keys, vault).registered(TestPki.HOST)?.deviceId)
+
+        // 签收没有送达也算绑定成功
+        gateway.discovery = { document() }
+        gateway.loginReply = null
+        gateway.deviceId = "cccccccccccccccc"
+        gateway.receiptReply = { "" }
+        now += 60_000
+        val receipts = count("/enroll/receipt")
+        home.bound(remoteCode)
+        assertEquals(3, count("/enroll/receipt") - receipts)
+        assertIs<HomeAccess.CheckIn.Ready>(home.checkIn(foreground = true))
+    }
+
     @Test
     fun failedBindingChangesNothing() {
         val home = phone().bound()

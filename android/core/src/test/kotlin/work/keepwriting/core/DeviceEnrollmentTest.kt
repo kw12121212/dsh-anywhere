@@ -57,7 +57,7 @@ class DeviceEnrollmentTest {
         assertTrue(gateway.server.requests.all { "\r\nHost: ${TestPki.HOST}:13083\r\n" in it }, "按规范主机名提交")
         assertEquals(DeviceEnrollment.fingerprint(keys.issued.values.single().chain[0].publicKey.encoded), shown)
         assertTrue(Regex("([0-9A-F]{4} ){3}[0-9A-F]{4}").matches(shown), "与家里终端的写法一致")
-        e.finish(grant)
+        phone.identity.commit(e.stage(grant))
         assertEquals("00112233445566aa", phone.restart().identity.registered(TestPki.HOST)?.deviceId)
         for (secret in listOf(gateway.token, "enrollhost", gateway.secretText())) assertTrue(secret !in files())
     }
@@ -104,7 +104,7 @@ class DeviceEnrollmentTest {
         assertEquals(TestPki.HOST to "老板的手机", pairing.host to pairing.label)
         assertEquals(listOf<String?>(DeviceEnrollment.pairCommit(gateway.token, pairing.code)), gateway.pairs.toList())
         assertTrue(gateway.server.requests.none { "\"${pairing.code}\"" in it }, "明文码不发出去")
-        e.finish(grant)
+        phone.identity.commit(e.stage(grant))
         for (secret in listOf(pairing.code, gateway.pairs.single()!!)) {
             assertTrue(secret !in files(), "不落盘")
             for (text in listOf(pairing.toString(), grant.toString(), e.toString())) assertTrue(secret !in text)
@@ -175,9 +175,110 @@ class DeviceEnrollmentTest {
     // [req:device-sign-in#phone-enrollment]（local-no-pairing）
     @Test
     fun localEnrollmentHasNoPairing() {
-        phone.enrollment().request(onPairing = { error("本机登记不应出码") }) {}
-        assertEquals(listOf("POST /enroll"), gateway.paths(), "不预检")
+        val e = phone.enrollment()
+        val grant = e.request(onPairing = { error("本机登记不应出码") }) {}
+        e.finish(grant)
+        assertFailsWith<IllegalStateException> { e.receipt(grant) }
+        assertEquals(listOf("POST /enroll"), gateway.paths(), "不预检，也不回执、不签收")
         assertEquals(listOf<String?>(null), gateway.pairs.toList())
+        assertEquals(setOf("token", "spki", "proof"), sent("/enroll").single().keys, "不声明两段确认")
+    }
+
+    /** 发往 [path] 的各次请求的正文。 */
+    private fun sent(path: String) = gateway.server.requests.filter { it.startsWith("POST $path ") }
+        .map { r -> (Json.parse(r.substringAfter("\r\n\r\n")) as Json.Value.Object).members.mapValues { (it.value as Json.Value.StringValue).value } }
+
+    // [req:device-sign-in#phone-enrollment]（remote-confirm-saved-then-success、remote-old-gateway-fails、remote-ack-failed-rolls-back）
+    @Test
+    fun remoteEnrollmentUsesTwoSidedProtocol() {
+        // 签名原文与网关逐字节一致：two_sided_test.go 写的是同一组固定值
+        val vector = ((Json.parse(File("..", "..").resolve("testdata/device-auth-vectors.json").readText()) as Json.Value.Object).members["enroll_proof"] as Json.Value.Object).members
+        fun text(k: String) = (vector[k] as Json.Value.StringValue).value
+        for ((domain, want) in mapOf(
+            "dsh-enroll-ack-v1" to "1d73cc26eb0786f5db49bf33b42185df1ff086bf280a5cd9c0a675fcea7c404f",
+            "dsh-enroll-receipt-v1" to "df7a40d39f2584a92f35b397b6608dd2ba9915670dcc222c5640bbf3e3e6f974",
+        )) {
+            val raw = DeviceEnrollment.confirmMessage(domain, text("token"), "0123456789abcdef", java.util.Base64.getDecoder().decode(text("spki_base64")))
+            assertEquals(want, java.security.MessageDigest.getInstance("SHA-256").digest(raw).joinToString("") { "%02x".format(it) }, domain)
+        }
+
+        val e = phone.enrollment(phone.remoteConfig)
+        val grant = e.request {}
+        assertEquals(listOf("ack-v1", "ack-v1"), (sent("/enroll/preflight") + sent("/enroll")).map { it["confirm"] })
+        assertFailsWith<IllegalStateException> { e.finish(grant) }
+        val staged = e.stage(grant)
+        assertNull(phone.identity.registered(TestPki.HOST), "家里激活之前不生效")
+        e.ack(grant)
+        phone.identity.commit(staged)
+        e.receipt(grant)
+        assertNotNull(phone.identity.registered(TestPki.HOST))
+        assertEquals(listOf("POST /enroll/preflight", "POST /enroll", "POST /enroll/ack", "POST /enroll/receipt"), gateway.paths())
+        assertEquals(List(4) { TestPki.HOST to 13083 }, phone.tailnetDials.toList(), "都走内嵌 Tailscale")
+        assertEquals(0, phone.dials.size)
+        // 两步的签名各绑各的用途，互换不能通过
+        val public = grant.key.public
+        fun verifies(domain: String, proof: String) = java.security.Signature.getInstance("SHA256withECDSA").run {
+            initVerify(public)
+            update(DeviceEnrollment.confirmMessage(domain, gateway.token, grant.deviceId, public.encoded))
+            verify(java.util.Base64.getDecoder().decode(proof))
+        }
+        for (step in listOf("ack", "receipt")) {
+            val body = sent("/enroll/$step").single()
+            assertEquals(setOf("token", "spki", "proof", "device_id"), body.keys)
+            for (domain in listOf("ack", "receipt")) assertEquals(domain == step, verifies("dsh-enroll-$domain-v1", body.getValue("proof")))
+        }
+
+        // 家里没有明确说已激活这台设备，就不算成功，也不重试
+        for ((name, reply) in mapOf(
+            "没有 activated" to TestHome.ok("""{"ok":true,"device_id":"${grant.deviceId}"}"""),
+            "activated 为假" to TestHome.ok("""{"ok":true,"activated":false,"device_id":"${grant.deviceId}"}"""),
+            "别的设备" to TestHome.ok("""{"ok":true,"activated":true,"device_id":"ffffffffffffffff"}"""),
+            "不是 JSON" to TestHome.ok("<html>"),
+            "已经关闭" to TestHome.response(410, """{"ok":false,"code":"closed","error":"x"}"""),
+            "被拒绝" to TestHome.response(403, """{"ok":false,"code":"bad_proof","error":"x"}"""),
+            "家里出错" to TestHome.response(500, """{"ok":false,"code":"internal","error":"x"}"""),
+        )) {
+            val before = sent("/enroll/ack").size
+            gateway.ackReply = { reply }
+            assertEquals(Reason.NOT_CONFIRMED, assertFailsWith<EnrollException> { e.ack(grant) }.reason, name)
+            assertEquals(1, sent("/enroll/ack").size - before, "$name：不重试")
+        }
+
+        // 旧网关不标明待确认：不接受
+        for (reply in listOf<() -> String>({ gateway.enrolled(newest()) }, { gateway.enrolled(newest(), pending = true).replace("true,\"device_id\"", "\"yes\",\"device_id\"") })) {
+            gateway.enrollReply = { TestHome.ok(reply()) }
+            assertEquals(Reason.BAD_REPLY, fails(phone.enrollment(phone.remoteConfig)).reason)
+            assertEquals(setOf(grant.key.alias), keys.issued.keys.toSet(), "新密钥应删除")
+        }
+    }
+
+    private fun newest() = keys.issued.getValue(keys.created.last()).chain
+
+    // [req:device-sign-in#phone-enrollment]（remote-confirm-saved-then-success）
+    @Test
+    fun remoteAckRetriesTransientThenSucceeds() {
+        val e = phone.enrollment(phone.remoteConfig)
+        val grant = e.request {}
+        var lost = 2
+        gateway.ackReply = { if (lost-- > 0) "" else it } // 家里已处理，答复丢在路上
+        e.ack(grant)
+        assertEquals(3, sent("/enroll/ack").size)
+        assertEquals(listOf(500L, 1000L), phone.slept.toList())
+
+        gateway.ackReply = { "" }
+        assertEquals(Reason.NOT_CONFIRMED, assertFailsWith<EnrollException> { e.ack(grant) }.reason, "一直没有答复，不说成等待中断")
+        assertEquals(6, sent("/enroll/ack").size, "次数有限")
+
+        phone.online = false
+        val dialed = phone.tailnetDials.size
+        assertEquals(Reason.NOT_CONFIRMED, assertFailsWith<EnrollException> { e.ack(grant) }.reason, "登记口已经关了")
+        assertEquals(3, phone.tailnetDials.size - dialed)
+        phone.online = true
+
+        lost = 1
+        gateway.receiptReply = { if (lost-- > 0) "" else it }
+        e.receipt(grant)
+        assertEquals(2, sent("/enroll/receipt").size)
     }
 
     // [req:device-sign-in#phone-enrollment]（not-home）

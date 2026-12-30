@@ -103,6 +103,8 @@ const onboardUsage = `dsh-authgw onboard — 登记一台新设备
 
 远程登记先录入设备主人报来的配对码（不显示键入内容，格式不对不计次），最多错 3 次，用尽即作废；
 通过后才显示设备名、来源与指纹并等待 y。来源地址只供核对与审计。
+远程登记须等手机确认并签收后才会显示登记完成；手机未确认则报错退出、不签发设备。按 y 之后最多等 2 分钟，
+期间不要关闭终端；手机已确认但没有签收时，会撤销这台设备并报错退出。
 
 远程登记期间会临时新增一条 tailnet 映射（13083 → 127.0.0.1:13083，需要 sudo 免密），命令结束时撤销，
 并核对其他映射与执行前一致；13083 已被占用时拒绝运行。命令被强行杀死时可能残留，手工撤销：
@@ -296,7 +298,10 @@ func runGateway(ctx context.Context, cfg serveConfig, log *slog.Logger, ready fu
 		return errors.New("服务端证书或私钥无法读取")
 	}
 	g := newGateway(cfg.host, ca, st, newUpstream(cfg.host, cfg.upstream, cfg.launchURL, roots, st, log), log)
-	ctl := &controlServer{st: st, g: g, en: &enroller{addr: cfg.enroll, remoteAddr: cfg.remoteEnroll, configLine: cfg.configLine, g: g, cert: cert}}
+	en := &enroller{addr: cfg.enroll, remoteAddr: cfg.remoteEnroll, configLine: cfg.configLine, g: g, cert: cert}
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() { cancel(); en.waitIdle(settleTimeout) }()
+	ctl := &controlServer{st: st, g: g, en: en}
 	sock, err := ctl.listen(cfg.state)
 	if err != nil {
 		return err
@@ -445,10 +450,14 @@ func (c cli) onboard(args []string) int {
 			}
 			fmt.Fprint(c.out, "允许这台设备绑定吗？[y/N] ")
 			line, _ := in.ReadString('\n')
-			if a := strings.TrimSpace(line); a != "" {
-				return a
+			a := strings.TrimSpace(line)
+			if a == "" {
+				return "n"
 			}
-			return "n"
+			if *remote && (a == "y" || a == "Y") {
+				fmt.Fprintln(c.out, "等待手机确认并签收，最多 2 分钟；看到登记完成之前不要关闭终端…")
+			}
+			return a
 		case "done":
 			fmt.Fprintln(c.out, e.Message)
 		}
