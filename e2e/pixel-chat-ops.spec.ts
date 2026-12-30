@@ -337,8 +337,8 @@ test.describe('electron-office-chat-ops-wiring', () => {
     expect(s.payloadsOf('secret-cancel')).toEqual([{ requestId: 'sec-ext' }])
 
     // 四处 grep 0 命中
-    expect(s.mainStd.join('\n')).not.toContain(SECRET_SENTINEL)
-    expect(s.consoleLogs.join('\n')).not.toContain(SECRET_SENTINEL)
+    expect(s.mainStd.join('')).not.toContain(SECRET_SENTINEL)
+    expect(s.consoleLogs.join('')).not.toContain(SECRET_SENTINEL)
     const dbPath = join(s.userDataDir, 'pixel-offline.sqlite')
     expect(existsSync(dbPath)).toBe(true)
     expect(readFileSync(dbPath).includes(Buffer.from(SECRET_SENTINEL))).toBe(false)

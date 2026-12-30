@@ -1006,6 +1006,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-1d6b8f.yaml
+    join-166f8a:
+      title: 流式块拼日志再查子串的断言不得插分隔符：join 换行会把跨块哨兵隔断成假绿
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/join-166f8a.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
