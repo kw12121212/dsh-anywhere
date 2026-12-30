@@ -74,7 +74,7 @@ sections:
         - M6 整轮超时不记上报或把超时判成 TCP/TLS → routeFailureRecordsTimeoutWithCurrentPhase 必红
         - M7 稳定标题混入 elapsedMs 数字 → 稳定标题测试必红
         另核对只上报 dsh 端口（18791 失败不触发不占槽）测试存在且通过。每次变异后还原，最后 `git status --porcelain` 为空且 core/app 测试全绿；提交后 `strict-spec-cli apply android-route-failure-diagnostics` 标记。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics"
         set -e
