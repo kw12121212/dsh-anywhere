@@ -7,9 +7,10 @@ approach:
   - 协议只对远程登记（enrollhost）改两段确认，沿用现有 TLS + PROXY v2 + 13083 窗口与一次性 token：/enroll 的 y 之后不再持久化设备、不再 h.finish；签发证书与动态码密钥后放入内存 pending（设备 ID 已生成，但 state/devices.json、ssh-allow、devices.json 均不写），响应新增 pending:true；新增 POST /enroll/ack 与 POST /enroll/receipt，均用同一请求结构携带 token、spki、device_id 与 ECDSA 签名（域分隔消息）：ack 验签且 pending 匹配后调用 store.addDevice 激活、记 enroll_ack 与 enroll_activated、回 {ok,activated,device_id}（重复 ack 幂等返回成功；已关闭回 410 closed）；receipt 验签且已激活后记 enroll_receipt 并触发 h.finish(id,nil)，handler 返回后 enroller.run 才关闭登记口、命令行才收到 done 并退出/撤映射。
   - 最终确认时限：y 被接受后，等 ack/receipt 的时限用独立常量 enrollFinalizeTimeout = 2 * time.Minute（测试可改短），不受原窗口剩余时间限制；CLI 控制连接取消/进程退出则立即中止。到期或取消：未收到 ack 的 pending 直接丢弃；已激活但未收到 receipt 的调用 store.revoke(id) 撤销设备；两种情况都记 enroll_rolled_back（reason=no_ack / no_receipt / cancelled / timeout），返回明确错误（errEnrollNotConfirmed / errEnrollNoReceipt），CLI 打印失败、非零退出并撤 13083。登记状态用互斥锁保护，finish 用 once/CAS 保证只触发一次。
   - 版本兼容：远程预检与登记请求必须带 confirm=ack-v1，否则 426 client_update_required 且不消耗 token、不请求确认、不签发；新 App 必须收到 pending:true 才继续保存，否则按 BAD_REPLY 失败。旧 App 对 426 走既有 BAD_REPLY 文案（提示两边版本最新）；新 App 遇旧网关按返回内容不合要求失败。本机 13082 请求不带 confirm、网关不校验，流程与旧版完全一致。
-  - Android 端：DeviceEnrollment 在远程 preflight 与 /enroll 请求体加 confirm=ack-v1；新增对 /enroll/ack 与 /enroll/receipt 的签名请求（ack 消息含 token/device_id/spki，域分隔字符串与 Go 端一致；ack 对网络错误做有限重试以获得幂等成功；明确拒绝/关闭映射为 NOT_CONFIRMED 新原因）；HomeAccess.Binding.finish 的远程分支先把新登记记录与配置写入但保留旧记录与旧密钥（DeviceIdentity 提供保留旧密钥的 replace/提交/回滚能力），保存成功后发 ack；ack 失败则恢复旧配置、旧设备记录、删除新密钥（无旧记录则清空本机登记），抛出 NOT_CONFIRMED；ack 成功才清理旧密钥、进入 active，并尽力发送 receipt（receipt 失败不回滚、不改变成功；网关会在无签收时撤销）。App 的 HomeBinding 只为 NOT_CONFIRMED 增加明确失败文案并落到 Step.Failed，Step.Done 只在 finish 成功（ack 成功）后出现。
   - 文档与规格：更新 docs/public-access-runbook.md 的远程步骤（终端输入 y 后等待手机确认并签收才显示登记完成；手机未确认/命令中断会用明确失败结束）、结果表与排查行；更新 tools/dsh-authgw/RUNBOOK.md 远程登记与错误表；delta-spec 修改 access-gateway 的 home-only-enrollment、remote-enrollment-pairing、enrollment-audit，device-sign-in 的 phone-enrollment，phone-home-access 的 bind-by-scan（补充两段确认场景与失败回滚场景）；无 delta-scene（bind-new-device 场景只覆盖家里局域网登记，远程不在该场景内）、无 delta-tech（安全边界未放宽，只是增加确认；不在技术标准里记录端点细节）。
   - 实施前提与部署边界：本 change 的实现基于已合并的 authgw-remote-enroll-10min（远程窗口 10 分钟，先归档并入 dev 后从最新 dev 建/合分支），不重复改窗口；本 change 只交源码/测试/文档/证据与构建校验，不部署、不重启 dsh-authgw.service、不开 13083；后续部署与重试另报 Chief/老板批准。
+  - Android 端：DeviceEnrollment 在远程 preflight 与 /enroll 请求体加 confirm=ack-v1，且远程响应必须含 pending:true 才接受（否则 BAD_REPLY，不保存）；新增 /enroll/ack 与 /enroll/receipt 签名请求，签名原文是 raw bytes = UTF-8("dsh-enroll-ack-v1\x00"+token+"\x00"+device_id+"\x00")+spki_der（receipt 域为 "dsh-enroll-receipt-v1"），spki_der 是公钥 DER 原始字节（不是 base64）；Kotlin 用 SHA256withECDSA 对同一 raw 原文签名，Go 端 sha256.Sum256(raw) 后 ecdsa.VerifyASN1（与既有 proofMessage/ca.go 口径一致）；两端单测使用同一组固定 (token, device_id, spki_der) 断言同一 SHA-256 hex。ack 对网络错误做有限重试（如最多 3 次、短退避、总时长有界）；410/closed/拒绝/重试耗尽映射新原因 NOT_CONFIRMED；ack 的 200 响应必须校验 activated==true 且 device_id==grant.deviceId，否则按 NOT_CONFIRMED 回滚。HomeAccess.Binding.finish 的远程分支：先保留旧配置、旧设备记录、旧密钥、旧会话文件；DeviceIdentity 两阶段替换——stage 只原子写新 device.json，不删旧私钥、不调用 dropSession()；store.save 与 stage 成功后发 ack；ack 失败 rollback：写回旧 device.json（无旧记录则删文件）、恢复内存 current 与旧 SingleKeyManager、保留旧 gateway-session.json、删除新密钥，HomeAccess 恢复旧配置并立即 grant=null 与 g.wipe()，抛 NOT_CONFIRMED（旧绑定完整可用；无旧记录时清空本机登记）；ack 成功 commit：删除旧私钥并 dropSession()、切换 active，随后立即发送 receipt（2–3 次短重试，失败忽略），然后才 discover(force=true) 与 session.login(g)——discover/login 慢或失败不得阻塞或取消 receipt；App 的 HomeBinding 给 NOT_CONFIRMED 明确文案并落到 Step.Failed（锁屏确认被用户取消 VaultException.CANCELLED 仍为 Step.Unconfirmed 可重试；显式放弃走 abandon），Step.Done 只在 ack 成功且已发送 receipt 后出现。
+  - 网关状态机与并发：enroller.run 把 y 之前的远程 10 分钟窗口计时与 parentCtx（CLI 取消/控制连接断开）解耦——y 之前由窗口 ctx 约束；y 被接受后立即切换到独立的 enrollFinalizeTimeout（2 分钟）计时器，parentCtx 取消仍立即中止；h.mu 覆盖 pending→activating→activated 整段状态迁移及 store.addDevice、取消回滚的互斥（取消/超时只能丢弃仍为 pending 的状态；看到 activating 时等迁移完成再按已激活规则判断回滚，不得在取消后并发写活设备）；receipt 仅 activated 状态有效，h.finish 用 once/CAS 只触发一次。
 decisions:
   remote-only-two-sided:
     decision: 仅远程登记走两段确认；本机 13082（手机在家与电脑端）保持旧流程。
@@ -21,20 +22,20 @@ decisions:
     decision: y 后到 ack 之前设备完全不在持久状态/导出名单里，只在内存 pending；ack 才调用 store.addDevice。
     rationale: 未确认的设备不可登录、不占设备名单、不进入 ssh-allow/devices.json，失败时无需清理持久设备；已签发但未激活的证书与 TOTP 仅在内存，进程重启即消失，不会成为孤儿。
   separate-finalize-timeout:
-    decision: y 之前受远程 10 分钟窗口约束；y 之后等手机确认/签收用独立校验时限 enrollFinalizeTimeout=2 分钟（测试可改短），CLI 取消立即中止。
-    rationale: 若沿用窗口剩余时间，窗口临界按 y 会让手机来不及确认保存；若无限等待又会让失败的命令长期悬着。独立 2 分钟给指纹确认与保存足够时间又保持有界；CLI 中断仍以控制连接受信走取消路径。
+    decision: y 之前受远程 10 分钟窗口独立定时器约束；y 被接受后切到独立 enrollFinalizeTimeout=2 分钟（测试可改短）；parentCtx/CLI 取消始终立即中止；pending→activating→activated 迁移与 addDevice/回滚由 h.mu 互斥，h.finish 用 once/CAS 只触发一次。
+    rationale: 若沿用窗口剩余时间，窗口临界按 y 会让手机来不及确认保存；若无限等待又会让失败的命令长期悬着。独立 2 分钟给指纹确认与保存足够时间又保持有界；CLI 中断仍以控制连接受信走取消路径。h.mu 与一次触发防止取消与 ack 并发时出现「已回滚却又写入设备」的孤儿。
   phone-shows-success-after-ack:
-    decision: 手机只在收到网关 ack 的激活成功响应（且本地保存已成功）后显示「绑定成功」并尽力发签收；签收失败不回滚本地绑定。
+    decision: 手机只在收到网关 ack 的激活成功响应（且本地保存已成功）后显示「绑定成功」并尽力发签收（2–3 次短重试）；签收在切换 active 后、discover/login 之前发送；签收失败不回滚本地绑定。
     rationale: 设备在 ack 时已真实激活且手机已有可用凭据，之后因签收响应丢失而回滚反而会造出真孤儿；签收只决定 CLI 是否获准报成功，失败时网关到期撤销（见 receipt-before-cli）。
   receipt-before-cli:
     decision: 命令行仅在网关收到并记录签收后返回「登记完成，设备 ID」并退出/撤映射；最终时限内未收到签收则网关撤销已激活设备并返回失败。
     rationale: 这是老板「双端都要确定绑定完全成功后才能退出」的落点：终端报成功意味着手机已保存并已收到激活成功。未签收时撤销设备避免「手机未收到成功且本地回滚、网关却留设备」的孤儿（代价是极端情况手机已显示成功但签收一直丢失时会被撤销，属已知残余网络分区边界）。
   phone-transactional-save:
-    decision: 远程绑定时 DeviceIdentity/HomeAccess 保留原设备记录与原密钥直到 ack 成功：失败恢复原配置、原登记并删除新密钥；成功后再删旧密钥并生效。
-    rationale: 老板要求两端一致且原有绑定不变；当前 replace 会立即删除旧密钥，导致 ack 失败时无法回滚到原设备。改成两阶段保存后，失败时旧绑定仍可用且新密钥清理干净。
+    decision: 远程绑定保留原配置、原设备记录、原私钥与原会话直到 ack 成功：DeviceIdentity stage 只原子写新 device.json、不删旧私钥不调用 dropSession()；ack 失败 rollback 恢复旧 device.json/current/旧 keyManager/旧 gateway-session.json，删新私钥，HomeAccess 恢复旧配置并立即 grant=null 与 g.wipe()，抛 NOT_CONFIRMED（无旧记录则清空本机登记）；ack 成功 commit 才删旧私钥、dropSession() 并切换 active。
+    rationale: 老板要求两端一致且原有绑定不变；现网 replace 会立刻删旧私钥并 dropSession（gateway-session.json），ack 失败时无法恢复旧绑定。两阶段替换后旧绑定完整可用（含旧会话），新密钥与内存 secret 都被清理，无旧绑定也不留半成品。
   audit-events:
-    decision: 新增审计事件：enroll_pending（y 后待确认，含 device_id/source/fingerprint）、enroll_ack（result accepted/retry）、enroll_activated（仅激活成功）、enroll_receipt、enroll_rolled_back（reason no_ack/no_receipt/cancelled/timeout，已激活时含 revoked）。
-    rationale: 验收要求能按顺序证明双端确认与失败清理；新事件不记录注册码、配对码/承诺、私钥、动态码密钥、证书原文，沿用结构化 slog 与窗口字段。
+    decision: 新增审计事件：enroll_pending（y 后待确认，含 device_id/source/fingerprint）、enroll_ack（result accepted/retry/rejected）、enroll_activated（仅激活成功）、enroll_receipt、enroll_rolled_back（reason no_ack/no_receipt/cancelled/timeout，已激活时含 revoked）；旧客户端能力拒绝不新增事件名，用既有 attempt 的 result=client_update_required（落在 enroll_preflight 或 enroll_attempt）。
+    rationale: 验收要求能按顺序证明双端确认与失败清理；新事件不记录注册码、配对码/承诺、私钥、动态码密钥、证书原文，沿用结构化 slog 与窗口字段；能力拒绝复用既有 attempt 字段，保持事件集合不膨胀。
   no-delta-scene-tech:
     decision: 不写 delta-scene 与 delta-tech。
     rationale: bind-new-device 场景明确是「新设备连着家里局域网」的本地登记，远程登记不在该场景内；安全技术标准未改变（新增校验只加不减），端点名与状态机属于实现设计，不写进技术标准。
@@ -47,6 +48,9 @@ decisions:
   deploy-out-of-scope:
     decision: 本 change 不升级/重启网关、不部署新 APK、不开 13083；交付构建命令与哈希供后续发布，部署与 App 发布另报批准。
     rationale: 生产动作须另行批准；老板手机需装新版 APK 才能远程绑定；先完成实现与评审，再由运维按批准流程升级 dsh-authgw.service 并发布 APK。
+  receipt-before-discover-login:
+    decision: ack 成功后先切换 active 并立即发送 receipt（2–3 次短重试，失败忽略），然后才 discover(force=true) 与 session.login(g)。
+    rationale: 切前门前 13080 仍是旧入口，discover 会探测超时，session.login 还可能等下一个 30 秒 TOTP 时间步，两者串行可达数十秒甚至超过 2 分钟最终确认时限，导致网关误撤刚激活设备；先签收再连接，既保住设备也保住命令行成功。
 alternatives:
   - option: 只把窗口改成 10 分钟或在 y 后加固定等待/延迟再关映射
     reason: 延迟不是确认：无法证明手机收到并保存成功；网络慢时仍会截断，网络快时白白拖延；10 分钟窗口已由单独 change 处理，不作为根因修复。
