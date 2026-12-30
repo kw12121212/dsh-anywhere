@@ -45,8 +45,12 @@ func TestUsageErrors(t *testing.T) {
 	if code, _, errOut := runCLI("device", "list", "--state", state); code != exitFailure || !strings.Contains(errOut, "init") {
 		t.Errorf("未初始化: %d %q", code, errOut)
 	}
-	if loopbackListen != "127.0.0.1:13081" || upstreamAddr != "127.0.0.1:13080" {
-		t.Error("固定地址变了：中转 agent 与部署文档依赖它们")
+	if loopbackListen != "127.0.0.1:13081" || loopbackDirectListen != "127.0.0.1:13085" || upstreamAddr != "127.0.0.1:13080" {
+		t.Error("固定地址变了：中转 agent、桌面端与部署文档依赖它们")
+	}
+	// serve 用的是真实端口，测试里不能启动；只确认同机直连入口接上了
+	if !strings.Contains(string(must(os.ReadFile("main.go"))), "direct: loopbackDirectListen,") {
+		t.Error("serve 没有打开同机直连入口")
 	}
 }
 
