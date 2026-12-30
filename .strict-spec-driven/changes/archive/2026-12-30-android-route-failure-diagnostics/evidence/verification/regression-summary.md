@@ -20,3 +20,9 @@
 app 单测不在这条命令里，由任务 `app-route-failure-diagnostics` 跑过：5 个文件、44 条、0 失败。
 
 未跑完整 e2e：按 `ci-regression` 的 `per-change-no-full-e2e`，留到 1.28.0 发版前。没有在真机上验证，也还没有取到真实的公网中转失败报告。
+
+## 归档说明
+
+- 实现评审（Gate 2）通过：0 阻塞，1 条非阻塞 NIT，已接受不修：`DiagnosticsManager.recordRouteFailure` 没有在调用线程先取线程名，入队后的 `thread` 字段固定为 `dsh-diag`，不是发起连接的线程名。
+- 未验证：没有上真机，也没有取得真实的公网中转失败报告；要等手机装上带本变更的版本、固定公网中转复现后才有。
+- 归档时 dev 未前进，没有 rebase；被测提交之后只有任务标记与本摘要，回归结果继续有效。
