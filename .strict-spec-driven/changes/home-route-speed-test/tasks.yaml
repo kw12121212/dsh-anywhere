@@ -215,7 +215,7 @@ sections:
   Verification:
     per-change-regression:
       text: 按 tech/ci-regression 的 `per-change-no-full-e2e`（2026-12-30 新口径）：普通变更不跑完整 e2e（留到 1.28.0 发版前）；本单改了 4 个 e2e spec 的封闭清单精确断言，已由 Testing 的 pixel-preload-e2e-sync 运行这 4 个 spec 的定向 e2e；本任务只跑 per-change 590B 回归（不含完整 e2e，完整 e2e 留发版前）。命令首段的 `cd` 到 worktree 之后，590B 原文 = config.yaml 的 `review_evidence.project_regression.command` 去掉 `xvfb-run -a npm run test:e2e && ` 段（sha256 b151f0513cd0164a）；必须退出 0。贴关键数字：vitest 文件/测试与 % Lines（覆盖率门槛 80）、Android core 文件/tests/失败数、Go 5 项 ok、像素 6 项、BUILD SUCCESSFUL、整条退出码；本单新增测试可能使数字高于当前基线（以实际为准），必须全绿。若失败停手定位并回报；不改 config.yaml、不删 e2e 段。脱敏摘要写 change 的 evidence/verification/regression-summary.md（提交）；原始日志写 `$HOME/.local/share/dsh-handoff/home-route-speed-test/evidence/regression.log`（0600，不提交、不含敏感信息）。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
     scope-and-clean-gate:
       text: |-
