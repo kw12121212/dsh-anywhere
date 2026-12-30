@@ -22,7 +22,7 @@ sections:
         - `networkChangeKeepsFixedRoutePreference`
         - `preferenceChangeInvalidatesOlderSelection`
         覆盖 AUTO 既有行为回归、三条固定路线只拨自己、未配置不拨号、证书不受信任不换路（含固定 LAN）、networkChanged、持久化/非法回退、解绑清除、切换递代隔离。提交 core 改动。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
         set -e
