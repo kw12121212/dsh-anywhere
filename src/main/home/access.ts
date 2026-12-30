@@ -15,7 +15,9 @@ import { RouteError, isRoutePreference } from './routes'
 import type { Dial, HomeTrust, RouteFailure, RouteKind, RoutePreference, RouteStatus, RouteTimings } from './routes'
 import { ServiceConfigStore, parseServiceConfig } from './service-config'
 import type { ServiceConfig } from './service-config'
-import type { BindReason, HomeProblem, HomeProblemKind, Pairing } from './types'
+import { SpeedTestRunner } from './speed-test'
+import type { SpeedTestDeps } from './speed-test'
+import type { BindReason, HomeProblem, HomeProblemKind, Pairing, SpeedTestState } from './types'
 
 export class BindError extends Error {
   constructor(readonly reason: BindReason) {
@@ -37,12 +39,16 @@ export interface HomeAccessDeps {
   // 新绑定已保存、开始使用之前：在这里装好本机转发口。失败不影响绑定，下次连接前再装。
   onBound?(): Promise<void>
   onRoute?(status: RouteStatus): void
+  // 测速开始、结束，或可以再次开始。
+  onSpeedTest?(): void
   // 设备证书换新之后。
   onRenewed?(): void
   clock?(): number
   sleep?(ms: number): Promise<void>
   systemRoots?: readonly string[]
   timings?: RouteTimings
+  // 测速用的单调时钟与定时器，测试时替换。
+  speedTimers?: Pick<SpeedTestDeps, 'now' | 'setTimer'>
 }
 
 interface Active {
@@ -68,6 +74,7 @@ export class HomeAccess {
   private flow: Promise<unknown> = Promise.resolve()
   // 动态码不被接受或尝试过多：用户点重试之前不再自动登录。
   private held: HomeProblem | null = null
+  private readonly speed: SpeedTestRunner
 
   constructor(private readonly deps: HomeAccessDeps) {
     this.store = new ServiceConfigStore(deps.dir)
@@ -75,6 +82,13 @@ export class HomeAccess {
     this.preferenceFile = join(deps.dir, PREFERENCE_FILE)
     this.trust = { roots: deps.roots, device: () => this.identity.credential(), ...(deps.systemRoots === undefined ? {} : { systemRoots: deps.systemRoots }) }
     this.clock = deps.clock ?? Date.now
+    this.speed = new SpeedTestRunner({
+      target: () => (this.registered ? { host: this.active!.config.host, port: this.active!.directory.dshPort, routes: this.active!.directory.dshRoutes } : null),
+      dial: deps.dial,
+      trust: this.trust,
+      onChange: () => deps.onSpeedTest?.(),
+      ...deps.speedTimers
+    })
     this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
   }
 
@@ -139,6 +153,24 @@ export class HomeAccess {
     this.active.directory.connector.setPreference(preference)
   }
 
+  // startSpeedTest 测一轮各条 dsh 路线；没有登记、正在测或还在冷却时返回 false。不影响当前连接与路线偏好。
+  startSpeedTest(): boolean {
+    return this.speed.start()
+  }
+
+  cancelSpeedTest(): void {
+    this.speed.cancel()
+  }
+
+  speedTest(): SpeedTestState {
+    return this.speed.state()
+  }
+
+  // close 在退出时调用。
+  close(): void {
+    this.speed.reset()
+  }
+
   // connector 供本机转发口使用；没有绑定时什么都不认。
   readonly connector = {
     knows: (host: string, port: number): boolean => this.active?.directory.connector.knows(host, port) ?? false,
@@ -178,7 +210,7 @@ export class HomeAccess {
       } catch {
         throw new BindError('save-failed')
       }
-      this.active = this.open(config)
+      this.switchTo(this.open(config))
     })
   }
 
@@ -210,8 +242,9 @@ export class HomeAccess {
   unbind(detach: () => Promise<void> = async () => {}): Promise<boolean> {
     return this.exclusive(async () => {
       const a = this.active
+      this.speed.reset()
       const confirmed = (await a?.session.logout()) ?? true
-      this.active = null
+      this.switchTo(null)
       this.preference = 'auto'
       this.held = null
       await detach().catch(() => {})
@@ -232,13 +265,14 @@ export class HomeAccess {
     else await this.activate(config, device, enrollment.activation, commit)
     this.held = null
     const previous = this.active
-    this.active = this.open(config)
+    const active = this.open(config)
+    this.switchTo(active)
     await this.deps.onBound?.().catch(() => {})
     await previous?.jar.clear().catch(() => {})
-    await this.active.jar.clear().catch(() => {})
+    await active.jar.clear().catch(() => {})
     await this.deps.clearLegacyCookies(config.host).catch(() => {})
-    await this.active.directory.discover(true).catch(() => {})
-    await this.active.session.login().catch(() => {})
+    await active.directory.discover(true).catch(() => {})
+    await active.session.login().catch(() => {})
   }
 
   // replace 本机登记：家里同意就算完成，直接换上。
@@ -346,6 +380,12 @@ export class HomeAccess {
     } catch {
       return 'auto'
     }
+  }
+
+  // switchTo 换成另一份绑定，或解除；原来那份的测速结果不再有意义。
+  private switchTo(active: Active | null): void {
+    this.speed.reset()
+    this.active = active
   }
 
   private open(config: ServiceConfig): Active {

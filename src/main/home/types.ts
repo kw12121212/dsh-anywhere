@@ -54,3 +54,38 @@ export interface HomeProblem {
   retryAfterSeconds?: number
   route?: RouteKind
 }
+
+// 连接路线测速（route-speed-test）。状态会交给界面，不含主机名、地址、端口、证书与会话。
+export type SpeedTestPhase = 'idle' | 'running' | 'done' | 'cancelled'
+export type SpeedTestFailure = RouteFailure
+
+export interface SpeedTestSuccess {
+  route: RouteKind
+  ok: true
+  // 从拨号到核对完证书。
+  connectMs: number
+  // 各次请求首字节耗时的中位数。
+  ttfbMs: number
+  requests: number
+  bytesPerResponse: number
+  bytesPerSec: number
+}
+
+export interface SpeedTestFailureResult {
+  route: RouteKind
+  ok: false
+  reason: SpeedTestFailure
+}
+
+export type SpeedTestRouteResult = SpeedTestSuccess | SpeedTestFailureResult
+
+// results 成功的在前，按平均速度从快到慢；失败的在后。只在 done 时有内容。
+export interface SpeedTestState {
+  phase: SpeedTestPhase
+  results: SpeedTestRouteResult[]
+  // 平均速度第一与首字节最快的路线。
+  fastest: RouteKind | null
+  fastestTtfb: RouteKind | null
+  // 还要多久才能再次开始，读取时计算。
+  cooldownMs: number
+}

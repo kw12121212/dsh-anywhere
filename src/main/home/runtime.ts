@@ -7,13 +7,13 @@ import { BAD_CODE_LINE, NOT_CODE_LINE, ROUTE_NOT_SAVED, ROUTE_NOT_SELECTABLE, bi
 import { attachDoor, detachDoor, doorLogin, guardHome } from './partition'
 import type { PartitionSession, ProxyAuthInfo } from './partition'
 import { ConfigError } from './service-config'
-import type { RoutePreference } from './types'
+import type { RoutePreference, SpeedTestState } from './types'
 import type { HomeView, SaveResult } from '../view-state'
 
-export interface HomeRuntimeDeps extends Omit<HomeAccessDeps, 'onBound' | 'onRoute' | 'onRenewed'> {
+export interface HomeRuntimeDeps extends Omit<HomeAccessDeps, 'onBound' | 'onRoute' | 'onSpeedTest' | 'onRenewed'> {
   // 所有会访问家里的会话分区；漏掉任何一个，它的请求就不会带设备证书。
   partitions: readonly PartitionSession[]
-  // 显示内容变化：绑定进度、路线、地址时间。
+  // 显示内容变化：绑定进度、路线、测速、地址时间。
   onView(): void
   // 换了连接方式或地址：重新连接。
   onSwitched(): void
@@ -41,6 +41,7 @@ export class HomeRuntime {
         await this.dropConnections()
       },
       onRoute: () => deps.onView(),
+      onSpeedTest: () => deps.onView(),
       // 之后的连接都出示新证书
       onRenewed: () => void this.dropConnections()
     })
@@ -120,6 +121,19 @@ export class HomeRuntime {
     this.access.networkChanged()
     await this.dropConnections()
     this.deps.onSwitched()
+  }
+
+  // startSpeedTest 测一轮各条路线；不能开始时返回 false。与连接、路线偏好无关。
+  startSpeedTest(): boolean {
+    return !this.unbinding && this.access.startSpeedTest()
+  }
+
+  cancelSpeedTest(): void {
+    this.access.cancelSpeedTest()
+  }
+
+  speedTest(): SpeedTestState {
+    return this.access.speedTest()
   }
 
   proxyLogin(info: ProxyAuthInfo): { username: string; password: string } | null {
@@ -202,6 +216,11 @@ export class HomeRuntime {
   }
 
   close(): void {
+    this.access.close()
+    this.closeDoor()
+  }
+
+  private closeDoor(): void {
     this.door?.close()
     this.door = null
   }
@@ -238,7 +257,7 @@ export class HomeRuntime {
     this.attaching ??= (async () => {
       // 先让发往家里的请求一律失败，装好之后才放行
       for (const partition of this.deps.partitions) guardHome(partition, host)
-      this.close()
+      this.closeDoor()
       const door = new LocalDoor(host, this.access.connector)
       try {
         await door.start()
@@ -254,7 +273,7 @@ export class HomeRuntime {
 
   private async detach(): Promise<void> {
     await this.attaching?.catch(() => {})
-    this.close()
+    this.closeDoor()
     for (const partition of this.deps.partitions) await detachDoor(partition)
   }
 }
