@@ -178,6 +178,15 @@ dsh-access check --config ~/.config/dsh-access/site.json --at home --lan-ca ~/.d
 
 丢了设备：`dsh-authgw device revoke <设备ID>`，立即断开。
 
+### 桌面端与家里网关在同一台 Windows 上
+
+本机登记口原本只监听运行登记命令那台机器的 `<局域网IP>:13082`。网关在 WSL、桌面端在同一台 Windows 上（WSL mirrored，两边共用回环）时，Windows 连不到这个地址。为此在本机登记窗口期间：
+
+- 登记命令额外在 `127.0.0.1:13082` 提供回环中继，只把 TCP 转发到局域网登记口。仅本机登记码启用，窗口结束或取消即关闭，正常完成时最多用 0.5 秒送完在途的答复。它不终止 TLS、不改变校验、不新增对外监听，**防火墙和云安全组都不用改**。
+- 桌面端用本机登记码连局域网地址，在核对证书之前就失败时，改连一次 `127.0.0.1:13082`，同样核对家里根证书和主机名。
+
+桌面端仍提示“连不上家里电脑”时，先确认 WSL 是 mirrored 网络、登记命令还在运行，并且 `dsh-authgw` 命令和桌面端**都**已更新。暂时不能更新的，经老板批准后可用下面的远程一次性登记：需要系统 Tailscale 已连接，窗口 10 分钟。登记码不要发群。逐项排查见 [`tools/dsh-authgw/RUNBOOK.md`](../tools/dsh-authgw/RUNBOOK.md) 第 5 节。
+
 ### 远程一次性登记
 
 设备主人不在家时的临时例外，支持手机 App 与桌面端（Windows、macOS、Linux 是同一个桌面端），不能同时允许 SSH（`--ssh` 会被拒绝），每次都要老板批准。默认仍在家里登记。命令的细节与错误处理见 [`tools/dsh-authgw/RUNBOOK.md`](../tools/dsh-authgw/RUNBOOK.md) 第 5 节。

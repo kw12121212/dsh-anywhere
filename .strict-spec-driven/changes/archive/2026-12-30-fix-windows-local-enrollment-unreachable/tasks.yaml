@@ -1,0 +1,114 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-windows-local-enrollment-unreachable
+sections:
+  Implementation:
+    gateway-onboard-loopback-relay:
+      text: |-
+        按 design 在 `dsh-authgw onboard` 本地窗口加回环 TCP 中继（不改网关守护进程/13083/证书/准入）：
+        1) 新建 `tools/dsh-authgw/loopback_relay.go`：`type enrollmentLoopback`、`func startEnrollmentLoopback(...)`（返回 `*enrollmentLoopback, error`）、`func (l *enrollmentLoopback) Close()` 与 `func (l *enrollmentLoopback) CloseGraceful(d time.Duration)`。只监听 tcp4 `127.0.0.1:13082`；上游为 `parseCode` 得到的 lan 主机的 13082（`net.JoinHostPort(lanHost, enrollPort)`）；`startEnrollmentLoopback` 本身拒绝 listen 与 upstream 相同（自环）并返回错误；accept 后双向 `io.Copy` 原始字节，不终止 TLS、不解析/记录内容、不改登记协议/校验/审计。`Close()`=立即关闭监听并强关全部活动连接（取消/超时/中断/退出，1 秒内不可连）；`CloseGraceful(d)`=先立即 `ln.Close()` 拒新连接，再最多等待 d 让已在途连接把上游写完的响应/EOF 传完，然后强关剩余连接（正常 done 路径 d≤500ms，严格 <1s）。为便于单测可注入 listen/upstream 地址（生产只传 127.0.0.1:13082 / lan 主机 13082），不提供其它生产入口。绑定 127.0.0.1:13082 失败（如被占用）时向 stderr 输出固定提示并继续本地窗口（不阻断局域网客户端），不改绑其它地址、不重试外部地址。
+        2) `tools/dsh-authgw/main.go`：仅本地 `onboard`（`!*remote`）在 ready 事件拿到 code 后解析 lanHost；只有 lanHost 是**非回环的私有 IPv4**（`ip := net.ParseIP(lanHost)`；`ip != nil && ip.To4() != nil && ip.IsPrivate() && !ip.IsLoopback()`，即用 `IsLoopback` 判定）才启动回环中继，否则静默跳过（不向 stderr 输出，避免既有 rig_test 的 lan=127.0.0.1:18791 触发自环或抢占宿主 127.0.0.1:13082）。收到 `done` 的正常完成路径调用 `CloseGraceful(500*time.Millisecond)`；取消/超时/失败/命令退出路径 defer/显式 `Close()`；`--remote` 绝不启动；不修改 `runGateway`/serve 监听集合（13080/13081/13084）、13083 映射逻辑与 enroll 校验。错误处理不得改变原登记结果。
+        3) 先写会打红旧行为的测试：`tools/dsh-authgw/loopback_relay_test.go` 至少 `TestEnrollmentLoopbackForwardsAndCloses`（上游写响应并关闭后立即触发 CloseGraceful 仍收到完整字节；上游写完响应延迟关闭时客户端也收到完整字节；Close 后 1 秒内新连接被拒）、`TestEnrollmentLoopbackOnlyLocalOnboard`（本地分支启动/远程不创建）、`TestEnrollmentLoopbackRejectsLoopbackUpstream`（listen==upstream 被拒绝）；`cd tools/dsh-authgw && go test ./...` 全过。提交只改 `tools/dsh-authgw/main.go`、`tools/dsh-authgw/loopback_relay.go`、`tools/dsh-authgw/loopback_relay_test.go`。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-windows-local-enrollment-unreachable"
+        set -e
+        grep -q 'type enrollmentLoopback' tools/dsh-authgw/loopback_relay.go
+        grep -q 'func startEnrollmentLoopback(' tools/dsh-authgw/loopback_relay.go
+        grep -q 'CloseGraceful' tools/dsh-authgw/loopback_relay.go
+        grep -q '127.0.0.1:13082' tools/dsh-authgw/loopback_relay.go
+        grep -q 'startEnrollmentLoopback' tools/dsh-authgw/main.go
+        grep -q 'IsLoopback' tools/dsh-authgw/main.go
+        grep -q 'CloseGraceful' tools/dsh-authgw/main.go
+        grep -q 'TestEnrollmentLoopbackForwardsAndCloses' tools/dsh-authgw/loopback_relay_test.go
+        grep -q 'TestEnrollmentLoopbackOnlyLocalOnboard' tools/dsh-authgw/loopback_relay_test.go
+        grep -q 'TestEnrollmentLoopbackRejectsLoopbackUpstream' tools/dsh-authgw/loopback_relay_test.go
+        ( cd tools/dsh-authgw && go test ./... )
+        echo GATEWAY_LOOPBACK_OK
+    desktop-local-enroll-loopback-fallback:
+      text: |-
+        按 design 改桌面端本地登记回退（`src/main/home/enroll.ts`；不改远程码/网关/其它平台流程）：
+        - 无 `enrollhost` 的本地码先连 `config.lan.host:13082`；回退判定必须放在 `post()` 内、完成受信 TLS 核对（`verified = true`）之前的建连/TLS 阶段，只有该阶段出现连接类失败（timeout/refused/DNS/other，**不含 untrusted/not-home**）时才回退；**不得**在 `post()` 外仅凭 `EnrollError('unreachable')` 判定（TLS 核对后服务端返回的 HTTP 403 `not_lan` 也会映射成 `unreachable`）。`cancelled === true` 或 `config.lan.host === '127.0.0.1'` 时不回退。
+        - 回退时以同一 `config.host` 作为规范主机名与 Host/SNI、同一内置家里根证书、**不带设备证书**，以常量 `LOOPBACK_HOST = '127.0.0.1'` 连接固定 `127.0.0.1:13082` 一次；回环核对通过后才提交注册码；两次都不通按 `unreachable` 处理；首次已通过 TLS 核对后失败（含 TLS 握手后传输失败与 HTTP 403 `not_lan`）或证书不受信任时不回退；含 `enrollhost` 的远程码绝不尝试 127.0.0.1。回退尝试不得记录 token/内容、不携带 Cookie/会话。
+        - 新增 `src/main/home/local-enroll-loopback.test.ts`（或放在 `src/main/home/enroll.test.ts`，标题须如下可 grep）：`local enrollment falls back to loopback when LAN unreachable`、`local enrollment does not fall back on untrusted certificate`、`local enrollment does not fall back after TLS verified`、`remote enrollment never falls back to loopback`、`loopback fallback still verifies home roots and hostname`。其中 `local enrollment does not fall back after TLS verified` 必须同时覆盖（a）TLS 握手完成后的传输失败 与（b）TLS 核对通过后服务端返回 HTTP 403 `not_lan`，并断言两种情况都不向 127.0.0.1:13082 发起第二趟连接；另覆盖 `config.lan.host` 为 `127.0.0.1` 不回退、`cancelled` 时不回退。既有 `src/main/home` 测试全部保持通过。提交 `src/main/home/enroll.ts` 与新测试文件。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-windows-local-enrollment-unreachable"
+        set -e
+        grep -q '127.0.0.1' src/main/home/enroll.ts
+        grep -q 'LOOPBACK' src/main/home/enroll.ts
+        grep -rq 'local enrollment falls back to loopback when LAN unreachable' src/main/home
+        grep -rq 'local enrollment does not fall back on untrusted certificate' src/main/home
+        grep -rq 'local enrollment does not fall back after TLS verified' src/main/home
+        grep -rq 'remote enrollment never falls back to loopback' src/main/home
+        grep -rq 'loopback fallback still verifies home roots and hostname' src/main/home
+        test -d node_modules || npm ci > /tmp/winfix-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home
+        echo LOCAL_FALLBACK_OK
+    docs-loopback-enrollment:
+      text: |-
+        文档同步（只改 `docs/public-access-runbook.md` 与 `tools/dsh-authgw/RUNBOOK.md`）：
+        1) 写明本机登记 13082 监听说明：原本只在运行登记命令机器的局域网地址监听；同机 Windows+WSL（mirrored/共享回环）时，运行登记命令的机器在窗口期额外于 `127.0.0.1:13082` 提供只转发到局域网登记口的 TCP 中继（仅本地码、窗口结束/取消即关闭、正常完成最多排空 0.5 秒在途响应、不终止 TLS、不改校验、不新增对外监听）；桌面端本地码在局域网连接 TLS 核对前失败时回退 127.0.0.1:13082，同样核对家里根+规范主机名。
+        2) 更新 `tools/dsh-authgw/RUNBOOK.md` 的监听表/本地登记录：`<局域网IP>:13082` 一行补充“本地窗口期同机回环 127.0.0.1:13082 中继（onboard 进程，仅本地码）”。
+        3) 增加排障小节：同机 Windows 桌面端报「连不上家里电脑…」时确认 WSL 网络模式/回环；修复需更新 dsh-authgw 二进制（onboard）与桌面端；临时可用 `--remote`（需系统 Tailscale，10 分钟窗口），不要把登记码发群。
+        命令从文件中 grep `127.0.0.1:13082` 与「回环」。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-windows-local-enrollment-unreachable"
+        set -e
+        grep -q '127.0.0.1:13082' docs/public-access-runbook.md
+        grep -q '127.0.0.1:13082' tools/dsh-authgw/RUNBOOK.md
+        grep -q '回环' docs/public-access-runbook.md
+        grep -q '回环' tools/dsh-authgw/RUNBOOK.md
+        echo DOCS_OK
+  Testing:
+    mutation-drill:
+      text: |-
+        变异演练（在已提交绿的 worktree 上逐项做；先确认源码真被改到再跑；红后复原并重跑绿、`git status --porcelain` 为空；禁止提交变异）。把改前/改后行、红命令退出码、关键失败行写入 `$HOME/.local/share/dsh-handoff/fix-windows-local-enrollment-unreachable/evidence/mutation-drill.log`（0600）并写标记：
+        - M1：本地 onboard 不启动回环中继（或只在 `--remote` 启动/绑非回环地址）→ Go 回环测试必须失败 → M1_RED_OK；复原后绿。
+        - M2：桌面本地回退在局域网证书不受信任时仍回退（或远程码也回退 127.0.0.1）→ 对应 Electron 测试必须失败 → M2_RED_OK；复原后绿。
+        - M3：桌面回环尝试跳过家里根/规范主机名核对或带上设备证书/系统信任 → `loopback fallback still verifies home roots and hostname` 必须失败 → M3_RED_OK；复原后绿。
+        - M3b：把回退判定挪到 `post()` 外按 `EnrollError('unreachable')` 分支（或去掉 `cancelled`/`lan.host==='127.0.0.1'` 守卫）→ `local enrollment does not fall back after TLS verified` 必须失败（403 not_lan 情形）→ M3b_RED_OK；复原后绿。
+        - M4：回环中继 Close 不关闭监听/连接，或只转发单向 → `TestEnrollmentLoopbackForwardsAndCloses` 必须失败 → M4_RED_OK；复原后绿。
+        - M5：正常完成路径改用立即强关 `Close()`（不排空）→ `TestEnrollmentLoopbackForwardsAndCloses` 的响应完整性断言必须失败 → M5_RED_OK；复原后绿。
+        全部复原后 `cd tools/dsh-authgw && go test ./...`、`npm run typecheck`、`npx vitest run src/main/home` 全绿、`git status --porcelain` 为空，写 `MUTATION_RESTORED_CLEAN`。本任务命令校验标记、恢复与测试。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-windows-local-enrollment-unreachable"
+        set -e
+        E=$HOME/.local/share/dsh-handoff/fix-windows-local-enrollment-unreachable/evidence
+        test -s "$E/mutation-drill.log"
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M3b_RED_OK M4_RED_OK M5_RED_OK MUTATION_RESTORED_CLEAN; do grep -q "$m" "$E/mutation-drill.log"; done
+        ( cd tools/dsh-authgw && go test ./... )
+        test -d node_modules || npm ci > /tmp/winfix-npm-ci.log 2>&1
+        npm run typecheck
+        npx vitest run src/main/home
+        test -z "$(git status --porcelain)"
+        echo WINFIX_MUTATION_GREEN_OK
+  Verification:
+    per-change-regression:
+      text: 按 tech/ci-regression 的 `per-change-no-full-e2e`（2026-12-30 新口径）：普通变更不跑完整 e2e（留到 1.28.0 发版前）；本单不改 e2e spec、不跑定向 e2e。在 worktree 执行 per-change 回归：命令首段 `cd "$HOME/Code/.worktrees/dsh-anywhere-fix-windows-local-enrollment-unreachable" && ` 之后的 590B 原文 = config.yaml 的 `review_evidence.project_regression.command` 去掉 `xvfb-run -a npm run test:e2e && ` 段（sha256 b151f0513cd0164a）；必须退出 0。贴关键数字：vitest 文件/测试与 % Lines（门槛 80）、Android core 文件/tests/失败数、Go 5 项 ok（含 dsh-authgw 新测试）、像素 6 项、BUILD SUCCESSFUL、整条退出码；本单新增测试可能使数字高于当前基线（以实际为准），必须全绿。若失败停手定位并回报；不改 config.yaml、不删 e2e 段。脱敏摘要写 change 的 evidence/verification/regression-summary.md（提交）；原始日志写 `$HOME/.local/share/dsh-handoff/fix-windows-local-enrollment-unreachable/evidence/regression.log`（0600，不提交、不含敏感码）。
+      status: complete
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-fix-windows-local-enrollment-unreachable" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+    scope-and-clean-gate:
+      text: |-
+        范围与干净树门：
+        ① 相对 `git merge-base HEAD dev` 的变更文件必须非空，且只能落在：`.strict-spec-driven/changes/fix-windows-local-enrollment-unreachable/`；`tools/dsh-authgw/main.go`、`tools/dsh-authgw/loopback_relay.go`、`tools/dsh-authgw/loopback_relay_test.go`；`src/main/home/enroll.ts`、`src/main/home/enroll.test.ts`、`src/main/home/local-enroll-loopback.test.ts`；`docs/public-access-runbook.md`、`tools/dsh-authgw/RUNBOOK.md`。越界必须为空；若确需其它文件停下报架构师（/strict-spec-modify）。
+        ② 禁改（不得出现在 diff）：`tools/dsh-authgw/gateway.go`、`ca.go`、`enroll.go`、`control.go`、`state.go`、`totp.go`、`page.go`（网关守护进程/协议代码）、`android/`、`e2e/`、`scripts/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs/`、`tech/`、`scenes/`、`lessons/`、`src/main/` 其他文件、`src/renderer/`、`src/preload/`、`main`/tag/更新通道。
+        ③ `git status --porcelain` 为空。跑前提交所有改动与证据。
+        ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记后，再跑 `strict-spec-cli verify fix-windows-local-enrollment-unreachable`，确认 valid:true、6/6 complete、0 pending、0 open；贴原样 JSON 与文件清单/退出码。
+      status: complete
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-windows-local-enrollment-unreachable"
+        set -e
+        umask 077
+        git diff --name-only "$(git merge-base HEAD dev)" > /tmp/fix-windows-local-enrollment-unreachable-scope.txt
+        test -s /tmp/fix-windows-local-enrollment-unreachable-scope.txt
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/fix-windows-local-enrollment-unreachable/|tools/dsh-authgw/(main\.go|loopback_relay\.go|loopback_relay_test\.go|RUNBOOK\.md)$|src/main/home/(enroll\.ts|enroll\.test\.ts|local-enroll-loopback\.test\.ts)$|docs/public-access-runbook\.md$)' /tmp/fix-windows-local-enrollment-unreachable-scope.txt)" = 0
+        test "$(grep -cE '^(tools/dsh-authgw/(gateway|ca|enroll|control|state|totp|page)\.go$|android/|e2e/|scripts/|package(-lock)?\.json$|\.strict-spec-driven/(config\.yaml$|specs/|tech/|scenes/|lessons/)|src/renderer/|src/preload/)' /tmp/fix-windows-local-enrollment-unreachable-scope.txt)" = 0
+        test -z "$(git status --porcelain)"
+        echo SCOPE_OK
+        wc -l < /tmp/fix-windows-local-enrollment-unreachable-scope.txt

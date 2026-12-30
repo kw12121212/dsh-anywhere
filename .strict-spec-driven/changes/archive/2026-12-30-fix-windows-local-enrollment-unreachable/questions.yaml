@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-windows-local-enrollment-unreachable
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-30 在 GAMEPC 的 Windows 桌面端（1.27.0）做本机局域网登记（`dsh-authgw onboard --label "boss-windows" --text`，无 enrollhost 的本地码）时，桌面端报「连不上家里电脑。请确认这台电脑在家里的网络中，并且登记命令还在运行。」；登记窗口实际开着、13082 在监听。实测 WSL2 mirrored 网络下 WSL 内连 <局域网IP>:13082 成功，但 Windows 宿主连 <局域网IP>:13082/13080/18791 均超时；Windows 连 127.0.0.1 的 WSL 回环监听（如 18791、13080）可达；桌面端本地登记只拨登记码里的局域网地址（<局域网IP>:13082），请求从未到达网关（审计只有 enroll_open/enroll_timeout/enroll_closed，无 preflight/attempt/pair/pending/activated）。老板判定这是 bug、要求随下一版修复。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 同一台 Windows 主机上（网关在 WSL、桌面端在 Windows，WSL2 mirrored/共享回环）运行本机登记命令时，本地 onboarding 窗口在 127.0.0.1:13082 提供只转发到局域网登记口的 TCP 中继（仅本地码、仅窗口期、不终止 TLS）；Windows 桌面端本地码连接局域网地址在完成受信 TLS 核对前失败时，回退连接 127.0.0.1:13082 并仍用家里根证书+规范主机名校验，核对通过后才提交注册码；登记成功后的保存/确认与原本地登记一致。远程码、Mac/Linux/Android、网关守护进程与现有 13080/13081/13084 监听、证书/准入/前门均不受影响；修复需更新 dsh-authgw 可执行文件（onboard 子命令）与桌面端新版本，部署另行批准。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-30 给 Windows 桌面端做本机登记失败（主群报告报错，命令行输出显示登记窗口已关闭），并明确「这个是 bug，查明原因后要随下一版一起修复」；Chief 指示纳入 1.28.0。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改网关守护进程、不改 13080/13081/13084 监听、不改 13083 远程登记协议/映射/两段确认、不改证书/设备名单/准入/前门/80/90/95/frp/ACL/SSH/防火墙/Redmi；不改 Android/iOS；不新开对外端口（回环 127.0.0.1:13082 仅在本地窗口期间由 onboard 进程监听）；不降低 TLS/家里根/规范主机名校验或引入系统信任；不改远程码走 Tailscale 的流程；不处理 Windows 同机日常 LAN 路线（<局域网IP>:13080 不可达）——只记风险不改；不重用旧登记码；不发布、不动 main/tag/更新通道。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按最小产品修复实现：①`dsh-authgw onboard` 本地（非 --remote）窗口就绪后，在 127.0.0.1:13082 起一个只转发到当前局域网登记口的原始 TCP 中继，窗口结束/取消/命令退出即关闭；--remote 不启动；绑定 127.0.0.1 失败只提示不阻断局域网客户端。②桌面端 `enroll.ts` 本地码：先拨 config.lan 的局域网地址:13082；只有连接在完成受信 TLS 核对前出现连接类失败（timeout/refused/DNS/other，非 untrusted）时，再拨固定 127.0.0.1:13082 一次；回退也须按同一家里根+规范主机名核对且不带设备证书；若首次已完成 TLS 核对或证书不受信任则不回退；远程码绝不回退 127.0.0.1。③同步 access-gateway/home-only-enrollment、desktop-home-access/bind-by-paste、electron-layout-security/home-traffic-through-local-door 与两份 RUNBOOK。④这不修复 Windows 同机日常 LAN 路线不可达（另记风险）；修复需更新 dsh-authgw 二进制与桌面端，部署另行批准。
+    status: resolved
+    kind: requirement
+    answered_by: human

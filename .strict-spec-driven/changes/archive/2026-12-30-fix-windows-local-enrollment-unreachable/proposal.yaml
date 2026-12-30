@@ -1,0 +1,32 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-windows-local-enrollment-unreachable
+  status: proposed
+summary:
+  what:
+    - 修复：本地 onboarding 窗口期间，运行登记命令的同一台机器额外在 127.0.0.1:13082 提供只转发到局域网登记口的 TCP 中继（只本地码、只窗口期、只监听回环、不终止 TLS、不改登记协议/确认）；桌面端本地码在局域网连接于完成受信 TLS 核对前失败（连接类错误，不含证书不受信任）时，回退再试固定 127.0.0.1:13082 一次，仍用家里根证书+规范主机名核对、核对通过后才提交注册码、不带设备证书；首次已核对后失败或证书不受信任不回退；远程码完全不变。
+    - 规格与测试：delta-spec 修改 access-gateway 的 home-only-enrollment（本地窗口增加回环中继约束/场景）、desktop-home-access 的 bind-by-paste（本地码回退回环的 TLS 守卫/场景）；delta-tech 修改 electron-layout-security 的 home-traffic-through-local-door；同步两份 RUNBOOK（public-access-runbook、dsh-authgw/RUNBOOK）端口/排障说明；测试含 Go 回环中继单测、Electron 本地回退/不回退单测、变异演练、per-change 回归（590B）、范围/干净树门；完整 e2e 留 1.28.0 发版前。预计实现+测试约 0.5–1 人日，另加评审/回归。
+    - 范围与边界：不改网关守护进程/现有监听（13080/13081/13084）/证书/准入/前门/13083 远程登记协议/映射/80/90/95/frp/ACL/SSH/防火墙/Redmi/Android；不新增对外端口，不改 TLS 校验或引入系统信任；不处理 Windows 同机日常 LAN 路线不可达（仅记录风险，后续另议）；不发布、不动 main/tag/更新通道。修复需更新 GAMEPC 上的 dsh-authgw 可执行文件（onboard 子进程行为；运行中的网关守护进程无需为本修复重启）与 Windows 桌面端新版本，部署/替换二进制另行批准。
+    - 根因与现象：Windows 桌面端与家里网关在同一台 Windows 主机上（网关在 WSL，WSL2 mirrored 网络）做本机局域网登记（`dsh-authgw onboard --label ... --text` 的本地码，无 enrollhost）时，桌面端只连接登记码里的局域网地址 <局域网IP>:13082；Windows 宿主访问 WSL 绑在共享局域网 IP 上的监听超时（13082/13080/18791 均超时），而 Windows 到 127.0.0.1 的 WSL 回环监听可达；于是 TLS/注册请求从未到达网关（审计只有窗口打开/超时/关闭，无 preflight/attempt/pair/pending/activated），桌面端报「连不上家里电脑…」。
+  why:
+    - 现有桌面端本地登记代码（src/main/home/enroll.ts）对无 enrollhost 的本地码只构造 config.lan.host:13082；连接失败统一归类为 unreachable 并显示 messages.ts 的「连不上家里电脑…」；onboard 本地窗口由网关 13082 监听提供，桌面端没有回环回退、onboard 也没有回环中继，导致同机 Windows 永远走不到。远程码经系统 Tailscale 13083 可用，但本机局域网登记是默认路径，必须修复。
+    - 老板明确「这个是 bug，查明原因后要随下一版一起修复」，并确认等修复后再绑定；Chief 纳入 1.28.0。修复不得放宽证书/准入/前门，不得新开外部端口；本修复只加窗口期回环中继与客户端回退，并同步规格/技术标准/RUNBOOK。
+    - 老板 2026-12-30 给 Windows 桌面端做本机登记时遇到上述报错；只读诊断：WSL `wslinfo --networking-mode` = mirrored；WSL 自己连 <局域网IP>:13082 成功；Windows `curl.exe` 到 <局域网IP>:13082/13080/18791 全部超时；Windows 到 127.0.0.1:18791（WSL diagserve）返回 404、到 127.0.0.1:13080（WSL dsh-web）返回 401、到 127.0.0.1:13082 被拒（该端口未绑回环）；当时 13082 只在 <局域网IP>:13082 监听，审计无任何设备提交。属于同机 Windows+WSL mirrored 的产品缺陷，不是代理/防火墙/操作错误。
+scope:
+  in:
+    - tools/dsh-authgw onboard 本地窗口的回环中继（127.0.0.1:13082 → 当前局域网登记口，仅本地码、仅窗口期、TCP 透传、不终止 TLS、窗口结束/取消即关）。
+    - Electron 桌面端 src/main/home/enroll.ts 本地码回退（局域网地址连接在完成受信 TLS 核对前失败且非证书不受信任时，再试固定 127.0.0.1:13082；仍核对家里根+规范主机名，不带设备证书；远程码不回退）。
+    - delta-spec：access-gateway 的 home-only-enrollment（MODIFIED，含回环中继约束与场景）、desktop-home-access 的 bind-by-paste（MODIFIED，含本地回退与场景，保留全部既有场景）；delta-tech：electron-layout-security 的 home-traffic-through-local-door（MODIFIED）。
+    - docs/public-access-runbook.md 与 tools/dsh-authgw/RUNBOOK.md 更新本地登记监听/回环中继与同机 Windows+WSL 排障说明。
+    - 测试：Go 回环中继单测、Electron 本地回退/远程不回退/untrusted 不回退/仍用家里根+规范主机名单测、变异演练、per-change 回归（590B）、范围/干净树门。
+  out:
+    - 不改网关守护进程、不改 13080/13081/13084 监听、不改 13083 远程登记协议/映射/两段确认、不改证书/准入/前门/80/90/95/frp/ACL/SSH/防火墙/Redmi；不改 Android/iOS。
+    - 不加对外监听端口（仅 127.0.0.1:13082 回环、仅本地窗口期、由 onboard 进程提供并随窗口关闭）；不降低家里根/规范主机名/TLS 校验，不引入系统信任，不在回环尝试中携带设备证书。
+    - 不修复 Windows 同机日常 LAN 路线（<局域网IP>:13080/发现/更新/诊断）不可达（另记残余风险，后续如需另立 change）；不发布、不动 main/tag/更新通道；不重用旧登记码。
+unchanged_behavior:
+  - 远程登记码（enrollhost）流程完全不变：只经系统 Tailscale 连接 enrollhost:13083，绝不尝试 127.0.0.1/回环；两段确认/配对码/ack/receipt/超时/撤销与失败回滚不变。
+  - 登记的所有入口仍须通过家里根证书+规范主机名核对，登记协议仍须 token、持有证明、配对码与人工确认；不出示设备证书；不改网关认证/设备名单/证书/13080。
+  - Mac/Linux/Android 的本地登记仍先连局域网地址；远程码与其他流程不变；不改变现有正常路径的行为与错误文案。
