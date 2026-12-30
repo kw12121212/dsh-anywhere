@@ -191,7 +191,7 @@ sections:
         - M5：Android 的 ack 失败回滚去掉（不恢复旧记录/旧配置/不删新密钥）→ `android/gradlew -p android/core test` 中 HomeAccessTest.remoteConfirmFailureRestoresPreviousBinding 必须失败 → M5_RED_OK；复原后绿。
         - M6：Android 把 receipt 移到 discover/login 之后（或删掉提前发送）→ HomeAccessTest.remoteConfirmSuccessCommitsNewBinding（discover 阻塞/login 失败仍要求 receipt 已发）必须失败 → M6_RED_OK；复原后绿。
         全部复原后跑 `gofmt -l` 为空、`go test -count=1 ./...` 绿、`android/gradlew -p android/core test` 绿，并写 `MUTATION_RESTORED_CLEAN`。本任务命令只做最终复原校验与标记检查。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm"
         set -e
