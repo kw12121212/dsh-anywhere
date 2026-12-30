@@ -18,7 +18,11 @@ import (
 	"time"
 )
 
-var enrollWindow = 5 * time.Minute // 只有测试会改短
+// 登记窗口的最长时间；只有测试会改短。
+var (
+	enrollWindow       = 5 * time.Minute  // 家里局域网登记，以及电脑端 enroll 命令的等待
+	remoteEnrollWindow = 10 * time.Minute // 远程登记：要留出转交注册码、报配对码与核对指纹的时间
+)
 
 const (
 	enrollPort = "13082"
@@ -86,12 +90,12 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 		return "", errEnrollBusy
 	}
 	defer e.busy.Store(false)
-	ctx, cancel := context.WithTimeout(ctx, enrollWindow)
-	defer cancel()
-	addr, mode := e.addr, "lan"
+	addr, mode, window := e.addr, "lan", enrollWindow
 	if o.remote {
-		addr, mode = e.remoteAddr, "remote"
+		addr, mode, window = e.remoteAddr, "remote", remoteEnrollWindow
 	}
+	ctx, cancel := context.WithTimeout(ctx, window)
+	defer cancel()
 	ln, err := net.Listen("tcp4", addr)
 	if err != nil {
 		return "", errors.New("无法打开注册口")

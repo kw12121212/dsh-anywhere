@@ -98,7 +98,7 @@ const onboardUsage = `dsh-authgw onboard — 登记一台新设备
 
   --remote  远程一次性登记：手机不在家时用，凭手机屏幕上的 6 位配对码确认是本人的手机
 
-登记口只在本命令运行期间打开，最长 5 分钟。必须在终端里核对指纹并输入 y，没有跳过的选项。
+登记口只在本命令运行期间打开：局域网登记最长 5 分钟，远程登记最长 10 分钟。必须在终端里核对指纹并输入 y，没有跳过的选项。
 指纹显示之前键入或粘贴的内容会被丢弃，不算确认。
 
 远程登记先录入设备主人报来的配对码（不显示键入内容，格式不对不计次），最多错 3 次，用尽即作废；
@@ -412,7 +412,7 @@ func (c cli) onboard(args []string) int {
 					abort(err)
 					return ""
 				}
-				fmt.Fprintf(c.out, "远程一次性登记已打开（5 分钟内有效；已临时新增 tailnet 映射 %s）\n", remoteEnrollPort)
+				fmt.Fprintf(c.out, "远程一次性登记已打开（10 分钟内有效；已临时新增 tailnet 映射 %s）\n", remoteEnrollPort)
 				fmt.Fprintln(c.out, "下面这一行含一次性注册码：只经安全通道交给设备主人，不要发到群聊或写进日志。")
 			} else {
 				fmt.Fprintln(c.out, "新设备登记已打开（5 分钟内有效，只在家里局域网可用）")
