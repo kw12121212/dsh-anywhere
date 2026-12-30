@@ -69,7 +69,7 @@ sections:
         更新部署/运行文档（只改说明，不写地址/凭据，不改其它既有入口口径）：
         - `tools/dsh-authgw/RUNBOOK.md` 与 `docs/public-access-runbook.md` 增加 127.0.0.1:13085 同机直连受信入口说明：仅绑定 tcp4 127.0.0.1、不解析/不要求 PROXY v2（文档中明确写 PROXY）、仍要求有效设备证书与 TOTP、TLS/主机名/路径/审计/限流与 13080/13081 同口径、来源记录为 127.0.0.1、本机其他进程可连但无证书/TOTP 不能通过、来源只用于审计不参与授权；说明该入口监听失败只记日志且不影响 13080/13081；部署需更新 dsh-authgw 并重启网关守护进程一次（1.28.0 发布后按 Q1 批准执行），旧二进制回退会关闭 13085、新桌面端 LAN 回退失败但其它路线不变；说明桌面端仅 dsh 的 LAN 路线在受信 TLS 核对前连接类失败/5 秒无结果时回退 127.0.0.1:13085 一次，发现/更新/诊断与 Android 不走该入口。
         提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
         set -e
