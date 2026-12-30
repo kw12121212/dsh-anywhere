@@ -12,7 +12,7 @@ sections:
         ② tools/dsh-authgw/main.go 的 onboard 文案：usage 第 101 行左右把「登记口只在本命令运行期间打开，最长 5 分钟。」改为「登记口只在本命令运行期间打开：局域网登记最长 5 分钟，远程登记最长 10 分钟。」；远程 ready 打印（约 :415）改为「远程一次性登记已打开（10 分钟内有效；已临时新增 tailnet 映射 %s）」；本地 ready（约 :418）保持「新设备登记已打开（5 分钟内有效，只在家里局域网可用）」。配对码 3 次、13083 说明等其它文案不动。
         ③ 不改 pairing.go（pairAttempts=3）、tailnet.go（13083 映射生命周期）、control.go（enroll 控制协议）与其它工具。
         提交实现。改后旧测试尚未迁移，本任务不跑全部 go test（由 t2 迁移后跑）；本任务命令验证编译与文案。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min/tools/dsh-authgw" && test -z "$(gofmt -l .)" && go build ./... && grep -qE 'remoteEnrollWindow[[:space:]]+=[[:space:]]+10 \* time\.Minute' enroll.go && grep -qE 'enrollWindow[[:space:]]+=[[:space:]]+5 \* time\.Minute' enroll.go && grep -q '局域网登记最长 5 分钟，远程登记最长 10 分钟' main.go && grep -q '远程一次性登记已打开（10 分钟内有效；已临时新增 tailnet 映射 %s）' main.go && grep -q '新设备登记已打开（5 分钟内有效，只在家里局域网可用）' main.go
     remote-window-tests:
       text: |-
