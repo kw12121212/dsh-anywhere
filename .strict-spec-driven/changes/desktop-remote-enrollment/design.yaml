@@ -4,12 +4,12 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: desktop-remote-enrollment
 approach:
-  - enroll.ts 协议：读取 ServiceConfig 的 enrollHost；本地码沿用现有 /enroll + LAN 13082；远程码走 /enroll/preflight（发 token、spki、proof、confirm:"ack-v1"）校验 label，生成 6 位安全随机配对码并在内存回传 UI（不落盘不日志），用与 Android 相同的 pairCommit 域分隔 SHA-256 算承诺，POST /enroll 带 token/spki/proof/confirm/pair；校验 200 响应必须 pending:true，按现有规则校验 device_id 十六进制、证书链（对应本机公钥、由随附设备 CA 签发、两张）、TOTP（SHA1/6/30）并解析 secret；返回包含 token、deviceId、key、chain、secret 的临时 Grant。远程模式同时暴露 confirm()/receipt()：confirm 用新设备私钥按 "dsh-enroll-ack-v1\x00"+token+"\x00"+deviceId+"\x00"+spki_der 原文做 ECDSA SHA-256 签名（Node sign(’sha256’, raw)），POST /enroll/ack，必须 200 且 activated===true 且 device_id===grant.deviceId；失败/非 200/不匹配/closed 映射为 EnrollError(’not-confirmed’)（不做无限重试，网络错误有限 2–3 次短重试）。receipt 同样签名（dsh-enroll-receipt-v1 域）POST /enroll/receipt，有限重试后忽略失败。
-  - HomeAccess/Binding 两阶段保存与回滚：access.bind(text) 不再拒绝 enrollHost；enrollHost 存在时传入 dial(enrollHost.host,13083)（系统网络/Tailscale 可达；不可达按 unreachable）；HomeView waiting step 增加 pairing（code/host/label，仅内存）；runtime 在 onPairing 时更新步骤，配对码在 pending/成功/失败/取消后立即清空。远程 finish：先快照旧 store 配置、旧 DeviceIdentity 登记/密文、旧会话；写入新 identity（DeviceIdentity.prepare/write）与 store.save；保存成功后调用 enrollment.confirm()；若 confirm 失败/保存失败，恢复旧 identity（旧 device.json/sealed/current）、旧配置（无旧绑定则清空）、不触碰旧会话/分区，删除新密钥，抛 EnrollError(’not-confirmed’)/BindError；成功后才调用 receipt（尽力而为），再设置 active、onBound、发现与登录（discover/login 失败不撤销已成功绑定，与现行为一致）。本地码沿用原保存流程，不调用 ack/receipt。
-  - 错误与文案：删除 BindReason ’remote-code’ 及对应文案/测试；EnrollReason 增加 ’pair-rejected’（403 pair_failed 或窗口关闭导致配对码作废）、’not-confirmed’（ack 失败/关闭/网络失败）、必要时 ’bad-reply’（旧网关无 pending/字段不对）；映射服务端 code（pair_failed→pair-rejected, closed/非200→not-confirmed, declined/bad_token/token_used 沿用）。UI 文案说明：把电脑上的 6 位配对码交终端（不要发群），核对目标与指纹，终端按 y 后在电脑确认等待；成功后进入主界面；失败保留原绑定。
-  - UI 状态：HomeView.step 的 waiting 增加 pairing?:{ code, host, label }（只在内存）；classic home.ts 在 waiting 且有 pairing 时显示配对码（分组 6 位）、登记目标与提示，指纹照旧显示、取消仍可用；配对码在离开 waiting 时清除；不新增像素端绑定 UI（沿用现有首次设置/设置窗口家里区块；绑定界面原本就在这些本地页面）。
+  - enroll.ts 协议：读取 ServiceConfig 的 enrollHost；本地码沿用现有 /enroll + LAN 13082；远程码走 /enroll/preflight（发 token、spki、proof、confirm:"ack-v1"）校验 label，生成 6 位安全随机配对码并在内存回传 UI（不落盘不日志），用与 Android 相同的 pairCommit 域分隔 SHA-256 算承诺，POST /enroll 带 token/spki/proof/confirm/pair；校验 200 响应必须 pending:true，按现有规则校验 device_id 十六进制、证书链（对应本机公钥、由随附设备 CA 签发、两张）、TOTP（SHA1/6/30）并解析 secret；返回包含 token、deviceId、key、chain、secret 的临时 Grant。远程模式同时暴露 confirm()/receipt()：confirm 用新设备私钥按 "dsh-enroll-ack-v1\x00"+token+"\x00"+deviceId+"\x00"+spki_der 原文做 ECDSA SHA-256 签名（Node sign('sha256', raw)），POST /enroll/ack，必须 200 且 activated===true 且 device_id===grant.deviceId；失败/非 200/不匹配/closed 映射为 EnrollError('not-confirmed')（不做无限重试，网络错误有限 2–3 次短重试）。receipt 同样签名（dsh-enroll-receipt-v1 域）POST /enroll/receipt，有限重试后忽略失败；receipt 必须在 discover/login 之前调用。
+  - HomeAccess/Binding 两阶段保存与回滚：access.bind(text) 不再拒绝 enrollHost；enrollHost 存在时传入 dial(enrollHost.host,13083)（系统网络/Tailscale 可达；不可达按 unreachable），并让 bindMessage(reason, remote?) 区分远程可达性提示。DeviceIdentity 提供显式三阶段：stage(next) 只原子写新 device.json（密文封好的新登记），内存中的 current/sealed 仍指向旧登记（并发 credential()/registered() 继续看到旧登记）；ack 成功后 commit(next) 才切换内存 current/sealed 并返回新登记；失败时 rollback(snapshot) 恢复旧 device.json 内容（无旧记录则删除文件），secret.fill(0)，保持旧登记可用。远程 Binding 流程：收到合法 pending 后生成新登记并 stage（同时快照旧 store 配置与旧 device.json 原文；旧会话/分区不动）；保存成功后置 saving=true（此后 abandon() 返回 false），调用 enrollment.confirm()；若保存失败或 confirm 失败/被拒/关闭/不匹配，rollback 旧 device.json、恢复旧配置（无旧绑定则清空）、secret.fill(0) 并复位 saving，不触碰旧会话/分区，删除新密钥，抛 EnrollError('not-confirmed') 或 BindError；confirm 成功（activated:true 且 device_id 匹配）后才 commit 并调用 receipt（尽力而为），再设置 active/onBound、discover/login（失败不撤销已成功绑定，与现行为一致）。本地码沿用原 prepare/write 保存流程，不调用 ack/receipt。
+  - 错误与文案：t1 阶段保留 BindReason 'remote-code' 与其文案/现有测试（access.ts:135 仍引用，避免 typecheck/vitest 中途断裂），到 t2 删除 access.ts 的 remote-code 拒绝路径时一并从 types.ts、messages.ts 移除该类型/文案并迁移 access.test.ts；EnrollReason 增加 'pair-rejected'（403 pair_failed 或窗口关闭导致配对码作废）、'not-confirmed'（ack 失败/关闭/网络失败）、'bad-reply'（旧网关无 pending/字段不对）；bindMessage(reason, remote?) 对远程 unreachable 给出不同文案（确认电脑联网、系统 Tailscale 已连接、家里远程登记命令仍在运行）；映射服务端 code（pair_failed→pair-rejected, closed/非200→not-confirmed, declined/bad_token/token_used 沿用）。UI 文案说明：把电脑上的 6 位配对码交终端（不要发群），核对目标与指纹，终端按 y 后在电脑确认等待；成功后进入主界面；失败保留原绑定。
+  - UI 状态：HomeView.step 的 waiting 增加 pairing?:{ code, host, label }（只在内存）；classic home.ts 在 waiting 且有 pairing 时显示配对码（展示层格式化为 123 456 的 6 位分组数字）、登记目标与提示（把 6 位配对码交家里终端录入，不要发群，核对指纹后按 y），指纹照旧显示、取消仍可用；表单与远程等待文案写明远程登记需要系统 Tailscale 已连接、10 分钟窗口与提交后 330 秒上限；配对码在离开 waiting 时清除；不新增像素端绑定 UI（沿用现有首次设置/设置窗口家里区块；绑定界面原本就在这些本地页面）。
   - 安全边界：远程登记仍只经 enrollhost:13083（强调必须验证规范主机名与家里根，不信任系统信任；TLS 校验使用现有 HomeTrust home roots；不提交注册码直到证书核对通过）；不实现浏览器、SSH 隧道、旧入口；所有证明/签名/配对码与 Android/网关一致（跨语言固定向量测试：同 token/device_id/spki 的 ack/receipt 原文与 SHA-256 hex 与 Go/Android 一致）。
-  - 文档与发布：更新两份 RUNBOOK 远程登记章节（手机与桌面端；桌面要求系统网络/Tailscale 连通、内置家里根、系统钥匙串；配对码在电脑显示、不要发群）；本 change 不发布、不改 main/tag/更新通道，发布计划在完成两个 change 评审/回归、macOS 候选包校验后按固定发版流程执行（1.27.0）。
+  - 文档与发布：更新两份 RUNBOOK 远程登记章节（手机与桌面端；桌面要求系统网络/Tailscale 连通、内置家里根、系统钥匙串；配对码在电脑显示、不要发群；手机与桌面端提交后单次读取上限均为 330 秒（5 分 30 秒））；本 change 不发布、不改 main/tag/更新通道，发布计划在完成两个 change 评审/回归、macOS 候选包校验后按固定发版流程执行（1.27.0）。
 decisions:
   desktop-only:
     decision: 仅改桌面端 Electron 主进程/渲染；网关、Android、手机流程不改。
@@ -18,8 +18,8 @@ decisions:
     decision: 远程登记码经 enrollhost:13083，使用现有网络栈（系统网络；Mac 需系统 Tailscale 已连接；不可达按 unreachable 说明）。
     rationale: 桌面端没有内嵌 tsnet（现有三路 Tailscale 也是系统路由/DNS）；老板 Mac 已在 tailnet 在线（peer 活跃）；无需为单次登记引入内嵌节点，失败有明确原因。
   two-phase-save-rollback:
-    decision: 先保存本地新登记/配置（快照旧登记/配置/会话），保存成功后发签名 ack；ack 失败/被拒/关闭则恢复旧登记、旧配置、旧会话并删新密钥，报 not-confirmed；ack 成功后才发 receipt 并启用新绑定。
-    rationale: 与手机端双端确认及「不把失败当成功」一致；旧绑定在失败时完全不变；desktop identity 是钥匙串密文，回滚需恢复 device.json/sealed/current，不能只删新文件。
+    decision: 先 stage 保存本地新登记/配置（快照旧登记/配置/会话，内存 current/sealed 在 ack 前保持旧登记），保存成功后置 saving=true 并签名 ack；ack 成功才 commit 切换内存并启用绑定；ack 失败/被拒/关闭则 rollback 旧登记/配置/会话、擦除新密钥并报 not-confirmed；ack 成功后才发 receipt 并进入 discover/login。
+    rationale: 与手机端双端确认及“不把失败当成功”一致；旧绑定在失败时完全不变；device identity 是钥匙串密文，回滚需恢复 device.json/sealed/current，不能只删新文件。
   pair-code-memory-only:
     decision: 配对码只由主进程内存生成、经 HomeView 临时展示；离开 waiting/成功/失败/取消立即清除；不写日志、磁盘、诊断或错误信息。
     rationale: 与手机/网关规格一致，防止配对码泄漏；UI 需要让老板知道把码告诉终端；禁止持久化。
@@ -35,6 +35,9 @@ decisions:
   test-and-release-plan:
     decision: 门禁：主进程/渲染 vitest、typecheck/build；变异演练（跳过 ack/不校验 pending/失败不回滚/重新拒绝远程码）；per-change 590B；macOS 真机安装+注册+远程绑定验收与全量回归/打包校验在发版前阶段执行；不跑完整 e2e。
     rationale: 按 2026-12-30 新测试口径；本功能涉及安全确认与回滚，必须有变异牙口；发版门槛（完整回归+包校验）另行执行。
+  identity-stage-commit-rollback:
+    decision: DeviceIdentity 分离 stage（只落盘新 device.json，内存仍为旧登记）、commit（ack 成功后切换 current/sealed）、rollback（恢复旧 device.json，无旧记录则删除，secret.fill(0)，复位 lockedHost/saving）；ack 前 credential()/registered() 必须仍返回旧登记。
+    rationale: 现网 prepare().write() 直接覆写内存 this.current=next；若在 ack 完成前调用，并发连接会把未激活的新证书拿去 mTLS 握手并踢掉旧会话；三阶段显式隔离文件与内存，并用“ack 前不可见”测试锁定。
 alternatives:
   - option: 只给老板手工装证书或走 SSH 隧道
     reason: 绕过产品流程且需管理员操作；不安全也不可维护；拒绝。
@@ -53,3 +56,4 @@ risks:
   - 旧桌面端（1.26.0 及之前）对远程码仍会拒绝；新网关对旧桌面端无影响（其仍只做本地）。发布新版后可远程登记；发版前 Mac 真机安装和远程绑定由老板配合。
   - 老板 Mac 的桌面端当前处于未绑定状态，无法在本轮实现评审阶段真机验证；先由单测/编译和候选包校验，真机验证在发版前新增；若发现真机问题需修后再发。
   - 不跑完整 e2e（按新口径）；不改变 Windows/Linux 平台代码，但同一套 Electron 代码三平台共享；Linux/Windows 的钥匙串/打包验证按发版流程（有现成工具链则跑）或标注未验证。
+  - DeviceIdentity 现网 prepare().write() 直接覆写内存 this.current=next；若在 ack 完成前调用会让并发 credential()/registered() 用未激活的新证书握手并踢掉旧会话。必须用 stage/commit/rollback 分离文件与内存，测试断言 ack 前内存仍是旧登记、失败后旧登记可用、saving 复位、begin 后 abandon() 返回 false。
