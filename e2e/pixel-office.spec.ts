@@ -165,7 +165,7 @@ test.describe('像素办公室主窗口入口', () => {
     })
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
-    // 暴露面是排序后的精确数组（不用包含断言）：31 个正式接口（含 fetchFile、9 个离线通道、6 个关于/自更新受控通道与 3 个本机连接路线接口，均已登记于 electron-layout-security）；
+    // 暴露面是排序后的精确数组（不用包含断言）：32 个正式接口（含 fetchFile、9 个离线通道、6 个关于/自更新受控通道、3 个本机连接路线接口与 1 个测速接口，均已登记于 electron-layout-security）；
     // 测试专用 offlineSetSimulated 仅在显式携带 --dsh-test-offline-sim 时暴露，默认运行不得出现。
     expect(probe.keys).toEqual([
       'call',
@@ -174,8 +174,10 @@ test.describe('像素办公室主窗口入口', () => {
       // 【适配理由：pixel-town-harvest 新增 2 个本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23】
       'getHarvested',
       // 【适配理由：home-route-manual-selection 新增 3 个本机连接路线接口 getHomeRoute / retryHome / setHomeRoute，像素页暴露面 28 → 31】
+      // 【适配理由：home-route-speed-test 新增 1 个连接路线测速接口 homeSpeedTest，像素页暴露面 31 → 32】
       'getHomeRoute',
       'getSnapshot',
+      'homeSpeedTest',
       'markHarvested',
       'markRead',
       'officeAboutInfo',

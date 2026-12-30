@@ -212,10 +212,11 @@ test.describe('关于 DSH Office 与自更新（本地临时更新源）', () =>
       mkdirSync(EVIDENCE_DIR, { recursive: true })
     }
     try {
-      // ① 精确 31 个正式接口（无 --dsh-test-offline-sim）
+      // ① 精确 32 个正式接口（无 --dsh-test-offline-sim）
       // 【适配理由：pixel-town-harvest 新增 2 个本机收获标记接口 getHarvested / markHarvested，封闭清单 21→23；
       //  electron-offline-first 新增 5 个只读写主进程本地离线库 / 队列 / 附件目录的通道，封闭清单 23→28；
-      //  home-route-manual-selection 新增 3 个本机连接路线接口 getHomeRoute / retryHome / setHomeRoute，封闭清单 28→31】
+      //  home-route-manual-selection 新增 3 个本机连接路线接口 getHomeRoute / retryHome / setHomeRoute，封闭清单 28→31；
+      //  home-route-speed-test 新增 1 个连接路线测速接口 homeSpeedTest，封闭清单 31→32】
       const keys = await ctx.page.evaluate(() => Object.keys(window.dshPixel ?? {}).sort())
       expect(keys).toEqual([
         'call',
@@ -224,6 +225,7 @@ test.describe('关于 DSH Office 与自更新（本地临时更新源）', () =>
         'getHarvested',
         'getHomeRoute',
         'getSnapshot',
+        'homeSpeedTest',
         'markHarvested',
         'markRead',
         'officeAboutInfo',
