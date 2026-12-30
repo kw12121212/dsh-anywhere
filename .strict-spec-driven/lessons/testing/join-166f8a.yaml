@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: join-166f8a
+  title: 流式块拼日志再查子串的断言不得插分隔符：join 换行会把跨块哨兵隔断成假绿
+category: testing
+status: active
+created_at: '2026-12-30T16:06:25.209Z'
+updated_at: '2026-12-30T16:06:25.209Z'
+context: e2e 收集 Electron 主进程 stdout / console 消息后，用 not.toContain(SECRET_SENTINEL) 做密钥哨兵扫描（pixel-chat-ops / pixel-manage-tools / pixel-settings 三个 spec）。
+observation: 三个 spec 用 join 加换行拼日志块再 not.toContain：主进程把哨兵切成两块写出时，两块之间被插入换行，完整串查不到、断言通过（假绿，谁也看不见）。铁匠 R1 真 Electron 对照坐实：跨块写 stdout 旧写法 3 过、新写法 3 红都查出；两块之间夹一块 stderr 时旧新都漏（既有残余）。改成 join 空串后，同一条流内相邻块的跨块哨兵能查出。
+takeaway: 把流式块拼成一个字符串再做 includes / toContain 断言时用 join 空串，不插任何分隔符；诊断 / 展示用的拼接可以加换行，但扫描用的拼接不能。stdout / stderr 混放在同一个数组时，密钥跨块中间夹另一条流的块仍会漏查——要根治需两条流分开收、分别断言。
+applies_when: 把 child_process / Electron 主进程的流式输出块（或任何可能把一个完整串切成多块的来源）拼成一个字符串，再做子串 / toContain 断言时；尤其是密钥 / 哨兵 / 凭据扫描。
+occurrences:
+  - origin: fix-e2e-secret-scan-join
+    date: '2026-12-31'
+    evidence: evidence/impl/repro-e2e-secret-scan-join.log（JS_OLD_MISSES / JS_NEW_CATCHES / JS_ALL_OK；哨兵内 33 个边界旧全漏 / 新全查）；evidence/review/impl-review-r1.md ②（真 Electron：跨块写 stdout 旧 3 过 / 新 3 红；夹 stderr 仍漏）
