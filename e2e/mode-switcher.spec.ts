@@ -97,9 +97,12 @@ async function expectLoadFailedVisible(page: Page, app: ElectronApplication): Pr
     await expect(page.locator('#load-failed')).toBeVisible({ timeout: 15_000 })
   } catch (err) {
     const diag = await loadFailedDiagnostics(page, app)
-    throw new Error(
-      `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}\n--- 现场诊断 ---\n${diag}`
-    )
+    const message = `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}
+--- 现场诊断 ---
+${diag}`
+    // 主进程永久卡死时 finally 的 app.close() 会挂到用例超时，throw 的错误会丢；先把失败原因与现场诊断落到输出。
+    console.error(message)
+    throw new Error(message)
   }
 }
 
