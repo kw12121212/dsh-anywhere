@@ -149,6 +149,7 @@ export class HomeRuntime {
       routePreference: this.access.routePreference,
       routeProblem: routeProblemText(route),
       routeSelectable: this.access.registered,
+      speedTest: this.speedTest(),
       fetchedAt: fetched?.atMs ?? null,
       stale: fetched?.stale ?? false,
       step: this.step,

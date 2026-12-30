@@ -4,6 +4,7 @@ import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import type { IpcEvent } from './ipc'
 import type { AvatarSaved, HarvestMark, PixelOfflineEnqueueItem, PixelOfflineEnqueueResult, PixelOfflineNewAttachment } from './pixel-channels'
+import type { SpeedTestState } from './home/types'
 import { PIXEL_CHANNELS, registerPixelIpc, validCall } from './pixel-ipc'
 import type { PixelIpcDeps } from './pixel-ipc'
 
@@ -391,6 +392,7 @@ describe('registerPixelIpc', () => {
         PIXEL_CHANNELS.homeRetry,
         PIXEL_CHANNELS.homeRouteGet,
         PIXEL_CHANNELS.homeRouteSet,
+        PIXEL_CHANNELS.homeSpeedTest,
         PIXEL_CHANNELS.markRead,
         PIXEL_CHANNELS.offlineClearAttachmentQueue,
         PIXEL_CHANNELS.offlineClearCache,
@@ -786,6 +788,49 @@ describe('连接路线通道（home-route-manual-selection：preload 28→31 键
     expect(() => invoke(PIXEL_CHANNELS.homeRouteSet, remote, 'lan')).toThrow(rejected)
     await expect(invoke(PIXEL_CHANNELS.homeRetry, remote)).rejects.toThrow(rejected)
     expect(calls).toEqual({ call: 0, set: [], retries: 0 })
+  })
+})
+
+// [req:pixel-office#pixel-office-background-sync]（home-speed-test-channel-controlled）
+describe('连接路线测速通道（home-route-speed-test：preload 31→32 键）', () => {
+  it('pixel home speed test action is validated and returns state without addresses', () => {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    const actions: string[] = []
+    let calls = 0
+    const state: SpeedTestState = {
+      phase: 'done',
+      results: [
+        { route: 'relay', ok: true, connectMs: 40, ttfbMs: 21, requests: 12, bytesPerResponse: 900, bytesPerSec: 45_000 },
+        { route: 'lan', ok: false, reason: 'timeout' }
+      ],
+      fastest: 'relay',
+      fastestTtfb: 'relay',
+      cooldownMs: 30_000
+    }
+    const deps = {
+      allowedOrigins: ['app://local'],
+      call: () => (calls++, Promise.resolve({ ok: true as const, value: {} })),
+      getSnapshot: () => SNAPSHOT,
+      retry: () => {},
+      openSettings: () => {}
+    }
+    const ipc = { handle: (channel: string, listener: (event: IpcEvent, ...args: unknown[]) => unknown) => void handlers.set(channel, listener) }
+    registerPixelIpc(ipc, { ...deps, homeSpeedTest: (action) => (actions.push(action), state) })
+    const run = handlers.get(PIXEL_CHANNELS.homeSpeedTest)!
+    // 原样是主进程的测速状态，没有多出主机名、地址、证书或会话
+    for (const action of ['start', 'cancel', 'status']) expect(run(local, action)).toStrictEqual(state)
+    expect(actions).toEqual(['start', 'cancel', 'status'])
+
+    const rejected = '拒绝来自非本地页面或参数无效的请求'
+    for (const args of [[], ['START'], [''], ['toString'], [null], [0], [['start']], [{ action: 'start' }], ['start', 'lan']]) {
+      expect(() => run(local, ...args), JSON.stringify(args)).toThrow(rejected)
+    }
+    expect(() => run(mainFrame('https://dsh.example.test/'), 'start')).toThrow(rejected)
+    expect([actions.length, calls]).toEqual([3, 0])
+
+    // 没有接上时是空状态
+    registerPixelIpc(ipc, deps)
+    expect(handlers.get(PIXEL_CHANNELS.homeSpeedTest)!(local, 'start')).toEqual({ phase: 'idle', results: [], fastest: null, fastestTtfb: null, cooldownMs: 0 })
   })
 })
 

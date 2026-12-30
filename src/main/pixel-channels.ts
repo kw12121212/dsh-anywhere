@@ -53,6 +53,8 @@ export const PIXEL_CHANNELS = {
   homeRouteGet: 'pixel:home-route-get',
   homeRouteSet: 'pixel:home-route-set',
   homeRetry: 'pixel:home-retry',
+  // 连接路线测速（route-speed-test）：只在本机测，不触发端点调用；返回的状态不含家里主机名、地址、证书与会话
+  homeSpeedTest: 'pixel:home-speed-test',
   // DSH Office 关于与自更新受控通道（delta-tech：独立更新源文件、临时目录下载、零 cookie、已校验 downloadId 单次安装）
   officeAboutInfo: 'pixel:office-about-info',
   officeSetUpdateSource: 'pixel:office-set-update-source',
@@ -61,6 +63,10 @@ export const PIXEL_CHANNELS = {
   officeInstallUpdate: 'pixel:office-install-update',
   officeUpdateProgress: 'pixel:office-update-progress'
 } as const
+
+/** 测速接口只接受这三个动作；都返回当时的状态。 */
+export const PIXEL_SPEED_TEST_ACTIONS = ['start', 'cancel', 'status'] as const
+export type PixelSpeedTestAction = (typeof PIXEL_SPEED_TEST_ACTIONS)[number]
 
 /** 连接路线的显示内容（manual-route-choice）：含义同 HomeView 的对应字段，不含凭据、家里主机名与地址。 */
 export interface PixelHomeRoute {

@@ -312,6 +312,7 @@ describe('连接路线测速（route-speed-test）', () => {
     r.cancelSpeedTest()
     expect([r.speedTest().phase, r.speedTest().results, r.startSpeedTest()]).toEqual(['cancelled', [], false])
     expect(r.speedTest().cooldownMs).toBeGreaterThan(29_000)
+    expect(r.view().speedTest).toMatchObject({ phase: 'cancelled', results: [] })
     expect(steps).toHaveLength(2)
     expect(r.view()).toMatchObject({ route: before.route, routePreference: before.routePreference, routeProblem: before.routeProblem })
     expect([parts.map((p) => p.log), switched]).toEqual([logs, 1])

@@ -5,7 +5,7 @@ import type { UiMode } from './ui-mode'
 import { IPC_CHANNELS } from './view-state'
 import type { HomeView } from './view-state'
 
-const HOME: HomeView = { available: true, host: null, route: '', routePreference: 'auto', routeProblem: null, routeSelectable: false, fetchedAt: null, stale: false, step: { kind: 'idle' }, unbinding: false, notice: null }
+const HOME: HomeView = { available: true, host: null, route: '', routePreference: 'auto', routeProblem: null, routeSelectable: false, speedTest: { phase: 'idle', results: [], fastest: null, fastestTtfb: null, cooldownMs: 0 }, fetchedAt: null, stale: false, step: { kind: 'idle' }, unbinding: false, notice: null }
 
 function mainFrame(url: string): IpcEvent {
   return { senderFrame: { url, parent: null } }
@@ -46,7 +46,8 @@ describe('registerLocalPageIpc', () => {
       homeCancelled: 0,
       homeUnbound: 0,
       homeRoutes: [] as string[],
-      homeRetries: 0
+      homeRetries: 0,
+      homeSpeedTests: [] as string[]
     }
     registerLocalPageIpc(
       { handle: (channel, listener) => handlers.set(channel, listener) },
@@ -91,7 +92,9 @@ describe('registerLocalPageIpc', () => {
           calls.homeRoutes.push(preference)
           return { ok: true }
         },
-        retryHome: async () => void calls.homeRetries++
+        retryHome: async () => void calls.homeRetries++,
+        startHomeSpeedTest: () => calls.homeSpeedTests.push('start') === 1,
+        cancelHomeSpeedTest: () => void calls.homeSpeedTests.push('cancel')
       }
     )
     return { handlers, calls }
@@ -118,7 +121,8 @@ describe('registerLocalPageIpc', () => {
       homeCancelled: 0,
       homeUnbound: 0,
       homeRoutes: [],
-      homeRetries: 0
+      homeRetries: 0,
+      homeSpeedTests: []
     })
   })
 
@@ -187,6 +191,21 @@ describe('registerLocalPageIpc', () => {
     expect(() => handlers.get(IPC_CHANNELS.homeRetry)!(remote)).toThrow()
     expect(() => handlers.get(IPC_CHANNELS.homeRetry)!(local, '多余')).toThrow()
     expect([calls.homeRoutes, calls.homeRetries]).toEqual([['auto', 'lan', 'relay', 'tailscale'], 1])
+  })
+
+  // [req:desktop-home-access#route-visible]（classic-speed-test）
+  it('classic home speed test ipc starts and cancels without addresses', () => {
+    const { handlers, calls } = setup()
+    const [start, cancel] = [handlers.get(IPC_CHANNELS.homeSpeedTestStart)!, handlers.get(IPC_CHANNELS.homeSpeedTestCancel)!]
+    // 只回答有没有开始，结果另经 HomeView 给出
+    expect([start(local), start(local), cancel(local)]).toEqual([true, false, undefined])
+    expect(calls.homeSpeedTests).toEqual(['start', 'start', 'cancel'])
+    const remote = mainFrame('https://dsh.example.test/')
+    for (const handler of [start, cancel]) {
+      expect(() => handler(remote)).toThrow()
+      expect(() => handler(local, 'lan')).toThrow()
+    }
+    expect(calls.homeSpeedTests).toHaveLength(3)
   })
 
   it('地址通道只接受单个字符串，参数缺失、多余、类型不符或超长即拒绝', () => {
