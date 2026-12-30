@@ -14,12 +14,17 @@ const BIND: Record<BindReason | EnrollReason, string> = {
   unreachable: '连不上家里电脑。请确认这台电脑在家里的网络中，并且登记命令还在运行。',
   'not-home': '对方不是你家的电脑（证书不对），没有提交任何内容。',
   'bad-code': '注册码无效、过期或已经用过，请在家里电脑上重新运行登记命令。',
+  'pair-rejected': '配对码不正确或已作废，没有改动。请在家里电脑上重新运行登记命令。',
   declined: '家里电脑没有同意这次绑定。',
   interrupted: '等待中断：超过 5 分钟没有确认，或家里的登记命令已退出。',
-  'bad-reply': '家里电脑返回的内容不对，请确认两边都是最新版本。'
+  'bad-reply': '家里电脑返回的内容不对，请确认两边都是最新版本。',
+  'not-confirmed': '没有确认成功：登记没有完成，原来的绑定不变。请在家里电脑上重新运行登记命令。'
 }
 
-export const bindMessage = (reason: BindReason | EnrollReason): string => BIND[reason]
+const REMOTE_UNREACHABLE = '连不上家里电脑。请确认这台电脑已联网、系统 Tailscale 已连接，并且家里的远程登记命令还在运行。'
+
+// remote 表示用的是远程登记码：连不上时要检查的东西不同。
+export const bindMessage = (reason: BindReason | EnrollReason, remote = false): string => (remote && reason === 'unreachable' ? REMOTE_UNREACHABLE : BIND[reason])
 export const BAD_CODE_LINE = '绑定码不完整或有误，请完整粘贴登记命令显示的那一行。'
 export const NOT_CODE_LINE = '这不是绑定码。请粘贴家里电脑上登记命令显示的、以 dsh1; 开头的一行。'
 
