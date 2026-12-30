@@ -9,9 +9,9 @@ change:
 summary:
   what:
     - 远程登记窗口 10 分钟：tools/dsh-authgw/enroll.go 新增 remoteEnrollWindow = 10 * time.Minute，enroller.run 在 o.remote 时用它、本地仍用 enrollWindow = 5 * time.Minute（main.go 的 enroll 电脑端等待也用 enrollWindow，保持 5 分钟）；main.go 的 onboard 用法与提示文案区分本地 5 分钟/远程 10 分钟（用法「局域网登记最长 5 分钟，远程登记最长 10 分钟」；远程 ready 输出「10 分钟内有效」；本地 ready 仍输出「5 分钟内有效」）。
-    - 测试：把现有以短窗口覆盖的远程用例改设 remoteEnrollWindow（onboard_remote_test.go、confirm_test.go 的 remote 分支、pairing_test.go、remote_test.go），并新增窗口默认值断言（本地 5 分钟、远程 10 分钟）、按 remote 选取窗口的行为测试（本地窗口设很短时远程仍按远程窗口，反之亦然）、远程超时/退出/中断时 13083 撤销、配对码 3 次仍作废、本地仍 5 分钟的测试；红→绿与变异 m1–m3（把远程改回 5 分钟、远程改用本地窗口、远程文案改回 5 分钟）留证。
     - 文档与规格：docs/public-access-runbook.md 远程登记两处 5 分钟改 10 分钟（第 185 行说明与第 223 行「满 10 分钟」）；delta-spec access-gateway 的 home-only-enrollment（statement 远程窗口改「最长 10 分钟」、场景 remote-command-exits 改「超过 10 分钟」）；bind-new-device 场景是本地家里登记（5 分钟不变），无 delta-scene；无 delta-tech。
     - 生效与部署说明：窗口在运行中的网关 serve 进程执行，只换 CLI 二进制不生效；实现方只交付源码/测试/文档/构建校验（产物 sha256），生产升级与重启 dsh-authgw.service 由运维在 Chief/老板批准后走 20-gateway.sh upgrade <sha>（只重启 dsh-authgw，不动 dsh-web/13080/18791/Tailscale/frp/防火墙），回退用 upgrade-rollback。
+    - 测试：把现有以短窗口覆盖的远程用例改设 remoteEnrollWindow（onboard_remote_test.go、confirm_test.go 的 remote 分支、pairing_test.go、remote_test.go），并新增窗口默认值断言（本地 5 分钟、远程 10 分钟）、按 remote 选取窗口的行为测试（本地窗口设很短时远程仍按远程窗口，反之亦然）、远程超时/退出/中断时 13083 撤销、配对码 3 次仍作废、本地仍 5 分钟的测试；并断言 onboard 的 ready 输出文案（远程「10 分钟内有效」、本地「5 分钟内有效」）由 Go 单测锁定；红→绿与变异 m1–m3（把远程改回 5 分钟、远程改用本地窗口、远程文案改回 5 分钟）留证。
   why:
     - 老板 2026-12-30 明确要求远程登记窗口至少 10 分钟；当前 enrollWindow = 5 * time.Minute 共用给本地与远程，手机不在家走 13083 远程登记要经「登记码交接 → 手机配对码 → 终端核对指纹」流程，5 分钟不足，不解决无法在同一窗口完成绑定与 80-front-door。
     - 源码/实测核对：enroll.go:21 enrollWindow = 5 * time.Minute 被 enroller.run（本地/远程共用，enroll.go:89）与 main.go:609 的 enroll 电脑端使用；远程登记由运行中的网关执行（control.go:140 enroll 分支 → c.en.run；enroll.go:89 context.WithTimeout）；配对码上限在 pairing.go:16 pairAttempts = 3，13083 映射撤销在 enroller.run 的 defer（enroll.go:118），均与窗口时长独立。
@@ -29,6 +29,7 @@ scope:
     - 不改网关其他行为（登录/代理/证书/状态/设备管理）与其它工具（dsh-access、dsh-relay、diagserve）。
     - 不在本 change 升级或重启现网 dsh-authgw.service，不打开 13083 窗口；不碰 13080/18791/dsh-web/Tailscale/ACL/frp/防火墙/云安全组；不碰 Redmi/华为/用户数据。
     - 不改 DSH/DS Bot 本体；不发布、不合 main、不打 tag；不新增 e2e 用例。
+    - 不改 Android/桌面客户端：DeviceEnrollment.kt 的 WAIT_MS = 330_000 与 HomeBinding.kt 的「超过 5 分钟没有确认」提示保持原样。网关 10 分钟窗口只覆盖从开窗到手机提交的总时长；手机提交 `/enroll` 后的客户端单次等待上限仍是 330 秒（5 分 30 秒），提交后仍须在 5 分钟内完成配对码与指纹确认；客户端等待上限与提示文案放宽留待后续客户端版本随新版 APK 发布。
 unchanged_behavior:
   - 本地登记（onboard --label）窗口仍 5 分钟；enroll 电脑端等待仍 5 分钟；配对码最多 3 次错即作废、13083 映射在成功/拒绝/超时/中断/SIGINT/SIGTERM/SIGHUP/网关停止时撤销并核对其余映射不变。
   - 128 位一次性注册码、ECDSA 持有证明、终端人工 y、来源只审计不授权、PROXY v2 要求、设备与动态码发放/审计事件等不变。

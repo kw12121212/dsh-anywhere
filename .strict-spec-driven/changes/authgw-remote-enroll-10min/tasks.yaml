@@ -8,12 +8,12 @@ sections:
     remote-window-constants-and-texts:
       text: |-
         按 design 改 tools/dsh-authgw 的窗口与文案（不动测试文件、不动配对码/映射逻辑）：
-        ① tools/dsh-authgw/enroll.go：新增远程专用窗口 `remoteEnrollWindow = 10 * time.Minute`（与原 `enrollWindow = 5 * time.Minute` 并列在文件顶部 var 块；注释说明本地 5 分钟、远程 10 分钟、只有测试会改短）；`enroller.run`（约 :89）按 `o.remote` 选择窗口后传给 `context.WithTimeout`（remote 用 remoteEnrollWindow，本地用 enrollWindow）；可抽一个小函数（如按 remote 返回窗口）便于测试，不强制。`main.go` 的 `enroll` 电脑端（约 :609）继续用 `enrollWindow`（5 分钟），不改。
+        ① tools/dsh-authgw/enroll.go：新增远程专用窗口 `remoteEnrollWindow = 10 * time.Minute`（与原 `enrollWindow = 5 * time.Minute` 并列在文件顶部 var 块；注释说明本地 5 分钟、远程 10 分钟、只有测试会改短）；`enroller.run`（约 :89）按 `o.remote` 选择窗口后传给 `context.WithTimeout`（remote 用 remoteEnrollWindow，本地用 enrollWindow）；可抽一个小函数（如按 remote 返回窗口）便于测试，不强制。`main.go` 的 `enroll` 电脑端（约 :609）继续用 `enrollWindow`（5 分钟），不改。注意 gofmt 会按较长的 `remoteEnrollWindow` 对齐 var 块等号，所以验收命令用 ERE `[[:space:]]+` 匹配两条常量，不要写成字面的单空格。
         ② tools/dsh-authgw/main.go 的 onboard 文案：usage 第 101 行左右把「登记口只在本命令运行期间打开，最长 5 分钟。」改为「登记口只在本命令运行期间打开：局域网登记最长 5 分钟，远程登记最长 10 分钟。」；远程 ready 打印（约 :415）改为「远程一次性登记已打开（10 分钟内有效；已临时新增 tailnet 映射 %s）」；本地 ready（约 :418）保持「新设备登记已打开（5 分钟内有效，只在家里局域网可用）」。配对码 3 次、13083 说明等其它文案不动。
         ③ 不改 pairing.go（pairAttempts=3）、tailnet.go（13083 映射生命周期）、control.go（enroll 控制协议）与其它工具。
         提交实现。改后旧测试尚未迁移，本任务不跑全部 go test（由 t2 迁移后跑）；本任务命令验证编译与文案。
       status: pending
-      command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min/tools/dsh-authgw" && test -z "$(gofmt -l .)" && go build ./... && grep -q 'remoteEnrollWindow = 10 \* time.Minute' enroll.go && grep -q 'enrollWindow = 5 \* time.Minute' enroll.go && grep -q '局域网登记最长 5 分钟，远程登记最长 10 分钟' main.go && grep -q '远程一次性登记已打开（10 分钟内有效；已临时新增 tailnet 映射 %s）' main.go && grep -q '新设备登记已打开（5 分钟内有效，只在家里局域网可用）' main.go
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min/tools/dsh-authgw" && test -z "$(gofmt -l .)" && go build ./... && grep -qE 'remoteEnrollWindow[[:space:]]+=[[:space:]]+10 \* time\.Minute' enroll.go && grep -qE 'enrollWindow[[:space:]]+=[[:space:]]+5 \* time\.Minute' enroll.go && grep -q '局域网登记最长 5 分钟，远程登记最长 10 分钟' main.go && grep -q '远程一次性登记已打开（10 分钟内有效；已临时新增 tailnet 映射 %s）' main.go && grep -q '新设备登记已打开（5 分钟内有效，只在家里局域网可用）' main.go
     remote-window-tests:
       text: |-
         迁移并新增 tools/dsh-authgw 测试（按 design；不改生产行为，如发现实现缺按 remote 选窗口则回 t1 修）：
@@ -26,6 +26,7 @@ sections:
         - 默认值断言：`enrollWindow == 5 * time.Minute` 且 `remoteEnrollWindow == 10 * time.Minute`；
         - 选择行为：把 `enrollWindow` 设短（如 50ms）、`remoteEnrollWindow` 设长（如 600ms）时，远程 onboard 在超过本地短窗口后仍未超时、可继续完成（不能只测常量，要有行为证据）；反向（remote 短、本地长）证明本地不被远程窗口截断（可用已有 rig 的本地 onboarding 或选择函数；不要真实等待 5/10 分钟）；
         - 远程超时/窗口关闭：remoteEnrollWindow 设短（如 300–800ms）时，远程登记超时退出、注册口关闭、13083 映射撤销且其它映射与执行前一致（迁移后的 onboard_remote_test 用例须保留这些断言）；
+        - ready 文案断言：在现有捕获 onboard 输出的用例里断言远程 ready 输出含「远程一次性登记已打开（10 分钟内有效」、本地 ready 输出含「新设备登记已打开（5 分钟内有效」（本地可加在 enroll_test.go 的 TestOnboardAndEnrollCommands，远程可加在 onboard_remote_test.go 或新用例）；把远程文案改回 5 分钟时 `go test` 必须直接失败；
         - 配对码 3 次上限：保留「配对码错满次数」用例并通过（未放宽）；
         - 每个改全局变量的测试都 defer 复原（5 分钟/10 分钟），避免污染其它测试；测试总时长控制在几秒内。
         提交测试改动。
@@ -36,17 +37,18 @@ sections:
         文档同步（只改 docs/public-access-runbook.md）：
         ① 约 :185「它只在命令运行期间（最长 5 分钟）临时新增一条 tailnet 映射：`13083 → 127.0.0.1:13083`。」→「（最长 10 分钟）」；
         ② 约 :223 表格「| 满 5 分钟 | 登记口关闭，注册码作废 | 核对设备名单后重新运行，换新码 |」→「满 10 分钟」；
-        ③ 复核 docs/public-access-runbook.md 与 tools/dsh-authgw/RUNBOOK.md 中所有「5 分钟」：远程登记相关改 10 分钟；本地登记若有 5 分钟描述保留；可补一句「本地登记仍最长 5 分钟」以便区分（可选）。不改 tools/dsh-authgw/RUNBOOK.md，若无需改则保持原样。
+        ③ 在远程登记节（13083 那段之后）补明端到端边界（1–2 句，必须含「330 秒」与「5 分 30 秒」，且不要出现「满 5 分钟」）：网关 10 分钟窗口覆盖从开窗到手机提交的总时长，但既有手机 App（1.26.0 及之前）在提交 `/enroll` 后的单次读取上限仍为 330 秒（5 分 30 秒），所以手机提交之后仍须在 5 分钟内完成配对码录入与指纹确认；客户端等待上限与提示文案放宽留待后续客户端版本。
+        ④ 复核 docs/public-access-runbook.md 与 tools/dsh-authgw/RUNBOOK.md 中所有「5 分钟」：远程登记相关改 10 分钟；本地登记若有 5 分钟描述保留。不改 tools/dsh-authgw/RUNBOOK.md，若无需改则保持原样。
         提交文档改动。
       status: pending
-      command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min" && grep -q '最长 10 分钟' docs/public-access-runbook.md && grep -q '满 10 分钟' docs/public-access-runbook.md && ! grep -q '（最长 5 分钟）临时新增' docs/public-access-runbook.md && ! grep -q '满 5 分钟' docs/public-access-runbook.md && grep -q '最长 5 分钟' tools/dsh-authgw/main.go && grep -q '最长 10 分钟' tools/dsh-authgw/main.go
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min" && grep -q '最长 10 分钟' docs/public-access-runbook.md && grep -q '满 10 分钟' docs/public-access-runbook.md && grep -q '330 秒' docs/public-access-runbook.md && grep -q '5 分 30 秒' docs/public-access-runbook.md && ! grep -q '（最长 5 分钟）临时新增' docs/public-access-runbook.md && ! grep -q '满 5 分钟' docs/public-access-runbook.md && grep -q '最长 5 分钟' tools/dsh-authgw/main.go && grep -q '最长 10 分钟' tools/dsh-authgw/main.go
   Testing:
     mutation-drill:
       text: |-
         变异演练（在已提交绿的 worktree 上逐项做；每项先确认改到了源码再跑；红后 `git checkout -- <文件>` 复原并重跑须绿、`git status --porcelain` 为空；禁止提交变异）：
         - m1：把 `remoteEnrollWindow = 10 * time.Minute` 改成 `5 * time.Minute` → `cd tools/dsh-authgw && go test -count=1 ./...` 必须退出非 0（默认窗口断言失败）；
         - m2：去掉 `enroller.run` 的 remote 分支（远程也用 `enrollWindow` 5 分钟）→ `go test -count=1 ./...` 必须退出非 0（远程不受本地短窗口影响/超时类用例失败；若实现用选择函数则改选择函数等价）；
-        - m3：把 `main.go` 远程 ready 文案「（10 分钟内有效」改回「（5 分钟内有效」→ t1/t3 的文本 grep 子句必须失败（`grep -q '远程一次性登记已打开（10 分钟内有效…' main.go` 退出非 0）；复原后通过；
+        - m3：把 `main.go` 远程 ready 文案「（10 分钟内有效」改回「（5 分钟内有效」→ `go test -count=1 ./...` 必须退出非 0（ready 文案单测断言失败），且 t1 的文案 grep 命令也必须退出非 0；复原后经 go test 与 grep 都通过；
         - 可选 m4：把 `pairAttempts = 3` 改成 2 → 配对码错满次数用例失败（证明未放宽），复原。
         每项贴改前行/改后行、红命令退出码与关键失败行、复原后绿结果；最后 `restored_clean=true` 并重跑本任务命令。
       status: pending
