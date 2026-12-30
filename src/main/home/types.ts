@@ -27,7 +27,7 @@ export interface Pairing {
   label: string
 }
 
-export type BindReason = 'no-roots' | 'no-keyring' | 'no-code' | 'remote-code' | 'other-home' | 'save-failed'
+export type BindReason = 'no-roots' | 'no-keyring' | 'no-code' | 'other-home' | 'save-failed'
 
 export type HomeProblemKind =
   | 'code-rejected'

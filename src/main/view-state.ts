@@ -1,3 +1,4 @@
+import type { Pairing } from './home/types'
 import type { FailureReason } from './probe'
 
 export type UiMode = 'pixel' | 'classic'
@@ -15,6 +16,7 @@ export type LocalState =
 export type SaveResult = { ok: true } | { ok: false; error: string }
 
 // HomeView 是「家里电脑」在本地页面上的显示内容（desktop-home-access），不含注册码、密钥与会话。
+// pairing 只在远程登记等家里作答期间有，离开等待就清除；不得写入日志、诊断或文件。
 export interface HomeView {
   // 安装包内置了家里根证书。
   available: boolean
@@ -23,7 +25,7 @@ export interface HomeView {
   route: string
   fetchedAt: number | null
   stale: boolean
-  step: { kind: 'idle' } | { kind: 'waiting'; fingerprint: string | null } | { kind: 'failed'; message: string }
+  step: { kind: 'idle' } | { kind: 'waiting'; fingerprint: string | null; pairing?: Pairing } | { kind: 'failed'; message: string }
   unbinding: boolean
   notice: string | null
 }

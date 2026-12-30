@@ -132,7 +132,16 @@ export class HomeRuntime {
     }
     this.binding = binding
     this.show({ kind: 'waiting', fingerprint: null })
-    void binding.run((fingerprint) => this.binding === binding && this.show({ kind: 'waiting', fingerprint })).then(
+    let fingerprint: string | null = null
+    const waiting = (step: HomeView['step']): void => {
+      if (this.binding === binding) this.show(step)
+    }
+    const run = binding.run(
+      (text) => waiting({ kind: 'waiting', fingerprint: (fingerprint = text) }),
+      // 家里作答之后配对码与指纹都不用再核对
+      (pairing) => waiting(pairing === null ? { kind: 'waiting', fingerprint: null } : { kind: 'waiting', fingerprint, pairing })
+    )
+    void run.then(
       () => {
         if (this.binding === binding) this.binding = null
         this.show({ kind: 'idle' })
@@ -141,7 +150,7 @@ export class HomeRuntime {
       (error: unknown) => {
         if (this.binding !== binding) return
         this.binding = null
-        this.show({ kind: 'failed', message: messageOf(error) })
+        this.show({ kind: 'failed', message: messageOf(error, binding.remote) })
       }
     )
     return { ok: true }
@@ -226,8 +235,8 @@ export class HomeRuntime {
   }
 }
 
-function messageOf(error: unknown): string {
-  if (error instanceof BindError || error instanceof EnrollError) return bindMessage(error.reason)
+function messageOf(error: unknown, remote = false): string {
+  if (error instanceof BindError || error instanceof EnrollError) return bindMessage(error.reason, remote)
   if (error instanceof ConfigError) return error.category === 'NOT_DSH1' ? NOT_CODE_LINE : BAD_CODE_LINE
   return bindMessage('save-failed')
 }
