@@ -3,10 +3,11 @@ import { BindError, HomeAccess } from './access'
 import type { Binding, CheckIn, HomeAccessDeps } from './access'
 import { LocalDoor } from './door'
 import { EnrollError } from './enroll'
-import { BAD_CODE_LINE, NOT_CODE_LINE, bindMessage, routeText } from './messages'
+import { BAD_CODE_LINE, NOT_CODE_LINE, ROUTE_NOT_SAVED, ROUTE_NOT_SELECTABLE, bindMessage, routeProblemText, routeText } from './messages'
 import { attachDoor, detachDoor, doorLogin, guardHome } from './partition'
 import type { PartitionSession, ProxyAuthInfo } from './partition'
 import { ConfigError } from './service-config'
+import type { RoutePreference } from './types'
 import type { HomeView, SaveResult } from '../view-state'
 
 export interface HomeRuntimeDeps extends Omit<HomeAccessDeps, 'onBound' | 'onRoute' | 'onRenewed'> {
@@ -101,16 +102,39 @@ export class HomeRuntime {
     void this.dropConnections()
   }
 
+  // setRoutePreference 只保存路线偏好，对下一次连接生效；不断开当前连接。
+  setRoutePreference(preference: RoutePreference): SaveResult {
+    if (!this.access.registered) return { ok: false, error: ROUTE_NOT_SELECTABLE }
+    try {
+      this.access.setRoutePreference(preference)
+    } catch {
+      return { ok: false, error: ROUTE_NOT_SAVED }
+    }
+    this.deps.onView()
+    return { ok: true }
+  }
+
+  // retryNow 用户点了「立即重连」：断开现有连接，按现在的路线偏好重新选路并连接。
+  async retryNow(): Promise<void> {
+    if (!this.bound) return
+    this.access.networkChanged()
+    await this.dropConnections()
+    this.deps.onSwitched()
+  }
+
   proxyLogin(info: ProxyAuthInfo): { username: string; password: string } | null {
     return doorLogin(this.door, info)
   }
 
   view(): HomeView {
-    const { config, fetched } = this.access
+    const { config, fetched, route } = this.access
     return {
       available: this.access.available,
       host: config?.host ?? null,
-      route: config === null ? '' : routeText(this.access.route),
+      route: config === null ? '' : routeText(route),
+      routePreference: this.access.routePreference,
+      routeProblem: routeProblemText(route),
+      routeSelectable: this.access.registered,
       fetchedAt: fetched?.atMs ?? null,
       stale: fetched?.stale ?? false,
       step: this.step,

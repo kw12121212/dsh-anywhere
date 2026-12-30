@@ -1,4 +1,5 @@
 import type { FailureReason } from './dsbot/api'
+import type { RoutePreference } from './home/types'
 
 // 离线模拟测试通道门控：仅在未打包运行且显式携带 --dsh-test-offline-sim 时开启，
 // 正式打包产物与常规运行均不注册该 IPC 通道、也不向像素页暴露 offlineSetSimulated。
@@ -48,6 +49,10 @@ export const PIXEL_CHANNELS = {
   offlineRemoveQueueItem: 'pixel:offline-remove-queue-item',
   offlineRetryQueueItem: 'pixel:offline-retry-queue-item',
   offlineClearAttachmentQueue: 'pixel:offline-clear-attachment-queue',
+  // 本机连接路线（manual-route-choice）：只读写主进程里唯一的路线偏好、重连家里，不触发端点调用；不含凭据、家里主机名与地址
+  homeRouteGet: 'pixel:home-route-get',
+  homeRouteSet: 'pixel:home-route-set',
+  homeRetry: 'pixel:home-retry',
   // DSH Office 关于与自更新受控通道（delta-tech：独立更新源文件、临时目录下载、零 cookie、已校验 downloadId 单次安装）
   officeAboutInfo: 'pixel:office-about-info',
   officeSetUpdateSource: 'pixel:office-set-update-source',
@@ -56,6 +61,14 @@ export const PIXEL_CHANNELS = {
   officeInstallUpdate: 'pixel:office-install-update',
   officeUpdateProgress: 'pixel:office-update-progress'
 } as const
+
+/** 连接路线的显示内容（manual-route-choice）：含义同 HomeView 的对应字段，不含凭据、家里主机名与地址。 */
+export interface PixelHomeRoute {
+  route: string
+  preference: RoutePreference
+  routeProblem: string | null
+  routeSelectable: boolean
+}
 
 export interface OfficeAboutInfo {
   appName: string

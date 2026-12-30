@@ -478,6 +478,90 @@ describe('换证（certificate-refresh）', () => {
   })
 })
 
+// [req:home-route-selection#manual-route-choice]（default-auto、fixed-persists）
+describe('路线偏好（manual-route-choice）', () => {
+  const file = (): string => join(pc.dir, 'route-preference')
+
+  it('route preference defaults to auto and persists across restarts', async () => {
+    const unbound = await pc.access()
+    expect(unbound.routePreference).toBe('auto')
+    expect(() => unbound.setRoutePreference('lan')).toThrow()
+    expect(existsSync(file())).toBe(false)
+
+    const access = await pc.bound()
+    expect([access.routePreference, existsSync(file())]).toEqual(['auto', false])
+    for (const preference of ['lan', 'tailscale', 'auto', 'relay'] as const) {
+      access.setRoutePreference(preference)
+      expect(readFileSync(file(), 'utf8')).toBe(preference)
+      if (process.platform !== 'win32') expect(statSync(file()).mode & 0o777).toBe(0o600)
+      expect((await pc.access()).routePreference).toBe(preference)
+    }
+    // 重启后的第一次连接就只走固定的那条
+    const again = await pc.access()
+    pc.dials.length = 0
+    expect(await again.checkIn()).toEqual(READY)
+    expect(new Set(pc.dials.map((d) => d.split(':')[0]))).toEqual(new Set([RELAY]))
+    expect(again.route).toMatchObject({ phase: 'connected', route: 'relay', preference: 'relay' })
+    // 只更新地址、重新绑定同一个家都沿用偏好
+    await again.updateAddresses(LINE)
+    pc.dials.length = 0
+    await again.checkIn()
+    expect(pc.dials.every((d) => d.startsWith(`${RELAY}:`))).toBe(true)
+
+    for (const bad of ['', 'RELAY', 'relay\n', '{"kind":"lan"}', 'wifi']) {
+      writeFileSync(file(), bad)
+      expect((await pc.access()).routePreference, JSON.stringify(bad)).toBe('auto')
+    }
+  })
+
+  it('unbinding clears the route preference', async () => {
+    const access = await pc.bound()
+    access.setRoutePreference('relay')
+    await access.unbind()
+    expect([access.routePreference, existsSync(file())]).toEqual(['auto', false])
+    pc.now += 60_000
+    await access.bind(CODE).run(ignore)
+    expect(access.routePreference).toBe('auto')
+  })
+
+  it('a preference that cannot be saved does not take effect', async () => {
+    const access = await pc.bound()
+    mkdirSync(file()) // 目录占住文件名，改名写入必然失败
+    expect(() => access.setRoutePreference('relay')).toThrow()
+    expect([access.routePreference, access.route.preference]).toEqual(['auto', 'auto'])
+    expect(await access.checkIn()).toEqual(READY)
+    expect(access.route.route).toBe('lan')
+  })
+
+  it('the fixed route is reported when it fails, and enrolling is not affected', async () => {
+    const access = await pc.bound()
+    access.setRoutePreference('tailscale')
+    pc.reachable = (host) => host !== HOST
+    pc.dials.length = 0
+    expect(await access.checkIn()).toEqual({ kind: 'unreachable', reason: 'refused' })
+    expect(pc.dials.every((d) => d.startsWith(`${HOST}:`))).toBe(true)
+    expect(access.route).toEqual({ phase: 'offline', route: 'tailscale', preference: 'tailscale', failures: { tailscale: 'refused' } })
+    // 家里没有这条路线：不拨号，也说得出原因
+    await access.updateAddresses(LINE.replace(`;relay=${RELAY}:18791`, ''))
+    const doc = JSON.parse(home.document()) as { services: Record<string, { routes: { kind: string }[] }> }
+    for (const service of Object.values(doc.services)) service.routes = service.routes.filter((r) => r.kind !== 'relay')
+    home.discoveryReply = () => ({ status: 200, body: JSON.stringify(doc) })
+    pc.reachable = () => true
+    access.setRoutePreference('auto')
+    pc.now += 86_400_000
+    await access.checkIn()
+    access.setRoutePreference('relay')
+    pc.dials.length = 0
+    expect(await access.checkIn()).toEqual({ kind: 'unreachable', reason: 'other' })
+    expect([pc.dials, access.route.failures]).toEqual([[], { relay: 'unavailable' }])
+    // 登记口不归选路管，固定路线不影响重新绑定
+    pc.dials.length = 0
+    pc.now += 60_000
+    expect(await reasonOf(access.bind(CODE).run(ignore))).toBe('ok')
+    expect(pc.dials[0]).toBe(`${LAN}:13082`)
+  })
+})
+
 describe('解除绑定（unbind-restores-old-way）', () => {
   it('清除全部内容；连不上家里也能解除', async () => {
     const access = await pc.bound()

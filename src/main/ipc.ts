@@ -1,4 +1,6 @@
 import { APP_SCHEME, APP_HOST } from './app-protocol'
+import { isRoutePreference } from './home/routes'
+import type { RoutePreference } from './home/routes'
 import { isUiMode } from './ui-mode'
 import type { UiMode } from './ui-mode'
 import { IPC_CHANNELS } from './view-state'
@@ -80,6 +82,9 @@ export interface LocalPageIpcDeps {
   bindHome(raw: string): Promise<SaveResult>
   cancelBindHome(): void
   unbindHome(): Promise<void>
+  // 路线偏好（manual-route-choice）：保存只对下一次连接生效；retryHome 立即按现在的偏好重连。
+  setHomeRoute(preference: RoutePreference): SaveResult
+  retryHome(): Promise<void>
 }
 
 // registerLocalPageIpc 注册设置窗口的全部 IPC：每个处理函数先校验发送方是允许来源的主 frame，
@@ -170,5 +175,16 @@ export function registerLocalPageIpc(ipc: IpcRegistrar, deps: LocalPageIpcDeps):
   ipc.handle(IPC_CHANNELS.homeUnbind, (event, ...args) => {
     guardNoArgs(event, args)
     return deps.unbindHome()
+  })
+  ipc.handle(IPC_CHANNELS.homeSetRoute, (event, ...args) => {
+    const [preference] = args
+    if (!isTrustedSender(event, deps.allowedOrigins) || args.length !== 1 || !isRoutePreference(preference)) {
+      throw new Error('拒绝来自非本地页面或参数无效的请求')
+    }
+    return deps.setHomeRoute(preference)
+  })
+  ipc.handle(IPC_CHANNELS.homeRetry, (event, ...args) => {
+    guardNoArgs(event, args)
+    return deps.retryHome()
   })
 }

@@ -3,7 +3,7 @@ import { connect } from 'node:net'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { sendOver } from './http'
 import { HomeConnector, ROUTE_TIMINGS, RouteError } from './routes'
-import type { HomeTrust, Route, RouteTimings } from './routes'
+import type { HomeTrust, Route, RouteKind, RoutePreference, RouteStatus, RouteTimings } from './routes'
 import { FAST, FakeHome, HOST, LAN, REFUSED, RELAY, SILENT, backupCA, deviceCA, deviceCertificate, homeCA, publicCA, serverLeaf } from './testkit'
 import { generateKeyPairSync } from 'node:crypto'
 
@@ -44,9 +44,9 @@ function network(peers: { lan?: Peer; relay?: Peer; tail?: Peer }): { dials: str
   }
 }
 
-function connector(net: ReturnType<typeof network>, system = false, statuses: string[] = [], timings: RouteTimings = FAST): HomeConnector {
+function connector(net: ReturnType<typeof network>, system = false, statuses: string[] = [], timings: RouteTimings = FAST, routes: Route[] = [lan, relay, tail]): HomeConnector {
   return new HomeConnector(
-    (host, port) => (host === HOST && port === 13080 ? { routes: [lan, relay, tail], systemTrustOnTailscale: system } : null),
+    (host, port) => (host === HOST && port === 13080 ? { routes, systemTrustOnTailscale: system } : null),
     trust,
     (host) => net.dial(host),
     timings,
@@ -58,6 +58,9 @@ const timed = async <T>(run: () => Promise<T>): Promise<[T, number]> => {
   return [await run(), Date.now() - t]
 }
 const open = (c: HomeConnector) => c.open(HOST, 13080)
+const now = (c: HomeConnector): RouteStatus => c.status(HOST, 13080)
+const on = (route: RouteKind, preference: RoutePreference = 'auto'): RouteStatus => ({ phase: 'connected', route, preference, failures: {} })
+const switching = (preference: RoutePreference = 'auto'): RouteStatus => ({ phase: 'switching', route: null, preference, failures: {} })
 const failure = (c: HomeConnector): Promise<RouteError> =>
   open(c).then(
     () => Promise.reject(new Error('不该连上')),
@@ -83,7 +86,7 @@ describe('选路（home-route-selection）', () => {
     ;(await open(c)).destroy()
     expect(away.dials).toEqual([LAN, RELAY])
     expect(away.at.get(RELAY)! - away.at.get(LAN)!).toBeGreaterThanOrEqual(75)
-    expect(c.status(HOST, 13080)).toEqual({ phase: 'connected', route: 'relay' })
+    expect(c.status(HOST, 13080)).toEqual(on('relay'))
   })
 
   it('提前失败立即试下一条；全部失败时逐条说明，且不含地址', async () => {
@@ -93,7 +96,7 @@ describe('选路（home-route-selection）', () => {
     const c = connector(net, false, [], { staggerMs: [60_000, 60_000], stickyGraceMs: 60_000, deadlineMs: 10_000 })
     ;(await open(c)).destroy()
     expect(net.dials).toEqual([LAN, RELAY])
-    expect(c.status(HOST, 13080)).toEqual({ phase: 'connected', route: 'relay' })
+    expect(c.status(HOST, 13080)).toEqual(on('relay'))
     const d = connector(network({ lan: SILENT }))
     const e = await failure(d)
     expect(e.failures).toEqual({ lan: 'timeout', relay: 'refused', tailscale: 'refused' })
@@ -135,7 +138,7 @@ describe('选路（home-route-selection）', () => {
     c.networkChanged()
     ;(await open(c)).destroy()
     ;(await old).destroy()
-    expect(c.status(HOST, 13080)).toEqual({ phase: 'connected', route: 'lan' })
+    expect(c.status(HOST, 13080)).toEqual(on('lan'))
   })
 
   it('局域网证书不对是不在家；公网路线证书不对就停止换路，且不发送内容', async () => {
@@ -205,5 +208,134 @@ describe('选路（home-route-selection）', () => {
       if (prev === undefined) delete process.env.NODE_TLS_REJECT_UNAUTHORIZED
       else process.env.NODE_TLS_REJECT_UNAUTHORIZED = prev
     }
+  })
+})
+
+// [req:home-route-selection#manual-route-choice]
+describe('固定路线（manual-route-choice）', () => {
+  const each = [
+    { route: lan, key: 'lan' },
+    { route: relay, key: 'relay' },
+    { route: tail, key: 'tail' }
+  ] as const
+  // 错峰很短：若实现还会启动别的路线，等超时的那一例里一定会拨到。
+  const fixedTo = (net: ReturnType<typeof network>, preference: RoutePreference, routes?: Route[]): HomeConnector => {
+    const c = connector(net, false, [], { staggerMs: [50, 50], stickyGraceMs: 100, deadlineMs: 1_500 }, routes)
+    c.setPreference(preference)
+    return c
+  }
+
+  it('fixed route never falls back', async () => {
+    const home = await start()
+    for (const { route, key } of each) {
+      const net = network({ lan: home, relay: home, tail: home })
+      const c = fixedTo(net, route.kind)
+      ;(await open(c)).destroy()
+      ;(await open(c)).destroy()
+      expect(net.dials, `${key} 可用时只拨自己`).toEqual([route.host, route.host])
+      expect(now(c)).toEqual(on(route.kind, route.kind))
+      for (const [bad, reason] of [[REFUSED, 'refused'], [SILENT, 'timeout']] as const) {
+        net.peers[key] = bad
+        net.dials.length = 0
+        const e = await failure(c)
+        expect([e.failures, e.untrusted]).toEqual([{ [route.kind]: reason }, null])
+        expect(net.dials, `${key} ${reason} 时不得改走其他路线`).toEqual([route.host])
+        expect(now(c)).toEqual({ phase: 'offline', route: route.kind, preference: route.kind, failures: { [route.kind]: reason } })
+      }
+      net.peers[key] = home
+      ;(await open(c)).destroy()
+      expect(now(c), '恢复后仍走这一条，失败原因随之清除').toEqual(on(route.kind, route.kind))
+    }
+  })
+
+  it('fixed route unavailable fails without dialing', async () => {
+    for (const { route } of each) {
+      const net = network({})
+      const c = fixedTo(net, route.kind, [lan, relay, tail].filter((r) => r !== route))
+      expect((await failure(c)).failures).toEqual({ [route.kind]: 'unavailable' })
+      expect(net.dials).toEqual([])
+      expect(now(c)).toEqual({ phase: 'offline', route: route.kind, preference: route.kind, failures: { [route.kind]: 'unavailable' } })
+    }
+  })
+
+  const stopsWhenUntrusted = async ({ route, key }: (typeof each)[number]): Promise<void> => {
+    const home = await start()
+    for (const leaf of [serverLeaf(publicCA), serverLeaf(homeCA, 'other.test')]) {
+      const stranger = await start(leaf)
+      const net = network({ lan: home, relay: home, tail: home, [key]: stranger })
+      const c = fixedTo(net, route.kind)
+      const e = await failure(c)
+      expect([e.untrusted, e.failures]).toEqual([route.kind, { [route.kind]: 'untrusted' }])
+      expect(net.dials).toEqual([route.host])
+      expect(stranger.seen).toEqual([])
+      expect(now(c)).toEqual({ phase: 'untrusted', route: route.kind, preference: route.kind, failures: { [route.kind]: 'untrusted' } })
+    }
+  }
+  it('fixed route untrusted on lan stops without fallback', () => stopsWhenUntrusted(each[0]))
+  it.each(each.slice(1))('fixed route untrusted on $key stops without fallback', stopsWhenUntrusted)
+
+  it('network change keeps the fixed route', async () => {
+    const home = await start()
+    const net = network({ lan: home, relay: home, tail: home })
+    const c = fixedTo(net, 'relay')
+    ;(await open(c)).destroy()
+    c.networkChanged()
+    expect(now(c)).toEqual(switching('relay'))
+    ;(await open(c)).destroy()
+    net.peers.relay = REFUSED
+    c.networkChanged()
+    await failure(c)
+    expect(net.dials).toEqual([RELAY, RELAY, RELAY])
+  })
+
+  it('preference change invalidates older selection', async () => {
+    const home = await start()
+    // 自动选路还在途时固定到 Tailscale
+    const net = network({ lan: SILENT, relay: home, tail: home })
+    const c = connector(net, false, [], { staggerMs: [200, 60_000], stickyGraceMs: 300, deadlineMs: 10_000 })
+    const old = open(c)
+    c.setPreference('tailscale')
+    ;(await old).destroy()
+    expect(now(c), '旧结果不得改写新选择').toEqual(switching('tailscale'))
+    ;(await open(c)).destroy()
+    expect(now(c)).toEqual(on('tailscale', 'tailscale'))
+    // 反过来：固定路线还在途时切回自动，它的失败也不得改写
+    c.setPreference('relay')
+    net.peers.relay = await start(serverLeaf(publicCA))
+    net.peers.lan = home
+    const fixed = failure(c)
+    c.setPreference('auto')
+    ;(await open(c)).destroy()
+    await fixed
+    expect(now(c)).toEqual(on('lan'))
+  })
+
+  it('saving a preference keeps the open connection and its route', async () => {
+    const home = await start()
+    const net = network({ lan: home, relay: home, tail: home })
+    const statuses: string[] = []
+    const c = connector(net, false, statuses, NO_NEXT)
+    const live = await open(c)
+    c.setPreference('tailscale')
+    expect(now(c), '现有连接仍走局域网').toEqual(on('lan', 'tailscale'))
+    expect(net.dials, '保存偏好本身不拨号').toEqual([LAN])
+    const answer = await sendOver(live, { method: 'GET', host: HOST, port: 13080, path: '/x' })
+    expect(answer.status, '连接没有被关闭').toBeGreaterThan(0)
+    ;(await open(c)).destroy()
+    c.setPreference('auto')
+    ;(await open(c)).destroy()
+    expect(net.dials, '切回自动后从局域网重新比起').toEqual([LAN, HOST, LAN])
+    const notices = statuses.length
+    c.setPreference('auto')
+    expect(statuses.length, '没有变化就不通知').toBe(notices)
+  })
+
+  // [req:home-route-selection#staggered-routes] [req:home-route-selection#sticky-route]
+  it('自动选路全部失败时保留每条路线的原因，网络变化后清除', async () => {
+    const c = connector(network({ lan: await start(serverLeaf(publicCA)) }), false, [], NO_NEXT)
+    await failure(c)
+    expect(now(c)).toEqual({ phase: 'offline', route: null, preference: 'auto', failures: { lan: 'untrusted', relay: 'refused', tailscale: 'refused' } })
+    c.networkChanged()
+    expect(now(c)).toEqual(switching())
   })
 })

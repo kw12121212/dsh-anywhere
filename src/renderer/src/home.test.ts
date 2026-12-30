@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { HomeView, SaveResult } from '../../main/view-state'
 import { addressText, startHomeBlock } from './home'
 
-const base: HomeView = { available: true, host: null, route: '', fetchedAt: null, stale: false, step: { kind: 'idle' }, unbinding: false, notice: null }
+const base: HomeView = { available: true, host: null, route: '', routePreference: 'auto', routeProblem: null, routeSelectable: false, fetchedAt: null, stale: false, step: { kind: 'idle' }, unbinding: false, notice: null }
 let push: (view: HomeView) => void
 let root: HTMLElement
 let bindResult: SaveResult

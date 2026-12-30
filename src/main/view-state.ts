@@ -1,4 +1,4 @@
-import type { Pairing } from './home/types'
+import type { Pairing, RoutePreference } from './home/types'
 import type { FailureReason } from './probe'
 
 export type UiMode = 'pixel' | 'classic'
@@ -23,6 +23,12 @@ export interface HomeView {
   // 绑定的家里主机名；没有绑定时为 null。
   host: string | null
   route: string
+  // 已选的路线偏好，对下一次连接生效，所以可能与当前路线不同。
+  routePreference: RoutePreference
+  // 最近一次没连上时每条路线的原因；没有失败时为 null。
+  routeProblem: string | null
+  // 已绑定并登记了设备证书，才能选路线。
+  routeSelectable: boolean
   fetchedAt: number | null
   stale: boolean
   step: { kind: 'idle' } | { kind: 'waiting'; fingerprint: string | null; pairing?: Pairing } | { kind: 'failed'; message: string }
@@ -48,5 +54,7 @@ export const IPC_CHANNELS = {
   homeView: 'home:view',
   homeBind: 'home:bind',
   homeCancelBind: 'home:cancel-bind',
-  homeUnbind: 'home:unbind'
+  homeUnbind: 'home:unbind',
+  homeSetRoute: 'home:set-route',
+  homeRetry: 'home:retry'
 } as const

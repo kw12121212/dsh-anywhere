@@ -5,12 +5,15 @@ import { FAILURE_TEXT } from './dsbot/api'
 import type { ApiResult, FailureReason } from './dsbot/api'
 import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
+import { isRoutePreference } from './home/routes'
+import type { RoutePreference } from './home/routes'
 import { isTrustedSender } from './ipc'
 import { PIXEL_CHANNELS } from './pixel-channels'
 import type {
   HarvestMark,
   PixelCallResult,
   PixelFileResult,
+  PixelHomeRoute,
   PixelOfflineCacheHit,
   PixelOfflineEnqueueItem,
   PixelOfflineEnqueueResult,
@@ -52,6 +55,10 @@ export interface PixelIpcDeps {
   offlineRetryQueueItem?(localId: string): boolean
   offlineClearAttachmentQueue?(): boolean
   offlineSetSimulated?(offline: boolean): boolean
+  /** 本机连接路线（manual-route-choice）：读写主进程里唯一的路线偏好、重连家里；不触发端点调用。setHomeRoute 没有存下时返回 false。 */
+  getHomeRoute?(): PixelHomeRoute
+  setHomeRoute?(preference: RoutePreference): boolean
+  retryHome?(): Promise<void>
   /** 白名单调用收到远端 bot/stale 后的回调：装配处用它静默补一次 state（paused-work-043）。 */
   onStale?(): void
   /** 管理写端点或 models {} 调用成功后的回调：由主进程静默补一次带 since/models 的 state，渲染层不自发 state。 */
@@ -583,6 +590,22 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
       throw new Error(REJECTED)
     }
     return true
+  })
+  ipc.handle(PIXEL_CHANNELS.homeRouteGet, (event, ...args): PixelHomeRoute => {
+    guard(event, args, 0)
+    return deps.getHomeRoute?.() ?? { route: '', preference: 'auto', routeProblem: null, routeSelectable: false }
+  })
+  ipc.handle(PIXEL_CHANNELS.homeRouteSet, (event, ...args): boolean => {
+    guard(event, args, 1)
+    const [preference] = args
+    if (!isRoutePreference(preference)) {
+      throw new Error(REJECTED)
+    }
+    return deps.setHomeRoute?.(preference) ?? false
+  })
+  ipc.handle(PIXEL_CHANNELS.homeRetry, async (event, ...args): Promise<void> => {
+    guard(event, args, 0)
+    await deps.retryHome?.()
   })
   ipc.handle(PIXEL_CHANNELS.fetchFile, async (event, ...args): Promise<PixelFileResult> => {
     guard(event, args, 1)

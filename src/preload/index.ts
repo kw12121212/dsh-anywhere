@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { UiMode } from '../main/ui-mode'
 import { IPC_CHANNELS } from '../main/view-state'
+import type { RoutePreference } from '../main/home/types'
 import type { HomeView, LocalState, SaveResult } from '../main/view-state'
 
 // 挂在经典模式主窗口本地壳与独立设置窗口的 app:// 本地页面上；绝不挂在像素页或远程视图上。
@@ -25,5 +26,7 @@ contextBridge.exposeInMainWorld('dsh', {
   },
   bindHome: (raw: string): Promise<SaveResult> => ipcRenderer.invoke(IPC_CHANNELS.homeBind, raw),
   cancelBindHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeCancelBind),
-  unbindHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeUnbind)
+  unbindHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeUnbind),
+  setHomeRoute: (preference: RoutePreference): Promise<SaveResult> => ipcRenderer.invoke(IPC_CHANNELS.homeSetRoute, preference),
+  retryHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeRetry)
 })
