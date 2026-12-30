@@ -47,7 +47,7 @@ sections:
         - 本地（!o.remote）流程完全不变：不校验 confirm、不加 pending、y 后照旧 addDevice + 响应（不带 pending）+ h.finish；/enroll/ack 与 /enroll/receipt 在本地窗口不存在（404）。13083 映射生命周期不变（h.finish 推给 enroller.run 的 done 仅在签收后触发，run 返回时才关闭 srv；现有 defer/映射逻辑保持）。
         2) control.go / main.go：控制口 enroll 分支不变（仍等 en.run 返回并回「登记完成，设备 ID：」；失败时 error 经既有 controlCall 返回）。按需更新 main.go 的 onboard 用法/提示（说明远程要等手机确认并签收后才显示登记完成；失败按 errEnrollNotConfirmed/errEnrollNoReceipt 输出由 c.fail 完成）；不改控制协议字段。
         3) 不改 pairing.go 的 3 次上限、tailnet.go 的映射命令、Android、文档。实现后跑通红复现测试，只提交本任务改动。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm/tools/dsh-authgw"
         set -e
