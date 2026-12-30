@@ -16,12 +16,18 @@ function cleanEnv(xdgDir: string): Record<string, string> {
   return env
 }
 
+// 【mode-switcher:438 取证】主进程 stderr 的末尾片段（每个 ElectronApplication 一份，只留末尾 4000 字符）
+const mainStderr = new WeakMap<ElectronApplication, string>()
 async function launchApp(userDataDir: string, xdgDir: string, extraArgs: string[] = []): Promise<ElectronApplication> {
-  return electron.launch({
+  const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, ...extraArgs],
     env: cleanEnv(xdgDir),
     timeout: 30_000
   })
+  app.process().stderr?.on('data', (chunk: Buffer) => {
+    mainStderr.set(app, ((mainStderr.get(app) ?? '') + chunk.toString()).slice(-4000))
+  })
+  return app
 }
 
 async function waitForWindowByUrl(app: ElectronApplication, predicate: (url: string) => boolean, timeoutMs = 15_000): Promise<Page> {
@@ -45,7 +51,7 @@ async function clickClosing(win: Page, selector: string): Promise<void> {
 }
 
 // 【mode-switcher:438 取证】用例 5 的 `#load-failed` 15 秒未出现的偶发（只在 fix-flaky-test-timing 第 3 轮出现过一次，根因未定）：
-// 失败时附上现场诊断（可见 section、window.dsh.getState()、窗口列表、页面 URL），用来区分「主进程卡住」「getState 晚到覆盖推送」等假设。
+// 失败时附上现场诊断（可见 section、window.dsh.getState()、窗口列表、页面 URL、主进程 stderr 末段），用来区分「主进程卡住」「getState 晚到覆盖推送」等假设。
 // 只在失败路径调用，每项 5 秒超时保护、不抛错；不改断言与超时值。
 async function loadFailedDiagnostics(page: Page, app: ElectronApplication): Promise<string> {
   const guard = async (label: string, fn: () => Promise<unknown>): Promise<string> => {
@@ -88,6 +94,12 @@ async function loadFailedDiagnostics(page: Page, app: ElectronApplication): Prom
     await guard('app.windows() URL', async () =>
       app.windows().map((w) => (w.isClosed() ? '(closed)' : w.url()))
     )
+  )
+  lines.push(
+    await guard('主进程 stderr（末段）', async () => {
+      const tail = (mainStderr.get(app) ?? '').trim()
+      return tail === '' ? '(空)' : tail.slice(-1500)
+    })
   )
   return lines.join('\n')
 }

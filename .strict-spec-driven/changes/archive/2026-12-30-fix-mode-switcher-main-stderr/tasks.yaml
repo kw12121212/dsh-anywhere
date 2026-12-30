@@ -1,0 +1,179 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-mode-switcher-main-stderr
+sections:
+  Implementation:
+    stabilize-mode-switcher-stderr:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-mode-switcher-main-stderr`，分支 `fix/mode-switcher-main-stderr`，基点 dev `085cd70f`（= origin/dev；main `affa71b3`）。证据目录 `~/.local/share/dsh-handoff/fix-mode-switcher-main-stderr/evidence/impl/`（原件 `repro/`）。现在 12:15 前后，**14:00 停开发（宽松）、18:10 准点续跑**。
+
+        **新规（老板 12-30 11:05 定，本单是第一个按新口径写门的变更）**：普通变更 t2 / 主仓回归**不跑完整 e2e**，用 per-change 回归 = config.yaml 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段（590B，sha `b151f051…`）；本单改了 e2e spec，按例外在 t1 定向跑 `e2e/mode-switcher.spec.ts`（5 passed），完整 e2e 留发版前。
+
+        步骤：
+        1. 基线：确认树净；新 worktree 若没有 node_modules，先 `npm ci`（gitignored）；读 `e2e/mode-switcher.spec.ts` 的 `launchApp`（约 19–25 行）、`loadFailedDiagnostics`（约 47–94 行）与 `expectLoadFailedVisible`（约 98–112 行）。
+        2. **先做探针对照**（沙盒副本或临时探针 spec；不改 worktree 受版本控制文件、探针不提交；**Electron 必须拿共用 e2e 锁**——沙盒里 `bash <worktree>/scripts/run-e2e.sh ...` 或把探针 spec 临时放 worktree `e2e/` 用 `npm run test:e2e -- e2e/<probe>.spec.ts` 跑完删，**不得直接 `npx playwright test`**）：
+           - 注入：在沙盒（或临时）构建产物 `out/main/index.js` 里加**启动后**的 `process.stderr.write('MODE_SWITCHER_MAIN_STDERR_MARKER\n')`（如 `app.whenReady().then(() => setTimeout(() => process.stderr.write(...), 1500))` = 放到主进程 ready 后写；**不要放文件最顶**——`electron.launch` 解析前的最早期 stderr 可能在监听挂上之前就输出，探针要证明的是挂上之后能收到）；跑完重建/复原 `out/`。
+           - 探针用例：`launchApp(userDataDir, xdgDir)` 启动（unconfigured 页面即可、`#load-failed` 不出现）、等 2–3 秒后直接 `await loadFailedDiagnostics(page, app)` 打印（同文件函数可调），或让 `expectLoadFailedVisible` 15s 超时后 catch 打印诊断。
+           - **旧代码**（基点 `085cd70f` 的 spec 副本）：诊断四项、无 `主进程 stderr（末段）` 项、无 marker（`MSSTDERR_OLD_MISSING`）；**新代码**（改后）：诊断含 `主进程 stderr（末段）: ...MODE_SWITCHER_MAIN_STDERR_MARKER...`（`MSSTDERR_NEW_CAPTURED`）。
+           - **正常定向**：`xvfb-run -a npm run test:e2e -- e2e/mode-switcher.spec.ts` → `5 passed`（`MSSTDERR_BASELINE`）。
+           - 日志 `repro-mode-switcher-stderr.log` 4 个整行标记各 1（含 `MSSTDERR_ALL_OK`），原件放 `repro/`。
+        3. **改法（只改 `e2e/mode-switcher.spec.ts`）**：
+           - `launchApp` 之前加：`// 【mode-switcher:438 取证】主进程 stderr 的末尾片段（每个 ElectronApplication 一份，只留末尾 4000 字符）` 与 `const mainStderr = new WeakMap<ElectronApplication, string>()`。
+           - `launchApp` 改为 `const app = await electron.launch({...});` 后加
+             ```
+             app.process().stderr?.on('data', (chunk: Buffer) => {
+               mainStderr.set(app, ((mainStderr.get(app) ?? '') + chunk.toString()).slice(-4000))
+             })
+             ```
+             再 `return app`。
+           - `loadFailedDiagnostics` 的 `app.windows() URL` 那一项之后追加：
+             ```
+             lines.push(
+               await guard('主进程 stderr（末段）', async () => {
+                 const tail = (mainStderr.get(app) ?? '').trim()
+                 return tail === '' ? '(空)' : tail.slice(-1500)
+               })
+             )
+             ```
+           - 函数头注释「失败时附上现场诊断（可见 section、window.dsh.getState()、窗口列表、页面 URL），…」→ 在「页面 URL」后加「、主进程 stderr 末段」（整句变成「窗口列表、页面 URL、主进程 stderr 末段）」）。
+           - 其余一字不动：既有四项、`guard` 5s、`expectLoadFailedVisible` 断言/15s/`console.error(message)`、用例与 `test(` 仍 5、不新增 `waitForTimeout`。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）；t1、t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-mode-switcher-main-stderr` 标 `stabilize-mode-switcher-stderr` complete → 原样跑 t1（静态 → typecheck → 定向 e2e `e2e/mode-switcher.spec.ts` 5 passed → 4 标记）→ `MSSTDERR_T1_OK`。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（**per-change 590B，不含完整 e2e**；期望 vitest **183/2595**、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-mode-switcher-main-stderr
+        D=/tmp/mode-switcher-stderr
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-mode-switcher-main-stderr/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-mode-switcher-stderr.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', '085cd70f', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/mode-switcher.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-mode-switcher-main-stderr/')]
+        assert not extra, extra
+        s = open('e2e/mode-switcher.spec.ts').read()
+        assert s.count("const mainStderr = new WeakMap<ElectronApplication, string>()") == 1
+        assert s.count("app.process().stderr?.on('data', (chunk: Buffer) => {") == 1
+        assert s.count("mainStderr.set(app, ((mainStderr.get(app) ?? '') + chunk.toString()).slice(-4000))") == 1
+        assert s.count("await guard('主进程 stderr（末段）', async () => {") == 1
+        assert s.count("const tail = (mainStderr.get(app) ?? '').trim()") == 1
+        assert s.count("return tail === '' ? '(空)' : tail.slice(-1500)") == 1
+        for item in ('页面 URL', '可见 section id', 'window.dsh.getState()', 'app.windows() URL'):
+            assert s.count(f"guard('{item}'") == 1, item
+        assert s.count('窗口列表、页面 URL、主进程 stderr 末段）') == 1
+        assert s.count("\n  test('") == 5
+        assert "await expect(page.locator('#load-failed')).toBeVisible({ timeout: 15_000 })" in s
+        assert 'console.error(message)' in s
+        diff = subprocess.run(['git', 'diff', '085cd70f', '--', 'e2e/mode-switcher.spec.ts'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added)
+        print('MSSTDERR_STATIC_OK')
+        PY
+        npm run typecheck
+        xvfb-run -a npm run test:e2e -- e2e/mode-switcher.spec.ts > "$D/mode-switcher.log" 2>&1
+        grep -qE '5 passed' "$D/mode-switcher.log"
+        for m in MSSTDERR_OLD_MISSING MSSTDERR_NEW_CAPTURED MSSTDERR_BASELINE MSSTDERR_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo MSSTDERR_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `e2e/mode-switcher.spec.ts` 与本 change 目录；红线（`src/`、`tools/`、`docs/`、`android/`、`playwright.config.ts`、`vitest.config.mts`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；改 e2e spec 的定向 e2e 已在 t1 跑 `e2e/mode-switcher.spec.ts` 5 passed）。期望：vitest **183 passed (183) / 2595 passed (2595)**、core **154 文件 / 1570 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-mode-switcher-main-stderr
+        D=/tmp/mode-switcher-stderr
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-mode-switcher-main-stderr/evidence/impl
+        LOG="$EI/repro-mode-switcher-stderr.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', '085cd70f', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/mode-switcher.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-mode-switcher-main-stderr/')]
+        assert not extra, extra
+        s = open('e2e/mode-switcher.spec.ts').read()
+        assert s.count("const mainStderr = new WeakMap<ElectronApplication, string>()") == 1
+        assert s.count("app.process().stderr?.on('data', (chunk: Buffer) => {") == 1
+        assert s.count("mainStderr.set(app, ((mainStderr.get(app) ?? '') + chunk.toString()).slice(-4000))") == 1
+        assert s.count("await guard('主进程 stderr（末段）', async () => {") == 1
+        assert s.count("const tail = (mainStderr.get(app) ?? '').trim()") == 1
+        assert s.count("return tail === '' ? '(空)' : tail.slice(-1500)") == 1
+        for item in ('页面 URL', '可见 section id', 'window.dsh.getState()', 'app.windows() URL'):
+            assert s.count(f"guard('{item}'") == 1, item
+        assert s.count('窗口列表、页面 URL、主进程 stderr 末段）') == 1
+        assert s.count("\n  test('") == 5
+        assert "await expect(page.locator('#load-failed')).toBeVisible({ timeout: 15_000 })" in s
+        assert 'console.error(message)' in s
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-mode-switcher-main-stderr/evidence/impl/repro-mode-switcher-stderr.log').read().splitlines()
+        for m in ('MSSTDERR_OLD_MISSING', 'MSSTDERR_NEW_CAPTURED', 'MSSTDERR_BASELINE', 'MSSTDERR_ALL_OK'):
+            assert m in lines, m
+        print('MSSTDERR_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/mode-switcher\.spec\.ts|\.strict-spec-driven/changes/fix-mode-switcher-main-stderr/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src tools docs android playwright.config.ts vitest.config.mts package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+183 passed \(183\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2595 passed \(2595\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-mode-switcher-main-stderr > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

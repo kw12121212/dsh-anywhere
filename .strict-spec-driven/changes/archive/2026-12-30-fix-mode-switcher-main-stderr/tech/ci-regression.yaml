@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: ci-regression
+operations:
+  ADDED:
+    e2e-main-stderr-subscribe-after-launch:
+      strength: SHOULD
+      statement: Electron e2e 需要主进程 stderr（失败诊断、取证、输出采集）时，必须在 electron.launch 解析后立即订阅 app.process().stderr，不得等失败时才去读：stderr 是流，失败时才订阅只能拿到之后的事件、拿不到历史。按 ElectronApplication 键控存末段（只留末 4000 字符、诊断取末 1500），用例多次 launch 时各 app 不串台；诊断项经既有 guard 包装、空为 (空)。边界：launch 返回前的极早期输出不在保证内；(空) 只表示监听挂上之后没有输出，不等于主进程没报错；只收 stderr 不收 stdout 由各用例自定。
+      rationale: fix-mode-switcher-load-failed-diag 给 mode-switcher 用例 5 的失败诊断 helper loadFailedDiagnostics 采四项现场，铁匠 R1 NIT 2 指出主进程 stderr 未收集——原偶发 mode-switcher:438 的候选假设含主进程侧，现场缺这一项无法区分「主进程卡住」与「启动期报错」。fix-mode-switcher-main-stderr 落地：实施者在 out/main/index.js 注入 app ready 后 1500ms 写 marker 做旧新对照（旧 helper 诊断 4 项无 marker；新 helper 第 5 项收到 marker），铁匠 R1 沙盒持共用 e2e 锁四情形（主进程卡死 24 秒照常取到卡住前内容 / 6000+ 字符只留末段 / 无 stderr 显示 (空) / 两 app 同开不串台）并实测 launch 返回前写的 EARLY_A / EARLY_B 收不到。仓库同型两处：e2e/home-access.spec.ts 在 launch 后立即订阅 app.process().stdout / stderr 收输出（基点既有），e2e/mode-switcher.spec.ts 本单。残余：chunk.toString() 逐块解码跨块汉字会乱码（只影响可读性，下次动到时换 StringDecoder，已记 lesson）；本单只增加取证信息，用例 5 偶发根因仍未定。
+      enforcement:
+        method: review
+        detail: 评审核四点：① 订阅语句紧随 const app = await electron.launch(...) 之后、return app 之前（不在 catch / 失败路径里才订阅）；② 按 ElectronApplication 键控（WeakMap 或等价）且有界（slice(-N)），多次 launch 的用例各 app 不串台；③ 失败诊断里的 stderr 项经 guard 包装、空为 (空)，对照证据含「launch 后写入的内容能收到」与「launch 返回前写入的内容收不到」两侧；④ CLOSURE 写明边界：极早期 stderr 不在保证内、(空) 不等于没报错。
+      examples:
+        good:
+          - 'const app = await electron.launch({...}); app.process().stderr?.on(''data'', (chunk: Buffer) => { mainStderr.set(app, ((mainStderr.get(app) ?? '''') + chunk.toString()).slice(-4000)) }); return app'
+        bad:
+          - catch (err) { app.process().stderr?.on('data', (d) => { tail = d.toString() }); const diag = await loadFailedDiagnostics(page, app); ... }——失败后才订阅，只能拿到订阅之后的事件，启动到失败之间的主进程 stderr 全部拿不到
+  MODIFIED: {}
+  REMOVED: {}

@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-mode-switcher-main-stderr
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '在 `e2e/mode-switcher.spec.ts` 里收集主进程 stderr 并把末段加进失败诊断：模块级 `const mainStderr = new WeakMap<ElectronApplication, string>()`（`launchApp` 前）；`launchApp` 里 `electron.launch` 解析后立即 `app.process().stderr?.on(''data'', (chunk: Buffer) => { mainStderr.set(app, ((mainStderr.get(app) ?? '''') + chunk.toString()).slice(-4000)) })`；`loadFailedDiagnostics` 在「`app.windows() URL`」项之后追加第 5 项 `主进程 stderr（末段）`（既有 `guard` 5s 包装：`(mainStderr.get(app) ?? '''').trim()`，空串为 `(空)`、非空取 `slice(-1500)`）；既有四项/断言/15s 超时/`test(` 5 不变。'
+    - 证据（`~/.local/share/dsh-handoff/fix-mode-switcher-main-stderr/evidence/impl/`）：`repro-mode-switcher-stderr.log`（严格整行标记 `MSSTDERR_OLD_MISSING` / `MSSTDERR_NEW_CAPTURED` / `MSSTDERR_BASELINE` / `MSSTDERR_ALL_OK`）、原件 `repro/`。
+  why:
+    - 上一单 `fix-mode-switcher-load-failed-diag` 铁匠 R1 NIT 2（记残余）：`loadFailedDiagnostics` 收集了页面 URL、可见 section id、`window.dsh.getState()`、`app.windows() URL` 四项，但**主进程 stderr 未收集**——失败现场缺主进程侧报错（原偶发 mode-switcher:438 的候选假设含主进程侧）。本单补上主进程 stderr 末段，测试侧、低风险。
+scope:
+  in:
+    - '`e2e/mode-switcher.spec.ts`：`launchApp` 前加 `const mainStderr = new WeakMap<ElectronApplication, string>()` 与注释；`launchApp` 改为 `const app = await electron.launch({...});` 后监听 `app.process().stderr` 的 `data`，按 app 累加并 `slice(-4000)`；`loadFailedDiagnostics` 末尾（`app.windows() URL` 后）追加 `lines.push(await guard(''主进程 stderr（末段）'', async () => { const tail = (mainStderr.get(app) ?? '''').trim(); return tail === '''' ? ''(空)'' : tail.slice(-1500) }))`；函数头注释「页面 URL」后加「、主进程 stderr 末段」。'
+    - '探针对照（沙盒副本或临时探针 spec，不改 worktree 受版本控制文件、探针不提交；Electron 必须拿共用 e2e 锁——`scripts/run-e2e.sh` 或 `npm run test:e2e`，不得直接 `npx playwright test`）：在构建产物 `out/main/index.js` 注入**启动后**的 `process.stderr.write(''MODE_SWITCHER_MAIN_STDERR_MARKER\n'')`（如 `app.whenReady().then(() => setTimeout(..., 1500))`，不要放文件最顶）；启动 unconfigured 页面、等 2–3 秒后调 `loadFailedDiagnostics(page, app)` 打印诊断：旧代码（基点 `085cd70f` 的 spec 副本）无 `主进程 stderr（末段）` 项、无 marker（`MSSTDERR_OLD_MISSING`）；新代码诊断含 `主进程 stderr（末段）: ...MODE_SWITCHER_MAIN_STDERR_MARKER...`（`MSSTDERR_NEW_CAPTURED`）；正常定向 `xvfb-run -a npm run test:e2e -- e2e/mode-switcher.spec.ts` 5 passed（`MSSTDERR_BASELINE`）；4 标记整行各 1、原件 `repro/`。'
+  out:
+    - 不改产品代码（`src/`、`android/`、`tools/`、`docs/` 零改动）；不改 `loadFailedDiagnostics` 既有四项、`guard` 5s 超时、`expectLoadFailedVisible` 的断言/15s 超时/`console.error(message)`、`playwright.config.ts`；不收集 stdout；不改用例与 `test(` 数（仍 5）；不新增依赖或 helper 文件。
+    - 不处理其它残余（`ChatPanel.test.tsx:252`、硬卡时用例仍挂到超时、`/tmp` 残留等）；不发版、不碰现网/真机/模拟器。
+unchanged_behavior:
+  - mode-switcher spec 5 个用例行为不变；`loadFailedDiagnostics` 既有四项内容与顺序不变（新项加在最后）；诊断输出格式仍为 `--- 现场诊断 ---\n${diag}`；`e2e-stability.test.mts` 等既有测试不受影响。
+  - 本单按新口径（老板 12-30 11:05 定）：t2 用 per-change 回归（`config.yaml` 完整命令 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段 → 590B，sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`），**不跑完整 e2e、完整 e2e 留发版前**；改了 e2e spec，t1 定向跑 `e2e/mode-switcher.spec.ts` 5 passed；`config.yaml`（622B sha `205db76f…`）/`AGENTS.md`/`workflows.test.mts` 不变；全量 vitest 期望 **183 文件 / 2595 tests**、core 154/1570/0、Go 5、像素 6 项、verify 2/2。
