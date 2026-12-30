@@ -637,6 +637,85 @@ class HomeAccessTest {
         assertTrue(home.inspect(assertNotNull(signedOut.response), sent))
     }
 
+    // ---- 路线偏好 ----
+
+    // [req:home-route-selection#manual-route-choice]（default-auto、fixed-persists）[req:phone-home-access#route-visible]
+    @Test
+    fun routePreferenceDefaultsToAutoAndPersists() {
+        val file = dir.resolve("route-preference")
+        assertFailsWith<IllegalStateException>("没有绑定时不能选") { phone().setRoutePreference(RoutePreference.LAN) }
+        assertFalse(Files.exists(file))
+        val home = phone().bound()
+        assertEquals(RoutePreference.AUTO, home.routePreference())
+        assertEquals(RoutePreference.AUTO, home.route().preference)
+
+        for (choice in RoutePreference.entries.reversed()) { // 自动排在最后
+            home.setRoutePreference(choice)
+            assertEquals(choice, home.routePreference())
+            assertEquals(choice.name.lowercase(), Files.readString(file))
+            assertEquals("rw-------", java.nio.file.attribute.PosixFilePermissions.toString(Files.getPosixFilePermissions(file)))
+            assertEquals(choice, phone().routePreference(), "重启后保留")
+        }
+
+        // 重启后连同发现在内都只走固定的路线；地址更新后也一样
+        home.setRoutePreference(RoutePreference.RELAY)
+        val again = phone()
+        now += 400_000
+        dials.clear()
+        assertIs<HomeAccess.CheckIn.Ready>(again.checkIn(foreground = true))
+        assertEquals(setOf("$relay:18791", "$relay:13080"), dials.toSet())
+        assertEquals(RouteStatus(RouteStatus.Phase.CONNECTED, RouteKind.RELAY, RoutePreference.RELAY), again.route())
+        again.updateAddresses(line)
+        dials.clear()
+        again.networkChanged()
+        assertIs<HomeAccess.CheckIn.Ready>(again.checkIn(foreground = true))
+        assertEquals(setOf(relay), dials.map { it.substringBefore(':') }.toSet())
+        reachable = { it != relay }
+        assertEquals(HomeAccess.CheckIn.Unreachable(ProbeFailure.Reason.REFUSED), again.checkIn(foreground = true))
+        assertEquals(mapOf(RouteKind.RELAY to RouteFailure.REFUSED), again.route().failures)
+        reachable = { true }
+
+        // 存不下：抛错，原来的选择照旧，重启后也是
+        Files.delete(file)
+        Files.createDirectories(file.resolve("占位"))
+        assertFailsWith<java.io.IOException> { again.setRoutePreference(RoutePreference.LAN) }
+        assertEquals(RoutePreference.RELAY, again.routePreference())
+        assertEquals(RoutePreference.RELAY, again.route().preference)
+        assertEquals(RoutePreference.AUTO, phone().routePreference(), "读不出时按自动")
+        Files.delete(file.resolve("占位"))
+        Files.delete(file)
+
+        for (bad in listOf("", "LAN", "vpn", "lan relay")) {
+            Files.writeString(file, bad)
+            assertEquals(RoutePreference.AUTO, phone().routePreference(), "「$bad」按自动")
+        }
+
+        home.setRoutePreference(RoutePreference.LAN)
+        home.unbind()
+        assertFalse(Files.exists(file))
+        assertEquals(RoutePreference.AUTO, home.routePreference())
+        now += 60_000 // 假网关不接受上一台设备用过的时间步
+        home.bound()
+        assertEquals(RoutePreference.AUTO, home.routePreference(), "重新绑定后从自动开始")
+        assertEquals(RoutePreference.AUTO, home.route().preference)
+    }
+
+    // [req:home-route-selection#manual-route-choice] 正在联网或等用户时也能换路线
+    @Test
+    fun routePreferenceDoesNotWaitForSignIn() {
+        val home = phone().bound()
+        expireSession()
+        vault.answerAfterMs = 1_500
+        val pool = Executors.newSingleThreadExecutor()
+        val signIn = pool.submit<HomeAccess.CheckIn> { home.checkIn(foreground = true) }
+        while (vault.prompts.get() < 2) Thread.sleep(5)
+        home.setRoutePreference(RoutePreference.TAILSCALE)
+        assertFalse(signIn.isDone, "不等确认结束")
+        assertIs<HomeAccess.CheckIn.Ready>(signIn.get(10, TimeUnit.SECONDS))
+        pool.shutdown()
+        assertEquals(RouteStatus(RouteStatus.Phase.CONNECTED, RouteKind.TAILSCALE, RoutePreference.TAILSCALE), home.route())
+    }
+
     // ---- 解除绑定 ----
 
     @Test
