@@ -14,7 +14,7 @@ sections:
         - 终端 y 后手机收到 200 的 `/enroll` 响应时，尚未回执：网关尚未写设备/设备名单没有该设备、controlCall 还没完成、13083 登记口还没关（旧代码这里会过 0.26ms 就完成并关窗，测试应红在断言）；
         - 向 `/enroll/ack` 发送签名回执（新协议的 ack 消息）且网关未实现该端点时，期望 200 激活成功但实际 404/连不上（旧代码红）。
         把红复现结果写到 `$HOME/.local/share/dsh-handoff/authgw-enroll-two-sided-confirm/evidence/red-repro.log`（目录 0700、文件 0600），并提交 two_sided_test.go（只暂存该文件）。本任务命令即用来证明「红得有原因」：go test 必须非 0、日志出现 `--- FAIL: TestRemoteTwoSided`、且不是 build failed / no tests to run。红复现后立刻继续下一任务，不改生产；后续把它转为绿并保留为回归。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm/tools/dsh-authgw"
         set -e
