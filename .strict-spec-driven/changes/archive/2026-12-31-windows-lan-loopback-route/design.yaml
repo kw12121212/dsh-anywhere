@@ -1,0 +1,49 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: windows-lan-loopback-route
+approach:
+  - 文档与部署：更新 tools/dsh-authgw/RUNBOOK.md 与 docs/public-access-runbook.md：新增 127.0.0.1:13085 入口（仅回环、无 PROXY、同证书与 TOTP、审计来源 127.0.0.1、监听失败不影响其他入口），说明部署需更新 dsh-authgw 并重启一次（1.28.0 发布后按 Q1），回退旧二进制即关闭 13085、桌面端回退失败但其它路线不变；本 change 不部署、不重启。
+  - 网关入口（tools/dsh-authgw，预审修订）：main.go 新增 `loopbackDirectListen = "127.0.0.1:13085"`、`serveConfig.direct`（cli.serve 固定传入）、`serveUsage` 补充 13085 说明；runGateway 在 13081 loopback（requireProxy=true，原样）之外，先校验 `cfg.direct` 的 host 为 IPv4 回环（用 netip 解析并 IsLoopback；不是回环或解析失败则 `log.Warn("loopback_direct_unavailable", ...)` 跳过，不绑定），再 `net.Listen("tcp4", cfg.direct)`；成功则 `serve(ln, false)`（newEdgeListener(ln,false) 不读 PROXY v2、来源取连接本身 127.0.0.1）+ 同一 `g.tlsConfig(cert)` 与同一 `srv` 处理器（设备证书/TOTP/审计/限流同口径），并 `log.Info("listening", "entry", "loopback_direct")`；监听失败只 log.Warn 并继续。`failed` 通道容量从 2 扩到 3（loop/lan/direct 三个 serve goroutine，防退出时第 3 个 goroutine 阻塞泄漏）；`running` 按字段赋值并增加 `direct` 实际监听地址；proxyproto.go 不改。
+  - '桌面端回退（src/main/home，预审修订）：`HomeTarget` 增加**可选** `lanLoopback?: boolean`（缺省 false；directory.ts 只在 dsh 目标分支——d.dsh.port 与未知发现时 DSH_PORT——显式置 true，发现/更新/诊断/config.port 目标显式 false）；`RouteTimings` 增加**可选** `lanMainBudgetMs?: number`（缺省用 `LAN_MAIN_BUDGET_MS = 5_000`，`ROUTE_TIMINGS` 保持 3 字段不改既有断言，HomeConnector 取 `timings.lanMainBudgetMs ?? LAN_MAIN_BUDGET_MS`）；常量 `LAN_LOOPBACK_HOST="127.0.0.1"`、`LAN_LOOPBACK_PORT=13085`。`race()` 仅对 `route.kind==="lan" && target.lanLoopback` 启用回退状态机：① 主尝试 `dial` 与 `secureToHome(raw, host, trust, "home")` 都包在 try/catch（同步抛错也按连接类失败走回退，回退 dial 也 try/catch 转 failed）；② 预算定时器挂在 running 的 cancel 闭包里，路线成功、整轮 deadline、其他路线胜出或该尝试被替换时一律清除，不得结算后再拨 13085；③ 预算到期时先置 `fallenBack=true` 并替换 running 句柄，再取消主尝试（被取消主尝试的迟到 reject 不得二次回退、不得误调 failed）；④ 主尝试转到回退期间不得写 `failures.lan` 或调用 `failed()`；⑤ 回退仅一次，仍用同一 host/SNI 与家里根+设备证书（无系统信任），回退成功按 LAN 成功（不改 kind/偏好/显示），回退 reject 按 classifyRouteError 记 LAN 失败（untrusted 沿用既有规则）；⑥ `ready` 后绝不回退，即使之后越过短预算也不拨 13085；非 dsh 目标/非 LAN 路线完全走原逻辑；其他路线、Auto 错开/粘住、固定偏好、12 秒 deadline 不变。'
+  - 规格与技术标准（预审修订）：delta-spec 修改 access-gateway 的 real-source-address（保留原 missing-proxy-header 场景并新增 loopback-direct-source、loopback-direct-requires-device）与 device-certificate-required（将「两个常驻入口」改为「全部常驻入口（局域网 13080、本机 PROXY 入口 13081 与本机直连入口 13085）」，原两场景原样保留）；在 home-route-selection 新增 same-machine-lan-loopback（5 场景）。delta-tech 修改 access-gateway-security 的 gateway-loopback-requires-proxy-header（enforcement.detail 必须保留原 13080 拒头与 13083 远程登记口的全部条款，再追加 13085 的检查），在 electron-layout-security 新增 same-machine-lan-loopback-bounded。
+  - 测试与门禁（预审修订）：Go 测试放 loopback_direct_test.go（及 cli_test 常量断言），新增测试必须带 `// [req:access-gateway#real-source-address]` 与 `// [req:access-gateway#device-certificate-required]` 注释；覆盖：常量 127.0.0.1:13085、实际监听主机 127.0.0.1、传入非回环 cfg.direct（如 0.0.0.0:0）不绑定外部地址、13081 无 PROXY 头仍断开、13080 行为不变、13085 无 PROXY 头可握手且有效设备证书+TOTP 可登录/无效拒绝、来源 127.0.0.1 审计与同口径限流、13085 被占用时其他入口仍启动。Electron 测试放 lan-loopback.test.ts，必须带 `// [req:home-route-selection#same-machine-lan-loopback]` 注释，覆盖 9 个具名标题（见 tasks 命令 grep 列表，新增同步 dial 抛错用例与 ready 后越过预算不拨 13085 断言）；M1–M8 变异演练（含 gateway 非回环/requireProxy/跳过证书 TOTP/监听失败致命、桌面端 untrusted 回退、非 dsh 回退、系统信任/无设备证书、多次回退/改偏好）、590B per-change 回归（不含完整 e2e）、范围/干净树门。
+decisions:
+  loopback-direct-listener:
+    decision: 网关新增仅绑定 tcp4 127.0.0.1:13085 的直连受信入口：运行前校验 cfg.direct 为 IPv4 回环（否则 log.Warn 跳过不绑定）；newEdgeListener(ln,false) 不读 PROXY v2、来源取连接本身 127.0.0.1，复用同一 TLS 配置、设备证书校验、TOTP 会话、审计与限流，日志 listening entry=loopback_direct；13081 仍强制 PROXY v2；failed 通道容量扩为 3 防退出 goroutine 泄漏；13085 监听失败只记录日志继续，不拖垮 13080/13081/前门；serveUsage 补充 13085 说明。
+    rationale: 改 WSL/Windows 网络需管理员与重启 WSL 影响全部服务；仅回环入口把变更限制在网关与桌面端；不要求 PROXY 是因为客户端就是本机回环、来源固定 127.0.0.1，与 13080 的局域网直连语义一致；失败非致命保证更新不阻断现有入口；运行时回环校验防止配置/测试误绑外部地址；failed 容量与监听数一致避免退出泄漏。
+  desktop-lan-bounded-fallback:
+    decision: 仅 dsh 的 LAN 路线、仅在有界主尝试（5 秒，可经 RouteTimings.lanMainBudgetMs 注入）内受信 TLS 核对前出现连接类失败（不含 untrusted）或超时时回退一次 127.0.0.1:13085；HomeTarget.lanLoopback 为可选布尔缺省 false、由 directory.ts 仅 dsh 分支置 true；回退仍用同一规范主机名、家里根+设备证书与 secureToHome home 模式；dial 同步抛错也走回退；预算定时器随 cancel 清理；预算到期先置 fallenBack 并替换运行句柄再取消主尝试，防迟到 reject 二次回退或误调 failed；ready 后不回退且不再拨 13085；回退失败按既有 RouteFailure 分类与规则处理；固定 LAN 不换路、Auto 竞速/粘住/偏好/状态不变、成功仍显示局域网；发现/更新/诊断与 Android 不启用。
+    rationale: 5 秒保证 12 秒整轮时限内留下回退时间；不回退于 untrusted 或 TLS 核对后防止降级安全；仅 dsh 目标与回环入口配套（13085 只提供 dsh 受信入口）；把回退归入 LAN 路线不改变用户偏好与可见路线；可选字段保持既有类型与 ROUTE_TIMINGS 断言不破；状态机边界钉死防迟到事件与定时器泄漏。
+  spec-tech-docs-sync:
+    decision: delta-spec：MODIFIED access-gateway#real-source-address（保留原场景，加 13085 来源/证书场景）与 access-gateway#device-certificate-required（「两个常驻入口」→「全部常驻入口：13080、13081、13085」，保留原两场景）；ADDED home-route-selection#same-machine-lan-loopback（5 场景）。delta-tech：MODIFIED access-gateway-security#gateway-loopback-requires-proxy-header（detail 保留 13080/13083 既有条款再追加 13085）；ADDED electron-layout-security#same-machine-lan-loopback-bounded。同步 tools/dsh-authgw/RUNBOOK.md 与 docs/public-access-runbook.md。
+    rationale: 规则与实现必须一致，避免新增入口后主规格/技术标准自相矛盾；保留既有条款与场景防止回归遗漏；文档给出部署/审计/回退口径。
+  no-android-no-other-targets:
+    decision: Android 端、13080 前门/证书/准入/监听、13081 PROXY、13082/13083/13084、dsh-web 与发现/更新/诊断目标不变；不增对外/tailnet/中转映射。
+    rationale: 老板已拍板 scope 只覆盖 dsh 13080 局域网路线；回环入口只应服务同机 dsh 直连；其他目标若走 13085 会扩大入口语义。
+  deploy-after-release:
+    decision: 本 change 只提交代码与文档到 dev；部署在 1.28.0 发布后按 Q1 更新 dsh-authgw 并低峰重启一次，旧二进制回退关闭 13085。
+    rationale: 生产变更须发布后按批准执行并留回退点；代码评审与真实部署分离。
+alternatives:
+  - option: 改 WSL/Windows 网络配置（hostAddressLoopback 或 portproxy）
+    reason: 需管理员权限、可能重启 WSL 且影响全部在跑服务；老板已选方案 1（不改 WSL/Windows 网络）。
+  - option: 把 13085 交给 13081 并让桌面端带 PROXY v2 头
+    reason: 13081 是给中转与 tailnet serve 的入口，来源来自 PROXY 头且本机可伪造；桌面端为 dsh 直连另写 PROXY 没有安全收益，还让同一入口混用两种语义。
+  - option: 让桌面端回退直连 127.0.0.1:13080（dsh-web）
+    reason: 绕过网关设备证书/TOTP/审计，不可接受；127.0.0.1:13080 是旧 dsh-web 内部监听。
+  - option: 回退对所有路线/目标启用，或只做客户端重试不做网关入口
+    reason: 13085 只承载 dsh 受信入口，其他目标没有对应受信回环入口；对非 dsh 或 relay/tailscale 回退会扩大入口并使失败语义混乱。
+  - option: 把主 LAN 尝试预算改为依赖默认系统连接超时（可能 >10 秒）
+    reason: 会挤掉 12 秒整轮内的回退时间；固定 LAN 会直接超时失败。5 秒有界预算明确且可测。
+  - option: 在 13085 上复用 13081 的 requireProxy=true 并回退旧 13080 dsh-web
+    reason: 前者让 13085 也强制 PROXY 而客户端不发头；后者绕过网关，两者都不行。
+risks:
+  - 13085 若绑定到非回环地址或外部可达会暴露一个新的受信入口：必须仅 tcp4 127.0.0.1，测试锁死地址/监听、不新增 tailnet 或中转映射；本机其他进程仍可连，所以设备证书/TOTP/审计必须与 13080 同口径不变。
+  - 桌面端回退若在 untrusted 或 TLS 核对通过后触发、或使用系统信任/不带设备证书/换 SNI，都会降级安全；必须同一规范主机名、同一家里根（含备用根）+设备证书，并用测试与变异锁死。
+  - 回退若对发现/更新/诊断目标也启用会扩大 13085 的语义并绕过这些目标的独立入口/信任规则；必须只在 dsh 目标生效（HomeTarget 标记由 directory.ts 按 dsh 端口置位）。
+  - 主尝试 5 秒预算与既有 12 秒 deadline、Auto 错开/粘住竞速的交互若处理不好，可能让 LAN 永远等不到回退或误改 relay/tailscale 选路；测试需覆盖 5 秒到点、提前失败即时回退、回退成功/失败、固定 LAN 不换路、Auto 竞速与粘住不变。
+  - 13085 监听失败若被当致命会让更新后的网关因端口占用无法启动，拖垮 13080/13081/前门；必须只记录错误并继续，并有测试（占用 13085 时其他入口仍可服务）；反之若静默吞错要记录明确日志。
+  - 13085 的审计来源是 127.0.0.1 且本机可伪造；不能把来源当作授权或拒绝依据；文档与测试需说明它只用于限流审计、设备证书+TOTP 仍是准入。
+  - 回退失败若引入新的失败原因或改变固定 LAN 的失败语义，会让 UI/回归与旧测试不符；必须用既有 RouteFailure 分类，路线保持 LAN、不切换偏好。
+  - 部署需更新 GAMEPC dsh-authgw 并重启一次网关守护进程；旧二进制回退会关闭 13085，新桌面端 LAN 回退失败但其它路线不变；发布后按 Q1 执行，本 change 不部署。
