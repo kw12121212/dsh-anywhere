@@ -13,8 +13,8 @@ decisions:
     decision: 探针直接 `new FakeDsh()` 不 `start()`，往公开的 `apiRequests` 数组推条目模拟计数变化，直接调 `waitForApiQuiet(100, 300)`
     rationale: 只测方法本身，不启 HTTP 服务、不碰 worktree 文件。
   comments-only-in-chat-ops:
-    decision: ⑨ 注释按 `src/main/pixel-sync.ts` 的 `schedule/known` 去重与退避重试机制改写（同一目标只入队一次；失败会按退避重试、最多 maxAttempts 次，会重发），断言与步骤不动
-    rationale: NIT ②③ 只涉及注释与机制描述；断言正确性不在本单。
+    decision: ⑨ 注释按 `src/main/pixel-sync.ts` 的 `schedule/known` 去重与退避重试机制改写（在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次），断言与步骤不动
+    rationale: NIT ②③ 只涉及注释与机制描述；断言正确性不在本单。措辞按 `pixel-sync.ts` 与 `pixel-sync.test.ts` 核对（已完成的目标再次 `schedule` 会重新预取，供恢复在线时重新安排）。
 alternatives:
   - option: 把超时检查挪到 count 之前（每轮 await 后立即判断 timeoutMs）
     reason: 会让静默恰好到边界时先抛错，改变「安静优先」语义，现有正常路径在 timeout 边缘行为会变。

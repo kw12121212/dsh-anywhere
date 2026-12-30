@@ -31,7 +31,7 @@ sections:
              }
              ```
              默认参数、错误文本、`count()` 不变；JSDoc 补一句：「边界：预取失败会按退避重试（第 2 次退避 2 秒 > 默认 quietMs 1.5 秒），夹具若让预取失败，静默可能提前返回（当前夹具预取都成功、不触发）；进程停顿超过 quietMs 也可能提前返回（只可能误红，不假绿）。」
-           - `e2e/pixel-chat-ops.spec.ts` ⑨ 注释一行（约 435 行）：`按目标去重，每个会话只发一次、到齐后不再重发，` → `按目标去重（同一目标只入队一次；失败会按退避重试、最多 maxAttempts 次，会重发），`；其它不动。
+           - `e2e/pixel-chat-ops.spec.ts` ⑨ 注释一行（约 435 行）：`按目标去重，每个会话只发一次、到齐后不再重发，` → `按目标去重（在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次），`；其它不动。
         4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）；t1、t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
         5. **t1 门**：`strict-spec-cli apply fix-waitfor-api-quiet-timeout-order` 标 `stabilize-waitfor-quiet` complete → 原样跑 t1（静态断言 → `npm run typecheck` → `scripts/e2e-stability.test.mts` 8 passed → 4 标记）→ `WQ_T1_OK`。
         6. **t2 门**：等窗（五项 ×5 采样 + 起跑再核）→ 原样跑 `final-gate`（622B 全量回归：期望 vitest **183/2595**、e2e **226 passed (2 skipped)**、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败停手留证回报；最多一次重跑须我裁决。
@@ -63,7 +63,7 @@ sections:
         assert src.count('第 2 次退避 2 秒') == 1
         chat = open('e2e/pixel-chat-ops.spec.ts').read()
         assert '每个会话只发一次、到齐后不再重发' not in chat
-        assert chat.count('同一目标只入队一次；失败会按退避重试、最多 maxAttempts 次，会重发') == 1
+        assert chat.count('在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次') == 1
         diff = subprocess.run(['git', 'diff', 'fed7ffa8', '--', 'e2e/fake-dsh.ts', 'e2e/pixel-chat-ops.spec.ts'], capture_output=True, text=True, check=True).stdout
         added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
         assert not any('waitForTimeout' in l for l in added)
@@ -105,7 +105,7 @@ sections:
         assert src.count('第 2 次退避 2 秒') == 1
         chat = open('e2e/pixel-chat-ops.spec.ts').read()
         assert '每个会话只发一次、到齐后不再重发' not in chat
-        assert chat.count('同一目标只入队一次；失败会按退避重试、最多 maxAttempts 次，会重发') == 1
+        assert chat.count('在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次') == 1
         lines = open('/home/wx766/.local/share/dsh-handoff/fix-waitfor-api-quiet-timeout-order/evidence/impl/repro-waitfor-api-quiet.log').read().splitlines()
         for m in ('WQ_OLD_HANGS', 'WQ_NEW_THROWS', 'WQ_QUIET_OK', 'WQ_ALL_OK'):
             assert m in lines, m

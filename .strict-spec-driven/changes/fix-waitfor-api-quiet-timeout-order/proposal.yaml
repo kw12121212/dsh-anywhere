@@ -8,14 +8,14 @@ change:
   lane: light
 summary:
   what:
-    - 在 `e2e/fake-dsh.ts` 的 `waitForApiQuiet` 修正超时检查被 `continue` 跳过：计数有变时先更新 `last`/`quietSince`、不再 `continue`，随后统一判断 `quietMs` 是否达到（达到即返回）再判断 `timeoutMs` 是否达到（达到即抛带当前计数的错误）——计数持续变化时也会在 `timeoutMs` 附近抛错；方法 JSDoc 补一句边界（预取失败按退避重试、第 2 次退避 2 秒 > 默认 quietMs 1.5 秒，夹具让预取失败时静默可能提前返回；当前夹具预取都成功、不触发）；`e2e/pixel-chat-ops.spec.ts` ⑨ 上方旧注释改为与机制一致（调度器按目标去重、同一目标只入队一次；失败按退避重试会重发）。
     - 证据（`~/.local/share/dsh-handoff/fix-waitfor-api-quiet-timeout-order/evidence/impl/`）：`repro-waitfor-api-quiet.log`（严格整行标记 `WQ_OLD_HANGS` / `WQ_NEW_THROWS` / `WQ_QUIET_OK` / `WQ_ALL_OK`）、原件 `repro/`。
+    - 在 `e2e/fake-dsh.ts` 的 `waitForApiQuiet` 修正超时检查被 `continue` 跳过：计数有变时先更新 `last`/`quietSince`、不再 `continue`，随后统一判断 `quietMs` 是否达到（达到即返回）再判断 `timeoutMs` 是否达到（达到即抛带当前计数的错误）——计数持续变化时也会在 `timeoutMs` 附近抛错；方法 JSDoc 补一句边界（预取失败按退避重试、第 2 次退避 2 秒 > 默认 quietMs 1.5 秒，夹具让预取失败时静默可能提前返回；当前夹具预取都成功、不触发）；`e2e/pixel-chat-ops.spec.ts` ⑨ 上方旧注释改为与机制一致（调度器按目标去重：在途目标不重复入队；已完成的目标再次 schedule 会重新预取（团队数据更新 / 恢复在线会重新安排）；失败按退避重试、最多 maxAttempts 次）。
   why:
     - '`fix-e2e-request-count-flakes` 铁匠评审 NIT ①②③（记残余，交接「其它既有残余」）：① `waitForApiQuiet` 在计数变化时 `continue` 跳过超时检查——每 40ms 来一条、timeout=3000 时 8 秒仍不返回（每 250ms 一条则 3109ms 正常抛错）；预取间隔 ≥200ms 现实碰不到，碰到也只挂到用例超时、不假绿；下次动 `fake-dsh.ts` 把超时判断挪到变化判断之后。② `pixel-chat-ops` ⑨ 上方旧注释「每个会话只发一次、到齐后不再重发」与机制不符、与新注释矛盾。③ `fake-dsh.ts` 注释没写预取失败的重试退避（第 2 次退避 2 秒 > 1500ms），夹具若让预取失败静默可能提前返回（当前夹具预取都成功、未触发）。本单为测试侧小修，不动产品。'
 scope:
   in:
-    - '`e2e/fake-dsh.ts` 的 `waitForApiQuiet`（约 259–277 行）：去掉 `continue`，改成 `if (now !== last) { last = now; quietSince = Date.now() }` 后统一 `if (Date.now() - quietSince >= quietMs) return`、再 `if (Date.now() - startedAt >= timeoutMs) { throw ... }`；`quietMs`/`timeoutMs` 默认值、错误文本、`count()` 不变；方法 JSDoc 补边界一句（预取失败按退避重试：第 2 次退避 2 秒 > 默认 quietMs 1.5 秒，夹具让预取失败时静默可能提前返回；当前夹具预取都成功、不触发；进程停顿超过 quietMs 也可能提前返回、只会误红不假绿——照上一单残余①口径）；`e2e/pixel-chat-ops.spec.ts` ⑨ 上方注释一行改写（约 435 行）：「按目标去重（同一目标只入队一次；失败会按退避重试、最多 maxAttempts 次，会重发）」。'
     - '先对照（沙盒副本，不改仓库）：用探针测 `waitForApiQuiet` 旧/新方法（`FakeDsh` 不 start，每 40ms 往 `apiRequests` 推一条使计数持续变化，`waitForApiQuiet(100, 300)`）：旧方法 1.5 秒仍不返回（`WQ_OLD_HANGS`）；新方法约 300–400ms 抛 `waitForApiQuiet: 后台请求在 300ms 内未静默`（`WQ_NEW_THROWS`）；无变化基线 quietMs=100 两者都很快返回（`WQ_QUIET_OK`）。原件 `repro/`。'
+    - '`e2e/fake-dsh.ts` 的 `waitForApiQuiet`（约 259–277 行）：去掉 `continue`，改成 `if (now !== last) { last = now; quietSince = Date.now() }` 后统一 `if (Date.now() - quietSince >= quietMs) return`、再 `if (Date.now() - startedAt >= timeoutMs) { throw ... }`；`quietMs`/`timeoutMs` 默认值、错误文本、`count()` 不变；方法 JSDoc 补边界一句（预取失败按退避重试：第 2 次退避 2 秒 > 默认 quietMs 1.5 秒，夹具让预取失败时静默可能提前返回；当前夹具预取都成功、不触发；进程停顿超过 quietMs 也可能提前返回、只会误红不假绿——照上一单残余①口径）；`e2e/pixel-chat-ops.spec.ts` ⑨ 上方注释一行改写（约 435 行）：「按目标去重（在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次）」。'
   out:
     - 不改产品代码（`src/`、`android/`、`tools/`、`docs/` 零改动）；不改 `waitForApiQuiet` 的默认参数、错误文本与「静默启发式」（不做主动探测）；不改 `pixel-chat-ops` ⑨ 的断言与步骤；不新增依赖。
     - 不处理其余既有残余（`ChatPanel.test.tsx:252`、`mode-switcher` 主进程 stderr、`pixel-office:231` 等）；不发版、不碰现网/真机/模拟器。
