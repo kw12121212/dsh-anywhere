@@ -10,10 +10,13 @@ let bindResult: SaveResult
 const bindHome = vi.fn(async (_raw: string) => bindResult)
 const cancelBindHome = vi.fn(async () => {})
 const unbindHome = vi.fn(async () => {})
+let routeResult: SaveResult
+const setHomeRoute = vi.fn(async (_preference: string) => routeResult)
+const retryHome = vi.fn(async () => {})
 const seen: (string | null)[] = []
 
 async function show(view: Partial<HomeView> = {}): Promise<void> {
-  Object.assign(window, { dsh: { getHome: async () => ({ ...base, ...view }), onHome: (l: typeof push) => (push = l), bindHome, cancelBindHome, unbindHome } })
+  Object.assign(window, { dsh: { getHome: async () => ({ ...base, ...view }), onHome: (l: typeof push) => (push = l), bindHome, cancelBindHome, unbindHome, setHomeRoute, retryHome } })
   await startHomeBlock(root, (v) => seen.push(v.host))
 }
 const $ = <T extends HTMLElement>(selector: string): T | null => root.querySelector<T>(selector)
@@ -27,7 +30,7 @@ const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0
 beforeEach(() => {
   document.body.innerHTML = '<div id="root"></div>'
   root = document.getElementById('root')!
-  bindResult = { ok: true }
+  bindResult = routeResult = { ok: true }
   vi.clearAllMocks()
   seen.length = 0
 })
@@ -130,6 +133,80 @@ describe('「家里电脑」区块（desktop-home-access）', () => {
     expect($('.home-code')).toBeNull()
     push({ ...base, available: false })
     expect(root.textContent).toContain('没有内置家里的根证书')
+  })
+
+  // [req:desktop-home-access#route-visible]（classic-route-selector、desktop-unbound）
+  describe('连接路线', () => {
+    const ready: HomeView = { ...base, host: 'home.test', route: '公网中转', routeSelectable: true }
+    const select = (): HTMLSelectElement => $<HTMLSelectElement>('#home-route-pref')!
+    const pick = async (value: string): Promise<void> => {
+      select().value = value
+      select().dispatchEvent(new Event('change'))
+      await tick()
+    }
+
+    it('四个选项；选择只保存，不重连；立即重连另有按钮', async () => {
+      await show(ready)
+      expect([...select().options].map((o) => [o.value, o.textContent])).toEqual([
+        ['auto', '自动（推荐）'],
+        ['lan', '局域网'],
+        ['relay', '公网中转'],
+        ['tailscale', 'Tailscale']
+      ])
+      expect($<HTMLLabelElement>('label[for="home-route-pref"]')!.textContent).toBe('连接路线')
+      expect([select().disabled, select().value, $('#home-route-auto'), $('#home-route-problem')]).toEqual([false, 'auto', null, null])
+      await pick('relay')
+      expect(setHomeRoute.mock.calls).toEqual([['relay']])
+      expect(retryHome).not.toHaveBeenCalled()
+      expect(select().value, '主进程确认之前仍显示原来的偏好').toBe('auto')
+      push({ ...ready, route: '局域网', routePreference: 'relay' })
+      expect([select().value, $('#home-route')!.textContent]).toEqual(['relay', '当前路线：局域网'])
+      $('#home-retry')!.click()
+      expect(retryHome).toHaveBeenCalledOnce()
+    })
+
+    it('固定的路线失败时说明原因，可以切回自动', async () => {
+      await show({ ...ready, route: '连不上家里', routePreference: 'lan', routeProblem: '局域网：连接超时' })
+      expect($('#home-route-problem')!.textContent).toBe('局域网：连接超时')
+      expect($('#home-route')!.textContent).toBe('当前路线：连不上家里')
+      $('#home-route-auto')!.click()
+      await tick()
+      expect(setHomeRoute.mock.calls).toEqual([['auto']])
+      push(ready)
+      expect([$('#home-route-problem'), $('#home-route-auto')]).toEqual([null, null])
+    })
+
+    it('没有存下时说明，仍显示原来的偏好', async () => {
+      await show(ready)
+      routeResult = { ok: false, error: '没有保存' }
+      await pick('lan')
+      expect([$('.error')!.textContent, select().value]).toEqual(['没有保存', 'auto'])
+      setHomeRoute.mockRejectedValueOnce(new Error('ipc'))
+      await pick('lan')
+      expect($('.error')!.textContent).toContain('没有保存连接路线')
+      routeResult = { ok: true }
+      await pick('lan')
+      expect($('.error')).toBeNull()
+    })
+
+    it('未绑定、已绑定但没有登记时禁用并提示，没有重连与切回按钮', async () => {
+      await show()
+      for (const view of [base, { ...base, host: 'home.test' }]) {
+        push(view)
+        expect(select().disabled).toBe(true)
+        expect($('#home-route-disabled')!.textContent).toBe('先绑定并登记设备证书后才能选择连接路线')
+        expect([$('#home-retry'), $('#home-route-auto')]).toEqual([null, null])
+      }
+      push({ ...ready, unbinding: true })
+      expect([select().disabled, $<HTMLButtonElement>('#home-retry')!.disabled]).toEqual([true, true])
+    })
+
+    it('显示刷新时不丢焦点', async () => {
+      await show(ready)
+      select().focus()
+      push({ ...ready, route: '局域网' })
+      expect(document.activeElement).toBe(select())
+    })
   })
 
   it('地址获取时间', () => {

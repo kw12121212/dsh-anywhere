@@ -1,3 +1,4 @@
+import type { RoutePreference } from '../../main/home/types'
 import type { HomeView } from '../../main/view-state'
 
 // 「家里电脑」区块（desktop-home-access）：首次设置页与设置窗口共用。只显示主进程给出的内容，流程与判断都在主进程。
@@ -26,6 +27,13 @@ export function addressText(view: Pick<HomeView, 'fetchedAt' | 'stale'>): string
   const at = new Date(view.fetchedAt).toLocaleString('zh-CN')
   return view.stale ? `家里地址：${at} 取得的旧地址，连上后会更新` : `家里地址：${at} 取得`
 }
+
+const ROUTE_CHOICES: [RoutePreference, string][] = [
+  ['auto', '自动（推荐）'],
+  ['lan', '局域网'],
+  ['relay', '公网中转'],
+  ['tailscale', 'Tailscale']
+]
 
 // startHomeBlock 接管页面上的区块；onView 供设置窗口同步其他控件。
 export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView) => void = () => {}): Promise<void> {
@@ -58,6 +66,40 @@ export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView)
   })
   input.addEventListener('input', () => (submit.disabled = input.value.trim() === ''))
 
+  const chooseRoute = (preference: RoutePreference): void => {
+    error = ''
+    void window.dsh
+      .setHomeRoute(preference)
+      .then((r) => {
+        if (!r.ok) error = r.error
+      })
+      .catch(() => (error = '没有保存连接路线，请重试。'))
+      .finally(render)
+  }
+  // 与绑定码输入框一样只建一次：显示刷新时不丢焦点。
+  const routeSelect = make('select', { id: 'home-route-pref' }, ...ROUTE_CHOICES.map(([value, label]) => make('option', { value }, label)))
+  routeSelect.addEventListener('change', () => chooseRoute(routeSelect.value as RoutePreference))
+
+  // 连接路线（manual-route-choice）：选择只保存，对下一次连接生效；要马上使用就点「立即重连」。
+  const routeChoice = (): Child[] => {
+    routeSelect.value = view.routePreference
+    routeSelect.disabled = !view.routeSelectable || view.unbinding
+    return [
+      make('label', { htmlFor: routeSelect.id }, '连接路线'),
+      routeSelect,
+      view.routeSelectable
+        ? text('更改后下次连接生效，点「立即重连」马上使用。选定一条路线后只走这一条，连不上也不会换到别的路线。', 'home-hint')
+        : make('p', { id: 'home-route-disabled', className: 'home-hint' }, '先绑定并登记设备证书后才能选择连接路线'),
+      view.routeSelectable &&
+        make(
+          'div',
+          { className: 'actions' },
+          Object.assign(button('home-retry', '立即重连', () => void window.dsh.retryHome().catch(() => {}), true), { disabled: view.unbinding }),
+          view.routePreference !== 'auto' && Object.assign(button('home-route-auto', '切回自动', () => chooseRoute('auto'), true), { disabled: view.unbinding })
+        )
+    ]
+  }
+
   const codeForm = (): Child[] => {
     submit.disabled = input.value.trim() === ''
     return [
@@ -65,7 +107,8 @@ export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView)
       text('不在家时：先让这台电脑的系统 Tailscale 已连接，请家里运行远程登记命令（加 --remote），再粘贴它显示的一行文字。'),
       input,
       make('div', { className: 'actions' }, submit, view.host !== null && button('home-back', '返回', () => ((entering = false), (error = ''), render()), true)),
-      text('密钥由系统的密码服务加密保存。登录到期后会自动重新登录，不再单独确认，请给系统账号设置密码并开启锁屏。', 'home-hint')
+      text('密钥由系统的密码服务加密保存。登录到期后会自动重新登录，不再单独确认，请给系统账号设置密码并开启锁屏。', 'home-hint'),
+      ...(view.host === null ? routeChoice() : [])
     ]
   }
 
@@ -100,6 +143,8 @@ export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView)
       return [
         text(`已绑定：${view.host}`),
         make('p', { id: 'home-route', className: 'intro' }, `当前路线：${view.route}`),
+        view.routeProblem !== null && make('p', { id: 'home-route-problem', className: 'error' }, view.routeProblem),
+        ...routeChoice(),
         text(addressText(view)),
         view.notice !== null && text(view.notice, 'notice'),
         alert,
@@ -127,9 +172,9 @@ export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView)
   }
 
   function render(): void {
-    const focused = document.activeElement === input
+    const focused = [input, routeSelect].find((node) => document.activeElement === node)
     root.replaceChildren(make('h2', {}, '家里电脑'), ...content().filter((c) => c !== false))
-    if (focused && input.isConnected) input.focus()
+    if (focused?.isConnected) focused.focus()
   }
 
   const update = (next: HomeView): void => {
