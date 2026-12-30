@@ -1,0 +1,36 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: desktop-remote-enrollment
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 桌面端支持远程登记码：解除 access.ts 对 enrollhost 的 remote-code 拒绝；enrollhost 存在时只经 enrollhost:13083（系统网络/已连接的 Tailscale，验证家里根与规范主机名）做 /enroll/preflight、生成 6 位随机配对码并在电脑屏幕显示（配对码、登记目标家里主机名与终端标签、公钥指纹），带 confirm=ack-v1 与配对码承诺提交 /enroll；要求 200 响应含 pending:true、device_id、cert_chain、totp；所有校验（证书链、动态码参数、设备号）沿用现有规则。
+    - 两段确认与回滚：收到 pending 后先本地保存新登记/配置（保留旧登记、旧会话以便回滚），保存成功后发签名回执 POST /enroll/ack（域分隔签名绑定 token/device_id/公钥，与 Android 协议一致），校验 200 响应 activated==true 且 device_id 匹配，之后发签收 POST /enroll/receipt（有限重试、失败不回滚）；成功只在激活成功后显示。ack 失败/被拒/窗口关闭/网络失败时恢复原登记、原配置、原旧会话并丢弃新密钥，报「没有确认成功」类明确失败，不显示成功。
+    - UI 与文案：经典首次设置页与设置窗口的家里区块等待阶段显示配对码、登记目标与操作说明（把 6 位码交家里终端；不要发群）、指纹照旧显示；成功/失败/取消后配对码立即从界面与内存清除，不写日志/文件；behaviour 增加 pairing code 清除；移除 remote-code 文案；新增配对码被拒、没有确认成功、返回内容不对（旧网关无 pending）等说明；取消与失败保持原有绑定不变。
+    - 文档与发布准备：docs/public-access-runbook.md 与 tools/dsh-authgw/RUNBOOK.md 的远程登记说明由「只支持手机」更新为「手机 App 与桌面端」，补充桌面端要求（系统网络/Tailscale 已连到家里、内置家里根、系统钥匙串；本机 LAN 13082 流程不变）、电脑显示配对码/指纹核对与两段确认步骤；不把浏览器接入写进本次。
+    - 测试：主进程 enroll 远程协议单测（confirm/pair/pending/ack/receipt/签名/错误映射/旧网关）、HomeAccess/Binding 回滚与成功路径单测、renderer 配对码展示与清除/失败文案测试、变异演练、per-change 回归（590B，不含完整 e2e）、macOS 要求下的构建验证在发版阶段做。
+  why:
+    - 老板 2026-12-30 要求 Mac 桌面端也能远程绑定，作为恢复 Mac 访问的必要功能；80 后 Mac 不在设备名单、无设备证书，现有桌面端只支持 LAN 13082（src/main/home/enroll.ts），access.ts:135 直接拒绝远程码，因此必须扩展桌面端。
+    - 网关已实现远程两段确认协议（13083、confirm=ack-v1、pending/ack/receipt、域分隔签名），手机端已验证；桌面端只需复用同一协议并补本地回滚；不改网关/证书/准入可最小闭环，Mac 有系统 Tailscale（tailnet peer 在线）可到达 enrollhost:13083。
+    - 发版计划：与 home-route-manual-selection 一起纳入下一版（建议 1.27.0），先完成两项评审/回归、macOS 构建与包校验，再按固定发版流程发布并更新通道；本 change 只交付代码与测试，不执行发布。
+scope:
+  in:
+    - src/main/home/enroll.ts、types.ts、messages.ts：远程登记协议（preflight/pair/pending/ack/receipt、confirm=ack-v1、签名、错误映射）；保留本地 LAN 路径。
+    - src/main/home/access.ts、identity.ts、runtime.ts、src/main/view-state.ts：移除 remote-code 拒绝、两阶段保存与失败回滚（旧登记/配置/旧会话保留、新密钥丢弃）、等待步骤携带 pairing 信息、错误原因。
+    - src/renderer/src/home.ts 与 home.test.ts：配对码/目标/指纹展示与清除、失败文案、远程绑定流程 UI 测试。
+    - docs/public-access-runbook.md、tools/dsh-authgw/RUNBOOK.md：桌面端远程登记说明；不改网关 Go 代码。
+    - delta-spec：desktop-home-access 的 bind-by-paste 与 enrollment-checked（远程登记两段确认、配对码、回滚与旧网关失败）。
+    - 验证：vitest/typecheck/build 目标测试、变异演练、per-change 回归（590B）、范围/干净树门；macOS 真机安装/登记与包校验列入发版前步骤（不在本 change 命令中假装通过）。
+  out:
+    - 不改网关、证书、设备名单与准入；不改 Android/手机；不做浏览器接入/SSH 隧道/旧 13080/80/90/95/frp/ACL/SSH/防火墙/Redmi。
+    - 不做手动选路（另一个 change 单独实施，二者不混在同一 change）；不改变本机 LAN 13082 登记流程。
+    - 不发布、不合 main、不打 tag、不动更新通道；发布在两项 change 均完成评审/回归/包校验后按固定流程进行。
+    - 不做完整 e2e（按 per-change-no-full-e2e，完整 e2e 留发版前统一）；不改 DSH/DS Bot 本体。
+unchanged_behavior:
+  - 本机局域网登记（含电脑端 LAN 13082）的二维码/文字码流程、远程网关协议与手机端行为不变；桌面端未绑定时的普通地址/token 使用、绑定后的会话/更新/诊断/本地转发口不变。
+  - 配对码 6 位/3 次、128 位注册码、ECDSA 持有证明、终端 y、PROXY v2、13083 映射生命周期与两段确认签名/校验规则不变；不降低 TLS 信任（dsh 仍只信家里根+设备证书）。
+  - 已有绑定在远程登记失败时保持原样（配置、登记、会话、旧地址）；不写日志/文件/界面残留配对码与密钥。
