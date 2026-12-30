@@ -41,7 +41,7 @@ sections:
         3) `src/main/pixel-channels.ts` 增加 `homeSpeedTest: 'pixel:home-speed-test'` 及对应类型/导出；`src/main/pixel-ipc.ts` 的 deps 增加 `homeSpeedTest?(action: 'start' | 'cancel' | 'status'): SpeedTestState`，`ipc.handle` 处理器先做既有 sender 校验，再只接受三个动作（用固定哨兵拒绝其他值），返回 SpeedTestState（不含主机名/地址/证书/Cookie）；`src/main/index.ts` 的像素 deps 接到 HomeRuntime 的 start/cancel/state。
         4) `src/preload/pixel.ts` 增加 `homeSpeedTest(action: 'start' | 'cancel' | 'status'): Promise<SpeedTestState>` 调用 `PIXEL_CHANNELS.homeSpeedTest`，并将封闭清单注释改为 32 键（更新 `pixelApi` 类型/注释）；`src/renderer/pixel/env.d.ts` 的 `dshPixel` 类型补 `homeSpeedTest` 并把计数注释改为 32 键。不得暴露通用 invoke，不新增 DS-Bot 端点或白名单.
         5) 补测试：`src/main/pixel-ipc.test.ts` 新增标题 `pixel home speed test action is validated and returns state without addresses`（验证 start/cancel/status 三个动作正常、非法 action 与不可信 sender 被固定哨兵拒绝、不触发 DS-Bot 请求、返回对象不含地址/主机名/证书/Cookie）；`src/main/ipc.test.ts` 新增标题 `classic home speed test ipc starts and cancels without addresses`（验证经典 preload 对应 IPC 的启动/取消与返回值）。既有无头/像素 IPC 测试保持通过。提交涉及文件。 【预审修订】本任务还必须：① 在 `src/main/home/runtime.ts` 的 `view()` 返回中加入新增的 `speedTest: SpeedTestState`（空状态或当前状态），让 `npm run typecheck` 通过；② 同步更新 `src/main/ipc.test.ts` 与 `src/renderer/src/home.test.ts` 中构造完整 HomeView 的夹具，加入 `speedTest` 的空状态（`home.ts` 的 UI 行为仍留任务 3）；③ 在 `src/main/pixel-ipc.test.ts` 的精确通道清单数组中加入 `PIXEL_CHANNELS.homeSpeedTest`；④ 历史注释 `home-route-manual-selection 起 31 键` 可保留，但当前暴露面注释必须更新为 32 键（`src/preload/pixel.ts` 的「正式暴露面恰为 32 键」、`src/renderer/pixel/env.d.ts` 的现状注释在追加 `home-route-speed-test 起 32 键` 后含 `32 键`）。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
         set -e
