@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-comment-nits
+approach:
+  - 只改两行注释：`e2e/fake-dsh.ts` 的 `waitForApiQuiet` JSDoc 把「只可能误红，不假绿」改成「静默并未真正成立；提前返回是否会误红或漏判取决于具体断言，不能假定只误红」；`e2e/pixel-chat-ops.spec.ts` ⑨ 上方「所以……」改为「等预取全部到齐、waitForApiQuiet() 静默之后，……才只剩点击产生的那一份」。t1 静态 + typecheck + 定向 e2e 该 spec；t2 per-change 590B。
+decisions:
+  comment-wording-exact:
+    decision: 两行注释按铁匠 NIT 口径改写：JSDoc 不再断言「只可能误红，不假绿」；⑨ 上一行明确「等预取全部到齐、waitForApiQuiet() 静默之后」才成立
+    rationale: 与代码事实及铁匠独立探针一致（提前返回时静默未成立；⑨ 点击载荷与 room-1 预取相同）；不改任何逻辑。
+alternatives:
+  - option: 把 JSDoc 改成「只可能误红」之外的精确条款枚举
+    reason: 过度具体；一句话说明「结果取决于具体断言」即可。
+  - option: 同时改 `e2e/pixel-chat-ops.spec.ts:472` 的固定等待或其它残余
+    reason: 超出本单两行注释范围；另立按需。
+risks:
+  - 改了 `e2e/pixel-chat-ops.spec.ts` 注释 → t1 定向跑该 spec（10 passed）；t2 per-change 590B 无 e2e。
+  - 纯注释改动，对行为零影响；若静态断言不匹配（换行/全角标点）按 tasks 里的精确文本核。
+  - t2 仍可能撞外部争用或既有偶发；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
