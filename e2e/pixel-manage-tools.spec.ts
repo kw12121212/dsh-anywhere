@@ -298,8 +298,8 @@ test.describe('electron-office-manage-tools-ui', () => {
       await expect(s.page.getByTestId('browser-frame-img')).toBeVisible()
       await s.page.getByTestId('manage-browser-close').click()
 
-      const stdAll = s.mainStd.join('\n')
-      const consoleAll = s.consoleLogs.join('\n')
+      const stdAll = s.mainStd.join('')
+      const consoleAll = s.consoleLogs.join('')
       for (const needle of SENTINELS) {
         expect(stdAll).not.toContain(needle)
         expect(consoleAll).not.toContain(needle)

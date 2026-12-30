@@ -377,7 +377,7 @@ test.describe('electron-office-settings-ui', () => {
         SENTINEL_MCP_ENV,
         SENTINEL_MCP_HDR
       ]
-      const joinedOut = [...s.mainStd, ...s.consoleLogs].join('\n')
+      const joinedOut = [...s.mainStd, ...s.consoleLogs].join('')
       for (const n of needles) {
         expect(joinedOut).not.toContain(n)
       }
