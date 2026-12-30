@@ -28,5 +28,7 @@ contextBridge.exposeInMainWorld('dsh', {
   cancelBindHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeCancelBind),
   unbindHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeUnbind),
   setHomeRoute: (preference: RoutePreference): Promise<SaveResult> => ipcRenderer.invoke(IPC_CHANNELS.homeSetRoute, preference),
-  retryHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeRetry)
+  retryHome: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeRetry),
+  startHomeSpeedTest: (): Promise<boolean> => ipcRenderer.invoke(IPC_CHANNELS.homeSpeedTestStart),
+  cancelHomeSpeedTest: (): Promise<void> => ipcRenderer.invoke(IPC_CHANNELS.homeSpeedTestCancel)
 })

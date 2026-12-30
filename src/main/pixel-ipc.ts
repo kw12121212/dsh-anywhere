@@ -7,8 +7,9 @@ import type { ConnectionSnapshot } from './dsbot/connection'
 import { IPC_WHITELIST } from './dsbot/ipc-whitelist.generated'
 import { isRoutePreference } from './home/routes'
 import type { RoutePreference } from './home/routes'
+import type { SpeedTestState } from './home/types'
 import { isTrustedSender } from './ipc'
-import { PIXEL_CHANNELS } from './pixel-channels'
+import { PIXEL_CHANNELS, PIXEL_SPEED_TEST_ACTIONS } from './pixel-channels'
 import type {
   HarvestMark,
   PixelCallResult,
@@ -18,7 +19,8 @@ import type {
   PixelOfflineEnqueueItem,
   PixelOfflineEnqueueResult,
   PixelOfflineNewAttachment,
-  PixelOfflineQueueUsage
+  PixelOfflineQueueUsage,
+  PixelSpeedTestAction
 } from './pixel-channels'
 import { validAvatarState, type AvatarSaved } from './pixel-avatar'
 import { validHarvestMark } from './pixel-harvest'
@@ -59,6 +61,8 @@ export interface PixelIpcDeps {
   getHomeRoute?(): PixelHomeRoute
   setHomeRoute?(preference: RoutePreference): boolean
   retryHome?(): Promise<void>
+  /** 连接路线测速（route-speed-test）：执行动作后返回当时的状态；不触发端点调用。 */
+  homeSpeedTest?(action: PixelSpeedTestAction): SpeedTestState
   /** 白名单调用收到远端 bot/stale 后的回调：装配处用它静默补一次 state（paused-work-043）。 */
   onStale?(): void
   /** 管理写端点或 models {} 调用成功后的回调：由主进程静默补一次带 since/models 的 state，渲染层不自发 state。 */
@@ -606,6 +610,14 @@ export function registerPixelIpc(ipc: IpcRegistrar, deps: PixelIpcDeps): void {
   ipc.handle(PIXEL_CHANNELS.homeRetry, async (event, ...args): Promise<void> => {
     guard(event, args, 0)
     await deps.retryHome?.()
+  })
+  ipc.handle(PIXEL_CHANNELS.homeSpeedTest, (event, ...args): SpeedTestState => {
+    guard(event, args, 1)
+    const [action] = args
+    if (!PIXEL_SPEED_TEST_ACTIONS.includes(action as PixelSpeedTestAction)) {
+      throw new Error(REJECTED)
+    }
+    return deps.homeSpeedTest?.(action as PixelSpeedTestAction) ?? { phase: 'idle', results: [], fastest: null, fastestTtfb: null, cooldownMs: 0 }
   })
   ipc.handle(PIXEL_CHANNELS.fetchFile, async (event, ...args): Promise<PixelFileResult> => {
     guard(event, args, 1)

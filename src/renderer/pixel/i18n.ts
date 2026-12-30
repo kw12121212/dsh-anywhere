@@ -2116,6 +2116,16 @@ export interface SettingsStrings {
   homeRouteBackToAuto: string
   homeRouteDisabled: string
   homeRouteNotSaved: string
+  homeSpeedTestStart: string
+  homeSpeedTestCancel: string
+  homeSpeedTestRunning: string
+  homeSpeedTestCancelled: string
+  homeSpeedTestHint: string
+  homeSpeedTestDisabled: string
+  homeSpeedTestCooldown: (seconds: number) => string
+  homeSpeedTestResult: (route: string, connectMs: number, ttfbMs: number, speed: string) => string
+  homeSpeedTestFastest: string
+  homeSpeedTestFastestTtfb: string
   aboutHeading: string
   aboutCurrentVersion: string
   aboutLatestVersion: string
@@ -2280,6 +2290,16 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     homeRouteBackToAuto: '切回自动',
     homeRouteDisabled: '先绑定并登记设备证书后才能选择连接路线',
     homeRouteNotSaved: '没有保存连接路线，请重试',
+    homeSpeedTestStart: '测速',
+    homeSpeedTestCancel: '取消测速',
+    homeSpeedTestRunning: '正在测速…',
+    homeSpeedTestCancelled: '已取消测速，没有保留结果',
+    homeSpeedTestHint: '测速只做参考，不会改变当前路线或已保存的偏好',
+    homeSpeedTestDisabled: '先绑定并登记设备证书后才能测速',
+    homeSpeedTestCooldown: (seconds: number) => `${seconds} 秒后可以再次测速`,
+    homeSpeedTestResult: (route, connectMs, ttfbMs, speed) => `${route}：建连 ${connectMs} 毫秒，首字节 ${ttfbMs} 毫秒，速度 ${speed}`,
+    homeSpeedTestFastest: '平均速度第一',
+    homeSpeedTestFastestTtfb: '首字节最快',
     aboutHeading: '关于 DS Bot',
     aboutCurrentVersion: '当前版本',
     aboutLatestVersion: '最新版本',
@@ -2441,6 +2461,16 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     homeRouteBackToAuto: 'Back to automatic',
     homeRouteDisabled: 'Bind and register this device first to choose a connection route',
     homeRouteNotSaved: 'The connection route was not saved. Try again',
+    homeSpeedTestStart: 'Test speed',
+    homeSpeedTestCancel: 'Cancel speed test',
+    homeSpeedTestRunning: 'Testing speed…',
+    homeSpeedTestCancelled: 'Speed test cancelled. No results were kept',
+    homeSpeedTestHint: 'For reference only. This does not change the current route or your saved preference',
+    homeSpeedTestDisabled: 'Bind and register this device first to test speed',
+    homeSpeedTestCooldown: (seconds: number) => `You can test again in ${seconds} s`,
+    homeSpeedTestResult: (route, connectMs, ttfbMs, speed) => `${route}: connect ${connectMs} ms, first byte ${ttfbMs} ms, speed ${speed}`,
+    homeSpeedTestFastest: 'Fastest on average',
+    homeSpeedTestFastestTtfb: 'Quickest first byte',
     aboutHeading: 'About DS Bot',
     aboutCurrentVersion: 'Current Version',
     aboutLatestVersion: 'Latest Version',

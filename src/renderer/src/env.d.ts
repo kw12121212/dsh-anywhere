@@ -24,6 +24,8 @@ declare global {
       unbindHome(): Promise<void>
       setHomeRoute(preference: RoutePreference): Promise<SaveResult>
       retryHome(): Promise<void>
+      startHomeSpeedTest(): Promise<boolean>
+      cancelHomeSpeedTest(): Promise<void>
     }
   }
 }

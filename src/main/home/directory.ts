@@ -93,6 +93,11 @@ export class HomeDirectory {
     return this.discovery?.dsh.port ?? DSH_PORT
   }
 
+  // dshRoutes 是 dsh 现在可走的路线，供测速使用；不刷新发现内容。
+  get dshRoutes(): Route[] {
+    return this.target(this.config.host, this.dshPort)?.routes ?? []
+  }
+
   // fetched 供界面显示获取时间，以及是否在用旧地址。
   get fetched(): { atMs: number; stale: boolean } | null {
     return this.cache === null ? null : { atMs: this.cache.fetchedAtMs, stale: !this.fresh(this.cache) }

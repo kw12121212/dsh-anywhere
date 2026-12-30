@@ -1,5 +1,5 @@
 import type { ConnectionSnapshot } from '../../main/dsbot/connection'
-import type { RoutePreference } from '../../main/home/types'
+import type { RoutePreference, SpeedTestState } from '../../main/home/types'
 import type {
   AvatarSaved,
   HarvestMark,
@@ -17,7 +17,8 @@ import type {
   PixelOfflineEnqueueResult,
   PixelOfflineNewAttachment,
   PixelOfflineQueueUsage,
-  PixelQueuedAttachmentMeta
+  PixelQueuedAttachmentMeta,
+  PixelSpeedTestAction
 } from '../../main/pixel-channels'
 
 export type {
@@ -31,9 +32,10 @@ export type {
 
 // 像素办公室页面专用 preload（src/preload/pixel.ts）经 contextBridge 暴露的 API。
 // 暴露面是封闭集合（electron-layout-security：dsbot-ipc-generated-whitelist 与
-// pixel-renderer-preload-separate 的 delta，electron-offline-first 起 28 键，home-route-manual-selection 起 31 键）：白名单调用、连接控制，
+// pixel-renderer-preload-separate 的 delta，electron-offline-first 起 28 键，home-route-manual-selection 起 31 键，
+// home-route-speed-test 起 32 键）：白名单调用、连接控制，
 // 两条只读数据订阅（onTeam / onNotices：只读、单向、无参数、不触发端点调用、不暴露写能力），
-// 只读写主进程本地离线库 / 队列 / 私有附件目录的离线通道，以及只操作本机路线偏好与家里连接的 3 个接口（都不触发端点调用）。
+// 只读写主进程本地离线库 / 队列 / 私有附件目录的离线通道，只操作本机路线偏好与家里连接的 3 个接口，以及连接路线测速（都不触发端点调用）。
 export interface PixelTeamPayload {
   revision?: unknown
   bots?: unknown
@@ -101,6 +103,8 @@ declare global {
       getHomeRoute?(): Promise<PixelHomeRoute>
       setHomeRoute?(preference: RoutePreference): Promise<boolean>
       retryHome?(): Promise<void>
+      /** 连接路线测速（route-speed-test）：开始、取消或读取状态；状态不含家里主机名、地址与凭据。 */
+      homeSpeedTest?(action: PixelSpeedTestAction): Promise<SpeedTestState>
       fetchFile?(filePath: string): Promise<PixelFileResult>
       /** 离线入队（electron-offline-first）：可带附件；只写主进程本地队列，不触发 DS-Bot 请求。 */
       offlineEnqueue?(item: PixelOfflineEnqueueItem): Promise<PixelOfflineEnqueueResult>

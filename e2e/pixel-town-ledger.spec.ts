@@ -233,9 +233,9 @@ test('在线后自动记成长账本：usage 只读且 payload 仅 timeZone、�
   expect(writeCalls()).toEqual([])
   expect(pageErrors).toEqual([])
 
-  // preload 恰 31 键（pixel-renderer-preload-separate；electron-offline-first 起由 23 扩为 28，home-route-manual-selection 起扩为 31）
+  // preload 恰 32 键（pixel-renderer-preload-separate；electron-offline-first 起由 23 扩为 28，home-route-manual-selection 起扩为 31，home-route-speed-test 起扩为 32）
   const pixelKeys = await page.evaluate(() => Object.keys((window as unknown as { dshPixel?: Record<string, unknown> }).dshPixel ?? {}).filter((k) => k !== 'offlineSetSimulated').length)
-  expect(pixelKeys).toBe(31)
+  expect(pixelKeys).toBe(32)
 })
 
 test('usage 降级（失败 / not-found / 畸形）下账本仍写入只完成任务缓存、interactionDays 为 0、无 pageerror、零写端点与零离线队列动作', async () => {

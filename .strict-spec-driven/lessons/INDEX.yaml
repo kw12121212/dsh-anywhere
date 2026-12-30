@@ -869,7 +869,7 @@ categories:
     dom-04ecd5:
       title: 固定等待、固定拍数或「一段时间没在动」的静止窗口都不能证明异步更新已落地：要等持久状态变化（文本、DOM 条件、与更新前基准帧不同）
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/dom-04ecd5.yaml
     e2e-98a647:
       title: e2e 轮询「一段时间内有无变化」时每轮只采样一小段、两轮之间有空隙会漏掉更新：要在页面内连续采样、不留空隙
@@ -1001,6 +1001,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-0e79c0.yaml
+    lesson-1d6b8f:
+      title: 用短字符串「不含」来断言某条数据没有残留时，同一文件里的随机十六进制值会偶然含有它
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-1d6b8f.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

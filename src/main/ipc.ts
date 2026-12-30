@@ -85,6 +85,9 @@ export interface LocalPageIpcDeps {
   // 路线偏好（manual-route-choice）：保存只对下一次连接生效；retryHome 立即按现在的偏好重连。
   setHomeRoute(preference: RoutePreference): SaveResult
   retryHome(): Promise<void>
+  // 连接路线测速（route-speed-test）：不能开始时返回 false；进度与结果经 getHome 与 home:view 给出。
+  startHomeSpeedTest(): boolean
+  cancelHomeSpeedTest(): void
 }
 
 // registerLocalPageIpc 注册设置窗口的全部 IPC：每个处理函数先校验发送方是允许来源的主 frame，
@@ -186,5 +189,13 @@ export function registerLocalPageIpc(ipc: IpcRegistrar, deps: LocalPageIpcDeps):
   ipc.handle(IPC_CHANNELS.homeRetry, (event, ...args) => {
     guardNoArgs(event, args)
     return deps.retryHome()
+  })
+  ipc.handle(IPC_CHANNELS.homeSpeedTestStart, (event, ...args) => {
+    guardNoArgs(event, args)
+    return deps.startHomeSpeedTest()
+  })
+  ipc.handle(IPC_CHANNELS.homeSpeedTestCancel, (event, ...args) => {
+    guardNoArgs(event, args)
+    deps.cancelHomeSpeedTest()
   })
 }

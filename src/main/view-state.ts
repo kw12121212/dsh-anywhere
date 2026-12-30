@@ -1,4 +1,4 @@
-import type { Pairing, RoutePreference } from './home/types'
+import type { Pairing, RoutePreference, SpeedTestState } from './home/types'
 import type { FailureReason } from './probe'
 
 export type UiMode = 'pixel' | 'classic'
@@ -29,6 +29,8 @@ export interface HomeView {
   routeProblem: string | null
   // 已绑定并登记了设备证书，才能选路线。
   routeSelectable: boolean
+  // 连接路线测速，只在内存里。
+  speedTest: SpeedTestState
   fetchedAt: number | null
   stale: boolean
   step: { kind: 'idle' } | { kind: 'waiting'; fingerprint: string | null; pairing?: Pairing } | { kind: 'failed'; message: string }
@@ -56,5 +58,7 @@ export const IPC_CHANNELS = {
   homeCancelBind: 'home:cancel-bind',
   homeUnbind: 'home:unbind',
   homeSetRoute: 'home:set-route',
-  homeRetry: 'home:retry'
+  homeRetry: 'home:retry',
+  homeSpeedTestStart: 'home:speed-test-start',
+  homeSpeedTestCancel: 'home:speed-test-cancel'
 } as const

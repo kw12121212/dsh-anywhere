@@ -1,7 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ConnectionSnapshot } from '../main/dsbot/connection'
 import { IPC_WHITELIST } from '../main/dsbot/ipc-whitelist.generated'
-import type { RoutePreference } from '../main/home/types'
+import type { RoutePreference, SpeedTestState } from '../main/home/types'
 import { PIXEL_CHANNELS, PIXEL_OFFLINE_SIM_ARG } from '../main/pixel-channels'
 import type {
   AvatarSaved,
@@ -18,7 +18,8 @@ import type {
   PixelOfflineCacheHit,
   PixelOfflineEnqueueItem,
   PixelOfflineEnqueueResult,
-  PixelOfflineQueueUsage
+  PixelOfflineQueueUsage,
+  PixelSpeedTestAction
 } from '../main/pixel-channels'
 
 // 像素办公室页面专用 preload（electron-layout-security/pixel-renderer-preload-separate）：只暴露
@@ -51,7 +52,7 @@ function readonlySubscription<T>(channel: string): (listener: (payload: T) => vo
   }
 }
 
-// 正式暴露面恰为 31 键（28 键加 home-route-manual-selection 的 3 个本机连接路线接口）。
+// 正式暴露面恰为 32 键（28 键加 home-route-manual-selection 的 3 个本机连接路线接口与 home-route-speed-test 的 1 个测速接口）。
 const pixelApi: Record<string, unknown> = {
   call: (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
     if (!CALLABLE.has(endpoint)) {
@@ -78,6 +79,8 @@ const pixelApi: Record<string, unknown> = {
   getHomeRoute: (): Promise<PixelHomeRoute> => ipcRenderer.invoke(PIXEL_CHANNELS.homeRouteGet),
   setHomeRoute: (preference: RoutePreference): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.homeRouteSet, preference),
   retryHome: (): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.homeRetry),
+  // 连接路线测速（route-speed-test）：开始、取消或读取状态；不触发端点调用，动作由主进程校验，状态不含地址与凭据。
+  homeSpeedTest: (action: PixelSpeedTestAction): Promise<SpeedTestState> => ipcRenderer.invoke(PIXEL_CHANNELS.homeSpeedTest, action),
   fetchFile: (filePath: string): Promise<PixelFileResult> => ipcRenderer.invoke(PIXEL_CHANNELS.fetchFile, filePath),
   // 离线发送队列（electron-offline-first）：可带 ≤5 个附件（data 为 base64）；返回 { ok, reason? } 供页面决定是否保留输入与附件栏。
   offlineEnqueue: (item: PixelOfflineEnqueueItem): Promise<PixelOfflineEnqueueResult> =>
