@@ -120,3 +120,15 @@ rules:
         - 'it(用例名, { timeout: 60_000 }, fn)：只给这一条用例显式预算，上方注释写明约 200 次逐条事务落盘、历史最慢 31875ms、断言上限逻辑不测耗时'
       bad:
         - 把 vitest.config.mts 的 testTimeout 从 15_000 改成 60_000；或给用例加 retries 让争用下的超时靠重跑变绿；或同文件所有用例统一加 60s
+  source-text-assertions-strip-comments:
+    strength: SHOULD
+    statement: 读源码文本按片段做结构断言（次序 inOrder、计数 count、子串仍在）的守卫测试，匹配前必须先去掉行注释与空行再断言，不得直接在原文上 indexOf 或计数：原文里被整行注释掉的守卫语句仍含片段子串，会让「子串仍在」「恰 N 处」假绿；注释里只是提到片段，又会让计数误红。去注释实现须先识别字符串字面量再识别行注释符（字符串里的不被当注释截断），并配可失败的最小样本自检（见 lesson lesson-a7d152）。验证须含两个方向的变异：把守卫语句整行注释掉须红、只加一行提到片段的注释须绿。只承诺行注释，块注释不在保证内，CLOSURE 须写明边界。
+    rationale: fix-android-open-part-order-lock 给 ChatController.openPart 与 send() 回最新段写次序锁（inOrder + count 各恰 1 处）时，铁匠 R1 NIT 1 发现初版直接在原文上匹配：把 invalidate(id) 整行注释掉（等于关掉守卫）新用例仍 5 passed——注释行含片段子串、计数仍 1；只加一行提到 invalidate(id) 的注释反而误红（计数 2）。改用文件里现成的 statements() 先去行注释再断言后，注释掉转红、只加注释转绿；实施者用初版测试文件配同一变异做前后对照（假绿 5 passed 转红、误红 1 failed 转绿、send() 换序未锁 5 passed 转红），铁匠 R2 用 HEAD 真实测试重跑 openPart 6 种与 send() 6 种都只红该条。残余：statements() 只去行注释，块注释掉 invalidate(id) 实测仍绿，属既有 helper 边界（两处现在都没有块注释），不返工。
+    enforcement:
+      method: review
+      detail: 评审核四点：① 被审的源码结构断言在 indexOf / count 之前确实先经去注释处理（文件里现成的 statements() 或等价 helper），而不是直接匹配 funBody / braceBlock 的原文；② 去注释 helper 先识别字符串字面量再识别行注释（字符串里的双斜线不被当注释截断）；③ 变异证据含两个方向——守卫语句整行注释掉须红、只加一行提到片段的注释须绿；④ CLOSURE 写明只保证行注释、块注释不在保证内，不写「注释掉一定会红」。
+    examples:
+      good:
+        - 'const body = statements(funBody(src, ''fun openPart(partIndex: Int, total: Int) {'')).join(''\n'')；inOrder(body, [...]) 与 count(body, ''invalidate(id)'') === 1 都在去注释后的 body 上做'
+      bad:
+        - const body = funBody(src, '...')；inOrder(body, [...]) 与 count(body, 'invalidate(id)') === 1 直接在原文上匹配——把 invalidate(id) 整行注释掉仍绿、只加一行提到它的注释反而红
