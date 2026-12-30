@@ -9,11 +9,11 @@ standard:
 rules:
   ci-regression-verbatim:
     strength: MUST
-    statement: 完整回归命令（config.yaml review_evidence.project_regression.command）必须在本地完整逐字执行作为评审与归档证据，不得拆分、改写或省略覆盖率门槛；回归测试不得放上 GitHub Actions，CI 工作流只承担打包
-    rationale: 回归转本地执行后，防平台特定回归逃逸的手段从 CI 矩阵改为本地完整跑同一命令；命令被拆改仍是最大风险，须以 config.yaml 单一来源与结构断言锁死
+    statement: 完整回归命令（config.yaml review_evidence.project_regression.command）保持单一来源：发版前回归必须本地完整逐字执行一次（含完整 e2e，scripts/release.mts 的 regression 步骤原样执行该命令）；普通变更的评审与归档证据使用 per-change 回归命令——从该命令去掉 `xvfb-run -a npm run test:e2e && ` 这一段，其余步骤、顺序与覆盖率门槛逐字不变，不得再拆改或省略其它步骤；回归测试不得放上 GitHub Actions，CI 工作流只承担打包
+    rationale: 回归转本地执行后，防平台特定回归逃逸的手段从 CI 矩阵改为本地跑同一命令；命令被拆改仍是最大风险，须以 config.yaml 单一来源与结构断言锁死。老板 2026-12-30 11:05 定：普通变更不再做 e2e 测试验收（只做常规单元测试覆盖），完整 e2e 留到发布新版本前跑一次以提升效率；per-change 回归仍保留除 e2e 外全部步骤与覆盖率门槛，完整回归仍由发版前 regression 逐字执行。
     enforcement:
       method: test
-      detail: scripts/workflows.test.mts 断言 .github/workflows 只含 package.yml 与 release.yml（回归工作流不得回流），并断言 config.yaml 回归命令保留 npm ci、typecheck、build、test:coverage、test:e2e 全工具链步骤
+      detail: scripts/workflows.test.mts 断言 .github/workflows 只含 package.yml 与 release.yml（回归工作流不得回流），并断言 config.yaml 回归命令保留 npm ci、typecheck、build、test:coverage、test:e2e 全工具链步骤（完整回归供发版前执行）；每个变更的 tasks.yaml t2 门与主仓回归按 per-change 回归命令（完整命令去掉 `xvfb-run -a npm run test:e2e && ` 段）执行并注明「完整 e2e 留发版前」；修改 e2e spec 的变更按 per-change-no-full-e2e 的例外另跑所改 spec 的定向 e2e。
   ci-workflow-lint:
     strength: MUST
     statement: 对 .github/workflows/ 下工作流文件的每次变更，在提交前必须通过 actionlint 本地校验
@@ -144,3 +144,15 @@ rules:
         - 'const message = `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}\n--- 现场诊断 ---\n${diag}`；console.error(message)；throw new Error(message)'
       bad:
         - catch (err) { const diag = await loadFailedDiagnostics(page, app); throw new Error(`…\n--- 现场诊断 ---\n${diag}`) }——finally 的 app.close() 挂死时，报告只剩 Test timeout of 60000ms exceeded，诊断整段丢失
+  per-change-no-full-e2e:
+    strength: MUST
+    statement: 普通变更的验收与主仓回归不再跑完整 e2e（226 条）：只跑常规单元测试与静态验收（vitest 覆盖率、typecheck、build、android/core、Go 5、像素校验与各 scripts 守卫测试，即 per-change 回归命令）；完整 e2e 只在发版前跑一次。例外：本身修改 e2e spec 文件的变更可只跑所改 spec 的定向 e2e（`xvfb-run -a npm run test:e2e -- <spec>`），不跑完整 e2e；不涉及 e2e 文件的行为变更不跑 e2e。
+    rationale: 老板 2026-12-30 11:05 定：普通变更不再做 e2e 测试验收，只做常规单元测试覆盖，完整 e2e 留到发布新版本前做一次，以提升效率（完整 e2e 约 10–11 分钟/单）。
+    enforcement:
+      method: review
+      detail: 评审每个变更的 tasks.yaml 与门日志：普通变更的 t2 与主仓回归门只含 per-change 回归（无完整 e2e）并注明「完整 e2e 留发版前」；改了 e2e spec 的变更若跑 e2e，只能跑所改 spec 的定向 e2e；发版前 regression 仍由 scripts/release.mts 原样执行 config.yaml 完整回归命令（含完整 e2e），不得回退。
+    examples:
+      good:
+        - 普通变更 t2 用 per-change 回归（去 e2e 段）+ 注明完整 e2e 留发版前；改了 e2e/mode-switcher.spec.ts 的变更额外只跑该 spec 的定向 e2e
+      bad:
+        - 普通变更的 t2 或主仓回归仍跑 npm run test:e2e（完整 226 条）；或把 config.yaml 完整回归命令里的 e2e 段删掉（发版前回归随之失去完整 e2e）
