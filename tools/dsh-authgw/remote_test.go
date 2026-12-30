@@ -42,11 +42,16 @@ func (d *remoteDevice) signed(token string) enrollRequest {
 
 // request 是带配对码承诺的登记请求。
 func (d *remoteDevice) request(token string) remoteEnrollRequest {
-	return remoteEnrollRequest{d.signed(token), pairCommit(token, pairCode)}
+	return d.requestWith(token, pairCommit(token, pairCode))
+}
+
+// requestWith 与新版 App 一样声明支持两段确认，承诺由调用方给出。
+func (d *remoteDevice) requestWith(token, pair string) remoteEnrollRequest {
+	return remoteEnrollRequest{d.signed(token), pair, remoteConfirmCapability}
 }
 
 func (d *remoteDevice) preflight(token string) (int, string, error) {
-	return d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll/preflight", d.signed(token))
+	return d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll/preflight", d.requestWith(token, ""))
 }
 
 // send 先写 prefix（通常是 PROXY 头）再握手。err 不为 nil 表示没有得到 HTTP 响应。

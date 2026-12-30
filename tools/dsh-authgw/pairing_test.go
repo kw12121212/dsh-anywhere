@@ -95,7 +95,7 @@ func TestRemotePairingRequiredAndBadCommit(t *testing.T) {
 	_, token, result := r.remoteWindow(t.Context(), func(e controlEvent) string { asked <- e.Event; return "y" })
 	good := pairCommit(token, pairCode)
 	for name, pair := range map[string]string{"没有承诺": "", "明文码": pairCode, "太短": good[1:], "太长": good + "0", "大写": strings.ToUpper(good), "不是十六进制": strings.Repeat("g", 64), "带换行": good + "\n"} {
-		s, body, err := d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll", remoteEnrollRequest{d.signed(token), pair})
+		s, body, err := d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll", d.requestWith(token, pair))
 		if err != nil || s != 400 || errorCode(body) != "bad_pair" {
 			t.Errorf("%s: %d %s %v", name, s, body, err)
 		}
@@ -220,7 +220,7 @@ func TestRemotePairingAnySourceSameChecks(t *testing.T) {
 		for name, tc := range map[string]struct {
 			body remoteEnrollRequest
 			code string
-		}{"注册码": {d.request(strings.Repeat("0", 32)), "bad_token"}, "私钥证明": {stolen, "bad_proof"}, "配对码": {remoteEnrollRequest{enrollRequest: d.signed(token)}, "bad_pair"}} {
+		}{"注册码": {d.request(strings.Repeat("0", 32)), "bad_token"}, "私钥证明": {stolen, "bad_proof"}, "配对码": {d.requestWith(token, ""), "bad_pair"}} {
 			if s, body, err := d.send(header, "POST", "/enroll", tc.body); err != nil || s == 200 || errorCode(body) != tc.code {
 				t.Errorf("%s 缺%s: %d %s %v", source, name, s, body, err)
 			}
@@ -252,7 +252,7 @@ func TestRemotePairingAuditHasNoSecrets(t *testing.T) {
 		return "y"
 	})
 	d.preflight(token)
-	d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll", remoteEnrollRequest{d.signed(token), pairCode})
+	d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll", d.requestWith(token, pairCode))
 	_, body, err := d.submit(token)
 	if err != nil || <-result != nil {
 		t.Fatal("登记没有成功")
