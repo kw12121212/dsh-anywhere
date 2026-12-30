@@ -121,7 +121,7 @@ sections:
         - 像素测试：在 src/renderer/pixel 下新增 `HomeRouteSettings.test.tsx` 或扩展现有设置页组件测试，覆盖「连接路线」区渲染、选择调用 IPC、失败原因与按钮行为、禁用提示（mock IPC）；断言文案可经 SETTINGS_STRINGS[lang] 或 data-testid。
         - 运行 `npm run typecheck`、`node scripts/pixel-i18n-scan.mts`、`npx vitest run src/renderer/src/home.test.ts src/renderer/pixel`；全绿。提交渲染层改动。
         若需要新增/改动像素通道或主进程 handler，一并提交并说明。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
         set -e
