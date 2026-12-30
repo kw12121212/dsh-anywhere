@@ -224,7 +224,7 @@ sections:
         ② 禁改（不得出现在 diff）：`tools/`（含 gateway/diagserve 等）、`docs/`、`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`.strict-spec-driven/specs/`、`.strict-spec-driven/tech/`、`.strict-spec-driven/scenes/`、`.strict-spec-driven/lessons/`、`.strict-spec-driven/roadmap/`、`src/main/dsbot/`、`src/renderer/src/` 其他文件、`android/app/` 其他文件、`e2e/` 其他文件、`main`/`tag`/更新通道。任何 `main`/`tag`/发布动作都不在本任务。
         ③ `git status --porcelain` 为空。跑前提交所有改动与证据。
         ④ 跑完本任务命令并用 `strict-spec-cli apply home-route-speed-test` 标记后，再跑 `strict-spec-cli verify home-route-speed-test`，确认 valid:true、9/9 complete、0 pending、0 open；贴原样 JSON 与文件清单/退出码。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-speed-test"
         set -e
