@@ -20,7 +20,7 @@ sections:
         - `remote response without pending is rejected`
         - `remote enroll signature vector matches mobile`
         并断言远程请求带 confirm=ack-v1、配对码承诺正确、ack/receipt 请求路径与签名、本地码不发 confirm/pair/ack。提交主进程协议/类型/文案与测试。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-desktop-remote-enrollment"
         set -e
