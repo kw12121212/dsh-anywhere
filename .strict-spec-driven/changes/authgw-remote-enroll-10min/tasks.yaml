@@ -40,7 +40,7 @@ sections:
         ③ 在远程登记节（13083 那段之后）补明端到端边界（1–2 句，必须含「330 秒」与「5 分 30 秒」，且不要出现「满 5 分钟」）：网关 10 分钟窗口覆盖从开窗到手机提交的总时长，但既有手机 App（1.26.0 及之前）在提交 `/enroll` 后的单次读取上限仍为 330 秒（5 分 30 秒），所以手机提交之后仍须在 5 分钟内完成配对码录入与指纹确认；客户端等待上限与提示文案放宽留待后续客户端版本。
         ④ 复核 docs/public-access-runbook.md 与 tools/dsh-authgw/RUNBOOK.md 中所有「5 分钟」：远程登记相关改 10 分钟；本地登记若有 5 分钟描述保留。不改 tools/dsh-authgw/RUNBOOK.md，若无需改则保持原样。
         提交文档改动。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-remote-enroll-10min" && grep -q '最长 10 分钟' docs/public-access-runbook.md && grep -q '满 10 分钟' docs/public-access-runbook.md && grep -q '330 秒' docs/public-access-runbook.md && grep -q '5 分 30 秒' docs/public-access-runbook.md && ! grep -q '（最长 5 分钟）临时新增' docs/public-access-runbook.md && ! grep -q '满 5 分钟' docs/public-access-runbook.md && grep -q '最长 5 分钟' tools/dsh-authgw/main.go && grep -q '最长 10 分钟' tools/dsh-authgw/main.go
   Testing:
     mutation-drill:
