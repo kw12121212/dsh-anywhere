@@ -436,7 +436,7 @@ test.describe('electron-office-chat-ops-wiring', () => {
   test('⑨ 群聊看图调用 image { sessionId: roomId, attachmentId } 并打开放大灯箱', async () => {
     // 主进程会对各会话页内的图片做预取（electron-offline-first），image 请求不再只有点击产生的那一次。
     // 先等预取全部到齐再取基线：调度器（src/main/pixel-sync.ts 的 schedule/known）按目标去重（在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次），
-    // 所以窗口内新增的 image 请求只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。
+    // 等预取全部到齐、waitForApiQuiet() 静默之后，窗口内新增的 image 请求才只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。
     // 6 = 本夹具 4 个 bot + 2 个 room 共 6 个会话的图片预取目标；夹具会话数变化时同步改这个数。
     await expect
       .poll(() => new Set(s.payloadsOf('image').map((p) => p['sessionId'])).size, { timeout: 20_000 })
