@@ -11,6 +11,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
 
@@ -132,9 +133,11 @@ async function openSettingsSession(options: { readOnly?: boolean; withRecoveryAn
     timeout: 30_000
   })
   const mainStd: string[] = []
+  const stdoutDecoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
+  const stderrDecoder = new StringDecoder('utf8')
   const proc = app.process()
-  proc.stdout?.on('data', (d) => mainStd.push(String(d)))
-  proc.stderr?.on('data', (d) => mainStd.push(String(d)))
+  proc.stdout?.on('data', (d) => mainStd.push(stdoutDecoder.write(d)))
+  proc.stderr?.on('data', (d) => mainStd.push(stderrDecoder.write(d)))
 
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined

@@ -4,6 +4,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
@@ -175,9 +176,11 @@ async function openOpsSession(options: { langEnv?: string; readOnly?: boolean; t
   seedPixelMode(userDataDir)
   const app = await electron.launch({ args: ['.', OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
   const mainStd: string[] = []
+  const stdoutDecoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
+  const stderrDecoder = new StringDecoder('utf8')
   const proc = app.process()
-  proc.stdout?.on('data', (d) => mainStd.push(String(d)))
-  proc.stderr?.on('data', (d) => mainStd.push(String(d)))
+  proc.stdout?.on('data', (d) => mainStd.push(stdoutDecoder.write(d)))
+  proc.stderr?.on('data', (d) => mainStd.push(stderrDecoder.write(d)))
 
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined

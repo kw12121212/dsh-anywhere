@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-stream-stringdecoder
+approach:
+  - 5 个 spec 的 8 个流监听各配独立 `StringDecoder('utf8')`（stdout/stderr 不共用），`decoder.write(chunk)` 替代逐块 `toString`/`String`；Node 探针对照（拆字节旧乱码、新正常）＋静态断言＋t1 定向 e2e 五个 spec；t2 per-change 590B 回归（无完整 e2e）。
+decisions:
+  per-stream-decoder:
+    decision: 每个流（stdout / stderr）各自一个 `new StringDecoder('utf8')`，`decoder.write(chunk)` 替代逐块 `toString()` / `String(d)`
+    rationale: 两个流的块边界相互独立，共用一个 decoder 会把一个流的半个 UTF-8 序列与另一个流的字节拼错；每流一个才能正确解码跨块多字节字符。
+  all-five-specs:
+    decision: lesson 点名的两处（`mode-switcher`、`home-access`）与另外三处同型 `String(d)`（`pixel-chat-ops`、`pixel-manage-tools`、`pixel-settings`）一并改
+    rationale: lesson `applies_when` 覆盖全部 8 处监听；只改两处会留同类尾巴。
+  inline-decoder:
+    decision: 不新增共享 helper 文件，就地各 spec 内小改
+    rationale: 每处 2–3 行；新增 helper 需额外测试与跨 spec 影响，超出本单最小改动。
+alternatives:
+  - option: 把 Buffer 全部拼接后再统一 toString
+    reason: 要保留 Buffer 数组并在使用时（或诊断取末尾）重新拼接，改动更大；StringDecoder 更直接且按流保持顺序。
+  - option: 只改 lesson 点名的两处
+    reason: 另三处 `String(d)` 同样逐块 Buffer→字符串，会留同类尾巴。
+  - option: 新增 e2e 共享 helper 函数收流
+    reason: 最小改动即可；需要时另立单。
+risks:
+  - 改 5 个 e2e spec：t1 定向跑这 5 个 spec（同一把 e2e 锁；期望全过、0 failed，passed 数实报，home-access 可能有 1 条 keyring 条件 skip 照实记录），耗时约 4–6 分钟。
+  - 对完整 UTF-8 块文本与旧写法相同（`decoder.write` 对完整字符返回同文本）；只修正跨块多字节字符。
+  - 探针为 Node 级证明（不启 Electron）；真实链路由 t1 定向 e2e 覆盖。
+  - t2 per-change 590B 回归仍可能撞既有 vitest 偶发（`ChatPanel.test.tsx:252` 等）；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
