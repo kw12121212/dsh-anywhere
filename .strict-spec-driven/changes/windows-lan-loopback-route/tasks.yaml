@@ -115,7 +115,7 @@ sections:
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
     scope-and-clean-gate:
       text: 范围与干净树门（提交全部改动后跑）：以 `git merge-base HEAD dev` 为基线列出 changed files，必须全部落在白名单：`.strict-spec-driven/changes/windows-lan-loopback-route/`、`tools/dsh-authgw/{main.go,RUNBOOK.md,cli_test.go,rig_test.go,loopback_direct_test.go}`、`docs/public-access-runbook.md`、`src/main/home/{routes,directory,types}.ts`、`src/main/home/{lan-loopback,routes}.test.ts`；禁止 `android/`、`e2e/`、`package*.json`、主规格/技术标准/场景/教训/roadmap、`tools/{diagfix,diagserve,dsh-relay,dsh-access}/`、`src/{preload,renderer}/` 等其它文件；`git status --porcelain` 为空。先跑本命令确认 `SCOPE_OK`，再 `strict-spec-cli apply windows-lan-loopback-route`，最后 `strict-spec-cli verify windows-lan-loopback-route` 贴原样 JSON（要求 valid:true、6/6 complete、0 pending、0 open）、文件清单与退出码。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
         set -e
