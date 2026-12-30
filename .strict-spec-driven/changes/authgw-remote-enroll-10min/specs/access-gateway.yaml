@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: access-gateway
+operations:
+  ADDED: {}
+  MODIFIED:
+    home-only-enrollment:
+      strength: MUST
+      statement: 新设备默认只能在家里终端运行登记命令期间注册：注册口只在命令运行时监听局域网地址，最长 5 分钟，注册码 128 位随机且只能用一次，设备须证明持有私钥，终端显示设备名与公钥指纹并由人输入 y 后才签发；没有跳过确认的选项。显式远程登记是一次性临时例外：终端运行远程登记命令的同一窗口内，只在 tailnet 上临时新增专用登记口（13083）的映射，窗口最长 10 分钟；仍使用同一一次性注册码、私钥持有证明与人工确认；命令退出、拒绝、超时或中断时立即删除映射并关闭注册口。拒绝、超时、命令退出时不返回任何证书或密钥，注册口立即关闭。动态码密钥只在成功响应中出现一次。
+      scenarios:
+        approved:
+          - GIVEN: 登记命令在等待
+          - WHEN: 新设备用注册码提交公钥与证明，终端输入 y
+          - THEN: 设备得到证书与动态码密钥并可登录，注册口关闭
+        declined:
+          - GIVEN: 登记命令在等待
+          - WHEN: 终端输入 y 以外的内容
+          - THEN: 设备得到拒绝，不含证书与密钥，注册码作废
+        command-exits:
+          - GIVEN: 登记命令在等待
+          - WHEN: 命令被中断
+          - THEN: 注册口在 1 秒内不可连接
+        remote-approved:
+          - GIVEN: 远程登记命令在等待，且来源是被允许的节点
+          - WHEN: 该节点经 13083 登记口用注册码提交公钥与证明，老板在运维私聊确认指纹且终端输入 y
+          - THEN: 设备得到证书与动态码密钥并可登录，登记口与 13083 临时映射关闭
+        remote-command-exits:
+          - GIVEN: 远程登记命令在等待
+          - WHEN: 命令被中断或超过 10 分钟
+          - THEN: 登记口在 1 秒内不可连接，13083 临时映射被移除
+  REMOVED: {}
