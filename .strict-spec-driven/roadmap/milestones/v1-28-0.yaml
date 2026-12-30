@@ -37,37 +37,37 @@ intake_questions:
     question: 1.28.0 发布后是否批准更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端，并重启网关守护进程一次（让同机 Windows 本机登记与 LAN 回环入口都生效）？
     context: 两项 Windows 修复都在 1.28.0 中：fix-windows-local-enrollment-unreachable 已归档合入 dev（2c7f8131），只需更新 dsh-authgw（onboard 行为）与 Windows 桌面端，网关守护进程无需为其重启；windows-lan-loopback-route 新增网关回环受信入口，必须更新 dsh-authgw 并重启一次网关守护进程才会监听该回环入口，桌面端也需要新版；重启会短暂中断现有连接。旧登记码已失效不可复用。
     impact: 决定 Windows 本机登记与同机 LAN 路线两个 bug 何时真正可用；部署与网关重启属生产操作需单独批准并安排维护窗口。
-    recommendation: 可选 A：随 1.28.0 发布获批后更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端，并在低峰窗口重启网关守护进程一次，随后做本机登记与同机 LAN 真机验收（推荐；不改 13080、前门、证书、准入、dsh-web，保留旧二进制与回退点，影响为一次短暂连接中断）；可选 B：只更新 Windows 桌面端与 dsh-authgw 文件但不重启网关守护进程（本机登记可生效，但 LAN 回环入口不会监听，LAN bug 仍存在）；可选 C：不更新 GAMEPC（两个 Windows bug 都不生效）。成本：A 约一次批准部署、一次守护进程重启与两项真机验收；风险：A 重启短暂中断现有连接、需核对校验和与回退，B 功能不完整，C 功能不生效。建议 A。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：随 1.28.0 发布获批后更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端，并在低峰窗口重启网关守护进程一次，随后做本机登记与同机 LAN 真机验收（推荐；不改 13080、前门、证书、准入、dsh-web，保留旧二进制与回退点，影响为一次短暂连接中断）；可选 B：只更新 Windows 桌面端与 dsh-authgw 文件但不重启网关守护进程（本机登记可生效，但 LAN 回环入口不会监听，LAN bug 仍存在）；可选 C：不更新 GAMEPC（两个 Windows bug 都不生效）。成本：A 约一次批准部署、一次守护进程重启与两项真机验收；风险：A 重启短暂中断现有连接、需核对校验和与回退，B 功能不完整，C 功能不生效。建议 A。
   - id: speed-test-v1
     question: 连接路线测速是否按本计划 v1 口径收口？
     context: 老板 2026-12-30 已确认测速放 1.28.0 并认可复用 /__gw/login?next=/ 固定页做探针、不新增端点、不改网关；纯客户端独立受信连接，仍家里根加设备证书，不带 Cookie 或会话，不碰当前连接与偏好；拟顺序测每条已配置路线，每条建连并完成 12 次固定页请求，给出建连时间、TTFB 中位数与平均速度，单路线 10 秒与整轮 30 秒上限，30 秒最小间隔，Android 设置家里电脑卡片加 Electron 经典家里区块加像素设置连接路线区，像素 preload 31→32。
     impact: 决定 home-route-speed-test 的方案范围、测试面与工期（预计 2–2.5 人日实现加测试，另加评审与回归）。
-    recommendation: 可选 A：按上述口径做（推荐；不改网关、证书、准入，可测且能真比三条路线，成本约 2–2.5 人日）；可选 B：改为专用更大块测速端点（需网关改动与下一次网关更新批准，工期和风险上升，不推荐本版）；可选 C：只做 Android 或只做经典 Electron（省一点工时但三端体验不一致，不推荐）。建议 A。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：按上述口径做（推荐；不改网关、证书、准入，可测且能真比三条路线，成本约 2–2.5 人日）；可选 B：改为专用更大块测速端点（需网关改动与下一次网关更新批准，工期和风险上升，不推荐本版）；可选 C：只做 Android 或只做经典 Electron（省一点工时但三端体验不一致，不推荐）。建议 A。
   - id: browser-platform
     question: 浏览器设备证书首版支持哪些平台和浏览器，入口放在哪里？
     context: 预研建议给 Mac 一个独立浏览器设备身份（label 如 boss-mac-browser），私钥生成并只驻留 macOS Keychain（优先 Secure Enclave），需 macOS 原生 Keychain helper（Swift，随 macOS 安装包分发）；Safari 与 Chrome 使用系统 Keychain 客户端证书，Firefox 使用独立证书库不在范围；登记入口拟放经典桌面端设置窗口（复用现有远程登记两段确认流程与界面）。此前口头估算 2–3 人日，细查后实际约 4–6 人日。
     impact: 决定是否做 macOS Swift Keychain helper 与 UI 入口，以及工期、测试与打包范围。
-    recommendation: 可选 A：仅 macOS 加 Safari/Chrome，入口集成经典桌面端设置窗口（推荐；可复用系统 Keychain，私钥保护最强，约 4–6 人日）；可选 B：A 之外再加 Firefox（需额外证书导入与信任流程，成本约加 1–2 人日，不推荐）；可选 C：再加 Windows/Linux 浏览器（平台差异大、成本显著增加、风险高，不推荐本版）；可选 D：不做桌面端入口、改独立工具（体验割裂且仍需分发 helper，不推荐）。建议 A。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：仅 macOS 加 Safari/Chrome，入口集成经典桌面端设置窗口（推荐；可复用系统 Keychain，私钥保护最强，约 4–6 人日）；可选 B：A 之外再加 Firefox（需额外证书导入与信任流程，成本约加 1–2 人日，不推荐）；可选 C：再加 Windows/Linux 浏览器（平台差异大、成本显著增加、风险高，不推荐本版）；可选 D：不做桌面端入口、改独立工具（体验割裂且仍需分发 helper，不推荐）。建议 A。
   - id: browser-trust-scope
     question: 浏览器访问时 macOS 系统信任范围选哪个？
     context: 网关服务端证书由家里 LAN CA 签发；浏览器要无警告访问，要么只信任网关当前服务端叶证书，要么信任家里 LAN CA 根（该 CA 签发的全部证书）。
     impact: 决定系统信任设置、信任面大小、网关证书换发或换主机时是否需要重新配置，以及安全评审的结论；必须在 macOS 真机验证。
-    recommendation: 可选 A：只信任当前网关服务端叶证书（推荐；信任面最小，换发证书时需重设，成本一次配置与验证）；可选 B：信任家里 LAN CA 根（长期省事、换发不需重设，但本机信任该 CA 签发的所有证书，信任面更大、风险更高）；可选 C：不设系统信任，由浏览器用户每次手动确认警告（无需系统改动但安全提示弱，不建议作为正式方案）。成本 A/B 接近；风险 B 高于 A。建议 A，若老板更看重换发省事可选 B。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：只信任当前网关服务端叶证书（推荐；信任面最小，换发证书时需重设，成本一次配置与验证）；可选 B：信任家里 LAN CA 根（长期省事、换发不需重设，但本机信任该 CA 签发的所有证书，信任面更大、风险更高）；可选 C：不设系统信任，由浏览器用户每次手动确认警告（无需系统改动但安全提示弱，不建议作为正式方案）。成本 A/B 接近；风险 B 高于 A。建议 A，若老板更看重换发省事可选 B。
   - id: browser-access-path
     question: 浏览器设备证书首版走哪条网络路径？
     context: 用系统 Tailscale 访问 https://家里主机名:13080 可复用现有 13080 监听、主机名与证书；局域网或公网中转下的浏览器路径需要额外核对证书主机名、代理与浏览器行为，公网中转对浏览器可能需新网关或协议方案。
     impact: 决定 v1 是否只支持 Tailscale 访问、是否扩大网关、信任与测试范围，以及 macOS 真机验收路径。
-    recommendation: 可选 A：仅 Tailscale 路径（推荐 v1；复用 13080 与现有证书主机名，改动最小，老板 Mac 已有 Tailscale）；可选 B：加局域网直连（在家不用 Tailscale，但需额外核对主机名与证书及验收，约加 1 人日）；可选 C：加公网中转（浏览器无中转拨号机制，需新方案或网关改动，成本与风险高，不建议本版）。建议 A。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：仅 Tailscale 路径（推荐 v1；复用 13080 与现有证书主机名，改动最小，老板 Mac 已有 Tailscale）；可选 B：加局域网直连（在家不用 Tailscale，但需额外核对主机名与证书及验收，约加 1 人日）；可选 C：加公网中转（浏览器无中转拨号机制，需新方案或网关改动，成本与风险高，不建议本版）。建议 A。
   - id: browser-cert-lifecycle
     question: 浏览器设备证书一年到期后怎么处理？
     context: 设备证书有效期 365 天，续期接口 /__gw/api/renew 需已登录会话与设备证书，而浏览器没有会话；预研倾向手动重新登记并提示吊销旧设备。
     impact: 决定是否需要自动续期 helper 或额外网关交互，影响 v1 复杂度与后续运维提醒。
-    recommendation: 可选 A：到期前界面与文档提示，手动重新登记并吊销旧浏览器设备（推荐 v1；复用现有 13083 两段确认登记，成本低）；可选 B：helper 自动续期（需要额外会话、密钥能力与网关交互，约加 1–2 人日，风险更高）；可选 C：不提示、到期后直接失效由用户自行重绑（体验差，不推荐）。建议 A。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：到期前界面与文档提示，手动重新登记并吊销旧浏览器设备（推荐 v1；复用现有 13083 两段确认登记，成本低）；可选 B：helper 自动续期（需要额外会话、密钥能力与网关交互，约加 1–2 人日，风险更高）；可选 C：不提示、到期后直接失效由用户自行重绑（体验差，不推荐）。建议 A。
   - id: browser-gateway-change
     question: 浏览器设备证书 v1 是否允许改网关？
     context: 预研方案复用现有 13083 远程登记两段确认协议（任意 ECDSA P-256 密钥可复用）与 13080 入口，原则上不需要改网关；若实现中发现必须新增浏览器专用端点或调整网关准入，则涉及下一次网关更新与批准。
     impact: 决定 1.28.0 是否需要网关改动及其审查与部署窗口；未经批准不得改网关。
-    recommendation: 可选 A：v1 在不改网关的前提下实现（推荐；复用现有登记、入口与准入，无网关更新与重启）；可选 B：允许改网关以换取更顺的浏览器登记或续期体验（需新增网关变更、批准与部署窗口，成本与风险显著增加，不推荐本版）。建议 A；若实现过程中发现必须改网关，先停下回报，不在本 change 内自行改动。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：v1 在不改网关的前提下实现（推荐；复用现有登记、入口与准入，无网关更新与重启）；可选 B：允许改网关以换取更顺的浏览器登记或续期体验（需新增网关变更、批准与部署窗口，成本与风险显著增加，不推荐本版）。建议 A；若实现过程中发现必须改网关，先停下回报，不在本 change 内自行改动。
   - id: windows-lan-approach
     question: 同机 Windows LAN 路线不可达怎么解决？
     context: 根因是 WSL mirrored 下 Windows 宿主访问不到 WSL 绑在家里局域网地址上的 13080，而 Windows 能访问 WSL 回环。可选：方案 1 网关增加仅本机回环可达的受信入口加桌面端 LAN 路线在受信 TLS 核对前连接失败且非 untrusted 时回退一次；方案 2 系统级改 WSL 或 Windows 网络配置；方案 3 不修，只用公网中转或 Tailscale。
@@ -77,12 +77,12 @@ intake_questions:
     question: 同机 Windows LAN 回环修复的范围是只覆盖 dsh 的 13080 局域网路线，还是也覆盖发现、更新、诊断的局域网目标？
     context: 桌面端 dsh 的 LAN 路线可用网关 127.0.0.1 回环入口（新端口，避开 127.0.0.1:13080 的 dsh-web 与 13081 的 PROXY 入口）解决；发现、更新、诊断的局域网目标和 dsh 使用不同端口，且 diagserve 的 127.0.0.1 监听是纯 HTTP 本机口、不是 LAN TLS 入口；固定 LAN 模式下这些目标仍可能失败（Auto 下可走公网中转或 Tailscale）。
     impact: 决定是否要同时修改 diagserve 或给发现、更新、诊断新增回环 TLS 入口，影响范围、重启面与工期。
-    recommendation: 可选 A：本版只覆盖 dsh 的 13080 局域网路线恢复（推荐；最小修复核心日常连接，改动只限 dsh-authgw 与桌面端，工期约 1–1.5 人日）；可选 B：同时覆盖发现、更新、诊断（需额外改动 diagserve 的回环 TLS 入口与桌面端对应回退，工期约另加 1–1.5 人日，且多一次服务更新或重启与更大审查面）。风险：选 A 则固定 LAN 下发现刷新、更新检查、诊断上报仍可能失败（主连接可用；Auto 可用中转或 Tailscale 取这些数据）。建议 A。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：本版只覆盖 dsh 的 13080 局域网路线恢复（推荐；最小修复核心日常连接，改动只限 dsh-authgw 与桌面端，工期约 1–1.5 人日）；可选 B：同时覆盖发现、更新、诊断（需额外改动 diagserve 的回环 TLS 入口与桌面端对应回退，工期约另加 1–1.5 人日，且多一次服务更新或重启与更大审查面）。风险：选 A 则固定 LAN 下发现刷新、更新检查、诊断上报仍可能失败（主连接可用；Auto 可用中转或 Tailscale 取这些数据）。建议 A。
   - id: web-access-meaning
     question: “网页版访问”是否指在浏览器里打开并使用现有家里 DSH 页面，而不是另做一套新的网页 UI？
     context: 现有家里 dsh 页面由 dsh-web 提供服务，经网关 13080 以设备证书加 TOTP 准入；目前浏览器没有可用于该网关的独立设备证书。browser-device-certificate 计划让 Mac Safari 与 Chrome 通过系统 Keychain 中的浏览器设备身份、系统信任和 TOTP 登录真正打开并使用该页面。
     impact: 若不是指打开现有 DSH 页面而要另做独立网页 UI，则功能定义、前端范围、工期与安全边界都需要重新规划，超出当前 browser-device-certificate 草案。
-    recommendation: 可选 A：网页版访问 = 浏览器打开并使用现有家里 DSH 页面（推荐；由 browser-device-certificate 承载，macOS Safari 与 Chrome 需实际可打开、登录并使用页面，不只是装好证书，预计 4–6 人日）；可选 B：另做独立的新网页 UI（无现成设计，需要新规格、额外前端工作与预算，本版不建议；如需要请单独说明期望的页面范围与工期）。建议 A。
+    recommendation: 【已拍板 2026-12-30 老板回复接受建议，按推荐 A 执行】可选 A：网页版访问 = 浏览器打开并使用现有家里 DSH 页面（推荐；由 browser-device-certificate 承载，macOS Safari 与 Chrome 需实际可打开、登录并使用页面，不只是装好证书，预计 4–6 人日）；可选 B：另做独立的新网页 UI（无现成设计，需要新规格、额外前端工作与预算，本版不建议；如需要请单独说明期望的页面范围与工期）。建议 A。
 planned_changes: {}
 dependencies:
   - 前置已完成：1.27.0 已发布（main 与 origin/main 为 be66c07c），dev 已含 fix-windows-local-enrollment-unreachable 归档合入 2c7f8131；本里程碑不重复立项该修复。
@@ -109,4 +109,5 @@ notes:
   - 2026-12-30：老板确认 1.28.0 范围为四项：fix-windows-local-enrollment-unreachable（已合 dev）、windows-lan-loopback-route（同机 Windows LAN 回环入口，老板选方案 1）、home-route-speed-test（连接路线测速 v1）、browser-device-certificate（网页版访问，老板强调也要加上）；浏览器接入方向待拍板。
   - 2026-12-30：老板对同机 Windows LAN 路线问题拍板选方案 1（网关为本机提供回环受信入口加桌面端 LAN 路线受信回环回退）；纳入 1.28.0，需改网关守护进程并重启一次才生效，发布后部署待批准。
   - 2026-12-30：老板强调 1.28.0 也要加上网页版访问；按 browser-device-certificate 承载，范围包括浏览器实际打开并使用现有家里 DSH 页面（含系统信任、Keychain、客户端证书选择与 TOTP 登录）；若“网页版访问”另指独立新网页 UI，需老板经 web-access-meaning 确认。
+  - 2026-12-30：老板回复「接受建议」：1.28.0 milestone 及 9 项问题全部按推荐 A 拍板——发版后获批更新 GAMEPC 的 dsh-authgw 与 Windows 桌面端并低峰重启网关一次；LAN 回环只修 dsh 的 13080 路线；测速 v1 口径、网页版访问=现有 DSH 页面、浏览器仅 macOS Safari/Chrome+经典设置入口、只信任当前服务端叶证书、仅 Tailscale 路径、到期手动重登记、浏览器方案不改网关均获批准。
 details: 范围与执行顺序：1) fix-windows-local-enrollment-unreachable 已归档合入 dev（2c7f8131），不重复立项；2) 本 milestone 经老板拍板后按单 change 串行：先 home-route-speed-test（L2 full，约 2–2.5 人日实现加测试），再 windows-lan-loopback-route（L2 full，约 1–1.5 人日；网关新增回环受信入口并需重启 dsh-authgw，桌面端 LAN 路线受信前失败回退），再 browser-device-certificate（网页版访问，L2 full，约 4–6 人日；按老板对平台、系统信任、访问路径、到期处理、网关改动与网页版含义的拍板后设计）；每项都按方案预审（副脑）、铁匠实施、实现评审、归档并 --no-ff 合 dev 推送 dev。3) 四项全在 dev 后按 1.28.0 发版准备：版本号 1.28.0 单一来源、完整回归含完整 e2e 一次、四类包构建与双根、签名、版本、版本码核验、铁匠自审（注明非独立）加架构师独立核对加副脑复核，候选与审查结论报 Chief 与老板批准后按固定入口 npm run release -- 1.28.0 --yes 发布；4) 发布后按 R-1 重验正式产物、Release 资产、latest.json 与更新目录；5) 经批准的部署更新 GAMEPC 的 dsh-authgw（含 onboard 与回环入口）与 Windows 桌面端，并在获批窗口重启网关守护进程使回环入口生效（重启会短暂中断现有连接；回退点与校验和留档），做本机登记与同机 LAN 真机验收；6) 其余红线：不改 13080 前门、证书、准入、dsh-web；不切前门、不开 13083（除远程登记临时窗口）、不动 90/95/frp/ACL/SSH/防火墙/华为/Redmi、不重开旧 13080、不擅开 SSH 隧道、发布前不动 main、tag、更新通道。
