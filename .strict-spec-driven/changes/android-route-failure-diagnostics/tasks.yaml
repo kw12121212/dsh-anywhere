@@ -45,7 +45,7 @@ sections:
         3) `AppGraph.kt`：构造 HomeAccess 时传 `onRouteFailure = { _, _, info -> recordRouteFailure(info) }`，并加私有方法 `private fun recordRouteFailure(info: RouteFailureInfo)` 直接调用已持有的 `diagnostics.recordRouteFailure(info, routeFailureFacts(connectivityManager, tunnel.state.name))`（属性初始化后才会被回调，避免声明顺序问题；不得在回调线程做 I/O）。
         4) 新建 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/RouteFailureContextTest.kt`，含测试方法 `routeFailureFactsMapsNetworkAndVpn`，覆盖 connected=false→none、wifi/cellular/ethernet 优先序、other、vpn 布尔与 tailnet 透传。
         5) 跑 core 与 app 单测；缺 `android/app/libs/tstunnel.aar` 按命令从主仓复制（不入 git）。提交后 `strict-spec-cli apply android-route-failure-diagnostics` 标记。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics"
         set -e
