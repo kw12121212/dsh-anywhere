@@ -9,11 +9,11 @@ standard:
 rules:
   ci-regression-verbatim:
     strength: MUST
-    statement: 完整回归命令（config.yaml review_evidence.project_regression.command）必须在本地完整逐字执行作为评审与归档证据，不得拆分、改写或省略覆盖率门槛；回归测试不得放上 GitHub Actions，CI 工作流只承担打包
-    rationale: 回归转本地执行后，防平台特定回归逃逸的手段从 CI 矩阵改为本地完整跑同一命令；命令被拆改仍是最大风险，须以 config.yaml 单一来源与结构断言锁死
+    statement: 完整回归命令（config.yaml review_evidence.project_regression.command）保持单一来源：发版前回归必须本地完整逐字执行一次（含完整 e2e，scripts/release.mts 的 regression 步骤原样执行该命令）；普通变更的评审与归档证据使用 per-change 回归命令——从该命令去掉 `xvfb-run -a npm run test:e2e && ` 这一段，其余步骤、顺序与覆盖率门槛逐字不变，不得再拆改或省略其它步骤；回归测试不得放上 GitHub Actions，CI 工作流只承担打包
+    rationale: 回归转本地执行后，防平台特定回归逃逸的手段从 CI 矩阵改为本地跑同一命令；命令被拆改仍是最大风险，须以 config.yaml 单一来源与结构断言锁死。老板 2026-12-30 11:05 定：普通变更不再做 e2e 测试验收（只做常规单元测试覆盖），完整 e2e 留到发布新版本前跑一次以提升效率；per-change 回归仍保留除 e2e 外全部步骤与覆盖率门槛，完整回归仍由发版前 regression 逐字执行。
     enforcement:
       method: test
-      detail: scripts/workflows.test.mts 断言 .github/workflows 只含 package.yml 与 release.yml（回归工作流不得回流），并断言 config.yaml 回归命令保留 npm ci、typecheck、build、test:coverage、test:e2e 全工具链步骤
+      detail: scripts/workflows.test.mts 断言 .github/workflows 只含 package.yml 与 release.yml（回归工作流不得回流），并断言 config.yaml 回归命令保留 npm ci、typecheck、build、test:coverage、test:e2e 全工具链步骤（完整回归供发版前执行）；每个变更的 tasks.yaml t2 门与主仓回归按 per-change 回归命令（完整命令去掉 `xvfb-run -a npm run test:e2e && ` 段）执行并注明「完整 e2e 留发版前」；修改 e2e spec 的变更按 per-change-no-full-e2e 的例外另跑所改 spec 的定向 e2e。
   ci-workflow-lint:
     strength: MUST
     statement: 对 .github/workflows/ 下工作流文件的每次变更，在提交前必须通过 actionlint 本地校验
@@ -96,3 +96,75 @@ rules:
     enforcement:
       method: review
       detail: 评审核对新增或改动的 src/renderer/pixel/*.test.tsx：await wait(N) 之后紧跟进度型 expect（>=、>、元素到位）应有条件轮询兜底；纯负向（断言不变/不重绘）与铺垫等待除外。
+  vitest-timing-assertions-by-shape:
+    strength: SHOULD
+    statement: vitest 单测断言「某事件之后不该发生另一事件」或「间隔内只发生当前一件」这类时序形态时，不得依赖夹具默认的小定时器间隔（几十到几百毫秒的错峰、独占期）或墙钟上界（Date.now 差值 expect(ms).toBeLessThan(N)）：负载或慢握手会让定时器先于握手完成而假红。按用例要证明的形态设 timings——不该发生下一条的时段把间隔放大到远大于 deadline（如 60s）并用约 10s 的 deadline 让错误路径确定超时；需要间隔发生的时段保留小间隔；独占期与其耗时下界断言同步放大；同文件多条用例共用同一 timings 时收成一个常量。验证须用延迟探针（在夹具连接前加代理延迟）做旧红新绿对照，并按用例单点改回原 timings 做变异证该红会红；不得以加 waitForTimeout、固定睡眠或加大超时代替。
+    rationale: routes.test.ts 连续两单共 5 条时序用例在负载或握手慢 100–400ms 时假红（80/120ms 错峰先于握手完成而多拨下一条；公网 untrusted 判定晚于 tail 连上；墙钟上界空载 11ms、负载下超 75ms）。按形态设 timings 后握手慢 0/100/400ms 均 8/8，铁匠加测 800/1000ms 本 4 条仍绿，6 种产品退化新旧两版红的用例集合相同（未丢覆盖）；独占期与下界同步放大不算放宽（独占减半时 2509 < 4900 仍红）。
+    enforcement:
+      method: review
+      detail: 评审核三点：① 目标用例的 timings 取值与它要证明的形态匹配（不该拨下一条 → 大间隔 + 约 10s deadline；独占期与耗时下界同步）；② 证据里有慢握手延迟探针的旧红、新绿，以及按用例单点改回原 timings 的变异（连同步放大的断言一起改回）；③ 用例未新增 waitForTimeout、固定睡眠或加大超时。
+    examples:
+      good:
+        - 'connector(net, false, [], { staggerMs: [60_000, 60_000], stickyGraceMs: 5_000, deadlineMs: 10_000 })，耗时下界断言随独占期同步放大到 4_900'
+      bad:
+        - 沿用夹具 FAST（错峰 80/120ms、独占 300ms、deadline 1200ms）却断言不拨下一条；或 expect(ms).toBeLessThan(75) 证明「立即」
+  heavy-io-test-explicit-budget:
+    strength: SHOULD
+    statement: vitest 单测里断言上限、分支等逻辑而不断言耗时、但正常耗时就达秒级的重 I/O 用例（如上百次逐条 sqlite 事务落盘），不得依赖测试框架的默认墙钟预算：按该用例在争用下的历史最慢耗时给按用例的显式 timeout（约为历史最慢值的 2 倍），并在用例上方注释写明耗时来源、历史最慢观测值与「断言的是逻辑不测耗时」。放宽前先排除测试辅助自身的低效（循环里重复转换或复制整块数据，见 lesson every-typed-array-new-n-o-n-099ea3）；放宽后用产品变异证明逻辑回归仍以断言报红而不是超时。只给这一条用例加预算：同文件其它用例按实测最慢耗时逐条判断是否需要，不批量放宽、不改全局 testTimeout、不加 retries。
+    rationale: pixel-offline.test.ts「队列200条与附件512MiB上限」做约 200 次逐条事务提交，单跑约 0.9s、完整回归里常见 4–7s；默认 15s 预算下它在争用中两次假红（2026-12-27 主仓回归 22429ms、fix-home-access-bind-evidence t2 attempt1 31875ms），每次作废一轮完整回归，而用例本身不测耗时。给显式 60s（约为 31875ms 的 1.9 倍）后，铁匠 6 种产品退化变异（去掉上限、边界比较符改写、默认值改 201）仍全部以断言报红，其中叠加每次提交慢 80ms 的一种跑到 17048ms 报的仍是断言；同文件第二慢用例历史最慢 2741ms，未并入。
+    enforcement:
+      method: review
+      detail: 评审核四点：① 目标用例确实不断言耗时（没有 Date.now 差值、toBeLessThan(毫秒) 类断言），慢在固有 I/O 而不是测试辅助的低效；② 显式 timeout 只加在目标用例上，取值写明依据（历史最慢观测值与倍数），注释含耗时来源；③ 证据里有产品变异在新预算下仍以断言报红（含一种叠加慢 I/O 的），以及同步延迟探针的旧红新绿；④ 未改全局 testTimeout、未加 retries / waitForTimeout，同文件其它用例附最慢耗时说明为何不并入。
+    examples:
+      good:
+        - 'it(用例名, { timeout: 60_000 }, fn)：只给这一条用例显式预算，上方注释写明约 200 次逐条事务落盘、历史最慢 31875ms、断言上限逻辑不测耗时'
+      bad:
+        - 把 vitest.config.mts 的 testTimeout 从 15_000 改成 60_000；或给用例加 retries 让争用下的超时靠重跑变绿；或同文件所有用例统一加 60s
+  source-text-assertions-strip-comments:
+    strength: SHOULD
+    statement: 读源码文本按片段做结构断言（次序 inOrder、计数 count、子串仍在）的守卫测试，匹配前必须先去掉行注释与空行再断言，不得直接在原文上 indexOf 或计数：原文里被整行注释掉的守卫语句仍含片段子串，会让「子串仍在」「恰 N 处」假绿；注释里只是提到片段，又会让计数误红。去注释实现须先识别字符串字面量再识别行注释符（字符串里的不被当注释截断），并配可失败的最小样本自检（见 lesson lesson-a7d152）。验证须含两个方向的变异：把守卫语句整行注释掉须红、只加一行提到片段的注释须绿。只承诺行注释，块注释不在保证内，CLOSURE 须写明边界。
+    rationale: fix-android-open-part-order-lock 给 ChatController.openPart 与 send() 回最新段写次序锁（inOrder + count 各恰 1 处）时，铁匠 R1 NIT 1 发现初版直接在原文上匹配：把 invalidate(id) 整行注释掉（等于关掉守卫）新用例仍 5 passed——注释行含片段子串、计数仍 1；只加一行提到 invalidate(id) 的注释反而误红（计数 2）。改用文件里现成的 statements() 先去行注释再断言后，注释掉转红、只加注释转绿；实施者用初版测试文件配同一变异做前后对照（假绿 5 passed 转红、误红 1 failed 转绿、send() 换序未锁 5 passed 转红），铁匠 R2 用 HEAD 真实测试重跑 openPart 6 种与 send() 6 种都只红该条。残余：statements() 只去行注释，块注释掉 invalidate(id) 实测仍绿，属既有 helper 边界（两处现在都没有块注释），不返工。
+    enforcement:
+      method: review
+      detail: 评审核四点：① 被审的源码结构断言在 indexOf / count 之前确实先经去注释处理（文件里现成的 statements() 或等价 helper），而不是直接匹配 funBody / braceBlock 的原文；② 去注释 helper 先识别字符串字面量再识别行注释（字符串里的双斜线不被当注释截断）；③ 变异证据含两个方向——守卫语句整行注释掉须红、只加一行提到片段的注释须绿；④ CLOSURE 写明只保证行注释、块注释不在保证内，不写「注释掉一定会红」。
+    examples:
+      good:
+        - 'const body = statements(funBody(src, ''fun openPart(partIndex: Int, total: Int) {'')).join(''\n'')；inOrder(body, [...]) 与 count(body, ''invalidate(id)'') === 1 都在去注释后的 body 上做'
+      bad:
+        - const body = funBody(src, '...')；inOrder(body, [...]) 与 count(body, 'invalidate(id)') === 1 直接在原文上匹配——把 invalidate(id) 整行注释掉仍绿、只加一行提到它的注释反而红
+  e2e-failure-diag-console-before-throw:
+    strength: SHOULD
+    statement: e2e 里给断言或等待包一层失败诊断 helper（catch 里采集现场再 throw）时，throw 前必须先把同一份失败原因与现场诊断 console.error 落到输出，再 throw 同一文本：用例 finally / afterEach 里的清理（app.close、browser.close 等）可能挂到用例超时，抛出的错误会随超时一起丢失，报告只剩 Test timeout。console.error 与 throw 须共用一个 const message，不得手写两份文本。只承诺诊断在超时前落到输出，不承诺用例不再挂、不承诺其它步骤的报错不丢，CLOSURE 须写明边界。
+    rationale: 'fix-mode-switcher-load-failed-diag 给 mode-switcher 用例 5 的 #load-failed 等待包 expectLoadFailedVisible（catch 里采集四项现场再 throw），铁匠 R1 沙盒注入主进程永久卡死：finally 的 app.close() 挂到 60 秒用例超时，报告只剩 Test timeout of 60000ms exceeded，诊断整段丢失；在 throw 前加 console.error 后诊断照常输出（当时记为 NIT 1 与 lesson）。fix-mode-switcher-diag-console 落地这一行：实施者在沙盒副本注入同故障做两变体对照（旧 121s 只报 Test timeout 无诊断；新 122s 在超时前输出失败原因 + 四项诊断；无注入旧新皆 5 passed），铁匠 R1 独立复现三种场景（旧卡死无诊断 / 新卡死约 25 秒输出诊断再超时 / 新代码只是没出现不卡死 15.6 秒失败 throw 照常进报告）。残余：只保住这一处诊断，硬卡时用例仍挂到超时、/tmp 留临时目录；主进程 stderr 未收集。'
+    enforcement:
+      method: review
+      detail: 评审核三点：① catch 里 console.error(message) 在 throw new Error(message) 之前，二者共用同一个 const message（不得两份文本）；② 对照证据含「teardown 挂死」场景——旧代码只报 Test timeout 无诊断、新代码诊断在超时前输出；③ CLOSURE 写「主进程卡死时，失败原因与诊断会在超时前落到输出」，不写「用例不再挂」或「诊断不再丢」。
+    examples:
+      good:
+        - 'const message = `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}\n--- 现场诊断 ---\n${diag}`；console.error(message)；throw new Error(message)'
+      bad:
+        - catch (err) { const diag = await loadFailedDiagnostics(page, app); throw new Error(`…\n--- 现场诊断 ---\n${diag}`) }——finally 的 app.close() 挂死时，报告只剩 Test timeout of 60000ms exceeded，诊断整段丢失
+  per-change-no-full-e2e:
+    strength: MUST
+    statement: 普通变更的验收与主仓回归不再跑完整 e2e（226 条）：只跑常规单元测试与静态验收（vitest 覆盖率、typecheck、build、android/core、Go 5、像素校验与各 scripts 守卫测试，即 per-change 回归命令）；完整 e2e 只在发版前跑一次。例外：本身修改 e2e spec 文件的变更可只跑所改 spec 的定向 e2e（`xvfb-run -a npm run test:e2e -- <spec>`），不跑完整 e2e；不涉及 e2e 文件的行为变更不跑 e2e。
+    rationale: 老板 2026-12-30 11:05 定：普通变更不再做 e2e 测试验收，只做常规单元测试覆盖，完整 e2e 留到发布新版本前做一次，以提升效率（完整 e2e 约 10–11 分钟/单）。
+    enforcement:
+      method: review
+      detail: 评审每个变更的 tasks.yaml 与门日志：普通变更的 t2 与主仓回归门只含 per-change 回归（无完整 e2e）并注明「完整 e2e 留发版前」；改了 e2e spec 的变更若跑 e2e，只能跑所改 spec 的定向 e2e；发版前 regression 仍由 scripts/release.mts 原样执行 config.yaml 完整回归命令（含完整 e2e），不得回退。
+    examples:
+      good:
+        - 普通变更 t2 用 per-change 回归（去 e2e 段）+ 注明完整 e2e 留发版前；改了 e2e/mode-switcher.spec.ts 的变更额外只跑该 spec 的定向 e2e
+      bad:
+        - 普通变更的 t2 或主仓回归仍跑 npm run test:e2e（完整 226 条）；或把 config.yaml 完整回归命令里的 e2e 段删掉（发版前回归随之失去完整 e2e）
+  e2e-main-stderr-subscribe-after-launch:
+    strength: SHOULD
+    statement: Electron e2e 需要主进程 stderr（失败诊断、取证、输出采集）时，必须在 electron.launch 解析后立即订阅 app.process().stderr，不得等失败时才去读：stderr 是流，失败时才订阅只能拿到之后的事件、拿不到历史。按 ElectronApplication 键控存末段（只留末 4000 字符、诊断取末 1500），用例多次 launch 时各 app 不串台；诊断项经既有 guard 包装、空为 (空)。边界：launch 返回前的极早期输出不在保证内；(空) 只表示监听挂上之后没有输出，不等于主进程没报错；只收 stderr 不收 stdout 由各用例自定。
+    rationale: fix-mode-switcher-load-failed-diag 给 mode-switcher 用例 5 的失败诊断 helper loadFailedDiagnostics 采四项现场，铁匠 R1 NIT 2 指出主进程 stderr 未收集——原偶发 mode-switcher:438 的候选假设含主进程侧，现场缺这一项无法区分「主进程卡住」与「启动期报错」。fix-mode-switcher-main-stderr 落地：实施者在 out/main/index.js 注入 app ready 后 1500ms 写 marker 做旧新对照（旧 helper 诊断 4 项无 marker；新 helper 第 5 项收到 marker），铁匠 R1 沙盒持共用 e2e 锁四情形（主进程卡死 24 秒照常取到卡住前内容 / 6000+ 字符只留末段 / 无 stderr 显示 (空) / 两 app 同开不串台）并实测 launch 返回前写的 EARLY_A / EARLY_B 收不到。仓库同型两处：e2e/home-access.spec.ts 在 launch 后立即订阅 app.process().stdout / stderr 收输出（基点既有），e2e/mode-switcher.spec.ts 本单。残余：chunk.toString() 逐块解码跨块汉字会乱码（只影响可读性，下次动到时换 StringDecoder，已记 lesson）；本单只增加取证信息，用例 5 偶发根因仍未定。
+    enforcement:
+      method: review
+      detail: 评审核四点：① 订阅语句紧随 const app = await electron.launch(...) 之后、return app 之前（不在 catch / 失败路径里才订阅）；② 按 ElectronApplication 键控（WeakMap 或等价）且有界（slice(-N)），多次 launch 的用例各 app 不串台；③ 失败诊断里的 stderr 项经 guard 包装、空为 (空)，对照证据含「launch 后写入的内容能收到」与「launch 返回前写入的内容收不到」两侧；④ CLOSURE 写明边界：极早期 stderr 不在保证内、(空) 不等于没报错。
+    examples:
+      good:
+        - 'const app = await electron.launch({...}); app.process().stderr?.on(''data'', (chunk: Buffer) => { mainStderr.set(app, ((mainStderr.get(app) ?? '''') + chunk.toString()).slice(-4000)) }); return app'
+      bad:
+        - catch (err) { app.process().stderr?.on('data', (d) => { tail = d.toString() }); const diag = await loadFailedDiagnostics(page, app); ... }——失败后才订阅，只能拿到订阅之后的事件，启动到失败之间的主进程 stderr 全部拿不到

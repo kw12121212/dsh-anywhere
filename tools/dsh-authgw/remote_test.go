@@ -42,11 +42,16 @@ func (d *remoteDevice) signed(token string) enrollRequest {
 
 // request 是带配对码承诺的登记请求。
 func (d *remoteDevice) request(token string) remoteEnrollRequest {
-	return remoteEnrollRequest{d.signed(token), pairCommit(token, pairCode)}
+	return d.requestWith(token, pairCommit(token, pairCode))
+}
+
+// requestWith 与新版 App 一样声明支持两段确认，承诺由调用方给出。
+func (d *remoteDevice) requestWith(token, pair string) remoteEnrollRequest {
+	return remoteEnrollRequest{d.signed(token), pair, remoteConfirmCapability}
 }
 
 func (d *remoteDevice) preflight(token string) (int, string, error) {
-	return d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll/preflight", d.signed(token))
+	return d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll/preflight", d.requestWith(token, ""))
 }
 
 // send 先写 prefix（通常是 PROXY 头）再握手。err 不为 nil 表示没有得到 HTTP 响应。
@@ -73,6 +78,24 @@ func (d *remoteDevice) sendTo(addr string, prefix []byte, method, path string, b
 
 func (d *remoteDevice) submit(token string) (int, string, error) {
 	return d.send(proxyHeaderBytes(phoneSource), "POST", "/enroll", d.request(token))
+}
+
+// settle 走完手机一侧剩下的两步：确认并保存后回执，收到激活成功后签收。
+func (d *remoteDevice) settle(token, body string) {
+	d.r.t.Helper()
+	id := deviceIDOf(body)
+	if s, text, err := d.ack(token, id); err != nil || s != 200 {
+		d.r.t.Errorf("回执: %d %s %v", s, text, err)
+	}
+	if s, text, err := d.receipt(token, id); err != nil || s != 200 {
+		d.r.t.Errorf("签收: %d %s %v", s, text, err)
+	}
+}
+
+func deviceIDOf(body string) string {
+	var resp enrollResponse
+	_ = json.Unmarshal([]byte(body), &resp)
+	return resp.DeviceID
 }
 
 // client 用登记得到的内容组成一台可以登录的设备。
@@ -166,6 +189,7 @@ func TestRemoteEnrollApprovedWithProxy(t *testing.T) {
 	if err != nil || status != 200 {
 		t.Fatalf("登记失败: %d %s %v", status, body, err)
 	}
+	d.settle(token, body)
 	if err := <-result; err != nil {
 		t.Fatal(err)
 	}
@@ -222,10 +246,14 @@ func TestRemoteEnrollRejectsMissingProxy(t *testing.T) {
 		t.Errorf("不合格的请求留下了 %d 台设备", n)
 	}
 	// 上面的拒绝都没有用掉注册码
-	if s, body, err := d.submit(token); err != nil || s != 200 {
+	s, body, err := d.submit(token)
+	if err != nil || s != 200 {
 		t.Errorf("合格的请求应成功: %d %s %v", s, body, err)
 	}
-	<-result
+	d.settle(token, body)
+	if err := <-result; err != nil {
+		t.Error(err)
+	}
 }
 
 func errorCode(body string) string { return result{body: body}.code() }
@@ -264,8 +292,8 @@ func TestRemoteEnrollOneTokenAndWindow(t *testing.T) {
 		t.Error("命令中断后远程登记口仍开着")
 	}
 	// 到时间后关口，正在等确认的设备也得不到证书
-	enrollWindow = 500 * time.Millisecond
-	defer func() { enrollWindow = 5 * time.Minute }()
+	remoteEnrollWindow = 500 * time.Millisecond
+	defer func() { remoteEnrollWindow = 10 * time.Minute }()
 	_, token, result = r.remoteWindow(t.Context(), func(controlEvent) string { time.Sleep(time.Second); return "y" })
 	if s, _, _ := d.submit(token); s == 200 {
 		t.Error("超时后设备仍拿到了证书")
@@ -289,11 +317,15 @@ func TestRemoteEnrollAuditHasNoSecrets(t *testing.T) {
 	code, token, result := r.remoteWindow(t.Context(), func(controlEvent) string { return "y" })
 	d.preflight(token)
 	_, body, err := d.submit(token)
-	if err != nil || <-result != nil {
-		t.Fatal("登记没有成功")
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.settle(token, body)
+	if err := <-result; err != nil {
+		t.Fatal(err)
 	}
 	names, events := r.enrollEvents()
-	if got := strings.Join(names, " "); got != "enroll_open enroll_preflight enroll_attempt enroll_pair_prompt enroll_pair_verified enroll_confirm enroll_enrolled enroll_closed" {
+	if got := strings.Join(names, " "); got != "enroll_open enroll_preflight enroll_attempt enroll_pair_prompt enroll_pair_verified enroll_confirm enroll_pending enroll_ack enroll_activated enroll_receipt enroll_closed" {
 		t.Fatalf("事件顺序: %s", got)
 	}
 	shown := shortFingerprint(fingerprint(d.spki))
@@ -301,12 +333,12 @@ func TestRemoteEnrollAuditHasNoSecrets(t *testing.T) {
 		if e["window"] == "" || e["window"] != events[0]["window"] || e["mode"] != "remote" {
 			t.Errorf("事件缺少窗口标识或模式: %v", e)
 		}
-		if i >= 1 && i <= 6 && (e["source"] != phonePeer || e["fingerprint"] != shown) {
+		if i >= 1 && i <= 9 && (e["source"] != phonePeer || e["fingerprint"] != shown) {
 			t.Errorf("事件缺少来源或指纹: %v", e)
 		}
 	}
 	c := d.client(body)
-	if events[1]["result"] != "ok" || events[2]["result"] != "accepted" || events[6]["device_id"] != c.id || events[7]["result"] != "enrolled" {
+	if events[1]["result"] != "ok" || events[2]["result"] != "accepted" || events[6]["device_id"] != c.id || events[8]["device_id"] != c.id || events[10]["result"] != "enrolled" {
 		t.Errorf("事件内容不对: %v", events)
 	}
 	log := r.log.String()

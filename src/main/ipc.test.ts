@@ -5,7 +5,7 @@ import type { UiMode } from './ui-mode'
 import { IPC_CHANNELS } from './view-state'
 import type { HomeView } from './view-state'
 
-const HOME: HomeView = { available: true, host: null, route: '', fetchedAt: null, stale: false, step: { kind: 'idle' }, unbinding: false, notice: null }
+const HOME: HomeView = { available: true, host: null, route: '', routePreference: 'auto', routeProblem: null, routeSelectable: false, fetchedAt: null, stale: false, step: { kind: 'idle' }, unbinding: false, notice: null }
 
 function mainFrame(url: string): IpcEvent {
   return { senderFrame: { url, parent: null } }
@@ -44,7 +44,9 @@ describe('registerLocalPageIpc', () => {
       diagCleared: 0,
       homeBound: [] as string[],
       homeCancelled: 0,
-      homeUnbound: 0
+      homeUnbound: 0,
+      homeRoutes: [] as string[],
+      homeRetries: 0
     }
     registerLocalPageIpc(
       { handle: (channel, listener) => handlers.set(channel, listener) },
@@ -84,7 +86,12 @@ describe('registerLocalPageIpc', () => {
           return { ok: true }
         },
         cancelBindHome: () => calls.homeCancelled++,
-        unbindHome: async () => void calls.homeUnbound++
+        unbindHome: async () => void calls.homeUnbound++,
+        setHomeRoute: (preference) => {
+          calls.homeRoutes.push(preference)
+          return { ok: true }
+        },
+        retryHome: async () => void calls.homeRetries++
       }
     )
     return { handlers, calls }
@@ -109,7 +116,9 @@ describe('registerLocalPageIpc', () => {
       diagCleared: 1,
       homeBound: [],
       homeCancelled: 0,
-      homeUnbound: 0
+      homeUnbound: 0,
+      homeRoutes: [],
+      homeRetries: 0
     })
   })
 
@@ -165,6 +174,19 @@ describe('registerLocalPageIpc', () => {
     expect(() => handlers.get(IPC_CHANNELS.homeBind)?.(remote, 'dsh1;x')).toThrow()
     expect(() => handlers.get(IPC_CHANNELS.homeBind)?.(local, 1)).toThrow()
     expect(calls).toMatchObject({ homeCancelled: 1, homeUnbound: 1 })
+  })
+
+  it('路线偏好只接受四个值，立即重连不接受参数，都只认本地来源', async () => {
+    const { handlers, calls } = setup()
+    const set = handlers.get(IPC_CHANNELS.homeSetRoute)!
+    for (const preference of ['auto', 'lan', 'relay', 'tailscale']) expect(set(local, preference)).toEqual({ ok: true })
+    await handlers.get(IPC_CHANNELS.homeRetry)!(local)
+    const remote = mainFrame('https://dsh.example.test/')
+    for (const args of [[], ['LAN'], [''], [null], [['lan']], [{ kind: 'lan' }], ['lan', 'relay']]) expect(() => set(local, ...args), JSON.stringify(args)).toThrow()
+    expect(() => set(remote, 'lan')).toThrow()
+    expect(() => handlers.get(IPC_CHANNELS.homeRetry)!(remote)).toThrow()
+    expect(() => handlers.get(IPC_CHANNELS.homeRetry)!(local, '多余')).toThrow()
+    expect([calls.homeRoutes, calls.homeRetries]).toEqual([['auto', 'lan', 'relay', 'tailscale'], 1])
   })
 
   it('地址通道只接受单个字符串，参数缺失、多余、类型不符或超长即拒绝', () => {

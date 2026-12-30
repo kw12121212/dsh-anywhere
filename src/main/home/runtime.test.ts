@@ -1,4 +1,4 @@
-import { mkdtempSync, readdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
@@ -6,11 +6,12 @@ import { connect } from 'node:net'
 import { SESSION_COOKIE } from './gateway'
 import { clearLegacyCookies, sessionJar } from './cookies'
 import type { CookieStore } from './cookies'
-import { bindMessage, problemText, routeText } from './messages'
+import { ROUTE_NOT_SAVED, ROUTE_NOT_SELECTABLE, bindMessage, problemText, routeProblemText, routeText, routeTextIn } from './messages'
 import type { PartitionSession } from './partition'
 import { HomeRuntime } from './runtime'
 import { TEST_HOME_ARG, testHomeOverrides } from './test-overrides'
-import { CODE, Computer, FAST, FakeHome, HOST, LINE, RELAY, homeCA, publicCA, refusal } from './testkit'
+import { CODE, Computer, FAST, FakeHome, HOST, LABEL, LINE, RELAY, REMOTE_CODE, homeCA, publicCA, refusal } from './testkit'
+import type { HomeView } from '../view-state'
 
 class Partition implements PartitionSession {
   verify: Parameters<PartitionSession['setCertificateVerifyProc']>[0] = null
@@ -47,12 +48,14 @@ let pc: Computer
 let parts: Partition[]
 let switched: number
 let running: HomeRuntime[]
+let steps: HomeView['step'][]
 beforeEach(async () => {
   home = await FakeHome.start()
   pc = new Computer(home)
   parts = [new Partition(), new Partition(), new Partition()]
   switched = 0
   running = []
+  steps = []
 })
 afterEach(() => {
   running.forEach((r) => r.close())
@@ -75,7 +78,7 @@ async function runtime(roots = [homeCA.cert]): Promise<HomeRuntime> {
     sleep: async (ms) => void (pc.now += ms),
     timings: FAST,
     partitions: parts,
-    onView: () => {},
+    onView: () => void steps.push(r.view().step),
     onSwitched: () => (switched += 1)
   })
   running.push(r)
@@ -160,6 +163,78 @@ describe('绑定后', () => {
     expect([switched, r.bound]).toEqual([0, false])
   })
 
+  // [req:desktop-home-access#bind-by-paste]
+  describe('远程登记的配对码只在等家里作答期间显示', () => {
+    const pairings = (): (object | null)[] => steps.map((s) => (s.kind === 'waiting' ? (s.pairing ?? null) : null))
+    const codeShown = (r: HomeRuntime): Promise<string> =>
+      expect.poll(() => (r.view().step as { pairing?: { code: string } }).pairing?.code ?? '').toMatch(/^\d{6}$/).then(() => (r.view().step as { pairing: { code: string } }).pairing.code)
+
+    it('remote pairing code is cleared before saving, on success', async () => {
+      const r = await runtime()
+      let during: HomeView['step'] | null = null
+      home.ackReply = (ok) => {
+        during = r.view().step
+        r.cancelBind() // 开始保存之后不再受理
+        home.pending = null
+        return { status: 200, body: JSON.stringify(ok) }
+      }
+      expect(await r.bind(REMOTE_CODE)).toEqual({ ok: true })
+      await settled(r)
+      const shown = steps.find((s) => s.kind === 'waiting' && s.pairing !== undefined)
+      expect(shown).toEqual({
+        kind: 'waiting',
+        fingerprint: expect.stringMatching(/^[0-9A-F ]{19}$/) as string,
+        pairing: { code: expect.stringMatching(/^\d{6}$/) as string, host: HOST, label: LABEL }
+      })
+      expect(during).toEqual({ kind: 'waiting', fingerprint: null })
+      expect([r.view().step, r.bound, switched]).toEqual([{ kind: 'idle' }, true, 1])
+      expect(pairings().at(-1)).toBeNull()
+    })
+
+    it.each([
+      ['配对码被拒', 'pair_failed', 'pair-rejected'],
+      ['家里没有同意', 'declined', 'declined']
+    ] as const)('失败时清除，说明里不含配对码：%s', async (_name, code, reason) => {
+      const r = await runtime()
+      let answer = (): void => {}
+      home.enrollReply = async () => {
+        await new Promise<void>((resolve) => (answer = resolve))
+        return refusal(403, code)
+      }
+      await r.bind(REMOTE_CODE)
+      await codeShown(r)
+      // 配对码先于登记请求显示；请求到了家里，answer 才接得上
+      await expect.poll(() => home.lines()).toContain('POST /enroll')
+      answer()
+      await settled(r)
+      expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage(reason) })
+      expect([switched, r.bound, readdirSync(pc.dir)]).toEqual([0, false, []])
+    })
+
+    it('取消时清除；没有激活时说明没有确认成功', async () => {
+      const r = await runtime()
+      home.enrollReply = () => new Promise(() => {})
+      await r.bind(REMOTE_CODE)
+      const code = await codeShown(r)
+      r.cancelBind()
+      expect(r.view().step).toEqual({ kind: 'idle' })
+      home.enrollReply = null
+      home.ackReply = () => refusal(410, 'closed')
+      await r.bind(REMOTE_CODE)
+      await settled(r)
+      expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage('not-confirmed') })
+      expect([switched, r.bound, JSON.stringify(r.view()).includes(code)]).toEqual([0, false, false])
+    })
+
+    it('连不上时提示检查系统 Tailscale', async () => {
+      const r = await runtime()
+      pc.reachable = () => false
+      await r.bind(REMOTE_CODE)
+      await settled(r)
+      expect(r.view().step).toEqual({ kind: 'failed', message: bindMessage('unreachable', true) })
+    })
+  })
+
   it('不能用的文字与缺少条件时给出可读原因', async () => {
     const r = await runtime()
     const error = async (x: HomeRuntime, text: string): Promise<string> => ((await x.bind(text)) as { error: string }).error
@@ -224,6 +299,76 @@ describe('绑定后', () => {
     pc.reachable = () => false
     await r.unbind()
     expect(r.view().notice).toContain('没能通知家里')
+  })
+})
+
+// [req:desktop-home-access#route-visible]
+describe('路线选择（manual-route-choice）', () => {
+  const closes = (): number[] => parts.map((p) => p.log.filter((l) => l === 'close').length)
+
+  it('saved route preference does not drop connections', async () => {
+    const r = await bound()
+    const before = [closes(), switched]
+    const sockets = (r as unknown as { door: { sockets: Set<unknown> } }).door.sockets
+    connect(parts[0]!.port, '127.0.0.1')
+    await expect.poll(() => sockets.size).toBe(1)
+    pc.dials.length = 0
+    const shown = steps.length
+    expect(r.setRoutePreference('relay')).toEqual({ ok: true })
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect([closes(), switched]).toEqual(before)
+    expect([sockets.size, pc.dials]).toEqual([1, []])
+    expect(steps.length, '刷新显示').toBeGreaterThan(shown)
+    expect(r.view()).toMatchObject({ route: '局域网', routePreference: 'relay', routeProblem: null })
+  })
+
+  it('retry now triggers reconnection', async () => {
+    const r = await bound()
+    r.setRoutePreference('relay')
+    const [before, times] = [closes(), switched]
+    const sockets = (r as unknown as { door: { sockets: Set<unknown> } }).door.sockets
+    connect(parts[0]!.port, '127.0.0.1')
+    await expect.poll(() => sockets.size).toBe(1)
+    await r.retryNow()
+    expect(r.view().route, '忘掉原来的路线').toBe('正在切换')
+    expect(closes()).toEqual(before.map((n) => n + 1))
+    await expect.poll(() => sockets.size).toBe(0)
+    expect(switched).toBe(times + 1)
+    pc.dials.length = 0
+    expect(await r.checkIn()).toEqual({ kind: 'ready' })
+    expect(pc.dials.every((d) => d.startsWith(`${RELAY}:`))).toBe(true)
+    expect(r.view().route).toBe('公网中转')
+    // 固定的路线连不上：说明是哪条、为什么，不换路
+    pc.reachable = (host) => host !== RELAY
+    await r.retryNow()
+    await r.checkIn()
+    expect(r.view()).toMatchObject({ route: '连不上家里', routePreference: 'relay', routeProblem: '公网中转：拒绝连接' })
+    const idle = await (async () => (await r.unbind(), switched))()
+    await r.retryNow()
+    expect(switched, '没有绑定时什么都不做').toBe(idle)
+  })
+
+  it('route selectable requires registered device', async () => {
+    const r = await runtime()
+    expect(r.view()).toMatchObject({ routeSelectable: false, routePreference: 'auto', routeProblem: null })
+    expect(r.setRoutePreference('lan')).toEqual({ ok: false, error: ROUTE_NOT_SELECTABLE })
+    await r.bind(CODE)
+    await settled(r)
+    expect(r.view().routeSelectable).toBe(true)
+    r.close()
+    // 有一行配置，但本机的登记不在了
+    for (const f of readdirSync(pc.dir)) if (f !== 'service-config.json') rmSync(join(pc.dir, f), { recursive: true })
+    const lost = await runtime()
+    expect(lost.view()).toMatchObject({ host: HOST, routeSelectable: false })
+    expect(lost.setRoutePreference('lan')).toEqual({ ok: false, error: ROUTE_NOT_SELECTABLE })
+    expect(existsSync(join(pc.dir, 'route-preference'))).toBe(false)
+  })
+
+  it('存不下时说明没有保存，原来的偏好不变', async () => {
+    const r = await bound()
+    mkdirSync(join(pc.dir, 'route-preference'))
+    expect(r.setRoutePreference('relay')).toEqual({ ok: false, error: ROUTE_NOT_SAVED })
+    expect(r.view().routePreference).toBe('auto')
   })
 })
 
@@ -293,6 +438,30 @@ describe('说明文字', () => {
       '已停止：对方不是你家的电脑',
       '未连接'
     ])
+  })
+})
+
+describe('路线失败的说明', () => {
+  const FAILURES = ['timeout', 'refused', 'dns', 'untrusted', 'other', 'unavailable'] as const
+
+  it('逐条路线说明原因，各种原因说法不同', () => {
+    expect(routeProblemText({ failures: {} })).toBeNull()
+    expect(routeProblemText({ failures: { lan: 'timeout', relay: 'refused', tailscale: 'dns' } })).toBe('局域网：连接超时；公网中转：拒绝连接；Tailscale：找不到地址')
+    expect(new Set(FAILURES.map((f) => routeProblemText({ failures: { lan: f } }))).size).toBe(FAILURES.length)
+  })
+
+  it('换成英文后不含中文', () => {
+    const phases = ['idle', 'switching', 'connected', 'offline', 'untrusted'] as const
+    const kinds = ['lan', 'relay', 'tailscale'] as const
+    const texts = [
+      ...phases.flatMap((phase) => [null, ...kinds].map((route) => routeText({ phase, route }))),
+      ...FAILURES.map((f) => routeProblemText({ failures: { lan: f, relay: f, tailscale: f } })!)
+    ]
+    for (const t of texts) {
+      expect(routeTextIn(t, 'zh')).toBe(t)
+      expect(routeTextIn(t, 'en')).not.toMatch(/[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/)
+    }
+    expect(routeTextIn('局域网：连接超时；公网中转：证书不受信任，不是你家的电脑', 'en')).toBe('LAN: timed out; relay: certificate not trusted, not your home computer')
   })
 })
 

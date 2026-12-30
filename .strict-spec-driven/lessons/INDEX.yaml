@@ -376,6 +376,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/coding/drop-1-b8ae99.yaml
+    tostring-stringdecoder-db3104:
+      title: 收子进程 / 主进程流式输出别逐块 toString：跨块的多字节字符会乱码，用 StringDecoder
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/tostring-stringdecoder-db3104.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
@@ -407,6 +412,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/documentation/delta-21d5c0.yaml
+    lesson-f747b3:
+      title: 机制描述里的「只入队一次 / 只发一次 / 不再重发」要连同去重集合的移除路径与再次触发来源一起核对
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/documentation/lesson-f747b3.yaml
   operations:
     wsl-mirrored-58d931:
       title: WSL mirrored 模式下连接未监听的本机端口会挂起而不是立即拒绝
@@ -838,8 +848,8 @@ categories:
       path: .strict-spec-driven/lessons/testing/junit-tempdir-10cc90.yaml
     lesson-b4c0a1:
       title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
-      status: active
-      occurrences: 2
+      status: promoted
+      occurrences: 3
       path: .strict-spec-driven/lessons/testing/lesson-b4c0a1.yaml
     compose-color-lerp-oklab-srgb-0ec2d3:
       title: 用脚本镜像平台图形库的颜色计算前先验证等价：Compose 的 Color.lerp 走 Oklab，不是 sRGB 逐通道插值
@@ -869,7 +879,7 @@ categories:
     lesson-907d06:
       title: 断言某次操作发出的请求时不要用最后一个或顺序位：先记请求总数基线，再断言新增请求里包含目标载荷
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/testing/lesson-907d06.yaml
     lesson-c6f6f9:
       title: 给既有偶发设计加延迟的复现实验前，先核夹具的记录时机与副作用的触发时机，延迟要加在断言真正依赖的那一步
@@ -913,13 +923,13 @@ categories:
       path: .strict-spec-driven/lessons/testing/playwright-tmp-userdatadir-tmp-6c1cb4.yaml
     expect-throw-console-error-teardown-app-close-105c62:
       title: 包装 expect 的失败诊断要在 throw 前先 console.error：teardown（如 app.close）挂死时，抛出的诊断会随用例超时一起丢失
-      status: active
-      occurrences: 1
+      status: promoted
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/expect-throw-console-error-teardown-app-close-105c62.yaml
     unconfigured-94c12c:
       title: 给未复现的偶发加失败诊断时，先用可构造的故障（如非法配置 → unconfigured）走通诊断分支并逐项核对输出
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/unconfigured-94c12c.yaml
     log-412392:
       title: 取证脚本重跑前先把上一轮原件另存：阶段开头清空 log 与固定文件名会让首轮（尤其是暴露缺陷的那轮）被覆盖
@@ -953,8 +963,8 @@ categories:
       path: .strict-spec-driven/lessons/testing/0-9a4b3e.yaml
     lesson-c8d501:
       title: 放宽测试里的等待预算前，先查产品有没有兜底轮询：预算必须短于兜底周期，否则「立即刷新」坏了会被兜底救回、用例层面测不出来
-      status: active
-      occurrences: 2
+      status: promoted
+      occurrences: 3
       path: .strict-spec-driven/lessons/testing/lesson-c8d501.yaml
     timeout-950e1c:
       title: 测「离默认超时还剩多少余量」要把默认与显式预算按调用点分开再下结论：把显式 timeout 的长等待算到默认头上，会得出假的「快假红」
@@ -971,6 +981,21 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-2417c6.yaml
+    e2e-7a1104:
+      title: 以全局请求计数为基线的 e2e 零新增断言会被后台预取污染：取基线前先等后台请求静默，不放宽断言
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/e2e-7a1104.yaml
+    electron-e2e-test-use-actiontimeout-locator-eval-a07c5d:
+      title: Electron e2e 页面操作的上限：test.use actionTimeout 不生效、locator.evaluate 的 timeout 不管求值——用 context setDefaultTimeout + 自带 bounded 包 evaluate/close，并用真卡住的探针逐处验证点名
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/electron-e2e-test-use-actiontimeout-locator-eval-a07c5d.yaml
+    expect-ms-tobelessthan-75-deadline-79fd7c:
+      title: 单测里用墙钟上界断言时序（如 expect(ms).toBeLessThan(75) 证明「立即」）在负载下假红：改成大错峰加 deadline 加结果断言，让该红时确定红、不依赖机器快慢
+      status: promoted
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/expect-ms-tobelessthan-75-deadline-79fd7c.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1302,6 +1327,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/main-push-package-tag-push-release-macos-runner-048c15.yaml
+    git-diff-name-only-base-paths-change-exclude-984f66:
+      title: 范围与红线门的 git diff --name-only base -- paths：不限定路径会扫到 change 目录自身文本，限定到目录会把允许文件算进去——范围门列允许文件、红线门用 :(exclude) 排除允许文件，并在提交实现后的树上实跑一次
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/git-diff-name-only-base-paths-change-exclude-984f66.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

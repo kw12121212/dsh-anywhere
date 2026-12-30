@@ -5,6 +5,7 @@ import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.attribute.PosixFilePermissions
 import java.security.SecureRandom
 import kotlin.io.path.deleteIfExists
 import kotlin.io.path.readText
@@ -159,10 +160,11 @@ class ServiceConfigStore(private val dir: Path) {
 }
 
 /** 临时文件加改名（state-persistence）：写入中断不会留下半份内容。 */
-internal fun writeAtomically(file: Path, text: String) {
+internal fun writeAtomically(file: Path, text: String, ownerOnly: Boolean = false) {
     Files.createDirectories(file.parent)
     val tmp = file.resolveSibling(".${file.fileName}.${Integer.toHexString(SecureRandom().nextInt())}.tmp")
     try {
+        if (ownerOnly) Files.createFile(tmp, PosixFilePermissions.asFileAttribute(PosixFilePermissions.fromString("rw-------")))
         tmp.writeText(text)
         try {
             Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE)

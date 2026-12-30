@@ -2107,6 +2107,15 @@ export interface SettingsStrings {
   soundMutedLabel: string
   soundVolumeLabel: string
   soundVolumeValue: (volume: number) => string
+  // Connection route to the bound home computer (home-route-manual-selection)
+  homeRouteHeading: string
+  homeRouteCurrent: string
+  homeRouteOptions: Record<'auto' | 'lan' | 'relay' | 'tailscale', string>
+  homeRouteHint: string
+  homeRouteRetry: string
+  homeRouteBackToAuto: string
+  homeRouteDisabled: string
+  homeRouteNotSaved: string
   aboutHeading: string
   aboutCurrentVersion: string
   aboutLatestVersion: string
@@ -2263,6 +2272,14 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     soundMutedLabel: '静音',
     soundVolumeLabel: '音量',
     soundVolumeValue: (volume: number) => `音量 ${volume}%`,
+    homeRouteHeading: '连接路线',
+    homeRouteCurrent: '当前路线',
+    homeRouteOptions: { auto: '自动（推荐）', lan: '局域网', relay: '公网中转', tailscale: 'Tailscale' },
+    homeRouteHint: '更改后下次连接生效，点「立即重连」马上使用。选定一条路线后只走这一条，连不上也不会换到别的路线。',
+    homeRouteRetry: '立即重连',
+    homeRouteBackToAuto: '切回自动',
+    homeRouteDisabled: '先绑定并登记设备证书后才能选择连接路线',
+    homeRouteNotSaved: '没有保存连接路线，请重试',
     aboutHeading: '关于 DS Bot',
     aboutCurrentVersion: '当前版本',
     aboutLatestVersion: '最新版本',
@@ -2416,6 +2433,14 @@ export const SETTINGS_STRINGS: Record<'zh' | 'en', SettingsStrings> = {
     soundMutedLabel: 'Mute sounds',
     soundVolumeLabel: 'Volume',
     soundVolumeValue: (volume: number) => `Volume ${volume}%`,
+    homeRouteHeading: 'Connection Route',
+    homeRouteCurrent: 'Current route',
+    homeRouteOptions: { auto: 'Automatic (recommended)', lan: 'LAN', relay: 'Relay', tailscale: 'Tailscale' },
+    homeRouteHint: 'Changes apply on the next connection. Use Reconnect now to apply them right away. Once you pick a route, only that one is used, even if it cannot connect.',
+    homeRouteRetry: 'Reconnect now',
+    homeRouteBackToAuto: 'Back to automatic',
+    homeRouteDisabled: 'Bind and register this device first to choose a connection route',
+    homeRouteNotSaved: 'The connection route was not saved. Try again',
     aboutHeading: 'About DS Bot',
     aboutCurrentVersion: 'Current Version',
     aboutLatestVersion: 'Latest Version',

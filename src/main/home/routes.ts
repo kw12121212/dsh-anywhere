@@ -1,13 +1,17 @@
 // 在三条路线间选路（home-route-selection）：错开启动，先完成 TLS 身份核对的胜出，之后一直用它，直到它失败或网络变化。
+// 用户用 setPreference 固定了路线时只走那一条，失败也不换路（manual-route-choice）。
 // 规则与 Android core 的 HomeConnector 一致。拿到连接之后的事（包括 401、403）与选路无关。
 import type { Socket } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import type { TLSSocket } from 'node:tls'
-import type { RouteKind, RouteStatus } from './types'
+import { isDeepStrictEqual } from 'node:util'
+import type { RouteFailure, RouteKind, RouteReason, RouteStatus, RoutePreference as Preference } from './types'
 
-export type { RouteKind, RouteStatus }
+export type { RouteFailure, RouteKind, RouteStatus }
+export type RoutePreference = Preference
 const ORDER: readonly RouteKind[] = ['lan', 'relay', 'tailscale']
 export const isRouteKind = (value: unknown): value is RouteKind => ORDER.includes(value as RouteKind)
+export const isRoutePreference = (value: unknown): value is RoutePreference => value === 'auto' || isRouteKind(value)
 
 export interface Route {
   kind: RouteKind
@@ -23,12 +27,10 @@ export interface HomeTarget {
   systemTrustOnTailscale: boolean
 }
 
-export type RouteFailure = 'timeout' | 'refused' | 'dns' | 'untrusted' | 'other'
-
-// RouteError 表示没有一条路线可用；untrusted 非空表示这条公网路线上有人冒充家里。信息里不含任何地址。
+// RouteError 表示没有一条路线可用；untrusted 非空表示这条公网路线或用户固定的路线上有人冒充家里。信息里不含任何地址。
 export class RouteError extends Error {
   constructor(
-    readonly failures: Partial<Record<RouteKind, RouteFailure>>,
+    readonly failures: Partial<Record<RouteKind, RouteReason>>,
     readonly untrusted: RouteKind | null = null
   ) {
     super(untrusted !== null ? `路线 ${untrusted} 的证书不受信任` : `没有可用路线 ${JSON.stringify(failures)}`)
@@ -121,6 +123,9 @@ const keyOf = (host: string, port: number): string => `${host.toLowerCase()}:${p
 
 export class HomeConnector {
   private generation = 0
+  private preference: RoutePreference = 'auto'
+  // 之后的连接先单独使用的路线，见 RouteTimings.stickyGraceMs。
+  private readonly remembered = new Map<string, RouteKind>()
   private readonly statuses = new Map<string, RouteStatus>()
 
   constructor(
@@ -132,7 +137,7 @@ export class HomeConnector {
   ) {}
 
   status(host: string, port: number): RouteStatus {
-    return this.statuses.get(keyOf(host, port)) ?? { phase: 'idle', route: null }
+    return this.statuses.get(keyOf(host, port)) ?? this.without('idle')
   }
 
   // knows 表示这个目标归家里管，且有路线可走。
@@ -140,10 +145,18 @@ export class HomeConnector {
     return (this.target(host.toLowerCase(), port)?.routes.length ?? 0) > 0
   }
 
-  // networkChanged 忘掉已选路线，下一次连接重新从局域网比起；之前开始的连接不得改写之后的选择。
+  // networkChanged 忘掉已选路线，下一次连接重新从局域网比起；用户固定的路线不变。
   networkChanged(): void {
-    this.generation += 1
-    for (const key of this.statuses.keys()) this.record(key, { phase: 'switching', route: null })
+    this.restart()
+    for (const key of [...this.statuses.keys()]) this.record(key, this.without('switching'))
+  }
+
+  // setPreference 换路线偏好，对下一次连接生效。已经建立的连接不断开，所以已连上时仍显示它走的路线。
+  setPreference(preference: RoutePreference): void {
+    if (this.preference === preference) return
+    this.preference = preference
+    this.restart()
+    for (const [key, old] of [...this.statuses]) this.record(key, old.phase === 'connected' ? { ...old, preference } : this.without('switching'))
   }
 
   async open(host: string, port: number): Promise<TLSSocket> {
@@ -152,23 +165,45 @@ export class HomeConnector {
     if (target === null || target.routes.length === 0) throw new RouteError({})
     const key = keyOf(name, port)
     const startedIn = this.generation
-    const update = (status: RouteStatus): void => {
-      const old = this.statuses.get(key)
-      if (this.generation === startedIn && (old?.phase !== status.phase || old.route !== status.route)) this.record(key, status)
+    const preference = this.preference
+    const update = (phase: RouteStatus['phase'], route: RouteKind | null, failures: RouteStatus['failures'] = {}): void => {
+      if (this.generation !== startedIn) return
+      if (phase === 'connected') this.remembered.set(key, route!)
+      else if (phase !== 'switching') this.remembered.delete(key)
+      const status = { phase, route, preference, failures }
+      if (!isDeepStrictEqual(this.statuses.get(key), status)) this.record(key, status)
     }
-    const sticky = this.statuses.get(key)?.route ?? null
-    const chosen = target.routes.find((r) => r.kind === sticky) ?? null
-    const order = [...(chosen === null ? [] : [chosen]), ...target.routes.filter((r) => r !== chosen)]
-    const gaps = chosen === null ? this.timings.staggerMs : [this.timings.stickyGraceMs, ...this.timings.staggerMs]
-    if (chosen === null) update({ phase: 'switching', route: null })
-    try {
-      const { route, socket } = await this.race(name, target, order, gaps, () => update({ phase: 'switching', route: chosen?.kind ?? null }))
-      update({ phase: 'connected', route: route.kind })
-      return socket
-    } catch (error) {
-      update({ phase: (error as RouteError).untrusted !== null ? 'untrusted' : 'offline', route: null })
+    const fixed = preference === 'auto' ? null : preference
+    const routes = fixed === null ? target.routes : target.routes.filter((r) => r.kind === fixed)
+    if (fixed !== null && routes.length === 0) {
+      const error = new RouteError({ [fixed]: 'unavailable' })
+      update('offline', fixed, error.failures)
       throw error
     }
+    const sticky = this.remembered.get(key)
+    const chosen = routes.find((r) => r.kind === sticky) ?? null
+    const order = [...(chosen === null ? [] : [chosen]), ...routes.filter((r) => r !== chosen)]
+    const gaps = chosen === null ? this.timings.staggerMs : [this.timings.stickyGraceMs, ...this.timings.staggerMs]
+    if (chosen === null) update('switching', null)
+    try {
+      const { route, socket } = await this.race(name, target, order, gaps, fixed !== null, () => update('switching', chosen?.kind ?? null))
+      update('connected', route.kind)
+      return socket
+    } catch (error) {
+      const { untrusted, failures } = error as RouteError
+      update(untrusted !== null ? 'untrusted' : 'offline', fixed, failures)
+      throw error
+    }
+  }
+
+  private without(phase: 'idle' | 'switching'): RouteStatus {
+    return { phase, route: null, preference: this.preference, failures: {} }
+  }
+
+  // restart 让在途的选路作废，之后重新选；之前开始的连接不得改写之后的选择。
+  private restart(): void {
+    this.generation += 1
+    this.remembered.clear()
   }
 
   private record(key: string, status: RouteStatus): void {
@@ -176,10 +211,10 @@ export class HomeConnector {
     this.onStatus(Number(key.slice(key.lastIndexOf(':') + 1)), status)
   }
 
-  private race(host: string, target: HomeTarget, order: Route[], gaps: readonly number[], onSecond: () => void): Promise<{ route: Route; socket: TLSSocket }> {
+  private race(host: string, target: HomeTarget, order: Route[], gaps: readonly number[], fixed: boolean, onSecond: () => void): Promise<{ route: Route; socket: TLSSocket }> {
     return new Promise((resolve, reject) => {
       const running = new Map<Route, () => void>()
-      const failures: Partial<Record<RouteKind, RouteFailure>> = {}
+      const failures: Partial<Record<RouteKind, RouteReason>> = {}
       let untrusted: RouteKind | null = null
       let next = 0
       let done = false
@@ -227,8 +262,8 @@ export class HomeConnector {
       const failed = (route: Route, error: unknown): void => {
         const failure = classifyRouteError(error)
         failures[route.kind] = failure
-        // 局域网上证书不对是「不在家」；公网路线上则是有人冒充，只再等已经开始的局域网尝试。
-        if (failure === 'untrusted' && route.kind !== 'lan') {
+        // 自动选路时，局域网上证书不对是「不在家」；公网路线或用户固定的路线上则是有人冒充，只再等已经开始的局域网尝试。
+        if (failure === 'untrusted' && (fixed || route.kind !== 'lan')) {
           untrusted = route.kind
           for (const [other, cancel] of running) {
             if (other.kind !== 'lan') {

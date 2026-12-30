@@ -6,9 +6,9 @@ lesson:
   id: lesson-b4c0a1
   title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
 category: testing
-status: active
+status: promoted
 created_at: '2026-12-25T12:15:44.095Z'
-updated_at: '2026-12-29T02:06:06.952Z'
+updated_at: '2026-12-30T01:16:47.267Z'
 context: fix-android-keystore-gate-scope 收窄 Android 的 keystore 签名门，新增 scripts/android-signing-gate.test.mts 源码结构断言；任务文本要求「断言 signingWanted && dshKeystore == null 与 缺少 Android 签名 keystore 仍在」，设计写明「只锁关键片段与排除项」。
 observation: 第一版按文本只查子串存在，结构红绿与 t1 门全过；变异演练里在抛错条件前加 false &&（签名门整个失效）测试仍全绿，因为子串还在。收紧为「门内以 if ( 开头且含 signingWanted 的行恰为 if (signingWanted && dshKeystore == null) {，其后依次是 throw GradleException( 与提示」并重取红绿后，16 项变异全红、对照绿。实现评审另试 4 种「插入条件」的变异（assemble 子句加 && !n.contains("Debug")、package 子句加排除 Bundle、块首对 Release 提前返回 false、再加一条 n.startsWith("compile")）仍不红：片段式断言挡不住在块里插入条件，只有行为门（无 keystore 的 --dry-run）拦得住，而它不在完整回归里。
 takeaway: 给守卫、门禁的判定条件写源码结构断言时，不要只断言条件子串「仍在」：把守卫条件整行（trim 后）与期望文本锁定并限定只出现一次，断言其后的动作与提示在同一块内依次出现；写完必须用「把守卫关掉」的变异（条件前加 false &&、取反、删 throw、块首提前返回、把条件整行注释掉）自证会红。片段断言挡不住插入条件，重要门禁要另配行为验证（如 Gradle --dry-run）并在升级依赖时复核任务图；以后动这类文件时可改成整块去空白后与期望文本整体比对。YAML 工作流等文件同理：子串或 includes 匹配会把注释掉的行算作命中，要先剔除注释行或解析 YAML 后断言 jobs.<job>.if。
@@ -20,3 +20,9 @@ occurrences:
   - origin: fix-release-duplicate-macos-package
     date: '2026-12-29'
     evidence: '铁匠实现评审 R1 NIT 1（~/.local/share/dsh-handoff/fix-release-duplicate-macos-package/evidence/review/impl-review-r1.md §4；impl-r1-probe/mutations.log）：scripts/workflows.test.mts 用 split 计数与 toContain 锁 package.yml 的 job 级 if 整行，实施方四种变异（删 if 行、删 github.ref 子句、改前缀、加 concurrency）全红，但把 if 整行注释掉仍 40 passed——子串匹配把注释行也算命中，变异集里也没有「整行注释」；本单按 NIT 不返工，下次动该测试时改为解析 YAML 后断言 jobs.package.if，或先剔除 # 注释行再比对。'
+  - origin: fix-android-open-part-order-lock
+    date: '2026-12-30'
+    evidence: fix-android-open-part-order-lock（L1）：给 ChatController.openPart 与 send() 回最新段写次序锁（inOrder 四段 + count 各恰 1 处）并做变异自证。初版只做「整行片段仍在 + 计数」、直接在原文上匹配：铁匠 R1 NIT 1 实测把 invalidate(id) 整行注释掉（等于关掉守卫）新用例仍 5 passed——注释行含片段子串、计数仍 1，整行锁定也挡不住；只加一行提到它的注释反而误红（计数 2）。改用文件里现成的 statements() 先去行注释再 inOrder/count 后，注释掉转红、只加注释转绿；实施者用初版测试文件配同一变异做前后对照（repro/r1/impl1-*.log），铁匠 R2 用 HEAD 真实测试重跑 openPart 6 种 + send() 6 种都只红该条，并记残余：块注释掉仍绿（helper 边界，不返工）。证据：~/.local/share/dsh-handoff/fix-android-open-part-order-lock/evidence/impl/repro-segorder.log（v2）、evidence/impl/repro/r1/、evidence/review/impl-review-r1.md（NIT 1）、evidence/review/impl-review-r2.md
+promoted_to:
+  standard: ci-regression
+  rule: source-text-assertions-strip-comments

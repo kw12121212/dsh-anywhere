@@ -1,3 +1,4 @@
+import type { Pairing, RoutePreference } from './home/types'
 import type { FailureReason } from './probe'
 
 export type UiMode = 'pixel' | 'classic'
@@ -15,15 +16,22 @@ export type LocalState =
 export type SaveResult = { ok: true } | { ok: false; error: string }
 
 // HomeView 是「家里电脑」在本地页面上的显示内容（desktop-home-access），不含注册码、密钥与会话。
+// pairing 只在远程登记等家里作答期间有，离开等待就清除；不得写入日志、诊断或文件。
 export interface HomeView {
   // 安装包内置了家里根证书。
   available: boolean
   // 绑定的家里主机名；没有绑定时为 null。
   host: string | null
   route: string
+  // 已选的路线偏好，对下一次连接生效，所以可能与当前路线不同。
+  routePreference: RoutePreference
+  // 最近一次没连上时每条路线的原因；没有失败时为 null。
+  routeProblem: string | null
+  // 已绑定并登记了设备证书，才能选路线。
+  routeSelectable: boolean
   fetchedAt: number | null
   stale: boolean
-  step: { kind: 'idle' } | { kind: 'waiting'; fingerprint: string | null } | { kind: 'failed'; message: string }
+  step: { kind: 'idle' } | { kind: 'waiting'; fingerprint: string | null; pairing?: Pairing } | { kind: 'failed'; message: string }
   unbinding: boolean
   notice: string | null
 }
@@ -46,5 +54,7 @@ export const IPC_CHANNELS = {
   homeView: 'home:view',
   homeBind: 'home:bind',
   homeCancelBind: 'home:cancel-bind',
-  homeUnbind: 'home:unbind'
+  homeUnbind: 'home:unbind',
+  homeSetRoute: 'home:set-route',
+  homeRetry: 'home:retry'
 } as const

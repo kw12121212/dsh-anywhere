@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-routes-slow-handshake-timings
+approach:
+  - 只改 `src/main/home/routes.test.ts` 这 4 条用例的 `timings`（复用上一单 `connector` 的可选参数）：不该拨下一条的时段把后续错峰放大到 60s、需要错峰发生的时段保留 80ms/300ms（「记住路线」独占改为 5_000ms 且下界断言同步为 4_900ms）、deadline 统一 10s；断言其余原样。先用 testkit 延迟握手探针（100/400ms）对照：旧测试 100ms 红 2 条、400ms 红 4 条；改后 100/400ms 均 8/8 绿；再做 4 个单点变异（各自改回 FAST）在探针下红、复原绿；跑 `routes.test.ts` 8/8 与 `src/main/home` 6 文件 159/159；t2 跑 622B 全量回归 + verify 2/2。
+decisions:
+  huge-stagger-per-scenario:
+    decision: 不该拨下一条的时段错峰放大到 60s；需要错峰发生的时段保留 80ms/300ms；deadline 放宽到 10s；「记住路线」独占 grace 5_000ms、下界断言 290→4_900
+    rationale: 慢握手（100/400ms）下原 FAST 的 80/120ms 错峰会先于握手完成而多拨一条；放大错峰后「多拨」不再发生，需要错峰发生的语义（`>=75`、独占 300→5_000 的下界）仍保留；下界随配置同步改为 grace−100 仍是安全下界。
+  assertions-preserved:
+    decision: 除独占下界 290→4_900 外，断言文本与强度原样；`it` 仍 8；`routes.ts` 零改动
+    rationale: 只消除负载假红，不改选路语义或削弱断言；`routes.ts` 行为不变。
+alternatives:
+  - option: 把 4 条用例改成 `toContain`/删掉「没拨下一条」断言
+    reason: 会放宽或丢掉对拨号顺序的检查，掩盖「不该拨下一条」回归。
+  - option: 用固定睡眠等待握手完成再断言
+    reason: 仍是墙钟依赖且脆；应让计时参数与断言语义解耦。
+  - option: 保持 FAST 不改，只把 4 条标记 skip/重试
+    reason: 掩盖既有负载假红，全量回归仍会随机挂。
+risks:
+  - 「记住路线」用例 grace 改 5_000ms 后该用例约 5.5s（仍有 deadline 10s、用例 15s 上限），整套 `routes.test.ts` 变慢约 5s；可接受。
+  - 若正确路径握手在极端负载下超过 10s deadline 仍会假红（远好于原 300/1200ms 预算）；概率极低。
+  - 慢握手探针只在 testkit 代理里加延迟（不改产品代码），探针与临时改动必须复原、最终 diff 不含 `testkit.ts`/`routes.ts`；门有范围检查。
+  - 下界断言从 290 改 4_900 是按新 grace 同步的下界（仍是下界，不是放宽）；若实现等错峰/等 grace 出错，该断言与 deadline 会红。
+  - 本单 t2 全量回归仍可能撞上其它未知偶发（如 ChatPanel 时序）；遇争用留证等窗、失败停手回报，最多一次重跑须架构师裁决。

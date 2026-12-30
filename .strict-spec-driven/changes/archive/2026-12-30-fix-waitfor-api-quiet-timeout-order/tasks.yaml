@@ -1,0 +1,169 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-waitfor-api-quiet-timeout-order
+sections:
+  Implementation:
+    stabilize-waitfor-quiet:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-waitfor-api-quiet-timeout-order`，分支 `fix/waitfor-api-quiet-timeout-order`，基点 dev `fed7ffa8`（= origin/dev；main `affa71b3`）。证据目录 `~/.local/share/dsh-handoff/fix-waitfor-api-quiet-timeout-order/evidence/impl/`（原件 `repro/`）。现在 10:50 前后，14:00 停开发（宽松）、18:10 准点续跑。
+
+        背景：`fix-e2e-request-count-flakes` 铁匠评审 NIT ①②③：① `waitForApiQuiet` 在计数变化时 `continue` 跳过超时检查（每 40ms 来一条、timeout=3000 时 8 秒仍不返回；每 250ms 一条则 3109ms 正常抛错）；② `pixel-chat-ops` ⑨ 上方旧注释「每个会话只发一次、到齐后不再重发」与机制不符；③ `fake-dsh.ts` 注释没写预取失败的重试退避（第 2 次退避 2 秒 > 1500ms）。
+
+        步骤：
+        1. 基线：确认树净；新 worktree 若没有 node_modules，先 `npm ci`（gitignored，树净）；读 `e2e/fake-dsh.ts` 的 `waitForApiQuiet`（约 253–277 行）与 `e2e/pixel-chat-ops.spec.ts` ⑨ 上方注释（约 434–438 行）。
+        2. **先做探针对照（沙盒副本，不改仓库文件）**：用 `FakeDsh` 实例（不 `start()`，每 40ms 往公开 `apiRequests` 推一条记录让计数持续变化）调 `waitForApiQuiet(100, 300)`：
+           - 旧方法（基点 `fed7ffa8` 原文）：1.5 秒仍挂在（`WQ_OLD_HANGS`）；
+           - 新方法：约 300–400ms 抛 `waitForApiQuiet: 后台请求在 300ms 内未静默（apiRequests=… requests=…）`（`WQ_NEW_THROWS`）；
+           - 无变化基线 `waitForApiQuiet(100, 3000)` 旧新都约 100ms 返回（`WQ_QUIET_OK`）。
+           探针放沙盒副本里用 `npx vitest run` 跑（`fake-dsh.ts` 导入若遇 `__dirname` 等 vitest 问题，可把 `waitForApiQuiet` 方法原文抽出进沙盒类里按原样执行——但必须执行旧/新两版原文，并在 HANDOFF 记明）；探针日志与原件（旧/新源文件）放 `repro/` 与 `repro-waitfor-api-quiet.log`（4 个整行标记各 1：WQ_OLD_HANGS / WQ_NEW_THROWS / WQ_QUIET_OK / WQ_ALL_OK）。
+        3. **改法（只改 `e2e/fake-dsh.ts` 与 `e2e/pixel-chat-ops.spec.ts`）**：
+           - `e2e/fake-dsh.ts` `waitForApiQuiet`：去掉 `continue`，改成
+             ```
+             if (now !== last) {
+               last = now
+               quietSince = Date.now()
+             }
+             if (Date.now() - quietSince >= quietMs) return
+             if (Date.now() - startedAt >= timeoutMs) {
+               throw new Error(...)   // 原文本一字不动
+             }
+             ```
+             默认参数、错误文本、`count()` 不变；JSDoc 补一句：「边界：预取失败会按退避重试（第 2 次退避 2 秒 > 默认 quietMs 1.5 秒），夹具若让预取失败，静默可能提前返回（当前夹具预取都成功、不触发）；进程停顿超过 quietMs 也可能提前返回（只可能误红，不假绿）。」
+           - `e2e/pixel-chat-ops.spec.ts` ⑨ 注释一行（约 435 行）：`按目标去重，每个会话只发一次、到齐后不再重发，` → `按目标去重（在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次），`；其它不动。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）；t1、t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-waitfor-api-quiet-timeout-order` 标 `stabilize-waitfor-quiet` complete → 原样跑 t1（静态断言 → `npm run typecheck` → `scripts/e2e-stability.test.mts` 8 passed → 4 标记）→ `WQ_T1_OK`。
+        6. **t2 门**：等窗（五项 ×5 采样 + 起跑再核）→ 原样跑 `final-gate`（622B 全量回归：期望 vitest **183/2595**、e2e **226 passed (2 skipped)**、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-waitfor-api-quiet-timeout-order
+        D=/tmp/waitfor-api-quiet-probe
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-waitfor-api-quiet-timeout-order/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-waitfor-api-quiet.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'fed7ffa8', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/fake-dsh.ts', 'e2e/pixel-chat-ops.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-waitfor-api-quiet-timeout-order/')]
+        assert not extra, extra
+        src = open('e2e/fake-dsh.ts').read()
+        start = src.index('  async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void> {')
+        end = src.index('\n  async stop(): Promise<void> {', start)
+        body = src[start:end]
+        assert body.count('continue') == 0, body.count('continue')
+        assert body.count('if (Date.now() - quietSince >= quietMs) return') == 1
+        assert body.count('if (Date.now() - startedAt >= timeoutMs) {') == 1
+        assert body.index('if (Date.now() - quietSince >= quietMs) return') < body.index('if (Date.now() - startedAt >= timeoutMs) {')
+        assert 'if (now !== last) {\n        last = now\n        quietSince = Date.now()\n      }' in body
+        assert src.count('第 2 次退避 2 秒') == 1
+        chat = open('e2e/pixel-chat-ops.spec.ts').read()
+        assert '每个会话只发一次、到齐后不再重发' not in chat
+        assert chat.count('在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次') == 1
+        diff = subprocess.run(['git', 'diff', 'fed7ffa8', '--', 'e2e/fake-dsh.ts', 'e2e/pixel-chat-ops.spec.ts'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added)
+        print('WQ_STATIC_OK')
+        PY
+        npm run typecheck
+        npx vitest run scripts/e2e-stability.test.mts > "$D/stability.log" 2>&1
+        grep -qE 'Tests[[:space:]]+8 passed' "$D/stability.log"
+        for m in WQ_OLD_HANGS WQ_NEW_THROWS WQ_QUIET_OK WQ_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo WQ_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `e2e/fake-dsh.ts`、`e2e/pixel-chat-ops.spec.ts` 与本 change 目录；红线（`src/`、`tools/`、`docs/`、`android/`、`playwright.config.ts`、`vitest.config.mts`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。期望：vitest **183 passed (183) / 2595 passed (2595)**、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-waitfor-api-quiet-timeout-order
+        D=/tmp/waitfor-api-quiet-probe
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-waitfor-api-quiet-timeout-order/evidence/impl
+        LOG="$EI/repro-waitfor-api-quiet.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'fed7ffa8', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/fake-dsh.ts', 'e2e/pixel-chat-ops.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-waitfor-api-quiet-timeout-order/')]
+        assert not extra, extra
+        src = open('e2e/fake-dsh.ts').read()
+        start = src.index('  async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void> {')
+        end = src.index('\n  async stop(): Promise<void> {', start)
+        body = src[start:end]
+        assert body.count('continue') == 0
+        assert body.count('if (Date.now() - quietSince >= quietMs) return') == 1
+        assert body.count('if (Date.now() - startedAt >= timeoutMs) {') == 1
+        assert body.index('if (Date.now() - quietSince >= quietMs) return') < body.index('if (Date.now() - startedAt >= timeoutMs) {')
+        assert src.count('第 2 次退避 2 秒') == 1
+        chat = open('e2e/pixel-chat-ops.spec.ts').read()
+        assert '每个会话只发一次、到齐后不再重发' not in chat
+        assert chat.count('在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次') == 1
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-waitfor-api-quiet-timeout-order/evidence/impl/repro-waitfor-api-quiet.log').read().splitlines()
+        for m in ('WQ_OLD_HANGS', 'WQ_NEW_THROWS', 'WQ_QUIET_OK', 'WQ_ALL_OK'):
+            assert m in lines, m
+        print('WQ_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/fake-dsh\.ts|e2e/pixel-chat-ops\.spec\.ts|\.strict-spec-driven/changes/fix-waitfor-api-quiet-timeout-order/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src tools docs android playwright.config.ts vitest.config.mts package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+183 passed \(183\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2595 passed \(2595\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '226 passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE '2 skipped' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-waitfor-api-quiet-timeout-order > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

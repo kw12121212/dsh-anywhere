@@ -952,7 +952,9 @@ if (app.requestSingleInstanceLock()) {
       getHome: () => home!.view(),
       bindHome: (raw) => home!.bind(raw),
       cancelBindHome: () => home!.cancelBind(),
-      unbindHome: () => home!.unbind()
+      unbindHome: () => home!.unbind(),
+      setHomeRoute: (preference) => home!.setRoutePreference(preference),
+      retryHome: () => home!.retryNow()
     })
     // 当前连接的 origin（离线库 / 队列 / 附件目录都按源隔离）；未配置或地址非法时为 null，各离线通道据此返回默认值。
     const currentOrigin = (): string | null => {
@@ -979,6 +981,12 @@ if (app.requestSingleInstanceLock()) {
         saveAvatarState: (state) => pixelAvatarSave?.(state) ?? false,
         getHarvested: () => pixelHarvestGet?.() ?? [],
         markHarvested: (mark) => pixelHarvestMark?.(mark) ?? false,
+        getHomeRoute: () => {
+          const { route, routePreference: preference, routeProblem, routeSelectable } = home!.view()
+          return { route, preference, routeProblem, routeSelectable }
+        },
+        setHomeRoute: (preference) => home!.setRoutePreference(preference).ok,
+        retryHome: () => home!.retryNow(),
         fetchFile: async (filePath) => {
           const baseUrl = pixelConnection?.baseUrl()
           const connection = pixelConnection

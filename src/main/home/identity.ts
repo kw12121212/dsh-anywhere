@@ -44,6 +44,13 @@ export interface Registration {
   secret: Buffer
 }
 
+// Staged 是已写进文件、还没有生效的登记；previous 是写入之前的文件原文，没有文件时为 null。
+export interface Staged {
+  next: Registration
+  sealed: string
+  previous: string | null
+}
+
 const spkiOf = (key: KeyObject): Buffer => key.export({ type: 'spki', format: 'der' })
 
 // acceptChain 核对家里返回的证书链：恰好两张，第一张用 publicKey 且由第二张 CA 签发；否则返回 null。
@@ -110,9 +117,29 @@ export class DeviceIdentity {
 
   // prepare 加密新的登记，返回真正写入的动作；写入失败时原有登记不变。
   async prepare(next: Registration): Promise<() => void> {
-    const text = JSON.stringify({ deviceId: next.deviceId, key: next.key.export({ type: 'pkcs8', format: 'pem' }), secret: next.secret.toString('base64') })
-    const sealed = (await this.vault.seal(text)).toString('base64')
+    const sealed = await this.seal(next)
     return () => this.store(next, sealed)
+  }
+
+  // stage 加密新的登记，只写进文件：commit 之前正在使用的仍是原有登记，新的证书不会被拿去连接。
+  // beforeWrite 在加密之后、写入之前执行；它抛错就不写。写入失败时文件不变。
+  async stage(next: Registration, beforeWrite: () => void): Promise<Staged> {
+    const sealed = await this.seal(next)
+    beforeWrite()
+    const previous = this.raw()
+    this.write(next, sealed)
+    return { next, sealed, previous }
+  }
+
+  // commit 换上已写进文件的登记。
+  commit(staged: Staged): void {
+    this.use(staged.next, staged.sealed)
+  }
+
+  // rollback 把文件恢复成写入之前的样子；正在使用的登记从未变过。
+  rollback(staged: Staged): void {
+    if (staged.previous === null) rmSync(this.path, { force: true })
+    else writeFileAtomic(this.path, staged.previous)
   }
 
   // renew 换上同一把公钥的新证书，密文不变。
@@ -128,8 +155,31 @@ export class DeviceIdentity {
     rmSync(this.path, { force: true })
   }
 
+  private async seal(next: Registration): Promise<string> {
+    const text = JSON.stringify({ deviceId: next.deviceId, key: next.key.export({ type: 'pkcs8', format: 'pem' }), secret: next.secret.toString('base64') })
+    return (await this.vault.seal(text)).toString('base64')
+  }
+
+  // raw 是登记文件的原文；读不出时抛错，不当作没有。
+  private raw(): string | null {
+    try {
+      return readFileSync(this.path, 'utf8')
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null
+      throw error
+    }
+  }
+
   private store(next: Registration, sealed: string): void {
+    this.write(next, sealed)
+    this.use(next, sealed)
+  }
+
+  private write(next: Registration, sealed: string): void {
     writeFileAtomic(this.path, `${JSON.stringify({ host: next.host, deviceId: next.deviceId, chain: next.chain, sealed })}\n`)
+  }
+
+  private use(next: Registration, sealed: string): void {
     this.current = next
     this.sealed = sealed
     this.lockedHost = null

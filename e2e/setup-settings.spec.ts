@@ -198,6 +198,8 @@ test.describe('设置窗口（像素办公室触发）', () => {
       await expect(ctx.page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
 
       const s2 = await ctx.openSettingsViaMenu()
+      // 取基线前先等后台请求静默（在线后主进程仍可能有延迟请求到达）；下面两条零新增断言不变。
+      await fake.waitForApiQuiet()
       const baselineApi = fake.apiRequests.length
       const baselineReq = fake.requests.length
       const newToken = 'new-secret-token-999'

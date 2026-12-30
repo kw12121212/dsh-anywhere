@@ -17,6 +17,7 @@ func cutToken(code string) (string, error) {
 }
 
 // submitAsync 在后台提交登记（带正确的配对码承诺），返回设备得到的状态码；没有响应时为 0。
+// 远程登记得到同意后接着回执并签收；这两步成不成由命令的结果与设备名单判断。
 func (d *remoteDevice) submitAsync(addr, token string) chan int {
 	got := make(chan int, 1)
 	var prefix []byte
@@ -24,7 +25,14 @@ func (d *remoteDevice) submitAsync(addr, token string) chan int {
 	if addr == d.r.remote {
 		prefix, body = proxyHeaderBytes(phoneSource), d.request(token)
 	}
-	go func() { s, _, _ := d.sendTo(addr, prefix, "POST", "/enroll", body); got <- s }()
+	go func() {
+		s, text, _ := d.sendTo(addr, prefix, "POST", "/enroll", body)
+		if addr == d.r.remote && s == 200 {
+			d.ack(token, deviceIDOf(text))
+			d.receipt(token, deviceIDOf(text))
+		}
+		got <- s
+	}()
 	return got
 }
 
@@ -71,7 +79,8 @@ func issueHook(t *testing.T) *atomic.Pointer[func()] {
 	return &hook
 }
 
-// 开始签发之后窗口到期、命令中断或设备断开：命令、审计与设备名单都以实际签发为准。
+// 开始签发之后窗口到期或命令中断：命令、审计与设备名单都以实际结果为准。
+// 本机登记照常完成；远程登记窗口到期也照常完成，命令中断则因为手机还没有确认而作废。
 func TestEnrollResultFollowsIssuance(t *testing.T) {
 	const window = 400 * time.Millisecond
 	for _, tc := range []struct {
@@ -86,7 +95,10 @@ func TestEnrollResultFollowsIssuance(t *testing.T) {
 			t.Run(tc.name+map[bool]string{false: "/本机", true: "/远程"}[remote], func(t *testing.T) {
 				hook := issueHook(t)
 				r := newRig(t)
-				if tc.expire {
+				if tc.expire && remote {
+					remoteEnrollWindow = window
+					defer func() { remoteEnrollWindow = 10 * time.Minute }()
+				} else if tc.expire {
 					enrollWindow = window
 					defer func() { enrollWindow = 5 * time.Minute }()
 				}
@@ -108,19 +120,28 @@ func TestEnrollResultFollowsIssuance(t *testing.T) {
 					token, result = r.window(ctx, false, yes)
 					got = d.submitAsync(r.enroll, token)
 				}
-				if err := <-result; err != nil {
-					t.Errorf("设备已签发，命令却报失败: %v", err)
+				devices, events, outcome := 1, "enroll_confirm enroll_enrolled enroll_closed", "enrolled"
+				if remote {
+					events = "enroll_confirm enroll_pending enroll_ack enroll_activated enroll_receipt enroll_closed"
+				}
+				if remote && !tc.expire {
+					devices, events, outcome = 0, "enroll_confirm enroll_pending enroll_rolled_back enroll_closed", "not_confirmed"
+				}
+				if err := <-result; (err == nil) != (devices == 1) {
+					t.Errorf("命令的结果与实际不符: %v", err)
 				}
 				if s := <-got; s != 200 {
 					t.Errorf("设备得到 %d", s)
 				}
-				if n := len(r.run.gw.st.list()); n != 1 {
-					t.Errorf("登记了 %d 台设备", n)
+				if n := len(r.run.gw.st.list()); n != devices {
+					t.Errorf("登记了 %d 台设备，应为 %d", n, devices)
 				}
 				r.stop() // 等日志写完
-				names, events := r.enrollEvents()
-				if got := strings.Join(names, " "); !strings.HasSuffix(got, "enroll_confirm enroll_enrolled enroll_closed") || strings.Contains(got, "timeout") || events[len(events)-1]["result"] != "enrolled" {
-					t.Errorf("审计与实际不符: %s %v", got, events[len(events)-1])
+				names, all := r.enrollEvents()
+				// 作废之后迟到的回执只会再留下一条拒绝
+				seen := strings.Replace(strings.Join(names, " "), "enroll_rolled_back enroll_ack", "enroll_rolled_back", 1)
+				if !strings.HasSuffix(seen, events) || strings.Contains(seen, "timeout") || all[len(all)-1]["result"] != outcome {
+					t.Errorf("审计与实际不符: %s %v", seen, all[len(all)-1])
 				}
 			})
 		}
@@ -169,7 +190,7 @@ func TestEnrollLateYesDoesNotIssue(t *testing.T) {
 	}
 }
 
-// 按下 y 之后马上 Ctrl+C：命令等到实际结果，照常撤销映射。
+// 按下 y 之后马上 Ctrl+C：手机还没有确认，命令等到作废的结果再退出，照常撤销映射。
 func TestOnboardInterruptedWhileIssuing(t *testing.T) {
 	hook := issueHook(t)
 	r, f := newRig(t), newFakeTailnet(t, otherMappings)
@@ -187,7 +208,7 @@ func TestOnboardInterruptedWhileIssuing(t *testing.T) {
 	hook.Store(&interrupt)
 	io.WriteString(o.stdin, "y\n")
 	code := o.wait(t)
-	if s, n := <-got, len(r.run.gw.st.list()); s != 200 || n != 1 || code != exitOK || !strings.Contains(o.out.String(), "登记完成") {
+	if s, n := <-got, len(r.run.gw.st.list()); s != 200 || n != 0 || code != exitFailure || strings.Contains(o.out.String(), "登记完成，设备 ID") || !strings.Contains(o.errOut.String(), errEnrollNotConfirmed.Error()) {
 		t.Errorf("设备 %d，名单 %d 台，退出码 %d，三者应一致: %s", s, n, code, o.errOut)
 	}
 	if state, _, _ := f.snapshot(); state != normalized(otherMappings) {

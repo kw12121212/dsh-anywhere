@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: tostring-stringdecoder-db3104
+  title: 收子进程 / 主进程流式输出别逐块 toString：跨块的多字节字符会乱码，用 StringDecoder
+category: coding
+status: active
+created_at: '2026-12-30T05:11:09.456Z'
+updated_at: '2026-12-30T05:11:09.456Z'
+context: fix-mode-switcher-main-stderr 给 e2e/mode-switcher.spec.ts 的 launchApp 加 app.process().stderr.on(data, chunk => 累加 + chunk.toString()) 收主进程 stderr 末段；e2e/home-access.spec.ts 基点既有的同型写法也逐块 toString。
+observation: 铁匠 R1 实测：把一个汉字拆成两块写（半个 UTF-8 序列各一块），逐块 chunk.toString() 得到乱码（「中」拆开写得到 ���END）。Node 平常一次写一整行，很少遇到；只影响诊断可读性，不会误判用例。
+takeaway: 收流式输出时按 app / 进程用一个 StringDecoder(utf8) 解码（decoder.write(chunk)），或至少先把 Buffer 拼接完再 toString；逐块 toString 会在块边界截断多字节字符。
+applies_when: 订阅 child_process / ElectronApplication.process() 的 stdout / stderr（或任何 Buffer 流）并逐块 toString 拼接文本时。
+occurrences:
+  - origin: fix-mode-switcher-main-stderr
+    date: '2026-12-30'
+    evidence: evidence/review/impl-review-r1.md NIT 2（铁匠实测）；e2e/mode-switcher.spec.ts:27、e2e/home-access.spec.ts:154–155 两处同型（下次动到时改 StringDecoder，不返工）。

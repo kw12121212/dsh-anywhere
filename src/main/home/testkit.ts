@@ -12,7 +12,7 @@ import type { TLSSocket } from 'node:tls'
 import { HomeAccess } from './access'
 import type { HomeAccessDeps } from './access'
 import { issueCertificate } from './certificate'
-import { proofMessage } from './enroll'
+import { confirmMessage, proofMessage } from './enroll'
 import type { SessionJar } from './gateway'
 import type { Vault } from './identity'
 import { totpCode, totpStep } from './totp'
@@ -23,6 +23,9 @@ export const RELAY = '203.0.113.10'
 export const TOKEN = '0123456789abcdef0123456789abcdef'
 export const LINE = `dsh1;origin=https://${HOST}:18791;lan=${LAN}:18791;relay=${RELAY}:18791`
 export const CODE = `${LINE};enroll=${TOKEN}`
+// 远程登记码与终端标签。
+export const REMOTE_CODE = `${CODE};enrollhost=${HOST}:13083`
+export const LABEL = '书房的电脑'
 export const SECRET_TEXT = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ'
 export const SECRET = Buffer.from('12345678901234567890')
 
@@ -88,6 +91,12 @@ export class FakeHome {
   renewDue = false
   // 替换各处的答复；enrollReply 收到正常答复。
   enrollReply: ((ok: Record<string, unknown>) => Reply | Promise<Reply>) | null = null
+  // 远程登记各步的答复；返回 null 表示照常处理，但断开不答复。
+  preflightReply: ((ok: Record<string, unknown>) => Reply | null) | null = null
+  ackReply: ((ok: Record<string, unknown>) => Reply | null | Promise<Reply | null>) | null = null
+  receiptReply: (() => Reply | null) | null = null
+  // 等回执的设备：激活之前家里不认它。
+  pending: { id: string; key: KeyObject; spki: Buffer } | null = null
   loginReply: Reply | null = null
   renewReply: ((publicKey: KeyObject) => Reply) | null = null
   statusReply: (() => Reply) | null = null
@@ -97,6 +106,7 @@ export class FakeHome {
   dropLogins = 0
   dshPort = 13080
   issued = 0
+  private held: FakeHome['pending'] = null
   private lastStep = Number.MIN_SAFE_INTEGER
   private readonly publicKeys = new Map<string, KeyObject>()
 
@@ -158,9 +168,10 @@ export class FakeHome {
       protocol: (req.socket as TLSSocket).alpnProtocol,
       body
     })
-    if (req.url === '/enroll') return this.enroll(JSON.parse(body) as Record<string, string>)
+    if (req.url?.startsWith('/enroll')) return this.enrolling(req.url, this.seen.at(-1)!.port === 13083, JSON.parse(body) as Record<string, string>)
     if (req.url === '/api/discovery/v1') return this.discoveryReply?.() ?? { status: 200, body: this.document(), headers: { ETag: '"v1"' } }
     if (this.deviceError !== null) return refuse(403, this.deviceError)
+    if (this.pending !== null && (peer?.subject as { CN?: string } | undefined)?.CN === this.pending.id) return refuse(403, 'device_unknown')
     const authed = cookie !== null && this.sessions.has(cookie)
     switch (`${req.method} ${req.url}`) {
       case 'GET /__gw/api/status':
@@ -195,15 +206,45 @@ export class FakeHome {
     return { status: 200, body: '{"ok":true}', headers: { 'Set-Cookie': `__Host-dsh_gw_session=${value}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Strict` } }
   }
 
-  private async enroll(body: Record<string, string>): Promise<Reply> {
+  private async enrolling(path: string, remote: boolean, body: Record<string, string>): Promise<Reply | null> {
+    if (!remote) return path === '/enroll' ? this.enroll(body, {}) : refuse(404, 'not_found')
+    if (path === '/enroll/ack' || path === '/enroll/receipt') return this.confirm(path, body)
+    if (body['token'] !== TOKEN) return refuse(403, 'bad_token')
+    if (body['confirm'] !== 'ack-v1') return refuse(426, 'client_update_required')
+    if (path === '/enroll/preflight') {
+      const ok = { ok: true, label: LABEL }
+      return this.preflightReply === null ? { status: 200, body: JSON.stringify(ok) } : this.preflightReply(ok)
+    }
+    return /^[0-9a-f]{64}$/.test(body['pair'] ?? '') ? this.enroll(body, { pending: true }) : refuse(400, 'bad_pair')
+  }
+
+  private confirm(path: string, body: Record<string, string>): Reply | null | Promise<Reply | null> {
+    const held = this.held
+    if (held === null) return refuse(410, 'closed')
+    const domain = path === '/enroll/ack' ? 'dsh-enroll-ack-v1' : 'dsh-enroll-receipt-v1'
+    const signed = verify('sha256', confirmMessage(domain, TOKEN, held.id, held.spki), held.key, Buffer.from(body['proof']!, 'base64'))
+    if (body['token'] !== TOKEN || body['device_id'] !== held.id || body['spki'] !== held.spki.toString('base64') || !signed) return refuse(403, 'bad_proof')
+    if (path === '/enroll/receipt') {
+      if (this.pending !== null) return refuse(409, 'not_activated')
+      return this.receiptReply === null ? { status: 200, body: '{"ok":true}' } : this.receiptReply()
+    }
+    const ok = { ok: true, activated: true, device_id: held.id }
+    if (this.ackReply !== null) return this.ackReply(ok)
+    this.pending = null
+    return { status: 200, body: JSON.stringify(ok) }
+  }
+
+  private async enroll(body: Record<string, string>, more: Record<string, unknown>): Promise<Reply> {
     if (body['token'] !== TOKEN) return refuse(403, 'bad_token')
     const spki = Buffer.from(body['spki']!, 'base64')
     const key = createPublicKey({ key: spki, type: 'spki', format: 'der' })
     if (!verify('sha256', proofMessage(TOKEN, spki), key, Buffer.from(body['proof']!, 'base64'))) return refuse(400, 'bad_proof')
     const id = `00112233445566${(++this.issued).toString(16).padStart(2, '0')}`
     this.publicKeys.set(id, key)
+    if (more['pending'] === true) this.pending = this.held = { id, key, spki }
     const ok = {
       ok: true,
+      ...more,
       device_id: id,
       cert_chain: [deviceCertificate(key, id), deviceCA.cert],
       totp: { secret: SECRET_TEXT, algorithm: 'SHA1', digits: 6, period: 30 }

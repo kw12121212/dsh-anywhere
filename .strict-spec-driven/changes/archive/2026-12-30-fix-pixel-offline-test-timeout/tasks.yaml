@@ -1,0 +1,144 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-offline-test-timeout
+sections:
+  Implementation:
+    stabilize-pixel-offline-timeout:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-offline-test-timeout`，分支 `fix/pixel-offline-test-timeout`，基点 dev `d4c691e3`（= origin/dev；main `affa71b3`）。
+
+        步骤：
+        1. **基线**：确认树净；读 `src/main/pixel-offline.test.ts` 第 206 行「队列200条与附件512MiB上限」；证据目录 `~/.local/share/dsh-handoff/fix-pixel-offline-test-timeout/evidence/impl/`（原件 `repro/`）。
+        2. **先对照/复现**：在临时副本（不入库）给 `src/main/pixel-offline.ts` 的 `enqueueSend` 事务提交后加约 80ms 同步延迟（如 `Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 80)`，模拟慢 fsync/争用），用 `npx vitest run src/main/pixel-offline.test.ts -t "队列200条与附件512MiB上限"` 跑：**旧测试**（默认 15s）应 `Test timed out in 15000ms` 红（`PIXOFF_OLD_RED`）；**同延迟新测试**（60_000）应绿（约 16s，`PIXOFF_NEW_GREEN`）；原件与摘要入 `repro/` 与日志；复原临时副本（产品文件不入库、最终零改动）。
+        3. **改法**（只改 `src/main/pixel-offline.test.ts`）：第 206 行改成 `it('队列200条与附件512MiB上限', { timeout: 60_000 }, () => {`；用例上方加注释（200 条逐条 sqlite 事务落盘 + 小附件写入、正常约 0.9–4.8s、争用下曾 22429ms 超默认 15s、本用例断言上限逻辑不测耗时、名字里的 512MiB 是默认上限断言、不写 512MiB 数据）；用例体与断言一字不动；`vitest.config.mts` 不动；不加 retries。
+        4. **复查**：正常跑 `npx vitest run src/main/pixel-offline.test.ts` 应 20/20（`PIXOFF_BASELINE` / `PIXOFF_ALL_OK`）；确认 `src/main/pixel-offline.ts` 等产品文件 `git diff` 零改动。
+        5. **t1 门**：原样跑 `stabilize-pixel-offline-timeout` 命令（静态范围/断言 + 套件 20/20）→ `PIXOFF_T1_OK`；日志 4 个整行标记各 1；偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）。
+        6. **状态与 t2**：`strict-spec-cli apply fix-pixel-offline-test-timeout` 标 `stabilize-pixel-offline-timeout` complete → 再 `apply` 标 `final-gate` complete → 按规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑再核，门不改）后原样跑 t2（期望 vitest **183 文件 / 2594 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`。失败停手留证回报；最多一次重跑须架构师裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。现在 03:00 前；**04:15 停开发**；若 04:00 前 t2 未完就停在干净树写清断点交接 08:00 续，别跨关机硬跑。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-offline-test-timeout
+        D=/tmp/pixel-offline-test-timeout
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-pixel-offline-test-timeout/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-pixel-offline-timeout.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'd4c691e3', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/main/pixel-offline.test.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-pixel-offline-test-timeout/')]
+        assert not extra, extra
+        rt = open('src/main/pixel-offline.test.ts').read()
+        assert rt.count("\n  it('") == 20, rt.count("\n  it('")
+        assert "it('队列200条与附件512MiB上限', { timeout: 60_000 }, () => {" in rt
+        assert rt.count('timeout: 60_000') == 1, rt.count('timeout: 60_000')
+        for a in ("expect(usage.maxAttachmentBytes).toBe(512 * 1024 * 1024)",
+                  'for (let i = 0; i < 200; i += 1)',
+                  "expect(store.enqueueSend(ORIGIN, item('q200', 200))).toEqual({ ok: false, reason: 'limit' })",
+                  'const small = openOfflineStore(tempDb(), { maxAttachmentBytes: 1000 })',
+                  'expect(small.queueUsage(ORIGIN)).toEqual({ count: 2, maxCount: 200, attachmentBytes: 1000, maxAttachmentBytes: 1000 })',
+                  "expect(small.enqueueSend(ORIGIN, item('bad1', 2), many)).toEqual({ ok: false, reason: 'invalid' })"):
+            assert a in rt, a
+        diff = subprocess.run(['git', 'diff', 'd4c691e3', '--', 'src/main/pixel-offline.test.ts'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added)
+        print('PIXOFF_STATIC_OK')
+        PY
+        npx vitest run src/main/pixel-offline.test.ts > "$D/pixel-offline.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/pixel-offline.log"
+        grep -qE 'Tests[[:space:]]+20 passed \(20\)' "$D/pixel-offline.log"
+        for m in PIXOFF_BASELINE PIXOFF_OLD_RED PIXOFF_NEW_GREEN PIXOFF_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo PIXOFF_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `src/main/pixel-offline.test.ts` 与本 change 目录；红线（`src/main/pixel-offline.ts`、`playwright.config.ts`、`vitest.config.mts`、`e2e/`、`src/`（除 pixel-offline.test.ts）、`tools`、`docs`、`android`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。期望：vitest **183 passed (183) / 2594 passed (2594)**、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-offline-test-timeout
+        D=/tmp/pixel-offline-test-timeout
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-pixel-offline-test-timeout/evidence/impl
+        LOG="$EI/repro-pixel-offline-timeout.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'd4c691e3', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/main/pixel-offline.test.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-pixel-offline-test-timeout/')]
+        assert not extra, extra
+        rt = open('src/main/pixel-offline.test.ts').read()
+        assert rt.count("\n  it('") == 20
+        assert "it('队列200条与附件512MiB上限', { timeout: 60_000 }, () => {" in rt
+        assert rt.count('timeout: 60_000') == 1
+        for a in ("expect(usage.maxAttachmentBytes).toBe(512 * 1024 * 1024)",
+                  'for (let i = 0; i < 200; i += 1)',
+                  "expect(small.enqueueSend(ORIGIN, item('bad1', 2), many)).toEqual({ ok: false, reason: 'invalid' })"):
+            assert a in rt, a
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-pixel-offline-test-timeout/evidence/impl/repro-pixel-offline-timeout.log').read().splitlines()
+        for m in ('PIXOFF_BASELINE', 'PIXOFF_OLD_RED', 'PIXOFF_NEW_GREEN', 'PIXOFF_ALL_OK'):
+            assert m in lines, m
+        print('PIXOFF_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/main/pixel-offline\.test\.ts|\.strict-spec-driven/changes/fix-pixel-offline-test-timeout/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src/main/pixel-offline.ts playwright.config.ts vitest.config.mts e2e ':(exclude)src/main/pixel-offline.test.ts' src tools docs android package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        c = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        b = c.encode()
+        assert len(b) == 622 and hashlib.sha256(b).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(b), hashlib.sha256(b).hexdigest())
+        sys.stdout.write(c)
+        " > "$D/base-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/base-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+183 passed \(183\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2594 passed \(2594\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        grep -qE '226 passed \([0-9.]+m\)' "$D/regression.log"
+        grep -qE '2 skipped' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 153 and tests >= 1564 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-pixel-offline-test-timeout > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

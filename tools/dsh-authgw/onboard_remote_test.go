@@ -183,8 +183,7 @@ func TestOnboardRemoteAddsAndRemovesMapping(t *testing.T) {
 	ask := func(t *testing.T, r *rig, o *onboarding) (*remoteDevice, chan int) {
 		d := newRemoteDevice(r)
 		_, _, token, _ := parseCode(o.code)
-		status := make(chan int, 1)
-		go func() { s, _, _ := d.submit(token); status <- s }()
+		status := d.submitAsync(r.remote, token)
 		o.waitFor(t, "第 1/3 次")
 		if strings.Contains(o.out.String(), "公钥指纹") {
 			t.Error("配对码通过前不应显示指纹")
@@ -238,8 +237,8 @@ func TestOnboardRemoteAddsAndRemovesMapping(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			r, f := newRig(t), newFakeTailnet(t, otherMappings)
 			if tc.window > 0 {
-				enrollWindow = tc.window
-				defer func() { enrollWindow = 5 * time.Minute }()
+				remoteEnrollWindow = tc.window
+				defer func() { remoteEnrollWindow = 10 * time.Minute }()
 			}
 			o := r.onboardRemote(true)
 			if _, changes, calls := f.snapshot(); !slices.Equal(changes, []string{cmdMap}) || calls[0] != cmdStatus {
@@ -311,7 +310,7 @@ func TestOnboardRemoteMappingFailures(t *testing.T) {
 		f.failUnmap = 99
 		o := r.onboardRemote(true)
 		_, _, token, _ := parseCode(o.code)
-		go newRemoteDevice(r).submit(token)
+		newRemoteDevice(r).submitAsync(r.remote, token)
 		o.waitFor(t, "第 1/3 次")
 		io.WriteString(o.stdin, pairCode+"\n")
 		o.waitFor(t, "[y/N]")

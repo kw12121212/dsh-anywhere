@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-mode-switcher-diag-console
+approach:
+  - 只改 `e2e/mode-switcher.spec.ts` 的 `expectLoadFailedVisible`：把失败消息提成 `const message`（与原 throw 文本相同），`throw new Error(message)` 前加 `console.error(message)` + 注释；不改诊断项/超时/断言/其它 helper。先用沙盒副本在「主进程永久卡死」下对照旧代码（只报 Test timeout、诊断丢失）与新代码（超时前 console.error 输出完整现场诊断）；正常跑 `mode-switcher.spec.ts` 5/5；t1 跑该 spec 5/5；t2 跑 622B 全量回归（vitest 183/2595）+ verify 2/2。
+decisions:
+  console-error-before-throw:
+    decision: 在 `expectLoadFailedVisible` 的 `catch` 里、`throw new Error(message)` 前 `console.error(message)`（同一份失败原因+现场诊断文本）
+    rationale: '`finally` 的 `app.close()` 在主进程永久卡死时会挂到 60 秒用例超时，throw 的错误会丢；先在失败路径把同一份文本落到输出即可保住诊断，改一行、不动断言与超时。'
+  message-const:
+    decision: 把原 throw 的模板提成 `const message`，console.error 与 throw 共用，避免两份文本漂移
+    rationale: 日志与抛出的错误必须逐字一致；单一来源。
+alternatives:
+  - option: 给 `finally` 的 `app.close()` 加超时或 try/catch
+    reason: 改动 teardown 行为、影响面大（多个用例/其它 spec）；主进程永久卡死时 `app.close()` 仍会挂，且本单目标是保住诊断而非改变清理语义。
+  - option: 收集主进程 stderr（上一单 NIT 2）
+    reason: 另一项残余，改动面更大；本单只做 `console.error` 一行保住现场诊断。
+  - option: 改产品避免主进程卡死
+    reason: 根因未定位（永久卡死只是注入故障/假设场景），本单是诊断向收口。
+risks:
+  - 只在 `expectLoadFailedVisible` 的失败路径生效；若失败发生在用例 5 的其它后续步骤（不在该 helper 内），诊断仍走普通失败输出，不属本单范围。
+  - 主进程永久卡死时 `loadFailedDiagnostics` 的 `evaluate` 项会各自 5 秒超时（输出「未取到：5 秒超时」），诊断仍可输出但部分字段缺失；这是既有设计。
+  - console.error 只在失败路径执行，不影响正常通过输出；不改任何断言/超时；探针在沙盒副本里注入主进程卡死（不入库、不碰 worktree 产品文件）。
+  - 本单 t2 全量回归仍可能撞上其它未知偶发（如 ChatPanel 时序）；遇争用留证等窗、失败停手回报，最多一次重跑须架构师裁决。

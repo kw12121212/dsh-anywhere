@@ -31,6 +31,8 @@ class EnrollException(val reason: Reason) : Exception("登记没有完成：$rea
         INTERRUPTED,
         /** 家里返回的内容不合要求。 */
         BAD_REPLY,
+        /** 远程登记已在本机保存，但没有得到家里的激活确认：绑定没有完成，原有绑定不变。 */
+        NOT_CONFIRMED,
     }
 }
 
@@ -39,6 +41,7 @@ class EnrollException(val reason: Reason) : Exception("登记没有完成：$rea
  * 默认在家里局域网；登记码带远程登记地址时只经内嵌 Tailscale，不碰局域网地址，并且先预检：
  * 家里认可注册码与私钥证明之后，才生成配对码给用户看，请求里只带它的承诺。
  * 分两步：[request] 等家里电脑同意，[finish] 请用户确认一次并保存；[finish] 失败可以重试，放弃时调用 [discard]。
+ * 远程登记时家里同意后设备还没有生效，第二步改为 [stage] 保存、[ack] 请家里激活，成功后替换原有登记并 [receipt] 签收。
  * 两个拨号的第三个参数都是建连超时毫秒数；[tailnetReady] 限时等内嵌 Tailscale 就绪，返回是否可用，只在远程登记时调用。
  * 全部在后台线程调用。
  */
@@ -49,6 +52,7 @@ class DeviceEnrollment(
     private val dialDirect: (String, Int, Int) -> Socket,
     private val dialTailnet: (String, Int, Int) -> Socket = { _, _, _ -> throw ConnectException("没有内嵌 Tailscale") },
     private val tailnetReady: () -> Boolean = { false },
+    private val sleep: (Long) -> Unit = Thread::sleep,
 ) {
     /** 预检通过后给用户看的配对码与登记目标，只在内存里。不是 data class：避免码随 toString 进入日志。 */
     class Pairing internal constructor(val code: String, val host: String, val label: String) {
@@ -97,14 +101,53 @@ class DeviceEnrollment(
     }
 
     /**
-     * 请用户确认一次，加密保存，替换原有登记。抛异常时原有登记不变，可以重试。
+     * 本机登记：请用户确认一次，加密保存，替换原有登记。抛异常时原有登记不变，可以重试。
      * [beforeSave] 在用户确认之后、开始保存之前执行；它抛异常就不保存。
      */
     fun finish(grant: Grant, beforeSave: () -> Unit = {}) {
+        check(scanned.enrollHost == null) { "远程登记要等家里激活" }
+        identity.replace(sealed(grant, beforeSave))
+    }
+
+    /** 远程登记：同 [finish]，但只写进文件，原有登记仍在使用；家里激活后由调用方决定生效还是撤回。 */
+    internal fun stage(grant: Grant, beforeSave: () -> Unit = {}): DeviceIdentity.Staged = identity.stage(sealed(grant, beforeSave))
+
+    private fun sealed(grant: Grant, beforeSave: () -> Unit): DeviceRecord {
         val secret = checkNotNull(grant.secret) { "这次登记已经结束" }
         val sealed = identity.vault.seal(secret, DeviceRecord.context(grant.host, grant.deviceId))
         beforeSave()
-        identity.replace(DeviceRecord(grant.host, grant.deviceId, grant.key.alias, grant.chain, sealed))
+        return DeviceRecord(grant.host, grant.deviceId, grant.key.alias, grant.chain, sealed)
+    }
+
+    /**
+     * 告诉家里：用户已确认，登记已保存。返回即家里已激活这台设备；没有得到激活确认时一律抛 NOT_CONFIRMED。
+     * 答复可能丢在路上，连接出错时再试两次；家里对重复的回执照常答复。
+     */
+    fun ack(grant: Grant) {
+        val m = try {
+            confirm(grant, "/enroll/ack", ACK_DOMAIN, ACK_MS)
+        } catch (_: Exception) {
+            throw EnrollException(EnrollException.Reason.NOT_CONFIRMED)
+        }
+        if (m["activated"] != Json.Value.BoolValue(true) || m.string("device_id") != grant.deviceId) throw EnrollException(EnrollException.Reason.NOT_CONFIRMED)
+    }
+
+    /** 告诉家里：已收到激活成功，登记命令可以结束。没有送达时家里会撤销这台设备。 */
+    fun receipt(grant: Grant) { confirm(grant, "/enroll/receipt", RECEIPT_DOMAIN, RECEIPT_MS) }
+
+    private fun confirm(grant: Grant, path: String, domain: String, waitMs: Int): Map<String, Json.Value> {
+        val at = checkNotNull(scanned.enrollHost) { "本机登记没有这一步" }
+        val token = checkNotNull(scanned.enrollToken)
+        val body = signed(grant.key, token, confirmMessage(domain, token, grant.deviceId, grant.key.public.encoded)) + ("device_id" to grant.deviceId)
+        for (failed in 1..<CONFIRM_ATTEMPTS) {
+            try {
+                return post(at, path, body, waitMs)
+            } catch (e: EnrollException) {
+                if (e.reason != EnrollException.Reason.INTERRUPTED && e.reason != EnrollException.Reason.UNREACHABLE) throw e
+            }
+            sleep(RETRY_MS * failed)
+        }
+        return post(at, path, body, waitMs)
     }
 
     /** 放弃还没有保存的登记。家里电脑上已经多出一台设备，需要在那里吊销。 */
@@ -115,15 +158,22 @@ class DeviceEnrollment(
 
     private fun exchange(key: DeviceKey, at: HostPort, token: String, onPairing: (Pairing) -> Unit): Grant {
         val host = scanned.config.host
-        val spki = key.public.encoded
-        val proof = Signature.getInstance("SHA256withECDSA").run { initSign(key.private); update(proofMessage(token, spki)); sign() }
-        val signed = mapOf("token" to token, "spki" to Base64.getEncoder().encodeToString(spki), "proof" to Base64.getEncoder().encodeToString(proof))
-        if (scanned.enrollHost == null) return accept(post(at, "/enroll", signed, WAIT_MS), host, key) ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
+        val local = signed(key, token, proofMessage(token, key.public.encoded))
+        if (scanned.enrollHost == null) return accept(post(at, "/enroll", local, WAIT_MS), host, key) ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
+        val signed = local + ("confirm" to CONFIRM_CAPABILITY)
         val label = post(at, "/enroll/preflight", signed, PREFLIGHT_MS).string("label")?.takeIf(::readable) ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
         if (synchronized(lock) { cancelled }) throw EnrollException(EnrollException.Reason.INTERRUPTED)
         val code = newPairCode()
         onPairing(Pairing(code, host, label))
-        return accept(post(at, "/enroll", signed + ("pair" to pairCommit(token, code)), WAIT_MS), host, key) ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
+        val m = post(at, "/enroll", signed + ("pair" to pairCommit(token, code)), WAIT_MS)
+        // 没有标明待确认的是旧网关：它不等手机确认就算完成，不能接受
+        return m.takeIf { it["pending"] == Json.Value.BoolValue(true) }?.let { accept(it, host, key) } ?: throw EnrollException(EnrollException.Reason.BAD_REPLY)
+    }
+
+    /** 各登记请求共有的内容：注册码、公钥与对 [message] 的签名。 */
+    private fun signed(key: DeviceKey, token: String, message: ByteArray): Map<String, String> {
+        val proof = Signature.getInstance("SHA256withECDSA").run { initSign(key.private); update(message); sign() }
+        return mapOf("token" to token, "spki" to Base64.getEncoder().encodeToString(key.public.encoded), "proof" to Base64.getEncoder().encodeToString(proof))
     }
 
     /** 每次新建连接，先核对家里证书再发内容；不是 200 时按家里给的错误码抛出。 */
@@ -175,6 +225,15 @@ class DeviceEnrollment(
         private const val WAIT_MS = 330_000
         /** 预检不等人，家里立即作答。 */
         private const val PREFLIGHT_MS = 15_000
+        /** 声明支持两段确认；家里据此拒绝旧版 App。 */
+        private const val CONFIRM_CAPABILITY = "ack-v1"
+        private const val ACK_DOMAIN = "dsh-enroll-ack-v1"
+        private const val RECEIPT_DOMAIN = "dsh-enroll-receipt-v1"
+        /** 回执与签收都不等人，家里立即作答。三次回执要在家里按 y 之后的 2 分钟之内试完。 */
+        private const val ACK_MS = 20_000
+        private const val RECEIPT_MS = 10_000
+        private const val CONFIRM_ATTEMPTS = 3
+        private const val RETRY_MS = 500L
         private const val MAX_BODY = 64 * 1024
         private val DEVICE_ID = Regex("[0-9a-f]{16}")
         private val REFUSALS = mapOf(
@@ -187,6 +246,9 @@ class DeviceEnrollment(
 
         /** 证明持有私钥时签名的内容：绑定用途、注册码与公钥。 */
         internal fun proofMessage(token: String, spki: ByteArray) = "dsh-enroll-v1\u0000$token\u0000".toByteArray() + spki
+
+        /** 回执与签收的签名内容：绑定用途、注册码、设备编号与公钥，与 tools/dsh-authgw 的 confirmMessage 一致。 */
+        internal fun confirmMessage(domain: String, token: String, deviceId: String, spki: ByteArray) = "$domain\u0000$token\u0000$deviceId\u0000".toByteArray() + spki
 
         private val random = SecureRandom()
 

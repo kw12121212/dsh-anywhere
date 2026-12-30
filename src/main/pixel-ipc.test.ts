@@ -388,6 +388,9 @@ describe('registerPixelIpc', () => {
         PIXEL_CHANNELS.getSnapshot,
         PIXEL_CHANNELS.harvestGet,
         PIXEL_CHANNELS.harvestMark,
+        PIXEL_CHANNELS.homeRetry,
+        PIXEL_CHANNELS.homeRouteGet,
+        PIXEL_CHANNELS.homeRouteSet,
         PIXEL_CHANNELS.markRead,
         PIXEL_CHANNELS.offlineClearAttachmentQueue,
         PIXEL_CHANNELS.offlineClearCache,
@@ -736,6 +739,53 @@ describe('validCall（electron-office-manage-core-ui 边界约束）', () => {
     await callHandler(local, 'schedule-delete', { sessionId: 'sess-1', id: 's1' })
     await callHandler(local, 'diagnostics-clear', {})
     expect(onWriteSuccess.mock.calls.map(([ep]) => ep)).toEqual(['set-prefs', 'capability-save'])
+  })
+})
+
+// [req:pixel-office#pixel-office-background-sync]（no-preload-surface-change）
+describe('连接路线通道（home-route-manual-selection：preload 28→31 键）', () => {
+  function routeSetup(saved = true) {
+    const handlers = new Map<string, (event: IpcEvent, ...args: unknown[]) => unknown>()
+    const calls = { call: 0, set: [] as string[], retries: 0 }
+    const view = { route: '公网中转', preference: 'relay' as const, routeProblem: null, routeSelectable: true }
+    registerPixelIpc(
+      { handle: (channel, listener) => handlers.set(channel, listener) },
+      {
+        allowedOrigins: ['app://local'],
+        call: () => (calls.call++, Promise.resolve({ ok: true, value: {} })),
+        getSnapshot: () => SNAPSHOT,
+        retry: () => {},
+        openSettings: () => {},
+        getHomeRoute: () => view,
+        setHomeRoute: (preference) => (calls.set.push(preference), saved),
+        retryHome: async () => void calls.retries++
+      }
+    )
+    return { calls, view, invoke: (channel: string, event: IpcEvent, ...args: unknown[]) => handlers.get(channel)!(event, ...args) }
+  }
+
+  it('读取只含四个字段；设置只接受四个值；三者都不触发端点调用', async () => {
+    const { calls, view, invoke } = routeSetup()
+    expect(invoke(PIXEL_CHANNELS.homeRouteGet, local)).toEqual(view)
+    for (const preference of ['auto', 'lan', 'relay', 'tailscale']) expect(invoke(PIXEL_CHANNELS.homeRouteSet, local, preference)).toBe(true)
+    await invoke(PIXEL_CHANNELS.homeRetry, local)
+    expect(calls).toEqual({ call: 0, set: ['auto', 'lan', 'relay', 'tailscale'], retries: 1 })
+    expect(routeSetup(false).invoke(PIXEL_CHANNELS.homeRouteSet, local, 'lan'), '没有存下').toBe(false)
+  })
+
+  it('非法值、多余或缺少参数、非本地来源一律以固定哨兵拒绝，不委托', async () => {
+    const { calls, invoke } = routeSetup()
+    const rejected = '拒绝来自非本地页面或参数无效的请求'
+    for (const args of [[], ['LAN'], [''], [null], [['lan']], [{ kind: 'lan' }], ['lan', 'relay']]) {
+      expect(() => invoke(PIXEL_CHANNELS.homeRouteSet, local, ...args), JSON.stringify(args)).toThrow(rejected)
+    }
+    expect(() => invoke(PIXEL_CHANNELS.homeRouteGet, local, 'x')).toThrow(rejected)
+    await expect(invoke(PIXEL_CHANNELS.homeRetry, local, 'x')).rejects.toThrow(rejected)
+    const remote = mainFrame('https://dsh.example.test/')
+    expect(() => invoke(PIXEL_CHANNELS.homeRouteGet, remote)).toThrow(rejected)
+    expect(() => invoke(PIXEL_CHANNELS.homeRouteSet, remote, 'lan')).toThrow(rejected)
+    await expect(invoke(PIXEL_CHANNELS.homeRetry, remote)).rejects.toThrow(rejected)
+    expect(calls).toEqual({ call: 0, set: [], retries: 0 })
   })
 })
 

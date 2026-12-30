@@ -99,6 +99,26 @@ let userDataDir: string
 let fake: FakeDsh
 let app: ElectronApplication | null = null
 
+/** 给没有 timeout 选项的调用（page.evaluate / app.close()）包一层带名超时：超时报 `e2e 步骤超时 <ms>ms：<label>`。诊断向，只改善点名。 */
+async function bounded<T>(label: string, ms: number, run: () => Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`e2e 步骤超时 ${ms}ms：${label}`)), ms)
+  })
+  const runPromise = run()
+  // 超时后被包的调用仍在途：挂一个空 catch，避免它之后失败时变成 unhandled rejection。
+  void runPromise.catch(() => {})
+  try {
+    return await Promise.race([runPromise, timeout])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+function isBoundedTimeout(error: unknown): error is Error {
+  return error instanceof Error && error.message.startsWith('e2e 步骤超时')
+}
+
 test.beforeEach(() => {
   userDataDir = mkdtempSync(join(tmpdir(), 'dsh-anywhere-e2e-'))
   seedPixelMode(userDataDir)
@@ -107,14 +127,20 @@ test.beforeEach(() => {
 })
 
 test.afterEach(async () => {
+  // 诊断向：app.close() 包 15 秒带名超时；超时先结束应用进程并记下带名错误，清完现场再抛。非超时错误照旧忽略（应用可能已在测试中退出）。
+  let closeTimeout: Error | undefined
   try {
-    await app?.close()
-  } catch {
-    // 应用可能已在测试中退出。
+    await bounded('afterEach：app.close()', 15_000, async () => { await app?.close() })
+  } catch (error) {
+    if (isBoundedTimeout(error)) {
+      closeTimeout = error
+      app?.process()?.kill('SIGKILL')
+    }
   }
   app = null
   await fake.stop()
   rmSync(userDataDir, { recursive: true, force: true })
+  if (closeTimeout !== undefined) throw closeTimeout
 })
 
 function launchEnv(lang: 'zh' | 'en'): Record<string, string> {
@@ -144,7 +170,10 @@ async function shellOnline(team: unknown, lang: 'zh' | 'en' = 'zh'): Promise<Pag
   fake.setTeam(team as Parameters<FakeDsh['setTeam']>[0])
   const launched = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env: { ...launchEnv(lang), XDG_CONFIG_HOME: userDataDir }, timeout: 30_000 })
   app = launched
-  expect(realpathSync(await launched.evaluate(({ app: a }) => a.getPath('userData')))).toBe(realpathSync(userDataDir))
+  // 诊断向（fix-e2e-online-hang-diag，R1 订正）：Playwright test.use 的 actionTimeout 对 Electron 页面不生效（action 内置默认 30s）；
+  // launch 之后给这个 context 设默认超时 15 秒，卡住的 action 会带 action / locator 名点名。只改善点名、不保证偶发不再现。
+  launched.context().setDefaultTimeout(15_000)
+  expect(realpathSync(await bounded('shellOnline：读取 userData 路径', 15_000, () => launched.evaluate(({ app: a }) => a.getPath('userData'))))).toBe(realpathSync(userDataDir))
   const page = await findPage((url) => url === PIXEL_URL)
   // 昼夜与四季（electron-office-daylight）：全景按本机时钟取档，像素断言前把页面时钟冻结到春季白天并 reload
   await installPixelDaylightClock(page)
@@ -537,7 +566,7 @@ test.describe('小镇全景（pixel-town-map）', () => {
     await expect(page.locator('[data-testid="town-sign"]')).toContainText(['Platform', 'Support'])
     const hit = page.locator('[data-testid="scene-hit-target"][data-hit-kind="room"][data-target-id="room-1"]')
     await expect(hit).toHaveAttribute('aria-label', 'Platform, 1 members')
-    const chrome = await page.evaluate(() => [document.querySelector('.pixel-shell__bar')?.textContent ?? '', document.querySelector('.pixel-overview')?.textContent ?? '', ...[...document.querySelectorAll('.pixel-overview__rooms')].map((ul) => ul.getAttribute('aria-label') ?? ''), ...[...document.querySelectorAll('[data-testid="scene-hit-target"]')].map((el) => el.getAttribute('aria-label') ?? '')].join('\n'))
+    const chrome = await bounded('English：读取页面可见文案', 15_000, () => page.evaluate(() => [document.querySelector('.pixel-shell__bar')?.textContent ?? '', document.querySelector('.pixel-overview')?.textContent ?? '', ...[...document.querySelectorAll('.pixel-overview__rooms')].map((ul) => ul.getAttribute('aria-label') ?? ''), ...[...document.querySelectorAll('[data-testid="scene-hit-target"]')].map((el) => el.getAttribute('aria-label') ?? '')].join('\n')))
     expect(chrome, 'English 模式可见文案无未本地化中文').not.toMatch(/[\u4e00-\u9fff]/)
     await page.locator('[data-testid="room-cell"]', { hasText: 'Platform' }).click()
     await expect(page.getByTestId('floor-view')).toHaveAttribute('data-level', 'room')

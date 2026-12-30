@@ -1,0 +1,27 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-routes-wallclock-timing
+approach:
+  - '只改 `src/main/home/routes.test.ts`：给 `connector` 加可选 `timings: RouteTimings = FAST`；该用例用 60s 大错峰 + `deadlineMs: 10_000`，断言拨号序列 `[LAN, RELAY]` 与 connected relay，删掉墙钟上界 `ms<75`。先做确定性对照（LAN 拒绝延迟 100ms：旧红新绿）与变异（实现等错峰 → 新红，复原绿）；t1 跑 `routes.test.ts`（8 tests）与 `src/main/home`（6 文件 159 tests）；t2 跑 622B 全量回归 + verify 2/2。'
+decisions:
+  huge-stagger:
+    decision: 用大错峰（60s）+ 10s deadline 验证「提前失败立即试下一条」，删掉 `<75ms` 墙钟上界
+    rationale: 正确实现 LAN 快速失败后立即试 RELAY（毫秒级）；若实现改为等错峰，60s 错峰会撞上 10s deadline（< vitest 15s 超时）确定失败；结果不再依赖机器快慢。
+  assert-dials-status:
+    decision: 补断言 `net.dials` 为 `[LAN, RELAY]` 与 `status` 为 connected relay
+    rationale: 原用例只靠耗时隐式判断拨号顺序；改为直接断言拨号序列与结果，明确「立即试下一条」且不依赖墙钟。
+alternatives:
+  - option: 保留 `<75ms` 或把阈值加大到 300ms/1s
+    reason: 仍是墙钟上界，负载高时照样可能假红，只是把概率调小。
+  - option: 用 fake timers / 注入 clock 到 HomeConnector
+    reason: 连接涉及真实 socket/TLS 与 FakeHome 握手，注入时钟改动面大、不属于最小测试侧修复；大错峰+deadline 已能确定性验证。
+  - option: 改用 `timed` 断言耗时的其它组合
+    reason: 上界在本机负载下不可靠；下界已有余量保留，无需动。
+risks:
+  - 若正确路径在极端负载下超过 10s deadline 会假红（原 75ms 上限更敏感；10s 与本地 FakeHome 握手相比余量大，概率远低于原）。
+  - 实现回退为等错峰时，本用例要等 ~10s（deadline）才红，比原来慢，但确定可红。
+  - '`connector` helper 签名加可选参数不影响其它用例（默认仍 FAST）；`timed` 仍被另一用例使用，不能删。'
+  - 变异需临时改 `routes.ts`，必须完全复原并确认最终 diff 不含 `routes.ts`；门有静态范围检查。
+  - 本单 t2 全量回归仍可能撞上其它未知偶发（如 ChatPanel 时序）；遇争用留证等窗、失败停手回报，最多一次重跑须架构师裁决。

@@ -1,24 +1,38 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/ecdsa"
+	"crypto/sha256"
 	"crypto/subtle"
 	"crypto/tls"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"net/http"
 	"net/netip"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 )
 
-var enrollWindow = 5 * time.Minute // 只有测试会改短
+// 登记窗口的最长时间；只有测试会改短。
+var (
+	enrollWindow       = 5 * time.Minute  // 家里局域网登记，以及电脑端 enroll 命令的等待
+	remoteEnrollWindow = 10 * time.Minute // 远程登记：要留出转交注册码、报配对码与核对指纹的时间
+
+	// 远程登记按 y 之后，等手机确认、保存并签收的最长时间；从按 y 起另算，不看窗口还剩多少
+	enrollFinalizeTimeout = 2 * time.Minute
+)
+
+// remoteConfirmCapability 是手机声明支持两段确认的写法；没有声明的旧版 App 在用掉注册码之前就被拒绝。
+const remoteConfirmCapability = "ack-v1"
 
 const (
 	enrollPort = "13082"
@@ -33,6 +47,9 @@ var (
 	errEnrollDeclined = errors.New("已拒绝，注册码作废")
 	errEnrollTimeout  = errors.New("登记窗口已关闭")
 	errRemoteSSH      = errors.New("远程登记不能同时允许 SSH（--ssh），需要 SSH 请回家登记")
+
+	errEnrollNotConfirmed = errors.New("手机没有确认保存，登记未生效；请重新运行登记命令")
+	errEnrollNoReceipt    = errors.New("手机没有完成最终签收，登记已撤销；请重新运行登记命令")
 )
 
 type enrollRequest struct {
@@ -41,10 +58,17 @@ type enrollRequest struct {
 	Proof string `json:"proof"` // 对 proofMessage 的 ECDSA 签名（ASN.1）的标准 base64
 }
 
-// remoteEnrollRequest 是远程登记的请求，多一个配对码承诺（见 pairCommit）；预检时不带。
+// remoteEnrollRequest 是远程登记的请求，多一个配对码承诺（见 pairCommit，预检时不带）和两段确认的能力声明。
 type remoteEnrollRequest struct {
 	enrollRequest
-	Pair string `json:"pair,omitempty"`
+	Pair    string `json:"pair,omitempty"`
+	Confirm string `json:"confirm,omitempty"`
+}
+
+// confirmRequest 是按 y 之后手机发来的回执（/enroll/ack）或签收（/enroll/receipt）；Proof 是对 confirmMessage 的签名。
+type confirmRequest struct {
+	enrollRequest
+	DeviceID string `json:"device_id"`
 }
 
 type enrollResponse struct {
@@ -52,6 +76,7 @@ type enrollResponse struct {
 	DeviceID  string   `json:"device_id"`
 	CertChain []string `json:"cert_chain"`
 	TOTP      totpInfo `json:"totp"`
+	Pending   bool     `json:"pending,omitempty"` // 远程登记：设备还没有生效，要等手机回执
 }
 
 type totpInfo struct {
@@ -80,18 +105,25 @@ type enrollOptions struct {
 	pair    func(ctx context.Context, attempt int) (commit string, ok bool)  // 同上，只在远程登记时调用；ok 为假表示没有作答
 }
 
-// run 打开注册口，直到登记完成、被拒绝、超时或 ctx 取消；返回时注册口必定已关闭。
-func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
+// waitIdle 等正在进行的登记收尾，最多 limit：网关退出前要把已激活但没有签收的设备撤销掉。
+func (e *enroller) waitIdle(limit time.Duration) {
+	for end := time.Now().Add(limit); e.busy.Load() && time.Now().Before(end); {
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
+// run 打开注册口，直到登记完成、被拒绝、超时或 parent 取消；返回时注册口必定已关闭。
+func (e *enroller) run(parent context.Context, o enrollOptions) (string, error) {
 	if !e.busy.CompareAndSwap(false, true) {
 		return "", errEnrollBusy
 	}
 	defer e.busy.Store(false)
-	ctx, cancel := context.WithTimeout(ctx, enrollWindow)
-	defer cancel()
-	addr, mode := e.addr, "lan"
+	addr, mode, window := e.addr, "lan", enrollWindow
 	if o.remote {
-		addr, mode = e.remoteAddr, "remote"
+		addr, mode, window = e.remoteAddr, "remote", remoteEnrollWindow
 	}
+	ctx, cancel := context.WithTimeout(parent, window)
+	defer cancel()
 	ln, err := net.Listen("tcp4", addr)
 	if err != nil {
 		return "", errors.New("无法打开注册口")
@@ -104,7 +136,7 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 	}
 	done := make(chan result, 1)
 	log := e.g.log.With("window", randomHex(8), "mode", mode)
-	h := &enrollHandler{e: e, o: o, token: token, ctx: ctx, log: log,
+	h := &enrollHandler{e: e, o: o, token: token, parent: parent, ctx: ctx, log: log,
 		finish: func(id string, err error) { done <- result{id, err} }}
 	if !o.remote {
 		h.lan = lanPrefix(bound)
@@ -146,7 +178,7 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 			}
 			return "", errEnrollTimeout
 		}
-		r = <-done // 已经开始签发：以实际结果为准
+		r = <-done // 已经开始签发：以实际结果为准；远程登记另有时限，见 hold
 	}
 	switch {
 	case r.err == nil:
@@ -157,6 +189,10 @@ func (e *enroller) run(ctx context.Context, o enrollOptions) (string, error) {
 		outcome = "timeout"
 	case errors.Is(r.err, errPairFailed):
 		outcome = "pair_failed"
+	case errors.Is(r.err, errEnrollNotConfirmed):
+		outcome = "not_confirmed"
+	case errors.Is(r.err, errEnrollNoReceipt):
+		outcome = "no_receipt"
 	default:
 		outcome = "failed"
 	}
@@ -179,16 +215,19 @@ func lanPrefix(bound netip.Addr) netip.Prefix {
 }
 
 type enrollHandler struct {
-	e     *enroller
-	o     enrollOptions
-	token string
-	ctx   context.Context
-	log   *slog.Logger // 带窗口标识与模式；注册码、配对码及其承诺、密钥与证书从不写入
-	lan   netip.Prefix // 本机登记只收这个网段；远程登记的来源只记审计，不作判断
-	used  atomic.Bool
+	e      *enroller
+	o      enrollOptions
+	token  string
+	parent context.Context // 命令中断或网关停止
+	ctx    context.Context // 同上，外加登记窗口到时
+	log    *slog.Logger    // 带窗口标识与模式；注册码、配对码及其承诺、密钥与证书从不写入
+	lan    netip.Prefix    // 本机登记只收这个网段；远程登记的来源只记审计，不作判断
+	used   atomic.Bool
 	// 「开始签发」与「窗口关闭」只有先到的一个生效，另一个随之作罢
 	settled atomic.Bool
-	finish  func(id string, err error)
+	finish  func(id string, err error) // 只能调用一次；远程登记按 y 之后由 held 的状态保证
+
+	held heldDevice
 }
 
 func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -204,6 +243,10 @@ func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if ip, err := netip.ParseAddr(src); !h.o.remote && (err != nil || !h.lan.Contains(ip.Unmap())) {
 		attempt("source_rejected")
 		writeError(w, http.StatusForbidden, "not_lan", "只能在家里局域网登记")
+		return
+	}
+	if h.o.remote && r.Method == http.MethodPost && (r.URL.Path == "/enroll/ack" || r.URL.Path == "/enroll/receipt") {
+		h.serveConfirm(w, r, src, r.URL.Path == "/enroll/receipt")
 		return
 	}
 	if r.Method != http.MethodPost || r.URL.Path != "/enroll" && !preflight {
@@ -232,6 +275,11 @@ func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	fp := fingerprint(spki)
 	shown := shortFingerprint(fp) // 与终端、设备屏幕上的写法一致
+	if h.o.remote && req.Confirm != remoteConfirmCapability {
+		attempt("client_update_required", "fingerprint", shown)
+		writeError(w, http.StatusUpgradeRequired, "client_update_required", "手机上的 App 版本过旧，请更新后再登记")
+		return
+	}
 	if h.o.remote && !preflight && !pairCommitPattern.MatchString(req.Pair) {
 		attempt("bad_pair", "fingerprint", shown)
 		writeError(w, http.StatusBadRequest, "bad_pair", "缺少配对码承诺或格式不正确")
@@ -270,9 +318,12 @@ func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	id := randomHex(deviceIDBytes)
 	secret := newTOTPSecret()
 	cert, err := g.ca.issue(id, pub, g.st.now())
+	var dev device
 	if err == nil {
-		err = g.st.addDevice(device{ID: id, Label: h.o.label, SSH: h.o.ssh, TOTPSecret: secret,
-			Certs: []deviceCert{{fingerprint(cert.Raw), cert.NotAfter}}})
+		dev = device{ID: id, Label: h.o.label, SSH: h.o.ssh, TOTPSecret: secret, Certs: []deviceCert{{fingerprint(cert.Raw), cert.NotAfter}}}
+		if !h.o.remote {
+			err = g.st.addDevice(dev)
+		}
 	}
 	if err != nil {
 		h.log.Error("enroll_failed", "source", src, "fingerprint", shown)
@@ -280,10 +331,154 @@ func (h *enrollHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.finish("", errors.New("登记失败：状态无法写入"))
 		return
 	}
+	reply := enrollResponse{OK: true, DeviceID: id, CertChain: g.ca.chain(cert), TOTP: totpInfo{encodeSecret(secret), "SHA1", totpDigits, totpPeriod}}
+	if h.o.remote {
+		h.log.Info("enroll_pending", "device_id", id, "source", src, "fingerprint", shown)
+		h.hold(dev, spki, src, shown)
+		reply.Pending = true
+		writeJSON(w, http.StatusOK, reply)
+		return
+	}
 	h.log.Info("enroll_enrolled", "device_id", id, "source", src, "fingerprint", shown, "ssh", h.o.ssh)
-	writeJSON(w, http.StatusOK, enrollResponse{OK: true, DeviceID: id, CertChain: g.ca.chain(cert),
-		TOTP: totpInfo{encodeSecret(secret), "SHA1", totpDigits, totpPeriod}})
+	writeJSON(w, http.StatusOK, reply)
 	h.finish(id, nil)
+}
+
+// heldStage 是远程登记按 y 之后的进度；heldClosed 之后什么都不再改变。
+type heldStage int
+
+const (
+	heldNone      heldStage = iota // 还没有按 y
+	heldPending                    // 等手机回执；设备只在内存里
+	heldActivated                  // 已登记，等手机签收
+	heldDone                       // 已签收
+	heldClosed                     // 已丢弃或撤销
+)
+
+// heldDevice 是已同意、尚未得到手机最终确认的设备。mu 覆盖每次状态变化连同它的写盘：
+// 到时或中断不会与回执交错，也就不会在丢弃之后又写入设备。
+type heldDevice struct {
+	mu         sync.Mutex
+	stage      heldStage
+	dev        device
+	spki       []byte
+	src, shown string
+	release    func() // 停掉时限与中断的监视
+}
+
+// hold 暂存这台设备，等手机回执与签收；enrollFinalizeTimeout 到时、命令中断或网关停止时收回。
+func (h *enrollHandler) hold(dev device, spki []byte, src, shown string) {
+	d := &h.held
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.stage, d.dev, d.spki, d.src, d.shown = heldPending, dev, spki, src, shown
+	timer := time.AfterFunc(enrollFinalizeTimeout, func() { h.rollback(false) })
+	unwatch := context.AfterFunc(h.parent, func() { h.rollback(true) })
+	d.release = func() { timer.Stop(); unwatch() }
+}
+
+// rollback 在没有等到最终确认时收回：没有回执的丢弃，已登记但没有签收的撤销。
+func (h *enrollHandler) rollback(cancelled bool) {
+	d := &h.held
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	log := h.log.With("device_id", d.dev.ID, "source", d.src, "fingerprint", d.shown)
+	reason := func(timeout string) string {
+		if cancelled {
+			return "cancelled"
+		}
+		return timeout
+	}
+	switch d.stage {
+	case heldPending:
+		d.close(heldClosed)
+		log.Info("enroll_rolled_back", "reason", reason("no_ack"))
+		h.finish("", errEnrollNotConfirmed)
+	case heldActivated:
+		d.close(heldClosed)
+		result, err := errEnrollNoReceipt, h.e.g.st.revoke(d.dev.ID)
+		h.e.g.disconnect(d.dev.ID, "")
+		log.Info("enroll_rolled_back", "reason", reason("no_receipt"), "revoked", err == nil)
+		if err != nil {
+			result = fmt.Errorf("%w。吊销没有完整保存，请运行 dsh-authgw device revoke %s", errEnrollNoReceipt, d.dev.ID)
+		}
+		h.finish("", result)
+	}
+}
+
+// close 进入最后的状态，并忘掉动态码密钥。
+func (d *heldDevice) close(stage heldStage) {
+	d.stage, d.dev.TOTPSecret = stage, nil
+	d.release()
+}
+
+// confirmMessage 是回执与签收的签名内容：绑定用途、注册码、设备编号与公钥（DER）。
+func confirmMessage(domain, token, id string, spki []byte) []byte {
+	sum := sha256.Sum256(append([]byte(domain+"\x00"+token+"\x00"+id+"\x00"), spki...))
+	return sum[:]
+}
+
+// serveConfirm 处理手机的回执（设备随即生效）与签收（命令随即完成）。重复发来的按已处理答复，不再改变什么。
+func (h *enrollHandler) serveConfirm(w http.ResponseWriter, r *http.Request, src string, receipt bool) {
+	event, domain := "enroll_ack", "dsh-enroll-ack-v1"
+	if receipt {
+		event, domain = "enroll_receipt", "dsh-enroll-receipt-v1"
+	}
+	reject := func(status int, code, msg string) {
+		h.log.Info(event, "source", src, "result", "rejected", "code", code)
+		writeError(w, status, code, msg)
+	}
+	var req confirmRequest
+	if json.NewDecoder(io.LimitReader(r.Body, 8<<10)).Decode(&req) != nil {
+		reject(http.StatusBadRequest, "bad_request", "请求格式不正确")
+		return
+	}
+	if subtle.ConstantTimeCompare([]byte(req.Token), []byte(h.token)) != 1 {
+		reject(http.StatusForbidden, "bad_token", "注册码无效或已过期")
+		return
+	}
+	d := &h.held
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.stage == heldNone || d.stage == heldClosed {
+		reject(http.StatusGone, "closed", "这次登记已经结束")
+		return
+	}
+	spki, err1 := base64.StdEncoding.DecodeString(req.SPKI)
+	proof, err2 := base64.StdEncoding.DecodeString(req.Proof)
+	pub, err3 := parseDeviceKey(d.spki)
+	if errors.Join(err1, err2, err3) != nil || req.DeviceID != d.dev.ID || !bytes.Equal(spki, d.spki) ||
+		!ecdsa.VerifyASN1(pub, confirmMessage(domain, h.token, d.dev.ID, d.spki), proof) {
+		reject(http.StatusForbidden, "bad_proof", "设备编号、公钥或持有证明不正确")
+		return
+	}
+	log := h.log.With("device_id", d.dev.ID, "source", src, "fingerprint", d.shown)
+	if receipt {
+		if d.stage == heldPending {
+			reject(http.StatusConflict, "not_activated", "设备还没有生效")
+			return
+		}
+		if d.stage == heldActivated {
+			d.close(heldDone)
+			log.Info(event, "result", "accepted")
+			defer h.finish(d.dev.ID, nil) // 先把答复写出去，再让命令收尾
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+		return
+	}
+	if d.stage == heldPending {
+		if err := h.e.g.st.addDevice(d.dev); err != nil {
+			log.Error("enroll_failed")
+			writeError(w, http.StatusInternalServerError, "internal", "网关内部错误")
+			return
+		}
+		d.stage = heldActivated
+		log.Info(event, "result", "accepted")
+		log.Info("enroll_activated")
+	} else {
+		log.Info(event, "result", "retry")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "activated": true, "device_id": d.dev.ID})
 }
 
 // pair 等终端录入配对码。只比较承诺；错满次数、窗口关闭或对方断开都使本次登记作废。

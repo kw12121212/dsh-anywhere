@@ -6,9 +6,9 @@ lesson:
   id: expect-throw-console-error-teardown-app-close-105c62
   title: 包装 expect 的失败诊断要在 throw 前先 console.error：teardown（如 app.close）挂死时，抛出的诊断会随用例超时一起丢失
 category: testing
-status: active
+status: promoted
 created_at: '2026-12-28T00:52:50.377Z'
-updated_at: '2026-12-28T00:52:50.377Z'
+updated_at: '2026-12-30T02:19:49.224Z'
 context: 'e2e 给 toBeVisible({ timeout }) 包一层 helper，失败时收集页面 / 窗口现场诊断再 throw（mode-switcher 用例 5 的 #load-failed 15 秒等待）。'
 observation: 评审沙盒注入「主进程永久卡死」：finally 里的 app.close() 挂到用例 60 秒超时，报告只剩 Test timeout of 60000ms exceeded，诊断整段丢失；在 throw 前加一行 console.error 后诊断照常输出（各实测 1 轮）。
 takeaway: 只在 catch 里 throw 诊断不够：先 console.error(diag) 再 throw，保证即使 teardown 卡死也能从输出里拿到现场。
@@ -17,3 +17,9 @@ occurrences:
   - origin: fix-mode-switcher-load-failed-diag
     date: '2026-12-28'
     evidence: ~/.local/share/dsh-handoff/fix-mode-switcher-load-failed-diag/evidence/review/impl-review-r1.md §4 NIT ①；impl-r1-probe/log-h1-block-forever.log、log-block-forever-suggest.log、suggest.diff
+  - origin: fix-mode-switcher-diag-console
+    date: '2026-12-30'
+    evidence: fix-mode-switcher-diag-console（L1）：把上一单 NIT 1 落地——e2e/mode-switcher.spec.ts 的 expectLoadFailedVisible 在 catch 里把失败原因 + 现场诊断提成 const message，console.error(message) 后 throw new Error(message)（文本与原 throw 逐字相同）。实施者在沙盒副本注入「probe() 永不 settle + 本地页 did-finish-load 后 700ms 主进程忙等 600000ms」做两变体对照（用例 5 单跑、原生 60s）：旧代码 121s 只报 Test timeout of 60000ms exceeded、全文无诊断（MSDIAG_OLD_LOST）；新代码 122s 在超时前输出失败原因 + --- 现场诊断 --- + 页面 URL / 可见 section id / window.dsh.getState() / app.windows() URL（MSDIAG_NEW_KEPT）；无注入旧新皆 5 passed（MSDIAG_BASELINE）。铁匠 R1 独立复现三场景（旧卡死无诊断 / 新卡死约 25 秒输出诊断再超时 / 新代码只是没出现不卡死 15.6 秒失败、throw 照常进报告、诊断取到 connecting——此时同一段诊断出现两次，可接受），并记 NIT：两次卡死对照用 npx playwright test 直跑未拿共用 e2e 锁（以后探针走 npm run test:e2e）。证据：~/.local/share/dsh-handoff/fix-mode-switcher-diag-console/evidence/impl/repro-mode-switcher-diag.log、evidence/impl/repro/、evidence/review/impl-review-r1.md、evidence/review/impl-r1-probe/
+promoted_to:
+  standard: ci-regression
+  rule: e2e-failure-diag-console-before-throw

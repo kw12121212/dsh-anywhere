@@ -9,6 +9,7 @@ import work.keepwriting.core.DeviceEnrollment
 import work.keepwriting.core.EnrollException
 import work.keepwriting.core.HomeAccess
 import work.keepwriting.core.HomeAccess.Why
+import work.keepwriting.core.RouteFailure
 import work.keepwriting.core.RouteKind
 import work.keepwriting.core.RouteStatus
 import work.keepwriting.core.ServiceConfig
@@ -93,8 +94,8 @@ class HomeBindingFlow(private val graph: AppGraph) {
         Thread({
             try {
                 b.finish()
-            } catch (e: Exception) { // 什么都没有改，可以再来一次
-                show(b, Step.Unconfirmed(bindMessage(e)))
+            } catch (e: Exception) {
+                show(b, stepAfter(e))
                 return@Thread
             }
             main.post {
@@ -131,6 +132,11 @@ class HomeBindingFlow(private val graph: AppGraph) {
     }
 }
 
+/** 确认并保存没有成功之后：家里没有确认的那次已经作废，要重新登记；其余的什么都没有改，可以再确认一次。 */
+internal fun stepAfter(e: Exception): HomeBindingFlow.Step =
+    if (e is EnrollException && e.reason == EnrollException.Reason.NOT_CONFIRMED) HomeBindingFlow.Step.Failed(bindMessage(e))
+    else HomeBindingFlow.Step.Unconfirmed(bindMessage(e))
+
 /** 绑定失败的说明：讲清楚原因和怎么办，不含任何输入原文。[remote] 为远程登记。 */
 internal fun bindMessage(e: Exception, remote: Boolean = false): String = when (e) {
     is ServiceConfig.InvalidException -> when (e.category) {
@@ -154,6 +160,7 @@ internal fun bindMessage(e: Exception, remote: Boolean = false): String = when (
         EnrollException.Reason.DECLINED -> tr("家里电脑没有同意这次绑定", "Your home computer declined this binding")
         EnrollException.Reason.INTERRUPTED -> tr("等待中断：超过 5 分钟没有确认，或电脑上的命令已退出", "Waiting stopped: no confirmation within 5 minutes, or the command on the computer has exited")
         EnrollException.Reason.BAD_REPLY -> tr("家里电脑返回的内容不对，请确认两边都是最新版本", "Your home computer sent an unexpected reply. Make sure both sides are up to date")
+        EnrollException.Reason.NOT_CONFIRMED -> tr("绑定没有完成：家里没有确认成功，手机上原来的设置没有改变。请重新运行登记命令，再用新的登记码绑定", "Binding not completed: your home computer did not confirm it. Nothing on this phone changed. Run the enroll command again, then bind with the new code")
     }
     is VaultException -> when (e.reason) {
         VaultException.Reason.CANCELLED -> tr("还没有保存：你取消了确认。可以再确认一次，不用重新扫码", "Not saved yet: you cancelled. You can confirm again without scanning")
@@ -194,4 +201,17 @@ internal fun routeText(status: RouteStatus): String = when (status.phase) {
     RouteStatus.Phase.IDLE -> tr("未连接", "Not connected")
     RouteStatus.Phase.OFFLINE -> tr("连不上家里", "Home unreachable")
     RouteStatus.Phase.UNTRUSTED -> tr("已停止：对方不是你家的电脑", "Stopped: not your home computer")
+}
+
+/** 没有连上时逐条路线的原因（「路线名：原因」）；其余状态为空。 */
+internal fun routeFailureTexts(status: RouteStatus): List<String> =
+    status.failures.map { (kind, why) -> tr("${routeName(kind)}：${failureText(why)}", "${routeName(kind)}: ${failureText(why)}") }
+
+private fun failureText(why: RouteFailure): String = when (why) {
+    RouteFailure.TIMEOUT -> tr("连接超时", "timed out")
+    RouteFailure.REFUSED -> tr("拒绝连接", "refused the connection")
+    RouteFailure.DNS -> tr("找不到地址", "address not found")
+    RouteFailure.UNTRUSTED -> tr("证书不受信任，不是你家的电脑", "certificate not trusted, not your home computer")
+    RouteFailure.UNAVAILABLE -> tr("家里没有提供这条路线", "your home does not offer this route")
+    RouteFailure.OTHER -> tr("连接失败", "connection failed")
 }

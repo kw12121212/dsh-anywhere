@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-routes-wallclock-timing
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '把 `src/main/home/routes.test.ts` 的墙钟上界断言 `expect(ms).toBeLessThan(75)`（负载敏感）换成确定性验证：`connector` helper 增加可选 `timings: RouteTimings = FAST` 参数；「提前失败立即试下一条」用例改用大错峰计时 `{ staggerMs: [60_000, 60_000], stickyGraceMs: 60_000, deadlineMs: 10_000 }`，断言 `expect(net.dials).toEqual([LAN, RELAY])` 与 `expect(c.status(HOST, 13080)).toEqual({ phase: ''connected'', route: ''relay'' })`；删掉 `const [, ms] = await timed(...)` 与 `<75ms` 断言（`timed` 仍被另一用例使用，保留）。若实现改成等错峰，本用例会在 10s deadline 失败/超时；正确路径立即试下一条、毫秒级返回，不再依赖墙钟上界。'
+    - 证据（`~/.local/share/dsh-handoff/fix-routes-wallclock-timing/evidence/impl/`）：`repro-routes-wallclock.log`（严格整行标记 `ROUTES_BASELINE` / `ROUTES_OLD_RED` / `ROUTES_NEW_GREEN` / `ROUTES_MUTATION` / `ROUTES_ALL_OK`）、原件 `repro/`。
+  why:
+    - '`src/main/home/routes.test.ts:89` 的 `expect(ms).toBeLessThan(75)` 用 `Date.now()` 墙钟上界（`timed`）判断 `open(connector(network({ relay: home })))` 在 80ms 错峰（`FAST.staggerMs = [80,120]`）之前就试下一条；机器负载高时正确路径也会超过 75ms，属墙钟上界假红（Chief 18:10 残项 ②）。该行为可用「大错峰 + 结果」确定性验证：若实现等错峰，则 10s deadline 失败；正确实现立即试下一条、返回成功，无需墙钟上界。'
+scope:
+  in:
+    - '`src/main/home/routes.test.ts`：`import type { HomeTrust, Route, RouteTimings } from ''./routes''`；`connector(net, system = false, statuses = [], timings: RouteTimings = FAST)` 并把 `timings` 传给 `HomeConnector`；用例「提前失败立即试下一条；全部失败时逐条说明，且不含地址」改为 `const net = network({ relay: home })`、`const c = connector(net, false, [], { staggerMs: [60_000, 60_000], stickyGraceMs: 60_000, deadlineMs: 10_000 })`、`(await open(c)).destroy()`、断言 `expect(net.dials).toEqual([LAN, RELAY])` 与 `expect(c.status(HOST, 13080)).toEqual({ phase: ''connected'', route: ''relay'' })`，删掉 `const [, ms] = await timed(...)` 与 `expect(ms).toBeLessThan(75)`；用例后半（`const c = connector(network({ lan: SILENT }))` 等全部失败断言）原样保留。'
+    - '先复现/对照：在临时副本或探针里把 `network({ relay: home })` 的 LAN 拒绝晚 100ms 触发（模拟负载延迟），旧 `<75ms` 断言必红、同一延迟下新写法仍绿；再记变异（临时让 `src/main/home/routes.ts` 快速失败后等错峰再试下一条 → 新用例在 deadline/超时处红，复原后绿）。'
+  out:
+    - 不改产品代码（`src/main/home/routes.ts` 及其它 `src/` 文件零改动）；不改其它测试/配置（`playwright.config.ts`、`vitest.config.mts` 等）；其它计时断言（`>=75`、`>=290` 等已有余量的下界）保留不动；不改门命令/622B；不加 `waitForTimeout`/固定睡眠；不碰其它 worktree。
+    - 不发版、不碰现网/真机/模拟器；不新增依赖。
+unchanged_behavior:
+  - 选路行为、`routes.ts` 与 `ROUTE_TIMINGS` 不变；`routes.test.ts` 测试数仍 8；「在家只用局域网/离家按间隔换到中转」「记住路线…」「信任表…」等其它断言与等待条件不变（`timed` helper 保留供另一用例使用）。
+  - '`scripts/` 与其它测试继续通过；`config.yaml` 完整回归命令（622B）sha256 仍为 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`；本单全量回归期望 vitest **183 文件 / 2594 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项。'

@@ -165,7 +165,7 @@ test.describe('像素办公室主窗口入口', () => {
     })
     expect(probe.cookie).toBe('')
     expect(probe.hasDsh).toBe(false)
-    // 暴露面是排序后的精确数组（不用包含断言）：28 个正式接口（含 fetchFile、9 个离线通道与 6 个关于/自更新受控通道，均已登记于 electron-layout-security）；
+    // 暴露面是排序后的精确数组（不用包含断言）：31 个正式接口（含 fetchFile、9 个离线通道、6 个关于/自更新受控通道与 3 个本机连接路线接口，均已登记于 electron-layout-security）；
     // 测试专用 offlineSetSimulated 仅在显式携带 --dsh-test-offline-sim 时暴露，默认运行不得出现。
     expect(probe.keys).toEqual([
       'call',
@@ -173,6 +173,8 @@ test.describe('像素办公室主窗口入口', () => {
       'getAvatarState',
       // 【适配理由：pixel-town-harvest 新增 2 个本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23】
       'getHarvested',
+      // 【适配理由：home-route-manual-selection 新增 3 个本机连接路线接口 getHomeRoute / retryHome / setHomeRoute，像素页暴露面 28 → 31】
+      'getHomeRoute',
       'getSnapshot',
       'markHarvested',
       'markRead',
@@ -197,7 +199,9 @@ test.describe('像素办公室主窗口入口', () => {
       'onTeam',
       'openSettings',
       'retry',
-      'saveAvatarState'
+      'retryHome',
+      'saveAvatarState',
+      'setHomeRoute'
     ])
     expect(probe.updateCheckOk).toBe(true)
     expect(probe.hasCapabilities).toBe(true)
@@ -423,6 +427,9 @@ test.describe('像素办公室主窗口入口', () => {
 
   test('markRead 负向断言：未知与非法 id 被拒、不触发 DS-Bot 请求且不崩', async () => {
     const page = await shellOnline()
+    // 取基线前先等后台预取落定（pixel-sync 按团队数据预取各会话首页，在线后仍会陆续到达）：等的是落定，不是放宽——
+    // 落定之后窗口内仍须零新增，下方断言不变。
+    await fake.waitForApiQuiet()
     const before = fake.apiRequests.length
     const outcomes = await page.evaluate(async () => {
       const api = (window as unknown as { dshPixel: { markRead: (id: unknown) => Promise<void> } }).dshPixel
@@ -444,6 +451,8 @@ test.describe('像素办公室主窗口入口', () => {
 
   test('未读跨重启保持：进入房间标记已读后同 userData 重启仍保持已读', async () => {
     const page = await shellOnline()
+    // 同上：取基线前先等后台预取落定；进入房间后新增请求仍只允许 room-chat / chat（断言不变）。
+    await fake.waitForApiQuiet()
     const before = fake.apiRequests.length
     // 进入「平台组」（room-1）触发 markRead
     await page.getByTestId('room-cell').first().click()

@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-mode-switcher-main-stderr
+approach:
+  - 只改 `e2e/mode-switcher.spec.ts`：`launchApp` 解析后立刻监听主进程 stderr，把末尾片段按 app 存进模块级 `WeakMap<ElectronApplication, string>`（`slice(-4000)`）；`loadFailedDiagnostics` 追加第 5 项 `主进程 stderr（末段）`（`guard` 包装，空为 `(空)`、非空 `slice(-1500)`）。沙盒/临时探针对照证明旧代码无此项、新代码能收到启动后 stderr 标记；t1 定向跑 `e2e/mode-switcher.spec.ts`（5 passed），t2 用 per-change 590B 回归（不含完整 e2e，完整 e2e 留发版前）。
+decisions:
+  stderr-tail-per-app:
+    decision: 用模块级 `WeakMap<ElectronApplication, string>` 按 app 存主进程 stderr 末 4000 字符（只 stderr、不收集 stdout）；`loadFailedDiagnostics` 取末 1500 字符，空为 `(空)`
+    rationale: 一个用例里会多次 launchApp（用例 1 重启多次）：按 app 隔离避免前一次残留串台；有界避免巨量输出撑爆诊断。
+  listen-right-after-launch:
+    decision: 在 `launchApp` 的 `electron.launch` 解析后立即 `app.process().stderr?.on('data', ...)`，不在失败时才读 `app.process().stderr`
+    rationale: stderr 是流，失败时才读只能拿到之后的事件、拿不到历史；必须在 launch 后就开始监听。
+  diag-item-last:
+    decision: 新项 `主进程 stderr（末段）` 追加在 `app.windows() URL` 之后，用既有 `guard` 5s 包装；既有四项顺序与文本不变
+    rationale: 最小改动、不动既有诊断契约；`guard` 已防抛错。
+alternatives:
+  - option: 失败路径里直接读 `app.process().stderr` 或 `stdio` 缓冲
+    reason: stderr 流只有在 launch 后开始监听才能收到历史事件；失败时读不到已输出的内容。
+  - option: 新建通用的主进程日志收集 helper 文件给多个 spec 用
+    reason: 本单只服务 mode-switcher 的诊断，通用化超出范围、会碰其它 spec；需要时另立单。
+  - option: 同时收集 stdout 或把诊断也写日志文件
+    reason: 主进程报错走 stderr；stdout 多且杂，本单只补 stderr 末段。
+risks:
+  - '`electron.launch` 解析前主进程已写出的极早期 stderr 可能在监听挂上之前就输出、收不到（探针的 marker 用启动后写来测「挂上之后能收到」）；CLOSURE 记明这条边界。'
+  - 探针要跑 Electron 与窗口，必须拿共用 e2e 锁（`scripts/run-e2e.sh` / `npm run test:e2e`）；沙盒或临时探针文件用完删除、树净后跑门。
+  - 改的是 e2e spec（`test(` 仍 5）：t1 定向跑该 spec 5 passed；t2 per-change 回归不含 e2e（新口径，完整 e2e 留发版前）。
+  - t2 per-change 回归仍可能撞既有 vitest 偶发（`ChatPanel.test.tsx:252` 等）；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。

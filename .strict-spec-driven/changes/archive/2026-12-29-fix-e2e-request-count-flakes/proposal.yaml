@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-request-count-flakes
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '诊断并稳定三条既有偶发测试（只动测试侧；不改产品代码、不放宽/不删断言、不靠加大超时凑绿）。`e2e/fake-dsh.ts` 加 `async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000)`（轮询 `apiRequests.length + requests.length`，连续 `quietMs` 不变即返回、超过 `timeoutMs` 抛带值错误）；`e2e/pixel-office.spec.ts`「markRead 负向断言」与「未读跨重启保持」在取 `const before = fake.apiRequests.length` 前 `await fake.waitForApiQuiet()`（两处断言原样）；`e2e/pixel-chat-ops.spec.ts` ⑨ 在取 `imageRequestsBefore` 前 `await s.fake.waitForApiQuiet()`，新增 image 断言改为只数 `sessionId === ''room-1''` 的请求并仍 `toEqual([{ sessionId: ''room-1'', attachmentId: ''att-1'' }])`；`e2e/setup-settings.spec.ts`「保存失败时…」在取 `baselineApi` 前 `await fake.waitForApiQuiet()`（两条零新增断言原样）。`src/renderer/pixel/ChatPanel.test.tsx`「分段选择器列出旧分段加当前段…」先查清 5s `waitFor` 超时是预算还是真等待条件：能确定性稳定就把该处真实计时等待换成确定性等待（断言不动、不加超时），否则不改、如实记残余。'
+    - 证据（`~/.local/share/dsh-handoff/fix-e2e-request-count-flakes/evidence/impl/`）：`repro-flaky-tests.log`（严格整行标记 `RCF_BASELINE` / `RCF_OLD_RED` / `RCF_NEW_GREEN` / `RCF_MUTATIONS` / `RCF_TARGETED` / `RCF_REPEAT` / `RCF_ALL_OK`），原始输出归档 `repro/`；若 ChatPanel 不改则另有 `chatpanel-residual.md`（分析、失败原件、为何不改）。
+  why:
+    - '`fix-e2e-online-hang-diag` 的三次 t2 全量回归 attempt 各挂在一条与它无关的既有偶发用例上：attempt1 `src/renderer/pixel/ChatPanel.test.tsx:252` 5 秒真实计时 `waitFor` 超时（外部 kline go test 争用）；attempt2 `e2e/pixel-office.spec.ts:424`「markRead 负向断言」`fake.apiRequests.length` 期望 6 实得 7；attempt3 `e2e/pixel-chat-ops.spec.ts:433` ⑨ `payloadsOf(''image'').slice(before)` 多 1 条 `{ sessionId: ''bot-2'', attachmentId: ''att-1'' }`。三条用例相对 dev 未改、该单只改 3 文件。机制：`fake.apiRequests` 是全局计数，后台预取（`src/main/pixel-sync.ts` 对会话首页与页内图片的预取；`pushTeam` 每次团队推送都会 `schedule`，且目标成功后 `known.delete`，故团队推送/重试会在基线之后再次发出请求）会落进断言窗口；ChatPanel 的 `waitFor` 是真实计时轮询（`vi.waitFor` 5s，mock 路径本身全是微任务），CPU 争用下先超时。不修这三条，任何变更的全量回归都可能再被它们挡住。'
+scope:
+  in:
+    - '`e2e/fake-dsh.ts`：新增 `async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void>`——轮询 `apiRequests.length + requests.length`，连续 `quietMs` 不变即返回，超过 `timeoutMs` 抛带值错误（不静默）；注释说明用于后台预取落定（`pixel-sync` 调度相邻启动 ≥200ms）。不改 FakeDsh 既有方法与行为。'
+    - '`e2e/pixel-office.spec.ts`：「markRead 负向断言」在 `const before = fake.apiRequests.length` 前 `await fake.waitForApiQuiet()`；「未读跨重启保持」同样在取 `before` 前等落定；两处断言原样（`expect(fake.apiRequests.length).toBe(before)`、`added.every(endpoint room-chat|chat)`），注释写清是等后台预取落定而非放宽断言。'
+    - '`e2e/pixel-chat-ops.spec.ts` ⑨：在取 `imageRequestsBefore` 前 `await s.fake.waitForApiQuiet()`；保留原 6 会话预取等待；新增 image 断言改为只数 `sessionId === ''room-1''` 的请求（`.slice(imageRequestsBefore).filter((p) => p[''sessionId''] === ''room-1'')`）并仍 `toEqual([{ sessionId: ''room-1'', attachmentId: ''att-1'' }])`。`e2e/setup-settings.spec.ts`「保存失败时…」在取 `baselineApi` 前 `await fake.waitForApiQuiet()`，两条零新增断言原样。'
+    - '`src/renderer/pixel/ChatPanel.test.tsx`「分段选择器列出旧分段加当前段，选旧段按 cursor {part} 查看，发送仍发往当前会话并回到最新段（fix-electron-part-view）」：先查清 5s `waitFor` 超时是预算（真实计时在争用下先到）还是真等待条件；若确认是预算且 mock 路径可确定性等待，把该处 `await waitFor(() => expect(document.body.textContent).toContain(''from part one''))` 换成确定性等待（如 `await flush()` 后直接断言），断言文本与 `chat` 载荷断言保留、不加超时；给变异证据（断开分段切换后测试必红）与 ≥20 次连续通过。查不清/无法证明则不改该文件，在 `chatpanel-residual.md`、偏差、HANDOFF 与 CLOSURE 记为残余。'
+  out:
+    - 不改任何产品代码（`src/` 下除 `src/renderer/pixel/ChatPanel.test.tsx` 外零改动；`ChatPanel.tsx`、`src/main/pixel-sync.ts` 等不动）；不改 `playwright.config.ts`/`vitest.config.mts`/`e2e/fake-dsh.ts` 既有行为与其它测试；不放宽/不删任何断言、不靠加大超时或固定睡眠凑绿、不靠重试（`retries`）掩盖；不改门命令/622B 回归命令；不碰 `fix-e2e-online-hang-diag` 的分支与 worktree（其 rebase 与本单 t2 另做）。
+    - 不重跑 `fix-e2e-online-hang-diag` 的 t2；不发版、不碰现网/真机/模拟器；不新增依赖。
+unchanged_behavior:
+  - '产品行为、渲染逻辑与协议不变（只动测试与测试夹具辅助方法）；既有断言强度不降低：markRead 负向仍是零新增 DS-Bot 请求、未读跨重启仍是新增请求只含 `room-chat`/`chat`、⑨ 仍是点击后新增 image 请求对 `room-1` 恰为 `{ sessionId: ''room-1'', attachmentId: ''att-1'' }`；ChatPanel 若改仍断言分段切换后显示 `from part one` 且 `chat` 调用载荷为 `{ botId: ''b1'', cursor: { part: 0 } }`。'
+  - '`scripts/e2e-stability.test.mts` 等既有测试继续通过；`config.yaml` 完整回归命令（622B）sha256 仍为 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`；本单合并前全量 vitest 期望 **182 文件 / 2592 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 4+2。'

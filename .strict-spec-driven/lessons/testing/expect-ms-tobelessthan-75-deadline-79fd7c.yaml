@@ -1,0 +1,25 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: expect-ms-tobelessthan-75-deadline-79fd7c
+  title: 单测里用墙钟上界断言时序（如 expect(ms).toBeLessThan(75) 证明「立即」）在负载下假红：改成大错峰加 deadline 加结果断言，让该红时确定红、不依赖机器快慢
+category: testing
+status: promoted
+created_at: '2026-12-29T17:27:05.223Z'
+updated_at: '2026-12-29T18:19:58.354Z'
+context: routes.test.ts「提前失败立即试下一条」用 Date.now() 差值 expect(ms).toBeLessThan(75) 间接证明局域网快速失败后立即试下一条（夹具 FAST 错峰 80ms、deadline 1200ms）
+observation: 空载前半 open() 实测 11ms（约 6.8 倍余量），负载下正确路径也会超 75ms 假红（Chief 18:10 残项）。改成 connector 可注 timings、该用例用 staggerMs 60s 加 deadlineMs 10s 加 expect(net.dials).toEqual([LAN, RELAY]) 加 connected relay 后：旧代码在「LAN 拒绝晚 100ms」探针下红（expected 85 to be less than 75；100ms 拒绝晚于 80ms 错峰、RELAY 由错峰定时器 at 85ms 启动），新代码同探针 8/8 绿；变异「失败后不立即 startNext()」新用例 10005ms 在 deadline 红（没有可用路线 lan:refused）。铁匠 R1：握手慢 100/400ms 新绿旧红、「一次全拨」的变异也红。代价是「立即」的精度变宽（续试多出一小段固定延迟发现不了）。首版探针用 new Socket() 但该文件里 Socket 只是 type import，运行时 ReferenceError 被 startNext 的 try/catch 当成同步失败立即续试，旧断言没红——探针没红先查探针自己。
+takeaway: 断言「A 之后立即 B」这类时序不要用墙钟上界：把错峰或间隔放大到远大于 deadline，让走错路径确定性撞 deadline 或超时，再断言结果（拨号序列、状态）。验证用延迟探针做旧红新绿对照、用「等错峰 / 不续试」变异证该红会红；如实记红的是哪条路径（延迟晚于错峰时红在错峰而非目标路径）。写探针前确认用到的值在该文件真有导入，类型导入不能 new。
+applies_when: 单测里用 Date.now() 差值、expect(ms).toBeLessThan(N) 或其它墙钟上界证明「立即 / 不等 / 在某间隔之前」时；或给时序类断言做延迟探针与变异验证时
+occurrences:
+  - origin: fix-routes-wallclock-timing
+    date: '2026-12-29'
+    evidence: ~/.local/share/dsh-handoff/fix-routes-wallclock-timing/evidence/impl/repro-routes-wallclock.log（ROUTES_OLD_RED expected 85 to be less than 75；ROUTES_MUTATION 10005ms）；evidence/review/impl-review-r1.md（负载 100/400ms 新绿旧红、变异 10s 红、NIT 1 精度变宽）；src/main/home/routes.test.ts
+  - origin: fix-routes-slow-handshake-timings
+    date: '2026-12-30'
+    evidence: 同文件另 4 条用 FAST（错峰 80/120ms、独占 300ms、deadline 1200ms）又断言「不拨下一条 / 独占内只拨当前路」的用例，握手慢 100ms 红 2 条、400ms 红 4 条（evidence/impl/repro-slow-handshake.log SLOWH_OLD_RED）；按形态设 timings（不该拨下一条 → 60s 错峰 + 10s deadline；away [80, 60s]；记住路线独占 5s 且下界 290→4_900 同步）后 0/100/400ms 均 8/8，铁匠加测 800/1000ms 仍绿、6 种产品退化新旧同红；变异要把同步放大的下界一起改回，否则红在下界口径而非握手慢；100ms 下证书两条变异为绿属实（要慢到 120ms 错峰先到才失效）。证据：~/.local/share/dsh-handoff/fix-routes-slow-handshake-timings/evidence/impl/repro-slow-handshake.log、evidence/review/impl-review-r1.md
+promoted_to:
+  standard: ci-regression
+  rule: vitest-timing-assertions-by-shape

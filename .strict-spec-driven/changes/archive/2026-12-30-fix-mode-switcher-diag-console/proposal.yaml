@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-mode-switcher-diag-console
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 证据（`~/.local/share/dsh-handoff/fix-mode-switcher-diag-console/evidence/impl/`）：`repro-mode-switcher-diag.log`（严格整行标记 `MSDIAG_BASELINE` / `MSDIAG_OLD_LOST` / `MSDIAG_NEW_KEPT` / `MSDIAG_ALL_OK`）、原件 `repro/`。
+    - '在 `e2e/mode-switcher.spec.ts` 的 `expectLoadFailedVisible` 的 `catch` 里：把失败消息收成 `const message = ` 模板字符串 `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}\n--- 现场诊断 ---\n${diag}`（与原 throw 文本完全相同），在 `throw new Error(message)` 前加一行 `console.error(message)`（并注释：主进程永久卡死时 `finally` 的 `app.close()` 会挂到用例超时、抛出的错误会丢，先把失败原因与现场诊断落到输出）；`loadFailedDiagnostics`、断言、`timeout: 15_000`、用例与其它 helper 不动；`test(` 仍 5。'
+  why:
+    - '`fix-mode-switcher-load-failed-diag` 铁匠 R1 NIT 1（记入残余，交接 `mode-switcher` 诊断丢失项）：用例 5 的 `#load-failed` 15 秒未出现时，`expectLoadFailedVisible` 在 `catch` 里拼好现场诊断后 `throw`，但主进程永久卡死时用例 `finally` 的 `await app.close()` 会挂到 60 秒用例超时，抛出的错误随之丢失，只报 `Test timeout of 60000ms exceeded`。铁匠上一单 `impl-r1-probe/suggest.diff` 已给最小修法：`throw` 前先把诊断 `console.error` 落到输出（沙盒实测 1 轮，诊断照常输出）。'
+scope:
+  in:
+    - '`e2e/mode-switcher.spec.ts` 的 `expectLoadFailedVisible`：`const diag = await loadFailedDiagnostics(page, app)` 之后加 `const message = ...`（与原 throw 文本完全相同）、注释、`console.error(message)`、`throw new Error(message)`；其它一字不动（不改 `loadFailedDiagnostics` 的项/5 秒超时，不改 `toBeVisible({ timeout: 15_000 })`）。'
+    - 先对照：沙盒副本（不改仓库）让主进程永久卡死（对主进程 `SIGSTOP` 或等价阻塞；`finally` 的 `app.close()` 挂到用例超时）跑用例 5 / 探针：**旧代码**只报 `Test timeout of 60000ms exceeded`、无诊断输出（`MSDIAG_OLD_LOST`）；**新代码**在超时前输出含 `--- 现场诊断 ---` 及 `页面 URL` / `可见 section id` / `window.dsh.getState()` / `app.windows() URL` 的诊断（`MSDIAG_NEW_KEPT`）；正常套件 5/5 绿；原件入 `repro/`。
+  out:
+    - '不改产品代码（`src/` 等零改动）；不改 `loadFailedDiagnostics` 的项、超时与断言；不改用例/超时值（`timeout: 15_000` 与 `playwright.config.ts` 60s 原样）；不改其它 spec/helper/配置；不改门命令/622B；不碰其它 worktree。'
+    - 不发版、不碰现网/真机/模拟器；不新增依赖。
+unchanged_behavior:
+  - 用例 1–4、用例 5 其余步骤与断言、`loadFailedDiagnostics`/`clickClosing`/`clickMenuItem` 等 helper、`test(` 数仍 5 不变；`e2e-stability.test.mts` 等既有测试继续通过。
+  - '`config.yaml` 完整回归命令（622B）sha256 仍 `205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11`；全量回归期望 vitest **183 文件 / 2595 tests**、e2e 226 passed (2 skipped)、core 154/1570/0、Go 5、像素 6 项。'

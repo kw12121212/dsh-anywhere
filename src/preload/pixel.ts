@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import type { ConnectionSnapshot } from '../main/dsbot/connection'
 import { IPC_WHITELIST } from '../main/dsbot/ipc-whitelist.generated'
+import type { RoutePreference } from '../main/home/types'
 import { PIXEL_CHANNELS, PIXEL_OFFLINE_SIM_ARG } from '../main/pixel-channels'
 import type {
   AvatarSaved,
@@ -13,6 +14,7 @@ import type {
   OfficeUpdateSourceResult,
   PixelCallResult,
   PixelFileResult,
+  PixelHomeRoute,
   PixelOfflineCacheHit,
   PixelOfflineEnqueueItem,
   PixelOfflineEnqueueResult,
@@ -49,6 +51,7 @@ function readonlySubscription<T>(channel: string): (listener: (payload: T) => vo
   }
 }
 
+// 正式暴露面恰为 31 键（28 键加 home-route-manual-selection 的 3 个本机连接路线接口）。
 const pixelApi: Record<string, unknown> = {
   call: (endpoint: string, payload: Record<string, unknown>): Promise<PixelCallResult> => {
     if (!CALLABLE.has(endpoint)) {
@@ -71,6 +74,10 @@ const pixelApi: Record<string, unknown> = {
   // 已收获标记（pixel-town-harvest）：只读写本机文件，不触发端点调用；参数形状由主进程校验。
   getHarvested: (): Promise<string[]> => ipcRenderer.invoke(PIXEL_CHANNELS.harvestGet),
   markHarvested: (mark: HarvestMark): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.harvestMark, mark),
+  // 本机连接路线（manual-route-choice）：读写主进程里唯一的路线偏好、立即重连家里；不触发端点调用，参数由主进程校验。
+  getHomeRoute: (): Promise<PixelHomeRoute> => ipcRenderer.invoke(PIXEL_CHANNELS.homeRouteGet),
+  setHomeRoute: (preference: RoutePreference): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.homeRouteSet, preference),
+  retryHome: (): Promise<void> => ipcRenderer.invoke(PIXEL_CHANNELS.homeRetry),
   fetchFile: (filePath: string): Promise<PixelFileResult> => ipcRenderer.invoke(PIXEL_CHANNELS.fetchFile, filePath),
   // 离线发送队列（electron-offline-first）：可带 ≤5 个附件（data 为 base64）；返回 { ok, reason? } 供页面决定是否保留输入与附件栏。
   offlineEnqueue: (item: PixelOfflineEnqueueItem): Promise<PixelOfflineEnqueueResult> =>
@@ -79,7 +86,7 @@ const pixelApi: Record<string, unknown> = {
   offlineSearch: (query: string): Promise<unknown[]> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineSearch, query),
   offlineClearCache: (): Promise<boolean> => ipcRenderer.invoke(PIXEL_CHANNELS.offlineClearCache),
   // 离线优先本地通道（electron-offline-first）：只读写主进程本地离线库 / 队列 / 私有附件目录，不触发端点调用；
-  // 来源与参数形状由主进程逐通道校验，非法一律以固定哨兵拒绝。正式暴露面恰为 28 键。
+  // 来源与参数形状由主进程逐通道校验，非法一律以固定哨兵拒绝。
   offlineReadCache: (endpoint: string, payload: Record<string, unknown>): Promise<PixelOfflineCacheHit> =>
     ipcRenderer.invoke(PIXEL_CHANNELS.offlineReadCache, endpoint, payload),
   offlineQueueUsage: (): Promise<PixelOfflineQueueUsage> =>

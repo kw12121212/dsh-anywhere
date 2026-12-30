@@ -77,13 +77,21 @@ async function launchPixel(lang: Lang, options: LaunchOptions = {}): Promise<Ses
   env['LANG'] = LANG_ENV[lang]
   env['LC_ALL'] = LANG_ENV[lang]
   const app = await electron.launch({ args: ['.', `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
+  // 诊断向（fix-e2e-online-hang-diag，R1 订正）：Playwright test.use 的 actionTimeout 对 Electron 页面不生效（action 内置默认 30s）；
+  // launch 之后给这个 context 设默认超时 15 秒，卡住的 action 会带 action / locator 名点名。只改善点名、不保证偶发不再现。
+  app.context().setDefaultTimeout(15_000)
   const close = async (): Promise<void> => {
     try {
-      await app.close()
-    } catch {
-      // 应用可能已在测试中退出。
+      await bounded('session.close：app.close()', 15_000, () => app.close())
+    } catch (error) {
+      // 应用可能已在测试中退出：非超时错误照旧忽略；超时则先结束应用进程再抛带名错误（诊断向）。
+      if (isBoundedTimeout(error)) {
+        app.process()?.kill('SIGKILL')
+        throw error
+      }
+    } finally {
+      rmSync(userDataDir, { recursive: true, force: true })
     }
-    rmSync(userDataDir, { recursive: true, force: true })
   }
   let page: Page | undefined
   await expect
@@ -110,6 +118,26 @@ async function goOnline(fake: FakeDsh, session: Session): Promise<void> {
   await settings!.locator('#save').click()
   await expect(page.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15000 })
   await expect(page.getByTestId('overview')).toBeVisible()
+}
+
+/** 给没有 timeout 选项的调用（app.close()）包一层带名超时：超时报 `e2e 步骤超时 <ms>ms：<label>`。诊断向，只改善点名。 */
+async function bounded<T>(label: string, ms: number, run: () => Promise<T>): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`e2e 步骤超时 ${ms}ms：${label}`)), ms)
+  })
+  const runPromise = run()
+  // 超时后被包的调用仍在途：挂一个空 catch，避免它之后失败时变成 unhandled rejection。
+  void runPromise.catch(() => {})
+  try {
+    return await Promise.race([runPromise, timeout])
+  } finally {
+    if (timer !== undefined) clearTimeout(timer)
+  }
+}
+
+function isBoundedTimeout(error: unknown): error is Error {
+  return error instanceof Error && error.message.startsWith('e2e 步骤超时')
 }
 
 /** 在线启动（独立 FakeDsh 由调用方创建）：设置团队、启动、经设置页在线。 */
@@ -440,13 +468,12 @@ test.describe('像素外壳皮肤', () => {
       const { page } = session
       try {
         const bar = page.locator('.pixel-shell__bar')
-        expect(await bar.innerText()).not.toMatch(CJK)
-        const chrome = await bar.evaluate((el) =>
+        expect(await bar.innerText({ timeout: 15_000 })).not.toMatch(CJK)
+        const chrome = await bounded('English ⑤：读取顶栏可读名称', 15_000, () => bar.evaluate((el) =>
           [
             ...[...el.querySelectorAll('button')].flatMap((b) => [b.getAttribute('aria-label') ?? '', b.getAttribute('title') ?? '']),
             ...[...el.querySelectorAll('[aria-label]')].map((e) => e.getAttribute('aria-label') ?? '')
-          ].join('\n')
-        )
+          ].join('\n')))
         expect(chrome).not.toMatch(CJK)
         expect(chrome).toContain('Needs you')
         const lamp = bar.locator('[data-testid="connection-status"]')

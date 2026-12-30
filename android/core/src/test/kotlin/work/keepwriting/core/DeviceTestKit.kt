@@ -103,6 +103,7 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
     private fun respond(r: String): String {
         val body = r.substringAfter("\r\n\r\n")
         if (r.startsWith("POST /enroll ")) { pairs += (Json.parse(body) as Json.Value.Object).members["pair"]?.let { (it as Json.Value.StringValue).value }; return enroll(body) }
+        for (step in listOf("ack", "receipt")) if (r.startsWith("POST /enroll/$step ")) return confirmed(step, body)
         if (r.startsWith("POST /enroll/preflight ")) return preflightReply?.invoke() ?: checked(body) ?: TestHome.ok("""{"ok":true,"label":"老板的手机"}""")
         if (r.startsWith("GET /api/discovery/v1 ")) discovery?.let { return it() }
         deviceError?.let { return error(403, it) }
@@ -146,16 +147,37 @@ internal class FakeGateway(private val keys: SoftKeys) : AutoCloseable {
         return if (ok) null else error(400, "bad_proof")
     }
 
+    /** 之后登记的设备编号。 */
+    @Volatile var deviceId = "00112233445566aa"
+
     private fun enroll(body: String): String {
         onEnroll()
         checked(body)?.let { return it }
         val spki = Base64.getDecoder().decode(field(body, "spki"))
-        val reply = TestHome.ok(enrolled(keys.chainOf(spki)))
+        val reply = TestHome.ok(enrolled(keys.chainOf(spki), pending = "\"confirm\":\"ack-v1\"" in body))
         return enrollReply?.invoke(reply) ?: reply
     }
 
-    fun enrolled(chain: List<java.security.cert.X509Certificate>, id: String = "00112233445566aa", totp: String = secretText(), algorithm: String = "SHA1", digits: Int = 6, period: Int = 30) =
-        """{"ok":true,"device_id":"$id","cert_chain":${pems(chain)},"totp":{"secret":"$totp","algorithm":"$algorithm","digits":$digits,"period":$period}}"""
+    /** 替换回执与签收的答复；请求本身照常核对。 */
+    @Volatile var ackReply: ((defaultReply: String) -> String)? = null
+    @Volatile var receiptReply: ((defaultReply: String) -> String)? = null
+
+    /** 远程登记按 y 之后手机发来的两步，签名原文照 enroll.go 的 confirmMessage 另写一遍。 */
+    private fun confirmed(step: String, body: String): String {
+        val spki = Base64.getDecoder().decode(field(body, "spki"))
+        val id = field(body, "device_id")
+        val ok = field(body, "token") == token && id == deviceId && java.security.Signature.getInstance("SHA256withECDSA").run {
+            initVerify(java.security.KeyFactory.getInstance("EC").generatePublic(java.security.spec.X509EncodedKeySpec(spki)))
+            update("dsh-enroll-$step-v1".toByteArray() + 0 + token.toByteArray() + 0 + id.toByteArray() + 0 + spki)
+            verify(Base64.getDecoder().decode(field(body, "proof")))
+        }
+        if (!ok) return error(403, "bad_proof")
+        val reply = TestHome.ok(if (step == "ack") """{"ok":true,"activated":true,"device_id":"$id"}""" else """{"ok":true}""")
+        return (if (step == "ack") ackReply else receiptReply)?.invoke(reply) ?: reply
+    }
+
+    fun enrolled(chain: List<java.security.cert.X509Certificate>, id: String = deviceId, totp: String = secretText(), algorithm: String = "SHA1", digits: Int = 6, period: Int = 30, pending: Boolean = false) =
+        """{"ok":true,${if (pending) "\"pending\":true," else ""}"device_id":"$id","cert_chain":${pems(chain)},"totp":{"secret":"$totp","algorithm":"$algorithm","digits":$digits,"period":$period}}"""
 
     fun renewed(chain: List<java.security.cert.X509Certificate>) = TestHome.ok("""{"ok":true,"cert_chain":${pems(chain)}}""")
 
@@ -194,7 +216,7 @@ internal class Phone(val gateway: FakeGateway, val keys: SoftKeys, val vault: So
         return Socket("127.0.0.1", gateway.server.port)
     }
 
-    fun enrollment(c: ServiceConfig.Parsed = config, t: TlsTrust = trust) = DeviceEnrollment(c, identity, t, ::dial, ::dialTailnet, { tailnetWaits.incrementAndGet(); tailnetUp })
+    fun enrollment(c: ServiceConfig.Parsed = config, t: TlsTrust = trust) = DeviceEnrollment(c, identity, t, ::dial, ::dialTailnet, { tailnetWaits.incrementAndGet(); tailnetUp }, { slept += it })
 
     // ---- 远程登记 ----
     @Volatile var tailnetUp = true

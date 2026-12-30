@@ -16,12 +16,18 @@ function cleanEnv(xdgDir: string): Record<string, string> {
   return env
 }
 
+// 【mode-switcher:438 取证】主进程 stderr 的末尾片段（每个 ElectronApplication 一份，只留末尾 4000 字符）
+const mainStderr = new WeakMap<ElectronApplication, string>()
 async function launchApp(userDataDir: string, xdgDir: string, extraArgs: string[] = []): Promise<ElectronApplication> {
-  return electron.launch({
+  const app = await electron.launch({
     args: ['.', `--user-data-dir=${userDataDir}`, ...extraArgs],
     env: cleanEnv(xdgDir),
     timeout: 30_000
   })
+  app.process().stderr?.on('data', (chunk: Buffer) => {
+    mainStderr.set(app, ((mainStderr.get(app) ?? '') + chunk.toString()).slice(-4000))
+  })
+  return app
 }
 
 async function waitForWindowByUrl(app: ElectronApplication, predicate: (url: string) => boolean, timeoutMs = 15_000): Promise<Page> {
@@ -45,7 +51,7 @@ async function clickClosing(win: Page, selector: string): Promise<void> {
 }
 
 // 【mode-switcher:438 取证】用例 5 的 `#load-failed` 15 秒未出现的偶发（只在 fix-flaky-test-timing 第 3 轮出现过一次，根因未定）：
-// 失败时附上现场诊断（可见 section、window.dsh.getState()、窗口列表、页面 URL），用来区分「主进程卡住」「getState 晚到覆盖推送」等假设。
+// 失败时附上现场诊断（可见 section、window.dsh.getState()、窗口列表、页面 URL、主进程 stderr 末段），用来区分「主进程卡住」「getState 晚到覆盖推送」等假设。
 // 只在失败路径调用，每项 5 秒超时保护、不抛错；不改断言与超时值。
 async function loadFailedDiagnostics(page: Page, app: ElectronApplication): Promise<string> {
   const guard = async (label: string, fn: () => Promise<unknown>): Promise<string> => {
@@ -89,6 +95,12 @@ async function loadFailedDiagnostics(page: Page, app: ElectronApplication): Prom
       app.windows().map((w) => (w.isClosed() ? '(closed)' : w.url()))
     )
   )
+  lines.push(
+    await guard('主进程 stderr（末段）', async () => {
+      const tail = (mainStderr.get(app) ?? '').trim()
+      return tail === '' ? '(空)' : tail.slice(-1500)
+    })
+  )
   return lines.join('\n')
 }
 
@@ -97,9 +109,12 @@ async function expectLoadFailedVisible(page: Page, app: ElectronApplication): Pr
     await expect(page.locator('#load-failed')).toBeVisible({ timeout: 15_000 })
   } catch (err) {
     const diag = await loadFailedDiagnostics(page, app)
-    throw new Error(
-      `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}\n--- 现场诊断 ---\n${diag}`
-    )
+    const message = `#load-failed 15s 内未出现：${err instanceof Error ? err.message : String(err)}
+--- 现场诊断 ---
+${diag}`
+    // 主进程永久卡死时 finally 的 app.close() 会挂到用例超时，throw 的错误会丢；先把失败原因与现场诊断落到输出。
+    console.error(message)
+    throw new Error(message)
   }
 }
 
@@ -447,16 +462,17 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await pixelPage2.waitForLoadState('domcontentloaded')
       await expect(pixelPage2.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
 
-      // 校验 pixel preload 正式暴露面精确 28 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
+      // 校验 pixel preload 正式暴露面精确 31 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
       // 【适配理由：pixel-town-harvest 新增本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23；
-      //  electron-offline-first 新增 5 个只读写主进程本地离线库 / 队列 / 附件目录的通道，23 → 28；断言仍要求键数精确】
+      //  electron-offline-first 新增 5 个只读写主进程本地离线库 / 队列 / 附件目录的通道，23 → 28；
+      //  home-route-manual-selection 新增 3 个本机连接路线接口，28 → 31；断言仍要求键数精确】
       const surface = await pixelPage2.evaluate(() => ({
         hasDsh: 'dsh' in window,
         pixelKeys: Object.keys((window as unknown as { dshPixel?: Record<string, unknown> }).dshPixel ?? {}).filter(
           (k) => k !== 'offlineSetSimulated'
         ).length
       }))
-      expect(surface).toEqual({ hasDsh: false, pixelKeys: 28 })
+      expect(surface).toEqual({ hasDsh: false, pixelKeys: 31 })
 
       // config.json 未被污染且仅含 harnessURL
       expect(JSON.parse(readFileSync(join(userDataDir, 'config.json'), 'utf8'))).toEqual({ harnessURL: fake.baseURL })

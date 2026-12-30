@@ -2,9 +2,12 @@
 // 消费 settings-prefs.ts 全部导出：团队偏好（diff patch + 范围预校验）、分组（楼层）管理、
 // 本机外观与语言（只读宿主下仍可用）、关于 DS Bot（走 update-check 应答比对版本，不读 state.version）与诊断日志。
 // 本机音效静音与音量（electron-office-sound-engine）：同为只读宿主下仍可调的本机偏好，改动即时保存并派发 dsh-pixel-sound；
+// 连接路线（home-route-manual-selection）：读写主进程里唯一的路线偏好，同样不受只读宿主限制。
 // 与顶栏静音按钮是同一偏好的两个入口，监听 dsh-pixel-sound / storage 事件重读存储，面板开着时也不拿旧值（规格 pixel-office-sound-mute）。
 import { useEffect, useRef, useState } from 'preact/hooks'
-import type { PixelCallResult } from '../../main/pixel-channels'
+import { routeTextIn } from '../../main/home/messages'
+import type { RoutePreference } from '../../main/home/types'
+import type { PixelCallResult, PixelHomeRoute } from '../../main/pixel-channels'
 import type { PixelTeamPayload } from './env'
 import { formatManageError, SETTINGS_STRINGS } from './i18n'
 import {
@@ -417,6 +420,8 @@ export function SettingsPrefsTab({
         </div>
       </section>
 
+      <HomeRouteSection lang={lang} />
+
       {/* 关于 DS Bot（走 update-check 应答，绝不读 state.version） */}
       <section data-testid="settings-about-section">
         <h3>{t.aboutHeading}</h3>
@@ -472,5 +477,102 @@ export function SettingsPrefsTab({
         {diagSummary && <p data-testid="diagnostics-status">{diagSummary}</p>}
       </section>
     </div>
+  )
+}
+
+const HOME_ROUTES: readonly RoutePreference[] = ['auto', 'lan', 'relay', 'tailscale']
+const HOME_ROUTE_REFRESH_MS = 2_000
+
+// 连接路线：选择只保存，对下一次连接生效；要马上使用就点「立即重连」。主进程不推送路线变化，页签开着时定时读取。
+function HomeRouteSection({ lang }: { lang: Lang }): preact.JSX.Element {
+  const t = SETTINGS_STRINGS[lang]
+  const [homeRoute, setHomeRoute] = useState<PixelHomeRoute | null>(null)
+  const [notSaved, setNotSaved] = useState(false)
+  // 只采用最后一次读取的结果：保存之前发出的读取可能晚到，里面还是旧偏好
+  const latest = useRef(0)
+
+  const refresh = async (): Promise<void> => {
+    const mine = ++latest.current
+    const next = (await window.dshPixel?.getHomeRoute?.().catch(() => null)) ?? null
+    if (mine === latest.current) setHomeRoute(next)
+  }
+
+  useEffect(() => {
+    void refresh()
+    const timer = setInterval(() => void refresh(), HOME_ROUTE_REFRESH_MS)
+    return () => {
+      clearInterval(timer)
+      latest.current++
+    }
+  }, [])
+
+  const choose = async (preference: RoutePreference): Promise<void> => {
+    latest.current++
+    const saved = (await window.dshPixel?.setHomeRoute?.(preference).catch(() => false)) ?? false
+    setNotSaved(!saved)
+    await refresh()
+  }
+
+  const retry = async (): Promise<void> => {
+    await window.dshPixel?.retryHome?.().catch(() => {})
+    await refresh()
+  }
+
+  const selectable = homeRoute?.routeSelectable === true
+  const preference = homeRoute?.preference ?? 'auto'
+  return (
+    <section data-testid="settings-home-route-section">
+      <h3>{t.homeRouteHeading}</h3>
+      {homeRoute !== null && homeRoute.route !== '' && (
+        <p data-testid="home-route-current">
+          {t.homeRouteCurrent}: {routeTextIn(homeRoute.route, lang)}
+        </p>
+      )}
+      {homeRoute?.routeProblem != null && (
+        <p class="pixel-manage-panel__error" data-testid="home-route-problem">
+          {routeTextIn(homeRoute.routeProblem, lang)}
+        </p>
+      )}
+      {notSaved && (
+        <p class="pixel-manage-panel__error" role="alert" data-testid="home-route-not-saved">
+          {t.homeRouteNotSaved}
+        </p>
+      )}
+      <div class="pixel-manage-panel__form">
+        <label>
+          {t.homeRouteHeading}
+          <select
+            value={preference}
+            disabled={!selectable}
+            onChange={(e) => {
+              const select = e.target as HTMLSelectElement
+              const chosen = select.value as RoutePreference
+              select.value = preference // 存下之后才显示新的选择
+              void choose(chosen)
+            }}
+            data-testid="home-route-select"
+          >
+            {HOME_ROUTES.map((value) => (
+              <option key={value} value={value}>
+                {t.homeRouteOptions[value]}
+              </option>
+            ))}
+          </select>
+        </label>
+        <p data-testid="home-route-hint">{selectable ? t.homeRouteHint : t.homeRouteDisabled}</p>
+      </div>
+      {selectable && (
+        <div class="pixel-manage-panel__toolbar">
+          <button type="button" data-testid="home-route-retry" onClick={() => void retry()}>
+            {t.homeRouteRetry}
+          </button>
+          {preference !== 'auto' && (
+            <button type="button" data-testid="home-route-auto" onClick={() => void choose('auto')}>
+              {t.homeRouteBackToAuto}
+            </button>
+          )}
+        </div>
+      )}
+    </section>
   )
 }

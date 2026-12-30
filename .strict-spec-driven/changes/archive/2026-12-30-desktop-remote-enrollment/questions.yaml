@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: desktop-remote-enrollment
+open: []
+resolved:
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-30 在维护群说「mac dekstop 也需要 远程绑定功能，做完发布新版。」80 前门切到新网关后，老板的 Mac 桌面端连不上：网关要求设备证书，设备名单没有 Mac 登记；现有桌面端只支持家里局域网登记（access.ts 对带 enrollhost 的远程码抛 remote-code），src/main/home/enroll.ts 只连 LAN 13082，没有远程 13083 的预检、配对码、两段确认流程。手机上远程登记已可用。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 桌面端（Windows/macOS/Linux 共用代码；老板的 Mac）支持远程登记码：用 enrollhost:13083 经网关现有远程两段确认协议完成预检→电脑显示 6 位配对码/目标/指纹→带承诺提交→pending→本地保存→签名回执→激活成功→签收；成功只在收到激活成功并签收后显示，失败回滚旧配置/登记/密钥并给出明确原因（配对码被拒/没有确认成功/返回内容不对等）；原有局域网 13082 登记流程不变；不在本 change 改网关；目标是把 Mac 桌面端接入纳入下一次发版（与手动选路 change 一起）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2026-12-30 新指令：Mac 桌面端也需要远程绑定功能，做完发布新版；80 已切前门，Mac 无设备证书无法访问，桌面端远程登记是恢复 Mac 访问的必需功能。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改网关/证书/设备名单/准入；不改 Android/手机流程与配对协议；不做浏览器接入、SSH 隧道、旧 13080、80/90/95、frp、ACL、SSH、防火墙、Redmi；不在本 change 改路线手动选择（另一个 change）；不发版、不动 main/tag/更新通道（发布另按固定流程在两项完成后进行）；不降低家里根/设备证书校验，不跳过配对码/指纹/两段确认。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 按老板指令与 Chief 安排，做桌面端远程登记最小完整实现，复用网关已支持的两段确认协议：桌面端解除 remote-code 拒绝；enroll.ts 增加 enrollhost 远程路径（13083，系统网络/已连接的 Tailscale，确认家里根/主机名；confirm=ack-v1；6 位配对码只显示不落盘/不进日志；pending:true 校验）；HomeAccess 保存本地后发 ack 并等激活成功、发 receipt；失败回滚旧登记/配置/会话；UI 显示配对码/目标/指纹与失败原因；本机 LAN 13082 流程保持。铁匠实现、副脑预审与实现评审、架构师出方案验收；单 L2 full change，先合入 dev，再与手动选路一起进入发版流程。
+    status: resolved
+    kind: requirement
+    answered_by: human

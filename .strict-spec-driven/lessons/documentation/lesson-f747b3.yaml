@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-f747b3
+  title: 机制描述里的「只入队一次 / 只发一次 / 不再重发」要连同去重集合的移除路径与再次触发来源一起核对
+category: documentation
+status: active
+created_at: '2026-12-30T03:46:09.364Z'
+updated_at: '2026-12-30T03:46:09.364Z'
+context: fix-waitfor-api-quiet-timeout-order 订正 e2e/pixel-chat-ops.spec.ts ⑨ 上方注释（旧注释「每个会话只发一次、到齐后不再重发」与机制不符，上一单 fix-e2e-request-count-flakes 铁匠 R1 NIT ②）
+observation: 实施者按 src/main/pixel-sync.ts 改写时核了 schedule() 的 known 去重与 retry 的退避重新排队，写成「同一目标只入队一次；失败会按退避重试、最多 maxAttempts 次，会重发」，t1 / t2 全量通过；架构师核对后指出仍说过头——settle() 成功与重试耗尽都 known.delete，pushTeam（每次团队数据更新）与恢复在线会再 schedule(conversationTargets(...))，已完成的目标会重新预取（pixel-sync.test.ts 明文）。于是走 /strict-spec-modify（0a782ecf）改 proposal / design / tasks 文本与门断言、改注释后重跑 t1 / t2（约 20 分钟）。同样的过头话在旧注释里已经出现过一次；机制事实其实早已记在 lesson e2e-7a1104 的 observation 里。
+takeaway: 描述去重 / 缓存 / 调度这类「集合 + 触发」机制时，除了核对加入与去重路径，必须同一轮核对条目何时从集合移除（成功、重试耗尽、clear）以及谁会再次触发入队，再决定能不能写「只一次 / 不再重发」；动笔前先 lesson-status 与搜测试注释里已有的机制描述，已有的机制事实不要凭一次读码重新概括。
+applies_when: 在注释、规格或设计里写「只入队一次 / 只发一次 / 不再重发 / 不重复」这类依赖集合去重、缓存或调度状态的机制描述时
+occurrences:
+  - origin: fix-waitfor-api-quiet-timeout-order
+    date: '2026-12-30'
+    evidence: 'e2e/pixel-chat-ops.spec.ts:435 首版措辞（51b20075）→ 架构师 modify 0a782ecf → 订正 dfe8664e；src/main/pixel-sync.ts:170（known.has 去重）/ :245、:256（settle 成功与重试耗尽 known.delete）、src/main/index.ts:620（pushTeam 再 schedule）、src/main/pixel-sync.test.ts:142；~/.local/share/dsh-handoff/fix-waitfor-api-quiet-timeout-order/evidence/impl/scripts/deviations.md #9'

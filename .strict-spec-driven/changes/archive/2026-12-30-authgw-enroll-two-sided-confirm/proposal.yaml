@@ -1,0 +1,42 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: authgw-enroll-two-sided-confirm
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 远程登记改为双端确认后才算成功：终端输入 y 后，网关只在内存暂存待确认设备（不写设备名单/不导出、不可登录）、审计记 enroll_pending，把设备证书与动态码密钥作为 pending 结果回给手机；不通知命令行完成、不关闭登记口、不撤 13083。
+    - 手机走完指纹/锁屏确认并把登记凭据保存到本地成功后，向网关发签名最终回执 POST /enroll/ack（对 token+device_id+公钥的域分隔签名）；网关校验通过才把设备写入设备名单与导出（激活），审计记 enroll_ack、enroll_activated，并回激活成功。手机收到激活成功后才显示「绑定成功」，随后发签收 POST /enroll/receipt；网关记 enroll_receipt 后才通知命令行「登记完成，设备 ID：…」，命令行这时才退出并撤 13083。
+    - 失败清理：最终确认时限内未收到 ack（手机未确认/命令中断/超时/断线）→ 丢弃 pending、不产生设备、审计 enroll_rolled_back，命令行明确报失败并退出、撤映射；已激活但未收到签收 → 撤销该设备（设备名单中为已吊销）、审计 enroll_rolled_back，命令行明确报失败；手机 ack 失败/网关关闭 → 回滚本地保存（恢复原配置、原设备登记与原密钥）并报明确的绑定未完成原因，不显示成功、不再把电脑退出误报成「等待中断」。
+    - 兼容与版本：只有远程登记走两段确认（本机 13082 与电脑端登记流程不变）；远程预检与登记请求带能力字段 confirm=ack-v1，旧 App 在预检/登记时被明确拒绝（client_update_required）且不消耗注册码；新 App 必须收到 pending 标识与激活成功，遇到旧网关没有 pending 时按返回内容不合要求报失败。需要给老板手机装新版 APK，网关与手机都升级后才能重试。
+    - 审计与脱敏：新增 enroll_pending / enroll_ack / enroll_activated / enroll_receipt / enroll_rolled_back，含窗口标识、来源、指纹、设备 ID 与结果，能按顺序证明双端确认；日志与命令行输出不得包含注册码、配对码明文/承诺、私钥、动态码密钥、证书原文。
+    - 文档：docs/public-access-runbook.md 与 tools/dsh-authgw/RUNBOOK.md 远程登记步骤、结果表与排查改为两段确认语义（终端只在手机确认并签收后才显示登记完成；手机只在收到激活成功后显示成功；列明未确认/命令退出/未签收/旧 App 的结果与处理），并更新 onboard 用法说明。
+    - 测试：Go 红复现 + 新测试（pending 不落盘/不完成/不关窗；ack 校验与幂等；签收后才完成；超时/取消/丢失签收的清理与撤销；旧客户端拒绝；审计顺序；本地流程不变）；Android core/app 测试（远程能力字段、ack/receipt 签名、ack 失败回滚原绑定与密钥并报新原因、成功才 Done、本地流程不变）；变异演练；per-change 回归。
+  why:
+    - 老板 2026-12-30 硬要求（原话）：「双端都要确定绑定完全成功后才能退出，刚才明显是没有确认，命令行就退出了。」本次 boss-huawei 远程登记中，终端在 y 后约 0.26 ms 关闭登记窗口、约 35 ms 后撤 13083 映射（tailscaled 14:11:40.483945 serve-config → .486122/.486218 closing listener），手机经 DERP 中继未能读完响应，也没走到最终确认与保存；终端没有任何等待手机确认/保存的逻辑，旧协议没有最终回执。
+    - 代码路径证据（dev 932b9ef1 基线，已实读）：tools/dsh-authgw/enroll.go 的 ServeHTTP 在 y 后签发并写回响应后立即 h.finish(id,nil)；enroller.run 等到的 done 表示签发完成即关闭登记口；main.go 的 onboard 收到控制口 done 后打印登记完成并立刻 mapping.remove 撤 13083；android/core 的 DeviceEnrollment.post 把读写异常映射为 INTERRUPTED，HomeBinding.kt/HomeBinding 的提示同时写「超过 5 分钟没有确认，或电脑上的命令已退出」，所以手机看起来像 5 分钟超时/等待中断。
+    - 需要修正的是流程/协议：成功的判定必须包含手机已确认并保存、网关已激活设备、手机已收到激活成功并签收，命令行才能在全部确认后退出；失败路径必须两端一致并清理待确认/已激活设备。10 分钟窗口只延长时间，不解决顺序与确认缺失，故另立本 change。
+scope:
+  in:
+    - tools/dsh-authgw/enroll.go：远程登记两段确认（pending 内存态不写设备名单；/enroll/ack 校验并激活、幂等；/enroll/receipt 签收后才完成；enrollFinalizeTimeout 最终确认时限；超时/取消/未签收的回滚与审计事件；confirm=ack-v1 能力校验；ID 与证书仅签发一次）。
+    - tools/dsh-authgw/control.go / main.go：控制口与 CLI 只在收到签收后返回「登记完成，设备 ID」，失败时给出明确原因并让 onboard 撤映射、非零退出；onboard 用法补充两段确认说明；不改控制协议字段结构（除非错误文本传递需要）。
+    - tools/dsh-authgw 测试：红复现测试 + 迁移现有远程用例（remote_test.go / onboard_remote_test.go / pairing_test.go / confirm_test.go / enroll_window_test.go）走 ack+receipt；新增 pending/ack/receipt/超时/取消/清理/幂等/旧客户端/审计顺序测试；本地登记测试保持不变。
+    - Android core：DeviceEnrollment.kt（远程能力字段、ack/receipt 签名请求与响应校验、NOT_CONFIRMED 原因）、HomeAccess.kt（远程 finish 在本地保存成功后 ack，ack 失败回滚原配置/设备记录/密钥并丢出新失败原因；成功后发签收）、DeviceIdentity.kt（保留旧密钥的提交/回滚支持）；对应 core 测试。
+    - Android app：HomeBinding.kt（新失败原因文案映射、只有 ack 成功才 Step.Done、不存在含糊的「等待中断」误报）；如有需要同步 HomeBindScreen.kt；app 编译与单测。
+    - 文档：docs/public-access-runbook.md 与 tools/dsh-authgw/RUNBOOK.md 远程登记相关步骤/结果表/排查更新为两段确认。
+    - delta-spec：access-gateway 的 home-only-enrollment、remote-enrollment-pairing、enrollment-audit；device-sign-in 的 phone-enrollment；phone-home-access 的 bind-by-scan。
+    - 验证：Go gofmt/go vet/go test、Android core 测试与 app 编译/单测、变异演练、per-change 回归（不含完整 e2e，依据 tech/ci-regression per-change-no-full-e2e）、范围/干净树门。
+  out:
+    - 不改本机局域网 13082 登记流程（手机在家与电脑端 enroll/desktop 绑定，含 src/main/home）；不改电脑端等待 5 分钟。
+    - 不改配对码 6 位/3 次上限、128 位一次性注册码、ECDSA 持有证明、终端人工确认 y、PROXY v2、来源只审计不授权与 13083 映射生命周期；远程窗口 10 分钟由先合入的 authgw-remote-enroll-10min 提供，本 change 不重复改窗口常量（除新增最终确认时限）。
+    - 不改网关登录/代理/证书续期/设备管理/导出格式（除激活时机与回滚）与其它工具（dsh-access、dsh-relay、diagserve、diagfix）。
+    - 不改变 PUT/POST /enroll/preflight 与 /enroll 的既有字段含义；仅新增 confirm 能力字段、pending 响应字段与 /enroll/ack、/enroll/receipt 端点；不修改控制协议既有字段。
+    - 不在本 change 部署、升级或重启 dsh-authgw.service、不开 13083、不重试或执行真实登记、不做任何 80 前门动作；不碰 13080/18791/dsh-web/Tailscale/ACL/frp/防火墙/云安全组/Redmi/老板手机。
+    - 不改 DSH/DS Bot 本体；不新增 e2e；不发布、不合 main、不打 tag。
+unchanged_behavior:
+  - 本机 13082 登记（手机在家与电脑端）行为、窗口 5 分钟、成功响应与本地保存流程不变；配对码 3 次上限/承诺比较、128 位一次性注册码、ECDSA 持有证明、人工 y、PROXY v2 要求、来源只记录审计、13083 映射在成功/拒绝/超时/中断时撤销且其余映射不变。
+  - 远程窗口 10 分钟（来自 authgw-remote-enroll-10min）与「手机提交后客户端单次等待 330 秒」边界不变；网关既有登录/会话/证书续期/吊销/导出（ssh-allow、devices.json）行为不变，除新增的两段确认激活与回滚外。
+  - 审计日志与命令行输出不含注册码、配对码明文/承诺、私钥、动态码密钥、证书原文；注册码只出现一次；未升级部署前现网行为不变；其他工具与发布流程不变。

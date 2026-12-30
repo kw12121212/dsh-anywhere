@@ -1,0 +1,39 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-online-hang-diag
+approach:
+  - 只改两 spec + 新结构测试：两 spec 在 `electron.launch` 之后调 `app.context().setDefaultTimeout(15_000)`（Electron 页面不走 Playwright 浏览器上下文、`test.use({ actionTimeout })` 不生效；action 内置默认 30s，`setDefaultTimeout` 才把它收成 15s；铁匠 R1 实测等不到的点击 30s→15s）；本地 `bounded` / `isBoundedTimeout` 给 `app.close()`、`page.evaluate`、`bar.evaluate`（其 `{ timeout }` 只管等元素、不管求值）与 `shellOnline` 的 `launched.evaluate` 上 15 秒带名超时；`bar.innerText` 显式 15s；结构测试 2 条锁标记与负向；t1 跑 typecheck + 新结构测试 + build + 抽样两 English 用例；t2 跑 622B 全量回归 + verify 2/2。
+decisions:
+  diag-only:
+    decision: 明确只做诊断向点名：不加大任何 test timeout、不改 `playwright.config.ts`、不改断言/通过条件；超时信息与注释写清「只改善点名、不保证偶发不再现」。
+    rationale: 复现 696 次无果、根因未定位（Chief 口径：别急着用加大超时凑绿）；把无超时 await 收敛为 15s 带名超时，下次偶发能落点，且正常路径行为不变。
+  bounded-helper:
+    decision: '`page.evaluate` / `app.close()` 没有 timeout 选项；`locator.evaluate` 的 `{ timeout }` 只等元素出现、不管求值（铁匠 R1 B2 实测设 2s 回调不返回 6s 后还在等）→ 用本地 `bounded`（Promise.race + 定时器 + 清理 + 防 unhandled rejection）与 `isBoundedTimeout` 包住：hud-skin `close` 的 `app.close()`、English ⑤ 的 `bar.evaluate`；town-map `afterEach` 的 `app.close()`、`shellOnline` 的 `launched.evaluate`、English 的 `page.evaluate`；close 超时 `app?.process()?.kill(''SIGKILL'')` 再重抛（清理保持在 finally/后续照样执行），非超时错误照旧忽略。'
+    rationale: 这些才是真正无上限的候选；带名错误能区分卡在页面求值/路径读取还是收尾 close。`app.process()` 理论上可能为空 → 用 `?.kill` 防跳过清理（铁匠 R1 NIT 2）。
+  no-spec-change:
+    decision: 无 delta spec / delta tech / delta scene：纯测试诊断改动，无主规格/技术标准/场景变更（light lane）。
+    rationale: 不涉及契约、产品行为或 CI 规则；`tech/ci-regression` 的回归命令与 `scripts/e2e-stability.test.mts` 均未改。
+  electron-context-timeout:
+    decision: '在 `electron.launch` 之后调 `app.context().setDefaultTimeout(15_000)`（hud-skin `launchPixel` 里 `app.context().setDefaultTimeout(15_000)`、town-map `shellOnline` 里 `launched.context().setDefaultTimeout(15_000)`）；**删掉**两处 `test.use({ actionTimeout: 15_000 })`。'
+    rationale: 铁匠 R1 B1：`test.use({ actionTimeout })` 只在 Playwright 自己创建浏览器上下文时生效，`electron.launch` 不走那条路、action 仍用内置 30 秒（沙盒实测等不到的点击 30s 才报错）；`app.context().setDefaultTimeout(15_000)` 实测把等不到的点击收到 15 秒点名。
+alternatives:
+  - option: 给两个测试加大 `test.setTimeout`（或调大 `playwright.config.ts` 的 timeout / 加 retries）。
+    reason: 掩盖偶发且更慢；与「别急着用加大超时凑绿」相反，不能点名。
+  - option: 把两测试改成不用设置窗口/直接写 config.json 拿会话。
+    reason: 改变测试覆盖的用户路径与意图，超出诊断向范围；且不知根因是否在设置窗口路径。
+  - option: 先不改，只把结论写交接等再复现。
+    reason: 696 次执行 0 复现，再等重现可能遥遥无期；诊断向改动正常路径零变化、能让下次复现直接点名，收益确定。
+  - option: '在 spec 里逐个 click/fill 手写 `{ timeout: 15_000 }`。'
+    reason: 改动点十处、易漏；`app.context().setDefaultTimeout(15_000)` 在 launch 后一行覆盖全部 action 且真正对 Electron 生效（`test.use({ actionTimeout })` 已被铁匠 R1 证伪）。
+  - option: '用 `test.use({ actionTimeout: 15_000 })` 给两文件统一 action 超时。'
+    reason: 对 Electron 页面不生效（铁匠 R1 B1 实测：仍 30s 才报错），已从方案删除并由结构测试负向锁住。
+risks:
+  - 结构测试按源码文本断言，重构这些 helper 时需同步更新；不解析 AST（同既有 spec 测试口径）。
+  - 只改善点名，不保证偶发不再现、不修复根因（根因未定位）。
+  - 极端慢机/极重负载下某些 action 可能超过 15s 而红（以前 Electron action 内置 30s）；这是把沉默挂住提前成带名失败。两 spec 每个用例正常 ~2–3 秒，风险低。
+  - '`bounded` 超时后，被包的 `app.close()` / `page.evaluate` / `bar.evaluate` / `launched.evaluate` promise 仍在途：已对 runPromise 挂 `.catch(() => {})` 防 unhandled rejection；close 超时会 SIGKILL 应用进程，避免残留；`app?.process()?.kill` 防 process 为空跳过清理。'
+  - '`setDefaultTimeout(15_000)` 作用于该 Electron 上下文创建的全部页面（两 spec 全部用例）；若未来加需要 >15s action 等待的用例需显式写 `{ timeout }`（action 级 timeout 覆盖上下文默认）。铁匠 R1：两 spec 没有合法 action 需要 >15s。'
+  - 归因线索（推断，未证实）：两次挂住都早于上一单给 `electron.launch` 加 30s 超时的提交；当时 launch 默认 180s > 用例预算 60/120s，卡住只报通用 Test timeout → 更像卡在 `launch`/`evaluate`/`close`，不像单个点击（`launch` 已由上一单覆盖）。
+  - 铁匠 R1 NIT 1（已知不改，记 CLOSURE）：hud-skin 主体断言失败时若 close 又超时，close 的带名错误会盖掉原断言错误。

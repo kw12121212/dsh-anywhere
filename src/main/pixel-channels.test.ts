@@ -44,6 +44,18 @@ describe('PIXEL_CHANNELS 的玩家化身通道（pixel-office-player-avatar）',
   })
 })
 
+describe('PIXEL_CHANNELS 的连接路线通道（home-route-manual-selection）', () => {
+  it('登记三条独立通道 id，与既有通道互不重复', () => {
+    expect([PIXEL_CHANNELS.homeRouteGet, PIXEL_CHANNELS.homeRouteSet, PIXEL_CHANNELS.homeRetry]).toEqual([
+      'pixel:home-route-get',
+      'pixel:home-route-set',
+      'pixel:home-retry'
+    ])
+    const ids = Object.values(PIXEL_CHANNELS)
+    expect(new Set(ids).size).toBe(ids.length)
+  })
+})
+
 describe('PIXEL_CHANNELS 的已收获标记通道（pixel-town-harvest）', () => {
   it('登记 harvestGet 与 harvestMark 两条独立通道 id，与既有通道互不重复', () => {
     expect(PIXEL_CHANNELS.harvestGet).toBe('pixel:harvest-get')

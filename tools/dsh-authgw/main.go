@@ -98,11 +98,13 @@ const onboardUsage = `dsh-authgw onboard — 登记一台新设备
 
   --remote  远程一次性登记：手机不在家时用，凭手机屏幕上的 6 位配对码确认是本人的手机
 
-登记口只在本命令运行期间打开，最长 5 分钟。必须在终端里核对指纹并输入 y，没有跳过的选项。
+登记口只在本命令运行期间打开：局域网登记最长 5 分钟，远程登记最长 10 分钟。必须在终端里核对指纹并输入 y，没有跳过的选项。
 指纹显示之前键入或粘贴的内容会被丢弃，不算确认。
 
 远程登记先录入设备主人报来的配对码（不显示键入内容，格式不对不计次），最多错 3 次，用尽即作废；
 通过后才显示设备名、来源与指纹并等待 y。来源地址只供核对与审计。
+远程登记须等手机确认并签收后才会显示登记完成；手机未确认则报错退出、不签发设备。按 y 之后最多等 2 分钟，
+期间不要关闭终端；手机已确认但没有签收时，会撤销这台设备并报错退出。
 
 远程登记期间会临时新增一条 tailnet 映射（13083 → 127.0.0.1:13083，需要 sudo 免密），命令结束时撤销，
 并核对其他映射与执行前一致；13083 已被占用时拒绝运行。命令被强行杀死时可能残留，手工撤销：
@@ -296,7 +298,10 @@ func runGateway(ctx context.Context, cfg serveConfig, log *slog.Logger, ready fu
 		return errors.New("服务端证书或私钥无法读取")
 	}
 	g := newGateway(cfg.host, ca, st, newUpstream(cfg.host, cfg.upstream, cfg.launchURL, roots, st, log), log)
-	ctl := &controlServer{st: st, g: g, en: &enroller{addr: cfg.enroll, remoteAddr: cfg.remoteEnroll, configLine: cfg.configLine, g: g, cert: cert}}
+	en := &enroller{addr: cfg.enroll, remoteAddr: cfg.remoteEnroll, configLine: cfg.configLine, g: g, cert: cert}
+	ctx, cancel := context.WithCancel(ctx)
+	defer func() { cancel(); en.waitIdle(settleTimeout) }()
+	ctl := &controlServer{st: st, g: g, en: en}
 	sock, err := ctl.listen(cfg.state)
 	if err != nil {
 		return err
@@ -412,7 +417,7 @@ func (c cli) onboard(args []string) int {
 					abort(err)
 					return ""
 				}
-				fmt.Fprintf(c.out, "远程一次性登记已打开（5 分钟内有效；已临时新增 tailnet 映射 %s）\n", remoteEnrollPort)
+				fmt.Fprintf(c.out, "远程一次性登记已打开（10 分钟内有效；已临时新增 tailnet 映射 %s）\n", remoteEnrollPort)
 				fmt.Fprintln(c.out, "下面这一行含一次性注册码：只经安全通道交给设备主人，不要发到群聊或写进日志。")
 			} else {
 				fmt.Fprintln(c.out, "新设备登记已打开（5 分钟内有效，只在家里局域网可用）")
@@ -445,10 +450,14 @@ func (c cli) onboard(args []string) int {
 			}
 			fmt.Fprint(c.out, "允许这台设备绑定吗？[y/N] ")
 			line, _ := in.ReadString('\n')
-			if a := strings.TrimSpace(line); a != "" {
-				return a
+			a := strings.TrimSpace(line)
+			if a == "" {
+				return "n"
 			}
-			return "n"
+			if *remote && (a == "y" || a == "Y") {
+				fmt.Fprintln(c.out, "等待手机确认并签收，最多 2 分钟；看到登记完成之前不要关闭终端…")
+			}
+			return a
 		case "done":
 			fmt.Fprintln(c.out, e.Message)
 		}

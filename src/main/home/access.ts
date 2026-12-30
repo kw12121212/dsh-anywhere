@@ -1,18 +1,21 @@
 // 绑定家里电脑之后的全部能力（desktop-home-access），界面与主进程只和它打交道：绑定、连接前检查、按问题分类、解除绑定。
 // 没有绑定时一切照旧。不依赖 Electron，系统能力都由参数传入。
+import { readFileSync, rmSync } from 'node:fs'
+import { join } from 'node:path'
+import { writeFileAtomic } from '../config'
 import { GatewayError, sendOver } from './http'
 import { GatewaySession } from './gateway'
 import type { SessionJar } from './gateway'
 import { DeviceIdentity } from './identity'
-import type { Vault } from './identity'
+import type { Registration, Staged, Vault } from './identity'
 import { HomeDirectory } from './directory'
 import { EnrollError, startEnrollment } from './enroll'
-import type { Enrollment } from './enroll'
-import { RouteError } from './routes'
-import type { Dial, HomeTrust, RouteFailure, RouteKind, RouteStatus, RouteTimings } from './routes'
+import type { Activation, Enrollment } from './enroll'
+import { RouteError, isRoutePreference } from './routes'
+import type { Dial, HomeTrust, RouteFailure, RouteKind, RoutePreference, RouteStatus, RouteTimings } from './routes'
 import { ServiceConfigStore, parseServiceConfig } from './service-config'
 import type { ServiceConfig } from './service-config'
-import type { BindReason, HomeProblem, HomeProblemKind } from './types'
+import type { BindReason, HomeProblem, HomeProblemKind, Pairing } from './types'
 
 export class BindError extends Error {
   constructor(readonly reason: BindReason) {
@@ -49,6 +52,7 @@ interface Active {
   jar: SessionJar
 }
 
+const PREFERENCE_FILE = 'route-preference'
 const HOLD: ReadonlySet<HomeProblemKind> = new Set(['code-rejected', 'throttled'])
 
 export class HomeAccess {
@@ -57,6 +61,8 @@ export class HomeAccess {
   private readonly trust: HomeTrust
   private readonly clock: () => number
   private readonly sleep: (ms: number) => Promise<void>
+  private readonly preferenceFile: string
+  private preference: RoutePreference = 'auto'
   private active: Active | null = null
   // 保存绑定、连接前检查与解除绑定依次进行：不会在解除之后又写入刚登录的会话。
   private flow: Promise<unknown> = Promise.resolve()
@@ -66,6 +72,7 @@ export class HomeAccess {
   constructor(private readonly deps: HomeAccessDeps) {
     this.store = new ServiceConfigStore(deps.dir)
     this.identity = new DeviceIdentity(deps.dir, deps.vault)
+    this.preferenceFile = join(deps.dir, PREFERENCE_FILE)
     this.trust = { roots: deps.roots, device: () => this.identity.credential(), ...(deps.systemRoots === undefined ? {} : { systemRoots: deps.systemRoots }) }
     this.clock = deps.clock ?? Date.now
     this.sleep = deps.sleep ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)))
@@ -76,6 +83,7 @@ export class HomeAccess {
     const config = this.available ? this.store.load() : null
     if (config === null) return
     await this.identity.load()
+    this.preference = this.loadPreference()
     this.active = this.open(config)
   }
 
@@ -109,7 +117,26 @@ export class HomeAccess {
 
   get route(): RouteStatus {
     const a = this.active
-    return a === null ? { phase: 'idle', route: null } : a.directory.connector.status(a.config.host, a.directory.dshPort)
+    return a === null ? { phase: 'idle', route: null, preference: 'auto', failures: {} } : a.directory.connector.status(a.config.host, a.directory.dshPort)
+  }
+
+  // registered 表示已绑定，且本机有家里签发的设备证书。
+  get registered(): boolean {
+    const host = this.active?.config.host
+    return host !== undefined && this.identity.registered(host) !== null
+  }
+
+  // routePreference 是用户选的路线偏好；没有选过、文件缺失或内容不认识时为 auto。
+  get routePreference(): RoutePreference {
+    return this.preference
+  }
+
+  // setRoutePreference 保存路线偏好，对下一次连接生效，不断开已有的连接。没有绑定或存不下时抛错，原来的偏好照旧生效。
+  setRoutePreference(preference: RoutePreference): void {
+    if (this.active === null) throw new Error('没有绑定')
+    writeFileAtomic(this.preferenceFile, preference)
+    this.preference = preference
+    this.active.directory.connector.setPreference(preference)
   }
 
   // connector 供本机转发口使用；没有绑定时什么都不认。
@@ -132,10 +159,11 @@ export class HomeAccess {
     const { config, enrollToken, enrollHost } = parseServiceConfig(text)
     if (!this.available) throw new BindError('no-roots')
     if (enrollToken === null) throw new BindError('no-code')
-    if (enrollHost !== null) throw new BindError('remote-code') // 远程登记只支持手机
     if (!this.deps.vault.available()) throw new BindError('no-keyring')
     return new Binding(
-      (onFingerprint) => startEnrollment(config, enrollToken, this.trust, this.deps.dial, onFingerprint),
+      enrollHost !== null,
+      (onFingerprint, onPairing) =>
+        startEnrollment(config, enrollToken, this.trust, this.deps.dial, onFingerprint, enrollHost && { enrollHost, onPairing, sleep: this.sleep }),
       (enrollment, commit) => this.exclusive(() => this.finish(config, enrollment, commit))
     )
   }
@@ -184,20 +212,37 @@ export class HomeAccess {
       const a = this.active
       const confirmed = (await a?.session.logout()) ?? true
       this.active = null
+      this.preference = 'auto'
       this.held = null
       await detach().catch(() => {})
       await a?.jar.clear()
       this.identity.forget()
       this.store.clear()
+      rmSync(this.preferenceFile, { force: true })
       HomeDirectory.clear(this.deps.dir)
       GatewaySession.clear(this.deps.dir)
       return confirmed
     })
   }
 
-  // finish 保存登记与一行配置：要么都换新，要么都不变。之后取发现内容并登录，失败不影响绑定。
+  // finish 保存登记与一行配置：要么都换新，要么都不变。远程登记还要等家里激活才算数。之后取发现内容并登录，失败不影响绑定。
   private async finish(config: ServiceConfig, enrollment: Enrollment, commit: () => void): Promise<void> {
     const device = await enrollment.result
+    if (enrollment.activation === null) await this.replace(config, device, commit)
+    else await this.activate(config, device, enrollment.activation, commit)
+    this.held = null
+    const previous = this.active
+    this.active = this.open(config)
+    await this.deps.onBound?.().catch(() => {})
+    await previous?.jar.clear().catch(() => {})
+    await this.active.jar.clear().catch(() => {})
+    await this.deps.clearLegacyCookies(config.host).catch(() => {})
+    await this.active.directory.discover(true).catch(() => {})
+    await this.active.session.login().catch(() => {})
+  }
+
+  // replace 本机登记：家里同意就算完成，直接换上。
+  private async replace(config: ServiceConfig, device: Registration, commit: () => void): Promise<void> {
     const old = this.store.load()
     try {
       const write = await this.identity.prepare(device)
@@ -214,15 +259,40 @@ export class HomeAccess {
       if (error instanceof EnrollError) throw error
       throw new BindError('save-failed')
     }
-    this.held = null
-    const previous = this.active
-    this.active = this.open(config)
-    await this.deps.onBound?.().catch(() => {})
-    await previous?.jar.clear().catch(() => {})
-    await this.active.jar.clear().catch(() => {})
-    await this.deps.clearLegacyCookies(config.host).catch(() => {})
-    await this.active.directory.discover(true).catch(() => {})
-    await this.active.session.login().catch(() => {})
+  }
+
+  // activate 远程登记：先写进文件，家里激活之后才换上，再签收。没有激活时恢复原来的文件；原有登记与会话一直没动过。
+  private async activate(config: ServiceConfig, device: Registration, activation: Activation, commit: () => void): Promise<void> {
+    const old = this.store.load()
+    let staged: Staged | null = null
+    try {
+      staged = await this.identity.stage(device, commit)
+      this.store.save(config)
+      await activation.confirm()
+    } catch (error) {
+      if (staged !== null) this.restore(staged, old)
+      device.secret.fill(0)
+      // 只可能是 interrupted（写入之前已取消）或 not-confirmed；其余都是没能保存
+      throw error instanceof EnrollError ? error : new BindError('save-failed')
+    }
+    // 家里已经激活：从这里起不再撤回，签收没送到也一样
+    this.identity.commit(staged)
+    await activation.receipt()
+  }
+
+  // restore 分别恢复登记与一行配置，一个失败不影响另一个。
+  private restore(staged: Staged, old: ServiceConfig | null): void {
+    try {
+      this.identity.rollback(staged)
+    } catch {
+      // 正在使用的仍是原有登记
+    }
+    try {
+      if (old === null) this.store.clear()
+      else this.store.save(old)
+    } catch {
+      // 同上
+    }
   }
 
   // renewed 换新证书，并立即用一次新的，让家里尽快停用旧的；返回会话是否仍有效。
@@ -262,10 +332,20 @@ export class HomeAccess {
     }
     if (error instanceof RouteError) {
       if (error.untrusted !== null) return problem('impostor', { route: error.untrusted })
-      const reasons = Object.values(error.failures)
+      // 固定的路线不存在时没有拨号，不属于任何一种网络失败；具体说明见 route 的 failures
+      const reasons = Object.values(error.failures).filter((r) => r !== 'unavailable')
       return { kind: 'unreachable', reason: reasons.find((r) => r === 'timeout') ?? reasons.find((r) => r !== 'untrusted') ?? 'other' }
     }
     return { kind: 'unreachable', reason: 'other' }
+  }
+
+  private loadPreference(): RoutePreference {
+    try {
+      const saved = readFileSync(this.preferenceFile, 'utf8')
+      return isRoutePreference(saved) ? saved : 'auto'
+    } catch {
+      return 'auto'
+    }
   }
 
   private open(config: ServiceConfig): Active {
@@ -280,6 +360,7 @@ export class HomeAccess {
       },
       this.deps.timings
     )
+    directory.connector.setPreference(this.preference)
     const jar = this.deps.jar(config.host)
     const session = new GatewaySession(
       this.identity,
@@ -304,26 +385,34 @@ export class HomeAccess {
   }
 }
 
-// Binding 是一次绑定：run 提交登记、等家里作答、保存并登录；abandon 可在任何时刻调用。
+// Binding 是一次绑定：run 提交登记、等家里作答、保存并登录；abandon 可在任何时刻调用。remote 表示用的是远程登记码。
 export class Binding {
   private enrollment: Enrollment | null = null
   private abandoned = false
   private saving = false
 
   constructor(
-    private readonly enroll: (onFingerprint: (text: string) => void) => Enrollment,
+    readonly remote: boolean,
+    private readonly enroll: (onFingerprint: (text: string) => void, onPairing: (pairing: Pairing) => void) => Enrollment,
     private readonly save: (enrollment: Enrollment, commit: () => void) => Promise<void>
   ) {}
 
-  async run(onFingerprint: (text: string) => void): Promise<void> {
-    const enrollment = this.enroll(onFingerprint)
+  // onPairing 只在远程登记时调用：先给出配对码；家里作答之后给 null，配对码不再有用，应立即清除。
+  async run(onFingerprint: (text: string) => void, onPairing: (pairing: Pairing | null) => void = () => {}): Promise<void> {
+    const enrollment = this.enroll(onFingerprint, onPairing)
     this.enrollment = enrollment
     // 等家里作答期间不占用流程，原有绑定照常使用
     await enrollment.result
-    await this.save(enrollment, () => {
-      if (this.abandoned) throw new EnrollError('interrupted')
-      this.saving = true
-    })
+    if (this.remote) onPairing(null)
+    try {
+      await this.save(enrollment, () => {
+        if (this.abandoned) throw new EnrollError('interrupted')
+        this.saving = true
+      })
+    } catch (error) {
+      this.saving = false
+      throw error
+    }
   }
 
   // abandon 停止等待并放弃；开始保存之后不再受理，返回 false。家里若已同意，要在那里吊销这台电脑。

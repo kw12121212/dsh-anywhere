@@ -31,6 +31,10 @@ internal fun ConnectionDetailsDialog(
     versionBannerDismissed: Boolean,
     /** 绑定家里电脑后的当前路线；没有绑定时为 null。 */
     route: String?,
+    /** 已选的路线偏好与各条路线没有连上的原因，逐行显示。 */
+    routeNotes: List<String>,
+    /** 固定了路线时可以切回自动；没有固定时为 null。 */
+    onAutoRoute: (() -> Unit)?,
     /** 绑定后需要用户处理的问题：说明、按钮文字与动作。 */
     problem: Triple<String, String, () -> Unit>?,
     onRetry: () -> Unit,
@@ -50,6 +54,8 @@ internal fun ConnectionDetailsDialog(
                 }
                 if (route != null) {
                     Text(tr("当前路线：$route", "Current route: $route"), style = MaterialTheme.typography.bodySmall)
+                    for (note in routeNotes) Text(note, style = MaterialTheme.typography.bodySmall)
+                    if (onAutoRoute != null) TextButton(onClick = onAutoRoute) { Text(tr("切回自动", "Back to automatic")) }
                 }
                 if (problem != null) {
                     Text(problem.first, style = MaterialTheme.typography.bodySmall)
