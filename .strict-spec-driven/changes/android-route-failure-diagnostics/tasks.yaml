@@ -19,7 +19,7 @@ sections:
         3) `Discovery.kt` 的 `HomeDirectory` 构造参数增加 `onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> }`，放在 `onStatus` 与 `clock` 之前并透传给 `HomeConnector`（保持 clock 仍是最后参数，HomeDirectoryTest 的尾随 lambda 绑定不变）；`HomeAccess` 构造参数在 `onSpeedTest` 之后增加同名可选参数默认空；`HomeAccess.open()` 传给 HomeDirectory 的 onRouteFailure 用与 onStatus 相同的端口过滤 `if (port == port(opened))` 限定仅 dsh 端口失败，发现/更新/诊断端口不触发、不占去重槽。
         4) core 测试：新建 `android/core/src/test/kotlin/work/keepwriting/core/RouteFailureDiagnosticsTest.kt`，测试方法必须含：`routeFailureRecordsTlsStageAndExceptionChain`、`routeFailureRecordsCertificateStage`、`routeFailureRecordsDnsStage`、`routeFailureRecordsTcpStage`、`routeFailureRecordsTimeoutWithCurrentPhase`、`routeFailureSkipsCancelledLosers`、`routeFailureRecordsFixedAndAutoMode`、`routeFailureMasksAddressesAndCredentials`、`routeFailureDiagnosticsDisabledDoesNothing`、`routeFailureReportStableTitleBreadcrumbsCapAndDedup`、`routeFailureReportsOnlyDshPort`、`routeFailureDiagnosticsIsThreadSafe`。覆盖：阶段优先级与 TIMEOUT 位置、异常链与耗时、超时上报、取消/落败不上报、固定与自动、主机/IPv4/IPv6/URL/token/Cookie/Set-Cookie/PEM 脱敏、稳定标题、去重上限、并发安全、未配置零行为、发现/更新/诊断端口（18791）失败不触发也不占 dsh 去重槽（可在 HomeConnectorTest 增补连接场景）。
         5) 既有 core 测试全部通过；不改既有选路断言。提交后 `strict-spec-cli apply android-route-failure-diagnostics` 标记。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-android-route-failure-diagnostics"
         set -e
