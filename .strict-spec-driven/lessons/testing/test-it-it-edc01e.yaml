@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: test-it-it-edc01e
+  title: 静态计数断言与对照探针须同一口径：test( / it( 按任意位置子串计与按行首匹配结果不同，子串还会命中字符串字面量里的 it('
+category: testing
+status: active
+created_at: '2026-12-30T18:23:12.504Z'
+updated_at: '2026-12-30T18:23:12.504Z'
+context: fix-e2e-comment-nits（L1 light，只改两行注释）：t1 门静态断言用 python str.count("test('") 核 e2e/pixel-chat-ops.spec.ts 用例数 == 10（任意位置子串）；实施者的新旧对照探针按行首 ^test(' 数得 3。
+observation: 探针在 CN_NEW_TEXT 前失败（TEST_COUNT old=3 new=3），改动本身全部正确（两文件各 −1/+1、变更行均为注释）；派生 r2 改成与门同口径（count("test('") == 10）后 CN_ALL_OK，无副作用。上一单 fix-test-http-body-stringdecoder 同类：提案按 split("it('") 数 src/main/home/door.test.ts 得 13，行首 it( 实数 11（多出的 2 处是 toString('latin1') 字符串里的 it('），t1 门在 grep '13 passed' 处失败，经架构师 modify 改 11 后 attempt2 通过。两单连续、方向相反（一次子串多数、一次行首少数）。
+takeaway: 写或派对源码文本的计数断言、写新旧对照探针时，先把口径写进断言旁边再取数：任意位置子串（str.count / grep -o | wc -l）会把 describe 块内缩进的用例和字符串字面量里的 it(' / test(' 都算进去，行首匹配（^test('、count("\n  it('")）只数顶层；两边必须同口径，期望值用与断言完全相同的表达式在基点上实数一次，不靠目测或另一种 grep 的结果。
+applies_when: 给 change 写或派对源码文本做计数 / 出现次数的静态断言（用例数、某片段恰 N 处），或写新旧对照探针并需要填、核期望个数时。
+occurrences:
+  - origin: fix-e2e-comment-nits
+    date: '2026-12-31'
+    evidence: ~/.local/share/dsh-handoff/fix-e2e-comment-nits/evidence/impl/scripts/deviations.md（#1）、evidence/impl/repro/probe.out（首版 TEST_COUNT old=3 new=3）、repro/probe-comment-nits-r2.py；上一单 ~/.local/share/dsh-handoff/fix-test-http-body-stringdecoder/evidence/impl/scripts/deviations.md（#1）、架构师 modify 3d42d9f2 / 81a1010c

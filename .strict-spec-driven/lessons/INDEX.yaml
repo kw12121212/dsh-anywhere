@@ -1016,6 +1016,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-0e0dc0.yaml
+    test-it-it-edc01e:
+      title: 静态计数断言与对照探针须同一口径：test( / it( 按任意位置子串计与按行首匹配结果不同，子串还会命中字符串字面量里的 it('
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/test-it-it-edc01e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
