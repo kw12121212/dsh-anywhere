@@ -216,7 +216,7 @@ sections:
         ③ `git status --porcelain` 为空（android/app/libs/tstunnel.aar 若被复制进来必须保持 ignored/不出现；若出现未跟踪则删除或恢复；其他任何未提交改动都要提交或清除）。跑前提交所有改动与证据（不提交 libs 临时复制物）。
         ④ 跑完本任务命令并用 `strict-spec-cli apply` 标记本条后，再跑 `strict-spec-cli verify authgw-enroll-two-sided-confirm`，确认 valid:true、8/8 complete、0 pending、0 open（供副脑实现评审）；贴原样 JSON。
         贴越界输出、文件清单与退出码。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm"
         set -e
