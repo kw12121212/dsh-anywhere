@@ -1,0 +1,58 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: android-route-failure-diagnostics
+approach:
+  - 核心采集与模型（Android core）：新增纯 JVM 的 RouteFailureDiagnostics.kt，定义 RouteFailureStage（dns/tcp/tls/certificate/timeout/unavailable/other）、RouteFailureInfo（路线、偏好、失败分类、阶段、异常简单类名链、脱敏后的错误信息、elapsedMs/dialMs/tlsMs，全部单调时钟毫秒）、RouteFailureFacts（网络类型、系统 VPN 布尔、内置 Tailscale 状态名）与纯函数：稳定短标题（route+stage，不含变化数字/地址）、breadcrumbs 逐行（字段白名单）、地址与凭据脱敏（请求主机与路线主机替换为占位符，IPv4/IPv6 遮罩，复用 DiagText.sanitize/breadcrumb 截断）、阶段推导（由尝试所处阶段与异常链证书类/UnknownHost 等决定）。
+  - HomeConnector 采集（不改选路行为）：每条 Route 的 Attempt 记录开始时刻、所处阶段（拨号前/拨号中/握手前/握手中）与单调分段耗时；仅在失败被计入 failures 时（含整轮超时的在途路线与 UNAVAILABLE，不含取消或落败尝试）调用可选回调 onRouteFailure(RouteFailureInfo)。HomeConnector 构造参数新增 onRouteFailure（默认空，放在 onStatus 之前以保持既有尾随 lambda 仍绑定 onStatus）；HomeDirectory 与 HomeAccess 增加可选同名参数默认空并透传；HomeConnector 对回调做异常保护且回调内只做内存级捕获、不做 I/O。
+  - App 接线与上下文：AppGraph 把 onRouteFailure 接到 DiagnosticsManager.recordRouteFailure，并传入当时的路由上下文：ConnectivityManager activeNetwork 的 NetworkCapabilities 映射网络类型（wifi/cellular/ethernet/other/none）与系统 VPN 布尔（TRANSPORT_VPN），TunnelManager.state 名称（NOT_CONFIGURED/CONNECTING/CONNECTED/NEEDS_KEY/FAILED）；映射写成纯函数（RouteFailureContext.kt）以 app JUnit 单测覆盖，不读取或记录任何地址、接口名以外的标识或凭据。
+  - 诊断入队与去重：DiagnosticsManager 新增 recordRouteFailure；经 core 的 RouteFailureDiagnostics 门控（enabled = endpoint != null）：未配置端点且未绑定家里时零行为（不生成/不落盘/不发送）；同一会话按（路线、阶段、失败分类、异常首类、网络类型）去重，每会话路线失败报告总数上限 16；通过后在既有 dsh-diag worker 线程以 kind=error 入队，message 用稳定短标题（供 diagserve 指纹聚合），breadcrumbs 逐行放 route/mode/preference/failure/stage/exception_chain/error/elapsed_ms/dial_ms/tls_ms/network/system_vpn/tailnet；沿用现有队列、批量、脱敏、发送与关闭逻辑。
+  - 不新增暴露面：不改 diagserve 协议或部署（已有 Report.breadcrumbs 字段与事件存储/查询），不改网关/证书/准入/前门/监听，不改 App 界面或导出；结果由 GAMEPC 上既有 diagserve list/show --json 查看（稳定短标题聚合 issue，breadcrumbs 为每次事件细节）。
+  - 平台范围：v1 只做 Android（问题发生在 Android 手机，手机 app 已绑定家里并自动开启诊断上报）；Electron 同类增强需另改 src/main/home/routes.ts 与 diagnostics-runtime，估算约 0.5–1 人日，不在本 change（如需要另立或另议）。
+  - 测试与验收：core JUnit 覆盖阶段分类（DNS/TCP/TLS/证书/超时/不可用）、异常类名链、单调耗时、整轮超时上报、被取消/落败尝试不上报、固定与自动偏好记录、主机/IP/URL/token/cookie 脱敏、未配置零行为、去重键与会话上限（16）、既有选路行为不回归；app JUnit 覆盖路由上下文映射（网络类型、系统 VPN、内置 Tailscale 状态）；跑 android/gradlew -p android/core test 与 :app:compileDebugKotlin :app:testDebugUnitTest；变异演练验证关键判据（脱敏、阶段、取消不上报、去重、上限、零行为）都会让测试变红；per-change 回归（590B，排除完整 e2e）退出 0；范围/干净树门通过。
+decisions:
+  core-pure-model:
+    decision: 阶段/异常链/耗时/脱敏与稳定标题的生成全部放在 core 纯 JVM 的 RouteFailureDiagnostics.kt，以纯函数与可注入时钟测试；app 只做 Android 上下文采集与入队。
+    rationale: core 模块可脱离 Android 运行 JUnit，能把脱敏与分类逻辑做穷尽单测并在变异演练中验证；app 侧只剩薄接线与映射。
+  capture-only-counted-failures:
+    decision: 只有进入 failures 的失败才上报：竞速落败/被取消的尝试不上报，整轮超时的在途路线按当前阶段记 timeout，固定路线不可用记 unavailable；回调异常不得影响连接结果，选路流程、顺序、偏好、超时与状态不变。
+    rationale: 竞速中正常被取消的线路不是错误，上报会误导；超时与不可用是用户看到「连接失败/不可用」的真实原因的一部分；诊断必须被动，不得改变用户连接的成败。
+  stable-title-breadcrumbs:
+    decision: 诊断报告 kind=error：message 用不含变化数字与地址的稳定短标题（路线与阶段），全部细节放 breadcrumbs 行（白名单字段经 DiagText.breadcrumb 脱敏截断）；stackTrace 置空使 diagserve 指纹按 message 聚合为少量 issue、每次事件保留细节。
+    rationale: diagserve 按 message/stack 指纹聚合；可变毫秒或异常原文放进 message 会产生大量碎片 issue 并可能泄露地址；breadcrumbs 是现有协议已支持并展示的字段，无需改服务端。
+  dedup-and-cap:
+    decision: 同一会话按（路线、阶段、失败分类、异常首类、网络类型）去重，每会话路线失败报告上限 16；门控在 endpoint == null 时直接拒绝（零行为）。
+    rationale: 连接失败常伴随重连重试风暴，不去重会把诊断队列和 diagserve 刷满、掩盖问题；未配置诊断时产生报告违反 diagnostics-reporting 的零行为与被动纪律。
+  android-only:
+    decision: 本 change 只做 Android 路线失败诊断增强，不改 Electron/桌面端与 diagserve；评估 Electron 同类增强约 0.5–1 人日，另议。
+    rationale: 问题在 Android 手机且当前只需要取得它的真实异常；先以最小改动闭环，不同时扩大跨端契约与评审面。
+  no-gateway-or-server-change:
+    decision: 不改网关、证书、准入、监听、diagserve 接口与部署；路由上下文只读取 ConnectivityManager 与 TunnelManager 的本地状态。
+    rationale: 1.28.0 红线与老板要求诊断不触碰现网；现有诊断协议字段已够用，服务端改动会引入部署面与风险。
+  tailscale-facts-no-exit-node:
+    decision: 上下文记录内置 TunnelManager.state 与是否存在系统 VPN（TRANSPORT_VPN）；不记录 exit node。代码事实：内嵌 tstunnel 是进程内用户态 tsnet 与 SOCKS5 回环，不建立 VpnService、无全局路由与 exit node 配置，公网中转拨号走系统直连。
+    rationale: 假设「内置 Tailscale 一直连着导致公网异常」经代码核对不成立（无 VpnService/全局路由，中转不走 SOCKS）；仍记录 Tailscale 状态与系统 VPN 布尔，便于届时核对；如未来引入系统 VPN 或 exit node 再扩展字段。
+alternatives:
+  - option: 新增 diagserve 专用路由失败字段或新端点/新 kind
+    reason: 需要改服务端协议、测试与部署并扩大评审/发布面；现有 Report.breadcrumbs 已能承载细节且 diagserve 已存储展示，无需改服务端。
+  - option: 把详细异常直接放进 message/stack_trace
+    reason: 消息含可变数字会打碎指纹、产生大量 issue；原文含地址/主机名/URL 时还会泄露敏感信息；因此 message 只做稳定短标题，细节放脱敏 breadcrumbs、stackTrace 留空。
+  - option: 在 App 设置页新增诊断详情页/导出
+    reason: 新增界面、暴露面与本地持久化需求，超出老板「先拿到详细问题」的最小目标；现有诊断上报与家里 diagserve 查询已满足。
+  - option: 同时做 Electron 桌面端路线失败诊断
+    reason: 当前问题只在 Android 手机；同时改 Electron 的路由与诊断运行时会把范围扩到桌面端、增加约 0.5–1 人日与跨端评审面，先不做。
+  - option: 路线失败直接写本地日志或文件供事后查看
+    reason: 违反「诊断报告只经现有队列/端点、未配置零行为」与不落盘泄露的原则；也要求用户取日志，效率低。
+  - option: 每次失败都上报（不去重、不限条数）
+    reason: 连接失败会触发重连重试风暴，数百条同类报告刷满队列/issue，反而淹没真实异常。
+risks:
+  - 脱敏不彻底会把家里主机名、路由公网 IP/域名、端口、URL、token、cookie 或登记码带入报告；报告离开设备进入家里诊断服务，泄漏面大。必须只输出白名单字段，对异常原文做主机/路线主机/IPv4/IPv6 遮罩并复用 DiagText.sanitize，测试与变异演练锁死。
+  - 路线失败频繁重试时不加去重/上限会刷满诊断队列与 diagserve issue；按（路线、阶段、失败分类、异常首类、网络类型）去重并设每会话上限 16，门控检查必须在任何生成本身之前。
+  - 在连接线程里做同步 I/O 或回调抛异常会影响选路；回调必须只做内存级数据捕获、异常被吞掉且立即返回，入队与发送留在既有 worker 线程。
+  - 阶段判定若只按异常类型而不看所处阶段，可能把 TCP 超时记成 TLS 或把证书失败记成普通 SSL；必须由 Attempt 所处阶段与异常链共同决定，并为 DNS/TCP/TLS/证书/超时/不可用各写单测。
+  - message 含耗时/数字或异常原文会导致 diagserve 指纹碎片化或聚合错误并可能泄露；message 必须固定为路线+阶段的稳定短标题（digits 归一），细节放 breadcrumbs。
+  - 未配置诊断端点或未绑定家里时产生报告会违反既有零行为纪律；必须由 DiagnosticsManager 与 RouteFailureDiagnostics 门控在 endpoint 为空时直接返回，连 dedup/计数/生成都不执行。
+  - 改动 HomeConnector/HomeDirectory/HomeAccess 构造参数可能破坏既有调用点（尤其尾随 lambda 绑定 onStatus）；新参数放在 onStatus 之前并给默认值，全量 core 测试必须证明既有选路行为不变。
+  - Android app 侧无法用纯 JUnit 访问 ConnectivityManager/TunnelManager 的 Android 类型，若逻辑都写在 app 里测不到；把网络类型/系统 VPN 映射写成纯函数并在 core/app JUnit 覆盖，Android 读取保持薄封装。
+  - 报错「很快」提示可能是 TLS 握手被对端/中间路径立即结束、证书校验失败或网络路径问题；没有真实异常链前不能定性或猜修，本 change 只负责拿到诊断，不改变连接/修复。
