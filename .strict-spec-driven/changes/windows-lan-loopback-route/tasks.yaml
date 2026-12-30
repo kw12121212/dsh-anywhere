@@ -47,7 +47,7 @@ sections:
         - `lan route falls back when primary dial throws synchronously`
         覆盖上述行为并断言回退目标恰为 127.0.0.1:13085、同一 host/SNI、家里根+设备证书、系统信任不可用时不回退成功、固定 LAN 偏好/失败原因不变（未配置 lan 时直接报 unavailable 且不拨 13085）、唯一回退与 12 秒时限、`ready` 后短预算过期也不拨 13085、Auto 竞速/粘住不变、定时器清理。
         4) `test -d node_modules || npm ci`；`npm run typecheck`；`npx vitest run src/main/home` 全过。提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
         set -e
