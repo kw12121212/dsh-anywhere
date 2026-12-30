@@ -74,7 +74,7 @@ sections:
         3) src/main/home/runtime.ts / src/main/view-state.ts / src/main/ipc.ts / src/main/index.ts / src/main/pixel-channels.ts / src/main/pixel-ipc.ts / src/preload/index.ts / src/preload/pixel.ts：
         - HomeView 增加 `routePreference: RoutePreference`、`routeProblem: string | null`（失败时含路线名+原因文本）与 `routeSelectable: boolean`（`config !== null && identity.registered(config.host) !== null`）；runtime.view 提供之，并在状态/偏好变化时推送 HomeView。
         - HomeRuntime 增加 `setRoutePreference(pref)`：只调用 `access.setRoutePreference(pref)` 并刷新视图，**不调用 dropConnections()、不强制断开当前连接**；增加 `retryNow()`：调用 `access.networkChanged()`、`dropConnections()` 与 `deps.onSwitched()`，触发一次真实重连。IPC_CHANNELS 增加 `homeSetRoute: 'home:set-route'` 与 `homeRetry: 'home:retry'`，main 注册处理器分别调用 HomeRuntime 的 setRoutePreference 与 retryNow；preload 暴露 `setHomeRoute(preference)`、`retryHome()`。
-        - 像素通道：PIXEL_CHANNELS 增加 `homeRouteGet: 'pixel:home-route-get'`、`homeRouteSet: 'pixel:home-route-set'`、`homeRetry: 'pixel:home-retry'`；pixel-ipc.ts 注册处理器，沿用 isTrustedSender(event, deps.allowedOrigins) 与白名单参数校验（get 返回 { preference, routeProblem, routeSelectable }；set 只接受 'auto'|'lan'|'relay'|'tailscale'，非法值以固定哨兵拒绝，不另存第二份偏好）；preload/pixel.ts 暴露 getHomeRoute/setHomeRoute/retryHome。同步更新 `src/preload/pixel.ts` 与 `src/renderer/pixel/env.d.ts` 中封闭清单注释：当前键数写 31 键（可保留 28 键沿革），不改变既有接口语义。
+        - 像素通道：PIXEL_CHANNELS 增加 `homeRouteGet: 'pixel:home-route-get'`、`homeRouteSet: 'pixel:home-route-set'`、`homeRetry: 'pixel:home-retry'`；pixel-ipc.ts 注册处理器，沿用 isTrustedSender(event, deps.allowedOrigins) 与白名单参数校验（get 返回 { route, preference, routeProblem, routeSelectable }（route 仅为当前路线状态文案，不含凭据、家里主机名与地址）；set 只接受 'auto'|'lan'|'relay'|'tailscale'，非法值以固定哨兵拒绝，不另存第二份偏好）；preload/pixel.ts 暴露 getHomeRoute/setHomeRoute/retryHome。同步更新 `src/preload/pixel.ts` 与 `src/renderer/pixel/env.d.ts` 中封闭清单注释：当前键数写 31 键（可保留 28 键沿革），不改变既有接口语义。
         4) 测试（vitest）：src/main/home/routes.test.ts 增加固定路线不换路、未配置不拨号、固定 LAN 的 UNTRUSTED 不换路、networkChanged 保持固定、偏好切换递代隔离、preference 保存不清/不断连接（至少测试标题含 `fixed route never falls back`、`fixed route unavailable fails without dialing`、`fixed route untrusted on lan stops without fallback`、`preference change invalidates older selection`）；access/runtime 测试覆盖持久化跨重启、非法值回 auto、解绑清除、HomeView 的 routePreference/routeProblem/routeSelectable（未登记为 false）、setRoutePreference 不触发 dropConnections/onSwitched、retryNow 触发 networkChanged+dropConnections+onSwitched（至少标题含 `saved route preference does not drop connections`、`retry now triggers reconnection`、`route selectable requires registered device`）。`npm run typecheck` 与 `npx vitest run src/main/home` 全绿。提交主进程改动。
       status: pending
       command: |-
@@ -115,7 +115,7 @@ sections:
       text: |-
         按 design 改 Electron 渲染层 UI（经典家里区块 + 像素设置面板）并补 UI 测试（主进程/核心在上一任务；若需补 IPC 缺口按 design 最小改动并说明）：
         1) 经典（src/renderer/src/home.ts）：绑定且已登记（view.routeSelectable 为 true）时显示「连接路线」选择（`select id="home-route-pref"`，选项 auto/lan/relay/tailscale 对应「自动（推荐）」「局域网」「公网中转」「Tailscale」）；显示当前路线、已选偏好与 view.routeProblem（失败按路线原因）；提供「立即重连」按钮（调用 retryHome）与失败或偏好非自动时的「切回自动」快捷按钮（调用 setHomeRoute('auto')）；未绑定/未登记（view.routeSelectable 为 false）时禁用并提示「先绑定并登记设备证书后才能选择连接路线」。空/旧状态不显示成功。
-        2) 像素（src/renderer/pixel/SettingsPrefsTab.tsx）：新增「连接路线」区，与经典相同四选项、当前路线/偏好/失败原因/立即重连/切回自动/未绑定或未登记禁用提示；通过像素 IPC 读写主进程唯一偏好（getHomeRoute/setHomeRoute/retryHome），状态变化后刷新。**像素侧所有用户可见文案必须放进 src/renderer/pixel/i18n.ts 的 SETTINGS_STRINGS（en/zh 成对），SettingsPrefsTab 经 SETTINGS_STRINGS[lang] 消费；不要在 SettingsPrefsTab.tsx 或任何非 i18n/status 的像素组件/模块里写汉字（含 data-testid 之外的可见标签），保证 node scripts/pixel-i18n-scan.mts 通过**。若新建非测试辅助模块须确保被入口可达以通过 pixel-reachability.mts；如需新 data-testid 用 ASCII 标识。
+        2) 像素（src/renderer/pixel/SettingsPrefsTab.tsx）：新增「连接路线」区，与经典相同四选项、当前路线/偏好/失败原因/立即重连/切回自动/未绑定或未登记禁用提示；通过像素 IPC 读写主进程唯一偏好（getHomeRoute/setHomeRoute/retryHome），当前路线显示用 getHomeRoute() 返回的 route 字段，状态变化后刷新。**像素侧所有用户可见文案必须放进 src/renderer/pixel/i18n.ts 的 SETTINGS_STRINGS（en/zh 成对），SettingsPrefsTab 经 SETTINGS_STRINGS[lang] 消费；不要在 SettingsPrefsTab.tsx 或任何非 i18n/status 的像素组件/模块里写汉字（含 data-testid 之外的可见标签），保证 node scripts/pixel-i18n-scan.mts 通过**。若新建非测试辅助模块须确保被入口可达以通过 pixel-reachability.mts；如需新 data-testid 用 ASCII 标识。
         3) 测试：
         - src/renderer/src/home.test.ts 增补：选择路线调用 setHomeRoute、四个选项与文案、失败原因/切回自动/立即重连展示、view.routeSelectable=false（未绑定/未登记）时禁用并显示提示。
         - 像素测试：在 src/renderer/pixel 下新增 `HomeRouteSettings.test.tsx` 或扩展现有设置页组件测试，覆盖「连接路线」区渲染、选择调用 IPC、失败原因与按钮行为、禁用提示（mock IPC）；断言文案可经 SETTINGS_STRINGS[lang] 或 data-testid。
@@ -170,6 +170,7 @@ sections:
         npm run typecheck
         npm run build
         E=$HOME/.local/share/dsh-handoff/home-route-manual-selection/evidence
+        umask 077
         mkdir -p "$E"
         chmod 700 "$E" 2>/dev/null || true
         set -o pipefail
