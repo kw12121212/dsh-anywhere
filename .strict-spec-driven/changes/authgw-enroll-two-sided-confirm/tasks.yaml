@@ -93,7 +93,7 @@ sections:
         - 本地登记/电脑端 enroll 相关用例不动；onboard 远程映射用例（13083 撤销等）在成功路径需完成 ack+receipt 后才算成功。
         - 所有改包级变量（window/finalize timeout）的用例 defer 复原默认值，相互不污染；总测试时长几秒。
         提交测试改动。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-authgw-enroll-two-sided-confirm/tools/dsh-authgw"
         set -e
