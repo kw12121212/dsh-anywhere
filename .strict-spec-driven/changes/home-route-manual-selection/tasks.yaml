@@ -188,7 +188,7 @@ sections:
         - M4：Electron setRoutePreference 不递增 generation/不重置状态 → `preference change invalidates older selection` 测试必须失败 → M4_RED_OK；复原后绿。
         - M5：Android 固定偏好下 networkChanged 重置回 Auto/走其他路线 → networkChangeKeepsFixedRoutePreference 必须失败 → M5_RED_OK；复原后绿。
         全部复原后跑 Android core+app 测试、`npm run typecheck`、`npx vitest run src/main/home src/renderer/src/home.test.ts src/renderer/pixel` 绿，`git status --porcelain` 为空，写 `MUTATION_RESTORED_CLEAN`。本任务命令校验标记、源码恢复与测试绿。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
         set -e
