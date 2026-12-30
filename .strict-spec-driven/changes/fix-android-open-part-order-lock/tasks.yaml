@@ -17,7 +17,7 @@ sections:
         5. **t1 门**：原样跑 `stabilize-open-part-order-lock` 命令 → `SEGORDER_T1_OK`；日志 `repro-segorder.log` 3 个整行标记各 1；偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）。
         6. **t2 门**：`strict-spec-cli apply fix-android-open-part-order-lock` 标 `stabilize-open-part-order-lock` complete → 再 `apply` 标 `final-gate` complete → 按规矩等窗（五项 ×5 + 起跑再核）后原样跑 `final-gate`（622B 全量回归：期望 vitest **183 文件 / 2595 tests**、e2e **226 passed (2 skipped)**、core 154/1570/0、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败停手留证回报；最多一次重跑须架构师裁决。
         7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。现在 08:15，**14:00 停开发（宽松）、18:10 准点续跑**；来不及停在干净树写断点交接。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-open-part-order-lock
@@ -56,7 +56,7 @@ sections:
         全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `scripts/android-load-earlier-stale-guard.test.mts` 与本 change 目录；红线（`android/`、`src/`、`e2e/`、`tools/`、`docs/`、`playwright.config.ts`、`vitest.config.mts`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；622B 回归命令 sha 原样（`205db76f…`）→ 原样跑 `config.yaml` 完整回归。期望：vitest **183 passed (183) / 2595 passed (2595)**（本单 +1 条 it）、e2e **226 passed (2 skipped)**、core **154 文件 / 1570 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
 
         t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-open-part-order-lock
