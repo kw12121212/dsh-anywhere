@@ -52,8 +52,18 @@ class AppGraph private constructor(context: Context) {
             dialTailnet = { h, p, t -> nativeDial.dial(h, p, t) },
             onRoute = { homeRoute = it },
             tailnetReady = tunnel::awaitReady,
+            // 通知来自测速线程；到主线程再读一次，先后到达的通知就不会互相盖掉
+            onSpeedTest = { android.os.Handler(android.os.Looper.getMainLooper()).post { refreshHomeSpeedTest() } },
         )
     }
+
+    /** 连接路线测速的状态（可观察，route-speed-test）；以 [home] 为准，只在主线程更新。 */
+    var homeSpeedTest by mutableStateOf(home.speedTestState())
+        private set
+
+    /** 这台手机是否有家里签发的设备证书（可观察）；没有时不能测速。由 [homeChanged] 更新。 */
+    var homeRegistered by mutableStateOf(home.registered)
+        private set
 
     /** 用户选的路线偏好（可观察）；以 [home] 为准，由 [setHomeRoutePreference] 与 [homeChanged] 更新。 */
     var homeRoutePreference by mutableStateOf(home.routePreference())
@@ -253,6 +263,8 @@ class AppGraph private constructor(context: Context) {
     /** 绑定或解除绑定之后（主线程）：更新各处使用的地址，并让外壳按新的方式重新连接。 */
     fun homeChanged() {
         homeBound = home.bound
+        homeRegistered = home.registered
+        refreshHomeSpeedTest()
         homeRoute = home.route()
         homeRoutePreference = home.routePreference()
         homeDiscovery = home.discovery()
@@ -265,6 +277,20 @@ class AppGraph private constructor(context: Context) {
         homeRoutePreference = home.routePreference()
         return saved
     }
+
+    /** 开始测速（主线程），在后台进行；不能开始时什么都不变。 */
+    fun startHomeSpeedTest() {
+        home.startSpeedTest()
+        refreshHomeSpeedTest()
+    }
+
+    /** 取消测速（主线程）。 */
+    fun cancelHomeSpeedTest() {
+        home.cancelSpeedTest()
+        refreshHomeSpeedTest()
+    }
+
+    private fun refreshHomeSpeedTest() { homeSpeedTest = home.speedTestState() }
 
     /** 正在解除绑定（要联网告知家里，最长十几秒）。 */
     var homeUnbinding by mutableStateOf(false)
