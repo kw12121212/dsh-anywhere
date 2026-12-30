@@ -29,7 +29,7 @@ scope:
     - 不改网关其他行为（登录/代理/证书/状态/设备管理）与其它工具（dsh-access、dsh-relay、diagserve）。
     - 不在本 change 升级或重启现网 dsh-authgw.service，不打开 13083 窗口；不碰 13080/18791/dsh-web/Tailscale/ACL/frp/防火墙/云安全组；不碰 Redmi/华为/用户数据。
     - 不改 DSH/DS Bot 本体；不发布、不合 main、不打 tag；不新增 e2e 用例。
-    - 不改 Android/桌面客户端：DeviceEnrollment.kt 的 WAIT_MS = 330_000 与 HomeBinding.kt 的「超过 5 分钟没有确认」提示保持原样。网关 10 分钟窗口只覆盖从开窗到手机提交的总时长；手机提交 `/enroll` 后的客户端单次等待上限仍是 330 秒（5 分 30 秒），提交后仍须在 5 分钟内完成配对码与指纹确认；客户端等待上限与提示文案放宽留待后续客户端版本随新版 APK 发布。
+    - 不改 Android/桌面客户端：DeviceEnrollment.kt 的 WAIT_MS = 330_000 与 HomeBinding.kt 的「超过 5 分钟没有确认」提示保持原样。网关 10 分钟窗口从开窗算起、到终端输入 y 为止（多出的时间是留给手机提交之前的交接）；手机提交 `/enroll` 后的客户端单次读取上限仍是 330 秒（5 分 30 秒），提交后仍须在 5 分钟内完成配对码录入与指纹确认，且不能超出该 10 分钟窗口；客户端等待上限与提示文案放宽留待后续客户端版本随新版 APK 发布。
 unchanged_behavior:
   - 本地登记（onboard --label）窗口仍 5 分钟；enroll 电脑端等待仍 5 分钟；配对码最多 3 次错即作废、13083 映射在成功/拒绝/超时/中断/SIGINT/SIGTERM/SIGHUP/网关停止时撤销并核对其余映射不变。
   - 128 位一次性注册码、ECDSA 持有证明、终端人工 y、来源只审计不授权、PROXY v2 要求、设备与动态码发放/审计事件等不变。
