@@ -26,3 +26,17 @@
 `pixel-preload-e2e-sync` 的 4 个 spec：**30 passed**，0 failed（`targeted-e2e.log`）。
 
 未跑完整 e2e：按 `ci-regression` 的 `per-change-no-full-e2e`，留到 1.28.0 发版前。没有在真机上、也没有对真实的三条路线测过速。
+
+## 合并前在新基线上重跑
+
+- 分支 rebase 到 dev `9b80492e`（`fix-e2e-stream-stringdecoder`），无冲突；`git range-diff` 显示 18 个提交的补丁逐个等同。上文的 `4955cfc2` 对应 rebase 后的 `f45f56ea`
+- 被测提交：`7162174a3bc233edac59599df702042ca4b95cd8`；`strict-spec-cli verify` 退出 0（valid、9/9、0 pending、0 open）
+- 同一条 590B 命令：退出码 **0**（233 秒），日志 `regression-rebased.log`
+
+| 阶段 | 结果 |
+|---|---|
+| vitest | **188 个文件 / 2701 条全部通过**，行覆盖率 **90.11%** |
+| Android core | **155 个文件、1591 条、0 失败**；BUILD SUCCESSFUL in 1m 43s |
+| Go 5 项 | 全部 ok，均为 cached（源码与上文实跑时相同） |
+| 像素 6 项 | 全部通过 |
+| 定向 e2e（4 个 spec，命令同 `pixel-preload-e2e-sync`） | 退出码 **0**，**30 passed**，日志 `targeted-e2e-rebased.log` |
