@@ -462,16 +462,17 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await pixelPage2.waitForLoadState('domcontentloaded')
       await expect(pixelPage2.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
 
-      // 校验 pixel preload 正式暴露面精确 28 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
+      // 校验 pixel preload 正式暴露面精确 31 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
       // 【适配理由：pixel-town-harvest 新增本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23；
-      //  electron-offline-first 新增 5 个只读写主进程本地离线库 / 队列 / 附件目录的通道，23 → 28；断言仍要求键数精确】
+      //  electron-offline-first 新增 5 个只读写主进程本地离线库 / 队列 / 附件目录的通道，23 → 28；
+      //  home-route-manual-selection 新增 3 个本机连接路线接口，28 → 31；断言仍要求键数精确】
       const surface = await pixelPage2.evaluate(() => ({
         hasDsh: 'dsh' in window,
         pixelKeys: Object.keys((window as unknown as { dshPixel?: Record<string, unknown> }).dshPixel ?? {}).filter(
           (k) => k !== 'offlineSetSimulated'
         ).length
       }))
-      expect(surface).toEqual({ hasDsh: false, pixelKeys: 28 })
+      expect(surface).toEqual({ hasDsh: false, pixelKeys: 31 })
 
       // config.json 未被污染且仅含 harnessURL
       expect(JSON.parse(readFileSync(join(userDataDir, 'config.json'), 'utf8'))).toEqual({ harnessURL: fake.baseURL })
