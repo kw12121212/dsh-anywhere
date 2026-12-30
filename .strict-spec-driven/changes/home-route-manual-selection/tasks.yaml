@@ -49,7 +49,7 @@ sections:
         2) HomeCard.kt：设置页「家里电脑」卡片增加「连接路线」入口/行（已绑定时可点；未绑定不显示可操作选择并提示「绑定后才能选择连接路线」）。弹窗/选择区提供四项：「自动（推荐）」「局域网」「公网中转」「Tailscale」；显示当前路线、已选偏好与按路线区分的失败原因（来自 RouteStatus.failures/route，含 UNAVAILABLE、UNTRUSTED、TIMEOUT、REFUSED、DNS 等）；提供「立即重连」按钮（调用 graph.homeReconnect?.invoke()，不新增绕路）与失败/偏好非自动时的「切回自动」快捷按钮。
         3) HomeBinding.kt 的 routeText/文案与 ConnectionDetailsDialog.kt：显示当前路线、已选偏好与「路线名：原因」的失败说明；未绑定保持现状。
         4) 测试：android/app/src/test/kotlin/work/keepwriting/dshanywhere/ 新增 `HomeRoutePreferenceUiTest.kt`，至少 `fun homeRouteChoicesAndFailureText()`，断言四个选项文案、当前路线/失败按路线显示、未绑定提示与立即重连/切回自动入口文案逻辑（纯函数/字符串即可，必要时抽小函数）；断言「立即重连」走 homeReconnect 槽位（可验证 AppGraph 字段被调用/存在）。编译并跑 core + app 单测。提交 app 改动。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-home-route-manual-selection"
         set -e
