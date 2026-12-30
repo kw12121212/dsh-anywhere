@@ -838,8 +838,8 @@ categories:
       path: .strict-spec-driven/lessons/testing/junit-tempdir-10cc90.yaml
     lesson-b4c0a1:
       title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
-      status: active
-      occurrences: 2
+      status: promoted
+      occurrences: 3
       path: .strict-spec-driven/lessons/testing/lesson-b4c0a1.yaml
     compose-color-lerp-oklab-srgb-0ec2d3:
       title: 用脚本镜像平台图形库的颜色计算前先验证等价：Compose 的 Color.lerp 走 Oklab，不是 sRGB 逐通道插值
