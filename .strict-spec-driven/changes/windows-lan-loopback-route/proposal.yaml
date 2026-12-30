@@ -22,10 +22,11 @@ scope:
     - Electron：src/main/home/routes.ts 的 HomeTarget 增加仅 dsh 的 LAN 回退标记并实现有界主尝试+一次性回环回退；directory.ts 只在 dsh 目标置位；新增 src/main/home/lan-loopback.test.ts 覆盖回退、untrusted 不回退、TLS 核对后不回退、家里根+设备证书+规范主机名、只 dsh、固定 LAN 不换路、5 秒预算与一次性。
     - 规格与技术标准：delta-spec 修改 access-gateway 的 real-source-address（保留原场景并新增回环直连来源/设备证书场景），在 home-route-selection 新增 same-machine-lan-loopback（5 场景）；delta-tech 修改 access-gateway-security 的 gateway-loopback-requires-proxy-header，在 electron-layout-security 新增 same-machine-lan-loopback-bounded。
     - 文档：tools/dsh-authgw/RUNBOOK.md 与 docs/public-access-runbook.md 更新 127.0.0.1:13085 入口、仅回环、无 PROXY、需证书+TOTP、审计来源 127.0.0.1、部署需更新并重启一次网关与回退点说明。
-    - 测试与验收：Go 单测覆盖回环直连监听仅 127.0.0.1、13081 仍强制 PROXY、设备证书/TOTP 同口径、来源审计 127.0.0.1、监听失败不拖垮其他入口；Electron 单测/本地 TLS 覆盖 5 秒预算、回退一次、untrusted 不回退、TLS 核对后不回退、只 dsh、家里根+设备证书+规范主机名、固定 LAN 不换路、自动语义不变、回退失败分类；M1–M7 变异、590B per-change 回归、范围/干净树门。
+    - 测试与验收：Go 单测覆盖回环直连监听仅 127.0.0.1、13081 仍强制 PROXY、设备证书/TOTP 同口径、来源审计 127.0.0.1、监听失败不拖垮其他入口；Electron 单测/本地 TLS 覆盖 5 秒预算、回退一次、untrusted 不回退、TLS 核对后不回退、只 dsh、家里根+设备证书+规范主机名、固定 LAN 不换路、自动语义不变、回退失败分类；M1–M8 变异、590B per-change 回归、范围/干净树门。
   out:
     - 不改 13080 前门/证书/准入/监听集合、不改 13081 的 PROXY v2 要求、不改 127.0.0.1:13080 的 dsh-web、13082/13083/13084 与既有端口；不新增 tailnet/中转/对外映射；不改 WSL/Windows 网络或系统配置。
     - 不改 Android 端；不覆盖发现、更新、诊断目标的 LAN 回退；不做其它路线/平台扩展；本 change 不部署、不重启网关、不发布、不动 main/tag/更新通道。
+    - 连接路线测速的 LAN 探针（HomeSpeedTest/独立连接）不走 HomeConnector、也不使用 127.0.0.1:13085 回退（只测已配置的局域网地址）；13085 回退仅用于 HomeConnector 的 dsh 局域网路线。
 unchanged_behavior:
   - 既有 13080 局域网/tailnet 入口与 dsh-web、13081 的 PROXY v2 强制要求、13082/13083/13084、证书/准入/TOTP/会话/审计/限流口径、Windows 本机登记回退（13082）不变。
   - 桌面端固定局域网失败仍不换路、Auto 的错开（0/0.8/2 秒）/粘住（3 秒）/12 秒时限/其他路线失败分类与路由偏好存储不变；Android 端选路与连接不变；发现、更新、诊断目标不走回环入口。

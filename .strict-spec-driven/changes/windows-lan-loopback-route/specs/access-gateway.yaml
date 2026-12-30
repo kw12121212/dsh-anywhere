@@ -22,4 +22,16 @@ operations:
           - GIVEN: 连接 127.0.0.1:13085 但缺少设备证书或 TOTP 无效
           - WHEN: 发起 TLS 或请求
           - THEN: 按与 13080 相同口径拒绝（无有效证书不完成握手，TOTP 无效不放行）
+    device-certificate-required:
+      strength: MUST
+      statement: 全部常驻入口（局域网 13080、本机 PROXY 入口 13081 与本机直连入口 13085）都要求客户端出示家里设备 CA 签发、用途为客户端认证的证书；没有证书、签发者不对或用途不对时 TLS 连接失败，不返回任何 HTTP 内容。证书合法但设备已吊销、已过期或查不到时，返回 403 与错误码 device_revoked、device_expired、device_unknown，且不访问 dsh。该判断对每个请求都生效，恢复 TLS 会话也不能绕过。
+      scenarios:
+        no-certificate:
+          - GIVEN: 客户端没有设备证书
+          - WHEN: 连接任一常驻入口
+          - THEN: TLS 连接失败，收不到 HTTP 响应
+        revoked-resumed-session:
+          - GIVEN: 设备已登录并缓存了 TLS 会话
+          - WHEN: 设备被吊销后用缓存会话重连
+          - THEN: 得到 403 device_revoked，dsh 没有收到请求
   REMOVED: {}

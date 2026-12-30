@@ -8,10 +8,10 @@ sections:
     gateway-loopback-direct:
       text: |-
         在 dsh-authgw 新增仅同机回环的 dsh 直连受信入口（不改 13080/13081/13082/13083/13084 行为，不改 dsh-web/证书/准入）：
-        1) `tools/dsh-authgw/main.go`：新增常量 `loopbackDirectListen = "127.0.0.1:13085"`；`serveConfig` 增加 `direct string`；`cli.serve` 传入 `direct: loopbackDirectListen`（不对 CLI 暴露新参数）。`runGateway` 在既有 13081 `loop` 监听（`serve(loop, true)`，PROXY v2 保持原样）之外，另 `net.Listen("tcp4", cfg.direct)`（cfg.direct 为空时跳过；测试可设 `127.0.0.1:0`）；成功时 `serve(ln, false)`——`newEdgeListener(ln, false)`（不读 PROXY v2，来源取连接本身 127.0.0.1）+ 同一 `g.tlsConfig(cert)` + 同一 `srv` 处理器（设备 CA 校验/TOTP 会话/审计限流同口径）；监听失败只 `log.Warn("loopback_direct_unavailable", ...)` 并继续，不返回错误、不影响 13080/13081。`running` 结构增加 `direct string`（实际监听地址）并在 ready 回调填入。`proxyproto.go` 无需改（requireProxy=false 语义已满足不解析头）。
-        2) `cli_test.go` 更新常量断言：`loopbackDirectListen == "127.0.0.1:13085"`，原 `loopbackListen == "127.0.0.1:13081"`、`upstreamAddr == "127.0.0.1:13080"` 不变。
-        3) 新建 `tools/dsh-authgw/loopback_direct_test.go`（复用 rig 与现有测试工具），测试方法名必须含：`TestLoopbackDirectListensOnlyOnLoopbackAndServesDsh`、`TestLoopbackDirectRequiresDeviceCertAndTotp`、`TestLoopbackDirectUsesConnectionSourceAndSameLimits`、`TestLoopbackDirectBindFailureKeepsOtherEntries`。覆盖：13085 仅绑定 127.0.0.1 且不发送 PROXY 头即可握手、能服务 dsh；13081 无 PROXY 头仍断开、13080 行为不变；13085 无有效设备证书或无效/缺失 TOTP 按与 13080 相同口径拒绝（有效证书+TOTP 后可登录，会话/审计同口径）；来源按连接本身 127.0.0.1 记录审计并参与来源限流，来源不参与授权；13085 端口被占用/监听失败注入时 runGateway 仍启动并服务其他入口。
-        4) `(cd tools/dsh-authgw && go test ./...)` 全部通过；不改既有断言/既有入口语义。提交只暂存本 change 文件后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
+        1) `tools/dsh-authgw/main.go`：新增常量 `loopbackDirectListen = "127.0.0.1:13085"`；`serveConfig` 增加 `direct string`；`cli.serve` 传入 `direct: loopbackDirectListen`（不对 CLI 暴露新参数）；`serveUsage` 补充「同机直连入口 127.0.0.1:13085（不带 PROXY 头，仅回环）」。`runGateway` 在既有 13081 `serve(loop, true)` 之外：先校验 `cfg.direct` 的 host 为 IPv4 回环（netip 解析 + IsLoopback；为空/非回环/非法则 `log.Warn("loopback_direct_unavailable", ...)` 跳过、不绑定外部地址），再 `net.Listen("tcp4", cfg.direct)`；成功时 `serve(ln, false)`（`newEdgeListener(ln,false)`：不读 PROXY v2，来源取连接本身 127.0.0.1）+ 同一 `g.tlsConfig(cert)` + 同一 `srv` 处理器，`log.Info("listening", "entry", "loopback_direct")`；监听失败只 `log.Warn("loopback_direct_unavailable", ...)` 并继续，不返回错误、不影响 13080/13081。`failed` 通道容量从 2 扩到 3（loop/lan/direct 三个 serve goroutine，防退出阻塞泄漏）；`running` 按字段赋值并增加 `direct string`（实际监听地址）；`proxyproto.go` 不改。
+        2) `cli_test.go` 更新常量断言：`loopbackDirectListen == "127.0.0.1:13085"`，原 13081/13080 不变。
+        3) 新建 `tools/dsh-authgw/loopback_direct_test.go`（复用 rig 与现有工具；测试文件注释必须含 `// [req:access-gateway#real-source-address]` 与 `// [req:access-gateway#device-certificate-required]`），测试方法名必须含：`TestLoopbackDirectListensOnlyOnLoopbackAndServesDsh`、`TestLoopbackDirectRequiresDeviceCertAndTotp`、`TestLoopbackDirectUsesConnectionSourceAndSameLimits`、`TestLoopbackDirectBindFailureKeepsOtherEntries`。覆盖：常量与 ready 实际监听主机为 127.0.0.1；传入非回环 `cfg.direct`（如 `0.0.0.0:0`）时 `runGateway` 不绑定外部地址（且其它入口照常启动）；13085 不发送 PROXY 头可握手并服务 dsh；13081 无 PROXY 头仍断开、13080 行为不变；13085 无有效设备证书或无效/缺失 TOTP 按与 13080 相同口径拒绝（有效证书+TOTP 后可登录，会话/审计同口径）；来源按连接本身 127.0.0.1 记审计并参与来源限流、不参与授权；13085 被占用/监听失败时其他入口仍服务。
+        4) `(cd tools/dsh-authgw && go test ./...)` 全部通过；既有断言不改。提交只暂存本 change 文件后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
@@ -19,8 +19,11 @@ sections:
         G=tools/dsh-authgw
         grep -q 'loopbackDirectListen' "$G/main.go"
         grep -q '127.0.0.1:13085' "$G/main.go"
+        grep -q 'loopback_direct_unavailable' "$G/main.go"
+        grep -q 'make(chan error, 3)' "$G/main.go"
         grep -q 'loopbackDirectListen' "$G/cli_test.go"
-        test -f "$G/loopback_direct_test.go"
+        grep -q '\[req:access-gateway#real-source-address\]' "$G/loopback_direct_test.go"
+        grep -q '\[req:access-gateway#device-certificate-required\]' "$G/loopback_direct_test.go"
         for t in TestLoopbackDirectListensOnlyOnLoopbackAndServesDsh TestLoopbackDirectRequiresDeviceCertAndTotp TestLoopbackDirectUsesConnectionSourceAndSameLimits TestLoopbackDirectBindFailureKeepsOtherEntries
         do
           grep -rq "func $t(" "$G"
@@ -30,9 +33,9 @@ sections:
     desktop-lan-loopback:
       text: |-
         Electron 桌面端只给 dsh 的 LAN 路线加同机回退（不改 Android/发现/更新/诊断/偏好/Auto 语义）：
-        1) `src/main/home/routes.ts`：`HomeTarget` 增加布尔成员（如 `lanLoopback: boolean`）；新增常量 `LAN_LOOPBACK_HOST = "127.0.0.1"`、`LAN_LOOPBACK_PORT = 13085`、`LAN_MAIN_BUDGET_MS = 5_000`；`RouteTimings` 增加可选/可注入 `lanMainBudgetMs`（默认 5_000，`ROUTE_TIMINGS` 带默认、测试可注入短预算）；`race` 仅当 `route.kind === "lan" && target.lanLoopback` 时启用有界回退逻辑：主尝试 `dial(route.host, route.port)` + `secureToHome(raw, host, trust, "home")`，起 5 秒预算定时器；主尝试在 `ready` 之前 reject 且 `classifyRouteError(error) !== "untrusted"` 时取消并立即回退一次 `LAN_LOOPBACK_HOST:LAN_LOOPBACK_PORT`（仍 `secureToHome(raw, host, trust, "home")`：同一 host/SNI、家里根+设备证书、无系统信任）；主尝试到预算仍无结果则取消主尝试并启动该回退；回退只一次；回退成功→LAN 路线成功（route.kind/偏好/UI 显示均不变）；回退 reject→按既有 `classifyRouteError` 记 LAN 失败（untrusted 按既有规则：自动时 LAN untrusted 不停止其他路线、固定时停止）；`ready` 之后不再触发回退；其他路线、Auto 错开/粘住、固定偏好与 12 秒 deadline 语义不变；非 dsh 目标/非 LAN 路线完全走原逻辑。
+        1) `src/main/home/routes.ts`：`HomeTarget` 增加**可选** `lanLoopback?: boolean`（缺省 false）；`RouteTimings` 增加**可选** `lanMainBudgetMs?: number`（`ROUTE_TIMINGS` 保持 3 字段不改既有断言；HomeConnector 取 `timings.lanMainBudgetMs ?? LAN_MAIN_BUDGET_MS`）；新增常量 `LAN_LOOPBACK_HOST = "127.0.0.1"`、`LAN_LOOPBACK_PORT = 13085`、`LAN_MAIN_BUDGET_MS = 5_000`。`race()` 仅当 `route.kind === "lan" && target.lanLoopback === true` 时启用有界回退状态机：① 主尝试 `dial` 与 `secureToHome(raw, host, trust, "home")` 都包 try/catch（同步抛错按连接类失败走回退；回退 dial 也 try/catch 转 failed）；② 预算定时器放进 running 的 cancel 闭包；路线成功、整轮 deadline、其它路线胜出或该尝试被替换时一律清除，结算后不得再拨 13085；③ 预算到期时先置 `fallenBack = true` 并替换 running 句柄，再取消主尝试；被取消主尝试的迟到 reject 不得二次回退、不得误调 failed；④ 主尝试转回退期间不得写 `failures.lan` 或调用 `failed()`；⑤ 回退仅一次，仍用同一 host/SNI 与家里根+设备证书（`secureToHome(..., "home")`，无系统信任）；回退成功按 LAN 成功（不改 kind/偏好/UI）；回退 reject 按 `classifyRouteError` 记 LAN 失败（untrusted 按既有规则：自动时 LAN untrusted 不停止其他路线、固定时停止）；⑥ `ready` 后绝不回退（即使之后越过短预算也不拨 13085）；非 dsh 目标/非 LAN 路线完全走原逻辑；其他路线、Auto 错开/粘住、固定偏好、12 秒 deadline 不变。
         2) `src/main/home/directory.ts`：`target()` 的 dsh 分支（`d !== null && port === d.dsh.port` 与 `d === null && port === DSH_PORT`）返回 `lanLoopback: true`；发现/更新/诊断及 config.port 目标返回 `lanLoopback: false`；`systemTrustOnTailscale` 原值不变。
-        3) 新建 `src/main/home/lan-loopback.test.ts`（复用 routes.test.ts/access.test.ts 的本地假 TLS/假 dial 工具），vitest 测试标题必须含：
+        3) 新建 `src/main/home/lan-loopback.test.ts`（复用 routes.test.ts/access.test.ts 的本地假 TLS/假 dial 工具；文件注释必须含 `// [req:home-route-selection#same-machine-lan-loopback]`），vitest 测试标题必须含：
         - `lan route falls back to loopback when primary fails before trusted tls`
         - `lan route does not fall back on untrusted primary certificate`
         - `lan route does not fall back after trusted tls is verified`
@@ -41,7 +44,8 @@ sections:
         - `fixed lan route stays lan when fallback fails`
         - `lan route falls back once after primary budget and stays within deadline`
         - `auto route keeps racing when lan falls back`
-        覆盖上述行为并断言回退目标恰为 127.0.0.1:13085、同一 host/SNI、家里根+设备证书、机器/系统信任不可用时不回退成功、固定 LAN 偏好和失败原因不变、唯一回退与 12 秒时限、Auto 竞速/粘住不变。
+        - `lan route falls back when primary dial throws synchronously`
+        覆盖上述行为并断言回退目标恰为 127.0.0.1:13085、同一 host/SNI、家里根+设备证书、系统信任不可用时不回退成功、固定 LAN 偏好/失败原因不变（未配置 lan 时直接报 unavailable 且不拨 13085）、唯一回退与 12 秒时限、`ready` 后短预算过期也不拨 13085、Auto 竞速/粘住不变、定时器清理。
         4) `test -d node_modules || npm ci`；`npm run typecheck`；`npx vitest run src/main/home` 全过。提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
       status: pending
       command: |-
@@ -51,7 +55,8 @@ sections:
         grep -q '13085' "$H/routes.ts"
         grep -q 'lanLoopback' "$H/routes.ts"
         grep -q 'lanLoopback' "$H/directory.ts"
-        for t in "lan route falls back to loopback when primary fails before trusted tls" "lan route does not fall back on untrusted primary certificate" "lan route does not fall back after trusted tls is verified" "lan route fallback uses home roots device certificate and canonical host" "lan route falls back only for dsh targets" "fixed lan route stays lan when fallback fails" "lan route falls back once after primary budget and stays within deadline" "auto route keeps racing when lan falls back"
+        grep -q '\[req:home-route-selection#same-machine-lan-loopback\]' "$H/lan-loopback.test.ts"
+        for t in "lan route falls back to loopback when primary fails before trusted tls" "lan route does not fall back on untrusted primary certificate" "lan route does not fall back after trusted tls is verified" "lan route fallback uses home roots device certificate and canonical host" "lan route falls back only for dsh targets" "fixed lan route stays lan when fallback fails" "lan route falls back once after primary budget and stays within deadline" "auto route keeps racing when lan falls back" "lan route falls back when primary dial throws synchronously"
         do
           grep -rqF "$t" "$H"
         done
@@ -62,7 +67,7 @@ sections:
     docs-runbook-13085:
       text: |-
         更新部署/运行文档（只改说明，不写地址/凭据，不改其它既有入口口径）：
-        - `tools/dsh-authgw/RUNBOOK.md` 与 `docs/public-access-runbook.md` 增加 127.0.0.1:13085 同机直连受信入口说明：仅绑定 tcp4 127.0.0.1、不解析/不要求 PROXY v2、仍要求有效设备证书与 TOTP、TLS/主机名/路径/审计/限流与 13080/13081 同口径、来源记录为 127.0.0.1、本机其他进程可连但无证书/TOTP 不能通过、来源只用于审计不参与授权；说明该入口监听失败只记日志且不影响 13080/13081；部署需更新 dsh-authgw 并重启网关守护进程一次（1.28.0 发布后按 Q1 批准执行），旧二进制回退会关闭 13085、新桌面端 LAN 回退失败但其它路线不变；说明桌面端仅 dsh 的 LAN 路线在受信 TLS 核对前连接类失败/5 秒无结果时回退 127.0.0.1:13085 一次，发现/更新/诊断与 Android 不走该入口。
+        - `tools/dsh-authgw/RUNBOOK.md` 与 `docs/public-access-runbook.md` 增加 127.0.0.1:13085 同机直连受信入口说明：仅绑定 tcp4 127.0.0.1、不解析/不要求 PROXY v2（文档中明确写 PROXY）、仍要求有效设备证书与 TOTP、TLS/主机名/路径/审计/限流与 13080/13081 同口径、来源记录为 127.0.0.1、本机其他进程可连但无证书/TOTP 不能通过、来源只用于审计不参与授权；说明该入口监听失败只记日志且不影响 13080/13081；部署需更新 dsh-authgw 并重启网关守护进程一次（1.28.0 发布后按 Q1 批准执行），旧二进制回退会关闭 13085、新桌面端 LAN 回退失败但其它路线不变；说明桌面端仅 dsh 的 LAN 路线在受信 TLS 核对前连接类失败/5 秒无结果时回退 127.0.0.1:13085 一次，发现/更新/诊断与 Android 不走该入口。
         提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
       status: pending
       command: |-
@@ -70,8 +75,9 @@ sections:
         set -e
         grep -q '127.0.0.1:13085' tools/dsh-authgw/RUNBOOK.md
         grep -q '127.0.0.1:13085' docs/public-access-runbook.md
-        grep -q '13085' tools/dsh-authgw/RUNBOOK.md
-        grep -q '13085' docs/public-access-runbook.md
+        grep -q 'PROXY' tools/dsh-authgw/RUNBOOK.md
+        grep -q '重启' docs/public-access-runbook.md
+        grep -q '回退' tools/dsh-authgw/RUNBOOK.md
         echo WLAN_DOCS_OK
   Testing:
     mutation-drill:
@@ -85,7 +91,7 @@ sections:
         - M6 桌面端对非 dsh 目标/非 LAN 路线启用回退 → 对应测试红
         - M7 桌面端回退使用系统信任或不带设备证书 → 对应测试红
         - M8 桌面端多次回退/预算后不回退/改固定偏好或路由 → 对应测试红
-        （变异可用 /tmp 副本，注意还原；Go 改动后 `go test ./...` 与 Electron `npm run typecheck`、`npx vitest run src/main/home` 全绿。）提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
+        （另确认新增的「主尝试同步抛错回退」用例通过；变异可用 /tmp 副本，注意还原；Go 改动后 `go test ./...` 与 Electron `npm run typecheck`、`npx vitest run src/main/home` 全绿。）提交后 `strict-spec-cli apply windows-lan-loopback-route` 标记。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-windows-lan-loopback-route"
