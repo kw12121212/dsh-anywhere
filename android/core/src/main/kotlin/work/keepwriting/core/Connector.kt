@@ -29,6 +29,20 @@ class DirectConnector(
     }
 }
 
+/**
+ * 测速用的一条独立连接（home-route-selection/route-speed-test）：按 [dial] 拨通后，不论哪条路线都只认家里的根证书，
+ * 并出示设备证书；经 Tailscale 也不用系统证书。[onDialed] 收到底层套接字，抛异常即放弃。
+ */
+internal fun openProbeSocket(host: String, port: Int, trust: TlsTrust, readTimeoutMs: Int, dial: () -> Socket, onDialed: (Socket) -> Unit): Socket {
+    val raw = dial()
+    return closingOnFailure(raw) {
+        onDialed(raw)
+        raw.soTimeout = readTimeoutMs
+        raw.tcpNoDelay = true
+        layerTls(raw, host, port, trust.home)
+    }
+}
+
 internal inline fun <T> closingOnFailure(raw: Socket, block: () -> T): T = try {
     block()
 } catch (e: Exception) {

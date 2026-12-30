@@ -116,15 +116,20 @@ class HomeDirectory(
     private fun target(host: String, port: Int): HomeTarget? {
         if (host != config.host) return null
         val d = cache?.discovery
-        if (d != null && port == d.dsh.port) return HomeTarget(d.dsh.routes, systemTrustOnTailscale = false)
-        // 还没取得过发现内容：按约定端口访问 dsh，主机取自配置
-        if (d == null && port == DSH_PORT) return HomeTarget(configured(DSH_PORT), systemTrustOnTailscale = false)
+        val (dshPort, dshRoutes) = dsh(d)
+        if (port == dshPort) return HomeTarget(dshRoutes, systemTrustOnTailscale = false)
         val found = listOfNotNull(d?.updates, d?.diagnostics).firstOrNull { it.port == port }?.routes.orEmpty()
         if (port != config.port) return found.takeIf { it.isNotEmpty() }?.let { HomeTarget(it, systemTrustOnTailscale = true) }
         // 发现入口：以用户填的配置为准，配置没写的路线用发现内容补上
         val own = configured()
         return HomeTarget((own + found.filter { f -> own.none { it.kind == f.kind } }).sortedBy { it.kind }, systemTrustOnTailscale = true)
     }
+
+    /** dsh 的端口与能走的路线，不联网。 */
+    fun dsh(): Pair<Int, List<Route>> = dsh(cache?.discovery)
+
+    /** 还没取得过发现内容时按约定端口访问 dsh，主机取自配置。 */
+    private fun dsh(d: Discovery?) = if (d != null) d.dsh.port to d.dsh.routes else DSH_PORT to configured(DSH_PORT)
 
     /** 用户填的三个地址；[port] 不为空时换成这个端口。 */
     private fun configured(port: Int? = null) = listOfNotNull(
