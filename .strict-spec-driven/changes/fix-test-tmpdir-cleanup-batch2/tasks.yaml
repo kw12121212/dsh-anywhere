@@ -1,0 +1,236 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-test-tmpdir-cleanup-batch2
+sections:
+  Implementation:
+    stabilize-test-tmpdir-cleanup-batch2:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-test-tmpdir-cleanup-batch2`，分支 `fix/test-tmpdir-cleanup-batch2`，基点 dev `83b6d58f`（= origin/dev；main `be66c07c`）。证据目录 `~/.local/share/dsh-handoff/fix-test-tmpdir-cleanup-batch2/evidence/impl/`（原件 `repro/`）。现在 10:05，14:00 停开发（宽松）、18:10 准点续跑。
+
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `83b6d58f` 实况：vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项。
+
+        背景（上单 `fix-test-tmpdir-cleanup` 铁匠 R1 残余 + NIT）：
+        - core 每轮还留 97 个：`phone` 51（`DeviceTestKit.kt:197` 的 `Phone`）、`home-access` 31（`HomeAccessTest.kt:25`）、`discovery` 9（`HomeDirectoryTest.kt:19`）、`svc` 2（`ServiceConfigTest.kt:57/70`）、`no-roots` 2 + `home-speed-test` 1（`HomeSpeedTestTest.kt:445/362`）、`route-failure` 1（`RouteFailureDiagnosticsTest.kt:322`）。
+        - vitest 每轮还留 7 个：`release-lock-` 5（`scripts/release.test.mts:1411` 的 `lockHome()`）、`lan-loopback-` 1（`lan-loopback.test.ts:210`）、`roots-` 1（`scripts/home-roots.test.mts:9`）。
+        - 上单 NIT：`access.test.ts` 的 `other`/`fresh`、`remote-bind.test.ts` 的 `other` 清理写在用例末尾，用例失败时会各漏 1 个目录 → 改 `onTestFinished(() => x.dispose())`（vitest 5.0.5 已导出 `onTestFinished`）。
+        架构师基线（改前实测）：core 全量 7 类全局计数 **24→121（+97，分项 51/31/9/2/2/1/1）**；`TMPDIR=<隔离> npx vitest run` 5 文件 **250 passed**、隔离目录留 7（+ `node-compile-cache` 不算）。**现在全局 `/tmp` 里这些残留已有：phone 51 / home-access 31 / discovery 9 / svc 10 / no-roots 10 / home-speed-test 5 / route-failure 5（含架构师基线新产生的 97 个）——t1 的 Kotlin before/after 就用全局计数，跑前不要清。**
+
+        步骤：
+        1. 基线：树净；新 worktree 无 node_modules 先 `npm ci`（gitignored），缺 `out/` 先 `npm run build`。
+        2. **先做探针对照**（不改仓库；旧版先跑再实施）：Node 侧 `TMPDIR=<空目录> npx vitest run <5 文件>` → 旧留 7（`release-lock-*` 5、`lan-loopback-*` 1、`roots-*` 1；`TC2_OLD_LEAKS`）；core 全量 `android/gradlew -p android/core test` → 7 类全局 +97；改后同脚本 5 文件 250 passed、隔离目录残留 0、core 全量 156/1603/0 且 7 类增量 0（`TC2_NEW_CLEAN`）；3 个整行标记各 1（含 `TC2_ALL_OK`）、原件 `repro/`、日志 `repro-test-tmpdir-cleanup-batch2.log`。
+        3. **改法（只改 13 个文件）**：
+           - Kotlin（8 个，`android/core/src/test/kotlin/work/keepwriting/core/`）：
+             - `DeviceTestKit.kt`：`Phone` 加 `fun dispose() { dir.toFile().deleteRecursively() }`（放 `restart()` 后）。
+             - `DeviceEnrollmentTest.kt`：`@AfterTest fun tearDown()` 改块 `gateway.close()` 后 `phone.dispose()`；`reEnrollmentDropsSessionOfUnreadableRegistration` 循环内 `Phone(gateway, keys)` 每轮 try/finally `dispose()`（`.dispose()` ≥ 2；`restart()` 的共享实例不调）。
+             - `GatewaySessionTest.kt`：`@AfterTest fun tearDown()` 改块 `gateway.close()` 后 `phone.dispose()`；局部 `fresh`（:49）、`stranger`（:250）try/finally `dispose()`（`.dispose()` ≥ 3）。
+             - `HomeAccessTest.kt`：`@AfterTest fun tearDown()` 改块，`gateway.close()` 后 `dir.toFile().deleteRecursively()`。
+             - `HomeDirectoryTest.kt`：`@AfterTest fun tearDown()` 改块，`servers.forEach { it.close() }` 后 `dir.toFile().deleteRecursively()`。
+             - `ServiceConfigTest.kt`：两处 `Files.createTempDirectory("svc")` 提取变量 + try/finally `deleteRecursively()`。
+             - `HomeSpeedTestTest.kt`：`home-speed-test`（:362）与 `no-roots` 两处（:445，两个不同目录）建后 try/finally 删。
+             - `RouteFailureDiagnosticsTest.kt`：`:322` `route-failure` 建后 try/finally 删。
+           - vitest（5 个）：
+             - `scripts/release.test.mts`：`lockHome()` 的 5 处 `release-lock-*` 用后清（describe 内数组 + afterEach，或每处 try/finally；`lockHome()` 调用仍 5 处）。
+             - `src/main/home/lan-loopback.test.ts:210`：提出 `const dir = mkdtempSync(join(tmpdir(), 'lan-loopback-'))` 传入 `new HomeDirectory(parseServiceConfig(LINE).config, dir, trust, ...)`，用例 finally `rmSync(dir, { recursive: true, force: true })`；import 加 `rmSync`。
+             - `scripts/home-roots.test.mts:9`：import 加 `afterAll`（vitest）与 `rmSync`（node:fs），末尾 `afterAll(() => rmSync(dir, { recursive: true, force: true }))`。
+             - `src/main/home/access.test.ts`：`other`/`fresh` 建后 `onTestFinished(() => x.dispose())`（import `onTestFinished`），删掉用例末的 `x.dispose()`。
+             - `src/main/home/remote-bind.test.ts`：`other` 同法。
+           - 用例数不变：Kotlin `@Test` 24/23/31/9/4/7/12；vitest `it('` 108（`test(` 5）/11/9/34/11。不改断言/逻辑；不新增依赖。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-test-tmpdir-cleanup-batch2` 标 `stabilize-test-tmpdir-cleanup-batch2` complete → 原样跑 t1（静态 → typecheck → 隔离 TMPDIR 定向 vitest 5 文件 250 passed、隔离残留 0 → core 全量 XML 156/1603/0、全局 7 类残留增量 0 → 3 标记）→ `TC2_T1_OK`。**注意**：t1 的 Kotlin before/after 是全局 `/tmp` 计数；跑前别清全局残留。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-tmpdir-cleanup-batch2
+        D=/tmp/test-tmpdir-cleanup-batch2
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-test-tmpdir-cleanup-batch2/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-test-tmpdir-cleanup-batch2.log"
+        python3 - <<'PY'
+        import subprocess
+        base = '83b6d58f'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        K = 'android/core/src/test/kotlin/work/keepwriting/core/'
+        allowed = {
+            K + 'DeviceTestKit.kt', K + 'DeviceEnrollmentTest.kt', K + 'GatewaySessionTest.kt',
+            K + 'HomeAccessTest.kt', K + 'HomeDirectoryTest.kt', K + 'ServiceConfigTest.kt',
+            K + 'HomeSpeedTestTest.kt', K + 'RouteFailureDiagnosticsTest.kt',
+            'scripts/release.test.mts', 'scripts/home-roots.test.mts',
+            'src/main/home/lan-loopback.test.ts', 'src/main/home/access.test.ts', 'src/main/home/remote-bind.test.ts',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-test-tmpdir-cleanup-batch2/')]
+        assert not extra, extra
+        dt = open(K + 'DeviceTestKit.kt').read()
+        assert 'fun dispose()' in dt
+        de = open(K + 'DeviceEnrollmentTest.kt').read()
+        assert 'phone.dispose()' in de and de.count('dispose()') >= 2 and de.count('@Test') == 24
+        gs = open(K + 'GatewaySessionTest.kt').read()
+        assert 'phone.dispose()' in gs and gs.count('dispose()') >= 3 and gs.count('@Test') == 23
+        ha = open(K + 'HomeAccessTest.kt').read()
+        assert 'deleteRecursively' in ha and ha.count('@Test') == 31
+        hd = open(K + 'HomeDirectoryTest.kt').read()
+        assert 'deleteRecursively' in hd and hd.count('@Test') == 9
+        sc = open(K + 'ServiceConfigTest.kt').read()
+        assert 'deleteRecursively' in sc and sc.count('@Test') == 4
+        hs = open(K + 'HomeSpeedTestTest.kt').read()
+        assert 'deleteRecursively' in hs and hs.count('@Test') == 7
+        rf = open(K + 'RouteFailureDiagnosticsTest.kt').read()
+        assert 'deleteRecursively' in rf and rf.count('@Test') == 12
+        r = open('scripts/release.test.mts').read()
+        assert r.count('lockHome()') == 5 and 'rmSync(' in r and r.count("it('") == 108 and r.count('test(') == 5
+        hr = open('scripts/home-roots.test.mts').read()
+        assert 'afterAll' in hr and 'rmSync' in hr and hr.count("it('") == 11
+        ll = open('src/main/home/lan-loopback.test.ts').read()
+        assert 'rmSync' in ll and "mkdtempSync(join(tmpdir(), 'lan-loopback-'))" in ll and ll.count("it('") == 9
+        ac = open('src/main/home/access.test.ts').read()
+        assert 'onTestFinished' in ac and ac.count("it('") == 34
+        rm = open('src/main/home/remote-bind.test.ts').read()
+        assert 'onTestFinished' in rm and rm.count("it('") == 11
+        diff = subprocess.run(['git', 'diff', base, '--', 'src/', 'android/', 'scripts/'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added)
+        print('TC2_STATIC_OK')
+        PY
+        npm run typecheck
+        rm -rf "$D/t1-tmp"
+        mkdir -p "$D/t1-tmp"
+        TMPDIR="$D/t1-tmp" npx vitest run scripts/release.test.mts scripts/home-roots.test.mts src/main/home/lan-loopback.test.ts src/main/home/access.test.ts src/main/home/remote-bind.test.ts > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+5 passed \(5\)' "$D/t1-vitest.log"
+        grep -qE 'Tests[[:space:]]+250 passed \(250\)' "$D/t1-vitest.log"
+        n=$(find "$D/t1-tmp" -maxdepth 1 -type d \( -name 'release-lock-*' -o -name 'lan-loopback-*' -o -name 'roots-*' -o -name 'desktop-home-*' -o -name 'cfg-*' -o -name 'ov-*' \) | wc -l)
+        test "$n" = 0
+        echo TC2_VITEST_TMPDIR_CLEAN
+        before=$(ls -d /tmp/phone* /tmp/home-access* /tmp/discovery* /tmp/svc* /tmp/no-roots* /tmp/home-speed-test* /tmp/route-failure* 2>/dev/null | wc -l)
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --console=plain > "$D/t1-gradle.log" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$D/t1-gradle.log"
+        python3 - <<'PY'
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('TC2_KOTLIN_XML', len(files), tests, failures)
+        assert len(files) >= 156 and tests >= 1603 and failures == 0, (len(files), tests, failures)
+        PY
+        after=$(ls -d /tmp/phone* /tmp/home-access* /tmp/discovery* /tmp/svc* /tmp/no-roots* /tmp/home-speed-test* /tmp/route-failure* 2>/dev/null | wc -l)
+        test "$before" = "$after"
+        echo TC2_KOTLIN_TMPDIR_CLEAN
+        for m in TC2_OLD_LEAKS TC2_NEW_CLEAN TC2_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo TC2_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 13 个本单文件（`android/core/src/test/kotlin/work/keepwriting/core/{DeviceTestKit,DeviceEnrollmentTest,GatewaySessionTest,HomeAccessTest,HomeDirectoryTest,ServiceConfigTest,HomeSpeedTestTest,RouteFailureDiagnosticsTest}.kt`、`scripts/{release,home-roots}.test.mts`、`src/main/home/{lan-loopback,access,remote-bind}.test.ts`）与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`tools/`、`docs/`、`e2e/`、`src/main/home/testkit.ts`、`playwright.config.ts`、`vitest.config.mts`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；本单不改 e2e spec，t1 不跑 e2e）。期望：vitest **189 passed (189) / 2710 passed (2710)**、core **156 文件 / 1603 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-tmpdir-cleanup-batch2
+        D=/tmp/test-tmpdir-cleanup-batch2
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-test-tmpdir-cleanup-batch2/evidence/impl
+        LOG="$EI/repro-test-tmpdir-cleanup-batch2.log"
+        python3 - <<'PY'
+        import subprocess
+        base = '83b6d58f'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        K = 'android/core/src/test/kotlin/work/keepwriting/core/'
+        allowed = {
+            K + 'DeviceTestKit.kt', K + 'DeviceEnrollmentTest.kt', K + 'GatewaySessionTest.kt',
+            K + 'HomeAccessTest.kt', K + 'HomeDirectoryTest.kt', K + 'ServiceConfigTest.kt',
+            K + 'HomeSpeedTestTest.kt', K + 'RouteFailureDiagnosticsTest.kt',
+            'scripts/release.test.mts', 'scripts/home-roots.test.mts',
+            'src/main/home/lan-loopback.test.ts', 'src/main/home/access.test.ts', 'src/main/home/remote-bind.test.ts',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-test-tmpdir-cleanup-batch2/')]
+        assert not extra, extra
+        dt = open(K + 'DeviceTestKit.kt').read()
+        assert 'fun dispose()' in dt
+        de = open(K + 'DeviceEnrollmentTest.kt').read()
+        assert 'phone.dispose()' in de and de.count('dispose()') >= 2
+        gs = open(K + 'GatewaySessionTest.kt').read()
+        assert 'phone.dispose()' in gs and gs.count('dispose()') >= 3
+        for f, n in [('HomeAccessTest.kt', 31), ('HomeDirectoryTest.kt', 9), ('ServiceConfigTest.kt', 4), ('HomeSpeedTestTest.kt', 7), ('RouteFailureDiagnosticsTest.kt', 12)]:
+            s = open(K + f).read()
+            assert 'deleteRecursively' in s and s.count('@Test') == n, f
+        r = open('scripts/release.test.mts').read()
+        assert r.count('lockHome()') == 5 and 'rmSync(' in r and r.count("it('") == 108
+        hr = open('scripts/home-roots.test.mts').read()
+        assert 'afterAll' in hr and 'rmSync' in hr and hr.count("it('") == 11
+        ll = open('src/main/home/lan-loopback.test.ts').read()
+        assert 'rmSync' in ll and "mkdtempSync(join(tmpdir(), 'lan-loopback-'))" in ll and ll.count("it('") == 9
+        ac = open('src/main/home/access.test.ts').read()
+        assert 'onTestFinished' in ac and ac.count("it('") == 34
+        rm = open('src/main/home/remote-bind.test.ts').read()
+        assert 'onTestFinished' in rm and rm.count("it('") == 11
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-test-tmpdir-cleanup-batch2/evidence/impl/repro-test-tmpdir-cleanup-batch2.log').read().splitlines()
+        for m in ('TC2_OLD_LEAKS', 'TC2_NEW_CLEAN', 'TC2_ALL_OK'):
+            assert m in lines, m
+        print('TC2_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/core/src/test/kotlin/work/keepwriting/core/(DeviceTestKit|DeviceEnrollmentTest|GatewaySessionTest|HomeAccessTest|HomeDirectoryTest|ServiceConfigTest|HomeSpeedTestTest|RouteFailureDiagnosticsTest)\.kt|scripts/(release|home-roots)\.test\.mts|src/main/home/(lan-loopback|access|remote-bind)\.test\.ts|\.strict-spec-driven/changes/fix-test-tmpdir-cleanup-batch2/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech tools docs e2e playwright.config.ts vitest.config.mts src/main/home/testkit.ts | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+189 passed \(189\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2710 passed \(2710\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 156 and tests >= 1603 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-test-tmpdir-cleanup-batch2 > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
