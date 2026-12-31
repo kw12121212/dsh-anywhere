@@ -57,7 +57,7 @@ class ServiceConfigTest {
         val dir = Files.createTempDirectory("svc")
         val store = ServiceConfigStore(dir)
         try {
-        val line = "dsh1;origin=https://home.example:18791;lan=192.168.0.2:18791"
+            val line = "dsh1;origin=https://home.example:18791;lan=192.168.0.2:18791"
             val token = "0123456789abcdef0123456789abcdef"
             assertEquals(HostPort("home.example", 13083), store.save("$line;enroll=$token;enrollhost=home.example:13083").enrollHost)
             assertEquals(line, assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line)
