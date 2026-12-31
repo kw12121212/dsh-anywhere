@@ -1,0 +1,24 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  v1-28-2:
+    title: dsh-anywhere 1.28.2：修复 Windows 同机路线测速的局域网探针未沿用同机回环回退（与实际连接、自动选路口径一致）
+order: 5000
+goal: 发布 dsh-anywhere 1.28.2 补丁：Electron 路线测速的局域网（dsh）探针在完成受信 TLS 核对前出现连接类失败（不含证书不受信任）或主尝试预算到期时，按实际连接一致的语义一次性回退同机回环 127.0.0.1:13085，仍以家里根证书（含备用根）、规范主机名和设备证书核对，并把回环路径实测的建连/首字节/平均速度显示为「局域网」；测速每条路线的可用性/失败口径与实际连接同一路线一致，Auto 选路逻辑零改动，UI 如实说明测速只做参考、不改当前路线/已保存偏好、自动选路不按测速排名。完成预审、实施、评审、归档合 dev 与 1.28.2 候选构建核验后，报 Chief/老板确认发布（1.28.2 是否沿用 1.28.1 的直接发布授权待确认）。
+scope:
+  in: []
+  out: []
+done_criteria: []
+intake_questions:
+  - id: speed-test-release-auth
+    question: 1.28.2 候选核验通过后是沿用 1.28.1 的「修复后直接发布」授权自动发布，还是需再次报老板确认？
+    context: 1.28.1 发布后 Windows 桌面端实测：连接正常但路线测速的「局域网」显示超时，因实际连接会先 5 秒内回退 127.0.0.1:13085 而测速探针只拨局域网地址。老板要求修复并把测速与实际连接、Auto 选择口径对齐。
+    impact: 决定 1.28.2 候选完成后是否必须等 Chief/老板批准才能发布；当前按 Chief 指示先准备候选，未获批前不动 main/tag/更新通道。
+    recommendation: 【待 Chief/老板确认】先完成预审、实施、评审、归档与 1.28.2 候选（完整回归含完整 e2e、桌面五包、Android APK versionCode 12802、自审+架构师独立核对）；发布前回报 Chief/老板确认，未获授权前绝不发布。
+planned_changes: {}
+dependencies: []
+risks: []
+status: proposed
+notes: []

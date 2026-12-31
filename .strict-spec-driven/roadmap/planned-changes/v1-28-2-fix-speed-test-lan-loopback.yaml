@@ -1,0 +1,15 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: fix-speed-test-lan-loopback
+  milestone: v1-28-2
+status: planned
+summary: Electron 路线测速与实际连接/Auto 口径一致（1.28.2 补丁）：Windows 同机 dsh 的局域网探针在受信 TLS 核对前失败（非 untrusted）或主尝试预算到期时，回退 127.0.0.1:13085 一次并测量回环路径；relay 省略 SNI、Tailscale 家里根、设备证书与失败分类口径不变；Auto 选路逻辑零改动；UI 说明测速只做参考且自动选路不按测速排名；Android 仅同步提示文案。
+details: 范围：Electron speed-test.ts 的 LAN(dsh) 探针回退与预算/取消/分类（主预算 ≤ min(5秒, 单路线预算一半)，回退一次，仍受单路线 10 秒/整轮 30 秒限制；回退成功仍显示局域网，connectMs 含主尝试等待；回退失败按回退尝试原因；untrusted 与 TLS 核对后失败不回退）；SpeedTestTarget/HomeAccess 传递 lanLoopback（仅 dsh）；不改变 HomeConnector/Auto 连接逻辑；新增与实际连接/Auto 可用性口径一致的测试；更新经典桌面、像素（中英）与 Android 测速提示文案及测试（仅文案，不改 Android 逻辑）；规格 MODIFY home-route-selection#route-speed-test，技术标准新增 speed-test-route-parity。明确不做：发现/更新/诊断 LAN 回环（1.28.0 既有设计与记录，不扩单）；不改网关/证书/准入/前门/13080/81/85 或重启服务；不发布、不动 main/tag/更新通道。发布前门禁：按老板口径普通变更 typecheck+单测/结构测试、完整 e2e 留 1.28.2 发版前；1.28.2 候选需完整回归（含完整 e2e 一次）、桌面五包+Android APK（1.28.2 / versionCode 12802）核验、自审+架构师独立核对；副脑 2027-01-02 前停用则按兜底并注明。
+depends_on: []
+team:
+  labels:
+    - bugfix
+    - 1.28.2
