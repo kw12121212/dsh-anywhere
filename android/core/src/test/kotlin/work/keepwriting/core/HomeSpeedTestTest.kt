@@ -360,92 +360,103 @@ class HomeSpeedTestTest {
             fun service(port: Int) = """{"url":"https://${TestPki.HOST}:$port","routes":[{"kind":"lan","dial":"$lan:$port"},{"kind":"relay","dial":"$relay:$port"},{"kind":"tailscale","dial":"${TestPki.HOST}:$port"}]}"""
             gateway.discovery = { TestHome.ok("""{"schema":"dsh-discovery/1","services":{"dsh":${service(13443)},"updates":${service(18791)},"diagnostics":${service(18791)}}}""") }
             val dir = Files.createTempDirectory("home-speed-test")
-            val dialed = CopyOnWriteArrayList<String>()
-            val routes = CopyOnWriteArrayList<RouteStatus>()
-            val seen = CopyOnWriteArrayList<SpeedTestState>()
-            var probe: Gateway? = null // 测速时才接到登录页
-            fun dialer(name: String) = { h: String, p: Int, timeout: Int ->
-                dialed += "$name $h:$p"
-                assertTrue(timeout in 1..12_000)
-                probe?.dial() ?: Socket("127.0.0.1", gateway.server.port)
-            }
-            val identity = DeviceIdentity(dir, keys, SoftVault())
-            val home = HomeAccess(
-                dir, identity, TlsTrust(listOf(TestPki.homeRoot), identity::keyManager, TestPki.systemFactory), dialer("直连"), dialer("tailnet"),
-                onRoute = { routes += it }, clock = { wall }, sleep = { wall += it }, onSpeedTest = { seen += it },
-            )
-            fun bind() = home.bind("$line;enroll=${gateway.token}").run { request {}; finish() }
-            fun files() = dir.toFile().walk().filter { it.isFile }.associate { it.name to it.readText() }
+            try {
+                val dialed = CopyOnWriteArrayList<String>()
+                val routes = CopyOnWriteArrayList<RouteStatus>()
+                val seen = CopyOnWriteArrayList<SpeedTestState>()
+                var probe: Gateway? = null // 测速时才接到登录页
+                fun dialer(name: String) = { h: String, p: Int, timeout: Int ->
+                    dialed += "$name $h:$p"
+                    assertTrue(timeout in 1..12_000)
+                    probe?.dial() ?: Socket("127.0.0.1", gateway.server.port)
+                }
+                val identity = DeviceIdentity(dir, keys, SoftVault())
+                val home = HomeAccess(
+                    dir, identity, TlsTrust(listOf(TestPki.homeRoot), identity::keyManager, TestPki.systemFactory), dialer("直连"), dialer("tailnet"),
+                    onRoute = { routes += it }, clock = { wall }, sleep = { wall += it }, onSpeedTest = { seen += it },
+                )
+                fun bind() = home.bind("$line;enroll=${gateway.token}").run { request {}; finish() }
+                fun files() = dir.toFile().walk().filter { it.isFile }.associate { it.name to it.readText() }
 
-            assertFalse(home.registered)
-            assertFalse(home.startSpeedTest(), "没有绑定")
-            assertEquals(0, dialed.size)
+                assertFalse(home.registered)
+                assertFalse(home.startSpeedTest(), "没有绑定")
+                assertEquals(0, dialed.size)
 
-            bind()
-            assertTrue(home.registered)
-            home.setRoutePreference(RoutePreference.LAN)
-            assertEquals(HomeAccess.CheckIn.Ready, home.checkIn(foreground = true))
-            val files = files()
-            val status = home.route()
-            val notices = routes.size
-            assertEquals(RouteKind.LAN, status.route)
-            dialed.clear()
+                bind()
+                assertTrue(home.registered)
+                home.setRoutePreference(RoutePreference.LAN)
+                assertEquals(HomeAccess.CheckIn.Ready, home.checkIn(foreground = true))
+                val files = files()
+                val status = home.route()
+                val notices = routes.size
+                assertEquals(RouteKind.LAN, status.route)
+                dialed.clear()
 
-            // 固定了局域网也照样测全部路线，端口以发现内容为准
-            probe = Gateway()
-            assertTrue(home.startSpeedTest())
-            until("测完") { seen.lastOrNull()?.phase == SpeedTestState.Phase.DONE }
-            assertEquals(RouteKind.entries.toSet(), home.speedTestState().results.filterIsInstance<SpeedTestResult.Success>().map { it.route }.toSet())
-            assertEquals(listOf("直连 $lan:13443", "直连 $relay:13443", "tailnet ${TestPki.HOST}:13443"), dialed.toList())
-            assertTrue(probe!!.requests.all { "Host: ${TestPki.HOST}:13443\r\n" in it && !it.contains("cookie", ignoreCase = true) })
-            assertEquals(files, files(), "不写任何文件")
-            assertEquals(RoutePreference.LAN, home.routePreference())
-            assertEquals(status, home.route())
-            assertEquals(notices, routes.size, "没有路线变化的通知")
-            assertTrue(listOf(TestPki.HOST, lan, relay, "13443").none { it in home.speedTestState().toString() })
-            assertFalse(home.startSpeedTest(), "冷却")
+                // 固定了局域网也照样测全部路线，端口以发现内容为准
+                probe = Gateway()
+                assertTrue(home.startSpeedTest())
+                until("测完") { seen.lastOrNull()?.phase == SpeedTestState.Phase.DONE }
+                assertEquals(RouteKind.entries.toSet(), home.speedTestState().results.filterIsInstance<SpeedTestResult.Success>().map { it.route }.toSet())
+                assertEquals(listOf("直连 $lan:13443", "直连 $relay:13443", "tailnet ${TestPki.HOST}:13443"), dialed.toList())
+                assertTrue(probe!!.requests.all { "Host: ${TestPki.HOST}:13443\r\n" in it && !it.contains("cookie", ignoreCase = true) })
+                assertEquals(files, files(), "不写任何文件")
+                assertEquals(RoutePreference.LAN, home.routePreference())
+                assertEquals(status, home.route())
+                assertEquals(notices, routes.size, "没有路线变化的通知")
+                assertTrue(listOf(TestPki.HOST, lan, relay, "13443").none { it in home.speedTestState().toString() })
+                assertFalse(home.startSpeedTest(), "冷却")
 
-            // 换地址、解除绑定、重新绑定都清空；正在测的立即断开
-            fun inFlight(): Gateway {
-                val stuck = Gateway().apply { reply = { null } }
-                probe = stuck
-                assertTrue(home.startSpeedTest(), "清空后不必等冷却")
-                until("请求") { stuck.requests.size == 1 }
-                probe = null
-                return stuck
-            }
-            fun cleared(stuck: Gateway) {
+                // 换地址、解除绑定、重新绑定都清空；正在测的立即断开
+                fun inFlight(): Gateway {
+                    val stuck = Gateway().apply { reply = { null } }
+                    probe = stuck
+                    assertTrue(home.startSpeedTest(), "清空后不必等冷却")
+                    until("请求") { stuck.requests.size == 1 }
+                    probe = null
+                    return stuck
+                }
+                fun cleared(stuck: Gateway) {
+                    assertEquals(SpeedTestState(), home.speedTestState())
+                    until("断开") { stuck.open.get() == 0 }
+                }
+                home.updateAddresses(line)
                 assertEquals(SpeedTestState(), home.speedTestState())
-                until("断开") { stuck.open.get() == 0 }
-            }
-            home.updateAddresses(line)
-            assertEquals(SpeedTestState(), home.speedTestState())
-            inFlight().let { home.updateAddresses(line); cleared(it) }
-            wall += 60_000 // 假网关不接受上一台设备用过的时间步
-            inFlight().let { bind(); cleared(it) }
-            inFlight().let { home.cancelSpeedTest(); until("断开") { it.open.get() == 0 } }
-            assertEquals(SpeedTestState.Phase.CANCELLED, home.speedTestState().phase)
-            home.updateAddresses(line)
-            inFlight().let { home.unbind(); cleared(it) }
-            assertFalse(home.registered)
-            assertFalse(home.startSpeedTest())
+                inFlight().let { home.updateAddresses(line); cleared(it) }
+                wall += 60_000 // 假网关不接受上一台设备用过的时间步
+                inFlight().let { bind(); cleared(it) }
+                inFlight().let { home.cancelSpeedTest(); until("断开") { it.open.get() == 0 } }
+                assertEquals(SpeedTestState.Phase.CANCELLED, home.speedTestState().phase)
+                home.updateAddresses(line)
+                inFlight().let { home.unbind(); cleared(it) }
+                assertFalse(home.registered)
+                assertFalse(home.startSpeedTest())
 
-            // 有绑定但设备私钥没了：不拨号
-            wall += 60_000
-            bind()
-            keys.issued.clear()
-            val broken = HomeAccess(dir, DeviceIdentity(dir, keys, SoftVault()), TestPki.trust, dialer("直连"), dialer("tailnet"))
-            dialed.clear()
-            assertTrue(broken.bound)
-            assertFalse(broken.registered)
-            assertFalse(broken.startSpeedTest())
-            assertEquals(0, dialed.size)
+                // 有绑定但设备私钥没了：不拨号
+                wall += 60_000
+                bind()
+                keys.issued.clear()
+                val broken = HomeAccess(dir, DeviceIdentity(dir, keys, SoftVault()), TestPki.trust, dialer("直连"), dialer("tailnet"))
+                dialed.clear()
+                assertTrue(broken.bound)
+                assertFalse(broken.registered)
+                assertFalse(broken.startSpeedTest())
+                assertEquals(0, dialed.size)
+            } finally {
+                dir.toFile().deleteRecursively()
+            }
         }
         // 安装包没有内置根证书
-        val none = HomeAccess(Files.createTempDirectory("no-roots"), DeviceIdentity(Files.createTempDirectory("no-roots"), keys, SoftVault()), null, { _, _, _ -> error("不该拨号") }, { _, _, _ -> error("不该拨号") })
-        assertFalse(none.startSpeedTest())
-        none.cancelSpeedTest()
-        assertEquals(SpeedTestState(), none.speedTestState())
+        val homeDir = Files.createTempDirectory("no-roots")
+        val idDir = Files.createTempDirectory("no-roots")
+        try {
+            val none = HomeAccess(homeDir, DeviceIdentity(idDir, keys, SoftVault()), null, { _, _, _ -> error("不该拨号") }, { _, _, _ -> error("不该拨号") })
+            assertFalse(none.startSpeedTest())
+            none.cancelSpeedTest()
+            assertEquals(SpeedTestState(), none.speedTestState())
+        } finally {
+            homeDir.toFile().deleteRecursively()
+            idDir.toFile().deleteRecursively()
+        }
     }
 
     private companion object {

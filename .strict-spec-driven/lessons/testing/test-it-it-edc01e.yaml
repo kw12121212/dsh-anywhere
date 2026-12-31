@@ -8,11 +8,11 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-30T18:23:12.504Z'
-updated_at: '2026-12-31T01:35:11.788Z'
+updated_at: '2026-12-31T02:59:40.773Z'
 context: fix-e2e-comment-nits（L1 light，只改两行注释）：t1 门静态断言用 python str.count("test('") 核 e2e/pixel-chat-ops.spec.ts 用例数 == 10（任意位置子串）；实施者的新旧对照探针按行首 ^test(' 数得 3。
 observation: 探针在 CN_NEW_TEXT 前失败（TEST_COUNT old=3 new=3），改动本身全部正确（两文件各 −1/+1、变更行均为注释）；派生 r2 改成与门同口径（count("test('") == 10）后 CN_ALL_OK，无副作用。上一单 fix-test-http-body-stringdecoder 同类：提案按 split("it('") 数 src/main/home/door.test.ts 得 13，行首 it( 实数 11（多出的 2 处是 toString('latin1') 字符串里的 it('），t1 门在 grep '13 passed' 处失败，经架构师 modify 改 11 后 attempt2 通过。两单连续、方向相反（一次子串多数、一次行首少数）。
-takeaway: '写或派对源码文本的计数断言、写新旧对照探针时，先把口径写进断言旁边再取数：任意位置子串（str.count / grep -o | wc -l）会把 describe 块内缩进的用例和字符串字面量里的 it('' / test('' 都算进去，行首匹配（^test(''、count("\n  it(''")）只数顶层；两边必须同口径，期望值用与断言完全相同的表达式在基点上实数一次，不靠目测或另一种 grep 的结果。 阈值类（>= N / == N）断言的 N 取改后实数：基点按同一表达式的实数 + 本单新增按模式逐处数（import 行写 rmSync, 不带括号就不计、同形写法一处算一处），不凭方案印象——fix-e2e-secret-scan-split-streams 的 stdout: string[] 断言 == 1 实数 2、fix-test-tmpdir-cleanup 的 rmSync( 断言 >= 3 实数 2，连续两单都停在这一行、后面的静态断言被遮住；实施者动手前按同口径数一遍、不对先停手预告、不自改门；改完一处要把静态段跑到底。更稳的写法是断言新增那一处带上下文的唯一行（如 finally { rmSync(root, …) }）而不是总数阈值。'
-applies_when: 给 change 写或派对源码文本做计数 / 出现次数的静态断言（用例数、某片段恰 N 处），或写新旧对照探针并需要填、核期望个数时。；或写源码文本 count(...) >= N / == N 阈值断言、N 依赖改后实数（基点存量 + 本单新增，import 行 / 注释 / 同形写法是否被模式匹配先定）时
+takeaway: '写或派对源码文本的计数断言、写新旧对照探针时，先把口径写进断言旁边再取数：任意位置子串（str.count / grep -o | wc -l）会把 describe 块内缩进的用例和字符串字面量里的 it('' / test('' 都算进去，行首匹配（^test(''、count("\n  it(''")）只数顶层；两边必须同口径，期望值用与断言完全相同的表达式在基点上实数一次，不靠目测或另一种 grep 的结果。 阈值类（>= N / == N）断言的 N 取改后实数：基点按同一表达式的实数 + 本单新增按模式逐处数（import 行写 rmSync, 不带括号就不计、同形写法一处算一处），不凭方案印象——fix-e2e-secret-scan-split-streams 的 stdout: string[] 断言 == 1 实数 2、fix-test-tmpdir-cleanup 的 rmSync( 断言 >= 3 实数 2，连续两单都停在这一行、后面的静态断言被遮住；实施者动手前按同口径数一遍、不对先停手预告、不自改门；改完一处要把静态段跑到底。更稳的写法是断言新增那一处带上下文的唯一行（如 finally { rmSync(root, …) }）而不是总数阈值。 数「调用处」与数「字面」也是两个口径：function lockHome() 的定义行本身含 lockHome() 字面——fix-test-tmpdir-cleanup-batch2 的方案写「lockHome() 调用仍 5 处」没错，门按字面 count 得 6（1 定义 + 5 调用），t1 / t2 两门都复制了这句；实施者动手前已数出并预告、仍按原样跑 attempt1 留证，架构师 modify 两门 5 → 6。按字面写阈值时把定义 / 声明行算进去（或改成数调用）；改一处静态断言要搜两门，t2 常整段复制 t1 的静态段。'
+applies_when: 给 change 写或派对源码文本做计数 / 出现次数的静态断言（用例数、某片段恰 N 处），或写新旧对照探针并需要填、核期望个数时。；或写源码文本 count(...) >= N / == N 阈值断言、N 依赖改后实数（基点存量 + 本单新增，import 行 / 注释 / 同形写法是否被模式匹配先定）时；或阈值口径是「调用 N 处」而断言用字面 count(...)（function f() 的定义行也含 f() 字面）时
 occurrences:
   - origin: fix-e2e-comment-nits
     date: '2026-12-31'
@@ -20,3 +20,6 @@ occurrences:
   - origin: fix-test-tmpdir-cleanup
     date: '2026-12-31'
     evidence: 'fix-test-tmpdir-cleanup t1 attempt1（@c7d24183 2026-12-31 08:59:20，T1_EXIT=1）停在 python 第 27 行 rt.count(''rmSync('') >= 3：改前 1 处（import 行 rmSync, 不计）+ 本单 1 处 finally = 2；modify d80a3a25 两门 >= 3 → >= 2，attempt3 TC_T1_OK。同一天上一单同型：fix-e2e-secret-scan-split-streams home-access 的 stdout: string[] 断言 == 1、实数 2（返回类型 + const 声明），modify 98976f1e。证据：~/.local/share/dsh-handoff/fix-test-tmpdir-cleanup/evidence/impl/t1/t1-attempt1-gate.log、evidence/impl/scripts/deviations.md（#2）；~/.local/share/dsh-handoff/fix-e2e-secret-scan-split-streams/evidence/impl/scripts/deviations.md（#2）'
+  - origin: fix-test-tmpdir-cleanup-batch2
+    date: '2026-12-31'
+    evidence: 'fix-test-tmpdir-cleanup-batch2 t1 attempt1（@ce1523b5 2026-12-31 10:19:32，T1_EXIT=1）停在 python 第 31 行 r.count(''lockHome()'') == 5：scripts/release.test.mts 字面 6 = 1410 行定义 + 5 处调用，改前改后都是 6；实施者改前基线核（baseline-counts.py）已数出并预告；modify d7c26376（t1）+ 0661a152（t2 同句）5 → 6，attempt2 / attempt3 TC2_T1_OK。证据：~/.local/share/dsh-handoff/fix-test-tmpdir-cleanup-batch2/evidence/impl/t1/t1-attempt1-gate.log、evidence/impl/scripts/deviations.md（#1 / #3）'

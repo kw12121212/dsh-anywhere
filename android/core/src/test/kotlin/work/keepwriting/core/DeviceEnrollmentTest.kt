@@ -21,7 +21,10 @@ class DeviceEnrollmentTest {
     private val phone = Phone(gateway, keys)
 
     @AfterTest
-    fun tearDown() = gateway.close()
+    fun tearDown() {
+        gateway.close()
+        phone.dispose()
+    }
 
     private fun fails(e: DeviceEnrollment = phone.enrollment()) = assertFailsWith<EnrollException> { e.request {} }
     private fun files() = phone.dir.toFile().walk().filter(File::isFile).joinToString("\n") { it.readText() }
@@ -449,19 +452,23 @@ class DeviceEnrollmentTest {
     fun reEnrollmentDropsSessionOfUnreadableRegistration() {
         for (lostKey in listOf(false, true)) {
             val phone = Phone(gateway, keys)
-            val name = if (lostKey) "私钥丢失" else "文件损坏"
-            val session = phone.dir.resolve(GatewaySession.FILE_NAME).toFile()
-            gateway.enrollReply = null
-            phone.enroll()
-            phone.now += if (lostKey) 120_000 else 0 // 假网关不接受上一轮用过的时间步
-            phone.session.login()
-            assertTrue("session-value" in session.readText(), name)
-            if (lostKey) keys.issued.clear() else phone.dir.resolve(DeviceIdentity.FILE_NAME).toFile().run { writeText(readText().dropLast(30)) }
-            val restarted = phone.restart()
-            assertNull(restarted.identity.registered(TestPki.HOST), name)
-            gateway.enrollReply = { TestHome.ok(gateway.enrolled(keys.issued.getValue(keys.created.last()).chain, id = "bbbbbbbbbbbbbbbb")) }
-            restarted.enroll()
-            assertFalse(session.exists(), "$name：旧会话不应留在文件里")
+            try {
+                val name = if (lostKey) "私钥丢失" else "文件损坏"
+                val session = phone.dir.resolve(GatewaySession.FILE_NAME).toFile()
+                gateway.enrollReply = null
+                phone.enroll()
+                phone.now += if (lostKey) 120_000 else 0 // 假网关不接受上一轮用过的时间步
+                phone.session.login()
+                assertTrue("session-value" in session.readText(), name)
+                if (lostKey) keys.issued.clear() else phone.dir.resolve(DeviceIdentity.FILE_NAME).toFile().run { writeText(readText().dropLast(30)) }
+                val restarted = phone.restart()
+                assertNull(restarted.identity.registered(TestPki.HOST), name)
+                gateway.enrollReply = { TestHome.ok(gateway.enrolled(keys.issued.getValue(keys.created.last()).chain, id = "bbbbbbbbbbbbbbbb")) }
+                restarted.enroll()
+                assertFalse(session.exists(), "$name：旧会话不应留在文件里")
+            } finally {
+                phone.dispose()
+            }
         }
     }
 

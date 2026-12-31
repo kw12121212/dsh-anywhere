@@ -1409,6 +1409,7 @@ describe('parseArgs 新参数', () => {
 describe('运行锁（并发拒绝 / 陈旧锁 / 全流程删锁 / dry-run 零写 / 只删自己的）', () => {
   function lockHome(): { home: string; lockPath: string } {
     const home = mkdtempSync(join(tmpdir(), 'release-lock-'))
+    tmpDirs.push(home)
     mkdirSync(join(home, '.cache'), { recursive: true })
     return { home, lockPath: releaseLockPath({ HOME: home } as NodeJS.ProcessEnv) }
   }

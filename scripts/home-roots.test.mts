@@ -1,12 +1,13 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { afterAll, describe, expect, it } from 'vitest'
 import { backupCA, homeCA, publicCA, serverLeaf } from '../src/main/home/testkit.ts'
 import { checkHomeRoots, homeRootsProblems, loadFingerprints, parseFingerprints, readHomeRoots } from './home-roots.mts'
 import { pinnedFor } from './home-roots-testkit.mts'
 
 const dir = mkdtempSync(join(tmpdir(), 'roots-'))
+afterAll(() => rmSync(dir, { recursive: true, force: true }))
 const file = (name: string, text: string): string => {
   writeFileSync(join(dir, name), text)
   return join(dir, name)
