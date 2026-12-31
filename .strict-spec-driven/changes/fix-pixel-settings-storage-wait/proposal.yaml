@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-settings-storage-wait
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修 src/renderer/pixel/SettingsPanel.test.tsx 里 3 条靠固定等 25 毫秒的用例：改用文件里已有的 waitUntil，等监听登记、版本号回来、监听移除真正发生后再继续。
+  why:
+    - 1.28.2 候选（cce128ca）完整回归因「偏好页音效区块监听 storage 事件」失败：expected false to be true。监听在 preact 的副作用里登记，派发早于登记时事件丢失。
+    - preact 11.3.0 的副作用最晚由 35 毫秒的兜底定时器触发，长于测试固定等的 25 毫秒；机器忙时会偶发失败。把副作用推迟 60 毫秒并逐条单独跑，旧用例稳定红 3 条：:399 监听没登记上，:198 挂载后的 update-check 还没返回，:367 卸载后的监听还没移除。
+scope:
+  in:
+    - src/renderer/pixel/SettingsPanel.test.tsx 的 3 条用例：集成页 usage…更新安装二次确认、音效区块跨入口同步、音效区块监听 storage 事件（架构师 2026-12-31 批准一并修）。
+  out:
+    - 不改产品代码、其他测试文件、配置与脚本；不加大任何固定等待；不处理别的文件里的固定等待。
+unchanged_behavior:
+  - 3 条用例原有断言一条不删、不放宽，包括只读不写回、不派发 dsh-pixel-sound。
+  - 监听没登记、监听没移除或 update-check 没发出时，对应用例仍然失败。
