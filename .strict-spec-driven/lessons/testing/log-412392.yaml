@@ -8,12 +8,15 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-28T00:52:50.812Z'
-updated_at: '2026-12-28T00:52:50.812Z'
+updated_at: '2026-12-31T18:43:59.374Z'
 context: 取证 a 阶段第一轮抓到诊断 helper 的缺陷（getState 未 await），修 helper 后重跑同一阶段。
 observation: 'run-repro.sh 在 a 阶段开头 `: > "$LOG"`，a-diag.log 文件名固定；第二轮起跑清空了第一轮 log、覆盖了 a-diag.log；实施文档写「第一轮原样保留在 log」，评审核出不成立——只剩一句事后说明，第一轮 sha 无原件佐证。'
-takeaway: 重跑任何取证阶段前，把上一轮 log 与产物按轮次另存（文件名带轮次或时间戳）；文档里的「保留 / 原样」必须对应到实际存在的原件。
+takeaway: 重跑任何取证阶段前，把上一轮 log 与产物按轮次另存（文件名带轮次或时间戳）；文档里的「保留 / 原样」必须对应到实际存在的原件。门命令里原样再跑一遍的探针也算重跑：探针 runner 的输出文件名要带轮次 / 时间戳，不要让门命令的第二次运行覆盖第一次的原件（fix-routes-trust-table-timeout：run-probe.sh 按 tasks 固定路径写 repro/<variant>.log，t1 attempt1 / attempt2 两次覆盖，第一遍新+800 的 19700ms 只剩会话记录，铁匠 R1 N1 只能从文档备份对数）。
 applies_when: 写或重跑多轮取证 / 复现脚本，尤其首轮失败并据其改了代码再重跑时。
 occurrences:
   - origin: fix-mode-switcher-load-failed-diag
     date: '2026-12-28'
     evidence: ~/.local/share/dsh-handoff/fix-mode-switcher-load-failed-diag/evidence/review/impl-review-r1.md §5 事实订正 1–2；~/.local/share/dsh-handoff/fix-mode-switcher-load-failed-diag/evidence/impl/repro-438.log 订正段订正-1 / 订正-2
+  - origin: fix-routes-trust-table-timeout
+    date: '2027-01-01'
+    evidence: '~/.local/share/dsh-handoff/fix-routes-trust-table-timeout/evidence/impl/scripts/deviations.md #10 / #13；~/.local/share/dsh-handoff/fix-routes-trust-table-timeout/evidence/review/impl-review-r1.md N1「原始探针日志已被 attempt2 覆盖，只能从文档备份看到这两组数」'

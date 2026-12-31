@@ -156,7 +156,10 @@ describe('选路（home-route-selection）', () => {
     expect(stranger.seen).toEqual([])
   })
 
-  it('信任表：每条路线认哪种证书、是否出示设备证书', async () => {
+  // 本用例串行起 24 个 FakeHome 并逐个握手（2 系统 × 3 路线 × 4 张证书）：正常约 0.6 秒；铁匠 2026-12-30 在 fix-routes-slow-handshake-timings
+  // 实测单次握手慢到 800ms 时累计超过 vitest 默认 15s 会假红（1 failed | 7 passed、15004ms）。它断言的是每条路线认哪种证书、是否出示设备证书，
+  // 不测耗时；所以只给这一条显式 60s 预算，默认 testTimeout 与其余用例不动。
+  it('信任表：每条路线认哪种证书、是否出示设备证书', { timeout: 60_000 }, async () => {
     const leaves = { home: serverLeaf(homeCA), backup: serverLeaf(backupCA), public: serverLeaf(publicCA), other: serverLeaf(homeCA, 'other.test') }
     for (const system of [false, true]) {
       for (const route of ['lan', 'relay', 'tail'] as const) {

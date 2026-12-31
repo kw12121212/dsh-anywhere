@@ -939,7 +939,7 @@ categories:
     log-412392:
       title: 取证脚本重跑前先把上一轮原件另存：阶段开头清空 log 与固定文件名会让首轮（尤其是暴露缺陷的那轮）被覆盖
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/log-412392.yaml
     e2e-spec-scripts-test-mts-t2-30ecaf:
       title: 改 e2e spec 的字面写法前先搜 scripts/*.test.mts 有没有按源码字面守卫它的测试：换掉写法会确定性打红守卫，而范围门若不放行守卫文件会卡在 t2
