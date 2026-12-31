@@ -26,7 +26,7 @@ sections:
         5. **t1 门**：`strict-spec-cli apply fix-test-tmpdir-cleanup-batch3` 标 `stabilize-test-tmpdir-cleanup-batch3` complete → 原样跑 t1（静态 → typecheck → `go test -count=1 ./...`（`ok`、`/tmp/dsh-access.*` 增量 0）→ `:app:testDebugUnitTest --tests HydrationAnchorTest`（XML 37/0/0、`/tmp/p5*` 增量 0）→ 3 标记）→ `TC3_T1_OK`。**注意**：Go 与 app 的 before/after 都是全局 `/tmp` 计数；跑前别清 `/tmp/dsh-access.*` 与 `/tmp/p5*`。
         6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
         7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-tmpdir-cleanup-batch3
