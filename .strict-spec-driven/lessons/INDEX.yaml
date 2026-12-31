@@ -844,7 +844,7 @@ categories:
     junit-tempdir-10cc90:
       title: 被测对象在后台线程写文件时不要用 JUnit 的 @TempDir：用例结束删目录会和写入撞车，偶发变红
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/junit-tempdir-10cc90.yaml
     lesson-b4c0a1:
       title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
