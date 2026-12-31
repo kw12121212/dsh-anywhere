@@ -31,7 +31,7 @@ sections:
              - `HomeSpeedTestTest.kt`：`home-speed-test`（:362）与 `no-roots` 两处（:445，两个不同目录）建后 try/finally 删。
              - `RouteFailureDiagnosticsTest.kt`：`:322` `route-failure` 建后 try/finally 删。
            - vitest（5 个）：
-             - `scripts/release.test.mts`：`lockHome()` 的 5 处 `release-lock-*` 用后清（describe 内数组 + afterEach，或每处 try/finally；`lockHome()` 调用仍 5 处）。
+             - `scripts/release.test.mts`：`lockHome()` 的 5 处 `release-lock-*` 用后清（describe 内数组 + afterEach，或每处 try/finally；`lockHome()` 调用仍 5 处（字面含定义行共 6 处））。
              - `src/main/home/lan-loopback.test.ts:210`：提出 `const dir = mkdtempSync(join(tmpdir(), 'lan-loopback-'))` 传入 `new HomeDirectory(parseServiceConfig(LINE).config, dir, trust, ...)`，用例 finally `rmSync(dir, { recursive: true, force: true })`；import 加 `rmSync`。
              - `scripts/home-roots.test.mts:9`：import 加 `afterAll`（vitest）与 `rmSync`（node:fs），末尾 `afterAll(() => rmSync(dir, { recursive: true, force: true }))`。
              - `src/main/home/access.test.ts`：`other`/`fresh` 建后 `onTestFinished(() => x.dispose())`（import `onTestFinished`），删掉用例末的 `x.dispose()`。
@@ -81,7 +81,7 @@ sections:
         rf = open(K + 'RouteFailureDiagnosticsTest.kt').read()
         assert 'deleteRecursively' in rf and rf.count('@Test') == 12
         r = open('scripts/release.test.mts').read()
-        assert r.count('lockHome()') == 5 and 'rmSync(' in r and r.count("it('") == 108 and r.count('test(') == 5
+        assert r.count('lockHome()') == 6 and 'rmSync(' in r and r.count("it('") == 108 and r.count('test(') == 5
         hr = open('scripts/home-roots.test.mts').read()
         assert 'afterAll' in hr and 'rmSync' in hr and hr.count("it('") == 11
         ll = open('src/main/home/lan-loopback.test.ts').read()
