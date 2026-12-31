@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: apply-patch-git-diff-w-2d4ff2
+  title: apply_patch 的上下文行按空白容错匹配并按补丁文本回写：代码块被脚本整体缩进 / 包裹后再打补丁，上下文行缩进必须按文件现状逐字写；改后对包裹块跑缩进核，git diff -w 发现不了缩进丢失
+category: tooling
+status: active
+created_at: '2026-12-31T02:59:41.005Z'
+updated_at: '2026-12-31T02:59:41.005Z'
+context: fix-test-tmpdir-cleanup-batch2：先用脚本把 6 处代码块整体缩进包进 try/finally，随后用 apply_patch 给 ServiceConfigTest.kt 的 remoteCodeIsNeverStored 提 val dir 变量；hunk 的上下文行 val line = … 按包裹前的 8 格写，文件里已是 12 格。
+observation: 补丁成功应用，但该上下文行被回写成 8 格（与 try { 齐平），块内其余行 12 格；git diff -w 下实质改动全对、t1 / t2 全过，直到通读 HANDOFF 才发现。check-try-indent.py 核 13 个文件的 13 个 try 块只此一处；修复提交 469e3fc7 纯空白 1 行，因 HEAD 变了 t1 / t2 在新 HEAD 重跑一轮留证。
+takeaway: 包裹 / 缩进类机械改动之后，再对同一文件打补丁时，上下文行（包括不改的行）的缩进按当前文件逐字复制，不凭包裹前的记忆；补丁打完对被包裹的块跑一次机械核（块内非空行缩进 > try 的缩进），或用不带 -w 的 git diff 看一眼上下文行有没有被动。git diff -w 只能证明实质改动，证明不了空白没丢。
+applies_when: 先用脚本对代码块整体缩进或包裹（try/finally、describe、if 等）再对同一文件打补丁；或用 git diff -w 核「只有预期改动」时。
+occurrences:
+  - origin: fix-test-tmpdir-cleanup-batch2
+    date: '2026-12-31'
+    evidence: ~/.local/share/dsh-handoff/fix-test-tmpdir-cleanup-batch2/evidence/impl/scripts/deviations.md（#4）、fix-indent.py、check-try-indent.py（TRY_BLOCKS=13 BAD=0）、提交 469e3fc7

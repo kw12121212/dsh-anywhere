@@ -12,8 +12,10 @@ import kotlin.io.path.readText
  *
  * [dir] 存放一行配置、发现缓存、设备登记、会话与路线偏好，必须在系统备份之外。[trust] 为 null 表示安装包没有内置
  * 家里根证书，绑定功能不可用。[onRoute] 收到 dsh 当前路线的变化，可能在任一连接线程上。
+ * [onSpeedTest] 收到测速状态的变化，可能在任一线程上；解除绑定、重新绑定或换地址而清空时不通知。
+ * [onRouteFailure] 收到 dsh 路线的失败，见 [HomeConnector]；发现、更新与诊断服务的不通知：诊断上报自己也走这些路线。
  * [tailnetReady] 限时等内嵌 Tailscale 就绪并返回是否可用，只在远程登记前调用。
- * 除 [connector]、[cookieFor]、[handles]、[setRoutePreference] 与各属性外都会联网或等待用户，在后台线程调用。
+ * 除 [connector]、[cookieFor]、[handles]、[setRoutePreference]、[startSpeedTest]、[cancelSpeedTest]、[speedTestState] 与各属性外都会联网或等待用户，在后台线程调用。
  */
 class HomeAccess(
     private val dir: Path,
@@ -25,6 +27,8 @@ class HomeAccess(
     private val tailnetReady: () -> Boolean = { false },
     private val clock: () -> Long = System::currentTimeMillis,
     private val sleep: (Long) -> Unit = Thread::sleep,
+    private val onSpeedTest: (SpeedTestState) -> Unit = {},
+    private val onRouteFailure: (host: String, port: Int, RouteFailureInfo) -> Unit = { _, _, _ -> },
 ) {
     class BindException(val reason: Reason) : Exception("不能绑定：$reason") {
         enum class Reason {
@@ -71,9 +75,23 @@ class HomeAccess(
     @Volatile
     private var active: Active? = (store.load() as? ServiceConfigStore.Load.Ok)?.let { open(it.config) }
 
+    /** 没有内置家里根证书时为 null，也就不能绑定。 */
+    private val speedTest: HomeSpeedTest? = trust?.let {
+        HomeSpeedTest(
+            target = { active?.let { a -> a.directory.dsh().let { (port, routes) -> SpeedTestTarget(a.config.host, port, routes) } } },
+            registered = { registered },
+            trust = it,
+            dial = { r, timeoutMs -> (if (r.kind == RouteKind.TAILSCALE) dialTailnet else dialDirect)(r.host, r.port, timeoutMs) },
+            onChange = { onSpeedTest(speedTestState()) },
+        )
+    }
+
     val available: Boolean get() = trust != null
     val bound: Boolean get() = active != null
     val config: ServiceConfig? get() = active?.config
+
+    /** 已绑定，而且这台手机有家里签发的设备证书。 */
+    val registered: Boolean get() = active?.let { identity.registered(it.config.host) != null } ?: false
 
     /** 三个服务的规范地址；没有绑定时为 null。还没取得过发现内容时用约定的地址。 */
     val dshUrl: String? get() = active?.let { found(it)?.dsh?.url ?: "https://${it.config.host}:${HomeDirectory.DSH_PORT}" }
@@ -98,6 +116,18 @@ class HomeAccess(
         this.preference = preference
         a.directory.connector.setPreference(preference)
     }
+
+    /**
+     * 对各条已配置的路线测速（route-speed-test），在后台进行；不影响当前连接、当前路线与路线偏好。
+     * 正在测、测完不到 30 秒、没有绑定或没有设备证书时返回 false。
+     */
+    fun startSpeedTest(): Boolean = speedTest?.start() ?: false
+
+    /** 停止测速，不保留已经测到的结果。 */
+    fun cancelSpeedTest() { speedTest?.cancel() }
+
+    /** 测速状态，只在内存里；剩余冷却时间在读取时计算。 */
+    fun speedTestState(): SpeedTestState = speedTest?.state() ?: SpeedTestState()
 
     private fun loadPreference(): RoutePreference {
         val saved = runCatching { preferenceFile.readText() }.getOrNull()
@@ -176,6 +206,7 @@ class HomeAccess(
             try {
                 declined = null
                 val a = synchronized(routing) { open(scanned.config)!!.also { active = it } }
+                speedTest?.reset()
                 runCatching { a.directory.discover(force = true) }
                 runCatching { a.session.login(g) }
             } finally {
@@ -206,6 +237,7 @@ class HomeAccess(
         if (next.host != active?.config?.host) throw BindException(BindException.Reason.OTHER_HOME)
         store.save(next.line)
         synchronized(routing) { active = open(next) }
+        speedTest?.reset()
     }
 
     // ---- 使用 ----
@@ -313,6 +345,7 @@ class HomeAccess(
             active = null
             preference = RoutePreference.AUTO
         }
+        speedTest?.reset()
         declined = null
         preferenceFile.deleteIfExists()
         identity.forget()
@@ -324,7 +357,12 @@ class HomeAccess(
     private fun open(config: ServiceConfig): Active? {
         val trust = trust ?: return null
         lateinit var opened: Active
-        val directory = HomeDirectory(config, dir, trust, dialDirect, dialTailnet, onStatus = { _, port, status -> if (port == port(opened)) onRoute(status) }, clock = clock)
+        val directory = HomeDirectory(
+            config, dir, trust, dialDirect, dialTailnet,
+            onRouteFailure = { host, port, info -> if (port == port(opened)) onRouteFailure(host, port, info) },
+            onStatus = { _, port, status -> if (port == port(opened)) onRoute(status) },
+            clock = clock,
+        )
         directory.connector.setPreference(preference)
         val session = GatewaySession(identity, dir, directory.connector, { directory.cached()?.discovery?.dsh?.url ?: "https://${config.host}:${HomeDirectory.DSH_PORT}" }, clock, sleep)
         opened = Active(config, directory, session)

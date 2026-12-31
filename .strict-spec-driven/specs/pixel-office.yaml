@@ -1200,12 +1200,12 @@ requirements:
         - THEN: 该条转「未发送」，不自动重发，可手动重试或删除；网络失败时本轮停止、其余排队行保留
   pixel-office-background-sync:
     strength: MUST
-    statement: Electron 像素版在应用进程存活期间，窗口最小化、失焦或隐藏时不暂停同步：主进程继续维持连接、按计划限流预取全部会话首页并补发当前源离线队列（不依赖像素页面可见或聚焦）；主进程复用既有每 3 秒的 net.isOnline 轮询与 powerMonitor 事件作为统一网络/电源观察者（不重复定时器）：网络由离线恢复在线或系统唤醒（resume）时立即重连、刷新 state 并触发预取与队列补发；系统挂起（suspend）时暂停网络请求，恢复后重连；应用关闭主窗口即退出且不新增托盘/后台常驻、不发系统通知；像素页 preload 封闭清单为精确 31 键：既有的 28 键（含本地离线库与队列的受控通道 offlineReadCache、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue 与扩展附件列表的 offlineEnqueue）受控扩展 3 个本机家庭连接路线偏好接口（getHomeRoute、setHomeRoute、retryHome；getHomeRoute 无参返回 {route, preference, routeProblem, routeSelectable}，其中 route 仅为当前路线状态文案，不含凭据、家里主机名与地址；setHomeRoute 只接受 auto|lan|relay|tailscale；retryHome 无参；三者经主进程校验发送方与参数，不触发 DS-Bot 请求）；不新增通用 invoke、不触发任何 DS-Bot 请求，dshPixel.call 仍严格按生成白名单校验、远程请求体不变、不向远端载荷加入本地标记；既有安全隔离不变。
+    statement: Electron 像素版在应用进程存活期间，窗口最小化、失焦或隐藏时不暂停同步：主进程继续维持连接、按计划限流预取全部会话首页并补发当前源离线队列（不依赖像素页面可见或聚焦）；主进程复用既有每 3 秒的 net.isOnline 轮询与 powerMonitor 事件作为统一网络/电源观察者（不重复定时器）：网络由离线恢复在线或系统唤醒（resume）时立即重连、刷新 state 并触发预取与队列补发；系统挂起（suspend）时暂停网络请求，恢复后重连；应用关闭主窗口即退出且不新增托盘/后台常驻、不发系统通知；像素页 preload 封闭清单为精确 32 键：既有的 28 键（含本地离线库与队列的受控通道 offlineReadCache、offlineQueueUsage、offlineRemoveQueueItem、offlineRetryQueueItem、offlineClearAttachmentQueue 与扩展附件列表的 offlineEnqueue）受控扩展 4 个本机家庭连接相关接口（getHomeRoute、setHomeRoute、retryHome、homeSpeedTest；getHomeRoute 无参返回 {route, preference, routeProblem, routeSelectable}，其中 route 仅为当前路线状态文案，不含凭据、家里主机名与地址；setHomeRoute 只接受 auto|lan|relay|tailscale；retryHome 无参；homeSpeedTest 只接受 start|cancel|status 三个动作，返回连接路线测速状态与数值结果，仅含路线名、毫秒、字节、字节每秒、失败原因、排序标记与冷却毫秒，不含主机名、地址、证书、Cookie 或会话；四者均经主进程校验发送方与参数，不触发 DS-Bot 请求）；不新增通用 invoke、不触发任何 DS-Bot 请求，dshPixel.call 仍严格按生成白名单校验、远程请求体不变、不向远端载荷加入本地标记；既有安全隔离不变。
     scenarios:
       no-preload-surface-change:
         - GIVEN: 像素页在离线优先与后台同步生效后加载
         - WHEN: 检查像素 preload 暴露面与远程请求
-        - THEN: preload 恰为登记后的封闭 31 键（原 28 键 + getHomeRoute、setHomeRoute、retryHome 三个本机家庭连接路线偏好接口），不含通用 invoke；getHomeRoute 无参数返回 {route, preference, routeProblem, routeSelectable}（route 仅为当前路线状态文案，不含凭据、家里主机名与地址），setHomeRoute 只接受 auto|lan|relay|tailscale，retryHome 无参数，三者经主进程校验发送方与参数、不触发任何 DS-Bot 请求；本地缓存首读经 offlineReadCache，dshPixel.call 请求体与远程协议不变、无本地标记
+        - THEN: preload 恰为登记后的封闭 32 键（原 28 键 + getHomeRoute、setHomeRoute、retryHome 三个本机家庭连接路线偏好接口 + homeSpeedTest 连接路线测速接口），不含通用 invoke；getHomeRoute 无参数返回 {route, preference, routeProblem, routeSelectable}（route 仅为当前路线状态文案，不含凭据、家里主机名与地址），setHomeRoute 只接受 auto|lan|relay|tailscale，retryHome 无参数，homeSpeedTest 只接受 start|cancel|status 且主进程校验发送方与参数、返回状态不含主机名、地址、证书、Cookie 或会话，四者不触发任何 DS-Bot 请求；本地缓存首读经 offlineReadCache，dshPixel.call 请求体与远程协议不变、无本地标记
       minimized-keeps-syncing:
         - GIVEN: 像素版在线、当前源有全部会话与待补发队列
         - WHEN: 窗口最小化/失焦/隐藏一段时间
@@ -1222,6 +1222,10 @@ requirements:
         - GIVEN: 像素页调用新增的本地离线通道
         - WHEN: 传入非法参数、超限附件或来自不可信来源
         - THEN: 以固定哨兵拒绝，不触发任何远端请求，不向 dshPixel.call 白名单挖洞，也不写日志或诊断
+      home-speed-test-channel-controlled:
+        - GIVEN: 像素页调用连接路线测速接口
+        - WHEN: 传入 start、cancel、status 以外的 action 或来自不可信发送方
+        - THEN: 主进程以固定哨兵拒绝，不触发 DS-Bot 请求，不改变连接或偏好，也不返回主机名、地址、证书、Cookie 或会话
   pixel-office-chat-draft:
     strength: MUST
     statement: Electron 像素版输入框草稿独立于连接状态即时保存在本机：私聊按 host + chat + 目标 Bot id、群聊按 host + room + 群 id 存渲染层 localStorage（键 dsh-pixel-draft:<host|local>:<mode>:<targetId>，值为文字与可选的待复用 requestId），每次输入变化立即写入（清空即删除该会话草稿），不写日志、不上传、不随清除离线缓存删除、不进入任何远端请求；经典外壳只有连接/状态页、无聊天输入，不涉及；Side chat 旁路与管理类输入框不在范围。发送被受理（在线派发或离线入队成功）时立即清空输入框并删除该会话草稿；离线入队被拒（队列已满/暂存失败）时保留输入框文字与草稿。发送失败时：纯文字消息（无附件）不保留未发送行——从本地发送箱移除该行并把文字退回该会话输入框草稿（若该会话已打开立即回填，未打开则下次进入恢复；若输入框已有草稿则新草稿 = 失败文字在前 + 换行 + 既有草稿）；离线队列补发失败或重启恢复转未发送的纯文字行同样从队列移除并退回对应会话草稿（按入队时记录的 localId→草稿键映射定位会话）；未编辑文字再次发送复用原 requestId，编辑后清除待复用 requestId 并按新消息生成新 requestId，应用从不自动重发；带附件消息失败仍保留未发送行可重试/删除，不退回输入框；离线发送在 offlineEnqueue 返回前按会话防重入（连点/连按回车只入队一条并只清一次输入与草稿）；离线队列读取失败时跳过本轮映射清理与回收，待下一轮读取成功后继续；不新增 preload/IPC 通道、不改主进程离线队列存储 schema（复用既有 offlineListQueue/offlineRemoveQueueItem）。

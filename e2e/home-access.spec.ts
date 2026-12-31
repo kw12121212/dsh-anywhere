@@ -9,6 +9,7 @@ import type { Server } from 'node:net'
 import { connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Locator, Page } from '@playwright/test'
 import { seedPixelMode } from './pixel-mode'
@@ -142,7 +143,7 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     setRoute('relay', true)
   })
 
-  async function launch(userData: string, override = overrides): Promise<{ app: ElectronApplication; page: Page; output: string[] }> {
+  async function launch(userData: string, override = overrides): Promise<{ app: ElectronApplication; page: Page; stdout: string[]; stderr: string[] }> {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k, v]) => v !== undefined && k !== 'ELECTRON_RENDERER_URL')) as Record<string, string>
     const app = await electron.launch({
       args: ['.', `--user-data-dir=${userData}`, `--dsh-test-home=${override}`],
@@ -150,12 +151,15 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
       timeout: 30_000
     })
     running.push(app)
-    const output: string[] = []
-    app.process().stdout?.on('data', (d: Buffer) => output.push(d.toString()))
-    app.process().stderr?.on('data', (d: Buffer) => output.push(d.toString()))
+    const stdout: string[] = [] // stdout / stderr 分开收集：混放同一数组时，密钥跨块中间夹另一条流的块会被隔断漏查
+    const stderr: string[] = []
+    const stdoutDecoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
+    const stderrDecoder = new StringDecoder('utf8')
+    app.process().stdout?.on('data', (d: Buffer) => stdout.push(stdoutDecoder.write(d)))
+    app.process().stderr?.on('data', (d: Buffer) => stderr.push(stderrDecoder.write(d)))
     const page = await app.firstWindow()
     await page.waitForLoadState('domcontentloaded')
-    return { app, page, output }
+    return { app, page, stdout, stderr }
   }
 
   async function settings(app: ElectronApplication): Promise<Page> {
@@ -196,7 +200,7 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
   const userData = join(root, 'ud')
 
   test('首次设置页粘贴一行文字，核对指纹后直接进入远程页面，没有再要地址或 token', async () => {
-    const { app, page, output } = await launch(userData)
+    const { app, page, stdout, stderr } = await launch(userData)
     await expect(page.locator('#unconfigured')).toBeVisible()
     const code = act('onboard')
     const block = page.locator('#unconfigured .home-block')
@@ -224,7 +228,10 @@ test.describe('绑定家里电脑（desktop-home-access）', () => {
     expect(statSync(home).mode & 0o777).toBe(0o700)
     for (const f of readdirSync(home)) expect([f, statSync(join(home, f)).mode & 0o777]).toEqual([f, 0o600])
     for (const secret of [token, 'PRIVATE KEY', cookie!.value]) expect(files(home)).not.toContain(secret)
-    for (const secret of [token, cookie!.value]) expect(output.join('')).not.toContain(secret)
+    for (const secret of [token, cookie!.value]) {
+      expect(stdout.join('')).not.toContain(secret)
+      expect(stderr.join('')).not.toContain(secret)
+    }
   })
 
   test('重启后直接可用；离家自动换到公网中转，页面请求也经它到达', async () => {

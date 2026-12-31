@@ -3,6 +3,7 @@ import { connect } from 'node:net'
 import type { Socket } from 'node:net'
 import { connect as tlsConnect } from 'node:tls'
 import type { TLSSocket } from 'node:tls'
+import { StringDecoder } from 'node:string_decoder'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import type { HomeAccess } from './access'
 import { DOOR_USER, LocalDoor } from './door'
@@ -26,6 +27,7 @@ beforeEach(async () => {
 afterEach(() => {
   door.close()
   home.close()
+  pc.dispose()
 })
 
 const token = (secret = door.secret): string => `Proxy-Authorization: Basic ${Buffer.from(`${DOOR_USER}:${secret}`).toString('base64')}\r\n`
@@ -52,8 +54,9 @@ const get = (socket: TLSSocket, path: string, headers: Record<string, string> = 
   new Promise((resolve, reject) => {
     request({ createConnection: () => socket, host: HOST, port: 13080, path, headers: { Connection: 'close', ...headers } }, (r) => {
       let body = ''
-      r.on('data', (d: Buffer) => (body += d.toString()))
-      r.on('end', () => resolve({ status: r.statusCode!, body }))
+      const bodyDecoder = new StringDecoder('utf8')
+      r.on('data', (d: Buffer) => (body += bodyDecoder.write(d)))
+      r.on('end', () => resolve({ status: r.statusCode!, body: body + bodyDecoder.end() }))
       r.on('error', reject)
     })
       .on('error', reject)

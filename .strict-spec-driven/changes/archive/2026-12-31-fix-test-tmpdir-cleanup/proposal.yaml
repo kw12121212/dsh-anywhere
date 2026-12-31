@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-test-tmpdir-cleanup
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '让测试自己清掉临时目录（三批来源）：`src/main/home/testkit.ts` 的 `Computer` 加 `dispose(): void`（`rmSync(this.dir, { recursive: true, force: true })`），5 个 home 测试文件在 teardown（afterEach）里清理 `pc` 与用例内局部 `new Computer(...)` 自建的 `desktop-home-*` 目录；`src/main/home/protocol.test.ts:58` 的 `cfg-*` 目录用后 `rmSync` 删除；`src/main/home/runtime.test.ts:498` 的 `ov-*` 目录用后 `rmSync` 删除；`android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt` 的 `@AfterTest tearDown()` 在 `gateway.close()` 后 `deleteRecursively()` 删 `bound-home-reconnect*` 目录。用例数、断言与测试行为不变。'
+    - 证据（`~/.local/share/dsh-handoff/fix-test-tmpdir-cleanup/evidence/impl/`）：`repro-test-tmpdir-cleanup.log`（严格整行标记 `TC_OLD_LEAKS` / `TC_NEW_CLEAN` / `TC_ALL_OK`）、原件 `repro/`。
+  why:
+    - '`fix-e2e-secret-scan-split-streams` 收口时发现的既有缺口（范围外）：`/tmp` 里单测临时目录堆了 232 个（`desktop-home-*` 216、`bound-home-reconnect*` 14、`cfg-*` 2），全部是 `mkdtempSync` / `Files.createTempDirectory` 创建后没清。每次 vitest + android core 回归都会再新增（架构师基线实测：6 个 home 测试文件一轮留下 108 个 `desktop-home-*` + 1 个 `cfg-*` + 1 个 `ov-*`；`BoundHomeReconnectTest` 7 个 `@Test` 留 7 个 `bound-home-reconnect*`）。不补清本次残留就会一直累计——根因是测试用例自身不清，应在用例结束时自清。'
+scope:
+  in:
+    - 先做探针对照（不改仓库；Node 侧用 `TMPDIR` 隔离、Kotlin 侧数 `/tmp/bound-home-reconnect*` 增量）：旧代码（改前）→ `TMPDIR=<空目录> npx vitest run <6 个 home 测试文件>` 留 108 个 `desktop-home-*` + 1 `cfg-*` + 1 `ov-*`（共 110，`TC_OLD_LEAKS`）；`android/gradlew -p android/core test --tests work.keepwriting.core.BoundHomeReconnectTest` 新增 7 个 `bound-home-reconnect*`；新代码（改后）→ 两侧残留均 0（`TC_NEW_CLEAN`）；3 个整行标记各 1（含 `TC_ALL_OK`）、原件 `repro/`。
+    - '`src/main/home/testkit.ts`：import 加 `rmSync`；`Computer` 加 `dispose(): void { rmSync(this.dir, { recursive: true, force: true }) }`（构造器与默认 `dir = mkdtempSync(join(tmpdir(), ''desktop-home-''))` 不动）。`src/main/home/access.test.ts`：afterEach 里 `home.close()` 后 `pc.dispose()`；用例内局部 `other = new Computer(stranger)`（约 :130）与 `fresh = new Computer(home)`（约 :201）各自在用例结束前或 try/finally 里 `dispose()`（`.dispose()` ≥ 3）。`src/main/home/door.test.ts`：afterEach 里 `pc.dispose()`（`:109` 的 `other` 传入 `pc.dir` 共享目录，不调用其 dispose，由 `pc.dispose()` 一次清掉；`.dispose()` ≥ 1）。`src/main/home/remote-bind.test.ts`：afterEach 里 `pc.dispose()`；用例内局部 `other = new Computer(home)`（约 :69）用完 `dispose()`（`.dispose()` ≥ 2）。`src/main/home/runtime.test.ts`：afterEach 里 `pc.dispose()`（`.dispose()` ≥ 1）；`:498` 的 `ov-*` 用例改 `const root = mkdtempSync(join(tmpdir(), ''ov-''))` + try/finally `rmSync(root, { recursive: true, force: true })`（`rmSync(` 出现 ≥ 2）。`src/main/home/speed-test.test.ts`：嵌套 describe「装进 HomeAccess」（`let pc`、唯一 `new Computer(` 的 beforeEach 所在）的 afterEach 里 `home.close()` 后 `pc.dispose()`（`.dispose()` ≥ 1；顶层 afterEach 只关 gateway）。`src/main/home/protocol.test.ts`：`:58` `cfg-*` 用例改 `const root = mkdtempSync(join(tmpdir(), ''cfg-''))`、`const dir = join(root, ''home'')`，try/finally `rmSync(root, { recursive: true, force: true })`（import 加 `rmSync`）。`android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt`：`@AfterTest fun tearDown()` 改成块，`gateway.close()` 后 `dir.toFile().deleteRecursively()`。'
+  out:
+    - 不改产品代码（`src/` 只改上述 6 个 `src/main/home/*.test.ts` + `testkit.ts`（测试工具），其余 `src/`、`e2e/`、`scripts/`、`tools/`、`docs/` 零改动）；不改断言/逻辑/用例数（6 文件 `it(` 34/13/11/26/15/6，Kotlin `@Test` 7 不变）；不改 `mkdtempSync` 默认前缀（仍是 `desktop-home-`/`cfg-`/`ov-`/`bound-home-reconnect`）；不新增依赖。
+    - 不处理其它测试临时目录来源（`lan-loopback-*`、`dsh-ui-mode-*`、`dsh-window-state-*`、`dsh-office-upd-*` 等小量残留）；不修 `ChatPanel.test.tsx:252` 等其它残余；不发版、不动维护群 1.27.0 线/现网/网关/前门/13083/90/95/frp；不动别群 `browser-device-certificate`。
+unchanged_behavior:
+  - 6 个 vitest 文件与 1 个 Kotlin 测试类的用例数（34/13/11/26/15/6、7）与断言全部不变；被测逻辑、目录内容、文件权限断言不变；`Computer` 构造器签名与默认 `dir` 不变。
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `29e09718` 实况：vitest 189 文件 / 2710 tests、core 156/1603/0、Go 5、像素 6 项、verify 2/2。

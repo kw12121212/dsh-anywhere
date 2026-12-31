@@ -4,6 +4,7 @@ import type { IncomingMessage, Server, ServerResponse } from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 
 // 与 dsh web 会话失效时返回的正文一致。
 export const EXPIRED_TEXT = 'dsh web authentication required; reopen the URL printed by dsh web.\n'
@@ -256,7 +257,7 @@ export class FakeDsh {
    * 用途：以全局请求计数为基线的断言，取基线前先等主进程后台预取落定（src/main/pixel-sync.ts 会按团队数据预取各会话首页、
    * 页完成后追加页内图片，相邻两次启动间隔 ≥200ms，团队推送 / 重试会再发）。只观察计数，不改变任何请求的处理与记录。
    * 边界：预取失败会按退避重试（第 2 次退避 2 秒 > 默认 quietMs 1.5 秒），夹具若让预取失败，静默可能提前返回（当前夹具预取都成功、不触发）；
-   * 进程停顿超过 quietMs 也可能提前返回（只可能误红，不假绿）。
+   * 进程停顿超过 quietMs 也可能提前返回（静默并未真正成立；提前返回是否会误红或漏判取决于具体断言，不能假定只误红）。
    */
   async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void> {
     const count = (): number => this.apiRequests.length + this.requests.length
@@ -427,10 +428,12 @@ export class FakeDsh {
       return
     }
     let body = ''
+    const bodyDecoder = new StringDecoder('utf8')
     req.on('data', (chunk: Buffer) => {
-      body += chunk.toString('utf8')
+      body += bodyDecoder.write(chunk)
     })
     req.on('end', () => {
+      body += bodyDecoder.end()
       let envelope: { endpoint?: unknown; payload?: Record<string, unknown> } = {}
       try {
         envelope = JSON.parse(body) as typeof envelope

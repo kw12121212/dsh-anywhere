@@ -8,12 +8,18 @@ lesson:
 category: coding
 status: active
 created_at: '2026-12-30T05:11:09.456Z'
-updated_at: '2026-12-30T05:11:09.456Z'
+updated_at: '2026-12-30T17:41:24.787Z'
 context: fix-mode-switcher-main-stderr 给 e2e/mode-switcher.spec.ts 的 launchApp 加 app.process().stderr.on(data, chunk => 累加 + chunk.toString()) 收主进程 stderr 末段；e2e/home-access.spec.ts 基点既有的同型写法也逐块 toString。
 observation: 铁匠 R1 实测：把一个汉字拆成两块写（半个 UTF-8 序列各一块），逐块 chunk.toString() 得到乱码（「中」拆开写得到 ���END）。Node 平常一次写一整行，很少遇到；只影响诊断可读性，不会误判用例。
-takeaway: 收流式输出时按 app / 进程用一个 StringDecoder(utf8) 解码（decoder.write(chunk)），或至少先把 Buffer 拼接完再 toString；逐块 toString 会在块边界截断多字节字符。
-applies_when: 订阅 child_process / ElectronApplication.process() 的 stdout / stderr（或任何 Buffer 流）并逐块 toString 拼接文本时。
+takeaway: 收流式输出时每个流（stdout / stderr / 每个请求或响应）各用一个 StringDecoder('utf8') 解码（decoder.write(chunk)），decoder 建在挂监听之前、不跨流共用；HTTP 请求体 / 响应体同理（也可先收 Buffer 再 Buffer.concat(chunks).toString('utf8')）；需要保留流末尾不完整字节时调 decoder.end()。逐块 toString 会在块边界截断多字节字符；两流共用一个 decoder 会把一个流的半个序列和另一个流的字节拼错（铁匠变异探针实测出 U+FFFD）。
+applies_when: 订阅 child_process / ElectronApplication.process() 的 stdout / stderr，或收 HTTP 请求体 / 响应体（req.on('data') / res.on('data')），或任何 Buffer 流，并逐块转字符串拼接文本时。
 occurrences:
   - origin: fix-mode-switcher-main-stderr
     date: '2026-12-30'
     evidence: evidence/review/impl-review-r1.md NIT 2（铁匠实测）；e2e/mode-switcher.spec.ts:27、e2e/home-access.spec.ts:154–155 两处同型（下次动到时改 StringDecoder，不返工）。
+  - origin: fix-e2e-stream-stringdecoder
+    date: '2026-12-30'
+    evidence: fix-e2e-stream-stringdecoder（L1 light）：5 个 e2e spec 的 8 个 data 监听改为每流一个 StringDecoder('utf8')。实施者 Node 探针（旧 U+FFFD U+FFFD 文 / 新「中文」；10 种拆法旧乱 9 新全对 10；完整块 7 样本相同；真实 child_process 流旧乱新对），铁匠 R1 独立探针（取 5 个 spec 真实监听喂两流交错汉字旧全乱新全对；两流共用 decoder 各出 6 个 U+FFFD；真 Electron 拆「中」诊断输出完整）。残余：HTTP 收包 3 处仍逐块解码（e2e/fake-dsh.ts:430、e2e/pixel-chat-live-refresh.spec.ts:92、src/main/home/door.test.ts:55），另立小单。证据：~/.local/share/dsh-handoff/fix-e2e-stream-stringdecoder/evidence/impl/repro-e2e-stringdecoder.log、evidence/review/impl-review-r1.md、evidence/review/impl-r1-probe/
+  - origin: fix-test-http-body-stringdecoder
+    date: '2026-12-31'
+    evidence: fix-test-http-body-stringdecoder（L1 light）：落实上一单点名的 HTTP 收包残余——e2e/fake-dsh.ts 请求体、e2e/pixel-chat-live-refresh.spec.ts 请求体、src/main/home/door.test.ts 响应体三处逐块 toString / String 改为每请求 / 每响应一个 StringDecoder('utf8') 并在 end 调 decoder.end()。实施者 Node 探针（请求体 54 字节在「中」第 1 字节后拆两块：旧拼接含 3 个 U+FFFD、与原文不等；新逐字相等；53 边界旧 8 乱 / 新 0；完整块、逐字节 write、纯 ASCII 新旧等价），铁匠 R1 真实代码 + 真 HTTP 对照（三处旧均得替换符、新均与原文相等；53 拆分位置乱 8 处、JSON.parse 报错 0 处——乱码只表现为文本撕裂）。残余：scripts/mock-dsh-server.mjs :451 与 :1182 两处同型（手动验收 mock，未实跑，下次动该文件一起改）。证据：~/.local/share/dsh-handoff/fix-test-http-body-stringdecoder/evidence/impl/repro-http-body-stringdecoder.log、evidence/review/impl-review-r1.md、evidence/review/impl-r1-probe/

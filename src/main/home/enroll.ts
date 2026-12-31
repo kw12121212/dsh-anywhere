@@ -3,6 +3,7 @@
 // 给用户看，请求里只带它的承诺；家里同意后设备还没有生效，本机保存好再发回执请家里激活，最后签收。
 import { createHash, generateKeyPairSync, randomInt, sign } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
+import type { TLSSocket } from 'node:tls'
 import { jsonOf, sendOver } from './http'
 import { acceptChain } from './identity'
 import type { Registration } from './identity'
@@ -20,6 +21,9 @@ export class EnrollError extends Error {
 }
 
 const PORT = 13082
+// 家里电脑的网关若在同一台 Windows 主机的 WSL 里，局域网地址从 Windows 这边连不上，只有两边共用的回环地址能到；
+// 登记命令在本机登记窗口期间会在这里转发（tools/dsh-authgw/loopback_relay.go）。
+const LOOPBACK_HOST = '127.0.0.1'
 const CONNECT_TIMEOUT_MS = 5_000
 // 家里电脑的登记窗口是 5 分钟，略多等一会儿让它先给出答复。
 const WAIT_MS = 330_000
@@ -101,16 +105,25 @@ export function startEnrollment(
   let stop = (): void => {}
   let granted: { deviceId: string; key: KeyObject; spki: Buffer } | null = null
 
+  // reach 建立连接并核对家里证书；此时还没有发出任何内容。
+  const reach = async (at: HostPort): Promise<TLSSocket> => {
+    if (cancelled) throw new Error('已取消')
+    const attempt = secureToHome(dial(at.host, at.port), config.host, trust, 'home-without-device')
+    stop = attempt.cancel
+    const timer = setTimeout(attempt.cancel, CONNECT_TIMEOUT_MS)
+    return attempt.ready.finally(() => clearTimeout(timer))
+  }
+
   // post 每次新建连接，先核对家里证书再发内容；不是 200 时按家里给的错误码抛出。
   const post = async (at: HostPort, path: string, body: Record<string, string>, timeoutMs: number): Promise<Record<string, unknown> | null> => {
     let verified = false
     let reply
     try {
-      if (cancelled) throw new Error('已取消')
-      const attempt = secureToHome(dial(at.host, at.port), config.host, trust, 'home-without-device')
-      stop = attempt.cancel
-      const timer = setTimeout(attempt.cancel, CONNECT_TIMEOUT_MS)
-      const socket = await attempt.ready.finally(() => clearTimeout(timer))
+      // 本机登记连不上局域网地址时改连一次回环，核对的内容不变；证书不是家里的说明已经连到了别处，不再试
+      const socket = await reach(at).catch((error: unknown) => {
+        if (cancelled || remote !== null || at.host === LOOPBACK_HOST || classifyRouteError(error) === 'untrusted') throw error
+        return reach({ host: LOOPBACK_HOST, port: PORT })
+      })
       verified = true
       if (cancelled) throw new Error('已取消')
       reply = await sendOver(socket, { method: 'POST', host: config.host, port: at.port, path, timeoutMs, body: JSON.stringify(body) })

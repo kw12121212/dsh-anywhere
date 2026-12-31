@@ -1,0 +1,167 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-e2e-secret-scan-join
+sections:
+  Implementation:
+    stabilize-e2e-secret-scan-join:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-secret-scan-join`，分支 `fix/e2e-secret-scan-join`，基点 dev `fd95db48`（= origin/dev；main `be66c07c`）。证据目录 `~/.local/share/dsh-handoff/fix-e2e-secret-scan-join/evidence/impl/`（原件 `repro/`）。现在 23:25 前后，**今夜 04:15 停开发、04:45 前干净树交接、05:00 关机**。
+
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单改了 3 个 e2e spec → **t1 定向跑这 3 个 spec**（不跑完整 226）；t2 期望按基点 `fd95db48` 实况：vitest **188/2701**、core **155/1591/0**、Go 5、像素 6 项。
+
+        步骤：
+        1. 基线：树净；新 worktree 无 node_modules 先 `npm ci`（gitignored），缺 `out/` 先 `npm run build`；读三处扫描：`pixel-chat-ops.spec.ts` 340–341、`pixel-manage-tools.spec.ts` 301–302、`pixel-settings.spec.ts` 380。
+        2. **先做 Node 探针对照**（沙盒脚本，不改仓库）：取 `SECRET_SENTINEL = 'SENTINEL_SECRET_VALUE_9f8e7d6c5b4a'`，拆两块 `['SENTINEL_SECRET_', 'VALUE_9f8e7d6c5b4a']`：旧 `join('\n')` 后 `includes(完整串)` 为 false（漏查，`JS_OLD_MISSES`）；新 `join('')` 后为 true（能查，`JS_NEW_CATCHES`）；3 个整行标记各 1（含 `JS_ALL_OK`）、脚本与输出原件 `repro/`、日志 `repro-e2e-secret-scan-join.log`。
+        3. **改法（只改 3 个 spec 的 5 个 join；其它不动）**：
+           - `e2e/pixel-chat-ops.spec.ts` 340–341：两处 `.join('\n')` → `.join('')`（`s.mainStd`、`s.consoleLogs`，断言不变）；
+           - `e2e/pixel-manage-tools.spec.ts` 301–302：`const stdAll = s.mainStd.join('\n')`、`const consoleAll = s.consoleLogs.join('\n')` → `join('')`；
+           - `e2e/pixel-settings.spec.ts` 380：`const joinedOut = [...s.mainStd, ...s.consoleLogs].join('\n')` → `join('')`；
+           - 断言、变量名、步骤、用例数（10/8/8）不动；其它 `.join('\n')`（诊断/展示）不动；不新增 `waitForTimeout`/retries。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-e2e-secret-scan-join` 标 `stabilize-e2e-secret-scan-join` complete → 原样跑 t1（静态断言 → typecheck → **定向 e2e 三个 spec**，同一把锁：`xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts e2e/pixel-manage-tools.spec.ts e2e/pixel-settings.spec.ts`；期望全过、0 failed，passed 数实报；约 2–3 分钟 → 3 标记）→ `JS_T1_OK`。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **188/2701**、core **155/1591/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报（提交链、真数字与时间、证据路径、偏差）；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-secret-scan-join
+        D=/tmp/e2e-secret-scan-join
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-e2e-secret-scan-join/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-e2e-secret-scan-join.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'fd95db48', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/pixel-chat-ops.spec.ts', 'e2e/pixel-manage-tools.spec.ts', 'e2e/pixel-settings.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-e2e-secret-scan-join/')]
+        assert not extra, extra
+        co = open('e2e/pixel-chat-ops.spec.ts').read()
+        assert "expect(s.mainStd.join('')).not.toContain(SECRET_SENTINEL)" in co
+        assert "expect(s.consoleLogs.join('')).not.toContain(SECRET_SENTINEL)" in co
+        assert "s.mainStd.join('\\n')" not in co and "s.consoleLogs.join('\\n')" not in co
+        mt = open('e2e/pixel-manage-tools.spec.ts').read()
+        assert "const stdAll = s.mainStd.join('')" in mt
+        assert "const consoleAll = s.consoleLogs.join('')" in mt
+        assert "s.mainStd.join('\\n')" not in mt and "s.consoleLogs.join('\\n')" not in mt
+        st = open('e2e/pixel-settings.spec.ts').read()
+        assert "const joinedOut = [...s.mainStd, ...s.consoleLogs].join('')" in st
+        assert "[...s.mainStd, ...s.consoleLogs].join('\\n')" not in st
+        for f, n in {'e2e/pixel-chat-ops.spec.ts': 10, 'e2e/pixel-manage-tools.spec.ts': 8, 'e2e/pixel-settings.spec.ts': 8}.items():
+            assert open(f).read().count("test('") == n, f
+        diff = subprocess.run(['git', 'diff', 'fd95db48', '--', 'e2e/pixel-chat-ops.spec.ts', 'e2e/pixel-manage-tools.spec.ts', 'e2e/pixel-settings.spec.ts'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added)
+        print('JS_STATIC_OK')
+        PY
+        npm run typecheck
+        xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts e2e/pixel-manage-tools.spec.ts e2e/pixel-settings.spec.ts > "$D/targeted-e2e.log" 2>&1
+        python3 - <<'PY'
+        import re
+        text = open('/tmp/e2e-secret-scan-join/targeted-e2e.log', encoding='utf-8', errors='replace').read()
+        tail = '\n'.join(text.splitlines()[-12:])
+        m = re.search(r'(\d+) passed', tail)
+        assert m and int(m.group(1)) >= 25, tail
+        assert not re.search(r'(\d+) failed', tail), tail
+        print('TARGETED_E2E_OK', m.group(0))
+        PY
+        for m in JS_OLD_MISSES JS_NEW_CATCHES JS_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo JS_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许三个 e2e spec（`e2e/pixel-chat-ops.spec.ts`、`e2e/pixel-manage-tools.spec.ts`、`e2e/pixel-settings.spec.ts`）与本 change 目录；红线（`src/`、`tools/`、`docs/`、`android/`、`playwright.config.ts`、`vitest.config.mts`、`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；改 e2e spec 的定向 e2e 已在 t1 跑三个 spec）。期望：vitest **188 passed (188) / 2701 passed (2701)**（基点 `fd95db48` 实况）、core **155 文件 / 1591 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-e2e-secret-scan-join
+        D=/tmp/e2e-secret-scan-join
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-e2e-secret-scan-join/evidence/impl
+        LOG="$EI/repro-e2e-secret-scan-join.log"
+        python3 - <<'PY'
+        import subprocess
+        changed = subprocess.run(['git', 'diff', '--name-only', 'fd95db48', '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/pixel-chat-ops.spec.ts', 'e2e/pixel-manage-tools.spec.ts', 'e2e/pixel-settings.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-e2e-secret-scan-join/')]
+        assert not extra, extra
+        co = open('e2e/pixel-chat-ops.spec.ts').read()
+        assert "expect(s.mainStd.join('')).not.toContain(SECRET_SENTINEL)" in co
+        assert "expect(s.consoleLogs.join('')).not.toContain(SECRET_SENTINEL)" in co
+        assert "s.mainStd.join('\\n')" not in co and "s.consoleLogs.join('\\n')" not in co
+        mt = open('e2e/pixel-manage-tools.spec.ts').read()
+        assert "const stdAll = s.mainStd.join('')" in mt
+        assert "const consoleAll = s.consoleLogs.join('')" in mt
+        assert "s.mainStd.join('\\n')" not in mt and "s.consoleLogs.join('\\n')" not in mt
+        st = open('e2e/pixel-settings.spec.ts').read()
+        assert "const joinedOut = [...s.mainStd, ...s.consoleLogs].join('')" in st
+        assert "[...s.mainStd, ...s.consoleLogs].join('\\n')" not in st
+        for f, n in {'e2e/pixel-chat-ops.spec.ts': 10, 'e2e/pixel-manage-tools.spec.ts': 8, 'e2e/pixel-settings.spec.ts': 8}.items():
+            assert open(f).read().count("test('") == n, f
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-e2e-secret-scan-join/evidence/impl/repro-e2e-secret-scan-join.log').read().splitlines()
+        for m in ('JS_OLD_MISSES', 'JS_NEW_CATCHES', 'JS_ALL_OK'):
+            assert m in lines, m
+        print('JS_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/pixel-chat-ops\.spec\.ts|e2e/pixel-manage-tools\.spec\.ts|e2e/pixel-settings\.spec\.ts|\.strict-spec-driven/changes/fix-e2e-secret-scan-join/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- src tools docs android playwright.config.ts vitest.config.mts package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+188 passed \(188\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2701 passed \(2701\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 155 and tests >= 1591 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-e2e-secret-scan-join > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

@@ -1,0 +1,203 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-test-tmpdir-cleanup
+sections:
+  Implementation:
+    stabilize-test-tmpdir-cleanup:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-test-tmpdir-cleanup`，分支 `fix/test-tmpdir-cleanup`，基点 dev `29e09718`（= origin/dev；main `be66c07c`）。证据目录 `~/.local/share/dsh-handoff/fix-test-tmpdir-cleanup/evidence/impl/`（原件 `repro/`）。现在 08:52，14:00 停开发（宽松）、18:10 准点续跑。
+
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `29e09718` 实况：vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项。
+
+        背景：`fix-e2e-secret-scan-split-streams` 收口发现 `/tmp` 里单测临时目录堆了 232 个（`desktop-home-*` 216 / `bound-home-reconnect*` 14 / `cfg-*` 2，空目录 54 个当时已 rmdir、**178 个非空未动**）。架构师基线实测（TMPDIR 隔离）：6 个 home 测试文件一轮留 108 `desktop-home-*` + 1 `cfg-*` + 1 `ov-*`（共 110）；`BoundHomeReconnectTest` 跑 7 个测试新增 7 个 `bound-home-reconnect*`。本单让测试自己清。
+
+        步骤：
+        1. 基线：树净；新 worktree 无 node_modules 先 `npm ci`（gitignored），缺 `out/` 先 `npm run build`。
+        2. **先做探针对照**（不改仓库）：复制新旧两份到 /tmp 沙盒或直接在 worktree 改前跑旧版（**先跑旧版拿 110 / +7，再实施**）：Node 侧 `TMPDIR=<空目录> npx vitest run <6 文件>` → 留 `desktop-home-*` 108 + `cfg-*` 1 + `ov-*` 1（`TC_OLD_LEAKS`）；Kotlin 侧数 `/tmp/bound-home-reconnect*` 增量 = 7；改后两侧残留均 0（`TC_NEW_CLEAN`）；3 个整行标记各 1（含 `TC_ALL_OK`）、原件 `repro/`、日志 `repro-test-tmpdir-cleanup.log`。
+        3. **改法（只改 8 个文件）**：
+           - `src/main/home/testkit.ts`：import 加 `rmSync`；`Computer` 加方法 `dispose(): void { rmSync(this.dir, { recursive: true, force: true }) }`（构造器与默认 `dir = mkdtempSync(join(tmpdir(), 'desktop-home-'))` 不动）。
+           - `src/main/home/access.test.ts`：afterEach 里 `pc.dispose()`（`home.close()` 后）；用例内局部 `other = new Computer(stranger)`（约 :130）与 `fresh = new Computer(home)`（约 :201）各自在用例结束前或 try/finally 里 `dispose()`（`.dispose()` ≥ 3）。
+           - `src/main/home/door.test.ts`：afterEach 里 `pc.dispose()`（`:109` 的 `other` 传入 `pc.dir` 共享目录，**不调用**其 dispose；`.dispose()` ≥ 1）。
+           - `src/main/home/remote-bind.test.ts`：afterEach 里 `pc.dispose()`；局部 `other = new Computer(home)`（约 :69）用完 `dispose()`（`.dispose()` ≥ 2）。
+           - `src/main/home/runtime.test.ts`：afterEach 里 `pc.dispose()`（`.dispose()` ≥ 1）；`:498` 的 `ov-*` 用例改 `const root = mkdtempSync(join(tmpdir(), 'ov-'))` + try/finally `rmSync(root, { recursive: true, force: true })`（`rmSync(` 出现 ≥ 2）。
+           - `src/main/home/speed-test.test.ts`：嵌套 describe「装进 HomeAccess」（`let pc`、唯一 `new Computer(` 的 beforeEach 所在）的 afterEach 里 `home.close()` 后 `pc.dispose()`（`.dispose()` ≥ 1；顶层 afterEach 只关 gateway）。
+           - `src/main/home/protocol.test.ts`：`:58` 的 `cfg-*` 用例改 `const root = mkdtempSync(join(tmpdir(), 'cfg-'))`、`const dir = join(root, 'home')`，try/finally `rmSync(root, { recursive: true, force: true })`；import 加 `rmSync`。
+           - `android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt`：`@AfterTest fun tearDown()` 改成块，`gateway.close()` 后 `dir.toFile().deleteRecursively()`。
+           - 其余一字不动：6 文件 `it(` 34/13/11/26/15/6 不变、Kotlin `@Test` 7 不变；不新增依赖。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-test-tmpdir-cleanup` 标 `stabilize-test-tmpdir-cleanup` complete → 原样跑 t1（静态 → typecheck → 定向 vitest 6 文件 192 passed 且隔离 TMPDIR 三类残留 0 → 定向 gradle `BoundHomeReconnectTest` 7 tests 0 failed/errors 且 `/tmp/bound-home-reconnect*` 增量 0 → 3 标记）→ `TC_T1_OK`。注意 t1 的 Kotlin before/after 计数是在全局 `/tmp` 上数的（`Java` 不读 TMPDIR），因此 t1 跑前不要清全局残留；若中途有别的进程新增确认后再判。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-tmpdir-cleanup
+        D=/tmp/test-tmpdir-cleanup
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-test-tmpdir-cleanup/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-test-tmpdir-cleanup.log"
+        python3 - <<'PY'
+        import subprocess
+        base = '29e09718'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+            'src/main/home/testkit.ts',
+            'src/main/home/access.test.ts',
+            'src/main/home/door.test.ts',
+            'src/main/home/remote-bind.test.ts',
+            'src/main/home/runtime.test.ts',
+            'src/main/home/speed-test.test.ts',
+            'src/main/home/protocol.test.ts',
+            'android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-test-tmpdir-cleanup/')]
+        assert not extra, extra
+        tk = open('src/main/home/testkit.ts').read()
+        assert 'rmSync' in tk and 'dispose(): void' in tk
+        assert tk.count("mkdtempSync(join(tmpdir(), 'desktop-home-')") == 1
+        itcount = {'access': 34, 'door': 13, 'remote-bind': 11, 'runtime': 26, 'speed-test': 15, 'protocol': 6}
+        for name, n in [('access', 3), ('door', 1), ('remote-bind', 2), ('runtime', 1), ('speed-test', 1)]:
+            s = open(f'src/main/home/{name}.test.ts').read()
+            assert s.count('.dispose()') >= n, (name, s.count('.dispose()'))
+            assert s.count("it('") == itcount[name], (name, s.count("it('"))
+        pt = open('src/main/home/protocol.test.ts').read()
+        assert 'rmSync' in pt and "mkdtempSync(join(tmpdir(), 'cfg-')" in pt and pt.count("it('") == 6
+        rt = open('src/main/home/runtime.test.ts').read()
+        assert "mkdtempSync(join(tmpdir(), 'ov-')" in rt and rt.count('rmSync(') >= 2
+        kt = open('android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt').read()
+        assert 'deleteRecursively' in kt and kt.count('@Test') == 7
+        diff = subprocess.run(['git', 'diff', base, '--', 'src/', 'android/'], capture_output=True, text=True, check=True).stdout
+        added = [l for l in diff.splitlines() if l.startswith('+') and not l.startswith('+++')]
+        assert not any('waitForTimeout' in l for l in added)
+        print('TC_STATIC_OK')
+        PY
+        npm run typecheck
+        rm -rf "$D/t1-tmp"
+        mkdir -p "$D/t1-tmp"
+        TMPDIR="$D/t1-tmp" npx vitest run src/main/home/access.test.ts src/main/home/door.test.ts src/main/home/remote-bind.test.ts src/main/home/runtime.test.ts src/main/home/speed-test.test.ts src/main/home/protocol.test.ts > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+6 passed \(6\)' "$D/t1-vitest.log"
+        grep -qE 'Tests[[:space:]]+192 passed \(192\)' "$D/t1-vitest.log"
+        n=$(find "$D/t1-tmp" -maxdepth 1 -type d \( -name 'desktop-home-*' -o -name 'cfg-*' -o -name 'ov-*' \) | wc -l)
+        test "$n" = 0
+        echo TC_VITEST_TMPDIR_CLEAN
+        before=$(ls -d /tmp/bound-home-reconnect* 2>/dev/null | wc -l)
+        env JAVA_HOME="$HOME/.sdkman/candidates/java/21.0.12+1.1-tem" android/gradlew -p android/core test --tests work.keepwriting.core.BoundHomeReconnectTest --console=plain > "$D/t1-gradle.log" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$D/t1-gradle.log"
+        python3 - <<'PY'
+        import xml.etree.ElementTree as ET
+        r = ET.parse('android/core/build/test-results/test/TEST-work.keepwriting.core.BoundHomeReconnectTest.xml').getroot()
+        assert r.attrib.get('tests') == '7' and r.attrib.get('failures') == '0' and r.attrib.get('errors') == '0', r.attrib
+        print('TC_KOTLIN_TESTS_OK')
+        PY
+        after=$(ls -d /tmp/bound-home-reconnect* 2>/dev/null | wc -l)
+        test "$before" = "$after"
+        echo TC_KOTLIN_TMPDIR_CLEAN
+        for m in TC_OLD_LEAKS TC_NEW_CLEAN TC_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo TC_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 8 个本单文件（`src/main/home/{testkit,access.test,door.test,remote-bind.test,runtime.test,speed-test.test,protocol.test}.ts` 与 `android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt`）与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`tools/`、`docs/`、`e2e/`、`scripts/`、`playwright.config.ts`、`vitest.config.mts`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；本单不改 e2e spec，t1 不跑 e2e）。期望：vitest **189 passed (189) / 2710 passed (2710)**、core **156 文件 / 1603 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-tmpdir-cleanup
+        D=/tmp/test-tmpdir-cleanup
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-test-tmpdir-cleanup/evidence/impl
+        LOG="$EI/repro-test-tmpdir-cleanup.log"
+        python3 - <<'PY'
+        import subprocess
+        base = '29e09718'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+            'src/main/home/testkit.ts',
+            'src/main/home/access.test.ts',
+            'src/main/home/door.test.ts',
+            'src/main/home/remote-bind.test.ts',
+            'src/main/home/runtime.test.ts',
+            'src/main/home/speed-test.test.ts',
+            'src/main/home/protocol.test.ts',
+            'android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-test-tmpdir-cleanup/')]
+        assert not extra, extra
+        tk = open('src/main/home/testkit.ts').read()
+        assert 'rmSync' in tk and 'dispose(): void' in tk
+        for name, n in [('access', 3), ('door', 1), ('remote-bind', 2), ('runtime', 1), ('speed-test', 1)]:
+            s = open(f'src/main/home/{name}.test.ts').read()
+            assert s.count('.dispose()') >= n, (name, s.count('.dispose()'))
+        pt = open('src/main/home/protocol.test.ts').read()
+        assert 'rmSync' in pt and "mkdtempSync(join(tmpdir(), 'cfg-')" in pt
+        rt = open('src/main/home/runtime.test.ts').read()
+        assert "mkdtempSync(join(tmpdir(), 'ov-')" in rt and rt.count('rmSync(') >= 2
+        kt = open('android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt').read()
+        assert 'deleteRecursively' in kt and kt.count('@Test') == 7
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-test-tmpdir-cleanup/evidence/impl/repro-test-tmpdir-cleanup.log').read().splitlines()
+        for m in ('TC_OLD_LEAKS', 'TC_NEW_CLEAN', 'TC_ALL_OK'):
+            assert m in lines, m
+        print('TC_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/main/home/(testkit|access\.test|door\.test|remote-bind\.test|runtime\.test|speed-test\.test|protocol\.test)\.ts|android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest\.kt|\.strict-spec-driven/changes/fix-test-tmpdir-cleanup/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech tools docs e2e scripts playwright.config.ts vitest.config.mts | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+189 passed \(189\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2710 passed \(2710\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 156 and tests >= 1603 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-test-tmpdir-cleanup > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

@@ -309,6 +309,7 @@ type client struct {
 	cert   tls.Certificate
 	cookie string
 	source string // 非空时走本机入口并带此来源地址的 PROXY 头
+	direct bool   // 走同机直连入口，不带 PROXY 头；优先于 source
 	cache  tls.ClientSessionCache
 	maxTLS uint16
 }
@@ -347,6 +348,9 @@ func proxyHeaderBytes(src string) []byte {
 }
 
 func (c *client) dial(ctx context.Context) (net.Conn, error) {
+	if c.direct {
+		return (&net.Dialer{}).DialContext(ctx, "tcp4", c.r.run.direct)
+	}
 	if c.source == "" {
 		return (&net.Dialer{}).DialContext(ctx, "tcp4", c.r.run.lan)
 	}

@@ -22,7 +22,10 @@ class HomeDirectoryTest {
     private val net = TestNetwork()
 
     @AfterTest
-    fun tearDown() = servers.forEach { it.close() }
+    fun tearDown() {
+        servers.forEach { it.close() }
+        dir.toFile().deleteRecursively()
+    }
 
     private fun service(url: String, port: Int, lan: String = "192.168.77.1") =
         """{"url":"$url","auth":"mtls","routes":[{"kind":"lan","dial":"$lan:$port"},{"kind":"relay","dial":"203.0.113.10:$port"},{"kind":"carrier-pigeon","dial":"x"},{"kind":"tailscale","dial":"${TestPki.HOST}:$port"}]}"""

@@ -379,7 +379,7 @@ categories:
     tostring-stringdecoder-db3104:
       title: 收子进程 / 主进程流式输出别逐块 toString：跨块的多字节字符会乱码，用 StringDecoder
       status: active
-      occurrences: 1
+      occurrences: 3
       path: .strict-spec-driven/lessons/coding/tostring-stringdecoder-db3104.yaml
   documentation:
     lesson-3b67c3:
@@ -844,7 +844,7 @@ categories:
     junit-tempdir-10cc90:
       title: 被测对象在后台线程写文件时不要用 JUnit 的 @TempDir：用例结束删目录会和写入撞车，偶发变红
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/junit-tempdir-10cc90.yaml
     lesson-b4c0a1:
       title: 源码结构断言锁守卫条件时，只断言子串「仍在」挡不住把守卫关掉：条件整行锁定，并用关掉守卫的变异验证
@@ -869,7 +869,7 @@ categories:
     dom-04ecd5:
       title: 固定等待、固定拍数或「一段时间没在动」的静止窗口都不能证明异步更新已落地：要等持久状态变化（文本、DOM 条件、与更新前基准帧不同）
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/dom-04ecd5.yaml
     e2e-98a647:
       title: e2e 轮询「一段时间内有无变化」时每轮只采样一小段、两轮之间有空隙会漏掉更新：要在页面内连续采样、不留空隙
@@ -996,6 +996,31 @@ categories:
       status: promoted
       occurrences: 2
       path: .strict-spec-driven/lessons/testing/expect-ms-tobelessthan-75-deadline-79fd7c.yaml
+    lesson-0e79c0:
+      title: 回归门的期望计数按本单基点实况取：照抄上一单的数字，基点前进后会过期，回归全绿也打红
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-0e79c0.yaml
+    lesson-1d6b8f:
+      title: 用短字符串「不含」来断言某条数据没有残留时，同一文件里的随机十六进制值会偶然含有它
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-1d6b8f.yaml
+    join-166f8a:
+      title: 流式块拼日志再查子串的断言不得插分隔符：join 换行会把跨块哨兵隔断成假绿
+      status: active
+      occurrences: 2
+      path: .strict-spec-driven/lessons/testing/join-166f8a.yaml
+    lesson-0e0dc0:
+      title: 变异演练不要写成无限循环；超时必须结束整个进程组，并确认没有残留子进程
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-0e0dc0.yaml
+    test-it-it-edc01e:
+      title: 静态计数断言与对照探针须同一口径、阈值按同一表达式在改后代码上实数：test( / it( 按任意位置子串计与按行首匹配结果不同，子串还会命中字符串字面量里的 it('
+      status: active
+      occurrences: 3
+      path: .strict-spec-driven/lessons/testing/test-it-it-edc01e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1330,8 +1355,13 @@ categories:
     git-diff-name-only-base-paths-change-exclude-984f66:
       title: 范围与红线门的 git diff --name-only base -- paths：不限定路径会扫到 change 目录自身文本，限定到目录会把允许文件算进去——范围门列允许文件、红线门用 :(exclude) 排除允许文件，并在提交实现后的树上实跑一次
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/tooling/git-diff-name-only-base-paths-change-exclude-984f66.yaml
+    apply-patch-git-diff-w-2d4ff2:
+      title: apply_patch 的上下文行按空白容错匹配并按补丁文本回写：代码块被脚本整体缩进 / 包裹后再打补丁，上下文行缩进必须按文件现状逐字写；改后对包裹块跑缩进核，git diff -w 发现不了缩进丢失
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/apply-patch-git-diff-w-2d4ff2.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

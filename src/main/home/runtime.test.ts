@@ -60,6 +60,7 @@ beforeEach(async () => {
 afterEach(() => {
   running.forEach((r) => r.close())
   home.close()
+  pc.dispose()
 })
 
 async function runtime(roots = [homeCA.cert]): Promise<HomeRuntime> {
@@ -302,6 +303,34 @@ describe('绑定后', () => {
   })
 })
 
+describe('连接路线测速（route-speed-test）', () => {
+  it('开始与结束都通知界面，不断开连接、不重新连接；退出后清空', async () => {
+    const r = await bound()
+    const logs = parts.map((p) => [...p.log])
+    const before = r.view()
+    steps.length = 0
+    expect([r.startSpeedTest(), r.startSpeedTest(), r.speedTest().phase]).toEqual([true, false, 'running'])
+    r.cancelSpeedTest()
+    expect([r.speedTest().phase, r.speedTest().results, r.startSpeedTest()]).toEqual(['cancelled', [], false])
+    expect(r.speedTest().cooldownMs).toBeGreaterThan(29_000)
+    expect(r.view().speedTest).toMatchObject({ phase: 'cancelled', results: [] })
+    expect(steps).toHaveLength(2)
+    expect(r.view()).toMatchObject({ route: before.route, routePreference: before.routePreference, routeProblem: before.routeProblem })
+    expect([parts.map((p) => p.log), switched]).toEqual([logs, 1])
+    r.close()
+    expect(r.speedTest()).toEqual({ phase: 'idle', results: [], fastest: null, fastestTtfb: null, cooldownMs: 0 })
+  })
+
+  it('没有绑定，或正在解除绑定时不能开始', async () => {
+    expect((await runtime()).startSpeedTest()).toBe(false)
+    const r = await bound()
+    const leaving = r.unbind()
+    expect(r.startSpeedTest()).toBe(false)
+    await leaving
+    expect([r.startSpeedTest(), r.speedTest().phase]).toEqual([false, 'idle'])
+  })
+})
+
 // [req:desktop-home-access#route-visible]
 describe('路线选择（manual-route-choice）', () => {
   const closes = (): number[] => parts.map((p) => p.log.filter((l) => l === 'close').length)
@@ -467,16 +496,21 @@ describe('路线失败的说明', () => {
 
 describe('测试替身只在未打包时生效（desktop-secrets-need-os-keyring）', () => {
   it('打包后忽略开关', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'ov-')), 'o.json')
-    writeFileSync(path, JSON.stringify({ roots: ['x'], dial: { 'a:1': 2 } }))
-    expect(testHomeOverrides(true, [`${TEST_HOME_ARG}${path}`])).toBeNull()
-    expect(testHomeOverrides(false, [])).toBeNull()
-    const o = testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!
-    expect(o.dial).toEqual({ 'a:1': 2 })
-    const sealed = await o.vault!.seal('秘密')
-    expect(sealed.toString('utf8')).not.toContain('秘密')
-    expect(await o.vault!.open(sealed)).toBe('秘密')
-    writeFileSync(path, JSON.stringify({ roots: [], dial: {}, systemVault: true }))
-    expect(testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!.vault).toBeNull()
+    const root = mkdtempSync(join(tmpdir(), 'ov-'))
+    const path = join(root, 'o.json')
+    try {
+      writeFileSync(path, JSON.stringify({ roots: ['x'], dial: { 'a:1': 2 } }))
+      expect(testHomeOverrides(true, [`${TEST_HOME_ARG}${path}`])).toBeNull()
+      expect(testHomeOverrides(false, [])).toBeNull()
+      const o = testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!
+      expect(o.dial).toEqual({ 'a:1': 2 })
+      const sealed = await o.vault!.seal('秘密')
+      expect(sealed.toString('utf8')).not.toContain('秘密')
+      expect(await o.vault!.open(sealed)).toBe('秘密')
+      writeFileSync(path, JSON.stringify({ roots: [], dial: {}, systemVault: true }))
+      expect(testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!.vault).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

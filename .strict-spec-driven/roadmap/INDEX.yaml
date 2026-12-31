@@ -23,3 +23,7 @@ milestones:
     title: 像素小镇九：闲暇——天气与每日小事、钓鱼、季节节日
     path: roadmap/milestones/pixel-town-leisure.yaml
     status: proposed
+  v1-28-0:
+    title: dsh-anywhere 1.28.0：Windows 本机登记与同机 LAN 回环修复、连接路线测速与路线失败诊断增强
+    path: roadmap/milestones/v1-28-0.yaml
+    status: complete

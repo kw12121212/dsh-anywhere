@@ -1,4 +1,4 @@
-// 主进程与渲染页共用的类型，不依赖 Node。
+// 主进程与渲染页共用的类型与写法，不依赖 Node。
 
 export type RouteKind = 'lan' | 'relay' | 'tailscale'
 
@@ -53,4 +53,45 @@ export interface HomeProblem {
   kind: HomeProblemKind
   retryAfterSeconds?: number
   route?: RouteKind
+}
+
+// 连接路线测速（route-speed-test）。状态会交给界面，不含主机名、地址、端口、证书与会话。
+export type SpeedTestPhase = 'idle' | 'running' | 'done' | 'cancelled'
+export type SpeedTestFailure = RouteFailure
+
+export interface SpeedTestSuccess {
+  route: RouteKind
+  ok: true
+  // 从拨号到核对完证书。
+  connectMs: number
+  // 各次请求首字节耗时的中位数。
+  ttfbMs: number
+  requests: number
+  bytesPerResponse: number
+  bytesPerSec: number
+}
+
+export interface SpeedTestFailureResult {
+  route: RouteKind
+  ok: false
+  reason: SpeedTestFailure
+}
+
+export type SpeedTestRouteResult = SpeedTestSuccess | SpeedTestFailureResult
+
+// results 成功的在前，按平均速度从快到慢；失败的在后。只在 done 时有内容。
+export interface SpeedTestState {
+  phase: SpeedTestPhase
+  results: SpeedTestRouteResult[]
+  // 平均速度第一与首字节最快的路线。
+  fastest: RouteKind | null
+  fastestTtfb: RouteKind | null
+  // 还要多久才能再次开始，读取时计算。
+  cooldownMs: number
+}
+
+// speedText 是平均速度的写法，各界面一致。
+export function speedText(bytesPerSec: number): string {
+  if (bytesPerSec < 1000) return `${bytesPerSec} B/s`
+  return bytesPerSec < 1_000_000 ? `${(bytesPerSec / 1000).toFixed(1)} KB/s` : `${(bytesPerSec / 1_000_000).toFixed(1)} MB/s`
 }

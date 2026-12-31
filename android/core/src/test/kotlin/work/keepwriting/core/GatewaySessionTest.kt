@@ -23,7 +23,10 @@ class GatewaySessionTest {
     init { vault.prompts.set(0) }
 
     @AfterTest
-    fun tearDown() = gateway.close()
+    fun tearDown() {
+        gateway.close()
+        phone.dispose()
+    }
 
     private fun logins() = gateway.codes.size
     private fun response(status: Int, body: String) = HttpSocket.Response(status, emptyList(), body.toByteArray())
@@ -47,14 +50,18 @@ class GatewaySessionTest {
     @Test
     fun firstLoginAfterEnrollmentNeedsNoSecondConfirmation() {
         val fresh = Phone(gateway, keys)
-        val e = fresh.enrollment()
-        val grant = e.request {}
-        assertFailsWith<IllegalStateException> { fresh.session.login(grant) }
-        e.finish(grant)
-        fresh.session.login(grant)
-        assertEquals(1, fresh.vault.prompts.get())
-        assertNotNull(fresh.session.cookieFor(url))
-        assertFailsWith<IllegalStateException>("用过即清除") { fresh.session.login(grant) }
+        try {
+            val e = fresh.enrollment()
+            val grant = e.request {}
+            assertFailsWith<IllegalStateException> { fresh.session.login(grant) }
+            e.finish(grant)
+            fresh.session.login(grant)
+            assertEquals(1, fresh.vault.prompts.get())
+            assertNotNull(fresh.session.cookieFor(url))
+            assertFailsWith<IllegalStateException>("用过即清除") { fresh.session.login(grant) }
+        } finally {
+            fresh.dispose()
+        }
     }
 
     @Test
@@ -248,11 +255,15 @@ class GatewaySessionTest {
     @Test
     fun unregisteredPhoneDoesNotConnect() {
         val stranger = Phone(gateway, SoftKeys())
-        for (run in listOf<() -> Unit>({ stranger.session.login() }, { stranger.session.status() }, { stranger.session.renewIfDue() })) {
-            assertTrue(assertFailsWith<GatewayException> { run() }.error.needsRebinding)
+        try {
+            for (run in listOf<() -> Unit>({ stranger.session.login() }, { stranger.session.status() }, { stranger.session.renewIfDue() })) {
+                assertTrue(assertFailsWith<GatewayException> { run() }.error.needsRebinding)
+            }
+            assertEquals(0, stranger.dials.size)
+            assertEquals(0, stranger.vault.prompts.get())
+        } finally {
+            stranger.dispose()
         }
-        assertEquals(0, stranger.dials.size)
-        assertEquals(0, stranger.vault.prompts.get())
     }
 
     @Test

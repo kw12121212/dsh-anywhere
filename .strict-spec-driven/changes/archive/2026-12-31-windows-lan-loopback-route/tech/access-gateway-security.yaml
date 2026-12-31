@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: access-gateway-security
+operations:
+  ADDED: {}
+  MODIFIED:
+    gateway-loopback-requires-proxy-header:
+      strength: MUST
+      statement: 供中转与 tailscale serve 使用的本机入口 127.0.0.1:13081 必须强制要求 PROXY protocol v2 头；局域网入口 13080 不得解析该头；来源地址不得参与授权。新增仅绑定 tcp4 127.0.0.1:13085 的同机直连受信入口：它属于 dsh 受信入口，复用与 13080/13081 相同的服务端证书、设备 CA 客户端证书校验、规范主机名/Host/路径判定、TOTP 会话、审计与限流口径，但不解析也不要求 PROXY v2 头，来源地址取连接本身 127.0.0.1；不得绑定 0.0.0.0、局域网或 tailnet 地址，不新增 tailnet 或中转映射；该入口监听失败只记录错误并继续，不得拖垮 13080/13081 等其他入口。例外不变：远程一次性登记专用临时入口 127.0.0.1:13083（窗口期内存在）同样强制 PROXY v2 头，所有请求仍须一次性 token、ECDSA 持有证明、配对码承诺与终端人工确认。本机其他进程可伪造 PROXY 头，因此来源记录仅作审计、不提高对本机进程的信任；13085 回环来源同样只用于限流审计，设备证书与 TOTP 仍是准入条件。
+      rationale: 同机直连的桌面端无法访问 WSL 绑定在局域网地址上的 13080，而 127.0.0.1 可达；新增仅回环的直连受信入口不改变 13081 给中转/tailnet 使用的 PROXY v2 语义，也不把来源当授权；入口本身仍走与 13080 相同的 TLS/设备证书/TOTP/审计限流，所以本机其他进程可连但无证书与 TOTP 无法通过；监听失败非致命以免端口冲突拖垮现有入口；保留既有 13080/13083 条款避免回归。
+      enforcement:
+        method: test
+        detail: 本机入口 13081 无头断开；局域网入口 13080 发送该头得不到 TLS 握手；远程登记口 13083 缺少或不合法 PROXY 头在 TLS 前断开；任意 tailnet 来源的请求缺少有效 token、私钥证明或配对码承诺都被拒绝且不签发，来源不同不改变校验；来源地址出现在审计事件中但不作为拒绝/放行条件。13085 回环直连入口无 PROXY 头可完成 TLS 握手，但仍必须有效设备证书与 TOTP；仅监听 127.0.0.1，传入非回环地址不绑定；来源取连接本身 127.0.0.1 并同口径审计限流；13085 被占用/监听失败时 13080/13081 等其他入口仍可服务。
+  REMOVED: {}

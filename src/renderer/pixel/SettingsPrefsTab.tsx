@@ -5,9 +5,10 @@
 // 连接路线（home-route-manual-selection）：读写主进程里唯一的路线偏好，同样不受只读宿主限制。
 // 与顶栏静音按钮是同一偏好的两个入口，监听 dsh-pixel-sound / storage 事件重读存储，面板开着时也不拿旧值（规格 pixel-office-sound-mute）。
 import { useEffect, useRef, useState } from 'preact/hooks'
-import { routeTextIn } from '../../main/home/messages'
-import type { RoutePreference } from '../../main/home/types'
-import type { PixelCallResult, PixelHomeRoute } from '../../main/pixel-channels'
+import { routeProblemText, routeTextIn } from '../../main/home/messages'
+import { speedText } from '../../main/home/types'
+import type { RoutePreference, SpeedTestRouteResult, SpeedTestState } from '../../main/home/types'
+import type { PixelCallResult, PixelHomeRoute, PixelSpeedTestAction } from '../../main/pixel-channels'
 import type { PixelTeamPayload } from './env'
 import { formatManageError, SETTINGS_STRINGS } from './i18n'
 import {
@@ -487,14 +488,26 @@ const HOME_ROUTE_REFRESH_MS = 2_000
 function HomeRouteSection({ lang }: { lang: Lang }): preact.JSX.Element {
   const t = SETTINGS_STRINGS[lang]
   const [homeRoute, setHomeRoute] = useState<PixelHomeRoute | null>(null)
+  const [speed, setSpeed] = useState<SpeedTestState | null>(null)
   const [notSaved, setNotSaved] = useState(false)
   // 只采用最后一次读取的结果：保存之前发出的读取可能晚到，里面还是旧偏好
   const latest = useRef(0)
 
   const refresh = async (): Promise<void> => {
     const mine = ++latest.current
-    const next = (await window.dshPixel?.getHomeRoute?.().catch(() => null)) ?? null
-    if (mine === latest.current) setHomeRoute(next)
+    const [next, nextSpeed] = await Promise.all([
+      window.dshPixel?.getHomeRoute?.().catch(() => null),
+      window.dshPixel?.homeSpeedTest?.('status').catch(() => null)
+    ])
+    if (mine !== latest.current) return
+    setHomeRoute(next ?? null)
+    setSpeed(nextSpeed ?? null)
+  }
+
+  const testSpeed = async (action: PixelSpeedTestAction): Promise<void> => {
+    const mine = ++latest.current
+    const next = await window.dshPixel?.homeSpeedTest?.(action).catch(() => null)
+    if (next != null && mine === latest.current) setSpeed(next)
   }
 
   useEffect(() => {
@@ -573,6 +586,55 @@ function HomeRouteSection({ lang }: { lang: Lang }): preact.JSX.Element {
           )}
         </div>
       )}
+      <HomeSpeedTest lang={lang} registered={selectable} state={speed} act={(action) => void testSpeed(action)} />
     </section>
+  )
+}
+
+interface HomeSpeedTestProps {
+  lang: Lang
+  registered: boolean
+  state: SpeedTestState | null
+  act(action: PixelSpeedTestAction): void
+}
+
+// 连接路线测速（route-speed-test）：能不能开始由主进程决定；进度、结果与剩余冷却随上面的定时读取更新。
+function HomeSpeedTest({ lang, registered, state, act }: HomeSpeedTestProps): preact.JSX.Element {
+  const t = SETTINGS_STRINGS[lang]
+  const running = state?.phase === 'running'
+  const cooling = !running && state !== null && state.cooldownMs > 0
+  const describe = (r: SpeedTestRouteResult): string => {
+    if (!r.ok) return routeTextIn(routeProblemText({ failures: { [r.route]: r.reason } })!, lang)
+    const marks = [r.route === state?.fastest && t.homeSpeedTestFastest, r.route === state?.fastestTtfb && t.homeSpeedTestFastestTtfb]
+    return [t.homeSpeedTestResult(t.homeRouteOptions[r.route], r.connectMs, r.ttfbMs, speedText(r.bytesPerSec)), ...marks.filter((m) => m !== false)].join(' · ')
+  }
+  return (
+    <div data-testid="home-speed-test">
+      <div class="pixel-manage-panel__toolbar">
+        {running && registered ? (
+          <button type="button" data-testid="home-speed-test-cancel" onClick={() => act('cancel')}>
+            {t.homeSpeedTestCancel}
+          </button>
+        ) : (
+          <button type="button" disabled={!registered || state === null || running || cooling} data-testid="home-speed-test-start" onClick={() => act('start')}>
+            {t.homeSpeedTestStart}
+          </button>
+        )}
+      </div>
+      <p role="status" data-testid="home-speed-test-status">
+        {!registered ? t.homeSpeedTestDisabled : running ? t.homeSpeedTestRunning : state?.phase === 'cancelled' && t.homeSpeedTestCancelled}
+      </p>
+      {registered && state !== null && state.results.length > 0 && (
+        <ul class="pixel-manage-panel__items" data-testid="home-speed-test-results">
+          {state.results.map((r) => (
+            <li key={r.route} data-testid={`home-speed-test-${r.route}`}>
+              {describe(r)}
+            </li>
+          ))}
+        </ul>
+      )}
+      {registered && cooling && <p data-testid="home-speed-test-cooldown">{t.homeSpeedTestCooldown(Math.ceil(state.cooldownMs / 1000))}</p>}
+      {registered && <p data-testid="home-speed-test-hint">{t.homeSpeedTestHint}</p>}
+    </div>
   )
 }

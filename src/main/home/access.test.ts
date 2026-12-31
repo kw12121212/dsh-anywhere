@@ -3,7 +3,7 @@ import type { KeyObject } from 'node:crypto'
 import { connect as tcp } from 'node:net'
 import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import { BindError } from './access'
 import type { HomeAccess } from './access'
 import { EnrollError } from './enroll'
@@ -34,7 +34,10 @@ beforeEach(async () => {
   home = await FakeHome.start()
   pc = new Computer(home)
 })
-afterEach(() => home.close())
+afterEach(() => {
+  home.close()
+  pc.dispose()
+})
 
 const READY = { kind: 'ready' }
 const problem = (kind: string, more: object = {}): object => ({ kind: 'problem', problem: { kind, ...more } })
@@ -128,6 +131,7 @@ describe('绑定（bind-by-paste、enrollment-checked）', () => {
   it('对方不是家里时不提交注册码', async () => {
     const stranger = await FakeHome.start(serverLeaf(publicCA))
     const other = new Computer(stranger)
+    onTestFinished(() => other.dispose())
     expect(await reasonOf((await other.access()).bind(CODE).run(ignore))).toBe('not-home')
     expect(stranger.seen).toEqual([])
     stranger.close()
@@ -199,6 +203,7 @@ describe('绑定（bind-by-paste、enrollment-checked）', () => {
     expect(await access.checkIn()).toEqual(READY)
 
     const fresh = new Computer(home)
+    onTestFinished(() => fresh.dispose())
     fresh.now = pc.now + 60_000
     mkdirSync(join(fresh.dir, 'device.json', '占位'), { recursive: true })
     const first = await fresh.access()

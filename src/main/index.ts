@@ -954,7 +954,9 @@ if (app.requestSingleInstanceLock()) {
       cancelBindHome: () => home!.cancelBind(),
       unbindHome: () => home!.unbind(),
       setHomeRoute: (preference) => home!.setRoutePreference(preference),
-      retryHome: () => home!.retryNow()
+      retryHome: () => home!.retryNow(),
+      startHomeSpeedTest: () => home!.startSpeedTest(),
+      cancelHomeSpeedTest: () => home!.cancelSpeedTest()
     })
     // 当前连接的 origin（离线库 / 队列 / 附件目录都按源隔离）；未配置或地址非法时为 null，各离线通道据此返回默认值。
     const currentOrigin = (): string | null => {
@@ -987,6 +989,11 @@ if (app.requestSingleInstanceLock()) {
         },
         setHomeRoute: (preference) => home!.setRoutePreference(preference).ok,
         retryHome: () => home!.retryNow(),
+        homeSpeedTest: (action) => {
+          if (action === 'start') home!.startSpeedTest()
+          else if (action === 'cancel') home!.cancelSpeedTest()
+          return home!.speedTest()
+        },
         fetchFile: async (filePath) => {
           const baseUrl = pixelConnection?.baseUrl()
           const connection = pixelConnection

@@ -1,7 +1,7 @@
 // 远程登记的保存与回滚（desktop-home-access/bind-by-paste、enrollment-checked）：家里激活之前一切照旧。
 import { mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest'
 import type { BindError, HomeAccess } from './access'
 import type { EnrollError } from './enroll'
 import { sendOver } from './http'
@@ -15,7 +15,10 @@ beforeEach(async () => {
   home = await FakeHome.start()
   pc = new Computer(home)
 })
-afterEach(() => home.close())
+afterEach(() => {
+  home.close()
+  pc.dispose()
+})
 
 const OLD = '0011223344556601'
 const NEW = '0011223344556602'
@@ -67,6 +70,7 @@ describe('远程登记的保存与回滚（bind-by-paste、enrollment-checked）
 
     // 没有激活就不算成功
     const other = new Computer(home)
+    onTestFinished(() => other.dispose())
     const fresh = await other.access()
     home.ackReply = (ok) => ({ status: 200, body: JSON.stringify({ ...ok, activated: false }) })
     expect(await reasonOf(fresh.bind(REMOTE_CODE).run(ignore))).toBe('not-confirmed')

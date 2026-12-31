@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: android-route-failure-diagnostics
+open: []
+resolved:
+  - id: requirement-problem
+    question: 老板 2026-12-30 的手机问题是什么、为什么需要先做诊断增强？
+    context: 手机固定「公网中转」快速失败（设置页显示连接失败），自动模式可经 Tailscale 使用；现有 RouteFailure 只保留分类（OTHER），原始异常被丢弃，无法判断失败在 DNS、TCP、TLS 握手还是证书校验，也无法区分对端关闭、网络路径中断或证书问题。
+    answer: 老板 2026-12-30 指出手机固定公网中转连接失败、自动模式（显示走 Tailscale）可用，报错非常快；要求先增加诊断增强以获得详细问题再修复，不能只停在「连接失败」。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 诊断增强后要得到哪些信息、从哪里看？
+    context: 在不新增网关与界面暴露面的前提下，把失败阶段、异常类型、耗时与网络上下文送到现有诊断渠道，供家里诊断服务查看。
+    answer: Android 路线失败时上报路线与偏好模式、失败分类、阶段（DNS/TCP/TLS/证书/超时/不可用）、异常类型链与脱敏后错误信息、尝试耗时、网络类型（Wi-Fi/移动数据等）、系统 VPN 是否存在与内置 Tailscale 状态（本 App 内嵌 tstunnel 为进程内 SOCKS5 回环，无 VpnService、无 exit node）；只经现有诊断上报落到 diagserve 的 issue 与事件（breadcrumbs），不新增 App 页面或导出；不含地址、主机名、凭据、Cookie、证书或密钥；未配置且未绑定诊断时零行为。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 这项增强的触发依据是什么、与固定公网中转修复的关系？
+    context: 1.28.0 milestone 与老板指示要求先诊断后修复。
+    answer: 老板 2026-12-30 经 Chief 转达：先把路线失败诊断增强作为 1.28.0 优先项立项，拿到详细异常后再确定原因并修复；诊断增强排在固定公网中转修复之前，修复本身尚未立项。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些事情明确不做？
+    context: 避免借诊断增强扩大范围、改选路或动网关与手机设置。
+    answer: 不改变选路行为、顺序、偏好、重试、超时与连接结果；不改 Electron 桌面端、diagserve 协议或部署、网关、证书、准入、前门或监听；不新增 App 界面/设置/导出；不要求老板关闭内置 Tailscale、改手机网络/VPN/设置、重装或清数据；不猜修固定公网中转。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 「路线失败」指什么、「阶段」如何界定？
+    context: 需要明确哪些失败计入、阶段如何从尝试过程与异常推导。
+    answer: 路线失败指被判定并进入 RouteStatus.failures 的失败（含固定与自动偏好、整轮超时的在途路线、固定路线不可用）；被取消或竞速落败而关闭的尝试不计。阶段按失败发生位置：拨号阶段的解析/连接失败为 dns 或 tcp，进入 TLS 握手后为 tls，异常链含证书类为 certificate，整轮到达上限记 timeout，无路线可拨记 unavailable，其余 other；同时保留既有 RouteFailure 分类。
+    status: resolved
+    kind: requirement
+    answered_by: human

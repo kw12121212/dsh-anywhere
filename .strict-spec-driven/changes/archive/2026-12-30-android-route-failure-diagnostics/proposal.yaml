@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: android-route-failure-diagnostics
+  status: proposed
+  lane: full
+summary:
+  what:
+    - Android 端在路线选择失败时记录详细诊断信息并经现有诊断上报渠道送往家里诊断服务：路线（lan/relay/tailscale）、偏好模式（自动或固定路线）、失败分类（timeout/refused/dns/untrusted/other/unavailable）、阶段（dns、tcp、tls、certificate、timeout、unavailable、other）、异常类型链、脱敏后的异常消息、每次尝试耗时、网络类型、系统 VPN 是否存在、内置 Tailscale 隧道状态。
+    - core 的 HomeConnector 在判定路线失败时产出结构化失败信息（由 Attempt 跟踪阶段与单调耗时），HomeDirectory 与 HomeAccess 以可选回调透传（默认空），既有选路行为、顺序、偏好、粘住与连接结果不变。
+    - AppGraph 将回调接入 DiagnosticsManager 与网络/隧道上下文；DiagnosticsManager 新增 recordRouteFailure，message 用稳定可聚合短标题，详情逐行写入现有 DiagReport 的 breadcrumbs，沿用现有诊断队列、端点开关、脱敏与批量发送。
+    - 报告内容只含白名单字段与脱敏文本：不出现任何地址、主机名、IP、端口、URL、凭据、Cookie、设备证书、私钥、聊天内容或异常原文中的敏感片段；同一会话按（路线、阶段、失败分类、异常首类、网络类型）去重并设会话上限 16 条，被取消/竞速落败的尝试不上报。
+    - 不新增网关端点、不改 diagserve 协议或部署、不改证书/准入、不新增 App 页面或导出；诊断端点未配置且未绑定家里时零行为（不生成、不落盘、不发送）。
+    - 只上报 dsh 服务端口（dsh 默认 13080）的路线失败：HomeAccess 沿用 onStatus 的端口过滤把 onRouteFailure 限定到 dsh 端口；发现、更新、诊断端口（默认 18791）的路线失败不触发回调、不占去重槽或会话计数，避免诊断上报自身递归与 18791 失败吞掉 dsh 失败。
+  why:
+    - 2026-12-30 老板手机固定「公网中转」快速失败（连接失败），自动模式可经 Tailscale 使用；现有 RouteFailure 只保留分类（OTHER），原始异常被丢弃，无法判断失败在 DNS、TCP、TLS 握手还是证书校验，也无法区分对端关闭、网络路径中断或证书问题。
+    - 老板明确要求先增加诊断增强、获得详细问题后再修，不猜修；1.28.0 milestone 已把 android-route-failure-diagnostics 立为优先项，排在固定公网中转修复之前。
+    - 只读排查确认 Android 内置 Tailscale 是进程内 SOCKS5 回环（无 VpnService、无 exit node），公网中转走系统直连，内置 Tailscale 连接不接管公网流量；仍需要真实异常记录来定性。
+scope:
+  in:
+    - Android core：RouteFailureInfo、阶段模型与脱敏格式化（新文件 RouteFailureDiagnostics.kt）；HomeConnector 阶段与耗时跟踪、onRouteFailure 回调与在记录 failures 处上报；HomeDirectory、HomeAccess 透传可选回调（默认空）。
+    - Android app：AppGraph 接线（onRouteFailure → DiagnosticsManager.recordRouteFailure，带网络与隧道上下文）；网络类型、系统 VPN、内置 TunnelManager 状态采集；DiagnosticsManager 增加 recordRouteFailure、去重与会话上限、breadcrumbs 入队；端点未配置且未绑定时零行为。
+    - 规格与技术标准：delta-spec 在 diagnostics-reporting 新增 route-failure-diagnostics 条款；delta-tech 在 diagnostics 标准新增路线失败诊断规则（字段白名单、脱敏、去重上限、被动非阻塞）。
+    - 测试：core 单测（阶段/异常链/耗时/取消不上报/脱敏/偏好/超时/去重/稳定标题与 breadcrumbs/门控与上限）；app 单测（网络上下文映射）；既有选路与诊断测试不回归。
+  out:
+    - 不改路线选择算法、路线顺序、偏好、粘住、重试、超时、连接结果或证书信任；不做固定公网中转修复（待真实诊断结果后另立 change）。
+    - 不改 Electron/桌面端、不改 diagserve 服务端、网关、证书、准入、13080/13081/13083/13084、前门与部署。
+    - 不新增 App 界面、设置项或导出；不把诊断详情写进本地日志或新文件；不收集任何地址、主机名、凭据、证书或聊天内容。
+    - 不要求用户关闭内置 Tailscale、改手机网络/VPN/设置、重装或清数据；真机复现由老板在装上带增强的构建后配合。
+unchanged_behavior:
+  - 路线选择行为与状态、偏好保存、粘住顺序、超时与错误分类、连接与证书校验结果不变。
+  - 诊断上报配置、端点开关、队列、批量、脱敏与发送语义不变；未配置且未绑定诊断端点时零行为。
+  - 既有 diagserve 接口协议与数据模型（issues/events 与 breadcrumbs 字段）不变，报告仍落到现有 issue 与事件列表。
+roadmap:
+  milestone: v1-28-0
+  planned_change: android-route-failure-diagnostics

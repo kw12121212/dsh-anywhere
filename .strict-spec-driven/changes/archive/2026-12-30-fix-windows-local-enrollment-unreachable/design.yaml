@@ -1,0 +1,49 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-windows-local-enrollment-unreachable
+approach:
+  - 规格与文档：delta-spec MODIFIED access-gateway/home-only-enrollment（本地窗口本地回环中继限定与场景）、desktop-home-access/bind-by-paste（本地回退的 TLS 守卫与场景，带入全部既有场景）；delta-tech MODIFIED electron-layout-security/home-traffic-through-local-door（本地码允许同机回环回退，仍只核对家里证书、不出示设备证书）；docs/public-access-runbook.md 与 tools/dsh-authgw/RUNBOOK.md 更新 13082 监听/回环中继说明与同机 Windows+WSL 排障。
+  - 修复 A（onboard 本地窗口回环中继，tools/dsh-authgw）：`onboard` 本地（非 --remote）窗口在 ready 事件解析登记码后，仅当 lanHost 是非回环的私有 IPv4（`net.ParseIP(lanHost)` 成功、`To4()!=nil`、`IsPrivate()` 且 `!IsLoopback()`）时，才在运行命令的进程内起 `startEnrollmentLoopback`：只监听 tcp4 127.0.0.1:13082，目标为登记码中 lan 主机的 13082（`net.JoinHostPort(lanHost, enrollPort)`）；`startEnrollmentLoopback` 自身拒绝 listen 与 upstream 相同（自环）。accept 后对每条连接做双向原始字节转发（io.Copy），不终止 TLS、不解析/不记录内容、不改登记协议/校验/审计；只把连接来源暴露为本地回环到现有网关登记口。关闭分两种：取消/超时/中断/退出调用 `Close()` 立即关闭监听并强关所有活动连接（1 秒内不可连）；正常登记完成（收到 done）调用 `CloseGraceful(d)`：先立即关闭监听拒新连接，再最多等待 d（500ms，严格 <1s）让已在途的连接把上游已写出的 HTTP 200 登记响应/EOF 完整传给客户端，最后强关剩余连接，避免截断刚签发的证书链与动态码响应。`--remote` 绝不启动回环中继。绑定失败（如 127.0.0.1:13082 已被占用）只提示并继续本地窗口（局域网客户端仍可用），不监听任何非回环地址。
+  - 修复 B（桌面端本地回退，src/main/home/enroll.ts）：无 enrollhost 的本地码先试 config.lan.host:13082；只有当这次连接在 `post()` 内、完成受信 TLS 核对（`verified = true`）之前的建连/TLS 阶段因连接类失败（timeout/refused/DNS/other，绝不含 untrusted/not-home）失败时，才再试固定 127.0.0.1:13082 一次（常量 `LOOPBACK_HOST`）；回退判定必须放在 `post()` 内 verified 之前的建连/TLS 阶段，不得在 `post()` 外仅凭 `EnrollError('unreachable')` 判定；`cancelled === true` 或 `config.lan.host === '127.0.0.1'` 时不回退。回退连接仍以同一 config.host 作为规范主机名与 Host/SNI，使用内置家里根证书（home trust）且不出示设备证书，核对通过后才提交注册码；若首次已通过 TLS 核对（注册码已提交、传输失败或服务端返回 HTTP 403 not_lan 等响应）或证书不受信任，则不回退；回退也失败时时序/错误映射保持现有 unreachable/not-home 语义；含 enrollhost 的远程码完全走原 13083 路径，永不试用 127.0.0.1。
+  - 部署与安全边界：不改网关守护进程代码/监听集合（13080/13081/13084）、13083 远程登记与映射、证书/设备名单/准入/前门/80/90/95/frp/ACL/SSH/防火墙/Redmi/Android；不增加对外端口。修复生效需要更新 GAMEPC 上的 dsh-authgw 可执行文件（新 `onboard` 子命令提供回环中继；正在运行的网关服务进程无需为本修复重启，替换/部署另行批准）与新版 Windows 桌面端；在部署前旧问题仍存在，可用 `--remote` 作为临时替代（非本 change 修复）。
+  - 测试与验收：Go 单测覆盖中继转发、双向字节、监听立即拒新连、正常完成路径 CloseGraceful 排空不丢响应（上游写响应后延迟关闭仍完整送达）、取消/超时立即强关、自环 listen==upstream 拒绝、仅非回环私有 IPv4 lanHost 启动、仅本地/远程不启动；Electron 单测覆盖局域网失败后回环成功、untrusted 不回退、已核对后失败（含 TLS 后传输出错与 HTTP 403 not_lan）不回退、远程码不回退、回退仍用家里根+规范主机名且不带设备证书、lan.host 为 127.0.0.1 或 cancelled 时不回退；变异演练（M1–M5，含正常完成强关截断响应的 M5）；per-change 回归 590B（含 Go 5 项、Electron、Android core 等）；范围/干净树门；实际 Windows+WSL 同机登记在部署获得批准后在 GAMEPC 验收（本环境无法模拟 Windows 宿主，仅能单测/回环测试）。
+  - 根因（已复现，只读证据）：GAMEPC 的 WSL 为 mirrored 网络；Windows 桌面端本地登记只拨登记码里的局域网地址 <局域网IP>:13082；WSL 内 `ss` 显示 13082 在 <局域网IP> 监听；WSL 自己连 <局域网IP>:13082 成功，但 Windows 宿主 `curl.exe` 到 <局域网IP>:13082/13080/18791 均超时，而 Windows 到 127.0.0.1:18791（WSL diagserve）与 127.0.0.1:13080（WSL dsh-web 回环）可达、127.0.0.1:13082 被拒（未绑回环）。因此是“WSL 绑在共享局域网 IP 的监听无法被同机 Windows 宿主访问”+“桌面端本地登记没有回环回退、onboard 本地窗口没有回环中继”的产品缺陷；与代理/防火墙/操作无关。
+decisions:
+  loopback-relay-on-onboard:
+    decision: 只在本地（非 --remote）`onboard` 窗口期间、且登记码 lanHost 为非回环私有 IPv4 时，由 onboard 进程监听 tcp4 127.0.0.1:13082 并原样 TCP 转发到该 lanHost:13082；startEnrollmentLoopback 拒绝 listen==upstream 自环。取消/超时/中断/退出用 Close() 立即关监听并强关连接；正常收到 done 用 CloseGraceful(≤500ms，严格 <1s)：先立即关监听拒新连接，再等已在途连接把上游已写的 HTTP 200 登记响应/EOF 传完，最后强关剩余。--remote 不创建；lanHost 不是非回环私有 IPv4 时静默不启动（不污染输出、不让测试 rig 占用宿主端口）；绑定失败只提示不阻断局域网客户端。
+    rationale: 同机 Windows 宿主只能经共享回环访问 WSL 监听；在 onboard 进程加回环中继可复用正在运行的网关 13082 监听，无需改守护进程/重启/新增对外端口；窗口与本地码限定把暴露面限制在本机 5 分钟内。两步关闭避免网关已写回并落盘的 HTTP 200 登记响应在 onboard 收到 done 后被 RST 截断（产生孤儿设备/客户端 interrupted），同时保证监听仍立刻关闭、1 秒内不可连。自环与非私有地址守卫防止误绑宿主端口或把回环中继变成任意上游代理。
+  desktop-local-fallback-tls-guard:
+    decision: 桌面端本地码先连局域网地址；只有在 post() 内、完成受信 TLS 核对（verified=true）之前的建连/TLS 阶段因连接类失败（不是 untrusted/not-home）时才回退：以同一规范主机名/家里根证书、不带设备证书再试 127.0.0.1:13082 一次；不得在 post() 外按 EnrollError('unreachable') 判定（TLS 核对后的 HTTP 403 not_lan 也映射为 unreachable）。cancelled===true 或 config.lan.host==='127.0.0.1' 时不回退；已核对后失败（含 TLS 握手后传输失败、403 not_lan）、untrusted 或远程码都不回退；只有核对通过才提交注册码。
+    rationale: 回退是同一台机器上的传输路径修复，不能变成放宽校验或证书降级；TLS 已核对之后出现的 unreachable（如 HTTP 403 not_lan）绝不能触发第二跳，否则回退会把已建立的受信核对绕过。把判断放在 post() 的 verified=true 之前是唯一能按阶段区分的点；仅连接类失败才换目标，远程码走 Tailscale 13083 不受影响。
+  no-gateway-daemon-change:
+    decision: 不改 tools/dsh-authgw 的 gateway/serve 路径、监听集合、证书/准入、13080/13081/13084 与 13083 远程映射；修复只在 onboard 客户端侧与桌面端；更新后的 dsh-authgw 二进制用于 onboard，网关守护进程不需要为本修复重启（部署另行批准）。
+    rationale: 最小化生产影响与回退面；当前 13082 监听由网关守护进程提供且工作正常，缺失的是同机回环路径；onboard 进程可独立实现中继。
+  remote-and-other-platforms-unchanged:
+    decision: 远程码（enrollhost）只经系统 Tailscale 连 13083，绝不尝试 127.0.0.1；Android/iOS 与 Mac/Linux 桌面端行为不变（桌面端仅当本机局域网地址连不上时才多试一次回环，仍走同一 TLS 守卫）。
+    rationale: 老板问题只在 Windows 同机 WSL 场景；不改已验证的远程两段确认与其他平台；回退逻辑对 Mac/Linux 是无害的同机兜底且不放宽安全。
+  no-delta-scene:
+    decision: 不新增/修改场景（delta-scene 无）。
+    rationale: 本修复只改同一本地登记流程的传输可达性，不新增/改变任何角色、主流程步骤或异常流程；现有场景与测试覆盖登记本身，规格/技术标准增量已表达新约束。
+  windows-lan-route-out-of-scope:
+    decision: 不修复 Windows 同机日常 LAN 路线（<局域网IP>:13080、发现/更新/诊断）不可达的问题；在风险中记录：同机 Windows 桌面端自动会走 relay/Tailscale，固定 LAN 仍可能失败；若需修复另立 change。
+    rationale: 老板本次明确的是本机登记 bug；日常 LAN 路线需要新的网关回环端口/配置与更广的选路改动，另案评估以免本修复扩大网关与安全面。
+alternatives:
+  - option: 把网关守护进程的登记监听改绑 0.0.0.0 或同时加回环监听
+    reason: 需要更新并重启正在运行的网关守护进程、改监听配置与规格；影响面比 onboard 回环中继大，且当前守护进程不能轻易重启。
+  - option: 只改桌面端，让本地码直接拨 127.0.0.1:13082
+    reason: 当前 13082 只绑在局域网地址，127.0.0.1:13082 被拒；无服务端回环中继时纯客户端改地址不可能成功。
+  - option: 把登记码里的 lan 改成 127.0.0.1 或省略局域网地址
+    reason: 会让同一局域网里的 Mac/手机等其它客户端无法登记，且改变现有登记码契约，拒绝。
+  - option: 自动改用 --remote 远程登记代替本地登记
+    reason: 需要系统 Tailscale 已连接、额外 tailnet 13083 映射与 10 分钟人工窗口；它不能修复本地登记 bug，只作为老板临时替代。
+risks:
+  - 回环中继提升本机可达面：只在本地 onboard 窗口 5 分钟、只绑 127.0.0.1:13082、只对当前局域网登记口透传；登记仍需 token/证明/配对码/人确认；不记录内容；窗口结束关闭；若 127.0.0.1:13082 已被占用则只提示、不阻断局域网登记。
+  - 回退规则必须严格：只有 LAN 连接在 TLS 核对前失败且非 untrusted 才回退；已核对后失败/untrusted/远程码不回退；回环尝试仍校验家里根+规范主机名、不出示设备证书；测试与变异演练必须锁死。
+  - 本修复需更新 GAMEPC 的 dsh-authgw 可执行文件（onboard 行为）和 Windows 桌面端；旧二进制下问题仍存在；在批准部署前老板可用 `--remote`（需系统 Tailscale，临时窗口）作为替代；部署时核对二进制校验和行为，网关守护进程不需为本修复重启。
+  - WSL mirrored 与 Windows 宿主的真实链路无法在 Linux 开发环境直接复现；自动测试覆盖中继/回退逻辑和回环 TCP，真实 Windows 同机验收需在部署获批后在 GAMEPC 做一次（新码不贴群）。
+  - 正常完成时 onboard 收到 done 后若立即强关活动连接，会截断网关刚写出的 HTTP 200 登记响应（设备已落盘但客户端报中断，产生孤儿设备）。已用 CloseGraceful(≤500ms) 排空 + TestEnrollmentLoopbackForwardsAndCloses 的完整字节断言 + M5 变异锁死；取消/超时/中断仍立即强关。
+  - 回环中继只能对非回环私有 IPv4 lanHost 启动且拒绝 listen==upstream（自环）；否则既有 rig_test 的 lan=127.0.0.1:18791 会占用宿主 127.0.0.1:13082 并形成无限自转发。测试覆盖跳过与拒绝两种情况。
+  - 桌面端回退若在 post() 外按 EnrollError('unreachable') 判定，会把 TLS 核对后服务端返回的 HTTP 403 not_lan 误判为建连失败而在已核对后回退 127.0.0.1:13082，违反 TLS 守卫。已要求回退判定放在 post() 内 verified=true 之前，测试同时覆盖 TLS 后传输失败与 403 not_lan 两种情况。
+  - 同机 Windows 日常 LAN 路线（<局域网IP>:13080、发现/更新/诊断）在 WSL mirrored 下同样不可达；本修复只解决本地登记；自动模式可走 relay/Tailscale，固定 LAN 可能失败，需在发布说明/后续单中说明。

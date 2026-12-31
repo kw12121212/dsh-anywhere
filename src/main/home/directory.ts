@@ -93,6 +93,11 @@ export class HomeDirectory {
     return this.discovery?.dsh.port ?? DSH_PORT
   }
 
+  // dshRoutes 是 dsh 现在可走的路线，供测速使用；不刷新发现内容。
+  get dshRoutes(): Route[] {
+    return this.target(this.config.host, this.dshPort)?.routes ?? []
+  }
+
   // fetched 供界面显示获取时间，以及是否在用旧地址。
   get fetched(): { atMs: number; stale: boolean } | null {
     return this.cache === null ? null : { atMs: this.cache.fetchedAtMs, stale: !this.fresh(this.cache) }
@@ -135,18 +140,18 @@ export class HomeDirectory {
     return { discovery, body: r.body, etag: headerOf(r, 'etag'), fetchedAtMs: this.clock() }
   }
 
-  // target 决定哪个端口能走哪些路线、经 Tailscale 时认哪种证书（verified-routes 的信任表）。
+  // target 决定哪个端口能走哪些路线、经 Tailscale 时认哪种证书（verified-routes 的信任表），以及局域网路线能否改走同机入口（只有 dsh 能）。
   private target(host: string, port: number): HomeTarget | null {
     if (host !== this.config.host) return null
     const d = this.discovery
-    if (d !== null && port === d.dsh.port) return { routes: d.dsh.routes, systemTrustOnTailscale: false }
+    if (d !== null && port === d.dsh.port) return { routes: d.dsh.routes, systemTrustOnTailscale: false, lanLoopback: true }
     // 还没取得过发现内容：按约定端口访问 dsh，主机取自配置
-    if (d === null && port === DSH_PORT) return { routes: this.configured(DSH_PORT), systemTrustOnTailscale: false }
+    if (d === null && port === DSH_PORT) return { routes: this.configured(DSH_PORT), systemTrustOnTailscale: false, lanLoopback: true }
     const found = d === null ? [] : ([d.updates, d.diagnostics].find((s) => s.port === port)?.routes ?? [])
-    if (port !== this.config.port) return found.length === 0 ? null : { routes: found, systemTrustOnTailscale: true }
+    if (port !== this.config.port) return found.length === 0 ? null : { routes: found, systemTrustOnTailscale: true, lanLoopback: false }
     // 发现入口：以用户填的配置为准，配置没写的路线用发现内容补上
     const own = this.configured()
-    return { routes: byPreference([...own, ...found.filter((f) => !own.some((o) => o.kind === f.kind))]), systemTrustOnTailscale: true }
+    return { routes: byPreference([...own, ...found.filter((f) => !own.some((o) => o.kind === f.kind))]), systemTrustOnTailscale: true, lanLoopback: false }
   }
 
   private configured(port?: number): Route[] {

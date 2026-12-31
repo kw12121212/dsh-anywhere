@@ -37,7 +37,10 @@ class HomeAccessTest {
     init { gateway.now = { now } }
 
     @AfterTest
-    fun tearDown() = gateway.close()
+    fun tearDown() {
+        gateway.close()
+        dir.toFile().deleteRecursively()
+    }
 
     private fun service(path: String, port: Int) =
         """{"url":"https://${TestPki.HOST}:$port$path","routes":[{"kind":"lan","dial":"$lan:$port"},{"kind":"relay","dial":"$relay:$port"},{"kind":"tailscale","dial":"${TestPki.HOST}:$port"}]}"""

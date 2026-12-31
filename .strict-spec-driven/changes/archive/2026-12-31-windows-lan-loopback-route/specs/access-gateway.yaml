@@ -1,0 +1,37 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: access-gateway
+operations:
+  ADDED: {}
+  MODIFIED:
+    real-source-address:
+      strength: MUST
+      statement: 本机入口 127.0.0.1:13081（供中转与 tailscale serve）只接受以合法 PROXY protocol v2 头开始的连接，否则立即断开，来源地址取自该头。局域网入口取自连接本身。供同机桌面端直连的受信回环入口 127.0.0.1:13085 不解析也不要求 PROXY protocol v2 头，来源地址取连接本身（127.0.0.1）；它复用与 13080/13081 相同的服务端证书、设备 CA 客户端证书校验、规范主机名/Host/路径判定、TOTP 登录与会话、审计与限流口径，仅绑定 tcp4 127.0.0.1，不得绑定外部地址或新增 tailnet/中转映射；其监听失败只记录错误并继续，不影响其他入口。来源地址只用于限流和审计，客户端请求头里自报的地址无效，来源也不得参与授权。
+      scenarios:
+        missing-proxy-header:
+          - GIVEN: 连接本机入口 127.0.0.1:13081 但没有 PROXY 头
+          - WHEN: 直接发起 TLS
+          - THEN: 连接被断开，不完成握手
+        loopback-direct-source:
+          - GIVEN: 连接 127.0.0.1:13085 且不发送 PROXY 头
+          - WHEN: 出示有效设备证书并通过 TOTP 后请求 dsh
+          - THEN: 连接成功，来源按连接本身 127.0.0.1 记入限流与审计，服务端证书/主机名/Host/路径判定与 13080 同口径
+        loopback-direct-requires-device:
+          - GIVEN: 连接 127.0.0.1:13085 但缺少设备证书或 TOTP 无效
+          - WHEN: 发起 TLS 或请求
+          - THEN: 按与 13080 相同口径拒绝（无有效证书不完成握手，TOTP 无效不放行）
+    device-certificate-required:
+      strength: MUST
+      statement: 全部常驻入口（局域网 13080、本机 PROXY 入口 13081 与本机直连入口 13085）都要求客户端出示家里设备 CA 签发、用途为客户端认证的证书；没有证书、签发者不对或用途不对时 TLS 连接失败，不返回任何 HTTP 内容。证书合法但设备已吊销、已过期或查不到时，返回 403 与错误码 device_revoked、device_expired、device_unknown，且不访问 dsh。该判断对每个请求都生效，恢复 TLS 会话也不能绕过。
+      scenarios:
+        no-certificate:
+          - GIVEN: 客户端没有设备证书
+          - WHEN: 连接任一常驻入口
+          - THEN: TLS 连接失败，收不到 HTTP 响应
+        revoked-resumed-session:
+          - GIVEN: 设备已登录并缓存了 TLS 会话
+          - WHEN: 设备被吊销后用缓存会话重连
+          - THEN: 得到 403 device_revoked，dsh 没有收到请求
+  REMOVED: {}

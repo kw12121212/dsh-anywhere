@@ -1,6 +1,7 @@
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { _electron as electron, expect, test, type ElectronApplication, type Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
@@ -24,8 +25,9 @@ async function launchApp(userDataDir: string, xdgDir: string, extraArgs: string[
     env: cleanEnv(xdgDir),
     timeout: 30_000
   })
+  const decoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
   app.process().stderr?.on('data', (chunk: Buffer) => {
-    mainStderr.set(app, ((mainStderr.get(app) ?? '') + chunk.toString()).slice(-4000))
+    mainStderr.set(app, ((mainStderr.get(app) ?? '') + decoder.write(chunk)).slice(-4000))
   })
   return app
 }
@@ -462,17 +464,18 @@ test.describe('Electron 双模式切换（electron-mode-switcher）', () => {
       await pixelPage2.waitForLoadState('domcontentloaded')
       await expect(pixelPage2.getByTestId('connection-status')).toHaveAttribute('data-status', 'online', { timeout: 15_000 })
 
-      // 校验 pixel preload 正式暴露面精确 31 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
+      // 校验 pixel preload 正式暴露面精确 32 键（不含 --dsh-test-offline-sim 测试键）且无 window.dsh
       // 【适配理由：pixel-town-harvest 新增本机收获标记接口 getHarvested / markHarvested，像素页暴露面 21 → 23；
       //  electron-offline-first 新增 5 个只读写主进程本地离线库 / 队列 / 附件目录的通道，23 → 28；
-      //  home-route-manual-selection 新增 3 个本机连接路线接口，28 → 31；断言仍要求键数精确】
+      //  home-route-manual-selection 新增 3 个本机连接路线接口，28 → 31；
+      //  home-route-speed-test 新增 1 个连接路线测速接口，31 → 32；断言仍要求键数精确】
       const surface = await pixelPage2.evaluate(() => ({
         hasDsh: 'dsh' in window,
         pixelKeys: Object.keys((window as unknown as { dshPixel?: Record<string, unknown> }).dshPixel ?? {}).filter(
           (k) => k !== 'offlineSetSimulated'
         ).length
       }))
-      expect(surface).toEqual({ hasDsh: false, pixelKeys: 31 })
+      expect(surface).toEqual({ hasDsh: false, pixelKeys: 32 })
 
       // config.json 未被污染且仅含 harnessURL
       expect(JSON.parse(readFileSync(join(userDataDir, 'config.json'), 'utf8'))).toEqual({ harnessURL: fake.baseURL })

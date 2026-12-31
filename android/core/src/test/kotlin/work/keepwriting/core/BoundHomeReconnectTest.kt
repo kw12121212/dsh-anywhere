@@ -36,7 +36,10 @@ class BoundHomeReconnectTest {
     init { gateway.now = { now } }
 
     @AfterTest
-    fun tearDown() = gateway.close()
+    fun tearDown() {
+        gateway.close()
+        dir.toFile().deleteRecursively()
+    }
 
     private val home: HomeAccess by lazy {
         val identity = DeviceIdentity(dir, keys, vault)

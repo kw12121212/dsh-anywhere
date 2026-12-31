@@ -1,5 +1,6 @@
 package work.keepwriting.dshanywhere
 
+import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotNull
@@ -10,6 +11,7 @@ import work.keepwriting.core.ChatReadingAnchor
 import work.keepwriting.core.ChatRender
 import work.keepwriting.core.DsbotApi
 import work.keepwriting.core.Json
+import java.io.File
 import java.nio.file.Files
 
 /** 用真实控制器 + 手动投递应答：读取与更早页请求都先扣住，由用例决定到达次序。 */
@@ -17,7 +19,17 @@ class HydrationAnchorTest {
     class Req(val payload: String, val cb: (DsbotApi.Result) -> Unit)
     val reads = ArrayDeque<Req>()
     val apis = ArrayDeque<Req>()
-    fun store(kind: String, id: String, row: String) = ReadingAnchorStore(Files.createTempDirectory("p5").toFile()).apply {
+    /** 本用例建的全局临时目录（p5 / p5-purge）与 ReadingAnchorStore；@AfterEach 先等各自的写线程排空，再逐个删目录，不留到 /tmp。 */
+    private val tmpDirs = mutableListOf<File>()
+    private val stores = mutableListOf<ReadingAnchorStore>()
+    fun tmp(name: String): File = Files.createTempDirectory(name).toFile().also { tmpDirs += it }
+    fun newStore(dir: File): ReadingAnchorStore = ReadingAnchorStore(dir).also { stores += it }
+    @AfterEach fun cleanTmpDirs() {
+        stores.forEach { it.awaitWrites() } // 写线程会在目录被删后重建它（write 建临时文件），先等已排队的写盘跑完
+        tmpDirs.forEach { it.deleteRecursively() }
+        tmpDirs.clear(); stores.clear()
+    }
+    fun store(kind: String, id: String, row: String) = newStore(tmp("p5")).apply {
         save(null, ChatReadingAnchor.Anchor(kind, id, row, 0, false))
     }
     fun page(range: IntRange, cur: Int?, sessionId: String = "s"): DsbotApi.Result {
@@ -75,7 +87,7 @@ class HydrationAnchorTest {
 
     @Test fun saveScrollAnchorPersistsStableSeqKeyAndBottom() {
         // fix-android-anchor-persist-on-scroll：滚动期防抖与 onDispose 都经 saveScrollAnchor 落盘——离底存稳定键（s<seq>）与偏移、贴底只存 atBottom
-        val store = ReadingAnchorStore(Files.createTempDirectory("p5").toFile())
+        val store = newStore(tmp("p5"))
         val c = ChatController(api = { _, _, _ -> }, execute = { it.run() }, readApi = { _, p, cb -> reads.add(Req(p, cb)) }, readingAnchors = store)
         c.open("A")
         reads.removeFirst().cb(page(5..10, 5))
@@ -93,8 +105,8 @@ class HydrationAnchorTest {
     }
 
     @Test fun purgeKeepsSameOriginAuthority() {
-        val dir = Files.createTempDirectory("p5-purge").toFile()
-        val s = ReadingAnchorStore(dir)
+        val dir = tmp("p5-purge")
+        val s = newStore(dir)
         s.save("10.0.2.2:13100", ChatReadingAnchor.Anchor("bot", "A", "s5", 0, false))
         s.save("10.0.2.2:13100", ChatReadingAnchor.Anchor("bot", "B", "s6", 0, false))
         s.purgeOtherOrigins("http://10.0.2.2:13100")

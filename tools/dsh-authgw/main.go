@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -31,9 +32,10 @@ const (
 	exitUsage   = 2
 
 	// 固定地址：不提供参数，避免把网关绑到公网或指向别的上游。
-	loopbackListen = "127.0.0.1:13081"
-	upstreamAddr   = "127.0.0.1:13080"
-	lanRetry       = 5 * time.Second
+	loopbackListen       = "127.0.0.1:13081"
+	loopbackDirectListen = "127.0.0.1:13085"
+	upstreamAddr         = "127.0.0.1:13080"
+	lanRetry             = 5 * time.Second
 )
 
 var nowFunc = time.Now
@@ -82,7 +84,9 @@ const serveUsage = `dsh-authgw serve — 运行网关
   --launch-url    wrap 写出的 dsh 启动地址文件
   --config-line   给新设备的地址配置，例如 dsh1;origin=https://…:18791;lan=…:18791;relay=…:18791
 
-固定地址: 本机入口 127.0.0.1:13081（必须带 PROXY protocol v2 头），上游 127.0.0.1:13080
+固定地址: 本机入口 127.0.0.1:13081（必须带 PROXY protocol v2 头），
+          同机直连入口 127.0.0.1:13085（不带 PROXY 头，仅回环；监听失败不影响其他入口），
+          上游 127.0.0.1:13080
 `
 
 const onboardUsage = `dsh-authgw onboard — 登记一台新设备
@@ -240,7 +244,7 @@ func (c cli) init(args []string) int {
 
 type serveConfig struct {
 	lan, enroll, remoteEnroll         string
-	loopback, upstream                string
+	loopback, direct, upstream        string // direct 为空时不开同机直连入口
 	host, tlsCert, tlsKey, upstreamCA string
 	launchURL, configLine, state      string
 }
@@ -265,7 +269,7 @@ func (c cli) serve(args []string) int {
 	}
 	ctx, stop := signalContext()
 	defer stop()
-	err = runGateway(ctx, serveConfig{lan: *lan, enroll: net.JoinHostPort(lanIP, enrollPort), remoteEnroll: remoteEnrollListen, loopback: loopbackListen, upstream: upstreamAddr,
+	err = runGateway(ctx, serveConfig{lan: *lan, enroll: net.JoinHostPort(lanIP, enrollPort), remoteEnroll: remoteEnrollListen, loopback: loopbackListen, direct: loopbackDirectListen, upstream: upstreamAddr,
 		host: *host, tlsCert: *cert, tlsKey: *key, upstreamCA: *upCA, launchURL: *launch, configLine: *line, state: *state},
 		slog.New(slog.NewJSONHandler(c.err, nil)), nil)
 	if err != nil {
@@ -276,7 +280,17 @@ func (c cli) serve(args []string) int {
 
 type running struct {
 	loopback, lan string
+	direct        string // 空表示同机直连入口没有打开
 	gw            *gateway
+}
+
+// listenDirect 打开同机直连入口。只绑 IPv4 回环：它不经局域网入口，绑错地址就多出一个对外入口。
+func listenDirect(addr string) (net.Listener, error) {
+	ap, err := netip.ParseAddrPort(addr)
+	if err != nil || !ap.Addr().Is4() || !ap.Addr().IsLoopback() {
+		return nil, errors.New("不是 IPv4 回环地址")
+	}
+	return net.Listen("tcp4", addr)
 }
 
 // runGateway 运行到 ctx 取消。ready 供测试取得实际监听地址。
@@ -316,11 +330,22 @@ func runGateway(ctx context.Context, cfg serveConfig, log *slog.Logger, ready fu
 	}
 	srv := newHTTPServer(g)
 	defer srv.Close()
-	failed := make(chan error, 2)
+	failed := make(chan error, 3) // 每个入口一个：退出时没有人再读，容量不够会卡住 goroutine
 	serve := func(ln net.Listener, requireProxy bool) {
 		go func() { failed <- srv.Serve(tls.NewListener(newEdgeListener(ln, requireProxy), g.tlsConfig(cert))) }()
 	}
 	serve(loop, true)
+	// 同一台 Windows 上的桌面端连不到 WSL 的局域网地址，走这里；准入与局域网入口完全相同。
+	direct := ""
+	if cfg.direct != "" {
+		if ln, err := listenDirect(cfg.direct); err != nil {
+			log.Warn("loopback_direct_unavailable", "error", err.Error())
+		} else {
+			direct = ln.Addr().String()
+			log.Info("listening", "entry", "loopback_direct")
+			serve(ln, false)
+		}
+	}
 	go ctl.serve(ctx, sock)
 	// 开机时局域网地址可能还没就绪：反复尝试，不影响本机入口。
 	lanUp := make(chan string, 1)
@@ -345,7 +370,7 @@ func runGateway(ctx context.Context, cfg serveConfig, log *slog.Logger, ready fu
 	}()
 	log.Info("listening", "entry", "loopback")
 	if ready != nil {
-		ready(running{loop.Addr().String(), <-lanUp, g})
+		ready(running{loopback: loop.Addr().String(), lan: <-lanUp, direct: direct, gw: g})
 	}
 	select {
 	case <-ctx.Done():
@@ -400,6 +425,8 @@ func (c cli) onboard(args []string) int {
 	echo := newTerminalEcho(c.in)
 	defer echo.close()
 	var token string // 只用来在本地计算配对码承诺
+	var loopback *enrollmentLoopback
+	defer func() { loopback.Close() }()
 	err := controlCall(ctx, *state, controlRequest{Op: "enroll", Label: *label, SSH: *ssh, Remote: *remote}, func(e controlEvent) string {
 		switch e.Event {
 		case "ready":
@@ -420,6 +447,8 @@ func (c cli) onboard(args []string) int {
 				fmt.Fprintf(c.out, "远程一次性登记已打开（10 分钟内有效；已临时新增 tailnet 映射 %s）\n", remoteEnrollPort)
 				fmt.Fprintln(c.out, "下面这一行含一次性注册码：只经安全通道交给设备主人，不要发到群聊或写进日志。")
 			} else {
+				loopback = c.openLoopback(e.Code)
+				context.AfterFunc(ctx, loopback.Close) // 中断后还要等网关说明结果，回环先关
 				fmt.Fprintln(c.out, "新设备登记已打开（5 分钟内有效，只在家里局域网可用）")
 			}
 			if !*text {
@@ -463,6 +492,9 @@ func (c cli) onboard(args []string) int {
 		}
 		return ""
 	})
+	if err == nil {
+		loopback.CloseGraceful(enrollmentLoopbackDrain)
+	}
 	if reason := aborted.Load(); reason != nil {
 		err = *reason
 	}
@@ -478,6 +510,22 @@ func (c cli) onboard(args []string) int {
 		return c.fail("onboard", err)
 	}
 	return exitOK
+}
+
+// openLoopback 为同一台主机上的 Windows 桌面端打开回环中继（见 enrollmentLoopback），只用于本机登记。
+// 登记码里的局域网地址不是私有 IPv4 时不打开；打不开时只提示，局域网里的设备照常登记。
+func (c cli) openLoopback(code string) *enrollmentLoopback {
+	lanHost, _, _, err := parseCode(code)
+	ip := net.ParseIP(lanHost)
+	if err != nil || ip == nil || ip.To4() == nil || !ip.IsPrivate() || ip.IsLoopback() {
+		return nil
+	}
+	l, err := startEnrollmentLoopback(enrollmentLoopbackAddrs(lanHost))
+	if err != nil {
+		fmt.Fprintf(c.err, "dsh-authgw onboard: 无法监听 %s，同一台电脑上的 Windows 桌面端可能连不上；局域网登记不受影响\n", enrollmentLoopbackListen)
+		return nil
+	}
+	return l
 }
 
 // shortFingerprint 取前 16 个十六进制字符分组显示，便于和手机屏幕核对。

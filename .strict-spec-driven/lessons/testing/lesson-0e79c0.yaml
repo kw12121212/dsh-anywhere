@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-0e79c0
+  title: 回归门的期望计数按本单基点实况取：照抄上一单的数字，基点前进后会过期，回归全绿也打红
+category: testing
+status: active
+created_at: '2026-12-30T14:07:45.129Z'
+updated_at: '2026-12-30T14:07:45.129Z'
+context: fix-e2e-stream-stringdecoder 的 t2 门沿用了上一单（基点 085cd70f）的期望：vitest 183 文件 / 2595 tests、core 1570；本单基点 0f55dc28 期间 1.27.0 发版前的单新增 3 个测试文件、7 个既有文件增测（合计 +70）。
+observation: t2 attempt2：等窗通过、per-change 回归退出 0、vitest 186/2665、0 failed，但门第一条数字断言 grep "183 passed (183)" 不匹配，set -e 直接退出 T2_EXIT=1，未走到标记 / core XML / verify。逐文件对比本次与上一单的回归日志：+3 文件 +35、7 文件 +35 = +70，全在 085cd70f..0f55dc28 区间，本单零测试文件改动——是门的期望值过期，不是回归失败。代价：一次门失败、经 modify 后一次重跑（不算额度）、两次等窗（首次还撞外部争用超时 40 分钟）。
+takeaway: 写 / 派回归门时，vitest 文件数 / 用例数 / core tests 数等期望计数必须按本单基点实况取（在基点上数，或读该基点最近一次通过的回归日志），不要照抄上一单；基点比上次取数前进过（dev 刚发版或合入过别单）就先 git diff --name-status <旧基点>..<本单基点> -- '*.test.*' 看测试文件有无增减，有则重新取数；断言尽量用下限式（>= 基点实况）；门在数字断言处失败时先核回归日志的实况数字，再判是回归失败还是期望值过期。
+applies_when: 给新 change 写或派 t2 / 主仓回归门、需要填期望计数，且本单基点比上一次取数的基点前进过（dev 刚发版、合入过别单）时；或回归门在数字断言处失败时。
+occurrences:
+  - origin: fix-e2e-stream-stringdecoder
+    date: '2026-12-30'
+    evidence: fix-e2e-stream-stringdecoder：~/.local/share/dsh-handoff/fix-e2e-stream-stringdecoder/evidence/impl/t2/attempt2/T2_GATE_DEFECT.md、t2-failure-evidence.txt；架构师 modify 1063c88b 对齐 186/2665、core >=154/>=1584 后 attempt3 通过。

@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-test-tmpdir-cleanup-batch2
+approach:
+  - 让测试自己清剩余临时目录：`Phone` 加 `dispose()` 由 DeviceEnrollmentTest / GatewaySessionTest 的 `@AfterTest` 与局部实例清理；HomeAccessTest / HomeDirectoryTest `@AfterTest` 删目录；ServiceConfigTest / HomeSpeedTestTest / RouteFailureDiagnosticsTest 局部目录 try/finally；`release.test.mts` 的 5 个 `release-lock-*`、`lan-loopback.test.ts` 1 个、`home-roots.test.mts` 顶层 1 个用后清理；access/remote-bind 的局部 other/fresh 改 `onTestFinished`。探针对照旧留 97+7 → 新 0；t1 静态 + typecheck + 定向 vitest 5 文件（250 passed、隔离 TMPDIR 残留 0）+ core 全量（156/1603/0、全局 7 类残留增量 0）；t2 per-change 590B。
+decisions:
+  dispose-on-teardown-batch2:
+    decision: Kotlin 各类 `@AfterTest` 删目录 / 局部目录 try-finally；vitest 用 afterEach/afterAll/try-finally；access/remote-bind 用 `onTestFinished`
+    rationale: 临时目录归创建者清；afterEach/try-finally 覆盖断言失败路径；`onTestFinished` 在用例结束后必跑，替代写在用例末尾（失败时跳过）的清理。
+alternatives:
+  - option: 只改三个大头（Phone/HomeAccessTest/HomeDirectoryTest，去 91 个）
+    reason: 剩下 6 个（svc/no-roots/home-speed-test/route-failure）仍会每轮累积；顺手一起改，成本低。
+  - option: 每轮回归后脚本统一 rm
+    reason: 同上单：只治回归轮，单测运行仍泄漏；且前缀匹配 rm 有误删风险。
+risks:
+  - '`Phone.restart()` 返回共享同一 `dir` 的新实例——只能由持有目录的实例调一次 `dispose()`（与 `Computer` 的 `door` 共享目录同理）；`enrolledAndRestarted()` 得到的 `phone` 字段持有该目录，`@AfterTest` 调一次即可。'
+  - '`DeviceEnrollmentTest` 的 `reEnrollmentDropsSessionOfUnreadableRegistration` 在 `for (lostKey in listOf(false, true))` 循环里建 `Phone`——每轮都要 finally 清，不能只在循环后清一次。'
+  - '`home-roots.test.mts` 的 `dir` 是文件级常量，`afterAll` 一次清；`lan-loopback.test.ts` 的 `mkdtemp` 内联在 `HomeDirectory(...)` 第二参，需提出变量。'
+  - t2 per-change 590B 回归可能撞外部争用或既有 vitest 偶发；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。

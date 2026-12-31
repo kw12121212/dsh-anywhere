@@ -1,0 +1,21 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: ci-regression
+operations:
+  ADDED:
+    test-temp-dir-self-cleanup:
+      strength: SHOULD
+      statement: '测试（vitest 单测 / e2e、Android core JVM 测试）用 mkdtempSync / createTempDirectory 等自建的临时目录必须由测试自己删除，一轮回归结束后不留在 /tmp：vitest 里封装临时目录的测试夹具（如 home 测试的 Computer）提供 dispose()（rmSync(dir, { recursive: true, force: true })），由持有它的 afterEach 调用；用例内直接 mkdtemp 的（cfg-*、ov-* 等）把目录存成 root 并在 try/finally 里 rmSync(root)；Kotlin 测试在 @AfterTest 里 close 服务后 dir.toFile().deleteRecursively()。共用同一个目录的实例只由创建者删一次（如 door 测试里传 pc.dir 的 other 不调 dispose）；用例内局部实例的清理写在 finally / onTestFinished 里——只写在用例末尾时用例失败会各漏 1 个目录。边界：这是测试卫生约定，不改变被测产品行为，也不要求用 JUnit @TempDir（被测对象在后台线程写文件时会撞车，见 lesson junit-tempdir）；门的残留检查用隔离 TMPDIR 数该组测试的三类前缀残留为 0（JVM 不读 TMPDIR，Kotlin 侧用全局 /tmp 前缀前后计数差，或 -Djava.io.tmpdir 隔离并配 --no-daemon）。'
+      rationale: fix-e2e-secret-scan-split-streams 收口时核到 /tmp 留 232 个单测临时目录（desktop-home-* 216 / bound-home-reconnect* 14 / cfg-* 2），架构师基线：6 个 home 测试一轮留 110 个、BoundHomeReconnectTest 7 个测试留 7 个。fix-test-tmpdir-cleanup 落地：Computer 加 dispose()，access / door / remote-bind / runtime / speed-test 的 afterEach 或用例末调用，protocol 的 cfg-* 与 runtime 的 ov-* try/finally，BoundHomeReconnectTest @AfterTest 删目录；实施者探针（隔离 TMPDIR 旧 110 → 新 0；Kotlin 全局计数 21→28 即 +7 → 28→28）与铁匠 R1 真跑（6 文件三轮并发各留 0；core 全量 156/1603/0 下 bound-home-reconnect 留 0）一致；铁匠变异让 5 个用例断言失败时留 3 个 desktop-home-*（即上述「写在用例末尾」的三个局部实例）。残余（另开 L1）：core 每轮还留 97 个（phone 51 —— DeviceTestKit.kt:197 的 Phone 与 Computer 同型、home-access 31、discovery 9、其余 6），vitest 每轮还留 7 个（release-lock- 5、lan-loopback- 1、roots- 1）。
+      enforcement:
+        method: review
+        detail: 评审新建或改动测试时核对：① 测试自建的临时目录有对应的删除路径——夹具实例由 afterEach / 用例末 dispose()，用例内 mkdtemp 的在 try/finally 里 rmSync(root)，Kotlin 在 @AfterTest 里 close 后 deleteRecursively()；② 共用目录的实例只有创建者删一次；③ 用例内局部实例的清理在 finally / onTestFinished 里，不只在用例末尾（用例失败时会漏）；④ 对照证据含「隔离 TMPDIR 下该组测试跑完三类前缀残留 0」或「全局 /tmp 前缀计数前后相等」；⑤ 新增测试夹具类（如 Phone）时按同一约定补 dispose。
+      examples:
+        good:
+          - 'afterEach(() => { home.close(); pc.dispose() }); const root = mkdtempSync(join(tmpdir(), ''cfg-'')); try { … } finally { rmSync(root, { recursive: true, force: true }) }; @AfterTest fun tearDown() { gateway.close(); dir.toFile().deleteRecursively() }'
+        bad:
+          - const path = join(mkdtempSync(join(tmpdir(), 'ov-')), 'o.json'); …（用例结束不删）——每轮回归在 /tmp 留一个 ov-* 目录，长期堆成几百个测试残留；只在用例末尾 other.dispose() 而不在 finally 里，用例断言失败时也会漏
+  MODIFIED: {}
+  REMOVED: {}

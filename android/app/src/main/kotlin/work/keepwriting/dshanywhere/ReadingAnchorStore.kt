@@ -65,6 +65,9 @@ class ReadingAnchorStore(dir: File) {
     /** 记录数（诊断用）。 */
     fun size(): Int = synchronized(lock) { anchors.size }
 
+    /** 等已排队的写盘全部落盘（测试用：单线程 FIFO，投一个空任务并等它完成；不改任何读写行为）。 */
+    internal fun awaitWrites() { writer.submit {}.get() }
+
     private fun loadText(): String = try {
         if (file.isFile) file.readText(Charsets.UTF_8) else ""
     } catch (_: Exception) {

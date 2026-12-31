@@ -11,6 +11,7 @@ import { _electron as electron, expect, test, type ElectronApplication, type Pag
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
 import { seedPixelMode } from './pixel-mode'
 
@@ -60,7 +61,8 @@ interface SettingsSession {
   app: ElectronApplication
   page: Page
   userDataDir: string
-  mainStd: string[]
+  mainStdout: string[]
+  mainStderr: string[]
   consoleLogs: string[]
   payloadsOf(endpoint: string): Record<string, unknown>[]
   close(): Promise<void>
@@ -131,10 +133,13 @@ async function openSettingsSession(options: { readOnly?: boolean; withRecoveryAn
     env,
     timeout: 30_000
   })
-  const mainStd: string[] = []
+  const mainStdout: string[] = [] // stdout / stderr 分开收集：混放同一数组时，密钥跨块中间夹另一条流的块会被隔断漏查
+  const mainStderr: string[] = []
+  const stdoutDecoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
+  const stderrDecoder = new StringDecoder('utf8')
   const proc = app.process()
-  proc.stdout?.on('data', (d) => mainStd.push(String(d)))
-  proc.stderr?.on('data', (d) => mainStd.push(String(d)))
+  proc.stdout?.on('data', (d) => mainStdout.push(stdoutDecoder.write(d)))
+  proc.stderr?.on('data', (d) => mainStderr.push(stderrDecoder.write(d)))
 
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined
@@ -158,7 +163,8 @@ async function openSettingsSession(options: { readOnly?: boolean; withRecoveryAn
     app,
     page,
     userDataDir,
-    mainStd,
+    mainStdout,
+    mainStderr,
     consoleLogs,
     payloadsOf: (endpoint) => fake.apiRequests.filter((r) => r.endpoint === endpoint).map((r) => (r.payload ?? {}) as Record<string, unknown>),
     async close() {
@@ -374,9 +380,13 @@ test.describe('electron-office-settings-ui', () => {
         SENTINEL_MCP_ENV,
         SENTINEL_MCP_HDR
       ]
-      const joinedOut = [...s.mainStd, ...s.consoleLogs].join('\n')
+      const stdoutOut = s.mainStdout.join('')
+      const stderrOut = s.mainStderr.join('')
+      const consoleOut = s.consoleLogs.join('')
       for (const n of needles) {
-        expect(joinedOut).not.toContain(n)
+        expect(stdoutOut).not.toContain(n)
+        expect(stderrOut).not.toContain(n)
+        expect(consoleOut).not.toContain(n)
       }
       expect(scanDirForText(s.userDataDir, needles)).toEqual([])
     } finally {

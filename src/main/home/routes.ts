@@ -21,10 +21,11 @@ export interface Route {
 
 export const byPreference = (routes: Route[]): Route[] => [...routes].sort((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind))
 
-// 一个目标可走的路线；systemTrustOnTailscale 只对发现、更新、诊断为真。
+// 一个目标可走的路线；systemTrustOnTailscale 只对发现、更新、诊断为真，lanLoopback 只对 dsh 为真（见 LAN_LOOPBACK_PORT）。
 export interface HomeTarget {
   routes: Route[]
   systemTrustOnTailscale: boolean
+  lanLoopback?: boolean
 }
 
 // RouteError 表示没有一条路线可用；untrusted 非空表示这条公网路线或用户固定的路线上有人冒充家里。信息里不含任何地址。
@@ -55,9 +56,17 @@ export interface RouteTimings {
   staggerMs: readonly number[]
   stickyGraceMs: number
   deadlineMs: number
+  // 局域网地址最多等多久就改走同机入口；缺省 LAN_MAIN_BUDGET_MS。
+  lanMainBudgetMs?: number
 }
 
 export const ROUTE_TIMINGS: RouteTimings = { staggerMs: [800, 1200], stickyGraceMs: 3000, deadlineMs: 12_000 }
+
+// 网关在 WSL、桌面端在同一台 Windows 上时，局域网地址连不到，只有共用的回环能到：dsh 的局域网路线改走一次网关的同机入口。
+// 那里只有 dsh，准入与局域网入口相同；端口与 tools/dsh-authgw 的 loopbackDirectListen 一致。
+export const LAN_LOOPBACK_HOST = '127.0.0.1'
+export const LAN_LOOPBACK_PORT = 13085
+export const LAN_MAIN_BUDGET_MS = 5_000
 
 export type Dial = (host: string, port: number) => Socket
 
@@ -238,26 +247,52 @@ export class HomeConnector {
         const gap = gaps[next] ?? 0
         next += 1
         if (next === 2) onSecond()
+        // 先排好下一条：拨号可能同步失败，那时 failed 会改为立即开始它。
+        if (next < order.length) stagger = setTimeout(startNext, gap)
+        const sameMachine = (): void => attempt(route, LAN_LOOPBACK_HOST, LAN_LOOPBACK_PORT)
+        attempt(route, route.host, route.port, route.kind === 'lan' && target.lanLoopback === true ? sameMachine : undefined)
+      }
+      // attempt 为一条路线拨一次号。给了 fallback 时，核对证书之前的连接类失败或预算到期由它接手，不算这条路线失败。
+      const attempt = (route: Route, address: string, port: number, fallback?: () => void): void => {
         const mode = route.kind === 'tailscale' && target.systemTrustOnTailscale ? 'system' : 'home'
-        let attempt: ReturnType<typeof secureToHome>
+        const lost = (error: unknown): void => {
+          if (fallback !== undefined && classifyRouteError(error) !== 'untrusted') fallback()
+          else failed(route, error)
+        }
+        let dialed: ReturnType<typeof secureToHome>
         try {
-          attempt = secureToHome(this.dial(route.host, route.port), host, this.trust, mode)
+          dialed = secureToHome(this.dial(address, port), host, this.trust, mode)
         } catch (error) {
-          failed(route, error)
+          lost(error)
           return
         }
-        running.set(route, attempt.cancel)
-        attempt.ready.then(
+        let budget: ReturnType<typeof setTimeout> | undefined
+        const cancel = (): void => {
+          clearTimeout(budget)
+          dialed.cancel()
+        }
+        // 登记着的 cancel 表示这次拨号仍代表这条路线；被取消或被回退接替之后，迟到的结果一律作废。
+        const retire = (): boolean => {
+          clearTimeout(budget)
+          return !done && running.get(route) === cancel && running.delete(route)
+        }
+        running.set(route, cancel)
+        if (fallback !== undefined) {
+          budget = setTimeout(() => {
+            if (!retire()) return
+            fallback()
+            cancel()
+          }, this.timings.lanMainBudgetMs ?? LAN_MAIN_BUDGET_MS)
+        }
+        dialed.ready.then(
           (socket) => {
-            running.delete(route)
-            if (done) socket.destroy()
-            else settle(() => resolve({ route, socket }))
+            if (retire()) settle(() => resolve({ route, socket }))
+            else socket.destroy()
           },
           (error: unknown) => {
-            if (!done && running.delete(route)) failed(route, error)
+            if (retire()) lost(error)
           }
         )
-        if (next < order.length) stagger = setTimeout(startNext, gap)
       }
       const failed = (route: Route, error: unknown): void => {
         const failure = classifyRouteError(error)

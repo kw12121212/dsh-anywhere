@@ -4,6 +4,7 @@
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { StringDecoder } from 'node:string_decoder'
 import { _electron as electron, expect, test } from '@playwright/test'
 import type { ElectronApplication, Page } from '@playwright/test'
 import { FakeDsh, VALID_TOKEN } from './fake-dsh'
@@ -47,7 +48,8 @@ interface OpsSession {
   page: Page
   userDataDir: string
   consoleLogs: string[]
-  mainStd: string[]
+  mainStdout: string[]
+  mainStderr: string[]
   payloadsOf(endpoint: string): Record<string, unknown>[]
   close(): Promise<void>
 }
@@ -174,10 +176,13 @@ async function openOpsSession(options: { langEnv?: string; readOnly?: boolean; t
   env.XDG_CONFIG_HOME = userDataDir
   seedPixelMode(userDataDir)
   const app = await electron.launch({ args: ['.', OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
-  const mainStd: string[] = []
+  const mainStdout: string[] = [] // stdout / stderr 分开收集：混放同一数组时，密钥跨块中间夹另一条流的块会被隔断漏查
+  const mainStderr: string[] = []
+  const stdoutDecoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
+  const stderrDecoder = new StringDecoder('utf8')
   const proc = app.process()
-  proc.stdout?.on('data', (d) => mainStd.push(String(d)))
-  proc.stderr?.on('data', (d) => mainStd.push(String(d)))
+  proc.stdout?.on('data', (d) => mainStdout.push(stdoutDecoder.write(d)))
+  proc.stderr?.on('data', (d) => mainStderr.push(stderrDecoder.write(d)))
 
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined
@@ -202,7 +207,8 @@ async function openOpsSession(options: { langEnv?: string; readOnly?: boolean; t
     page,
     userDataDir,
     consoleLogs,
-    mainStd,
+    mainStdout,
+    mainStderr,
     payloadsOf: (endpoint) => fake.apiRequests.filter((r) => r.endpoint === endpoint).map((r) => r.payload ?? {}),
     async close() {
       try {
@@ -334,8 +340,9 @@ test.describe('electron-office-chat-ops-wiring', () => {
     expect(s.payloadsOf('secret-cancel')).toEqual([{ requestId: 'sec-ext' }])
 
     // 四处 grep 0 命中
-    expect(s.mainStd.join('\n')).not.toContain(SECRET_SENTINEL)
-    expect(s.consoleLogs.join('\n')).not.toContain(SECRET_SENTINEL)
+    expect(s.mainStdout.join('')).not.toContain(SECRET_SENTINEL)
+    expect(s.mainStderr.join('')).not.toContain(SECRET_SENTINEL)
+    expect(s.consoleLogs.join('')).not.toContain(SECRET_SENTINEL)
     const dbPath = join(s.userDataDir, 'pixel-offline.sqlite')
     expect(existsSync(dbPath)).toBe(true)
     expect(readFileSync(dbPath).includes(Buffer.from(SECRET_SENTINEL))).toBe(false)
@@ -433,7 +440,7 @@ test.describe('electron-office-chat-ops-wiring', () => {
   test('⑨ 群聊看图调用 image { sessionId: roomId, attachmentId } 并打开放大灯箱', async () => {
     // 主进程会对各会话页内的图片做预取（electron-offline-first），image 请求不再只有点击产生的那一次。
     // 先等预取全部到齐再取基线：调度器（src/main/pixel-sync.ts 的 schedule/known）按目标去重（在途目标不重复入队；已完成的目标再次 schedule 会重新预取——团队数据更新 / 恢复在线会重新安排；失败按退避重试、最多 maxAttempts 次），
-    // 所以窗口内新增的 image 请求只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。
+    // 等预取全部到齐、waitForApiQuiet() 静默之后，窗口内新增的 image 请求才只剩点击产生的那一份，可以恢复精确 toEqual（否则预取落进窗口时 toContainEqual 会假绿）。
     // 6 = 本夹具 4 个 bot + 2 个 room 共 6 个会话的图片预取目标；夹具会话数变化时同步改这个数。
     await expect
       .poll(() => new Set(s.payloadsOf('image').map((p) => p['sessionId'])).size, { timeout: 20_000 })

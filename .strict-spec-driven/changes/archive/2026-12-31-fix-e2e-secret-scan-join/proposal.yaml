@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-secret-scan-join
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 三处密钥哨兵扫描的日志拼接从 `join('\n')` 改成 `join('')`（按原样拼接、不在块间插换行）：`e2e/pixel-chat-ops.spec.ts:340-341`（`s.mainStd`、`s.consoleLogs`）、`e2e/pixel-manage-tools.spec.ts:301-302`（`stdAll`、`consoleAll`）、`e2e/pixel-settings.spec.ts:380`（`[...s.mainStd, ...s.consoleLogs]`），共 5 个 join；断言 `not.toContain(...)` 与变量不变；其它 `.join('\n')`（诊断/展示用）不动。
+    - 证据（`~/.local/share/dsh-handoff/fix-e2e-secret-scan-join/evidence/impl/`）：`repro-e2e-secret-scan-join.log`（严格整行标记 `JS_OLD_MISSES` / `JS_NEW_CATCHES` / `JS_ALL_OK`）、原件 `repro/`。
+  why:
+    - 铁匠在 `fix-e2e-stream-stringdecoder` R1 的残余建议（优先）：`pixel-chat-ops:340-341`、`pixel-manage-tools:301-302`、`pixel-settings:380` 用 `join('\n')` 拼日志再 `not.toContain(SENTINEL)` 做密钥扫描——密钥若刚好跨块（日志块被流式切成两块），`join('\n')` 会在两块间插 `\n`，完整密钥被隔断、断言通过却漏查（假绿）；应 `join('')` 按原样拼接，让跨块密钥也能被查出。
+scope:
+  in:
+    - '`e2e/pixel-chat-ops.spec.ts` 340-341 行两处 `expect(s.mainStd.join(''\n'')).not.toContain(SECRET_SENTINEL)` / `expect(s.consoleLogs.join(''\n'')).not.toContain(SECRET_SENTINEL)` → `join('''')`；`e2e/pixel-manage-tools.spec.ts` 301-302 行 `const stdAll = s.mainStd.join(''\n'')` / `const consoleAll = s.consoleLogs.join(''\n'')` → `join('''')`；`e2e/pixel-settings.spec.ts` 380 行 `const joinedOut = [...s.mainStd, ...s.consoleLogs].join(''\n'')` → `join('''')`；断言与变量名不变。'
+    - 先做 Node 探针对照（沙盒脚本，不改仓库）：取 `SECRET_SENTINEL='SENTINEL_SECRET_VALUE_9f8e7d6c5b4a'` 拆两块 `['SENTINEL_SECRET_', 'VALUE_9f8e7d6c5b4a']`：旧 `join('\n')` 后 `includes(完整串)` 为 false（漏查，`JS_OLD_MISSES`）；新 `join('')` 后 `includes(完整串)` 为 true（能查出，`JS_NEW_CATCHES`）；3 个整行标记各 1（含 `JS_ALL_OK`）、原件 `repro/`。
+  out:
+    - 不改产品代码（`src/`、`android/`、`tools/`、`docs/` 零改动）；不改其它 `.join('\n')`（诊断/展示用、非密钥扫描）；不改 `consoleLogs` / `mainStd` 收集方式；不改断言与步骤；不改用例数（10/8/8）；不新增依赖。
+    - 不处理其它残余（HTTP 收包逐块解码、`ChatPanel.test.tsx:252`、`waitForApiQuiet` 两处注释 NIT、`pixel-chat-ops:472`、`android/core` BindException 等）；不发版、不动维护群 1.27.0 线/现网/网关/前门/13083/90/95/frp。
+unchanged_behavior:
+  - 三个 spec 的断言、步骤、用例数（10/8/8）与 `test(` 数不变；`mainStd`/`consoleLogs` 收集不变；非密钥扫描的 `join('\n')` 不变；对完整日志内容（不含跨块密钥）断言结果与旧写法相同。
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单改了 3 个 e2e spec，t1 定向跑这 3 个 spec（不跑完整 226）；t2 期望按基点 `fd95db48` 实况：vitest 188 文件 / 2701 tests、core 155/1591/0、Go 5、像素 6 项、verify 2/2。
