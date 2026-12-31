@@ -1019,7 +1019,7 @@ categories:
     test-it-it-edc01e:
       title: 静态计数断言与对照探针须同一口径、阈值按同一表达式在改后代码上实数：test( / it( 按任意位置子串计与按行首匹配结果不同，子串还会命中字符串字面量里的 it('
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/testing/test-it-it-edc01e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
@@ -1357,6 +1357,11 @@ categories:
       status: active
       occurrences: 2
       path: .strict-spec-driven/lessons/tooling/git-diff-name-only-base-paths-change-exclude-984f66.yaml
+    apply-patch-git-diff-w-2d4ff2:
+      title: apply_patch 的上下文行按空白容错匹配并按补丁文本回写：代码块被脚本整体缩进 / 包裹后再打补丁，上下文行缩进必须按文件现状逐字写；改后对包裹块跑缩进核，git diff -w 发现不了缩进丢失
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/apply-patch-git-diff-w-2d4ff2.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
