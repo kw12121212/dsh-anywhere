@@ -153,7 +153,7 @@ sections:
         grep -qF 'updateResumeRestartNotice()' "$M/SettingsScreen.kt"
         grep -qF 'Handler' "$M/UpdateManager.kt"
         test -d android/app/libs || mkdir -p android/app/libs
-        test -f android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        test -f android/app/libs/tstunnel.aar || cp $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
         rm -rf android/app/build/test-results/testDebugUnitTest
         env JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk android/gradlew -p android :app:testDebugUnitTest > "$LOG" 2>&1
         grep -q 'BUILD SUCCESSFUL' "$LOG"
@@ -215,7 +215,7 @@ sections:
         android/gradlew -p android/core test > /tmp/fix-android-update-resume-mut-core.log 2>&1
         grep -q 'BUILD SUCCESSFUL' /tmp/fix-android-update-resume-mut-core.log
         chmod 600 /tmp/fix-android-update-resume-mut-core.log
-        test -f android/app/libs/tstunnel.aar || { mkdir -p android/app/libs && cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar; }
+        test -f android/app/libs/tstunnel.aar || { mkdir -p android/app/libs && cp $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar; }
         env JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk android/gradlew -p android :app:testDebugUnitTest > /tmp/fix-android-update-resume-mut-app.log 2>&1
         grep -q 'BUILD SUCCESSFUL' /tmp/fix-android-update-resume-mut-app.log
         chmod 600 /tmp/fix-android-update-resume-mut-app.log
