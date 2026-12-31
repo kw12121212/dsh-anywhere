@@ -274,6 +274,10 @@ private fun UpdateCard(updates: UpdateManager) {
                         progress = { updates.downloadProgress },
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    if (updates.resumeRestart) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(updateResumeRestartNotice(), style = MaterialTheme.typography.bodySmall)
+                    }
                 }
                 UpdateManager.State.READY_TO_INSTALL -> Button(onClick = { updates.promptInstall() }) {
                     Text(stringResource(R.string.update_install))

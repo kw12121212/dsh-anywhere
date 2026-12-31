@@ -1,0 +1,48 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-android-update-resume
+open: []
+resolved:
+  - id: desktop-update-scope
+    question: Electron 桌面端更新下载是否要一并修改？
+    context: 老板确认故障发生在 Android；Chief 要求修复重点在 Android，桌面端若共用逻辑或同源问题可一并评估但 Android 必须完整覆盖。
+    answer: 不改桌面端：src/main/office-update.ts 与 office-update-ipc.ts 已实现 Range/If-Range/Content-Range/ETag/Last-Modified 判定、安全重置与 sha256 校验（pixel-office#about-update-resume-range），且本次 SocketException 与部分文件丢失的缺陷仅在 Android 的 UpdateDownloader.fetchStreamed。桌面端跨进程重启续传不在本单范围。
+    status: resolved
+    kind: technical
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板 2026-12-31 实测报告（已确认是 Android 手机端）：「更新版本的时候，断点续传有问题，我在熄屏后出现socketexception 错误，然后再点检查更新就从头开始下载，这明显不对，同一个版本更新应该续传，只要sha 没变。」即 Android 更新下载中断（熄屏/断网/进程被杀等）后已下载部分丢失，再点检查更新从 0 重下。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 同一版本且 SHA 未变时，Android 更新下载中断（SocketException/断网/熄屏/进程被杀/用户重新点检查更新）后必须从已下载字节处用 HTTP Range 续传，不从头重下；续传完成仍必须校验完整 SHA，通过后才允许安装/安装提示；若 SHA/版本/文件名变化、服务端忽略 Range 返回 200 或 206 范围不符/ETag/Last-Modified 不符、部分文件损坏/长度异常，则丢弃部分文件安全地从 0 重下并在 UI 明确；不得安装未校验或半个包；不无限重试。Android 要覆盖应用重开/进程被杀后的续传，并按现有下载/安装流程及通知点击重试行为验证。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板在 1.28.2 发布后实际更新版本时遇到 Android 熄屏 SocketException 错误、再点检查更新从头重下；要求按 bug 处理，进入 1.28.3 补丁。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 不改网关/证书/准入/前门/服务、不重启服务、不动 Redmi/90/95/frp/ACL/SSH/防火墙；不放宽 TLS/签名/校验；Electron 桌面端已按现有规格具备 Range 续传与安全重置，本次 Android 为主验收且不改桌面端（同源问题另行评估）；不发布、不升版、不动 main/tag/更新通道；不无限重试；完整 e2e 留发版前，不修改 e2e 文件；不要求老板清数据/重装/反复操作。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 「同一个版本更新应该续传，只要 sha 没变」按此执行：同一版本且预期 SHA 未变时，保留已下载部分并用 Range 续传；只要 SHA/版本/文件名变化、服务端忽略 Range（200）、206 范围或 ETag/Last-Modified 不符、部分文件损坏或长度异常，就丢弃部分文件安全地从 0 重下一遍（每轮最多一次），完成后一律完整 SHA 校验通过才可安装；续传不能绕过任何校验。范围以 Android 手机端为必须，Electron 桌面端不改；旧更新通道不支持 Range 时安全从头重下。
+    status: resolved
+    kind: requirement
+    answered_by: human

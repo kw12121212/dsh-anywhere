@@ -307,6 +307,61 @@ class HttpSocketTest {
 
     // ---- 本地服务端脚手架 ----
 
+    @Test
+    fun streamGetExposesHeadersAndLength() {
+        val bodyMayGo = CountDownLatch(1)
+        val body = ByteArray(5_000) { it.toByte() }
+        val port = serve { client ->
+            val head = readHead(client)
+            val out = client.getOutputStream()
+            when {
+                head.startsWith("GET /half-head ") ->
+                    out.write("HTTP/1.1 206 Partial Content\r\nContent-Length: 5000\r\n".toByteArray())
+                else -> {
+                    out.write(
+                        ("HTTP/1.1 206 Partial Content\r\ncontent-length: 9000\r\nContent-Range: bytes 1000-9999/10000\r\n" +
+                            "ETag: \"v1\"\r\nLast-Modified: Thu, 31 Dec 2026 15:00:00 GMT\r\nConnection: close\r\n\r\n").toByteArray(),
+                    )
+                    out.flush()
+                    if (head.startsWith("GET /gated ")) bodyMayGo.await(5, TimeUnit.SECONDS)
+                    out.write(body) // 只给 5000 就断
+                }
+            }
+        }
+        val http = HttpSocket(::dialLocal)
+        val expected = StreamHead(206, 9_000, "bytes 1000-9999/10000", "\"v1\"", "Thu, 31 Dec 2026 15:00:00 GMT")
+
+        // 服务端等响应头交出后才发正文：头先于正文
+        val seen = mutableListOf<StreamHead>()
+        val got = java.io.ByteArrayOutputStream()
+        val progress = mutableListOf<Pair<Long, Long>>()
+        http.get(
+            "http://dsh.test:$port/gated",
+            onHead = { seen += it; bodyMayGo.countDown(); got },
+        ) { written, total -> progress += written to total }
+        assertEquals(listOf(expected), seen)
+        assertTrue(body.contentEquals(got.toByteArray()), "提前断开前的正文已写进回调返回的流")
+        assertEquals(5_000L to 9_000L, progress.last(), "进度按本次响应计")
+
+        // 正文写到一半出错：响应头此前已经交出
+        seen.clear()
+        assertFailsWith<java.net.SocketException> {
+            http.get("http://dsh.test:$port/broken", onHead = {
+                seen += it
+                object : java.io.OutputStream() {
+                    override fun write(b: Int) = throw java.net.SocketException("reset")
+                }
+            })
+        }
+        assertEquals(listOf(expected), seen)
+
+        // 返回 null：不读正文、不报进度
+        http.get("http://dsh.test:$port/refused", onHead = { null }) { _, _ -> error("不该读正文") }
+
+        // 头没收全就断开：报错，不交出残缺的头
+        assertFailsWith<HttpException> { http.get("http://dsh.test:$port/half-head", onHead = { error("头不完整") }) }
+    }
+
     private fun dialLocal(host: String, port: Int): Socket = Socket("127.0.0.1", port)
 
     /** 统计底层单字节 read() 调用数的 Socket 包装（数组形态 read 不计）。 */

@@ -38,4 +38,4 @@ milestones:
   v1-28-3:
     title: dsh-anywhere 1.28.3：修复 Android 更新下载中断后无法续传（1.28.3 补丁）
     path: roadmap/milestones/v1-28-3.yaml
-    status: proposed
+    status: complete

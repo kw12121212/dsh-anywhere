@@ -1,0 +1,316 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-update-resume
+sections:
+  Implementation:
+    red-resume-tests:
+      text: |
+        先写会打红旧行为的回归测试（修复代码之前，仅测试与 change 目录改动，不碰产品代码）：
+
+        1. 新建 `android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt`，类名 `UpdateDownloaderResumeTest`，文件内写 `// [req:android-app#update-download-resume]`；使用现有 `UpdateDownloader(dir, streamFetch = { url, rangeFrom, sink, onProgress -> ... }) { name -> ... }` 构造与签名（不得依赖尚未实现的新参数/返回类型/回调），用假 `streamFetch` 模拟服务端与网络，不用真实网络。
+        2. 至少包含以下两条测试（方法名精确，camelCase）：
+           - `interruptedResumeKeepsPartialAndNextDownloadResumes`：同一下载：第一次写出 120000 字节后抛 `java.net.SocketException`；第二次（Range 从 120000 起）再写 60000 字节后抛 SocketException；第三次按已保留的 180000 字节续传写完剩余字节（若 rangeFrom=0 则模拟服务端返回完整 300000 字节）。断言：前两次下载抛 IOException/下载失败后仍有 180000 字节可续传状态；第三次成功且 `UpdateDownloader` 返回的 APK 内容等于原 300000 字节；假服务端记录的 rangeFrom 依次为 `0, 120000, 180000`（旧代码第三次会是 0）。预期旧代码在第 2 次异常后只剩 `.part.resume`、第 3 次清理删掉它而失败/从 0 重下。
+           - `resumedShaMismatchRetriesFromZeroOnce`：预置 `DSH-Anywhere-<ver>.apk.part` 为正确 APK 前 120000 字节；假服务端对 rangeFrom=120000 返回 180000 字节损坏的尾部（整包 SHA 不符），对 rangeFrom=0 返回完整正确的 300000 字节（200）。断言：下载最终成功返回正确 APK，`rangeFrom` 记录为 `120000, 0`（旧代码在 SHA 不符时抛 VerificationFailed，不会自动从头重下一次）。期望 SHA 用 `UpdateInfo(manifestSha256=...)` 或 .sha256 资产均可。
+        3. 其他测试与现有 `UpdateDownloaderTest` 保持不变；先只交这两条红测试（后续任务再改接口并补充更多测试）。
+        4. 运行下面命令确认：Gradle 因这 2 条测试失败而非编译失败，失败 XML 中恰好这两条失败；输出 `RESUME_RED_OK`。把真实失败输出/摘要写入 `~/.local/share/dsh-handoff/fix-android-update-resume/evidence/red-tests.log`（0600），提交后 `strict-spec-cli apply fix-android-update-resume` 标本任务完成。基线（实现前实跑）：测试文件尚不存在，rc=1。
+        基线实跑（2027-01-01 00:34）：命令 rc=1（`test -s` 新测试文件不存在，无输出）。
+      status: complete
+      command: |
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        T=android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt
+        LOG=/tmp/fix-android-update-resume-red.log
+        E=$HOME/.local/share/dsh-handoff/fix-android-update-resume/evidence
+        mkdir -p "$E"
+        chmod 700 "$E"
+        test -s "$T"
+        grep -qF 'req:android-app#update-download-resume' "$T"
+        for t in interruptedResumeKeepsPartialAndNextDownloadResumes resumedShaMismatchRetriesFromZeroOnce
+        do
+          grep -qF "fun $t" "$T"
+        done
+        rm -rf android/core/build/test-results/test
+        set +e
+        android/gradlew -p android/core test --tests 'work.keepwriting.core.UpdateDownloaderResumeTest' > "$LOG" 2>&1
+        RC=$?
+        set -e
+        cp "$LOG" "$E/red-tests.log"
+        chmod 600 "$E/red-tests.log"
+        test "$RC" -ne 0 || { echo '旧代码应当失败但没有失败'; exit 1; }
+        python3 - "$PWD/android/core/build/test-results/test/TEST-work.keepwriting.core.UpdateDownloaderResumeTest.xml" <<'PYCHECK'
+        import sys, xml.etree.ElementTree as ET
+        root = ET.parse(sys.argv[1]).getroot()
+        names = set()
+        for case in root.iter('testcase'):
+            if case.find('failure') is not None or case.find('error') is not None:
+                names.add(case.get('name').split('(')[0])
+        print('failed', sorted(names), 'tests', root.get('tests'))
+        want = {'interruptedResumeKeepsPartialAndNextDownloadResumes', 'resumedShaMismatchRetriesFromZeroOnce'}
+        assert names == want, names
+        PYCHECK
+        echo RESUME_RED_OK
+    android-core-resume:
+      text: |
+        实现 Android core 的更新续传修复并补齐测试（不改 app/GUI、不碰 Electron/服务端/发布）：
+
+        1. `UpdateCheck.kt`：`UpdateInfo` 增加可选 `size: Long? = null`；`fromManifest` 读取 latest.json 的正整数 `size`（合法正整数写入，缺失/非法为 null），其它字段与判定不变；`UpdateCheckTest` 增加 `fromManifestReadsOptionalSize`（有/无/非法 size 三态）。
+        2. `HttpSocket.kt`：下载用的流式取回改成「先响应头、后正文」：发请求并解析状态行/头后，先调用 `onHead` 回调交出一个 Head（状态码、Content-Length、Content-Range、ETag、Last-Modified），回调返回 `OutputStream`（写入正文用）或 `null`（断开、不读正文）；`onProgress(writtenThisResponse, responseLength)` 仍按本次响应已写字节/响应体长度回调；保持 chunked/定长/EOF 与其它请求行为不变。`HttpSocketTest` 增加 `streamGetExposesHeadersAndLength`：断言响应头先于正文回调、正文写到回调返回的流、中途断开时已能拿到头、`onHead` 返回 null 时不写正文。
+        3. `UpdateDownloader.kt`：按 design 实现：
+           - 注入 `streamFetch` 改为先响应头接口（与 HttpSocket 同形状；`Range`/`If-Range` 请求头由下载器按已下载字节与已记录校验器给出，`onHead` 返回写入流或 null）；保留无 streamFetch 的 URL 路径行为。
+           - 文件状态：`<apk>.part` 是唯一规范部分文件；不再产生 `.part.resume` 中间态（206 判定通过直接追加 `.part`，200 直接截断重写 `.part`）；开始时把旧版遗留 `.part.resume` 归并为 `.part`（与 `.part` 并存取较长者）。续传元数据写 `<apk>.part.meta`（仅预期 SHA-256、清单 size、强 ETag、Last-Modified；原子写、损坏/缺失容错）；清理其它版本 APK/部分文件时保留当前版本 `.part`/`.part.meta`；若清理删掉旧版本部分文件，视作换版本的一次从头重下并触发提示回调；成功、校验失败、`.sha256` 取回 404 时一并删除 `.part.meta` 与遗留 `.part.resume`。
+           - 响应判定：有部分文件时 200 直接用本次 200 正文截断重写 `.part`（不追加、不另发第二次请求，算唯一一次从头重下并回调）；206 校验 Content-Range 的 start==已下载字节、total 合法且与清单 size（若有）一致、end+1==total，且校验器一致才追加；已存强 ETag 时响应必须给出同一强 ETag（缺失/不同均不符）；只存 Last-Modified 时响应给出且不同才不符，206 省略 Last-Modified 合法、仍追加；不符时不读/不追加正文，中止本次响应并丢弃部分后从头重下一次。416 仅在 `Content-Range: bytes */<total>` 的 total 等于已下载字节（清单 size 若一致）时视为完整，否则中止并从头重下一次；响应头声明的长度/total 与清单 size 不符时在读取正文前中止（持有部分→丢弃并从头重下一次；全新下载→直接失败）；正文短于声明长度/提前正常结束（FIN）按中断抛 IOException、保留已写 `.part`、不回调、不报校验失败、不自动重试；其它非 200/206/416（503/404 等）不读正文、不改动/不删除 `.part`、不回调、不自动重试，抛 HTTP 错误。
+           - 有界重下与最终校验：只有本次下载持有或用到旧的部分字节才允许自动从头重下一次（每次 `download()` 至多一次，200 重写算该次）；从 0 开始的全新下载校验失败立即删除并失败，不再下一次、不回调。重下/重写后仍失败（SHA-256 或已知大小）则删除未校验文件并抛 `VerificationFailed`；完整 SHA（及已知大小）通过前不改名为正式 APK。保留 416 已完整、旧版本清理、`readyApk` 恢复、`manifestSha256`/GitHub `.sha256` 取回方式等既有语义。
+           - 构造参数新增 `onResumeRestart: () -> Unit = {}`（放在构造参数列表，`download()` 的尾随 lambda 仍是 `onProgress`），只在本次自动从头重下/200 截断重写发生时调用恰一次；普通网络异常/截断/HTTP 错误不调用。元素仍按原方式清理。
+        4. `android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt`（保留 `// [req:android-app#update-download-resume]`）适配新接口并包含以下 14 条测试（方法名精确，全部断言；可增加不可少）：
+           - `interruptedResumeKeepsPartialAndNextDownloadResumes`
+           - `resumedShaMismatchRetriesFromZeroOnce`
+           - `processKilledWhileResumingRecoversPartialOnNextDownload`（进程被杀留下 `.part`+meta；另含旧版遗留 `.part.resume` 归并，Range 从已有字节起）
+           - `resumeSendsRangeAndIfRangeWithStoredStrongEtag`（首次响应头即保存 ETag；中途异常后仍能续传带 If-Range；不要依赖返回值）
+           - `validatorMismatchRestartsFromZeroWithNotice`（强 ETag 缺失/不同→不符；Last-Modified 给出且不同→不符；只存 Last-Modified 时 206 省略 Last-Modified 合法仍追加；不符时回调一次并从头重下成功）
+           - `serverIgnoringRangeRestartsFromZeroWithNotice`（200：直接用本次正文截断重写、**请求次数为 1**、回调一次、最终内容/SHA 正确）
+           - `rangeHeaderMismatchRestartsFromZeroWithNotice`（206 的 Content-Range 起点/总长/清单 size 不符：不追加、回调、从头重下成功）
+           - `unsatisfiedRangeCompletesOnlyWhenTotalMatches`（416 total==已下载字节→直接校验完成、不读错误正文；total 不同→从头重下一次并回调）
+           - `changedExpectedShaDiscardsPartialAndRestarts`（元数据预期 SHA 与当前不符→丢弃、从头、回调；以及版本/文件名变化使清理删掉旧版本部分文件→回调并从头下载）
+           - `manifestSizeMismatchRestartsFromZeroOnce`（响应头长度/size 不符：持有部分→从头重下一次；全新下载→1 次请求直接失败、不回调、不读正文）
+           - `freshShaMismatchStopsAfterOneRestartWithoutLoop`（续传→SHA 不符→从 0 重下→仍不符→抛 VerificationFailed，共 2 次 APK 请求；另含全新下载 SHA 不符→1 次请求即失败、不回调）
+           - `legacyPartialWithoutMetaResumesAndVerifies`（无元数据旧 `.part`：Range、不发 If-Range、最终 SHA 校验）
+           - `truncatedBodyKeepsPartialAndResumes`（正文短于声明且正常 FIN：抛 IOException、保留已写 `.part`、不报校验失败、不回调；下次 Range 从该字节续传）
+           - `errorResponseKeepsPartialUntouched`（续传时 503、404：不写错误正文、`.part` 逐字节不变、不回调；下次仍从原字节续传）
+           成功后套目录断言（只剩正式 APK 与已取回的 `.sha256`，无 `.part`/`.part.meta`/`.part.resume`）；校验失败后无残留；测试都要在 `@AfterTest` 清理临时目录。现有 `UpdateDownloaderTest`（流式进度测试改为新接口）与语义保持通过；`UpdateDownloader.kt` 的 onHead 回调、meta 清理、`.part` 留存在测试里直接验证。
+        5. 运行下面命令（Android core 全量测试、XML 零失败、新测试类 ≥14 条且包含全部点名标题、日志 0600），输出 `RESUME_CORE_OK`；提交后 `strict-spec-cli apply fix-android-update-resume` 标记。基线（实现前实跑）：缺少新测试/新符号，rc=1（0 输出）。
+        补充（第 2 轮预审 NIT，实现时照做）：200 截断重写时先截断 `.part`、再写新的 `.part.meta`、最后写正文（避免中途被杀留下旧字节配新 ETag）；`.sha256` 取回也走同一个先响应头接口（不续传），但不使用清单 size 校验，size 只约束 APK 资产；全新下载在响应头阶段发现 size 不符时抛 `VerificationFailed`（不自动重下、不回调）；成功后套目录断言并清理元数据；测试需覆盖这些行为（在 `manifestSizeMismatchRestartsFromZeroOnce` 等中体现）。若 `dev` 在本单期间前进合并了其它改动，回归数字可能变化，届时经 `/strict-spec-modify` 更新计数，不得私自放宽断言。
+      status: complete
+      command: |
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        C=android/core/src/main/kotlin/work/keepwriting/core
+        T=android/core/src/test/kotlin/work/keepwriting/core
+        LOG=/tmp/fix-android-update-resume-core.log
+        test -s "$T/UpdateDownloaderResumeTest.kt"
+        grep -qF 'req:android-app#update-download-resume' "$T/UpdateDownloaderResumeTest.kt"
+        for t in interruptedResumeKeepsPartialAndNextDownloadResumes resumedShaMismatchRetriesFromZeroOnce processKilledWhileResumingRecoversPartialOnNextDownload resumeSendsRangeAndIfRangeWithStoredStrongEtag validatorMismatchRestartsFromZeroWithNotice serverIgnoringRangeRestartsFromZeroWithNotice rangeHeaderMismatchRestartsFromZeroWithNotice unsatisfiedRangeCompletesOnlyWhenTotalMatches changedExpectedShaDiscardsPartialAndRestarts manifestSizeMismatchRestartsFromZeroOnce freshShaMismatchStopsAfterOneRestartWithoutLoop legacyPartialWithoutMetaResumesAndVerifies truncatedBodyKeepsPartialAndResumes errorResponseKeepsPartialUntouched
+        do
+          grep -qF "fun $t" "$T/UpdateDownloaderResumeTest.kt"
+        done
+        grep -qF 'fun fromManifestReadsOptionalSize' "$T/UpdateCheckTest.kt"
+        grep -qF 'fun streamGetExposesHeadersAndLength' "$T/HttpSocketTest.kt"
+        grep -q 'onHead' "$C/UpdateDownloader.kt"
+        grep -q 'onResumeRestart' "$C/UpdateDownloader.kt"
+        grep -q 'If-Range' "$C/UpdateDownloader.kt"
+        grep -q 'Content-Range' "$C/UpdateDownloader.kt"
+        grep -q 'size' "$C/UpdateCheck.kt"
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test > "$LOG" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$LOG"
+        chmod 600 "$LOG"
+        python3 - "$PWD/android/core/build/test-results/test" <<'PYCHECK'
+        import glob, sys, xml.etree.ElementTree as ET
+        d = sys.argv[1]
+        files = 0; tests = 0; bad = []
+        counts = {}
+        for x in glob.glob(d + '/*.xml'):
+            r = ET.parse(x).getroot(); files += 1
+            n = int(r.get('tests', '0')); tests += n
+            counts[r.get('name')] = (n, int(r.get('failures', '0')), int(r.get('errors', '0')), int(r.get('skipped', '0')))
+            if int(r.get('failures', '0')) + int(r.get('errors', '0')) > 0:
+                bad.append(r.get('name'))
+        print('files', files, 'tests', tests, 'bad', bad)
+        assert files > 0 and not bad, bad
+        key = counts.get('work.keepwriting.core.UpdateDownloaderResumeTest')
+        assert key is not None, counts.keys()
+        assert key[0] >= 14 and key[1] == 0 and key[2] == 0, key
+        PYCHECK
+        echo RESUME_CORE_OK
+    android-update-ui-and-wiring:
+      text: |
+        Android app 接线与界面提示（不改桌面端/不改完整更新流程）：
+
+        1. `UpdateManager.kt`：
+           - 适配先响应头的流式取回：`streamFetch` 用 `HttpSocket(connector)`（自托管）或 `urlConnectionFetch`（GitHub）发请求，读取状态行与响应头后先调用 core 的 `onHead(Head)`；按 `onHead` 返回的 `OutputStream` 写正文；返回 null 时断开连接、不读正文。Range/If-Range 请求头由 core 传入（有已下载字节时 Range，有校验器时 If-Range），不要在 app 里用返回值补头；`onProgress` 原样上报本次响应已写字节数与响应体长度；不改连接器/TLS/更新源选择逻辑。
+           - `UpdateDownloader` 构造时传 `onResumeRestart` 回调；回调发生在下载线程，用主线程 Handler（如 `Handler(Looper.getMainLooper()).post { ... }`）把 Compose 状态 `resumeRestart` 置 true（`var resumeRestart by mutableStateOf(false)` 或等价）；在每次 `download()` 与 `check()` 开始时在主线程将它清零；从上次中断正常续传成功、不触发从头重下时不显示提示。
+           - 保持检查更新→自动下载、通知点击、`READY_TO_INSTALL`/失败状态、失败文案与校验失败提示等既有流程不变；不改 `downloadedApk`、通知与安装代码。
+           - 新增顶层纯文案函数 `internal fun updateResumeRestartNotice(): String = tr("无法断点续传，已从头重新下载", "Could not resume; restarting the download from the beginning")`。
+        2. `SettingsScreen.kt`：在更新卡片的 `UpdateManager.State.DOWNLOADING` 分支，当 `updates.resumeRestart` 为 true 时在进度条下显示 `Text(updateResumeRestartNotice(), style = MaterialTheme.typography.bodySmall)`（中英文由 `tr` 切换）；其它状态/按钮/解锁流程不变。不要改 `strings.xml`。
+        3. 新建 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateResumeUiTest.kt`：测试 `resumeRestartNoticeIsLocalized`，分别设 `I18n.lang = ChatBars.Lang.ZH` 与 EN（用后恢复 `@AfterEach`）断言 `updateResumeRestartNotice()` 精确等于「无法断点续传，已从头重新下载」与「Could not resume; restarting the download from the beginning」。
+        4. 运行下面命令（先确保 `android/app/libs/tstunnel.aar` 存在：缺则从主仓复制，该目录被 .gitignore 忽略；`:app:testDebugUnitTest` 全过、新测试类含该方法、源码接线 grep 通过、日志 0600），输出 `UPDATE_RESUME_APP_OK`；提交后 `strict-spec-cli apply fix-android-update-resume` 标记。基线（实现前实跑）：缺文件/新符号，rc=1（0 输出）。
+      status: complete
+      command: |
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
+        M=android/app/src/main/kotlin/work/keepwriting/dshanywhere
+        T=android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateResumeUiTest.kt
+        LOG=/tmp/fix-android-update-resume-app.log
+        test -s "$T"
+        grep -qF 'fun resumeRestartNoticeIsLocalized' "$T"
+        grep -qF 'updateResumeRestartNotice' "$M/UpdateManager.kt"
+        grep -qF 'onResumeRestart' "$M/UpdateManager.kt"
+        grep -qF 'resumeRestart' "$M/UpdateManager.kt"
+        grep -qF 'resumeRestart' "$M/SettingsScreen.kt"
+        grep -qF 'updateResumeRestartNotice()' "$M/SettingsScreen.kt"
+        grep -qF 'Handler' "$M/UpdateManager.kt"
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        rm -rf android/app/build/test-results/testDebugUnitTest
+        env JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk android/gradlew -p android :app:testDebugUnitTest > "$LOG" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$LOG"
+        chmod 600 "$LOG"
+        python3 - "$PWD/android/app/build/test-results/testDebugUnitTest" <<'PYCHECK'
+        import glob, sys, xml.etree.ElementTree as ET
+        d = sys.argv[1]
+        bad = []
+        counts = {}
+        for x in glob.glob(d + '/*.xml'):
+            r = ET.parse(x).getroot()
+            counts[r.get('name')] = int(r.get('tests', '0'))
+            if int(r.get('failures', '0')) + int(r.get('errors', '0')) > 0:
+                bad.append(r.get('name'))
+        print('classes', len(counts), 'bad', bad)
+        assert not bad, bad
+        key = 'work.keepwriting.dshanywhere.UpdateResumeUiTest'
+        assert counts.get(key, 0) >= 1, counts
+        PYCHECK
+        echo UPDATE_RESUME_APP_OK
+  Testing:
+    mutation-drill:
+      text: |
+        变异演练（证明新增测试会抓到回归；逐项串行，不并行编译）：
+
+        日志写 `~/.local/share/dsh-handoff/fix-android-update-resume/evidence/mutation-drill.log`（目录 0700、文件 0600），每项在改前确认目标测试 FAILED 后记录 `Mx_RED_OK`，恢复代码后再做下一项，最后确认 `MUTATION_RESTORED_CLEAN` 与 core+app 测试全绿并记录 `RESUME_MUTATION_GREEN_OK`；变异可改工作树后恢复，或用 /tmp 副本，但最终工作树必须干净、源码与提交一致。必须逐项覆盖（允许增加但不可少）：
+        - M1 去掉旧版遗留 `.part.resume` 归并 → `processKilledWhileResumingRecoversPartialOnNextDownload` 或 `legacyPartialWithoutMetaResumesAndVerifies` 红
+        - M2 传输中断/异常后删除 `.part`（不保留部分文件）→ `interruptedResumeKeepsPartialAndNextDownloadResumes` 红
+        - M3 续传时不发送 Range（强制从 0 起）→ `interruptedResumeKeepsPartialAndNextDownloadResumes` 或 `legacyPartialWithoutMetaResumesAndVerifies` 红
+        - M4 有已存强 ETag/Last-Modified 时不发 `If-Range` → `resumeSendsRangeAndIfRangeWithStoredStrongEtag` 红
+        - M5 206 不校验 Content-Range 起点 → `rangeHeaderMismatchRestartsFromZeroWithNotice` 红
+        - M6 206 不比较已存校验器（强 ETag 缺失/不同或 Last-Modified 不同仍追加）→ `validatorMismatchRestartsFromZeroWithNotice` 红
+        - M7 收到 200（忽略 Range）仍追加旧文件或多发第二次请求 → `serverIgnoringRangeRestartsFromZeroWithNotice` 红
+        - M8 416 不校验 total 就视为完整 → `unsatisfiedRangeCompletesOnlyWhenTotalMatches` 红
+        - M9 不比较元数据预期 SHA（SHA 变化仍续传）→ `changedExpectedShaDiscardsPartialAndRestarts` 红
+        - M10 续传后 SHA 失败不自动从头重下一次（直接抛）→ `resumedShaMismatchRetriesFromZeroOnce` 红
+        - M11 去掉最终完整 SHA 校验或只按长度通过 → `freshShaMismatchStopsAfterOneRestartWithoutLoop` 红
+        - M12 不调用 `onResumeRestart` 回调 → `serverIgnoringRangeRestartsFromZeroWithNotice` 或 `validatorMismatchRestartsFromZeroWithNotice` 红
+        - M13 去掉清单 size 校验（响应头长度/size 不符仍读取正文）→ `manifestSizeMismatchRestartsFromZeroOnce` 红（测试需断言 abort 未读正文或次数）
+        - M14 去掉正文长度核对（截断体当成功）→ `truncatedBodyKeepsPartialAndResumes` 红
+        - M15 错误响应正文写进 `.part` 或删除 `.part` → `errorResponseKeepsPartialUntouched` 红
+        - M16 改掉中文或英文提示文案（或去掉 app 对 `updateResumeRestartNotice()` 的调用）→ `UpdateResumeUiTest.resumeRestartNoticeIsLocalized` 红（文案改动；若去掉 SettingsScreen 接线，任务 3 源码检查也会失败）
+        - M17 去掉“只有持有/用过旧部分字节才自动重下”的限制（让全新从 0 下载 SHA 不符也自动从头重下一次）→ `freshShaMismatchStopsAfterOneRestartWithoutLoop` 的 fresh-only 用例红
+        日志记录每项改了什么、目标测试名、失败摘要；运行命令校验日志标记、文件 0600、树干净并重跑 core 与 app 单元测试全绿，输出 `RESUME_MUTATION_OK`。基线（实现前实跑）：缺少日志，rc=1（0 输出）。
+      status: complete
+      command: |
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
+        E=$HOME/.local/share/dsh-handoff/fix-android-update-resume/evidence
+        L=$E/mutation-drill.log
+        test -s "$L"
+        test "$(stat -c '%a' "$L")" = 600
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK M8_RED_OK M9_RED_OK M10_RED_OK M11_RED_OK M12_RED_OK M13_RED_OK M14_RED_OK M15_RED_OK M16_RED_OK M17_RED_OK MUTATION_RESTORED_CLEAN RESUME_MUTATION_GREEN_OK
+        do
+          grep -qF "$m" "$L"
+        done
+        test -z "$(git status --porcelain)"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        android/gradlew -p android/core test > /tmp/fix-android-update-resume-mut-core.log 2>&1
+        grep -q 'BUILD SUCCESSFUL' /tmp/fix-android-update-resume-mut-core.log
+        chmod 600 /tmp/fix-android-update-resume-mut-core.log
+        test -f android/app/libs/tstunnel.aar || { mkdir -p android/app/libs && cp $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar; }
+        env JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk android/gradlew -p android :app:testDebugUnitTest > /tmp/fix-android-update-resume-mut-app.log 2>&1
+        grep -q 'BUILD SUCCESSFUL' /tmp/fix-android-update-resume-mut-app.log
+        chmod 600 /tmp/fix-android-update-resume-mut-app.log
+        echo RESUME_MUTATION_OK
+  Verification:
+    per-change-regression:
+      text: |
+        合并前 per-change 回归（配置命令去掉完整 e2e，590B；按老板口径普通变更不做完整 e2e，完整 e2e 留 1.28.3 发版前）：在 worktree 原样执行 590B 命令（umask 022），日志写 `~/.local/share/dsh-handoff/fix-android-update-resume/evidence/regression.log`（0600），摘要写 `evidence/verification/regression-summary.md`（change 内）后提交。期望：命令链真实退出码为 0（brace 内先 `rc=$?` 再写 `END … EXIT=$rc`，brace 外 `OUT=$rc` 后检查 `^END .* EXIT=0 `；禁止在 `$(date)` 后用 `$?`，也不得在 brace 内 `exit` 退出整个脚本）；vitest 190 文件 / 2733 条全过（覆盖≥80，历次约 90.18%）；Android core 全过且 `UpdateDownloaderResumeTest` ≥14 条、无失败/错误/跳过；Go 5 项 `ok`；像素 6 项通过；新测试被实际调度。另在任务 3 已跑 `:app:testDebugUnitTest`（app 测试不在 590B 命令内，需在汇报中附其结果与日志）。注释/摘要写入后如改到源码或测试则必须重跑。输出 `RESUME_REGRESSION_OK`。基线实跑（590B，2027-01-01 00:32:24–00:38:15，umask 022，rc=0）：vitest 190 文件 / 2733 条（行覆盖 90.18%）、Android core 157 文件 / 1611 条 0 失败、Go 5 项 ok、像素 6 项通过；原始日志 /tmp/fix-android-update-resume-baseline590b.log。任务命令开头的 `test -s` 新测试文件检查在实现前实跑会 rc=1（本次预审已修正原退出码捕获缺陷）。
+
+        若 `dev` 在本单期间前进并合入其它测试改动，vitest/Android core 计数按最新基线经 `/strict-spec-modify` 更新，不得私自放宽或删减断言。
+      status: complete
+      command: |
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
+        E=$HOME/.local/share/dsh-handoff/fix-android-update-resume/evidence
+        LOG=$E/regression.log
+        mkdir -p "$E"
+        chmod 700 "$E"
+        test -s android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt
+        umask 022
+        set +e
+        {
+          echo "START $(date '+%F %T') HEAD=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l)"
+          npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+          rc=$?
+          echo "END $(date '+%F %T') EXIT=$rc HEAD=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l)"
+        } > "$LOG" 2>&1
+        OUT=$rc
+        set -e
+        chmod 600 "$LOG"
+        test "$OUT" -eq 0 || { echo "回归链退出码 $OUT"; exit 1; }
+        grep -qE '^END .* EXIT=0 ' "$LOG"
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$LOG"
+        grep -qE 'Tests[[:space:]]+2733 passed \(2733\)' "$LOG"
+        grep -q 'All files' "$LOG"
+        python3 - "$PWD/android/core/build/test-results/test" "$PWD/android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt" <<'PYCHECK'
+        import glob, sys, xml.etree.ElementTree as ET
+        d, src = sys.argv[1], sys.argv[2]
+        src_text = open(src, encoding='utf-8').read()
+        assert 'req:android-app#update-download-resume' in src_text
+        counts = {}; bad = []; total = 0
+        for x in glob.glob(d + '/*.xml'):
+            r = ET.parse(x).getroot()
+            n = int(r.get('tests', '0')); total += n
+            counts[r.get('name')] = n
+            if int(r.get('failures', '0')) + int(r.get('errors', '0')) + int(r.get('skipped', '0')) > 0:
+                bad.append(r.get('name'))
+        print('classes', len(counts), 'tests', total, 'bad', bad)
+        assert not bad, bad
+        key = 'work.keepwriting.core.UpdateDownloaderResumeTest'
+        assert counts.get(key, 0) >= 14, counts.get(key)
+        PYCHECK
+        GO_OK=$(grep -cE '^ok[[:space:]]' "$LOG" || true)
+        test "$GO_OK" -ge 5
+        for p in '像素令牌校验通过' '像素图集校验通过' '场景规格与夹具校验通过' '原型图校验通过' '未本地化中文扫描通过' '入口可达性扫描通过'
+        do
+          grep -qF "$p" "$LOG"
+        done
+        echo RESUME_REGRESSION_OK
+    scope-and-clean-gate:
+      text: |
+        范围与干净树门：全部提交后，先 `strict-spec-cli apply fix-android-update-resume` 标记本任务 complete 并提交 tasks 状态，再跑本命令（因此 verify 应为 6/6 complete）。允许改动仅为 Android 更新下载修复相关文件与 change 目录：`android/core/src/main/kotlin/work/keepwriting/core/{UpdateDownloader,UpdateCheck,HttpSocket}.kt`、`android/core/src/test/kotlin/work/keepwriting/core/{UpdateDownloaderTest,UpdateDownloaderResumeTest,UpdateCheckTest,HttpSocketTest}.kt`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/{UpdateManager,SettingsScreen}.kt`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateResumeUiTest.kt`、`.strict-spec-driven/changes/fix-android-update-resume/`。不得改 e2e、桌面端 `src/`、`tools/`、资源 strings.xml、发版脚本；原有测试断言不得删减。校验 `strict-spec-cli verify`：valid=true、totalTasks=6、completeTasks=6、remainingPending=0、openQuestionCount=0。输出 `RESUME_SCOPE_OK`。基线实跑（实现前，2027-01-01 00:34）：工作树不干净，rc=1。
+      status: complete
+      command: |
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
+        test -z "$(git status --porcelain)" || { echo 工作树不干净; exit 1; }
+        F=$(git diff --name-only "$(git merge-base HEAD dev)" HEAD)
+        test -n "$F"
+        for f in   android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt   android/core/src/main/kotlin/work/keepwriting/core/UpdateCheck.kt   android/core/src/main/kotlin/work/keepwriting/core/HttpSocket.kt   android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderTest.kt   android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt   android/core/src/test/kotlin/work/keepwriting/core/UpdateCheckTest.kt   android/core/src/test/kotlin/work/keepwriting/core/HttpSocketTest.kt   android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt   android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt   android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateResumeUiTest.kt
+        do
+          printf '%s
+        ' "$F" | grep -qxF "$f" || { echo "缺少改动：$f"; exit 1; }
+        done
+        BAD=$(printf '%s
+        ' "$F" | grep -vE '^(android/core/src/main/kotlin/work/keepwriting/core/(UpdateDownloader|UpdateCheck|HttpSocket)\.kt|android/core/src/test/kotlin/work/keepwriting/core/(UpdateDownloaderTest|UpdateDownloaderResumeTest|UpdateCheckTest|HttpSocketTest)\.kt|android/app/src/main/kotlin/work/keepwriting/dshanywhere/(UpdateManager|SettingsScreen)\.kt|android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateResumeUiTest\.kt|\.strict-spec-driven/changes/fix-android-update-resume/.*)$' || true)
+        test -z "$BAD" || { echo "范围外改动：$BAD"; exit 1; }
+        if printf '%s
+        ' "$F" | grep -qE '^(e2e/|src/|tools/|android/app/src/main/res/|\.github/|scripts/|android/tstunnel/)'
+        then
+          echo 范围外目录被改动
+          exit 1
+        fi
+        grep -qF 'req:android-app#update-download-resume' android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt
+        grep -qF 'updateResumeRestartNotice' android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt
+        grep -qF 'updateResumeRestartNotice()' android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt
+        strict-spec-cli verify fix-android-update-resume 2>/dev/null > /tmp/fix-android-update-resume-verify.json
+        python3 - <<'PYCHECK'
+        import json
+        d = json.load(open('/tmp/fix-android-update-resume-verify.json'))
+        print({k: d.get(k) for k in ['valid', 'totalTasks', 'completeTasks', 'remainingPending', 'openQuestionCount']})
+        assert d.get('valid') is True, d
+        assert d.get('totalTasks') == 6, d.get('totalTasks')
+        assert d.get('completeTasks') == 6, d.get('completeTasks')
+        assert d.get('remainingPending') == 0, d.get('remainingPending')
+        assert d.get('openQuestionCount') == 0, d.get('openQuestionCount')
+        PYCHECK
+        echo RESUME_SCOPE_OK

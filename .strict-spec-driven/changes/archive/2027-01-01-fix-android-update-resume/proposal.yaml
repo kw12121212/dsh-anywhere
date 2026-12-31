@@ -1,0 +1,44 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-update-resume
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 修复 Android 自更新断点续传：下载因 SocketException、熄屏/断网、用户重新检查更新或进程被杀而中断后，保留已下载部分（`.part`）与续传元数据（预期 SHA、清单大小、强 ETag/Last-Modified）；同一版本且 SHA 未变时用 HTTP Range 从已下载字节处继续，不从头重下；已记录校验器时带 If-Range 并在响应头中核对。
+    - Android 续传判定与有界重下（先收响应头再决定写入）：只对有效 206（Content-Range 起点=已下载字节、总长/清单 size 合法、校验器一致）追加；服务端忽略 Range 返回 200 时直接用本次 200 正文截断重写，不追加也不另发第二次请求；206 范围/校验器不符、416 不能证明完整、清单 size 与响应头不符、预期 SHA 变化或清理发现旧版本部分文件、部分文件损坏/长度异常时，丢弃部分文件并在同一轮下载内至多自动从头重下一次（200 算该次重下）；只有本次下载持有或用到旧的部分字节才允许自动重下一次，从 0 开始的全新下载失败即终止；每次重下/截断重写时设置页显示明确提示；不无限重试。
+    - 截断响应体（短于声明长度或正常 FIN）按中断保留部分文件并失败（下次续传）；HTTP 错误响应（如 503/404）不写正文、不改动/不删除已有部分文件；续传或重下完成后仍须完整 SHA-256（及已知大小）校验通过才改名为可安装 APK，失败删除未校验文件且不调起安装器；成功/校验失败/缺 .sha256 时一并清理 `.part.meta` 与旧版遗留 `.part.resume`；保留既有检查更新、自动下载、通知点击与安装流程。
+    - 测试与规格：新增 Android core 回归测试 14 条（流式中断续传再中断、进程被杀/遗留 `.part.resume` 恢复、Range/If-Range、200/206/416、截断响应、错误响应、校验器变化、SHA/版本变化、清单 size 不符、损坏/长度异常、至多一次从头重下、全新下载失败不重试、最终 SHA 校验），补 app 中英提示文案测试；android-app 主规格新增 update-download-resume（MUST）；Electron 桌面端与更新服务不改。
+  why:
+    - 老板 2026-12-31 报 Android 更新版本时熄屏出现 SocketException 错误，再点检查更新就从 0 重新下载；要求同一版本且 SHA 未变时续传，不能因为一次中断丢掉已下载进度。
+    - 根因定位：`UpdateDownloader.kt` 的 `fetchStreamed()` 在续传时先把 `.part` 改名为 `.part.resume`（142–143 行），只有正常 200/206/416 才改回（157/167/169 行）；若续传过程中抛 SocketException 或进程被杀，磁盘只剩 `.part.resume`，下一次 `download()` 开头清理（44–45 行）只保留 `<apk>`、`<apk>.part`、`<apk>.sha256`，把它当未知文件删除而 Range 归零。单次中断旧代码还能从 `.part` 续上，**续传再次中断**才丢进度；服务端正常断流（FIN）和 5xx 错误响应也会在旧实现里删掉部分文件。现有 `UpdateDownloaderTest` 只覆盖无 `streamFetch` 的 URL 路径，未覆盖流式中断/进程被杀，违反 android-app#update-check-and-verify「下载中断后重试从已下载处继续」。
+    - 服务端无需修改：`tools/diagserve/updates.go:52-87` 用 `http.ServeContent` + ETag，`updates-distribution#updates-range-and-headers` 已支持 206/If-Range/416；桌面端 `office-update` 已有 Range/If-Range/Content-Range/ETag/Last-Modified 判定与安全重置（about-update-resume-range），本次故障为 Android 专属。
+    - Android 现有流式取回只能等正文写完才返回 `(状态码, 字节数)`，SocketException 时没有返回值，既拿不到/存不下 ETag 与响应头，也只能先把正文写进文件再判定；需要改成先交响应头、core 决定写到哪里（追加 `.part`、截断重写或不读正文），才能避免把错误内容追加进部分文件。
+scope:
+  in:
+    - '`android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt`：部分文件 `.part` 与续传元数据 `.part.meta`（预期 SHA/大小/强 ETag/Last-Modified）持久化、旧版遗留 `.part.resume` 归并兼容、清理白名单、Range/If-Range、先响应头后写入的流式取回接口、200/206/416 与校验器/长度/截断/错误响应判定、有界重下一次、完整 SHA/大小校验与进度、成功/失败时清理元数据。'
+    - '`android/core/src/main/kotlin/work/keepwriting/core/UpdateCheck.kt`：`UpdateInfo` 增加可选 `size`（自托管清单 size，缺失/非法 null），用于响应头阶段与完成时长度核对。'
+    - '`android/core/src/main/kotlin/work/keepwriting/core/HttpSocket.kt`：下载所用的流式 GET 改成先交出响应头（status、Content-Length、Content-Range、ETag、Last-Modified）回调、由回调返回写入流（返回 null 则不读正文），保持其它请求接口与行为不变。'
+    - '`android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt`：适配新的流式回调（Range/If-Range、响应头回调与写入流、abort 时不读正文）、接收构造参数 `onResumeRestart` 并把界面状态 `resumeRestart` 通过主线程更新、检查/下载开始时清零，保持检查→自动下载→通知/安装流程。'
+    - '`android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt`：下载中从头重下时显示中英提示「无法断点续传，已从头重新下载」/「Could not resume; restarting the download from the beginning」。'
+    - '`android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderTest.kt`（适配签名）、`UpdateDownloaderResumeTest.kt`（14 条，含截断/错误响应与完整清理）、`UpdateCheckTest.kt`（size）、`HttpSocketTest.kt`（头先于正文、中途中断时头已交出、返回 null 不写正文）与 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateResumeUiTest.kt`（中英提示）。'
+    - android-app 主规格新增 `update-download-resume`（MUST，14 场景）；不改 `update-check-and-verify` 与 `update-install-flow` 既有承诺。
+    - 验证：Android core 全量单测、:app 相关单测、typecheck/build 与 590B 变更回归（不含完整 e2e；按老板口径完整 e2e 留 1.28.3 发版前）。
+  out:
+    - Electron 桌面端更新下载不改：已按 `about-update-resume-range` 实现 Range/If-Range/206/Content-Range/ETag/Last-Modified 判定与安全重置；本次故障为 Android 专属，桌面端跨进程重启续传不在本单范围。
+    - '`tools/diagserve` 更新分发、发版脚本、网关/relay 服务、证书/准入/前门/13080/81/85 不改；不重启或修改服务、设备与网络；不动 Redmi/90/95/frp/ACL/SSH/防火墙。'
+    - 不升版本号、不建/核验 1.28.3 候选、不执行 release、不动 main/tag/更新通道（归档后另行准备候选，发布须 Chief/老板确认）；不修改完整 e2e 文件、不跑完整 e2e。
+    - 不放宽 TLS/设备证书/更新签名校验，不改变校验算法与 .sha256 验证；不把部分文件或未校验 APK 当可安装；不实现无限自动重试或后台轮询。
+    - 不改现有更新检查 API、更新源配置（自托管/GitHub）、通知与安装交互、已校验 APK 的保留与安装语义；不处理 Android 更新之外的下载（聊天附件等）；不修 CHECKING 状态下自动检查与隧道恢复可能并发触发两个下载写同一 `.part` 的既有问题（另记，不在本单）。
+unchanged_behavior:
+  - 已校验的 APK 存在时再次检查更新或重建界面仍可直接安装：不重新下载、不回退到可下载；安装完成前不删除已校验文件。
+  - 校验不一致、缺 .sha256 时删除文件并提示失败、不调起安装器；完整 SHA 通过后才提供安装入口；全新从 0 开始的下载校验失败保持既有行为（删除并失败，不自动再下一次、不显示续传提示）；Android 安装通知、点击通知安装、每进程自动调起至多一次与设置页手动安装入口不变。
+  - 自托管与 GitHub 两种更新源、更新源配置与只读/权限规则、经既有连接器的 TLS/设备证书校验、不带 Cookie/独立通道（如适用）不变；更新分发服务的白名单、Range/ETag/If-Range 与 latest.json 契约不变。
+  - 既有 416 已完整、`readyApk` 恢复、旧版本 APK 清理与 `UpdateDownloader` 的 URL 路径行为不变；既有测试语义保持；Electron 更新行为完全不变。
+  - 更新检查/下载失败仍不打扰用户、只在设置页显示原因；普通网络中断后不自动无限重试，仍由下次检查更新/启动自动检查触发续传。
+roadmap:
+  milestone: v1-28-3
+  planned_change: fix-android-update-resume

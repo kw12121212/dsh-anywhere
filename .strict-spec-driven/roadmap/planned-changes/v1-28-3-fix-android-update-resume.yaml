@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: fix-android-update-resume
   milestone: v1-28-3
-status: planned
+status: complete
 summary: 修复 Android 更新下载断点续传：中断（SocketException/熄屏/断网/进程被杀）后保留已下载部分，同一版本且 SHA 未变时以 HTTP Range 续传；服务器不支持 Range 或响应/校验器/部分文件异常时安全地从零重下一遍并提示；完整 SHA 校验后才可安装。
 details: Android 专属缺陷（老板 2026-12-31 报：熄屏后出现 SocketException，再点检查更新从头重下）。根因在 android/core UpdateDownloader.fetchStreamed：续传时把 .part 改名为 .part.resume，异常/进程被杀后未改回，下一次 download() 的清理循环又删除不在允许名单内的 .part.resume，于是 Range 起点变 0。修复须覆盖：持久化部分文件与续传元数据（版本/预期 SHA/大小/ETag/Last-Modified）；发送 Range 与 If-Range；校验 206 的 Content-Range、416 完整性、200 忽略 Range 与响应长度；ETag/Last-Modified 不符、SHA/版本/文件变化、部分文件损坏或长度异常时丢弃部分文件并安全从头重下一次（每次下载调用至多一次，不无限重试）；残留下一个 .part.resume 在进程被杀后也要恢复；完整 SHA 校验通过才允许安装；设置页在从头重下时显示明确提示。Electron 桌面端不改（已有 Range/If-Range/Content-Range/ETag 校验与安全重置，spec about-update-resume-range），服务端 diagserve 已支持 Range/ETag/If-Range 不改。按 L2 完整流程：先写能打红旧行为的 Android core 单测（模拟中断/进程被杀/200/206 异常/416 不匹配/SHA 变化/损坏/长度异常、Range 与 If-Range 头、状态持久化与最终校验），再实现；app 侧补提示文案测试；按老板口径 typecheck + 单测/结构测试，不改 e2e 文件、不跑完整 e2e（留 1.28.3 发版前）。
 depends_on: []
