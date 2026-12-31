@@ -2,8 +2,8 @@
 // 只读：不经过 HomeConnector，不碰当前连接、路线偏好与会话；结果只在内存里。口径与 Android core 的 HomeSpeedTest 一致。
 import { Agent, request as httpRequest } from 'node:http'
 import type { TLSSocket } from 'node:tls'
-import { byPreference, classifyRouteError, secureToHome } from './routes'
-import type { Dial, HomeTrust, Route } from './routes'
+import { attemptLan, byPreference, classifyRouteError, secureToHome } from './routes'
+import type { Dial, HomeTrust, Route, SetTimer } from './routes'
 import type { RouteKind, SpeedTestFailure, SpeedTestRouteResult, SpeedTestState, SpeedTestSuccess } from './types'
 
 export const SPEED_TEST_PAGE_PATH = '/__gw/login?next=/'
@@ -32,8 +32,7 @@ export interface SpeedTestDeps {
   onChange(): void
   // 单调时钟，毫秒。
   now?(): number
-  // 返回取消函数。
-  setTimer?(run: () => void, ms: number): () => void
+  setTimer?: SetTimer
 }
 
 interface Run {
@@ -43,7 +42,7 @@ interface Run {
 
 export class SpeedTestRunner {
   private readonly now: () => number
-  private readonly setTimer: (run: () => void, ms: number) => () => void
+  private readonly setTimer: SetTimer
   private run: Run | null = null
   private phase: SpeedTestState['phase'] = 'idle'
   private results: SpeedTestRouteResult[] = []
@@ -151,10 +150,14 @@ export class SpeedTestRunner {
     }
     try {
       const begun = this.now()
-      const raw = this.deps.dial(route.host, route.port)
-      close = () => void raw.destroy()
-      // 经 Tailscale 也只认家里的根证书
-      const attempt = secureToHome(raw, target.host, this.deps.trust, 'home', { omitSni: route.kind === 'relay' })
+      let attempt: ReturnType<typeof secureToHome>
+      if (route.kind === 'lan') attempt = this.secureLan(target, route)
+      else {
+        const raw = this.deps.dial(route.host, route.port)
+        close = () => void raw.destroy()
+        // 经 Tailscale 也只认家里的根证书
+        attempt = secureToHome(raw, target.host, this.deps.trust, 'home', { omitSni: route.kind === 'relay' })
+      }
       close = attempt.cancel
       const socket = await attempt.ready
       secured = true
@@ -165,6 +168,28 @@ export class SpeedTestRunner {
     } finally {
       run.stop()
     }
+  }
+
+  // secureLan 与实际连接一样，同时试局域网地址与同机回环，测先核对完身份的那条。
+  private secureLan(target: SpeedTestTarget, route: Route): ReturnType<typeof secureToHome> {
+    let cancel = (): void => {}
+    const ready = new Promise<TLSSocket>((resolve, reject) => {
+      const attempt = attemptLan(
+        { dial: this.deps.dial, host: target.host, route, trust: this.deps.trust, setTimer: this.setTimer },
+        {
+          won: (socket) => {
+            cancel = () => void socket.destroy()
+            resolve(socket)
+          },
+          lost: reject
+        }
+      )
+      cancel = () => {
+        attempt.cancel()
+        reject(new Error('已取消'))
+      }
+    })
+    return { ready, cancel: () => cancel() }
   }
 
   // download 在同一条连接上依次读取固定页，读完一次再发下一次。

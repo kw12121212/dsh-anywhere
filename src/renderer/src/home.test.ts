@@ -236,7 +236,7 @@ describe('「家里电脑」区块（desktop-home-access）', () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'performance'] })
       await show(ready)
       expect([startButton()!.textContent, startButton()!.disabled, $('#home-speed-test-cancel'), $('#home-speed-test-results')]).toEqual(['测速', false, null, null])
-      expect(area()).toContain('测速只做参考，不会改变当前路线或已保存的偏好')
+      expect(area()).toContain('测速只做参考，不会改变当前路线或已保存的偏好；家里就是这台电脑时，自动模式优先走局域网，不按测速速度排序')
       startButton()!.focus()
       startButton()!.click()
       expect(startHomeSpeedTest).toHaveBeenCalledOnce()

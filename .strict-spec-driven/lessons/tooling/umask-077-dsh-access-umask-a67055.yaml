@@ -8,7 +8,7 @@ lesson:
 category: tooling
 status: active
 created_at: '2026-12-27T13:05:07.038Z'
-updated_at: '2026-12-27T13:05:07.038Z'
+updated_at: '2026-12-31T13:29:09.043Z'
 context: dsh-anywhere 完整项目回归命令里含 (cd tools/dsh-access && go test ./...)；该模块的 TestStepRollbackRequiresVerifiableSave 会校验部署/回滚替身文件权限恢复（期望 0750/0755 等默认 umask 产物）。
 observation: dsh-040-dsbot-0415-compat t6 首次完整回归：实施者为了日志 0600 在外层 shell 先执行了 umask 077 再跑 config 原样回归命令，导致 dsh-access 的 rollback_upgrade_test.go:201 报「原程序的权限没有恢复：700」（其余 vitest 180/2582、e2e 226、Android core、Go 前 4 项均通过）；不设 umask（默认 022）原样重跑退出 0 全绿；失败日志保留在 handoff evidence/regression-failed-1-umask.log。
 takeaway: 完整回归命令必须在外层默认 umask 下执行；只想让日志文件 0600 时，先单独创建/重定向日志文件再 chmod 600，或回归结束后 chmod，绝不对整条回归命令外层设 umask 077。
@@ -17,3 +17,6 @@ occurrences:
   - origin: dsh-040-dsbot-0415-compat（2026-12-27，t6 第一次完整回归）
     date: '2026-12-27'
     evidence: '证据：~/.local/share/dsh-handoff/dsh-040-dsbot-0415-compat/evidence/regression-failed-1-umask.log（go test dsh-access FAIL: TestStepRollbackRequiresVerifiableSave/gateway rollback_upgrade_test.go:201 原程序的权限没有恢复：700）与 regression.log（默认 umask 重跑退出 0）；change 内 evidence/verification/regression-summary.md 重试记录'
+  - origin: fix-speed-test-lan-loopback（2026-12-31，per-change 回归第 1 次）
+    date: '2026-12-31'
+    evidence: 执行者为了日志 0600 又在外层设了 umask 077，TestStepRollbackRequiresVerifiableSave/gateway 报「原程序的权限没有恢复：700」；默认 umask 原样重跑退出 0，代码未改。日志：~/.local/share/dsh-handoff/fix-speed-test-lan-loopback/evidence/regression-failed-1-umask.log 与 regression.log；change 内 evidence/verification/regression-summary.md 有记录

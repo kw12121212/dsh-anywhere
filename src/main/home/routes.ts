@@ -56,19 +56,27 @@ export interface RouteTimings {
   staggerMs: readonly number[]
   stickyGraceMs: number
   deadlineMs: number
-  // 局域网地址最多等多久就改走同机入口；缺省 LAN_MAIN_BUDGET_MS。
+  // 局域网地址与同机回环各最多等多久；缺省 LAN_MAIN_BUDGET_MS、LAN_LOOPBACK_BUDGET_MS。
   lanMainBudgetMs?: number
+  lanLoopbackBudgetMs?: number
 }
 
 export const ROUTE_TIMINGS: RouteTimings = { staggerMs: [800, 1200], stickyGraceMs: 3000, deadlineMs: 12_000 }
 
-// 网关在 WSL、桌面端在同一台 Windows 上时，局域网地址连不到，只有共用的回环能到：dsh 的局域网路线改走一次网关的同机入口。
+// 网关在 WSL、桌面端在同一台 Windows 上时，局域网地址连不到，只有共用的回环能到：dsh 的局域网路线同时试网关的同机入口。
 // 那里只有 dsh，准入与局域网入口相同；端口与 tools/dsh-authgw 的 loopbackDirectListen 一致。
 export const LAN_LOOPBACK_HOST = '127.0.0.1'
 export const LAN_LOOPBACK_PORT = 13085
 export const LAN_MAIN_BUDGET_MS = 5_000
+export const LAN_LOOPBACK_BUDGET_MS = 5_000
 
 export type Dial = (host: string, port: number) => Socket
+// 返回取消函数。
+export type SetTimer = (run: () => void, ms: number) => () => void
+const realTimer: SetTimer = (run, ms) => {
+  const timer = setTimeout(run, ms)
+  return () => clearTimeout(timer)
+}
 
 const UNTRUSTED = /^(CERT_|CRL_|UNABLE_TO_|SELF_SIGNED|DEPTH_ZERO|INVALID_|PATH_LENGTH|HOSTNAME|ERROR_IN_CERT|ERR_TLS_CERT)/
 
@@ -129,6 +137,101 @@ export function secureToHome(
   socket.on('error', () => {})
   raw.on('error', () => {})
   return { ready, cancel }
+}
+
+// tryOnce 拨一次号并核对身份，到 budget 还没有结果就断开、按超时算。won 与 lost 只会有一个被调用，且不会在返回之前；取消之后都不调用。
+function tryOnce(
+  connect: () => ReturnType<typeof secureToHome>,
+  won: (socket: TLSSocket) => void,
+  lost: (error: unknown) => void,
+  budget?: { ms: number; setTimer: SetTimer }
+): () => void {
+  let over = false
+  let stopBudget = (): void => {}
+  let hangUp = (): void => {}
+  const end = (): boolean => {
+    if (over) return false
+    over = true
+    stopBudget()
+    return true
+  }
+  const fail = (error: unknown): void => {
+    if (!end()) return
+    hangUp()
+    lost(error)
+  }
+  try {
+    const dialed = connect()
+    hangUp = dialed.cancel
+    if (budget !== undefined) stopBudget = budget.setTimer(() => fail(Object.assign(new Error('没有及时连上'), { code: 'ETIMEDOUT' })), budget.ms)
+    dialed.ready.then((socket) => {
+      if (end()) won(socket)
+      else socket.destroy()
+    }, fail)
+  } catch (error) {
+    queueMicrotask(() => fail(error))
+  }
+  return () => {
+    if (end()) hangUp()
+  }
+}
+
+export interface LanAttemptOptions {
+  dial: Dial
+  // 规范主机名；两个地址都按它核对。
+  host: string
+  route: Route
+  trust: HomeTrust
+  mainBudgetMs?: number
+  loopbackBudgetMs?: number
+  setTimer?: SetTimer
+  // 先只试同机回环，局域网地址等 startMain。
+  loopbackOnly?: boolean
+}
+
+export interface LanAttemptEvents {
+  won(socket: TLSSocket): void
+  // 两个地址都不成；error 是局域网地址那次的。
+  lost(error: unknown): void
+  // 同机回环不成，局域网地址还没有结果或还没有试。
+  loopbackLost?(): void
+}
+
+export interface LanAttempt {
+  startMain(): void
+  cancel(): void
+}
+
+// attemptLan 走一次 dsh 的局域网路线（same-machine-lan-loopback）：同时试局域网地址与同机回环，先核对完身份的胜出。
+// 一个地址不成（包括证书不受信任）不影响另一个；各试一次，不重试。实际连接与测速共用。
+export function attemptLan(options: LanAttemptOptions, events: LanAttemptEvents): LanAttempt {
+  const { dial, host, route, trust, setTimer = realTimer } = options
+  const cancels: (() => void)[] = []
+  let main: 'waiting' | 'trying' | { error: unknown } = 'waiting'
+  let loopbackFailed = false
+  const cancel = (): void => cancels.forEach((f) => f())
+  const attempt = (address: string, port: number, ms: number, lost: (error: unknown) => void): void => {
+    const won = (socket: TLSSocket): void => {
+      cancel()
+      events.won(socket)
+    }
+    cancels.push(tryOnce(() => secureToHome(dial(address, port), host, trust, 'home', { omitSni: false }), won, lost, { ms, setTimer }))
+  }
+  const startMain = (): void => {
+    if (main !== 'waiting') return
+    main = 'trying'
+    attempt(route.host, route.port, options.mainBudgetMs ?? LAN_MAIN_BUDGET_MS, (error) => {
+      main = { error }
+      if (loopbackFailed) events.lost(error)
+    })
+  }
+  if (options.loopbackOnly !== true) startMain()
+  attempt(LAN_LOOPBACK_HOST, LAN_LOOPBACK_PORT, options.loopbackBudgetMs ?? LAN_LOOPBACK_BUDGET_MS, () => {
+    loopbackFailed = true
+    if (typeof main === 'object') events.lost(main.error)
+    else events.loopbackLost?.()
+  })
+  return { startMain, cancel }
 }
 
 const keyOf = (host: string, port: number): string => `${host.toLowerCase()}:${port}`
@@ -223,21 +326,31 @@ export class HomeConnector {
     this.onStatus(Number(key.slice(key.lastIndexOf(':') + 1)), status)
   }
 
+  // race 选一次路，只清理自己开始的尝试与计时器；网络或偏好变化不打断它。
   private race(host: string, target: HomeTarget, order: Route[], gaps: readonly number[], fixed: boolean, onSecond: () => void): Promise<{ route: Route; socket: TLSSocket }> {
     return new Promise((resolve, reject) => {
+      const waiting = [...order]
       const running = new Map<Route, () => void>()
       const failures: Partial<Record<RouteKind, RouteReason>> = {}
       let untrusted: RouteKind | null = null
-      let next = 0
+      let started = 0
       let done = false
       let stagger: ReturnType<typeof setTimeout> | undefined
+      // 自动选路时，同机回环有结果之前别的路线不能胜出：先连上的一条存在 held 里。
+      const lan = target.lanLoopback === true ? order.find((r) => r.kind === 'lan') : undefined
+      let probing = !fixed && lan !== undefined
+      let held: { route: Route; socket: TLSSocket } | null = null
+      let lanAttempt: LanAttempt | null = null
       const settle = (finish: () => void): void => {
         done = true
         clearTimeout(stagger)
         clearTimeout(deadline)
         finish()
         for (const cancel of running.values()) cancel()
+        lanAttempt?.cancel()
+        held?.socket.destroy()
       }
+      const win = (route: Route, socket: TLSSocket): void => settle(() => resolve({ route, socket }))
       const fail = (): void => settle(() => reject(new RouteError(failures, untrusted)))
       const deadline = setTimeout(() => {
         for (const route of running.keys()) failures[route.kind] = 'timeout'
@@ -245,74 +358,77 @@ export class HomeConnector {
       }, this.timings.deadlineMs)
       const startNext = (): void => {
         clearTimeout(stagger)
-        const route = order[next]
-        if (done || untrusted !== null || route === undefined) return
-        const gap = gaps[next] ?? 0
-        next += 1
-        if (next === 2) onSecond()
-        // 先排好下一条：拨号可能同步失败，那时 failed 会改为立即开始它。
-        if (next < order.length) stagger = setTimeout(startNext, gap)
-        const sameMachine = (): void => attempt(route, LAN_LOOPBACK_HOST, LAN_LOOPBACK_PORT)
-        attempt(route, route.host, route.port, route.kind === 'lan' && target.lanLoopback === true ? sameMachine : undefined)
+        if (done || untrusted !== null || held !== null) return
+        const route = waiting.shift()
+        if (route === undefined) return
+        const gap = gaps[started] ?? 0
+        started += 1
+        if (started === 2) onSecond()
+        if (waiting.length > 0) stagger = setTimeout(startNext, gap)
+        if (route === lan) startLan(route)
+        else attempt(route)
       }
-      // attempt 为一条路线拨一次号。给了 fallback 时，核对证书之前的连接类失败或预算到期由它接手，不算这条路线失败。
-      const attempt = (route: Route, address: string, port: number, fallback?: () => void): void => {
+      // dropOthers 取消局域网以外的尝试，返回取消了哪些。
+      const dropOthers = (): Route[] => {
+        const dropped = [...running.keys()].filter((r) => r.kind !== 'lan')
+        for (const route of dropped) {
+          running.get(route)!()
+          running.delete(route)
+        }
+        return dropped
+      }
+      const attempt = (route: Route): void => {
         const mode = route.kind === 'tailscale' && target.systemTrustOnTailscale ? 'system' : 'home'
-        const lost = (error: unknown): void => {
-          if (fallback !== undefined && classifyRouteError(error) !== 'untrusted') fallback()
-          else failed(route, error)
+        const won = (socket: TLSSocket): void => {
+          running.delete(route)
+          if (!probing) return win(route, socket)
+          held = { route, socket }
+          clearTimeout(stagger)
+          // 存着的这条可能在等待时断开，所以被取消的还要排回去。
+          waiting.unshift(...dropOthers())
         }
-        let dialed: ReturnType<typeof secureToHome>
-        try {
-          dialed = secureToHome(this.dial(address, port), host, this.trust, mode, { omitSni: route.kind === 'relay' })
-        } catch (error) {
-          lost(error)
-          return
-        }
-        let budget: ReturnType<typeof setTimeout> | undefined
-        const cancel = (): void => {
-          clearTimeout(budget)
-          dialed.cancel()
-        }
-        // 登记着的 cancel 表示这次拨号仍代表这条路线；被取消或被回退接替之后，迟到的结果一律作废。
-        const retire = (): boolean => {
-          clearTimeout(budget)
-          return !done && running.get(route) === cancel && running.delete(route)
-        }
-        running.set(route, cancel)
-        if (fallback !== undefined) {
-          budget = setTimeout(() => {
-            if (!retire()) return
-            fallback()
-            cancel()
-          }, this.timings.lanMainBudgetMs ?? LAN_MAIN_BUDGET_MS)
-        }
-        dialed.ready.then(
-          (socket) => {
-            if (retire()) settle(() => resolve({ route, socket }))
-            else socket.destroy()
-          },
-          (error: unknown) => {
-            if (retire()) lost(error)
-          }
+        const connect = (): ReturnType<typeof secureToHome> => secureToHome(this.dial(route.host, route.port), host, this.trust, mode, { omitSni: route.kind === 'relay' })
+        running.set(route, tryOnce(connect, won, (error) => failed(route, error)))
+      }
+      const openLan = (route: Route, loopbackOnly: boolean): LanAttempt =>
+        attemptLan(
+          { dial: this.dial, host, route, trust: this.trust, mainBudgetMs: this.timings.lanMainBudgetMs, loopbackBudgetMs: this.timings.lanLoopbackBudgetMs, loopbackOnly },
+          { won: (socket) => win(route, socket), lost: (error) => failed(route, error), loopbackLost: () => release() }
         )
+      const startLan = (route: Route): void => {
+        if (lanAttempt === null) lanAttempt = openLan(route, false)
+        else lanAttempt.startMain()
+        running.set(route, lanAttempt.cancel)
+      }
+      // release 同机回环没有连上：采用存着的那条，它已经断开就算失败；没有存着的就照常等其余路线。
+      const release = (): void => {
+        probing = false
+        if (held === null) return failIfIdle()
+        const { route, socket } = held
+        held = null
+        if (socket.readyState === 'open') win(route, socket)
+        else failed(route, new Error('等待期间断开了'))
+      }
+      const failIfIdle = (): void => {
+        if (running.size === 0 && !probing) fail()
       }
       const failed = (route: Route, error: unknown): void => {
+        running.delete(route)
         const failure = classifyRouteError(error)
         failures[route.kind] = failure
+        if (route === lan) {
+          probing = false
+          if (held !== null) return release()
+        }
         // 自动选路时，局域网上证书不对是「不在家」；公网路线或用户固定的路线上则是有人冒充，只再等已经开始的局域网尝试。
         if (failure === 'untrusted' && (fixed || route.kind !== 'lan')) {
           untrusted = route.kind
-          for (const [other, cancel] of running) {
-            if (other.kind !== 'lan') {
-              running.delete(other)
-              cancel()
-            }
-          }
+          dropOthers()
         }
-        if (untrusted === null && next < order.length) startNext()
-        else if (running.size === 0) fail()
+        if (untrusted === null && waiting.length > 0) startNext()
+        else failIfIdle()
       }
+      if (probing && order[0] !== lan) lanAttempt = openLan(lan!, true)
       startNext()
     })
   }

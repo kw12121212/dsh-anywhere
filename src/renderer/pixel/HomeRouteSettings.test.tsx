@@ -200,6 +200,11 @@ describe('连接路线测速', () => {
     const chinese = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/
     const keys = Object.keys(SETTINGS_STRINGS.zh).filter((k) => k.startsWith('homeSpeedTest')) as (keyof typeof SETTINGS_STRINGS.zh)[]
     expect(keys).toHaveLength(10)
+    // [req:home-route-selection#route-speed-test] 说明自动模式的优先顺序，不让人以为它按测速结果选
+    expect([SETTINGS_STRINGS.zh.homeSpeedTestHint, SETTINGS_STRINGS.en.homeSpeedTestHint]).toEqual([
+      '测速只做参考，不会改变当前路线或已保存的偏好；家里就是这台电脑时，自动模式优先走局域网，不按测速速度排序',
+      'For reference only. This does not change the current route or your saved preference. Auto prefers LAN whenever this computer can reach home directly, regardless of speed-test rankings'
+    ])
     for (const key of keys) expect([key, chinese.test(String(SETTINGS_STRINGS.zh[key])), chinese.test(String(SETTINGS_STRINGS.en[key]))]).toEqual([key, true, false])
     for (const view of [IDLE, { ...IDLE, phase: 'running' as const }, { ...IDLE, phase: 'cancelled' as const, cooldownMs: 5 }, DONE]) {
       speed = view
