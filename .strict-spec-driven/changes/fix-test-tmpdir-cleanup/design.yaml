@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-test-tmpdir-cleanup
+approach:
+  - 测试自清临时目录：`Computer` 加 `dispose()`、5 个 home 测试 afterEach/用例末调用；`protocol.test.ts` 的 `cfg-*` 与 `runtime.test.ts` 的 `ov-*` 用 try/finally 删；Kotlin `BoundHomeReconnectTest` 的 `@AfterTest` 删 `bound-home-reconnect*`；探针对照旧留 110 / 新增 7 → 新 0；t1 静态 + typecheck + 定向 vitest 6 文件 192 passed（隔离 TMPDIR 残留 0）+ 定向 gradle BoundHomeReconnectTest（7 tests、`/tmp/bound-home-reconnect*` 增量 0）；t2 per-change 590B 回归。
+decisions:
+  dispose-on-teardown:
+    decision: '`Computer` 加 `dispose()` 由各测试文件的 afterEach / 用例末调用；`cfg-*`、`ov-*` 用例内 try/finally；Kotlin `@AfterTest` 删目录'
+    rationale: 临时目录由测试自己创建（`mkdtempSync` / `Files.createTempDirectory`），清理归创建者；放 afterEach/try-finally 能覆盖断言失败路径（不会因断言抛错跳过清理）。
+alternatives:
+  - option: 把清理放进全局回归脚本（每轮跑完统一 rm）
+    reason: 只治本轮回归，单个测试运行（定向 vitest / 手动跑）仍会残留；且全局 rm 前缀匹配有误删风险。
+  - option: 在 `Computer` 构造器里注册 `process.on('exit')` 统一清
+    reason: vitest 多 worker 下退出钩子时机不可靠；显式 dispose 更明确。
+risks:
+  - '`door.test.ts:109` 的 `other` 与 `pc` 共享同一个 `pc.dir`，若也调用 `other.dispose()` 会提前删掉共享目录——规定只由 `pc.dispose()` 清一次（静态断言 door 的 `.dispose()` ≥ 1）。'
+  - '`speed-test.test.ts` 有嵌套 describe 的 afterEach（只关 gateway），`pc.dispose()` 必须加在顶层 afterEach。'
+  - Kotlin `BoundHomeReconnectTest` 的 `dir` 是测试类实例字段（每个 @Test 一个新目录），`deleteRecursively()` 失败（目录已被删/非空）要幂等：`File.deleteRecursively()` 返回 false 不抛异常，可接受。
+  - t2 per-change 590B 回归可能撞外部争用或既有 vitest 偶发；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
