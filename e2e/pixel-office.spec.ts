@@ -235,8 +235,11 @@ test.describe('像素办公室主窗口入口', () => {
   // 只读订阅的边界（delta-tech：只读、单向、无参数、不触发端点调用、不暴露写能力）：
   // 带任意参数调用不抛错、不产生任何 DS-Bot 请求；同一监听器重复订阅只有一份，取消后不再触达。
   test('只读订阅带参数不触发请求、重复订阅不叠加且可取消', async () => {
-    const page = await pixelPage()
-    await expect(status(page)).toHaveAttribute('data-status', 'unconfigured')
+    // 在线态下「零新增」才是有效断言：未配置时没有可请求的服务端，订阅就算真发请求也到不了 fake（假绿）。
+    const page = await shellOnline()
+    await expect(status(page)).toHaveAttribute('data-status', 'online')
+    // 取基线前先等后台预取落定（等的是落定，不是放宽）；静默之后窗口内仍须零新增，断言不变。
+    await fake.waitForApiQuiet()
     const before = fake.apiRequests.length
     const result = await page.evaluate(() => {
       const api = (window as unknown as { dshPixel: Record<string, (...args: unknown[]) => unknown> }).dshPixel
@@ -255,7 +258,8 @@ test.describe('像素办公室主窗口入口', () => {
     })
     expect(result.threw).toEqual([])
     expect(result.handleKeys).toBe('["close"]')
-    // 订阅与取消期间没有发出任何 DS-Bot 请求
+    // 订阅与取消期间没有发出任何 DS-Bot 请求：先等窗口内可能迟到的请求落定，再核零新增
+    await fake.waitForApiQuiet()
     expect(fake.apiRequests.length).toBe(before)
   })
 
