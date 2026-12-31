@@ -6,7 +6,7 @@ change: fix-android-testpki-record-order
 sections:
   Implementation:
     record-sni-last:
-      text: 挪动记录顺序（见 design）。命令在完整副本里做：旧顺序、两步记录之间停 50 毫秒，RelaySniTest 必须恰好红 1 条且报错逐字相同；新顺序在记证书前、记 SNI 前各停 50 毫秒，整个 Android core 157 个文件 1611 条全过。改前先跑本命令，应当失败。
+      text: 挪动记录顺序（见 design）。命令在完整副本里做：旧顺序、两步记录之间停 50 毫秒，RelaySniTest 必须恰好红 1 条，红在 :121，期望三项而实际少记（读早时已记下 0 到 2 项，看时机）；新顺序在记证书前、记 SNI 前各停 50 毫秒，整个 Android core 157 个文件 1611 条全过。改前先跑本命令，应当失败。
       status: pending
       command: |-
         set -euo pipefail
@@ -42,7 +42,7 @@ sections:
         if core old-delay --tests '*RelaySniTest*'; then echo 旧顺序没有变红; exit 1; fi
         python3 -I "$D/count.py" "$D/repo" | tee "$D/old.txt"
         grep -q '^files=1 tests=8 failed=1$' "$D/old.txt" || { tail -20 "$D/gradle.log"; exit 1; }
-        grep -F 'expected: <[CN=device, CN=device, ]> but was: <[CN=device, CN=device]>' "$D/old.txt" | grep -qF 'RelaySniTest.kt:121' || exit 1
+        grep -E 'expected: <\[CN=device, CN=device, \]> but was: <\[(CN=device(, CN=device)?)?\]>' "$D/old.txt" | grep -qF 'RelaySniTest.kt:121' || exit 1
         echo OLD_RED_OK
         core new-delay || { tail -30 "$D/gradle.log"; python3 -I "$D/count.py" "$D/repo"; exit 1; }
         python3 -I "$D/count.py" "$D/repo" | tee "$D/new.txt"
