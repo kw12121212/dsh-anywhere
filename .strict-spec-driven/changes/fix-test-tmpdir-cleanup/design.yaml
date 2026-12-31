@@ -16,6 +16,6 @@ alternatives:
     reason: vitest 多 worker 下退出钩子时机不可靠；显式 dispose 更明确。
 risks:
   - '`door.test.ts:109` 的 `other` 与 `pc` 共享同一个 `pc.dir`，若也调用 `other.dispose()` 会提前删掉共享目录——规定只由 `pc.dispose()` 清一次（静态断言 door 的 `.dispose()` ≥ 1）。'
-  - '`speed-test.test.ts` 有嵌套 describe 的 afterEach（只关 gateway），`pc.dispose()` 必须加在顶层 afterEach。'
   - Kotlin `BoundHomeReconnectTest` 的 `dir` 是测试类实例字段（每个 @Test 一个新目录），`deleteRecursively()` 失败（目录已被删/非空）要幂等：`File.deleteRecursively()` 返回 false 不抛异常，可接受。
   - t2 per-change 590B 回归可能撞外部争用或既有 vitest 偶发；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
+  - '`speed-test.test.ts` 的 `pc` 只在嵌套 describe「装进 HomeAccess」里（顶层 afterEach 只关 gateway、嵌套 describe 的 afterEach 关 home），`pc.dispose()` 加在嵌套 describe 的 afterEach。'

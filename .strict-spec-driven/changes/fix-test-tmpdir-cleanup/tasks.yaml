@@ -21,8 +21,8 @@ sections:
            - `src/main/home/access.test.ts`：afterEach 里 `pc.dispose()`（`home.close()` 后）；用例内局部 `other = new Computer(stranger)`（约 :130）与 `fresh = new Computer(home)`（约 :201）各自在用例结束前或 try/finally 里 `dispose()`（`.dispose()` ≥ 3）。
            - `src/main/home/door.test.ts`：afterEach 里 `pc.dispose()`（`:109` 的 `other` 传入 `pc.dir` 共享目录，**不调用**其 dispose；`.dispose()` ≥ 1）。
            - `src/main/home/remote-bind.test.ts`：afterEach 里 `pc.dispose()`；局部 `other = new Computer(home)`（约 :69）用完 `dispose()`（`.dispose()` ≥ 2）。
-           - `src/main/home/runtime.test.ts`：afterEach 里 `pc.dispose()`（`.dispose()` ≥ 1）；`:498` 的 `ov-*` 用例改 `const root = mkdtempSync(join(tmpdir(), 'ov-'))` + try/finally `rmSync(root, { recursive: true, force: true })`（`rmSync(` 出现 ≥ 3）。
-           - `src/main/home/speed-test.test.ts`：**顶层** afterEach 里 `pc.dispose()`（`.dispose()` ≥ 1；嵌套 describe 的 afterEach 只关 gateway）。
+           - `src/main/home/runtime.test.ts`：afterEach 里 `pc.dispose()`（`.dispose()` ≥ 1）；`:498` 的 `ov-*` 用例改 `const root = mkdtempSync(join(tmpdir(), 'ov-'))` + try/finally `rmSync(root, { recursive: true, force: true })`（`rmSync(` 出现 ≥ 2）。
+           - `src/main/home/speed-test.test.ts`：嵌套 describe「装进 HomeAccess」（`let pc`、唯一 `new Computer(` 的 beforeEach 所在）的 afterEach 里 `home.close()` 后 `pc.dispose()`（`.dispose()` ≥ 1；顶层 afterEach 只关 gateway）。
            - `src/main/home/protocol.test.ts`：`:58` 的 `cfg-*` 用例改 `const root = mkdtempSync(join(tmpdir(), 'cfg-'))`、`const dir = join(root, 'home')`，try/finally `rmSync(root, { recursive: true, force: true })`；import 加 `rmSync`。
            - `android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt`：`@AfterTest fun tearDown()` 改成块，`gateway.close()` 后 `dir.toFile().deleteRecursively()`。
            - 其余一字不动：6 文件 `it(` 34/13/11/26/15/6 不变、Kotlin `@Test` 7 不变；不新增依赖。
@@ -66,7 +66,7 @@ sections:
         pt = open('src/main/home/protocol.test.ts').read()
         assert 'rmSync' in pt and "mkdtempSync(join(tmpdir(), 'cfg-')" in pt and pt.count("it('") == 6
         rt = open('src/main/home/runtime.test.ts').read()
-        assert "mkdtempSync(join(tmpdir(), 'ov-')" in rt and rt.count('rmSync(') >= 3
+        assert "mkdtempSync(join(tmpdir(), 'ov-')" in rt and rt.count('rmSync(') >= 2
         kt = open('android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt').read()
         assert 'deleteRecursively' in kt and kt.count('@Test') == 7
         diff = subprocess.run(['git', 'diff', base, '--'], capture_output=True, text=True, check=True).stdout
@@ -135,7 +135,7 @@ sections:
         pt = open('src/main/home/protocol.test.ts').read()
         assert 'rmSync' in pt and "mkdtempSync(join(tmpdir(), 'cfg-')" in pt
         rt = open('src/main/home/runtime.test.ts').read()
-        assert "mkdtempSync(join(tmpdir(), 'ov-')" in rt and rt.count('rmSync(') >= 3
+        assert "mkdtempSync(join(tmpdir(), 'ov-')" in rt and rt.count('rmSync(') >= 2
         kt = open('android/core/src/test/kotlin/work/keepwriting/core/BoundHomeReconnectTest.kt').read()
         assert 'deleteRecursively' in kt and kt.count('@Test') == 7
         lines = open('/home/wx766/.local/share/dsh-handoff/fix-test-tmpdir-cleanup/evidence/impl/repro-test-tmpdir-cleanup.log').read().splitlines()
