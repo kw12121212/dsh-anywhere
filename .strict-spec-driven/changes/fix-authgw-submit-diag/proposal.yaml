@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-authgw-submit-diag
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '给 `dsh-authgw` 的登记测试辅助补设备侧诊断（不改 50ms sleep、不改产品代码）：`remote_test.go` 的 `rig` 加互斥保护的设备结果记录（`recordDeviceResult(status, text, err)` 与 `deviceDiag() string`——状态码/响应文本/错误，未提交前返回「尚未提交」）；`confirm_test.go` 的 `submitAsync` 不再丢弃 `sendTo` 的 `text`/`err`（`s, text, err := d.sendTo(...)` 并 `d.r.recordDeviceResult(s, text, err)`），`confirmsOnlyFreshInput` 的失败/提前结果/登记数断言输出里追加 `设备结果: ...`；`onboard_remote_test.go` 的 `onboarding` 加 `r *rig`（`startOnboard` 填），`waitFor` 超时 `t.Fatalf` 输出追加 `设备结果: %s`。用例数与全部断言逻辑不变（只加诊断文本）。'
+    - 证据（`~/.local/share/dsh-handoff/fix-authgw-submit-diag/evidence/impl/`）：`repro-authgw-submit-diag.log`（严格整行标记 `AG_OLD_BLIND` / `AG_NEW_DIAG` / `AG_ALL_OK`）、原件 `repro/`。
+  why:
+    - '`fix-test-tmpdir-cleanup-batch3` 的 t2 attempt1 撞上一次 `tools/dsh-authgw` 的 `TestOnboardTerminalIgnoresTypeAhead/本机登记` 10.13s 超时（`echo_linux_test.go:55` `没有等到 "[y/N]"`），单独重跑 3 次全过、未能复现（铁匠 180 次也没复现）；铁匠 R1 建议另立 L1 先补诊断、不要改 50ms：`submitAsync` 把 `sendTo` 的设备侧 `err`/响应文本丢掉（`s, text, _ := d.sendTo(...)`），`waitFor` 超时只打印命令行 `o.out`/`o.errOut`、不打印设备侧结果，所以下次再偶发也查不出原因。本单只加诊断输出，不改行为、不改 50ms。'
+scope:
+  in:
+    - |-
+      `tools/dsh-authgw/remote_test.go`：`rig` 加设备结果记录（须互斥，`submitAsync` 在 goroutine 里写、测试线程读）：`func (r *rig) recordDeviceResult(status int, text string, err error)` 与 `func (r *rig) deviceDiag() string`（未记录时返回「设备尚未提交」之类；有记录时含 status、`text` 截断、`err`）。`confirm_test.go` `submitAsync`：`s, text, err := d.sendTo(addr, prefix, "POST", "/enroll", body)`，随后 `d.r.recordDeviceResult(s, text, err)`（成功/失败都记），`got <- s` 不变、签名仍 `chan int`（12 个调用点不改）。`confirmsOnlyFreshInput` 的 `t.Fatalf`/`t.Errorf` 输出追加 `设备结果: %s`（`r.deviceDiag()`）。`onboard_remote_test.go`：`onboarding` 加 `r *rig` 字段、`startOnboard` 里填 `r: r`；`waitFor` 超时 `t.Fatalf("没有等到 %q
+      %s
+      %s
+      设备结果: %s", text, o.out, o.errOut, o.r.deviceDiag())`。
+    - 先做探针对照（不改仓库，可写临时 `_test.go` 在 worktree 跑完删、不入提交）：旧版（基点）让 `waitFor` 等一个不会出现的串（10s 超时）→ FAIL 输出只有 `o.out`/`o.errOut`、无设备侧信息（`AG_OLD_BLIND`）；新版同样 → FAIL 输出含 `设备结果:` 与设备侧状态/文本/错误（`AG_NEW_DIAG`）；3 个整行标记各 1（含 `AG_ALL_OK`）、原件 `repro/`、日志 `repro-authgw-submit-diag.log`。
+  out:
+    - 不改产品代码（`tools/dsh-authgw/*.go` 非 `_test.go` 零改动）；不改 `time.Sleep(50 * time.Millisecond)`（`echo_linux_test.go` 不动）；不改任何断言逻辑/用例数（`^func Test` 98 不变）；不改 `submitAsync` 的 `chan int` 签名与 12 个调用点；不加外部依赖。
+    - 不修 `TestOnboardTerminalIgnoresTypeAhead` 偶发本身（原因未取到，本单只补诊断）；不处理其它残余；不发版、不动维护群 1.27.0 线/现网/网关/前门/13083/90/95/frp；不动别群。
+unchanged_behavior:
+  - '`dsh-authgw` 98 个 `Test` 与全部断言逻辑不变；`echo_linux_test.go` 的 50ms sleep 与测试行为不变；`submitAsync` 返回 `chan int` 与所有调用点不变；产品代码不变。'
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `1ad936a9` 实况：vitest 189 文件 / 2710 tests、core 156/1603/0、Go 5、像素 6 项、verify 2/2。

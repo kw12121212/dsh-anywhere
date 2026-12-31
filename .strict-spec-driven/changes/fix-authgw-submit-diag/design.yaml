@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-authgw-submit-diag
+approach:
+  - '测试辅助加设备侧诊断：`rig.recordDeviceResult`/`deviceDiag`（互斥）；`submitAsync` 不再丢 `sendTo` 的 `text`/`err`；`waitFor` 与 `confirmsOnlyFreshInput` 的失败输出追加 `设备结果: ...`；不动 50ms、不改产品代码、用例 98 不变；探针旧盲/新有诊断；t1 静态 + `go test -count=1 ./...`（`ok dsh-authgw`）；t2 per-change 590B。'
+decisions:
+  device-diag-on-rig:
+    decision: '诊断字段放 `rig`（`recordDeviceResult`/`deviceDiag`，互斥保护），`submitAsync` 记录 `sendTo` 的 status/text/err，`waitFor`/`confirmsOnlyFreshInput` 失败输出追加 `设备结果: ...`'
+    rationale: '`submitAsync` 的 `chan int` 有 12 个调用点、跨 5 个测试文件，改签名牵连大；把结果记到 `rig`（`confirmsOnlyFreshInput` 已有 `r`，`onboarding` 加 `r` 字段即可在 `waitFor` 读出），零调用点改动、非侵入。'
+alternatives:
+  - option: 把 `submitAsync` 的返回改成带 text/err 的 struct channel
+    reason: 12 个调用点、5 个文件全要改，范围大、易引入与本单无关的改动。
+  - option: 改小/去掉 50ms sleep 来消除偶发
+    reason: 铁匠实测睡眠改 0 170+ 次全过、原样也全过，未能复现；改 50ms 没有依据且可能破坏预打输入场景（铁匠明确不要改 50ms）。
+risks:
+  - '`recordDeviceResult` 在 `submitAsync` 的 goroutine 写、测试线程读 → 必须互斥（sync.Mutex）避免 `-race` 下数据竞争。'
+  - '`waitFor` 超时是 `t.Fatalf`（goroutine 还在跑）——`deviceDiag()` 只能读记录状态，不可等待。'
+  - t1/t2 的 Go 测试需真跑 dsh-authgw（约 35s/次）；`-count=1` 避免缓存。t2 per-change 590B 回归可能撞外部争用或偶发；遇争用留证等窗，失败停手回报。

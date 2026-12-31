@@ -1,0 +1,175 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-authgw-submit-diag
+sections:
+  Implementation:
+    stabilize-authgw-submit-diag:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-authgw-submit-diag`，分支 `fix/authgw-submit-diag`，基点 dev `1ad936a9`（= origin/dev；main `be66c07c`）。证据目录 `~/.local/share/dsh-handoff/fix-authgw-submit-diag/evidence/impl/`（原件 `repro/`）。现在 12:55，**14:00 停开发（宽松）、18:10 准点续跑——本单要紧凑，来不及就停在干净树写清断点交接**。
+
+        背景：`fix-test-tmpdir-cleanup-batch3` 的 t2 attempt1 撞上 `tools/dsh-authgw` 的 `TestOnboardTerminalIgnoresTypeAhead/本机登记` 10.13s 超时（`echo_linux_test.go:55` `没有等到 "[y/N]"`），单独重跑 3 次全过、未能复现（铁匠 180 次也未复现，真实原因未取到）。铁匠 R1 建议：另立 L1 **先补诊断、不要改 50ms**——`submitAsync` 的 `s, text, _ := d.sendTo(...)` 把设备侧 err/响应文本丢掉，`waitFor` 超时只打印 `o.out`/`o.errOut`。本单只加诊断输出。
+
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `1ad936a9` 实况：vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项。
+
+        步骤：
+        1. 基线：树净；本单改 Go 测试辅助，t1 不需要 npm；t2 需 `npm ci` + `npm run build`（gitignored）。基线 `cd tools/dsh-authgw && go test -count=1 ./...` 期望 `ok dsh-authgw` 约 35s。
+        2. **先做探针对照**（可写临时 `_test.go` 在 worktree 跑完删、不入提交）：旧版让 `waitFor` 等一个不会出现的串（10s 超时）→ FAIL 输出只有 `o.out`/`o.errOut`、无设备侧信息（`AG_OLD_BLIND`）；新版同样 → FAIL 输出含 `设备结果:` 与设备侧状态/文本/错误（`AG_NEW_DIAG`）；3 个整行标记各 1（`AG_OLD_BLIND` / `AG_NEW_DIAG` / `AG_ALL_OK`）、原件 `repro/`、日志 `repro-authgw-submit-diag.log`。
+        3. **改法（只改 3–4 个测试文件）**：
+           - `tools/dsh-authgw/remote_test.go`：`rig` 加互斥保护的设备结果记录 + `func (r *rig) recordDeviceResult(status int, text string, err error)` + `func (r *rig) deviceDiag() string`（未记录返回「设备尚未提交」之类；有记录含 status、text 截断、err）。
+           - `tools/dsh-authgw/confirm_test.go`：`submitAsync` 里 `s, text, err := d.sendTo(addr, prefix, "POST", "/enroll", body)` → 随后 `d.r.recordDeviceResult(s, text, err)`（成败都记）；`got <- s` 与 `chan int` 签名不变（12 个调用点不改）；`confirmsOnlyFreshInput` 的 `t.Fatalf`/`t.Errorf` 输出追加 `设备结果: %s`（`r.deviceDiag()`）。
+           - `tools/dsh-authgw/onboard_remote_test.go`：`onboarding` 加 `r *rig` 字段、`startOnboard` 填 `r: r`；`waitFor` 超时 `t.Fatalf("没有等到 %q
+        %s
+        %s
+        设备结果: %s", text, o.out, o.errOut, o.r.deviceDiag())`。
+           - 不改 `time.Sleep(50 * time.Millisecond)`（`echo_linux_test.go` 不改、不在白名单）、不改产品 `.go`、不改断言逻辑、`^func Test` 98 不变。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存本单文件（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-authgw-submit-diag` 标 `stabilize-authgw-submit-diag` complete → 原样跑 t1（静态 → `cd tools/dsh-authgw && go test -count=1 ./...` → `AG_T1_OK`）。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；**若再撞 `dsh-authgw` 的 `TestOnboardTerminalIgnoresTypeAhead` 超时**：停手留证回报（本单的补诊断输出正好可用来查，但不在本单裁决重跑）。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-authgw-submit-diag
+        D=/tmp/authgw-submit-diag
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-authgw-submit-diag/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-authgw-submit-diag.log"
+        python3 - <<'PY'
+        import glob, subprocess
+        base = '1ad936a9'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+            'tools/dsh-authgw/confirm_test.go',
+            'tools/dsh-authgw/onboard_remote_test.go',
+            'tools/dsh-authgw/remote_test.go',
+            'tools/dsh-authgw/rig_test.go',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-authgw-submit-diag/')]
+        assert not extra, extra
+        prod = subprocess.run(['git', 'diff', '--name-only', base, '--', 'tools/dsh-authgw'], capture_output=True, text=True, check=True).stdout.split()
+        assert all(f.endswith('_test.go') for f in prod), [f for f in prod if not f.endswith('_test.go')]
+        ct = open('tools/dsh-authgw/confirm_test.go').read()
+        assert 's, text, err := d.sendTo' in ct and 'recordDeviceResult(' in ct and 'deviceDiag()' in ct and '设备结果' in ct
+        assert 's, text, _ := d.sendTo' not in ct
+        ot = open('tools/dsh-authgw/onboard_remote_test.go').read()
+        assert '设备结果' in ot and 'deviceDiag()' in ot and 'r: r' in ot
+        rt = open('tools/dsh-authgw/remote_test.go').read()
+        assert 'func (r *rig) deviceDiag() string' in rt and 'recordDeviceResult' in rt
+        assert 'echo_linux_test.go' not in changed
+        el = open('tools/dsh-authgw/echo_linux_test.go').read()
+        assert 'time.Sleep(50 * time.Millisecond)' in el
+        n = sum(1 for f in glob.glob('tools/dsh-authgw/*_test.go') for l in open(f) if l.startswith('func Test'))
+        assert n == 98, n
+        print('AG_STATIC_OK')
+        PY
+        cd tools/dsh-authgw
+        go test -count=1 ./... > "$D/t1-go.log" 2>&1
+        grep -qE '^ok[[:space:]]+dsh-authgw' "$D/t1-go.log"
+        tail -1 "$D/t1-go.log"
+        cd ../..
+        for m in AG_OLD_BLIND AG_NEW_DIAG AG_ALL_OK; do grep -qx "$m" "$LOG"; done
+        echo AG_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `tools/dsh-authgw/` 的 4 个测试辅助文件（`confirm_test.go`、`onboard_remote_test.go`、`remote_test.go`、`rig_test.go`）与本 change 目录；`tools/dsh-authgw` 下非 `_test.go` 文件零改动；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`e2e/`、`scripts/`、`src/`、`android/`、`playwright.config.ts`、`vitest.config.mts`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；本单不改 e2e spec，t1 不跑 e2e）。期望：vitest **189 passed (189) / 2710 passed (2710)**、core **156 文件 / 1603 tests / 0 失败**、Go 5 个 `ok`（含 `dsh-authgw`）、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-authgw-submit-diag
+        D=/tmp/authgw-submit-diag
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-authgw-submit-diag/evidence/impl
+        LOG="$EI/repro-authgw-submit-diag.log"
+        python3 - <<'PY'
+        import glob, subprocess
+        base = '1ad936a9'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+            'tools/dsh-authgw/confirm_test.go',
+            'tools/dsh-authgw/onboard_remote_test.go',
+            'tools/dsh-authgw/remote_test.go',
+            'tools/dsh-authgw/rig_test.go',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-authgw-submit-diag/')]
+        assert not extra, extra
+        prod = subprocess.run(['git', 'diff', '--name-only', base, '--', 'tools/dsh-authgw'], capture_output=True, text=True, check=True).stdout.split()
+        assert all(f.endswith('_test.go') for f in prod), prod
+        ct = open('tools/dsh-authgw/confirm_test.go').read()
+        assert 's, text, err := d.sendTo' in ct and 'recordDeviceResult(' in ct and 'deviceDiag()' in ct and '设备结果' in ct
+        ot = open('tools/dsh-authgw/onboard_remote_test.go').read()
+        assert '设备结果' in ot and 'deviceDiag()' in ot and 'r: r' in ot
+        rt = open('tools/dsh-authgw/remote_test.go').read()
+        assert 'func (r *rig) deviceDiag() string' in rt and 'recordDeviceResult' in rt
+        el = open('tools/dsh-authgw/echo_linux_test.go').read()
+        assert 'time.Sleep(50 * time.Millisecond)' in el
+        n = sum(1 for f in glob.glob('tools/dsh-authgw/*_test.go') for l in open(f) if l.startswith('func Test'))
+        assert n == 98, n
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-authgw-submit-diag/evidence/impl/repro-authgw-submit-diag.log').read().splitlines()
+        for m in ('AG_OLD_BLIND', 'AG_NEW_DIAG', 'AG_ALL_OK'):
+            assert m in lines, m
+        print('AG_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(tools/dsh-authgw/(confirm_test|onboard_remote_test|remote_test|rig_test)\.go|\.strict-spec-driven/changes/fix-authgw-submit-diag/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs e2e scripts src android playwright.config.ts vitest.config.mts | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+189 passed \(189\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2710 passed \(2710\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 156 and tests >= 1603 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-authgw-submit-diag > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
