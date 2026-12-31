@@ -4,30 +4,30 @@ artifact_type: change_design
 schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-speed-test-lan-loopback
 approach:
-  - 'Auto/固定局域网与共享尝试（`src/main/home/routes.ts`）：dsh 且 `lanLoopback` 的 LAN 路线每次尝试同时拨 `route.host:route.port` 与 `127.0.0.1:13085`，两条都用 `secureToHome(raw, target.host, trust, ''home'', { omitSni: false })`（规范主机名/家里根含备用根/设备证书、LAN 不省略 SNI）。两条尝试各有 5 秒预算（`LAN_MAIN_BUDGET_MS`、新增 `LAN_LOOPBACK_BUDGET_MS`，`RouteTimings` 可注入测试值）；任一先通过受信 TLS 核对即作为 LAN 连接并立即取消另一条，已通过的连接不受预算影响。主地址在回环胜出前返回证书不受信任时取消回环并把 LAN 判为 untrusted；回环证书不受信任只算该次尝试失败、主地址仍可胜出；两条都失败时按主地址的失败原因报告（主地址预算到期记 timeout），回环失败不覆盖主地址原因，不重复尝试；取消/重置/新连接清理两条尝试与定时器。把双尝试、预算、首胜、取消与失败判定封装为 `routes.ts` 导出函数，HomeConnector 与 speed-test 共用。'
-  - Auto 回环优先（`routes.ts` 的 HomeConnector.race）：`preference=auto` 且 `lanLoopback` 且路线含 LAN 时，每次连接（包括 remembered 粘住路线不是 LAN 时）在 0 秒启动回环尝试（LAN 主地址同时并行；若粘住路线不同，粘住路线也按原样在 0 秒先试）。回环在回环预算内通过受信核对即 LAN 胜出；回环结果（成功/失败/预算到期）确定前，公网中转与 Tailscale 即使已完成核对也暂缓采用（保存其已验证 socket、不 settle；有可暂存结果后可停止其他非 LAN 尝试），LAN 主地址仍可正常胜出。回环结果确定前若任一条非 LAN 路线报证书不受信任，按既有安全停止规则丢弃已暂存结果、取消其它非 LAN 尝试并停止启动非 LAN，只继续等待已开始的 LAN 尝试；LAN 仍成功则选局域网，否则以该 untrusted 失败。回环未通过后释放等待：有暂存结果则立即采用，否则按既有 staggered-routes/sticky-route 规则继续（无粘住时原 0/0.8/2 秒节奏、有粘住时 3 秒宽限、提前失败立即下一条、安全停止、12 秒 deadline 都不变）。固定 `lan` 偏好只走 LAN、同样并行尝试；固定 relay/tailscale、非 dsh 目标与发现/更新/诊断不探测回环。
-  - '测速共用 LAN 尝试逻辑（`src/main/home/speed-test.ts`）：LAN 探针调用与 HomeConnector 相同的共享尝试函数（`lanLoopback: true`），从路线开始计时到胜出连接完成受信核对得 `connectMs`（Windows 同机回环可用时不再等主地址 5 秒）；`ttfbMs`/`bytesPerSec` 与 12 次 GET 都只在胜出连接上；失败原因/untested/预算/取消与实际连接一致。relay 仍省略 SNI、Tailscale 仍只用家里根+设备证书，单路线 10 秒/整轮 30 秒、单飞/冷却、内存结果与无 Cookie 口径不变。与 HomeConnector 的一致性测试同时驱动两者（含经 HomeAccess 的排名不驱动 Auto 测试）。'
-  - 界面与规格：经典桌面 `src/renderer/src/home.ts` 与像素 `src/renderer/pixel/i18n.ts`（zh/en）提示改为「测速只做参考，不会改变当前路线或已保存的偏好；自动模式在同机回环可用时优先局域网，不按测速速度排序」及英文；Android 不改。delta-spec 修改 `staggered-routes`、`sticky-route`、`manual-route-choice`、`same-machine-lan-loopback`、`route-speed-test`；delta-tech 修改 `same-machine-lan-loopback-bounded`、`home-traffic-through-local-door`、`home-relay-tls-omits-sni` 并新增 `speed-test-route-parity`；不新增 delta-scene。
-  - 验证与发布：按老板口径普通变更只做 typecheck+单测/结构测试，不做完整 e2e（完整 e2e 留 1.28.2 发版前）。新增/更新的测试覆盖并行回环、预算、信任/SNI、untrusted、取消、固定/非 dsh 范围、Auto 回环优先（含粘住与 relay 抢先）、测速与实际连接一致性/排名不驱动 Auto；M1–M16 变异逐项串行；590B per-change 回归（vitest 全量、Android core、Go 5、像素 6）；范围/干净树门。归档后另按 1.28.2 补丁流程：升版 1.28.2、完整回归含完整 e2e 一次、桌面五包+Android APK（1.28.2/versionCode 12802）核验、铁匠自审+架构师独立核对（副脑 2027-01-02 前停用按兜底注明），候选与审查结论报 Chief，经老板/Chief 确认后发布。
+  - 'Auto/固定局域网与共享尝试（`src/main/home/routes.ts`）：dsh 且 `lanLoopback` 的 LAN 路线在每次 `open` 中同时拨 `route.host:route.port` 与 `127.0.0.1:13085`，两条都用 `secureToHome(raw, target.host, trust, ''home'', { omitSni: false })`（规范主机名/家里根含备用根/设备证书、LAN 不省略 SNI）。两条尝试各有 5 秒预算（`LAN_MAIN_BUDGET_MS`、新增 `LAN_LOOPBACK_BUDGET_MS`，`RouteTimings` 可注入；共享函数允许注入 `setTimer`，使 speed-test 的假时钟能驱动预算）。任一先通过受信 TLS 核对即作为 LAN 连接并立即取消另一条，已通过的连接不受预算影响。主地址证书不受信任只算该次尝试失败并继续等待回环（不取消、不立即否定整条路线）；回环成功仍选 LAN；回环也失败或预算到期时局域网按主地址原因报告（主地址 untrusted 记为 untrusted）；回环证书不受信任只算该次尝试失败、主地址仍可胜出；两条都失败按主地址原因，不重复尝试。每次 `open` 结束时只清理自己的两条尝试、暂存与定时器；网络变化/偏好变化/新连接不取消在途尝试（既有契约），只影响之后的选择，并发 `open` 互不影响。把双尝试、预算、首胜、取消、失败判定与可注入定时器封装为 `routes.ts` 导出函数，HomeConnector 与 speed-test 共用；另提供单次主地址尝试能力供粘住非 LAN 场景在 0 秒只探回环后再试主地址。'
+  - Auto 回环优先（`routes.ts` 的 HomeConnector.race）：`preference=auto` 且 `lanLoopback` 且路线含 LAN 时，每次连接在 0 秒启动回环探测：无粘住路线或粘住 LAN 时，LAN 主地址与回环并行尝试；粘住 relay/Tailscale 时 0 秒只探回环、不拨主地址，粘住路线照常在 0 秒先试，LAN 主地址按原粘住规则（3 秒宽限或粘住失败后）才试且只试主地址。回环在预算内通过受信核对即 LAN 胜出；回环结果（成功/失败/预算到期）确定前，公网中转与 Tailscale 即使已完成核对也不得胜出，其已验证 socket 暂存且一旦暂存成功即立即取消其它非 LAN 尝试并停止启动非 LAN（只继续 LAN）；采用暂存连接前必须确认其未断开，已断则按该路线失败继续按既有规则试下一条/等 LAN。回环未通过后释放等待：有可用暂存结果则立即采用，否则按既有 staggered-routes/sticky-route 规则继续；在暂存成功前若任一非 LAN 路线报证书不受信任，按既有安全停止规则取消其它非 LAN、停止启动非 LAN，只继续等已开始的 LAN，LAN 失败则以 untrusted 失败。无粘住时原 0/0.8/2 秒节奏不变；有粘住时 3 秒宽限、提前失败立即下一条、安全停止与 12 秒 deadline 不变。固定 `lan` 偏好只走 LAN、同样并行；固定 relay/tailscale、非 dsh 目标与发现/更新/诊断不探回环。
+  - '测速共用 LAN 尝试逻辑（`src/main/home/speed-test.ts`）：LAN 探针调用与 HomeConnector 相同的共享函数（`lanLoopback: true`，注入 SpeedTestRunner 的 `setTimer` 以驱动 5 秒预算），从路线开始计时到胜出连接完成受信核对得 `connectMs`（Windows 同机回环可用时不再等主地址 5 秒）；`ttfbMs`/`bytesPerSec` 与 12 次 GET 只在胜出连接上；失败语义与实际连接一致：主地址证书不受信任时继续等回环，回环成功则 ok、回环也失败才 untrusted；回环不受信任只算该次失败；两条都失败按主地址原因。relay 仍省略 SNI、Tailscale 仍只用家里根+设备证书，单路线 10 秒/整轮 30 秒、单飞/冷却、内存结果与无 Cookie 口径不变。与 HomeConnector 的一致性测试同时驱动两者（含经 HomeAccess 的排名不驱动 Auto 测试）。'
+  - 界面与规格：经典桌面 `src/renderer/src/home.ts` 与像素 `src/renderer/pixel/i18n.ts`（zh/en）提示改为「测速只做参考，不会改变当前路线或已保存的偏好；家里就是这台电脑时，自动模式优先走局域网，不按测速速度排序」；英文「For reference only. This does not change the current route or your saved preference. Auto prefers LAN whenever this computer can reach home directly, regardless of speed-test rankings」。Android 不改。delta-spec 修改 `staggered-routes`、`sticky-route`、`manual-route-choice`、`same-machine-lan-loopback`、`route-speed-test`；delta-tech 修改 `same-machine-lan-loopback-bounded`、`home-traffic-through-local-door`、`home-relay-tls-omits-sni` 并新增 `speed-test-route-parity`；不新增 delta-scene。
+  - 验证与发布：按老板口径普通变更只做 typecheck+单测/结构测试，不做完整 e2e（完整 e2e 留 1.28.2 发版前）。新增/更新的测试覆盖：并行回环、预算（可注入定时器）、主地址 untrusted 仍须等回环并按回环结果、信任/SNI、取消/在途与并发、固定/非 dsh 范围、Auto 回环优先（含粘住、暂存语义、关闭的暂存连接）、测速与实际连接一致性/排名不驱动 Auto；M1–M17 及子变体逐项串行（分开记录）；590B per-change 回归（vitest 全量、Android core、Go 5、像素 6）；范围/干净树门。归档后另按 1.28.2 补丁流程：升版 1.28.2、完整回归含完整 e2e 一次、桌面五包+Android APK（1.28.2/versionCode 12802）核验、铁匠自审+架构师独立核对（副脑 2027-01-02 前停用按兜底注明），候选与审查结论报 Chief，经老板/Chief 确认后发布。
 decisions:
   lan-loopback-parallel-attempts:
-    decision: Electron 的 dsh 局域网路线每次尝试并行拨配置的局域网地址与同机回环 127.0.0.1:13085（两地址各受 5 秒尝试预算约束），均以同一规范主机名、家里根证书（含备用根）、设备证书核对（LAN 保持 SNI=规范主机名，不使用系统信任）；任一条先完成受信 TLS 核对即作为该路线的连接并立即取消另一条。主地址在回环胜出前返回证书不受信任时，取消回环并判 LAN untrusted；回环证书不受信任只算该次尝试失败、主地址仍可胜出；TLS 核对通过后的连接不受预算影响。两条都失败时按主地址原因报告（主地址预算到期记 timeout），不重复尝试；整条选路仍受 12 秒时限约束，取消/重置时清理两条尝试与定时器。
-    rationale: 实测 Windows 同机主地址静默超时，串行等 5 秒再回退会让 relay 抢跑；并行可立即使用回环且不牺牲正常 LAN；保留主地址 untrusted 否定整条路线的安全规则并区分回环不受信任。
+    decision: Electron 的 dsh 局域网路线每次尝试并行拨配置的局域网地址与同机回环 127.0.0.1:13085（两地址各受 5 秒尝试预算约束），均以同一规范主机名、家里根证书（含备用根）、设备证书核对（LAN 保持 SNI=规范主机名，不使用系统信任）；任一条先完成受信 TLS 核对即作为该路线的连接并立即取消另一条。主地址在回环胜出前返回证书不受信任时只算该次尝试失败并继续等回环（不取消、不立即否定整条路线）；回环通过核对则局域网成功；回环也失败或预算到期时按主地址原因报告（主地址 untrusted 记为 untrusted）；回环证书不受信任只算该次尝试失败、主地址仍可胜出；TLS 核对通过后的连接不受预算影响。两条都失败按主地址原因，不重复尝试；每次 open 结束时只清理自己的两条尝试、暂存与定时器，网络/偏好变化不取消在途，并发 open 互不影响；整条选路仍受 12 秒时限约束。
+    rationale: 实测 Windows 同机主地址静默超时，串行等 5 秒再回退会让 relay 抢跑；并行可立即使用回环且不牺牲正常 LAN。主地址证书不受信任不否决可信回环，符合老板「回环能连上肯定不会用其他线路」；回环自身完整核对家里根/主机名/设备证书，未放宽校验。保留既有「在途连接照常完成、只不改写后续选择」契约。
   auto-loopback-priority:
-    decision: Auto 且 dsh 目标启用同机回环时，每次连接开始（包括已有粘住路线时）在 0 秒并行尝试回环；回环通过受信核对即选局域网。回环结果（成功、失败或预算到期）确定前，公网中转/Tailscale 即使已完成受信核对也不得胜出，其已验证连接暂缓采用；回环结果确定前若任一条非 LAN 路线报证书不受信任，按既有安全停止规则丢弃已暂存结果、取消其它非 LAN 尝试并停止启动非 LAN，只继续等待已开始的 LAN 尝试；LAN 仍成功则选局域网，否则以该 untrusted 失败。回环未通过后释放等待，按既有错开、粘住（3 秒宽限）、提前失败立即试下一条、安全停止与 12 秒时限继续，已暂存的最快路线可立即采用。首条 LAN 主地址通过核对也选局域网。无粘住路线时原 0/0.8/2 秒启动节奏不变；有粘住路线时仅额外并行回环尝试。Auto 不读取测速结果或按测速排序。
-    rationale: 老板拍板「自动要改，如果回环能连上肯定不会用其他线路」；暂缓其它路线胜出但不推迟其启动，既保证回环优先又避免回环故障变成整轮阻塞（5 秒预算封顶）。
+    decision: Auto 且 dsh 目标启用同机回环时，每次连接开始（包括已有粘住路线时）在 0 秒启动回环探测；无粘住或粘住 LAN 时主地址与回环并行，粘住 relay/Tailscale 时只探回环、不拨主地址，主地址按原粘住规则才试。回环通过受信核对即选局域网。回环结果（成功、失败或预算到期）确定前，公网中转/Tailscale 即使已完成受信核对也不得胜出，其已验证连接暂存；一旦暂存成功即立即取消其它非 LAN 尝试并停止启动非 LAN（只继续 LAN），采用前确认暂存连接未断开，已断按该路线失败继续。回环未通过后释放等待：有可用暂存则采用，否则按既有错开、粘住（3 秒宽限）、提前失败立即试下一条、安全停止与 12 秒时限继续。在暂存成功前若任一非 LAN 报证书不受信任，按既有安全停止规则取消其它非 LAN、停止启动非 LAN，只等已开始的 LAN，LAN 失败则以 untrusted 失败。Auto 不读取测速结果或按测速排序。
+    rationale: 老板拍板「自动要改，如果回环能连上肯定不会用其他线路」；暂缓其它路线胜出但不推迟其启动，既保证回环优先又避免回环故障变成整轮阻塞（5 秒预算封顶）。粘住非 LAN 时只探回环不拨主地址，保持粘住语义；暂存成功即取消其它非 LAN，简化竞态且不再有丢弃暂存的分支。
   fixed-and-non-dsh-scope:
     decision: 固定局域网仍只走局域网、不切其他路线，但与自动相同地并行主地址与回环（不再等主地址 5 秒）；固定公网中转或 Tailscale 只走该路线，不探测回环。发现、更新、诊断目标（lanLoopback 未启用）不探测回环。Android 的连接与选路逻辑不改（无同机回环场景）。
     rationale: 只对 dsh 目标开放回环是既有安全边界；固定偏好不得因回环带来新的换路；Android 没有同机回环入口，不为一致性引入无关改动。
   speed-test-shared-lan-attempts:
-    decision: Electron 测速的 LAN 探针与 HomeConnector 共用同一套并行主地址/回环尝试、预算、信任核对与失败判定逻辑（routes.ts 导出共享实现），不再单独写串行回退；connectMs 从本次路线开始到胜出连接完成受信 TLS 核对（Windows 同机回环可用时不再等主地址 5 秒），ttfbMs/bytesPerSec 只在胜出连接上按 12 次 GET 实测；取消、单路线 10 秒/整轮 30 秒、无 Cookie/会话、独立一次性连接等既有口径不变；失败按主地址原因语义（主地址 untrusted 优先）。
+    decision: Electron 测速的 LAN 探针与 HomeConnector 共用同一套并行主地址/回环尝试、预算、信任核对与失败判定逻辑（routes.ts 导出共享实现，可注入定时器供假时钟驱动），不再单独写串行回退；connectMs 从本次路线开始到胜出连接完成受信 TLS 核对（Windows 同机回环可用时不再等主地址 5 秒），ttfbMs/bytesPerSec 只在胜出连接上按 12 次 GET 实测；主地址证书不受信任不取消回环，回环成功则成功、回环也失败才 untrusted；取消、单路线 10 秒/整轮 30 秒、无 Cookie/会话、独立一次性连接等既有口径不变。
     rationale: 老板要求测速与实际连接一致；共享实现避免两套逻辑漂移，让 Windows 测速显示真实回环数值并与 Auto/固定 LAN 走同一路径。
   speed-test-parity-with-auto:
     decision: 测速每条路线的可用性以固定该路线时的实际连接为对照；Auto 在回环可用时选局域网，否则选最先通过受信核对的路线（不回退到测速排序）。测速结果（connectMs/ttfbMs/bytesPerSec、按平均速度的排序与标记）只供参考；经 HomeAccess 测试锁定测速把 relay 排第一也不改变 Auto 后续选择、当前连接、偏好、粘住或选路状态。
     rationale: 与「实际连接一致、与自动选择一致」口径统一；Auto 的优先规则由回环可用性决定，测速排序不是 auto 输入。
   ui-desktop-hint-android-unchanged:
-    decision: 经典桌面 `src/renderer/src/home.ts` 与像素 `src/renderer/pixel/i18n.ts`（zh/en）测速提示改为：中文「测速只做参考，不会改变当前路线或已保存的偏好；自动模式在同机回环可用时优先局域网，不按测速速度排序」；英文「For reference only. This does not change the current route or your saved preference. Auto prefers LAN when the same-machine loopback is available, not speed-test rankings」。Android 现有提示保留不改，Android Auto 逻辑不变。
-    rationale: UI 必须解释 Auto 的新优先级和测速仅参考；Android 无回环且 Auto 未变，保留现有提示即可，避免无意义的 Android 构建链改动（预审 B1 的 AAR 问题也随之消失）。
+    decision: 经典桌面 `src/renderer/src/home.ts` 与像素 `src/renderer/pixel/i18n.ts`（zh/en）测速提示改为：中文「测速只做参考，不会改变当前路线或已保存的偏好；家里就是这台电脑时，自动模式优先走局域网，不按测速速度排序」；英文「For reference only. This does not change the current route or your saved preference. Auto prefers LAN whenever this computer can reach home directly, regardless of speed-test rankings」。Android 现有提示保留不改，Android Auto 逻辑不变。
+    rationale: UI 必须解释 Auto 的新优先级和测速仅参考；「家里就是这台电脑时」比「同机回环」更易懂；Android 无回环且 Auto 未变，保留现有提示，避免无意义的 Android 构建链改动（预审 B1 的 AAR 问题也随之消失）。
   no-delta-scene:
     decision: 不新增 delta scene：本 change 是路由回环优先/测速口径的技术修复与提示更新，没有新的角色流程或用户操作步骤；由直接 TLS 网关、HomeConnector 与 UI 单测覆盖。
     rationale: 场景变化只涉及路由技术语义，已有 scene 不受影响。
@@ -38,8 +38,8 @@ decisions:
     decision: 任何路线仍只用家里根（含备用根）、规范主机名、设备证书（relay 省略 SNI、Tailscale 不用系统信任），不放宽/不新增系统信任；回环尝试同样出示设备证书并核对规范主机名（LAN 保持 SNI=规范主机名）；TOTP 与会话层不在选路改动内。
     rationale: 老板红线：不能放宽任何证书/主机名/设备证书/TOTP 校验；共享实现的信任参数必须与主地址一致。
   verification-policy:
-    decision: 验证以 vitest 定向/全量（新增 LAN 并行/预算/信任/SNI/取消/固定范围、Auto 回环优先（含粘住与 relay 抢先）、测速与实际连接一致性、排名不驱动 Auto、桌面提示断言；新增测试以 `--reporter=verbose` 的通过行核对，防止 skip 假绿）为主；补 M1–M16 变异演练（逐项串行、恢复全绿）、590B per-change 回归（不含完整 e2e）与范围门；完整 e2e 留 1.28.2 发版前。
-    rationale: 按老板口径普通变更只做 typecheck+单测/结构测试；预审指出标题 grep 会被 skip 绕过、旧测试断言需按新语义改；Auto/测速/预算/取消与安全红线均需变异验证。
+    decision: 验证以 vitest 定向/全量（新增 LAN 并行/预算（注入定时器）/信任/SNI/取消/固定范围、主地址 untrusted 仍等回环并按回环结果、Auto 回环优先（含粘住与暂存/关闭暂存连接）、在途与并发、测速与实际连接一致性、排名不驱动 Auto、桌面提示断言；新增测试以 `--reporter=verbose` 的通过行核对，防止 skip 假绿）为主；补 M1–M17 及子变体（M2a/b、M5a/b、M6a/b、M8a/b、M9a/b/c、M10a–d、M12a–c，逐项串行、分开记录、恢复全绿）、590B per-change 回归（不含完整 e2e）与范围门；完整 e2e 留 1.28.2 发版前。
+    rationale: 按老板口径普通变更只做 typecheck+单测/结构测试；两轮预审要求对 untrusted/预算/信任/暂存/取消与并发做精确锁定，多变体变异需分别记录；完整 e2e 留发版前。
   release-1.28.2-after-confirmation:
     decision: 版本安排 1.28.2 补丁；本 change 只改代码/测试/规格并归档合 dev，不升 1.28.2、不建候选、不发布、不动 main/tag/更新通道；归档后另按流程准备 1.28.2 候选（完整回归含完整 e2e 一次、桌面五包与 Android 包/versionCode 12802 核验、铁匠自审+架构师独立核对、副脑若未恢复按兜底注明）并报 Chief，发布前由 Chief/老板确认（当前未获 1.28.2 发布授权）。
     rationale: 老板尚未明确 1.28.2 是否沿用 1.28.1 的直接发布授权；先准备候选与审查，严守不发布边界。
@@ -60,8 +60,9 @@ risks:
   - 并行/暂存竞态：Auto 在回环结果前暂存已核对的非 LAN 连接、回环失败/成功后切换，涉及 socket 清理、deadline、取消与 untrusted 安全停止；必须用确定性测试与变异（M1–M10）锁定，不得泄漏 socket/定时器，不得让失败/晚到结果覆盖已选路线。
   - 回环优先探测的开销与异常：每次 Auto 连接都会尝试本地 127.0.0.1:13085；无本机网关时通常立即拒绝，回环预算 5 秒封顶只影响异常挂起的本地端口，正常 Mac/Linux/Windows 局域网仍由主地址快速胜出，不改变其可用性。
   - 粘住路线语义变化：已记住公网中转时仍会先在 0 秒探测回环；回环不可用时中转仍立即胜出，回环可用时改选局域网。这是老板要求的优先级，需在规格与测试中明确，避免被当作回归。
-  - 主地址 untrusted 与回环 untrusted 的区分：主地址先于回环胜出返回不受信任时取消回环并判 LAN untrusted；回环已先验证胜出则按已验证连接；回环不受信任不否定可用主地址。安全边界须用测试与变异锁定。
   - 预算/时限变化：主地址与回环各 5 秒预算；两条都静默时 LAN 先 timeout（不再等 12 秒），Auto 可更早由其它路线胜出；测速单路线/整轮上限仍为 10/30 秒。失败原因取主地址（预算到期 timeout），与旧串行回退的原因不同，需在规格和发布说明写明。
   - 已有 home 测试的拨号/时序断言会因新增回环尝试而变化（access/runtime 等）；范围白名单须覆盖这些测试文件并允许按新语义修正断言，但不得放宽断言或改生产逻辑；T1/T2 命令用 verbose 通过行核对防 skip。
   - 真实 Windows 同机 Auto/固定 LAN/测速与安装包不在单测内；归档后候选与发布前需在老板那台 Windows 上实测（测速 LAN 有数值、自动走 LAN、连接时间申报），如遇真实环境差异按异常停下报告。
   - 发布授权与副脑：1.28.2 尚未获直接发布授权，先准备候选并报 Chief/老板；副脑 2027-01-02 前停用，本轮预审/实现评审按兜底规则注明，铁匠不自审实现。
+  - 主地址 untrusted 与回环 untrusted 的区分：主地址证书不受信任不再取消回环，必须等回环结果；回环成功选局域网，回环也失败才按主地址原因判 LAN untrusted；回环不受信任只算该次尝试失败、主地址仍可胜出。测试与变异须锁定这两条及关闭的暂存连接、并发 open 互不影响。
+  - 完整 e2e 的 home-access 用例接近 60 秒上限：铁匠原型实测「像素办公室在线时会话到期」59.4 秒（1.28.1 候选 56.5 秒，上限 60 秒）；1.28.2 候选的完整回归需预留时间并关注偶发超时，若失败按流程停下报告，不跳过该用例。
