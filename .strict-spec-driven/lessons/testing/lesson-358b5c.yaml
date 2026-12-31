@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-358b5c
+  title: 测试替身分几步记录同一件事时，被测试拿来等待的那一项必须最后写：等到它才等于整件事记完
+category: testing
+status: active
+created_at: '2026-12-31T15:12:05.408Z'
+updated_at: '2026-12-31T15:12:05.408Z'
+context: 1.28.2 候选第 2 次完整回归里 Android core 的 RelaySniTest 偶发变红。替身 TestHome 在握手线程里依次记 SNI、客户端证书、叶证书，测试用 handshakes(n) 只等 SNI 的条数，等到就去读证书列表。
+observation: SNI 先写、证书后写，测试等到 SNI 时证书可能还没写进去，期望三项只读到两项或一项。两步之间停 50 毫秒必红，平时单跑几乎不红。把 SNI 挪到最后写，同样的延迟下 1611 条全过，测试与断言都不用改。
+takeaway: 替身或夹具分多步写记录时，先写数据，最后写测试等待的信号；新增一项记录要放在信号之前。复现时把延迟加在相邻两步记录之间，加在整件事开始之前放大不了这个空档。
+applies_when: 测试等待后台线程里替身的某个计数或列表，等到后立刻读同一替身的另一个列表或字段时
+occurrences:
+  - origin: fix-android-testpki-record-order（2026-12-31，1.28.2 候选 r2 完整回归）
+    date: '2026-12-31'
+    evidence: RelaySniTest.kt:121 与 TestPki.kt 的 TestHome；复现命令见归档 change 的 tasks.yaml 任务 record-sni-last，结果见 evidence/verification/regression-summary.md
