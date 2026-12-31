@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-speed-test-lan-loopback
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题，为什么需要修？
+    context: 1.28.1 发布后老板在 Windows 桌面端实测：连接正常，但路线测速的「局域网」显示超时。实际 dsh LAN 连接在同机主地址不可达时会在受信 TLS 前失败或 5 秒预算到期后回退 127.0.0.1:13085 并成功，speed-test.ts 的 LAN 探针只拨局域网地址、没有跟随回退。
+    answer: 测速结果与真实连接不一致；需要让测速的局域网探针与实际 dsh 连接同口径地回退并测得回环路径，同时满足老板「测速要与实际连接一致、并且与自动选择网络一致」的要求，且不改实际连接/Auto 选路逻辑。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 修复后测速应怎样工作？
+    context: Electron 测速 LAN（dsh）探针在受信 TLS 核对前连接失败（非 untrusted）或主预算到期时回退 127.0.0.1:13085 一次，仍按家里根/规范主机名/设备证书核对并实测回环路径；每条路线可用性与实际 dsh 连接同口径；Auto 选路行为零改动、测速不改当前连接/偏好；UI 如实说明测速只参考且自动模式不按测速排名选路；Android 只同步提示文案；版本 1.28.2 补丁。
+    answer: Windows 上测速「局域网」不再误报超时并给出回环实测数值；错误主机名/公共 CA 仍失败且不回退；测速与实际连接/Auto 口径可测试并对用户解释清楚；其它路线/平台/Auto 不受影响。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 为什么现在做？
+    context: 1.28.1 发布后（2026-12-31）老板更新 Windows 版并连接正常，但反馈测速「局域网」超时；Chief 当日派单立 L2 修复并按老板补充要求纳入与实际连接、自动选路口径一致。
+    answer: 按 1.28.2 补丁流程：先写清方案并预审，再由铁匠实施、复核、归档合 dev，准备 1.28.2 候选，发布前报 Chief/老板确认（当前不发布）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些明确不做？
+    context: 不改实际连接/HomeConnector/Auto 选路或其错峰/粘住/竞速/12 秒时限/安全停止/固定路线逻辑；不改网关/证书/准入/前门/13080/81/85 或重启服务；不改 Android 连接/测速逻辑（仅同步提示文案）；不改发现/更新/诊断的 LAN 目标（已知不走同机回环，1.28.0 设计）；不改 e2e/tools/package/依赖；不升版、不发布、不动 main/tag/更新通道。
+    answer: 本次只修 Electron 路线测速的 LAN 回退与口径/文案一致性，附带小范围 UI 提示与测试；不扩大范围，不做自动参考测速或改默认选路，也不处理其它网络问题。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 「与实际连接一致」「与自动选择一致」的界定？
+    context: 「与实际连接一致」指测速对同一路线使用同一 trust（家里根含备用根、规范主机名、设备证书；relay 省略 SNI；Tailscale 不用系统信任）、同一 LAN 回退边界/预算/失败分类，仍是独立一次性受信连接且不带 Cookie/会话；「与自动选择一致」指每条路线的可用性判断与实际连接同一路线一致，Auto 的获胜/粘住/安全停止规则不变且不参考测速速度排序；测速排序/标记仅作参考，UI 明示 Auto 不按测速速度选路且测速不改当前路线/已保存偏好。
+    answer: 测速不调用/改变 HomeConnector 状态，不新增推荐会改选路的承诺；Auto 逻辑零改动；差异通过说明与测试固定，不擅自改 Auto 行为。
+    status: resolved
+    kind: requirement
+    answered_by: human

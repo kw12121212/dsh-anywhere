@@ -1,0 +1,61 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-speed-test-lan-loopback
+approach:
+  - 'Electron 侧：`src/main/home/speed-test.ts` 的 `measure` 对 `route.kind === ''lan''` 按实际 dsh 连接相同语义处理：先拨局域网地址；若 `secureToHome` 在完成受信 TLS 核对前失败（`classifyRouteError(error) !== ''untrusted''`）或主尝试预算到期（`min(LAN_MAIN_BUDGET_MS, floor(limitMs / 2))`，单路线 10 秒预算时即 5 秒），取消主尝试（关闭其 SSLSocket、清其预算定时器）并只回退一次 `LAN_LOOPBACK_HOST:LAN_LOOPBACK_PORT`（127.0.0.1:13085）；回退仍用 `secureToHome(raw, target.host, trust, ''home'', { omitSni: false })` 核对家里根（含备用根）、规范主机名并出示设备证书。主尝试 untrusted 不回退；TLS 核对通过后的 download 失败不回退；回退失败按回退尝试的 `classifyRouteError`（或路线定时器 timedOut）报告且不再重试；回退成功仍返回 `route: ''lan''` 的 ok 结果，`connectMs` 从本次路线开始计时（含主尝试等待），`ttfbMs`/`bytesPerSec` 只在回退连接上按原 12 次 GET 计算；回退前再次检查 `trust.device() !== null`，否则按 `other` 失败且不拨回退。取消/路线超时同时作用于当前尝试并清全部定时器；总时长仍受既有 `limitMs`（单路线 10 秒、整轮 30 秒）约束。`routes.ts`、`HomeConnector` 不改。'
+  - '对齐实际连接与 Auto：测速只测 dsh，而实际 dsh 目标恒启用同机回环（`HomeDirectory.target` 对 dsh 设 `lanLoopback: true`），因此 LAN 探针固定采用相同回退语义；复用 `secureToHome`、`classifyRouteError`、`LAN_LOOPBACK_HOST/PORT`、`LAN_MAIN_BUDGET_MS`、`byPreference`，不另写 TLS/信任规则。测速对每条路线的可用性（成功或失败原因）按与实际 dsh 连接同一路线的同一信任/SNI/回退/分类口径判定。Auto（`HomeConnector`）的错峰、粘住、先通过家里根+设备证书核对者胜出、固定偏好、安全停止规则与 12 秒时限全部不动，也不读取测速结果。测速按 `byPreference` 顺序 LAN→relay→Tailscale 串行测量，路线集合仍取 `HomeDirectory.dshRoutes`。测试用同一网络条件（localhost TLS 网关；测速用假时钟、HomeConnector 用真实/缩短定时）同时驱动 `SpeedTestRunner` 与 `HomeConnector`：LAN 回退成功时两者都通过 LAN；LAN untrusted 时测速报 LAN untrusted 且 Auto 转到 relay；relay untrusted 时测速逐条报 relay untrusted/Tailscale 可用而 Auto 按安全规则停止；全部可用时测速可按速度把 relay 排 LAN 前而 Auto 仍先选 LAN（说明排序仅是参考）。'
+  - UI 说明：把经典桌面、像素（中英）与 Android 测速提示统一改为「测速只做参考，不会改变当前路线或已保存的偏好；自动模式按实际连接结果选路，不按测速速度排序」（英文对应 `For reference only. This does not change the current route or your saved preference. Auto chooses by the actual connection result, not by speed-test rankings`），说明测速排名/标记不是自动选路依据，也不改当前连接或已保存偏好；排序与「平均速度第一/首字节最快」等则示不变，不改 Auto 默认/偏好/推荐逻辑；经典 `home.ts`、像素 `i18n.ts` zh/en、Android `HomeCard.kt` 及对应单测同步更新，像素测试继续校验中英齐全与英文无中文。
+  - 规格与技术标准：delta-spec MODIFY `home-route-selection#route-speed-test`（加入 LAN 同机回环回退/预算/一次/不越界、与实际 dsh 连接同口径、Auto 零改动与可用性一致、测速排名仅供参考与 UI 说明；保留既有 3 场景并新增 2 场景）；delta-tech 在 `electron-layout-security` 新增 `speed-test-route-parity` 并在 `home-traffic-through-local-door` 明确测速 LAN 回退例外；不改 Android core 技术标准（无逻辑变化），不新增 scene（决定 `no-delta-scene`）。
+  - 验证与发布：按老板口径普通变更只做 typecheck+单测/结构测试，不跑 e2e（完整 e2e 留 1.28.2 发版前）；新增 LAN 回退/预算/信任/取消/设备证书/限制与 Auto 一致性/排名差异的 vitest，更新 renderer 两套 UI 测试与 Android `HomeSpeedTestUiTest` 并运行 `:app:testDebugUnitTest`；M1–M13 变异演练（逐项串行、恢复后全绿）；590B per-change 回归（vitest、Android core、Go 5、像素 6）；范围/干净树门。归档后另按 1.28.2 补丁流程：升版 1.28.2、完整回归含完整 e2e 一次、桌面五包与 Android APK（1.28.2/versionCode 12802）核验双根/签名/版本、铁匠自审+架构师独立核对（副脑 1 月 2 日前停用按兜底并注明），候选与审查结论报 Chief，经老板/Chief 确认后发布（当前无 1.28.2 直接发布授权）。
+decisions:
+  speed-test-lan-loopback:
+    decision: Electron 路线测速的 LAN 探针在完成受信 TLS 核对前出现连接类失败（不含证书不受信任）或主尝试预算到期时，取消主尝试并回退 `127.0.0.1:13085` 一次；回退仍按规范主机名与家里根证书（含备用根）核对并出示设备证书；回退成功仍显示局域网并用回退连接测量；主尝试 untrusted、TLS 核对通过后的失败、非局域网路线不回退；回退失败按回退尝试原因报告且不再重试。
+    rationale: 这正是实际 dsh 连接的 LAN 回退语义（`HomeDirectory.target` 对 dsh 恒设 lanLoopback:true）。测速只测 dsh，因此 LAN 探针固定采用同一语义就可避免「测速说不可用、实际连接可用」；复用 secureToHome 与既有常量/分类保证信任口径不降级，且不改 routes.ts/HomeConnector/Auto。
+  speed-test-lan-budget:
+    decision: 主尝试预算为 `min(LAN_MAIN_BUDGET_MS, floor(limitMs / 2))`（10 秒路线预算时 5 秒），超时只取消主尝试并触发一次回退；路线总定时器仍在 `limitMs`（单路线最多 10 秒，整轮最多 30 秒）内，回退拿剩余预算；`connectMs` 从本次路线开始到 TLS 核对通过（含主尝试等待）；回退只一次；取消/超时/失败清理当前尝试及全部定时器；回退前再检查设备证书，缺失则 `other` 且不拨回退。
+    rationale: 如果回退后重新给满 10 秒会突破单路线 10 秒/整轮 30 秒上限；如果主尝试独占 10 秒则回退没有时间测 12 次请求。取 min(5s, 一半) 既与实际连接 5 秒主预算一致，又确保回退至少拿到一半预算；假时钟测试可覆盖静默主地址→回退成功、双静默→10 秒超时、整轮 30 秒限制。
+  route-probe-parity-shared-primitives:
+    decision: '测速各路线复用 `secureToHome`、`classifyRouteError`、`LAN_LOOPBACK_HOST/PORT`、`LAN_MAIN_BUDGET_MS`、`byPreference`；relay 仍传 `omitSni: true`、Tailscale 与其它路线用 `mode: ''home''`（家里根含备用根+设备证书，不用系统信任），失败原因按既有 RouteFailure 分类。'
+    rationale: 测速必须与实际 dsh 连接同口径；复用同一 TLS 入口、分类函数和常量，避免测速另有一套更弱/不同的校验或回退边界；不引入新抽象层或改 routes.ts，范围与风险最小。
+  auto-selection-unchanged:
+    decision: Auto/`HomeConnector` 选路逻辑零改动：错峰、粘住、先通过家里根+设备证书核对者胜出、固定路线只走该路线、relay/tailscale untrusted 安全停止、12 秒时限与实际连接 LAN 回退都不变；测速不调用 HomeConnector、不改路线状态/偏好/粘住/当前连接，Auto 也不读取测速结果。测速按每条路线独立可用性判定，按平均速度排序只作参考。
+    rationale: 老板/Chief 明确不在本单改 Auto 默认选路或引入测速推荐；Auto 的竞速/粘住/安全规则是既有契约。测速结果与 Auto 最终选择可能因错峰、粘住或安全停止而不同，用设计说明、UI 提示与测试固定，不改 Auto 行为。
+  ui-speed-ranking-not-auto:
+    decision: 经典桌面 `home.ts`、像素 `i18n.ts`（zh/en）与 Android `HomeCard.kt` 的测速提示改为「测速只做参考，不会改变当前路线或已保存的偏好；自动模式按实际连接结果选路，不按测速速度排序」及对应英文；不把平均速度第一称为推荐，不修改排序/标记语义；三端测试同步断言新提示（像素与 Android 同时校验英文无中文）。
+    rationale: 测速按速度排序/标记，而 Auto 按错峰连接与证书核对结果选路（并可能因安全规则停止），两者可能不一致；界面对「测速只做参考、不改当前路线/偏好」已有旧提示，补充「Auto 不按测速速度」才是如实说明。Android 仅改文案与单测，不改连接/测速逻辑。
+  android-hint-only:
+    decision: Android `HomeSpeedTest.kt` 不加同机回环回退（Android 实际连接也没有该回退）；核对后确认 Android 测速与实际连接在信任、relay 省略 SNI、Tailscale 家里根、设备证书、失败分类上一致，仅同步提示文案与 `HomeSpeedTestUiTest` 期望。
+    rationale: 同机 13085 回退只存在于 Windows Electron/WSL 的 dsh 路径，Android 既没有该回退也没有对应失败；给 Android 测速加回退反而会偏离实际连接。文档说明核对结论与仅文案改动。
+  no-delta-scene:
+    decision: 不新增 delta scene：本 change 是路由测速的 TLS/LAN 回退语义、预算与提示文案的纯技术修复，没有新的角色流程或用户操作步骤；用直接 TLS 网关+路由探测测试和 UI 单测覆盖。
+    rationale: 按 propose 场景路由：纯技术/文案改动无 actor flow 时记录原因并省略 scenes/；测速仍是已存在的设置页操作，行为细节由 delta-spec 与测试表达。
+  known-lan-gaps-out-of-scope:
+    decision: 发现/更新/诊断的 LAN 目标继续不走同机回环（1.28.0 设计：同机入口只有 dsh，更新/诊断等在另一端口；已在 1.28.0 记录为已知项）；本单只修测速的 LAN（dsh）探针，不扩大。Android 实际连接与测速均无同机回环，也不扩单。
+    rationale: 老板/Chief 明确本次只修路线测速的局域网探针、不扩大范围；这些目标走回环属于另一路由/监听面变更，需单独设计与批准。
+  verification-policy:
+    decision: 验证以 vitest 定向/全量（新增 LAN 回退/预算/信任/取消/设备证书/限制与 Auto 一致性/排名差异测试，保持 relay SNI、Tailscale 信任、UI 提示断言）与 Android `:app:testDebugUnitTest`（文案+编译）为主；补 M1–M13 变异演练（逐项串行、恢复全绿）、590B per-change 回归（不含完整 e2e）与范围门；完整 e2e 留 1.28.2 发版前。
+    rationale: 老板 2026-12-30 口径：普通变更只做 typecheck+单测/结构测试，完整 e2e 留发版前；本次逻辑集中在 Electron 主进程 speed-test 与三端提示文案，本地 TLS 网关+假时钟可精确测 LAN 回退、预算和 Auto 状态；Android app 单测覆盖文案/编译。真实 Windows 同机端到端与 1.28.2 候选另做，并记录残余。
+  release-1.28.2-after-confirmation:
+    decision: 版本安排 1.28.2 补丁；本 change 只改代码/测试/规格并归档合 dev，不升 1.28.2、不建候选、不发布、不动 main/tag/更新通道；归档后另按流程准备 1.28.2 候选（完整回归含完整 e2e 一次、桌面五包与 Android 包/versionCode 12802 核验、铁匠自审+架构师独立核对、副脑若未恢复按兜底注明）并报 Chief，发布前由 Chief/老板确认（当前未获 1.28.2 直接发布授权）。
+    rationale: Chief 明确要求版本为 1.28.2 补丁但先准备候选、发布前另确认；1.28.1 的「修复后直接发布」授权是否沿用以 Chief/老板后续确认为准，未获授权前不能触碰 main/tag/更新通道。
+alternatives:
+  - option: 复用 HomeConnector 以固定路线执行每个测速探针
+    reason: HomeConnector 携带 Auto 状态、粘住、竞速/12 秒 deadline 与 onStatus 通知，会与测速独立一次性连接、10 秒单路线/30 秒整轮、不改路线状态与偏好等既有契约冲突；还要处理取消与状态隔离，风险和改动面更大。
+  - option: 只把 LAN 回退加到 speed-test，不做 Auto/UI 一致性
+    reason: 老板与 Chief 明确要求测速与实际连接一致、与自动选择一致，并在 UI 如实说明排名与 Auto 选择的差异；只修回退会留下「平均速度第一」被误解成推荐的误导，也没有测试锁定 Auto 可用性口径。
+  - option: 让 Auto 参考测速排名或改变默认选路/推荐逻辑
+    reason: 超出本单授权且会改变既有错峰/粘住/安全停止契约；Chief 明确要求不在本单自行改 Auto，若需改须先报 Chief/老板拍板。
+  - option: 顺带让发现、更新、诊断的 LAN 目标也回退 127.0.0.1:13085
+    reason: 1.28.0 设计已明确同机回环入口只有 dsh，更新/诊断等在另一端口；这些目标需单独设计入口与监听，属扩大范围。
+  - option: 只在 Windows 平台启用测速 LAN 回退
+    reason: 实际连接的 LAN 回退不是按 OS 门控的（只在主尝试受信前失败且回环可达时生效）；测速若加平台开关会与同机连接语义分叉，也会让非 Windows 失败原因不同；正常 Mac/Linux 成功路径不受影响，回退仅在同样的失败条件触发。
+risks:
+  - 预算/时限：主尝试等 5 秒后回退仍有 12 次 GET 要测；用主预算 min(5s, 单路线预算一半) 留足时间，并测试静默主地址→回退成功、双静默→单路线 10 秒 timeout、整轮 30 秒上限。剩余整轮预算很小时仍可能按既有 timeout 语义失败，不额外放宽。
+  - 失败原因变化：主局域网地址失败后测速现在会尝试回环一次；若回环也失败，LAN 失败原因将是回退尝试的原因（与实际固定 LAN 失败语义一致），不再是主地址原因——Mac/Linux 正常 LAN 成功路径不变，但失败展示与旧测速不同，需在发布说明/评审里说明。
+  - Auto 与测速排名差异：测速按速度排序只供参考，Auto 仍按错峰/粘住/先通过证书核对与安全停止选路；若用户把「平均速度第一」当推荐可能有预期差，靠更新后的 UI 提示、测试与发布说明缓解；若后续要 Auto 参考测速须另报批。
+  - 测试复杂度：LAN 回退涉及假时钟、真实本地 TLS 网关、双尝试与取消；若测试定时器/连接清理不严会出现泄漏或假绿，必须按现有 Clock/Gateway 模式、断言 dials 次数、连接关闭与 vi.getTimerCount()=0，并由变异 M1–M13 验证旧行为会红。
+  - Android 提示文案改动需同步 `HomeCard.kt` 与 `HomeSpeedTestUiTest`，并跑 `:app:testDebugUnitTest` 防编译/断言失败；不得让 Android 行为/依赖改变。
+  - 范围与红线：`routes.ts`/HomeConnector/Auto 零改动；网关/证书/准入/前门/13080/81/85、发现/更新/诊断路径、Android core、e2e/tools/package 均不动；真实 Windows 同机 1.28.2 端到端与安装启动不在本次单测内，留候选/真机验证并记录。
+  - 发布授权：1.28.2 尚未获「修复后直接发布」授权；先准备候选与审查并报 Chief，未获确认前不发布、不动 main/tag/更新通道。回退/异常处置按既有固定入口发布与回滚流程。
