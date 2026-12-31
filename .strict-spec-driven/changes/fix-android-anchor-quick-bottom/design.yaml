@@ -18,3 +18,4 @@ risks:
   - '`if (awayNow) wasAway = true` 提到 delay 前：离底一帧即回底也会置 wasAway —— 这是本单要的行为；但需探针确认水合/恢复阶段（场景 1/4/5/6/7/8）不被贴底覆写（若 new 与 old 不同 → 停手回报架构师）。'
   - Compose 无单测：验证靠源码块抽取的 JVM 探针回放（复用上一单 R2 探针法），不跑模拟器/真机；`android/app/libs/tstunnel.aar` 是 gitignored，需从主仓复制后跑 `:app:testDebugUnitTest`（探针测试文件临时放进 app 测试目录、跑完删，t2 前须树净）。
   - t2 per-change 590B 回归可能撞外部争用或既有偶发（如 `dsh-authgw` pty 偶发）；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
+  - '`scripts/android-anchor-persist-on-scroll.test.mts` 是上一单的源码文本守卫（`inOrder` 钉旧防抖顺序），本单改写法必然要同步它——已 modify 放行该文件并把 7 个片段改为新顺序（缺失/顺序不符仍红）；t1 门加跑该守卫（3 passed），t2 红线 `scripts/` 只放行这一个文件。'
