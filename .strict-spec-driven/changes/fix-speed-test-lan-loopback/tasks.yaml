@@ -79,7 +79,7 @@ sections:
            - 覆盖：主地址静默时回环在 0 秒并行拨号并快速胜出（不推进 5 秒预算）、connectMs/12 次请求/ttfb/速度来自回环；主地址 untrusted 时继续等回环：回环成功 LAN ok（12 次请求只在回环，错误主地址不发送请求），回环也失败 LAN untrusted；回环 untrusted 不污染主地址；两条都失败取主地址原因、预算到期 timeout；回环 SNI=规范主机名、只用家里根/备用根/设备证书（错误主机名/公共 CA 被拒）；单路线 10 秒/整轮 30 秒、取消两条尝试与定时器；无设备证书时不拨号（含回环）；静默主地址+回环可用时测速 LAN ok、Auto 选 LAN、固定 LAN 选 LAN；LAN untrusted（主地址 untrusted+回环失败）时测速 untrusted 且不拨回环成功、Auto 转 relay；经 `HomeAccess` 测速把 relay 排第一后 Auto 后续仍选 LAN（不改当前连接/偏好/粘住/选路状态）；relay 省略 SNI 与 Tailscale 家里根测试保持通过。
         3) 运行 command 中命令（verbose 通过行核对 12 个新标题）；提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
         基线（修订后实现前实跑本任务命令）：rc=1（新测试标题/verbose 通过行缺失）。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
         set -e
