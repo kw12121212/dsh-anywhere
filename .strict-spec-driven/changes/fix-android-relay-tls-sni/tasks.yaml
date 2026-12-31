@@ -125,7 +125,7 @@ sections:
       text: |-
         范围与干净树门（提交全部改动后跑）：以 `git merge-base HEAD dev` 为基线列出 changed files，必须全部落在白名单：`.strict-spec-driven/changes/fix-android-relay-tls-sni/`、`android/core/build.gradle.kts`、`android/core/src/main/kotlin/work/keepwriting/core/{Connector,HomeConnector,HomeSpeedTest,TlsTrust}.kt`、`android/core/src/test/kotlin/work/keepwriting/core/{TestPki,RelaySniTest,HomeConnectorTest,HomeSpeedTestTest}.kt`、`src/main/home/{routes,speed-test}.ts`、`src/main/home/relay-sni.test.ts`。禁止 `e2e/`、`tools/`、`package*.json`、`.github/`、`src/renderer/`、`src/preload/`、`android/app/`、`android/tstunnel/` 与任何未列文件；`git status --porcelain` 为空。先跑本命令确认 `SCOPE_OK`，再 `strict-spec-cli apply fix-android-relay-tls-sni`，最后 `strict-spec-cli verify fix-android-relay-tls-sni` 贴原样 JSON 与文件清单/退出码（应为 valid:true、5/5 complete、0 pending、0 open）。若需修改白名单外文件先停下回报架构师。
         基线（实现前实跑）：rc=1（尚无提交改动，diff 为空）；实现后须 EXIT=0 并输出 `SCOPE_OK`。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-relay-tls-sni"
         set -e
