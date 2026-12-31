@@ -25,7 +25,7 @@ class HydrationAnchorTest {
     fun tmp(name: String): File = Files.createTempDirectory(name).toFile().also { tmpDirs += it }
     fun newStore(dir: File): ReadingAnchorStore = ReadingAnchorStore(dir).also { stores += it }
     @AfterEach fun cleanTmpDirs() {
-        stores.forEach { it.awaitWrites() } // 写线程会在目录被删后重建它（write 建临时文件），先等已排队的写盘跑完
+        stores.forEach { it.awaitWrites() } // 写线程可能删目录途中又写进文件（目录非空删不掉），先等已排队的写盘跑完
         tmpDirs.forEach { it.deleteRecursively() }
         tmpDirs.clear(); stores.clear()
     }
