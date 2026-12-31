@@ -110,7 +110,7 @@ sections:
         3) 同步测试：`src/renderer/src/home.test.ts` 的提示断言改为新中文文案；`src/renderer/pixel/HomeRouteSettings.test.tsx` 断言 zh/en `homeSpeedTestHint` 新文案语义（含家里就是这台电脑时优先局域网/不按测速速度；英文无中文）。可在相应测试保留/新增 `// [req:home-route-selection#route-speed-test]`。
         4) 运行：`npm run typecheck` 与 `npx vitest run src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx` 全过；提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
         基线（修订后实现前实跑本任务命令）：rc=1（旧文案不匹配新 grep）。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
         set -e
