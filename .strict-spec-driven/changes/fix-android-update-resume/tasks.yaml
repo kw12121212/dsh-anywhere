@@ -137,7 +137,7 @@ sections:
         2. `SettingsScreen.kt`：在更新卡片的 `UpdateManager.State.DOWNLOADING` 分支，当 `updates.resumeRestart` 为 true 时在进度条下显示 `Text(updateResumeRestartNotice(), style = MaterialTheme.typography.bodySmall)`（中英文由 `tr` 切换）；其它状态/按钮/解锁流程不变。不要改 `strings.xml`。
         3. 新建 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateResumeUiTest.kt`：测试 `resumeRestartNoticeIsLocalized`，分别设 `I18n.lang = ChatBars.Lang.ZH` 与 EN（用后恢复 `@AfterEach`）断言 `updateResumeRestartNotice()` 精确等于「无法断点续传，已从头重新下载」与「Could not resume; restarting the download from the beginning」。
         4. 运行下面命令（先确保 `android/app/libs/tstunnel.aar` 存在：缺则从主仓复制，该目录被 .gitignore 忽略；`:app:testDebugUnitTest` 全过、新测试类含该方法、源码接线 grep 通过、日志 0600），输出 `UPDATE_RESUME_APP_OK`；提交后 `strict-spec-cli apply fix-android-update-resume` 标记。基线（实现前实跑）：缺文件/新符号，rc=1（0 输出）。
-      status: pending
+      status: complete
       command: |
         set -euo pipefail
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
