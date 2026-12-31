@@ -167,10 +167,10 @@ internal class TestHome(
                         runCatching {
                             Thread.sleep(handshakeDelayMs)
                             c.startHandshake()
-                            sni += (c.session as ExtendedSSLSession).requestedServerNames.map { (it as SNIHostName).asciiName }
                             val leaf = runCatching { c.session.peerCertificates[0] as X509Certificate }.getOrNull()
                             clientCertificates += leaf?.subjectX500Principal?.name.orEmpty()
                             leaf?.let { clientLeaves += it }
+                            sni += (c.session as ExtendedSSLSession).requestedServerNames.map { (it as SNIHostName).asciiName }
                             val input = c.inputStream
                             do {
                                 val head = StringBuilder()
