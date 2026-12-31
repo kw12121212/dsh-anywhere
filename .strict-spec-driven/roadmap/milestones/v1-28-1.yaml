@@ -36,7 +36,7 @@ risks:
   - Android 真机 Conscrypt 对空 serverNames 的行为需在 1.28.1 候选真机验收确认；JVM 单测覆盖 API 调用与服务器 SNI 观测，若真机行为与 JVM 不符需回炉调整方案（影响 1.28.1 排期）。
   - 省略 SNI 后若未来家里网关改用多证书/依赖 SNI 选证书会受影响；当前部署是单证书且已实测无 SNI 可收到同一张网关证书，本次不改网关。
   - 无 SNI 时 Android 的 endpointIdentificationAlgorithm 与 Electron 的自定义 checkServerIdentity 必须继续按规范主机名校验；测试必须覆盖错误主机名仍被拒绝，防止误关校验。
-status: proposed
+status: complete
 notes:
   - 2026-12-31 老板/Chief 裁决（根因已确认：网络路径对携带 *.ts.net SNI 的 TLS 连接做重置）：公网中转省略 SNI（不伪造其它域名），仍严格校验家里根/规范主机名/设备证书，Android 与 Electron 同单，版本 1.28.1 补丁；不改网关/证书/域名/准入；不要求老板改手机设置、关 Tailscale 或重装。
 details: 根因证据：~/.local/share/dsh-handoff/android-relay-sni-diagnosis/evidence.md（1.28.0 诊断事件 stage=tls、Connection reset，agent 日志 517/930 模式，同端点仅改 SNI 对照实验：*.ts.net 被重置、无 SNI/其它 SNI 正常收到网关证书）。范围与验证：Android core（Connector.kt 的 layerTls 选项、HomeConnector/HomeSpeedTest 仅 RELAY 路线启用）+ Electron main（routes.ts secureToHome 选项、HomeConnector/speed-test 仅 relay 路线启用），两侧都补本地 TLS 服务端 SNI 观测与拒绝带 SNI 的模拟测试、错误主机名/CA 仍拒、非 relay 仍带 SNI；不涉及网关/证书/域名。评审：副脑停用至 2027-01-02，未恢复期间按团队兜底（方案预审交铁匠，实现评审由架构师兜底或待副脑恢复后复核），记录注明。发布：归档后另行准备 1.28.1 候选与最终审查，报老板批准。

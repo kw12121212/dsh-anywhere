@@ -31,15 +31,24 @@ class DirectConnector(
 
 /**
  * 测速用的一条独立连接（home-route-selection/route-speed-test）：按 [dial] 拨通后，不论哪条路线都只认家里的根证书，
- * 并出示设备证书；经 Tailscale 也不用系统证书。[onDialed] 收到底层套接字，抛异常即放弃。
+ * 并出示设备证书；经 Tailscale 也不用系统证书。[relay] 表示走公网中转，见 [layerRelayTls]。
+ * [onDialed] 收到底层套接字，抛异常即放弃。
  */
-internal fun openProbeSocket(host: String, port: Int, trust: TlsTrust, readTimeoutMs: Int, dial: () -> Socket, onDialed: (Socket) -> Unit): Socket {
+internal fun openProbeSocket(
+    host: String,
+    port: Int,
+    trust: TlsTrust,
+    readTimeoutMs: Int,
+    relay: Boolean = false,
+    dial: () -> Socket,
+    onDialed: (Socket) -> Unit,
+): Socket {
     val raw = dial()
     return closingOnFailure(raw) {
         onDialed(raw)
         raw.soTimeout = readTimeoutMs
         raw.tcpNoDelay = true
-        layerTls(raw, host, port, trust.home)
+        if (relay) layerRelayTls(raw, host, port, trust) else layerTls(raw, host, port, trust.home)
     }
 }
 
@@ -54,5 +63,16 @@ internal inline fun <T> closingOnFailure(raw: Socket, block: () -> T): T = try {
 internal fun layerTls(raw: Socket, host: String, port: Int, factory: SSLSocketFactory): SSLSocket =
     (factory.createSocket(raw, host, port, true) as SSLSocket).also { t ->
         t.sslParameters = t.sslParameters.apply { endpointIdentificationAlgorithm = "HTTPS" }
+        t.startHandshake()
+    }
+
+/**
+ * 公网中转专用的 TLS 分层：不发 SNI（有的网络会按 SNI 重置连接），主机名照样按 [host] 核对。
+ * 对端名给 IP 字面量，因为 Android 的 TLS 库会忽略空的 serverNames、改按对端名发 SNI，而 IP 从不发送；
+ * 这样系统就没有主机名可核对，所以固定使用 [TlsTrust.boundHome]，由它在握手内核对。
+ */
+internal fun layerRelayTls(raw: Socket, host: String, port: Int, trust: TlsTrust): SSLSocket =
+    (trust.boundHome(host).createSocket(raw, raw.inetAddress.hostAddress, port, true) as SSLSocket).also { t ->
+        t.sslParameters = t.sslParameters.apply { serverNames = emptyList() }
         t.startHandshake()
     }

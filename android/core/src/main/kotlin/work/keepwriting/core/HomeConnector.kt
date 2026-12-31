@@ -218,7 +218,8 @@ class HomeConnector(
                     synchronized(this) { raw = s; if (cancelled) throw IOException("已放弃") }
                     s.soTimeout = remainingMs().toInt()
                     s.tcpNoDelay = true
-                    val tls = layerTls(s, host, port, if (tailscale && systemTrustOnTailscale) trust.system else trust.home)
+                    val tls = if (route.kind == RouteKind.RELAY) layerRelayTls(s, host, port, trust)
+                    else layerTls(s, host, port, if (tailscale && systemTrustOnTailscale) trust.system else trust.home)
                     synchronized(this) { if (cancelled) throw IOException("已放弃") else socket = tls }
                 } catch (e: Exception) {
                     error = e
