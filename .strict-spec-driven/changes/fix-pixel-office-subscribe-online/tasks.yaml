@@ -1,0 +1,151 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-office-subscribe-online
+sections:
+  Implementation:
+    stabilize-pixel-office-subscribe-online:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-office-subscribe-online`，分支 `fix/pixel-office-subscribe-online`，基点 dev `f87d7134`（= origin/dev；main `e9befd93` tag v1.28.2）。证据目录 `~/.local/share/dsh-handoff/fix-pixel-office-subscribe-online/evidence/impl/`（原件 `repro/`）。现在 00:12，**今夜 04:15 停开发、04:45 前干净树交接、05:00 关机**；老板已授权「全部完成后直接发布，版本号自定」，本单收口后接发布（时间紧，紧凑执行，来不及就停在干净树写清断点交接）。
+
+        背景（既有残余）：`e2e/pixel-office.spec.ts:237`「只读订阅带参数不触发请求、重复订阅不叠加且可取消」在 **unconfigured** 状态跑——没配置服务地址，订阅就算真发请求也到不了 fake 服务端，`expect(fake.apiRequests.length).toBe(before)` 是空断言（假绿）；同文件 `markRead 负向断言` 等已先 `await fake.waitForApiQuiet()` 取基线。
+
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单改了 `e2e/pixel-office.spec.ts` → **t1 定向只跑该 spec**（`xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts`，期望 20 passed、0 failed）；t2 期望按基点 `f87d7134` 实况：vitest **190/2733**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2。
+
+        步骤：
+        1. 基线：树净；新 worktree 无 node_modules 先 `npm ci`，缺 `out/` 先 `npm run build`（t1 e2e 与 t2 都要）。
+        2. **先做探针对照**（临时副本 spec，跑完删；原件 `repro/`、日志 `$EI/repro-pixel-office-subscribe-online.log`）：把同一用例的**旧版**（`git show f87d7134:e2e/pixel-office.spec.ts` 的 unconfigured 写法）与**新版**（worktree）各复制成临时 e2e spec（同目录 `e2e/`，导入路径不变），在订阅循环里注入故障——拿到 handle 后 `setTimeout(() => { void api.call('state', {}) }, 200)`（`api` 是 evaluate 里的 `window.dshPixel`，`call(endpoint, payload)` 存在，preload:57）：旧版注入后跑 `-g "只读订阅"` 仍绿（unconfigured，请求到不了 fake → `PO_OLD_FALSE_GREEN`）；新版注入后跑 `-g "只读订阅"` 在 `expect(fake.apiRequests.length).toBe(before)` 处红（`PO_NEW_CATCHES`）；新版无注入跑 `-g "只读订阅"` 绿（`PO_ALL_OK`）。3 个整行标记各恰 1；临时 spec 跑完删（t1 门末尾 `git ls-files --others` 0）。
+        3. **改法（只改 `e2e/pixel-office.spec.ts` 一个用例，约 :237-260）**：改到在线态——`saveConfig(\`${fake.baseURL}?token=${VALID_TOKEN}\`)` 后 `pixelPage()` 并断言 `status(page)` 为 `online`（若带 token 的配置不能直接在线，改用同 describe 的 `shellOnline()`）；`const before = fake.apiRequests.length` 前加 `await fake.waitForApiQuiet()`；`page.evaluate(...)` 之后、`expect(fake.apiRequests.length).toBe(before)` 前加 `await fake.waitForApiQuiet()`；注释补「取基线前先等后台预取落定（等的是落定，不是放宽）；静默之后窗口内仍须零新增，断言不变」。`threw`/`handleKeys` 断言与用例名不变；其余 19 个用例一字不动；`test(` 20 不变。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存 `e2e/pixel-office.spec.ts` 与 change 目录（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-pixel-office-subscribe-online` 标 `stabilize-pixel-office-subscribe-online` complete → 原样跑 t1（静态 → `xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts` 20 passed → 3 标记 → 无未跟踪文件）→ `PO_T1_OK`。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **190/2733**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-office-subscribe-online
+        D=/tmp/pixel-office-subscribe-online
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-pixel-office-subscribe-online/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-pixel-office-subscribe-online.log"
+        python3 - <<'PY'
+        import subprocess
+        base = 'f87d7134'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/pixel-office.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-pixel-office-subscribe-online/')]
+        assert not extra, extra
+        s = open('e2e/pixel-office.spec.ts').read()
+        i = s.find("test('只读订阅带参数不触发请求")
+        assert i > 0
+        j = s.find('// pixel:team 与 pixel:notices 推送的 payload', i)
+        blk = s[i:j]
+        assert blk.count('waitForApiQuiet()') == 2, blk.count('waitForApiQuiet()')
+        assert blk.index('waitForApiQuiet()') < blk.index('const before = fake.apiRequests.length')
+        assert blk.index("expect(fake.apiRequests.length).toBe(before)") > blk.rindex('waitForApiQuiet()')
+        assert "'online'" in blk and "'unconfigured'" not in blk
+        assert s.count('waitForApiQuiet') >= 4, s.count('waitForApiQuiet')
+        assert s.count("test('") == 20, s.count("test('")
+        print('PO_STATIC_OK')
+        PY
+        xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts > "$D/t1-e2e.log" 2>&1
+        grep -qE '20 passed' "$D/t1-e2e.log"
+        grep -qE ' 0 failed' "$D/t1-e2e.log"
+        for m in PO_OLD_FALSE_GREEN PO_NEW_CATCHES PO_ALL_OK; do grep -qx "$m" "$LOG"; done
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo PO_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `e2e/pixel-office.spec.ts` 与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`scripts/`、`tools/`、`playwright.config.ts`、`vitest.config.mts`、`src/`、`android/`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；改 e2e spec 的定向 e2e 已在 t1 跑 `e2e/pixel-office.spec.ts`）。期望：vitest **190 passed (190) / 2733 passed (2733)**、core **157 文件 / 1611 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-office-subscribe-online
+        D=/tmp/pixel-office-subscribe-online
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-pixel-office-subscribe-online/evidence/impl
+        LOG="$EI/repro-pixel-office-subscribe-online.log"
+        python3 - <<'PY'
+        import subprocess
+        base = 'f87d7134'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/pixel-office.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-pixel-office-subscribe-online/')]
+        assert not extra, extra
+        s = open('e2e/pixel-office.spec.ts').read()
+        i = s.find("test('只读订阅带参数不触发请求")
+        j = s.find('// pixel:team 与 pixel:notices 推送的 payload', i)
+        blk = s[i:j]
+        assert blk.count('waitForApiQuiet()') == 2
+        assert blk.index('waitForApiQuiet()') < blk.index('const before = fake.apiRequests.length')
+        assert blk.index("expect(fake.apiRequests.length).toBe(before)") > blk.rindex('waitForApiQuiet()')
+        assert "'online'" in blk and "'unconfigured'" not in blk
+        assert s.count("test('") == 20
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-pixel-office-subscribe-online/evidence/impl/repro-pixel-office-subscribe-online.log').read().splitlines()
+        for m in ('PO_OLD_FALSE_GREEN', 'PO_NEW_CATCHES', 'PO_ALL_OK'):
+            assert m in lines, m
+        print('PO_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/pixel-office\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-office-subscribe-online/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs scripts tools playwright.config.ts vitest.config.mts src android | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2733 passed \(2733\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 157 and tests >= 1611 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-pixel-office-subscribe-online > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
