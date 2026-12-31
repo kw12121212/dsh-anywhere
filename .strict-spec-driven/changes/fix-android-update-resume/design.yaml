@@ -1,0 +1,56 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-update-resume
+approach:
+  - 根因与修复位置：缺陷在 `android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt` 的流式续传路径（`fetchStreamed`）：续传时把 `<apk>.part` 改名为 `<apk>.part.resume`，中断/进程被杀后没有改回；下一次 `download()` 的清理循环只保留 `<apk>`、`<apk>.part`、`<apk>.sha256`，会删掉 `.part.resume`，导致已下载部分归零、从 0 重下。修复以 `.part` 为规范部分文件，保留/恢复 `.part.resume`（任何 transfer 异常、或进程被杀后下次开始时优先恢复为 `.part`，两者并存时取较长者）并写入/读取 `<apk>.part.meta` 续传元数据（预期 SHA-256、清单大小、强 ETag、Last-Modified）；清理其它版本文件时保留本版本这些状态文件；正常网络错误/HTTP 错误不删已下载部分。
+  - '流式取回接口与响应判定：扩展 `UpdateDownloader` 的注入 `streamFetch`（以及 `HttpSocket.get` 与 `UpdateManager` 内的 `urlConnectionFetch`）让它返回状态码、本次写出字节数、Content-Length 及 Content-Range/ETag/Last-Modified 响应头（Range/If-Range 由下载器按已下载字节与校验器提供）。下载器据此判定：无部分文件时 200 全量；有部分文件时 200 按从头重写处理（不追加）；206 必须 `Content-Range: bytes <start>-<end>/<total>` 的 start 等于已下载字节、total 合法且与清单 size（若有）一致、end 覆盖到 total-1、且已记录的强 ETag 或 Last-Modified 与响应一致才追加；416 仅在 `Content-Range: bytes */<total>` 的 total 等于已下载字节（清单 size 若有一致）时视为已完整交 SHA 校验；响应体少于 Content-Length/Content-Range 声明按中断保留部分文件并抛 IOException（下次续传），其它非 200/206/416 状态抛错并保留部分文件。'
+  - 从头重下与有界重试：启动时若元数据中的预期 SHA-256 与当前清单/.sha256 不同（版本/文件/SHA 变化）、部分文件长度超过已知 size、或元数据/部分文件异常（缺失可留、损坏则按校验发现），丢弃部分文件并从头下载；续传响应被判定无效（200、206 范围/校验器不符、416 不能证明完整）时同样丢弃部分文件并在同一次 `download()` 调用内立即从头再下一次；续传或重下完成后若完整 SHA-256 或已知长度校验失败，丢弃部分文件并最多自动从头重下一次；重下一次仍失败则删除未校验文件并抛 `VerificationFailed`（设置页显示既有校验失败提示，不调起安装器）。每次 `download()` 调用至多一次自动从头重下（新回调 `onResumeRestart` 通知调用方）；普通网络异常不自动重试，保留部分文件等待下一次检查更新/启动检查续传；绝不循环重试，绝不把部分文件或未校验 APK 当作已校验。
+  - 校验器与兼容：持久化强 ETag（忽略 `W/` 弱 ETag）与 Last-Modified；续传请求有校验器时带 `If-Range`（强 ETag 优先，否则 Last-Modified）；若部分文件带已记录校验器，仅在响应提供同一强 ETag（或同一 Last-Modified）时追加，否则按从头重下；旧版遗留的无元数据部分文件仍允许带 Range 续传（不发 If-Range），以 206 的 Content-Range 与最终完整 SHA-256 保证安全。`UpdateCheck.UpdateInfo` 增加可选 `size`，自托管的 latest.json 中合法正整数 size 读入、缺失/非法为 null；GitHub 源无此字段，用响应长度与最终 SHA 校验。
+  - Android app 接线与界面：`UpdateManager` 的 `streamFetch` 把 Range/If-Range 与响应头接入 `HttpSocket.get`（自托管经既有 connector）或 `urlConnectionFetch`（GitHub），把下载器的 `onResumeRestart` 回调转为界面状态 `resumeRestart`（开始新的检查/下载时清零）；`SettingsScreen` 的更新卡片在 DOWNLOADING 且该状态为真时显示中英提示「无法断点续传，已从头重新下载」/「Could not resume; restarting the download from the beginning」（纯文案函数由 app 单元测试锁定中英），其余检查更新/自动下载/通知点击/安装流程不变。
+  - 范围与验证：只改 Android 下载器/core、app 接线与提示、Android core/app 测试与 android-app 主规格；Electron 桌面端不改（office-update 已按 about-update-resume-range 实现 Range/If-Range/Content-Range/ETag/Last-Modified 判定与安全重置；本次故障为 Android 专属，桌面端跨进程重启续传不在本单范围）；`tools/diagserve` 已支持 206/ETag/If-Range/416，不改。测试先写红：Android core 用假 `streamFetch` / 本地 HTTP 模拟 SocketException、进程被杀遗留 `.part.resume`、200 忽略 Range、206 范围/校验器异常、416 不匹配、SHA/version 变化、损坏/长度异常、至多一次重下、完整 SHA 成功/失败与既有正常路径；app 测中英提示文案。按老板口径只做 typecheck + 单测/结构测试（不含 e2e，无 e2e 文件改动）；590B per-change 回归；变异演练锁住恢复、校验、重下边界和提示。1.28.3 版本/候选/发布不在本 change 内，归档后另行准备且发布前报 Chief/老板确认。
+  - 场景说明：本缺陷是恢复既有 `android-app#update-check-and-verify` 描述的更新下载流程，没有新增参与者或业务场景；delta spec 以新增 `update-download-resume` 的需求与场景表达可观察行为，不新增 delta scene。
+decisions:
+  no-new-delta-scene:
+    decision: 不新增 delta scene；以 android-app 主规格新增的 update-download-resume 需求与场景表达本次行为。
+    rationale: 这是既有更新下载流程的缺陷修复：没有新的参与者、入口或端到端场景，新增场景会重复已有 update-check-and-verify 的叙述。
+  stream-fetch-response-metadata:
+    decision: 扩展 core 下载器注入的流式取回与 HttpSocket.get 返回状态、写出字节数、Content-Length 及 Content-Range/ETag/Last-Modified 响应头；Range/If-Range 请求头由下载器按已下载字节和已记录校验器给出。
+    rationale: 只有 `(状态码, 字节数)` 时无法验证 206 范围与 ETag/Last-Modified，会把错误内容追加进部分文件；把判定放在 core 便于用 JVM 单测覆盖，也符合纯逻辑下沉 core 的既有教训（app-d432a7），不让判定留在 :app。
+  canonical-partial-and-meta:
+    decision: 以 `<apk>.part` 为规范部分文件；续传期间临时文件 `<apk>.part.resume` 在异常/下次启动时恢复为 `.part`（两者并存取较长者）；续传元数据写 `<apk>.part.meta`（预期 SHA-256、清单 size、强 ETag、Last-Modified），原子写；清理其它版本文件时保留当前版本的状态文件；网络/HTTP 错误不删部分文件。
+    rationale: 当前清理循环会删未知的 `.part.resume`，且异常/进程被杀后 `.part` 不存在，两个原因共同造成从头重下。恢复临时文件与元数据是覆盖 SocketException、熄屏、进程被杀三种中断路径的最小持久化方案。
+  validate-resume-and-restart-once:
+    decision: 续传只接受 Content-Range 起点/长度合法且校验器未变的 206；200、范围/校验器不符、不能证明完整的 416、预期 SHA/版本变化或部分文件损坏/长度异常时，丢弃部分文件并在同一次下载内从头重下一次；每次调用至多一次自动从头重下（通过 onResumeRestart 通知界面）；重下后仍校验失败则删文件并报校验失败；普通网络错误不自动重试且保留部分文件。
+    rationale: 按老板要求：同一版本 SHA 未变必须续传，变更/不符/损坏时安全从 0 重下且界面明确；一次上限避免无限重试和移动流量失控，普通网络错误保留部分文件交给下一次检查更新续传。
+  if-range-validators-and-legacy:
+    decision: 强 ETag 优先（忽略弱 `W/`），否则 Last-Modified；有校验器时续传带 If-Range，已有校验器时必须响应同一校验器才追加；旧版遗留的无元数据部分文件允许 Range 续传但不发 If-Range，用 Content-Range 与最终 SHA-256 兜底。
+    rationale: diagserve 与 GitHub 都提供强 ETag/Last-Modified 并支持 If-Range，可防止同名文件替换后拼接新旧内容；旧版本留下的部分文件没有元数据，不允许因升级就丢弃，最终 SHA 仍是安全底线。
+  manifest-size-and-final-sha:
+    decision: UpdateCheck.UpdateInfo 增加可选 size（latest.json 的合法正整数，缺失/非法为 null）；已知 size 时用于部分文件长度、206 total 与完成后长度核对；无论是否有 size，都必须完整 SHA-256 通过才把 `.part` 改名为正式 APK 并允许安装。
+    rationale: Windows 同机故障之外，Android 用户需要的安全底线是完整校验；自托管清单已有 size 可用于长度异常，GitHub 源没有 size 时依靠响应长度与 SHA 校验。
+  android-only-desktop-unchanged:
+    decision: 不改 Electron 桌面端；桌面端 office-update 的 Range/If-Range/Content-Range/ETag/Last-Modified 决策与安全重置已按 about-update-resume-range 实现，本次仅修 Android 的 UpdateDownloader 流式路径。
+    rationale: 故障由老板确认为 Android；桌面端已有对应能力且跨进程重启续传不在现有桌面规格与本次诉求内；同时改两端会扩大范围与回归面。
+  ui-restart-notice:
+    decision: UpdateManager 在收到下载器的一次从头重下回调后置提示状态，SettingsScreen 在下载中显示「无法断点续传，已从头重新下载」/「Could not resume; restarting the download from the beginning」；开始新的检查/下载时清除。文案函数由 app 单元测试锁定中英。
+    rationale: 老板要求从头重下时在界面明确；更新卡片已有进度区，增加一行下载中提示即可，不改变按钮、通知与安装流程。
+alternatives:
+  - option: 只把 `.part.resume` 改名回 `.part` 并允许清理保留它，不补响应头/校验器/重下判定
+    reason: 修复了“丢部分文件”的表象，但收到 200 忽略 Range、206 范围或 ETag/Last-Modified 不符时仍会拼接错误内容，也不满足界面提示与安全重下要求。
+  - option: 每次中断都从 0 重下
+    reason: 最简单但直接违背老板「同一版本且 SHA 没变应该续传」，浪费移动流量与时间。
+  - option: 把续传判定与元数据放在 :app 的 UpdateManager 中
+    reason: ':app 不进完整回归，纯逻辑留在 app 会重演 app-d432a7 教训（行为缺陷零回归拦截）；判定应下沉 core 用 JUnit 锁定。'
+  - option: 同时给 Electron 桌面端补跨进程重启续传
+    reason: 超出老板 Android 报告与现有桌面规格；需要改桌面持久化与清理策略，扩大回归面，另立变更处理更合适。
+  - option: 校验失败后持续自动重试直到成功
+    reason: 违背「不无限重试」；网络正常但服务器文件持续损坏时会耗流量、耗电且卡住。
+risks:
+  - 文件状态和恢复路径增加（`.part`/`.part.resume`/`.part.meta`），进程在任意时刻被杀都可能留下组合；测试覆盖中断异常、残留临时文件、两者并存取较长者与清理保留，避免再次丢部分文件。
+  - 旧服务器/旧部分文件没有 ETag/Last-Modified 或元数据时只能靠 Range+Content-Range+最终 SHA 兜底；文件被替换时可能先拼完再 SHA 失败并触发一次从头重下，属于安全但多耗流量的可接受行为。
+  - 服务端忽略 Range（200）时必须从头重下，部分进度必然丢弃；界面提示只在下载中显示，需代码核对提示状态在成功/失败/重新检查时正确清理。
+  - GitHub 源没有清单 size，长度异常只能靠 Content-Range/Content-Length 与最终 SHA；清单 size 解析若把非法值当有效会误判，测试覆盖缺失/非法/正常。
+  - 本次不改完整 e2e（无 e2e 文件变更，按老板口径留 1.28.3 发版前），真实 Android 熄屏/断网/杀进程与最终安装仍需在候选/真机阶段验证；1.28.3 发布授权待 Chief/老板确认。
+  - 更新接口签名变更涉及 core 与 app 的调用点及现有测试，需保证既有 URL 路径、416 已完整、校验失败删除与已校验包恢复行为不回归；typecheck 与 Android core/app 全量测试覆盖。

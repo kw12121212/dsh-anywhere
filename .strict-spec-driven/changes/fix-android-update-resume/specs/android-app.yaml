@@ -1,0 +1,57 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: android-app
+operations:
+  ADDED:
+    update-download-resume:
+      strength: MUST
+      statement: App 的 Android 更新下载必须可跨中断续传且始终以完整校验为安装前提：下载因 SocketException、断网、熄屏、崩溃或进程被杀而中断时保留已下载部分（含进程被杀时留下的临时续传文件）与续传元数据；同一版本及预期 SHA-256 未变时，再次检查更新/下载从已下载字节处携带 HTTP Range 续传，已记录强 ETag 或 Last-Modified 时同时携带 If-Range 并核对响应；只有 206 的 Content-Range 起点、总长与（清单提供的）大小合法且校验器一致时才追加，416 仅在 Content-Range 证明已下载字节等于完整文件时进入校验；服务端忽略 Range 返回 200、206 范围或校验器不符、预期 SHA/版本/文件名变化、部分文件损坏或长度异常时，丢弃部分文件并在同一轮下载内安全地从头重下一次（每次下载调用至多一次），并在设置页明确提示「无法断点续传，已从头重新下载」/「Could not resume; restarting the download from the beginning」；续传或重下完成后必须完整 SHA-256（及已知大小）校验通过才改名并提供安装入口，失败删除未校验文件且不调起安装器；普通网络错误不自动重试且保留部分文件供下一次检查续传，不无限重试；不改变已校验 APK 的保留、检查更新、通知与安装流程。
+      scenarios:
+        same-version-partial-resumes:
+          - GIVEN: Android 已下载同一版本 APK 的一部分（`.part` 或上次续传中断留下的 `.part.resume`，可有续传元数据），预期 SHA-256 未变
+          - WHEN: 用户再次点击检查更新/下载，或 App 重启后启动自动检查触发下载
+          - THEN: '请求带 `Range: bytes=<已下载字节>-`（有已记录的强 ETag/Last-Modified 时带 `If-Range`）；206 经 Content-Range 与校验器核对后从已下载字节继续追加，不从头重下；完成后完整 SHA-256（及已知大小）通过才提供安装入口'
+        streamed-interruption-keeps-partial:
+          - GIVEN: 流式续传写入部分字节后抛出 SocketException、流提前结束或 App 进程被杀
+          - WHEN: 下载失败或进程重启后再次下载
+          - THEN: 已写字节保留在可续传的部分文件中（`.part.resume` 在异常/下次开始时恢复为 `.part`），不因清理或未知文件删除而丢失；再次请求的 Range 起点等于已保留字节数
+        range-ignored-restarts-with-notice:
+          - GIVEN: 已有部分文件，服务端忽略 Range 返回 200 完整内容
+          - WHEN: 再次下载
+          - THEN: 不把 200 响应追加到旧部分；丢弃旧部分并从 0 重写，完成后完整 SHA 校验；下载期间设置页显示「无法断点续传，已从头重新下载」/「Could not resume; restarting the download from the beginning」
+        range-or-validator-mismatch-restarts:
+          - GIVEN: 已有部分文件与续传元数据；服务端对 Range 返回 206，但 Content-Range 的起点不等于已下载字节、总长非法或与清单 size 不符，或已记录的强 ETag/Last-Modified 与响应不同
+          - WHEN: 下载器收到该 206 响应
+          - THEN: 不追加响应体；丢弃部分文件与旧元数据并在同一轮下载内从头重下一次（至多一次），设置页显示从头重下提示；最终完整 SHA 校验通过才可安装
+        unsatisfied-range-completes-only-when-total-matches:
+          - GIVEN: '已有部分文件，服务端返回 416 且 `Content-Range: bytes */<total>`'
+          - WHEN: total 等于已下载字节（清单 size 若有则一致）；或 total 不等/无法解析
+          - THEN: 相等时视为已下载完整并进入完整 SHA 校验；不等或无法证明时丢弃部分并从头重下一次（至多一次）并显示从头重下提示
+        sha-or-version-change-restarts:
+          - GIVEN: 部分文件元数据的预期 SHA-256/版本/文件名与当前更新清单（或同名 `.sha256`）不同
+          - WHEN: 开始下载
+          - THEN: 丢弃旧部分（不 Range 追加），从 0 下载一次并显示从头重下提示；完整 SHA-256 通过后才可安装
+        corrupt-partial-restarts-once:
+          - GIVEN: 部分文件损坏或长度异常：续传完成或重下后的完整 SHA-256（或已知大小）校验不通过
+          - WHEN: 校验失败
+          - THEN: 删除部分/未校验文件，并在本次下载内至多一次从头重下；重下仍校验失败则删除文件、设置页显示校验失败、不调起安装器；绝不把半个或未校验包当可安装
+        restart-is-bounded:
+          - GIVEN: 服务端持续返回无效 Range/校验器或校验始终失败；或普通网络异常中断
+          - WHEN: 一次下载调用已发生过从头重下；或传输因网络异常中断
+          - THEN: 同一轮下载至多自动从头重下一次，之后失败并停止，不循环；普通网络异常不自动重试，保留部分文件等待下一次检查更新/启动检查续传
+        resumed-download-still-checks-final-sha:
+          - GIVEN: 206 追加后文件长度达到总长，或旧版遗留无续传元数据的部分文件已用 Range 续传完成
+          - WHEN: 完成下载
+          - THEN: 仍计算完整 SHA-256 并与预期比对（清单 SHA 或新鲜获取的 `.sha256`）；一致才改名为正式 APK 并提供安装入口；不一致删除文件并至多一次从头重下，仍不一致则不安装
+        resume-survives-process-kill:
+          - GIVEN: 续传写入期间 App 进程被杀，留下 `.part.resume` 与续传元数据
+          - WHEN: 用户重新打开 App 并检查更新/下载
+          - THEN: 下次下载恢复临时部分文件并从其字节数 Range 续传（校验器未变时带 If-Range 并核对）；与普通中断同样校验后完成，不从头重下；若文件/校验器变化或损坏则按上述场景从头重下一次
+        legacy-partial-without-meta-resumes:
+          - GIVEN: 旧版留下的 `.part` 没有续传元数据，预期 SHA-256 未变
+          - WHEN: 下载
+          - THEN: 仍以 Range 续传（不发 If-Range），核对 206 的 Content-Range，完成后完整 SHA-256 校验；一致才安装，不一致删除文件并至多一次从头重下
+  MODIFIED: {}
+  REMOVED: {}
