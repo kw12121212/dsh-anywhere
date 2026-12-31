@@ -2,8 +2,8 @@
 // 用户用 setPreference 固定了路线时只走那一条，失败也不换路（manual-route-choice）。
 // 规则与 Android core 的 HomeConnector 一致。拿到连接之后的事（包括 401、403）与选路无关。
 import type { Socket } from 'node:net'
-import { connect as tlsConnect } from 'node:tls'
-import type { TLSSocket } from 'node:tls'
+import { checkServerIdentity, connect as tlsConnect } from 'node:tls'
+import type { PeerCertificate, TLSSocket } from 'node:tls'
 import { isDeepStrictEqual } from 'node:util'
 import type { RouteFailure, RouteKind, RouteReason, RouteStatus, RoutePreference as Preference } from './types'
 
@@ -82,17 +82,20 @@ export function classifyRouteError(error: unknown): RouteFailure {
 }
 
 // secureToHome 在 raw 上与家里握手并核对身份；cancel 立即断开。只协商 http/1.1，从不恢复旧的 TLS 会话。
+// omitSni 只给公网中转用：有的网络会按 SNI 重置连接，所以不发主机名，证书仍按 host 核对。
 export function secureToHome(
   raw: Socket,
   host: string,
   trust: HomeTrust,
-  mode: 'home' | 'system' | 'home-without-device'
+  mode: 'home' | 'system' | 'home-without-device',
+  options: { omitSni?: boolean } = {}
 ): { ready: Promise<TLSSocket>; cancel(): void } {
   const device = mode === 'home' ? trust.device() : null
   const ca = mode === 'system' ? trust.systemRoots : trust.roots
   const socket = tlsConnect({
     socket: raw,
-    servername: host,
+    // 不给 servername 时 Node 不知道该核对哪个主机名，必须自己指定。
+    ...(options.omitSni === true ? { checkServerIdentity: (_name: string, cert: PeerCertificate) => checkServerIdentity(host, cert) } : { servername: host }),
     ALPNProtocols: ['http/1.1'],
     minVersion: 'TLSv1.2',
     // 显式核对证书：不指定时 Node 会读 NODE_TLS_REJECT_UNAUTHORIZED，=0 时冒充家里的证书也会被接受。
@@ -261,7 +264,7 @@ export class HomeConnector {
         }
         let dialed: ReturnType<typeof secureToHome>
         try {
-          dialed = secureToHome(this.dial(address, port), host, this.trust, mode)
+          dialed = secureToHome(this.dial(address, port), host, this.trust, mode, { omitSni: route.kind === 'relay' })
         } catch (error) {
           lost(error)
           return
