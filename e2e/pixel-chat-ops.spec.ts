@@ -48,7 +48,8 @@ interface OpsSession {
   page: Page
   userDataDir: string
   consoleLogs: string[]
-  mainStd: string[]
+  mainStdout: string[]
+  mainStderr: string[]
   payloadsOf(endpoint: string): Record<string, unknown>[]
   close(): Promise<void>
 }
@@ -175,12 +176,13 @@ async function openOpsSession(options: { langEnv?: string; readOnly?: boolean; t
   env.XDG_CONFIG_HOME = userDataDir
   seedPixelMode(userDataDir)
   const app = await electron.launch({ args: ['.', OFFLINE_SIM_ARG, `--user-data-dir=${userDataDir}`], env, timeout: 30_000 })
-  const mainStd: string[] = []
+  const mainStdout: string[] = [] // stdout / stderr 分开收集：混放同一数组时，密钥跨块中间夹另一条流的块会被隔断漏查
+  const mainStderr: string[] = []
   const stdoutDecoder = new StringDecoder('utf8') // 按流解码，跨块的多字节 UTF-8 字符不乱码
   const stderrDecoder = new StringDecoder('utf8')
   const proc = app.process()
-  proc.stdout?.on('data', (d) => mainStd.push(stdoutDecoder.write(d)))
-  proc.stderr?.on('data', (d) => mainStd.push(stderrDecoder.write(d)))
+  proc.stdout?.on('data', (d) => mainStdout.push(stdoutDecoder.write(d)))
+  proc.stderr?.on('data', (d) => mainStderr.push(stderrDecoder.write(d)))
 
   const findWin = async (match: (url: string) => boolean): Promise<Page> => {
     let found: Page | undefined
@@ -205,7 +207,8 @@ async function openOpsSession(options: { langEnv?: string; readOnly?: boolean; t
     page,
     userDataDir,
     consoleLogs,
-    mainStd,
+    mainStdout,
+    mainStderr,
     payloadsOf: (endpoint) => fake.apiRequests.filter((r) => r.endpoint === endpoint).map((r) => r.payload ?? {}),
     async close() {
       try {
@@ -337,7 +340,8 @@ test.describe('electron-office-chat-ops-wiring', () => {
     expect(s.payloadsOf('secret-cancel')).toEqual([{ requestId: 'sec-ext' }])
 
     // 四处 grep 0 命中
-    expect(s.mainStd.join('')).not.toContain(SECRET_SENTINEL)
+    expect(s.mainStdout.join('')).not.toContain(SECRET_SENTINEL)
+    expect(s.mainStderr.join('')).not.toContain(SECRET_SENTINEL)
     expect(s.consoleLogs.join('')).not.toContain(SECRET_SENTINEL)
     const dbPath = join(s.userDataDir, 'pixel-offline.sqlite')
     expect(existsSync(dbPath)).toBe(true)

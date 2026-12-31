@@ -8,12 +8,15 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-30T16:06:25.209Z'
-updated_at: '2026-12-30T16:06:25.209Z'
+updated_at: '2026-12-31T00:32:10.350Z'
 context: e2e 收集 Electron 主进程 stdout / console 消息后，用 not.toContain(SECRET_SENTINEL) 做密钥哨兵扫描（pixel-chat-ops / pixel-manage-tools / pixel-settings 三个 spec）。
 observation: 三个 spec 用 join 加换行拼日志块再 not.toContain：主进程把哨兵切成两块写出时，两块之间被插入换行，完整串查不到、断言通过（假绿，谁也看不见）。铁匠 R1 真 Electron 对照坐实：跨块写 stdout 旧写法 3 过、新写法 3 红都查出；两块之间夹一块 stderr 时旧新都漏（既有残余）。改成 join 空串后，同一条流内相邻块的跨块哨兵能查出。
-takeaway: 把流式块拼成一个字符串再做 includes / toContain 断言时用 join 空串，不插任何分隔符；诊断 / 展示用的拼接可以加换行，但扫描用的拼接不能。stdout / stderr 混放在同一个数组时，密钥跨块中间夹另一条流的块仍会漏查——要根治需两条流分开收、分别断言。
-applies_when: 把 child_process / Electron 主进程的流式输出块（或任何可能把一个完整串切成多块的来源）拼成一个字符串，再做子串 / toContain 断言时；尤其是密钥 / 哨兵 / 凭据扫描。
+takeaway: 把流式块拼成一个字符串再做 includes / toContain 断言时用 join 空串，不插任何分隔符；诊断 / 展示用的拼接可以加换行，但扫描用的拼接不能。stdout 与 stderr 各自收集到独立的数组（每流一个 StringDecoder）、各自 join('') 断言，不得混放同一个数组：混放时一条流的块会插在另一条流跨块密钥的中间，把它隔断成漏查；分开收、分别断言后，同一条流内跨块的密钥都能查出，中间夹另一条流也不影响。改名 / 拆分收集数组时锁每条流的 push 行数——数组永远为空时 not.toContain 恒真。
+applies_when: 把 child_process / Electron 主进程的流式输出块（或任何可能把一个完整串切成多块的来源）拼成一个字符串，再做子串 / toContain 断言时；尤其是密钥 / 哨兵 / 凭据扫描。；新增或改写收主进程 / 子进程输出做密钥扫描的 e2e spec 时：两条流各自收集、分别断言，收集数组改名 / 拆分后核 push 行数。
 occurrences:
   - origin: fix-e2e-secret-scan-join
     date: '2026-12-31'
     evidence: evidence/impl/repro-e2e-secret-scan-join.log（JS_OLD_MISSES / JS_NEW_CATCHES / JS_ALL_OK；哨兵内 33 个边界旧全漏 / 新全查）；evidence/review/impl-review-r1.md ②（真 Electron：跨块写 stdout 旧 3 过 / 新 3 红；夹 stderr 仍漏）
+  - origin: fix-e2e-secret-scan-split-streams
+    date: '2026-12-31'
+    evidence: 'fix-e2e-secret-scan-split-streams（L1 light）：4 个 e2e spec 的 mainStd / output 拆成两条流各自收集、分别 join('''') 断言。实施者 Node 探针（evidence/impl/repro-e2e-secret-scan-split-streams.log：MX_OLD_MISSES / MX_NEW_CATCHES / MX_ALL_OK；哨兵 33 个字节边界旧漏 33 / 新漏 0），铁匠 R1 真 Electron 沙盒（四个 spec 的真实用例、双向交错注入：旧写法两个方向都绿即漏查，新写法两个方向都红且落在对应流的断言上，不注入全绿；收到的块数 2/1 与 1/2 证明两个数组都在填充）。关闭上一条 occurrence 记的残余：夹流漏查、home-access 未实跑。实施偏差 #1：首版补丁漏写两行 push 的替换行、数组会永远为空（not.toContain 恒真），提交前被门静态段 count == 5 拦下。证据：~/.local/share/dsh-handoff/fix-e2e-secret-scan-split-streams/evidence/impl/repro-e2e-secret-scan-split-streams.log、evidence/impl/scripts/deviations.md（#1）、evidence/review/impl-review-r1.md ②、evidence/review/impl-r1-probe/'

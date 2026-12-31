@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-e2e-secret-scan-split-streams
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '把 4 个 e2e spec 的密钥哨兵扫描从「stdout/stderr 混放一个数组」拆成两条流各自收集、分别断言：`e2e/pixel-chat-ops.spec.ts` / `e2e/pixel-manage-tools.spec.ts` / `e2e/pixel-settings.spec.ts` 的会话字段 `mainStd: string[]` → `mainStdout: string[]` + `mainStderr: string[]`（collector 中 stdout push `mainStdout`、stderr push `mainStderr`；`s.mainStd.join('''')` 断言改为分别断言两条流）；`e2e/home-access.spec.ts` 的 `launch()` 返回 `output: string[]` → `stdout: string[]` + `stderr: string[]`（两流各自 push；`output.join('''')` 检查改为 `stdout.join('''')` 与 `stderr.join('''')` 各查一次）；断言逻辑与用例数（10/8/8/8）不变。'
+    - 证据（`~/.local/share/dsh-handoff/fix-e2e-secret-scan-split-streams/evidence/impl/`）：`repro-e2e-secret-scan-split-streams.log`（严格整行标记 `MX_OLD_MISSES` / `MX_NEW_CATCHES` / `MX_ALL_OK`）、原件 `repro/`。
+  why:
+    - 铁匠在 `fix-e2e-secret-scan-join` R1 的既有残余（不阻塞）：stdout 与 stderr 混放同一个数组时，密钥跨块中间若插进另一条流的块，`join('')` 仍会被夹入的文本隔断而漏查（铁匠真 Electron 实测「两块之间夹一块 stderr」旧漏、新仍漏）；`home-access` 的 `output` 也是这种写法。根治需两条流分开收、分别断言——本单做这件事。
+scope:
+  in:
+    - '`e2e/pixel-chat-ops.spec.ts`：interface `mainStd: string[]` → `mainStdout: string[]` + `mainStderr: string[]`；`const mainStd: string[] = []` → `const mainStdout: string[] = []`、`const mainStderr: string[] = []`；`proc.stdout?.on(''data'', (d) => mainStd.push(stdoutDecoder.write(d)))` → `mainStdout.push(...)`；`proc.stderr?...mainStd.push(stderrDecoder.write(d))` → `mainStderr.push(...)`；session `mainStd,` → `mainStdout,` + `mainStderr,`；断言 `expect(s.mainStd.join('''')).not.toContain(SECRET_SENTINEL)` → 两行分别 `s.mainStdout.join('''')` / `s.mainStderr.join('''')`。`e2e/pixel-manage-tools.spec.ts`：同型拆 `mainStd` → `mainStdout`/`mainStderr`；`const stdAll = s.mainStd.join('''')` → `const stdoutAll = s.mainStdout.join('''')` + `const stderrAll = s.mainStderr.join('''')`，for 里 `expect(stdoutAll).not.toContain(needle)` + `expect(stderrAll).not.toContain(needle)` + `expect(consoleAll).not.toContain(needle)`。`e2e/pixel-settings.spec.ts`：同型拆；`const joinedOut = [...s.mainStd, ...s.consoleLogs].join('''')` → `const stdoutOut = s.mainStdout.join('''')` + `const stderrOut = s.mainStderr.join('''')` + `const consoleOut = s.consoleLogs.join('''')`，for 里三行 `expect(stdoutOut/stderrOut/consoleOut).not.toContain(n)`。`e2e/home-access.spec.ts`：`launch()` 返回类型 `output: string[]` → `stdout: string[]; stderr: string[]`；`const output: string[] = []` → `const stdout: string[] = []`、`const stderr: string[] = []`；两处 push 各自；`return { app, page, output }` → `return { app, page, stdout, stderr }`；`const { app, page, output } = await launch(userData)` → `stdout, stderr`；`for (const secret of [token, cookie!.value]) expect(output.join('''')).not.toContain(secret)` → 块内 `expect(stdout.join('''')).not.toContain(secret)` + `expect(stderr.join('''')).not.toContain(secret)`。'
+    - 先做 Node 探针对照（沙盒脚本，不改仓库）：模拟 stdout 拆块 `['SENTINEL_SEC', 'RET_VALUE']` 中间夹一块 stderr `'x'`：旧混合数组 `join('')` = `SENTINEL_SECxRET_VALUE` 不含完整串（漏查，`MX_OLD_MISSES`）；拆流后 stdout 单独 `join('')` 含完整串（能查，`MX_NEW_CATCHES`）、stderr 单独不误报；3 个整行标记各 1（含 `MX_ALL_OK`）、原件 `repro/`。
+  out:
+    - 不改产品代码（`src/`、`android/`、`tools/`、`docs/` 零改动）；不改断言逻辑之外的步骤/用例数（10/8/8/8）；不改 `consoleLogs` 收集；不改 weak 化后的 decoder 与 `join('')` 写法；不新增依赖。
+    - 不处理其它残余（`ChatPanel.test.tsx:252`、`pixel-chat-ops:472`/`:449`、`mock-dsh-server.mjs` 两处、`waitForApiQuiet` 启发式、`android/core` BindException 等）；不发版、不动维护群 1.27.0 线/现网/网关/前门/13083/90/95/frp；不动别群 `browser-device-certificate`。
+unchanged_behavior:
+  - 4 个 spec 的用例数（`test(` 10/8/8/8）不变；`consoleLogs` 断言不变；每条流内的跨块哨兵（`StringDecoder` + `join('')`）仍能查出；对完整日志的断言结果不变。
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单改了 4 个 e2e spec，t1 定向跑这 4 个 spec（不跑完整 226）；t2 期望按基点 `b0c9638c` 实况：vitest 189 文件 / 2710 tests、core 156/1603/0、Go 5、像素 6 项、verify 2/2。

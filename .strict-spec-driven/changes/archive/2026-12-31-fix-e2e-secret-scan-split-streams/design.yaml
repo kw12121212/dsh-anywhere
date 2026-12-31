@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-e2e-secret-scan-split-streams
+approach:
+  - 4 个 e2e spec 的 stdout/stderr 各自收集、分别 `join('')` 断言（`mainStd` → `mainStdout`+`mainStderr`；home-access `output` → `stdout`+`stderr`）；Node 探针证明混放夹流漏查→拆流能查；t1 定向 e2e 四 spec（10+8+8+8）；t2 per-change 590B 回归（无完整 e2e）。
+decisions:
+  split-mainStd-into-two:
+    decision: 三个 spec 的 `mainStd` 拆成 `mainStdout` 与 `mainStderr` 两个数组，收集与断言各按流走；home-access 的 `output` 拆成 `stdout`/`stderr`
+    rationale: 两条流的块边界互相独立；混放同一数组且 join('') 时，跨块密钥中间夹另一条流的块会被夹入文本隔断漏查；分开收、分别断言后每条流内的跨块密钥都能查出。
+alternatives:
+  - option: 仍混放、但每块带流标签（`${stream}:${chunk}`）
+    reason: 标签本身会插在块间造成同类隔断（与换行同类问题）；拆数组最直接。
+  - option: 只在断言时从混合数组里按流重建
+    reason: 数组已丢流信息，无法重建。
+risks:
+  - '`mainStd` 字段改名（会话对象形状变化）但 3 个 spec 各只有一处断言用它；t1 定向 e2e 四 spec 验证。'
+  - home-access `output` 改名 → `stdout`/`stderr` 两个数组；本 spec 只有两处使用（launch 返回与密钥断言）。
+  - 改 4 个 e2e spec：t1 定向跑这 4 个 spec（同一把 e2e 锁；期望 34 passed、0 failed；约 2–3 分钟）。
+  - t2 per-change 590B 回归可能撞外部争用或既有 vitest 偶发；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。

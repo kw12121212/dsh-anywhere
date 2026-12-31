@@ -1,0 +1,22 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: ci-regression
+operations:
+  ADDED: {}
+  MODIFIED:
+    e2e-stream-text-decode-per-stream:
+      strength: SHOULD
+      statement: e2e 里把流式输出逐块转成文本（主进程 stdout / stderr、子进程输出、HTTP 请求体与响应体等 Buffer 流）时，每个流各自一个 new StringDecoder('utf8')、在挂 data 监听之前创建、stdout 与 stderr 不共用；回调里用 decoder.write(chunk) 累加，不得逐块 chunk.toString() / d.toString() / String(d)：多字节 UTF-8 字符恰好被拆在两块输出里时，逐块解码会得到 U+FFFD。需要保留流末尾不完整字节时调 decoder.end()；取末段用 slice(-N) 按码元切、只可能切坏 emoji，不必特殊处理。边界：只影响文本可读性与文本断言的拼接，不改变块边界本身；拼接日志再查子串的断言用 join('') 不插分隔符；做密钥 / 哨兵 / 凭据扫描时 stdout 与 stderr 还要各自收集到独立的数组、各自 join('') 断言（连同 console 日志一起扫的，console 那份单独查），不得把两条流 push 进同一个数组：混放后一条流的块会插在另一条流跨块密钥的中间，把完整串隔断成漏查（假绿）。改名或拆分收集数组时锁住每条流的 push 行数——数组永远为空时 not.toContain 恒真。
+      rationale: fix-mode-switcher-main-stderr 铁匠 R1 NIT 2 实测把「中」拆两块写、逐块 toString 得乱码，记 lesson coding/tostring-stringdecoder-db3104。fix-e2e-stream-stringdecoder 落地：5 个 e2e spec（mode-switcher、home-access、pixel-chat-ops、pixel-manage-tools、pixel-settings）的 8 个 data 监听改为每流一个 StringDecoder。实施者 Node 级探针（Buffer.from('中文') 拆 e4 b8 + ad e6 96 87：旧得 U+FFFD U+FFFD 文、新得完整「中文」；10 种拆法旧乱 9 新全对 10；完整块上 7 个样本新旧相同；真实 child_process 流 2 个 data 事件旧乱新对），铁匠 R1 独立探针（取 5 个 spec 的真实监听喂两流交错每 2 字节一块的汉字：旧全乱、新全对；变异让 stderr 改用 stdoutDecoder 则四个双流 spec 各出 6 个 U+FFFD，证明每流一个是必要的；沙盒真 Electron 把「中」拆两块写 stderr 诊断输出完整）。残余（另立小单）：HTTP 收包 e2e/fake-dsh.ts:430、e2e/pixel-chat-live-refresh.spec.ts:92 与 src/main/home/door.test.ts:55 仍逐块解码；凭据扫描用 join('\n') 拼日志可能隔断跨块密钥。 fix-e2e-secret-scan-join 把三个 spec 的 join 换行改为 join('')（同一条流内跨块哨兵能查出；两块之间夹另一条流的块仍漏，记 lesson testing/join-166f8a）。fix-e2e-secret-scan-split-streams 落地：pixel-chat-ops / pixel-manage-tools / pixel-settings 的 mainStd 拆成 mainStdout + mainStderr、home-access 的 output 拆成 stdout + stderr，各自收集、分别断言（console 那份单独查）。实施者 Node 级探针（stdout 两块中间夹一块 stderr：旧混放 join('') 漏查，新两流各查能查出且 stderr 不误报；哨兵 33 个字节边界旧漏 33 / 新漏 0），铁匠 R1 真 Electron 对照（取四个 spec 的真实用例走到密钥断言前，让主进程把哨兵拆两块写一条流、中间夹另一条流的一块，再执行原断言段：旧写法两个方向都绿即漏查，新写法两个方向都红且落在对应那条流的断言上，不注入全绿；收到的块数 2/1 与 1/2 证明两个数组都在填充）。上述两条残余就此关闭。
+      enforcement:
+        method: review
+        detail: 评审 e2e / 测试里收流的代码时核对：① 每个流的 data 回调经该流自己的 StringDecoder('utf8').write(chunk)，不是 chunk.toString() / String(d)；② decoder 建在 on('data') 之前、每个流各一个（stdout 与 stderr 不共用同一变量）；③ 取末段用 slice(-N)，不按字节切；④ 只换解码方式的改动只动监听行与 import，监听外的数组 / 断言 / 用例数不变；改收集数组或断言的改动另核 ⑤。对照证据含「跨块多字节字符旧乱新对」与「两流共用 decoder 会乱」两侧。⑤ 做密钥 / 哨兵扫描的 spec：stdout、stderr 各 push 到自己的数组，断言对两条流各查一次（连同 console 一起扫的，console 那份单独查），没有把两条流放进同一个数组；改名 / 拆分收集数组时静态门锁每条流的 push 行数——数组永远为空时 not.toContain 恒真；对照证据含「两块中间夹另一条流的块：旧漏、新查到」与「不注入不误报」两侧。
+      examples:
+        good:
+          - const stdoutDecoder = new StringDecoder('utf8'); const stderrDecoder = new StringDecoder('utf8'); proc.stdout?.on('data', (d) => mainStdout.push(stdoutDecoder.write(d))); proc.stderr?.on('data', (d) => mainStderr.push(stderrDecoder.write(d)));
+        bad:
+          - proc.stdout?.on('data', (d) => mainStd.push(String(d))); proc.stderr?.on('data', (d) => mainStd.push(String(d)));——主进程分两次写出「中」的两半字节时，日志里得到 U+FFFD U+FFFD；两流共用一个 decoder 同样会把一个流的半个序列和另一个流的字节拼错
+          - 'const mainStd: string[] = []; proc.stdout?.on(''data'', (d) => mainStd.push(stdoutDecoder.write(d))); proc.stderr?.on(''data'', (d) => mainStd.push(stderrDecoder.write(d))); … expect(mainStd.join('''')).not.toContain(SECRET_SENTINEL)——两条流混放同一个数组：主进程把哨兵拆成两块写 stdout、中间写一块 stderr 时，join('''') 得到「前半 + stderr 文本 + 后半」，完整串查不到、断言通过（漏查）；只换解码器不拆数组挡不住'
+  REMOVED: {}
