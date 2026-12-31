@@ -1,0 +1,153 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-routes-trust-table-timeout
+sections:
+  Implementation:
+    stabilize-routes-trust-table-timeout:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-routes-trust-table-timeout`，分支 `fix-routes-trust-table-timeout`，基点 dev `77aebc6e`（= origin/dev；main `e9befd93` tag v1.28.2）。证据目录 `~/.local/share/dsh-handoff/fix-routes-trust-table-timeout/evidence/impl/`（原件 `repro/`）。现在由我派单时的时间见任务消息，**今夜 04:15 停开发、04:45 前干净树交接、05:00 关机；08:00 开机后发布 1.28.3**（老板 00:49 口径）。
+
+        背景（既有残余）：`fix-routes-slow-handshake-timings` CLOSURE §10 / 交接 §3——「信任表：每条路线认哪种证书、是否出示设备证书」串行起 24 个 FakeHome 并逐个握手（2 系统 × 3 路线 × 4 张证书），铁匠 2026-12-30 实测单次握手慢到 800ms 时累计超过 vitest 默认 15s 会红（800/1000ms 各 `1 failed | 7 passed、15004ms`）。该用例断言的是证书信任、不测耗时，这是墙钟假红；同 `src/main/pixel-offline.test.ts` 的「队列200条与附件512MiB上限」先例（`4b1d6c82`）用显式 60s 预算。
+
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单只改 `src/main/home/routes.test.ts`（vitest 文件，非 e2e）→ t1 只跑 `npx vitest run src/main/home/routes.test.ts --coverage.enabled=false`（期望全过）+ 探针；t2 期望按基点 `77aebc6e` 实况：vitest **190 文件 / 2733 tests**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2。
+
+        步骤：
+        1. 基线：树净；先 `npm ci`（新 worktree 无 node_modules；t1/t2 都要；`npx vitest` 需要依赖）。
+        2. **先做探针对照**（沙盒副本在 `/tmp/routes-trust-table-timeout/sbx-<variant>`，worktree 文件全程不动、不入库、不改产品代码；原件 `repro/`、日志 `$EI/repro-routes-trust-table-timeout.log`）：沿用 `~/.local/share/dsh-handoff/fix-routes-slow-handshake-timings/evidence/impl/scripts/slowh-probe.py` 的做法（`git archive HEAD src package.json tsconfig.json vitest.config.mts` → 软链 node_modules → 在副本 `src/main/home/testkit.ts` 的 `FakeHome.start` 加延迟 TCP 代理（`HS_DELAY`），跑 `npx vitest run src/main/home/routes.test.ts --coverage.enabled=false -t '信任表'`）：① 旧版（`git show 77aebc6e:src/main/home/routes.test.ts`）+ `HS_DELAY=800` 红（15s 超时、`1 failed` → 整行标记 `TT_OLD_RED_800`）；② 新版（worktree 用例）+ `HS_DELAY=800` 绿（约 19–25 秒、`1 passed` → `TT_NEW_GREEN_800`）；③ 新版 + `HS_DELAY=0` 绿（`1 passed` → `TT_ALL_OK`）。3 个整行标记各恰 1。
+        3. **改法（只改 `src/main/home/routes.test.ts` 信任表用例）**：在 `it('信任表：每条路线认哪种证书、是否出示设备证书', async () => {` 上方加下面 3 行注释、并把签名改为带 `{ timeout: 60_000 }`；用例体、断言一字不动、其余用例不动：
+        ```
+          // 本用例串行起 24 个 FakeHome 并逐个握手（2 系统 × 3 路线 × 4 张证书）：正常约 0.2–0.3 秒；铁匠 2026-12-30 在 fix-routes-slow-handshake-timings
+          // 实测单次握手慢到 800ms 时累计超过 vitest 默认 15s 会假红（1 failed | 7 passed、15004ms）。它断言的是每条路线认哪种证书、是否出示设备证书，
+          // 不测耗时；所以只给这一条显式 60s 预算，默认 testTimeout 与其余用例不动。
+          it('信任表：每条路线认哪种证书、是否出示设备证书', { timeout: 60_000 }, async () => {
+        ```
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存 `src/main/home/routes.test.ts` 与 change 目录（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-routes-trust-table-timeout` 标 `stabilize-routes-trust-table-timeout` complete → 原样跑 t1（静态 → `routes.test.ts` 全过 → `run-probe.sh` → 3 标记 → 无未跟踪文件）→ `TT_T1_OK`。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **190/2733**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-routes-trust-table-timeout
+        D=/tmp/routes-trust-table-timeout
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-routes-trust-table-timeout/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-routes-trust-table-timeout.log"
+        python3 - <<'PY'
+        import subprocess
+        base = '77aebc6e'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/main/home/routes.test.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-routes-trust-table-timeout/')]
+        assert not extra, extra
+        new = open('src/main/home/routes.test.ts').read()
+        old = subprocess.run(['git', 'show', f'{base}:src/main/home/routes.test.ts'], capture_output=True, text=True, check=True).stdout
+        OLD = "  it('信任表：每条路线认哪种证书、是否出示设备证书', async () => {\n"
+        BLK = ("  // 本用例串行起 24 个 FakeHome 并逐个握手（2 系统 × 3 路线 × 4 张证书）：正常约 0.2–0.3 秒；铁匠 2026-12-30 在 fix-routes-slow-handshake-timings\n  // 实测单次握手慢到 800ms 时累计超过 vitest 默认 15s 会假红（1 failed | 7 passed、15004ms）。它断言的是每条路线认哪种证书、是否出示设备证书，\n  // 不测耗时；所以只给这一条显式 60s 预算，默认 testTimeout 与其余用例不动。\n" +
+               "  it('信任表：每条路线认哪种证书、是否出示设备证书', { timeout: 60_000 }, async () => {\n")
+        assert old.count(OLD) == 1, old.count(OLD)
+        assert new == old.replace(OLD, BLK), 'routes.test.ts 只允许：信任表用例上方加 3 行注释 + 用例签名加 { timeout: 60_000 }，其余一字不动'
+        assert new.count("  it('") == old.count("  it('"), (new.count("  it('"), old.count("  it('"))
+        assert new.count('{ timeout: 60_000 }') == 1
+        assert 'testTimeout: 15_000' in open('vitest.config.mts').read()
+        print('TT_STATIC_OK')
+        PY
+        npx vitest run src/main/home/routes.test.ts --coverage.enabled=false > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-vitest.log"
+        grep -qE 'Tests[[:space:]]+[0-9]+ passed \([0-9]+\)' "$D/t1-vitest.log"
+        if grep -qE '[0-9]+ (failed|skipped|todo)' "$D/t1-vitest.log"; then echo TT_T1_FAILED_LINE; exit 1; fi
+        bash "$EI/scripts/run-probe.sh" > "$D/t1-probe.log" 2>&1
+        for m in TT_OLD_RED_800 TT_NEW_GREEN_800 TT_ALL_OK; do grep -qx "$m" "$LOG"; done
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo TT_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `src/main/home/routes.test.ts` 与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`scripts/`、`tools/`、`playwright.config.ts`、`vitest.config.mts`、`e2e/`、`android/`、`src/` 除 `routes.test.ts` 外）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；本单只改 vitest 文件，t1 已跑该文件）。期望：vitest **190 passed (190) / 2733 passed (2733)**、core **157 文件 / 1611 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-routes-trust-table-timeout
+        D=/tmp/routes-trust-table-timeout
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-routes-trust-table-timeout/evidence/impl
+        LOG="$EI/repro-routes-trust-table-timeout.log"
+        python3 - <<'PY'
+        import subprocess
+        base = '77aebc6e'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/main/home/routes.test.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-routes-trust-table-timeout/')]
+        assert not extra, extra
+        s = open('src/main/home/routes.test.ts').read()
+        assert s.count("{ timeout: 60_000 }") == 1
+        assert s.count("it('信任表：每条路线认哪种证书、是否出示设备证书', { timeout: 60_000 }, async () => {") == 1
+        assert 'testTimeout: 15_000' in open('vitest.config.mts').read()
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-routes-trust-table-timeout/evidence/impl/repro-routes-trust-table-timeout.log').read().splitlines()
+        for m in ('TT_OLD_RED_800', 'TT_NEW_GREEN_800', 'TT_ALL_OK'):
+            assert m in lines, m
+        print('TT_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/main/home/routes\.test\.ts|\.strict-spec-driven/changes/fix-routes-trust-table-timeout/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs scripts tools playwright.config.ts vitest.config.mts src android e2e | grep -vE '^(src/main/home/routes\.test\.ts|\.strict-spec-driven/changes/fix-routes-trust-table-timeout/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2733 passed \(2733\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 157 and tests >= 1611 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-routes-trust-table-timeout > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK

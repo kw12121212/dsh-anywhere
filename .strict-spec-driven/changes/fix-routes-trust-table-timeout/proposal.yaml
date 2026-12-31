@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-routes-trust-table-timeout
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`src/main/home/routes.test.ts` 的「信任表：每条路线认哪种证书、是否出示设备证书」用例显式加 60s 预算：用例签名改为 `it(''信任表：每条路线认哪种证书、是否出示设备证书'', { timeout: 60_000 }, async () => {`，并在其上方加 3 行注释（本用例串行起 24 个 FakeHome 并逐个握手：2 系统 × 3 路线 × 4 张证书，正常约 0.2–0.3 秒；铁匠 2026-12-30 在 `fix-routes-slow-handshake-timings` 实测单次握手慢到 800ms 时累计超过 vitest 默认 15s 会假红 `1 failed | 7 passed、15004ms`；它断言的是每条路线认哪种证书、是否出示设备证书，不测耗时；只给这一条显式 60s 预算，默认 `testTimeout` 与其余用例不动）。用例体、断言一字不动；`routes.test.ts` 的 `it(` 数不变（15 行，含 `it.each` 实际 17 条）；`vitest.config.mts` 不动；不碰产品代码。'
+    - 证据（`~/.local/share/dsh-handoff/fix-routes-trust-table-timeout/evidence/impl/`）：`repro-routes-trust-table-timeout.log`（严格整行标记 `TT_OLD_RED_800` / `TT_NEW_GREEN_800` / `TT_ALL_OK`）、原件 `repro/`。
+  why:
+    - 既有残余（`fix-routes-slow-handshake-timings` CLOSURE §10 / 交接 §3）：「信任表：每条路线认哪种证书、是否出示设备证书」串行起 24 个服务并逐个握手，单次慢到 800ms 时累计超过 vitest 15s 会红（铁匠实测 800 / 1000ms 各 `1 failed | 7 passed`、15004ms）。用例断言的是证书信任，不测耗时；慢握手时的超时是墙钟假红，与 `src/main/pixel-offline.test.ts` 的「队列200条与附件512MiB上限」显式 60s 预算同一口径（先例 `4b1d6c82`）。
+scope:
+  in:
+    - '`src/main/home/routes.test.ts` 的「信任表：每条路线认哪种证书、是否出示设备证书」用例：上方加 3 行注释、签名加 `{ timeout: 60_000 }`；用例体、断言一字不动；其余 14 个 `it(''` 与 `it.each` 不动；`routes.test.ts` 的 `it(` 计数（15 行）不变；`vitest.config.mts` 的 `testTimeout: 15_000` 不动。'
+    - 探针对照（临时沙盒副本，worktree 文件全程不动、不入库、不改产品代码；沿用 `fix-routes-slow-handshake-timings` 的 `slowh-probe.py` 做法）：`git archive HEAD src package.json tsconfig.json vitest.config.mts` 到 `/tmp/routes-trust-table-timeout/sbx-<variant>`，软链 node_modules，在副本 `src/main/home/testkit.ts` 的 `FakeHome.start` 加延迟 TCP 代理（`HS_DELAY` 毫秒）；`npx vitest run src/main/home/routes.test.ts --coverage.enabled=false -t '信任表'` 只跑信任表用例：① 旧版（`git show BASE:src/main/home/routes.test.ts`）+ `HS_DELAY=800` 红（15s 超时、`1 failed` → `TT_OLD_RED_800`）；② 新版（worktree）+ `HS_DELAY=800` 绿（约 19–25 秒、`1 passed` → `TT_NEW_GREEN_800`）；③ 新版 + `HS_DELAY=0` 绿（`1 passed` → `TT_ALL_OK`）。3 个整行标记各恰 1、原件 `repro/`、日志 `$EI/repro-routes-trust-table-timeout.log`。
+  out:
+    - '不改产品代码（`src/main/home/routes.ts`、`testkit.ts`、`vitest.config.mts` 不动；`src/` 只放行 `routes.test.ts`）；不改其它测试文件；不拆分/不新增用例、不改断言；默认 `testTimeout: 15_000` 不动；不新增依赖。'
+    - 不处理其它残余（`waitForApiQuiet` 启发式、`pixel-offline.test.ts` 60s 墙钟、`pixel-chat-ops.spec.ts` `waitForTimeout(1500)`、`mode-switcher` 极早期 stderr、`dsh-authgw` pty 偶发等）；不发版、不动别群 candidate worktree。
+unchanged_behavior:
+  - '「信任表」用例体与断言不变（每条路线认哪种证书、是否出示设备证书）；其余用例不变；`vitest.config.mts` 的 `testTimeout: 15_000` 与所有其它测试预算不变。'
+  - 新口径照旧：`config.yaml` 完整命令 622B 不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单只改 `src/main/home/routes.test.ts`（vitest 文件，非 e2e）→ t1 跑该文件（期望全过：依据 base 实况 `Tests 17 passed (17)`，以实跑为准）+ 探针；t2 期望按基点 `77aebc6e` 实况：vitest **190 文件 / 2733 tests**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2。
