@@ -11,12 +11,12 @@ sections:
 
         背景（既有残余）：`e2e/pixel-office.spec.ts:237`「只读订阅带参数不触发请求、重复订阅不叠加且可取消」在 **unconfigured** 状态跑——没配置服务地址，订阅就算真发请求也到不了 fake 服务端，`expect(fake.apiRequests.length).toBe(before)` 是空断言（假绿）；同文件 `markRead 负向断言` 等已先 `await fake.waitForApiQuiet()` 取基线。
 
-        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单改了 `e2e/pixel-office.spec.ts` → **t1 定向只跑该 spec**（`xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts`，期望 20 passed、0 failed）；t2 期望按基点 `f87d7134` 实况：vitest **190/2733**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2。
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单改了 `e2e/pixel-office.spec.ts` → **t1 定向只跑该 spec**（`xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts`，期望 20 passed；Playwright 全绿时不打印 `0 failed` 行，门断言 `20 passed` 且无 failed/flaky/skipped/interrupted 行）；t2 期望按基点 `f87d7134` 实况：vitest **190/2733**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2。
 
         步骤：
         1. 基线：树净；新 worktree 无 node_modules 先 `npm ci`，缺 `out/` 先 `npm run build`（t1 e2e 与 t2 都要）。
-        2. **先做探针对照**（临时副本 spec，跑完删；原件 `repro/`、日志 `$EI/repro-pixel-office-subscribe-online.log`）：把同一用例的**旧版**（`git show f87d7134:e2e/pixel-office.spec.ts` 的 unconfigured 写法）与**新版**（worktree）各复制成临时 e2e spec（同目录 `e2e/`，导入路径不变），在订阅循环里注入故障——拿到 handle 后 `setTimeout(() => { void api.call('state', {}) }, 200)`（`api` 是 evaluate 里的 `window.dshPixel`，`call(endpoint, payload)` 存在，preload:57）：旧版注入后跑 `-g "只读订阅"` 仍绿（unconfigured，请求到不了 fake → `PO_OLD_FALSE_GREEN`）；新版注入后跑 `-g "只读订阅"` 在 `expect(fake.apiRequests.length).toBe(before)` 处红（`PO_NEW_CATCHES`）；新版无注入跑 `-g "只读订阅"` 绿（`PO_ALL_OK`）。3 个整行标记各恰 1；临时 spec 跑完删（t1 门末尾 `git ls-files --others` 0）。
-        3. **改法（只改 `e2e/pixel-office.spec.ts` 一个用例，约 :237-260）**：改到在线态——`saveConfig(\`${fake.baseURL}?token=${VALID_TOKEN}\`)` 后 `pixelPage()` 并断言 `status(page)` 为 `online`（若带 token 的配置不能直接在线，改用同 describe 的 `shellOnline()`）；`const before = fake.apiRequests.length` 前加 `await fake.waitForApiQuiet()`；`page.evaluate(...)` 之后、`expect(fake.apiRequests.length).toBe(before)` 前加 `await fake.waitForApiQuiet()`；注释补「取基线前先等后台预取落定（等的是落定，不是放宽）；静默之后窗口内仍须零新增，断言不变」。`threw`/`handleKeys` 断言与用例名不变；其余 19 个用例一字不动；`test(` 20 不变。
+        2. **先做探针对照**（临时副本 spec，跑完删；原件 `repro/`、日志 `$EI/repro-pixel-office-subscribe-online.log`）：把同一用例的**旧版**（`git show f87d7134:e2e/pixel-office.spec.ts` 的 unconfigured 写法）与**新版**（worktree）各复制成临时 e2e spec（同目录 `e2e/`，导入路径不变），在订阅循环里注入故障——拿到 handle 后 `setTimeout(() => { void api.call('update-check', {}) }, 200)`（`api` 是 evaluate 里的 `window.dshPixel`，`call(endpoint, payload)` 存在，preload:57；不能用 `state`：它在 `HANDSHAKE_ONLY_ENDPOINTS`，`validCall` 直接拒、请求到不了 fake，新版也抓不到；`update-check` 是白名单 post 端点，探针实际得到 `Expected 9 / Received 11` = 两轮注入）：旧版注入后跑 `-g "只读订阅"` 仍绿（unconfigured，请求到不了 fake → `PO_OLD_FALSE_GREEN`）；新版注入后跑 `-g "只读订阅"` 在 `expect(fake.apiRequests.length).toBe(before)` 处红（`PO_NEW_CATCHES`）；新版无注入跑 `-g "只读订阅"` 绿（`PO_ALL_OK`）。3 个整行标记各恰 1；临时 spec 跑完删（t1 门末尾 `git ls-files --others` 0）。
+        3. **改法（只改 `e2e/pixel-office.spec.ts` 一个用例，约 :237-260）**：改到在线态——用同 describe 的 `shellOnline()` 并断言 `status(page)` 为 `online`（`loadConfig` 读取时剥离 token，带 token 的 `saveConfig` 不能直接在线）；`const before = fake.apiRequests.length` 前加 `await fake.waitForApiQuiet()`；`page.evaluate(...)` 之后、`expect(fake.apiRequests.length).toBe(before)` 前加 `await fake.waitForApiQuiet()`；注释补「取基线前先等后台预取落定（等的是落定，不是放宽）；静默之后窗口内仍须零新增，断言不变」。`threw`/`handleKeys` 断言与用例名不变；其余 19 个用例一字不动；`test(` 20 不变。
         4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存 `e2e/pixel-office.spec.ts` 与 change 目录（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
         5. **t1 门**：`strict-spec-cli apply fix-pixel-office-subscribe-online` 标 `stabilize-pixel-office-subscribe-online` complete → 原样跑 t1（静态 → `xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts` 20 passed → 3 标记 → 无未跟踪文件）→ `PO_T1_OK`。
         6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **190/2733**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
@@ -51,8 +51,8 @@ sections:
         print('PO_STATIC_OK')
         PY
         xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts > "$D/t1-e2e.log" 2>&1
-        grep -qE '20 passed' "$D/t1-e2e.log"
-        grep -qE ' 0 failed' "$D/t1-e2e.log"
+        grep -qE '^[[:space:]]+20 passed \(' "$D/t1-e2e.log"
+        ! grep -qE '^[[:space:]]+[0-9]+ (failed|flaky|skipped|interrupted|did not run)' "$D/t1-e2e.log"
         for m in PO_OLD_FALSE_GREEN PO_NEW_CATCHES PO_ALL_OK; do grep -qx "$m" "$LOG"; done
         test "$(git ls-files --others --exclude-standard | wc -l)" = 0
         echo PO_T1_OK

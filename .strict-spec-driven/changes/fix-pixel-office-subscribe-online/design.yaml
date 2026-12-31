@@ -13,6 +13,6 @@ alternatives:
   - option: 保留 unconfigured 用例、另加在线用例
     reason: 会改变 `test(` 计数（20→21）并多一个 e2e 用例；直接把现有用例改到在线态覆盖更完整、计数不变。
 risks:
-  - 在线后后台预取（pixel-sync）会陆续到达：必须在取基线前 `waitForApiQuiet()`，否则基线会在请求之间取、断言假红；若 `saveConfig` 带 token 不能直接在线（主进程换会话路径不同），改用同 describe 的 `shellOnline()`（已做同样在线设置并等 usage 落定）。
-  - 探针注入的是测试侧故障（`setTimeout` 里 `api.call('state', {})`），证明的是「断言强度」而不是「产品真会发」；旧版 unconfigured 下请求到不了 fake 正是假绿的体现。
-  - t1 定向 e2e 跑整个 pixel-office spec（20 个，约 1–2 分钟）+ 探针临时副本跑 `-g "只读订阅"` 两次；需 `npm ci` + `npm run build`（新 worktree）。t2 回归可能撞外部争用或偶发；遇争用留证等窗、失败停手回报。
+  - 在线后后台预取（pixel-sync）会陆续到达：必须在取基线前 `waitForApiQuiet()`，否则基线会在请求之间取、断言假红；已确认 `loadConfig` 读取时剥离 token（`config.test.ts`），带 token 的 `saveConfig` 不能直接在线，实现改用同 describe 的 `shellOnline()` 并显式断言 `data-status=online`。
+  - 探针注入的是测试侧故障（`setTimeout` 里 `api.call('update-check', {})`（`state` 是握手专用端点会被 `validCall` 拒，到不了 fake，不能用于探针；`update-check` 是白名单 post 端点）），证明的是「断言强度」而不是「产品真会发」；旧版 unconfigured 下请求到不了 fake 正是假绿的体现。
+  - t1 定向 e2e 跑整个 pixel-office spec（20 个，实测约 40 秒）+ 探针临时副本跑 `-g "只读订阅"` 两次；需 `npm ci` + `npm run build`（新 worktree）。t2 回归可能撞外部争用或偶发；遇争用留证等窗、失败停手回报。
