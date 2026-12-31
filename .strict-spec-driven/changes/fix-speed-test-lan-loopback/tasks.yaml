@@ -5,130 +5,153 @@ schema_file: templates/strict-spec-driven/schemas/task-list.yaml
 change: fix-speed-test-lan-loopback
 sections:
   Implementation:
+    auto-lan-loopback-priority:
+      text: |-
+        实现 Electron Auto/固定 LAN 的同机回环优先（`src/main/home/routes.ts`；不改 Android、网关/证书与发现/更新/诊断；与测速共用尝试逻辑）：
+        1) 行为契约：
+           - dsh 目标（`target.lanLoopback === true`）的局域网路线每次尝试同时（同一时刻启动）拨配置的局域网地址 `route.host:route.port` 与同机回环 `127.0.0.1:13085`；两条都用 `secureToHome(raw, target.host, trust, 'home', { omitSni: false })`（规范主机名、家里根含备用根、设备证书、不使用系统信任；LAN 保持 SNI=规范主机名）。
+           - 两条尝试各有 5 秒预算（主地址沿用 `LAN_MAIN_BUDGET_MS`；新增并导出 `LAN_LOOPBACK_BUDGET_MS = 5_000` 与 `RouteTimings` 的对应可注入字段，便于测试）；预算到期只取消该条尝试并把它记为该次失败（主地址记 timeout），不影响另一条，也不取消已通过受信 TLS 核对的连接；每条至多尝试一次，不再有“主预算到期后串行拨回环”，也不在回环失败后再试。
+           - 任一条先完成受信 TLS 核对即作为该路线的连接，另一条立即关闭；路线仍为 `lan`。主地址在回环胜出前返回证书不受信任时，立即取消回环并把 LAN 路线失败为 untrusted（Auto 继续其它路线，固定 LAN 停止）；若回环已先完成受信核对并胜出，则以该已胜出连接为准。回环证书不受信任只算该次尝试失败，主地址仍可胜出；TLS 核对通过后的连接不受预算影响。
+           - 两条都失败时：主地址失败为 untrusted 则 untrusted；否则用主地址的失败原因（主地址预算到期记 timeout）作为 LAN 失败原因，回环失败不覆盖主地址原因；不新增失败类型。
+           - 自动偏好（`preference === 'auto'`）且 `target.lanLoopback === true` 且路线含 lan：每次连接（包括 remembered 粘住路线不是 lan 时）在 0 秒并行启动回环优先尝试。回环结果（成功、失败或回环预算到期）确定前，公网中转与 Tailscale 即使完成受信核对也不得胜出——保存其已验证 socket、不 settle/不交付调用方；有一个已暂存成功结果后不再启动/保留其它非 LAN 尝试。回环通过受信核对即选 LAN 并关闭暂存 socket/其它尝试；LAN 主地址通过受信核对也直接选 LAN。回环未通过后释放等待：有暂存结果则立即采用（并取消 LAN 主地址），否则按既有 staggered-routes/sticky-route 规则继续（无粘住时 0/0.8/2 秒错峰、有粘住时 3 秒宽限先试粘住路线、提前失败立即试下一条、安全停止、12 秒 deadline 均不变）。
+           - 固定偏好 `preference === 'lan'`：仍只走 LAN、不切换到其它路线，但同样并行主地址+回环（不再先等主地址 5 秒），失败只报告 LAN 原因；固定 relay/tailscale 不探测回环，行为不变。
+           - 发现/更新/诊断目标（`lanLoopback` 未启用）不探测回环，行为不变。
+           - 取消/网络变化/偏好变化/新连接作废旧选路时，取消两条尝试、暂存 socket 与所有定时器；不得泄漏定时器或留下迟到结果改写后续选择；当前路线/界面语义不变（仍 lan）。
+           - 把主地址+回环的并行尝试、预算、首胜、取消与失败判定封装成 `routes.ts` 导出的共享函数（或等效公共接口），`HomeConnector` 与 `speed-test.ts` 共用；该函数需支持回环优先探测（含粘住路线场景在 0 秒单独探测回环、之后 LAN 只试主地址）。
+        2) 测试（`src/main/home/lan-loopback.test.ts`、`src/main/home/routes.test.ts` 为主；受新并行探测影响的其它 home 测试可按新语义更新断言，不得放宽断言、不得改生产逻辑扩大范围）：
+           覆盖：0 秒双拨号/回环快速胜出不等 5 秒；中转先完成核对但回环随后成功时仍选 LAN（暂存 socket 被关闭、不交付）；回环静默时中转须等回环预算到期才可胜出；粘住 relay 时 0 秒回环探测可用即选 LAN、不可用仍按 3 秒宽限先走 relay；主地址 untrusted 取消回环并失败 untrusted（Auto 续其它路线/固定停止）；回环 untrusted 时主地址仍可胜出；两条都失败按主地址原因/预算 timeout；固定 LAN 不拨 relay/tailscale 且不切路；固定 relay/tailscale 与非 dsh 目标不拨回环；回环与主地址的 SNI=规范主机名、家里根+备用根+设备证书核对、错误主机名/公共 CA 被拒；预算/12 秒时限/取消后无定时器、socket 泄漏；旧串行回退测试按新并行语义更新。
+           至少新增/改写以下具名测试（标题字面量必须出现）：
+           - `lan loopback is attempted in parallel without waiting for the primary budget`
+           - `auto does not let a verified relay win before the loopback attempt resolves`
+           - `auto probes loopback before reusing a remembered relay`
+           - `primary untrusted cancels loopback and fails lan as untrusted`
+           - `untrusted loopback does not prevent the primary from winning`
+           - `fixed lan uses parallel loopback and never switches routes`
+           - `lan attempts are bounded and shared selection stays within the twelve second deadline`
+           - `loopback is never attempted for fixed relay tailscale or non-dsh targets`
+        3) 运行 command 中命令（verbose 通过行核对 8 个新标题）；提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
+        基线（修订后实现前实跑本任务命令）：rc=1（`LAN_LOOPBACK_BUDGET_MS` 与并行回环/新测试尚未实现）。
+      status: pending
+      command: |-
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
+        set -e
+        grep -q 'LAN_LOOPBACK_BUDGET_MS' src/main/home/routes.ts
+        grep -q 'LAN_MAIN_BUDGET_MS' src/main/home/routes.ts
+        test -d node_modules || npm ci > /tmp/fix-speed-test-lan-loopback-npm-ci.log 2>&1
+        npm run typecheck
+        if ! npx vitest run --reporter=verbose src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts src/main/home/access.test.ts src/main/home/runtime.test.ts > /tmp/fix-speed-test-lan-loopback-t1.log 2>&1
+        then
+          cat /tmp/fix-speed-test-lan-loopback-t1.log
+          exit 1
+        fi
+        for t in "lan loopback is attempted in parallel without waiting for the primary budget" "auto does not let a verified relay win before the loopback attempt resolves" "auto probes loopback before reusing a remembered relay" "primary untrusted cancels loopback and fails lan as untrusted" "untrusted loopback does not prevent the primary from winning" "fixed lan uses parallel loopback and never switches routes" "lan attempts are bounded and shared selection stays within the twelve second deadline" "loopback is never attempted for fixed relay tailscale or non-dsh targets"
+        do
+          if ! grep -F "✓" /tmp/fix-speed-test-lan-loopback-t1.log | grep -qF "$t"
+          then
+            cat /tmp/fix-speed-test-lan-loopback-t1.log
+            exit 1
+          fi
+        done
+        echo SPEED_TEST_AUTO_PRIORITY_OK
     electron-speed-test-lan-loopback:
       text: |-
-        实现 Electron 测速局域网探针的同机回环回退（与实际 dsh 连接/Auto 口径一致；不改 routes.ts/HomeConnector/Auto/网关）：
-        1) `src/main/home/speed-test.ts`：只在 `route.kind === 'lan'` 的探针中实现与 `HomeConnector` 实际 dsh LAN 路线一致的回退语义：
-           - 主尝试拨 `route.host:route.port`，`secureToHome(raw, target.host, trust, 'home', { omitSni: false })`（规范主机名/家里根含备用根/设备证书，不传系统信任）；主尝试预算 `min(LAN_MAIN_BUDGET_MS, Math.floor(limitMs / 2))`（`LAN_MAIN_BUDGET_MS` 从 routes.ts 复用；10 秒路线预算下为 5 秒）。
-           - 在完成受信 TLS 核对前出现连接类失败（`classifyRouteError(error) !== 'untrusted'`）或主尝试预算到期时，取消主尝试（关闭/销毁其 socket、清主预算定时器），只回退一次 `LAN_LOOPBACK_HOST:LAN_LOOPBACK_PORT`（127.0.0.1:13085），沿用同一个 `secureToHome`/`target.host`/`trust`/`'home'` 与设备证书；主尝试 untrusted 不回退；TLS 核对通过（`await attempt.ready` 成功）后的下载失败不回退；回退失败按回退尝试的 `classifyRouteError` 或本路线定时器 timeout 报告，不再第二次回退；回退前再次确认 `trust.device() !== null`，否则按 `other` 失败且不拨回退。
-           - 仍受既有 `limitMs`（单路线 10 秒、整轮 30 秒）约束；`connectMs` 从路线开始到回退成功 TLS 核对通过（含主尝试等待）；`ttfbMs`/`bytesPerSec` 只在回退成功的那条连接上按既有 12 次 GET 口径计算；取消/重置/路线超时同时清理当前尝试、主预算定时器与路由定时器；不改变结果字段、失败类型集合、冷却/单飞。
-           - 复用 `secureToHome`、`classifyRouteError`、`LAN_LOOPBACK_HOST`、`LAN_LOOPBACK_PORT`、`LAN_MAIN_BUDGET_MS`；**不修改 `routes.ts`/`HomeConnector`/Auto 或 `access.ts`/Android core**。
-        2) `src/main/home/speed-test.test.ts` 在既有 Clock/Gateway/runner 帮助器基础上（可小幅扩展 dial 映射支持 `127.0.0.1:13085` 回退键；不得破坏既有断言）新增以下具名测试（标题字面量必须出现，文件内保留/新增 `// [req:home-route-selection#route-speed-test]`）：
-           - `lan probe falls back to loopback after primary failure`
-           - `lan probe falls back after primary budget expires`
-           - `lan probe does not fall back on untrusted primary`
-           - `lan probe does not fall back after trusted tls is verified`
-           - `lan fallback verifies home hostname and device certificate`
-           - `lan probe reports the fallback attempt failure reason`
-           - `lan probe falls back at most once and stays within route deadline`
-           - `lan probe falls back within round deadline`
-           - `cancelling while waiting for lan fallback prevents the loopback dial`
-           - `lan fallback still requires the device certificate`
-           覆盖：主拒绝/失败立即回退、静默主地址推进 5 秒后回退并成功（connectMs 含等待、数值来自回退连接、12 次请求）、主 untrusted 不回退、受信后下载失败不回退、回退连接仍校验 home/backup 根+规范主机名+设备证书（错误主机名/公共 CA 拒绝）、回退自身失败原因（refused/untrusted/超时）、只回退一次与 10 秒超时、整轮 30 秒边界、取消后不拨回退且无定时器泄漏、回退前无设备证书不拨回退。既有测试全部保持通过。
-        3) `npm run typecheck` 与 `npx vitest run src/main/home/speed-test.test.ts src/main/home/relay-sni.test.ts src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts` 通过。提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
-        基线（实现前实跑本任务命令）：rc=1（speed-test.ts 尚无回退常量/循环与测试标题缺失）；实现后须 EXIT=0 并输出 `SPEED_TEST_LAN_LOOPBACK_OK`。
-      status: pending
-      command: |-
-        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
-        set -e
-        grep -q 'LAN_LOOPBACK_HOST' src/main/home/speed-test.ts
-        grep -q 'LAN_LOOPBACK_PORT' src/main/home/speed-test.ts
-        grep -q 'LAN_MAIN_BUDGET_MS' src/main/home/speed-test.ts
-        grep -q 'req:home-route-selection#route-speed-test' src/main/home/speed-test.test.ts
-        for t in "lan probe falls back to loopback after primary failure" "lan probe falls back after primary budget expires" "lan probe does not fall back on untrusted primary" "lan probe does not fall back after trusted tls is verified" "lan fallback verifies home hostname and device certificate" "lan probe reports the fallback attempt failure reason" "lan probe falls back at most once and stays within route deadline" "lan probe falls back within round deadline" "cancelling while waiting for lan fallback prevents the loopback dial" "lan fallback still requires the device certificate"
-        do
-          grep -qF "$t" src/main/home/speed-test.test.ts
-        done
-        test -d node_modules || npm ci > /tmp/fix-speed-test-lan-loopback-npm-ci.log 2>&1
-        npm run typecheck
-        npx vitest run src/main/home/speed-test.test.ts src/main/home/relay-sni.test.ts src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts
-        echo SPEED_TEST_LAN_LOOPBACK_OK
-    speed-test-auto-parity:
-      text: |-
-        补齐测速与实际连接/自动选择的一致性测试（不修改 Auto/HomeConnector/routes.ts；若测试暴露产品缺陷，先停下回报架构师，不硬改 Auto 行为）：
-        在 `src/main/home/speed-test.test.ts` 新增（复用既有 Gateway/Clock/runner 与 `HomeConnector`；文件保留 `// [req:home-route-selection#route-speed-test]`）：
-        - `speed test route availability matches automatic selection for lan loopback`：同一网络（LAN 主地址 REFUSED、127.0.0.1:13085 健康）下，SpeedTestRunner 的 LAN 结果 ok 且 dials 为 lan→loopback；HomeConnector 自动模式（target 含 `lanLoopback: true`）经 LAN 回退成功并选中 lan。
-        - `speed test route availability matches automatic selection for untrusted lan`：LAN 出示公共 CA/错主机名证书、relay 正常时，测速报 `lan:untrusted` 且不拨 loopback；HomeConnector Auto 不选 LAN、转到并选中 relay。
-        - `speed test ranking does not drive automatic selection`：所有路线可用且测速把 relay 排在 LAN 前（按速度）时，HomeConnector Auto 仍按错峰先完成核对而选 LAN；断言测速 `fastest` 与 Auto 选择不同，但测速不改变偏好/当前连接/Auto 行为。
-        - 可选加一条断言：relay 在 Auto 中 untrusted 时按既有安全停止规则不切到 Tailscale，而测速仍独立报告 Tailscale 结果，作为「测速逐条可用性、Auto 整轮选择」差异说明（不改行为）。
-        `npm run typecheck` 与 `npx vitest run src/main/home/speed-test.test.ts src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts` 通过。提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
-        基线（实现前）：rc=1（测试缺失）；实现后 EXIT=0 并输出 `SPEED_TEST_AUTO_PARITY_OK`。
+        实现 Electron 测速 LAN 探针与实际连接共用回环优先逻辑（`src/main/home/speed-test.ts` + `src/main/home/speed-test.test.ts`；不改 Auto、不改 Android）：
+        1) `src/main/home/speed-test.ts`：LAN（仅 dsh）探针改用 `routes.ts` 导出的共享 LAN 尝试函数，与 HomeConnector 相同地并行尝试配置的局域网地址与 `127.0.0.1:13085`（两条各 5 秒预算、同一 `secureToHome` 信任/规范主机名/设备证书、LAN SNI=规范主机名、首条通过受信 TLS 核对者胜出并取消另一条）；不再等待主地址 5 秒再串行回退，也不再单独实现预算/回退。`connectMs` 从本次路线开始到胜出连接完成核对；`ttfbMs`/`bytesPerSec` 与 12 次 GET 只在胜出连接上。失败判定与共享函数一致：主地址 untrusted 优先并取消回环、回环 untrusted 只算该次尝试失败、两条都失败按主地址原因（预算到期记 timeout），不重试；取消/路线超时清理两条尝试与定时器；TLS 核对后的失败、非 LAN 路线不重试。relay 仍传 `omitSni`、Tailscale 仍只用家里根+设备证书；单路线 10 秒/整轮 30 秒、单飞/冷却、结果字段、内存/无 Cookie/不返回地址等不变。
+        2) `src/main/home/speed-test.test.ts`（保留 `// [req:home-route-selection#route-speed-test]`）：
+           - 允许按新语义更新受影响的既有测试（至少包括 `speed test excludes failed routes with reasons`、`单条路线最多 10 秒，整轮最多 30 秒；没轮到的记超时，测完的保留`、`speed test enforces single flight and thirty second cooldown`、`speed test requires home trust and device certificate on every route` 等），只按新并行回环语义改断言，不放宽其它断言（不得去掉未授权/错主机名/设备证书/无 Cookie 等断言）。
+           - 扩展既有拨号辅助函数支持 `loopback` 键并默认 REFUSED，避免旧用例意外连真实 13085；新测试只用本地 TLS 网关/假时钟。
+           - 新增至少 11 个具名测试：
+             - `lan probe races primary and loopback without waiting for the primary budget`
+             - `lan probe measures the winning loopback connection`
+             - `lan probe fails as untrusted when the primary is untrusted`
+             - `lan probe ignores an untrusted loopback when the primary verifies`
+             - `lan probe reports the primary failure when both lan attempts fail`
+             - `lan probe verifies home trust and canonical sni on the loopback attempt`
+             - `lan probe stays within route and round deadlines`
+             - `cancelling the speed test cancels both lan attempts`
+             - `speed test route availability matches automatic selection for silent lan loopback`
+             - `speed test route availability matches automatic selection for untrusted lan`
+             - `speed test ranking does not drive automatic selection`
+           - 覆盖：主地址静默时回环在 0 秒并行拨号并快速胜出（不推进 5 秒预算）、connectMs/12 次请求/ttfb/速度来自回环；主地址 untrusted 先到时 LAN untrusted 并取消回环；回环 untrusted 不污染主地址；两条都失败取主地址原因、预算到期 timeout；回环 SNI=规范主机名、只用家里根/备用根/设备证书（错误主机名/公共 CA 被拒）；单路线 10 秒/整轮 30 秒、取消两条尝试与定时器；无设备证书时不拨号（含回环）；静默主地址+回环可用时测速 LAN ok、Auto 选 LAN、固定 LAN 选 LAN；LAN untrusted 时测速 untrusted 且不拨回环成功、Auto 转 relay；经 `HomeAccess` 测速把 relay 排第一后 Auto 后续仍选 LAN（不改当前连接/偏好/粘住/选路状态）；relay 省略 SNI 与 Tailscale 家里根测试保持通过。
+        3) 运行 command 中命令（verbose 通过行核对 11 个新标题）；提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
+        基线（修订后实现前实跑本任务命令）：rc=1（新测试标题/verbose 通过行缺失）。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
         set -e
         grep -q 'req:home-route-selection#route-speed-test' src/main/home/speed-test.test.ts
-        for t in "speed test route availability matches automatic selection for lan loopback" "speed test route availability matches automatic selection for untrusted lan" "speed test ranking does not drive automatic selection"
-        do
-          grep -qF "$t" src/main/home/speed-test.test.ts
-        done
         test -d node_modules || npm ci > /tmp/fix-speed-test-lan-loopback-npm-ci.log 2>&1
         npm run typecheck
-        npx vitest run src/main/home/speed-test.test.ts src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts
-        echo SPEED_TEST_AUTO_PARITY_OK
+        if ! npx vitest run --reporter=verbose src/main/home/speed-test.test.ts src/main/home/relay-sni.test.ts src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts > /tmp/fix-speed-test-lan-loopback-t2.log 2>&1
+        then
+          cat /tmp/fix-speed-test-lan-loopback-t2.log
+          exit 1
+        fi
+        for t in "lan probe races primary and loopback without waiting for the primary budget" "lan probe measures the winning loopback connection" "lan probe fails as untrusted when the primary is untrusted" "lan probe ignores an untrusted loopback when the primary verifies" "lan probe reports the primary failure when both lan attempts fail" "lan probe verifies home trust and canonical sni on the loopback attempt" "lan probe stays within route and round deadlines" "cancelling the speed test cancels both lan attempts" "speed test route availability matches automatic selection for silent lan loopback" "speed test route availability matches automatic selection for untrusted lan" "speed test ranking does not drive automatic selection"
+        do
+          if ! grep -F "✓" /tmp/fix-speed-test-lan-loopback-t2.log | grep -qF "$t"
+          then
+            cat /tmp/fix-speed-test-lan-loopback-t2.log
+            exit 1
+          fi
+        done
+        echo SPEED_TEST_SPEED_TEST_OK
     speed-test-ui-hint:
       text: |-
-        同步测速提示文案：明确测速只做参考、不改当前路线/已保存偏好，自动模式按实际连接结果选路、不按测速速度排序（Android 仅改文案与单测，不改连接/测速逻辑）：
-        1) 三端提示统一为：
-           - 中文：`测速只做参考，不会改变当前路线或已保存的偏好；自动模式按实际连接结果选路，不按测速速度排序`
-           - 英文：`For reference only. This does not change the current route or your saved preference. Auto chooses by the actual connection result, not by speed-test rankings`
-        2) 修改：`src/renderer/src/home.ts`（经典桌面提示字符串）；`src/renderer/pixel/i18n.ts`（`homeSpeedTestHint` 中文与英文）；`android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeCard.kt`（`speedTestHint` 的中英字面量）。不改 `SettingsPrefsTab.tsx`/测速排序/标记/冷却逻辑；不新增 i18n key。
-        3) 同步测试：`src/renderer/src/home.test.ts` 的提示断言改为新中文文案（可同时断言含「自动模式」「不按测速速度」）；`src/renderer/pixel/HomeRouteSettings.test.tsx` 断言 zh/en `homeSpeedTestHint` 新文案语义（含自动模式不按测速速度/英文无中文）；`android/app/src/test/kotlin/work/keepwriting/dshanywhere/HomeSpeedTestUiTest.kt` 的 `reference` 与新英文断言同步。可在相应测试保留/新增 `// [req:home-route-selection#route-speed-test]`。
-        4) 运行：`npm run typecheck`；`npx vitest run src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx`；Android（JDK 21、WSL Android SDK）：`JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk android/gradlew -p android :app:testDebugUnitTest`。全过；提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
-        基线（实现前）：rc=1（旧文案不匹配 grep 与新断言）；实现后 EXIT=0 并输出 `SPEED_TEST_UI_HINT_OK`。
+        同步 Electron 测速提示文案（只改桌面经典与像素；Android 不改）：
+        1) 提示统一为：
+           - 中文：`测速只做参考，不会改变当前路线或已保存的偏好；自动模式在同机回环可用时优先局域网，不按测速速度排序`
+           - 英文：`For reference only. This does not change the current route or your saved preference. Auto prefers LAN when the same-machine loopback is available, not speed-test rankings`
+        2) 修改：`src/renderer/src/home.ts`（经典桌面提示字符串）；`src/renderer/pixel/i18n.ts`（`homeSpeedTestHint` 中文与英文）。不改 `SettingsPrefsTab.tsx`/测速排序/标记/冷却逻辑；不新增 i18n key；不动 Android 任何文件。
+        3) 同步测试：`src/renderer/src/home.test.ts` 的提示断言改为新中文文案；`src/renderer/pixel/HomeRouteSettings.test.tsx` 断言 zh/en `homeSpeedTestHint` 新文案语义（含同机回环/优先局域网/不按测速速度；英文无中文）。可在相应测试保留/新增 `// [req:home-route-selection#route-speed-test]`。
+        4) 运行：`npm run typecheck` 与 `npx vitest run src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx` 全过；提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
+        基线（修订后实现前实跑本任务命令）：rc=1（旧文案不匹配新 grep）。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
         set -e
-        grep -qF '测速只做参考，不会改变当前路线或已保存的偏好；自动模式按实际连接结果选路，不按测速速度排序' src/renderer/src/home.ts
-        grep -qF '测速只做参考，不会改变当前路线或已保存的偏好；自动模式按实际连接结果选路，不按测速速度排序' src/renderer/pixel/i18n.ts
-        grep -qF 'Auto chooses by the actual connection result, not by speed-test rankings' src/renderer/pixel/i18n.ts
-        grep -qF '测速只做参考，不会改变当前路线或已保存的偏好；自动模式按实际连接结果选路，不按测速速度排序' android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeCard.kt
-        grep -qF 'Auto chooses by the actual connection result, not by speed-test rankings' android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeCard.kt
+        grep -qF '测速只做参考，不会改变当前路线或已保存的偏好；自动模式在同机回环可用时优先局域网，不按测速速度排序' src/renderer/src/home.ts
+        grep -qF '测速只做参考，不会改变当前路线或已保存的偏好；自动模式在同机回环可用时优先局域网，不按测速速度排序' src/renderer/pixel/i18n.ts
+        grep -qF 'Auto prefers LAN when the same-machine loopback is available, not speed-test rankings' src/renderer/pixel/i18n.ts
         test -d node_modules || npm ci > /tmp/fix-speed-test-lan-loopback-npm-ci.log 2>&1
         npm run typecheck
         npx vitest run src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx
-        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
-        export ANDROID_HOME=$HOME/Android/Sdk
-        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
-        android/gradlew -p android :app:testDebugUnitTest
         echo SPEED_TEST_UI_HINT_OK
   Testing:
     mutation-drill:
       text: |-
-        变异演练（证明新增判据会被测试抓到；逐项串行，一次只改/编/跑一份，确认红、恢复并确认绿后再做下一项；日志写 `~/.local/share/dsh-handoff/fix-speed-test-lan-loopback/evidence/mutation-drill.log`（0700/0600），含 M1_RED_OK…M13_RED_OK、MUTATION_RESTORED_CLEAN、SPEED_TEST_MUTATION_GREEN_OK）：
-        - M1 删除/禁用 speed-test.ts 的 LAN 主失败回退（主地址失败直接 failed）→ LAN 回退成功/预算/校验类测试红
-        - M2 允许 untrusted 主尝试也回退 → `lan probe does not fall back on untrusted primary` 红
-        - M3 允许受信 TLS 核对通过后的下载失败也回退 → `lan probe does not fall back after trusted tls is verified` 红
-        - M4 回退连接改用 127.0.0.1 作规范主机名（或用系统信任/不走家里根）→ `lan fallback verifies home hostname and device certificate` 红
-        - M5 主尝试预算到期不触发回退（等路线超时）→ `lan probe falls back after primary budget expires` 红
-        - M6 允许回退超过一次或让主尝试吃掉单路线预算（回退无剩余/越过 10 秒）→ `lan probe falls back at most once and stays within route deadline` / `lan probe falls back within round deadline` 红
-        - M7 取消测速时不中止正在等待的主尝试，仍继续拨回退 → `cancelling while waiting for lan fallback prevents the loopback dial` 红
-        - M8 取消回退前的设备证书检查（无设备证书仍拨回退）→ `lan fallback still requires the device certificate` 红
-        - M9 经典桌面提示改回旧文案（不提自动模式不按测速速度）→ `src/renderer/src/home.test.ts` 红
-        - M10 像素 i18n 中/英提示改回旧文案 → `src/renderer/pixel/HomeRouteSettings.test.tsx` 红
-        - M11 Android `HomeCard.kt` 提示改回旧文案 → `HomeSpeedTestUiTest` 红
-        - M12 speed-test 的 relay 探针不再传 `omitSni: true` → 既有 `relay-sni.test.ts` 的 `relay speed test probe omits sni` 红
-        - M13 speed-test 的 Tailscale 探针改用系统信任（mode/systemRoots）→ 既有 `speed test requires home trust and device certificate on every route` 红
-        另确认 `npm run typecheck`、`npx vitest run src/main/home/speed-test.test.ts src/main/home/relay-sni.test.ts src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx`、`JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem ANDROID_HOME=$HOME/Android/Sdk ANDROID_SDK_ROOT=$HOME/Android/Sdk android/gradlew -p android :app:testDebugUnitTest --tests work.keepwriting.dshanywhere.HomeSpeedTestUiTest` 全绿且 `git status --porcelain` 为空。提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
-        基线（实现前）：rc=1（证据日志不存在）；实现后 EXIT=0 并输出 `SPEED_TEST_MUTATION_OK`。
+        变异演练（证明新增判据会被测试抓到；逐项串行，一次只改/编/跑一份，确认红、恢复并确认绿后再做下一项；日志写 `~/.local/share/dsh-handoff/fix-speed-test-lan-loopback/evidence/mutation-drill.log`（0700/0600），含 M1_RED_OK…M16_RED_OK、MUTATION_RESTORED_CLEAN、SPEED_TEST_MUTATION_GREEN_OK）：
+        - M1 Auto 去掉回环优先尝试（恢复串行/只在主失败后回环）→ `lan loopback is attempted in parallel without waiting for the primary budget` 或 `auto probes loopback before reusing a remembered relay` 红
+        - M2 回环未出结果时允许已完成核对的中转/Tailscale 立即胜出 → `auto does not let a verified relay win before the loopback attempt resolves` 红
+        - M3 有粘住路线时不探测回环 → `auto probes loopback before reusing a remembered relay` 红
+        - M4 并行改成等主地址 5 秒后才拨回环 → `lan loopback is attempted in parallel without waiting for the primary budget` 红
+        - M5 去掉主地址或回环预算（或让回环预算无限）→ `lan attempts are bounded and shared selection stays within the twelve second deadline` 红
+        - M6 主地址 untrusted 不取消回环/仍允许回环成功 → `primary untrusted cancels loopback and fails lan as untrusted` 红
+        - M7 回环 untrusted 立刻否定整条 LAN（不等待/不让主地址胜出）→ `untrusted loopback does not prevent the primary from winning` 红
+        - M8 固定 LAN 改回串行或失败后切到 relay/tailscale → `fixed lan uses parallel loopback and never switches routes` 红
+        - M9 固定 relay/tailscale 或发现/更新/诊断目标也拨回环 → `loopback is never attempted for fixed relay tailscale or non-dsh targets` 红
+        - M10 回环尝试放宽信任（系统信任/错误规范主机名/省略 SNI）或不用设备证书 → lan-loopback 与 speed-test 的 SNI/信任用例红
+        - M11 测速 LAN 改回等主地址预算后串行回环（或不用共享并行逻辑）→ `lan probe races primary and loopback without waiting for the primary budget` 红
+        - M12 测速 LAN 的 untrusted 语义错误（主地址 untrusted 仍接受回环成功，或回环 untrusted 否定主地址）→ `lan probe fails as untrusted when the primary is untrusted` 或 `lan probe ignores an untrusted loopback when the primary verifies` 红
+        - M13 测速 relay 不再传 `omitSni: true` → 既有 `relay-sni.test.ts` 的 `relay speed test probe omits sni` 红
+        - M14 测速 Tailscale 改用系统信任 → 既有 `speed test requires home trust and device certificate on every route` 红
+        - M15 经典桌面提示改回旧文案 → `src/renderer/src/home.test.ts` 红
+        - M16 像素 i18n 中/英提示改回旧文案 → `src/renderer/pixel/HomeRouteSettings.test.tsx` 红
+        另确认 `npm run typecheck`、`npx vitest run src/main/home/speed-test.test.ts src/main/home/relay-sni.test.ts src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx` 全绿且 `git status --porcelain` 为空。提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
+        基线（修订后实现前实跑本任务命令）：rc=1（变异日志不存在）。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
         set -e
         E=$HOME/.local/share/dsh-handoff/fix-speed-test-lan-loopback/evidence
         test -s "$E/mutation-drill.log"
-        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK M8_RED_OK M9_RED_OK M10_RED_OK M11_RED_OK M12_RED_OK M13_RED_OK MUTATION_RESTORED_CLEAN SPEED_TEST_MUTATION_GREEN_OK
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK M8_RED_OK M9_RED_OK M10_RED_OK M11_RED_OK M12_RED_OK M13_RED_OK M14_RED_OK M15_RED_OK M16_RED_OK MUTATION_RESTORED_CLEAN SPEED_TEST_MUTATION_GREEN_OK
         do
           grep -q "$m" "$E/mutation-drill.log"
         done
         test -d node_modules || npm ci > /tmp/fix-speed-test-lan-loopback-npm-ci.log 2>&1
         npm run typecheck
-        npx vitest run src/main/home/speed-test.test.ts src/main/home/relay-sni.test.ts src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx
-        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
-        export ANDROID_HOME=$HOME/Android/Sdk
-        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
-        android/gradlew -p android :app:testDebugUnitTest --tests work.keepwriting.dshanywhere.HomeSpeedTestUiTest
+        npx vitest run src/main/home/speed-test.test.ts src/main/home/relay-sni.test.ts src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx
         test -z "$(git status --porcelain)"
         echo SPEED_TEST_MUTATION_OK
   Verification:
@@ -140,8 +163,8 @@ sections:
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
     scope-and-clean-gate:
       text: |-
-        范围与干净树门（提交全部改动后跑）：以 `git merge-base HEAD dev` 为基线列出 changed files，必须全部落在白名单：`.strict-spec-driven/changes/fix-speed-test-lan-loopback/`、`src/main/home/speed-test.ts`、`src/main/home/speed-test.test.ts`、`src/renderer/src/home.ts`、`src/renderer/src/home.test.ts`、`src/renderer/pixel/i18n.ts`、`src/renderer/pixel/HomeRouteSettings.test.tsx`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeCard.kt`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/HomeSpeedTestUiTest.kt`。禁止 `e2e/`、`tools/`、`package*.json`、`.github/`、`src/main/home/routes.ts`、`android/core/`、`src/main/home/access.ts`、`src/renderer/pixel/SettingsPrefsTab.tsx` 等任何未列文件；`git status --porcelain` 为空。先跑本命令确认 `SPEED_TEST_SCOPE_OK`，再 `strict-spec-cli apply fix-speed-test-lan-loopback`，最后 `strict-spec-cli verify fix-speed-test-lan-loopback` 贴原样 JSON 与文件清单/退出码（应为 valid:true、6/6 complete、0 pending、0 open）。若需修改白名单外文件先停下回报架构师。
-        基线（实现前实跑）：rc=1（尚无提交改动，diff 为空）；实现后须 EXIT=0 并输出 `SPEED_TEST_SCOPE_OK`。
+        范围与干净树门（提交全部改动后跑）：以 `git merge-base HEAD dev` 为基线列出 changed files，必须全部落在白名单：`.strict-spec-driven/changes/fix-speed-test-lan-loopback/`、`src/main/home/routes.ts`、`src/main/home/speed-test.ts`、`src/main/home/` 下的测试文件（`src/main/home/*.test.ts`）与 `src/main/home/testkit.ts`、`src/renderer/src/home.ts`、`src/renderer/src/home.test.ts`、`src/renderer/pixel/i18n.ts`、`src/renderer/pixel/HomeRouteSettings.test.tsx`。禁止 `android/`、`e2e/`、`tools/`、`package*.json`、`.github/`、`src/main/home/access.ts`、`src/main/home/directory.ts`、`src/main/home/enroll.ts`、`src/main/home/runtime.ts`、`src/renderer/pixel/SettingsPrefsTab.tsx` 等任何未列文件；`git status --porcelain` 为空。先跑本命令确认 `SPEED_TEST_SCOPE_OK`，再 `strict-spec-cli apply fix-speed-test-lan-loopback`，最后 `strict-spec-cli verify fix-speed-test-lan-loopback` 贴原样 JSON 与文件清单/退出码（应为 valid:true、6/6 complete、0 pending、0 open）。若需修改白名单外文件先停下回报架构师。
+        基线（修订后实现前实跑）：rc=1（变更制品未提交/工作树不干净且白名单尚未覆盖新文件）。
       status: pending
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
@@ -149,8 +172,8 @@ sections:
         umask 077
         git diff --name-only "$(git merge-base HEAD dev)" | tee /tmp/fix-speed-test-lan-loopback-scope.txt > /dev/null
         test -s /tmp/fix-speed-test-lan-loopback-scope.txt
-        test "$(grep -vcE '^(\.strict-spec-driven/changes/fix-speed-test-lan-loopback/|src/main/home/speed-test\.ts$|src/main/home/speed-test\.test\.ts$|src/renderer/src/home\.ts$|src/renderer/src/home\.test\.ts$|src/renderer/pixel/i18n\.ts$|src/renderer/pixel/HomeRouteSettings\.test\.tsx$|android/app/src/main/kotlin/work/keepwriting/dshanywhere/HomeCard\.kt$|android/app/src/test/kotlin/work/keepwriting/dshanywhere/HomeSpeedTestUiTest\.kt$)' /tmp/fix-speed-test-lan-loopback-scope.txt)" = 0
-        test "$(grep -cE '^(e2e/|tools/|package(-lock)?\.json$|\.github/|src/main/home/routes\.ts$|src/main/home/access\.ts$|android/core/|src/renderer/pixel/SettingsPrefsTab\.tsx$)' /tmp/fix-speed-test-lan-loopback-scope.txt)" = 0
+        test "$(grep -vcE '^(\.strict-spec-driven/changes/fix-speed-test-lan-loopback/|src/main/home/routes\.ts$|src/main/home/speed-test\.ts$|src/main/home/[a-z0-9-]+\.test\.ts$|src/main/home/testkit\.ts$|src/renderer/src/home\.ts$|src/renderer/src/home\.test\.ts$|src/renderer/pixel/i18n\.ts$|src/renderer/pixel/HomeRouteSettings\.test\.tsx$)' /tmp/fix-speed-test-lan-loopback-scope.txt)" = 0
+        test "$(grep -cE '^(android/|e2e/|tools/|package(-lock)?\.json$|\.github/|src/main/home/(access|directory|enroll|runtime)\.ts$|src/renderer/pixel/SettingsPrefsTab\.tsx$)' /tmp/fix-speed-test-lan-loopback-scope.txt)" = 0
         test -z "$(git status --porcelain)"
         echo SPEED_TEST_SCOPE_OK
         wc -l < /tmp/fix-speed-test-lan-loopback-scope.txt

@@ -7,15 +7,15 @@ open: []
 resolved:
   - id: requirement-problem
     question: 要解决什么问题，为什么需要修？
-    context: 1.28.1 发布后老板在 Windows 桌面端实测：连接正常，但路线测速的「局域网」显示超时。实际 dsh LAN 连接在同机主地址不可达时会在受信 TLS 前失败或 5 秒预算到期后回退 127.0.0.1:13085 并成功，speed-test.ts 的 LAN 探针只拨局域网地址、没有跟随回退。
-    answer: 测速结果与真实连接不一致；需要让测速的局域网探针与实际 dsh 连接同口径地回退并测得回环路径，同时满足老板「测速要与实际连接一致、并且与自动选择网络一致」的要求，且不改实际连接/Auto 选路逻辑。
+    context: 1.28.1 发布后老板在 Windows 桌面端实测：连接正常，但路线测速的「局域网」显示超时；实际 Auto/固定局域网连接在主地址不可达时能经同机回环 127.0.0.1:13085 成功，而测速 LAN 探针只拨局域网地址。老板随后明确要求：测速要与实际连接一致、与自动选择一致；并在 2026-12-31 拍板「自动要改，如果回环能连上肯定不会用其他线路」。
+    answer: 同时修复测速 LAN 与 Auto/固定 LAN：同机回环可用时必须选局域网（不能先等主地址 5 秒被公网中转/Tailscale 抢先）；测速与实际连接共用同一套并行尝试/信任/失败口径，测得回环真实数值；不放宽证书、主机名、设备证书、TOTP；不改网关/服务；Android 选路不改。
     status: resolved
     kind: requirement
     answered_by: human
   - id: requirement-outcome
     question: 修复后测速应怎样工作？
-    context: Electron 测速 LAN（dsh）探针在受信 TLS 核对前连接失败（非 untrusted）或主预算到期时回退 127.0.0.1:13085 一次，仍按家里根/规范主机名/设备证书核对并实测回环路径；每条路线可用性与实际 dsh 连接同口径；Auto 选路行为零改动、测速不改当前连接/偏好；UI 如实说明测速只参考且自动模式不按测速排名选路；Android 只同步提示文案；版本 1.28.2 补丁。
-    answer: Windows 上测速「局域网」不再误报超时并给出回环实测数值；错误主机名/公共 CA 仍失败且不回退；测速与实际连接/Auto 口径可测试并对用户解释清楚；其它路线/平台/Auto 不受影响。
+    context: Electron dsh 的局域网路线并行尝试主地址与 127.0.0.1:13085（各自 5 秒尝试预算，均以规范主机名、家里根含备用根、设备证书核对）；Auto 同机回环通过核对即选局域网，回环结果确定前其它路线不得胜出；固定局域网同步并行、不切路；测速 LAN 复用同一逻辑，不再先等 5 秒；UI 如实说明；版本 1.28.2 补丁。
+    answer: Windows 同机 Auto/固定 LAN 快速走回环，测速 LAN 给出回环实测数值；主地址 untrusted 仍判 LAN untrusted 并取消回环，回环 untrusted 不污染可用主地址；其它路线、Android 与非 dsh 目标不受影响；Auto 不读取测速排名。
     status: resolved
     kind: requirement
     answered_by: human
@@ -28,15 +28,22 @@ resolved:
     answered_by: human
   - id: requirement-non-goals
     question: 哪些明确不做？
-    context: 不改实际连接/HomeConnector/Auto 选路或其错峰/粘住/竞速/12 秒时限/安全停止/固定路线逻辑；不改网关/证书/准入/前门/13080/81/85 或重启服务；不改 Android 连接/测速逻辑（仅同步提示文案）；不改发现/更新/诊断的 LAN 目标（已知不走同机回环，1.28.0 设计）；不改 e2e/tools/package/依赖；不升版、不发布、不动 main/tag/更新通道。
-    answer: 本次只修 Electron 路线测速的 LAN 回退与口径/文案一致性，附带小范围 UI 提示与测试；不扩大范围，不做自动参考测速或改默认选路，也不处理其它网络问题。
+    context: 不改 Android 连接/选路（无同机回环）；不改网关/证书/准入/前门/13080/81/85 或重启服务；不放宽任何证书/主机名/设备证书/TOTP 校验；不让 Auto 读取测速排名或按测速速度选路；发现/更新/诊断的 LAN 目标不启用回环；不改固定公网中转/Tailscale 的行为；不改 e2e/tools/package；不升版、不发布、不动 main/tag/更新通道。
+    answer: 只在 Electron 的 dsh LAN 路线、Auto/固定 LAN、Electron 测速 LAN 探针与桌面测速提示范围内修改；不扩大范围、不处理其它网络问题。
     status: resolved
     kind: requirement
     answered_by: human
   - id: requirement-interpretation
     question: 「与实际连接一致」「与自动选择一致」的界定？
-    context: 「与实际连接一致」指测速对同一路线使用同一 trust（家里根含备用根、规范主机名、设备证书；relay 省略 SNI；Tailscale 不用系统信任）、同一 LAN 回退边界/预算/失败分类，仍是独立一次性受信连接且不带 Cookie/会话；「与自动选择一致」指每条路线的可用性判断与实际连接同一路线一致，Auto 的获胜/粘住/安全停止规则不变且不参考测速速度排序；测速排序/标记仅作参考，UI 明示 Auto 不按测速速度选路且测速不改当前路线/已保存偏好。
-    answer: 测速不调用/改变 HomeConnector 状态，不新增推荐会改选路的承诺；Auto 逻辑零改动；差异通过说明与测试固定，不擅自改 Auto 行为。
+    context: 「与实际连接一致」指测速对每条路线使用与实际固定该路线连接同一信任/尝试/失败口径（LAN 含同机回环并行优先）；「与自动选择一致」指 Auto 在同机回环可用时必选局域网、回环结果前其它路线不得胜出，回环不可用则按原错峰竞速；测速排序/标记只作参考，不被 Auto 读取；测速不改当前路线/已保存偏好。
+    answer: 老板 2026-12-31 补充拍板：「自动要改，如果回环能连上肯定不会用其他线路。」据此 Auto 改为回环优先（并行主地址与回环、回环通过受信核对即选局域网，其它路线不得抢先），固定 LAN 同步并行、测速复用同一逻辑；Android 未改。Auto 不参考测速排名，测速仍只读。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-auto-loopback-priority
+    question: 同机回环可用时 Auto 应如何选路？
+    context: 原 Auto 错峰竞速、先通过证书核对者胜出；Windows 上主地址静默超时时公网中转会在 5 秒回环前胜出。老板 2026-12-31 拍板「自动要改，如果回环能连上肯定不会用其他线路」。
+    answer: Auto 每次连接（含已有粘住路线时）都先并行探测同机回环；回环通过受信核对即选局域网，回环结果出来前公网中转/Tailscale 不得胜出；回环未通过后按原错峰/粘住竞速。固定 LAN 同样并行；主地址 untrusted 仍取消回环并判 LAN untrusted。
     status: resolved
     kind: requirement
     answered_by: human
