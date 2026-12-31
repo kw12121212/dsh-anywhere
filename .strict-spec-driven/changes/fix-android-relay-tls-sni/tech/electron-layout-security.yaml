@@ -11,6 +11,6 @@ operations:
       rationale: 网络路径按 *.ts.net SNI 重置直连 TLS；Node 不传 servername 即不发 SNI，但需要自定义 checkServerIdentity 仍按规范主机名校验（实测正确主机名通过、错误主机名 ERR_TLS_CERT_ALTNAME_INVALID）；网关不依赖 SNI；只影响 relay 路线保持其它信任/路由规则不变。
       enforcement:
         method: test
-        detail: relay-sni.test.ts 用本地 TLS 服务端观察 secureConnection 的 servername：relay 的 dsh/发现/测速连接为空，LAN/Tailscale 仍为规范主机名；用拒绝 SNI 的 SNICallback 服务端验证 relay 可完成受信握手；无 SNI 时错误主机名/错误 CA 仍按 untrusted 拒绝且不发送请求；typecheck + 既有路由/测速/回环测试不回归。
+        detail: relay-sni.test.ts 用本地 TLS 服务端观察 secureConnection 的 servername（未收 SNI 时为 false）：relay 的 dsh/发现/测速连接无 SNI，LAN/Tailscale/登记仍为规范主机名；用拒绝 SNI 的 SNICallback 服务端验证 relay 可完成受信握手；无 SNI 时错误主机名/错误 CA 仍按 untrusted 拒绝且不发送请求；typecheck + 既有路由/测速/回环测试不回归。
   MODIFIED: {}
   REMOVED: {}
