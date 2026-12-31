@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-test-tmpdir-cleanup-batch3
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 让最后两处测试临时目录自清：`tools/dsh-access/helpers_test.go` 假 `mktemp`（`os.MkdirTemp("/tmp", "dsh-access.")`，约 :289）创建后把路径登记到 fake world 下（`filepath.Join(w, "mktemp-created")`），`newLab` 加 `t.Cleanup` 读登记并只删 `/tmp/dsh-access.` 前缀的目录（脚本模板断言 `^/tmp/dsh-access\.[A-Za-z0-9]+$` 不动）；`android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt` 的 3 处 `Files.createTempDirectory("p5" / "p5-purge")`（:20、:78、:96）改为登记到列表，加 `@AfterEach` 逐个 `deleteRecursively()`。用例数与断言不变。
+    - 证据（`~/.local/share/dsh-handoff/fix-test-tmpdir-cleanup-batch3/evidence/impl/`）：`repro-test-tmpdir-cleanup-batch3.log`（严格整行标记 `TC3_OLD_LEAKS` / `TC3_NEW_CLEAN` / `TC3_ALL_OK`）、原件 `repro/`。
+  why:
+    - '`fix-test-tmpdir-cleanup-batch2` 铁匠 R1 的 2 条范围外残余：① Go 测试每真跑一次留 1 个空目录 `/tmp/dsh-access.*`（`tools/dsh-access/helpers_test.go:289` 假 `mktemp` 写死 `/tmp`，`40-relay-server.sh:9` 断言返回路径须形如 `/tmp/dsh-access.XXXXXX`）；② `HydrationAnchorTest.kt:20/78/96` 的 `p5`/`p5-purge` 临时目录未清（在 `android/app` 单测，不在 core 回归里）。架构师基线实测：`cd tools/dsh-access && go test -count=1 ./...` → `ok dsh-access 18.4s`，`/tmp/dsh-access.*` 4→5（+1）；`:app:testDebugUnitTest --tests HydrationAnchorTest` → 37 tests 0 failed，`/tmp/p5*` 0→32（+32）。'
+scope:
+  in:
+    - '`tools/dsh-access/helpers_test.go`：`fakeCommand` 的 `cases "ssh"` 里 `case strings.Contains(line, "mktemp")`：`os.MkdirTemp("/tmp", "dsh-access.")` 后把目录路径按行 append 到 `filepath.Join(w, "mktemp-created")`（`w` 是 fake world 根、在 `t.TempDir` 内），仍 `fmt.Println(dir)` 给脚本（`^/tmp/dsh-access\.[A-Za-z0-9]+$` 不变）。`newLab`（约 :435）加 `t.Cleanup`：读 `filepath.Join(l.w, "mktemp-created")` 的每一行，只对 `strings.HasPrefix(p, "/tmp/dsh-access.")` 的路径 `os.RemoveAll(p)`（前缀不符不碰）。`RemoveAll(` 出现 ≥ 2（原有 TestMain 1 + 新增 1）。'
+    - '`android/app/src/test/kotlin/work/keepwriting/dshanywhere/HydrationAnchorTest.kt`：import `org.junit.jupiter.api.AfterEach`；加 `private val tmpDirs = mutableListOf<File>()`（或同类列表）与 `tmp(name)` 帮助函数（`Files.createTempDirectory(name).toFile().also { tmpDirs += it }`）；3 处 `Files.createTempDirectory("p5")` / `"p5-purge"` 改用该帮助函数；加 `@AfterEach` 方法逐个 `deleteRecursively()` 并清空列表。`@Test` 37 不变。'
+  out:
+    - 不改产品代码（`src/`、`android/core`、`tools/dsh-access` 其它文件、`tools/dsh-access/templates/` 零改动；`e2e/`、`scripts/`、`docs/`、`package.json` 零改动）；不改断言/逻辑/用例数（Go `dsh-access` 测试全过、`HydrationAnchorTest` `@Test` 37 不变）；不改脚本模板的 `/tmp/dsh-access.` 路径断言；不新增依赖。
+    - 不处理其它残余（`ChatPanel.test.tsx:252`、`scripts/mock-dsh-server.mjs:451/:1182`、`pixel-chat-ops.spec.ts:449`、`waitForApiQuiet` 启发式等）；不发版、不动维护群 1.27.0 线/现网/网关/前门/13083/90/95/frp；不动别群。
+unchanged_behavior:
+  - '`HydrationAnchorTest` 37 个用例与所有断言不变；Go `dsh-access` 全部测试与断言不变；`l.w`/fake world 结构与脚本模板不变；`p5`/`p5-purge`/`dsh-access.` 前缀不变。'
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `0a9dcc6e` 实况：vitest 189 文件 / 2710 tests、core 156/1603/0、Go 5（含 `dsh-access`）、像素 6 项、verify 2/2。

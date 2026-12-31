@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-test-tmpdir-cleanup-batch3
+approach:
+  - Go 假 `mktemp` 把创建的目录登记到 fake world 的 `mktemp-created`，`newLab` 加 `t.Cleanup` 按 `/tmp/dsh-access.` 前缀删；app `HydrationAnchorTest` 3 处临时目录登记到列表、`@AfterEach` `deleteRecursively()`；探针对照旧 +1 / +32 → 新 0 / 0；t1 静态 + typecheck + `go test -count=1 ./...`（`ok dsh-access`、`/tmp/dsh-access.*` 增量 0）+ `:app:testDebugUnitTest --tests HydrationAnchorTest`（37/0/0、`/tmp/p5*` 增量 0）；t2 per-change 590B。
+decisions:
+  register-and-cleanup:
+    decision: Go 侧登记到 fake world 的 `mktemp-created` 文件、`t.Cleanup` 删 `/tmp/dsh-access.` 前缀目录；Kotlin 侧列表 + `@AfterEach` `deleteRecursively()`
+    rationale: mktemp 返回路径必须保持 `/tmp/dsh-access.XXXXXX`（脚本模板会校验、不能改到 fake world 下）；登记后由测试 cleanup 删，断言失败也会执行；`t.TempDir` 的清理晚于 `t.Cleanup`（LIFO），读登记文件时 `l.w` 还在。
+alternatives:
+  - option: 把假 `mktemp` 建到 fake world 下的 tmp 目录
+    reason: '`40-relay-server.sh:9` 校验 `^/tmp/dsh-access\.[A-Za-z0-9]+$`，改位置要么破坏断言要么得改产品模板（超出 L1）。'
+  - option: 把 Go 测试的 `/tmp/dsh-access.*` 直接 unprefixed 匹配 rm
+    reason: 全局前缀 rm 有误删风险；只删本测试登记并核前缀更稳。
+risks:
+  - '`mktemp-created` 可能有多轮/多测试写入：登记 append、cleanup 一次性读完删再清文件，避免下一测试命中旧记录。'
+  - '`HydrationAnchorTest.store()` 每次调用都建目录（部分测试调多次），列表要每次 push；`@AfterEach` 后清空列表。'
+  - app 单测需 gitignored 的 `android/app/libs/tstunnel.aar`（`scripts/build-android-tstunnel.mts` 生成）；新 worktree 无此文件，门里若缺则从主仓复制（未跟踪文件、不进 git 树）；如不可用改用 `node scripts/build-android-tstunnel.mts`（慢）。
+  - t2 per-change 590B 回归可能撞外部争用或既有偶发；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
