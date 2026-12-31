@@ -5,7 +5,7 @@ schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
 planned_change:
   id: fix-speed-test-lan-loopback
   milestone: v1-28-2
-status: planned
+status: complete
 summary: Electron Auto/固定 LAN 与路线测速的同机回环优先与口径统一（1.28.2 补丁）：dsh 的局域网路线并行尝试主地址与 127.0.0.1:13085（各 5 秒预算、家里根/规范主机名/设备证书校验），先通过核对即局域网；Auto 每次连接（含粘住路线）先探回环，回环结果前中转/Tailscale 不得胜出；固定 LAN 同步并行、不切路；测速 LAN 共用同一逻辑测得回环真实数值；Auto 不按测速排名；桌面提示说明，Android 不改。
 details: 范围：`src/main/home/routes.ts`（并行主地址/回环尝试、预算、首胜、untrusted/失败分类；Auto 回环优先与暂存非 LAN 结果；固定 LAN 并行不切路；共享尝试函数供测速复用）；`src/main/home/speed-test.ts` 使用共享 LAN 尝试，connectMs/12 次 GET/TTFB/速度来自胜出连接；更新 lan-loopback/routes/access/runtime 等 home 测试与 speed-test 测试（新增至少 8+11 个具名用例，verbose 通过行核对）；经典桌面与像素（中英）提示更新为「测速只做参考，不会改变当前路线或已保存的偏好；自动模式在同机回环可用时优先局域网，不按测速速度排序」；delta-spec MODIFY staggered-routes/sticky-route/manual-route-choice/same-machine-lan-loopback/route-speed-test，delta-tech MODIFY same-machine-lan-loopback-bounded/home-traffic-through-local-door/home-relay-tls-omits-sni 与 ADD speed-test-route-parity。红线：不放宽证书/主机名/设备证书/TOTP；不改网关/证书/准入/前门/13080/81/85/13085 监听/服务/设备；Android 全部不改；固定 relay/tailscale 与发现/更新/诊断不探回环；不发布、不动 main/tag/更新通道。验证：typecheck+单测/结构测试（完整 e2e 留发版前）、M1–M16 变异、590B per-change 回归、范围门；1.28.2 候选需完整回归（含完整 e2e 一次）、桌面五包+Android APK（1.28.2 / versionCode 12802）核验、自审+架构师独立核对；副脑 2027-01-02 前停用按兜底注明；发布前报 Chief/老板确认。
 depends_on: []
