@@ -379,7 +379,7 @@ categories:
     tostring-stringdecoder-db3104:
       title: 收子进程 / 主进程流式输出别逐块 toString：跨块的多字节字符会乱码，用 StringDecoder
       status: active
-      occurrences: 3
+      occurrences: 4
       path: .strict-spec-driven/lessons/coding/tostring-stringdecoder-db3104.yaml
   documentation:
     lesson-3b67c3:

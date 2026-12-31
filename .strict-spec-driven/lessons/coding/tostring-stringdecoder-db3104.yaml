@@ -8,10 +8,10 @@ lesson:
 category: coding
 status: active
 created_at: '2026-12-30T05:11:09.456Z'
-updated_at: '2026-12-30T17:41:24.787Z'
+updated_at: '2026-12-31T11:11:04.906Z'
 context: fix-mode-switcher-main-stderr 给 e2e/mode-switcher.spec.ts 的 launchApp 加 app.process().stderr.on(data, chunk => 累加 + chunk.toString()) 收主进程 stderr 末段；e2e/home-access.spec.ts 基点既有的同型写法也逐块 toString。
 observation: 铁匠 R1 实测：把一个汉字拆成两块写（半个 UTF-8 序列各一块），逐块 chunk.toString() 得到乱码（「中」拆开写得到 ���END）。Node 平常一次写一整行，很少遇到；只影响诊断可读性，不会误判用例。
-takeaway: 收流式输出时每个流（stdout / stderr / 每个请求或响应）各用一个 StringDecoder('utf8') 解码（decoder.write(chunk)），decoder 建在挂监听之前、不跨流共用；HTTP 请求体 / 响应体同理（也可先收 Buffer 再 Buffer.concat(chunks).toString('utf8')）；需要保留流末尾不完整字节时调 decoder.end()。逐块 toString 会在块边界截断多字节字符；两流共用一个 decoder 会把一个流的半个序列和另一个流的字节拼错（铁匠变异探针实测出 U+FFFD）。
+takeaway: 收流式输出时每个流（stdout / stderr / 每个请求或响应）各用一个 StringDecoder('utf8') 解码（decoder.write(chunk)），decoder 建在挂监听之前、不跨流共用；HTTP 请求体 / 响应体同理（也可先收 Buffer 再 Buffer.concat(chunks).toString('utf8')）；需要保留流末尾不完整字节时调 decoder.end()。逐块 toString 会在块边界截断多字节字符；两流共用一个 decoder 会把一个流的半个序列和另一个流的字节拼错（铁匠变异探针实测出 U+FFFD）。手动验收用的 mock 服务端收请求体同样适用，评审点名的残余要在下次动该文件时落实；验证不止于复刻写法的 Node 层探针——被测服务能换端口（如 --port）就在隔离网络里起真实服务做真实收包对照（实现评审补了这一步）。
 applies_when: 订阅 child_process / ElectronApplication.process() 的 stdout / stderr，或收 HTTP 请求体 / 响应体（req.on('data') / res.on('data')），或任何 Buffer 流，并逐块转字符串拼接文本时。
 occurrences:
   - origin: fix-mode-switcher-main-stderr
@@ -23,3 +23,6 @@ occurrences:
   - origin: fix-test-http-body-stringdecoder
     date: '2026-12-31'
     evidence: fix-test-http-body-stringdecoder（L1 light）：落实上一单点名的 HTTP 收包残余——e2e/fake-dsh.ts 请求体、e2e/pixel-chat-live-refresh.spec.ts 请求体、src/main/home/door.test.ts 响应体三处逐块 toString / String 改为每请求 / 每响应一个 StringDecoder('utf8') 并在 end 调 decoder.end()。实施者 Node 探针（请求体 54 字节在「中」第 1 字节后拆两块：旧拼接含 3 个 U+FFFD、与原文不等；新逐字相等；53 边界旧 8 乱 / 新 0；完整块、逐字节 write、纯 ASCII 新旧等价），铁匠 R1 真实代码 + 真 HTTP 对照（三处旧均得替换符、新均与原文相等；53 拆分位置乱 8 处、JSON.parse 报错 0 处——乱码只表现为文本撕裂）。残余：scripts/mock-dsh-server.mjs :451 与 :1182 两处同型（手动验收 mock，未实跑，下次动该文件一起改）。证据：~/.local/share/dsh-handoff/fix-test-http-body-stringdecoder/evidence/impl/repro-http-body-stringdecoder.log、evidence/review/impl-review-r1.md、evidence/review/impl-r1-probe/
+  - origin: fix-mock-http-body-stringdecoder
+    date: '2026-12-31'
+    evidence: ~/.local/share/dsh-handoff/fix-mock-http-body-stringdecoder/evidence/impl/repro-mock-http-body.log（MK_OLD_GARBLED / MK_NEW_CLEAN / MK_ALL_OK 各 1）：落实上一处 occurrence 点名的残余——scripts/mock-dsh-server.mjs 两处 HTTP 请求体（/api/bot POST 的 body、POST RPC 信封的 rpcBody）由 body += c 改为每请求 StringDecoder('utf8') + end()，WebSocket 帧（:350）与附件 chunks + Buffer.concat（:1142）不动。实施者 Node 层探针（54 字节请求体在「中」第 1 字节后拆两块：旧 3 个 U+FFFD、与原文不等；新逐字还原；53 个拆分位置旧乱 8 / 新 0）；铁匠 R1 在独立网络命名空间起真实 mock（--port 换端口）在每个字节位置拆两块发：/api/bot send 79 个位置、/api/session/prompt 152 个位置，旧乱各 13 / 新 0，旧版乱码也返回 200 只是文字变乱。scripts/ 下 on(data) 共 4 处（本单改的 2 + 本来就对的 2），无漏改。evidence/review/impl-review-r1.md
