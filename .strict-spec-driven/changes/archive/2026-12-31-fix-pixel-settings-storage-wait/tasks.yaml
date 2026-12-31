@@ -1,0 +1,55 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-settings-storage-wait
+sections:
+  Implementation:
+    wait-for-effects:
+      text: 改 3 条用例的等待方式（见 design）。命令在副本里把 preact 副作用推迟 60 毫秒：旧用例逐条单独跑必须全红，新文件在推迟 0、60、200 毫秒时都全过；再在本 worktree 连跑该文件 10 次，并跑 typecheck。改前先跑本命令，应当失败。
+      status: complete
+      command: |-
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-pixel-settings-storage-wait"
+        BASE=46a45dba802f65f73060a62448837c4f4087734f
+        T=src/renderer/pixel/SettingsPanel.test.tsx
+        D=$(mktemp -d /tmp/fpsw-gate.XXXXXX); trap 'rm -rf "$D"' EXIT
+        npm run typecheck > "$D/typecheck.log" 2>&1 || { tail -20 "$D/typecheck.log"; exit 1; }
+        # late <old|new> <毫秒> <名> [vitest 参数]：在副本里把 preact 副作用推迟后跑这个测试文件
+        late() {
+          local dir="$D/$1-$3"; mkdir -p "$dir"
+          git archive HEAD | tar -x -C "$dir"; ln -s "$PWD/node_modules" "$dir/node_modules"
+          { [ "$2" = 0 ] || printf "import { options as lateOptions } from 'preact'\n;(lateOptions as { requestAnimationFrame?: (cb: () => void) => void }).requestAnimationFrame = (cb) => void setTimeout(cb, %s)\n" "$2"; cat "$D/$1.tsx"; } > "$dir/$T"
+          (cd "$dir" && npx vitest run "$T" --reporter=verbose "${@:4}" > "$D/$1-$3.log" 2>&1) && echo 0 > "$D/$1-$3.rc" || echo $? > "$D/$1-$3.rc"
+        }
+        git show "$BASE:$T" > "$D/old.tsx"; cp "$T" "$D/new.tsx"
+        # 旧文件每条单独一个进程：同文件前一条用例残留的定时器会提前触发副作用，整份跑时不一定红
+        late old 60 usage -t '更新安装二次确认' & late old 60 cross -t '音效区块跨入口同步' & late old 60 storage -t '音效区块监听 storage 事件' & wait
+        late new 0 0 & late new 60 60 & late new 200 200 & wait
+        red() { test "$(cat "$D/old-$1.rc")" = 1 && grep -qE 'Tests +1 failed \| 10 skipped \(11\)' "$D/old-$1.log" && grep -qF "$2" "$D/old-$1.log" || { echo "旧用例 $1 没有按预期失败"; tail -30 "$D/old-$1.log"; exit 1; }; echo "old $1 红：$2"; }
+        red usage "to contain '0.4.7'"; red cross 'expected [] to deeply equal ArrayContaining'; red storage 'expected false to be true'
+        echo OLD_RED_OK
+        for ms in 0 60 200; do test "$(cat "$D/new-$ms.rc")" = 0 && grep -qE 'Tests +11 passed \(11\)' "$D/new-$ms.log" || { grep -E '×|Error:' "$D/new-$ms.log"; exit 1; }; done
+        echo NEW_GREEN_OK
+        for i in 1 2 3 4 5 6 7 8 9 10; do npx vitest run "$T" > "$D/run$i.log" 2>&1 || { echo "第 $i 次失败"; tail -40 "$D/run$i.log"; exit 1; }; grep -qE 'Tests +11 passed \(11\)' "$D/run$i.log" || exit 1; echo "run$i 11 passed"; done
+        echo STORAGE_WAIT_OK
+  Testing:
+    per-change-regression:
+      text: per-change 回归（590B，配置命令去掉完整 e2e），默认 umask 原样运行，日志 ~/.local/share/dsh-handoff/fix-pixel-settings-storage-wait/evidence/regression.log（0600），摘要写 change 内 evidence/verification/regression-summary.md。期望与基点相同：vitest 190 文件 / 2733 条、Android core 1611 条、Go 5 项、像素 6 项。
+      status: complete
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-fix-pixel-settings-storage-wait" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  Verification:
+    scope-and-clean-gate:
+      text: 范围与干净树门：全部提交后跑。改动只能是该测试文件与本 change 目录；测试文件里只允许删 await flush() 行。
+      status: complete
+      command: |-
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-pixel-settings-storage-wait"
+        test -z "$(git status --porcelain)" || { echo 工作树不干净; exit 1; }
+        F=$(git diff --name-only "$(git merge-base HEAD dev)" HEAD); test -n "$F"
+        printf '%s\n' "$F" | grep -qx 'src/renderer/pixel/SettingsPanel.test.tsx' || { echo 缺测试文件; exit 1; }
+        X=$(printf '%s\n' "$F" | grep -vE '^(src/renderer/pixel/SettingsPanel\.test\.tsx$|\.strict-spec-driven/changes/fix-pixel-settings-storage-wait/)' || true)
+        test -z "$X" || { echo "范围外：$X"; exit 1; }
+        R=$(git diff "$(git merge-base HEAD dev)" HEAD -- src/renderer/pixel/SettingsPanel.test.tsx | grep -E '^-[^-]' | grep -vE '^- +await flush\(\)$' || true)
+        test -z "$R" || { echo "删了 flush 以外的行：$R"; exit 1; }
+        echo SCOPE_OK

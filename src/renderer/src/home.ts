@@ -116,7 +116,7 @@ export async function startHomeBlock(root: HTMLElement, onView: (view: HomeView)
           phase === 'cancelled' && make('p', { className: 'home-hint', role: 'status' }, '已取消测速，没有保留结果。'),
           results.length > 0 && make('ul', { id: 'home-speed-test-results' }, ...results.map((r) => make('li', {}, speedLine(r, view.speedTest)))),
           cooling && cooldown,
-          text('测速只做参考，不会改变当前路线或已保存的偏好', 'home-hint')
+          text('测速只做参考，不会改变当前路线或已保存的偏好；家里就是这台电脑时，自动模式优先走局域网，不按测速速度排序', 'home-hint')
         ]
       : [make('p', { id: 'home-speed-test-disabled', className: 'home-hint' }, '先绑定并登记设备证书后才能测速')]
     return make('div', { id: 'home-speed-test' }, make('div', { className: 'actions' }, running ? speedCancel : speedStart), ...children)

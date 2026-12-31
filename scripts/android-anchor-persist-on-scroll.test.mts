@@ -55,7 +55,7 @@ const DEBOUNCE_CONST = 'private const val ANCHOR_PERSIST_DEBOUNCE_MS = 400L'
 const DEBOUNCE_NAME = 'ANCHOR_PERSIST_DEBOUNCE_MS'
 
 describe('阅读锚点滚动期防抖保存（fix-android-anchor-persist-on-scroll）', () => {
-  it('anchor-scroll-debounce-save：LaunchedEffect(chatId, listState) 内 snapshotFlow 取 away / key / offset → distinctUntilChanged → collectLatest → delay 后离底存行与偏移并置 wasAway、仅此前离过底才存贴底并清 wasAway；全文无无条件写贴底；onDispose 即时保存仍在', () => {
+  it('anchor-scroll-debounce-save：LaunchedEffect(chatId, listState) 内 snapshotFlow 取 away / key / offset → distinctUntilChanged → collectLatest → 离底一出现即置 wasAway → delay 后离底存行与偏移、仅此前离过底才存贴底并清 wasAway；全文无无条件写贴底；onDispose 即时保存仍在', () => {
     const src = read('ChatScrollSupport.kt')
     // force-stop / 进程被杀不执行 onDispose：滚动期必须自己防抖落盘；
     // R1 B1：首帧 / 未离过底时不写贴底（否则恢复 / 水合未完成时会把待恢复的锚点覆写成贴底），只有离过底再回底才存贴底
@@ -79,15 +79,15 @@ describe('阅读锚点滚动期防抖保存（fix-android-anchor-persist-on-scro
     inOrder(
       collect,
       [
+        'if (awayNow) wasAway = true',
         'delay(ANCHOR_PERSIST_DEBOUNCE_MS)',
-        'if (awayNow && key != null)',
-        'latestOnSave(false, key, offset)',
-        'wasAway = true',
-        'else if (wasAway)',
+        'if (awayNow) {',
+        'if (key != null) latestOnSave(false, key, offset)',
+        'else if (wasAway) {',
         'latestOnSave(true, null, 0)',
         'wasAway = false',
       ],
-      'collectLatest（先防抖 → 离底存行 / 偏移并置 wasAway → 仅此前离过底才存贴底并清 wasAway）',
+      'collectLatest（离底一出现即置 wasAway → 防抖 → 离底存行 / 偏移；仅此前离过底才存贴底并清 wasAway）',
     )
     expect(count(src, 'else latestOnSave(true'), '全文不得有无条件写贴底（else latestOnSave(true）：会在恢复未完成时覆写锚点）').toBe(0)
     // 离开页面的即时保存保留：DisposableEffect(chatId) 的 onDispose 仍调用 latestOnSave

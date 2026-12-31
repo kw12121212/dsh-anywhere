@@ -379,7 +379,7 @@ categories:
     tostring-stringdecoder-db3104:
       title: 收子进程 / 主进程流式输出别逐块 toString：跨块的多字节字符会乱码，用 StringDecoder
       status: active
-      occurrences: 3
+      occurrences: 4
       path: .strict-spec-driven/lessons/coding/tostring-stringdecoder-db3104.yaml
   documentation:
     lesson-3b67c3:
@@ -869,7 +869,7 @@ categories:
     dom-04ecd5:
       title: 固定等待、固定拍数或「一段时间没在动」的静止窗口都不能证明异步更新已落地：要等持久状态变化（文本、DOM 条件、与更新前基准帧不同）
       status: active
-      occurrences: 2
+      occurrences: 3
       path: .strict-spec-driven/lessons/testing/dom-04ecd5.yaml
     e2e-98a647:
       title: e2e 轮询「一段时间内有无变化」时每轮只采样一小段、两轮之间有空隙会漏掉更新：要在页面内连续采样、不留空隙
@@ -939,7 +939,7 @@ categories:
     e2e-spec-scripts-test-mts-t2-30ecaf:
       title: 改 e2e spec 的字面写法前先搜 scripts/*.test.mts 有没有按源码字面守卫它的测试：换掉写法会确定性打红守卫，而范围门若不放行守卫文件会卡在 t2
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/e2e-spec-scripts-test-mts-t2-30ecaf.yaml
     helper-textcontent-alltextcontents-4030ed:
       title: 断言 helper 的轮询里不要做「可见性 + 读取」两步等待：页面整块重画会把元素在两步之间撤掉，第二步 textContent() 干等到上限 → 假红；用 allTextContents() 一次取回、空即视为没有
@@ -1021,6 +1021,11 @@ categories:
       status: active
       occurrences: 3
       path: .strict-spec-driven/lessons/testing/test-it-it-edc01e.yaml
+    lesson-358b5c:
+      title: 测试替身分几步记录同一件事时，被测试拿来等待的那一项必须最后写：等到它才等于整件事记完
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-358b5c.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1340,7 +1345,7 @@ categories:
     umask-077-dsh-access-umask-a67055:
       title: 完整回归命令外层不要设 umask 077：dsh-access 夹具权限断言依赖默认 umask
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/tooling/umask-077-dsh-access-umask-a67055.yaml
     tasks-yaml-bash-n-535b89:
       title: tasks 门命令落盘后必须从 YAML 取回再 bash -n 并实跑：块标量里的反斜杠转义是字面量，不取回查不出

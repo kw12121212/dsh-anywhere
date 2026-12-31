@@ -8,7 +8,7 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-26T16:54:42.425Z'
-updated_at: '2026-12-30T14:50:03.299Z'
+updated_at: '2026-12-31T13:52:45.817Z'
 context: 修 dsh-anywhere 偶发测试时机（fix-flaky-test-timing）：ChatPanel 单测在 change 事件后只等两拍 10ms flush 就断言旧分段文本；像素小镇 e2e 在 setLive 后只等 400ms 就量「画面静止」，任务书首版改成「expect.poll 等 200ms 差异为 0 再量」。
 observation: 两拍 flush 在全量回归并发负载下 20ms 不够，报错与沙盒加 50ms 延迟时逐字相同。「等 200ms 没在动」在 600ms 延迟沙盒 6 轮 1 绿 5 红：更新落地前画面本就静止，poll 立刻通过，更新落在随后的取窗里就红；它只把赌注从 400ms 挪到 200ms。改成等「当前帧与更新前基准帧不同」（持久比较）后同延迟 6/6 绿。
 takeaway: 等待异步更新不能靠时间量（固定毫秒、固定拍数、N 毫秒内无变化），要等一个只有更新到达后才会成立的持久状态：目标文本出现、DOM 条件成立、或当前帧与更新前抓的基准帧不同；等到了再做后续断言或测量。
@@ -20,3 +20,6 @@ occurrences:
   - origin: home-route-speed-test
     date: '2026-12-30'
     evidence: src/renderer/pixel/HomeRouteSettings.test.tsx 的 mount() 固定等 20ms，63 个文件并行时 preact 的首次 effect 还没跑，按钮为 null；改为等到 getHomeRoute 真的被调用后，18 轮并行没有失败
+  - origin: fix-pixel-settings-storage-wait（2026-12-31，1.28.2 候选完整回归第 1 次）
+    date: '2026-12-31'
+    evidence: SettingsPanel.test.tsx 挂载后固定等 25ms 就派发 storage 事件，preact 副作用最晚 35ms 才登记监听，事件丢失。全文件把副作用推迟 60ms 查出另 2 条同类（版本号、卸载清理）。整份一起跑时前一条用例残留的定时器会提前触发副作用，旧版不一定红；复现实验要逐条单独进程跑。见 change 内 evidence/verification/regression-summary.md

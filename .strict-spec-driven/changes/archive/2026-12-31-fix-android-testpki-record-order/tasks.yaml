@@ -1,0 +1,71 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-testpki-record-order
+sections:
+  Implementation:
+    record-sni-last:
+      text: 挪动记录顺序（见 design）。命令在完整副本里做：旧顺序、两步记录之间停 50 毫秒，RelaySniTest 必须恰好红 1 条，红在 :121，期望三项而实际少记（读早时已记下 0 到 2 项，看时机）；新顺序在记证书前、记 SNI 前各停 50 毫秒，整个 Android core 157 个文件 1611 条全过。改前先跑本命令，应当失败。
+      status: complete
+      command: |-
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-testpki-record-order"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        BASE=de4d55f615bc35a3611d612b913a038ac0dc9f3d
+        T=android/core/src/test/kotlin/work/keepwriting/core/TestPki.kt
+        D=$(mktemp -d /tmp/ftro-gate.XXXXXX); trap 'rm -rf "$D"' EXIT
+        mkdir "$D/repo"; git archive HEAD | tar -x -C "$D/repo"
+        git show "$BASE:$T" > "$D/old.kt"; cp "$T" "$D/new.kt"
+        # 在两步记录之间停 50 毫秒；新文件在记证书之前也停一次
+        python3 -I - "$D" <<'P'
+        import sys
+        d = sys.argv[1]; pad = ' ' * 28; stop = pad + 'Thread.sleep(50)\n'
+        sni = pad + 'sni += (c.session as ExtendedSSLSession).requestedServerNames.map { (it as SNIHostName).asciiName }\n'
+        leaf = pad + 'val leaf = runCatching { c.session.peerCertificates[0] as X509Certificate }.getOrNull()\n'
+        old, new = open(d + '/old.kt').read(), open(d + '/new.kt').read()
+        assert old.count(sni + leaf) == 1 and new.count(sni) == 1 and new.count(leaf) == 1
+        open(d + '/old-delay.kt', 'w').write(old.replace(sni, sni + stop))
+        open(d + '/new-delay.kt', 'w').write(new.replace(leaf, stop + leaf).replace(sni, stop + sni))
+        P
+        cat > "$D/count.py" <<'P'
+        import glob, sys, xml.etree.ElementTree as E
+        n = t = 0; bad = []
+        for x in glob.glob(sys.argv[1] + '/android/core/build/test-results/test/*.xml'):
+            r = E.parse(x).getroot(); n += 1; t += int(r.get('tests'))
+            for c in r.iter('testcase'):
+                f = c.find('failure'); f = c.find('error') if f is None else f
+                if f is not None: bad.append(c.get('classname').split('.')[-1] + ' > ' + c.get('name') + ' | ' + f.text.split('\n')[0] + ' | ' + ''.join(l.strip() for l in f.text.split('\n') if 'RelaySniTest.kt:121' in l))
+        print(f'files={n} tests={t} failed={len(bad)}'); print('\n'.join(bad))
+        P
+        core() { cp "$D/$1.kt" "$D/repo/$T"; shift; (cd "$D/repo" && android/gradlew -p android/core test --continue "$@") > "$D/gradle.log" 2>&1; }
+        if core old-delay --tests '*RelaySniTest*'; then echo 旧顺序没有变红; exit 1; fi
+        python3 -I "$D/count.py" "$D/repo" | tee "$D/old.txt"
+        grep -q '^files=1 tests=8 failed=1$' "$D/old.txt" || { tail -20 "$D/gradle.log"; exit 1; }
+        grep -E 'expected: <\[CN=device, CN=device, \]> but was: <\[(CN=device(, CN=device)?)?\]>' "$D/old.txt" | grep -qF 'RelaySniTest.kt:121' || exit 1
+        echo OLD_RED_OK
+        core new-delay || { tail -30 "$D/gradle.log"; python3 -I "$D/count.py" "$D/repo"; exit 1; }
+        python3 -I "$D/count.py" "$D/repo" | tee "$D/new.txt"
+        grep -q '^files=157 tests=1611 failed=0$' "$D/new.txt" || exit 1
+        echo RECORD_ORDER_OK
+  Testing:
+    per-change-regression:
+      text: per-change 回归（590B，配置命令去掉完整 e2e，含 typecheck），默认 umask 原样运行，日志 ~/.local/share/dsh-handoff/fix-android-testpki-record-order/evidence/regression.log（0600），摘要写 change 内 evidence/verification/regression-summary.md。期望：vitest 190 文件 / 2733 条、Android core 1611 条、Go 5 项、像素 6 项。
+      status: complete
+      command: cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-testpki-record-order" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
+  Verification:
+    scope-and-clean-gate:
+      text: 范围与干净树门：全部提交后跑。改动只能是 TestPki.kt 与本 change 目录；TestPki.kt 只能是挪动行。
+      status: complete
+      command: |-
+        set -euo pipefail
+        cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-testpki-record-order"
+        T=android/core/src/test/kotlin/work/keepwriting/core/TestPki.kt
+        test -z "$(git status --porcelain)" || { echo 工作树不干净; exit 1; }
+        B=$(git merge-base HEAD dev); F=$(git diff --name-only "$B" HEAD)
+        printf '%s\n' "$F" | grep -qxF "$T" || { echo 缺测试替身; exit 1; }
+        X=$(printf '%s\n' "$F" | grep -vxF "$T" | grep -v '^\.strict-spec-driven/changes/fix-android-testpki-record-order/' || true)
+        test -z "$X" || { echo "范围外：$X"; exit 1; }
+        # 只能是挪动行：删掉的行与加上的行逐字相同
+        test "$(git diff "$B" HEAD -- "$T" | grep -E '^-[^-]' | cut -c2- | sort)" = "$(git diff "$B" HEAD -- "$T" | grep -E '^\+[^+]' | cut -c2- | sort)" || { echo 不只是挪动行; exit 1; }
+        echo SCOPE_OK

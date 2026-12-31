@@ -450,7 +450,7 @@ test.describe('electron-office-chat-ops-wiring', () => {
     const imageRequestsBefore = s.payloadsOf('image').length
     await s.page.getByTestId('chat-load-image-btn').first().click()
     await expect(s.page.getByTestId('rich-img-thumb').first()).toBeVisible()
-    // 只数被测群聊（room-1）的新增 image 请求——断言关心的就是它；仍是精确 toEqual，点击没发请求或多发都会红。
+    // 只数被测群聊（room-1）的新增 image 请求——断言关心的就是它；仍是精确 toEqual，静默成立时点击没发请求或多发都会红。
     expect(s.payloadsOf('image').slice(imageRequestsBefore).filter((p) => p['sessionId'] === 'room-1')).toEqual([{ sessionId: 'room-1', attachmentId: 'att-1' }])
     await s.page.getByTestId('rich-img-thumb').first().click()
     await expect(s.page.getByTestId('rich-img-lightbox')).toBeVisible()
