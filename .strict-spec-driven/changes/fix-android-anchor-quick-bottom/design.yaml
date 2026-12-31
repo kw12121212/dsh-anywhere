@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-anchor-quick-bottom
+approach:
+  - 把 `wasAway = true` 提到 `delay` 之前（离底一出现就记下），防抖后 `if (awayNow) { if (key != null) latestOnSave(false, key, offset) } else if (wasAway) { latestOnSave(true, null, 0); wasAway = false }`；顺手订正同文件 NIT2 注释。JVM 探针抽取新旧块回放 15 场景：old 11=s12 / new 11=BOTTOM / 其余 14 场景一致；t1 静态 + 探针 + `:app:compileDebugKotlin`；t2 per-change 590B。
+decisions:
+  wasaway-before-delay:
+    decision: '`wasAway` 在 `collectLatest` 收到 `awayNow=true` 时立即置 true（在 `delay` 之前），防抖后只负责落盘'
+    rationale: 离底一出现就记下，`collectLatest` 在 <400ms 内被回底的发射取消时 `wasAway` 仍为 true → 回底稳定 400ms 后写贴底；首帧/从未离底（`awayNow=false` 且 `wasAway=false`）仍不落盘，B1 守卫保持。
+alternatives:
+  - option: 缩短防抖或改成不防抖
+    reason: 会破坏滚动期合并保存的既有语义（`distinctUntilChanged` + 400ms）与 R1 B1 的守卫；NIT 原文即「把 wasAway = true 提到 delay 之前即可修」。
+  - option: 在 onDispose 时补写贴底
+    reason: force-stop/进程被杀不执行 onDispose（正是上一单补防抖的原因），补不到；且停页内被杀场景覆盖不到。
+risks:
+  - '`if (awayNow) wasAway = true` 提到 delay 前：离底一帧即回底也会置 wasAway —— 这是本单要的行为；但需探针确认水合/恢复阶段（场景 1/4/5/6/7/8）不被贴底覆写（若 new 与 old 不同 → 停手回报架构师）。'
+  - Compose 无单测：验证靠源码块抽取的 JVM 探针回放（复用上一单 R2 探针法），不跑模拟器/真机；`android/app/libs/tstunnel.aar` 是 gitignored，需从主仓复制后跑 `:app:testDebugUnitTest`（探针测试文件临时放进 app 测试目录、跑完删，t2 前须树净）。
+  - t2 per-change 590B 回归可能撞外部争用或既有偶发（如 `dsh-authgw` pty 偶发）；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。

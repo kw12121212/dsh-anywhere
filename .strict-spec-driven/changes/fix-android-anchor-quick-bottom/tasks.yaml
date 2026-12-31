@@ -1,0 +1,156 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-anchor-quick-bottom
+sections:
+  Implementation:
+    stabilize-android-anchor-quick-bottom:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-quick-bottom`，分支 `fix/android-anchor-quick-bottom`，基点 dev `ce9203d7`（= origin/dev；main `1f9df982` tag v1.28.1）。证据目录 `~/.local/share/dsh-handoff/fix-android-anchor-quick-bottom/evidence/impl/`（原件 `repro/`）。现在 20:02，**今夜 04:15 停开发、04:45 前干净树交接、05:00 关机**。
+
+        背景（`fix-android-anchor-persist-on-scroll` R2 的 NIT 1/NIT 2，原文见 proposal.why）：`ChatScrollSupport.kt` 的 400ms 防抖保存里 `wasAway` 在防抖后才置 true——「恢复/离底后不到 400ms 就回到底部并停留」时不写贴底、旧锚点留在磁盘（停在页内被杀后下次回旧位置）。NIT 原文：「把 `wasAway = true` 提到 `delay` 之前即可修」。
+
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `ce9203d7` 实况：vitest **190/2717**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2。
+
+        步骤：
+        1. 基线：树净；新 worktree 无 node_modules 先 `npm ci` + `npm run build`（t2 用）；`android/app/libs/tstunnel.aar` 是 gitignored，探针 gradle 前若缺从主仓 `/home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar` 复制（不进 git）。
+        2. **先做探针**（`$EI/probe/run-probe.sh`；原件 `repro/`）：复用 `~/.local/share/dsh-handoff/fix-android-anchor-persist-on-scroll/evidence/review/impl-r2-probe/make-probe.py` 的抽取法——从源码原样抽出 `LaunchedEffect(chatId, listState) { ... }` 块，old 用 `git show ce9203d7:android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt` 的块、new 用 worktree 的块（两个 variant 名 `old`/`new`），生成 JVM 测试（真实 `ChatController`/`RoomChatController`/`ReadingAnchorStore`、假列表布局），临时放进 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/`，跑 `:app:testDebugUnitTest --tests 'work.keepwriting.dshanywhere.AnchorQuickBottomProbeTest' --console=plain`，跑完删临时测试文件（t1 门末尾核树只留 `ChatScrollSupport.kt` 的改动）。断言并打印整行标记：
+           - old 场景 11 `restored, jump to latest within 200ms, kill` → `s12`（旧锚点残留；`QB_OLD_11_S12`）
+           - new 场景 11 → `BOTTOM`（修复；`QB_NEW_11_BOTTOM`）
+           - 其余 14 个场景（1、2、3、4、5、6、7、8、09、10、12、13、14、15）chat/room 两模式 new 与 old **完全一致**（含场景 1 = `s12`：锚点不被贴底覆写；`QB_OTHERS_SAME`）
+           - 全过 → `QB_ALL_OK`；4 个整行标记各恰 1 写进 `$EI/repro-android-anchor-quick-bottom.log`（脚本同时也写 stdout）。若 new 有别的场景与 old 不同，**停手回报架构师**（不要放宽断言）。
+        3. **改法（只改 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt`）**：
+           - `.collectLatest { (awayNow, key, offset) ->` 块：`if (awayNow) wasAway = true`（加一行注释：离底一出现就记下，不等防抖结束）放到 `delay(ANCHOR_PERSIST_DEBOUNCE_MS)` **之前**；防抖后：
+             ```
+             if (awayNow) {
+                 if (key != null) latestOnSave(false, key, offset)
+             } else if (wasAway) {
+                 latestOnSave(true, null, 0)
+                 wasAway = false
+             }
+             ```
+             （删掉原来 `wasAway = true` 那行与 `if (awayNow && key != null)` 写法）；上方注释可按实情补「离底一出现就置 wasAway（含不到 400ms 就回底）」。
+           - 第 157 行注释「（如底部锚点 / 时间分隔）」→「（底部锚点、流式、活动行、发送箱这类项）」（NIT 2）。
+           - `ANCHOR_PERSIST_DEBOUNCE_MS = 400L`、`onDispose` 即时保存、其余一字不动。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存 `ChatScrollSupport.kt` 与 change 目录（禁 `git add -A`）；t1/t2 用 `strict-spec-cli apply` 标 complete 后原样跑。
+        5. **t1 门**：`strict-spec-cli apply fix-android-anchor-quick-bottom` 标 `stabilize-android-anchor-quick-bottom` complete → 原样跑 t1（静态 → `bash "$EI/probe/run-probe.sh"` → 4 标记 → 树只留 1 文件改动）→ `QB_T1_OK`。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **190/2717**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-quick-bottom
+        D=/tmp/android-anchor-quick-bottom
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-android-anchor-quick-bottom/evidence/impl
+        LOG="$EI/repro-android-anchor-quick-bottom.log"
+        python3 - <<'PY'
+        import subprocess
+        base = 'ce9203d7'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-android-anchor-quick-bottom/')]
+        assert not extra, extra
+        s = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt').read()
+        assert 'if (awayNow) wasAway = true' in s
+        assert s.index('if (awayNow) wasAway = true') < s.index('delay(ANCHOR_PERSIST_DEBOUNCE_MS)')
+        assert 'if (awayNow && key != null)' not in s
+        assert s.count('ANCHOR_PERSIST_DEBOUNCE_MS = 400L') == 1
+        assert '底部锚点、流式、活动行、发送箱' in s and '（如底部锚点 / 时间分隔）' not in s
+        print('QB_STATIC_OK')
+        PY
+        bash "$EI/probe/run-probe.sh" > "$D/t1-probe.log" 2>&1
+        for m in QB_OLD_11_S12 QB_NEW_11_BOTTOM QB_OTHERS_SAME QB_ALL_OK; do grep -qx "$m" "$LOG"; done
+        test "$(git status --porcelain | grep -v '^ M android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport\.kt$' | wc -l)" = 0
+        echo QB_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt` 与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`e2e/`、`scripts/`、`tools/`、`src/`、`android/core`、`playwright.config.ts`、`vitest.config.mts`）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；本单不改 e2e spec，t1 不跑 e2e）。期望：vitest **190 passed (190) / 2717 passed (2717)**、core **157 文件 / 1611 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: pending
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-anchor-quick-bottom
+        D=/tmp/android-anchor-quick-bottom
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-android-anchor-quick-bottom/evidence/impl
+        LOG="$EI/repro-android-anchor-quick-bottom.log"
+        python3 - <<'PY'
+        import subprocess
+        base = 'ce9203d7'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-android-anchor-quick-bottom/')]
+        assert not extra, extra
+        s = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt').read()
+        assert 'if (awayNow) wasAway = true' in s
+        assert s.index('if (awayNow) wasAway = true') < s.index('delay(ANCHOR_PERSIST_DEBOUNCE_MS)')
+        assert 'if (awayNow && key != null)' not in s
+        assert s.count('ANCHOR_PERSIST_DEBOUNCE_MS = 400L') == 1
+        assert '底部锚点、流式、活动行、发送箱' in s and '（如底部锚点 / 时间分隔）' not in s
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-android-anchor-quick-bottom/evidence/impl/repro-android-anchor-quick-bottom.log').read().splitlines()
+        for m in ('QB_OLD_11_S12', 'QB_NEW_11_BOTTOM', 'QB_OTHERS_SAME', 'QB_ALL_OK'):
+            assert m in lines, m
+        print('QB_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport\.kt|\.strict-spec-driven/changes/fix-android-anchor-quick-bottom/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs e2e scripts tools playwright.config.ts vitest.config.mts src android/core | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2717 passed \(2717\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 157 and tests >= 1611 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-anchor-quick-bottom > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
