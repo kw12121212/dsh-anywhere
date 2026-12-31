@@ -41,7 +41,7 @@ sections:
   Verification:
     scope-and-clean-gate:
       text: 范围与干净树门：全部提交后跑。改动只能是该测试文件与本 change 目录；测试文件里只允许删 await flush() 行。
-      status: pending
+      status: complete
       command: |-
         set -euo pipefail
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-pixel-settings-storage-wait"
