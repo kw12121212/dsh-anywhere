@@ -100,6 +100,7 @@ func normalized(s string) string {
 
 // onboarding 是一次正在运行的远程登记命令。
 type onboarding struct {
+	r      *rig
 	code   string
 	stdin  *io.PipeWriter
 	out    *syncBuffer
@@ -122,7 +123,7 @@ func (o *onboarding) waitFor(t *testing.T, text string) {
 	t.Helper()
 	for end := time.Now().Add(10 * time.Second); !strings.Contains(o.out.String(), text); time.Sleep(5 * time.Millisecond) {
 		if time.Now().After(end) {
-			t.Fatalf("没有等到 %q\n%s\n%s", text, o.out, o.errOut)
+			t.Fatalf("没有等到 %q\n%s\n%s\n设备结果: %s", text, o.out, o.errOut, o.r.deviceDiag())
 		}
 	}
 }
@@ -149,7 +150,7 @@ func (r *rig) onboardWith(in io.Reader, remote bool) *onboarding {
 }
 
 func (r *rig) startOnboard(in io.Reader, remote bool) *onboarding {
-	o := &onboarding{out: &syncBuffer{}, errOut: &syncBuffer{}, exit: make(chan int, 1)}
+	o := &onboarding{r: r, out: &syncBuffer{}, errOut: &syncBuffer{}, exit: make(chan int, 1)}
 	args := []string{"--label", "手机", "--text", "--state", r.state}
 	if remote {
 		args = append(args, "--remote")

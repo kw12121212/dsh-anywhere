@@ -235,6 +235,14 @@ type rig struct {
 	run     running
 	stop    func()
 	restart func()
+
+	// 设备侧最近一次登记提交（submitAsync）得到的 status、正文与 err；失败输出用 deviceDiag 追加。
+	// submitAsync 在 goroutine 里写、测试线程读，所以要加锁。
+	devMu       sync.Mutex
+	devStatus   int
+	devText     string
+	devErr      error
+	devRecorded bool
 }
 
 // freePort 选一个稍后才监听的端口。避开系统临时端口段，否则会被并发测试的出站连接占走。
