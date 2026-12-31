@@ -34,7 +34,7 @@ sections:
            - `closed held route is discarded and the next route is tried`
         3) 运行 command 中命令（verbose 通过行核对 11 个标题）；提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
         基线（修订后实现前实跑本任务命令）：rc=1（`LAN_LOOPBACK_BUDGET_MS` 与并行回环/新测试尚未实现）。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
         set -e
