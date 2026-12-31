@@ -27,3 +27,7 @@ milestones:
     title: dsh-anywhere 1.28.0：Windows 本机登记与同机 LAN 回环修复、连接路线测速与路线失败诊断增强
     path: roadmap/milestones/v1-28-0.yaml
     status: complete
+  v1-28-1:
+    title: dsh-anywhere 1.28.1：修复公网中转在按 SNI 拦截的网络下 TLS 握手被重置（Android 与 Electron）
+    path: roadmap/milestones/v1-28-1.yaml
+    status: complete

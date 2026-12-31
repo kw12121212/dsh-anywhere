@@ -10,6 +10,7 @@ import (
 	"crypto/x509"
 	"encoding/base32"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -105,6 +106,30 @@ func (d *remoteDevice) client(body string) *client {
 	return &client{t: d.r.t, r: d.r, id: resp.DeviceID, source: phoneSource,
 		secret: must(base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(resp.TOTP.Secret)),
 		cert:   must(tls.X509KeyPair([]byte(strings.Join(resp.CertChain, "")), must(marshalKey(d.key))))}
+}
+
+// recordDeviceResult 记下设备侧一次登记提交得到的 status、响应正文与 err（成功失败都记）。
+// submitAsync 在 goroutine 里写、失败的测试线程读，所以要加锁。
+func (r *rig) recordDeviceResult(status int, text string, err error) {
+	r.devMu.Lock()
+	defer r.devMu.Unlock()
+	r.devStatus, r.devText, r.devErr, r.devRecorded = status, text, err, true
+}
+
+// deviceDiag 是追加到失败输出里的设备侧现场：最近一次提交的 status、正文（超长截断）与 err。
+// 还没有记录时说明请求在途或尚未发出。它只读记录、不等待，所以 t.Fatalf 时仍可安全调用。
+func (r *rig) deviceDiag() string {
+	r.devMu.Lock()
+	defer r.devMu.Unlock()
+	if !r.devRecorded {
+		return "设备侧提交尚未返回（请求在途，或还没发出）"
+	}
+	full, note := []rune(r.devText), ""
+	if len(full) > 120 {
+		note = fmt.Sprintf("（正文截断，全文 %d 字符）", len(full))
+		full = full[:120]
+	}
+	return fmt.Sprintf("status=%d text=%q err=%v%s", r.devStatus, string(full), r.devErr, note)
 }
 
 // remoteWindow 打开远程登记窗口，返回合一码整行。终端自动录入正确的配对码，answer 只收到确认事件。

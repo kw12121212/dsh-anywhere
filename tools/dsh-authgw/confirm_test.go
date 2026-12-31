@@ -18,6 +18,7 @@ func cutToken(code string) (string, error) {
 
 // submitAsync 在后台提交登记（带正确的配对码承诺），返回设备得到的状态码；没有响应时为 0。
 // 远程登记得到同意后接着回执并签收；这两步成不成由命令的结果与设备名单判断。
+// 设备侧得到的 status、正文与 err 记在 rig 上（recordDeviceResult），失败输出用 deviceDiag 追加。
 func (d *remoteDevice) submitAsync(addr, token string) chan int {
 	got := make(chan int, 1)
 	var prefix []byte
@@ -26,7 +27,8 @@ func (d *remoteDevice) submitAsync(addr, token string) chan int {
 		prefix, body = proxyHeaderBytes(phoneSource), d.request(token)
 	}
 	go func() {
-		s, text, _ := d.sendTo(addr, prefix, "POST", "/enroll", body)
+		s, text, err := d.sendTo(addr, prefix, "POST", "/enroll", body)
+		d.r.recordDeviceResult(s, text, err)
 		if addr == d.r.remote && s == 200 {
 			d.ack(token, deviceIDOf(text))
 			d.receipt(token, deviceIDOf(text))
@@ -42,15 +44,15 @@ func (o *onboarding) confirmsOnlyFreshInput(t *testing.T, r *rig, got chan int, 
 	o.waitFor(t, "[y/N]")
 	select {
 	case s := <-got:
-		t.Fatalf("指纹刚显示就有了结果 %d，登记了 %d 台设备：提前的输入被当成确认\n%s", s, len(r.run.gw.st.list()), o.out)
+		t.Fatalf("指纹刚显示就有了结果 %d，登记了 %d 台设备：提前的输入被当成确认\n%s\n设备结果: %s", s, len(r.run.gw.st.list()), o.out, r.deviceDiag())
 	case <-time.After(300 * time.Millisecond):
 	}
 	if n := len(r.run.gw.st.list()); n != 0 {
-		t.Fatalf("没有人确认就登记了 %d 台设备", n)
+		t.Fatalf("没有人确认就登记了 %d 台设备\n设备结果: %s", n, r.deviceDiag())
 	}
 	yes()
 	if s, code := <-got, o.wait(t); s != 200 || code != exitOK || len(r.run.gw.st.list()) != 1 {
-		t.Errorf("新输入的 y 应完成登记: %d 退出码 %d %s", s, code, o.errOut)
+		t.Errorf("新输入的 y 应完成登记: %d 退出码 %d %s\n设备结果: %s", s, code, o.errOut, r.deviceDiag())
 	}
 }
 

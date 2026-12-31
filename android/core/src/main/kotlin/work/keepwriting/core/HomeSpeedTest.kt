@@ -184,7 +184,7 @@ class HomeSpeedTest(
             var secured = false
             val measured = try {
                 val begun = clock()
-                val s = openProbeSocket(target.host, target.port, trust, limitMs.toInt(), { dial(route, limitMs.toInt()) }) { dialed ->
+                val s = openProbeSocket(target.host, target.port, trust, limitMs.toInt(), relay = route.kind == RouteKind.RELAY, dial = { dial(route, limitMs.toInt()) }) { dialed ->
                     synchronized(this) { raw = dialed; if (stopped) throw IOException("已放弃") }
                 }
                 secured = true

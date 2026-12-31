@@ -1,0 +1,40 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-relay-tls-sni
+  status: proposed
+  lane: full
+summary:
+  what:
+    - 'Electron 主进程：secureToHome 支持仅公网中转路线省略 SNI（省略 servername 并以规范主机名做 checkServerIdentity 校验），保留 rejectUnauthorized: true、家里根/备用根核对与设备证书；覆盖 HomeConnector 的 dsh 与发现/更新/诊断连接以及 speed-test 测速探针；LAN（含回环回退）与 Tailscale 路线保持 servername: host。'
+    - 版本与发布：1.28.1 补丁（bugfix）修复；本 change 只改代码/测试/规格并合 dev，不发布、不动 main/tag/更新通道；归档后另按流程准备 1.28.1 候选与最终审查，经老板批准后发布。
+    - Android 客户端：公网中转（RouteKind.RELAY）路线以 IP 字面量作 TLS 对端名省略 SNI（不发送 server_name），由 TlsTrust 按规范主机名绑定的 TrustManager 在握手内先核对家里根证书链（含备用根）、再精确核对叶证书 SAN 的 dNSName 与规范主机名一致（忽略大小写、不支持通配、不看 CN），并按原规则出示设备证书；适用于 HomeConnector 承载的 dsh、发现/更新/诊断连接与 HomeSpeedTest 测速探针；局域网与 Tailscale 路线保持发送规范主机名 SNI 与 HTTPS 主机名校验，其它连接（DirectConnector、远程/本地登记等）不变。
+    - 规格与技术标准：home-route-selection 新增 relay-omits-sni（5 场景：relay 省略 SNI 且仍校验规范主机名与设备证书、无 SNI 时错误主机名/错误 CA 仍拒绝、服务端拒绝带 SNI 时 relay 可完成握手、非 relay 路线与登记仍发送规范主机名 SNI、relay 测速/发现连接同样省略）；android-client 新增 relay-tls-omits-sni 并 MODIFY tls-only-in-connector（放行 relay 由 TlsTrust 的绑定 TrustManager 在握手内核对主机名与证书链）；electron-layout-security 新增 home-relay-tls-omits-sni。
+  why:
+    - '2026-12-31 老板手机 1.28.0 在蜂窝网络下固定/自动公网中转失败；1.28.0 路线失败诊断显示 relay 路线 stage=tls、SocketException: Connection reset（dial 33ms、tls 38ms、network=cellular、system_vpn=false）；中转 agent 日志对该来源每次只有 517 字节入/约 930 字节出即 EOF，无完整会话。'
+    - 只读对照实验（同一公网中转端点、同一客户端、同时段，仅改 TLS SNI）：SNI 为家里主机名（*.ts.net）或任意 *.ts.net 时连接被重置、读到 0 字节；换 www.example.com 或不带 SNI 时正常收到 ServerHello/证书/CertificateRequest（931/926 字节）；discovery 端口同样。说明是网络对 SNI 后缀 *.ts.net 的连接重置，不是客户端证书/网关/证书/relay 故障。网关不依赖 SNI 选证书（实测无 SNI 也能收到同一张网关证书），故客户端省略 SNI 即可规避且不降低证书链/主机名校验。
+    - 老板/Chief 2026-12-31 裁决：只修客户端省略 SNI（不伪造其它域名）、仍按家里规范主机名严格校验证书链与主机名、不放宽校验/不引入系统信任 fallback、只影响公网直连路径、不改网关/证书/准入/前门/13080；Android 与 Electron 同单；版本 1.28.1 补丁；不要求老板改手机设置、关 Tailscale、重装或清数据。
+scope:
+  in:
+    - Electron：routes.ts 的 secureToHome 增加 omitSni 选项（无 SNI 时用 checkServerIdentity(规范主机名, cert)，保留 rejectUnauthorized/ca/设备证书与 ALPN），HomeConnector 与 speed-test 仅对 relay 路线启用；新增 src/main/home/relay-sni.test.ts 覆盖上述对应场景。
+    - Android 测试：android/core/build.gradle.kts 仅加 testImplementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2")（仅测试、不进 App）；TestPki.kt 的 TestHome 记录服务端见到的 SNI（ExtendedSSLSession.requestedServerNames）并支持拒绝 SNI 的模拟服务端（SNIMatcher 恒不匹配）；新增 RelaySniTest.kt 在 SunJSSE 与 Conscrypt 2.5.2 上各跑关键用例，覆盖 relay 无 SNI（IP 字面量）且仍校验家里主机名与设备证书、错误主机名/错误 CA 仍按 untrusted 拒绝且不发送请求、拒绝 SNI 的服务端上 relay 成功、LAN/Tailscale 仍带规范主机名 SNI、relay 测速与发现连接无 SNI、登记仍带 SNI，并含 [req:home-route-selection#relay-omits-sni] 引用。
+    - 规格与技术标准：delta-spec home-route-selection 新增 relay-omits-sni；delta-tech android-client 新增 relay-tls-omits-sni 并 MODIFY tls-only-in-connector（放行 relay 路线由 TlsTrust 的绑定 TrustManager 在握手内核对主机名与证书链）；electron-layout-security 新增 home-relay-tls-omits-sni。
+    - 验证：Android core 单测（SunJSSE + Conscrypt 2.5.2）、Electron typecheck + vitest、M1–M12 变异演练（含 M10 改回 host+空 serverNames 时 Conscrypt 用例红、M12 relay 专用入口改配 trust.home 时错误主机名用例红）、590B per-change 回归（含 Android core/Go 5 项/像素 6 项；不含完整 e2e，留 1.28.1 发版前）、范围/干净树门。
+    - Android core：Connector.kt 新增 relay 专用入口 layerRelayTls(raw, host, port, trust)（内部用 trust.boundHome(host) 建 SSLSocket：以 raw.inetAddress.hostAddress 作对端名创建 SSLSocket、serverNames 置空、不设 HTTPS endpoint identification；既有 layerTls(raw, host, port, factory) 不动）；TlsTrust.kt 新增 boundHome(host) 工厂（按规范主机名绑定的 X509ExtendedTrustManager：先委派家里根/备用根证书链校验，再要求叶证书 SAN 的 dNSName 与规范主机名忽略大小写完全相等、不支持通配符、不看 CN；checkClientTrusted 一律拒绝；SSLContext 按（规范主机名, deviceKey() 对象引用）缓存，不与 trust.home 共用）；HomeConnector 的 RouteKind.RELAY 尝试与 HomeSpeedTest 的 relay 测速探针走 layerRelayTls；LAN、Tailscale、登记、DirectConnector 与其它路线不变。
+  out:
+    - 不改网关、relay server、证书、准入、前门、13080/13081/13085、TOTP、注册/登记协议；不新增或修改任何监听。
+    - 不改局域网、Tailscale（含系统信任路径）、远程登记、本地登记、回环回退的行为；除公网中转外的路线保持发送规范主机名 SNI。
+    - 不把 SNI 伪装成其它域名、不做 domain fronting；不关闭主机名校验/证书链校验，不使用系统信任 fallback。
+    - 不做 1.28.1 版本升版与候选构建（归档后另行按发版流程）；不处理固定「公网中转」以外的其它手机网络问题，也不要求老板改手机设置。
+    - 不修改既有 e2e 文件；完整 e2e 留 1.28.1 发版前执行。
+    - 除 android/core 的仅测试依赖 conscrypt-openjdk-uber:2.5.2 外，不改其它平台/依赖/接口；不动 Redmi/90/95/frp/ACL/SSH/防火墙；不部署、不重启网关、不发布；不动 main/tag/更新通道。
+    - 本 change 不执行 Android 真机/模拟器与受拦截蜂窝网络实连验收（按老板口径普通变更只做 typecheck+单测/结构测试）；Android 10+ 与 8/9 各一台（Windows 侧模拟器即可）本地服务端无 SNI 验证、受拦截蜂窝网络实连公网中转列入 1.28.1 发布前必过项，另在候选验收阶段执行。
+unchanged_behavior:
+  - 局域网与 Tailscale 路线的 TLS 行为（含 SNI=规范主机名、信任表、设备证书、回环回退与系统信任路径）不变；远程登记与本地登记不变；未绑定/单地址路径不变。
+  - 证书链与主机名校验规则、错误分类（untrusted/timeout/refused/dns/other）、选择/竞速/粘住/偏好、更新/诊断/测速的其它语义不变；网关与 relay server 协议、前端与界面不变。
+  - 无网络/环境不拦截 SNI 时行为与 1.28.0 等价；新的省略 SNI 仅对 relay 路线生效。
+roadmap:
+  milestone: v1-28-1
+  planned_change: fix-android-relay-tls-sni

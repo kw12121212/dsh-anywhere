@@ -154,7 +154,7 @@ export class SpeedTestRunner {
       const raw = this.deps.dial(route.host, route.port)
       close = () => void raw.destroy()
       // 经 Tailscale 也只认家里的根证书
-      const attempt = secureToHome(raw, target.host, this.deps.trust, 'home')
+      const attempt = secureToHome(raw, target.host, this.deps.trust, 'home', { omitSni: route.kind === 'relay' })
       close = attempt.cancel
       const socket = await attempt.ready
       secured = true

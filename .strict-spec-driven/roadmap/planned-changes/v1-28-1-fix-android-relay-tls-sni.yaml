@@ -1,0 +1,15 @@
+schema: strict-spec-driven/planned-change/v1
+schema_version: 1
+artifact_type: planned_change
+schema_file: ../../templates/strict-spec-driven/schemas/planned-change.yaml
+planned_change:
+  id: fix-android-relay-tls-sni
+  milestone: v1-28-1
+status: complete
+summary: 修复 Android 与 Electron 公网中转路线 TLS 握手携带家里主机名（*.ts.net）SNI 被网络重置的问题：relay 路线省略 SNI，仍按规范主机名严格校验家里根证书/备用根与设备证书；LAN、Tailscale 及远程登记不变。
+details: 范围：Android core 的连接入口（Connector.kt layerTls 选项，HomeConnector 与 HomeSpeedTest 仅对 RouteKind.RELAY 启用）与 Electron main（routes.ts secureToHome 选项，HomeConnector/speed-test 仅对 relay 路线启用）；两侧均不发送 SNI（不伪造其它域名），保留规范主机名 HTTPS 校验与家里根+设备证书校验；LAN/Tailscale/其它路线不变。测试：本地 TLS 服务端观测 SNI、拒绝带 SNI 的模拟服务端旧红新绿、错误主机名/CA 仍拒绝、非 relay 仍带 SNI、测速 relay 探针无 SNI；变异演练、590B per-change 回归、范围/干净树门。规格/标准：home-route-selection 新增 relay-omits-sni；android-client、electron-layout-security 各新增技术规则。不改网关/relay server/证书/域名/准入；1.28.1 补丁，发布另行批准。
+depends_on: []
+team:
+  labels:
+    - bugfix
+    - 1.28.1

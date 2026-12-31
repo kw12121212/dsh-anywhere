@@ -1,0 +1,42 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: fix-android-relay-tls-sni
+open: []
+resolved:
+  - id: requirement-problem
+    question: 要解决什么问题，为什么需要修复？
+    context: 2026-12-31 老板手机 1.28.0 在蜂窝网络下公网中转失败；诊断 stage=tls、SocketException Connection reset；同端点只改 SNI 的对照实验证明网络对 SNI 后缀 *.ts.net 的直连 TLS 重置；网关/证书/relay 本身正常，Tailscale 路线可用。
+    answer: 修复手机与桌面在受 SNI 拦截网络下无法使用公网中转的问题；根因是网络按 *.ts.net SNI 重置连接，网关不依赖 SNI，客户端省略 SNI 可规避。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: 修复后公网中转应怎样工作？
+    context: Android 与 Electron 的公网中转 TLS 握手省略 SNI（不发送 server_name，不伪造其它域名），仍按家里规范主机名启用 HTTPS 主机名校验并按既有规则核对家里根/备用根与设备证书；LAN、Tailscale、登记等其它连接不变；版本 1.28.1 补丁。
+    answer: Android 与 Electron 的 relay 路线（dsh、发现/更新/诊断、测速探针）不再发送 SNI；仍严格校验证书链与主机名、仍出示设备证书；其它路线保持 SNI=规范主机名；错误主机名/错误 CA 仍按 untrusted 拒绝；不改网关/证书/准入。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: 为什么现在做这个修复？
+    context: 1.28.0 发布后老板 2026-12-31 报告手机蜂窝网络公网中转失败；诊断增强取得 stage=tls/Connection reset 与中转日志；对照实验确认 SNI 拦截；当日 Chief 裁决立 L2 change、版本 1.28.1 补丁、Android+Electron 同单。
+    answer: 根因已确认且产品侧可规避，按 1.28.1 补丁修复；先出方案送预审，铁匠实施、副脑恢复后评审或按兜底，归档合 dev 后另备 1.28.1 候选并报老板批准发布。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: 哪些事情明确不做？
+    context: 不改网关、relay server、证书、域名/DNS、准入、前门与 13080/13081/13085 监听；不改 LAN/Tailscale（含系统信任路径）/远程与本地登记/回环回退；不伪造其它 SNI、不做 domain fronting；不关闭证书/主机名校验、不使用系统信任 fallback；不改其它平台/依赖/接口；不部署、不重启网关、不发布、不动 main/tag/更新通道。
+    answer: 本次只做客户端公网中转 TLS 省略 SNI 与相应测试/规格；不扩大范围，不处理手机其它网络问题，也不要求老板改手机设置、关 Tailscale、重装或清数据。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: 「公网中转省略 SNI」的界定？
+    context: 指 Android RouteKind.RELAY 路线（HomeConnector 的 dsh、发现/更新/诊断；HomeSpeedTest 的 relay 测速探针）与 Electron relay 路线（HomeConnector、speed-test）；公网中转即经由 relay 地址的直连 TLS 路线，不含 LAN 与 Tailscale（含系统信任路径）以及登记/回环等连接。
+    answer: 仅上述 relay 路线省略 SNI；仍按配置的规范主机名做 TLS 主机名校验，证书链与信任规则不变；其它路线与连接保持当前 SNI 与信任行为。
+    status: resolved
+    kind: requirement
+    answered_by: human

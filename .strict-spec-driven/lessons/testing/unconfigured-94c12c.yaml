@@ -8,10 +8,10 @@ lesson:
 category: testing
 status: active
 created_at: '2026-12-28T00:52:50.589Z'
-updated_at: '2026-12-30T05:11:09.076Z'
+updated_at: '2026-12-31T07:43:15.663Z'
 context: 'mode-switcher:438 的 #load-failed 15 秒偶发本机未复现，按「先取证」给断言包一层现场诊断 helper。'
 observation: 非法配置对照第一轮的诊断里 window.dsh.getState() 输出 {}——preload 的 getState 是 ipcRenderer.invoke 返回的 Promise，没 await 就 JSON.stringify；修为 await 后输出 {"view":"unconfigured","invalidConfig":true}。评审沙盒再注入 4 种故障（端口被占 / 探测不返回 / getState 不应答 / 主进程硬卡 20s）验证诊断能区分。
-takeaway: 诊断 helper 本身也是会出错的代码：用能构造出来的失败走通诊断分支、要素逐项核对后，才能说「下次失败自带现场」。Promise 型接口（ipcRenderer.invoke）序列化前必须 await。
+takeaway: 诊断 helper 本身也是会出错的代码：用能构造出来的失败走通诊断分支、要素逐项核对后，才能说「下次失败自带现场」。Promise 型接口（ipcRenderer.invoke）序列化前必须 await。对照探针与核对脚本自身的「预期值」同样要由实跑确认，不能凭印象写进断言（本单探针把已带主机的 freePort() 当成纯端口号、核对脚本把带缩进的 FAIL 行与码点序写进断言，都是跑之前就当成了事实）。
 applies_when: 给偶发 / 未复现故障加诊断输出、包装断言或采集页面状态，尤其是经 IPC / preload 暴露的 getState 类接口。
 occurrences:
   - origin: fix-mode-switcher-load-failed-diag
@@ -20,3 +20,6 @@ occurrences:
   - origin: fix-mode-switcher-main-stderr
     date: '2026-12-30'
     evidence: 'fix-mode-switcher-main-stderr（L1 light，新口径第一单）：给 mode-switcher 失败诊断 helper loadFailedDiagnostics 加第 5 项「主进程 stderr（末段）」。实施者用能构造出来的场景走通诊断分支：在 gitignored 的 out/main/index.js 末尾注入 app.whenReady() 后 1500ms 向 process.stderr 写 MODE_SWITCHER_MAIN_STDERR_MARKER，临时探针 spec（基点 / 新版 helper 段 + 同一用例，走 npm run test:e2e 持共用锁）启动 unconfigured 页等 3 秒后直接调 loadFailedDiagnostics(page, app)：旧 helper 4 项无 marker（MSSTDERR_OLD_MISSING）、新 helper 第 5 行「主进程 stderr（末段）: MODE_SWITCHER_MAIN_STDERR_MARKER」（MSSTDERR_NEW_CAPTURED）、基线 5 passed（MSSTDERR_BASELINE）；铁匠 R1 再补四情形（主进程卡死 24 秒照常取到卡住前内容 / 6000+ 字符只留末段 / 无 stderr 显示 (空) / 两 app 同开不串台）并实测 launch 返回前的早期输出收不到。证据：~/.local/share/dsh-handoff/fix-mode-switcher-main-stderr/evidence/impl/repro-mode-switcher-stderr.log、evidence/impl/repro/、evidence/review/impl-review-r1.md、evidence/review/impl-r1-probe/'
+  - origin: fix-authgw-submit-diag
+    date: '2026-12-31'
+    evidence: '~/.local/share/dsh-handoff/fix-authgw-submit-diag/evidence/impl/repro-authgw-submit-diag.log（AG_OLD_BLIND / AG_NEW_DIAG / AG_ALL_OK 各 1）：探针 r2 的两个可构造故障（错 token → 403 bad_token；连闭端口 → connection refused）在基点 git archive 副本上输出只有终端内容，新版打出「设备结果: status / text / err」；r1 探针与核对脚本的预期值写错三处（evidence/impl/scripts/deviations.md #1 #3）；铁匠 R1 用第三种故障（连上但对端不响应）复核 evidence/review/impl-review-r1.md'
