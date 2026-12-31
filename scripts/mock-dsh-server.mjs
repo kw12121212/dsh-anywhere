@@ -6,6 +6,7 @@
 import { createServer } from 'node:http'
 import { writeFileSync } from 'node:fs'
 import { deflateSync } from 'node:zlib'
+import { StringDecoder } from 'node:string_decoder'
 import { createManageTeam } from './mock-dsh-manage.mjs'
 import { createBotTasks } from './mock-dsh-bot-tasks.mjs'
 import { handleGroupSearch } from './mock-dsh-group-search.mjs'
@@ -448,8 +449,10 @@ const server = createServer((req, res) => {
   // state 返回全量视图（revision 数字），feed 为 SSE（hello + keepalive）。
   if (url === '/api/bot' && req.method === 'POST') {
     let body = ''
-    req.on('data', (c) => (body += c))
+    const bodyDecoder = new StringDecoder('utf8')
+    req.on('data', (c) => { body += bodyDecoder.write(c) })
     req.on('end', async () => {
+      body += bodyDecoder.end()
       const sid = sessionCookie(req)
       if (!sid || !sessions.has(sid)) {
         res.writeHead(401, { 'Content-Type': 'text/plain' })
@@ -1179,8 +1182,10 @@ data: {"botId":"bot-1","sessionId":"s-bot-1","item":{"kind":"bot","text":"好的
       return
     }
     let rpcBody = ''
-    req.on('data', (c) => { rpcBody += c })
+    const rpcBodyDecoder = new StringDecoder('utf8')
+    req.on('data', (c) => { rpcBody += rpcBodyDecoder.write(c) })
     req.on('end', () => {
+      rpcBody += rpcBodyDecoder.end()
       let envelope
       try { envelope = JSON.parse(rpcBody) } catch { envelope = null }
       if (!envelope || envelope.type !== 'client-request') {
