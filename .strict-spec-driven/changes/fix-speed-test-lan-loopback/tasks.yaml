@@ -181,7 +181,7 @@ sections:
       text: |-
         范围与干净树门（提交全部改动后跑）：以 `git merge-base HEAD dev` 为基线列出 changed files，必须全部落在白名单：`.strict-spec-driven/changes/fix-speed-test-lan-loopback/`、`src/main/home/routes.ts`、`src/main/home/speed-test.ts`、`src/main/home/` 下的测试文件（`src/main/home/*.test.ts`）与 `src/main/home/testkit.ts`、`src/renderer/src/home.ts`、`src/renderer/src/home.test.ts`、`src/renderer/pixel/i18n.ts`、`src/renderer/pixel/HomeRouteSettings.test.tsx`。禁止 `android/`、`e2e/`、`tools/`、`package*.json`、`.github/`、`src/main/home/access.ts`、`src/main/home/directory.ts`、`src/main/home/enroll.ts`、`src/main/home/runtime.ts`、`src/renderer/pixel/SettingsPrefsTab.tsx` 等任何未列文件；`git status --porcelain` 为空。先跑本命令确认 `SPEED_TEST_SCOPE_OK`，再 `strict-spec-cli apply fix-speed-test-lan-loopback`，最后 `strict-spec-cli verify fix-speed-test-lan-loopback` 贴原样 JSON 与文件清单/退出码（应为 valid:true、6/6 complete、0 pending、0 open）。若需修改白名单外文件先停下回报架构师。
         基线（修订后实现前实跑）：rc=1（变更制品未提交/工作树不干净且白名单尚未覆盖新文件）。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
         set -e
