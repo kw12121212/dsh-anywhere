@@ -41,7 +41,7 @@ sections:
         5. **t1 门**：`strict-spec-cli apply fix-test-tmpdir-cleanup-batch2` 标 `stabilize-test-tmpdir-cleanup-batch2` complete → 原样跑 t1（静态 → typecheck → 隔离 TMPDIR 定向 vitest 5 文件 250 passed、隔离残留 0 → core 全量 XML 156/1603/0、全局 7 类残留增量 0 → 3 标记）→ `TC2_T1_OK`。**注意**：t1 的 Kotlin before/after 是全局 `/tmp` 计数；跑前别清全局残留。
         6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **189/2710**、core **156/1603/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
         7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-tmpdir-cleanup-batch2
