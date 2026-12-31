@@ -15,8 +15,8 @@ operations:
   MODIFIED:
     tls-only-in-connector:
       strength: MUST
-      statement: core 手写的 TLS 只在连接入口 Connector.kt 与 TlsTrust.kt 里创建和握手；非公网中转路线在握手前启用 HTTPS 主机名校验。公网中转路线为省略 SNI 以 IP 字面量作对端名，不以 endpointIdentificationAlgorithm 核对主机名，改由 TlsTrust.kt 内按规范主机名绑定的 X509ExtendedTrustManager 在握手内核对叶证书 SAN 的 dNSName 精确等于规范主机名（忽略大小写、不支持通配符、不看 CN），并同证书链校验一起完成；该例外仅限公网中转路线。relay 的省略 SNI 与绑定主机名由 TlsTrust.kt 的 relay 专用入口内部共同保证；调用方不得只省略 SNI 而绕过主机名核对。其他文件不得调用 SSLSocketFactory.createSocket、SSLContext、startHandshake 或自建 TrustManager。旧构造方式接收或默认取用系统 SSLSocketFactory、以及 UpdateDownloader 使用的平台 HttpURLConnection 不在本条范围
-      rationale: relay 路线在 Conscrypt 上无法通过空 serverNames 省略 SNI，必须用 IP 字面量作对端名；此时 endpoint identification 无法按 DNS 规范主机名校验，等价的主机名核对在 TlsTrust 的绑定 TrustManager 内完成，仍保证 TLS 创建/握手只在 Connector.kt/TlsTrust.kt 两处；relay 的错误主机名断言在 RelaySniTest。
+      statement: core 手写的 TLS 只在连接入口 Connector.kt 与 TlsTrust.kt 里创建和握手；非公网中转路线在握手前启用 HTTPS 主机名校验。公网中转路线为省略 SNI 以 IP 字面量作对端名，不以 endpointIdentificationAlgorithm 核对主机名，改由 TlsTrust.kt 内按规范主机名绑定的 X509ExtendedTrustManager 在握手内核对叶证书 SAN 的 dNSName 精确等于规范主机名（忽略大小写、不支持通配符、不看 CN），并同证书链校验一起完成；该例外仅限公网中转路线。relay 的省略 SNI 与绑定主机名由 Connector.kt 的 relay 专用入口 layerRelayTls（内部取 TlsTrust.kt 的 boundHome 绑定工厂）共同保证；调用方不得只省略 SNI 而绕过主机名核对。其他文件不得调用 SSLSocketFactory.createSocket、SSLContext、startHandshake 或自建 TrustManager。旧构造方式接收或默认取用系统 SSLSocketFactory、以及 UpdateDownloader 使用的平台 HttpURLConnection 不在本条范围
+      rationale: relay 路线在 Conscrypt 上无法通过空 serverNames 省略 SNI，必须用 IP 字面量作对端名；此时 endpoint identification 无法按 DNS 规范主机名校验，等价的主机名核对在 TlsTrust 的绑定 TrustManager 内完成；省略 SNI 与绑定主机名由 Connector.kt 的 layerRelayTls 成对保证，仍保证 TLS 创建/握手只在 Connector.kt/TlsTrust.kt 两处；relay 的错误主机名断言在 RelaySniTest。
       enforcement:
         method: test
         detail: ConnectorTest 扫描 android/core/src/main/kotlin 下所有 .kt 源码（跳过注释行），只按完整路径放行 work/keepwriting/core/Connector.kt 与 TlsTrust.kt，并保留既有错误主机名/错误签发者握手断言；relay 省略 SNI 路径的绑定 TrustManager 主机名/CA 拒绝断言在 RelaySniTest（见 relay-tls-omits-sni 与 home-route-selection#relay-omits-sni）。
