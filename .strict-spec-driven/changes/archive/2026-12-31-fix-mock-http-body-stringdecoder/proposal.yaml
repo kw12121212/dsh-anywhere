@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-mock-http-body-stringdecoder
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`scripts/mock-dsh-server.mjs` 两处 HTTP 请求体逐块解码改 StringDecoder：`/api/bot` POST（约 :449-453）`let body = ''''; req.on(''data'', (c) => (body += c))` → 每请求 `const bodyDecoder = new StringDecoder(''utf8'')`、`req.on(''data'', (c) => { body += bodyDecoder.write(c) })`、`req.on(''end'', async () => {` 首行 `body += bodyDecoder.end()`；`/api/session/prompt` 与 `/api/session/attachment` 的 POST RPC 信封（约 :1180-1184）`let rpcBody = ''''; req.on(''data'', (c) => { rpcBody += c })` → 同法 `rpcBodyDecoder`；文件头 import 区加 `import { StringDecoder } from ''node:string_decoder''`。其它两处 `on(''data'')`（WebSocket 帧解析 `:350`、附件上传 `chunks.push(c)` + `Buffer.concat` `:1142`）是字节级处理、不动。'
+    - 证据（`~/.local/share/dsh-handoff/fix-mock-http-body-stringdecoder/evidence/impl/`）：`repro-mock-http-body.log`（严格整行标记 `MK_OLD_GARBLED` / `MK_NEW_CLEAN` / `MK_ALL_OK`）、原件 `repro/`。
+  why:
+    - 铁匠在 `fix-test-http-body-stringdecoder` R1 的残余（不阻塞）：`scripts/mock-dsh-server.mjs` 两处 HTTP 请求体用 `body += c` / `rpcBody += c` 把 Buffer 逐块 `toString()`，中文跨块会被撕成 U+FFFD（文本撕裂、与原文不等）；`scripts/mock-dsh-server.mjs` 是模拟器/手动验收用的 mock 服务端，下次动此文件一起改。本轮核对前移的 dev 时确认两处仍在（`:451`、`:1182`）。
+scope:
+  in:
+    - '`scripts/mock-dsh-server.mjs`：import 区（`import { deflateSync } from ''node:zlib''` 后）加 `import { StringDecoder } from ''node:string_decoder''`。`:449-453` `/api/bot` POST 的 `let body = ''''` 后加 `const bodyDecoder = new StringDecoder(''utf8'')`，`req.on(''data'', (c) => (body += c))` → `req.on(''data'', (c) => { body += bodyDecoder.write(c) })`，`req.on(''end'', async () => {` 首行（`const sid = ...` 前）加 `body += bodyDecoder.end()`。`:1180-1184` RPC 的 `let rpcBody = ''''` 后加 `const rpcBodyDecoder = new StringDecoder(''utf8'')`，`req.on(''data'', (c) => { rpcBody += c })` → `req.on(''data'', (c) => { rpcBody += rpcBodyDecoder.write(c) })`，`req.on(''end'', () => {` 首行加 `rpcBody += rpcBodyDecoder.end()`。其余一字不动（`:350` WebSocket 帧、`:1142` 上传 `chunks.push(c)` + `Buffer.concat` 不动；`mock-dsh-server` 其它逻辑/路由/响应不动）。'
+    - 先做 Node 探针对照（沙盒脚本，不改仓库）：请求体 `{"endpoint":"state","payload":{"text":"中文测试"}}`（UTF-8）在「中」（E4 B8 AD）第 1 字节后拆两块——旧 `body += c`（Buffer 逐块 toString）得到含 U+FFFD 且与原文不等（`MK_OLD_GARBLED`）；新 StringDecoder + `end()` 逐字还原、`JSON.parse` 得 `中文测试`（`MK_NEW_CLEAN`）；3 个整行标记各 1（含 `MK_ALL_OK`）、原件 `repro/`。
+  out:
+    - 不改其它代码与逻辑（`scripts/mock-dsh-server.mjs` 只改上述 import 与两处收包；`src/`、`android/`、`e2e/`、`tools/`、`docs/`、`package.json` 零改动）；不改 mock 的路由/响应/认证/行为；不改另两处 `on('data')`；不新增依赖。
+    - 不处理其它残余（`ChatPanel.test.tsx:252`、`HydrationAnchorTest.kt:28` 注释、`pixel-chat-ops:449` 注释、`waitForApiQuiet` 启发式、`mode-switcher`、`android/core` BindException 等）；不发版、不动维护群 1.27.0/1.28.0 线与 Mac 桌面远程绑定；不动别群 candidate worktree。
+unchanged_behavior:
+  - mock 服务端对完整请求体的解析结果与旧写法相同（整块中文/JSON 无差异）；两处收包之外的函数与行为不变；`:350` WebSocket 帧解析与 `:1142` 附件上传 `Buffer.concat` 字节级处理不变。
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `0fd8ee11` 实况：vitest **190 文件 / 2717 tests**、core **157/1611/0**（dev 前移 `fix-android-relay-tls-sni`：+1 文件 7 条 / +1 文件 8 条）、Go 5、像素 6 项、verify 2/2。

@@ -1,0 +1,18 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-mock-http-body-stringdecoder
+approach:
+  - '`scripts/mock-dsh-server.mjs` 两处请求体改为每请求一个 `StringDecoder(''utf8'')` + `end()` 刷尾（`/api/bot` POST 的 `body`、RPC 的 `rpcBody`）；其它两处 `on(''data'')`（WebSocket 帧、附件 chunks）不动；探针对照旧 U+FFFD → 新还原；t1 静态 + `node --check` + 3 标记；t2 per-change 590B（期望 vitest 190/2717、core 157/1611/0）。'
+decisions:
+  per-request-stringdecoder:
+    decision: 每请求新建 `StringDecoder('utf8')`，`data` 里 `decoder.write(c)` 追加、`end` 首行 `decoder.end()` 刷尾
+    rationale: 与 `e2e/fake-dsh.ts`、`door.test.ts` 及 `e2e-stream-text-decode-per-stream` 标准一致；两处都是请求体文本，不能改字节 push/Buffer.concat 方式（会动别的语义）。
+alternatives:
+  - option: 改成 `chunks.push(c)` + `Buffer.concat` 再一次性 decode
+    reason: 两处后续直接读字符串 `body`/`rpcBody`（正则与 JSON.parse），改结构牵连大；StringDecoder 改动最小且同标准。
+risks:
+  - 只改这两处：`:350` sock WebSocket 帧与 `:1142` upload 的 `chunks.push(c)` 是字节级处理、不能动（静态断言 `sock.on('data'` 1 处、`chunks.push(c)` 1 处仍在）。
+  - '`end` 回调是 `async`（/api/bot 那处）——`body += bodyDecoder.end()` 放回调首行，别放进任何分支；RPC 的 end 回调是同步箭头函数，同法。'
+  - mock 是手动验收脚本、无单测：验证靠 `node --check` + Node 层探针对照（前几单同法）；t2 per-change 回归不含 mock。
