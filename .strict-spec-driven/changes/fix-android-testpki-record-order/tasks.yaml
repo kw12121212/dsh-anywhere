@@ -7,7 +7,7 @@ sections:
   Implementation:
     record-sni-last:
       text: 挪动记录顺序（见 design）。命令在完整副本里做：旧顺序、两步记录之间停 50 毫秒，RelaySniTest 必须恰好红 1 条，红在 :121，期望三项而实际少记（读早时已记下 0 到 2 项，看时机）；新顺序在记证书前、记 SNI 前各停 50 毫秒，整个 Android core 157 个文件 1611 条全过。改前先跑本命令，应当失败。
-      status: pending
+      status: complete
       command: |-
         set -euo pipefail
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-testpki-record-order"
