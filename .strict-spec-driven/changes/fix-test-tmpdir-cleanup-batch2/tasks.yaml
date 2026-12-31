@@ -162,7 +162,7 @@ sections:
             s = open(K + f).read()
             assert 'deleteRecursively' in s and s.count('@Test') == n, f
         r = open('scripts/release.test.mts').read()
-        assert r.count('lockHome()') == 5 and 'rmSync(' in r and r.count("it('") == 108
+        assert r.count('lockHome()') == 6 and 'rmSync(' in r and r.count("it('") == 108
         hr = open('scripts/home-roots.test.mts').read()
         assert 'afterAll' in hr and 'rmSync' in hr and hr.count("it('") == 11
         ll = open('src/main/home/lan-loopback.test.ts').read()
