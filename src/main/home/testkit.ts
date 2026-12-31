@@ -5,7 +5,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:https'
 import type { Server } from 'node:https'
 import type { IncomingMessage } from 'node:http'
-import { Socket, connect } from 'node:net'
+import { Socket, connect, createServer as createTcpServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { TLSSocket } from 'node:tls'
@@ -291,6 +291,28 @@ export const REFUSED = (): Socket => {
   return s
 }
 export const SILENT = (): Socket => new Socket()
+
+// Gate 挡在本机 port 的服务前面：连得上，但 open 之前没有回应。
+export interface Gate {
+  dial(): Socket
+  open(): void
+  close(): void
+}
+export async function gate(port: number): Promise<Gate> {
+  let open = (): void => {}
+  const opened = new Promise<void>((r) => (open = r))
+  const proxy = createTcpServer((client) => {
+    client.on('error', () => {})
+    void opened.then(() => {
+      const up = connect(port, '127.0.0.1')
+      up.on('error', () => {})
+      client.on('close', () => up.destroy())
+      client.pipe(up).pipe(client)
+    })
+  })
+  await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
+  return { dial: () => connect((proxy.address() as { port: number }).port, '127.0.0.1'), open, close: () => void proxy.close() }
+}
 
 export const FAST = { staggerMs: [80, 120], stickyGraceMs: 300, deadlineMs: 1200 }
 

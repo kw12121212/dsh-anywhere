@@ -2,7 +2,7 @@
 // 计时器用假时钟、网络用真实 TLS：时序断言不受机器快慢影响。
 import { generateKeyPairSync } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { Socket, connect, createServer } from 'node:net'
+import { Socket, connect } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { TLSSocket } from 'node:tls'
@@ -12,7 +12,8 @@ import { sendOver } from './http'
 import { HomeConnector, LAN_LOOPBACK_BUDGET_MS, LAN_LOOPBACK_HOST, LAN_LOOPBACK_PORT, LAN_MAIN_BUDGET_MS, ROUTE_TIMINGS, RouteError } from './routes'
 import type { HomeTarget, HomeTrust, Route, RoutePreference, RouteStatus, RouteTimings } from './routes'
 import { parseServiceConfig } from './service-config'
-import { FakeHome, HOST, LAN, LINE, REFUSED, RELAY, SILENT, backupCA, deviceCA, deviceCertificate, homeCA, publicCA, serverLeaf } from './testkit'
+import { FakeHome, HOST, LAN, LINE, REFUSED, RELAY, SILENT, backupCA, deviceCA, deviceCertificate, gate as gateTo, homeCA, publicCA, serverLeaf } from './testkit'
+import type { Gate } from './testkit'
 
 const lan: Route = { kind: 'lan', host: LAN, port: 13080 }
 const relay: Route = { kind: 'relay', host: RELAY, port: 13080 }
@@ -61,26 +62,10 @@ const elapse = async (ms: number): Promise<void> => {
   await io()
 }
 
-// Gate 挡在 home 前面：连得上，但 open 之前握手没有回应。
-interface Gate {
-  dial(): Socket
-  open(): void
-}
-async function gate(home: FakeHome): Promise<Gate> {
-  let open = (): void => {}
-  const opened = new Promise<void>((r) => (open = r))
-  const proxy = createServer((client) => {
-    client.on('error', () => {})
-    void opened.then(() => {
-      const up = connect(home.port, '127.0.0.1')
-      up.on('error', () => {})
-      client.on('close', () => up.destroy())
-      client.pipe(up).pipe(client)
-    })
-  })
-  await new Promise<void>((r) => proxy.listen(0, '127.0.0.1', r))
-  cleanups.push(() => void proxy.close())
-  return { dial: () => connect((proxy.address() as { port: number }).port, '127.0.0.1'), open }
+const gate = async (home: FakeHome): Promise<Gate> => {
+  const g = await gateTo(home.port)
+  cleanups.push(g.close)
+  return g
 }
 // 这个家完成了几次握手；服务端完成时，客户端已经核对过证书。
 function handshakes(home: FakeHome): { count: number; sockets: Socket[] } {
