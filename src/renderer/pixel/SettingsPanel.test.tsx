@@ -193,6 +193,7 @@ describe('SettingsPanel', () => {
       <SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />
     )
     await flush()
+    await waitUntil(() => (byId(root2, 'about-version-info').textContent ?? '').includes('0.4.7'))
     expect(byId(root2, 'about-version-info').textContent).toContain('0.4.7')
     byId(root2, 'about-update-install-btn').click()
     await flush()
@@ -361,7 +362,7 @@ describe('SettingsPanel', () => {
         render(null, root)
         root.remove()
         host = null
-        await flush()
+        await waitUntil(() => ['dsh-pixel-sound', 'storage'].every((name) => removeSpy.mock.calls.some((c) => c[0] === name)))
         expect(removeSpy.mock.calls.map((c) => c[0])).toEqual(expect.arrayContaining(['dsh-pixel-sound', 'storage']))
       } finally {
         removeSpy.mockRestore()
@@ -382,8 +383,10 @@ describe('SettingsPanel', () => {
       }
     }
     const call = vi.fn(async (_endpoint: string, _payload: Record<string, unknown>): Promise<PixelCallResult> => ({ ok: true, value: null }))
+    // 监听在挂载后的 effect 里注册：等它记到 storage 再派发，事件才不会早于监听丢失
+    const addSpy = vi.spyOn(window, 'addEventListener')
     const root = mount(<SettingsPanel lang="zh" team={SAMPLE_TEAM} readOnly={false} initialTab="prefs" onClose={() => {}} call={call} storage={storage} />)
-    await flush()
+    await waitUntil(() => addSpy.mock.calls.some((c) => c[0] === 'storage')).finally(() => addSpy.mockRestore())
     const mute = byId(root, 'prefs-sound-mute-checkbox') as HTMLInputElement
     const range = byId(root, 'prefs-sound-volume-range') as HTMLInputElement
     const dispatched: string[] = []
