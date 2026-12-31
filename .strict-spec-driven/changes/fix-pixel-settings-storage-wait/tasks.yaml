@@ -36,7 +36,7 @@ sections:
   Testing:
     per-change-regression:
       text: per-change 回归（590B，配置命令去掉完整 e2e），默认 umask 原样运行，日志 ~/.local/share/dsh-handoff/fix-pixel-settings-storage-wait/evidence/regression.log（0600），摘要写 change 内 evidence/verification/regression-summary.md。期望与基点相同：vitest 190 文件 / 2733 条、Android core 1611 条、Go 5 项、像素 6 项。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-fix-pixel-settings-storage-wait" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
   Verification:
     scope-and-clean-gate:
