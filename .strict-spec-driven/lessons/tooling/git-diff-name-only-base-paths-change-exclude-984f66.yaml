@@ -8,12 +8,15 @@ lesson:
 category: tooling
 status: active
 created_at: '2026-12-29T17:27:05.427Z'
-updated_at: '2026-12-29T17:27:05.427Z'
+updated_at: '2026-12-31T01:35:11.576Z'
 context: '给 L1 单的 t1 / t2 门写 git diff --name-only <base> -- <paths> 类静态检查（查范围与红线），连续两单在门上栽了三次（fix-e2e-request-count-flakes 门缺陷 #1 / #2、fix-routes-wallclock-timing 门缺陷 #1）'
 observation: 其一未限定路径：全仓 304 条新增行里 3 处 waitForTimeout 全在 change 目录的 design / tasks 文本自身，门永远过不了；其二 t2 红线路径表列了整个 src，本单唯一允许文件 src/main/home/routes.test.ts 被算成 count=1≠0，t2 停在静态步、622B 回归没跑；其三 t2 带引号 heredoc 内 $LOG 不展开（python NameError）。三次都要架构师经 CLI modify 修门、从新 HEAD 重跑；按口径门缺陷修正后的重跑不算回归失败后的重跑额度。
-takeaway: 写 git diff --name-only <base> 类门：范围门把路径限定到允许文件（change 目录另行放行）、红线门把允许文件用 :(exclude)<允许文件> 加目录排除；含变量引用的标记检查放在 python heredoc 之外由 shell 做。门命令落定后在「已提交实现」的树上按门原样实跑一次静态段——提案提交时树里没有实现改动，跑不出这类问题。
-applies_when: 给 strict change 的 t1 / t2 门写 git diff --name-only 或 git grep 类范围 / 红线静态检查时；或 t1 / t2 在回归之前就 EXIT=1 且报 count / 匹配数不符时
+takeaway: 写 git diff <base> 类门（--name-only 范围 / 红线检查，或扫全部新增行内容的「不得出现 X」断言）：范围门把路径限定到允许文件（change 目录另行放行）、红线门把允许文件用 :(exclude)<允许文件> 加目录排除；含变量引用的标记检查放在 python heredoc 之外由 shell 做。门命令落定后在「已提交实现」的树上按门原样实跑一次静态段——提案提交时树里没有实现改动，跑不出这类问题。内容扫描同样要把 diff 限定到源文件路径（如 -- src/ android/）：change 目录的 YAML 相对基点也是新增，门命令自己那句断言文本就含被查的字面，会匹配到自己；前面的断言失败会遮住后面的同类问题，修完一处要把静态段跑到底。
+applies_when: 给 strict change 的 t1 / t2 门写 git diff --name-only 或 git grep 类范围 / 红线静态检查时；或 t1 / t2 在回归之前就 EXIT=1 且报 count / 匹配数不符时；或门扫 git diff <base> 的全部新增行查某个字面（waitForTimeout / retries / 旧标识符）时
 occurrences:
   - origin: fix-routes-wallclock-timing
     date: '2026-12-29'
     evidence: '~/.local/share/dsh-handoff/fix-routes-wallclock-timing/evidence/impl/t2/attempt1/t2-gate-defect.txt（第 95 行原文与复现 count=1）；modify c82c5671；~/.local/share/dsh-handoff/fix-e2e-request-count-flakes/evidence/impl/scripts/deviations.md（门缺陷 #1 / #2）'
+  - origin: fix-test-tmpdir-cleanup
+    date: '2026-12-31'
+    evidence: fix-test-tmpdir-cleanup t1 attempt2（@d80a3a25 2026-12-31 09:02:03，T1_EXIT=1）停在 python 第 32 行 assert not any('waitForTimeout' in l for l in added)：git diff 29e09718 -- 全部新增行里唯一命中是 tasks.yaml 里 t1 门命令自己这一行，8 个源文件 0 命中；attempt1 停在更早的 rmSync( 计数断言把它遮住；modify 3428184b 把 diff 限定为 -- src/ android/，attempt3 TC_T1_OK。证据：~/.local/share/dsh-handoff/fix-test-tmpdir-cleanup/evidence/impl/t1/t1-attempt2-gate.log、evidence/impl/t1/t1-attempt3-cmd.txt、evidence/impl/scripts/deviations.md（#3）

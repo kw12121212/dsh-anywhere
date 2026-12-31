@@ -1,7 +1,7 @@
 // 仅供测试：临时证书、扮演家里的真实 TLS 服务（规则照 tools/dsh-authgw）、内存里的保险箱与会话罐。
 import { createPublicKey, generateKeyPairSync, verify } from 'node:crypto'
 import type { KeyObject } from 'node:crypto'
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs'
 import { createServer } from 'node:https'
 import type { Server } from 'node:https'
 import type { IncomingMessage } from 'node:http'
@@ -353,5 +353,10 @@ export class Computer {
       .sort()
       .map((f) => `${f}\n${readFileSync(join(this.dir, f), 'utf8')}`)
       .join('\n')
+  }
+
+  // 用完删掉这台电脑的临时目录；由测试的 afterEach 或用例末调用。共用同一个目录的实例只由创建者删一次。
+  dispose(): void {
+    rmSync(this.dir, { recursive: true, force: true })
   }
 }

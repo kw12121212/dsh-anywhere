@@ -15,7 +15,10 @@ beforeEach(async () => {
   home = await FakeHome.start()
   pc = new Computer(home)
 })
-afterEach(() => home.close())
+afterEach(() => {
+  home.close()
+  pc.dispose()
+})
 
 const OLD = '0011223344556601'
 const NEW = '0011223344556602'
@@ -71,6 +74,7 @@ describe('远程登记的保存与回滚（bind-by-paste、enrollment-checked）
     home.ackReply = (ok) => ({ status: 200, body: JSON.stringify({ ...ok, activated: false }) })
     expect(await reasonOf(fresh.bind(REMOTE_CODE).run(ignore))).toBe('not-confirmed')
     expect(fresh.config).toBeNull()
+    other.dispose()
   })
 
   it.each([
