@@ -67,7 +67,7 @@ sections:
         assert 'expect(stdoutOut).not.toContain(n)' in st and 'expect(stderrOut).not.toContain(n)' in st and 'expect(consoleOut).not.toContain(n)' in st
         ha = open('e2e/home-access.spec.ts').read()
         assert 'output' not in ha
-        assert ha.count('stdout: string[]') == 1 and ha.count('stderr: string[]') == 1
+        assert ha.count('stdout: string[]') == 2 and ha.count('stderr: string[]') == 2
         assert 'stdout.push(stdoutDecoder.write(d))' in ha and 'stderr.push(stderrDecoder.write(d))' in ha
         assert 'return { app, page, stdout, stderr }' in ha
         assert 'const { app, page, stdout, stderr } = await launch(userData)' in ha
@@ -119,7 +119,7 @@ sections:
         st = open('e2e/pixel-settings.spec.ts').read()
         assert 'mainStd:' not in st and 'mainStd,' not in st and 'mainStd.push' not in st and 'mainStd.join' not in st and st.count('mainStdout') == 5 and st.count('mainStderr') == 5 and 'joinedOut' not in st
         ha = open('e2e/home-access.spec.ts').read()
-        assert 'output' not in ha and ha.count('stdout: string[]') == 1 and ha.count('stderr: string[]') == 1 and 'return { app, page, stdout, stderr }' in ha
+        assert 'output' not in ha and ha.count('stdout: string[]') == 2 and ha.count('stderr: string[]') == 2 and 'return { app, page, stdout, stderr }' in ha
         for f, n in {'e2e/pixel-chat-ops.spec.ts': 10, 'e2e/pixel-manage-tools.spec.ts': 8, 'e2e/pixel-settings.spec.ts': 8, 'e2e/home-access.spec.ts': 8}.items():
             assert open(f).read().count("test('") == n, f
         lines = open('/home/wx766/.local/share/dsh-handoff/fix-e2e-secret-scan-split-streams/evidence/impl/repro-e2e-secret-scan-split-streams.log').read().splitlines()
