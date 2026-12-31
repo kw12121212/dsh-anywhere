@@ -24,3 +24,10 @@
 日志的 vitest 段里有「像素图集校验失败」「原型图不一致」字样，是校验脚本负向用例的预期输出。
 
 未跑完整 e2e：留到 1.28.2 发版前。没有在真实的 Windows 同机环境验证。
+
+## 合入最新 dev 后重跑（归档前）
+
+- 被测提交：`eb1b6ee953ac4b3a288f7384c52e5dd4cade8fe2`，即本分支合入 dev `47ac595f`（`fix-android-anchor-quick-bottom`）后的合并提交，合并无冲突，本单仍是 16 个文件
+- 命令：同一条 590B 命令（sha256 前缀 `b151f0513cd0164a`），默认 umask；21:24:20 到 21:28:47，**退出码 0**，只跑一次，前后工作树干净
+- vitest 190 个文件、2733 条全过，行覆盖 90.18%；Android core BUILD SUCCESSFUL，157 个文件、1611 条、0 失败；Go 5 项 ok（均为缓存结果，输入没有变化）；像素 6 项通过
+- 原始日志：仓外 `~/.local/share/dsh-handoff/fix-speed-test-lan-loopback/evidence/regression-after-dev-merge.log`（0600，不入库）
