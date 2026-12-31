@@ -9,6 +9,9 @@ decisions:
   register-and-cleanup:
     decision: Go 侧登记到 fake world 的 `mktemp-created` 文件、`t.Cleanup` 删 `/tmp/dsh-access.` 前缀目录；Kotlin 侧列表 + `@AfterEach` `deleteRecursively()`
     rationale: mktemp 返回路径必须保持 `/tmp/dsh-access.XXXXXX`（脚本模板会校验、不能改到 fake world 下）；登记后由测试 cleanup 删，断言失败也会执行；`t.TempDir` 的清理晚于 `t.Cleanup`（LIFO），读登记文件时 `l.w` 还在。
+  await-writes-before-cleanup:
+    decision: '`ReadingAnchorStore` 加 `internal fun awaitWrites()`（`writer.submit {}.get()`），`HydrationAnchorTest` 登记每个 store，`@AfterEach` 先对所有 store `awaitWrites()` 再删 `tmpDirs`'
+    rationale: 根因：`save`/`purgeOtherOrigins`/`clearAll` 把写盘投到单线程 daemon executor，`write()` 会在父目录被删后重建目录；`purgeKeepsSameOriginAuthority` 一个用例排 4 个写任务，`@AfterEach` 删目录后写线程若尚未跑完会重建（改后 4 轮 +1/0/+1/+1，漏的全是 `p5-purge*`，其余 36 个用例只 save 一次不漏）；团队禁止 `waitForTimeout` 式等待，往同一 executor 投空任务并 `.get()` 是确定性排空。
 alternatives:
   - option: 把假 `mktemp` 建到 fake world 下的 tmp 目录
     reason: '`40-relay-server.sh:9` 校验 `^/tmp/dsh-access\.[A-Za-z0-9]+$`，改位置要么破坏断言要么得改产品模板（超出 L1）。'
@@ -19,3 +22,4 @@ risks:
   - '`HydrationAnchorTest.store()` 每次调用都建目录（部分测试调多次），列表要每次 push；`@AfterEach` 后清空列表。'
   - app 单测需 gitignored 的 `android/app/libs/tstunnel.aar`（`scripts/build-android-tstunnel.mts` 生成）；新 worktree 无此文件，门里若缺则从主仓复制（未跟踪文件、不进 git 树）；如不可用改用 `node scripts/build-android-tstunnel.mts`（慢）。
   - t2 per-change 590B 回归可能撞外部争用或既有偶发；遇争用留证等窗，失败停手回报，最多一次重跑须架构师裁决。
+  - '`awaitWrites()` 依赖写 executor 未 shutdown（类无 shutdown、单线程 FIFO），必然完成；若未来给 executor 加 shutdown 需同步调整。t1 的 app 测试须多轮（10 轮 `--rerun`，每轮约 2s）核 `/tmp/p5*` 增量 0——单轮可能撞不上间歇泄漏（改前 4 轮 +1/0/+1/+1）。'
