@@ -19,10 +19,15 @@ import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicInteger
+import javax.net.ssl.ExtendedSSLSession
 import javax.net.ssl.KeyManagerFactory
+import javax.net.ssl.SNIHostName
+import javax.net.ssl.SNIMatcher
+import javax.net.ssl.SNIServerName
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLServerSocket
 import javax.net.ssl.SSLSocketFactory
+import javax.net.ssl.StandardConstants
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509KeyManager
 import javax.security.auth.x500.X500Principal
@@ -115,17 +120,23 @@ internal object TestPki {
     val deviceKey: X509KeyManager by lazy { keys(deviceLeaf).first { it is X509KeyManager } as X509KeyManager }
 
     /** 扮演系统信任：只认公共根。 */
-    val systemFactory: SSLSocketFactory by lazy { SSLContext.getInstance("TLS").apply { init(null, trust(publicRoot), null) }.socketFactory }
+    val systemFactory: SSLSocketFactory by lazy { newSystemFactory() }
+    fun newSystemFactory(): SSLSocketFactory = SSLContext.getInstance("TLS").apply { init(null, trust(publicRoot), null) }.socketFactory
 
     val trust: TlsTrust by lazy { TlsTrust(listOf(homeRoot, backupRoot), deviceKey, systemFactory) }
 
     fun serverContext(leaf: KeyStore): SSLContext = SSLContext.getInstance("TLS").apply { init(keys(leaf), trust(deviceRoot), null) }
 }
 
-/** 扮演家里（或冒充者）的一个 HTTPS 入口，记录收到的请求与设备证书。 */
+/**
+ * 扮演家里（或冒充者）的一个 HTTPS 入口，记录收到的请求与设备证书。[rejectSni] 时拒绝带 SNI 的握手；
+ * [persistent] 时同一条连接上可以连续请求。
+ */
 internal class TestHome(
     leaf: KeyStore = TestPki.homeLeaf,
     private val handshakeDelayMs: Long = 0,
+    rejectSni: Boolean = false,
+    private val persistent: Boolean = false,
     private val respond: (request: String) -> String = { ok("hi") },
 ) : AutoCloseable {
     val requests = CopyOnWriteArrayList<String>()
@@ -133,8 +144,17 @@ internal class TestHome(
     val clientLeaves = CopyOnWriteArrayList<X509Certificate>()
     @Volatile var accepted = 0
 
+    /** 每次完成的握手一项：客户端发来的 SNI，没有发就是空列表。 */
+    val sni = CopyOnWriteArrayList<List<String>>()
+
     private val server = (TestPki.serverContext(leaf).serverSocketFactory.createServerSocket(0, 50, InetAddress.getByName("127.0.0.1")) as SSLServerSocket)
-        .apply { wantClientAuth = true }
+        .apply {
+            wantClientAuth = true
+            if (rejectSni) {
+                val nothing = object : SNIMatcher(StandardConstants.SNI_HOST_NAME) { override fun matches(name: SNIServerName) = false }
+                sslParameters = sslParameters.apply { sniMatchers = listOf(nothing) }
+            }
+        }
     val port: Int get() = server.localPort
 
     init {
@@ -147,21 +167,24 @@ internal class TestHome(
                         runCatching {
                             Thread.sleep(handshakeDelayMs)
                             c.startHandshake()
+                            sni += (c.session as ExtendedSSLSession).requestedServerNames.map { (it as SNIHostName).asciiName }
                             val leaf = runCatching { c.session.peerCertificates[0] as X509Certificate }.getOrNull()
                             clientCertificates += leaf?.subjectX500Principal?.name.orEmpty()
                             leaf?.let { clientLeaves += it }
                             val input = c.inputStream
-                            val head = StringBuilder()
-                            while (!head.endsWith("\r\n\r\n")) {
-                                val b = input.read()
-                                if (b < 0) return@runCatching
-                                head.append(b.toChar())
-                            }
-                            // 有正文时一并读入，请求原文 = 头部 + 正文
-                            val length = Regex("(?i)\\r\\nContent-Length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
-                            head.append(String(input.readNBytes(length)))
-                            requests += head.toString()
-                            c.outputStream.apply { write(respond(head.toString()).toByteArray()); flush() }
+                            do {
+                                val head = StringBuilder()
+                                while (!head.endsWith("\r\n\r\n")) {
+                                    val b = input.read()
+                                    if (b < 0) return@runCatching
+                                    head.append(b.toChar())
+                                }
+                                // 有正文时一并读入，请求原文 = 头部 + 正文
+                                val length = Regex("(?i)\\r\\nContent-Length: (\\d+)").find(head)?.groupValues?.get(1)?.toInt() ?: 0
+                                head.append(String(input.readNBytes(length)))
+                                requests += head.toString()
+                                c.outputStream.apply { write(respond(head.toString()).toByteArray()); flush() }
+                            } while (persistent)
                         }
                     }
                 }

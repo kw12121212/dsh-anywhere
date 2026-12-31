@@ -23,6 +23,8 @@ dependencies {
     // 二维码点阵（dsbot-im-bridges 微信扫码登录）：纯 Java、无传递依赖，版本钉死
     implementation("com.google.zxing:core:3.5.3")
     testImplementation(kotlin("test"))
+    // Android 用的 TLS 库，与 JDK 自带的行为不同（RelaySniTest）；只用于测试
+    testImplementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2")
     testImplementation(platform("org.junit:junit-bom:5.13.4"))
     testImplementation("org.junit.jupiter:junit-jupiter")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher")
