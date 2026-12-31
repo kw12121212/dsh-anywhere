@@ -82,7 +82,7 @@ sections:
            成功后套目录断言（只剩正式 APK 与已取回的 `.sha256`，无 `.part`/`.part.meta`/`.part.resume`）；校验失败后无残留；测试都要在 `@AfterTest` 清理临时目录。现有 `UpdateDownloaderTest`（流式进度测试改为新接口）与语义保持通过；`UpdateDownloader.kt` 的 onHead 回调、meta 清理、`.part` 留存在测试里直接验证。
         5. 运行下面命令（Android core 全量测试、XML 零失败、新测试类 ≥14 条且包含全部点名标题、日志 0600），输出 `RESUME_CORE_OK`；提交后 `strict-spec-cli apply fix-android-update-resume` 标记。基线（实现前实跑）：缺少新测试/新符号，rc=1（0 输出）。
         补充（第 2 轮预审 NIT，实现时照做）：200 截断重写时先截断 `.part`、再写新的 `.part.meta`、最后写正文（避免中途被杀留下旧字节配新 ETag）；`.sha256` 取回也走同一个先响应头接口（不续传），但不使用清单 size 校验，size 只约束 APK 资产；全新下载在响应头阶段发现 size 不符时抛 `VerificationFailed`（不自动重下、不回调）；成功后套目录断言并清理元数据；测试需覆盖这些行为（在 `manifestSizeMismatchRestartsFromZeroOnce` 等中体现）。若 `dev` 在本单期间前进合并了其它改动，回归数字可能变化，届时经 `/strict-spec-modify` 更新计数，不得私自放宽断言。
-      status: pending
+      status: complete
       command: |
         set -euo pipefail
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
