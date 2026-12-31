@@ -322,11 +322,11 @@ rules:
         - 每个网络回调先 incrementAndGet 再按代际丢弃旧事件（状态一起丢）；旧网络 onLost 把 lastNetwork 覆盖成 available=false/ifname="" 再刷新隧道；在共享 scheduler 上同步调用 rebuildIfStale；onRetryTick 见 networkAvailable=false 直接 return WaitingNetwork；onRetryTick 只探活不刷新网卡快照；探测任务调 onNetworkChanged 重放旧状态；把 onOfflineQueued 挂在 queueOffline 返回 true 上；群聊在线发送走 rpcCall 但只给 api send 的 Failure 接回调
   tls-only-in-connector:
     strength: MUST
-    statement: core 手写的 TLS 只在连接入口 Connector.kt 与 TlsTrust.kt 里创建和握手，并在握手前启用 HTTPS 主机名校验；其他文件不得调用 SSLSocketFactory.createSocket、SSLContext、startHandshake 或自建 TrustManager。旧构造方式接收或默认取用系统 SSLSocketFactory、以及 UpdateDownloader 使用的平台 HttpURLConnection 不在本条范围
-    rationale: 原先三处各写一遍 TLS 分层，任何一处漏掉主机名校验或用错信任都不易察觉
+    statement: core 手写的 TLS 只在连接入口 Connector.kt 与 TlsTrust.kt 里创建和握手；非公网中转路线在握手前启用 HTTPS 主机名校验。公网中转路线为省略 SNI 以 IP 字面量作对端名，不以 endpointIdentificationAlgorithm 核对主机名，改由 TlsTrust.kt 内按规范主机名绑定的 X509ExtendedTrustManager 在握手内核对叶证书 SAN 的 dNSName 精确等于规范主机名（忽略大小写、不支持通配符、不看 CN），并同证书链校验一起完成；该例外仅限公网中转路线。relay 的省略 SNI 与绑定主机名由 Connector.kt 的 relay 专用入口 layerRelayTls（内部取 TlsTrust.kt 的 boundHome 绑定工厂）共同保证；调用方不得只省略 SNI 而绕过主机名核对。其他文件不得调用 SSLSocketFactory.createSocket、SSLContext、startHandshake 或自建 TrustManager。旧构造方式接收或默认取用系统 SSLSocketFactory、以及 UpdateDownloader 使用的平台 HttpURLConnection 不在本条范围
+    rationale: relay 路线在 Conscrypt 上无法通过空 serverNames 省略 SNI，必须用 IP 字面量作对端名；此时 endpoint identification 无法按 DNS 规范主机名校验，等价的主机名核对在 TlsTrust 的绑定 TrustManager 内完成；省略 SNI 与绑定主机名由 Connector.kt 的 layerRelayTls 成对保证，仍保证 TLS 创建/握手只在 Connector.kt/TlsTrust.kt 两处；relay 的错误主机名断言在 RelaySniTest。
     enforcement:
       method: test
-      detail: ConnectorTest 扫描 android/core/src/main/kotlin 下所有 .kt 源码（跳过注释行），只按完整路径放行 work/keepwriting/core/Connector.kt 与 TlsTrust.kt；另以错误主机名与错误签发者的真实握手断言失败
+      detail: ConnectorTest 扫描 android/core/src/main/kotlin 下所有 .kt 源码（跳过注释行），只按完整路径放行 work/keepwriting/core/Connector.kt 与 TlsTrust.kt，并保留既有错误主机名/错误签发者握手断言；relay 省略 SNI 路径的绑定 TrustManager 主机名/CA 拒绝断言在 RelaySniTest（见 relay-tls-omits-sni 与 home-route-selection#relay-omits-sni）。
   device-checks-name-the-device:
     strength: MUST
     statement: 在 Android 设备上安装、运行仪器测试或改动系统设置的脚本与命令，必须逐条写明目标设备的序列号（adb -s），没有给出序列号时拒绝运行；不得使用 connectedAndroidTest 等会作用于全部已连接设备的 Gradle 任务。只在模拟器或指定的测试机上改动锁屏等系统设置，结束后恢复
@@ -395,3 +395,10 @@ rules:
         - MarkdownText(text, surface = MaterialTheme.colorScheme.surfaceContainer)（StreamingBubble）；MarkdownText(brief.text, onCopyBlock = onCopyBlock, onOpenLink = onOpenLink, surface = MaterialTheme.colorScheme.surfaceVariant)（TaskBriefCard）。
       bad:
         - MarkdownText(text) 依赖缺省 surface 渲染在 surfaceContainer 气泡里；表格动作按钮 color = MaterialTheme.colorScheme.primary 直接当文字色。
+  relay-tls-omits-sni:
+    strength: MUST
+    statement: Android 连接入口（Connector.kt/TlsTrust.kt）对公网中转（RouteKind.RELAY）路线的 TLS 握手必须省略 SNI：以 IP 字面量作 createSocket 的对端名（JSSE 侧可同时把 serverNames 置空），不得发送规范主机名或伪造名称；同时必须仍按既有家里根/备用根与设备证书规则校验证书链，并在握手内由绑定规范主机名的 TrustManager 精确核对叶证书 SAN 的 dNSName 与配置的规范主机名一致（忽略大小写，不支持通配符、不看 CN）；该省略仅用于 RELAY 路线（含经 HomeConnector 的 dsh、发现/更新/诊断与 HomeSpeedTest 的 relay 测速探针），局域网、Tailscale、登记、DirectConnector 等其它连接保持原 SNI 与 HTTPS 主机名校验行为；relay 省略 SNI 与 hostname 绑定必须由同一个 relay 专用 TLS 入口保证（入口内部取绑定规范主机名的工厂），调用方不得只省略 SNI 而绕过主机名核对；不得关闭主机名校验、放宽证书链或引入系统信任 fallback。
+    rationale: Conscrypt（Android 8–16）忽略空 serverNames 列表、仍按 createSocket 的 host 发 SNI，实测原做法对拒绝 SNI 的服务端无效；改以 IP 字面量作对端名在各版本 Conscrypt 与 JSSE 上都不发 SNI，并由 TlsTrust 绑规范主机名的 TrustManager 在握手内核对 SAN 与家里根链，校验不降级；省略 SNI 与绑定主机名由同一 relay 专用入口保证，避免调用方配错工厂；只改 relay 保持其它路线不变。
+    enforcement:
+      method: test
+      detail: RelaySniTest 在 SunJSSE 与 Conscrypt 2.5.2 上各用本地 TLS 服务端观察 ExtendedSSLSession.requestedServerNames：服务端在 Conscrypt 置顶之前建好，断言确有一次握手记录且 SNI 为空；relay（dsh/发现/测速）无 SNI，LAN/Tailscale 与既有登记路径仍为规范主机名；测速含错误主机名反例；模拟拒绝带 SNI 的服务端上 relay 可完成握手；无 SNI 时错误 SAN 与错误 CA 仍按 untrusted 拒绝且不发送请求；ConnectorTest 仍只允许 Connector.kt/TlsTrust.kt 创建 TLS；android/core/build.gradle.kts 仅加测试依赖 conscrypt-openjdk-uber:2.5.2。
