@@ -1009,7 +1009,7 @@ categories:
     join-166f8a:
       title: 流式块拼日志再查子串的断言不得插分隔符：join 换行会把跨块哨兵隔断成假绿
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/join-166f8a.yaml
     lesson-0e0dc0:
       title: 变异演练不要写成无限循环；超时必须结束整个进程组，并确认没有残留子进程
