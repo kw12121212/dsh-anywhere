@@ -56,7 +56,7 @@ sections:
   Verification:
     scope-and-clean-gate:
       text: 范围与干净树门：全部提交后跑。改动只能是 TestPki.kt 与本 change 目录；TestPki.kt 只能是挪动行。
-      status: pending
+      status: complete
       command: |-
         set -euo pipefail
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-testpki-record-order"
