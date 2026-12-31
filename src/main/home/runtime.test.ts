@@ -60,6 +60,7 @@ beforeEach(async () => {
 afterEach(() => {
   running.forEach((r) => r.close())
   home.close()
+  pc.dispose()
 })
 
 async function runtime(roots = [homeCA.cert]): Promise<HomeRuntime> {
@@ -495,16 +496,21 @@ describe('路线失败的说明', () => {
 
 describe('测试替身只在未打包时生效（desktop-secrets-need-os-keyring）', () => {
   it('打包后忽略开关', async () => {
-    const path = join(mkdtempSync(join(tmpdir(), 'ov-')), 'o.json')
-    writeFileSync(path, JSON.stringify({ roots: ['x'], dial: { 'a:1': 2 } }))
-    expect(testHomeOverrides(true, [`${TEST_HOME_ARG}${path}`])).toBeNull()
-    expect(testHomeOverrides(false, [])).toBeNull()
-    const o = testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!
-    expect(o.dial).toEqual({ 'a:1': 2 })
-    const sealed = await o.vault!.seal('秘密')
-    expect(sealed.toString('utf8')).not.toContain('秘密')
-    expect(await o.vault!.open(sealed)).toBe('秘密')
-    writeFileSync(path, JSON.stringify({ roots: [], dial: {}, systemVault: true }))
-    expect(testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!.vault).toBeNull()
+    const root = mkdtempSync(join(tmpdir(), 'ov-'))
+    const path = join(root, 'o.json')
+    try {
+      writeFileSync(path, JSON.stringify({ roots: ['x'], dial: { 'a:1': 2 } }))
+      expect(testHomeOverrides(true, [`${TEST_HOME_ARG}${path}`])).toBeNull()
+      expect(testHomeOverrides(false, [])).toBeNull()
+      const o = testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!
+      expect(o.dial).toEqual({ 'a:1': 2 })
+      const sealed = await o.vault!.seal('秘密')
+      expect(sealed.toString('utf8')).not.toContain('秘密')
+      expect(await o.vault!.open(sealed)).toBe('秘密')
+      writeFileSync(path, JSON.stringify({ roots: [], dial: {}, systemVault: true }))
+      expect(testHomeOverrides(false, [`${TEST_HOME_ARG}${path}`])!.vault).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 })

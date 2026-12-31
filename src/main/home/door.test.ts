@@ -27,6 +27,7 @@ beforeEach(async () => {
 afterEach(() => {
   door.close()
   home.close()
+  pc.dispose()
 })
 
 const token = (secret = door.secret): string => `Proxy-Authorization: Basic ${Buffer.from(`${DOOR_USER}:${secret}`).toString('base64')}\r\n`

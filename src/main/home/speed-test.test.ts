@@ -448,7 +448,10 @@ describe('装进 HomeAccess', () => {
     testing = false
     notified = 0
   })
-  afterEach(() => home.close())
+  afterEach(() => {
+    home.close()
+    pc.dispose()
+  })
 
   // 平时连家里；测速期间的拨号都到 gateway。
   async function bound(): Promise<HomeAccess> {

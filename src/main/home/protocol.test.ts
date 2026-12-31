@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, readFileSync, statSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -55,17 +55,22 @@ describe('一行配置（与 Android 共用向量）', () => {
   })
 
   it('保存后可读回，文件与目录只有当前用户能用', () => {
-    const dir = join(mkdtempSync(join(tmpdir(), 'cfg-')), 'home')
-    const store = new ServiceConfigStore(dir)
-    expect(store.load()).toBeNull()
-    store.save(parseServiceConfig(LINE).config)
-    expect(store.load()?.line).toBe(LINE)
-    if (process.platform !== 'win32') {
-      expect(statSync(dir).mode & 0o777).toBe(0o700)
-      expect(statSync(join(dir, ServiceConfigStore.FILE)).mode & 0o777).toBe(0o600)
+    const root = mkdtempSync(join(tmpdir(), 'cfg-'))
+    const dir = join(root, 'home')
+    try {
+      const store = new ServiceConfigStore(dir)
+      expect(store.load()).toBeNull()
+      store.save(parseServiceConfig(LINE).config)
+      expect(store.load()?.line).toBe(LINE)
+      if (process.platform !== 'win32') {
+        expect(statSync(dir).mode & 0o777).toBe(0o700)
+        expect(statSync(join(dir, ServiceConfigStore.FILE)).mode & 0o777).toBe(0o600)
+      }
+      store.clear()
+      expect(store.load()).toBeNull()
+    } finally {
+      rmSync(root, { recursive: true, force: true })
     }
-    store.clear()
-    expect(store.load()).toBeNull()
   })
 })
 

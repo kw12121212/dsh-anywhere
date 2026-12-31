@@ -34,7 +34,10 @@ beforeEach(async () => {
   home = await FakeHome.start()
   pc = new Computer(home)
 })
-afterEach(() => home.close())
+afterEach(() => {
+  home.close()
+  pc.dispose()
+})
 
 const READY = { kind: 'ready' }
 const problem = (kind: string, more: object = {}): object => ({ kind: 'problem', problem: { kind, ...more } })
@@ -130,6 +133,7 @@ describe('绑定（bind-by-paste、enrollment-checked）', () => {
     const other = new Computer(stranger)
     expect(await reasonOf((await other.access()).bind(CODE).run(ignore))).toBe('not-home')
     expect(stranger.seen).toEqual([])
+    other.dispose()
     stranger.close()
   })
 
@@ -205,6 +209,7 @@ describe('绑定（bind-by-paste、enrollment-checked）', () => {
     expect(await reasonOf(first.bind(CODE).run(ignore))).toBe('save-failed')
     expect(existsSync(join(fresh.dir, 'service-config.json'))).toBe(false)
     expect(first.config).toBeNull()
+    fresh.dispose()
   })
 
   it('同一个家的一行地址只更新地址，别的家不接受', async () => {
