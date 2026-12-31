@@ -155,7 +155,7 @@ sections:
         - M17 网络变化/偏好变化或新 open 取消在途尝试 → `concurrent opens keep their own lan attempts and cleanup`（及既有在途不改写选择的 routes 测试）红
         另确认 `npm run typecheck`、`npx vitest run src/main/home/speed-test.test.ts src/main/home/relay-sni.test.ts src/main/home/lan-loopback.test.ts src/main/home/routes.test.ts src/renderer/src/home.test.ts src/renderer/pixel/HomeRouteSettings.test.tsx` 全绿且 `git status --porcelain` 为空。提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
         基线（修订后实现前实跑本任务命令）：rc=1（变异日志不存在）。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback"
         set -e
