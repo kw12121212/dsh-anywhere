@@ -1,0 +1,25 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-anchor-quick-bottom
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 修 Android 聊天滚动锚点的一处小缺口（`fix-android-anchor-persist-on-scroll` R2 NIT 1）：`android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt` 的 400ms 防抖保存 `LaunchedEffect(chatId, listState)` 收集块里，`wasAway` 只在防抖结束后才置 true——「恢复/离底后不到 400ms 就回到底部并停留」时 `wasAway` 仍为 false，不会写贴底，旧锚点留在磁盘（停在页内被杀，下次回到旧位置）。改法：把 `if (awayNow) wasAway = true` 提到 `delay(ANCHOR_PERSIST_DEBOUNCE_MS)` 之前（离底一出现就记下，不等防抖结束），防抖后 `if (awayNow) { if (key != null) latestOnSave(false, key, offset) } else if (wasAway) { latestOnSave(true, null, 0); wasAway = false }`；`wasAway 守卫（R1 B1：首帧与从未离底不落盘）`行为保持。顺手订正同文件 R2 NIT 2 的一行注释（首可见项不是消息行时举例删掉「时间分隔」——时间分隔也是列表行；改为「底部锚点、流式、活动行、发送箱这类项」）。
+    - 证据（`~/.local/share/dsh-handoff/fix-android-anchor-quick-bottom/evidence/impl/`）：`repro-android-anchor-quick-bottom.log`（严格整行标记 `QB_OLD_11_S12` / `QB_NEW_11_BOTTOM` / `QB_OTHERS_SAME` / `QB_ALL_OK`）、探针脚本 `probe/run-probe.sh`、原件 `repro/`。
+  why:
+    - '`fix-android-anchor-persist-on-scroll` R2 NIT 1（记残余不修）原文：「恢复或离底后不到 400ms 就回到底部并停留，此时 `wasAway` 还没置 true、不会写贴底，旧锚点留在磁盘；停在页内被杀，下次回到旧位置。改前也这样，正常离开时 `onDispose` 会写对。把 `wasAway = true` 提到 `delay` 之前即可修，但为此重跑 t2 不值得。」NIT 2：源码注释「如底部锚点 / 时间分隔」有一半不对——时间分隔也是列表行（key 是 Long，偏移不取 0）；真正取 0 的是底部锚点、流式、活动行、发送箱这类项。本单正好动这个文件，一并改。'
+scope:
+  in:
+    - '`android/app/src/main/kotlin/work/keepwriting/dshanywhere/ChatScrollSupport.kt`：`LaunchedEffect(chatId, listState)` 的 `.collectLatest { (awayNow, key, offset) ->` 块改为：先 `if (awayNow) wasAway = true`（加一行注释说明离底一出现就记下、不等防抖结束）再 `delay(ANCHOR_PERSIST_DEBOUNCE_MS)`；防抖后 `if (awayNow) { if (key != null) latestOnSave(false, key, offset) } else if (wasAway) { latestOnSave(true, null, 0); wasAway = false }`（删掉原来防抖后才 `wasAway = true` 的那句与 `if (awayNow && key != null)` 写法）；上方注释可按实情补一句「离底一出现就置 wasAway（含不到 400ms 就回底）」。第 157 行注释「（如底部锚点 / 时间分隔）」→「（底部锚点、流式、活动行、发送箱这类项）」。`ANCHOR_PERSIST_DEBOUNCE_MS = 400L` 不动；`onDispose` 即时保存不动；其余一字不动。'
+    - JVM 探针回放（复用 `fix-android-anchor-persist-on-scroll` R2 的抽取法：从源码原样抽出 `LaunchedEffect(chatId, listState) { ... }` 块、塞进 `FakeUi.persist_*`、真实 `ChatController`/`RoomChatController`/`ReadingAnchorStore`、假列表布局，跑 15 个场景）：old（`git show ce9203d7:...ChatScrollSupport.kt` 的块）与 new（worktree 的块）各跑 chat/room 两模式；断言 **old 场景 11「restored, jump to latest within 200ms, kill」= `s12`**（旧锚点残留 = 缺口复现，`QB_OLD_11_S12`）；**new 场景 11 = `BOTTOM`**（修复，`QB_NEW_11_BOTTOM`）；其余 14 个场景（1、2、3、4、5、6、7、8、09、10、12、13、14、15）new 与 old 完全一致（含「1 anchor in first page, kill +700ms | s12」= B1 守卫不被覆写，`QB_OTHERS_SAME`）→ `QB_ALL_OK`。原件 `repro/`、脚本 `probe/run-probe.sh`、日志 `repro-android-anchor-quick-bottom.log`；4 个整行标记各恰 1。
+    - '`scripts/android-anchor-persist-on-scroll.test.mts`（上一单的源码文本守卫，方案缺口 modify 放行）：`anchor-scroll-debounce-save` 的 `inOrder` 7 个片段按新顺序改——`''if (awayNow) wasAway = true'',` → `''delay(ANCHOR_PERSIST_DEBOUNCE_MS)'',` → `''if (awayNow) {'',` → `''if (key != null) latestOnSave(false, key, offset)'',` → `''else if (wasAway) {'',` → `''latestOnSave(true, null, 0)'',` → `''wasAway = false'',`；同步用例标题与 inOrder 标签；其余 2 个 it 一字不动（缺失或顺序不符仍红）。'
+  out:
+    - 不做其它残余（`ChatPanel.test.tsx:252` 偶发未复现、`waitForApiQuiet` 启发式、`pixel-office:231` 只读订阅、`pixel-offline.test.ts` 60s 预算、`pixel-chat-ops.spec.ts` `waitForTimeout(1500)`、`mode-switcher`、`dsh-authgw` pty 偶发等）；不发版、不动维护群 1.28.0/1.28.1 线与 Mac 桌面远程绑定；不动别群 candidate worktree；不用模拟器/真机。
+    - 不改其它行为（`onDispose` 即时保存、防抖 400ms、`distinctUntilChanged`、`wasAway` 首帧/从未离底不落盘守卫、恢复/水合锚点不被覆写——其余 14 场景行为不变）；不改 `ChatController`/`RoomChatController`/`ReadingAnchorStore`/其它 Kotlin 或 TS 文件（`src/`、`core/`、`e2e/`、`android/core/` 零改动；`scripts/` 只放行 `android-anchor-persist-on-scroll.test.mts` 守卫测试按新顺序同步，其余 `scripts/` 零改动）；不改 `HydrationAnchorTest`（`@Test` 37 不变）；不新增依赖。
+unchanged_behavior:
+  - 首帧与从未离底不落盘（B1 守卫）；锚点恢复/水合未完成时不被贴底覆写（探针场景 1/4/5/6/7/8 与 old 相同）；离底停留 ≥400ms 保存行 key + 偏移（场景 2/13/14）；离底、回底再离底（场景 09）；连续滚动停止后（15）；`onDispose` 即时保存；`@Test` 37。
+  - 新口径照旧：`config.yaml` 完整命令 622B（sha256 `205db76f…`）不动、per-change 590B（sha256 `b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7`）原样用于 t2 与主仓回归（无完整 e2e，完整 e2e 留发版前）；本单不改 e2e spec，t1 不跑 e2e；t2 期望按基点 `ce9203d7` 实况：vitest **190 文件 / 2717 tests**、core **157/1611/0**、Go 5、像素 6 项、verify 2/2。

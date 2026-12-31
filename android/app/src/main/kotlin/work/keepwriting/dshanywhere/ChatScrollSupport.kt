@@ -158,7 +158,8 @@ fun BoxScope.ChatScrollSupport(
     // 最新阅读位置从未落盘、重启后贴底。停止滚动约 400ms 后按「是否贴底 / 最靠底可见行 key + 偏移」保存，
     // 值未变不重发（distinctUntilChanged），与 onDispose 的保存口径一致；onDispose 即时保存仍保留。
     // wasAway 守卫（R1 B1）：首帧与从未离底时不落盘——此时持久化锚点的恢复 / 水合可能尚未完成，无条件写贴底会把待恢复的
-    // 锚点覆写成贴底；只有离底保存过、再回到底部时才存贴底。
+    // 锚点覆写成贴底；只有离过底、再回到底部时才存贴底。离底一出现就置 wasAway（含不到 400ms 就回底：防抖被回底取消也不丢，
+    // fix-android-anchor-quick-bottom），不等防抖结束才记。
     LaunchedEffect(chatId, listState) {
         var wasAway = false
         snapshotFlow {
@@ -166,16 +167,17 @@ fun BoxScope.ChatScrollSupport(
             val firstIdx = listState.firstVisibleItemIndex
             val firstInfo = info.visibleItemsInfo.firstOrNull { it.index == firstIdx }
             val key = (firstInfo?.key as? Long) ?: info.visibleItemsInfo.firstOrNull { it.key is Long }?.key as? Long
-            // 首可见项不是消息行（如底部锚点 / 时间分隔）时偏移按 0，与 onDispose 的口径一致
+            // 首可见项不是消息行（底部锚点、流式、活动行、发送箱这类项）时偏移按 0，与 onDispose 的口径一致
             val offset = if (firstInfo?.key is Long) listState.firstVisibleItemScrollOffset else 0
             Triple(away, key, offset)
         }
             .distinctUntilChanged()
             .collectLatest { (awayNow, key, offset) ->
+                // 离底一出现就记下，不等防抖结束
+                if (awayNow) wasAway = true
                 delay(ANCHOR_PERSIST_DEBOUNCE_MS)
-                if (awayNow && key != null) {
-                    latestOnSave(false, key, offset)
-                    wasAway = true
+                if (awayNow) {
+                    if (key != null) latestOnSave(false, key, offset)
                 } else if (wasAway) {
                     latestOnSave(true, null, 0)
                     wasAway = false
