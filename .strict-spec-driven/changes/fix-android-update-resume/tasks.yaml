@@ -226,7 +226,7 @@ sections:
         合并前 per-change 回归（配置命令去掉完整 e2e，590B；按老板口径普通变更不做完整 e2e，完整 e2e 留 1.28.3 发版前）：在 worktree 原样执行 590B 命令（umask 022），日志写 `~/.local/share/dsh-handoff/fix-android-update-resume/evidence/regression.log`（0600），摘要写 `evidence/verification/regression-summary.md`（change 内）后提交。期望：命令链真实退出码为 0（brace 内先 `rc=$?` 再写 `END … EXIT=$rc`，brace 外 `OUT=$rc` 后检查 `^END .* EXIT=0 `；禁止在 `$(date)` 后用 `$?`，也不得在 brace 内 `exit` 退出整个脚本）；vitest 190 文件 / 2733 条全过（覆盖≥80，历次约 90.18%）；Android core 全过且 `UpdateDownloaderResumeTest` ≥14 条、无失败/错误/跳过；Go 5 项 `ok`；像素 6 项通过；新测试被实际调度。另在任务 3 已跑 `:app:testDebugUnitTest`（app 测试不在 590B 命令内，需在汇报中附其结果与日志）。注释/摘要写入后如改到源码或测试则必须重跑。输出 `RESUME_REGRESSION_OK`。基线实跑（590B，2027-01-01 00:32:24–00:38:15，umask 022，rc=0）：vitest 190 文件 / 2733 条（行覆盖 90.18%）、Android core 157 文件 / 1611 条 0 失败、Go 5 项 ok、像素 6 项通过；原始日志 /tmp/fix-android-update-resume-baseline590b.log。任务命令开头的 `test -s` 新测试文件检查在实现前实跑会 rc=1（本次预审已修正原退出码捕获缺陷）。
 
         若 `dev` 在本单期间前进并合入其它测试改动，vitest/Android core 计数按最新基线经 `/strict-spec-modify` 更新，不得私自放宽或删减断言。
-      status: pending
+      status: complete
       command: |
         set -euo pipefail
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
