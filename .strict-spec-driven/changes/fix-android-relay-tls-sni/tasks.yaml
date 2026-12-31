@@ -22,7 +22,7 @@ sections:
            断言 relay（dsh/发现/测速）服务端 SNI 为空且仍按 `home.test` 校验证书、仍出示设备证书；LAN/Tailscale 与登记仍发送 `home.test`；拒绝 SNI 的服务端上 relay 成功；无 SNI 时错误 SAN/公共 CA 证书仍按 untrusted 拒绝且不发送请求；旧写法（host+空 serverNames）在 Conscrypt 上会失败（由 M10 变异证明）。既有测试语义不变。
         5) `JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem android/gradlew -p android/core test` 全量通过。提交后 `strict-spec-cli apply fix-android-relay-tls-sni` 标记。
         基线（实现前实跑本任务命令）：rc=1（RelaySniTest.kt/boundHome/依赖缺失）；实现后须 EXIT=0 并输出 `ANDROID_RELAY_SNI_OK`。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-relay-tls-sni"
         set -e
@@ -62,7 +62,7 @@ sections:
            断言：relay 路线（dsh/发现/测速探针）服务端 `secureConnection` 观察到的 `servername` 为 `false`（未收到 SNI）；仍按 `home.test` 校验证书（错误 SAN、公共 CA 在无 SNI 下仍按 `untrusted` 拒绝且不发送请求）；relay 仍出示设备证书；LAN、Tailscale 与登记仍观察到 `servername === HOST`；用 `SNICallback` 拒绝带 SNI 的服务端验证 relay 成功、旧行为失败。既有测试不回归。
         5) `npm run typecheck` 与 `npx vitest run src/main/home/relay-sni.test.ts src/main/home/routes.test.ts src/main/home/speed-test.test.ts src/main/home/lan-loopback.test.ts` 通过。提交后 `strict-spec-cli apply fix-android-relay-tls-sni` 标记。
         基线（实现前实跑本任务命令）：rc=1（缺少 relay-sni.test.ts/新符号）；实现后须 EXIT=0 并输出 `ELECTRON_RELAY_SNI_OK`。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-relay-tls-sni"
         set -e
