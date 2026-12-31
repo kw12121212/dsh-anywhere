@@ -175,7 +175,7 @@ sections:
       text: |-
         合并前 per-change 回归（配置 `review_evidence.project_regression.command` 去掉 `xvfb-run -a npm run test:e2e && ` 段，590B 口径；按老板口径不含完整 e2e，完整 e2e 留 1.28.2 发版前一次）。在 worktree 原样执行本命令并确认退出码 0；真实日志落 `~/.local/share/dsh-handoff/fix-speed-test-lan-loopback/evidence/regression.log`（0600），摘要写 change 内 `evidence/verification/regression-summary.md`（vitest 文件/用例/行覆盖、Android core 用例/失败数、Go 5 项、像素 6 项与退出码）。提交后 `strict-spec-cli apply fix-speed-test-lan-loopback` 标记。
         基线：同一 590B 命令体在实现前本 worktree（dev 30635613，未改代码）实跑 **EXIT=0**：vitest 190 文件/2717 条全过、行覆盖 90.12%，Android core BUILD SUCCESSFUL，Go 5 项 ok（diagfix/diagserve/dsh-relay/dsh-authgw/dsh-access），像素 6 项通过；日志存 `~/.local/share/dsh-handoff/fix-speed-test-lan-loopback/evidence/baseline-regression.log`（0600）。
-      status: pending
+      status: complete
       command: cd "$HOME/Code/.worktrees/dsh-anywhere-fix-speed-test-lan-loopback" && npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
     scope-and-clean-gate:
       text: |-
