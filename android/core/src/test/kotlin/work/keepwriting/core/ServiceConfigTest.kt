@@ -54,36 +54,45 @@ class ServiceConfigTest {
     // [req:home-route-selection#one-line-config]（parse-remote-combined、reject-bad-enrollhost）
     @Test
     fun remoteCodeIsNeverStored() {
-        val store = ServiceConfigStore(Files.createTempDirectory("svc"))
+        val dir = Files.createTempDirectory("svc")
+        val store = ServiceConfigStore(dir)
+        try {
         val line = "dsh1;origin=https://home.example:18791;lan=192.168.0.2:18791"
-        val token = "0123456789abcdef0123456789abcdef"
-        assertEquals(HostPort("home.example", 13083), store.save("$line;enroll=$token;enrollhost=home.example:13083").enrollHost)
-        assertEquals(line, assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line)
-        for (bad in listOf("$line;enroll=$token;enrollhost=other.example:13083", "$line;enroll=$token;enrollhost=home.example:13082", "$line;enrollhost=home.example:13083")) {
-            assertEquals(ServiceConfig.ErrorCategory.BAD_ENROLL_HOST, assertFailsWith<ServiceConfig.InvalidException> { store.save(bad) }.category)
-            assertEquals(line, assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line, "原有配置不变")
+            val token = "0123456789abcdef0123456789abcdef"
+            assertEquals(HostPort("home.example", 13083), store.save("$line;enroll=$token;enrollhost=home.example:13083").enrollHost)
+            assertEquals(line, assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line)
+            for (bad in listOf("$line;enroll=$token;enrollhost=other.example:13083", "$line;enroll=$token;enrollhost=home.example:13082", "$line;enrollhost=home.example:13083")) {
+                assertEquals(ServiceConfig.ErrorCategory.BAD_ENROLL_HOST, assertFailsWith<ServiceConfig.InvalidException> { store.save(bad) }.category)
+                assertEquals(line, assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line, "原有配置不变")
+            }
+        } finally {
+            dir.toFile().deleteRecursively()
         }
     }
 
     @Test
     fun saveKeepsOldOnFailureAndNeverStoresToken() {
         val dir = Files.createTempDirectory("svc")
-        val store = ServiceConfigStore(dir)
-        assertIs<ServiceConfigStore.Load.Missing>(store.load())
-        val saved = store.save("dsh1;origin=https://home.example:18791;lan=192.168.0.2:18791;enroll=0123456789abcdef0123456789abcdef")
-        assertEquals("0123456789abcdef0123456789abcdef", saved.enrollToken)
-        assertFailsWith<ServiceConfig.InvalidException> { store.save("dsh1;origin=http://home.example") }
-        assertEquals("dsh1;origin=https://home.example:18791;lan=192.168.0.2:18791", assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line)
-        Files.list(dir).use { files ->
-            val all = files.toList()
-            assertEquals(1, all.size, "不应残留临时文件")
-            assertFalse("0123456789abcdef" in all[0].readText())
+        try {
+            val store = ServiceConfigStore(dir)
+            assertIs<ServiceConfigStore.Load.Missing>(store.load())
+            val saved = store.save("dsh1;origin=https://home.example:18791;lan=192.168.0.2:18791;enroll=0123456789abcdef0123456789abcdef")
+            assertEquals("0123456789abcdef0123456789abcdef", saved.enrollToken)
+            assertFailsWith<ServiceConfig.InvalidException> { store.save("dsh1;origin=http://home.example") }
+            assertEquals("dsh1;origin=https://home.example:18791;lan=192.168.0.2:18791", assertIs<ServiceConfigStore.Load.Ok>(store.load()).config.line)
+            Files.list(dir).use { files ->
+                val all = files.toList()
+                assertEquals(1, all.size, "不应残留临时文件")
+                assertFalse("0123456789abcdef" in all[0].readText())
+            }
+            dir.resolve(ServiceConfigStore.FILE_NAME).writeText("{\"serviceConfig\": 1}")
+            assertIs<ServiceConfigStore.Load.Invalid>(store.load())
+            store.clear()
+            store.clear()
+            assertIs<ServiceConfigStore.Load.Missing>(store.load())
+            assertNull(ServiceConfig.parse("dsh1;origin=https://home.example").enrollToken)
+        } finally {
+            dir.toFile().deleteRecursively()
         }
-        dir.resolve(ServiceConfigStore.FILE_NAME).writeText("{\"serviceConfig\": 1}")
-        assertIs<ServiceConfigStore.Load.Invalid>(store.load())
-        store.clear()
-        store.clear()
-        assertIs<ServiceConfigStore.Load.Missing>(store.load())
-        assertNull(ServiceConfig.parse("dsh1;origin=https://home.example").enrollToken)
     }
 }

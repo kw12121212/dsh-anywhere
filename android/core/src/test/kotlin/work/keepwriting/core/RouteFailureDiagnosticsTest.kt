@@ -320,36 +320,40 @@ class RouteFailureDiagnosticsTest {
         val keys = SoftKeys()
         val gateway = FakeGateway(keys).also { opened += it }
         val dir = Files.createTempDirectory("route-failure")
-        val identity = DeviceIdentity(dir, keys, SoftVault())
-        val reachable = java.util.concurrent.atomic.AtomicBoolean(true)
-        val dialed = CopyOnWriteArrayList<Int>()
-        val dial = { _: String, port: Int, _: Int ->
-            dialed += port
-            if (reachable.get()) Socket("127.0.0.1", gateway.server.port) else throw ConnectException("refused")
+        try {
+            val identity = DeviceIdentity(dir, keys, SoftVault())
+            val reachable = java.util.concurrent.atomic.AtomicBoolean(true)
+            val dialed = CopyOnWriteArrayList<Int>()
+            val dial = { _: String, port: Int, _: Int ->
+                dialed += port
+                if (reachable.get()) Socket("127.0.0.1", gateway.server.port) else throw ConnectException("refused")
+            }
+            val diagnostics = RouteFailureDiagnostics()
+            val reports = CopyOnWriteArrayList<RouteFailureReport>()
+            var now = 1_800_000_000_000L
+            gateway.now = { now }
+            val access = HomeAccess(
+                dir, identity, TlsTrust(listOf(TestPki.homeRoot), identity::keyManager, TestPki.systemFactory), dial, dial, clock = { now }, sleep = { now += it },
+                onRouteFailure = { _, port, info -> assertEquals(13080, port); diagnostics.accept(info, wifi)?.let { reports += it } },
+            )
+            access.bind("dsh1;origin=https://${TestPki.HOST}:18791;lan=${lan.host}:18791;relay=203.0.113.10:18791;enroll=${gateway.token}").run { request {}; finish() }
+            reachable.set(false)
+            dialed.clear()
+            val connector = access.connector(DirectConnector({ _, _ -> error("不该走这里") }))
+            // 发现、更新与诊断上报都走 18791
+            repeat(2) { assertFailsWith<RouteException> { connector.open(TestPki.HOST, 18791, true, 1_000) } }
+            assertEquals(setOf(18791), dialed.toSet())
+            assertEquals(emptyList(), reports.toList())
+            // 之后 dsh 的同类失败照常各报一次
+            val e = assertFailsWith<RouteException> { connector.open(TestPki.HOST, 13080, true, 1_000) }
+            assertTrue(e.failures.size >= 2, "${e.failures}")
+            assertEquals(e.failures.keys.map { "路线连接失败（${it.name.lowercase()}，tcp）" }.toSet(), reports.map { it.message }.toSet())
+            assertEquals(e.failures.size, reports.size)
+            repeat(2) { assertFailsWith<RouteException> { connector.open(TestPki.HOST, 13080, true, 1_000) } }
+            assertEquals(e.failures.size, reports.size)
+        } finally {
+            dir.toFile().deleteRecursively()
         }
-        val diagnostics = RouteFailureDiagnostics()
-        val reports = CopyOnWriteArrayList<RouteFailureReport>()
-        var now = 1_800_000_000_000L
-        gateway.now = { now }
-        val access = HomeAccess(
-            dir, identity, TlsTrust(listOf(TestPki.homeRoot), identity::keyManager, TestPki.systemFactory), dial, dial, clock = { now }, sleep = { now += it },
-            onRouteFailure = { _, port, info -> assertEquals(13080, port); diagnostics.accept(info, wifi)?.let { reports += it } },
-        )
-        access.bind("dsh1;origin=https://${TestPki.HOST}:18791;lan=${lan.host}:18791;relay=203.0.113.10:18791;enroll=${gateway.token}").run { request {}; finish() }
-        reachable.set(false)
-        dialed.clear()
-        val connector = access.connector(DirectConnector({ _, _ -> error("不该走这里") }))
-        // 发现、更新与诊断上报都走 18791
-        repeat(2) { assertFailsWith<RouteException> { connector.open(TestPki.HOST, 18791, true, 1_000) } }
-        assertEquals(setOf(18791), dialed.toSet())
-        assertEquals(emptyList(), reports.toList())
-        // 之后 dsh 的同类失败照常各报一次
-        val e = assertFailsWith<RouteException> { connector.open(TestPki.HOST, 13080, true, 1_000) }
-        assertTrue(e.failures.size >= 2, "${e.failures}")
-        assertEquals(e.failures.keys.map { "路线连接失败（${it.name.lowercase()}，tcp）" }.toSet(), reports.map { it.message }.toSet())
-        assertEquals(e.failures.size, reports.size)
-        repeat(2) { assertFailsWith<RouteException> { connector.open(TestPki.HOST, 13080, true, 1_000) } }
-        assertEquals(e.failures.size, reports.size)
     }
 
     @Test

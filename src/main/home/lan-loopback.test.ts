@@ -1,7 +1,7 @@
 // 同机 Windows + WSL：dsh 的局域网路线连不上时改走一次 127.0.0.1:13085。
 // 计时器用假时钟、网络用真实 TLS：时序断言不受机器快慢影响。
 import { generateKeyPairSync } from 'node:crypto'
-import { mkdtempSync } from 'node:fs'
+import { mkdtempSync, rmSync } from 'node:fs'
 import { Socket, connect, createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -207,23 +207,28 @@ describe('同机局域网回退（same-machine-lan-loopback）', () => {
 
     // 哪些端口算 dsh 由 HomeDirectory 决定
     const net = new Net({})
-    const directory = new HomeDirectory(parseServiceConfig(LINE).config, mkdtempSync(join(tmpdir(), 'lan-loopback-')), trust, net.dial, () => 0, () => {})
-    const fallsBack = async (port: number): Promise<boolean> => {
-      net.dials.length = 0
-      await failure(directory.connector.open(HOST, port))
-      expect(net.dials).toContain(`${LAN}:${port}`)
-      return net.dials.includes(LOOPBACK)
+    const dir = mkdtempSync(join(tmpdir(), 'lan-loopback-'))
+    try {
+      const directory = new HomeDirectory(parseServiceConfig(LINE).config, dir, trust, net.dial, () => 0, () => {})
+      const fallsBack = async (port: number): Promise<boolean> => {
+        net.dials.length = 0
+        await failure(directory.connector.open(HOST, port))
+        expect(net.dials).toContain(`${LAN}:${port}`)
+        return net.dials.includes(LOOPBACK)
+      }
+      expect(await fallsBack(13080), '没有发现内容时按约定端口').toBe(true)
+      expect(await fallsBack(18791), '发现入口').toBe(false)
+      const home = await start()
+      const service = (port: number): unknown => ({ url: `https://${HOST}:${port}`, routes: [{ kind: 'lan', dial: `${LAN}:${port}` }] })
+      home.discoveryReply = () => ({ status: 200, body: JSON.stringify({ schema: 'dsh-discovery/1', services: { dsh: service(14000), updates: service(18792), diagnostics: service(18793) } }) })
+      net.peers[`${LAN}:18791`] = home
+      await directory.discover()
+      delete net.peers[`${LAN}:18791`]
+      expect(await fallsBack(14000), '发现内容给出的 dsh 端口').toBe(true)
+      for (const port of [18791, 18792, 18793]) expect(await fallsBack(port), `发现、更新、诊断 ${port}`).toBe(false)
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
     }
-    expect(await fallsBack(13080), '没有发现内容时按约定端口').toBe(true)
-    expect(await fallsBack(18791), '发现入口').toBe(false)
-    const home = await start()
-    const service = (port: number): unknown => ({ url: `https://${HOST}:${port}`, routes: [{ kind: 'lan', dial: `${LAN}:${port}` }] })
-    home.discoveryReply = () => ({ status: 200, body: JSON.stringify({ schema: 'dsh-discovery/1', services: { dsh: service(14000), updates: service(18792), diagnostics: service(18793) } }) })
-    net.peers[`${LAN}:18791`] = home
-    await directory.discover()
-    delete net.peers[`${LAN}:18791`]
-    expect(await fallsBack(14000), '发现内容给出的 dsh 端口').toBe(true)
-    for (const port of [18791, 18792, 18793]) expect(await fallsBack(port), `发现、更新、诊断 ${port}`).toBe(false)
   })
 
   it('fixed lan route stays lan when fallback fails', async () => {

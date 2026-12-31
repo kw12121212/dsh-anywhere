@@ -234,4 +234,7 @@ internal class Phone(val gateway: FakeGateway, val keys: SoftKeys, val vault: So
     /** 登记后重启，手里不再有明文密钥。 */
     fun enrolledAndRestarted(): Phone { enroll(); return restart() }
     fun restart() = Phone(gateway, keys, vault, dir).also { it.now = now }
+    fun dispose() {
+        dir.toFile().deleteRecursively()
+    }
 }
