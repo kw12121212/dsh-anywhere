@@ -278,7 +278,7 @@ sections:
     scope-and-clean-gate:
       text: |
         范围与干净树门：全部提交后，先 `strict-spec-cli apply fix-android-update-resume` 标记本任务 complete 并提交 tasks 状态，再跑本命令（因此 verify 应为 6/6 complete）。允许改动仅为 Android 更新下载修复相关文件与 change 目录：`android/core/src/main/kotlin/work/keepwriting/core/{UpdateDownloader,UpdateCheck,HttpSocket}.kt`、`android/core/src/test/kotlin/work/keepwriting/core/{UpdateDownloaderTest,UpdateDownloaderResumeTest,UpdateCheckTest,HttpSocketTest}.kt`、`android/app/src/main/kotlin/work/keepwriting/dshanywhere/{UpdateManager,SettingsScreen}.kt`、`android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateResumeUiTest.kt`、`.strict-spec-driven/changes/fix-android-update-resume/`。不得改 e2e、桌面端 `src/`、`tools/`、资源 strings.xml、发版脚本；原有测试断言不得删减。校验 `strict-spec-cli verify`：valid=true、totalTasks=6、completeTasks=6、remainingPending=0、openQuestionCount=0。输出 `RESUME_SCOPE_OK`。基线实跑（实现前，2027-01-01 00:34）：工作树不干净，rc=1。
-      status: pending
+      status: complete
       command: |
         set -euo pipefail
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"
