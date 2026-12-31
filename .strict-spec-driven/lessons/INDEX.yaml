@@ -381,6 +381,11 @@ categories:
       status: active
       occurrences: 4
       path: .strict-spec-driven/lessons/coding/tostring-stringdecoder-db3104.yaml
+    lesson-fa57ad:
+      title: 可续传下载的部分文件不要改名成中间态：异常或进程被杀后没人改回来，下一次清理会把它当无用文件删掉
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/coding/lesson-fa57ad.yaml
   documentation:
     lesson-3b67c3:
       title: 任务完成记录里的行为描述要对着代码逐条核实，不能从设计意图或另一端的实现推断
