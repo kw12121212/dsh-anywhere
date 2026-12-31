@@ -81,6 +81,7 @@ sections:
            - `errorResponseKeepsPartialUntouched`（续传时 503、404：不写错误正文、`.part` 逐字节不变、不回调；下次仍从原字节续传）
            成功后套目录断言（只剩正式 APK 与已取回的 `.sha256`，无 `.part`/`.part.meta`/`.part.resume`）；校验失败后无残留；测试都要在 `@AfterTest` 清理临时目录。现有 `UpdateDownloaderTest`（流式进度测试改为新接口）与语义保持通过；`UpdateDownloader.kt` 的 onHead 回调、meta 清理、`.part` 留存在测试里直接验证。
         5. 运行下面命令（Android core 全量测试、XML 零失败、新测试类 ≥14 条且包含全部点名标题、日志 0600），输出 `RESUME_CORE_OK`；提交后 `strict-spec-cli apply fix-android-update-resume` 标记。基线（实现前实跑）：缺少新测试/新符号，rc=1（0 输出）。
+        补充（第 2 轮预审 NIT，实现时照做）：200 截断重写时先截断 `.part`、再写新的 `.part.meta`、最后写正文（避免中途被杀留下旧字节配新 ETag）；`.sha256` 取回也走同一个先响应头接口（不续传），但不使用清单 size 校验，size 只约束 APK 资产；全新下载在响应头阶段发现 size 不符时抛 `VerificationFailed`（不自动重下、不回调）；成功后套目录断言并清理元数据；测试需覆盖这些行为（在 `manifestSizeMismatchRestartsFromZeroOnce` 等中体现）。若 `dev` 在本单期间前进合并了其它改动，回归数字可能变化，届时经 `/strict-spec-modify` 更新计数，不得私自放宽断言。
       status: pending
       command: |
         set -euo pipefail
@@ -195,6 +196,7 @@ sections:
         - M14 去掉正文长度核对（截断体当成功）→ `truncatedBodyKeepsPartialAndResumes` 红
         - M15 错误响应正文写进 `.part` 或删除 `.part` → `errorResponseKeepsPartialUntouched` 红
         - M16 改掉中文或英文提示文案（或去掉 app 对 `updateResumeRestartNotice()` 的调用）→ `UpdateResumeUiTest.resumeRestartNoticeIsLocalized` 红（文案改动；若去掉 SettingsScreen 接线，任务 3 源码检查也会失败）
+        - M17 去掉“只有持有/用过旧部分字节才自动重下”的限制（让全新从 0 下载 SHA 不符也自动从头重下一次）→ `freshShaMismatchStopsAfterOneRestartWithoutLoop` 的 fresh-only 用例红
         日志记录每项改了什么、目标测试名、失败摘要；运行命令校验日志标记、文件 0600、树干净并重跑 core 与 app 单元测试全绿，输出 `RESUME_MUTATION_OK`。基线（实现前实跑）：缺少日志，rc=1（0 输出）。
       status: pending
       command: |
@@ -204,7 +206,7 @@ sections:
         L=$E/mutation-drill.log
         test -s "$L"
         test "$(stat -c '%a' "$L")" = 600
-        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK M8_RED_OK M9_RED_OK M10_RED_OK M11_RED_OK M12_RED_OK M13_RED_OK M14_RED_OK M15_RED_OK M16_RED_OK MUTATION_RESTORED_CLEAN RESUME_MUTATION_GREEN_OK
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK M8_RED_OK M9_RED_OK M10_RED_OK M11_RED_OK M12_RED_OK M13_RED_OK M14_RED_OK M15_RED_OK M16_RED_OK M17_RED_OK MUTATION_RESTORED_CLEAN RESUME_MUTATION_GREEN_OK
         do
           grep -qF "$m" "$L"
         done
@@ -221,7 +223,9 @@ sections:
   Verification:
     per-change-regression:
       text: |
-        合并前 per-change 回归（配置命令去掉完整 e2e，590B；按老板口径普通变更不做完整 e2e，完整 e2e 留 1.28.3 发版前）：在 worktree 原样执行 590B 命令（umask 022），日志写 `~/.local/share/dsh-handoff/fix-android-update-resume/evidence/regression.log`（0600），摘要写 `evidence/verification/regression-summary.md`（change 内）后提交。期望：命令链真实退出码为 0（先 `rc=$?` 再写 `END … EXIT=$rc`，检查 `^END .* EXIT=0 `，禁止在 `$(date)` 后用 `$?`）；vitest 190 文件 / 2733 条全过（覆盖≥80，历次约 90.18%）；Android core 全过且 `UpdateDownloaderResumeTest` ≥14 条、无失败/错误/跳过；Go 5 项 `ok`；像素 6 项通过；新测试被实际调度。另在任务 3 已跑 `:app:testDebugUnitTest`（app 测试不在 590B 命令内，需在汇报中附其结果与日志）。注释/摘要写入后如改到源码或测试则必须重跑。输出 `RESUME_REGRESSION_OK`。基线实跑（590B，2027-01-01 00:32:24–00:38:15，umask 022，rc=0）：vitest 190 文件 / 2733 条（行覆盖 90.18%）、Android core 157 文件 / 1611 条 0 失败、Go 5 项 ok、像素 6 项通过；原始日志 /tmp/fix-android-update-resume-baseline590b.log。任务命令开头的 `test -s` 新测试文件检查在实现前实跑会 rc=1（本次预审已修正原退出码捕获缺陷）。
+        合并前 per-change 回归（配置命令去掉完整 e2e，590B；按老板口径普通变更不做完整 e2e，完整 e2e 留 1.28.3 发版前）：在 worktree 原样执行 590B 命令（umask 022），日志写 `~/.local/share/dsh-handoff/fix-android-update-resume/evidence/regression.log`（0600），摘要写 `evidence/verification/regression-summary.md`（change 内）后提交。期望：命令链真实退出码为 0（brace 内先 `rc=$?` 再写 `END … EXIT=$rc`，brace 外 `OUT=$rc` 后检查 `^END .* EXIT=0 `；禁止在 `$(date)` 后用 `$?`，也不得在 brace 内 `exit` 退出整个脚本）；vitest 190 文件 / 2733 条全过（覆盖≥80，历次约 90.18%）；Android core 全过且 `UpdateDownloaderResumeTest` ≥14 条、无失败/错误/跳过；Go 5 项 `ok`；像素 6 项通过；新测试被实际调度。另在任务 3 已跑 `:app:testDebugUnitTest`（app 测试不在 590B 命令内，需在汇报中附其结果与日志）。注释/摘要写入后如改到源码或测试则必须重跑。输出 `RESUME_REGRESSION_OK`。基线实跑（590B，2027-01-01 00:32:24–00:38:15，umask 022，rc=0）：vitest 190 文件 / 2733 条（行覆盖 90.18%）、Android core 157 文件 / 1611 条 0 失败、Go 5 项 ok、像素 6 项通过；原始日志 /tmp/fix-android-update-resume-baseline590b.log。任务命令开头的 `test -s` 新测试文件检查在实现前实跑会 rc=1（本次预审已修正原退出码捕获缺陷）。
+
+        若 `dev` 在本单期间前进并合入其它测试改动，vitest/Android core 计数按最新基线经 `/strict-spec-modify` 更新，不得私自放宽或删减断言。
       status: pending
       command: |
         set -euo pipefail
@@ -238,9 +242,8 @@ sections:
           npm ci && npm run typecheck && npm run build && npm run test:coverage && (export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem && android/gradlew -p android/core test) && (cd tools/diagfix && go test ./...) && (cd tools/diagserve && go test ./...) && (cd tools/dsh-relay && go test ./...) && (cd tools/dsh-authgw && go test ./...) && (cd tools/dsh-access && go test ./...) && node scripts/pixel-tokens.mts && node scripts/pixel-atlas.mts && node scripts/pixel-scene.mts && node scripts/pixel-prototype.mts && node scripts/pixel-i18n-scan.mts && node scripts/pixel-reachability.mts
           rc=$?
           echo "END $(date '+%F %T') EXIT=$rc HEAD=$(git rev-parse HEAD) dirty=$(git status --porcelain | wc -l)"
-          exit "$rc"
         } > "$LOG" 2>&1
-        OUT=$?
+        OUT=$rc
         set -e
         chmod 600 "$LOG"
         test "$OUT" -eq 0 || { echo "回归链退出码 $OUT"; exit 1; }
