@@ -1017,9 +1017,9 @@ categories:
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-0e0dc0.yaml
     test-it-it-edc01e:
-      title: 静态计数断言与对照探针须同一口径：test( / it( 按任意位置子串计与按行首匹配结果不同，子串还会命中字符串字面量里的 it('
+      title: 静态计数断言与对照探针须同一口径、阈值按同一表达式在改后代码上实数：test( / it( 按任意位置子串计与按行首匹配结果不同，子串还会命中字符串字面量里的 it('
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/testing/test-it-it-edc01e.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
@@ -1355,7 +1355,7 @@ categories:
     git-diff-name-only-base-paths-change-exclude-984f66:
       title: 范围与红线门的 git diff --name-only base -- paths：不限定路径会扫到 change 目录自身文本，限定到目录会把允许文件算进去——范围门列允许文件、红线门用 :(exclude) 排除允许文件，并在提交实现后的树上实跑一次
       status: active
-      occurrences: 1
+      occurrences: 2
       path: .strict-spec-driven/lessons/tooling/git-diff-name-only-base-paths-change-exclude-984f66.yaml
   ui:
     compose-key-compose-7f09bd:
