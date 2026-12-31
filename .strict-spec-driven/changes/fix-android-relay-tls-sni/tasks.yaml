@@ -97,7 +97,7 @@ sections:
         - M12 Android layerRelayTls 内部改用 trust.home（不绑定规范主机名）但仍省略 SNI → relay 错误主机名用例红（证明省略 SNI 与主机名绑定成对）
         另确认 `npm run typecheck`、`android/gradlew -p android/core test`（JAVA_HOME 同前）、`npx vitest run src/main/home/relay-sni.test.ts src/main/home/routes.test.ts src/main/home/speed-test.test.ts src/main/home/lan-loopback.test.ts` 全绿且 `git status --porcelain` 为空。提交后 `strict-spec-cli apply fix-android-relay-tls-sni` 标记。
         基线（实现前实跑）：rc=1（证据日志不存在）；实现后须 EXIT=0 并输出 `RELAY_SNI_MUTATION_OK`。
-      status: pending
+      status: complete
       command: |-
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-relay-tls-sni"
         set -e
