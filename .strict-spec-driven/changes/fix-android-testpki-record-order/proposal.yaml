@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-testpki-record-order
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 测试替身 TestHome（android/core/src/test/kotlin/work/keepwriting/core/TestPki.kt）改为先记客户端证书、最后记 SNI，让「等到 SNI」就等于这次握手已经记完。
+  why:
+    - 1.28.2 r2 候选（4d0b7193）完整回归因 RelaySniTest「lan and tailscale routes still send canonical sni」失败（:121）：expected [CN=device, CN=device, ]，实际少了最后一项。
+    - 替身先记 sni、后记 clientCertificates；测试用 handshakes(1) 等到 sni 后立刻读 clientCertificates，两步之间有空档，机器忙时会读早。没出示证书的那台要先抛出再接住异常，空档更大。
+scope:
+  in:
+    - TestPki.kt 里 TestHome 握手线程的记录顺序：sni 那一行挪到 clientCertificates 与 clientLeaves 之后，仍在同一个 runCatching 里。
+  out:
+    - 不改产品代码、其他测试、断言、配置与脚本。
+unchanged_behavior:
+  - 替身记录的内容不变；每次完成的握手仍各记一项 SNI 与一项证书；没出示证书仍记空字符串，握手失败仍什么都不记。
+  - RelaySniTest 的断言一条不改。
