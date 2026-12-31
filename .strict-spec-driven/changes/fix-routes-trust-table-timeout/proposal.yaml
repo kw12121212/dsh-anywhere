@@ -8,8 +8,8 @@ change:
   lane: light
 summary:
   what:
-    - '`src/main/home/routes.test.ts` 的「信任表：每条路线认哪种证书、是否出示设备证书」用例显式加 60s 预算：用例签名改为 `it(''信任表：每条路线认哪种证书、是否出示设备证书'', { timeout: 60_000 }, async () => {`，并在其上方加 3 行注释（本用例串行起 24 个 FakeHome 并逐个握手：2 系统 × 3 路线 × 4 张证书，正常约 0.2–0.3 秒；铁匠 2026-12-30 在 `fix-routes-slow-handshake-timings` 实测单次握手慢到 800ms 时累计超过 vitest 默认 15s 会假红 `1 failed | 7 passed、15004ms`；它断言的是每条路线认哪种证书、是否出示设备证书，不测耗时；只给这一条显式 60s 预算，默认 `testTimeout` 与其余用例不动）。用例体、断言一字不动；`routes.test.ts` 的 `it(` 数不变（15 行，含 `it.each` 实际 17 条）；`vitest.config.mts` 不动；不碰产品代码。'
     - 证据（`~/.local/share/dsh-handoff/fix-routes-trust-table-timeout/evidence/impl/`）：`repro-routes-trust-table-timeout.log`（严格整行标记 `TT_OLD_RED_800` / `TT_NEW_GREEN_800` / `TT_ALL_OK`）、原件 `repro/`。
+    - '`src/main/home/routes.test.ts` 的「信任表：每条路线认哪种证书、是否出示设备证书」用例显式加 60s 预算：用例签名改为 `it(''信任表：每条路线认哪种证书、是否出示设备证书'', { timeout: 60_000 }, async () => {`，并在其上方加 3 行注释（本用例串行起 24 个 FakeHome 并逐个握手：2 系统 × 3 路线 × 4 张证书，正常约 0.6 秒；铁匠 2026-12-30 在 `fix-routes-slow-handshake-timings` 实测单次握手慢到 800ms 时累计超过 vitest 默认 15s 会假红 `1 failed | 7 passed、15004ms`；它断言的是每条路线认哪种证书、是否出示设备证书，不测耗时；只给这一条显式 60s 预算，默认 `testTimeout` 与其余用例不动）。用例体、断言一字不动；`routes.test.ts` 的 `it(` 数不变（15 行，含 `it.each` 实际 17 条）；`vitest.config.mts` 不动；不碰产品代码。'
   why:
     - 既有残余（`fix-routes-slow-handshake-timings` CLOSURE §10 / 交接 §3）：「信任表：每条路线认哪种证书、是否出示设备证书」串行起 24 个服务并逐个握手，单次慢到 800ms 时累计超过 vitest 15s 会红（铁匠实测 800 / 1000ms 各 `1 failed | 7 passed`、15004ms）。用例断言的是证书信任，不测耗时；慢握手时的超时是墙钟假红，与 `src/main/pixel-offline.test.ts` 的「队列200条与附件512MiB上限」显式 60s 预算同一口径（先例 `4b1d6c82`）。
 scope:
