@@ -286,7 +286,12 @@ func fakeCommand(w, name string, args []string) int {
 		case strings.Contains(string(b), "/dev/tcp/"):
 			fmt.Println(s.Isolation)
 		case strings.Contains(line, "mktemp"):
-			fmt.Println(must(os.MkdirTemp("/tmp", "dsh-access.")))
+			dir := must(os.MkdirTemp("/tmp", "dsh-access."))
+			// 登记到 fake world，由 newLab 的 t.Cleanup 删除：脚本断言路径须形如 /tmp/dsh-access.XXXXXX，不能建到别处。
+			f := must(os.OpenFile(filepath.Join(w, "mktemp-created"), os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600))
+			fmt.Fprintln(f, dir)
+			f.Close()
+			fmt.Println(dir)
 		case slices.Contains(args, "bash"): // 在假的公网主机上真正运行送过来的脚本
 			c := exec.Command("bash", args[slices.Index(args, "bash")+1:]...)
 			c.Env = append(os.Environ(), "FAKE_WORLD="+w+"/remote", "HOME="+w+"/remote/home", "DSH_ACCESS_ROOT="+w+"/remote/root")
@@ -482,6 +487,18 @@ func newLab(t *testing.T) *lab {
 	world{Units: map[string]unitState{"frps.service": {true, true}}}.save(r)
 	mustCLI(t, "render", "--config", siteConfig(d, nil), "--out", l.out)
 	l.env = []string{"HOME=" + l.home, "PATH=" + bin + ":" + filepath.Join(l.home, ".local/bin"), "FAKE_WORLD=" + l.w, "XDG_RUNTIME_DIR=" + filepath.Join(d, "run"), "USER=me", "LANG=C.UTF-8"}
+	// 假 mktemp 建在全局 /tmp（见 fakeCommand），不在 t.TempDir 内：只删本 lab 登记过、且前缀正确的目录。
+	t.Cleanup(func() {
+		b, err := os.ReadFile(filepath.Join(l.w, "mktemp-created"))
+		if err != nil {
+			return
+		}
+		for p := range strings.Lines(string(b)) {
+			if p = strings.TrimSpace(p); strings.HasPrefix(p, "/tmp/dsh-access.") {
+				os.RemoveAll(p)
+			}
+		}
+	})
 	return l
 }
 
