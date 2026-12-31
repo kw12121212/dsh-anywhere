@@ -7,19 +7,19 @@ sections:
   Implementation:
     android-relay-omit-sni:
       text: |-
-        实现 Android 公网中转 TLS 省略 SNI（已按铁匠预审重写，不使用「主机名+空 serverNames」写法；不改网关/证书/其它路线）：
-        1) `android/core/src/main/kotlin/work/keepwriting/core/TlsTrust.kt`：新增按规范主机名绑定的家里工厂（如 `boundHome(host: String): SSLSocketFactory`）。它用自建的 `X509ExtendedTrustManager` 包装现有家里根 TrustManager：三个 `checkServerTrusted` 重载先委派家里根/备用根证书链校验（两参方法），再要求叶证书 SAN 的 dNSName 与规范主机名忽略大小写完全相等（不支持通配符、不看 CN），不符抛 `CertificateException`；三个 `checkClientTrusted` 重载一律抛 `CertificateException`；`getAcceptedIssuers` 委派。该工厂的 SSLContext 以 `deviceKey()` 取设备证书，并按（规范主机名, `deviceKey()` 返回对象引用）缓存；不与 `trust.home` 共用缓存，设备证书变化即重建（保持 certificate-refresh）。
-        2) `Connector.kt`：`layerTls(raw, host, port, factory, omitSni: Boolean = false)`。默认（false）完全保持现行行为：`createSocket(raw, host, port, true)` + `endpointIdentificationAlgorithm = "HTTPS"`。`omitSni = true` 时必须用 `raw.inetAddress.hostAddress`（IP 字面量）作 `createSocket` 的对端名、把 `sslParameters.serverNames = emptyList()`（JSSE 双保险），且不设 `endpointIdentificationAlgorithm`（主机名改由 `TlsTrust.boundHome(host)` 的 TrustManager 在握手内核对）；注释说明该约定。`openProbeSocket` 增加 `omitSni` 参数，true 时用 `trust.boundHome(host)` 并透传。
-        3) `HomeConnector.kt` 的 `Attempt.run`：仅 `route.kind == RouteKind.RELAY` 时用 `trust.boundHome(host)` 并传 `omitSni = true`；LAN、Tailscale（含系统信任路径）与其它路线保持原工厂与 `omitSni = false`。`HomeSpeedTest.kt` 的 relay 测速探针同样启用；LAN/Tailscale 探针不变。若某 TLS 库的握手异常链未把 `CertificateException` 带在 cause 中导致 `HomeConnector.classify` 不归 `UNTRUSTED`，在 Connector/HomeConnector/TlsTrust 内做最小修正并保证归 untrusted（不改其它分类）。
-        4) 测试：`android/core/build.gradle.kts` 仅加 `testImplementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2")`（仅测试、不进 App）。扩展 `TestPki.kt` 的 `TestHome`：记录服务端看到的 SNI（`ExtendedSSLSession.requestedServerNames`），并支持拒绝携带 SNI 握手的模式（如 `SSLServerSocket` 的 `SNIMatcher` 恒不匹配）。新增 `RelaySniTest.kt`（注释引用 `// [req:home-route-selection#relay-omits-sni]`），关键用例在 SunJSSE 与 Conscrypt 2.5.2 两种客户端 TLS 库上各跑一遍（测试里把 Conscrypt provider 临时置顶、finally 恢复）：服务端 JSSE 保持可用；新建 TlsTrust；断言：
+        实现 Android 公网中转 TLS 省略 SNI（第 2 轮预审 NIT 已并入；不改网关/证书/其它路线）：
+        1) `android/core/src/main/kotlin/work/keepwriting/core/TlsTrust.kt`：新增按规范主机名绑定的家里工厂（`boundHome(host: String): SSLSocketFactory`）。用自建的 `X509ExtendedTrustManager` 包装现有家里根 TrustManager：三个 `checkServerTrusted` 重载先委派家里根/备用根证书链校验（两参方法），再要求叶证书 SAN 的 dNSName 与规范主机名忽略大小写完全相等（不支持通配符、不看 CN），不符抛 `CertificateException`，异常文字固定（如 `host mismatch`）、**不带主机名或 SAN**；三个 `checkClientTrusted` 重载一律抛 `CertificateException`；`getAcceptedIssuers` 委派。该工厂的 SSLContext 以 `deviceKey()` 取设备证书，并按（规范主机名, `deviceKey()` 返回对象引用）缓存；不与 `trust.home` 共用缓存，设备证书变化即重建（保持 certificate-refresh）。
+        2) `Connector.kt`：既有 `layerTls(raw, host, port, factory)` 保持不动（LAN/Tailscale/登记等）。新增 **relay 专用入口** `layerRelayTls(raw, host, port, trust: TlsTrust)`，入口内部成对做「省略 SNI」与「主机名绑定」：用 `trust.boundHome(host)` 建 SSLSocket，对端名用 `raw.inetAddress.hostAddress`（IP 字面量）、`sslParameters.serverNames = emptyList()`（JSSE 双保险），且不设 `endpointIdentificationAlgorithm`；注释说明。不要暴露可让调用方只传 omitSni 却配其它工厂的 API。`openProbeSocket` 增加 `relay: Boolean = false` 参数：true 用 `layerRelayTls(raw, host, port, trust)`，false 保持 `layerTls(raw, host, port, trust.home)`。
+        3) `HomeConnector.kt` 的 `Attempt.run`：仅 `route.kind == RouteKind.RELAY` 调 `layerRelayTls(s, host, port, trust)`；LAN、Tailscale（含系统信任路径）与其它路线保持原 `layerTls(...)` 调用。`HomeSpeedTest.kt` 的 relay 测速探针调 `openProbeSocket(..., relay = route.kind == RouteKind.RELAY)`；LAN/Tailscale 探针为 false。若某 TLS 库的握手异常链未把 `CertificateException` 带在 cause 中导致 `HomeConnector.classify` 不归 `UNTRUSTED`，在 Connector/HomeConnector/TlsTrust 内做最小修正并保证归 untrusted（不改其它分类）。
+        4) 测试：`android/core/build.gradle.kts` 仅加 `testImplementation("org.conscrypt:conscrypt-openjdk-uber:2.5.2")`（仅测试、不进 App）。扩展 `TestPki.kt` 的 `TestHome`：记录服务端看到的 SNI（`ExtendedSSLSession.requestedServerNames`），并支持拒绝携带 SNI 握手的模式（如 `SSLServerSocket` 的 `SNIMatcher` 恒不匹配）。**服务端与证书/密钥必须在 Conscrypt 置顶之前用 SunJSSE 建好**（或固定 `TestPki.serverContext` 用 SunJSSE）；测试里把 Conscrypt provider 临时置顶后新建 TlsTrust（Tailscale 系统信任路径的 system 工厂也在置顶后新建）、finally 恢复。新增 `RelaySniTest.kt`（注释引用 `// [req:home-route-selection#relay-omits-sni]`），关键用例在 SunJSSE 与 Conscrypt 2.5.2 两种客户端 TLS 库上各跑一遍，断言必须写明「确有一次握手记录，且其 SNI 列表为空」，避免假绿。测试标题字面量必须含：
            - `relay route omits sni and still verifies home hostname and device certificate`
            - `relay route rejects wrong hostname and wrong ca without sni`（`RouteFailure.UNTRUSTED`，不发送请求）
            - `relay route succeeds when server rejects sni`
            - `lan and tailscale routes still send canonical sni`
-           - `relay speed test probe omits sni and verifies home hostname`
+           - `relay speed test probe omits sni and verifies home hostname`（同时加错误主机名反例 → untrusted）
            - `relay discovery target omits sni too`
-           - `relay enrollment still sends canonical sni`
-           这些标题字面量必须出现在测试源码中（参数化/循环可保留这些名字）。断言 relay（dsh/发现/测速）服务端 SNI 为空且仍按 `home.test` 校验证书、仍出示设备证书；LAN/Tailscale/登记仍发送 `home.test`；拒绝 SNI 的服务端上 relay 成功；无 SNI 时错误 SAN/公共 CA 证书仍按 untrusted 拒绝且不发送请求；旧写法（host+空 serverNames）在 Conscrypt 上会失败（由 M10 变异证明）。既有测试语义不变。
+           - `enrollment still sends canonical sni`（Android 没有 relay 登记：按既有 LAN/tailnet 的 DirectConnector 登记路径断言仍发规范主机名 SNI）
+           断言 relay（dsh/发现/测速）服务端 SNI 为空且仍按 `home.test` 校验证书、仍出示设备证书；LAN/Tailscale 与登记仍发送 `home.test`；拒绝 SNI 的服务端上 relay 成功；无 SNI 时错误 SAN/公共 CA 证书仍按 untrusted 拒绝且不发送请求；旧写法（host+空 serverNames）在 Conscrypt 上会失败（由 M10 变异证明）。既有测试语义不变。
         5) `JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem android/gradlew -p android/core test` 全量通过。提交后 `strict-spec-cli apply fix-android-relay-tls-sni` 标记。
         基线（实现前实跑本任务命令）：rc=1（RelaySniTest.kt/boundHome/依赖缺失）；实现后须 EXIT=0 并输出 `ANDROID_RELAY_SNI_OK`。
       status: pending
@@ -31,14 +31,14 @@ sections:
         test -f "$T/RelaySniTest.kt"
         grep -q 'boundHome' "$C/TlsTrust.kt"
         grep -q 'X509ExtendedTrustManager' "$C/TlsTrust.kt"
+        grep -q 'layerRelayTls' "$C/Connector.kt"
         grep -q 'inetAddress' "$C/Connector.kt"
-        grep -q 'omitSni' "$C/Connector.kt"
-        grep -q 'boundHome' "$C/HomeConnector.kt"
-        grep -q 'omitSni' "$C/HomeSpeedTest.kt"
+        grep -q 'layerRelayTls' "$C/HomeConnector.kt"
+        grep -q 'relay =' "$C/HomeSpeedTest.kt"
         grep -q 'conscrypt-openjdk-uber' android/core/build.gradle.kts
         grep -q 'Conscrypt' "$T/RelaySniTest.kt"
         grep -q 'req:home-route-selection#relay-omits-sni' "$T/RelaySniTest.kt"
-        for t in "relay route omits sni and still verifies home hostname and device certificate" "relay route rejects wrong hostname and wrong ca without sni" "relay route succeeds when server rejects sni" "lan and tailscale routes still send canonical sni" "relay speed test probe omits sni and verifies home hostname" "relay discovery target omits sni too" "relay enrollment still sends canonical sni"
+        for t in "relay route omits sni and still verifies home hostname and device certificate" "relay route rejects wrong hostname and wrong ca without sni" "relay route succeeds when server rejects sni" "lan and tailscale routes still send canonical sni" "relay speed test probe omits sni and verifies home hostname" "relay discovery target omits sni too" "enrollment still sends canonical sni"
         do
           grep -qF "$t" "$T/RelaySniTest.kt"
         done
@@ -58,7 +58,7 @@ sections:
            - `lan and tailscale routes still send canonical sni`
            - `relay speed test probe omits sni`
            - `relay discovery target omits sni too`
-           - `relay enrollment still sends canonical sni`
+           - `enrollment still sends canonical sni`
            断言：relay 路线（dsh/发现/测速探针）服务端 `secureConnection` 观察到的 `servername` 为 `false`（未收到 SNI）；仍按 `home.test` 校验证书（错误 SAN、公共 CA 在无 SNI 下仍按 `untrusted` 拒绝且不发送请求）；relay 仍出示设备证书；LAN、Tailscale 与登记仍观察到 `servername === HOST`；用 `SNICallback` 拒绝带 SNI 的服务端验证 relay 成功、旧行为失败。既有测试不回归。
         5) `npm run typecheck` 与 `npx vitest run src/main/home/relay-sni.test.ts src/main/home/routes.test.ts src/main/home/speed-test.test.ts src/main/home/lan-loopback.test.ts` 通过。提交后 `strict-spec-cli apply fix-android-relay-tls-sni` 标记。
         基线（实现前实跑本任务命令）：rc=1（缺少 relay-sni.test.ts/新符号）；实现后须 EXIT=0 并输出 `ELECTRON_RELAY_SNI_OK`。
@@ -71,7 +71,7 @@ sections:
         grep -q 'omitSni' src/main/home/speed-test.ts
         test -f src/main/home/relay-sni.test.ts
         grep -q 'req:home-route-selection#relay-omits-sni' src/main/home/relay-sni.test.ts
-        for t in "relay route omits sni and still verifies home hostname and device certificate" "relay route rejects wrong hostname and wrong ca without sni" "relay route succeeds when server rejects sni" "lan and tailscale routes still send canonical sni" "relay speed test probe omits sni" "relay discovery target omits sni too" "relay enrollment still sends canonical sni"
+        for t in "relay route omits sni and still verifies home hostname and device certificate" "relay route rejects wrong hostname and wrong ca without sni" "relay route succeeds when server rejects sni" "lan and tailscale routes still send canonical sni" "relay speed test probe omits sni" "relay discovery target omits sni too" "enrollment still sends canonical sni"
         do
           grep -qF "$t" src/main/home/relay-sni.test.ts
         done
@@ -82,11 +82,11 @@ sections:
   Testing:
     mutation-drill:
       text: |-
-        变异演练（证明新增判据会被测试抓到）：日志写 `~/.local/share/dsh-handoff/fix-android-relay-tls-sni/evidence/mutation-drill.log`（目录 0700、文件 0600），每项先确认对应测试 FAILED 再恢复，最后源码干净且测试全绿；日志必须含 M1_RED_OK…M11_RED_OK、MUTATION_RESTORED_CLEAN、RELAY_SNI_MUTATION_GREEN_OK：
-        - M1 Android HomeConnector 的 relay 路线不再用 boundHome/omitSni（恢复发送 SNI）→ RelaySniTest 的 relay 无 SNI/模拟拒绝 SNI 测试红
-        - M2 Android LAN/Tailscale 路线也传 omitSni=true → `lan and tailscale routes still send canonical sni` 红
+        变异演练（证明新增判据会被测试抓到）：日志写 `~/.local/share/dsh-handoff/fix-android-relay-tls-sni/evidence/mutation-drill.log`（目录 0700、文件 0600），每项先确认对应测试 FAILED 再恢复，最后源码干净且测试全绿；日志必须含 M1_RED_OK…M12_RED_OK、MUTATION_RESTORED_CLEAN、RELAY_SNI_MUTATION_GREEN_OK。**变异逐项串行执行**：一次只改/编/跑一份（Android 与 Electron 也分开跑），确认红、恢复并确认绿后再做下一项；不要并行编译（会 OOM）。
+        - M1 Android HomeConnector 的 relay 路线不再调 layerRelayTls（恢复发送 SNI）→ RelaySniTest 的 relay 无 SNI/模拟拒绝 SNI 测试红
+        - M2 Android LAN/Tailscale 路线也调 layerRelayTls → `lan and tailscale routes still send canonical sni` 红
         - M3 Android boundHome 的 TrustManager 去掉 SAN 主机名核对（跳过 host 相等判断）→ `relay route rejects wrong hostname and wrong ca without sni` 红
-        - M4 Android HomeSpeedTest 的 relay 探针不再传 omitSni → `relay speed test probe omits sni and verifies home hostname` 红
+        - M4 Android HomeSpeedTest 的 relay 探针不再传 relay=true → `relay speed test probe omits sni and verifies home hostname` 红
         - M5 Electron HomeConnector 的 relay 路线不再传 omitSni → relay-sni 的 relay 测试红
         - M6 Electron omitSni 时不传 checkServerIdentity（去掉规范主机名校验）→ relay 的证书主机名校验测试红（正确主机名或错误主机名断言失败）
         - M7 Electron LAN/Tailscale 路线也传 omitSni → `lan and tailscale routes still send canonical sni` 红
@@ -94,6 +94,7 @@ sections:
         - M9 Electron omitSni 时把 rejectUnauthorized 放宽为 false 并去掉 `authorized` 兜底（两者同时）→ `relay route rejects wrong hostname and wrong ca without sni` 红
         - M10 Android 把 omitSni 写法改回「规范主机名 + serverNames 空列表」（不用 IP 字面量）→ Conscrypt 用例红（`relay route succeeds when server rejects sni` 或 no-SNI 断言）
         - M11 Electron omitSni 时不传 `ca`（去掉家里根/备用根）→ `relay route omits sni and still verifies home hostname and device certificate` 红
+        - M12 Android layerRelayTls 内部改用 trust.home（不绑定规范主机名）但仍省略 SNI → relay 错误主机名用例红（证明省略 SNI 与主机名绑定成对）
         另确认 `npm run typecheck`、`android/gradlew -p android/core test`（JAVA_HOME 同前）、`npx vitest run src/main/home/relay-sni.test.ts src/main/home/routes.test.ts src/main/home/speed-test.test.ts src/main/home/lan-loopback.test.ts` 全绿且 `git status --porcelain` 为空。提交后 `strict-spec-cli apply fix-android-relay-tls-sni` 标记。
         基线（实现前实跑）：rc=1（证据日志不存在）；实现后须 EXIT=0 并输出 `RELAY_SNI_MUTATION_OK`。
       status: pending
@@ -102,7 +103,7 @@ sections:
         set -e
         E=$HOME/.local/share/dsh-handoff/fix-android-relay-tls-sni/evidence
         test -s "$E/mutation-drill.log"
-        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK M8_RED_OK M9_RED_OK M10_RED_OK M11_RED_OK MUTATION_RESTORED_CLEAN RELAY_SNI_MUTATION_GREEN_OK
+        for m in M1_RED_OK M2_RED_OK M3_RED_OK M4_RED_OK M5_RED_OK M6_RED_OK M7_RED_OK M8_RED_OK M9_RED_OK M10_RED_OK M11_RED_OK M12_RED_OK MUTATION_RESTORED_CLEAN RELAY_SNI_MUTATION_GREEN_OK
         do
           grep -q "$m" "$E/mutation-drill.log"
         done
