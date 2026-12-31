@@ -1,0 +1,52 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-relay-tls-sni
+approach:
+  - 'Android 侧：`Connector.kt` 的 `layerTls(raw, host, port, factory, omitSni: Boolean = false)` 增加 omitSni；为 true 时先以规范主机名 `host` 创建 SSLSocket（使 HTTPS 主机名校验仍以 `host` 为 peer host），握手前把 `sslParameters.serverNames = emptyList()`（不发送 SNI）并保持 `endpointIdentificationAlgorithm = "HTTPS"`；为 false 时完全保持现有行为。`HomeConnector` 的 `Attempt.run` 仅对 `route.kind == RouteKind.RELAY` 传 `omitSni = true`（dsh、发现/更新/诊断都经 HomeConnector）；`HomeSpeedTest` 的 `openProbeSocket` 增加 `omitSni` 参数，仅 relay 路线传 true；LAN、Tailscale、DirectConnector、远程/本地登记保持默认 false。TLS 创建与握手仍只在 Connector.kt/TlsTrust.kt。'
+  - 'Electron 侧：`routes.ts` 引入 `checkServerIdentity`，`secureToHome(raw, host, trust, mode, options?: { omitSni?: boolean })`：默认保持 `servername: host`；`omitSni: true` 时去掉 `servername`（Node 不发送 SNI），显式传 `checkServerIdentity: (_name, cert) => checkServerIdentity(host, cert)` 按规范主机名核对；保留 `rejectUnauthorized: true`、`ca`、设备 `key/cert`、ALPN、`minVersion` 与 `socket.authorized` 兜底。`HomeConnector.attempt` 与 `speed-test.ts` 的 relay 路线传 `{ omitSni: true }`，其它路线不传。'
+  - 测试设计：两侧都用本地 TLS 服务端观测 SNI（Android 用 `ExtendedSSLSession.requestedServerNames`，Electron 用 `secureConnection` 的 `servername`）：relay 的 dsh/发现/测速连接无 SNI；LAN 与 Tailscale 仍为规范主机名；再模拟拒绝带 SNI 的服务端（Android `SSLServerSocket` 的 `SNIMatcher` 恒不匹配、Electron `createServer` 的 `SNICallback` 报错）验证 relay 无 SNI 可完成受信握手，而旧行为（带 SNI）失败；在无 SNI 下分别用错误 SAN 证书、公共 CA 证书验证仍按 untrusted 拒绝且不发送请求；relay 仍出示设备证书。测试引用 `[req:home-route-selection#relay-omits-sni]`。
+  - 规格与技术标准：delta-spec 在 home-route-selection 新增 `relay-omits-sni`（5 场景）；delta-tech 在 android-client 新增 `relay-tls-omits-sni`、在 electron-layout-security 新增 `home-relay-tls-omits-sni`（均 MUST，测试方式）；既有 `verified-routes`、`tls-only-in-connector`、`home-traffic-through-local-door` 等规则保持并继续适用。
+  - 验证与发布：Android core 全量测试与 Electron typecheck+vitest 定向/回归测试；M1–M9 变异演练（两侧旧红新绿、无 SNI 下主机名/CA 校验不可被关掉）；590B per-change 回归（含 Android core、Go 5 项、像素 6 项；不含完整 e2e）；范围/干净树门；归档后另按 1.28.1 候选流程（版本 1.28.1、完整回归含完整 e2e 一次、四类包）与最终审查，经老板批准发布。
+decisions:
+  android-relay-sni-omission:
+    decision: Android 公网中转路线 TLS 省略 SNI：Connector.kt 的 layerTls 增加 omitSni（仅 relay 路线为 true），以规范主机名 host 创建 SSLSocket 后把 SSLParameters.serverNames 设为空列表且保持 endpointIdentificationAlgorithm="HTTPS"；HomeConnector（dsh/发现/更新/诊断）与 HomeSpeedTest（relay 测速）仅对 RouteKind.RELAY 启用；其它路线与 DirectConnector/登记不变。
+    rationale: 省略 SNI 可避开按 *.ts.net 重置的网络拦截；网关不依赖 SNI 选证书（实测无 SNI 可收到网关证书）。仍用 host 作为 peer host 与 HTTPS endpoint identification，证书链与主机名校验不降级；只改 relay 保持 LAN/Tailscale 与其它路径行为不变；TLS 仍只在 Connector.kt/TlsTrust.kt 创建符合 tls-only-in-connector。
+  electron-relay-sni-omission:
+    decision: 'Electron 公网中转路线省略 SNI：secureToHome 增加可选 omitSni；省略 servername 时用 checkServerIdentity(规范主机名, cert) 按家里主机名校验，保留 rejectUnauthorized:true、ca（家里根/备用根）、设备证书与 ALPN；HomeConnector 与 speed-test 的 relay 路线启用；其余路线保持 servername: host。'
+    rationale: Node tls.connect 不传 servername 时不发 SNI（已本机实测），配 checkServerIdentity 仍按规范主机名校验（错误主机名仍 ERR_TLS_CERT_ALTNAME_INVALID），不会放宽证书链校验；与 Android 同单覆盖同样受 SNI 拦截影响的公网中转场景，改动小；非 relay 路线不受影响。
+  relay-only-scope:
+    decision: 仅公网中转（Android RouteKind.RELAY / Electron relay）路线省略 SNI；LAN、Tailscale（含系统信任路径）、远程/本地登记、回环回退与 DirectConnector 等保持现状；Android 与 Electron 在同一 L2 change 一并覆盖；不改网关、relay server、证书、准入、域名或监听。
+    rationale: 诊断证据只指向公网直连的 ts.net SNI 被中间网络重置；LAN 不经过公网、Tailscale 在隧道内，无需改变；两平台同源代码/同风险，桌面同样会在受拦截网络用 relay 且改动仅一处 TLS 封装；不改服务端避免部署与证书/准入风险。
+  sni-omitted-not-spoofed:
+    decision: 省略 SNI，不把 SNI 改成其它域名，也不关闭 SNI 外的任何校验；仍以家里规范主机名校验证书链与主机名。
+    rationale: Chief/老板 2026-12-31 明确要求；伪造域名属于不透明的规避且无必要（网关单证书不依赖 SNI）；省略 SNI 更简单且可测试/可审计。
+  no-delta-scene:
+    decision: 不新增 delta scene：本 change 是纯客户端 TLS 行为/技术修复，没有新的角色流程或用户可见步骤；设计用直接服务端 SNI 观测与错误证书测试覆盖需求。
+    rationale: 按 strict-spec-propose 的场景路由：纯技术改动无 actor 流程时记录原因并省略 scenes/；本修复不改变任何界面/操作流程，仅改变 relay TLS 握手的扩展字段。
+  verification-policy:
+    decision: 验证以 Android core JVM 单测（本地 TLS 服务端观察 requestedServerNames；SNIMatcher 模拟拒绝 SNI）与 Electron vitest（secureConnection servername；SNICallback 模拟拒绝 SNI）为主，补 M1–M9 变异、590B per-change 回归与范围门；不跑完整 e2e（无 e2e 文件改动；完整 e2e 留 1.28.1 发版前）；Android 真机 Conscrypt 行为在 1.28.1 候选验收确认。
+    rationale: 老板 2026-12-30 口径：普通变更只做 typecheck + 单测/结构测试，涉及 e2e 文件才跑定向 spec，完整 e2e 留发版前；本修复的关键断言（无 SNI、仍校验证书与主机名）可在本地 TLS 服务端精确观测；JVM 与 Conscrypt 的边界留作候选真机风险。
+  release-1.28.1-after-approval:
+    decision: 本 change 只改代码/测试/规格并归档合 dev；1.28.1 补丁的升版、候选构建、完整回归（含完整 e2e 一次）、四类包核验与最终审查另行执行，发布仅在老板批准后按固定入口执行；当前不动 main/tag/更新通道、不部署。
+    rationale: 老板/Chief 裁决版本为 1.28.1 补丁，但发布需单独批准；1.28.0 已发布、main/tag 为已发布状态，不能把未审改动带入。
+alternatives:
+  - option: 把家里服务改成非 ts.net 自定义域名并重新签发证书
+    reason: 需要改 DNS、证书、网关配置与客户端发现/配置，部署与安全审查范围大，且会改变主机名/证书体系；本修复不需要动服务端。
+  - option: 把 SNI 伪装成其它域名（domain fronting 式）
+    reason: Chief/老板明确不要伪造其它域名；无必要且不透明，可能触发其它网络拦截或破坏可审计性；网关单证书不依赖 SNI。
+  - option: 所有路线（含 LAN、Tailscale）都省略 SNI
+    reason: LAN 不经过公网、Tailscale 在加密隧道内，省略无收益且改变既有行为与测试；只改 relay 路线最小化影响。
+  - option: 改网关或 relay server 协议/端口以绕开拦截
+    reason: 网关与 relay 对正常来源工作正常、网关不依赖 SNI；改服务端需部署重启且超出 1.28.1 补丁范围，违反不改网关/前门的红线。
+  - option: 只修 Android，桌面另行评估
+    reason: Electron 的 relay 路线同样携带 ts.net SNI，在受拦截网络同样失败；漏洞面与改法同源且改动小（secureToHome 一处 + 两处调用），按 Chief 允许同单覆盖更一致。
+risks:
+  - Android JVM 单测使用 OpenJDK JSSE 验证 serverNames 空列表可省略 SNI 且 HTTPS endpoint identification 仍按规范主机名生效；真机 Android Conscrypt 需在 1.28.1 候选验收确认；若行为不符需回炉调整方案（影响 1.28.1 排期）。
+  - Electron 省略 servername 时若自定义 checkServerIdentity 写错或漏传，可能放宽主机名校验或使正确主机名被误拒；必须以正确主机名成功、错误主机名/错误 CA 仍 untrusted 的测试与变异锁死，评审核对 Node TLS 选项完整。
+  - 省略 SNI 后若未来网关改多证书/依赖 SNI 选证书或经过要求 SNI 的代理，可能受影响；当前单证书且实测无 SNI 能拿到网关证书；本 change 不改网关并在风险中记录。
+  - 底层平台/CI 差异：JVM 与 Android Conscrypt 的 SNI/serverNames 行为、Node 版本对 servername/checkServerIdentity 的细节可能变化；测试需以本地 TLS 服务端观测 SNI 的真实握手为主，避免只查配置字段。
+  - 范围控制：只允许改 relay TLS 与测试/规格；范围门/白名单防止改到 LAN、Tailscale、网关、relay、证书或其它模块；变异演练不得遗留 source 改动。
+  - 1.28.1 候选时 dev 已含 1.28.0 发布后的测试辅助变更（如 fix-authgw-submit-diag，仅测试），1.28.1 候选 tree 将包含它们；发版前仍需重跑完整回归与四类包核验；当前候选 1.28.0 不适用。
+  - 测试可能触及既有 TestPki/TestHome 的共享实现；需保持既有测试语义不变（默认 SNI 行为不改变），只做兼容性扩展，且不能削弱既有主机名/信任失败断言。

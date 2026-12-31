@@ -1,0 +1,33 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: home-route-selection
+operations:
+  ADDED:
+    relay-omits-sni:
+      strength: MUST
+      statement: 公网中转（Android RouteKind.RELAY 与 Electron relay）路线在建立到家里服务的 TLS 连接时必须省略 SNI（不发送 server_name，也不发送其它伪造名称）；仍按配置的规范主机名做 HTTPS 主机名校验，仍按既有规则核对家里根证书（含备用根）与设备证书；该省略仅用于公网中转路线，局域网与 Tailscale 路线保持发送规范主机名 SNI，远程/本地登记等其它连接不变；发现、更新、诊断与测速的公网中转连接同样省略 SNI；任何情况下不得在核对通过前发送请求内容，省略 SNI 不得降低证书链或主机名校验，也不得改用系统信任 fallback。
+      scenarios:
+        relay-omits-sni:
+          - GIVEN: 已绑定家里、配置了公网中转路线，本地 TLS 服务端观察 ClientHello 的 SNI
+          - WHEN: 分别经 Android 与 Electron 的 dsh 公网中转路线（以及发现/更新/诊断、relay 测速探针）建立 TLS 连接
+          - THEN: 服务端未收到 SNI；仍按规范主机名学生成了家里根/备用根证书链核对并可通过主机名校验；需要时仍出示设备证书；核对通过前不发送请求内容
+        relay-no-sni-still-verifies:
+          - GIVEN: 公网中转路线省略 SNI 时，服务端分别出示非家里根签发或 SAN 非规范主机名的证书
+          - WHEN: 建立公网中转 TLS 连接
+          - THEN: 以 untrusted 失败（不 fallback 到系统信任、不发送请求内容）；错误主机名与错误 CA 两种情形都拒绝
+        relay-no-sni-server-rejects-sni:
+          - GIVEN: 模拟网络/服务端对携带 SNI 的连接重置或拒绝，只允许不带 SNI 的握手
+          - WHEN: 经公网中转路线建立 dsh 连接
+          - THEN: Android 与 Electron 均可在不带 SNI 的情况下完成受信 TLS 握手并正常请求；旧行为（发送 SNI）会失败
+        non-relay-sni-unchanged:
+          - GIVEN: 局域网与 Tailscale 路线（含 Tailscale 系统信任路径）可用，可观察服务端 SNI
+          - WHEN: 分别经局域网与 Tailscale 路线建立连接
+          - THEN: 服务端仍收到规范主机名作为 SNI；既有信任表、设备证书与行为不变
+        relay-speedtest-and-discovery:
+          - GIVEN: 已绑定家里并登记设备证书，配置公网中转路线；测速或发现/更新/诊断走 relay
+          - WHEN: 运行 relay 测速探针或经 relay 访问发现/更新/诊断服务
+          - THEN: 这些连接同样不发送 SNI，仍按规范主机名核对家里根证书与主机名（测速仍需设备证书、不带 Cookie/会话、结果仅内存）；其它路线探针/请求保持 SNI
+  MODIFIED: {}
+  REMOVED: {}

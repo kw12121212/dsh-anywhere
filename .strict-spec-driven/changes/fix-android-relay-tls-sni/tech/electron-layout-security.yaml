@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: electron-layout-security
+operations:
+  ADDED:
+    home-relay-tls-omits-sni:
+      strength: MUST
+      statement: 'Electron 主进程的家里 TLS 入口（routes.ts 的 secureToHome）对公网中转（relay）路线必须省略 SNI（不传 servername，也不发送伪造名称），同时显式以规范主机名做 checkServerIdentity 校验并保留 rejectUnauthorized: true、家里根/备用根 ca 与设备证书；HomeConnector（dsh 与发现/更新/诊断）及 speed-test 的 relay 路线启用该选项；LAN（含回环回退）、Tailscale、登记与其它路线保持 servername: host；不得以关闭证书/主机名校验或系统信任 fallback 实现。'
+      rationale: 网络路径按 *.ts.net SNI 重置直连 TLS；Node 不传 servername 即不发 SNI，但需要自定义 checkServerIdentity 仍按规范主机名校验（实测正确主机名通过、错误主机名 ERR_TLS_CERT_ALTNAME_INVALID）；网关不依赖 SNI；只影响 relay 路线保持其它信任/路由规则不变。
+      enforcement:
+        method: test
+        detail: relay-sni.test.ts 用本地 TLS 服务端观察 secureConnection 的 servername：relay 的 dsh/发现/测速连接为空，LAN/Tailscale 仍为规范主机名；用拒绝 SNI 的 SNICallback 服务端验证 relay 可完成受信握手；无 SNI 时错误主机名/错误 CA 仍按 untrusted 拒绝且不发送请求；typecheck + 既有路由/测速/回环测试不回归。
+  MODIFIED: {}
+  REMOVED: {}

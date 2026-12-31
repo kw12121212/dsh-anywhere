@@ -1,0 +1,16 @@
+schema: strict-spec-driven/delta-tech/v1
+schema_version: 1
+artifact_type: delta_tech
+schema_file: templates/strict-spec-driven/schemas/delta-tech.yaml
+target_standard: android-client
+operations:
+  ADDED:
+    relay-tls-omits-sni:
+      strength: MUST
+      statement: Android 连接入口（Connector.kt/TlsTrust.kt）对公网中转（RouteKind.RELAY）路线的 TLS 握手必须省略 SNI（不发送 server_name，也不发送伪造名称）；仍以配置的规范主机名启用 HTTPS 主机名校验并按既有家里根/备用根与设备证书规则校验证书；该省略仅用于 RELAY 路线（含经 HomeConnector 的 dsh、发现/更新/诊断与 HomeSpeedTest 的 relay 测速探针），局域网、Tailscale、远程/本地登记、DirectConnector 等其它连接保持原 SNI 行为；不得关闭主机名校验、放宽证书链或引入系统信任 fallback。
+      rationale: 网络路径会按 *.ts.net SNI 重置直连 TLS；网关单证书不依赖 SNI（实测无 SNI 可收到网关证书）；省略 SNI 可规避拦截且不降低证书/主机名校验；只改 relay 保持其它路线与安全规则不变。
+      enforcement:
+        method: test
+        detail: RelaySniTest 用本地 TLS 服务端观察 ExtendedSSLSession.requestedServerNames：relay 路线（dsh/发现/测速）无 SNI，LAN/Tailscale 仍为规范主机名；模拟拒绝带 SNI 的服务端上 relay 可完成握手；无 SNI 时错误 SAN 与错误 CA 仍按 untrusted 拒绝且不发送请求；ConnectorTest 仍只允许 Connector.kt/TlsTrust.kt 创建 TLS。
+  MODIFIED: {}
+  REMOVED: {}
