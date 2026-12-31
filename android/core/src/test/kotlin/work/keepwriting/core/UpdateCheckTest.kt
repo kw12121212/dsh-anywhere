@@ -97,4 +97,16 @@ class UpdateCheckTest {
         checkNotNull(info)
         assertNull(info.manifestSha256, "sha256 缺失/非法：退回 .sha256 资产校验")
     }
+
+    @Test
+    fun fromManifestReadsOptionalSize() {
+        fun size(field: String) = checkNotNull(
+            UpdateCheck.fromManifest(checkNotNull(manifest("""{"version_name":"1.4.2"$field}""")), 10401),
+        ).size
+        assertEquals(107_646_142L, size(""","size":107646142"""))
+        assertNull(size(""), "缺失")
+        for (bad in listOf("0", "-5", "1.5", "\"123\"", "null", "99999999999999999999")) {
+            assertNull(size(""","size":$bad"""), "非法 size：$bad")
+        }
+    }
 }

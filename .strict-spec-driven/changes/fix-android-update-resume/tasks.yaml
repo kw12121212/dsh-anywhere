@@ -16,7 +16,7 @@ sections:
         3. 其他测试与现有 `UpdateDownloaderTest` 保持不变；先只交这两条红测试（后续任务再改接口并补充更多测试）。
         4. 运行下面命令确认：Gradle 因这 2 条测试失败而非编译失败，失败 XML 中恰好这两条失败；输出 `RESUME_RED_OK`。把真实失败输出/摘要写入 `~/.local/share/dsh-handoff/fix-android-update-resume/evidence/red-tests.log`（0600），提交后 `strict-spec-cli apply fix-android-update-resume` 标本任务完成。基线（实现前实跑）：测试文件尚不存在，rc=1。
         基线实跑（2027-01-01 00:34）：命令 rc=1（`test -s` 新测试文件不存在，无输出）。
-      status: pending
+      status: complete
       command: |
         set -euo pipefail
         cd "$HOME/Code/.worktrees/dsh-anywhere-fix-android-update-resume"

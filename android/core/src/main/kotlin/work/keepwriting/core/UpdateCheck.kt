@@ -40,13 +40,14 @@ object UpdateCheck {
 
     /** 组合判定：最新 Release 是否含比 [currentVersionCode] 更新的可安装 APK。
      *  [manifestSha256] 非空表示自托管清单模式（latest.json 已带 sha256），下载器
-     *  跳过 .sha256 资产直接按它校验。 */
+     *  跳过 .sha256 资产直接按它校验；[size] 是清单给出的 APK 字节数（没有则 null）。 */
     data class UpdateInfo(
         val version: String,
         val apkAsset: String,
         val sha256Asset: String,
         val versionCode: Int,
         val manifestSha256: String? = null,
+        val size: Long? = null,
     )
 
     /** 检查更新后的界面结论（fix-android-update-lifecycle）。 */
@@ -74,7 +75,7 @@ object UpdateCheck {
     /**
      * 解析自托管更新清单（latest.json：version_name/version_code/sha256/size，
      * pca 的 /dsh-updates/ 契约）：版本非法、不高于本机或清单形态不符返回 null。
-     * sha256 缺失或格式不符按 null 处理（下载器退回 .sha256 资产校验）。
+     * sha256 缺失或格式不符按 null 处理（下载器退回 .sha256 资产校验）；size 不是正整数按 null 处理。
      */
     fun fromManifest(value: Json.Value, currentVersionCode: Int): UpdateInfo? {
         val obj = value as? Json.Value.Object ?: return null
@@ -90,6 +91,7 @@ object UpdateCheck {
             sha256Asset = "DSH-Anywhere-$version.apk.sha256",
             versionCode = code,
             manifestSha256 = sha,
+            size = (obj.members["size"] as? Json.Value.NumberValue)?.raw?.toLongOrNull()?.takeIf { it > 0 },
         )
     }
 }

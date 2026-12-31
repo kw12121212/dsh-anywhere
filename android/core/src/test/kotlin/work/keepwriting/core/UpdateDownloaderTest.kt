@@ -158,14 +158,13 @@ class UpdateDownloaderTest {
         val seen = mutableListOf<Pair<Long, Long>>()
         val d = UpdateDownloader(
             dir,
-            streamFetch = { url, rangeFrom, sink, onProgress ->
+            streamFetch = { url, headers, onHead, onProgress ->
                 val conn = java.net.URI(url).toURL().openConnection() as java.net.HttpURLConnection
-                if (rangeFrom > 0) conn.setRequestProperty("Range", "bytes=$rangeFrom-")
+                headers.forEach { (k, v) -> conn.setRequestProperty(k, v) }
                 try {
-                    val code = conn.responseCode
-                    var written = 0L
-                    if (code == 200 || code == 206) {
-                        val total = (conn.contentLengthLong.takeIf { it > 0 } ?: 0L) + rangeFrom
+                    val length = conn.contentLengthLong
+                    onHead(StreamHead(conn.responseCode, contentLength = length))?.let { sink ->
+                        var written = 0L
                         conn.inputStream.use { input ->
                             val buf = ByteArray(64 * 1024)
                             while (true) {
@@ -173,11 +172,10 @@ class UpdateDownloaderTest {
                                 if (n < 0) break
                                 sink.write(buf, 0, n)
                                 written += n
-                                onProgress(rangeFrom + written, total)
+                                onProgress(written, length)
                             }
                         }
                     }
-                    code to written
                 } finally {
                     conn.disconnect()
                 }
