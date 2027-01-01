@@ -1051,6 +1051,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/e2e-waitfortimeout-waitforapiquiet-100ms-2-3baebd.yaml
+    passive-effect-sleep-effect-preact-afternextfram-cd248d:
+      title: 组件测试里复现「passive effect 晚于固定 sleep 执行」时，延迟注入必须只延迟框架的 effect 调度路径（如 preact afterNextFrame 的 rAF 回调 + RAF_TIMEOUT 兜底定时器），不能整体覆写 setTimeout——否则测试自己的 flush(sleep) 与被等的 effect 一起后移，旧写法照样绿、探针无区分力；注入前先打调用栈定位 effect 实际经哪条宏任务跑
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/passive-effect-sleep-effect-preact-afternextfram-cd248d.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1402,6 +1407,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/other-pid-worker-ps-other-procs-ps-other-86684f.yaml
+    per-change-dff179:
+      title: per-change 回归失败后不许按「等窗被挡可重挂」口径自行重挂：那条口径只覆盖等窗阶段被他人负载挡超时，回归本身失败（哪怕是非本单文件的计时偶发）必须停手留证回报，由架构师裁定是否重挂；自行重挂即使结果全绿也记流程偏差
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/per-change-dff179.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
