@@ -40,7 +40,9 @@ sections:
         j2 = p.find("\n  it(", i2 + 10)
         j2 = len(p) if j2 == -1 else j2
         seg = p[i2:j2]
-        k = seg.index('expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })')
+        needle = 'expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })'
+        assert seg.count(needle) == 2, ('avatar needle count', seg.count(needle))
+        k = seg.rindex(needle)
         w = seg.rfind('await waitUntil(', 0, k)
         assert w >= 0 and 'await wait(200)' in seg and w < seg.index('await wait(200)') < k, ('avatar wait(200) placement', w, seg.find('await wait(200)'), k)
         assert 'saveAvatarState).toHaveBeenCalledTimes(1)' in seg
