@@ -1,0 +1,206 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-update-tunnel-retry-race
+sections:
+  Implementation:
+    reproduce-and-fix-tunnel-retry-race:
+      text: |
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-android-update-tunnel-retry-race`，分支 `fix-android-update-tunnel-retry-race`，基点 dev `9d352484`（= origin/dev）。证据目录 `~/.local/share/dsh-handoff/fix-android-update-tunnel-retry-race/evidence/impl/`（下称 `$EI`）；门草稿目录 `/tmp/android-update-tunnel-retry`。L1 light：跳方案预审、保留铁匠实现评审；**t1/t2 通过后停手（不归档 / 不合 dev / 不清理 worktree）**。
+
+        缺陷（1.28.3 后 `fix-android-update-concurrent-download` 铁匠 N1，本团队自引入）：`UpdateManager.check()` 的 `catch (TunnelNotReady)` 先置 `tunnelRetryPending = true`，再 `restoreReady()/fail()` 才离开 `CHECKING`；此间隧道若恰好连上，`onTunnelConnected()` 看到标记→清标记→`check()` 被 `updateOperationBusy(state)`（CHECKING）拦掉，随后状态落为 FAILED、标记已清 → 补查丢失。
+
+        步骤：
+        1. 基线树净。**先做探针**（`$EI/scripts/run-probe.sh`，Python 确定性模型按源码逐句；输出 `$EI/repro-tunnel-retry-race.log`，三个标记各恰一行）：旧序（`pending=true` → 隧道在空当连上 → `onTunnelConnected` 清标记并 `check()` 被 `updateOperationBusy(CHECKING)` 拦掉 → 再 `fail()` 落 FAILED）→ 补查丢失打印 `TR_OLD_SWALLOWED`；新序（先 `fail()` 落定 → gate 锁内求值 `tunnelReadyNow`，期间 `onTunnelConnected` 同锁排队）按 ready=false/true 两种交错恰一次补查 → `TR_NEW_CATCHES`；正常路径（未就绪挂起 → 隧道连上 → 消费补查一次、二次不补）→ `TR_ALL_OK`。探针脚本与日志落 `$EI/`（不入库）；建议在改产品代码前先跑出旧序结论留档。
+        2. **最小修复**：
+           - `android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt` 顶层（`updateOperationBusy` 附近）新增：
+             ```kotlin
+             internal class TunnelRetryGate {
+                 private var pending = false
+                 @Synchronized
+                 fun onTunnelFailure(tunnelReadyNow: () -> Boolean): Boolean {
+                     pending = true
+                     if (tunnelReadyNow()) { pending = false; return true }
+                     return false
+                 }
+                 @Synchronized
+                 fun onTunnelConnected(): Boolean {
+                     if (!pending) return false
+                     pending = false
+                     return true
+                 }
+             }
+             ```
+             （KDoc 说明：失败方须先把状态落定再调 `onTunnelFailure`；`tunnelReadyNow` 在锁内求值、两者同锁互斥、各只消费一次。）
+           - 删 `@Volatile private var tunnelRetryPending` 及其注释，改为 `private val tunnelRetryGate = TunnelRetryGate()`；`onTunnelConnected()` 体改为 `if (tunnelRetryGate.onTunnelConnected()) check()`（保留原 KDoc）。
+           - `catch (e: TunnelNotReady)` 体改为：`val report = "…"` → `if (!restoreReady()) fail(tr(report, "…"))` → `reportFailure(report)` → `if (tunnelRetryGate.onTunnelFailure { val base = sourceBase; base != null && !tunnelMissing(base) }) check()`（原报告/失败文案不变；注释说明先落定再登记与立即补查）。`check()`/`download()` 的 `@Synchronized`（总 2 + gate 2 = 4）、`updateOperationBusy` 守卫与 AVAILABLE 同锁逻辑不动。
+           - 新测试 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/TunnelRetryGateTest.kt`（JUnit5，3 条，名称照 tasks）：`tunnelReadyAtFailureRetriesImmediatelyAndNotAgain`（provider true → onTunnelFailure 返回 true 且 onTunnelConnected 返回 false）、`pendingConsumedOnceWhenTunnelConnects`（provider false → false；connected true 一次、再 false）、`connectDuringFailureStillRetriesExactlyOnce`（两线程 + CountDownLatch：T1 在 `tunnelReadyNow` 内等 release、T2 调 `onTunnelConnected`；先让 T2 起跑并睡 100ms 卡锁，再放行；对 ready=false/true 各断言 `immediate != consumed`（恰一次）且两线程已结束）。
+        3. t1 门：`apply` 标 `reproduce-and-fix-tunnel-retry-race` complete 后**原样**跑（静态断言：改动仅 2 文件 + change 目录、`tunnelRetryPending` 不在、`TunnelRetryGate` 4 个 `@Synchronized`、catch 里 `restoreReady()` 在 `onTunnelFailure` 前、`onTunnelConnected` 用 gate；探针 3 标记各 1；`android/gradlew -p android :app:testDebugUnitTest` → 8 类 ≥49 条 0 失败、`TunnelRetryGateTest` 恰 3 条；未跟踪 0）→ `TR_T1_OK`。缺 `android/app/libs/tstunnel.aar` 先从主仓复制（gitignore 不进提交）。
+        4. 偏差写 `$EI/scripts/deviations.md`；提交只暂存本单 2 文件 + change 目录（禁 `git add -A`）。
+        5. **t2 门**：`apply` 标 `final-gate` complete → 按团队规矩等窗（五项 ×5 采样 + 起跑再核，不放宽；被别群挡超时可重挂最多 attempt2 留证，仍不成停手回报）→ 原样跑 t2（per-change 590B；期望 vitest **190/2733**、core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2）→ `TR_T2_FINAL_OK`。失败停手留证回报。
+        6. 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报。
+      status: complete
+      command: |
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-update-tunnel-retry-race
+        D=/tmp/android-update-tunnel-retry
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-android-update-tunnel-retry-race/evidence/impl
+        mkdir -p "$EI"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        python3 - <<'PY'
+        import subprocess
+        base = '9d352484'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+         'android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt',
+         'android/app/src/test/kotlin/work/keepwriting/dshanywhere/TunnelRetryGateTest.kt',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-android-update-tunnel-retry-race/')]
+        assert not extra, extra
+        um = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt').read()
+        assert 'tunnelRetryPending' not in um, '旧标记字段/引用仍在'
+        assert 'internal class TunnelRetryGate' in um
+        assert 'fun onTunnelFailure(tunnelReadyNow: () -> Boolean): Boolean' in um
+        assert 'fun onTunnelConnected(): Boolean' in um
+        assert um.count('@Synchronized') == 4, um.count('@Synchronized')
+        assert 'private val tunnelRetryGate = TunnelRetryGate()' in um
+        assert 'if (tunnelRetryGate.onTunnelConnected()) check()' in um
+        i = um.index('catch (e: TunnelNotReady)')
+        j = um.index('catch (e: Exception)')
+        seg = um[i:j]
+        assert 'restoreReady()' in seg and 'onTunnelFailure' in seg
+        assert seg.index('restoreReady()') < seg.index('onTunnelFailure'), '须先落定状态再登记补查'
+        assert 'if (tunnelRetryGate.onTunnelFailure {' in seg
+        assert 'check()' in seg[seg.index('onTunnelFailure'):]
+        assert 'updateOperationBusy' in um
+        for f in ('android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt',
+                  'android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt',
+                  'android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateOperationBusyTest.kt',
+                  'android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt',
+                  'android/core/src/main/kotlin/work/keepwriting/core/HttpSocket.kt',
+                  'android/core/src/main/kotlin/work/keepwriting/core/UpdateCheck.kt',
+                  'android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt'):
+            assert subprocess.run(['git', 'diff', '--quiet', base, '--', f]).returncode == 0, f
+        t = open('android/app/src/test/kotlin/work/keepwriting/dshanywhere/TunnelRetryGateTest.kt').read()
+        assert 'class TunnelRetryGateTest' in t
+        for m in ('tunnelReadyAtFailureRetriesImmediatelyAndNotAgain', 'pendingConsumedOnceWhenTunnelConnects', 'connectDuringFailureStillRetriesExactlyOnce'):
+            assert f'fun {m}()' in t, m
+        assert t.count('@Test') == 3, t.count('@Test')
+        print('TR_STATIC_OK')
+        PY
+        bash "$EI/scripts/run-probe.sh" > "$D/t1-probe.log" 2>&1
+        for m in TR_OLD_SWALLOWED TR_NEW_CATCHES TR_ALL_OK; do test "$(grep -cx "$m" "$EI/repro-tunnel-retry-race.log")" = 1; done
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        rm -rf android/app/build/test-results/testDebugUnitTest
+        android/gradlew -p android :app:testDebugUnitTest > "$EI/t1-app-green.log" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$EI/t1-app-green.log"
+        python3 - <<'PY'
+        import glob, xml.etree.ElementTree as ET
+        d = 'android/app/build/test-results/testDebugUnitTest'
+        counts = {}; bad = []; total = 0
+        for x in glob.glob(d + '/*.xml'):
+            r = ET.parse(x).getroot()
+            counts[r.get('name')] = int(r.get('tests', 0)); total += int(r.get('tests', 0))
+            if int(r.get('failures', 0)) + int(r.get('errors', 0)) > 0: bad.append(r.get('name'))
+        assert not bad, bad
+        key = 'work.keepwriting.dshanywhere.TunnelRetryGateTest'
+        assert counts.get(key, 0) == 3, counts
+        assert len(counts) >= 8 and total >= 49, (len(counts), total)
+        print('APP_XML', len(counts), total, bad)
+        PY
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo TR_T1_OK
+  Verification:
+    final-gate:
+      text: 全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许本单 2 文件（`UpdateManager.kt`、`TunnelRetryGateTest.kt`）与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`scripts/`、`tools/`、`playwright.config.ts`、`vitest.config.mts`、`src/`、`e2e/`、`android/tstunnel`、Gradle 构建文件、`AndroidManifest.xml`、`res/`、`UpdateDownloader.kt`、`HttpSocket.kt`、`UpdateCheck.kt`、`UpdateDownloaderResumeTest.kt`、`SettingsScreen.kt`、`NativeShell.kt`、`UpdateOperationBusyTest.kt`、`.github`、`electron-builder.yml`）零改动；干净树；per-change 590B 原样；期望 vitest 190/2733、Android core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2；探针 3 标记与 `t1-app-green.log` 在。等窗五项 ×5 + 起跑再核（不放宽）；t2 起跑前等窗；失败/等不到窗停手留证回报，最多一次重跑须架构师裁决。t2 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报；不归档 / 不合 dev / 不清理 worktree。
+      status: complete
+      command: |
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-update-tunnel-retry-race
+        D=/tmp/android-update-tunnel-retry
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-android-update-tunnel-retry-race/evidence/impl
+        mkdir -p "$EI"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        python3 - <<'PY'
+        import subprocess
+        base = '9d352484'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+         'android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt',
+         'android/app/src/test/kotlin/work/keepwriting/dshanywhere/TunnelRetryGateTest.kt',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-android-update-tunnel-retry-race/')]
+        assert not extra, extra
+        um = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt').read()
+        assert 'tunnelRetryPending' not in um and 'TunnelRetryGate' in um and um.count('@Synchronized') == 4
+        print('TR_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager\.kt|android/app/src/test/kotlin/work/keepwriting/dshanywhere/TunnelRetryGateTest\.kt|\.strict-spec-driven/changes/fix-android-update-tunnel-retry-race/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs scripts tools playwright.config.ts vitest.config.mts src e2e android/tstunnel android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml android/app/src/main/res android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt android/core/src/main/kotlin/work/keepwriting/core/HttpSocket.kt android/core/src/main/kotlin/work/keepwriting/core/UpdateCheck.kt android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/NativeShell.kt android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateOperationBusyTest.kt .github electron-builder.yml | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test -s "$EI/repro-tunnel-retry-race.log"
+        for m in TR_OLD_SWALLOWED TR_NEW_CATCHES TR_ALL_OK; do test "$(grep -cx "$m" "$EI/repro-tunnel-retry-race.log")" = 1; done
+        test -s "$EI/t1-app-green.log" && grep -q 'BUILD SUCCESSFUL' "$EI/t1-app-green.log"
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2733 passed \(2733\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 158 and tests >= 1628 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-update-tunnel-retry-race > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo TR_T2_FINAL_OK

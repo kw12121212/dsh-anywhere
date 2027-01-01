@@ -1036,6 +1036,16 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-e5d422.yaml
+    countdownlatch-await-countdown-thread-isalive-jo-acd323:
+      title: 并发测试里 CountDownLatch.await() 归零只说明各方都 countDown 了、不说明线程已退出：紧接 Thread.isAlive 断言会随机误红，断言前先 join(timeout)，合入前用 @RepeatedTest ≥100 轮（含 CPU 满载）留证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/countdownlatch-await-countdown-thread-isalive-jo-acd323.yaml
+    lesson-343f4d:
+      title: 复现探针的「新序通过」标记若对任何源码都打印（改产品代码前跑也有）就没有区分力、不能证明源码已修：标记须以源码序检测门控或做变异自证，报告写明「探针证设计、不证源码」
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-343f4d.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
