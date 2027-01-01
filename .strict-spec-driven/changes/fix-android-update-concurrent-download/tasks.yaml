@@ -21,7 +21,7 @@ sections:
         4. 偏差写 `$EI/scripts/deviations.md`；提交只暂存本单 4 个文件 + change 目录（禁 `git add -A`）；`apply` 标 `reproduce-and-fix-concurrent-download` complete 后**原样**跑 t1 门命令（应得 `AUL_STATIC_OK` 与 `AUL_T1_OK`）。
         5. **t2 门**：`apply` 标 `final-gate` complete → 按团队规矩等窗（五项 ×5 采样 + 起跑再核，不放宽）→ 原样跑 t2 命令（per-change 590B 无 e2e；期望 vitest 190/2733、core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2）→ `AUL_T2_FINAL_OK`。失败或等不到窗停手留证回报；最多一次重跑须我裁决。
         6. 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-update-concurrent-download
