@@ -54,8 +54,8 @@ sections:
         def strip(s):
             s = re.sub(r'/\*.*?\*/', '', s, flags=re.S)
             s = re.sub(r'//[^\n]*', '', s)
-            s = re.sub(r'@Synchronized', '', s)
-            return s
+            lines = [re.sub(r'@Synchronized[ \t]*', '', ln) for ln in s.splitlines()]
+            return '\n'.join(ln for ln in lines if ln.strip())
         assert strip(dd) == strip(old_dd), 'UpdateDownloader 仅允许加 @Synchronized 与注释'
         um = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt').read()
         assert um.count('@Synchronized') == 2, um.count('@Synchronized')
