@@ -58,7 +58,7 @@ sections:
         - 干净树：`git status --porcelain` 为空、无未跟踪文件（`TEST_ASSERTION_CLEAN_TREE_OK`）；相对 `git merge-base HEAD dev` 的改动只允许：`src/renderer/pixel/ManageAgentsPanel.test.tsx`、`src/renderer/pixel/PixelShell.test.tsx` 与 `.strict-spec-driven/changes/fix-test-assertion-strength/` 下文件；红线文件（`ManageAgentsPanel.tsx`、`PixelShell.tsx`、`camera.ts`、`scheduler.ts`、`chat-rich.ts`、package*.json、config.yaml、e2e、android、scripts、tools、.github）零改动（`TEST_ASSERTION_SCOPE_OK`）。
         - per-change 590B（`.strict-spec-driven/config.yaml` 622B sha `205db76f…` 去掉 `xvfb-run -a npm run test:e2e && ` 得 590B sha `b151f051…`，umask 022，不含 e2e）：期望回归链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests` ≥2749 全过（实际 2749）；`All files` 覆盖行；Go 5 项 ok；像素 6 项通过；Android core XML ≥158 文件 / ≥1628 条 / 0 失败；`strict-spec-cli verify fix-test-assertion-strength` valid、2/2 任务、0 open、diagnostics 空；输出 `TEST_ASSERTION_FINAL_OK`。
         - 跑前等窗：五项（主仓 cwd 0、全机无别人测试进程、busy_daemons=0、e2e 锁 FREE、load1<1.0）×5 + 起跑再核，不放宽；被别群挡超时可重挂最多 attempt3 留证；回归本身失败停手留证回报、不自行重挂。回归日志与计数落 `~/.local/share/dsh-handoff/fix-test-assertion-strength/evidence/`。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-assertion-strength
