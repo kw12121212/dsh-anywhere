@@ -21,7 +21,7 @@ sections:
         5. **t1 门**：`apply` 标 `stabilize-wait-for-api-quiet-stall` complete → 原样跑 t1（静态 → `npm run typecheck` → 探针 → `xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-chat-ops.spec.ts e2e/setup-settings.spec.ts` 37 passed → 未跟踪 0）→ `WAQ_T1_OK`。
         6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **190/2733**、core **158/1627/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
         7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-wait-for-api-quiet-stall
