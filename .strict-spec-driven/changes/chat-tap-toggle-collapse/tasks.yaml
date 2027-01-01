@@ -193,7 +193,7 @@ sections:
         - 从 `.strict-spec-driven/config.yaml` review_evidence.project_regression.command 原文（622 字节，sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）去掉唯一 `xvfb-run -a npm run test:e2e && ` 段得到 590 字节命令（sha256 b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7），不含 test:e2e；命令以 umask 022 运行（不能对回归链设 umask 077：dsh-access 的保留权限用例会因 700≠750 假失败，本方案基线已实测），日志 `/tmp/chat-tap-toggle-collapse/regression.log`（0600），另存 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/per-change-regression.log`（目录 0700）。
         - 期望：回归链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests` 总数 ≥2744 且全过 0 失败（基线 2733 + 本单新增 ≥11 条）；有 `All files` 覆盖行；Go 5 项 `ok`（diagfix/diagserve/dsh-relay/dsh-authgw/dsh-access）；像素 6 项（令牌、图集、场景规格与夹具、原型图、未本地化中文扫描、入口可达性扫描）通过；Android core JUnit XML ≥158 文件、≥1628 条、0 失败/错误；输出 `CTTC_T4_REGRESSION_OK`（`strict-spec-cli verify` 的 5/5 最终检查放在下一任务 `scope-and-clean-gate`：本任务标 complete 时它仍 pending，verify 此刻必然 incomplete，不在本任务断言）。回归内任何失败必须停手留证回报，不得为过门删改断言或重跑盖过。
         - 基线实跑（实现前，本 worktree，2027-01-01 22:43:44–22:48:20，umask 022，安静机器）：590B 链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests 2733 passed (2733)`、覆盖 `All files` 行 90.18%；Android core 158 文件 / 1628 条 / 0 失败；Go 5 项 ok（`dsh-access 21.444s`，其余 4 项 cached）；像素 6 项通过；命令在末尾的测试数断言处按预期 rc=1（实得 2733，期望 ≥2744，新测试尚未写）。基线日志 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/baseline-per-change-regression.log`（0600）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
