@@ -5,6 +5,8 @@ import {
   downloadInChunks,
   parseMarkdownBlocks,
   RICH_TAP_DRAG_TOLERANCE_PX,
+  RICH_TOGGLE_IGNORE_SELECTOR,
+  RICH_TAP_TOGGLE_DELAY_MS,
   shouldCollapseLongText,
   shouldToggleRichTextOnClick
 } from './chat-rich'
@@ -87,5 +89,24 @@ describe('点按正文切换长文展开的判定（chat-tap-toggle-collapse）'
     expect(shouldToggleRichTextOnClick({ ...base, pointerDistance: 7 })).toBe(false)
     expect(shouldToggleRichTextOnClick({ ...base, pointerDistance: 60 })).toBe(false)
     expect(shouldToggleRichTextOnClick({ ...base, pointerDistance: 6 })).toBe(true)
+  })
+})
+
+describe('点按忽略名单与延时常量（chat-tap-toggle-collapse R1 返工）', () => {
+  it('RICH_TOGGLE_IGNORE_SELECTOR 以真实 DOM closest 命中复选框 / 输入控件 / [role="dialog"] 灯箱 / rich-tool-steps 工具步骤区；延后 300ms', async () => {
+    // 本文件跑在 node 环境；借 happy-dom 的 Window 造一个真实 DOM 跑 closest（不切整个文件的环境）
+    const { Window } = await import('happy-dom')
+    const win = new Window()
+    const host = win.document.createElement('div')
+    host.innerHTML =
+      '<ul data-testid="rich-tool-steps"><li><strong>bash</strong>: ok</li></ul><div role="dialog"><img alt="x" /></div>' +
+      '<input type="checkbox" disabled /><input type="text" /><p>正文段落</p>'
+    type HasClosest = { closest(selector: string): unknown; outerHTML: string }
+    const pick = (sel: string): HasClosest => host.querySelector(sel) as unknown as HasClosest
+    for (const el of [pick('input[type="checkbox"]'), pick('input[type="text"]'), pick('[role="dialog"] img'), pick('[data-testid="rich-tool-steps"] li')]) {
+      expect(el.closest(RICH_TOGGLE_IGNORE_SELECTOR), el.outerHTML.slice(0, 60)).not.toBeNull()
+    }
+    expect(pick('p').closest(RICH_TOGGLE_IGNORE_SELECTOR)).toBeNull()
+    expect(RICH_TAP_TOGGLE_DELAY_MS).toBe(300)
   })
 })

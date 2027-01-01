@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { render } from 'preact'
 import { afterEach, describe, expect, it } from 'vitest'
+import { RICH_TAP_TOGGLE_DELAY_MS } from './chat-rich'
 import { RichMessage } from './RichMessage'
 
 const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 10))
@@ -51,11 +52,17 @@ const readFullBtn = (): HTMLButtonElement | null =>
 const paragraphs = (): HTMLParagraphElement[] => Array.from(rich().querySelectorAll('p'))
 const textOf = (): string => Array.from(rich().querySelectorAll('p')).map((p) => p.textContent ?? '').join('\n')
 
-/** 以 MouseEvent 派发 pointerdown + click（happy-dom 有 PointerEvent，但统一用 MouseEvent 以保证 bubbles 与坐标可读）。 */
-async function tap(el: Element, dx = 0, dy = 0, from: Element | null = null): Promise<void> {
+/** 以 MouseEvent 派发 pointerdown + click（happy-dom 有 PointerEvent，但统一用 MouseEvent 以保证 bubbles 与坐标可读）。
+ *  正文单击切换按设计延后 RICH_TAP_TOGGLE_DELAY_MS（300ms）执行；settled = 等过延后（真定时器：preact effect 调度走 rAF/setTimeout，fake timers 会一起冻住）。 */
+const settleToggle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, RICH_TAP_TOGGLE_DELAY_MS + 40))
+async function tap(el: Element, dx = 0, dy = 0, from: Element | null = null, detail = 1): Promise<void> {
   ;(from ?? el).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }))
-  el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10 + dx, clientY: 10 + dy }))
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10 + dx, clientY: 10 + dy, detail }))
   await flush()
+}
+async function tapAndSettle(el: Element, dx = 0, dy = 0, detail = 1): Promise<void> {
+  await tap(el, dx, dy, null, detail)
+  await settleToggle()
 }
 
 function selectParagraphText(): void {
@@ -76,13 +83,13 @@ describe('RichMessage 点按正文切换长文展开（chat-tap-toggle-collapse�
     expect(readFullBtn()?.textContent).toBe('Read full text')
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
 
-    await tap(paragraphs()[0]!)
+    await tapAndSettle(paragraphs()[0]!)
     expect(textOf()).toBe(LONG_TEXT.replace(/\n\n/g, '\n'))
     expect(textOf().endsWith('…')).toBe(false)
     expect(readFullBtn()?.textContent).toBe('Collapse')
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('true')
 
-    await tap(paragraphs()[paragraphs().length - 1]!)
+    await tapAndSettle(paragraphs()[paragraphs().length - 1]!)
     expect(textOf()).toBe(collapsedText)
     expect(readFullBtn()?.textContent).toBe('Read full text')
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
@@ -141,7 +148,7 @@ describe('RichMessage 点按正文切换长文展开（chat-tap-toggle-collapse�
     expect(textOf()).toBe(collapsedText)
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
 
-    await tap(p0, 6, 0)
+    await tapAndSettle(p0, 6, 0)
     expect(textOf().endsWith('…')).toBe(false)
   })
 
@@ -152,5 +159,67 @@ describe('RichMessage 点按正文切换长文展开（chat-tap-toggle-collapse�
     await tap(paragraphs()[0]!)
     expect(textOf()).toBe(short)
     expect(readFullBtn()).toBeNull()
+  })
+})
+
+describe('RichMessage 点按守卫（chat-tap-toggle-collapse R1 返工：灯箱 / 双击选词 / 拖选后取消 / 工具步骤内容）', () => {
+  it('① 点灯箱图片不切换长文（灯箱 role="dialog" 在忽略名单）', async () => {
+    render(<RichMessage lang="en" text={LONG_TEXT} imageDataUrl="data:image/png;base64,iVBORw0KGgo=" />, document.body)
+    const collapsedText = textOf()
+    await tap(document.body.querySelector('[data-testid="rich-img-thumb"]')!)
+    const lightbox = document.body.querySelector('[data-testid="rich-img-lightbox"]') as HTMLElement
+    expect(lightbox).toBeTruthy()
+    expect(lightbox.getAttribute('role')).toBe('dialog')
+    await tapAndSettle(lightbox.querySelector('img')!)
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('② 双击正文不切换且 300ms 后仍不变；单击 300ms 前不切换、300ms 后切换；「阅读全文」按钮仍立即切换', async () => {
+    render(<RichMessage lang="en" text={LONG_TEXT} />, document.body)
+    const collapsedText = textOf()
+    const p0 = paragraphs()[0]!
+    // 双击：detail 1 的 pointerdown+click，紧接 detail 2 的 pointerdown+click（第二次按下取消第一次的延后）
+    await tap(p0, 0, 0, null, 1)
+    expect(textOf()).toBe(collapsedText) // 300ms 前未切
+    await tap(p0, 0, 0, null, 2)
+    await settleToggle()
+    expect(textOf()).toBe(collapsedText) // 300ms 后仍未切
+    // 单击：300ms 前不切换
+    await tap(p0)
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+    await settleToggle()
+    expect(textOf().endsWith('…')).toBe(false)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('true')
+    // 按钮立即切换（不等延后）
+    await tap(readFullBtn()!)
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('③ pointerdown 时已有选区、随后选区被清空再 click：不切换（拖选后点别处取消选区）', async () => {
+    render(<RichMessage lang="en" text={LONG_TEXT} />, document.body)
+    const collapsedText = textOf()
+    const p0 = paragraphs()[0]!
+    selectParagraphText()
+    p0.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }))
+    window.getSelection()?.removeAllRanges() // 浏览器：pointerdown 后清选区，再派发 click
+    p0.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10 }))
+    await settleToggle()
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('④ 点已展开的工具步骤内容（非按钮文本）不切换长文', async () => {
+    const md = `${'正文。'.repeat(500)}`
+    render(<RichMessage lang="en" text={md} toolSteps={[{ id: 't1', name: 'bash', summary: 'ok' }]} />, document.body)
+    const collapsedText = textOf()
+    await tap(document.body.querySelector('[data-testid="rich-tools-toggle"]')!)
+    const content = rich().querySelector('[data-testid="rich-tool-steps"] li strong')!
+    expect(content.textContent).toBe('bash')
+    await tapAndSettle(content)
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
   })
 })

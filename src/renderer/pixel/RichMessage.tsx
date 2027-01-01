@@ -1,12 +1,13 @@
 // 像素办公室聊天富渲染组件（electron-office-chat-rich）：
 // Markdown 表格/任务列表/代码块、默认折叠可展开的工具步骤、图片缩略图点击放大、长消息阅读全文、sandbox iframe HTML 卡。
-import { useRef, useState } from 'preact/hooks'
+import { useEffect, useRef, useState } from 'preact/hooks'
 import { splitMentionSegments, type MentionRef } from './chat-interaction'
 import {
   buildSandboxedHtmlDoc,
   LONG_TEXT_THRESHOLD,
   parseMarkdownBlocks,
   RICH_TOGGLE_IGNORE_SELECTOR,
+  RICH_TAP_TOGGLE_DELAY_MS,
   shouldCollapseLongText,
   shouldToggleRichTextOnClick
 } from './chat-rich'
@@ -34,6 +35,13 @@ export function RichMessage({ lang, text, mentionRefs, toolSteps = [], imageData
   const [toolsOpen, setToolsOpen] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const downPos = useRef<{ x: number; y: number } | null>(null)
+  const hadSelection = useRef(false)
+  const pending = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const cancelPending = (): void => {
+    if (pending.current !== null) clearTimeout(pending.current)
+    pending.current = null
+  }
+  useEffect(() => cancelPending, [])
 
   const isLong = shouldCollapseLongText(text)
   const visibleText = isLong && !expandedText ? `${text.slice(0, LONG_TEXT_THRESHOLD)}…` : text
@@ -44,6 +52,8 @@ export function RichMessage({ lang, text, mentionRefs, toolSteps = [], imageData
       class="pixel-rich"
       data-testid="pixel-rich"
       onPointerDown={(event) => {
+        cancelPending()
+        hadSelection.current = (window.getSelection()?.toString() ?? '') !== ''
         downPos.current = { x: event.clientX, y: event.clientY }
       }}
       onClick={(event) => {
@@ -54,6 +64,7 @@ export function RichMessage({ lang, text, mentionRefs, toolSteps = [], imageData
         const pointerDistance =
           downPos.current === null ? 0 : Math.hypot(event.clientX - downPos.current.x, event.clientY - downPos.current.y)
         downPos.current = null
+        if (event.detail > 1 || hadSelection.current) return
         if (
           shouldToggleRichTextOnClick({
             collapsible: isLong,
@@ -62,7 +73,10 @@ export function RichMessage({ lang, text, mentionRefs, toolSteps = [], imageData
             pointerDistance
           })
         ) {
-          setExpandedText((v) => !v)
+          pending.current = setTimeout(() => {
+            pending.current = null
+            setExpandedText((v) => !v)
+          }, RICH_TAP_TOGGLE_DELAY_MS)
         }
       }}
     >

@@ -101,6 +101,8 @@ describe('长消息展开/收起切换控件整行命中区（fix-android-collap
       expect(src, `${path} 必须复用共享组件 CollapsibleMessageBody(`).toContain(
         'CollapsibleMessageBody(',
       )
+      // 防止 onToggleCollapse 回调被接成只展开的 expand：两页必须走页面级双向 toggle（R1 N4）
+      expect(src.split('collapseState.toggle(').length - 1, `${path} 的 collapseState.toggle( 必须恰 1 次`).toBe(1)
       expect(
         src,
         `${path} 旧守卫必须已移除（短消息/无回调由 collapsibleToggleEnabled 条件覆盖，不得触发切换）`
