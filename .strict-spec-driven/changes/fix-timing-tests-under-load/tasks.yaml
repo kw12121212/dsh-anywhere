@@ -42,7 +42,9 @@ sections:
         assert 'pc.access({ timings: { ...FAST, deadlineMs: 5_000 } })' in at
         assert at.count('pc.bound()') == oldat.count('pc.bound()') - 1, (at.count('pc.bound()'), oldat.count('pc.bound()'))
         i = at.index("it('解除之后才收到的登记答复仍按新的绑定处理，不与解除交错'")
-        j = at.index("\n  it(", i + 10)
+        j = at.find("\n  it(", i + 10)
+        if j == -1:
+            j = len(at)
         body = at[i:j]
         assert 'deadlineMs: 5_000' in body and 'pc.bound()' not in body
         assert 'expect(await access.checkIn()).toEqual(READY)' in body
