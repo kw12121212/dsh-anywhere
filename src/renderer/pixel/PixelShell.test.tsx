@@ -5536,7 +5536,12 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
     )
     expect(draws().some((d) => d.avatar?.moving === true)).toBe(true)
     expect(api.saveAvatarState).not.toHaveBeenCalled()
-    await wait(150 * (target!.x - centre.x) + 200)
+    // 等到条件成立再断言：固定墙钟等待在慢环境/负载下 rAF 迟到、化身还没走完，等条件而不是只等时间
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })
+      }),
+    )
     expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })
     expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
     expect(api.getAvatarState).toHaveBeenCalledTimes(1)
