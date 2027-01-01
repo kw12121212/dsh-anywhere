@@ -1031,6 +1031,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-358b5c.yaml
+    lesson-e5d422:
+      title: 对照探针判「新版抓到了」的阈值要按正确实现在同一场景实数再留余量，并用「计数变化后不清零」类变异自证探针能抓到
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-e5d422.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致

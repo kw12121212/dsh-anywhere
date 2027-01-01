@@ -253,25 +253,31 @@ export class FakeDsh {
 
   /**
    * 等后台请求静默后再返回：轮询 `apiRequests.length + requests.length`，连续 quietMs 不变即认为已落定；
+   * 判定按连续未变采样计数而不是墙钟差：每拍（≤100ms）取一次计数，变化则清零，凑足 need 拍（ceil(quietMs / step)）才返回；
+   * 事件循环顿挫后唤醒的那一拍只算 1 次采样，不再按墙钟提前返回（顿挫后总等待会超过 quietMs，上限仍是 timeoutMs）。
    * 超过 timeoutMs 仍不静默则抛出带当前计数的错误（不静默放行）。
    * 用途：以全局请求计数为基线的断言，取基线前先等主进程后台预取落定（src/main/pixel-sync.ts 会按团队数据预取各会话首页、
    * 页完成后追加页内图片，相邻两次启动间隔 ≥200ms，团队推送 / 重试会再发）。只观察计数，不改变任何请求的处理与记录。
    * 边界：预取失败会按退避重试（第 2 次退避 2 秒 > 默认 quietMs 1.5 秒），夹具若让预取失败，静默可能提前返回（当前夹具预取都成功、不触发）；
-   * 进程停顿超过 quietMs 也可能提前返回（静默并未真正成立；提前返回是否会误红或漏判取决于具体断言，不能假定只误红）。
+   * 这条边界是预取侧行为，与本函数的判定口径无关（本函数只在计数连续未变 need 拍后返回）。
    */
   async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void> {
     const count = (): number => this.apiRequests.length + this.requests.length
     const startedAt = Date.now()
+    const step = Math.min(100, Math.max(1, quietMs))
+    const need = Math.max(1, Math.ceil(quietMs / step))
     let last = count()
-    let quietSince = Date.now()
+    let quietPolls = 0
     for (;;) {
-      await new Promise<void>((resolve) => setTimeout(resolve, Math.min(100, quietMs)))
+      await new Promise<void>((resolve) => setTimeout(resolve, step))
       const now = count()
       if (now !== last) {
         last = now
-        quietSince = Date.now()
+        quietPolls = 0
+      } else {
+        quietPolls += 1
       }
-      if (Date.now() - quietSince >= quietMs) return
+      if (quietPolls >= need) return
       if (Date.now() - startedAt >= timeoutMs) {
         throw new Error(`waitForApiQuiet: 后台请求在 ${timeoutMs}ms 内未静默（apiRequests=${this.apiRequests.length} requests=${this.requests.length}）`)
       }
