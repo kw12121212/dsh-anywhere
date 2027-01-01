@@ -40,7 +40,7 @@ sections:
         4. 偏差写 `$EI/scripts/deviations.md`；提交只暂存本单 2 文件 + change 目录（禁 `git add -A`）。
         5. **t2 门**：`apply` 标 `final-gate` complete → 按团队规矩等窗（五项 ×5 采样 + 起跑再核，不放宽；被别群挡超时可重挂最多 attempt2 留证，仍不成停手回报）→ 原样跑 t2（per-change 590B；期望 vitest **190/2733**、core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2）→ `TR_T2_FINAL_OK`。失败停手留证回报。
         6. 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报。
-      status: pending
+      status: complete
       command: |
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-update-tunnel-retry-race
