@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: other-pid-worker-ps-other-procs-ps-other-86684f
+  title: 回归途中进程快照的 OTHER 行归属不能靠「特征像」就归己：按「pid 是否夹在本单 worker 区间 + 等窗时全机测试进程数 + 稍后二次 ps 是否已不在」判读，无直接证据写「归属未取到」；OTHER_PROCS 这类计数多是稍后二次 ps 的结果，不等于「快照无 OTHER 行」，文档两者分开写
+category: tooling
+status: active
+created_at: '2027-01-01T11:27:04.093Z'
+updated_at: '2027-01-01T11:27:04.093Z'
+context: fix-pixel-chat-ops-quiet-wait：t2 per-change 回归途中采样器每 60s 快照全机测试类进程并标 MINE / OTHER（按 cwd 归属）。第 1 份（19:12:55，vitest 阶段）出现 2 条 OTHER 行（pid 1328273 / 1328386，MainThread node --experimental-import-meta-resolve --require…），但同份快照 OTHER_PROCS=0；采样脚本把 cmd 截为前 100 字符（cut -c1-100，初稿文档误写 150）。
+observation: 两条 OTHER 行 cmd 被截在 --req、readlink /proc/<pid>/cwd 原样返回（目录已读不到，多半正在退出）；pid 夹在本单 vitest worker 1328084–1328363 前后；20 秒前等窗时全机测试进程 0；MINE 行可见本单 test:coverage 主进程。OTHER_PROCS=0 是因为采样脚本稍后又做了一次 ps，那两个进程已不在（关键字与列表基本相同，不是列表口径更宽）。铁匠 R1 认同不重跑：很可能是本单 worker 但无直接证据；就算是别人的进程，争用只可能误红，而 t2 全绿。
+takeaway: 读快照里的他人进程行时，按 pid 区间 / 时间 / 等窗基线 / 二次 ps 四项交叉判读，能定就定、定不了就写「归属未取到」并说明四项结果，不写「无他人进程」；快照的 OTHER_PROCS 计数若来自稍后第二次 ps，与「本份快照 OTHER 行数」分开写，别混成一句；不重跑的判据：争用方向只会误红不会假绿，且门全绿；拿不准就重跑一次留证。采样脚本的截断长度等参数写文档前对一遍脚本，别凭印象写数字。
+applies_when: 写或读回归 / 门途中进程快照（MINE / OTHER 归属、OTHER_PROCS 计数）、判断他人进程是否挡窗或需要重跑时
+occurrences:
+  - origin: fix-pixel-chat-ops-quiet-wait
+    date: '2027-01-01'
+    evidence: '~/.local/share/dsh-handoff/fix-pixel-chat-ops-quiet-wait/evidence/impl/t2/attempt1/during-regression-others-191255.txt / -191526.txt（两份快照）；evidence/impl/scripts/during-snapshot.sh（cut -c1-100 与二次 ps）；evidence/impl/scripts/deviations.md #2（归属未取到）；evidence/review/impl-review-r1.md §3 与 NIT N1（截断长度订正、OTHER_PROCS 口径）'

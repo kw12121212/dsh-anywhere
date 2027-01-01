@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-pixel-chat-ops-quiet-wait
+  status: proposed
+  lane: light
+summary:
+  what:
+    - 把 `e2e/pixel-chat-ops.spec.ts` ⑥「在线失败从不自动重发」里恢复在线后的固定墙钟等待 `await s.page.waitForTimeout(1500)` 换成 `await s.fake.waitForApiQuiet()`（按 API/请求计数连续未变 15 拍 ×≤100ms ≈ 1.5 秒的静默窗口；计数一变清零重算；默认 `quietMs=1500, timeoutMs=30_000`），并就地注释「用请求计数静默窗口观察恢复在线后不会自动重发，不用固定睡眠」。其余断言（`sendsOf('online-fail-msg')` 恰 1 条等）与步骤一字不动。
+    - 证据（`~/.local/share/dsh-handoff/fix-pixel-chat-ops-quiet-wait/evidence/impl/`）：t1 静态门（`waitForTimeout` 从文件消失、`s.fake.apiStatus(null)` 后紧跟 `await s.fake.waitForApiQuiet()`、去注释后除这一行与旧文逐行相同、`e2e/fake-dsh.ts` 零改动）→ `npm run typecheck` → `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts` **10 passed**（无 failed/flaky/skipped/interrupted 行）→ `PCQ_T1_OK`；t2 per-change 590B 门日志。
+  why:
+    - 既有残余（HANDOFF §3 / 1.28.3 残余：`e2e/pixel-chat-ops.spec.ts:479` `waitForTimeout(1500)` 固定等待，基点即有）：固定墙钟睡眠不观察任何信号——测试进程/页面定时器暂停时墙钟照走却没有真的观察过请求计数；`e2e/fake-dsh.ts` 的 `waitForApiQuiet` 已按连续未变采样计数（15 拍 ×≤100ms）判定静默、计数变化清零、事件循环顿挫后不再按墙钟提前返回（`fix-wait-for-api-quiet-stall`）。⑥ 的这句用它替换固定睡眠，与同文件 ⑨（449 行）的 `await s.fake.waitForApiQuiet()` 口径一致。
+scope:
+  in:
+    - '`e2e/pixel-chat-ops.spec.ts` 仅 1 处：`s.fake.apiStatus(null)` 之后的 `await s.page.waitForTimeout(1500)` → `await s.fake.waitForApiQuiet()`，并在上方加一行注释（用计数静默窗口观察、不用固定睡眠，含本 change 名）；`expect(sendsOf(''online-fail-msg'')).toHaveLength(1)` 与其余行（含用例标题、离线段）一字不动。'
+    - 证据 `~/.local/share/dsh-handoff/fix-pixel-chat-ops-quiet-wait/evidence/impl/`：`t1-gate.log`、`t1-e2e.log`、`t1-typecheck.log`、`t2-gate.log`（t2 在 `evidence/impl/t2/attemptN/`）、偏差 `scripts/deviations.md`、HANDOFF/STATUS/SUMS。
+  out:
+    - 不改 `e2e/fake-dsh.ts`、其它 e2e spec、`src/`、`android/`、`tools/`、`scripts/`、`playwright.config.ts`、`vitest.config.mts`、`package*.json`、`.strict-spec-driven/{config.yaml,specs,tech}`；不改 ⑥ 的任何断言、`waitForApiQuiet` 实现/默认值/抛错文案；不新增依赖。
+    - 不处理其它残余（`pixel-offline.test.ts` 60s 预算、`mode-switcher` 极早期 stderr 偶发、`android/core` BindException、`ChatPanel.test.tsx:252`、`dsh-authgw` pty 等）；不发版、不动别群 worktree。
+unchanged_behavior:
+  - '`pixel-chat-ops.spec.ts` 仍 10 条用例；⑥ 的断言（`toHaveLength(1)`、再次发送 requestId 复用、草稿回填、`chat-retry-btn`/`chat-outbox-row` 计数、离线队列/清缓存等）不变；同文件 ⑨ 的 `await s.fake.waitForApiQuiet()` 保留；`e2e-stability.test.mts` 对 ⑥ 的锚点断言（清缓存等）不受影响。'
+  - 口径：L1 light（跳方案预审、保留铁匠实现评审）；`config.yaml` 622B 与 per-change 590B（sha `b151f051…`）不动；本单改 e2e spec → 按老板 2026-12-30 口径 **t1 只定向跑所改 spec（`xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts`，期望 10 passed）+ typecheck + 静态门**，t2 用 per-change 590B（无完整 e2e）：期望 vitest **190/2733**、Android core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2。

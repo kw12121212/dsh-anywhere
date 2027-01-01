@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: e2e-waitfortimeout-waitforapiquiet-100ms-2-3baebd
+  title: e2e 里给「错误实现应在窗口内自动重发 / 自动触发」留观察窗口时，固定墙钟 waitForTimeout 会在测试进程卡顿后提前返回、少观察一段；改用按采样计数的静默窗口（如 waitForApiQuiet：每拍 ≤100ms 核计数不变、变化清零重算），卡顿结束后仍补足观察时间。合入前用注入错误（不同延迟重发 + 测试进程卡 2 秒）对照新旧写法留证
+category: testing
+status: active
+created_at: '2027-01-01T11:27:03.850Z'
+updated_at: '2027-01-01T11:27:03.850Z'
+context: fix-pixel-chat-ops-quiet-wait：e2e/pixel-chat-ops.spec.ts ⑥「在线失败从不自动重发」在 s.fake.apiStatus(null) 恢复在线后，用 await s.page.waitForTimeout(1500) 留观察窗口，再断言 sendsOf('online-fail-msg') 恰 1 条。本单换成 e2e/fake-dsh.ts 既有的 s.fake.waitForApiQuiet()（默认 quietMs=1500 → 15 拍 ×≤100ms 计数不变才返回、计数一变清零重算、30s 超时抛原文案），与同文件 ⑨ 口径一致。
+observation: 铁匠 R1 沙盒给应用注入「发送失败后隔 N ms 自动重发一次」，真 Electron 跑 ④⑨⑥：不重发 → 新写法绿（实等 1503/1504ms、恢复在线后新增请求 0，不会久等）；800ms → 新红（旧也红；去掉等待就漏）；1400ms → 新红；2600ms → 新漏（窗口外，既有）。测试进程在等待开始 100ms 后卡住 2 秒：1000ms 重发（卡顿期间）→ 新红、旧也红（旧写法之后的断言照样能看到窗口内请求，「旧写法不观察任何信号」说得偏满）；2600ms 重发（卡顿结束后）→ 新红（等 4105ms）、旧漏（等 2100ms）。新写法多出的好处是卡顿后会补足观察时间，不再按墙钟提前返回。
+takeaway: e2e 的「观察窗口」类等待优先用按采样计数的静默 / 稳定窗口，而不是固定墙钟睡眠：墙钟睡眠在测试进程被调度卡顿后会提前返回，窗口被卡顿吃掉一段；计数静默窗口每拍核计数、变化就重算，卡顿结束仍补足。换写法前查后续断言是否靠这段等待顺带等掉了别的过程（见 e2e-8e2835）；合入前用注入错误（不同重发延迟 + 测试进程中途卡顿）对照新旧写法，证明新写法多保护了什么、哪些仍在窗口外（如实写残余，不写「根治」）。残余照实：静默之后才来的重发抓不到；只防测试进程卡顿，应用自己卡顿 / 请求晚发仍可能漏；卡顿正好盖住最后一拍仍会漏；后台请求持续时最长 30s 报错不假绿。
+applies_when: 写或改 e2e / 集成测试里「给错误实现留观察窗口再断言没发生」的等待，或把固定 waitForTimeout 换成条件 / 静默等待时
+occurrences:
+  - origin: fix-pixel-chat-ops-quiet-wait
+    date: '2027-01-01'
+    evidence: ~/.local/share/dsh-handoff/fix-pixel-chat-ops-quiet-wait/evidence/review/impl-review-r1.md（§1 两张对照表：不重发 / 800 / 1400 / 2600ms；卡 2 秒后 1000 / 2600ms 新旧对照）；evidence/review/impl-r1-probe/（mk.py 生成变体、r.sh 运行、日志名「写法-重发毫秒数」）；evidence/impl/t1/attempt1/t1-e2e.log（定向 10 passed 16.6s）；实施提交 fd395cec
