@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-ea49a7
+  title: 把同步生效的行为改成延后执行后，「不发生」类用例必须在延后窗口之后断言：点击后立刻断言没变恒真，变异也不红
+category: testing
+status: active
+created_at: '2027-01-01T16:13:12.599Z'
+updated_at: '2027-01-01T16:13:12.599Z'
+context: chat-tap-toggle-collapse R1 返工：Electron 长文点正文切换从立即改成 setTimeout 延后 300ms（给双击选词留时间），既有「不切换」用例（点按钮只切一次、拖拽不切、有选区不切）未同步改。
+observation: 返工后 19/19 全绿，但铁匠 R2 做变异：忽略名单去掉 button、组件不记按下点、不看点击时选区——在返工前的提交上各红 2 / 1 / n 条，返工后全部绿 19/19。原因是这些用例在 click 之后立即断言「文本没变」，而切换现在要 300ms 后才发生，无论实现对错断言都恒真。
+takeaway: 改动时序（同步→延后 / 立即→异步）时，逐条找出「断言某事没发生」的既有用例，把观察点挪到延后窗口之后（真定时器等过 delay 再断言；fake timers 会把 preact effect 调度一起冻住）；提交前把此前红过的变异重跑一遍确认仍红。评审见到「行为改了时序、否定断言没改」直接判需改。
+applies_when: 把某个行为的生效时机从立即改为延后 / 异步（setTimeout、防抖、延后提交），而既有测试里有「操作后状态没变 / 没切换 / 没请求」类否定断言
+occurrences:
+  - origin: dsh-anywhere / chat-tap-toggle-collapse R2 实现评审（铁匠阻塞 B3）
+    date: '2027-01-02'
+    evidence: worktree HEAD b09a937e 的 src/renderer/pixel/RichMessage.test.tsx 旧用例；铁匠 R2 报告 ~/.local/share/dsh-handoff/chat-tap-toggle-collapse/review/impl-review-r2.md；修复提交 b9bddebd，变异日志 evidence/r3/mut-b3.log

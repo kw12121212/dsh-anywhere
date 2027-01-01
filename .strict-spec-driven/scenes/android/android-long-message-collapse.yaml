@@ -21,7 +21,7 @@ main_flow:
       - spec_id: android-dsbot
         requirement_id: android-long-message-collapse
   tap-expand-and-collapse:
-    action: 用户点击「展开全文」（或折叠态气泡）后立即展示完整消息内容并切换为「收起」按钮；再次点击「收起」恢复折叠态；当前会话内滚动不丢失已展开状态
+    action: 用户点击「展开全文」按钮或点按整条气泡（折叠态点按展开、展开态点按收起）后立即切换消息的完整/折叠显示与对应按钮；一次点按只切换一次；当前会话内滚动不丢失已展开状态
     covered_by:
       - spec_id: android-dsbot
         requirement_id: android-long-message-collapse
@@ -34,6 +34,11 @@ main_flow:
         requirement_id: pixel-office-chat-parity
   session-reset-memory-only:
     action: 用户切出该聊天重新进入或重启 App 后，先前展开的长消息恢复默认折叠，不写入本地持久化存储
+    covered_by:
+      - spec_id: android-dsbot
+        requirement_id: android-long-message-collapse
+  long-press-and-inner-controls-no-toggle:
+    action: 用户长按气泡只弹原有复制整条/选择文字菜单且不切换；长按链接走原有选择打开方式且不切换；点按消息内链接、代码块复制、表格展开、群聊阅读全文或展开/收起按钮只执行原动作、不额外切换气泡；短消息点按气泡无效果
     covered_by:
       - spec_id: android-dsbot
         requirement_id: android-long-message-collapse

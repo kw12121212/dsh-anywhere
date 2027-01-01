@@ -1061,6 +1061,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/wait-ms-flush-n-raf-passive-effect-load1-4-waitu-825a7a.yaml
+    lesson-ea49a7:
+      title: 把同步生效的行为改成延后执行后，「不发生」类用例必须在延后窗口之后断言：点击后立刻断言没变恒真，变异也不红
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-ea49a7.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
