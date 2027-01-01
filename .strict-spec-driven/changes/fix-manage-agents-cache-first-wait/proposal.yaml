@@ -1,0 +1,24 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-manage-agents-cache-first-wait
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`src/renderer/pixel/ManageAgentsPanel.test.tsx` 首条「chat-entry-cache-first：切换 Agent 首帧不显示旧 Agent 消息/空态并显示加载态，缓存先显后刷新，旧 Agent 响应晚到被丢弃」：`ag2Button.click()` 后的固定睡眠 `await flush(5)` 改为条件等待（两次 `waitFor`）——先 `await waitFor(() => expect(byId(root, ''chat-loading'').textContent).toContain(''加载中''))` 等切到第二个 Agent 的加载帧，再断言旧 Agent 消息不在/空态不在，再 `await waitFor(() => expect(offlineReadCache).toHaveBeenCalledWith(''agent-chat'', { agentId: ''ag-2'' }))` 等缓存读取真正发生；原行 224 的直接 `expect(offlineReadCache).toHaveBeenCalledWith(''agent-chat'', { agentId: ''ag-2'' })` 并入该 waitFor。其它断言/用例/文件不动。'
+    - 证据（`~/.local/share/dsh-handoff/fix-manage-agents-cache-first-wait/evidence/impl/`）：确定性探针 `repro-manage-agents-cache-wait.log`（严格整行标记 `MAC_OLD_RED` / `MAC_NEW_GREEN` / `MAC_ALL_OK`）；t1：静态门 + `npm run typecheck` + `npx vitest run src/renderer/pixel/ManageAgentsPanel.test.tsx` **9 passed** → `MAC_T1_OK`；t2 per-change 590B。
+  why:
+    - '1.28.4 候选 `candidate/1.28.4-20270101`（`01f09308`）完整回归（622B，19:40:02–19:42:06）第一步 vitest **1 failed | 189 passed (190 文件)，1 failed | 2732 passed (2733 条)**；唯一失败 = `src/renderer/pixel/ManageAgentsPanel.test.tsx > chat-entry-cache-first：切换 Agent…`：`expect(offlineReadCache).toHaveBeenCalledWith(''agent-chat'', { agentId: ''ag-2'' })` 实际只有第一次 `ag-1` 调用（`ManageAgentsPanel.test.tsx:224`）。根因：`ag2Button.click()` 后固定 `await flush(5)`（`setTimeout` 5ms），高负载下 preact passive effect（happy-dom 的 rAF/setImmediate 调度）可能在 5ms 后才执行，`offlineReadCache(''agent-chat'', { agentId: ''ag-2'' })` 还没被调用；固定睡眠不观察条件。单跑该用例 5/5 通过、候选相对 v1.28.3 `src/renderer` 0 改动、该文件在 1.28.3 候选全量与今日多次 190/2733 回归中都过——既有计时敏感测试，不是候选代码回归。按 1.28.2 两次候选测试时序失败先例：不重跑掩盖，修测试→切 r2 候选。'
+scope:
+  in:
+    - '`src/renderer/pixel/ManageAgentsPanel.test.tsx` 仅 1 个用例内的等待改法：删 `await flush(5)` 与直接 `expect(offlineReadCache).toHaveBeenCalledWith(''agent-chat'', { agentId: ''ag-2'' })` 两行；在 `ag2Button.click()` 之后加两次 `waitFor`（加载帧 `chat-loading` 含「加载中」；`offlineReadCache` 被以 `{ agentId: ''ag-2'' }` 调用）并保留原有四条首帧/缓存断言与后续 `releaseB()/releaseA()` 步骤；注释说明用条件等待（effect 在渲染后异步执行，固定 sleep 高负载下提前返回）。'
+    - 证据 `~/.local/share/dsh-handoff/fix-manage-agents-cache-first-wait/evidence/impl/`：探针 `scripts/run-probe.sh` → `repro-manage-agents-cache-wait.log`（沙盒副本注入延迟让 effect 晚于 5ms：旧写法红 `MAC_OLD_RED`、新写法同样延迟下绿 `MAC_NEW_GREEN`、正常路径 9 passed `MAC_ALL_OK`）；t1 静态/typecheck/定向 vitest（`t1-vitest.log`、`t1-typecheck.log`）；t2 门日志；偏差 `scripts/deviations.md`、HANDOFF/STATUS/SUMS。
+  out:
+    - 不改任何产品代码（`src/renderer/pixel/ManageAgentsPanel.tsx` 与其它 `src/` 零改动）、不改其它测试文件、`src/main`、`scripts/`、`tools/`、`e2e/`、`android/`、`package*.json`、`.strict-spec-driven/{config.yaml,specs,tech}`；不改该用例的标题、其它 8 条用例、`waitFor` 默认 5s 预算；不新增依赖。
+    - 不处理其它残余（`ManageAgentsPanel.test.tsx` 里其余 `flush()` 固定等待、`pixel-offline.test.ts` 60s、`mode-switcher`/`android/core` 偶发、`ChatPanel.test.tsx:252`、`dsh-authgw` pty 等）；1.28.4 候选 r2 另行重建，本单只修测试并合入 dev。
+unchanged_behavior:
+  - 该文件仍 9 条用例；「chat-entry-cache-first」切换 Agent 用例的断言集合不变（旧消息不在、加载态显示、空态为 null、`offlineReadCache` 以 ag-2 调用、释放 gateB 后显示 `agent2 fresh`、释放 gateA 后旧响应被丢弃）；其它用例与文件逐字不动。
+  - 口径：L1 light（跳方案预审、保留铁匠实现评审）；`config.yaml` 622B 与 per-change 590B（sha `b151f051…`）不动；t1 `npx vitest run src/renderer/pixel/ManageAgentsPanel.test.tsx`（**9 passed**）+ `npm run typecheck` + 探针；t2 per-change 590B：期望 vitest **190/2733**、Android core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2。

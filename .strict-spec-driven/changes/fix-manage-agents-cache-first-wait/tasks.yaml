@@ -1,0 +1,151 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-manage-agents-cache-first-wait
+sections:
+  Implementation:
+    stabilize-manage-agents-cache-first-wait:
+      text: |
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-manage-agents-cache-first-wait`，分支 `fix-manage-agents-cache-first-wait`，基点 dev `1580384b`。证据目录 `~/.local/share/dsh-handoff/fix-manage-agents-cache-first-wait/evidence/impl/`（下称 `$EI`）；门草稿目录 `/tmp/manage-agents-cache-wait`。L1 light：跳方案预审、保留铁匠实现评审；**t1/t2 通过后停手（不归档 / 不合 dev / 不清理 worktree）**——本单是 1.28.4 候选回归失败后的测试修复，合 dev 后我再切候选 r2。
+
+        背景：1.28.4 候选 `01f09308` 完整回归 vitest 唯一失败 = `src/renderer/pixel/ManageAgentsPanel.test.tsx > chat-entry-cache-first：切换 Agent…`（`offlineReadCache` 只被以 ag-1 调用，ag-2 还没发生）；根因是 `ag2Button.click()` 后固定 `await flush(5)` 在高负载下早于 preact passive effect 执行。定性：既有计时敏感测试（单跑 5/5 通过，候选相对 v1.28.3 `src/renderer` 0 改动）。
+
+        步骤：
+        1. 基线树净；新 worktree 先 `npm ci`。
+        2. **先做探针**（`$EI/scripts/run-probe.sh` → `$EI/repro-manage-agents-cache-wait.log`，三个标记各恰一行）：在临时副本（跑完即删、不入库、树净）里让 passive effect 晚于 5ms（例如覆写 happy-dom 的 `window.requestAnimationFrame`/`setImmediate` 延迟 50ms 再回调，或等效注入；不改产品代码）验证：旧写法（`flush(5)` + 直接断言）在延迟下红打印 `MAC_OLD_RED`；新写法（两次 `waitFor`）同样延迟下绿打印 `MAC_NEW_GREEN`；正常条件该文件 9 passed 打印 `MAC_ALL_OK`。
+        3. **只改 `src/renderer/pixel/ManageAgentsPanel.test.tsx` 这一条用例**：删 `await flush(5)` 与直接 `expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' })` 两行；在 `ag2Button.click()` 之后加两条：
+           - `await waitFor(() => expect(byId(root, 'chat-loading').textContent).toContain('加载中'))`
+           - `await waitFor(() => expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' }))`
+           并保留原有四条断言与后续 `releaseB()/releaseA()` 步骤；可加注释（说明用条件等待、固定 sleep 高负载下会提前返回）；注释/空行不计入静态 diff。
+        4. 偏差写 `$EI/scripts/deviations.md`；提交只暂存 `src/renderer/pixel/ManageAgentsPanel.test.tsx` 与 change 目录（禁 `git add -A`）；`apply` 标 `stabilize-manage-agents-cache-first-wait` complete 后**原样**跑 t1 门命令（静态门 → 探针 3 标记 → typecheck → `npx vitest run src/renderer/pixel/ManageAgentsPanel.test.tsx` 9 passed → `MAC_T1_OK`）。
+        5. **t2 门**：`apply` 标 `final-gate` complete → 按团队规矩等窗（五项 ×5 采样 + 起跑再核，不放宽；被别群挡超时可重挂最多 attempt3 留证，仍不成停手回报）→ 原样跑 t2（per-change 590B；期望 vitest **190/2733**、core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2）→ `MAC_T2_FINAL_OK`。失败停手留证回报。
+        6. 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报。
+      status: pending
+      command: |
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-manage-agents-cache-first-wait
+        D=/tmp/manage-agents-cache-wait
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-manage-agents-cache-first-wait/evidence/impl
+        mkdir -p "$EI"
+        python3 - <<'PY'
+        from collections import Counter
+        import re, subprocess
+        base = '1580384b'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/renderer/pixel/ManageAgentsPanel.test.tsx'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-manage-agents-cache-first-wait/')]
+        assert not extra, extra
+        new = open('src/renderer/pixel/ManageAgentsPanel.test.tsx').read()
+        old = subprocess.run(['git', 'show', f'{base}:src/renderer/pixel/ManageAgentsPanel.test.tsx'], capture_output=True, text=True, check=True).stdout
+        assert 'await flush(5)' not in new, '仍含 flush(5)'
+        assert new.count("toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' })") == 1, new.count("toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' })")
+        assert new.count("await waitFor(() => expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' }))") == 1
+        assert new.count("await waitFor(() => expect(byId(root, 'chat-loading').textContent).toContain('加载中'))") == 1
+        def norm(s):
+            s = re.sub(r'//[^\n]*', '', s)
+            return [ln.strip() for ln in s.splitlines() if ln.strip()]
+        ca, cb = Counter(norm(new)), Counter(norm(old))
+        removed = sorted((cb - ca).elements())
+        added = sorted((ca - cb).elements())
+        print('REMOVED', removed)
+        print('ADDED', added)
+        assert removed == ["await flush(5)", "expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' })"], removed
+        assert added == ["await waitFor(() => expect(byId(root, 'chat-loading').textContent).toContain('加载中'))", "await waitFor(() => expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' }))"], added
+        for f in ('src/renderer/pixel/ManageAgentsPanel.tsx', 'package.json', 'package-lock.json', 'vitest.config.mts'):
+            assert subprocess.run(['git', 'diff', '--quiet', base, '--', f]).returncode == 0, f
+        print('MAC_STATIC_OK')
+        PY
+        bash "$EI/scripts/run-probe.sh" > "$D/t1-probe.log" 2>&1
+        for m in MAC_OLD_RED MAC_NEW_GREEN MAC_ALL_OK; do test "$(grep -cx "$m" "$EI/repro-manage-agents-cache-wait.log")" = 1; done
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        npx vitest run src/renderer/pixel/ManageAgentsPanel.test.tsx > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-vitest.log"
+        grep -qE 'Tests[[:space:]]+9 passed' "$D/t1-vitest.log"
+        if grep -qE 'Tests[[:space:]]+[0-9]+ failed' "$D/t1-vitest.log"; then echo MAC_T1_FAILED_LINE; exit 1; fi
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo MAC_T1_OK
+  Verification:
+    final-gate:
+      text: 全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `src/renderer/pixel/ManageAgentsPanel.test.tsx` 与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`scripts/`、`tools/`、`playwright.config.ts`、`vitest.config.mts`、`e2e/`、`android/`、`.github`、`electron-builder.yml`、`src/renderer/pixel/ManageAgentsPanel.tsx`）零改动；干净树；per-change 590B 原样；期望 vitest 190/2733、core 158 文件/1628 条/0 失败、Go 5、像素 6 项、verify 2/2；探针 3 标记在。t2 起跑前等窗（五项 ×5 + 起跑再核）；t2 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报；不归档 / 不合 dev / 不清理 worktree。
+      status: pending
+      command: |
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-manage-agents-cache-first-wait
+        D=/tmp/manage-agents-cache-wait
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-manage-agents-cache-first-wait/evidence/impl
+        mkdir -p "$EI"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        python3 - <<'PY'
+        import subprocess
+        base = '1580384b'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/renderer/pixel/ManageAgentsPanel.test.tsx'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-manage-agents-cache-first-wait/')]
+        assert not extra, extra
+        new = open('src/renderer/pixel/ManageAgentsPanel.test.tsx').read()
+        assert 'await flush(5)' not in new and 'offlineReadCache' in new
+        print('MAC_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(src/renderer/pixel/ManageAgentsPanel\.test\.tsx|\.strict-spec-driven/changes/fix-manage-agents-cache-first-wait/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs scripts tools playwright.config.ts vitest.config.mts e2e android .github electron-builder.yml src/renderer/pixel/ManageAgentsPanel.tsx | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2733 passed \(2733\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 158 and tests >= 1628 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-manage-agents-cache-first-wait > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo MAC_T2_FINAL_OK
