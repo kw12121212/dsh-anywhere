@@ -20,7 +20,7 @@ sections:
         4. 偏差写 `$EI/scripts/deviations.md`；提交只暂存这两文件 + change 目录（禁 `git add -A`）；`apply` 标 `stabilize-timing-tests-under-load` complete 后**原样**跑 t1 门命令（静态门 → 探针 5 标记 → typecheck → `npx vitest run src/main/home/access.test.ts src/renderer/pixel/PixelShell.test.tsx` 245 passed → `TTL_T1_OK`）。
         5. **t2 门**：`apply` 标 `final-gate` complete → 按团队规矩等窗（五项 ×5 + 起跑再核，不放宽；被别群挡超时可重挂最多 attempt3 留证）→ 原样跑 t2（per-change 590B；期望 vitest **190/2733**、core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2）→ `TTL_T2_FINAL_OK`。**若回归失败停手留证回报（不自行重挂）**。
         6. 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报。**不要碰**候选 worktree `/home/wx766/Code/.worktrees/dsh-anywhere-candidate-1.28.4`、`release-1.28.4-candidate/` 与别群 worktree。
-      status: pending
+      status: complete
       command: |
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-timing-tests-under-load
