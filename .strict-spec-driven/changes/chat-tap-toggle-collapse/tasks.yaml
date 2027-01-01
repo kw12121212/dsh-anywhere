@@ -258,7 +258,7 @@ sections:
         - 红线零改动：`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs`、`tech`、`docs`、`tools`、`e2e`、`android/core`、`.github`、`electron-builder.yml`、`vitest.config.mts`、`playwright.config.ts`、`CollapsibleMessage.kt`、`BotTaskDetailPage.kt`、`MarkdownText.kt`、`UpdateManager.kt`、`ChatPanel.tsx`、`i18n.ts`、`PixelShell.tsx`、`pixel.css`；输出 `CTTC_REDLINE_ZERO`。
         - `strict-spec-cli verify chat-tap-toggle-collapse`：valid、5/5 任务、0 pending、0 open、diagnostics 空；输出 `CTTC_VERIFY_OK` 与 `CTTC_T5_SCOPE_OK`。
         - 基线实跑（实现前，本 worktree）：rc=1，停在 `test -z "$(git status --porcelain)"`（存在 change 目录未提交产物），符合实现前应红。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
