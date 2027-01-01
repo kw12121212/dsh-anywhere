@@ -191,7 +191,7 @@ sections:
       text: |-
         per-change 全量回归门（590B，按老板口径普通变更不做完整 e2e）：`apply` 标该任务 complete 后原样跑下附命令。
         - 从 `.strict-spec-driven/config.yaml` review_evidence.project_regression.command 原文（622 字节，sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）去掉唯一 `xvfb-run -a npm run test:e2e && ` 段得到 590 字节命令（sha256 b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7），不含 test:e2e；命令以 umask 022 运行（不能对回归链设 umask 077：dsh-access 的保留权限用例会因 700≠750 假失败，本方案基线已实测），日志 `/tmp/chat-tap-toggle-collapse/regression.log`（0600），另存 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/per-change-regression.log`（目录 0700）。
-        - 期望：回归链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests` 总数 ≥2744 且全过 0 失败（基线 2733 + 本单新增 ≥11 条）；有 `All files` 覆盖行；Go 5 项 `ok`（diagfix/diagserve/dsh-relay/dsh-authgw/dsh-access）；像素 6 项（令牌、图集、场景规格与夹具、原型图、未本地化中文扫描、入口可达性扫描）通过；Android core JUnit XML ≥158 文件、≥1628 条、0 失败/错误；`strict-spec-cli verify chat-tap-toggle-collapse` 完整（5/5 任务、0 pending、0 open、diagnostics 空）；输出 `CTTC_T4_REGRESSION_OK`。回归内任何失败必须停手留证回报，不得为过门删改断言或重跑盖过。
+        - 期望：回归链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests` 总数 ≥2744 且全过 0 失败（基线 2733 + 本单新增 ≥11 条）；有 `All files` 覆盖行；Go 5 项 `ok`（diagfix/diagserve/dsh-relay/dsh-authgw/dsh-access）；像素 6 项（令牌、图集、场景规格与夹具、原型图、未本地化中文扫描、入口可达性扫描）通过；Android core JUnit XML ≥158 文件、≥1628 条、0 失败/错误；输出 `CTTC_T4_REGRESSION_OK`（`strict-spec-cli verify` 的 5/5 最终检查放在下一任务 `scope-and-clean-gate`：本任务标 complete 时它仍 pending，verify 此刻必然 incomplete，不在本任务断言）。回归内任何失败必须停手留证回报，不得为过门删改断言或重跑盖过。
         - 基线实跑（实现前，本 worktree，2027-01-01 22:43:44–22:48:20，umask 022，安静机器）：590B 链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests 2733 passed (2733)`、覆盖 `All files` 行 90.18%；Android core 158 文件 / 1628 条 / 0 失败；Go 5 项 ok（`dsh-access 21.444s`，其余 4 项 cached）；像素 6 项通过；命令在末尾的测试数断言处按预期 rc=1（实得 2733，期望 ≥2744，新测试尚未写）。基线日志 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/baseline-per-change-regression.log`（0600）。
       status: pending
       command: |-
@@ -247,19 +247,12 @@ sections:
         print('ANDROID_CORE_XML', len(files), tests, failures)
         assert len(files) >= 158 and tests >= 1628 and failures == 0
         "
-        strict-spec-cli verify chat-tap-toggle-collapse > "$D/verify-t4.json"
-        python3 -c "
-        import json
-        d = json.load(open('$D/verify-t4.json'))
-        assert d.get('valid') is True and d.get('totalTasks') == 5 and d.get('completeTasks') == 5 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
-        print('CTTC_VERIFY_OK')
-        "
         cp "$D/regression.log" "$EI/per-change-regression.log"
-        chmod 600 "$EI/per-change-regression.log" "$D/verify-t4.json"
+        chmod 600 "$EI/per-change-regression.log"
         echo CTTC_T4_REGRESSION_OK
     scope-and-clean-gate:
       text: |-
-        范围与干净树门（`apply` 标该任务 complete 后原样跑下附命令）：
+        范围与干净树门（`apply` 标该任务 complete 后先提交 tasks.yaml 标记、保持树净，再原样跑下附命令）：
         - 干净树：`git status --porcelain` 为空、无未跟踪文件；输出 `CTTC_CLEAN_TREE_OK`。
         - 相对 `git merge-base HEAD dev` 的改动文件仅允许：`android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt`、`RoomChatPage.kt`、`scripts/android-collapse-toggle-hitarea.test.mts`、`src/renderer/pixel/chat-rich.ts`、`src/renderer/pixel/RichMessage.tsx`、`src/renderer/pixel/chat-rich.test.ts`、`src/renderer/pixel/RichMessage.test.tsx` 与 `.strict-spec-driven/changes/chat-tap-toggle-collapse/` 下文件；输出 `CTTC_SCOPE_OK`。
         - 红线零改动：`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs`、`tech`、`docs`、`tools`、`e2e`、`android/core`、`.github`、`electron-builder.yml`、`vitest.config.mts`、`playwright.config.ts`、`CollapsibleMessage.kt`、`BotTaskDetailPage.kt`、`MarkdownText.kt`、`UpdateManager.kt`、`ChatPanel.tsx`、`i18n.ts`、`PixelShell.tsx`、`pixel.css`；输出 `CTTC_REDLINE_ZERO`。
