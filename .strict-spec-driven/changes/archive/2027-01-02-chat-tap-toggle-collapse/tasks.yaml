@@ -1,0 +1,322 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: chat-tap-toggle-collapse
+sections:
+  Implementation:
+    android-bubble-tap-toggle:
+      text: |-
+        实施 Android 端可折叠气泡点按切换（先读 proposal/design/tasks 与 /strict-spec-apply）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse`，分支 `chat-tap-toggle-collapse`，基点 dev `643dda7b`；日志 `/tmp/chat-tap-toggle-collapse/`（0600，命令末尾统一 chmod）。**只做到本单任务全绿并交证据；不归档、不合 dev、不建候选、不发布**（dev 正被 1.28.4 发布冻结，解冻后另行归档合并）。
+
+        改动（只允许这两个 Kotlin 文件 + 一个结构测试）：
+        1. `android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt`（MessageBubble，约 862–923 行）与 `RoomChatPage.kt`（RoomMessageBubble，约 763–843 行）：
+           - 在 `val collapseEval = remember(markdown) { MessageCollapse.evaluate(markdown) }` 之后新增恰一处：`val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible`（两文件各一处）。
+           - 两文件 import 区新增 `import androidx.compose.ui.semantics.Role`。
+           - 把气泡 Surface 的 `.combinedClickable(...)` 块整体替换为（两处一致）：
+             ).combinedClickable(
+                 onClickLabel = if (collapsibleToggleEnabled) {
+                     if (expanded) tr("收起", "Collapse") else tr("展开全文", "Expand full text")
+                 } else null,
+                 role = if (collapsibleToggleEnabled) Role.Button else null,
+                 onClick = {
+                     if (collapsibleToggleEnabled) onToggleCollapse?.invoke()
+                 },
+                 onLongClick = { if (!LinkLongPress.recent()) onLongPress() },
+             ),
+             即去掉 onClick 里的 `!expanded` 限制（折叠态点按展开、展开态点按收起），长按行保持原样不动。
+           - 不改 `CollapsibleMessage.kt`（整行按钮与语义原样）、`MarkdownText.kt`、`BotTaskDetailPage.kt`、其它页面与任何其它文件。
+        2. 更新 `scripts/android-collapse-toggle-hitarea.test.mts`：第一个 `it`（CollapsibleMessageBody 整行 48dp 按钮/语义）保留不动；把第二个 `it` 改写为两个 `it`（该文件合计 3 个 `it`）：
+           - 另在两页断言 `collapseState.toggle(` 调用（两页各恰 1 处；防止 `onToggleCollapse` 回调被接成只展开的 expand）。
+           - `it('BotChatPage 与 RoomChatPage 的气泡点按在可折叠时双向切换（折叠态展开、展开态收起）')`：对两页分别断言 `val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible` 存在且恰 1 次；旧守卫 `if (!expanded && onToggleCollapse != null && collapseEval.collapsible)` 不存在；从 `).combinedClickable(` 到 `onLongClick = { if (!LinkLongPress.recent()) onLongPress() }` 的切片含 `if (collapsibleToggleEnabled) onToggleCollapse?.invoke()`，且该切片不包含 `!expanded`（断言消息写明「气泡 onClick 不得再要求 !expanded」）。
+           - `it('长按行为不变，可折叠气泡带双语点击动作名，短消息或无切换回调不触发')`：两页分别断言 `onLongClick = { if (!LinkLongPress.recent()) onLongPress() }`、`import androidx.compose.ui.semantics.Role`、`onClickLabel = if (collapsibleToggleEnabled) {`、`if (expanded) tr("收起", "Collapse") else tr("展开全文", "Expand full text")`、`role = if (collapsibleToggleEnabled) Role.Button else null,`、`CollapsibleMessageBody(` 均在；并断言旧守卫不存在（短消息/无回调由 collapsibleToggleEnabled 条件覆盖）。
+        3. 验证：`npx vitest run scripts/android-collapse-toggle-hitarea.test.mts` 期望 `Test Files  1 passed (1)` / `Tests  3 passed (3)`；命令里的 python 源码契约断言；`android/gradlew -p android :app:compileDebugKotlin` 与 `:app:testDebugUnitTest` 均期望 `BUILD SUCCESSFUL`（JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem、ANDROID_HOME/ANDROID_SDK_ROOT=$HOME/Android/Sdk；`android/app/libs/tstunnel.aar` 缺则从主仓复制，gitignore 不入库）；输出 `CTTC_T1_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
+
+        基线实跑（实现前，本 worktree）：命令 rc=1，vitest 实得 `Test Files 1 passed (1)` / `Tests 2 passed (2)`（期望 3 条，新断言未写）；`:app:compileDebugKotlin` 实测 `BUILD SUCCESSFUL in 8s` rc=0；`:app:testDebugUnitTest` 实测 `BUILD SUCCESSFUL in 8s` rc=0（8 个测试类 XML 产出）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
+        umask 022
+        D=/tmp/chat-tap-toggle-collapse
+        mkdir -p "$D"
+        npx vitest run scripts/android-collapse-toggle-hitarea.test.mts > "$D/t1-structure.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+1 passed \(1\)' "$D/t1-structure.log"
+        grep -qE 'Tests[[:space:]]+3 passed \(3\)' "$D/t1-structure.log"
+        python3 - <<'PY'
+        from pathlib import Path
+        for page in ['BotChatPage.kt', 'RoomChatPage.kt']:
+            p = Path('android/app/src/main/kotlin/work/keepwriting/dshanywhere') / page
+            s = p.read_text()
+            for needle in [
+                'import androidx.compose.ui.semantics.Role',
+                'val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible',
+                'onClickLabel = if (collapsibleToggleEnabled) {',
+                'if (expanded) tr("收起", "Collapse") else tr("展开全文", "Expand full text")',
+                'role = if (collapsibleToggleEnabled) Role.Button else null,',
+                'if (collapsibleToggleEnabled) onToggleCollapse?.invoke()',
+                'onLongClick = { if (!LinkLongPress.recent()) onLongPress() }',
+            ]:
+                assert needle in s, (page, needle)
+            assert 'if (!expanded && onToggleCollapse != null && collapseEval.collapsible)' not in s, page
+            assert s.count('val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible') == 1, page
+            assert s.count('collapseState.toggle(') == 1, page
+        print('CTTC_ANDROID_CONTRACT_OK')
+        PY
+        test -s android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        android/gradlew -p android :app:compileDebugKotlin > "$D/t1-compile.log" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$D/t1-compile.log"
+        android/gradlew -p android :app:testDebugUnitTest > "$D/t1-app-unit.log" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$D/t1-app-unit.log"
+        chmod 600 "$D"/t1-*.log
+        echo CTTC_T1_OK
+    electron-rich-tap-toggle:
+      text: |-
+        实施 Electron 像素聊天长消息点按切换（R1 返工修正；先读 proposal/design/tasks 与 /strict-spec-apply）。worktree 同上；只做到本单任务全绿并交证据；不归档、不合 dev、不建候选、不发布。
+
+        改动（只允许这 4 个文件）：
+        1. `src/renderer/pixel/chat-rich.ts`：
+           - `export const RICH_TOGGLE_IGNORE_SELECTOR = 'button, a, input, select, textarea, label, summary, iframe, [role="button"], [role="link"], [role="checkbox"], [role="dialog"], [data-testid="rich-tool-steps"], [contenteditable="true"]'`（在现名单上补 `[role="dialog"]` 灯箱与 `[data-testid="rich-tool-steps"]` 工具步骤区）；
+           - `export const RICH_TAP_DRAG_TOLERANCE_PX = 6` 保留；`export const RICH_TAP_TOGGLE_DELAY_MS = 300` 新增；
+           - `export interface RichToggleClickInput`（四字段）与 `export function shouldToggleRichTextOnClick` 的四条件保持不变：`return input.collapsible && !input.interactiveTarget && input.selectionText.trim() === '' && input.pointerDistance <= RICH_TAP_DRAG_TOLERANCE_PX`。
+        2. `src/renderer/pixel/RichMessage.tsx`：
+           - `preact/hooks` 引入 `useEffect, useRef, useState`；新增 refs `downPos = useRef<{ x: number; y: number } | null>(null)`、`hadSelection = useRef(false)`、`pending = useRef<ReturnType<typeof setTimeout> | null>(null)`；`const cancelPending = (): void => { if (pending.current !== null) clearTimeout(pending.current); pending.current = null }`；`useEffect(() => cancelPending, [])`；
+           - 根节点 `.pixel-rich` 的 `onPointerDown`：先 `cancelPending()`，再 `hadSelection.current = (window.getSelection()?.toString() ?? '') !== ''`，再记 `downPos.current = { x: event.clientX, y: event.clientY }`；
+           - `onClick`：取 `target`、`interactive = target?.closest(RICH_TOGGLE_IGNORE_SELECTOR) != null`、`selectionText`、`pointerDistance`，处理完 `downPos.current = null`；若 `event.detail > 1 || hadSelection.current` 直接 return；否则 `shouldToggleRichTextOnClick({ collapsible: isLong, interactiveTarget: interactive, selectionText, pointerDistance })` 为真时**延后**：`pending.current = setTimeout(() => { pending.current = null; setExpandedText((v) => !v) }, RICH_TAP_TOGGLE_DELAY_MS)`（不再立即 `setExpandedText`）；
+           - 「阅读全文/收起」按钮（`data-testid="rich-read-full"`）保持 `aria-expanded={expandedText}` 且仍**立即** `setExpandedText((v) => !v)`。
+        3. `src/renderer/pixel/chat-rich.test.ts`：保留现有 8 个 `it`；新增 1 个 `it`（该文件 8 → 9）：用 DOM（`document.createElement`）断言 `RICH_TOGGLE_IGNORE_SELECTOR` 命中复选框/输入控件/`[role="dialog"]` 灯箱/`[data-testid="rich-tool-steps"]` 工具步骤区域（`el.closest(RICH_TOGGLE_IGNORE_SELECTOR) !== null`），并断言 `RICH_TAP_TOGGLE_DELAY_MS === 300`；从名单删 `input`/`role="dialog"`/`rich-tool-steps` 任一应使该测试变红。
+        4. `src/renderer/pixel/RichMessage.test.tsx`：保留现有 6 个 `it`；新增 4 个 `it`（该文件 6 → 10；需要时用 `vi.useFakeTimers()` + `vi.advanceTimersByTime(300)` 量 300ms 延后，用真实 pointerdown/click 事件与真实选区）：
+           ① 点灯箱图片不切换：先点缩略图打开灯箱，再点灯箱图片，长文本展开/收起状态不变；
+           ② 双击正文（detail 1 再 detail 2）不切换且 300ms 后仍不变；单击正文 300ms 前不切换、300ms 后切换；「阅读全文」按钮仍立即切换；
+           ③ `pointerdown` 时已有选区、随后选区被清空再 `click` 不切换（拖选后点别处取消选区）；
+           ④ 点已展开的工具步骤内容（非按钮文本）不切换。
+        5. 不改 `ChatPanel.tsx`、`i18n.ts`、`PixelShell.tsx`、`pixel.css`、`e2e/` 或其它文件；不新增 i18n 文案。
+        6. 验证：`npx vitest run src/renderer/pixel/chat-rich.test.ts src/renderer/pixel/RichMessage.test.tsx` 期望 `Test Files 2 passed (2)` / `Tests 19 passed (19)`；命令里的 python 契约断言；输出 `CTTC_T2_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
+
+        基线实跑（首轮实现前，本 worktree）：命令 rc=1，vitest 实得 `Test Files 2 passed (2)` / `Tests 4 passed (4)`（期望 14 条，新测试未写）。R1 返工：首轮 HEAD `4eba76a8` 上已有 14 条；本次新增 5 条到 19 条。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
+        umask 022
+        D=/tmp/chat-tap-toggle-collapse
+        mkdir -p "$D"
+        npx vitest run src/renderer/pixel/chat-rich.test.ts src/renderer/pixel/RichMessage.test.tsx > "$D/t2-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+2 passed \(2\)' "$D/t2-vitest.log"
+        grep -qE 'Tests[[:space:]]+19 passed \(19\)' "$D/t2-vitest.log"
+        python3 - <<'PY'
+        from pathlib import Path
+        rich = Path('src/renderer/pixel/chat-rich.ts').read_text()
+        for needle in [
+            'export const RICH_TOGGLE_IGNORE_SELECTOR =',
+            '[role="dialog"]',
+            '[data-testid="rich-tool-steps"]',
+            'export const RICH_TAP_DRAG_TOLERANCE_PX = 6',
+            'export const RICH_TAP_TOGGLE_DELAY_MS = 300',
+            'export function shouldToggleRichTextOnClick(',
+            'input.collapsible &&',
+            '!input.interactiveTarget &&',
+            "input.selectionText.trim() === '' &&",
+            'input.pointerDistance <= RICH_TAP_DRAG_TOLERANCE_PX',
+        ]:
+            assert needle in rich, needle
+        comp = Path('src/renderer/pixel/RichMessage.tsx').read_text()
+        for needle in [
+            'shouldToggleRichTextOnClick',
+            'RICH_TOGGLE_IGNORE_SELECTOR',
+            'closest(RICH_TOGGLE_IGNORE_SELECTOR)',
+            'getSelection',
+            'onPointerDown',
+            'aria-expanded={expandedText}',
+            'data-testid="pixel-rich"',
+            'event.detail > 1',
+            'hadSelection',
+            'RICH_TAP_TOGGLE_DELAY_MS',
+            'setTimeout(',
+            'cancelPending',
+        ]:
+            assert needle in comp, needle
+        assert 'rich-read-full' in comp
+        tests_rich = Path('src/renderer/pixel/RichMessage.test.tsx').read_text()
+        assert 'aria-expanded' in tests_rich and 'getSelection' in tests_rich
+        assert tests_rich.count('it(') >= 10, tests_rich.count('it(')
+        tests_core = Path('src/renderer/pixel/chat-rich.test.ts').read_text()
+        assert 'shouldToggleRichTextOnClick' in tests_core
+        assert tests_core.count('it(') >= 9, tests_core.count('it(')
+        print('CTTC_ELECTRON_CONTRACT_OK')
+        PY
+        chmod 600 "$D/t2-vitest.log"
+        echo CTTC_T2_OK
+  Testing:
+    tests-bite-mutations:
+      text: |-
+        反向验证新建/改动的测试确实能「咬」（变异演练，只在 worktree 临时改动并用 try/finally 复原，不留痕）。
+        步骤（命令已固化）：python 在内存保存原文件，先临时把 BotChatPage.kt 的 `if (collapsibleToggleEnabled) onToggleCollapse?.invoke()` 换成 `if (!expanded && collapsibleToggleEnabled) onToggleCollapse?.invoke()` → 跑 `npx vitest run scripts/android-collapse-toggle-hitarea.test.mts` 必须非 0（失败）；finally 还原并读回断言与原文完全一致；再把 chat-rich.ts 的 `!input.interactiveTarget &&` 换成 `true &&` → 跑 `npx vitest run src/renderer/pixel/chat-rich.test.ts` 必须非 0；finally 还原并断言一致；日志 `/tmp/chat-tap-toggle-collapse/mut-android.log`、`mut-electron.log`（0600）。通过输出 `CTTC_T3_MUTATION_RED_OK` 与 `CTTC_T3_OK`。若任一变异未红，说明对应测试没牙，停手回报、不改测试凑数。
+        基线实跑（实现前）：命令 rc=1，python 报 `AssertionError: ('android old count', 0)`（旧代码没有该片段，无法变异；实现后应绿）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
+        umask 022
+        D=/tmp/chat-tap-toggle-collapse
+        mkdir -p "$D"
+        python3 - <<'PY'
+        import subprocess
+        from pathlib import Path
+        root = Path('/home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse')
+        D = Path('/tmp/chat-tap-toggle-collapse')
+
+        f = root / 'android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt'
+        orig = f.read_text()
+        old = 'if (collapsibleToggleEnabled) onToggleCollapse?.invoke()'
+        assert orig.count(old) == 1, ('android old count', orig.count(old))
+        try:
+            f.write_text(orig.replace(old, 'if (!expanded && collapsibleToggleEnabled) onToggleCollapse?.invoke()'))
+            r = subprocess.run(['npx', 'vitest', 'run', 'scripts/android-collapse-toggle-hitarea.test.mts'], cwd=root, capture_output=True, text=True)
+            (D / 'mut-android.log').write_text(r.stdout + r.stderr)
+            assert r.returncode != 0, 'Android 结构测试未变红'
+            assert 'failed' in (r.stdout + r.stderr), 'Android 变异未看到失败统计'
+        finally:
+            f.write_text(orig)
+        assert f.read_text() == orig
+
+        g = root / 'src/renderer/pixel/chat-rich.ts'
+        orig2 = g.read_text()
+        old2 = '!input.interactiveTarget &&'
+        assert orig2.count(old2) == 1, ('electron old count', orig2.count(old2))
+        try:
+            g.write_text(orig2.replace(old2, 'true &&'))
+            r = subprocess.run(['npx', 'vitest', 'run', 'src/renderer/pixel/chat-rich.test.ts'], cwd=root, capture_output=True, text=True)
+            (D / 'mut-electron.log').write_text(r.stdout + r.stderr)
+            assert r.returncode != 0, 'Electron 纯函数测试未变红'
+            assert 'failed' in (r.stdout + r.stderr), 'Electron 变异未看到失败统计'
+        finally:
+            g.write_text(orig2)
+        assert g.read_text() == orig2
+        print('CTTC_T3_MUTATION_RED_OK')
+        PY
+        chmod 600 "$D"/mut-*.log
+        echo CTTC_T3_OK
+  Verification:
+    per-change-regression:
+      text: |-
+        per-change 全量回归门（590B，按老板口径普通变更不做完整 e2e）：`apply` 标该任务 complete 后原样跑下附命令。
+        - 从 `.strict-spec-driven/config.yaml` review_evidence.project_regression.command 原文（622 字节，sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）去掉唯一 `xvfb-run -a npm run test:e2e && ` 段得到 590 字节命令（sha256 b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7），不含 test:e2e；命令以 umask 022 运行（不能对回归链设 umask 077：dsh-access 的保留权限用例会因 700≠750 假失败，本方案基线已实测），日志 `/tmp/chat-tap-toggle-collapse/regression.log`（0600），另存 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/per-change-regression.log`（目录 0700）。
+        - 期望：回归链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests` 总数 ≥2749 且全过 0 失败（基线 2733 + 本单新增 16 条：首轮 11 + R1 返工 5）；有 `All files` 覆盖行；Go 5 项 `ok`（diagfix/diagserve/dsh-relay/dsh-authgw/dsh-access）；像素 6 项（令牌、图集、场景规格与夹具、原型图、未本地化中文扫描、入口可达性扫描）通过；Android core JUnit XML ≥158 文件、≥1628 条、0 失败/错误；输出 `CTTC_T4_REGRESSION_OK`（`strict-spec-cli verify` 的 5/5 最终检查放在下一任务 `scope-and-clean-gate`：本任务标 complete 时它仍 pending，verify 此刻必然 incomplete，不在本任务断言）。回归内任何失败必须停手留证回报，不得为过门删改断言或重跑盖过。
+        - 基线实跑（实现前，本 worktree，2027-01-01 22:43:44–22:48:20，umask 022，安静机器）：590B 链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests 2733 passed (2733)`、覆盖 `All files` 行 90.18%；Android core 158 文件 / 1628 条 / 0 失败；Go 5 项 ok（`dsh-access 21.444s`，其余 4 项 cached）；像素 6 项通过；命令在末尾的测试数断言处按预期 rc=1（实得 2733，期望 ≥2749，新测试尚未写）。基线日志 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/baseline-per-change-regression.log`（0600）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
+        umask 022
+        D=/tmp/chat-tap-toggle-collapse
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence
+        mkdir -p "$EI"
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        chmod 600 "$D/regression.log"
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        python3 - <<'PY'
+        import re
+        s = open('/tmp/chat-tap-toggle-collapse/regression.log', errors='replace').read()
+        m = re.findall(r'^\s*Tests\s+(\d+) passed \((\d+)\)', s, re.M)
+        assert m, 'missing Tests summary'
+        assert m[-1][0] == m[-1][1] and int(m[-1][0]) >= 2749, m
+        assert not re.search(r'^\s*Tests\s+.*failed', s, re.M), 'vitest has failed tests'
+        print('CTTC_TESTS_OK', m[-1][0])
+        PY
+        grep -q '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 158 and tests >= 1628 and failures == 0
+        "
+        cp "$D/regression.log" "$EI/per-change-regression.log"
+        chmod 600 "$EI/per-change-regression.log"
+        echo CTTC_T4_REGRESSION_OK
+    scope-and-clean-gate:
+      text: |-
+        范围与干净树门（`apply` 标该任务 complete 后先提交 tasks.yaml 标记、保持树净，再原样跑下附命令）：
+        - 干净树：`git status --porcelain` 为空、无未跟踪文件；输出 `CTTC_CLEAN_TREE_OK`。
+        - 相对 `git merge-base HEAD dev` 的改动文件仅允许：`android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt`、`RoomChatPage.kt`、`scripts/android-collapse-toggle-hitarea.test.mts`、`src/renderer/pixel/chat-rich.ts`、`src/renderer/pixel/RichMessage.tsx`、`src/renderer/pixel/chat-rich.test.ts`、`src/renderer/pixel/RichMessage.test.tsx` 与 `.strict-spec-driven/changes/chat-tap-toggle-collapse/` 下文件；输出 `CTTC_SCOPE_OK`。
+        - 红线零改动：`package.json`、`package-lock.json`、`.strict-spec-driven/config.yaml`、`specs`、`tech`、`docs`、`tools`、`e2e`、`android/core`、`.github`、`electron-builder.yml`、`vitest.config.mts`、`playwright.config.ts`、`CollapsibleMessage.kt`、`BotTaskDetailPage.kt`、`MarkdownText.kt`、`UpdateManager.kt`、`ChatPanel.tsx`、`i18n.ts`、`PixelShell.tsx`、`pixel.css`；输出 `CTTC_REDLINE_ZERO`。
+        - `strict-spec-cli verify chat-tap-toggle-collapse`：valid、5/5 任务、0 pending、0 open、diagnostics 空；输出 `CTTC_VERIFY_OK` 与 `CTTC_T5_SCOPE_OK`。
+        - 基线实跑（实现前，本 worktree）：rc=1，停在 `test -z "$(git status --porcelain)"`（存在 change 目录未提交产物），符合实现前应红。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
+        umask 022
+        D=/tmp/chat-tap-toggle-collapse
+        mkdir -p "$D"
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo CTTC_CLEAN_TREE_OK
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        python3 - "$base" <<'PY'
+        import subprocess, sys
+        base = sys.argv[1]
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+            'android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotChatPage.kt',
+            'android/app/src/main/kotlin/work/keepwriting/dshanywhere/RoomChatPage.kt',
+            'scripts/android-collapse-toggle-hitarea.test.mts',
+            'src/renderer/pixel/chat-rich.ts',
+            'src/renderer/pixel/RichMessage.tsx',
+            'src/renderer/pixel/chat-rich.test.ts',
+            'src/renderer/pixel/RichMessage.test.tsx',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/chat-tap-toggle-collapse/')]
+        assert not extra, extra
+        print('CTTC_SCOPE_OK', len(changed))
+        redline = subprocess.run(['git', 'diff', '--name-only', base, '--',
+            'package.json', 'package-lock.json', '.strict-spec-driven/config.yaml', '.strict-spec-driven/specs', '.strict-spec-driven/tech',
+            'docs', 'tools', 'e2e', 'android/core', '.github', 'electron-builder.yml', 'vitest.config.mts', 'playwright.config.ts',
+            'android/app/src/main/kotlin/work/keepwriting/dshanywhere/CollapsibleMessage.kt',
+            'android/app/src/main/kotlin/work/keepwriting/dshanywhere/BotTaskDetailPage.kt',
+            'android/app/src/main/kotlin/work/keepwriting/dshanywhere/MarkdownText.kt',
+            'android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt',
+            'src/renderer/pixel/ChatPanel.tsx', 'src/renderer/pixel/i18n.ts', 'src/renderer/pixel/PixelShell.tsx', 'src/renderer/pixel/pixel.css'], capture_output=True, text=True, check=True).stdout.split()
+        assert not redline, redline
+        print('CTTC_REDLINE_ZERO')
+        PY
+        strict-spec-cli verify chat-tap-toggle-collapse > "$D/verify-t5.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t5.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 5 and d.get('completeTasks') == 5 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('CTTC_VERIFY_OK')
+        "
+        chmod 600 "$D/verify-t5.json"
+        echo CTTC_T5_SCOPE_OK
