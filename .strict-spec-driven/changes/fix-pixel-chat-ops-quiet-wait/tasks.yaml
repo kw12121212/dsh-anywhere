@@ -57,7 +57,7 @@ sections:
   Verification:
     final-gate:
       text: 全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `e2e/pixel-chat-ops.spec.ts` 与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`scripts/`、`tools/`、`playwright.config.ts`、`vitest.config.mts`、`src/`、`android/`、`e2e/fake-dsh.ts`、`e2e/pixel-office.spec.ts`、`e2e/setup-settings.spec.ts`、`.github`、`electron-builder.yml`）零改动；干净树；per-change 590B 原样（sha `b151f051…`）；期望 vitest 190/2733、core 158 文件/1628 条/0 失败、Go 5、像素 6 项、verify 2/2。t2 起跑前等窗（五项 ×5 + 起跑再核）；t2 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报；不归档 / 不合 dev / 不清理 worktree。
-      status: pending
+      status: complete
       command: |
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-ops-quiet-wait
