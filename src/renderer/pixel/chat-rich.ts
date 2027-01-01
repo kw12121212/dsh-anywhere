@@ -8,6 +8,30 @@
 export const DOWNLOAD_CHUNK_BYTES = 512 * 1024
 export const LONG_TEXT_THRESHOLD = 1200
 
+/** 点按正文切换长文展开时，落在这类交互元素上的点击不算（按钮 / 链接 / 表单 / 可编辑区等维持自身行为）。 */
+export const RICH_TOGGLE_IGNORE_SELECTOR =
+  'button, a, input, select, textarea, label, summary, iframe, [role="button"], [role="link"], [role="checkbox"], [contenteditable="true"]'
+
+/** 点按与按下点的最大位移（px）：超过视为拖拽 / 划选，不切换。 */
+export const RICH_TAP_DRAG_TOLERANCE_PX = 6
+
+export interface RichToggleClickInput {
+  readonly collapsible: boolean
+  readonly interactiveTarget: boolean
+  readonly selectionText: string
+  readonly pointerDistance: number
+}
+
+/** 点按正文是否切换长文展开：仅可折叠、非交互元素、无选区、位移在容差内。 */
+export function shouldToggleRichTextOnClick(input: RichToggleClickInput): boolean {
+  return (
+    input.collapsible &&
+    !input.interactiveTarget &&
+    input.selectionText.trim() === '' &&
+    input.pointerDistance <= RICH_TAP_DRAG_TOLERANCE_PX
+  )
+}
+
 export type MarkdownBlock =
   | { readonly kind: 'code'; readonly lang: string; readonly code: string }
   | { readonly kind: 'table'; readonly headers: readonly string[]; readonly rows: readonly (readonly string[])[] }

@@ -42,3 +42,115 @@ describe('RichMessage（electron-office-chat-rich）', () => {
     expect(iframe.getAttribute('sandbox')).not.toContain('allow-same-origin')
   })
 })
+
+// ---- 点按整条长消息正文切换展开 / 收起（chat-tap-toggle-collapse）----
+const LONG_TEXT = '段落一。' + '正文内容。'.repeat(260) + '\n\n第二段也是正文。' + '继续。'.repeat(120)
+const rich = (): HTMLElement => document.body.querySelector('[data-testid="pixel-rich"]') as HTMLElement
+const readFullBtn = (): HTMLButtonElement | null =>
+  document.body.querySelector('[data-testid="rich-read-full"]') as HTMLButtonElement | null
+const paragraphs = (): HTMLParagraphElement[] => Array.from(rich().querySelectorAll('p'))
+const textOf = (): string => Array.from(rich().querySelectorAll('p')).map((p) => p.textContent ?? '').join('\n')
+
+/** 以 MouseEvent 派发 pointerdown + click（happy-dom 有 PointerEvent，但统一用 MouseEvent 以保证 bubbles 与坐标可读）。 */
+async function tap(el: Element, dx = 0, dy = 0, from: Element | null = null): Promise<void> {
+  ;(from ?? el).dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }))
+  el.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10 + dx, clientY: 10 + dy }))
+  await flush()
+}
+
+function selectParagraphText(): void {
+  const p = paragraphs()[0]!
+  const range = document.createRange()
+  range.selectNodeContents(p)
+  const sel = window.getSelection()!
+  sel.removeAllRanges()
+  sel.addRange(range)
+  expect(sel.toString().length).toBeGreaterThan(0)
+}
+
+describe('RichMessage 点按正文切换长文展开（chat-tap-toggle-collapse）', () => {
+  it('长文本默认折叠；点正文展开（全文可见、按钮变「收起」、aria-expanded=true）；再点正文收起', async () => {
+    render(<RichMessage lang="en" text={LONG_TEXT} />, document.body)
+    const collapsedText = textOf()
+    expect(collapsedText.endsWith('…')).toBe(true)
+    expect(readFullBtn()?.textContent).toBe('Read full text')
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+
+    await tap(paragraphs()[0]!)
+    expect(textOf()).toBe(LONG_TEXT.replace(/\n\n/g, '\n'))
+    expect(textOf().endsWith('…')).toBe(false)
+    expect(readFullBtn()?.textContent).toBe('Collapse')
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('true')
+
+    await tap(paragraphs()[paragraphs().length - 1]!)
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.textContent).toBe('Read full text')
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('点「阅读全文」再点「收起」按钮每次只切一次（不被冒泡到正文的点击抵消）', async () => {
+    render(<RichMessage lang="en" text={LONG_TEXT} />, document.body)
+    const collapsedText = textOf()
+    const fullText = LONG_TEXT.replace(/\n\n/g, '\n')
+    await tap(readFullBtn()!)
+    expect(textOf()).toBe(fullText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('true')
+    await tap(readFullBtn()!)
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('点工具步骤按钮、图片缩略图、任务复选框只做自身动作，不改变长文本展开状态', async () => {
+    const md = `- [x] done\n- [ ] open\n\n${'正文。'.repeat(500)}`
+    render(
+      <RichMessage lang="en" text={md} toolSteps={[{ id: 't1', name: 'bash', summary: 'ok' }]} imageDataUrl="data:image/png;base64,iVBORw0KGgo=" />,
+      document.body
+    )
+    const collapsedText = textOf()
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+    const toolsToggle = document.body.querySelector('[data-testid="rich-tools-toggle"]') as HTMLButtonElement
+    await tap(toolsToggle)
+    expect(toolsToggle.getAttribute('aria-expanded')).toBe('true')
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+
+    await tap(document.body.querySelector('[data-testid="rich-img-thumb"]')!)
+    expect(document.body.querySelector('[data-testid="rich-img-lightbox"]')).toBeTruthy()
+    expect(textOf()).toBe(collapsedText)
+
+    const checkbox = rich().querySelector('input[type="checkbox"]') as HTMLInputElement
+    await tap(checkbox)
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+  })
+
+  it('选中文字或拖拽（pointerdown 与 click 坐标差 >6px）时点正文不切换', async () => {
+    render(<RichMessage lang="en" text={LONG_TEXT} />, document.body)
+    const collapsedText = textOf()
+    const p0 = paragraphs()[0]!
+
+    selectParagraphText()
+    await tap(p0)
+    expect(window.getSelection()?.toString().length ?? 0).toBeGreaterThan(0)
+    expect(textOf()).toBe(collapsedText)
+    window.getSelection()?.removeAllRanges()
+
+    await tap(p0, 7, 0)
+    expect(textOf()).toBe(collapsedText)
+    await tap(p0, 0, 40)
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+
+    await tap(p0, 6, 0)
+    expect(textOf().endsWith('…')).toBe(false)
+  })
+
+  it('短消息点正文无变化且不显示「阅读全文」', async () => {
+    const short = '短消息，不折叠。'
+    render(<RichMessage lang="en" text={short} />, document.body)
+    expect(readFullBtn()).toBeNull()
+    await tap(paragraphs()[0]!)
+    expect(textOf()).toBe(short)
+    expect(readFullBtn()).toBeNull()
+  })
+})

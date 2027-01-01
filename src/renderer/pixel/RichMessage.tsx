@@ -1,8 +1,15 @@
 // 像素办公室聊天富渲染组件（electron-office-chat-rich）：
 // Markdown 表格/任务列表/代码块、默认折叠可展开的工具步骤、图片缩略图点击放大、长消息阅读全文、sandbox iframe HTML 卡。
-import { useState } from 'preact/hooks'
+import { useRef, useState } from 'preact/hooks'
 import { splitMentionSegments, type MentionRef } from './chat-interaction'
-import { buildSandboxedHtmlDoc, LONG_TEXT_THRESHOLD, parseMarkdownBlocks, shouldCollapseLongText } from './chat-rich'
+import {
+  buildSandboxedHtmlDoc,
+  LONG_TEXT_THRESHOLD,
+  parseMarkdownBlocks,
+  RICH_TOGGLE_IGNORE_SELECTOR,
+  shouldCollapseLongText,
+  shouldToggleRichTextOnClick
+} from './chat-rich'
 import { RICH_STRINGS } from './i18n'
 import type { Lang } from './status'
 
@@ -26,13 +33,39 @@ export function RichMessage({ lang, text, mentionRefs, toolSteps = [], imageData
   const [expandedText, setExpandedText] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [lightboxOpen, setLightboxOpen] = useState(false)
+  const downPos = useRef<{ x: number; y: number } | null>(null)
 
   const isLong = shouldCollapseLongText(text)
   const visibleText = isLong && !expandedText ? `${text.slice(0, LONG_TEXT_THRESHOLD)}…` : text
   const blocks = parseMarkdownBlocks(visibleText)
 
   return (
-    <div class="pixel-rich" data-testid="pixel-rich">
+    <div
+      class="pixel-rich"
+      data-testid="pixel-rich"
+      onPointerDown={(event) => {
+        downPos.current = { x: event.clientX, y: event.clientY }
+      }}
+      onClick={(event) => {
+        const target = event.target as Element | null
+        const interactive = target?.closest(RICH_TOGGLE_IGNORE_SELECTOR) != null
+        const selectionText =
+          typeof window !== 'undefined' && window.getSelection ? (window.getSelection()?.toString() ?? '') : ''
+        const pointerDistance =
+          downPos.current === null ? 0 : Math.hypot(event.clientX - downPos.current.x, event.clientY - downPos.current.y)
+        downPos.current = null
+        if (
+          shouldToggleRichTextOnClick({
+            collapsible: isLong,
+            interactiveTarget: interactive,
+            selectionText,
+            pointerDistance
+          })
+        ) {
+          setExpandedText((v) => !v)
+        }
+      }}
+    >
       {blocks.map((block, idx) => {
         if (block.kind === 'code') {
           return (
@@ -99,7 +132,12 @@ export function RichMessage({ lang, text, mentionRefs, toolSteps = [], imageData
       })}
 
       {isLong && (
-        <button type="button" onClick={() => setExpandedText((v) => !v)} data-testid="rich-read-full">
+        <button
+          type="button"
+          onClick={() => setExpandedText((v) => !v)}
+          aria-expanded={expandedText}
+          data-testid="rich-read-full"
+        >
           {expandedText ? s.collapse : s.readFull}
         </button>
       )}
