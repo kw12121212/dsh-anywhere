@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-update-tunnel-retry-race
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`UpdateManager` 的隧道未就绪失败补查改为**先落定状态、再登记补查**，并把「待补查 / 隧道已就绪立即补查」抽成锁内求值的纯类 `TunnelRetryGate`：`catch (e: TunnelNotReady)` 先 `if (!restoreReady()) fail(...)` 离开 CHECKING，再 `reportFailure(report)`，再 `if (tunnelRetryGate.onTunnelFailure { val base = sourceBase; base != null && !tunnelMissing(base) }) check()`；`onTunnelConnected()` 改为 `if (tunnelRetryGate.onTunnelConnected()) check()`；删除 `@Volatile tunnelRetryPending`。`tunnelReadyNow` 在 gate 锁内求值、与 `onTunnelConnected` 同锁互斥且各只消费一次：隧道恰在失败与登记之间连上也不丢补查、不重复补查。'
+    - 证据（`~/.local/share/dsh-handoff/fix-android-update-tunnel-retry-race/evidence/impl/`）：确定性交错探针 `repro-tunnel-retry-race.log`（严格整行标记 `TR_OLD_SWALLOWED` / `TR_NEW_CATCHES` / `TR_ALL_OK`）与 `scripts/`；新 app 单测 `TunnelRetryGateTest`（3 条，含并发恰一次守卫）；t1/t2 门日志。
+  why:
+    - 1.28.3 后 `fix-android-update-concurrent-download` 铁匠 R1 N1（本团队自己引入的极窄回归，报告 `fix-android-update-concurrent-download/evidence/review/impl-review-r1.md`）：`UpdateManager.check()` 的 `catch (TunnelNotReady)` 旧序是先用 `tunnelRetryPending = true` 登记、再 `restoreReady()/fail()` 才离开 `CHECKING`；这期间隧道若恰好连上，NativeShell 的 `onTunnelConnected()` 看到标记 → 清标记 → 调 `check()`，被上一单加的 `updateOperationBusy(state)`（CHECKING）拦掉；随后失败处理把状态落成 FAILED，标记已被清 → 补查丢失，用户要手动再点检查（旧代码会补查）。修法：先落定状态再登记；若此刻隧道已就绪立即补查；登记与连接事件用锁协调成「恰一次」。
+scope:
+  in:
+    - '`android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt`：删 `@Volatile private var tunnelRetryPending`（连同注释）→ `private val tunnelRetryGate = TunnelRetryGate()`；`onTunnelConnected()` 体改为 `if (tunnelRetryGate.onTunnelConnected()) check()`；`catch (e: TunnelNotReady)` 改为 `val report = "…"` → `if (!restoreReady()) fail(tr(report, "…"))` → `reportFailure(report)` → `if (tunnelRetryGate.onTunnelFailure { val base = sourceBase; base != null && !tunnelMissing(base) }) check()`（报告/失败文案照旧）。'
+    - '同文件顶层新增 `internal class TunnelRetryGate`：`@Synchronized fun onTunnelFailure(tunnelReadyNow: () -> Boolean): Boolean`（先 `pending = true`，在锁内求值 `tunnelReadyNow()`：真则 `pending = false` 返回 true，否则返回 false）与 `@Synchronized fun onTunnelConnected(): Boolean`（有 pending 则清并返回 true，否则返回 false）。'
+    - 新测试 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/TunnelRetryGateTest.kt`（JUnit5，3 条）：`tunnelReadyAtFailureRetriesImmediatelyAndNotAgain`、`pendingConsumedOnceWhenTunnelConnects`、`connectDuringFailureStillRetriesExactlyOnce`（两线程 + CountDownLatch 让 `onTunnelConnected` 与 `tunnelReadyNow` 求值竞争；覆盖 ready=true/false 两种，断言 immediate 与 connected 恰一为真）。
+    - 证据 `~/.local/share/dsh-handoff/fix-android-update-tunnel-retry-race/evidence/impl/`：`repro-tunnel-retry-race.log`（3 标记各恰一行）、`scripts/run-probe.sh`（Python 确定性模型：旧序 swallowed / 新序 gates 恰一次 / 正常路径）、`t1-app-green.log`、偏差 `scripts/deviations.md`、t1/t2 门日志与 XML。
+  out:
+    - 不改 `UpdateDownloader.kt`、`UpdateDownloaderResumeTest.kt`、`UpdateOperationBusyTest.kt`、`SettingsScreen.kt`、`HttpSocket.kt`、`UpdateCheck.kt`、`NativeShell.kt`、Gradle 构建文件、清单、资源、`android/tstunnel`；不改 `check()`/`download()` 的 `@Synchronized`、`updateOperationBusy` 守卫与 AVAILABLE 同锁逻辑；不改签名与隧道状态机、`onTunnelConnected` 的触发时机；不新增依赖。
+    - 不修其它残余（N2 接线长期测试、`readyApk`/`downloadedApk` 未锁、下载全程持锁、线程 Error 后状态停在忙碌、检查/下载不可取消、ETag 变化从头下、`pixel-offline.test.ts` 60s、`pixel-chat-ops` `waitForTimeout(1500)`、`mode-switcher`/`android/core` 偶发、`ChatPanel.test.tsx:252`、`dsh-authgw` pty）；不发版、不动别群 candidate/在途 worktree。
+unchanged_behavior:
+  - 正常路径行为不变：隧道未就绪失败仍显示原失败文案并上报原诊断文案；未连上时仍挂起待补查；连上后仍自动补查；`restoreReady()` 成功时仍不覆盖 `READY_TO_INSTALL`；`check()`/`download()` 互斥与 `updateOperationBusy`（CHECKING/DOWNLOADING）守卫照旧；`onTunnelConnected()` 仍由 NativeShell 在隧道 CONNECTED 时调用。
+  - 口径：L1 light（跳方案预审、保留铁匠实现评审）；`config.yaml` 622B 与 per-change 590B（sha `b151f051…`）不动；基线 dev `9d352484` 下 vitest **190/2733**、Android core **158 文件/1628 条/0 失败**、Go 5、像素 6 项；`:app:testDebugUnitTest` 原 46 条（7 类）+ 新 3 条 = **49 条（8 类）**。

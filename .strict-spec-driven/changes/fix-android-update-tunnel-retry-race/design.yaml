@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-update-tunnel-retry-race
+approach:
+  - 重排 `catch (TunnelNotReady)` 顺序（先 `restoreReady()/fail()` 落定状态 → `reportFailure` → gate 登记）并把「登记 + 隧道已就绪立即补查」与「onTunnelConnected 消费」收进锁协的纯类 `TunnelRetryGate`（`tunnelReadyNow` 在锁内求值，另一方法同锁消费恰一次）→ 立即补查或待补查恰一次；删旧 volatile 标记；验证 = 确定性交错探针（旧序 swallowed / 新序 catches / 正常路径）+ app 单测 3 条（含并发恰一次）。
+decisions:
+  settle-state-then-register-retry:
+    decision: 失败处理先 `if (!restoreReady()) fail(...)` 让状态离开 CHECKING，再 `reportFailure`，再 `tunnelRetryGate.onTunnelFailure { tunnelReadyNow }`；为真立即 `check()`；`onTunnelConnected` 走 gate 同锁消费。
+    rationale: 旧序把标记置在仍 CHECKING 时，连接事件进来的 `check()` 被忙碌守卫拦掉就永久丢补查；落定后再登记后，连接事件看到的检查从「被拦」变为「被接受」（FAILED/READY 不忙）。`tunnelReadyNow` 在锁内求值 + 同锁消费，堵住「判未就绪之后、置标记之前」的第二道竞态（连接事件先跑 pending 未置 → 漏；或重复补查）。
+alternatives:
+  - option: 只在 catch 里对调 `fail()` 与 `tunnelRetryPending = true` 两行，不引入 gate
+    reason: 能修当下窗口，但「先判隧道未就绪 → 置标记」与 `onTunnelConnected` 仍有第二道竞态（连接事件在置标记前跑掉），且不可单测；gate 把互斥与一次性消费做成可测纯类。
+  - option: 在 `onTunnelConnected()` 里放过 CHECKING 状态，允许第二个并发检查
+    reason: 会退回 `fix-android-update-concurrent-download` 刚修掉的并发检查/下载竞态；不可取。
+risks:
+  - '`tunnelReadyNow` 在锁内调用 `tunnelMissing(base)`（读 `TunnelManager.socksEndpoint` 与 `home.handles`，只读不阻塞）且不回调 gate：无死锁；`base` 为 null（GitHub 源）时返回 false → 待补查，行为同旧。'
+  - 立即 `check()` 前隧道又断开 → `checkSelfHosted` 再抛 `TunnelNotReady` → 走新顺序再登记（不丢）；原 4 秒重试与失败文案不变；`restoreReady()` 为真（READY_TO_INSTALL）时立即补查仍允许（不忙）。
+  - 并发点只能用纯类单测（`UpdateManager` 依赖 Android Context/Looper，不能 JVM 实例化）＋按源码逐句的确定性交错探针；未在真机/模拟器实测竞态（窄窗口）。
+  - app 单测 7 类 46 条 → 8 类 49 条；core 158 文件/1628 条不变（未改 core）；t2 用 per-change 590B 照旧，需等窗五项。
