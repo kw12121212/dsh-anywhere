@@ -100,9 +100,13 @@ describe('RichMessage 点按正文切换长文展开（chat-tap-toggle-collapse�
     const collapsedText = textOf()
     const fullText = LONG_TEXT.replace(/\n\n/g, '\n')
     await tap(readFullBtn()!)
-    expect(textOf()).toBe(fullText)
+    expect(textOf()).toBe(fullText) // 按钮立即切换
+    await settleToggle()
+    expect(textOf()).toBe(fullText) // 延后窗口过后也没有被正文点击抵消
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('true')
     await tap(readFullBtn()!)
+    expect(textOf()).toBe(collapsedText)
+    await settleToggle()
     expect(textOf()).toBe(collapsedText)
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
   })
@@ -116,17 +120,17 @@ describe('RichMessage 点按正文切换长文展开（chat-tap-toggle-collapse�
     const collapsedText = textOf()
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
     const toolsToggle = document.body.querySelector('[data-testid="rich-tools-toggle"]') as HTMLButtonElement
-    await tap(toolsToggle)
+    await tapAndSettle(toolsToggle)
     expect(toolsToggle.getAttribute('aria-expanded')).toBe('true')
     expect(textOf()).toBe(collapsedText)
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
 
-    await tap(document.body.querySelector('[data-testid="rich-img-thumb"]')!)
+    await tapAndSettle(document.body.querySelector('[data-testid="rich-img-thumb"]')!)
     expect(document.body.querySelector('[data-testid="rich-img-lightbox"]')).toBeTruthy()
     expect(textOf()).toBe(collapsedText)
 
     const checkbox = rich().querySelector('input[type="checkbox"]') as HTMLInputElement
-    await tap(checkbox)
+    await tapAndSettle(checkbox)
     expect(textOf()).toBe(collapsedText)
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
   })
@@ -136,15 +140,18 @@ describe('RichMessage 点按正文切换长文展开（chat-tap-toggle-collapse�
     const collapsedText = textOf()
     const p0 = paragraphs()[0]!
 
+    // 按下时无选区、松开时已有选区（拖选一段文字）
+    p0.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true, clientX: 10, clientY: 10 }))
     selectParagraphText()
-    await tap(p0)
+    p0.dispatchEvent(new MouseEvent('click', { bubbles: true, clientX: 10, clientY: 10, detail: 1 }))
+    await settleToggle()
     expect(window.getSelection()?.toString().length ?? 0).toBeGreaterThan(0)
     expect(textOf()).toBe(collapsedText)
     window.getSelection()?.removeAllRanges()
 
-    await tap(p0, 7, 0)
+    await tapAndSettle(p0, 7, 0)
     expect(textOf()).toBe(collapsedText)
-    await tap(p0, 0, 40)
+    await tapAndSettle(p0, 0, 40)
     expect(textOf()).toBe(collapsedText)
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
 
@@ -156,7 +163,7 @@ describe('RichMessage 点按正文切换长文展开（chat-tap-toggle-collapse�
     const short = '短消息，不折叠。'
     render(<RichMessage lang="en" text={short} />, document.body)
     expect(readFullBtn()).toBeNull()
-    await tap(paragraphs()[0]!)
+    await tapAndSettle(paragraphs()[0]!)
     expect(textOf()).toBe(short)
     expect(readFullBtn()).toBeNull()
   })
