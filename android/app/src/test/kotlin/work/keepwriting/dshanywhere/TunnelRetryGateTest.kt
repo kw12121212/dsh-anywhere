@@ -59,6 +59,9 @@ class TunnelRetryGateTest {
             assertTrue(connected.isAlive, "ready=$ready 连接事件应仍在锁外排队")
             release.countDown()
             assertTrue(done.await(2, TimeUnit.SECONDS), "ready=$ready 两线程应在 2 秒内结束")
+            // done 归零只说明两边都 countDown 了，线程可能还在收尾：先 join 再判（铁匠 R1 B1）
+            failure.join(2000)
+            connected.join(2000)
             assertFalse(failure.isAlive || connected.isAlive, "ready=$ready 两线程应已结束")
             assertNotEquals(immediate, consumed, "ready=$ready 应恰一次补查")
             assertEquals(ready, immediate, "ready=$ready 立即补查结果")
