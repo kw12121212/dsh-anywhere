@@ -27,6 +27,7 @@ sections:
              即去掉 onClick 里的 `!expanded` 限制（折叠态点按展开、展开态点按收起），长按行保持原样不动。
            - 不改 `CollapsibleMessage.kt`（整行按钮与语义原样）、`MarkdownText.kt`、`BotTaskDetailPage.kt`、其它页面与任何其它文件。
         2. 更新 `scripts/android-collapse-toggle-hitarea.test.mts`：第一个 `it`（CollapsibleMessageBody 整行 48dp 按钮/语义）保留不动；把第二个 `it` 改写为两个 `it`（该文件合计 3 个 `it`）：
+           - 另在两页断言 `collapseState.toggle(` 调用（两页各恰 1 处；防止 `onToggleCollapse` 回调被接成只展开的 expand）。
            - `it('BotChatPage 与 RoomChatPage 的气泡点按在可折叠时双向切换（折叠态展开、展开态收起）')`：对两页分别断言 `val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible` 存在且恰 1 次；旧守卫 `if (!expanded && onToggleCollapse != null && collapseEval.collapsible)` 不存在；从 `).combinedClickable(` 到 `onLongClick = { if (!LinkLongPress.recent()) onLongPress() }` 的切片含 `if (collapsibleToggleEnabled) onToggleCollapse?.invoke()`，且该切片不包含 `!expanded`（断言消息写明「气泡 onClick 不得再要求 !expanded」）。
            - `it('长按行为不变，可折叠气泡带双语点击动作名，短消息或无切换回调不触发')`：两页分别断言 `onLongClick = { if (!LinkLongPress.recent()) onLongPress() }`、`import androidx.compose.ui.semantics.Role`、`onClickLabel = if (collapsibleToggleEnabled) {`、`if (expanded) tr("收起", "Collapse") else tr("展开全文", "Expand full text")`、`role = if (collapsibleToggleEnabled) Role.Button else null,`、`CollapsibleMessageBody(` 均在；并断言旧守卫不存在（短消息/无回调由 collapsibleToggleEnabled 条件覆盖）。
         3. 验证：`npx vitest run scripts/android-collapse-toggle-hitarea.test.mts` 期望 `Test Files  1 passed (1)` / `Tests  3 passed (3)`；命令里的 python 源码契约断言；`android/gradlew -p android :app:compileDebugKotlin` 与 `:app:testDebugUnitTest` 均期望 `BUILD SUCCESSFUL`（JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem、ANDROID_HOME/ANDROID_SDK_ROOT=$HOME/Android/Sdk；`android/app/libs/tstunnel.aar` 缺则从主仓复制，gitignore 不入库）；输出 `CTTC_T1_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
@@ -59,6 +60,7 @@ sections:
                 assert needle in s, (page, needle)
             assert 'if (!expanded && onToggleCollapse != null && collapseEval.collapsible)' not in s, page
             assert s.count('val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible') == 1, page
+            assert s.count('collapseState.toggle(') == 1, page
         print('CTTC_ANDROID_CONTRACT_OK')
         PY
         test -s android/app/libs/tstunnel.aar || cp /home/wx766/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
@@ -73,24 +75,28 @@ sections:
         echo CTTC_T1_OK
     electron-rich-tap-toggle:
       text: |-
-        实施 Electron 像素聊天长消息点按切换（先读 proposal/design/tasks 与 /strict-spec-apply）。worktree 同上；只做到本单任务全绿并交证据；不归档、不合 dev、不建候选、不发布。
+        实施 Electron 像素聊天长消息点按切换（R1 返工修正；先读 proposal/design/tasks 与 /strict-spec-apply）。worktree 同上；只做到本单任务全绿并交证据；不归档、不合 dev、不建候选、不发布。
 
         改动（只允许这 4 个文件）：
-        1. `src/renderer/pixel/chat-rich.ts` 新增（名称与条件必须一致，供单测与反向验证锚定）：
-           - `export const RICH_TOGGLE_IGNORE_SELECTOR = 'button, a, input, select, textarea, label, summary, iframe, [role="button"], [role="link"], [role="checkbox"], [contenteditable="true"]'`；
-           - `export const RICH_TAP_DRAG_TOLERANCE_PX = 6`；
-           - `export interface RichToggleClickInput { readonly collapsible: boolean; readonly interactiveTarget: boolean; readonly selectionText: string; readonly pointerDistance: number }`（接口名可微调，但对象字段必须为这四个）；
-           - `export function shouldToggleRichTextOnClick(input: RichToggleClickInput): boolean` 函数体恰为 `return input.collapsible && !input.interactiveTarget && input.selectionText.trim() === '' && input.pointerDistance <= RICH_TAP_DRAG_TOLERANCE_PX`（可换行排版，但四个条件与 `!input.interactiveTarget &&` 字样必须在）。
+        1. `src/renderer/pixel/chat-rich.ts`：
+           - `export const RICH_TOGGLE_IGNORE_SELECTOR = 'button, a, input, select, textarea, label, summary, iframe, [role="button"], [role="link"], [role="checkbox"], [role="dialog"], [data-testid="rich-tool-steps"], [contenteditable="true"]'`（在现名单上补 `[role="dialog"]` 灯箱与 `[data-testid="rich-tool-steps"]` 工具步骤区）；
+           - `export const RICH_TAP_DRAG_TOLERANCE_PX = 6` 保留；`export const RICH_TAP_TOGGLE_DELAY_MS = 300` 新增；
+           - `export interface RichToggleClickInput`（四字段）与 `export function shouldToggleRichTextOnClick` 的四条件保持不变：`return input.collapsible && !input.interactiveTarget && input.selectionText.trim() === '' && input.pointerDistance <= RICH_TAP_DRAG_TOLERANCE_PX`。
         2. `src/renderer/pixel/RichMessage.tsx`：
-           - 从 `preact/hooks` 引入 `useRef`；新增 `downPos = useRef<{ x: number; y: number } | null>(null)`。
-           - 根节点 `<div class="pixel-rich" data-testid="pixel-rich">` 增加 `onPointerDown`（记录 `{ x: event.clientX, y: event.clientY }`）与 `onClick`：在 click 里取 `const target = event.target as Element | null`，`interactive = target?.closest(RICH_TOGGLE_IGNORE_SELECTOR) != null`，`selectionText = typeof window !== 'undefined' && window.getSelection ? window.getSelection()?.toString() ?? '' : ''`（可写 `window.getSelection?.()?.toString() ?? ''`），`pointerDistance = downPos.current === null ? 0 : Math.hypot(event.clientX - downPos.current.x, event.clientY - downPos.current.y)`；调用 `shouldToggleRichTextOnClick({ collapsible: isLong, interactiveTarget: interactive, selectionText, pointerDistance })` 为真才 `setExpandedText((v) => !v)`；处理完把 `downPos.current = null`。
-           - 「阅读全文/收起」按钮（`data-testid="rich-read-full"`）增加 `aria-expanded={expandedText}`；其余文案、结构、工具步骤、图片、iframe 行为不变。
-        3. `src/renderer/pixel/chat-rich.test.ts` 新增 5 个 `it`（该文件由 3 个变 8 个）：① 可折叠+非交互目标+空选区+位移 ≤6px 返回 true（含恰 6px 边界）；② `collapsible: false`（短消息）返回 false；③ `interactiveTarget: true` 返回 false；④ 非空选区（如 'selected'）返回 false、空串与纯空白视为无选区返回 true；⑤ 位移 7px 返回 false、6px 返回 true。
-        4. `src/renderer/pixel/RichMessage.test.tsx` 新增 5 个 `it`（该文件由 1 个变 6 个）：① 长文本（>1200 字符）默认折叠，点正文段落展开（可见全文、按钮变「收起」、aria-expanded=true），再点正文段落收起（按钮变「阅读全文」、aria-expanded=false）；② 点「阅读全文」按钮再点「收起」按钮每次只切一次（不被冒泡到正文的点击抵消）；③ 点工具步骤按钮、图片缩略图、任务复选框只做自身动作，不改变长文本展开状态；④ 用 mock 的 window.getSelection（非空选区）或 pointerdown 与 click 坐标差 >6px 的拖拽点击正文时不切换；⑤ 短消息点正文无变化且不显示 `rich-read-full`。测试用 `render(...)` + `flush()` 与既有写法一致，断言 DOM 文本/按钮/属性状态（不要写恒真断言；happy-dom 若缺 PointerEvent 可用 MouseEvent 以 pointerdown/click 类型派发，确认事件真被处理）。
+           - `preact/hooks` 引入 `useEffect, useRef, useState`；新增 refs `downPos = useRef<{ x: number; y: number } | null>(null)`、`hadSelection = useRef(false)`、`pending = useRef<ReturnType<typeof setTimeout> | null>(null)`；`const cancelPending = (): void => { if (pending.current !== null) clearTimeout(pending.current); pending.current = null }`；`useEffect(() => cancelPending, [])`；
+           - 根节点 `.pixel-rich` 的 `onPointerDown`：先 `cancelPending()`，再 `hadSelection.current = (window.getSelection()?.toString() ?? '') !== ''`，再记 `downPos.current = { x: event.clientX, y: event.clientY }`；
+           - `onClick`：取 `target`、`interactive = target?.closest(RICH_TOGGLE_IGNORE_SELECTOR) != null`、`selectionText`、`pointerDistance`，处理完 `downPos.current = null`；若 `event.detail > 1 || hadSelection.current` 直接 return；否则 `shouldToggleRichTextOnClick({ collapsible: isLong, interactiveTarget: interactive, selectionText, pointerDistance })` 为真时**延后**：`pending.current = setTimeout(() => { pending.current = null; setExpandedText((v) => !v) }, RICH_TAP_TOGGLE_DELAY_MS)`（不再立即 `setExpandedText`）；
+           - 「阅读全文/收起」按钮（`data-testid="rich-read-full"`）保持 `aria-expanded={expandedText}` 且仍**立即** `setExpandedText((v) => !v)`。
+        3. `src/renderer/pixel/chat-rich.test.ts`：保留现有 8 个 `it`；新增 1 个 `it`（该文件 8 → 9）：用 DOM（`document.createElement`）断言 `RICH_TOGGLE_IGNORE_SELECTOR` 命中复选框/输入控件/`[role="dialog"]` 灯箱/`[data-testid="rich-tool-steps"]` 工具步骤区域（`el.closest(RICH_TOGGLE_IGNORE_SELECTOR) !== null`），并断言 `RICH_TAP_TOGGLE_DELAY_MS === 300`；从名单删 `input`/`role="dialog"`/`rich-tool-steps` 任一应使该测试变红。
+        4. `src/renderer/pixel/RichMessage.test.tsx`：保留现有 6 个 `it`；新增 4 个 `it`（该文件 6 → 10；需要时用 `vi.useFakeTimers()` + `vi.advanceTimersByTime(300)` 量 300ms 延后，用真实 pointerdown/click 事件与真实选区）：
+           ① 点灯箱图片不切换：先点缩略图打开灯箱，再点灯箱图片，长文本展开/收起状态不变；
+           ② 双击正文（detail 1 再 detail 2）不切换且 300ms 后仍不变；单击正文 300ms 前不切换、300ms 后切换；「阅读全文」按钮仍立即切换；
+           ③ `pointerdown` 时已有选区、随后选区被清空再 `click` 不切换（拖选后点别处取消选区）；
+           ④ 点已展开的工具步骤内容（非按钮文本）不切换。
         5. 不改 `ChatPanel.tsx`、`i18n.ts`、`PixelShell.tsx`、`pixel.css`、`e2e/` 或其它文件；不新增 i18n 文案。
-        6. 验证：`npx vitest run src/renderer/pixel/chat-rich.test.ts src/renderer/pixel/RichMessage.test.tsx` 期望 `Test Files 2 passed (2)` / `Tests 14 passed (14)`；命令里的 python 契约断言；输出 `CTTC_T2_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
+        6. 验证：`npx vitest run src/renderer/pixel/chat-rich.test.ts src/renderer/pixel/RichMessage.test.tsx` 期望 `Test Files 2 passed (2)` / `Tests 19 passed (19)`；命令里的 python 契约断言；输出 `CTTC_T2_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
 
-        基线实跑（实现前，本 worktree）：命令 rc=1，vitest 实得 `Test Files 2 passed (2)` / `Tests 4 passed (4)`（期望 14 条，新测试未写）。
+        基线实跑（首轮实现前，本 worktree）：命令 rc=1，vitest 实得 `Test Files 2 passed (2)` / `Tests 4 passed (4)`（期望 14 条，新测试未写）。R1 返工：首轮 HEAD `4eba76a8` 上已有 14 条；本次新增 5 条到 19 条。
       status: complete
       command: |-
         set -e
@@ -100,13 +106,16 @@ sections:
         mkdir -p "$D"
         npx vitest run src/renderer/pixel/chat-rich.test.ts src/renderer/pixel/RichMessage.test.tsx > "$D/t2-vitest.log" 2>&1
         grep -qE 'Test Files[[:space:]]+2 passed \(2\)' "$D/t2-vitest.log"
-        grep -qE 'Tests[[:space:]]+14 passed \(14\)' "$D/t2-vitest.log"
+        grep -qE 'Tests[[:space:]]+19 passed \(19\)' "$D/t2-vitest.log"
         python3 - <<'PY'
         from pathlib import Path
         rich = Path('src/renderer/pixel/chat-rich.ts').read_text()
         for needle in [
             'export const RICH_TOGGLE_IGNORE_SELECTOR =',
+            '[role="dialog"]',
+            '[data-testid="rich-tool-steps"]',
             'export const RICH_TAP_DRAG_TOLERANCE_PX = 6',
+            'export const RICH_TAP_TOGGLE_DELAY_MS = 300',
             'export function shouldToggleRichTextOnClick(',
             'input.collapsible &&',
             '!input.interactiveTarget &&',
@@ -123,15 +132,20 @@ sections:
             'onPointerDown',
             'aria-expanded={expandedText}',
             'data-testid="pixel-rich"',
+            'event.detail > 1',
+            'hadSelection',
+            'RICH_TAP_TOGGLE_DELAY_MS',
+            'setTimeout(',
+            'cancelPending',
         ]:
             assert needle in comp, needle
         assert 'rich-read-full' in comp
         tests_rich = Path('src/renderer/pixel/RichMessage.test.tsx').read_text()
         assert 'aria-expanded' in tests_rich and 'getSelection' in tests_rich
-        assert tests_rich.count('it(') >= 6, tests_rich.count('it(')
+        assert tests_rich.count('it(') >= 10, tests_rich.count('it(')
         tests_core = Path('src/renderer/pixel/chat-rich.test.ts').read_text()
         assert 'shouldToggleRichTextOnClick' in tests_core
-        assert tests_core.count('it(') >= 8, tests_core.count('it(')
+        assert tests_core.count('it(') >= 9, tests_core.count('it(')
         print('CTTC_ELECTRON_CONTRACT_OK')
         PY
         chmod 600 "$D/t2-vitest.log"
@@ -191,8 +205,8 @@ sections:
       text: |-
         per-change 全量回归门（590B，按老板口径普通变更不做完整 e2e）：`apply` 标该任务 complete 后原样跑下附命令。
         - 从 `.strict-spec-driven/config.yaml` review_evidence.project_regression.command 原文（622 字节，sha256 205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11）去掉唯一 `xvfb-run -a npm run test:e2e && ` 段得到 590 字节命令（sha256 b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7），不含 test:e2e；命令以 umask 022 运行（不能对回归链设 umask 077：dsh-access 的保留权限用例会因 700≠750 假失败，本方案基线已实测），日志 `/tmp/chat-tap-toggle-collapse/regression.log`（0600），另存 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/per-change-regression.log`（目录 0700）。
-        - 期望：回归链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests` 总数 ≥2744 且全过 0 失败（基线 2733 + 本单新增 ≥11 条）；有 `All files` 覆盖行；Go 5 项 `ok`（diagfix/diagserve/dsh-relay/dsh-authgw/dsh-access）；像素 6 项（令牌、图集、场景规格与夹具、原型图、未本地化中文扫描、入口可达性扫描）通过；Android core JUnit XML ≥158 文件、≥1628 条、0 失败/错误；输出 `CTTC_T4_REGRESSION_OK`（`strict-spec-cli verify` 的 5/5 最终检查放在下一任务 `scope-and-clean-gate`：本任务标 complete 时它仍 pending，verify 此刻必然 incomplete，不在本任务断言）。回归内任何失败必须停手留证回报，不得为过门删改断言或重跑盖过。
-        - 基线实跑（实现前，本 worktree，2027-01-01 22:43:44–22:48:20，umask 022，安静机器）：590B 链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests 2733 passed (2733)`、覆盖 `All files` 行 90.18%；Android core 158 文件 / 1628 条 / 0 失败；Go 5 项 ok（`dsh-access 21.444s`，其余 4 项 cached）；像素 6 项通过；命令在末尾的测试数断言处按预期 rc=1（实得 2733，期望 ≥2744，新测试尚未写）。基线日志 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/baseline-per-change-regression.log`（0600）。
+        - 期望：回归链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests` 总数 ≥2749 且全过 0 失败（基线 2733 + 本单新增 16 条：首轮 11 + R1 返工 5）；有 `All files` 覆盖行；Go 5 项 `ok`（diagfix/diagserve/dsh-relay/dsh-authgw/dsh-access）；像素 6 项（令牌、图集、场景规格与夹具、原型图、未本地化中文扫描、入口可达性扫描）通过；Android core JUnit XML ≥158 文件、≥1628 条、0 失败/错误；输出 `CTTC_T4_REGRESSION_OK`（`strict-spec-cli verify` 的 5/5 最终检查放在下一任务 `scope-and-clean-gate`：本任务标 complete 时它仍 pending，verify 此刻必然 incomplete，不在本任务断言）。回归内任何失败必须停手留证回报，不得为过门删改断言或重跑盖过。
+        - 基线实跑（实现前，本 worktree，2027-01-01 22:43:44–22:48:20，umask 022，安静机器）：590B 链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests 2733 passed (2733)`、覆盖 `All files` 行 90.18%；Android core 158 文件 / 1628 条 / 0 失败；Go 5 项 ok（`dsh-access 21.444s`，其余 4 项 cached）；像素 6 项通过；命令在末尾的测试数断言处按预期 rc=1（实得 2733，期望 ≥2749，新测试尚未写）。基线日志 `~/.local/share/dsh-handoff/chat-tap-toggle-collapse/evidence/baseline-per-change-regression.log`（0600）。
       status: complete
       command: |-
         set -e
@@ -222,7 +236,7 @@ sections:
         s = open('/tmp/chat-tap-toggle-collapse/regression.log', errors='replace').read()
         m = re.findall(r'^\s*Tests\s+(\d+) passed \((\d+)\)', s, re.M)
         assert m, 'missing Tests summary'
-        assert m[-1][0] == m[-1][1] and int(m[-1][0]) >= 2744, m
+        assert m[-1][0] == m[-1][1] and int(m[-1][0]) >= 2749, m
         assert not re.search(r'^\s*Tests\s+.*failed', s, re.M), 'vitest has failed tests'
         print('CTTC_TESTS_OK', m[-1][0])
         PY

@@ -9,9 +9,9 @@ change:
 summary:
   what:
     - Android 聊天（私聊 BotChatPage 与群聊 RoomChatPage，经典界面与像素办公室界面共用同一气泡组件）中，对可折叠长消息（>400 字或 >8 行，Bot 与用户消息），除既有「展开全文 ▾ / 收起 ▴」按钮外新增「点按整条气泡」切换：折叠态点气泡展开、展开态点气泡收起，与按钮等效；一次点按只切换一次；折叠状态仍为当前聊天页内存态（页面级 CollapseState.toggle）；可折叠气泡的无障碍点击动作名（收起/展开全文）与 Role.Button 随状态提供。
-    - Electron 像素版聊天（RichMessage，私聊与群聊共用子组件）中，对超过 1200 字符的长文本消息，除「阅读全文/收起」按钮外新增点击消息正文区域切换展开/收起；桌面选中文字（非空选区）或拖拽（按下与抬起位置距离超过 6px）不触发切换；点击消息内按钮、链接、输入控件、复选框、iframe 等交互元素不触发切换；短消息点击正文无效果；「阅读全文/收起」按钮补充 aria-expanded 状态。
-    - 测试与规格：更新 scripts/android-collapse-toggle-hitarea.test.mts 旧守卫断言为新契约（两页改为双向切换，长按不变、无障碍点击标签），保留并扩展现有折叠组件断言；Electron 在 chat-rich.test.ts 增加纯判定单测、RichMessage.test.tsx 增加正文点击展开/收起、按钮只切换一次、交互元素不误触、选中文字与拖拽不切换、短消息不切换用例；android-dsbot 的 android-long-message-collapse 走 delta-spec（MODIFIED），pixel-office 新增 pixel-office-long-message-toggle（ADDED），android-long-message-collapse 场景走 delta-scene 并新增 Electron 像素聊天场景；按老板口径普通变更只做 typecheck + 单测/结构测试（含 Android :app 编译/单测），完整 e2e 留发版前。
     - 保持原行为：Android 长按气泡仍弹原有菜单（复制整条/选择文字）且不触发切换；长按链接仍由 LinkLongPress 抑制并走选择打开方式；消息内链接点按、代码块复制、表格展开、群聊阅读全文等子控件只做原动作不额外切换；短消息、流式输出、系统事件行、工具卡、卡片、附件条目不折叠也不切换；Android 像素办公室聊天复用同一气泡组件天然一致；BotTaskDetailPage 未传切换回调的气泡不切换；Electron 经典模式显示远端 harness 网页，其聊天属远端页面，不在本变更范围内。
+    - Electron 像素版聊天（RichMessage，私聊与群聊共用子组件）中，对超过 1200 字符的长文本消息，除「阅读全文/收起」按钮外新增点击消息正文区域切换展开/收起：正文单击延后约 300ms（RICH_TAP_TOGGLE_DELAY_MS = 300）再切换且期间再次按下取消，按钮仍立即切换；双击（event.detail > 1）不切换以保留双击选词；pointerdown 时已有选区（拖选后点别处取消选区）不切换；桌面非空文字选区或拖拽（位移超过 6px）不触发切换；点击消息内按钮、链接、输入控件、复选框、iframe、灯箱（[role="dialog"]）、工具步骤区域（[data-testid="rich-tool-steps"]）不触发切换；短消息点击正文无效果；「阅读全文/收起」按钮补充 aria-expanded 状态。
+    - 测试与规格：更新 scripts/android-collapse-toggle-hitarea.test.mts 旧守卫断言为新契约（两页改为双向切换、长按不变、无障碍点击标签、两页调用处用 collapseState.toggle(）；Electron 在 chat-rich.test.ts 增加纯判定单测与忽略选择器（复选框/灯箱/工具步骤）覆盖、RichMessage.test.tsx 增加正文点击展开/收起（含 300ms 延后与取消）、按钮只切换一次、交互元素不误触、双击选词/选区/拖拽不切换、灯箱与工具步骤内容不切换、短消息不切换用例（两文件合计 19 条）；android-dsbot 的 android-long-message-collapse 走 delta-spec（MODIFIED），pixel-office 新增 pixel-office-long-message-toggle（ADDED），android-long-message-collapse 场景走 delta-scene 并新增 Electron 像素聊天场景；按老板口径普通变更只做 typecheck + 单测/结构测试（含 Android :app 编译/单测），完整 e2e 留发版前。
   why:
     - 老板在维护群提出新需求（原话）：「对话里的展开和收起功能，增加一条触发：点击整条对话的时候也触发，这样操作更方便」；补充原话：「长按仍然不改」。
     - 改动集中在两处气泡点击判定，可由现有测试基建完全覆盖（scripts 结构断言 + Preact DOM 测试 + chat-rich 纯函数单测 + Android :app 编译/单测）；不涉及服务端、网关、网络协议、更新通道或发版脚本。
@@ -20,22 +20,22 @@ scope:
   in:
     - Android BotChatPage.kt（MessageBubble）与 RoomChatPage.kt（RoomMessageBubble）：combinedClickable 的 onClick 改为可折叠时双向切换 onToggleCollapse（去掉 !expanded 限制），补充 onClickLabel（展开全文/收起）与 role=Role.Button（仅可折叠时）；onLongClick 保持 onLongClick = { if (!LinkLongPress.recent()) onLongPress() } 不变；两页行为一致。
     - Android scripts/android-collapse-toggle-hitarea.test.mts：更新旧「仅折叠态点正文可展开」断言为双向切换与长按不变契约，并新增两页一致、无 !expanded、可折叠/短消息条件、无障碍点击标签断言；CollapsibleMessageBody 整行按钮与语义断言保留。
-    - Electron src/renderer/pixel/RichMessage.tsx：在 .pixel-rich 正文区域加点击切换（仅长文本可折叠时生效），pointerdown 记录起点，click 时按目标是否为交互元素（button/a/input/select/textarea/label/summary/iframe/[role=button]/[contenteditable]）、是否有非空文字选区、位移是否超过 6px 判定是否切换；「阅读全文/收起」按钮增加 aria-expanded。
-    - Electron src/renderer/pixel/chat-rich.ts：新增纯判定函数（如 shouldToggleRichTextOnClick 与交互元素选择器常量、拖拽阈值），供 RichMessage 与单测共用；RichMessage.test.tsx 与 chat-rich.test.ts 新增/补充行为测试。
     - delta-spec：android-dsbot 的 android-long-message-collapse（MODIFIED：加入点按整条气泡双向切换、长按与子控件不误触、短消息点按无效果）；pixel-office 新增 pixel-office-long-message-toggle（MUST：长文本折叠与点正文切换、交互元素/选中文字/拖拽不触发、短消息无效果、按钮 aria-expanded）。
     - delta-scene：修改 android-long-message-collapse 场景（补点按整条气泡双向切换与长按/子控件不切换的步骤）；新增 Electron 像素聊天场景（点击正文切换展开/收起、选中文字/拖拽/交互元素不切换）。
     - 验证：npm run typecheck、定向 vitest（scripts/android-collapse-toggle-hitarea.test.mts、src/renderer/pixel/RichMessage.test.tsx、src/renderer/pixel/chat-rich.test.ts）、Android :app:testDebugUnitTest（编译与纯逻辑单测）、按老板口径的 590B per-change 回归（不含完整 e2e）、范围与干净树门；不跑完整 e2e。
+    - Electron src/renderer/pixel/RichMessage.tsx：在 .pixel-rich 正文区域加点击切换（仅长文本可折叠时生效），pointerdown 取消待处理的切换、记录起点与「按下时是否已有选区」，click 时按目标是否为交互元素（button/a/input/select/textarea/label/summary/iframe/[role=button]/[role=link]/[role=checkbox]/[role=dialog]/[data-testid=rich-tool-steps]/[contenteditable=true]）、是否双击（event.detail > 1）、按下时已有选区、当前非空文字选区、位移是否超过 6px 判定；通过后在 300ms 后切换（再次 pointerdown 取消）；「阅读全文/收起」按钮增加 aria-expanded 且仍立即切换。
+    - Electron src/renderer/pixel/chat-rich.ts：新增纯判定函数 shouldToggleRichTextOnClick、交互元素选择器常量 RICH_TOGGLE_IGNORE_SELECTOR、拖拽阈值 RICH_TAP_DRAG_TOLERANCE_PX = 6、延迟常量 RICH_TAP_TOGGLE_DELAY_MS = 300，供 RichMessage 与单测共用；RichMessage.test.tsx 与 chat-rich.test.ts 新增/补充行为测试（含忽略选择器覆盖复选框/灯箱/工具步骤）。
   out:
     - 不改折叠阈值、预览截取策略（MessageCollapse：>400 字或 >8 行），不改展开态内存作用域（页面级 remember(botId/roomId) 的 CollapseState），不改按钮文案与 >=48dp 热区，不新增 i18n 文案（仅复用既有「展开全文」「收起」文案作 onClickLabel）。
     - 不改 Android 长按菜单（复制整条/选择文字）、长按链接选择打开方式与 LinkLongPress 抑制、链接点按、代码块复制按钮、表格展开、群聊阅读全文、提及 chips 等子控件行为；不新增长按动作；不改流式气泡、系统事件行、工具卡、审批卡、附件条目。
-    - 不改 Electron 工具步骤折叠、图片缩略图/灯箱、sandbox iframe、附件下载、加载图片按钮、聊天气泡以外的行列布局、像素场景/动画/主题；不改桌面选区/复制与右键行为；不改 ChatPanel、SideChatPanel 及 i18n 文案（仅 RichMessage 的 aria-expanded 属性）。
     - 不改任何服务端/网关/relay/证书/准入/更新通道/发版脚本；不重启或修改服务、设备与网络；不动 Redmi/90/95/frp/ACL/SSH/防火墙。
-    - 不建候选、不升版本、不发布、不动 main/tag；本 change 归档合 dev 须等 1.28.4 发布完成解冻后进行（版本安排为 1.28.4 之后的下一补丁，由 Chief 报老板确认）。
     - 不修改 e2e 文件、不跑完整 e2e（按老板口径普通变更 typecheck+单测/结构测试，完整 e2e 留发版前）。
     - 不改 Electron 经典模式（WebContentsView 加载的远端 harness 网页）与远端 harness 网页本身；不改本地主页与设置页。
+    - 不改 Electron 工具步骤折叠、图片缩略图/灯箱、sandbox iframe、附件下载、加载图片按钮、聊天气泡以外的行列布局、像素场景/动画/主题；不改桌面选区/复制与右键行为（双击选词与拖选后取消选区靠正文单击延后 300ms 与 pointerdown 已有选区判定保留）；不改 ChatPanel、SideChatPanel 及 i18n 文案（仅 RichMessage 的 aria-expanded 属性）。
+    - 不建候选、不升版本、不发布、不动 main/tag；本 change 归档合 dev 在 1.28.4 已发布解冻后进行（版本安排为 1.28.4 之后的下一补丁，由 Chief 报老板确认）。
 unchanged_behavior:
   - Android 短消息（<=400 字且 <=8 行）不折叠、无展开/收起按钮，点按气泡无任何动作，也不触发复制；点按气泡仍不复制整条（整条复制只经长按菜单）；系统事件行、工具调用卡、审批/视图卡片、附件条目、流式输出中的回复同样不折叠、不可切换。
   - Android 长按气泡仍弹原有「复制整条/选择文字」菜单且不触发切换；长按链接（含长按后拖选）不触发切换；点消息内链接只打开链接、点代码块复制只复制、点表格展开只开弹窗、点阅读全文只开阅读器、点「展开全文/收起」按钮只切换一次，均不额外触发气泡切换。
   - Android 像素办公室聊天与经典界面行为一致（同一气泡组件）；BotTaskDetailPage 的气泡不传切换回调，点按无动作。
-  - Electron 像素版：短消息（<=1200 字符）点正文无动作、不显示阅读全文按钮；点击阅读全文/收起按钮只切换一次（不因冒泡而抵消）；选中文字或拖拽不切换；工具步骤、图片缩略图/灯箱、附件、iframe、复选框等交互元素维持原行为且不切换；中英文案不变。
   - 分享/管理/设置等其它页面、桌面经典窗口、服务器状态、会话与消息数据、折叠阈值与预览内容不变。
+  - Electron 像素版：短消息（<=1200 字符）点正文无动作、不显示阅读全文按钮；点击阅读全文/收起按钮只切换一次（不因冒泡而抵消）且立即生效；选中文字/双击选词/拖选后点别处取消选区/拖拽不切换；工具步骤（含已展开内容）、图片缩略图/灯箱图片、附件、iframe、复选框等交互元素维持原行为且不切换；正文单击切换约 300ms 后生效；中英文案不变。

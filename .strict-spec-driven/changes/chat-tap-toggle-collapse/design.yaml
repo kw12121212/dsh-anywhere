@@ -19,11 +19,14 @@ decisions:
     decision: 气泡 onClick 不额外按点击位置或时间窗拦截链接/子按钮，依赖 Compose 子 clickable 在 Main 轮消费点击的默认语义；长按保持既有 onLongClick = { if (!LinkLongPress.recent()) onLongPress() }。
     rationale: 消息内链接（Text LinkAnnotation 内部 combinedClickable）、代码块复制/表格展开（clickable）、展开/收起行（clickable Row）、群聊阅读全文（TextButton）都是子 clickable，父 combinedClickable 收不到已消费的 up；时间窗会误吞紧随其后的正常气泡点按且难以测试。
   desktop-click-guards:
-    decision: Electron 像素版在 .pixel-rich 根节点处理点按：pointerdown 记录起点；click 时对 event.target 做 closest(RICH_TOGGLE_IGNORE_SELECTOR) 判交互元素、window.getSelection() 判非空选区、与起点的欧氏距离判拖拽（>6px），三者都通过且 isLong 时才 setExpandedText(v => !v)；判定抽为 chat-rich.ts 纯函数 shouldToggleRichTextOnClick。
-    rationale: 老板要求点击整条消息切换且长按/选中不改；桌面惯用法是点击与选择/拖拽区分；纯函数便于 vitest 单测，并遵守 frontend-dependencies 的 renderer-ui-framework-preact（Preact UI 与其 .ts/.tsx 计入覆盖）。
+    decision: Electron 像素版在 .pixel-rich 根节点处理点按：pointerdown 取消待处理的正文切换并记录起点与「按下时是否已有选区」（hadSelection）；click 时对 event.target 做 closest(RICH_TOGGLE_IGNORE_SELECTOR) 判交互元素（名单含 [role="dialog"] 灯箱与 [data-testid="rich-tool-steps"] 工具步骤区）、window.getSelection() 判非空选区、与起点的欧氏距离判拖拽（>6px），并排除双击（event.detail > 1）与按下时已有选区；这些条件都通过且 isLong 时，正文切换延后 300ms（RICH_TAP_TOGGLE_DELAY_MS）用 setTimeout 执行，期间再次 pointerdown 取消；「阅读全文/收起」按钮仍立即切换；纯判定抽为 chat-rich.ts shouldToggleRichTextOnClick。
+    rationale: 老板要求点击整条消息切换且长按/选中不改；桌面惯用法是点击与选择/拖拽区分，铁匠 R1 真 Chromium 实测立即切换会打断双击选词，延后并在再次按下时取消后恢复正常；灯箱（[role=dialog]）与工具步骤区在 .pixel-rich 内须保持自身行为；纯函数便于 vitest 单测，并遵守 frontend-dependencies 的 renderer-ui-framework-preact。
   desktop-button-aria-expanded:
     decision: 「阅读全文/收起」按钮补 aria-expanded={expandedText}，不改文案与其他结构。
     rationale: 让无障碍状态可由 DOM 断言核验（老板要求无障碍语义可验证），不新增可见文案与 i18n。
+  desktop-click-delay-tradeoff:
+    decision: 正文单击切换延后约 300ms 是为保留双击选词（与拖选后点别处取消选区、双击选词等桌面选区行为）的折中；「阅读全文/收起」按钮立即切换；代价是正文点按约 0.3 秒延迟，系统双击间隔更长的用户慢速双击仍可能切换。
+    rationale: R1 铁匠在真 Chromium 实测：立即切换时展开态双击正文第一下就收起、选中的是消息外文字，违反「不改桌面选区/复制」；只有延后并在再次按下时取消才能同时保留单击切换与双击选词。
 alternatives:
   - option: 只改 Android，不改 Electron 像素版
     reason: 老板原话用「对话里的展开和收起功能」通称，Electron 像素聊天也有同一功能；只改 Android 会让桌面端同一交互不一致。经典桌面无聊天界面已核对，不涉及。
@@ -33,6 +36,7 @@ alternatives:
     reason: 时间窗会误吞正常点按且难以单测；Compose 子 clickable 消费语义已足够，且在既有实现下消息内链接/按钮行为正常。
 risks:
   - Android 无 Compose 自动化测试环境，点按/长按手势只能由结构断言与 :app 编译/单测锁定；真实手势（长按不切换、点链接不切换、点按钮只切一次）无自动化行为测试，需实施后真机/模拟器人工核验或留发版前验证。
-  - happy-dom 对 window.getSelection 与 PointerEvent 支持有限，DOM 测试可能需 mock window.getSelection 或直接测纯函数；实施时先验证环境再写 DOM 用例，避免写出恒真的断言。
   - 气泡 combinedClickable 增加 role=Role.Button 可能改变 TalkBack 合并语义（把气泡内容当按钮）；只对可折叠气泡设置并核对子按钮既有 contentDescription/stateDescription 仍在，必要时在实现评审用真机/模拟器确认。
-  - dev 正被 1.28.4 发布冻结，归档合 dev 须等解冻并基于最新 dev 重跑门禁；期间其它分支合入可能导致 vitest 条数变化，按实际更新计数，不放宽断言。
+  - 'happy-dom 实测已支持 window.getSelection 与 PointerEvent（偏差 #2），DOM 用例仍用真实 pointerdown/click 事件验证（t2 覆盖）；真机 Electron 成品手势待人工核验。'
+  - 1.28.4 已于 2027-01-01 发布、dev 已解冻（ad4b0334）；本 change 归档合 dev 须基于最新 dev 重跑门禁（merge-base 仍 643dda7b）；期间其它分支合入可能导致 vitest 条数变化，按实际更新计数，不放宽断言。
+  - 正文单击切换延后 300ms 是折中：保留双击选词/拖选后取消选区不切换；系统双击间隔更长的慢速双击仍可能切换；这些行为只在 happy-dom 与铁匠的 Chromium 手测验证，未在 Electron 成品验证。
