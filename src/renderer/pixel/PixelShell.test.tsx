@@ -1852,27 +1852,54 @@ describe('Shell > 镜头', () => {
     stageSize(1280, 720)
     const host = mount()
     await openRoom(host)
+    // 先等建筑内部的取景 effect 真正落定（scale 6）：openRoom 只等到画布出现；高负载下 effect 可能晚于它返回，
+    // 此时点「小镇」会被当成首次取景直接切到终点（lastRectRef 仍为 null），过渡根本不播
+    await waitUntil(() =>
+      meets(() => {
+        expect(lastView()?.scale).toBe(6)
+      }),
+    )
     vi.mocked(drawFloor).mockClear()
-    await backToTown(host) // 建筑内部 → 小镇全景：同一张常驻画布，播一次过渡
-    await wait(120)
-    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
-    await waitUntil(() =>
-      meets(() => {
-        const middle = views()
-        expect(middle.some((v) => v.scale !== 6 && v.scale !== 3)).toBe(true) // 插值矩形的整数倍（4 或 5）
-      }),
-    )
-    const middle = views()
-    expect(middle.some((v) => v.scale !== 6 && v.scale !== 3)).toBe(true) // 插值矩形的整数倍（4 或 5）
-    expect(middle.every((v) => Number.isInteger(v.scale))).toBe(true)
-    await wait(260)
-    // 等到条件成立再断言：固定 sleep 到点时往往还没就绪（coverage 插桩加并发），等条件而不是只等时间
-    await waitUntil(() =>
-      meets(() => {
-        expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
-      }),
-    )
-    expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
+    // 接管 rAF 与 performance.now（手动帧队列 + 假时钟）逐帧推进过渡：并行全量回归高负载下真实 rAF 一帧可能迟到 >250ms，
+    // tick 直接落到终点、中间帧从未画出（旧写法 waitUntil 超时误红）。第一帧在 backToTown 内排入手动队列（fix-timing-tests-under-load）
+    const frameQueue = new Map<number, FrameRequestCallback>()
+    let nextHandle = 1
+    let fakeNow = performance.now()
+    const rafSpy = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((cb: FrameRequestCallback) => {
+      frameQueue.set(nextHandle, cb)
+      return nextHandle++
+    })
+    const cafSpy = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((handle: number) => {
+      frameQueue.delete(handle)
+    })
+    const nowSpy = vi.spyOn(performance, 'now').mockImplementation(() => fakeNow)
+    /** 推进一帧：假时钟 +16ms、以当前假时刻调用队列里的回调，再让出宏任务（preact effect / scheduler 的 paint 链经 setTimeout / rAF 排队，要让出才能接上）。 */
+    const frame = async (): Promise<void> => {
+      fakeNow += 16
+      const pending = [...frameQueue.entries()]
+      frameQueue.clear()
+      for (const [, cb] of pending) cb(fakeNow)
+      for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0))
+    }
+    /** 手动推进假时钟 ms 毫秒（每 16ms 一帧；tick 用回调实参算进度）。 */
+    const pump = async (ms: number): Promise<void> => {
+      for (let t = 0; t < ms; t += 16) await frame()
+    }
+    try {
+      await backToTown(host) // 建筑内部 → 小镇全景：同一张常驻画布，播一次过渡
+      // preact passive effect 经真实 rAF / 宏任务调度（高负载下可晚于 flush 返回）：先等 startTransition 把第一帧排进手动队列再逐帧推进
+      await waitUntil(() => frameQueue.size > 0)
+      await pump(240)
+      const middle = views().filter((v) => v.scale !== 6 && v.scale !== 3)
+      expect(middle.length).toBeGreaterThan(0) // 插值矩形的整数倍（4 或 5）
+      expect(middle.every((v) => Number.isInteger(v.scale))).toBe(true)
+      await pump(40)
+      expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
+    } finally {
+      nowSpy.mockRestore()
+      rafSpy.mockRestore()
+      cafSpy.mockRestore()
+    }
   })
 
   it('推近：数据更新与场景 tick 推进不重播过渡、不重置相机（用户平移后的取景保持）', async () => {
