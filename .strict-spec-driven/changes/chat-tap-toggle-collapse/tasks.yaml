@@ -32,7 +32,7 @@ sections:
         3. 验证：`npx vitest run scripts/android-collapse-toggle-hitarea.test.mts` 期望 `Test Files  1 passed (1)` / `Tests  3 passed (3)`；命令里的 python 源码契约断言；`android/gradlew -p android :app:compileDebugKotlin` 与 `:app:testDebugUnitTest` 均期望 `BUILD SUCCESSFUL`（JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem、ANDROID_HOME/ANDROID_SDK_ROOT=$HOME/Android/Sdk；`android/app/libs/tstunnel.aar` 缺则从主仓复制，gitignore 不入库）；输出 `CTTC_T1_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
 
         基线实跑（实现前，本 worktree）：命令 rc=1，vitest 实得 `Test Files 1 passed (1)` / `Tests 2 passed (2)`（期望 3 条，新断言未写）；`:app:compileDebugKotlin` 实测 `BUILD SUCCESSFUL in 8s` rc=0；`:app:testDebugUnitTest` 实测 `BUILD SUCCESSFUL in 8s` rc=0（8 个测试类 XML 产出）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
