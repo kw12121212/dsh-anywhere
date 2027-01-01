@@ -1,0 +1,23 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: at-index-it-i-10-it-describe-valueerror-find-len-736106
+  title: |-
+    门命令里按字面定位用例体（如 at.index("
+      it(", i+10) 找下一个 it）对 describe 块最后一个用例必挂 ValueError——基点即挂、与实施无关；写门用 find + 找不到取 len 兜底，并在派单前对基点原样空跑一次静态段。实施者遇门命令确定性缺陷：不自改门、把能做的做完（探针 / 实施 / 提交）后停手报架构师 modify；门失败若红的是范围外的同类用例，同样停手回报由架构师裁定扩范围（modify）而不是记偶发重挂
+category: tooling
+status: active
+created_at: '2027-01-01T13:34:58.400Z'
+updated_at: '2027-01-01T13:34:58.400Z'
+context: |-
+  fix-timing-tests-under-load：架构师写的 t1 静态门第 45 行 j = at.index("
+    it(", i + 10)——目标用例「解除之后才收到的登记答复…」是 describe 块最后一个 it（后面直接是 })），str.index 必抛 ValueError: substring not found；实施者在基点 2124119e 原样跑同一段同样挂。modify 42783f8d 改 find 兜底。之后 t1 attempt1 红的是范围外第三条同类用例（PixelShell 玩家化身 wait(150*n+200)），实施者停手不自改不重挂、空闲对照 245 passed 留证；架构师裁定扩范围（modify 6eeffb8e），不记偶发、不另开单。
+observation: 两次停手都走通：① 门缺陷——实施者只报不改，架构师 /strict-spec-modify 改 tasks.yaml，实施提交与 t1 标记保留；② 范围外同类失败——若按「偶发重挂」处理，t2 全量并行（load≈4）下该用例大概率再红、r2 风险不降；扩进同单修（同文件同类、diff +6/−1）后 t1 attempt2 / t2 全绿，铁匠 R1 通过。另：回归 log 里「像素图集校验失败（1 处）」是守卫测试 scripts/pixel-atlas.test.mts 故意打红的夹具输出，不要误判为真实校验失败。
+takeaway: 写门命令时用 str.find 兜底而不是 index 定位「下一个同形节点」，派单前对基点原样空跑静态段；实施者遇门命令在基点就挂 → 不自改、做完能做的、停手报 modify；回归 / 门失败红的是范围外同类用例 → 停手回报由架构师裁定（扩范围 / 另开单 / 偶发），不自行重挂、不自改。读回归 log 时区分守卫测试的故意红输出与真实校验行。
+applies_when: 写 / 跑 strict 门命令（静态段按字面定位源码片段），或门 / 回归失败在范围外文件、决定是重挂还是扩范围时
+occurrences:
+  - origin: fix-timing-tests-under-load
+    date: '2027-01-01'
+    evidence: '~/.local/share/dsh-handoff/fix-timing-tests-under-load/evidence/impl/scripts/deviations.md #1、#6、#7；evidence/impl/t1/attempt1/（失败原件 + control-idle-vitest.log）；.strict-spec-driven/changes/archive/2027-01-01-fix-timing-tests-under-load/tasks.yaml（modify 42783f8d 的 find 兜底、6eeffb8e 的扩范围断言）；evidence/review/impl-review-r1.md §5'
