@@ -1,0 +1,33 @@
+schema: strict-spec-driven/roadmap-milestone/v2
+schema_version: 2
+artifact_type: roadmap_milestone
+schema_file: ../schemas/roadmap-milestone.yaml
+milestone:
+  v1-28-3:
+    title: dsh-anywhere 1.28.3：修复 Android 更新下载中断后无法续传（1.28.3 补丁）
+order: 5100
+goal: 发布 dsh-anywhere 1.28.3 补丁：修复 Android 自更新在续传过程中被 SocketException/熄屏/进程被杀等中断后丢失已下载部分、重新检查更新从 0 重下的缺陷；同一版本且 SHA 未变时保留部分文件并以 HTTP Range 续传，服务端不支持 Range、206 范围或 ETag/Last-Modified 不符、SHA/版本/文件变化或部分文件损坏时安全地从头重下一次并在界面提示；续传和重下完成后仍必须完整 SHA 校验通过才可安装。完成预审、实施、独立评审、归档合 dev 与 1.28.3 候选构建核验后报 Chief/老板确认发布（1.28.3 发布授权待确认）。
+scope:
+  in:
+    - Android core 更新下载器与 UpdateCheck：部分文件与校验元数据持久化、process-kill 恢复、Range/If-Range、Content-Range 与校验器验证、一次安全从头重下、完整 SHA 校验
+    - Android app UpdateManager 与设置页：把续传/重下决策接到下载流程，去掉从头重下时在界面明确提示；保留现有检查、通知与安装流程
+    - android-app 主规格 update-check-and-verify 补充中断续传、响应校验、从零重置与界面提示的可观察行为
+  out:
+    - Electron 桌面端更新下载不改（已按 about-update-resume-range 实现 Range/If-Range/206 校验与安全重置；本次故障为 Android 专属）
+    - 网关/证书/准入/前门/更新分发服务不改（diagserve 已验证支持 Range/ETag/If-Range）；不改 TLS/签名/校验规则；不发布、不升版、不碰 main/tag/更新通道
+done_criteria:
+  - fix-android-update-resume 通过方案/实现评审、归档合 dev；回归（typecheck + 单测/结构测试，按老板口径不含完整 e2e）通过
+  - 1.28.3 候选基于最新 dev 重建并完成完整回归（含完整 e2e 一次）、四类包核验；架构师独立核对后报 Chief，经老板确认后发布
+intake_questions:
+  - id: update-resume-release-auth
+    question: 1.28.3 候选核验通过后是沿用 1.28.2 的直接发布授权自动发布，还是需再次报老板确认？
+    context: 老板 2026-12-31 仅明确 1.28.2 修好后直接发布；本次为 2026-12-31 新报 Android 更新续传缺陷，修复将进入 1.28.3 补丁。
+    impact: 决定 1.28.3 候选完成后是否必须等 Chief/老板批准才能发布；当前按 Chief 指示先完成修复、预审、评审、归档与候选核验，未获授权前不动 main/tag/更新通道。
+    recommendation: 【待 Chief/老板确认】先完成 fix-android-update-resume 与 1.28.3 候选及架构师独立核对；发布前回报 Chief/老板确认。
+planned_changes: {}
+dependencies: []
+risks:
+  - 续传元数据/临时文件命名与恢复逻辑若遗漏，可能再次丢失部分文件；用断点中断、进程被杀恢复、响应校验与损坏场景测试锁定
+  - 真实手机熄屏/断网/杀进程场景仍需真机验收；已知风险 13085 回环挂起最多多等 5 秒与本单无关
+status: complete
+notes: []

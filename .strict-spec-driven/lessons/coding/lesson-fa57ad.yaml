@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-fa57ad
+  title: 可续传下载的部分文件不要改名成中间态：异常或进程被杀后没人改回来，下一次清理会把它当无用文件删掉
+category: coding
+status: active
+created_at: '2026-12-31T17:27:44.396Z'
+updated_at: '2026-12-31T17:27:44.396Z'
+context: Android 自更新下载 APK 时用 Range 续传，旧代码在续传前先把 .part 改名为 .part.resume，收到正常响应后再改回；下载开头按文件名白名单清理其他版本的残留。
+observation: 续传再次被 SocketException 或熄屏打断后，磁盘上只剩 .part.resume，下一次下载的清理白名单里没有它，已下载的部分被删，Range 归零、整包重下。取回接口又只在正文收完后返回状态码：抛异常时拿不到 ETag，正文先写进文件再判断，503 的错误正文和提前断流也会毁掉部分文件。单次中断能续上，所以平时看不出来；既有测试只走生产不用的 URL 路径，全部是绿的。
+takeaway: 部分文件只用一个固定名字，任何时刻被中断都应直接可续；清理只删明确无用的文件，新增中间文件时同步核对清理名单。流式取回先交出响应头，由调用方决定追加、截断重写还是不读正文，校验器在写正文前落盘。测试要走生产实际使用的取回路径，并至少覆盖连续两次中断、进程被杀后的磁盘残留、正文提前正常结束、错误状态带正文这四种情况。
+applies_when: 实现或修改可续传下载、分段写入等跨进程保留进度的文件流程，或给这类目录增加中间文件与清理逻辑时。
+occurrences:
+  - origin: fix-android-update-resume
+    date: '2026-12-31'
+    evidence: 旧代码下红测试 interruptedResumeKeepsPartialAndNextDownloadResumes：期望请求起点 [0, 120000, 180000]，实得 [0, 120000, 0]；修复在 android/core 的 UpdateDownloader.kt 与 HttpSocket.kt。

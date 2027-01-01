@@ -8,12 +8,15 @@ lesson:
 category: tooling
 status: active
 created_at: '2026-12-24T13:56:36.245Z'
-updated_at: '2026-12-24T13:56:36.245Z'
+updated_at: '2026-12-31T16:53:51.030Z'
 context: 给 fix-android-pixel-chat-followups 写任务门，用 set -e 加 ! grep 检查错误注释已从源码里删掉。
 observation: bash 的 set -e 对用 ! 取反的管道不生效：命中禁用文本时 ! grep 返回 1，脚本照样往下跑并打出成功标记，只有它是最后一条命令时才影响退出码。方案预审首轮发现，改写后才实施。
-takeaway: 否定断言写成 if grep -qF 文本 文件; then echo 标记; exit 1; fi，不要裸写 ! grep。每条否定断言至少用一份含禁用文本的样本跑一次，确认门真的非零退出。
+takeaway: 否定断言写成 if grep -qF 文本 文件; then echo 标记; exit 1; fi，不要裸写 ! grep。每条否定断言至少用一份含禁用文本的样本跑一次，确认门真的非零退出。验证否定断言的反例样本必须是「其余全绿、只追加禁用行」的日志——样本若本身就不满足前一条肯定断言，红在肯定断言上，会掩盖取反无效；门通过后也要跑一次这种最小反例（fix-pixel-office-subscribe-online：modify 2a5d2b21 加的 ! grep …failed… 在全绿日志追加 1 failed 后仍 PO_T1_OK、退出 0，铁匠 R1 变异实测抓出；门仍有效只因该 spec 恰 20 用例凑不出 20 passed）。
 applies_when: 在 set -e 的 shell 门或任务验证命令里断言某段文本、文件或匹配不得出现时。
 occurrences:
   - origin: fix-android-pixel-chat-followups
     date: '2026-12-24'
     evidence: bash -c 'set -e; ! grep -q x <<<x; echo reached' 输出 reached、退出 0；修正提交 446207fd，记录在 ~/.local/share/dsh-handoff/fix-android-pixel-chat-followups/evidence/modify-r1.md
+  - origin: fix-pixel-office-subscribe-online
+    date: '2027-01-01'
+    evidence: ~/.local/share/dsh-handoff/fix-pixel-office-subscribe-online/evidence/review/impl-review-r1.md N1：t1 命令第 30 行 `! grep -qE '^[[:space:]]+[0-9]+ (failed|flaky|skipped|interrupted|did not run)'`（架构师 modify 2a5d2b21 所加）在全绿日志后追加 1 failed 仍打 PO_T1_OK、退出 0；把 20 passed 改成 1 failed / 19 passed 才红、且红在上一行 20 passed；正确写法 if grep -qE … "$D/t1-e2e.log"; then exit 1; fi 已实测能拦。

@@ -35,3 +35,7 @@ milestones:
     title: dsh-anywhere 1.28.2：Auto/固定 LAN 与测速的同机回环优先（1.28.2 补丁）
     path: roadmap/milestones/v1-28-2.yaml
     status: complete
+  v1-28-3:
+    title: dsh-anywhere 1.28.3：修复 Android 更新下载中断后无法续传（1.28.3 补丁）
+    path: roadmap/milestones/v1-28-3.yaml
+    status: complete

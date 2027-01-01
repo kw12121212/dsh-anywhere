@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-routes-trust-table-timeout
+approach:
+  - '只改 `src/main/home/routes.test.ts` 的信任表用例：上方 3 行注释说明 24 轮串行握手与 800ms 慢握手超时实测，用例签名加 `{ timeout: 60_000 }`；用例体与断言不动。探针用 `testkit.ts` 延迟代理 + `HS_DELAY=800/0`、`-t ''信任表''` 跑旧/新测试：旧版 800ms 红（15s 超时）、新版 800ms 绿、新版 0ms 绿；t1 跑该 vitest 文件（全过）+ 3 标记；t2 per-change 590B。'
+decisions:
+  explicit-timeout:
+    decision: '只给信任表这一条用例加显式 `{ timeout: 60_000 }` + 3 行注释，断言与用例结构不动'
+    rationale: 它断言的是证书信任、不测耗时；24 轮串行握手在 800ms 慢负载下累计超过默认 15s 是墙钟假红，与 `pixel-offline.test.ts` 显式 60s 预算先例（4b1d6c82）同口径；只放这一条，默认 testTimeout 不动。
+alternatives:
+  - option: 拆成 `it.each` 多条或并行化信任表用例
+    reason: 会改 vitest 测试数与结构（全量回归基线 190/2733 变动）并扩大评审面；问题只是墙钟预算，单行预算即可且不动断言。
+  - option: 把 `vitest.config.mts` 默认 `testTimeout` 调大
+    reason: 会放过其它用例的挂死、改变全仓测试预算口径；只给需要的那一条显式预算，默认值不动。
+risks:
+  - 旧版在 800ms 延迟下的失败形态是 15s 超时（`1 failed`，具体行以实跑为准）；探针按失败非 0 且含超时文本判定，若实际形态不同如实记偏差。
+  - 慢到 800ms 的握手是极端负载假设（铁匠 2026-12-30 实测）；本单只加该用例预算，不消除 24 轮串行握手的根因；正常路径耗时不变。
+  - '`-t 信任表` 只选中该用例，其余被跳过（`16 skipped` 等以实跑为准）；t1 基线的整文件运行仍单独跑全过。'

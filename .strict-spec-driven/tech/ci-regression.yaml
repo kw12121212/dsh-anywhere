@@ -193,3 +193,15 @@ rules:
         - 'afterEach(() => { home.close(); pc.dispose() }); const root = mkdtempSync(join(tmpdir(), ''cfg-'')); try { … } finally { rmSync(root, { recursive: true, force: true }) }; @AfterTest fun tearDown() { gateway.close(); dir.toFile().deleteRecursively() }'
       bad:
         - const path = join(mkdtempSync(join(tmpdir(), 'ov-')), 'o.json'); …（用例结束不删）——每轮回归在 /tmp 留一个 ov-* 目录，长期堆成几百个测试残留；只在用例末尾 other.dispose() 而不在 finally 里，用例断言失败时也会漏
+  pixel-e2e-negative-assertion-quiet-baseline:
+    strength: SHOULD
+    statement: 基于 FakeDsh 的 e2e 断言「某段操作不产生 DS-Bot 请求」（fake.apiRequests 零新增）时，用例应在在线态运行（unconfigured 下请求到不了 fake，零新增恒真是空断言），取基线 const before = fake.apiRequests.length 之前先 await fake.waitForApiQuiet() 等后台预取落定，断言 expect(fake.apiRequests.length).toBe(before) 之前再等一次静默以抓到窗口内迟到的请求；等的是落定不是放宽，断言本身不变。
+    rationale: pixel-sync 在线后按团队数据预取各会话首页并陆续到达：不等静默取基线会在请求之间取、断言假红；断言前不等静默则 200ms 级延迟请求会漏判（fix-pixel-office-subscribe-online R1 实测：去掉第二处静默后 200ms 注入漏判，保留则 Expected 9 / Received 11 抓到）；unconfigured 下同一注入旧用例仍绿，证明原断言恒真。
+    enforcement:
+      method: review
+      detail: 评审时 grep -n "expect(fake.apiRequests.length).toBe(" e2e/*.spec.ts 列出全部出现处，逐个核三点：在线态（shellOnline() 或等价）、取基线前 waitForApiQuiet()、断言前 waitForApiQuiet()。已知缺口：e2e/pixel-office.spec.ts 的 markRead 负向断言目前只在取基线前等静默（既有残余，下次动到时补）。
+    examples:
+      good:
+        - e2e/pixel-office.spec.ts「只读订阅带参数不触发请求」：shellOnline() 后先 await fake.waitForApiQuiet() 再取 before，订阅/取消后 await fake.waitForApiQuiet() 再 expect(fake.apiRequests.length).toBe(before)
+      bad:
+        - 同用例旧写法：pixelPage() 后直接断言 data-status=unconfigured 并取 before，没有任何 waitForApiQuiet——订阅就算真发请求也到不了 fake，零新增恒真

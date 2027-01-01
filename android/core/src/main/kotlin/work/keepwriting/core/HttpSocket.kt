@@ -2,6 +2,7 @@ package work.keepwriting.core
 
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.Socket
 import java.net.URI
 import javax.net.ssl.SSLSocketFactory
@@ -168,17 +169,18 @@ class HttpSocket(
     // ---- 底层读写 ----
 
     /**
-     * 流式 GET：响应体直接写入 [sink]（chunked/定长/EOF 均支持），不驻留内存——
-     * 大体积资产（更新 APK）经注入拨号下载用。返回 (状态码, 写出字节数)；
-     * Range 续传头由调用方经 [headers] 提供。[onProgress] 每写出一段回调
-     * (本次响应已写字节数, 响应体总长——content-length 缺失为 0)，供下载进度用。
+     * 流式 GET：先把响应头交给 [onHead]，再把响应体（chunked/定长/EOF 均支持）写进它
+     * 返回的流，不驻留内存——大体积资产（更新 APK）经注入拨号下载用。[onHead] 返回
+     * null 即断开、不读正文；流由调用方关闭。Range 等请求头由调用方经 [headers] 提供。
+     * [onProgress] 每写出一段回调 (本次响应已写字节数, 响应体总长——content-length
+     * 缺失为 0)。响应体提前结束时正常返回，由调用方按响应头声明的长度判断是否收全。
      */
     fun get(
         url: String,
         headers: List<Pair<String, String>> = emptyList(),
-        sink: java.io.OutputStream,
+        onHead: (StreamHead) -> OutputStream?,
         onProgress: ((written: Long, total: Long) -> Unit)? = null,
-    ): Pair<Int, Long> {
+    ) {
         val u = URI(url)
         val host = u.host ?: throw IllegalArgumentException("URL 缺主机")
         val port = if (u.port > 0) u.port else if (u.scheme?.lowercase() == "https") 443 else 80
@@ -186,7 +188,7 @@ class HttpSocket(
             append(u.rawPath?.ifEmpty { null } ?: "/")
             if (!u.rawQuery.isNullOrEmpty()) append('?').append(u.rawQuery)
         }
-        return open(u, host, port).use { s ->
+        open(u, host, port).use { s ->
             val hostHeader = host + if (port != 80 && port != 443) ":$port" else ""
             val out = s.getOutputStream()
             val sb = StringBuilder("GET $path HTTP/1.1\r\n")
@@ -203,8 +205,12 @@ class HttpSocket(
             val status = statusLine.split(' ').getOrNull(1)?.toIntOrNull() ?: throw HttpException("状态码异常")
             var contentLength = -1L
             var chunked = false
+            var contentRange: String? = null
+            var etag: String? = null
+            var lastModified: String? = null
             while (true) {
-                val line = readLine(input) ?: break
+                // 头没收全就断开不能当成「没有这些头」，否则会误判成文件已变
+                val line = readLine(input) ?: throw HttpException("响应头中断")
                 if (line.isEmpty()) break
                 val idx = line.indexOf(':')
                 if (idx <= 0) continue
@@ -213,8 +219,14 @@ class HttpSocket(
                 when (k.lowercase()) {
                     "content-length" -> contentLength = v.toLongOrNull() ?: -1L
                     "transfer-encoding" -> if (v.lowercase().contains("chunked")) chunked = true
+                    "content-range" -> contentRange = v
+                    "etag" -> etag = v
+                    "last-modified" -> lastModified = v
                 }
             }
+            val sink = onHead(
+                StreamHead(status, contentLength.takeIf { it >= 0 && !chunked }, contentRange, etag, lastModified),
+            ) ?: return
             val source: InputStream = if (chunked) ChunkedInput(input) else input
             val buf = ByteArray(64 * 1024)
             var written = 0L
@@ -226,7 +238,6 @@ class HttpSocket(
                 onProgress?.invoke(written, if (contentLength >= 0) contentLength else 0L)
                 if (contentLength in 0..written) break
             }
-            status to written
         }
     }
 
@@ -398,6 +409,15 @@ class HttpSocket(
         }
     }
 }
+
+/** 流式取回的响应头：没有的头为 null。 */
+data class StreamHead(
+    val status: Int,
+    val contentLength: Long? = null,
+    val contentRange: String? = null,
+    val etag: String? = null,
+    val lastModified: String? = null,
+)
 
 /** 传输层异常（网络/TLS/协议形态，不含任何用户输入原文）。 */
 class HttpException(message: String) : Exception(message)

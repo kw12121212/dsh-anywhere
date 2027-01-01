@@ -7,6 +7,8 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,11 +20,16 @@ import work.keepwriting.core.Connector
 import work.keepwriting.core.HomeAccess
 import work.keepwriting.core.RouteException
 import work.keepwriting.core.SetupCheck
+import work.keepwriting.core.StreamHead
 import work.keepwriting.core.UpdateCheck
 import work.keepwriting.core.UpdateDownloader
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
+
+/** 已下载的部分用不上、改为从头下载时的提示（设置页，下载中显示）。 */
+internal fun updateResumeRestartNotice(): String =
+    tr("无法断点续传，已从头重新下载", "Could not resume; restarting the download from the beginning")
 
 /**
  * 自更新管理器（android-self-update）：默认 GitHub API 匿名查询（直连不经隧道——
@@ -49,8 +56,12 @@ class UpdateManager(
         private set
     var failureReason by mutableStateOf("")
         private set
+    /** 本次下载用不上已下载的部分、改为从头下载（设置页下载中提示）。 */
+    var resumeRestart by mutableStateOf(false)
+        private set
 
     private val appContext = context.applicationContext
+    private val main = Handler(Looper.getMainLooper())
     private val updatesDir = File(context.filesDir, "updates")
     @Volatile private var currentInfo: UpdateCheck.UpdateInfo? = null
     @Volatile private var autoPromptUsed = false
@@ -80,19 +91,16 @@ class UpdateManager(
         dir = updatesDir,
         // 按源分流：自托管源经注入拨号（Android HttpURLConnection 会先本地解析目标
         // 主机，ts.net 公网不可解析）；GitHub 资产仍用 HttpURLConnection（其重定向
-        // 与 Range 语义由平台处理），流式拷贝不驻留内存；进度逐块回调（含 total，
-        // 供百分比显示——206 续传时把已下载部分计入 done/total）。
-        streamFetch = { url, rangeFrom, sink, onProgress ->
+        // 与 Range 语义由平台处理）。都先交响应头，写不写、写到哪由下载器决定。
+        streamFetch = { url, headers, onHead, onProgress ->
             val base = sourceBase?.trimEnd('/')
             if (base != null && url.startsWith(base)) {
-                val headers = if (rangeFrom > 0) listOf("Range" to "bytes=$rangeFrom-") else emptyList()
-                work.keepwriting.core.HttpSocket(connector).get(url, headers, sink) { written, total ->
-                    onProgress(rangeFrom + written, if (total > 0) rangeFrom + total else 0L)
-                }
+                work.keepwriting.core.HttpSocket(connector).get(url, headers, onHead, onProgress)
             } else {
-                urlConnectionFetch(url, rangeFrom, sink, onProgress)
+                urlConnectionFetch(url, headers, onHead, onProgress)
             }
         },
+        onResumeRestart = { main.post { resumeRestart = true } },
         assetUrl = { name ->
             sourceBase?.trimEnd('/')?.let { "$it/$name" }
                 ?: "https://github.com/kw12121212/dsh-anywhere/releases/latest/download/$name"
@@ -102,31 +110,36 @@ class UpdateManager(
     /** GitHub 资产的流式取回（HttpURLConnection：跟随重定向、平台 DNS 可用）。 */
     private fun urlConnectionFetch(
         url: String,
-        rangeFrom: Long,
-        sink: java.io.OutputStream,
-        onProgress: (done: Long, total: Long) -> Unit,
-    ): Pair<Int, Long> {
+        headers: List<Pair<String, String>>,
+        onHead: (StreamHead) -> java.io.OutputStream?,
+        onProgress: (written: Long, total: Long) -> Unit,
+    ) {
         val conn = java.net.URI(url).toURL().openConnection() as HttpsURLConnection
         conn.connectTimeout = 30_000
         conn.readTimeout = 30_000
-        if (rangeFrom > 0) conn.setRequestProperty("Range", "bytes=$rangeFrom-")
+        for ((k, v) in headers) conn.setRequestProperty(k, v)
         try {
-            val code = conn.responseCode
-            var written = 0L
-            if (code == 200 || code == 206) {
-                val total = (conn.contentLengthLong.takeIf { it > 0 } ?: 0L) + rangeFrom
-                conn.inputStream.use { input ->
-                    val buf = ByteArray(64 * 1024)
-                    while (true) {
-                        val n = input.read(buf)
-                        if (n < 0) break
-                        sink.write(buf, 0, n)
-                        written += n
-                        onProgress(rangeFrom + written, total)
-                    }
+            val status = conn.responseCode
+            val length = conn.contentLengthLong.takeIf { it >= 0 }
+            val sink = onHead(
+                StreamHead(
+                    status, length,
+                    contentRange = conn.getHeaderField("Content-Range"),
+                    etag = conn.getHeaderField("ETag"),
+                    lastModified = conn.getHeaderField("Last-Modified"),
+                ),
+            ) ?: return
+            conn.inputStream.use { input ->
+                val buf = ByteArray(64 * 1024)
+                var written = 0L
+                while (true) {
+                    val n = input.read(buf)
+                    if (n < 0) break
+                    sink.write(buf, 0, n)
+                    written += n
+                    onProgress(written, length ?: 0L)
                 }
             }
-            return code to written
         } finally {
             conn.disconnect()
         }
@@ -190,6 +203,7 @@ class UpdateManager(
      *  发现新版本自动转入下载，无需用户再点。 */
     fun check() {
         if (state == State.DOWNLOADING) return
+        clearResumeRestart()
         state = State.CHECKING
         Thread {
             try {
@@ -301,6 +315,7 @@ class UpdateManager(
                 return
             }
         }
+        clearResumeRestart()
         state = State.DOWNLOADING
         Thread {
             try {
@@ -403,6 +418,11 @@ class UpdateManager(
     @Suppress("DEPRECATION")
     private fun currentVersionCode(): Int =
         appContext.packageManager.getPackageInfo(appContext.packageName, 0).versionCode
+
+    /** 与置位走同一个主线程队列，按发生先后生效。 */
+    private fun clearResumeRestart() {
+        main.post { resumeRestart = false }
+    }
 
     private fun fail(reason: String) {
         failureReason = reason
