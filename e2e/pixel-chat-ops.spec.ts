@@ -476,7 +476,8 @@ test.describe('electron-office-chat-ops-wiring', () => {
     await expect(s.page.getByTestId('chat-retry-btn')).toHaveCount(0)
     await expect(s.page.locator('[data-testid="chat-outbox-row"]').filter({ hasText: 'online-fail-msg' })).toHaveCount(0)
     s.fake.apiStatus(null)
-    await s.page.waitForTimeout(1500)
+    // 恢复在线后的观察窗口用请求计数静默（waitForApiQuiet：默认约 1.5 秒 / 15 拍计数不变才返回），不用固定睡眠（fix-pixel-chat-ops-quiet-wait）
+    await s.fake.waitForApiQuiet()
     expect(sendsOf('online-fail-msg')).toHaveLength(1)
     // 未编辑再次发送：只发送一次且复用原 requestId
     await s.page.getByTestId('chat-send-btn').click()
