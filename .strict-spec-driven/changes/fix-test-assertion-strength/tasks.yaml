@@ -15,7 +15,7 @@ sections:
         3. 验证：`npx vitest run src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/PixelShell.test.tsx` 期望 `Test Files  2 passed (2)` / `Tests  205 passed (205)`（ManageAgentsPanel 9 + PixelShell 196，数量不变）；命令里的 python 契约断言；输出 `TEST_ASSERTION_T1_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
 
         基线（改动前）：两文件 205 passed（ManageAgentsPanel 9、PixelShell 196）；`await pump(40)` / `await wait(200)` 与 `ag2Button.click()` 后的 `waitFor` 现状见源文件。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-assertion-strength
