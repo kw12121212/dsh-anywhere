@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-wait-for-api-quiet-stall
+approach:
+  - 只改 `e2e/fake-dsh.ts` 的 `waitForApiQuiet`：`step=Math.min(100,quietMs)`、`need=Math.max(1,Math.ceil(quietMs/step))`；每拍计数不变则 `quietPolls += 1`（变化清零），`quietPolls >= need` 才返回；timeout 与抛错不变；注释写新口径与既有边界。探针（node 直接 import `.ts`，旧/新各一份沙盒副本）用「事件循环阻塞 2s + 2.3s 时排一条记录」证明旧版提前返回假绿、新版抓到；正常无请求仍约 1.5s。t1 = 静态 + typecheck + 探针 + 3 个受影响 spec 定向 e2e（37 passed）；t2 per-change 590B。
+decisions:
+  count-polls-not-wallclock:
+    decision: '`waitForApiQuiet` 改用连续未变采样计数（默认 need=15 拍、每拍 ≤100ms）判定静默；事件循环顿挫后唤醒的那一拍只算 1 次采样；计数变化清零；参数与抛错不变'
+    rationale: 墙钟差在事件循环顿挫时会「照走但没有采样」，按采样次数要求能确保静默被真实观察满约 quietMs；正常路径耗时不变，超时上限仍是 timeoutMs。
+alternatives:
+  - option: 把默认 quietMs 调大（如 3000ms）
+    reason: 拖慢所有调用点的正常路径，且仍不能保证静默被观察到（更长顿挫照样跳过）；不解决判定口径。
+  - option: 在 helper 里检测事件循环延迟并报错
+    reason: 慢机器/高负载下会误伤正常调用；改为保持等待到真正观察满静默拍，行为更可预期。
+risks:
+  - 顿挫后总等待会超过 quietMs（最长到 timeoutMs=30s 抛错）；正常路径约 1.5s 不变；非默认 quietMs 时 need 自适应（`ceil(quietMs/step)`）。
+  - 既有边界保留：预取失败按退避重试（第 2 次 2 秒 > 默认 quietMs 1.5 秒），夹具若让预取失败、静默仍可能提前返回（当前夹具预取都成功）；注释照写。
+  - '`e2e/fake-dsh.ts` 被 3 个 spec 使用：t1 必须定向跑这 3 个 spec（37 条）确认无回归；探针的 node 直跑 `.ts` 依赖 Node 24 类型剥离（本机 v24.22.3 已实测 IMPORT_OK）。'

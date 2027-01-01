@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-343f4d
+  title: 复现探针的「新序通过」标记若对任何源码都打印（改产品代码前跑也有）就没有区分力、不能证明源码已修：标记须以源码序检测门控或做变异自证，报告写明「探针证设计、不证源码」
+category: testing
+status: active
+created_at: '2027-01-01T10:55:34.079Z'
+updated_at: '2027-01-01T10:55:34.079Z'
+context: fix-android-update-tunnel-retry-race：Python 确定性模型探针按 UpdateManager.kt 逐句内置旧序 / 新序两套 catch 实现，打印 TR_OLD_SWALLOWED / TR_NEW_CATCHES / TR_ALL_OK 三标记，另以 TR_SOURCE_ORDER=old|new 一行报告源码 catch 段的实际序。
+observation: 三标记来自模型、与源码状态解耦：改产品代码前跑的 repro-before-fix.log 里就已有 TR_NEW_CATCHES 与 TR_ALL_OK；铁匠 R1 故意改坏源码（gate / 就绪判断 / fail 挪后）三标记照样齐。探针只能证明「旧序模型会丢、新序模型不丢」这一设计结论；HANDOFF 初稿没写明，N1 指出后才补口径。源码正确性实际由铁匠真实 UpdateManager 交错复现 + TunnelRetryGateTest + t1 静态门保证。
+takeaway: 复现探针用标记报告「旧实现会错、新实现会对」时，标记必须有区分力：要么以源码检测结果门控（源码仍是旧序时不打「新序通过」标记），要么做变异自证（改坏源码 → 标记应消失），门里核「改前源码不打新标记」；报告与 HANDOFF 写明探针证明的是设计，源码正确性另由真实源码复现 / 单测 / 静态门保证。
+applies_when: 写复现探针 / 交错模型，用固定标记报告「旧实现会错、新实现会对」，并被门或文档当作修复证据时
+occurrences:
+  - origin: fix-android-update-tunnel-retry-race
+    date: '2027-01-01'
+    evidence: ~/.local/share/dsh-handoff/fix-android-update-tunnel-retry-race/evidence/impl/repro-before-fix.log（TR_SOURCE_ORDER=old + 三标记齐）；evidence/review/impl-review-r1.md（N1）；evidence/review/impl-r1-probe/gate-mutants.log（改坏源码三标记照样齐）；IMPLEMENTER_HANDOFF.md §4 口径段

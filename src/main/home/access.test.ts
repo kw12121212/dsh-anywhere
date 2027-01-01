@@ -22,6 +22,7 @@ import {
   TOKEN,
   deviceCA,
   deviceCertificate,
+  FAST,
   homeCA,
   publicCA,
   refusal,
@@ -600,7 +601,9 @@ describe('解除绑定（unbind-restores-old-way）', () => {
   })
 
   it('解除之后才收到的登记答复仍按新的绑定处理，不与解除交错', async () => {
-    const access = await pc.bound()
+    // 并行全量回归（12 worker、load1≈4）下 TLS 握手可能慢于 FAST.deadlineMs=1200 → checkIn() 得 unreachable/timeout 误红；该用例只验解除与登记答复的交错，选路 deadline 显式放宽（fix-timing-tests-under-load）
+    const access = await pc.access({ timings: { ...FAST, deadlineMs: 5_000 } })
+    await access.bind(CODE).run(ignore)
     pc.now += 60_000
     const binding = access.bind(CODE)
     const run = binding.run(ignore)

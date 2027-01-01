@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: lesson-e5d422
+  title: 对照探针判「新版抓到了」的阈值要按正确实现在同一场景实数再留余量，并用「计数变化后不清零」类变异自证探针能抓到
+category: testing
+status: active
+created_at: '2027-01-01T01:43:24.409Z'
+updated_at: '2027-01-01T01:43:24.409Z'
+context: fix-wait-for-api-quiet-stall：e2e 夹具 fake-dsh.ts 的 waitForApiQuiet 由墙钟差改按连续未变采样计数判定，实施者在沙盒副本做了「事件循环阻塞 2 秒、2300ms 处迟到一条请求记录」的旧红新绿对照探针，t1 门原样跑它。
+observation: 探针判「新版抓到了」写成 返回时刻 >= 3500ms 且 length===1，这条线是按直觉写的（注释还写 3600），没有按正确实现实数：正确实现在同场景约 3800ms 返回；铁匠 R1 做 6 个逻辑变异，静态门（查旧写法不出现 / 签名在）全部放行，实施者探针只抓到 3 个，「计数变化后不清零」变异 3609ms 返回、从判定线下方漏过（「少等 1 拍」「不统计 requests」也漏）。加一个「持续有请求必须抛超时」场景后，能抓到「不清零」与「不统计 requests」。
+takeaway: 对照探针里判「新版行为正确」的数值阈值，先在正确实现上按同一场景实数（多跑几次取范围），再把判定线放在离正确值有余量、离已知错误实现足够远的位置，注释里写的就是判定线本身；写完探针要用「看起来也对、实际漏一步」的变异（不清零 / 少一拍 / 不统计某来源）逐个自证能抓到，抓不到就补场景（如「持续有请求必须抛超时」）；只查字面不出现的静态门抓不到逻辑变异，不能把它当行为门。
+applies_when: 为「旧版假绿、新版抓到」类行为修正写沙盒对照探针，要用数值阈值（返回时刻、计数、长度）判新版行为正确时
+occurrences:
+  - origin: fix-wait-for-api-quiet-stall
+    date: '2027-01-01'
+    evidence: ~/.local/share/dsh-handoff/fix-wait-for-api-quiet-stall/evidence/review/impl-review-r1.md N1（6 变异 / 判定线 3500 vs 正确 3800 / 不清零 3609 漏过）；同目录 impl-r1-probe/mutants/ 与 judge.py；实施者探针 evidence/impl/scripts/waq-probe.mjs

@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-android-update-concurrent-download
+approach:
+  - 两层互斥、最小改动：① `UpdateDownloader.download` 加 `@Synchronized`（同一实例串行；后到者进入时 `apkFile.isFile` 直接返回已校验 APK，不再取回/写 `.part`，不新增接口）；② `UpdateManager.check()`/`download()` 加 `@Synchronized` 并用纯函数 `updateOperationBusy(state)` 拦 `CHECKING`/`DOWNLOADING`，检查线程 `AVAILABLE` 分支在同一把锁内完成「置状态 + 调 `download()`」，从源头不产生第二个下载线程。回归测试先红后绿：core 并发测试（红证明旧代码 maxActive=2/fetches=2）+ app 纯函数单测。
+decisions:
+  serialize-download-and-guard-entries:
+    decision: 互斥放在 `UpdateDownloader.download()`（`@Synchronized`）与 `UpdateManager` 入口（`@Synchronized` + `updateOperationBusy` + AVAILABLE→download 同锁）；`CHECKING` 期间也拒绝新的检查与下载请求。
+    rationale: 下载器层互斥直接消除同一 `.part` 的并发写（无论谁调用）；管理器入口互斥 + 状态判定原子化消除「检查把 DOWNLOADING 改回 AVAILABLE 再起第二个下载」的来源；都是既有私有方法内部实现，不改签名/可见性。
+alternatives:
+  - option: 只在 UpdateManager 加锁，不改 UpdateDownloader
+    reason: 管理器状态竞态可能被其它路径（旧版本、测试或未来调用）绕过；下载器自身互斥是「同一 `.part` 不被并发写」的最后保证，且可直接用 core 单测红绿证明。
+  - option: 用文件锁（FileLock）跨进程互斥
+    reason: 更新下载只在本 App 单进程内发起；文件锁引入新失败模式（平台差异、锁残留），超出本缺陷需要。
+risks:
+  - '`@Synchronized` 让并发的第二个下载调用等第一个结束（最长约一次下载耗时）；等待发生在后台线程，不阻塞主线程；若第一个失败（无正式 APK），第二个会重试下载（与旧行为一致的后备）。'
+  - '`check()` 在 CHECKING/DOWNLOADING 时忽略新请求（与原「DOWNLOADING 忽略」一致）；`onTunnelConnected` 的补查仅在 TunnelNotReady 失败后置位，当时状态为 FAILED 或 READY_TO_INSTALL，不会被吞。'
+  - 新增测试含 300ms 等待与线程 join 上限（5–10s），在默认预算内；`:app:testDebugUnitTest` 需 `android/app/libs/tstunnel.aar`（worktree 缺则从主仓复制，gitignore 不进提交）。
+  - 静态断言只能证明 `@Synchronized` 注解存在；core 并发测试红→绿覆盖下载器互斥；app 入口互斥由纯函数单测 + `:app:testDebugUnitTest` 编译/全量通过覆盖（`UpdateManager` 依赖 Android Context/Handler，不能直接 JVM 实例化）。

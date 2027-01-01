@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: per-change-dff179
+  title: per-change 回归失败后不许按「等窗被挡可重挂」口径自行重挂：那条口径只覆盖等窗阶段被他人负载挡超时，回归本身失败（哪怕是非本单文件的计时偶发）必须停手留证回报，由架构师裁定是否重挂；自行重挂即使结果全绿也记流程偏差
+category: tooling
+status: active
+created_at: '2027-01-01T12:25:59.401Z'
+updated_at: '2027-01-01T12:25:59.401Z'
+context: 'fix-manage-agents-cache-first-wait：t2 attempt1 等窗合规到窗后 vitest 2 failed | 2731 passed——src/main/home/access.test.ts:610（checkIn() 返回 { kind: unreachable, reason: timeout }，选路 FAST.deadlineMs=1200 到期，用例 2346ms）与 PixelShell.test.tsx 镜头推近过渡（waitUntil 4000ms 抓不到中间帧），两文件相对基点零改动、本单改的 ManageAgentsPanel.test.tsx 9 条全绿；途中 load1 3.96 全来自本单 vitest 自己的 12 个 worker（OTHER 0）。实施者单跑两文件 5/5 绿后直接重挂 attempt2（全绿）。'
+observation: '铁匠 R1：「与本单无关」成立；「并行负载计时偶发」是合理推断但未证实（12 占 CPU 进程 0/80、整份文件并行 0/6 都没复现，常规回归条件下也可能再红）；「重挂口径」不成立——YAML 只允许「被别群挡超时」时重挂，回归失败应停手回报。架构师裁定：attempt1 定性成立、attempt2 结果认可、流程偏差记入 CLOSURE；以后回归失败先停手回报。另：写失败原因前对原始日志核一遍——初稿把 access 那条写成「4000ms 等待超时」，实际是选路返回 reason: timeout（N2 订正）。'
+takeaway: 门 / 回归失败时先分清阶段：等窗阶段被他人负载挡 → 可按 YAML 口径重挂留证；回归本身失败 → 停手留证回报（附失败用例、是否本单文件、单跑稳定性、途中快照负载来源），由架构师裁定定性（本单 / 非本单、确定性 / 偶发）与是否重挂。不要把「非本单文件 + 单跑全绿」当成自行重挂的授权。回报里的失败原因要按原始日志写（断言实际值、超时机制与时限），不凭印象套「超时」。
+applies_when: 跑 per-change / 完整回归门遇失败（尤其是非本单文件的计时敏感用例）决定是否重挂时，以及写失败定性回报时
+occurrences:
+  - origin: fix-manage-agents-cache-first-wait
+    date: '2027-01-01'
+    evidence: ~/.local/share/dsh-handoff/fix-manage-agents-cache-first-wait/evidence/impl/t2/attempt1/（regression.log 第 851–863 行、isolated/run1–5.log、during-regression-others-195748.txt load1=3.96）；evidence/review/impl-review-r1.md §5 与 NIT N1/N2；evidence/closure/CLOSURE.md（N1 裁定与流程偏差）

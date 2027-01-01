@@ -1031,6 +1031,36 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-358b5c.yaml
+    lesson-e5d422:
+      title: 对照探针判「新版抓到了」的阈值要按正确实现在同一场景实数再留余量，并用「计数变化后不清零」类变异自证探针能抓到
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-e5d422.yaml
+    countdownlatch-await-countdown-thread-isalive-jo-acd323:
+      title: 并发测试里 CountDownLatch.await() 归零只说明各方都 countDown 了、不说明线程已退出：紧接 Thread.isAlive 断言会随机误红，断言前先 join(timeout)，合入前用 @RepeatedTest ≥100 轮（含 CPU 满载）留证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/countdownlatch-await-countdown-thread-isalive-jo-acd323.yaml
+    lesson-343f4d:
+      title: 复现探针的「新序通过」标记若对任何源码都打印（改产品代码前跑也有）就没有区分力、不能证明源码已修：标记须以源码序检测门控或做变异自证，报告写明「探针证设计、不证源码」
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/lesson-343f4d.yaml
+    e2e-waitfortimeout-waitforapiquiet-100ms-2-3baebd:
+      title: e2e 里给「错误实现应在窗口内自动重发 / 自动触发」留观察窗口时，固定墙钟 waitForTimeout 会在测试进程卡顿后提前返回、少观察一段；改用按采样计数的静默窗口（如 waitForApiQuiet：每拍 ≤100ms 核计数不变、变化清零重算），卡顿结束后仍补足观察时间。合入前用注入错误（不同延迟重发 + 测试进程卡 2 秒）对照新旧写法留证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-waitfortimeout-waitforapiquiet-100ms-2-3baebd.yaml
+    passive-effect-sleep-effect-preact-afternextfram-cd248d:
+      title: 组件测试里复现「passive effect 晚于固定 sleep 执行」时，延迟注入必须只延迟框架的 effect 调度路径（如 preact afterNextFrame 的 rAF 回调 + RAF_TIMEOUT 兜底定时器），不能整体覆写 setTimeout——否则测试自己的 flush(sleep) 与被等的 effect 一起后移，旧写法照样绿、探针无区分力；注入前先打调用栈定位 effect 实际经哪条宏任务跑
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/passive-effect-sleep-effect-preact-afternextfram-cd248d.yaml
+    wait-ms-flush-n-raf-passive-effect-load1-4-waitu-825a7a:
+      title: 靠固定墙钟等待（wait(ms)、flush(n)）等 rAF / passive effect / 化身走位 / 过渡帧的组件测试，在全量并行回归（load1≈4）下会误红；修法是改条件等待（waitUntil 等到断言成立）或用例内接管 requestAnimationFrame + performance.now 假时钟逐帧 pump——接管前必须先等前一步的 effect 真正落定（如 waitUntil(scale===6)），否则注入/负载下 retarget 走首进直接切、过渡根本不播；pump 要异步让出宏任务接 effect / paint 链
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/wait-ms-flush-n-raf-passive-effect-load1-4-waitu-825a7a.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1372,6 +1402,28 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/apply-patch-git-diff-w-2d4ff2.yaml
+    strip-strip-b09818:
+      title: 门里「去掉新增的注解 / 标记后与基点逐字比对」的 strip 要连带吞掉其随行空白，否则对任何合规写法恒挂：实施者先在当前代码上实测 strip 相等，不等就停手报门缺陷
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/strip-strip-b09818.yaml
+    other-pid-worker-ps-other-procs-ps-other-86684f:
+      title: 回归途中进程快照的 OTHER 行归属不能靠「特征像」就归己：按「pid 是否夹在本单 worker 区间 + 等窗时全机测试进程数 + 稍后二次 ps 是否已不在」判读，无直接证据写「归属未取到」；OTHER_PROCS 这类计数多是稍后二次 ps 的结果，不等于「快照无 OTHER 行」，文档两者分开写
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/other-pid-worker-ps-other-procs-ps-other-86684f.yaml
+    per-change-dff179:
+      title: per-change 回归失败后不许按「等窗被挡可重挂」口径自行重挂：那条口径只覆盖等窗阶段被他人负载挡超时，回归本身失败（哪怕是非本单文件的计时偶发）必须停手留证回报，由架构师裁定是否重挂；自行重挂即使结果全绿也记流程偏差
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/per-change-dff179.yaml
+    at-index-it-i-10-it-describe-valueerror-find-len-736106:
+      title: |-
+        门命令里按字面定位用例体（如 at.index("
+          it(", i+10) 找下一个 it）对 describe 块最后一个用例必挂 ValueError——基点即挂、与实施无关；写门用 find + 找不到取 len 兜底，并在派单前对基点原样空跑一次静态段。实施者遇门命令确定性缺陷：不自改门、把能做的做完（探针 / 实施 / 提交）后停手报架构师 modify；门失败若红的是范围外的同类用例，同样停手回报由架构师裁定扩范围（modify）而不是记偶发重挂
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/at-index-it-i-10-it-describe-valueerror-find-len-736106.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

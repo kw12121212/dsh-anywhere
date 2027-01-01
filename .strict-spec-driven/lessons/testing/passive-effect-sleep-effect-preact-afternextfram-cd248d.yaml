@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: passive-effect-sleep-effect-preact-afternextfram-cd248d
+  title: 组件测试里复现「passive effect 晚于固定 sleep 执行」时，延迟注入必须只延迟框架的 effect 调度路径（如 preact afterNextFrame 的 rAF 回调 + RAF_TIMEOUT 兜底定时器），不能整体覆写 setTimeout——否则测试自己的 flush(sleep) 与被等的 effect 一起后移，旧写法照样绿、探针无区分力；注入前先打调用栈定位 effect 实际经哪条宏任务跑
+category: testing
+status: active
+created_at: '2027-01-01T12:25:59.155Z'
+updated_at: '2027-01-01T12:25:59.155Z'
+context: fix-manage-agents-cache-first-wait：ManageAgentsPanel.test.tsx 切换 Agent 用例在 ag2Button.click() 后 await flush(5)（setTimeout 5ms）就断言 offlineReadCache 已以 ag-2 调用；缓存读取在 ManageAgentsPanel.tsx 的 useEffect（passive）里、经 preact afterNextFrame 调度异步发生。探针在沙盒副本里注入延迟复现旧写法红。
+observation: 注入方式迭代 6 版：只覆写 globalThis.requestAnimationFrame 延迟 50ms → 旧写法仍绿（preact afterNextFrame 还有 setTimeout(done, RAF_TIMEOUT=35) 兜底）；整体覆写 setTimeout 加 50ms → 延迟生效（readCache 在 click 后 52ms）但 flush(5) 自己也被延迟成 55ms，断言时 readCache 恰已跑、旧写法仍绿、无区分力；打时间戳 + 完整调用栈定位：offlineReadCache(ag-2) 在 click 后约 3ms 经 Timeout [_onTimeout] (hooks.mjs afterPaint) 宏任务执行；v6 正确做法：rAF 回调延后 50ms + 只把 ms===35 的 RAF_TIMEOUT 兜底延到 85ms，测试自己的 flush(5) 不动 → 旧写法确定性红（文案与 1.28.4 候选回归失败同一行）。铁匠 R1 另用 12 个占 CPU 进程自然负载复现：旧写法 2/60 红、新写法 0/60 红，不依赖注入、指向同一根因。
+takeaway: 给「固定 sleep 早于异步 effect」类计时缺陷写复现探针时，先在沙盒里打调用栈定位 effect 实际经哪条调度路径（rAF / setTimeout / MessageChannel），只延迟那条路径，让测试自己的 sleep 与被等 effect 解耦；注入后要验证「旧写法红、新写法同样注入下绿」两向都有区分力——若旧写法在注入下仍绿，先怀疑注入把测试自己的等待也拖后了；再用自然负载（占 CPU 进程 / 满载）独立复现一次，证明不是注入造出来的假象。注入副本只跑目标用例、跑完即删不入库。
+applies_when: 写复现探针验证「测试固定 sleep / flush 早于框架 passive effect / 异步调度」类计时缺陷，或给组件测试注入调度延迟时
+occurrences:
+  - origin: fix-manage-agents-cache-first-wait
+    date: '2027-01-01'
+    evidence: '~/.local/share/dsh-handoff/fix-manage-agents-cache-first-wait/evidence/impl/scripts/run-probe.sh（头注释写明 v1–v6 迭代结论）；evidence/impl/repro-manage-agents-cache-wait.log（MAC_OLD_RED / MAC_NEW_GREEN / MAC_ALL_OK）；evidence/impl/scripts/deviations.md #1；evidence/review/impl-review-r1.md §1、§3（12 占 CPU 进程 2/60 vs 0/60、探针可信）'

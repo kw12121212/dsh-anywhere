@@ -216,12 +216,13 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
     // 切到第二个 Agent：首帧不显示上一 Agent 的消息/空态，显示加载态
     const ag2Button = byId(root, 'dsh-agent-ag-2').querySelector('button') as HTMLButtonElement
     ag2Button.click()
-    await flush(5)
+    // 切 Agent 后缓存读取在 preact passive effect 里异步发生（经 rAF / setTimeout 调度）：用条件等待，固定 sleep 在高负载下会早于 effect 返回（fix-manage-agents-cache-first-wait）
+    await waitFor(() => expect(byId(root, 'chat-loading').textContent).toContain('加载中'))
     expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('agent1 cached')
     expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('agent1 late response')
     expect(byId(root, 'chat-loading').textContent).toContain('加载中')
     expect(root.querySelector('[data-testid="dsh-agent-empty"]')).toBeNull()
-    expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' })
+    await waitFor(() => expect(offlineReadCache).toHaveBeenCalledWith('agent-chat', { agentId: 'ag-2' }))
     releaseB()
     await waitFor(() => expect(byId(root, 'dsh-agent-messages').textContent).toContain('agent2 fresh'))
     // 旧 Agent 的响应晚到：丢弃，不写当前 Agent 状态

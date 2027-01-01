@@ -1,0 +1,20 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-manage-agents-cache-first-wait
+approach:
+  - '只改该用例的等待方式：`ag2Button.click()` 后用两次 `waitFor` 替代 `flush(5)`——先等 `chat-loading` 含「加载中」（切到 ag-2 的加载帧），保留原有「旧消息不在/空态 null」断言，再等 `offlineReadCache` 以 `{ agentId: ''ag-2'' }` 被调用（缓存读取真正发生），删掉原直接断言与 `flush(5)`。探针：沙盒副本里让 passive effect 晚于 5ms（注入延迟，不改产品代码）→ 旧写法红、新写法绿；正常条件 9 passed。验证 = 静态门 + typecheck + 定向 vitest + t2 per-change 590B。'
+decisions:
+  wait-for-cache-read-not-fixed-sleep:
+    decision: 用 `waitFor` 等 `chat-loading` 加载帧与 `offlineReadCache` 以 ag-2 被调用两件事，替换 `flush(5)` + 直接断言；断言集合不变。
+    rationale: 固定 5ms 睡眠不观察条件：高负载下 effect 晚于它执行就假红（1.28.4 候选全量回归实测）；waitFor 有 5s 显式预算、轮询到条件成立即返回，正常耗时更短也更稳。
+alternatives:
+  - option: 把 `flush(5)` 调大成 `flush(50)` 或 `flush(100)`
+    reason: 仍是固定睡眠、机器更慢时照样假红；还拖慢该用例的正常路径。
+  - option: 只把 `expect(offlineReadCache).toHaveBeenCalledWith(...)` 包进 `waitFor`，保留 `flush(5)`
+    reason: '`flush(5)` 只是为了给首帧渲染一拍；加载帧用 `waitFor` 等更稳，且能覆盖「首帧不显示旧消息」的检查点；保留固定 sleep 与本次问题同类。'
+risks:
+  - 等待条件用的是现有 `waitFor`（显式 5s 预算）；若产品真把缓存读取丢了，`waitFor` 超时红（有牙）；若产品加载态文案变了，加载帧 `waitFor` 超时红。
+  - 探针的延迟注入只在沙盒副本（临时文件跑完即删、不入库）；产品代码零改动；未在真机/浏览器实测——本用例是 happy-dom 渲染层单测，无真机面。
+  - 该文件其余 `flush()`/`flush(60)` 固定等待仍在（本单只修触发的这一处）；t2 只跑 per-change 590B（无 e2e），改的是渲染层单测由 vitest 覆盖。

@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: wait-ms-flush-n-raf-passive-effect-load1-4-waitu-825a7a
+  title: 靠固定墙钟等待（wait(ms)、flush(n)）等 rAF / passive effect / 化身走位 / 过渡帧的组件测试，在全量并行回归（load1≈4）下会误红；修法是改条件等待（waitUntil 等到断言成立）或用例内接管 requestAnimationFrame + performance.now 假时钟逐帧 pump——接管前必须先等前一步的 effect 真正落定（如 waitUntil(scale===6)），否则注入/负载下 retarget 走首进直接切、过渡根本不播；pump 要异步让出宏任务接 effect / paint 链
+category: testing
+status: active
+created_at: '2027-01-01T13:34:58.118Z'
+updated_at: '2027-01-01T13:34:58.118Z'
+context: 'fix-timing-tests-under-load：PixelShell.test.tsx 两条用例在全量并行下误红——推近过渡用例 wait(120)/wait(260) 固定墙钟等过渡帧（高负载 rAF 一帧迟到 >250ms 直接落终点、中间帧没画出，waitUntil 4000ms 超时）；玩家化身用例 wait(150*n+200) 等化身走完（到点仍在起点 moving:true）。另一条 access.test.ts 解选用例 pc.bound() 用 FAST deadlineMs=1200，负载下 TLS 握手慢于 deadline → { kind: unreachable, reason: timeout }。'
+observation: 推近用例新写法迭代 8 版：注入 rAF 延迟 300ms 后，openRoom 的建筑内部取景 effect（preact afterNextFrame 经真实 rAF）被拖到 300ms 后、晚于 backToTown click → lastRectRef.current===null → retargetCamera 走 settleFrame（首进直接切）、startTransition 从未调用。解法三件：① openRoom 后先 waitUntil(lastView()?.scale===6) 再接管 rAF；② backToTown 后 waitUntil(frameQueue.size>0) 等第一帧入队；③ pump 按帧异步让出 5 个宏任务（同步 pump 时 tick 在 pending 快照之后才入队）。铁匠 R1 沙盒：随机卡顿下旧写法 12/48 红、新写法 0/96 红；过渡拖到 1000ms 新版反而能抓（更严）；pump(240) 余量充足（160ms 已有中间帧、96ms 还没有）。access 那条只放宽 deadline 到 5s，铁匠 60 次对照新旧拦截率相近（27 vs 24）、断言未弱化。
+takeaway: 写等 rAF / effect / 动画 / 走位的组件测试时不要用固定 wait(ms)：能等到条件就用 waitUntil(断言)；要验中间帧就在用例内接管 rAF + 假时钟逐帧 pump，但接管前先等前一步 effect 落定、每帧异步让出宏任务；注入延迟验证「旧红新绿」两向都要有区分力；写完让铁匠用随机卡顿沙盒复核（无注入 / 卡顿各 ≥48 次）。测试文件单跑 ~65s 是本机基线（非引入）。
+applies_when: 修「全量并行 / 高负载下计时敏感误红」的组件测试（墙钟等待 rAF 帧、preact passive effect、化身走位、过渡动画），或给这类测试写假 rAF / 假时钟注入时
+occurrences:
+  - origin: fix-timing-tests-under-load
+    date: '2027-01-01'
+    evidence: '~/.local/share/dsh-handoff/fix-timing-tests-under-load/evidence/impl/scripts/deviations.md #3（8 版迭代）；evidence/impl/repro-timing-tests.log（TTL_OLD_RED_SHELL / TTL_NEW_GREEN_SHELL / TTL_OLD_RED_AVATAR / TTL_NEW_GREEN_AVATAR / TTL_ALL_OK）；evidence/review/impl-review-r1.md §1–§3（随机卡顿 12/48 vs 0/96、变异对照、帧余量）；evidence/impl/t1/attempt1/（第三条用例真实失败）'

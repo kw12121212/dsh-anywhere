@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: countdownlatch-await-countdown-thread-isalive-jo-acd323
+  title: 并发测试里 CountDownLatch.await() 归零只说明各方都 countDown 了、不说明线程已退出：紧接 Thread.isAlive 断言会随机误红，断言前先 join(timeout)，合入前用 @RepeatedTest ≥100 轮（含 CPU 满载）留证
+category: testing
+status: active
+created_at: '2027-01-01T10:55:33.831Z'
+updated_at: '2027-01-01T10:55:33.831Z'
+context: fix-android-update-tunnel-retry-race：app 单测 TunnelRetryGateTest.connectDuringFailureStillRetriesExactlyOnce 用两线程 + CountDownLatch 让 onTunnelConnected 在失败方持锁求值期间排队；两边线程体末尾各 done.countDown()，主线程 done.await(2s) 后紧接 assertFalse(failure.isAlive || connected.isAlive)。
+observation: countDown() 之后线程还要收尾才退出，done.await() 返回时线程可能仍存活。铁匠 R1 循环实测：空闲 400 轮误红 23（≈6%）、CPU 满载 100 轮 41，失败信息全是「两线程应已结束」、无别的断言失败。改为先 failure.join(2000) / connected.join(2000) 再判（断言保留）后：铁匠 R2 复测空闲 0/400、满载 0/200；程序员临时 @RepeatedTest(400) 跑已提交用例体 800 轮 0 失败。
+takeaway: 多线程测试里「等两边都发信号」与「等线程退出」是两件事：latch.await() / Future.get() 之后不要直接断言 isAlive 为假，先 join(timeout) 再判；并发用例合入前用 @RepeatedTest ≥100 轮（最好含 CPU 满载环境）跑一遍确认 0 误红，日志与 XML 留证；一次测试通过说明不了不抖。
+applies_when: 写多线程 / 并发单测，用 CountDownLatch、Future.get 等待同步点后再断言线程状态、或在线程退出前后清理资源时
+occurrences:
+  - origin: fix-android-update-tunnel-retry-race
+    date: '2027-01-01'
+    evidence: '~/.local/share/dsh-handoff/fix-android-update-tunnel-retry-race/evidence/review/impl-review-r1.md（B1 误红率表）；evidence/review/impl-review-r2.md（join 后复测 0/400、0/200）；evidence/impl/t1-gate-stress.log + t1/stress-xml/（@RepeatedTest 400 / 0 / 0）；evidence/impl/scripts/deviations.md #4；返工提交 a65f16e7'

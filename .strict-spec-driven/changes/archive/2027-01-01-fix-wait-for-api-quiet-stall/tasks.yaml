@@ -1,0 +1,147 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-wait-for-api-quiet-stall
+sections:
+  Implementation:
+    stabilize-wait-for-api-quiet-stall:
+      text: |-
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-wait-for-api-quiet-stall`，分支 `fix-wait-for-api-quiet-stall`，基点 dev `47e25de6`（= origin/dev = 1.28.3 升版提交；main `27cfe2da` tag v1.28.3）。证据目录 `~/.local/share/dsh-handoff/fix-wait-for-api-quiet-stall/evidence/impl/`（原件 `repro/`）。现在 09:05，常规工作日；发布已完成，dev 已解冻。
+
+        背景（既有残余）：`e2e/fake-dsh.ts` 的 `waitForApiQuiet(quietMs=1500, timeoutMs=30000)` 现在按墙钟差 `Date.now() - quietSince >= quietMs` 返回；事件循环顿挫 >1.5s 时计时照走但没有采样，会提前返回（注释自己写了「进程停顿超过 quietMs 也可能提前返回」）。`pixel-office`（20 条）、`pixel-chat-ops`（10 条）、`setup-settings`（7 条）三个 spec 的 5 处调用（另 2 处为注释/定义）用它取基线做零新增断言。
+
+        新口径照旧：t2 用 per-change 590B（`config.yaml` 622B 去掉 `xvfb-run -a npm run test:e2e && ` 段；无完整 e2e）；本单改 `e2e/fake-dsh.ts` → **t1 定向跑受影响 3 个 spec**（`e2e/pixel-office.spec.ts e2e/pixel-chat-ops.spec.ts e2e/setup-settings.spec.ts`，期望 **37 passed**）+ typecheck + 探针；t2 期望按基点 `47e25de6` 实况：vitest **190/2733**、core **158/1627/0**、Go 5、像素 6 项、verify 2/2。
+
+        步骤：
+        1. 基线：树净；新 worktree 无 node_modules/out：先 `npm ci` + `npm run build`（e2e 与 t1 都要）。
+        2. **先做探针**（沙盒副本 `/tmp/wait-api-quiet-stall/sbx-old/fake-dsh.ts` 与 `sbx-new/fake-dsh.ts`，worktree 文件不动不入库；原件 `repro/`、日志 `$EI/repro-wait-api-quiet-stall.log`）：`node`（v24 直接 import `.ts`）`new m.FakeDsh()`（默认构造，只观察公开的 `apiRequests`/`requests` 数组）跑两场景：① 顿挫假绿——200ms 处 `while (Date.now()-t < 2000) {}` 阻塞事件循环 2000ms、2300ms 处 `fake.apiRequests.push({endpoint:'update-check', payload:{}, origin: undefined})`（或符合 ApiRecord 形状的一条）：旧版 ~2.2s 返回且返回时 `apiRequests.length === 0` → 整行标记 `WAQ_OLD_FALSE_GREEN`；新版 ~2.2s 只算 1 拍、继续等，看到 2300ms 记录后清零再等满 15 拍才返回，返回时 `apiRequests.length === 1` → `WAQ_NEW_CATCHES`；② 正常无请求——新版不顿挫不排请求，耗时 1.4–2.2 秒且 `apiRequests.length === 0` → `WAQ_ALL_OK`。3 个整行标记各恰 1。`run-probe.sh` 放 `$EI/scripts/`（不入库）。
+        3. **改法（只改 `e2e/fake-dsh.ts` 的 `waitForApiQuiet` 与注释）**：`const step = Math.min(100, Math.max(1, quietMs))`、`const need = Math.max(1, Math.ceil(quietMs / step))`；循环里每拍（`setTimeout(step)`）取 `count()`：变化则 `last = now; quietPolls = 0`，不变则 `quietPolls += 1`；`quietPolls >= need` 才 return；`Date.now() - startedAt >= timeoutMs` 仍抛原错误文案；注释改写边界（删旧句「进程停顿超过 quietMs 也可能提前返回」，写新口径「连续未变采样凑足 need 拍才返回，顿挫后那一拍只算 1 次」，并保留「预取失败按退避重试（第 2 次 2 秒 > 默认 quietMs 1.5 秒）、夹具若让预取失败静默可能提前返回；当前夹具预取都成功」）。签名 `async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void>` 与抛错文案一字不动；3 个 spec 不改。
+        4. 偏差写 `evidence/impl/scripts/deviations.md`；提交只暂存 `e2e/fake-dsh.ts` 与 change 目录（禁 `git add -A`）；`apply` 标任务 complete 后原样跑门命令。
+        5. **t1 门**：`apply` 标 `stabilize-wait-for-api-quiet-stall` complete → 原样跑 t1（静态 → `npm run typecheck` → 探针 → `xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-chat-ops.spec.ts e2e/setup-settings.spec.ts` 37 passed → 未跟踪 0）→ `WAQ_T1_OK`。
+        6. **t2 门**：`apply` 标 `final-gate` complete → 等窗（五项 ×5 + 起跑再核）→ 原样跑 `final-gate`（per-change 590B 无 e2e；期望 vitest **190/2733**、core **158/1627/0**、Go 5、像素 6 项、verify 2/2）→ `T2_FINAL_OK`；失败/等不到窗停手留证回报；最多一次重跑须我裁决。
+        7. **通过后**：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-wait-for-api-quiet-stall
+        D=/tmp/wait-api-quiet-stall
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-wait-for-api-quiet-stall/evidence/impl
+        mkdir -p "$EI/repro"
+        LOG="$EI/repro-wait-api-quiet-stall.log"
+        python3 - <<'PY'
+        import subprocess
+        base = '47e25de6'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/fake-dsh.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-wait-for-api-quiet-stall/')]
+        assert not extra, extra
+        new = open('e2e/fake-dsh.ts').read()
+        old = subprocess.run(['git', 'show', f'{base}:e2e/fake-dsh.ts'], capture_output=True, text=True, check=True).stdout
+        SIG = 'async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void> {'
+        assert new.count(SIG) == 1, new.count(SIG)
+        assert new.count('waitForApiQuiet') == old.count('waitForApiQuiet'), (new.count('waitForApiQuiet'), old.count('waitForApiQuiet'))
+        assert 'Date.now() - quietSince' not in new, '仍按墙钟差返回'
+        assert '进程停顿超过 quietMs 也可能提前返回' not in new, '旧边界注释未更新'
+        assert 'throw new Error(`waitForApiQuiet: 后台请求在 ${timeoutMs}ms 内未静默（apiRequests=${this.apiRequests.length} requests=${this.requests.length}）`)' in new
+        assert 'need' in new and ('quietPolls' in new or 'polls' in new or 'stable' in new)
+        for spec in ('e2e/pixel-office.spec.ts', 'e2e/pixel-chat-ops.spec.ts', 'e2e/setup-settings.spec.ts'):
+            assert subprocess.run(['git', 'diff', '--quiet', base, '--', spec]).returncode == 0, spec
+        print('WAQ_STATIC_OK')
+        PY
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        bash "$EI/scripts/run-probe.sh" > "$D/t1-probe.log" 2>&1
+        for m in WAQ_OLD_FALSE_GREEN WAQ_NEW_CATCHES WAQ_ALL_OK; do grep -qx "$m" "$LOG"; done
+        xvfb-run -a npm run test:e2e -- e2e/pixel-office.spec.ts e2e/pixel-chat-ops.spec.ts e2e/setup-settings.spec.ts > "$D/t1-e2e.log" 2>&1
+        grep -qE '^[[:space:]]+37 passed \(' "$D/t1-e2e.log"
+        if grep -qE '^[[:space:]]+[0-9]+ (failed|flaky|skipped|interrupted|did not run)' "$D/t1-e2e.log"; then echo WAQ_T1_FAILED_LINE; exit 1; fi
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo WAQ_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        全量回归门（新口径，原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `e2e/fake-dsh.ts` 与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`scripts/`、`tools/`、`playwright.config.ts`、`vitest.config.mts`、`src/`、`android/`、`e2e/` 除 `fake-dsh.ts` 外）零改动；树洁净；从 `config.yaml` 完整回归命令（622B，sha `205db76f…`）去掉 `xvfb-run -a npm run test:e2e && ` 段得到 per-change 命令（590B，sha `b151f0513…`）并原样跑（**不含完整 e2e，完整 e2e 留发版前**；本单改 e2e 辅助，受影响 3 个 spec 已在 t1 定向跑 37 passed）。期望：vitest **190 passed (190) / 2733 passed (2733)**、core **158 文件 / 1627 tests / 0 失败**、Go 5 个 `ok`、像素 6 项、`BUILD SUCCESSFUL`；`strict-spec-cli verify` 2/2 complete、0 pending、0 open question、diagnostics 空 → `T2_VERIFY_OK` → `T2_FINAL_OK`。
+
+        t2 起跑前按团队规矩等窗（五项全局条件 ×5 采样 ≈60s + 起跑前再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后：归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报。**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-wait-for-api-quiet-stall
+        D=/tmp/wait-api-quiet-stall
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-wait-for-api-quiet-stall/evidence/impl
+        LOG="$EI/repro-wait-api-quiet-stall.log"
+        python3 - <<'PY'
+        import subprocess
+        base = '47e25de6'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/fake-dsh.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-wait-for-api-quiet-stall/')]
+        assert not extra, extra
+        s = open('e2e/fake-dsh.ts').read()
+        assert s.count('async waitForApiQuiet(quietMs = 1500, timeoutMs = 30_000): Promise<void> {') == 1
+        assert 'Date.now() - quietSince' not in s
+        lines = open('/home/wx766/.local/share/dsh-handoff/fix-wait-for-api-quiet-stall/evidence/impl/repro-wait-api-quiet-stall.log').read().splitlines()
+        for m in ('WAQ_OLD_FALSE_GREEN', 'WAQ_NEW_CATCHES', 'WAQ_ALL_OK'):
+            assert m in lines, m
+        print('WAQ_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/fake-dsh\.ts|\.strict-spec-driven/changes/fix-wait-for-api-quiet-stall/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs scripts tools playwright.config.ts vitest.config.mts src android e2e | grep -vE '^(e2e/fake-dsh\.ts|\.strict-spec-driven/changes/fix-wait-for-api-quiet-stall/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2733 passed \(2733\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 158 and tests >= 1627 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-wait-for-api-quiet-stall > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo T2_FINAL_OK
