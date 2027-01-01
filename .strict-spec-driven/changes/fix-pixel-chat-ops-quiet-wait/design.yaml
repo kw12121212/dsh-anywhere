@@ -1,0 +1,21 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-pixel-chat-ops-quiet-wait
+approach:
+  - 只改 ⑥ 那一句等待：`await s.page.waitForTimeout(1500)` → `await s.fake.waitForApiQuiet()`（默认 quietMs=1500 → need=15 拍 ×≤100ms 计数不变才返回；计数一变清零重算；30s 超时抛原文案），加一行注释。语义保持「恢复在线后给（错误实现）自动重发的机会再断言无重发」，观测方式由盲睡墙钟改为请求计数静默窗口；`sendsOf` 断言不动。验证 = 静态门（去注释后仅换一行）+ typecheck + 定向 e2e 10 passed + t2 per-change 590B。
+decisions:
+  quiet-observation-not-fixed-sleep:
+    decision: 恢复在线后的观察窗口由 `page.waitForTimeout(1500)` 固定睡眠改为 `s.fake.waitForApiQuiet()`（请求计数连续未变 15 拍 ×≤100ms ≈ 1.5s）；`sendsOf` 断言保留。
+    rationale: 固定睡眠不观察任何信号（测试进程/页面定时器暂停时墙钟照走）；`waitForApiQuiet` 按计数采样、变化清零重算，与同文件 ⑨ 的静默等待口径一致；不引入新等待逻辑、不改实现。
+alternatives:
+  - option: 保留 1500ms 固定睡眠，只加注释说明
+    reason: 不解决「没有观察信号」的问题，且与同文件 ⑨ 的 `waitForApiQuiet()` 不一致。
+  - option: 去掉等待直接断言恰 1 条
+    reason: ⑥ 要验「恢复在线后不自动重发」；不等待直接断言会漏掉立即/稍后自动重发的错误实现。
+risks:
+  - 若恢复在线后因其它后台请求持续发生，`waitForApiQuiet` 会等更久（最长到 30s 抛错、明确报错不假绿）；当前 ⑥ 恢复在线后无持续后台请求，同文件 449 行已稳定使用该 helper，t1 定向 e2e 会验证。
+  - 观察窗口仍约 1.5 秒：1.5 秒之后才发生的自动重发抓不到（既有残余，不因本单改变）；断言 `toHaveLength(1)` 不变。
+  - 按老板 2026-12-30 口径普通变更不跑完整 e2e，改 e2e spec 只定向跑所改 spec；t2 只跑 per-change 590B（vitest 190/2733、core 158/1628/0、Go 5、像素 6 项）。
+  - '`e2e-stability.test.mts` 读取 ⑥ 用例体做锚点断言（清缓存等在其后），替换 479 行不影响锚点；t2 vitest 会跑该守卫。'

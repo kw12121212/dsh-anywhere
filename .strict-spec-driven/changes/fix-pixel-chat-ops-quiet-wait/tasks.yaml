@@ -1,0 +1,136 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-pixel-chat-ops-quiet-wait
+sections:
+  Implementation:
+    stabilize-pixel-chat-ops-quiet-wait:
+      text: |
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-ops-quiet-wait`，分支 `fix-pixel-chat-ops-quiet-wait`，基点 dev `350d4019`（= origin/dev）。证据目录 `~/.local/share/dsh-handoff/fix-pixel-chat-ops-quiet-wait/evidence/impl/`（下称 `$EI`）；门草稿目录 `/tmp/pixel-chat-ops-quiet-wait`。L1 light：跳方案预审、保留铁匠实现评审；**t1/t2 通过后停手（不归档 / 不合 dev / 不清理 worktree）**。
+
+        步骤：
+        1. 基线树净；新 worktree 先 `npm ci` + `npm run build`（定向 e2e 需要）。
+        2. **只改 1 处**：`e2e/pixel-chat-ops.spec.ts` 第 479 行 `await s.page.waitForTimeout(1500)` → `await s.fake.waitForApiQuiet()`；在它上方加一行注释（说明：恢复在线后的观察窗口用请求计数静默（waitForApiQuiet，默认约 1.5 秒/15 拍），不用固定睡眠；含 `fix-pixel-chat-ops-quiet-wait`）。上一行 `s.fake.apiStatus(null)` 与下一行 `expect(sendsOf('online-fail-msg')).toHaveLength(1)` 及所有其它行一字不动。
+        3. 偏差写 `$EI/scripts/deviations.md`；提交只暂存 `e2e/pixel-chat-ops.spec.ts` 与 change 目录（禁 `git add -A`）；`apply` 标 `stabilize-pixel-chat-ops-quiet-wait` complete 后**原样**跑 t1 门命令（静态门 → `npm run typecheck` → `xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts` → `PCQ_T1_OK`）。
+        4. **t2 门**：`apply` 标 `final-gate` complete → 按团队规矩等窗（五项 ×5 采样 + 起跑再核，不放宽；被别群挡超时可重挂最多 attempt3 留证，仍不成停手回报）→ 原样跑 t2（per-change 590B 无 e2e；期望 vitest **190/2733**、core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2）→ `PCQ_T2_FINAL_OK`。失败停手留证回报。
+        5. 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报。
+      status: pending
+      command: |
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-ops-quiet-wait
+        D=/tmp/pixel-chat-ops-quiet-wait
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-pixel-chat-ops-quiet-wait/evidence/impl
+        mkdir -p "$EI"
+        python3 - <<'PY'
+        from collections import Counter
+        import re, subprocess
+        base = '350d4019'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/pixel-chat-ops.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-pixel-chat-ops-quiet-wait/')]
+        assert not extra, extra
+        new = open('e2e/pixel-chat-ops.spec.ts').read()
+        old = subprocess.run(['git', 'show', f'{base}:e2e/pixel-chat-ops.spec.ts'], capture_output=True, text=True, check=True).stdout
+        assert 'waitForTimeout' not in new, '仍含 waitForTimeout'
+        assert new.count('await s.fake.waitForApiQuiet()') == old.count('await s.fake.waitForApiQuiet()') + 1, (new.count('await s.fake.waitForApiQuiet()'), old.count('await s.fake.waitForApiQuiet()'))
+        i = new.index('s.fake.apiStatus(null)')
+        seg = new[i:i + 500]
+        assert 'await s.fake.waitForApiQuiet()' in seg, seg[:200]
+        assert "expect(sendsOf('online-fail-msg')).toHaveLength(1)" in seg
+        def norm(s):
+            s = re.sub(r'//[^\n]*', '', s)
+            return [ln.strip() for ln in s.splitlines() if ln.strip()]
+        ca, cb = Counter(norm(new)), Counter(norm(old))
+        assert list((ca - cb).elements()) == ['await s.fake.waitForApiQuiet()'], list((ca - cb).elements())
+        assert list((cb - ca).elements()) == ['await s.page.waitForTimeout(1500)'], list((cb - ca).elements())
+        assert subprocess.run(['git', 'diff', '--quiet', base, '--', 'e2e/fake-dsh.ts']).returncode == 0
+        print('PCQ_STATIC_OK')
+        PY
+        npm run typecheck > "$D/t1-typecheck.log" 2>&1
+        xvfb-run -a npm run test:e2e -- e2e/pixel-chat-ops.spec.ts > "$D/t1-e2e.log" 2>&1
+        grep -qE '^[[:space:]]+10 passed \(' "$D/t1-e2e.log"
+        if grep -qE '^[[:space:]]+[0-9]+ (failed|flaky|skipped|interrupted|did not run)' "$D/t1-e2e.log"; then echo PCQ_T1_FAILED_LINE; exit 1; fi
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo PCQ_T1_OK
+  Verification:
+    final-gate:
+      text: 全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许 `e2e/pixel-chat-ops.spec.ts` 与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`scripts/`、`tools/`、`playwright.config.ts`、`vitest.config.mts`、`src/`、`android/`、`e2e/fake-dsh.ts`、`e2e/pixel-office.spec.ts`、`e2e/setup-settings.spec.ts`、`.github`、`electron-builder.yml`）零改动；干净树；per-change 590B 原样（sha `b151f051…`）；期望 vitest 190/2733、core 158 文件/1628 条/0 失败、Go 5、像素 6 项、verify 2/2。t2 起跑前等窗（五项 ×5 + 起跑再核）；t2 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报；不归档 / 不合 dev / 不清理 worktree。
+      status: pending
+      command: |
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-pixel-chat-ops-quiet-wait
+        D=/tmp/pixel-chat-ops-quiet-wait
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-pixel-chat-ops-quiet-wait/evidence/impl
+        mkdir -p "$EI"
+        python3 - <<'PY'
+        import subprocess
+        base = '350d4019'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'e2e/pixel-chat-ops.spec.ts'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-pixel-chat-ops-quiet-wait/')]
+        assert not extra, extra
+        new = open('e2e/pixel-chat-ops.spec.ts').read()
+        assert 'waitForTimeout' not in new and 'await s.fake.waitForApiQuiet()' in new
+        print('PCQ_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(e2e/pixel-chat-ops\.spec\.ts|\.strict-spec-driven/changes/fix-pixel-chat-ops-quiet-wait/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs scripts tools playwright.config.ts vitest.config.mts src android e2e/fake-dsh.ts e2e/pixel-office.spec.ts e2e/setup-settings.spec.ts .github electron-builder.yml | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2733 passed \(2733\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 158 and tests >= 1628 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-pixel-chat-ops-quiet-wait > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo PCQ_T2_FINAL_OK
