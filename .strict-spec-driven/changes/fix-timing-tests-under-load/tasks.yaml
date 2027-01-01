@@ -13,11 +13,11 @@ sections:
 
         步骤：
         1. 基线树净；新 worktree 先 `npm ci`。
-        2. **先做探针**（`$EI/scripts/run-probe.sh` → `$EI/repro-timing-tests.log`，五标记各恰一行）：① access：沙盒副本（临时文件/副本跑完即删不入库、树净）把 `FAST.deadlineMs` 设 1ms 模拟「握手慢于 deadline」→ 旧用例（`pc.bound()` 默认 FAST）红 `TTL_OLD_RED_ACCESS`、新用例（显式 `deadlineMs: 5_000`）绿 `TTL_NEW_GREEN_ACCESS`；② PixelShell：副本里让 rAF 回调实际延迟 300ms 再回调（模拟高负载 rAF 迟到）→ 旧过渡用例 `waitUntil` 超时红 `TTL_OLD_RED_SHELL`、新用例（自管 rAF+假时钟）绿 `TTL_NEW_GREEN_SHELL`；③ 正常定向两文件全过 `TTL_ALL_OK`（245 passed）。探针中如只用局部 `-t` 过滤也接受（日志须含每标记恰一行与计数证据）。
+        2. **先做探针**（`$EI/scripts/run-probe.sh` → `$EI/repro-timing-tests.log`，五标记各恰一行）：① access：沙盒副本（临时文件/副本跑完即删不入库、树净）把 `FAST.deadlineMs` 设 1ms 模拟「握手慢于 deadline」→ 旧用例（`pc.bound()` 默认 FAST）红 `TTL_OLD_RED_ACCESS`、新用例（显式 `deadlineMs: 5_000`）绿 `TTL_NEW_GREEN_ACCESS`；② PixelShell：副本里让 rAF 回调实际延迟 300ms 再回调（模拟高负载 rAF 迟到）→ 旧过渡用例 `waitUntil` 超时红 `TTL_OLD_RED_SHELL`、新用例（自管 rAF+假时钟）绿 `TTL_NEW_GREEN_SHELL`；③ 玩家化身：沙盒副本把该用例 `wait(150 * (target!.x - centre.x) + 200)` 缩为 0（模拟墙钟等待不够）→ 旧写法红 `TTL_OLD_RED_AVATAR`、新写法 waitUntil 绿 `TTL_NEW_GREEN_AVATAR`；④ 正常定向两文件全过 `TTL_ALL_OK`（245 passed）。探针日志共 7 个标记各恰一行。探针中如只用局部 `-t` 过滤也接受（日志须含每标记恰一行与计数证据）。
         3. **改两处测试（断言值一律不动）**：
            - `src/main/home/access.test.ts`：`./testkit` import 加 `FAST`；「解除之后才收到的登记答复仍按新的绑定处理，不与解除交错」用例 `const access = await pc.bound()` → `const access = await pc.access({ timings: { ...FAST, deadlineMs: 5_000 } })` + `await access.bind(CODE).run(ignore)`。
            - `src/renderer/pixel/PixelShell.test.tsx`：「推近：建筑内部与小镇全景之间播一次过渡（约 250 毫秒，中间帧仍取整数倍），结束后停在最终取景」用例：`openRoom(host)` + `vi.mocked(drawFloor).mockClear()` 后接管 `window.requestAnimationFrame/cancelAnimationFrame`、`globalThis.requestAnimationFrame/cancelAnimationFrame`（手动帧队列）并 `vi.spyOn(performance, 'now')` 假时钟；点 `[data-testid="crumb-overview"]`、`await flush()` 等过渡排入第一帧后 `pump(ms)` 手动推进假时钟逐帧（≤240ms 断言 `views().some(v => v.scale !== 6 && v.scale !== 3)` 为 true 且 `middle.every(v => Number.isInteger(v.scale))`；≥260ms 后 `waitUntil`/断言 `lastView()` 等于 `{ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 }`）；`finally` 还原 rAF 与 `performance.now` spy；删除 `wait(120)`/`wait(260)` 固定墙钟等待（其余断言值不动）。preact passive effect 若走真实宏任务/rAF，先让 effect 跑到首帧再 pump（实现者在定向测试里调通）。
-        4. 偏差写 `$EI/scripts/deviations.md`；提交只暂存这两文件 + change 目录（禁 `git add -A`）；`apply` 标 `stabilize-timing-tests-under-load` complete 后**原样**跑 t1 门命令（静态门 → 探针 5 标记 → typecheck → `npx vitest run src/main/home/access.test.ts src/renderer/pixel/PixelShell.test.tsx` 245 passed → `TTL_T1_OK`）。
+        4. 偏差写 `$EI/scripts/deviations.md`；提交只暂存这两文件 + change 目录（禁 `git add -A`）；`apply` 标 `stabilize-timing-tests-under-load` complete 后**原样**跑 t1 门命令（静态门 → 探针 7 标记 → typecheck → `npx vitest run src/main/home/access.test.ts src/renderer/pixel/PixelShell.test.tsx` 245 passed → `TTL_T1_OK`）。
         5. **t2 门**：`apply` 标 `final-gate` complete → 按团队规矩等窗（五项 ×5 + 起跑再核，不放宽；被别群挡超时可重挂最多 attempt3 留证）→ 原样跑 t2（per-change 590B；期望 vitest **190/2733**、core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2）→ `TTL_T2_FINAL_OK`。**若回归失败停手留证回报（不自行重挂）**。
         6. 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报。**不要碰**候选 worktree `/home/wx766/Code/.worktrees/dsh-anywhere-candidate-1.28.4`、`release-1.28.4-candidate/` 与别群 worktree。
       status: complete
@@ -56,6 +56,14 @@ sections:
         assert 'requestAnimationFrame' in sb and 'performance' in sb, '过渡用例未接管时钟/rAF'
         assert 'scrollX: -160, scrollY: -96' in sb and 'Number.isInteger(v.scale)' in sb
         assert 'await wait(120)' not in sb and 'await wait(260)' not in sb, '仍靠固定墙钟等过渡'
+        k = ps.index("it('inbox / save IPC：getAvatarState 恰在首次收到团队数据时调用一次")
+        m = ps.find("\n  it(", k + 10)
+        if m == -1:
+            m = len(ps)
+        ab = ps[k:m]
+        assert 'await wait(150 * (target!.x - centre.x) + 200)' not in ps, '玩家化身用例仍有固定墙钟等待'
+        assert 'waitUntil' in ab and 'lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })' in ab
+        assert 'expect(api.saveAvatarState).toHaveBeenCalledTimes(1)' in ab and 'expect(api.getAvatarState).toHaveBeenCalledTimes(1)' in ab
         for f in ('src/main/home/access.ts', 'src/main/home/routes.ts', 'src/main/home/testkit.ts',
                   'src/renderer/pixel/PixelShell.tsx', 'src/renderer/pixel/camera.ts', 'src/renderer/pixel/scheduler.ts',
                   'package.json', 'package-lock.json', 'vitest.config.mts'):
@@ -63,7 +71,7 @@ sections:
         print('TTL_STATIC_OK')
         PY
         bash "$EI/scripts/run-probe.sh" > "$D/t1-probe.log" 2>&1
-        for m in TTL_OLD_RED_ACCESS TTL_NEW_GREEN_ACCESS TTL_OLD_RED_SHELL TTL_NEW_GREEN_SHELL TTL_ALL_OK; do test "$(grep -cx "$m" "$EI/repro-timing-tests.log")" = 1; done
+        for m in TTL_OLD_RED_ACCESS TTL_NEW_GREEN_ACCESS TTL_OLD_RED_SHELL TTL_NEW_GREEN_SHELL TTL_OLD_RED_AVATAR TTL_NEW_GREEN_AVATAR TTL_ALL_OK; do test "$(grep -cx "$m" "$EI/repro-timing-tests.log")" = 1; done
         npm run typecheck > "$D/t1-typecheck.log" 2>&1
         npx vitest run src/main/home/access.test.ts src/renderer/pixel/PixelShell.test.tsx > "$D/t1-vitest.log" 2>&1
         grep -qE 'Test Files[[:space:]]+2 passed \(2\)' "$D/t1-vitest.log"

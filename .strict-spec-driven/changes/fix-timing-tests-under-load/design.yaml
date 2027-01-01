@@ -5,10 +5,14 @@ schema_file: templates/strict-spec-driven/schemas/change-design.yaml
 change: fix-timing-tests-under-load
 approach:
   - '两处各用「让测试可控」而不是加预算：① access 用例把该次 `HomeAccess` 的 `timings.deadlineMs` 从 1200 放宽到 5000（仅该用例；`pc.bound()` → `pc.access({timings:{...FAST, deadlineMs: 5_000}})` + `bind(CODE).run(ignore)`），避免真实 TLS 握手在并行负载下超过 1200ms 被 deadline 判 timeout；② PixelShell 过渡用例改用可控 `requestAnimationFrame` 队列 + 假 `performance.now()` 手动 `pump` 逐帧（0→60→120→180→240→260ms），中间帧与最终取景不再受真实 rAF 迟到影响，断言值原样保留。探针 = 沙盒副本注入延迟/极小 deadline 证旧红新绿；t1 定向 vitest 245 passed；t2 per-change 590B。'
+  - '③ 玩家化身用例：`wait(150 * (target!.x - centre.x) + 200)` 固定墙钟 → `waitUntil(() => meets(() => { expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false }) }))`（同文件 idiom），保留其后的 `avatar`、`saveAvatarState`、`getAvatarState` 断言。'
 decisions:
   control-time-and-deadline-in-tests:
     decision: 'access 用例显式给该实例 `deadlineMs: 5_000`（不改全局 FAST，避免拖慢/影响 speed-test 等 5s 预算用例）；PixelShell 过渡用例用测试内假 rAF/假时钟手动逐帧，断言值不变。'
     rationale: 两条失败都是测试对真实墙钟/rAF 时机的依赖在并行满载下不成立；把时限/时钟控制权放进测试即可确定性复现与验证，且不削弱任何断言（中间帧整数 scale、最终取景、checkIn=READY 全保留）。
+  wait-for-avatar-reaches-target:
+    decision: 玩家化身用例用 `waitUntil` 等 `lastTownDraw().avatar` 到目标格且 `moving:false` 后再断言保存/读取次数；不再用 `150ms×步数+200ms` 估算走路时间。
+    rationale: 走路由 rAF/节拍驱动，慢环境下一拍迟到就超过估算；条件等待有界（waitUntil 4s）且断言不变。
 alternatives:
   - option: 把 Fast/全局 timings 的 deadline 调大（testkit.ts）
     reason: 会影响所有 HomeAccess 用例（speed-test 有 5s `done` 预算等），超出本单；只改触发用例更小且可测。
@@ -21,3 +25,4 @@ risks:
   - '`deadlineMs: 5_000` 之后若真实握手仍 >5s，用例仍会红（合理上限；用例自身 15s 预算）；该用例放弃的假时钟选路不影响其它 48 条。'
   - PixelShell 用例恢复 rAF/性能时钟必须在 finally 里，避免污染同文件后续 195 条；测试条数与断言值不变（t1 定向 245 passed 验证）。
   - t2 只跑 per-change 590B（vitest 190/2733 覆盖全量测试，副效应是这两条在并行满载下会被再次验证）。
+  - ③ 玩家化身用例的 `waitUntil` 4s 上限：若走路因产品 bug 永远不到会超时红（有牙）；正常期望几十到几百毫秒。
