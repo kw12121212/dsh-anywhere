@@ -37,6 +37,32 @@ internal fun updateOperationBusy(state: UpdateManager.State): Boolean =
     state == UpdateManager.State.CHECKING || state == UpdateManager.State.DOWNLOADING
 
 /**
+ * 隧道未就绪失败的补查登记（fix-android-update-tunnel-retry-race）。失败方须先把状态落定
+ * （离开 CHECKING）再调 [onTunnelFailure]；[tunnelReadyNow] 在锁内求值，两方法同锁互斥、
+ * 各只消费一次：隧道恰在「落定」与「登记」之间连上也不丢补查、不重复补查。
+ */
+internal class TunnelRetryGate {
+    private var pending = false
+
+    @Synchronized
+    fun onTunnelFailure(tunnelReadyNow: () -> Boolean): Boolean {
+        pending = true
+        if (tunnelReadyNow()) {
+            pending = false
+            return true
+        }
+        return false
+    }
+
+    @Synchronized
+    fun onTunnelConnected(): Boolean {
+        if (!pending) return false
+        pending = false
+        return true
+    }
+}
+
+/**
  * 自更新管理器（android-self-update）：默认 GitHub API 匿名查询（直连不经隧道——
  * github.com 非 tailnet 目标）；配置了「应用更新源」后改走自托管 latest.json 契约
  *（tailnet 目标经内嵌节点，GitHub 网络不通的设备由自有服务器分发）。断点续传下载到
@@ -240,11 +266,14 @@ class UpdateManager(
                     UpdateCheck.CheckOutcome.UP_TO_DATE -> state = State.UP_TO_DATE
                 }
             } catch (e: TunnelNotReady) {
-                tunnelRetryPending = true
                 // 诊断上报固定中文（诊断报告不随界面语言变；dsbot-phone-prefs），界面提示按语言显示
                 val report = "检查更新失败：隧道未就绪（tailnet 更新源需先连上 Tailscale，连上后自动重试）"
                 if (!restoreReady()) fail(tr(report, "Update check failed: tunnel not ready (a tailnet update source needs Tailscale; it will retry once connected)"))
                 reportFailure(report)
+                // 先落定状态（上面已离开 CHECKING）再登记补查；此刻隧道已就绪则立即补查。
+                // 登记与 onTunnelConnected 同锁：隧道恰在落定与登记之间连上也不丢、不重复
+                //（fix-android-update-tunnel-retry-race）。
+                if (tunnelRetryGate.onTunnelFailure { val base = sourceBase; base != null && !tunnelMissing(base) }) check()
             } catch (e: Exception) {
                 // IllegalStateException("HTTP <状态码>") 等的 message 才是可定位的原因，
                 // 只显示异常类名会丢掉它（1.8.0 的「IllegalStateException」即此坑）。
@@ -263,16 +292,12 @@ class UpdateManager(
     /** 自托管源在 tailnet 上而内嵌节点未就绪：不可直连（ts.net 公网不可解析）。 */
     private class TunnelNotReady : IllegalStateException("tunnel not ready")
 
-    /** 隧道未就绪导致检查失败后置位；隧道连上（NativeShell 观察 tunnel 状态）自动补查。 */
-    @Volatile
-    private var tunnelRetryPending = false
+    /** 隧道未就绪失败的补查登记（见 [TunnelRetryGate]）。 */
+    private val tunnelRetryGate = TunnelRetryGate()
 
     /** 隧道连上时调用：有待补查则立即重查（用户点检查时隧道未就绪也能自动恢复）。 */
     fun onTunnelConnected() {
-        if (tunnelRetryPending) {
-            tunnelRetryPending = false
-            check()
-        }
+        if (tunnelRetryGate.onTunnelConnected()) check()
     }
 
     /** GitHub 模式：latest Release 的 tag 与资产名 → UpdateInfo；不可达抛异常。 */
