@@ -142,7 +142,7 @@ sections:
         反向验证新建/改动的测试确实能「咬」（变异演练，只在 worktree 临时改动并用 try/finally 复原，不留痕）。
         步骤（命令已固化）：python 在内存保存原文件，先临时把 BotChatPage.kt 的 `if (collapsibleToggleEnabled) onToggleCollapse?.invoke()` 换成 `if (!expanded && collapsibleToggleEnabled) onToggleCollapse?.invoke()` → 跑 `npx vitest run scripts/android-collapse-toggle-hitarea.test.mts` 必须非 0（失败）；finally 还原并读回断言与原文完全一致；再把 chat-rich.ts 的 `!input.interactiveTarget &&` 换成 `true &&` → 跑 `npx vitest run src/renderer/pixel/chat-rich.test.ts` 必须非 0；finally 还原并断言一致；日志 `/tmp/chat-tap-toggle-collapse/mut-android.log`、`mut-electron.log`（0600）。通过输出 `CTTC_T3_MUTATION_RED_OK` 与 `CTTC_T3_OK`。若任一变异未红，说明对应测试没牙，停手回报、不改测试凑数。
         基线实跑（实现前）：命令 rc=1，python 报 `AssertionError: ('android old count', 0)`（旧代码没有该片段，无法变异；实现后应绿）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-chat-tap-toggle-collapse
