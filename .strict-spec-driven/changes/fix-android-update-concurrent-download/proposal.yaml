@@ -1,0 +1,26 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-android-update-concurrent-download
+  status: proposed
+  lane: light
+summary:
+  what:
+    - Android 更新「检查/下载」并发竞态修复：`UpdateDownloader.download` 加同实例互斥（`@Synchronized`），两个下载调用串行化（后到者等先到者结束；进入时正式 APK 已校验就绪就 `return apkFile`，不再取回、不再写 `.part`）；`UpdateManager` 的 `check()`/`download()` 加 `@Synchronized` 并在 `updateOperationBusy(state)`（CHECKING 或 DOWNLOADING）时忽略新请求；检查线程 outcome=AVAILABLE 时在同一把锁里置 `AVAILABLE` 并调用 `download()`，不再把正在下载的状态改回 AVAILABLE。
+    - 证据（`~/.local/share/dsh-handoff/fix-android-update-concurrent-download/evidence/impl/`）：新增并发回归测试修复前红（`red-before-fix.log`）修复后绿（`t1-core-green.log`）；`:app:testDebugUnitTest` 含新增 `UpdateOperationBusyTest` 全过（`t1-app-green.log`）；t1/t2 门日志。
+  why:
+    - 1.28.3 自审 S-1（铁匠非独立；原文 `release-1.28.3-candidate/final-security-review/tiejian-final-review.md:29`）：「两个下载线程可能同时写一个 `.part`（旧问题，本次没改）。两次检查重叠时，后一次会把状态改回 AVAILABLE，从而绕过『正在下载』的判断……最坏情况：一个线程校验通过并改名后，另一个线程还在往同一个文件里写，留下损坏的『已就绪』安装包。系统安装器会因签名不符拒绝它，不会装上坏包，但用户会卡在装不上。」dev `9c95aafc` 代码核实：`UpdateManager.check()` 只拦 `state == State.DOWNLOADING`（不拦 `CHECKING`）；`download()` 的「检查-置位」非原子；检查线程先 `state = State.AVAILABLE` 再调 `download()`；`UpdateDownloader.download()` 无互斥。破坏 `android-app#update-download-resume` 的「完整 SHA-256 通过才改名可安装 / 已就绪不回退」在并发下的保证。
+scope:
+  in:
+    - '`android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt`：`fun download(info, onProgress)` 加 `@Synchronized`（同一实例互斥；签名、默认参数、可见性不变），KDoc 补一句并发口径；其它逻辑（Range/If-Range、200/206/416 判定、至多一次从头重下、完整 SHA 校验、改名、清理、回调）一字不改。'
+    - '`android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt`：新增顶层 `internal fun updateOperationBusy(state: UpdateManager.State): Boolean = state == UpdateManager.State.CHECKING || state == UpdateManager.State.DOWNLOADING`；`check()`、`download()` 各加 `@Synchronized` 且开头 `if (updateOperationBusy(state)) return`；检查线程 `AVAILABLE` 分支改为 `synchronized(this@UpdateManager) { availableVersion = info!!.version; state = State.AVAILABLE; download() }`（`download` 同锁可重入）；注释同步「检查或下载进行中不重复检查/下载，防状态覆盖与并发写文件」。'
+    - 测试：`android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt` 新增 `concurrentDownloadsDoNotWriteTheSamePartTwice`（两线程同实例同目录 `download(info)`：首个 `streamFetch` 用 `CountDownLatch` 卡住，第二线程在场后放行；断言最大并发取回数 1、取回次数 1、两个调用都成功、正式 APK 内容正确可安装、目录只剩正式 APK）；新建 `android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateOperationBusyTest.kt`：`busyBlocksCheckAndDownload`——`updateOperationBusy` 对 CHECKING/DOWNLOADING 为 true，IDLE/UP_TO_DATE/AVAILABLE/READY_TO_INSTALL/FAILED 为 false。
+    - 证据 `~/.local/share/dsh-handoff/fix-android-update-concurrent-download/evidence/impl/`：`red-before-fix.log`（只加测试未加修复时失败）、`t1-core-green.log`、`t1-app-green.log`、t1/t2 门日志与 XML；实施偏差 `evidence/impl/scripts/deviations.md`。
+  out:
+    - 不改 `HttpSocket.kt`、`UpdateCheck.kt`、`SettingsScreen.kt`、`UpdateDownloaderTest.kt`、`android/tstunnel`、Gradle 构建文件、`AndroidManifest.xml`、资源；不改 `.part`/`.part.meta`/`.part.resume`/`.sha256` 磁盘约定与下载协议；不改安装/通知/权限流程；不新增依赖。
+    - 不修 1.28.3 其它残余（S-2 换源/重传 ETag 变化从头下、S-3 归档带入用户名路径、S-4 路线图标 complete、真机熄屏/断网续传验收、三平台安装包安装；`pixel-offline.test.ts` 60s、`pixel-chat-ops` `waitForTimeout(1500)`、偶发项）；不发版、不动别群 candidate worktree。
+unchanged_behavior:
+  - 单线程/无并发路径行为不变：检查更新的触发与结果、自动下载、状态流转与界面提示、下载的请求头与 200/206/416 判定、至多一次从头重下与提示、完整 SHA 校验与改名、失败文案、`autoPromptUsed` 通知一次、`tunnelRetryPending` 补查（隧道失败时才置位，当时状态为 FAILED/READY_TO_INSTALL，不会被新拦截吞掉）全部照旧。
+  - 口径：L1 light（跳方案预审、保留铁匠实现评审）；`config.yaml` 622B 与 per-change 590B（sha `b151f051…`）不动；基线 dev `9c95aafc` 下 vitest 190/2733、Android core **158 文件 / 1628 条**（原 1627 + 新 1 条）/0 失败、Go 5、像素 6 项；`:app:testDebugUnitTest` 原 45 条 + 新 1 条 = 46 条全过。
