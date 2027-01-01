@@ -1056,6 +1056,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/passive-effect-sleep-effect-preact-afternextfram-cd248d.yaml
+    wait-ms-flush-n-raf-passive-effect-load1-4-waitu-825a7a:
+      title: 靠固定墙钟等待（wait(ms)、flush(n)）等 rAF / passive effect / 化身走位 / 过渡帧的组件测试，在全量并行回归（load1≈4）下会误红；修法是改条件等待（waitUntil 等到断言成立）或用例内接管 requestAnimationFrame + performance.now 假时钟逐帧 pump——接管前必须先等前一步的 effect 真正落定（如 waitUntil(scale===6)），否则注入/负载下 retarget 走首进直接切、过渡根本不播；pump 要异步让出宏任务接 effect / paint 链
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/wait-ms-flush-n-raf-passive-effect-load1-4-waitu-825a7a.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1412,6 +1417,13 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/per-change-dff179.yaml
+    at-index-it-i-10-it-describe-valueerror-find-len-736106:
+      title: |-
+        门命令里按字面定位用例体（如 at.index("
+          it(", i+10) 找下一个 it）对 describe 块最后一个用例必挂 ValueError——基点即挂、与实施无关；写门用 find + 找不到取 len 兜底，并在派单前对基点原样空跑一次静态段。实施者遇门命令确定性缺陷：不自改门、把能做的做完（探针 / 实施 / 提交）后停手报架构师 modify；门失败若红的是范围外的同类用例，同样停手回报由架构师裁定扩范围（modify）而不是记偶发重挂
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/at-index-it-i-10-it-describe-valueerror-find-len-736106.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
