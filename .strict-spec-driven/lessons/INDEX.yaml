@@ -1429,6 +1429,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/at-index-it-i-10-it-describe-valueerror-find-len-736106.yaml
+    waituntil-index-caec7f:
+      title: 门命令按字面在用例段内定位断言锚点前，先断言该字面出现的次数：同一断言在 waitUntil 内外各出现一次时，index 取到内部那条，后续位置断言必挂
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/waituntil-index-caec7f.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

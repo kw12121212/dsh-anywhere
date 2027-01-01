@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: waituntil-index-caec7f
+  title: 门命令按字面在用例段内定位断言锚点前，先断言该字面出现的次数：同一断言在 waitUntil 内外各出现一次时，index 取到内部那条，后续位置断言必挂
+category: tooling
+status: active
+created_at: '2027-01-01T16:59:07.801Z'
+updated_at: '2027-01-01T16:59:07.801Z'
+context: 'fix-test-assertion-strength 的 t1 门命令契约段：要在「化身到达终点」用例里断言 await wait(200) 插在 waitUntil 之后、外部 expect(...toMatchObject({ cell: target, moving: false })) 之前；架构师用 seg.index(needle) 定位那条外部断言。'
+observation: 该 needle 在用例段里出现 2 次（waitUntil 回调内 :5542、外部 :5545），index 取到内部那条，于是 k 落进 waitUntil 块、idx200 > k，断言 w < idx200 < k 对任何正确实现都不成立（只读模拟取证 evidence/baseline/t1-contract-defect.md）。程序员按规矩停手报 modify（da5bb555：seg.count(needle) == 2 + rindex），未自改。
+takeaway: 门命令里用 str.index / find 按字面定位「某条断言」做位置断言时，先 assert seg.count(needle) == N 写明期望次数，再按语义选 index（第一次）或 rindex（最后一次）；同一断言常在 waitUntil / meets 回调内外各写一次。写门者在派单前对基点或模拟实现空跑一次契约段（上一单 lesson 已要求），这类错误会在那一跑暴露。
+applies_when: 在 tasks.yaml 门命令的 python 契约段里用子串定位某条 expect / 某行代码的位置，并对其前后顺序做断言时
+occurrences:
+  - origin: dsh-anywhere / fix-test-assertion-strength t1 门缺陷（程序员发现、架构师 modify da5bb555）
+    date: '2027-01-02'
+    evidence: tasks.yaml t1 命令第 43–45 行；~/.local/share/dsh-handoff/fix-test-assertion-strength/evidence/baseline/t1-contract-defect.md；src/renderer/pixel/PixelShell.test.tsx:5542/:5545
