@@ -49,7 +49,10 @@ class UpdateDownloader(
     /** 资产请求得到非 200/206 状态。 */
     private class HttpStatus(val code: Int) : IOException("HTTP $code")
 
-    /** 下载并校验 [info] 的 APK；成功返回已校验的 APK 文件（已校验过则直接返回）。 */
+    /** 下载并校验 [info] 的 APK；成功返回已校验的 APK 文件（已校验过则直接返回）。
+     *  同一实例同一时刻只跑一个下载：并发调用串行化，后到者进入时正式 APK 已就绪则直接返回，
+     *  不再取回、不与前者同写一份 .part（fix-android-update-concurrent-download）。 */
+    @Synchronized
     fun download(info: UpdateCheck.UpdateInfo, onProgress: (done: Long, total: Long) -> Unit = { _, _ -> }): File {
         dir.mkdirs()
         val apkFile = File(dir, info.apkAsset)

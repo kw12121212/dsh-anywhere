@@ -6,6 +6,9 @@ import java.io.OutputStream
 import java.net.SocketException
 import java.nio.file.Files
 import java.security.MessageDigest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import kotlin.test.AfterTest
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
@@ -282,6 +285,50 @@ class UpdateDownloaderResumeTest {
             .download(info.copy(manifestSha256 = null, size = apkSize))
         assertContentEquals(apkBytes, apk.readBytes())
         assertEquals(setOf(apkName, "$apkName.sha256"), dir.list()!!.toSet())
+    }
+
+    /** 同一实例两个线程同时 [UpdateDownloader.download]：后到者等先到者结束，不再取回、不写同一份 .part
+     *  （fix-android-update-concurrent-download；旧代码两个线程各取回一次、同时写 .part）。 */
+    @Test
+    fun concurrentDownloadsDoNotWriteTheSamePartTwice() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val fetches = AtomicInteger()
+        val active = AtomicInteger()
+        val maxActive = AtomicInteger()
+        val d = UpdateDownloader(
+            dir,
+            streamFetch = { _, _, onHead, _ ->
+                fetches.incrementAndGet()
+                val now = active.incrementAndGet()
+                maxActive.updateAndGet { maxOf(it, now) }
+                entered.countDown()
+                try {
+                    release.await(5, TimeUnit.SECONDS)
+                    val sink = onHead(StreamHead(200, apkSize, null, etag, modified))!!
+                    sink.write(apkBytes)
+                } finally {
+                    active.decrementAndGet()
+                }
+            },
+        ) { name -> "https://updates.test/$name" }
+        val results = arrayOfNulls<Result<File>>(2)
+        val threads = listOf(0, 1).map { i ->
+            Thread {
+                results[i] = runCatching { d.download(info) }
+            }
+        }
+        threads[0].start()
+        assertTrue(entered.await(5, TimeUnit.SECONDS), "线程 A 应已进入取回")
+        threads[1].start()
+        Thread.sleep(300)
+        release.countDown()
+        threads.forEach { it.join(10_000) }
+        threads.forEachIndexed { i, t -> assertFalse(t.isAlive, "线程 ${'A' + i} 应在 10 秒内结束") }
+        assertEquals(1, maxActive.get(), "同一时刻只应有一个线程在取回")
+        assertEquals(1, fetches.get(), "正式 APK 已就绪时后到者不应再取回")
+        val apks = results.map { it!!.getOrThrow() }
+        apks.forEach { assertInstallable(it) }
     }
 
     @Test

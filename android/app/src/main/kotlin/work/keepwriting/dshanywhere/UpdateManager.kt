@@ -31,6 +31,11 @@ import java.net.URL
 internal fun updateResumeRestartNotice(): String =
     tr("无法断点续传，已从头重新下载", "Could not resume; restarting the download from the beginning")
 
+/** 检查或下载进行中：此间的检查 / 下载请求一律忽略，防状态被覆盖与并发写同一个 .part
+ *  （fix-android-update-concurrent-download）。 */
+internal fun updateOperationBusy(state: UpdateManager.State): Boolean =
+    state == UpdateManager.State.CHECKING || state == UpdateManager.State.DOWNLOADING
+
 /**
  * 自更新管理器（android-self-update）：默认 GitHub API 匿名查询（直连不经隧道——
  * github.com 非 tailnet 目标）；配置了「应用更新源」后改走自托管 latest.json 契约
@@ -199,10 +204,11 @@ class UpdateManager(
         check()
     }
 
-    /** 检查更新（后台线程调用；下载中不重复检查，防状态覆盖与并发写文件）；
+    /** 检查更新（后台线程调用；检查或下载进行中不重复检查，防状态覆盖与并发写文件）；
      *  发现新版本自动转入下载，无需用户再点。 */
+    @Synchronized
     fun check() {
-        if (state == State.DOWNLOADING) return
+        if (updateOperationBusy(state)) return
         clearResumeRestart()
         state = State.CHECKING
         Thread {
@@ -223,11 +229,12 @@ class UpdateManager(
                 val ready = downloader.readyApk(currentVersionCode())
                 when (UpdateCheck.afterCheck(info?.version, ready?.first)) {
                     UpdateCheck.CheckOutcome.READY -> restoreReady()
-                    UpdateCheck.CheckOutcome.AVAILABLE -> {
+                    UpdateCheck.CheckOutcome.AVAILABLE -> synchronized(this@UpdateManager) {
                         availableVersion = info!!.version
                         state = State.AVAILABLE
                         // 发现新版本即自动下载（含启动自动检查与隧道恢复补查），
-                        // 下载完成后仍由用户确认安装。
+                        // 下载完成后仍由用户确认安装。置状态与转入下载在同一把锁内完成，
+                        // 不把正在下载的状态改回 AVAILABLE（download 同锁可重入）。
                         download()
                     }
                     UpdateCheck.CheckOutcome.UP_TO_DATE -> state = State.UP_TO_DATE
@@ -303,10 +310,11 @@ class UpdateManager(
         return UpdateCheck.fromManifest(parsed, currentVersionCode())
     }
 
-    /** 下载新版本 APK（后台线程执行；支持 Range 断点续传；已在下载则忽略）。 */
+    /** 下载新版本 APK（后台线程执行；支持 Range 断点续传；检查或下载进行中则忽略，防状态覆盖与并发写文件）。 */
+    @Synchronized
     fun download() {
         val info = currentInfo ?: return
-        if (state == State.DOWNLOADING) return
+        if (updateOperationBusy(state)) return
         // tailnet 更新源必须等隧道就绪（直连 ts.net 必失败）
         val base = sourceBase
         if (base != null) {
