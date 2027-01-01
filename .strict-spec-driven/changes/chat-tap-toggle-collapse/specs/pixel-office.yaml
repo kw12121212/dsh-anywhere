@@ -1,0 +1,29 @@
+schema: strict-spec-driven/delta-spec/v1
+schema_version: 1
+artifact_type: delta_spec
+schema_file: templates/strict-spec-driven/schemas/delta-spec.yaml
+target_spec: pixel-office
+operations:
+  ADDED:
+    pixel-office-long-message-toggle:
+      strength: MUST
+      statement: 像素办公室聊天（群聊与私聊）中的长文本消息（超过 1200 字符）默认只显示前 1200 字符与「阅读全文」入口，点击「阅读全文」或「收起」按钮或点击消息正文区域都在完整内容与折叠预览间切换：折叠态点正文展开、展开态点正文收起；点一次按钮或点一次正文只切换一次（不因事件冒泡叠加抵消），按钮带 aria-expanded 状态且文案仍为「阅读全文」/「收起」；短消息（<=1200 字符）点按正文无效果且不显示该按钮；点按消息内的工具步骤按钮、图片缩略图/灯箱关闭、附件或加载图片按钮、复选框、输入控件、链接或 sandbox iframe 等交互元素不触发切换；选中文字（非空选区）或拖拽（按下与抬起位移超过 6px）不触发切换；工具步骤折叠、图片放大、沙箱 iframe 等原有行为与中英文案不变。
+      scenarios:
+        pixel-long-message-body-tap-toggle:
+          - GIVEN: 像素办公室私聊或群聊中有一条超过 1200 字符的长文本消息和一条短消息
+          - WHEN: 用户点按长消息正文区域（不点按钮）展开，再点按正文区域收起；随后点按短消息正文
+          - THEN: 第一次点按显示完整文本且按钮变为「收起」（aria-expanded 为 true），第二次点按回到折叠预览且按钮变回「阅读全文」（aria-expanded 为 false），与点按钮效果一致；短消息点按无变化且不显示该按钮
+        pixel-long-message-button-toggles-once:
+          - GIVEN: 像素办公室聊天中有一条折叠的长文本消息
+          - WHEN: 用户点按「阅读全文」按钮，再点按「收起」按钮
+          - THEN: 每次只切换一次（不因事件冒泡叠加撤销），完整文本显示后回到折叠；按钮 aria-expanded 随之在 true/false 间切换
+        pixel-long-message-inner-controls-no-toggle:
+          - GIVEN: 像素办公室聊天中的长文本消息带有工具步骤、图片缩略图、任务列表或 sandbox iframe，并处于折叠或展开态
+          - WHEN: 用户点按工具步骤切换按钮、图片缩略图、复选框、输入控件或 iframe 区域
+          - THEN: 仅执行该控件原有动作（展开/收起工具步骤、打开/关闭图片灯箱、切换复选框等），长文本的展开/收起状态不变
+        pixel-long-message-selection-and-drag-no-toggle:
+          - GIVEN: 像素办公室聊天中的长文本消息处于折叠态
+          - WHEN: 用户拖选消息内文字后松开鼠标点击，或按住消息正文拖动超过 6px 后松开
+          - THEN: 选中的文字保留，长文本保持折叠不切换
+  MODIFIED: {}
+  REMOVED: {}

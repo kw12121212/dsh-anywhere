@@ -1,0 +1,38 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: chat-tap-toggle-collapse
+approach:
+  - 1. Android 气泡点击改为条件由「!expanded && 可切换」变成「可折叠且传了切换回调」：在 BotChatPage.kt 的 MessageBubble 与 RoomChatPage.kt 的 RoomMessageBubble 各加 val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible；combinedClickable 的 onClick = { if (collapsibleToggleEnabled) onToggleCollapse?.invoke() }，onClickLabel = if (collapsibleToggleEnabled) (if (expanded) tr("收起", "Collapse") else tr("展开全文", "Expand full text")) else null，role = if (collapsibleToggleEnabled) Role.Button else null；两页同时补 import androidx.compose.ui.semantics.Role；onLongClick 保持 onLongClick = { if (!LinkLongPress.recent()) onLongPress() } 不变；页面级 collapseState.toggle(row.key) 本来就双向切换，不改状态管理。
+  - 2. Android 子控件不误触依据：消息正文里的链接（Text LinkAnnotation 内部走 foundation 的 combinedClickable 子节点）、代码块复制/表格展开（Modifier.clickable）、展开/收起整行按钮（clickable Row）、群聊「阅读全文」（TextButton）以及任务详情气泡外的按钮都是气泡内独立 clickable；Compose 在 Main 轮由子节点先消费点击，外层气泡 combinedClickable 的 up 被消费后不触发 onClick。长按由 combinedClickable 自己的 onLongClick 触发且不会回调 onClick；长按链接仍由既有 LinkLongPress.recent() 抑制长按菜单。用 scripts/android-collapse-toggle-hitarea.test.mts 结构断言锁定两页的 onClick/collapsibleToggleEnabled/onClickLabel/role/onLongClick 以及旧守卫 !expanded 已不存在、短消息与无回调条件仍存在。
+  - 3. Electron 像素聊天：chat-rich.ts 增加常量 RICH_TOGGLE_IGNORE_SELECTOR = 'button, a, input, select, textarea, label, summary, iframe, [role="button"], [role="link"], [role="checkbox"], [contenteditable="true"]'、RICH_TAP_DRAG_TOLERANCE_PX = 6 与纯函数 shouldToggleRichTextOnClick({ collapsible, interactiveTarget, selectionText, pointerDistance })（仅 collapsible 为真、非交互目标、selectionText.trim() 为空、pointerDistance <= 6 时返回 true）。RichMessage.tsx 在 .pixel-rich 根节点挂 onPointerDown 记录 {x,y} 与 onClick：用 (event.target as Element | null)?.closest(RICH_TOGGLE_IGNORE_SELECTOR) 判交互元素、window.getSelection()?.toString() 判选区、与起点的欧氏距离判拖拽；满足 shouldToggle 时 setExpandedText(v => !v)；「阅读全文/收起」按钮增加 aria-expanded={expandedText}，其余文案与结构不变。
+  - 4. 测试：Android 沿用本项目「:app 无 Compose 单测环境、用 scripts 结构断言锁定端侧契约」的既有做法，更新 scripts/android-collapse-toggle-hitarea.test.mts 第二个用例为新契约并补充无障碍标签断言，第一用例的整行 48dp Role.Button 断言保留。Electron 在 chat-rich.test.ts（node 环境）用纯函数覆盖判定分支（可折叠+正文+无选区+不拖动→true；短消息/不可折叠→false；交互元素→false；非空选区→false；位移超 6px→false；阈值内→true）；RichMessage.test.tsx（happy-dom）做真实 DOM 行为：长文本默认折叠、点正文展开、再点正文收起、点按钮只切一次且 aria-expanded 变化、点工具步骤/图片缩略图不切换长文、选中文字不切换、拖拽不切换、短消息点正文不切换、iframe/复选框不切换。按老板口径普通变更只跑 typecheck + 单测/结构测试，完整 e2e 留发版前。
+decisions:
+  bubble-tap-reuses-existing-toggle:
+    decision: Android 气泡 Surface 的 combinedClickable 只在可折叠且传了切换回调时（val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible）调用 onToggleCollapse，双向切换沿用页面级 CollapseState.toggle(row.key)，不新增状态、不持久化。
+    rationale: CollapseState.toggle 已由 android/core 的 MessageCollapseTest 覆盖；保持「仅内存态、切出重进恢复默认折叠、滚动保持」的既有语义（android-client 的 pure-logic-in-core 推荐纯逻辑在 core；本变更不新增纯逻辑，沿用现有 core 逻辑），故无需新增 core 代码或在 app 另写一份判定。
+  bubble-a11y-action-label:
+    decision: 可折叠气泡的 combinedClickable 增加 onClickLabel（展开态 tr("收起", "Collapse")，折叠态 tr("展开全文", "Expand full text")）与 role = Role.Button；不可折叠或未传回调时为 null；复用既有双语文案，不新增 i18n 字符串。
+    rationale: android-client 的 a11y-touch-desc-shape 推荐可点元素有双语可读描述与足够热区；气泡本身已是整块 combinedClickable，补上动作名与按钮角色使读屏与自动化语义可核验，并沿用既有按钮的「展开全文/收起」用词。
+  bubble-inner-controls-no-extra-guard:
+    decision: 气泡 onClick 不额外按点击位置或时间窗拦截链接/子按钮，依赖 Compose 子 clickable 在 Main 轮消费点击的默认语义；长按保持既有 onLongClick = { if (!LinkLongPress.recent()) onLongPress() }。
+    rationale: 消息内链接（Text LinkAnnotation 内部 combinedClickable）、代码块复制/表格展开（clickable）、展开/收起行（clickable Row）、群聊阅读全文（TextButton）都是子 clickable，父 combinedClickable 收不到已消费的 up；时间窗会误吞紧随其后的正常气泡点按且难以测试。
+  desktop-click-guards:
+    decision: Electron 像素版在 .pixel-rich 根节点处理点按：pointerdown 记录起点；click 时对 event.target 做 closest(RICH_TOGGLE_IGNORE_SELECTOR) 判交互元素、window.getSelection() 判非空选区、与起点的欧氏距离判拖拽（>6px），三者都通过且 isLong 时才 setExpandedText(v => !v)；判定抽为 chat-rich.ts 纯函数 shouldToggleRichTextOnClick。
+    rationale: 老板要求点击整条消息切换且长按/选中不改；桌面惯用法是点击与选择/拖拽区分；纯函数便于 vitest 单测，并遵守 frontend-dependencies 的 renderer-ui-framework-preact（Preact UI 与其 .ts/.tsx 计入覆盖）。
+  desktop-button-aria-expanded:
+    decision: 「阅读全文/收起」按钮补 aria-expanded={expandedText}，不改文案与其他结构。
+    rationale: 让无障碍状态可由 DOM 断言核验（老板要求无障碍语义可验证），不新增可见文案与 i18n。
+alternatives:
+  - option: 只改 Android，不改 Electron 像素版
+    reason: 老板原话用「对话里的展开和收起功能」通称，Electron 像素聊天也有同一功能；只改 Android 会让桌面端同一交互不一致。经典桌面无聊天界面已核对，不涉及。
+  - option: 在 .pixel-chat__row 整行（含发言者名）上监听点击
+    reason: 会让点击发言者名/空白也切换，并被行内附件按钮、加载图片按钮、下载按钮误触；改为在 RichMessage 的 .pixel-rich 正文区域处理并把交互元素纳入忽略选择器，边界更清晰。
+  - option: 用时间窗（类似 LinkLongPress）拦截链接点按，或在气泡 onClick 里自行按坐标判定
+    reason: 时间窗会误吞正常点按且难以单测；Compose 子 clickable 消费语义已足够，且在既有实现下消息内链接/按钮行为正常。
+risks:
+  - Android 无 Compose 自动化测试环境，点按/长按手势只能由结构断言与 :app 编译/单测锁定；真实手势（长按不切换、点链接不切换、点按钮只切一次）无自动化行为测试，需实施后真机/模拟器人工核验或留发版前验证。
+  - happy-dom 对 window.getSelection 与 PointerEvent 支持有限，DOM 测试可能需 mock window.getSelection 或直接测纯函数；实施时先验证环境再写 DOM 用例，避免写出恒真的断言。
+  - 气泡 combinedClickable 增加 role=Role.Button 可能改变 TalkBack 合并语义（把气泡内容当按钮）；只对可折叠气泡设置并核对子按钮既有 contentDescription/stateDescription 仍在，必要时在实现评审用真机/模拟器确认。
+  - dev 正被 1.28.4 发布冻结，归档合 dev 须等解冻并基于最新 dev 重跑门禁；期间其它分支合入可能导致 vitest 条数变化，按实际更新计数，不放宽断言。
