@@ -1,0 +1,210 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-android-update-concurrent-download
+sections:
+  Implementation:
+    reproduce-and-fix-concurrent-download:
+      text: |
+        实施本单（先读 proposal/design/tasks 与 `/strict-spec-apply`）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-android-update-concurrent-download`，分支 `fix-android-update-concurrent-download`，基点 dev `9c95aafc`（= origin/dev）。证据目录 `~/.local/share/dsh-handoff/fix-android-update-concurrent-download/evidence/impl/`（下称 `$EI`）；门用草稿目录 `/tmp/android-update-lock`。
+
+        缺陷（1.28.3 自审 S-1）：两次检查更新重叠时，后一次检查线程把 `state` 设回 `AVAILABLE` 再调 `download()`，绕过「正在下载」判断；`check()` 只拦 `DOWNLOADING` 不拦 `CHECKING`；`download()` 的守卫非原子；`UpdateDownloader.download()` 无互斥 → 两个线程同写一个 `.part`，最坏留下损坏的「已就绪」APK。
+
+        步骤：
+        1. 基线树净。**先写会红的回归测试（只加测试，不动产品代码）**：在 `android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt` 里加 `@Test fun concurrentDownloadsDoNotWriteTheSamePartTwice()`（在类内新建本地 `UpdateDownloader`，不要复用共享 `requests` 夹具）：`CountDownLatch entered/release` + `AtomicInteger fetches/active/maxActive`；本地 `streamFetch` 里 `fetches.incrementAndGet()`、`active.incrementAndGet()`、`maxActive.updateAndGet { maxOf(it, now) }`、`entered.countDown()`、`release.await(5, TimeUnit.SECONDS)`，然后 `val sink = onHead(StreamHead(200, apkBytes.size.toLong(), null, etag, modified))!!`、`sink.write(apkBytes)`，`finally { active.decrementAndGet() }`；线程 A 调 `d.download(info)` → 等 `entered.await(5, TimeUnit.SECONDS)` → 起线程 B 也调 `d.download(info)` → `Thread.sleep(300)` → `release.countDown()` → `join(10_000)` 两线程并断言未存活（异常收到各自结果变量）。断言：`maxActive.get() == 1`、`fetches.get() == 1`、两结果都成功且 `assertInstallable(apk)`（内容=apkBytes、目录只剩 apkName）。**旧代码应红**（B 在 A 持有时进入取回：maxActive=2、fetches=2）；`set +e` 跑 `android/gradlew -p android/core test --tests 'work.keepwriting.core.UpdateDownloaderResumeTest'`（先 export `JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem`、`ANDROID_HOME=$HOME/Android/Sdk`、`ANDROID_SDK_ROOT=$HOME/Android/Sdk`）把完整输出落 `$EI/red-before-fix.log`（该日志应含新测试名与 `BUILD FAILED`，不得含 `BUILD SUCCESSFUL`）。
+        2. **最小修复**：
+           - `android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt`：`fun download(info, onProgress)` 前加 `@Synchronized`（全文件唯一一处；方法体、签名、默认参数、除注释外逻辑一字不改）；KDoc 补一句「同一实例同一时刻只跑一个下载，并发调用串行化，进入时正式 APK 已就绪直接返回」。
+           - `android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt`：新增顶层 `internal fun updateOperationBusy(state: UpdateManager.State): Boolean = state == UpdateManager.State.CHECKING || state == UpdateManager.State.DOWNLOADING`；`check()` 与 `download()` 前各加 `@Synchronized`（共 2 处）且各自开头 `if (updateOperationBusy(state)) return`；检查线程 `UpdateCheck.CheckOutcome.AVAILABLE` 分支改为 `synchronized(this@UpdateManager) { availableVersion = info!!.version; state = State.AVAILABLE; download() }`（`download` 同锁可重入）；注释同步「检查或下载进行中不重复检查/下载，防状态覆盖与并发写文件」。
+           - `android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateOperationBusyTest.kt`（新建，JUnit5）：`@Test fun busyBlocksCheckAndDownload()`——`updateOperationBusy(CHECKING)` 与 `DOWNLOADING` 为 true；`IDLE / UP_TO_DATE / AVAILABLE / READY_TO_INSTALL / FAILED` 为 false。
+        3. 重跑绿证据：`android/gradlew -p android/core test --tests 'work.keepwriting.core.UpdateDownloaderResumeTest'` → `$EI/t1-core-green.log`（`BUILD SUCCESSFUL`；XML 1 个类、**15 条**、0 失败、含新测试名）；`android/gradlew -p android :app:testDebugUnitTest` → `$EI/t1-app-green.log`（`BUILD SUCCESSFUL`；`UpdateOperationBusyTest` ≥1 条；合计 **≥46 条**、0 失败。缺 `android/app/libs/tstunnel.aar` 时先 `cp $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/`，该目录 gitignore 不进提交）。
+        4. 偏差写 `$EI/scripts/deviations.md`；提交只暂存本单 4 个文件 + change 目录（禁 `git add -A`）；`apply` 标 `reproduce-and-fix-concurrent-download` complete 后**原样**跑 t1 门命令（应得 `AUL_STATIC_OK` 与 `AUL_T1_OK`）。
+        5. **t2 门**：`apply` 标 `final-gate` complete → 按团队规矩等窗（五项 ×5 采样 + 起跑再核，不放宽）→ 原样跑 t2 命令（per-change 590B 无 e2e；期望 vitest 190/2733、core **158 文件/1628 条/0 失败**、Go 5、像素 6 项、verify 2/2）→ `AUL_T2_FINAL_OK`。失败或等不到窗停手留证回报；最多一次重跑须我裁决。
+        6. 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS 全过 → 回报；**不归档 / 不合 dev / 不清理 worktree**（等铁匠实现评审）。
+      status: complete
+      command: |
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-update-concurrent-download
+        D=/tmp/android-update-lock
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-android-update-concurrent-download/evidence/impl
+        mkdir -p "$EI"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        python3 - <<'PY'
+        import re, subprocess
+        base = '9c95aafc'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+         'android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt',
+         'android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt',
+         'android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt',
+         'android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateOperationBusyTest.kt',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-android-update-concurrent-download/')]
+        assert not extra, extra
+        dd = open('android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt').read()
+        old_dd = subprocess.run(['git', 'show', f'{base}:android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt'], capture_output=True, text=True, check=True).stdout
+        sig = 'fun download(info: UpdateCheck.UpdateInfo, onProgress: (done: Long, total: Long) -> Unit = { _, _ -> }): File {'
+        assert dd.count(sig) == 1, dd.count(sig)
+        i = dd.index(sig)
+        before = dd[max(0, i - 140):i]
+        assert '@Synchronized' in before, before
+        def strip(s):
+            s = re.sub(r'/\*.*?\*/', '', s, flags=re.S)
+            s = re.sub(r'//[^\n]*', '', s)
+            lines = [re.sub(r'@Synchronized[ \t]*', '', ln) for ln in s.splitlines()]
+            return '\n'.join(ln for ln in lines if ln.strip())
+        assert strip(dd) == strip(old_dd), 'UpdateDownloader 仅允许加 @Synchronized 与注释'
+        um = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt').read()
+        assert um.count('@Synchronized') == 2, um.count('@Synchronized')
+        assert um.count('updateOperationBusy(') >= 3, um.count('updateOperationBusy(')
+        assert 'fun updateOperationBusy(state: UpdateManager.State): Boolean' in um
+        assert ('State.CHECKING || state == UpdateManager.State.DOWNLOADING' in um) or ('State.DOWNLOADING || state == UpdateManager.State.CHECKING' in um)
+        assert 'synchronized(this@UpdateManager)' in um
+        for f in ('android/core/src/main/kotlin/work/keepwriting/core/HttpSocket.kt',
+                  'android/core/src/main/kotlin/work/keepwriting/core/UpdateCheck.kt',
+                  'android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt',
+                  'android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderTest.kt'):
+            assert subprocess.run(['git', 'diff', '--quiet', base, '--', f]).returncode == 0, f
+        t = open('android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt').read()
+        assert 'fun concurrentDownloadsDoNotWriteTheSamePartTwice()' in t
+        at = open('android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateOperationBusyTest.kt').read()
+        assert 'fun busyBlocksCheckAndDownload()' in at
+        print('AUL_STATIC_OK')
+        PY
+        test -s "$EI/red-before-fix.log"
+        grep -q 'concurrentDownloadsDoNotWriteTheSamePartTwice' "$EI/red-before-fix.log"
+        grep -q 'BUILD FAILED' "$EI/red-before-fix.log"
+        if grep -q 'BUILD SUCCESSFUL' "$EI/red-before-fix.log"; then echo AUL_RED_NOT_RED; exit 1; fi
+        rm -rf android/core/build/test-results/test
+        android/gradlew -p android/core test --tests 'work.keepwriting.core.UpdateDownloaderResumeTest' > "$EI/t1-core-green.log" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$EI/t1-core-green.log"
+        python3 - <<'PY'
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no xml'
+        t = f = 0
+        names = []
+        for x in files:
+            r = ET.parse(x).getroot()
+            t += int(r.get('tests', 0)); f += int(r.get('failures', 0)) + int(r.get('errors', 0))
+            names += [c.get('name', '') for c in r.iter('testcase')]
+        print('RESUME_XML', len(files), t, f)
+        assert len(files) == 1 and t == 15 and f == 0, (len(files), t, f)
+        assert any('concurrentDownloadsDoNotWriteTheSamePartTwice' in n for n in names), names[:3]
+        PY
+        test -d android/app/libs || mkdir -p android/app/libs
+        test -f android/app/libs/tstunnel.aar || cp $HOME/Code/dsh-anywhere/android/app/libs/tstunnel.aar android/app/libs/tstunnel.aar
+        rm -rf android/app/build/test-results/testDebugUnitTest
+        android/gradlew -p android :app:testDebugUnitTest > "$EI/t1-app-green.log" 2>&1
+        grep -q 'BUILD SUCCESSFUL' "$EI/t1-app-green.log"
+        python3 - <<'PY'
+        import glob, xml.etree.ElementTree as ET
+        d = 'android/app/build/test-results/testDebugUnitTest'
+        counts = {}; bad = []; total = 0
+        for x in glob.glob(d + '/*.xml'):
+            r = ET.parse(x).getroot()
+            counts[r.get('name')] = int(r.get('tests', 0)); total += int(r.get('tests', 0))
+            if int(r.get('failures', 0)) + int(r.get('errors', 0)) > 0: bad.append(r.get('name'))
+        assert not bad, bad
+        assert counts.get('work.keepwriting.dshanywhere.UpdateOperationBusyTest', 0) >= 1, counts
+        assert total >= 46, total
+        print('APP_XML', len(counts), total, bad)
+        PY
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo AUL_T1_OK
+  Verification:
+    final-gate:
+      text: 全量回归门（原样跑，门命令不改）：相对 `git merge-base HEAD dev` 只允许本单 4 个文件与本 change 目录；红线（`package.json`、`package-lock.json`、`.strict-spec-driven/{config.yaml,specs,tech}`、`docs/`、`scripts/`、`tools/`、`playwright.config.ts`、`vitest.config.mts`、`src/`、`e2e/`、`android/tstunnel`、`android/app/build.gradle.kts`、`AndroidManifest.xml`、`res/`、`HttpSocket.kt`、`UpdateCheck.kt`、`SettingsScreen.kt`、`UpdateDownloaderTest.kt`、`.github`、`electron-builder.yml`）零改动；干净树；per-change 590B 原样（sha `b151f051…`）；期望 vitest 190/2733、Android core **158 文件/1628 条/0 失败**（含新并发测试）、Go 5、像素 6 项、verify 2/2；红/绿证据存在。t2 起跑前按团队规矩等窗（五项 ×5 + 起跑再核）；遇外部争用留证等待不硬跑；失败停手留证回报，最多一次重跑须架构师裁决。t2 通过后归档证据、写 HANDOFF/STATUS、定稿两遍、SHA256SUMS → 回报；不归档 / 不合 dev / 不清理 worktree。
+      status: complete
+      command: |
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-android-update-concurrent-download
+        D=/tmp/android-update-lock
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-android-update-concurrent-download/evidence/impl
+        mkdir -p "$EI"
+        export JAVA_HOME=$HOME/.sdkman/candidates/java/21.0.12+1.1-tem
+        export ANDROID_HOME=$HOME/Android/Sdk
+        export ANDROID_SDK_ROOT=$HOME/Android/Sdk
+        python3 - <<'PY'
+        import re, subprocess
+        base = '9c95aafc'
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {
+         'android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt',
+         'android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest.kt',
+         'android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt',
+         'android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateOperationBusyTest.kt',
+        }
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-android-update-concurrent-download/')]
+        assert not extra, extra
+        dd = open('android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader.kt').read()
+        sig = 'fun download(info: UpdateCheck.UpdateInfo, onProgress: (done: Long, total: Long) -> Unit = { _, _ -> }): File {'
+        assert dd.count(sig) == 1 and '@Synchronized' in dd[max(0, dd.index(sig) - 140):dd.index(sig)]
+        um = open('android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager.kt').read()
+        assert um.count('@Synchronized') == 2 and 'updateOperationBusy(' in um and 'synchronized(this@UpdateManager)' in um
+        print('AUL_STATIC_OK')
+        PY
+        base=$(git merge-base HEAD dev)
+        test -n "$base"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        test -z "$(git status --porcelain)"
+        echo T2_CLEAN_TREE_OK
+        changed=$(git diff --name-only "$base")
+        test -n "$changed"
+        test "$(printf '%s\n' "$changed" | grep -vE '^(android/core/src/main/kotlin/work/keepwriting/core/UpdateDownloader\.kt|android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderResumeTest\.kt|android/app/src/main/kotlin/work/keepwriting/dshanywhere/UpdateManager\.kt|android/app/src/test/kotlin/work/keepwriting/dshanywhere/UpdateOperationBusyTest\.kt|\.strict-spec-driven/changes/fix-android-update-concurrent-download/.*)$' | sed '/^$/d' | wc -l)" = 0
+        echo T2_SCOPE_OK
+        test "$(git diff --name-only "$base" -- package.json package-lock.json .strict-spec-driven/config.yaml .strict-spec-driven/specs .strict-spec-driven/tech docs scripts tools playwright.config.ts vitest.config.mts src e2e android/tstunnel android/app/build.gradle.kts android/app/src/main/AndroidManifest.xml android/app/src/main/res android/core/src/main/kotlin/work/keepwriting/core/HttpSocket.kt android/core/src/main/kotlin/work/keepwriting/core/UpdateCheck.kt android/app/src/main/kotlin/work/keepwriting/dshanywhere/SettingsScreen.kt android/core/src/test/kotlin/work/keepwriting/core/UpdateDownloaderTest.kt .github electron-builder.yml | wc -l)" = 0
+        echo T2_REDLINE_ZERO
+        test -s "$EI/red-before-fix.log" && grep -q 'BUILD FAILED' "$EI/red-before-fix.log"
+        test -s "$EI/t1-core-green.log" && grep -q 'BUILD SUCCESSFUL' "$EI/t1-core-green.log"
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11', (len(full.encode()), hashlib.sha256(full.encode()).hexdigest())
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1, full.count(seg)
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7', (len(pc.encode()), hashlib.sha256(pc.encode()).hexdigest())
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        echo T2_REGRESSION_EXIT=0
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        grep -qE 'Tests[[:space:]]+2733 passed \(2733\)' "$D/regression.log"
+        grep -qE '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        echo T2_MARKERS_OK
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 158 and tests >= 1628 and failures == 0
+        " | tee "$D/android-core-xml.txt"
+        grep -q 'ANDROID_CORE_XML' "$D/android-core-xml.txt"
+        strict-spec-cli verify fix-android-update-concurrent-download > "$D/verify-t2.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify-t2.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('T2_VERIFY_OK')
+        "
+        echo AUL_T2_FINAL_OK

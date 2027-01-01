@@ -1377,6 +1377,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/apply-patch-git-diff-w-2d4ff2.yaml
+    strip-strip-b09818:
+      title: 门里「去掉新增的注解 / 标记后与基点逐字比对」的 strip 要连带吞掉其随行空白，否则对任何合规写法恒挂：实施者先在当前代码上实测 strip 相等，不等就停手报门缺陷
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/strip-strip-b09818.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态

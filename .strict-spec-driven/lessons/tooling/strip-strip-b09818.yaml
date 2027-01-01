@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: strip-strip-b09818
+  title: 门里「去掉新增的注解 / 标记后与基点逐字比对」的 strip 要连带吞掉其随行空白，否则对任何合规写法恒挂：实施者先在当前代码上实测 strip 相等，不等就停手报门缺陷
+category: tooling
+status: active
+created_at: '2027-01-01T04:37:12.986Z'
+updated_at: '2027-01-01T04:37:12.986Z'
+context: fix-android-update-concurrent-download：t1 静态门断言 UpdateDownloader「只允许加 @Synchronized 与注释」，用 Python strip() 删掉注释与 @Synchronized 字面后与基点逐字比对。
+observation: strip 只 s.replace("@Synchronized", "")，不删注解随行的空白：注解独占一行时留下该行 4 个缩进空格（strip 后多 1 个纯空白行），与 fun 同行时留下 1 个多余空格；Kotlin 注解后必须紧跟 fun，所以不存在能通过该断言的写法（实施者实测 strip_equal=False、去全部空白后 True）。实施者停手回报，架构师 modify 改为按行 re.sub(r"@Synchronized[ \t]*", "", ln) 并过滤空白行后通过。
+takeaway: 写「去掉新增注解 / 标记 / 修饰符后与基点逐字相同」的门时，strip 要连带吞掉该标记后的空白（按行 re.sub 删标记 + 行尾空白并过滤空白行，或按去全部空白比对）；门落盘后要在当前改好的代码上实跑一次 strip 相等，不等就是门缺陷、停手报架构师 modify，不要为了过门改代码写法。
+applies_when: 写或改静态门，用文本 strip / 正则删掉新增的注解、修饰符或标记后与基点逐字比对，断言「除它外一字不改」时
+occurrences:
+  - origin: fix-android-update-concurrent-download
+    date: '2027-01-01'
+    evidence: '~/.local/share/dsh-handoff/fix-android-update-concurrent-download/evidence/impl/t1-static-strip-mismatch.txt（strip_equal False / strip_nows_equal True + unified diff）；evidence/impl/scripts/deviations.md #1 #2；架构师 modify 提交 fee4bb77（tasks.yaml 新 t1 命令 5240B sha c13bce55）'
