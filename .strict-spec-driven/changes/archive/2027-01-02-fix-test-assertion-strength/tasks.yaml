@@ -1,0 +1,143 @@
+schema: strict-spec-driven/task-list/v2
+schema_version: 2
+artifact_type: task_list
+schema_file: templates/strict-spec-driven/schemas/task-list.yaml
+change: fix-test-assertion-strength
+sections:
+  Implementation:
+    strengthen-test-assertions:
+      text: |-
+        实施三处测试断言强度补强（先读 proposal/design/tasks 与 /strict-spec-apply）。worktree `/home/wx766/Code/.worktrees/dsh-anywhere-fix-test-assertion-strength`，分支 `fix-test-assertion-strength`，基点 dev `f61fda6d`；日志 `/tmp/test-assertion-strength/`（0600）；证据目录 `~/.local/share/dsh-handoff/fix-test-assertion-strength/evidence/`。**只做到本单任务全绿并交证据；不归档、不合 dev、不建候选、不发布**。
+
+        改动（只允许这两个测试文件）：
+        1. `src/renderer/pixel/ManageAgentsPanel.test.tsx`：`chat-entry-cache-first` 首条用例里 `ag2Button.click()` 后，把 `await waitFor(() => expect(byId(root, 'chat-loading').textContent).toContain('加载中'))` 删掉，改为 `await Promise.resolve()`（紧随 click 之后、原 4 条首帧断言之前）；同步该处注释说明用微任务在 passive effect 之前断言首帧；保留后面两个 `await waitFor`（`offlineReadCache` ag-2、`agent2 fresh`）与其余用例不动。
+        2. `src/renderer/pixel/PixelShell.test.tsx`：「推近：建筑内部与小镇全景之间播一次过渡（约 250 毫秒，中间帧仍取整数倍），结束后停在最终取景」用例 `await pump(40)` 改 `await pump(80)`；「inbox / save IPC：getAvatarState 恰在首次收到团队数据时调用一次；saveAvatarState 只在到达终点时写一次（中途每一步不写）」用例，在等化身到终点的那个 `waitUntil(() => meets(... cell: target, moving: false ...))` 之后、`expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })` 之前插入一行 `await wait(200)`；其它不动。
+        3. 验证：`npx vitest run src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/PixelShell.test.tsx` 期望 `Test Files  2 passed (2)` / `Tests  205 passed (205)`（ManageAgentsPanel 9 + PixelShell 196，数量不变）；命令里的 python 契约断言；输出 `TEST_ASSERTION_T1_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
+
+        基线（改动前）：两文件 205 passed（ManageAgentsPanel 9、PixelShell 196）；`await pump(40)` / `await wait(200)` 与 `ag2Button.click()` 后的 `waitFor` 现状见源文件。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-assertion-strength
+        umask 022
+        D=/tmp/test-assertion-strength
+        mkdir -p "$D"
+        npx vitest run src/renderer/pixel/ManageAgentsPanel.test.tsx src/renderer/pixel/PixelShell.test.tsx > "$D/t1-vitest.log" 2>&1
+        grep -qE 'Test Files[[:space:]]+2 passed \(2\)' "$D/t1-vitest.log"
+        grep -qE 'Tests[[:space:]]+205 passed \(205\)' "$D/t1-vitest.log"
+        python3 - <<'PY'
+        from pathlib import Path
+        m = Path('src/renderer/pixel/ManageAgentsPanel.test.tsx').read_text()
+        i = m.index('ag2Button.click()')
+        j = m.index("expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('agent1 cached')", i)
+        between = m[i:j]
+        assert 'await Promise.resolve()' in between, 'first frame wait lost'
+        assert 'await waitFor' not in between, 'old waitFor still present after click'
+        p = Path('src/renderer/pixel/PixelShell.test.tsx').read_text()
+        assert 'await pump(80)' in p, 'pump(80) missing'
+        assert 'await pump(40)' not in p, 'pump(40) still present'
+        i2 = p.index("it('inbox / save IPC：getAvatarState 恰在首次收到团队数据时调用一次")
+        j2 = p.find("\n  it(", i2 + 10)
+        j2 = len(p) if j2 == -1 else j2
+        seg = p[i2:j2]
+        needle = 'expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })'
+        assert seg.count(needle) == 2, ('avatar needle count', seg.count(needle))
+        k = seg.rindex(needle)
+        w = seg.rfind('await waitUntil(', 0, k)
+        assert w >= 0 and 'await wait(200)' in seg and w < seg.index('await wait(200)') < k, ('avatar wait(200) placement', w, seg.find('await wait(200)'), k)
+        assert 'saveAvatarState).toHaveBeenCalledTimes(1)' in seg
+        assert 'getAvatarState).toHaveBeenCalledTimes(1)' in seg
+        print('TEST_ASSERTION_CONTRACT_OK')
+        PY
+        chmod 600 "$D/t1-vitest.log"
+        echo TEST_ASSERTION_T1_OK
+  Verification:
+    final-gate:
+      text: |-
+        per-change 全量回归与范围/干净树门（`apply` 标该任务 complete 后先提交 tasks.yaml 标记、保持树净，再原样跑下附命令）。
+        - 干净树：`git status --porcelain` 为空、无未跟踪文件（`TEST_ASSERTION_CLEAN_TREE_OK`）；相对 `git merge-base HEAD dev` 的改动只允许：`src/renderer/pixel/ManageAgentsPanel.test.tsx`、`src/renderer/pixel/PixelShell.test.tsx` 与 `.strict-spec-driven/changes/fix-test-assertion-strength/` 下文件；红线文件（`ManageAgentsPanel.tsx`、`PixelShell.tsx`、`camera.ts`、`scheduler.ts`、`chat-rich.ts`、package*.json、config.yaml、e2e、android、scripts、tools、.github）零改动（`TEST_ASSERTION_SCOPE_OK`）。
+        - per-change 590B（`.strict-spec-driven/config.yaml` 622B sha `205db76f…` 去掉 `xvfb-run -a npm run test:e2e && ` 得 590B sha `b151f051…`，umask 022，不含 e2e）：期望回归链 EXIT=0；vitest `Test Files 190 passed (190)`、`Tests` ≥2749 全过（实际 2749）；`All files` 覆盖行；Go 5 项 ok；像素 6 项通过；Android core XML ≥158 文件 / ≥1628 条 / 0 失败；`strict-spec-cli verify fix-test-assertion-strength` valid、2/2 任务、0 open、diagnostics 空；输出 `TEST_ASSERTION_FINAL_OK`。
+        - 跑前等窗：五项（主仓 cwd 0、全机无别人测试进程、busy_daemons=0、e2e 锁 FREE、load1<1.0）×5 + 起跑再核，不放宽；被别群挡超时可重挂最多 attempt3 留证；回归本身失败停手留证回报、不自行重挂。回归日志与计数落 `~/.local/share/dsh-handoff/fix-test-assertion-strength/evidence/`。
+      status: complete
+      command: |-
+        set -e
+        cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-test-assertion-strength
+        umask 022
+        D=/tmp/test-assertion-strength
+        mkdir -p "$D"
+        EI=/home/wx766/.local/share/dsh-handoff/fix-test-assertion-strength/evidence
+        mkdir -p "$EI"
+        test -z "$(git status --porcelain)"
+        test "$(git ls-files --others --exclude-standard | wc -l)" = 0
+        echo TEST_ASSERTION_CLEAN_TREE_OK
+        base=$(git merge-base HEAD dev)
+        python3 - "$base" <<'PY'
+        import subprocess, sys
+        base = sys.argv[1]
+        changed = subprocess.run(['git', 'diff', '--name-only', base, '--'], capture_output=True, text=True, check=True).stdout.split()
+        allowed = {'src/renderer/pixel/ManageAgentsPanel.test.tsx', 'src/renderer/pixel/PixelShell.test.tsx'}
+        extra = [f for f in changed if f not in allowed and not f.startswith('.strict-spec-driven/changes/fix-test-assertion-strength/')]
+        assert not extra, extra
+        redline = subprocess.run(['git', 'diff', '--name-only', base, '--',
+            'src/renderer/pixel/ManageAgentsPanel.tsx', 'src/renderer/pixel/PixelShell.tsx', 'src/renderer/pixel/camera.ts',
+            'src/renderer/pixel/scheduler.ts', 'src/renderer/pixel/chat-rich.ts', 'package.json', 'package-lock.json',
+            '.strict-spec-driven/config.yaml', 'e2e', 'android', 'scripts', 'tools', '.github'], capture_output=True, text=True, check=True).stdout.split()
+        assert not redline, redline
+        print('TEST_ASSERTION_SCOPE_OK', len(changed))
+        PY
+        python3 -c "
+        import sys, yaml, hashlib
+        full = yaml.safe_load(open('.strict-spec-driven/config.yaml'))['review_evidence']['project_regression']['command']
+        assert len(full.encode()) == 622 and hashlib.sha256(full.encode()).hexdigest() == '205db76fbf9870e43ac78219232e7e74947fcf62ccfa753f61cf6f2968ce7e11'
+        seg = 'xvfb-run -a npm run test:e2e && '
+        assert full.count(seg) == 1
+        pc = full.replace(seg, '')
+        assert len(pc.encode()) == 590 and hashlib.sha256(pc.encode()).hexdigest() == 'b151f0513cd0164a5e3e9ab6dfa236f19ba73e82664e6e77e082a36d508c79c7'
+        assert 'test:e2e' not in pc
+        sys.stdout.write(pc)
+        " > "$D/per-change-cmd.txt"
+        rm -rf android/core/build/test-results/test
+        bash -c "$(cat "$D/per-change-cmd.txt")" > "$D/regression.log" 2>&1
+        chmod 600 "$D/regression.log"
+        grep -qE 'Test Files[[:space:]]+190 passed \(190\)' "$D/regression.log"
+        python3 - <<'PY'
+        import re
+        s = open('/tmp/test-assertion-strength/regression.log', errors='replace').read()
+        m = re.findall(r'^\s*Tests\s+(\d+) passed \((\d+)\)', s, re.M)
+        assert m, 'missing Tests summary'
+        assert m[-1][0] == m[-1][1] and int(m[-1][0]) >= 2749, m
+        assert not re.search(r'^\s*Tests\s+.*failed', s, re.M), 'vitest has failed tests'
+        print('TEST_ASSERTION_TESTS_OK', m[-1][0])
+        PY
+        grep -q '^All files' "$D/regression.log"
+        for p in diagfix diagserve dsh-relay dsh-authgw dsh-access; do grep -qE "^ok[[:space:]]+$p" "$D/regression.log"; done
+        grep -qxF '像素令牌校验通过' "$D/regression.log"
+        grep -qxF '像素图集校验通过' "$D/regression.log"
+        grep -qxF '场景规格与夹具校验通过' "$D/regression.log"
+        grep -qxF '原型图校验通过' "$D/regression.log"
+        grep -q '^未本地化中文扫描通过' "$D/regression.log"
+        grep -q '^入口可达性扫描通过' "$D/regression.log"
+        grep -qF 'BUILD SUCCESSFUL' "$D/regression.log"
+        python3 -c "
+        import glob, xml.etree.ElementTree as ET
+        files = glob.glob('android/core/build/test-results/test/TEST-*.xml')
+        assert files, 'no android core xml'
+        tests = failures = 0
+        for f in files:
+            r = ET.parse(f).getroot()
+            tests += int(r.attrib.get('tests', 0))
+            failures += int(r.attrib.get('failures', 0)) + int(r.attrib.get('errors', 0))
+        print('ANDROID_CORE_XML', len(files), tests, failures)
+        assert len(files) >= 158 and tests >= 1628 and failures == 0
+        "
+        cp "$D/regression.log" "$EI/per-change-regression.log"
+        chmod 600 "$EI/per-change-regression.log"
+        strict-spec-cli verify fix-test-assertion-strength > "$D/verify.json"
+        python3 -c "
+        import json
+        d = json.load(open('$D/verify.json'))
+        assert d.get('valid') is True and d.get('totalTasks') == 2 and d.get('completeTasks') == 2 and d.get('remainingPending') == 0 and d.get('openQuestionCount') == 0 and d.get('diagnostics') == [], d
+        print('TEST_ASSERTION_VERIFY_OK')
+        "
+        chmod 600 "$D/verify.json"
+        echo TEST_ASSERTION_FINAL_OK

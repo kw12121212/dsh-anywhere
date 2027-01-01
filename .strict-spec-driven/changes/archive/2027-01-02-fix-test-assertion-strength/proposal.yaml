@@ -1,0 +1,28 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-test-assertion-strength
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`src/renderer/pixel/ManageAgentsPanel.test.tsx` 的 `chat-entry-cache-first：切换 Agent 首帧不显示旧 Agent 消息/空态并显示加载态，缓存先显后刷新，旧 Agent 响应晚到被丢弃` 用例：`ag2Button.click()` 后紧跟的 `await waitFor(() => expect(byId(root, ''chat-loading'').textContent).toContain(''加载中''))` 改为 `await Promise.resolve()`（点击后下一微任务就断言首帧：加载态出现、旧 Agent 消息/空态不在）；其后的 4 条断言、后面的 `offlineReadCache`/`agent2 fresh` 两个 waitFor 与其余用例不动。'
+    - '`src/renderer/pixel/PixelShell.test.tsx` 两处断言强度补强：①「推近：建筑内部与小镇全景之间播一次过渡（约 250 毫秒，中间帧仍取整数倍），结束后停在最终取景」用例的 `await pump(40)` 改为 `await pump(80)`（过渡完成多留 2 帧以上余量）；②「inbox / save IPC：getAvatarState 恰在首次收到团队数据时调用一次；saveAvatarState 只在到达终点时写一次（中途每一步不写）」用例在等化身到达终点的 `waitUntil` 之后、`expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })` 之前补 `await wait(200)`（恢复对终点后约 100ms 重复保存的检出力）。'
+    - 证据（`~/.local/share/dsh-handoff/fix-test-assertion-strength/evidence/`）：t1 定向两文件（`ManageAgentsPanel.test.tsx` + `PixelShell.test.tsx`）期望 `Test Files 2 passed (2)` / `Tests 205 passed (205)`（9 + 196，与改动前条数相同）+ python 契约断言；t2 per-change 590B（vitest 190 文件 / 2749 条、core 158/1628/0、Go 5、像素 6 项、verify 2/2）。
+  why:
+    - 铁匠在 `fix-timing-tests-under-load` R1 与 `fix-manage-agents-cache-first-wait` R1 记下的三条断言强度 NIT（当时均裁定另开单、不卡 1.28.4 r2）：① ManageAgentsPanel 切入 Agent 的检查点从点击后约 5ms 移到约 50ms，旧消息短暂闪现新版抓不到；铁匠沙盒实测首条 waitFor 换 `await Promise.resolve()` 空闲/满载各 60 次全绿；② PixelShell 推近过渡用例 `pump(40)` 只富余 1 帧（17 帧仍绿、16 帧必红），建议 `pump(80)`；③ 玩家化身用例到终点即数 `saveAvatarState`，100ms 后的重复保存旧写法能抓、新写法抓不到；铁匠建议 `waitUntil` 后补 `await wait(200)`，沙盒原版 6/6 绿、重复保存 6/6 红。
+    - 三条都只改测试断言/等待，不改产品代码；补回后这三处测试重新能抓住对应回归（铁匠沙盒已验证）。
+scope:
+  in:
+    - '`src/renderer/pixel/ManageAgentsPanel.test.tsx`：`chat-entry-cache-first` 首条用例 `ag2Button.click()` 后删 `await waitFor(() => expect(byId(root, ''chat-loading'').textContent).toContain(''加载中''))`，改为 `await Promise.resolve()`（并同步该处注释：首帧检查用微任务在 passive effect 之前断言）；保留后续 4 条断言与两个 waitFor 不变。'
+    - '`src/renderer/pixel/PixelShell.test.tsx`：「推近：建筑内部与小镇全景之间播一次过渡…」用例 `await pump(40)` → `await pump(80)`；「inbox / save IPC：getAvatarState…」用例在等化身到终点的 `waitUntil` 之后、`expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })` 之前插入 `await wait(200)`（其后原有 3 条断言保留）。'
+    - 证据 `~/.local/share/dsh-handoff/fix-test-assertion-strength/evidence/`：t1 定向两文件期望 `Test Files 2 passed (2)` / `Tests 205 passed (205)`；t2 per-change 590B 期望 vitest 190 文件 / 2749 条。
+  out:
+    - 不改任何产品代码（`src/renderer/pixel/ManageAgentsPanel.tsx`、`PixelShell.tsx`、`camera.ts`、`scheduler.ts`、`chat-rich.ts` 零改动）；不改其它测试文件、`e2e/`、`android/`、`scripts/`、`tools/`、`.strict-spec-driven/config.yaml`、`package.json`、`package-lock.json`。
+    - 不新增/删除用例（文件用例数不变：ManageAgentsPanel 9、PixelShell 196、全量 vitest 190 文件 / 2749 条），不改测试超时与覆盖率门槛；不跑 e2e（按老板口径普通变更只做 590B per-change）；不建候选、不升版本、不发布、不动 main/tag（1.28.4 已发布，下一版由 Chief 报老板确认）。
+unchanged_behavior:
+  - 三处只是把等待/断言的时点改严（微任务断言首帧、过渡多留余量、到达后多等 200ms），用例的断言值、目标行为与产品行为不变；ManageAgentsPanel 与 PixelShell 的产品逻辑零改动。
+  - 定向两文件用例总数不变（ManageAgentsPanel 9、PixelShell 196，合计 205）；全量 vitest 190 文件 / 2749 条不变；Android core 158 文件 / 1628 条不变。
+  - 其它已过的评审点（fix-timing-tests 三处条件等待、fix-manage-agents 两条 waitFor）保持原样；不改 `access.test.ts`。

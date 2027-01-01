@@ -1893,7 +1893,7 @@ describe('Shell > 镜头', () => {
       const middle = views().filter((v) => v.scale !== 6 && v.scale !== 3)
       expect(middle.length).toBeGreaterThan(0) // 插值矩形的整数倍（4 或 5）
       expect(middle.every((v) => Number.isInteger(v.scale))).toBe(true)
-      await pump(40)
+      await pump(80) // 余量：过渡 250ms ≈ 16 帧，80 帧留足，免得并行负载下差一帧（fix-test-assertion-strength）
       expect(lastView()).toEqual({ width: 1280, height: 720, scale: 3, scrollX: -160, scrollY: -96 })
     } finally {
       nowSpy.mockRestore()
@@ -5542,6 +5542,7 @@ describe('Shell > 玩家化身（electron-office-player-avatar）', () => {
         expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })
       }),
     )
+    await wait(200) // 到达终点后再观察一段：中途任何一步多写的 saveAvatarState 都会被下面的 toHaveBeenCalledTimes(1) 抓到（fix-test-assertion-strength）
     expect(lastTownDraw().avatar).toMatchObject({ cell: target, moving: false })
     expect(api.saveAvatarState).toHaveBeenCalledTimes(1)
     expect(api.getAvatarState).toHaveBeenCalledTimes(1)

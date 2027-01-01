@@ -216,8 +216,9 @@ describe('ManageAgentsPanel 进入 Agent 会话先本地后同步（chat-entry-c
     // 切到第二个 Agent：首帧不显示上一 Agent 的消息/空态，显示加载态
     const ag2Button = byId(root, 'dsh-agent-ag-2').querySelector('button') as HTMLButtonElement
     ag2Button.click()
-    // 切 Agent 后缓存读取在 preact passive effect 里异步发生（经 rAF / setTimeout 调度）：用条件等待，固定 sleep 在高负载下会早于 effect 返回（fix-manage-agents-cache-first-wait）
-    await waitFor(() => expect(byId(root, 'chat-loading').textContent).toContain('加载中'))
+    // 首帧断言只让一个微任务：click 的同步 setState 已渲染、passive effect（缓存读取，经 rAF / setTimeout 调度）尚未跑，
+    // 所以这里不能 waitFor「加载中」——那会等到 effect 之后，首帧「不显示上一 Agent 消息 / 显示加载态」的四条断言就验不出首帧（fix-test-assertion-strength）
+    await Promise.resolve()
     expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('agent1 cached')
     expect(byId(root, 'dsh-agent-messages').textContent).not.toContain('agent1 late response')
     expect(byId(root, 'chat-loading').textContent).toContain('加载中')
