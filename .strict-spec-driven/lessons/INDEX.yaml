@@ -1046,6 +1046,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/testing/lesson-343f4d.yaml
+    e2e-waitfortimeout-waitforapiquiet-100ms-2-3baebd:
+      title: e2e 里给「错误实现应在窗口内自动重发 / 自动触发」留观察窗口时，固定墙钟 waitForTimeout 会在测试进程卡顿后提前返回、少观察一段；改用按采样计数的静默窗口（如 waitForApiQuiet：每拍 ≤100ms 核计数不变、变化清零重算），卡顿结束后仍补足观察时间。合入前用注入错误（不同延迟重发 + 测试进程卡 2 秒）对照新旧写法留证
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/testing/e2e-waitfortimeout-waitforapiquiet-100ms-2-3baebd.yaml
   tooling:
     wails-v3-0-0-linux-init-c87c5b:
       title: Wails v3.0.0 的 Linux 依赖与 init 模板和文档假设不一致
@@ -1392,6 +1397,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/strip-strip-b09818.yaml
+    other-pid-worker-ps-other-procs-ps-other-86684f:
+      title: 回归途中进程快照的 OTHER 行归属不能靠「特征像」就归己：按「pid 是否夹在本单 worker 区间 + 等窗时全机测试进程数 + 稍后二次 ps 是否已不在」判读，无直接证据写「归属未取到」；OTHER_PROCS 这类计数多是稍后二次 ps 的结果，不等于「快照无 OTHER 行」，文档两者分开写
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/other-pid-worker-ps-other-procs-ps-other-86684f.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
