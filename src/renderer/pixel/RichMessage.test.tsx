@@ -9,6 +9,7 @@ const flush = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 
 afterEach(() => {
   render(null, document.body)
   document.body.innerHTML = ''
+  window.getSelection()?.removeAllRanges() // 清文字选区，防用例间污染（残留选区会让下一条用例的正文点击被当成拖选）
 })
 
 describe('RichMessage（electron-office-chat-rich）', () => {
@@ -227,6 +228,38 @@ describe('RichMessage 点按守卫（chat-tap-toggle-collapse R1 返工：灯箱
     expect(content.textContent).toBe('bash')
     await tapAndSettle(content)
     expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+  })
+})
+
+describe('RichMessage「阅读全文 / 收起」按钮取消待处理的正文切换（fix-rich-tap-button-cancel：chat-tap R2/R3 NIT）', () => {
+  it('正文单击排入 300ms 延后切换后、触发前按按钮（键盘 Enter 产生的 click，没有 pointerdown）：按钮先取消待处理切换，最终只切一次并保持按钮后的状态', async () => {
+    render(<RichMessage lang="en" text={LONG_TEXT} />, document.body)
+    const collapsedText = textOf()
+    const fullText = LONG_TEXT.replace(/\n\n/g, '\n')
+    // 折叠 → 点正文：排入 300ms 延后展开
+    await tap(paragraphs()[0]!)
+    expect(textOf()).toBe(collapsedText) // 300ms 前未切
+    // 300ms 内按「阅读全文」：键盘 Enter 产生的 click 不经 pointerdown（正文的 onPointerDown 取消不到），只能靠按钮 onClick 自己取消
+    readFullBtn()!.click()
+    await flush()
+    expect(textOf()).toBe(fullText) // 按钮立即展开
+    expect(readFullBtn()?.textContent).toBe('Collapse')
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('true')
+    await settleToggle() // 等过延后窗口（340ms）：旧写法在此被排入的切换抵消回折叠
+    expect(textOf()).toBe(fullText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('true')
+
+    // 反向：展开 → 点正文排入 300ms 延后收起 → 300ms 内按「收起」
+    await tap(paragraphs()[0]!)
+    expect(textOf()).toBe(fullText)
+    readFullBtn()!.click()
+    await flush()
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
+    await settleToggle()
+    expect(textOf()).toBe(collapsedText)
+    expect(readFullBtn()?.textContent).toBe('Read full text')
     expect(readFullBtn()?.getAttribute('aria-expanded')).toBe('false')
   })
 })
