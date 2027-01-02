@@ -44,6 +44,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -772,6 +773,7 @@ private fun RoomMessageBubble(
         else -> MaterialTheme.colorScheme.surfaceContainer
     }
     val collapseEval = remember(markdown) { MessageCollapse.evaluate(markdown) }
+    val collapsibleToggleEnabled = onToggleCollapse != null && collapseEval.collapsible
     val viaText = if (fromUser) work.keepwriting.core.StagedAttachments.viaLabel(via) else null
     val topPad = if (chained) 2.dp else 7.dp
     val bubbleShape = when {
@@ -834,10 +836,12 @@ private fun RoomMessageBubble(
                     else -> Modifier.padding(end = 16.dp)
                 }
                 ).combinedClickable(
+                    onClickLabel = if (collapsibleToggleEnabled) {
+                        if (expanded) tr("收起", "Collapse") else tr("展开全文", "Expand full text")
+                    } else null,
+                    role = if (collapsibleToggleEnabled) Role.Button else null,
                     onClick = {
-                        if (!expanded && onToggleCollapse != null && collapseEval.collapsible) {
-                            onToggleCollapse()
-                        }
+                        if (collapsibleToggleEnabled) onToggleCollapse?.invoke()
                     },
                     onLongClick = { if (!LinkLongPress.recent()) onLongPress() },
                 ),

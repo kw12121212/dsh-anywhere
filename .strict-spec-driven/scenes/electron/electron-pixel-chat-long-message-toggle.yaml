@@ -1,0 +1,36 @@
+schema: strict-spec-driven/scene/v1
+schema_version: 1
+artifact_type: scene
+schema_file: templates/strict-spec-driven/schemas/scene.yaml
+scene:
+  id: electron-pixel-chat-long-message-toggle
+  title: Electron 像素办公室聊天长消息点击正文切换展开与收起
+area: electron
+status: draft
+actors:
+  - name: 用户
+    role: 在 Electron 像素办公室的私聊或群聊中查看长文本消息，通过点按正文或「阅读全文/收起」按钮切换展开与收起，必要时选中文字或拖拽
+  - name: Electron 像素客户端
+    role: 渲染聊天富消息并在长文本折叠态与展开态间切换，排除交互元素、文字选区与拖拽手势，保持工具步骤、图片、iframe 等原有行为
+preconditions:
+  - Electron 像素办公室已打开一个私聊或群聊，聊天中存在超过 1200 字符的长文本消息（页面为中文或 English 均可）
+main_flow:
+  see-long-message-collapsed:
+    action: 聊天加载一条超过 1200 字符的长文本消息时默认只显示前 1200 字符与「阅读全文」按钮（aria-expanded 为 false），不超过 1200 字符的短消息完整显示且不显示该按钮
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-long-message-toggle
+  tap-body-expand-then-collapse:
+    action: 用户点击长消息正文区域（不点按钮）显示完整文本且按钮变为「收起」（aria-expanded 为 true），再次点击正文区域回到折叠预览且按钮变回「阅读全文」（aria-expanded 为 false）；点按「阅读全文/收起」按钮同样只切换一次
+    covered_by:
+      - spec_id: pixel-office
+        requirement_id: pixel-office-long-message-toggle
+exception_flows:
+  inner-controls-or-selection-no-toggle:
+    trigger: 用户点按消息内工具步骤、图片缩略图、复选框、输入控件或 iframe 等交互元素，拖选文字后松开点击，按住拖动超过 6px 后松开，或点按短消息正文
+    steps:
+      no-toggle:
+        action: 不切换长文本展开状态：交互控件只执行自身原有动作，选中文字保留，拖拽不当作点击，短消息无变化
+        covered_by:
+          - spec_id: pixel-office
+            requirement_id: pixel-office-long-message-toggle

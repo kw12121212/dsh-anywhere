@@ -1,0 +1,49 @@
+schema: strict-spec-driven/question-list/v1
+schema_version: 1
+artifact_type: question_list
+schema_file: templates/strict-spec-driven/schemas/question-list.yaml
+change: chat-tap-toggle-collapse
+open: []
+resolved:
+  - id: technical-chat-scope
+    question: 本需求覆盖哪些客户端？
+    context: 维护群老板原话「对话里的展开和收起功能，增加一条触发：点击整条对话的时候也触发」，补充「长按仍然不改」；Chief 要求先只读核对 Android 经典/像素与 Electron 像素/经典各端现状并写清范围，若只 Android 需说明其它端是否已有相同需求或不支持折叠。
+    answer: Android 私聊（BotChatPage）与群聊（RoomChatPage）的气泡（经典与像素办公室界面共用同一组件，含 BotTaskDetailPage 复用但未传切换回调不切换）与 Electron 像素版聊天（RichMessage，私聊与群聊共用）都做；经典桌面（src/renderer/src）只有主页与设置、无聊天界面，不涉及。桌面端按鼠标平台惯例：选中文字或拖拽不算点击，不触发切换。
+    status: resolved
+    kind: technical
+    answered_by: human
+  - id: requirement-problem
+    question: What is concretely going wrong today, and for whom?
+    context: 'Why this is asked: the change is planned against a need, and the need lives only with the requester. A "problem" here means what someone does or suffers today — not a feature that is missing. If the answer names a button, a field, a page, or an endpoint, it is a solution, and the underlying problem is still unstated. What a sufficient answer contains: who is affected, what they do today instead, and how often. Worked example: "every Monday one person spends forty minutes copying order rows into a spreadsheet to send the weekly report". What it changes: this becomes the proposal''s why, and it decides whether the change is worth making.'
+    answer: 老板在维护群提出：长消息的展开/收起目前主要靠点消息里的「展开全文/收起」按钮（Android 折叠态点气泡虽能展开，展开后点气泡不收；Electron 像素版只能点「阅读全文」按钮），希望点击整条消息也能切换展开/收起，操作更方便（原话：「对话里的展开和收起功能，增加一条触发：点击整条对话的时候也触发，这样操作更方便」）。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-outcome
+    question: What observable difference proves the problem is solved?
+    context: 'Why this is asked: without a success condition, nobody can tell afterwards whether the change worked. "Observable" means someone outside the system can check it without reading the code. What a sufficient answer contains: what a person will see, or no longer have to do, once this is done. Worked example: "the report is in the manager''s inbox on Monday morning without anyone assembling it". What it changes: this becomes the delta spec''s scenarios and the acceptance evidence at review time.'
+    answer: 对可折叠的长消息（Android >400 字或 >8 行；Electron 像素版 >1200 字符）：折叠态点按整条消息气泡/正文展开，展开态点按同一处收起，与按钮等效；点一次只切换一次。短消息点按无效果。长按不改：Android 长按气泡仍是复制整条/选择文字菜单且不触发切换，长按链接仍走既有选择打开方式；点消息内的链接、代码块复制、图片/表格/工具步骤等交互元素不触发切换；桌面选中文字或拖拽不当作点击。Android 经典与像素、私聊与群聊一致；Electron 像素版私聊与群聊一致。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-trigger
+    question: Why now — what forced this?
+    context: 'Why this is asked: work that nothing forced is the work most often thrown away later. This question catches a request that sounds reasonable but has no real driver behind it. What a sufficient answer contains: the concrete event, deadline, incident, or cost that made this surface now, or an honest statement that nothing did. Worked example: "the report was missed last month and it was raised with the team". What it changes: a change with no trigger is a candidate for deferral, and the answer is weighed at review before archive.'
+    answer: 老板 2027-01-01 在维护群提出（原话：「对话里的展开和收起功能，增加一条触发：点击整条对话的时候也触发，这样操作更方便」「长按仍然不改」），要求作为下一补丁（1.28.4 之后）的易用性改进。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-non-goals
+    question: What must explicitly not change?
+    context: 'Why this is asked: the requester knows which nearby behavior other people depend on, and the agent does not. A "non-goal" is something the change must leave alone even though it sits close to the work. What a sufficient answer contains: the behavior, setting, or output that must survive untouched, and who relies on it. Worked example: "do not change the saved filters — several people rely on their own". What it changes: these become the proposal''s unchanged_behavior items, which review checks the finished result against.'
+    answer: 长按仍然不改（老板原话）；不改展开/收起按钮、折叠阈值、预览内容与状态作用域；不改短消息、流式输出、系统事件行、工具卡、审批卡、附件条目；不改阅读全文入口；不改 Android 长按菜单、链接长按/打开方式、代码块复制、表格展开、提及 chips；不改服务端/网关/relay/证书/准入/前门/更新通道/发版脚本、不重启服务、不动 Redmi/90/95/frp/ACL/SSH/防火墙；不建候选、不升版本、不发布、不动 main/tag；不修改 e2e、不跑完整 e2e（留发版前）；证据 0600/0700 只在本群报告。
+    status: resolved
+    kind: requirement
+    answered_by: human
+  - id: requirement-interpretation
+    question: Which reading of the request is intended, where more than one is possible?
+    context: 'Why this is asked: a short request usually admits several readings, and building the wrong one is indistinguishable from building nothing. What a sufficient answer contains: the reading that is meant, stated plainly enough to rule the others out — or a statement that only one reading exists and what it is. Worked example: "export means the version sent to the manager, not the one I read myself". What it changes: this fixes the scope boundary before any code is written, and settles disputes about what was asked for.'
+    answer: 「点击整条对话」指点击消息气泡/正文区域（Android：气泡 Surface 内的预览正文与空白，不含气泡外发言者名、时间戳、提及 chips；Electron：.pixel-rich 正文区域），不是只点「展开全文/收起」按钮；折叠态点按展开、展开态点按收起。长按（Android 长按气泡/链接）、消息内交互子控件（链接、代码块复制、表格展开、阅读全文、工具步骤、图片、iframe、附件等按钮/输入控件）、桌面选中文字与拖拽都不触发切换；短消息点击无效果。范围含 Android 与 Electron 像素版，经典桌面无聊天界面不涉及。
+    status: resolved
+    kind: requirement
+    answered_by: human
