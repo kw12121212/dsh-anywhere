@@ -1,0 +1,19 @@
+schema: strict-spec-driven/lesson/v1
+schema_version: 1
+artifact_type: lesson
+schema_file: templates/strict-spec-driven/schemas/lesson.yaml
+lesson:
+  id: ok-5121fc
+  title: 门契约按字面断言源码里的调用或标记存在前先剥掉注释：真调用删掉、只在注释里留同一字面，契约仍打印 OK
+category: tooling
+status: active
+created_at: '2027-01-02T10:46:16.319Z'
+updated_at: '2027-01-02T10:46:16.319Z'
+context: fix-rich-tap-button-cancel 的 t1 门命令 python 契约段对 RichMessage.tsx 按钮块断言 cancelPending() in block 与 count >= 2、对 chat-rich.test.ts 断言 iframe in 文本；实施者按 tasks 逐字实施、t1 一次过。
+observation: 铁匠实现评审 R1 NIT 1 指出契约是字面匹配、写在注释里也能过；归档前程序员在 /tmp 副本实跑：把按钮 onClick 里的真 cancelPending() 调用删掉、只在行注释里留同一字面，契约段仍输出 RTBC_CONTRACT_OK（count=2：onPointerDown 一处 + 注释一处）。行为由新用例咬住（去掉真调用用例红），但契约段本身对「字面在、行为不在」是盲的。这是门命令字面匹配一族第 3 次出现（前两次：at-index-it 取错 it、waituntil-index 取错断言实例）。
+takeaway: 门契约段对源码或测试做字面存在性断言前，先剥掉注释（// 与 /* */，测试文件还要剥 it 标题与说明文字）再在剩余代码上 assert；或改断言行为锚点而不是裸子串。写门者在派单前对「把调用挪进注释」做一次变异空跑。
+applies_when: 在 tasks.yaml 门命令的 python 契约段里用 in 或 count 对源码、测试文件断言某个调用、标记、选择器「存在」时
+occurrences:
+  - origin: dsh-anywhere / fix-rich-tap-button-cancel（铁匠实现评审 R1 NIT 1）
+    date: '2027-01-02'
+    evidence: ~/.local/share/dsh-handoff/fix-rich-tap-button-cancel/review/impl-review-r1.md §NIT 1；tasks.yaml t1 命令第 38 / 40 / 46 行；evidence/baseline/nit1-comment-mutant/run.out（RTBC_CONTRACT_OK on comment-only mutant）

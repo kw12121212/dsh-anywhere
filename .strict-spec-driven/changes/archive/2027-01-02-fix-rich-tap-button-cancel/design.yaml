@@ -1,0 +1,22 @@
+schema: strict-spec-driven/change-design/v1
+schema_version: 1
+artifact_type: change_design
+schema_file: templates/strict-spec-driven/schemas/change-design.yaml
+change: fix-rich-tap-button-cancel
+approach:
+  - 三处小改：① `RichMessage.tsx` 的 `rich-read-full` 按钮 `onClick` 先 `cancelPending()` 再 `setExpandedText((v) => !v)`（`cancelPending` 已存在，清理正文单击排入的 300ms 定时器；按钮自身仍立即切换）；② `RichMessage.test.tsx` 加 1 条测试（点正文排入延后后、未到 300ms 时点击按钮 → 用 `settleToggle()` 等过延后再断言仍为按钮切换后的状态）；`afterEach` 清选区；③ `chat-rich.test.ts` 的忽略名单用例 DOM 加 `<iframe>` 参与 closest 断言。
+  - 不改选择器/延时常量/纯函数，不改 Android；定向两文件 vitest（20 passed）+ python 契约断言锁住 `cancelPending()` 在按钮块内、测试条数（11/9）、`removeAllRanges` 与 `iframe` 断言；再走 590B per-change（2750 条）。
+decisions:
+  button-cancels-pending-toggle:
+    decision: 「阅读全文/收起」按钮的 onClick 先调用 `cancelPending()` 再 `setExpandedText((v) => !v)`，取消正文单击排入的 300ms 延后切换。
+    rationale: 铁匠 R2 NIT 1：正文单击后 300ms 内用键盘回车/点击按钮，按钮先切一次、待处理的正文切换随后又触发互相抵消（无障碍键盘路径的真实缺陷）；按钮是立即生效的主动作，应取消待处理的正文切换。
+  selection-cleanup-in-aftereach:
+    decision: RichMessage.test.tsx 的 `afterEach` 增加 `window.getSelection()?.removeAllRanges()`。
+    rationale: 铁匠 R3 NIT 2：选区用例失败时残留的文字选区会连带后面的双击用例一起红；每例后清选区保持隔离。
+  iframe-in-selector-assertion:
+    decision: chat-rich.test.ts 的忽略名单用例 DOM 夹具加 `<iframe>` 并加入 `closest(RICH_TOGGLE_IGNORE_SELECTOR)` 命中断言。
+    rationale: 铁匠 R2 NIT 2：从忽略名单去掉 iframe 时现有测试仍绿；加一条真实 DOM 覆盖让名单里的 iframe 也被测试咬住（不改选择器字面）。
+alternatives: []
+risks:
+  - 新增测试用真定时器（与既有 settleToggle 一致），多等约 340ms；若在慢机上出现不稳定，回报不改松断言。
+  - 按钮块加 `cancelPending()` 只影响「有点击排入延后切换」的窗口；未点正文时无 pending，行为与原样一致。

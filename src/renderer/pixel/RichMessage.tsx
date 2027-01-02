@@ -148,7 +148,10 @@ export function RichMessage({ lang, text, mentionRefs, toolSteps = [], imageData
       {isLong && (
         <button
           type="button"
-          onClick={() => setExpandedText((v) => !v)}
+          onClick={() => {
+            cancelPending() // 键盘 Enter 产生的 click 不经 pointerdown，正文已排入的 300ms 延后切换只能在这里取消，否则两次切换互相抵消
+            setExpandedText((v) => !v)
+          }}
           aria-expanded={expandedText}
           data-testid="rich-read-full"
         >
