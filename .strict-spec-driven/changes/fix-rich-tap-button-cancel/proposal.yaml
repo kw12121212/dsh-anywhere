@@ -1,0 +1,29 @@
+schema: strict-spec-driven/change-proposal/v1
+schema_version: 1
+artifact_type: change_proposal
+schema_file: templates/strict-spec-driven/schemas/change-proposal.yaml
+change:
+  id: fix-rich-tap-button-cancel
+  status: proposed
+  lane: light
+summary:
+  what:
+    - '`src/renderer/pixel/RichMessage.tsx`「阅读全文/收起」按钮的 `onClick` 改为先 `cancelPending()` 再 `setExpandedText((v) => !v)`（修复：正文单击后 300ms 延后窗口内再用键盘回车/点击该按钮时，按钮先切一次、待处理的正文切换随后又触发把状态抵消；铁匠 R2 NIT 1）。按钮仍立即切换，`aria-expanded={expandedText}` 与文案不变。'
+    - '`src/renderer/pixel/RichMessage.test.tsx`：新增 1 个 `it`（10 → 11）「正文单击后 300ms 内按「阅读全文/收起」按钮（含键盘触发的 click）只切换一次且延后窗口过后不被抵消」；`afterEach` 增加 `window.getSelection()?.removeAllRanges()` 清空文字选区（铁匠 R3 NIT 2）。'
+    - '`src/renderer/pixel/chat-rich.test.ts`：点按忽略名单用例补一个 `<iframe>` 元素参与 `closest(RICH_TOGGLE_IGNORE_SELECTOR)` 断言（覆盖忽略名单里的 `iframe`；铁匠 R2 NIT 2），用例条数仍 9 条。'
+  why:
+    - 1.28.5 发布后残留的 `chat-tap-toggle-collapse` 铁匠 R2/R3 NIT（不阻塞发布，但是真实的小缺陷与测试盲区）：① 正文单击延后 300ms 期间用键盘回车按「阅读全文」，按钮先切换一次、待处理切换随后又触发，两次抵消（R2 NIT 1，修法：按钮里先 `cancelPending()`）；② 忽略名单里的 `iframe` 没有测试覆盖（R2 NIT 2）；③ 测试的 `afterEach` 没清文字选区、选区用例失败会连带后面双击用例（R3 NIT 2）。
+    - 只改 1 个组件文件（一处 onClick）与 2 个测试文件，不改接口、配置或其它模块；补上后键盘操作与相关测试盲区关闭。
+scope:
+  in:
+    - '`src/renderer/pixel/RichMessage.tsx`：`data-testid="rich-read-full"` 按钮的 `onClick` 先调用 `cancelPending()` 再 `setExpandedText((v) => !v)`（只此一处改动，其余不动）。'
+    - '`src/renderer/pixel/RichMessage.test.tsx`：新增 1 个 `it`（10 → 11）——正文点按已排入 300ms 延后切换后、在它们触发前点击「阅读全文/收起」按钮（含键盘 Enter 产生的 click），最终只切换一次、等过 300ms 延后窗口仍保持按钮切换后的状态；`afterEach` 增加 `window.getSelection()?.removeAllRanges()`。'
+    - '`src/renderer/pixel/chat-rich.test.ts`：在「点按忽略名单与延时常量」用例的 DOM 夹具里加 `<iframe>` 并把它加入 `closest(RICH_TOGGLE_IGNORE_SELECTOR)` 命中断言（用例条数不变）。'
+    - 证据 `~/.local/share/dsh-handoff/fix-rich-tap-button-cancel/evidence/`：t1 定向两测试文件期望 `Test Files 2 passed (2)` / `Tests 20 passed (20)`（RichMessage 11 + chat-rich 9）+ python 契约断言；t2 per-change 590B 期望 vitest 190 文件 / 2750 条。
+  out:
+    - 不改 `chat-rich.ts`（忽略选择器/延时常量/纯函数不变）、不改 Android 代码、`ChatPanel.tsx`、`i18n.ts`、`PixelShell.tsx`、`pixel.css`、`e2e/`、其它测试文件、`scripts/`、`tools/`、`.strict-spec-driven/config.yaml`、`package.json`、`package-lock.json`。
+    - 不改其它 NIT 与残余：卸载时取消定时器仍无测试（去掉清理也不报错，难咬住）、外部已有选区时第一次点正文只取消选区（可接受）、`access.test.ts` 其余 1200ms 时限等按原记录；不升版、不建候选、不发布、不动 main/tag。
+unchanged_behavior:
+  - 三处都是小修与测试补强：正文单击延后 300ms、双击选词/选区/拖拽/灯箱/工具步骤/交互元素不切换等既有行为不变；「阅读全文/收起」按钮仍立即切换且 `aria-expanded` 回显不变；Android 与其它组件零改动。
+  - 测试条数：RichMessage.test.tsx 10 → 11、chat-rich.test.ts 仍 9、全量 vitest 190 文件 2749 → 2750 条；Android core 158/1628 不变。
+  - 1.28.5 的发布产物与发布通道不受影响（本单不发布）。
