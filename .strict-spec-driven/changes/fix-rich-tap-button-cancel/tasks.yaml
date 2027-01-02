@@ -18,7 +18,7 @@ sections:
         4. 验证：`npx vitest run src/renderer/pixel/RichMessage.test.tsx src/renderer/pixel/chat-rich.test.ts` 期望 `Test Files 2 passed (2)` / `Tests 20 passed (20)`；命令里的 python 契约断言；输出 `RTBC_T1_OK`。原样跑下附命令（`apply` 标该任务 complete 后）。
 
         基线：改动前 RichMessage.test.tsx 10 条、chat-rich.test.ts 9 条（合 19 passed）。
-      status: pending
+      status: complete
       command: |-
         set -e
         cd /home/wx766/Code/.worktrees/dsh-anywhere-fix-rich-tap-button-cancel
