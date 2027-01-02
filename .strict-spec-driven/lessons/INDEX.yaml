@@ -1434,6 +1434,11 @@ categories:
       status: active
       occurrences: 1
       path: .strict-spec-driven/lessons/tooling/waituntil-index-caec7f.yaml
+    ok-5121fc:
+      title: 门契约按字面断言源码里的调用或标记存在前先剥掉注释：真调用删掉、只在注释里留同一字面，契约仍打印 OK
+      status: active
+      occurrences: 1
+      path: .strict-spec-driven/lessons/tooling/ok-5121fc.yaml
   ui:
     compose-key-compose-7f09bd:
       title: Compose 语言切换别用 key 整体重建，让非 Compose 文案经注入来源读快照状态
